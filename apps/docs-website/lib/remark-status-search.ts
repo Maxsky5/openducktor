@@ -15,9 +15,9 @@ const laneId = z.string();
 /**
  * Gives each `<Status of="…" />` the title of its lane in the search text, so "moves it to
  * <Status of="closed" />" reads "moves it to Done". The page still shows the lane pill.
- * remark-structure gives an element only the text inside it, and the pill has none. The plugin
- * replaces the source of the `of` attribute, which is inside the element, for the `search`
- * stringifier only. It must run before the plugins that build search text.
+ * remark-structure replaces an empty MDX element with nothing, so this plugin registers a
+ * same-span replacement for the `search` stringifier first, using a distinct node key so
+ * remark-structure does not overwrite it. It must run before the plugins that build search text.
  */
 export function remarkStatusSearch() {
   const visit = (node: Node, file: File): void => {
@@ -27,12 +27,12 @@ export function remarkStatusSearch() {
       );
       const id = laneId.safeParse(of?.value);
       const label = id.success ? LABELS.get(id.data) : undefined;
-      if (!of?.position || label === undefined) {
+      if (!node.position || label === undefined) {
         throw new Error(
           `A Status in ${file.path} needs of="<lane>", with one of: ${[...LABELS.keys()].join(", ")}.`,
         );
       }
-      replaceSource(file, { type: "text", value: label, position: of.position }, label, "search");
+      replaceSource(file, { type: "text", value: label, position: node.position }, label, "search");
       return;
     }
     if ("children" in node) for (const child of node.children) visit(child, file);

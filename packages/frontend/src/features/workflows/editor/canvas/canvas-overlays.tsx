@@ -1,4 +1,4 @@
-import { ControlButton, useReactFlow, useStore } from "@xyflow/react";
+import { ControlButton, useReactFlow, useViewportStore } from "@xyflow/react";
 import { ChevronsDown } from "lucide-react";
 import type { ReactElement } from "react";
 import type { Box } from "./canvas-geometry";
@@ -12,7 +12,7 @@ const HINT_ROOM = 24;
  */
 export function MoreBelowControl({ content }: { content: Box | null }): ReactElement | null {
   const { getViewport, setViewport } = useReactFlow();
-  const hidden = useStore((state) => {
+  const hidden = useViewportStore((state) => {
     if (content === null) return 0;
     const [, y, zoom] = state.transform;
     return Math.max(0, (content.y + content.height) * zoom + y - state.height + HINT_ROOM);

@@ -1,6 +1,6 @@
 import { tokenizer, TokenType } from "@csstools/css-tokenizer";
 import { imagePreviewMime } from "@openducktor/contracts";
-import { decodeHTMLAttribute, DecodingMode, EntityDecoder, htmlDecodeTree } from "entities/decode";
+import { decodeHTMLAttribute, DecodingMode, HtmlEntityDecoder } from "entities/decode";
 import type { HtmlPreviewFilePort } from "../../ports/html-preview-file-port";
 import { scanHtmlMarkup } from "./html-preview-markup";
 
@@ -34,7 +34,7 @@ const decodeAttributeWithOffsets = (source: string): DecodedAttribute => {
   let text = "";
   let cursor = 0;
   let decodedEntity = "";
-  const decoder = new EntityDecoder(htmlDecodeTree, (codePoint) => {
+  const decoder = new HtmlEntityDecoder((codePoint) => {
     decodedEntity += String.fromCodePoint(codePoint);
   });
   for (let start = firstEntity; start !== -1; start = source.indexOf("&", start + 1)) {

@@ -21,25 +21,28 @@ import Split from "./Split.astro";
         </p>
       </SectionHead>
       <IconList>
-        <IconItem title="One SQLite database"
-          ><Database slot="icon" size={20} />Tasks, specs, plans, and QA reports stay in <code
-            >~/.openducktor/database.sqlite</code
-          >.</IconItem
-        >
-        <IconItem title="Worktrees on your disk"
-          ><FolderGit2 slot="icon" size={20} />The Builder works in <code
-            >~/.openducktor/worktrees</code
-          >, or in another folder that you set for the repository.</IconItem
-        >
-        <IconItem title="Updates when you choose"
-          ><Download slot="icon" size={20} />The app checks GitHub for a new release every 12 hours.
-          It downloads and installs a release only when you tell it to.</IconItem
-        >
-        <IconItem title="Code that you can read"
-          ><Scale slot="icon" size={20} />The source is on <a class="text-link" href={links.github}
-            >GitHub</a
-          > under the Apache License 2.0. Read it, change it, or build the app yourself.</IconItem
-        >
+        <IconItem title="One SQLite database">
+          <Database slot="icon" size={20} />
+          Tasks, specs, plans, and QA reports stay in <code>~/.openducktor/database.sqlite</code>.
+        </IconItem>
+        <IconItem title="Worktrees on your disk">
+          <FolderGit2 slot="icon" size={20} />
+          The Builder works in <code>~/.openducktor/worktrees</code>, or in another folder that you
+          set for the repository.
+        </IconItem>
+        <IconItem title="Updates when you choose">
+          <Download slot="icon" size={20} />
+          The app checks GitHub for a new release every 12 hours. It downloads and installs a
+          release only when you tell it to.
+        </IconItem>
+        <IconItem title="Code that you can read">
+          <Scale slot="icon" size={20} />
+          The source is on{" "}
+          <a class="text-link" href={links.github}>
+            GitHub
+          </a>{" "}
+          under the Apache License 2.0. Read it, change it, or build the app yourself.
+        </IconItem>
       </IconList>
     </Fragment>
     <ProductFigure caption={["Sidebar", "Diagnostics"]}>

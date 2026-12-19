@@ -13,8 +13,8 @@ interface Props {
 const { href, label } = Astro.props;
 ---
 
-<a class="brand" href={href} aria-label={label} data-brand
-  ><svg class="duck-mark" viewBox="0 0 64 64" aria-hidden="true" data-duck>
+<a class="brand" href={href} aria-label={label} data-brand>
+  <svg class="duck-mark" viewBox="0 0 64 64" aria-hidden="true" data-duck>
     <rect class="duck-tile" width="64" height="64" rx="15"></rect>
     <g class="duck-water" fill="none" stroke-linecap="round">
       <path d="M10 54.5q5.5-3 11 0t11 0t11 0t11 0"></path>
@@ -28,8 +28,9 @@ const { href, label } = Astro.props;
         <path class="duck-light" d={VISOR_LIGHT}></path>
       </g>
     </g>
-  </svg>OpenDucktor</a
->
+  </svg>
+  OpenDucktor
+</a>
 <script>
   import { bindBrandMarks } from "./brand";
   bindBrandMarks(document);

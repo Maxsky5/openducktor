@@ -49,14 +49,12 @@ export const createWorkflowLaunchHold = () => {
       ) {
         const previous = held.deferredIdle.get(event.type);
         // Keep the turn outcome when a later status repeats the same idle state without one.
-        if (
-          !(
-            event.type === "session_idle" &&
-            event.turnOutcome === undefined &&
-            previous?.event.type === "session_idle" &&
-            previous.event.turnOutcome !== undefined
-          )
-        )
+        if (!(
+          event.type === "session_idle" &&
+          event.turnOutcome === undefined &&
+          previous?.event.type === "session_idle" &&
+          previous.event.turnOutcome !== undefined
+        ))
           held.deferredIdle.set(event.type, change);
         return null;
       }

@@ -30,7 +30,7 @@ export const FRAME = { width: 1920, height: 1080 } as const;
  * into the frame as the last one leaves it, and the windows are about 120 px apart. Each set is
  * centered on the middle of the row, at y = 430, and the keyboard-shortcuts set is 20 px lower.
  */
-export const PLACES = {
+const PLACES = {
   "mobile-pair": { x: 0, y: -60 },
   "mobile-start-builder": { x: 1120, y: 0 },
   "mobile-question": { x: 1820, y: 0 },

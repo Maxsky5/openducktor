@@ -10,4 +10,6 @@ interface Props {
 const { href, size, class: className } = Astro.props;
 ---
 
-<a class:list={["button", { small: size === "small" }, className]} href={href}><slot /></a>
+<a class:list={["button", { small: size === "small" }, className]} href={href}>
+  <slot />
+</a>

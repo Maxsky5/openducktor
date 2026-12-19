@@ -13,6 +13,8 @@ const { eyebrow, id, class: className } = Astro.props;
 
 <div class:list={["section-head", className]}>
   <p class="eyebrow">{eyebrow}</p>
-  <h2 id={id}><slot name="title" /></h2>
+  <h2 id={id}>
+    <slot name="title" />
+  </h2>
   <slot />
 </div>

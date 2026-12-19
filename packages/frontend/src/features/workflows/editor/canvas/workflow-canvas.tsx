@@ -9,7 +9,7 @@ import {
   type EdgeMouseHandler,
   type EdgeTypes,
   MiniMap,
-  type NodeChange,
+  type NodeChangeset,
   type NodeMouseHandler,
   type NodeTypes,
   type OnInit,
@@ -17,7 +17,7 @@ import {
   Panel,
   ReactFlow,
   ReactFlowProvider,
-  useStoreApi,
+  useReactFlowStoreApi,
   type Viewport,
   type XYPosition,
 } from "@xyflow/react";
@@ -78,7 +78,7 @@ function CanvasFlow({ size, toolbar }: { size: CanvasSize; toolbar: ReactNode })
   const selectionKey = useEditorState((state) => state.selection?.key ?? null);
   const readOnly = useEditorState((state) => state.readOnly);
   const hasEvents = useEditorState((state) => state.document.definition.events.length > 0);
-  const flowStore = useStoreApi();
+  const { viewportStore } = useReactFlowStoreApi();
   // The connection handles keep a grabbable size at any zoom. The zoom goes to a CSS variable, so
   // a zoom step re-renders no node.
   const flowRef = useRef<HTMLDivElement>(null);
@@ -97,25 +97,24 @@ function CanvasFlow({ size, toolbar }: { size: CanvasSize; toolbar: ReactNode })
   useRevealSelection(flowRef, selectionKey, selectionTarget, mover);
   useRefitOnResize(flowRef, contentBox, mover);
   const canvasSize = useCallback((): CanvasSize => {
-    const { width, height } = flowStore.getState();
+    const { width, height } = viewportStore.getState();
     return { width, height };
-  }, [flowStore]);
+  }, [viewportStore]);
   useRefitOnSession(store, contentBox, mover, canvasSize);
   const [showMinimap, setShowMinimap] = useState(false);
 
   const fitTo = useCallback(
     (bounds: Box | null, minZoom?: number) => {
-      const { width, height } = flowStore.getState();
+      const { width, height } = viewportStore.getState();
       mover.move(readableViewport(bounds, { width, height }, minZoom), true);
     },
-    [flowStore, mover],
+    [viewportStore, mover],
   );
 
-  const onNodesChange = useCallback((changes: NodeChange<StateNodeType>[]) => {
+  const onNodesChange = useCallback((changes: NodeChangeset<StateNodeType>) => {
     const moved: Record<string, XYPosition> = {};
-    for (const change of changes)
-      if (change.type === "position" && change.dragging && change.position)
-        moved[change.id] = change.position;
+    for (const change of changes.getByType("position"))
+      if (change.dragging && change.position) moved[change.id] = change.position;
     if (Object.keys(moved).length === 0) return;
     draggingRef.current = { ...draggingRef.current, ...moved };
     setDragging(draggingRef.current);
@@ -195,7 +194,7 @@ function CanvasFlow({ size, toolbar }: { size: CanvasSize; toolbar: ReactNode })
       onPaneClick={onPaneClick}
       onKeyDown={onKeyDown}
       ariaLabelConfig={ARIA_LABELS}
-      colorMode={appearance}
+      forceColorMode={appearance}
       nodesConnectable={!readOnly}
       elementsSelectable={false}
       // The store owns every delete, so React Flow removes nothing itself.

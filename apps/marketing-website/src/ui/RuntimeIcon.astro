@@ -10,40 +10,32 @@ const { antigravity, codex, claude, opencode } = RUNTIME_ICON_GEOMETRY;
 const gradientId = "antigravity-gradient";
 ---
 
-{
-  kind === "antigravity" && (
-    <svg class="runtime-logo antigravity-logo" viewBox={antigravity.viewBox} aria-hidden="true">
-      <defs>
-        <linearGradient id={gradientId} {...antigravity.gradientVector}>
-          {antigravity.gradientStops.map((stop) => (
-            <stop offset={stop.offset} stop-color={stop.color} />
-          ))}
-        </linearGradient>
-      </defs>
-      <path d={antigravity.path} fill={`url(#${gradientId})`} />
-    </svg>
-  )
-}
-{
-  kind === "codex" && (
-    <svg class="runtime-logo codex-logo" viewBox={codex.viewBox} aria-hidden="true">
-      <path fill="currentColor" d={codex.path} />
-    </svg>
-  )
-}
-{
-  kind === "claude" && (
-    <svg class="runtime-logo claude-logo" viewBox={claude.viewBox} aria-hidden="true">
-      <path fill="currentColor" d={claude.path} />
-    </svg>
-  )
-}
-{
-  kind === "opencode" && (
-    <svg class="runtime-logo opencode-logo" viewBox={opencode.viewBox} aria-hidden="true">
-      <rect width={opencode.size} height={opencode.size} fill="currentColor" />
-      <path d={opencode.centerPath} class="opencode-center" />
-      <path d={opencode.outlinePath} fill-rule="evenodd" class="opencode-outline" />
-    </svg>
-  )
-}
+{kind === "antigravity" && (
+  <svg class="runtime-logo antigravity-logo" viewBox={antigravity.viewBox} aria-hidden="true">
+    <defs>
+      <linearGradient id={gradientId} {...antigravity.gradientVector}>
+        {antigravity.gradientStops.map((stop) => (
+          <stop offset={stop.offset} stop-color={stop.color} />
+        ))}
+      </linearGradient>
+    </defs>
+    <path d={antigravity.path} fill={`url(#${gradientId})`} />
+  </svg>
+)}
+{kind === "codex" && (
+  <svg class="runtime-logo codex-logo" viewBox={codex.viewBox} aria-hidden="true">
+    <path fill="currentColor" d={codex.path} />
+  </svg>
+)}
+{kind === "claude" && (
+  <svg class="runtime-logo claude-logo" viewBox={claude.viewBox} aria-hidden="true">
+    <path fill="currentColor" d={claude.path} />
+  </svg>
+)}
+{kind === "opencode" && (
+  <svg class="runtime-logo opencode-logo" viewBox={opencode.viewBox} aria-hidden="true">
+    <rect width={opencode.size} height={opencode.size} fill="currentColor" />
+    <path d={opencode.centerPath} class="opencode-center" />
+    <path d={opencode.outlinePath} fill-rule="evenodd" class="opencode-outline" />
+  </svg>
+)}

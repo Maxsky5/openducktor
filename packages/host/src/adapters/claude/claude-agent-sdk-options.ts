@@ -330,8 +330,9 @@ export const buildClaudeAgentSdkOptions = async ({
 const applyClaudeCodeExecutablePath = (options: Options, executablePath: string): void => {
   options.pathToClaudeCodeExecutable = executablePath;
   // The installed Claude Code can be older than the SDK's bundled one and then cannot read MCP
-  // servers from the initialize request. The server environments hold no host token.
+  // servers or inline settings from the initialize request. Neither holds a host token or secret.
   options.mcpServersDelivery = "argv";
+  options.settingsDelivery = "argv";
 };
 
 const buildClaudeMcpServers = async ({

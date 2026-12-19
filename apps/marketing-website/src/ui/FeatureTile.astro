@@ -17,7 +17,11 @@ const { id, label, title, size } = Astro.props;
   <div class="feature-copy">
     <p class="feature-label">{label}</p>
     <h3 id={id}>{title}</h3>
-    <p><slot /></p>
+    <p>
+      <slot />
+    </p>
   </div>
-  <div class="feature-visual"><slot name="view" /></div>
+  <div class="feature-visual">
+    <slot name="view" />
+  </div>
 </article>
