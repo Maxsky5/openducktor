@@ -1,11 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { customSnoozeStart } from "@openducktor/frontend-core/sessions/navigation/session-snooze";
-import {
-  customSnoozeFieldLabels,
-  customSnoozeFieldsDate,
-  withPickedDate,
-  withPickedTime,
-} from "./custom-snooze-form";
+import { customSnoozeFieldLabels, customSnoozeFieldsDate, withPicked } from "./custom-snooze-form";
 
 // A Monday at 2:00 PM in the time zone of the device.
 const NOW = new Date(2026, 9, 19, 14, 0).getTime();
@@ -19,9 +14,9 @@ describe("custom snooze form", () => {
 
   test("keeps the time when the date changes, and the date when the time changes", () => {
     const start = customSnoozeStart(NOW);
-    const date = withPickedDate(start, new Date(2026, 11, 3, 23, 59));
+    const date = withPicked(start, "date", new Date(2026, 11, 3, 23, 59));
     expect(date).toEqual({ date: "2026-12-03", time: "09:00" });
-    expect(withPickedTime(date, new Date(2027, 0, 1, 7, 5))).toEqual({
+    expect(withPicked(date, "time", new Date(2027, 0, 1, 7, 5))).toEqual({
       date: "2026-12-03",
       time: "07:05",
     });

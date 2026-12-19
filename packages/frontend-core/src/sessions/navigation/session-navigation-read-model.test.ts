@@ -1221,7 +1221,7 @@ test("a task side chat draws attention to the active parent after a handoff on i
 });
 
 describe("Snoozed group", () => {
-  test("orders snoozed rows by wake time, then open snoozes by latest snooze", () => {
+  test("orders snoozed rows by wake time, then indefinite snoozes by latest snooze", () => {
     const chats = ["later", "sooner", "open-old", "open-new", "awake"].map((id) => chat(id));
     const model = buildSessionNavigationModel([
       sources({

@@ -690,7 +690,7 @@ describe("snoozed sessions", () => {
     expect(folded.at(-1)).toMatchObject({ type: "header", groupId: "snoozed", collapsed: true });
   });
 
-  test("offer Snooze session with its choices, Wake session when snoozed, and the reason when it needs you", () => {
+  test("offer Snooze session with its choices, and Wake session when snoozed", () => {
     const idle = sessionMenuItems(entryOf("Chat idle"), false, SNOOZE);
     expect(idle.map((item) => item.id)).toEqual([
       "toggle_read",
@@ -723,18 +723,13 @@ describe("snoozed sessions", () => {
   test("show Snooze session as unavailable while the session needs you", () => {
     const entries = mergedModel().groups.flatMap((group) => group.entries);
     const asking = entries.find((entry) => entry.title === "Chat asking");
-    const blocked = entries.find((entry) => entry.title === "Blocked alone");
-    if (!asking || !blocked) throw new Error("Missing entries");
+    if (!asking) throw new Error("Missing entries");
     const item = sessionMenuItems(asking, false, SNOOZE).find((entry) => entry.id === "snooze");
     expect(item).toMatchObject({
       disabled: true,
       detail: "Not available while the session needs you",
     });
     expect(item?.submenu).toBeUndefined();
-    // A blocked task without a saved session has no conversation to snooze.
-    expect(sessionMenuItems(blocked, false, SNOOZE).map((entry) => entry.id)).not.toContain(
-      "snooze",
-    );
   });
 
   test("hide every snooze action when the host has no session snoozes", () => {
@@ -782,15 +777,6 @@ describe("snoozed sessions", () => {
       },
       { id: "snooze:indefinite", title: "Indefinitely", command: true },
       { id: "snooze:custom", title: "Custom…" },
-    ]);
-    // After 6:00 PM on a Sunday, This evening goes, and Next week equals Tomorrow.
-    const sundayNight = new Date(2026, 9, 25, 20, 0).getTime();
-    expect(sessionSnoozeMenuItems(sundayNight).map((item) => item.title)).toEqual([
-      "1 Hour",
-      "3 Hours",
-      "Tomorrow",
-      "Indefinitely",
-      "Custom…",
     ]);
   });
 

@@ -14,23 +14,16 @@ import { FormField, SelectTrigger } from "@/ui/form-rows";
 import { InPlaceSheet } from "@/ui/in-place-sheet";
 import { Text } from "@/ui/text";
 import { useAnnounce } from "@/ui/use-announce";
-import {
-  customSnoozeFieldLabels,
-  customSnoozeFieldsDate,
-  withPickedDate,
-  withPickedTime,
-} from "./custom-snooze-form";
+import { customSnoozeFieldLabels, customSnoozeFieldsDate, withPicked } from "./custom-snooze-form";
 
 /** The session that Custom… snoozes. */
 export type CustomSnoozeTarget = { chat: AgentChatRef; title: string };
 
 type PickerMode = "date" | "time";
 
-const PICKED = { date: withPickedDate, time: withPickedTime } as const;
-
 /**
- * The desktop Custom… snooze dialog: a date and a time that start at tomorrow, 9:00 AM, and
- * Snooze. iOS shows the compact system pickers in the form. Android shows fields that open the
+ * The phone form of the Custom… snooze dialog: a date and a time that start at tomorrow, 9:00 AM,
+ * and Snooze. iOS shows the compact system pickers in the form. Android shows fields that open the
  * system date and time dialogs. When the host refuses the snooze, the form stays open with the
  * picked values and shows the reason.
  */
@@ -70,7 +63,7 @@ function CustomSnoozeForm({
   const { fields, pending, error } = form;
   useAnnounce(error);
   const pick = (mode: PickerMode, picked: Date): void =>
-    form.update((current) => PICKED[mode](current, picked));
+    form.update((current) => withPicked(current, mode, picked));
   const submit = async (): Promise<void> => {
     if (await form.submit()) onClose();
   };
@@ -78,7 +71,7 @@ function CustomSnoozeForm({
   return (
     <InPlaceSheet
       visible={visible}
-      title={SESSION_SNOOZE_LABELS.customTitle}
+      title={SESSION_SNOOZE_LABELS.snooze}
       intro={
         <Text variant="subhead" tone="secondary" numberOfLines={2}>
           {target.title}

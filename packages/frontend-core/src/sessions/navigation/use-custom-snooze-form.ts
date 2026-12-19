@@ -1,13 +1,13 @@
 import type { AgentChatRef } from "@openducktor/contracts";
 import { useState } from "react";
 import { useMinuteClock } from "../../lib/relative-time";
-import { useMountedRef } from "../../lib/use-mounted-ref";
+import { errorMessage } from "../../lib/errors";
 import {
   type CustomSnoozeFields,
   customSnoozeFields,
   customSnoozeStart,
   customSnoozeStatus,
-  submitCustomSnooze,
+  customSnoozeWakeAt,
 } from "./session-snooze";
 import { useSessionSnooze } from "./use-session-snooze";
 
@@ -19,7 +19,6 @@ import { useSessionSnooze } from "./use-session-snooze";
  */
 export function useCustomSnoozeForm(chat: AgentChatRef) {
   const { set } = useSessionSnooze();
-  const mounted = useMountedRef();
   const [fields, setFields] = useState(() => customSnoozeStart(Date.now()));
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -39,20 +38,24 @@ export function useCustomSnoozeForm(chat: AgentChatRef) {
     /** Snoozes until the picked time. Resolves to true when the host took the snooze. */
     async submit(): Promise<boolean> {
       if (pending) return false;
-      const reason = await submitCustomSnooze({
-        fields,
-        now: Date.now(),
-        // Only a valid time reaches the host, so only a host call shows the pending state.
-        snooze: (wakeAt) => {
-          setError(null);
-          setPending(true);
-          return set(chat, wakeAt);
-        },
-      });
-      // React ignores a state change of a closed form.
-      setPending(false);
-      if (reason !== null && mounted.current) setError(reason);
-      return reason === null;
+      const result = customSnoozeWakeAt(fields, Date.now());
+      if ("error" in result) {
+        setError(result.error);
+        return false;
+      }
+      // Only a valid time reaches the host, so only a host call shows the pending state. React
+      // ignores a state change of a closed form.
+      setError(null);
+      setPending(true);
+      try {
+        await set(chat, result.wakeAt);
+        return true;
+      } catch (cause) {
+        setError(errorMessage(cause));
+        return false;
+      } finally {
+        setPending(false);
+      }
     },
   };
 }

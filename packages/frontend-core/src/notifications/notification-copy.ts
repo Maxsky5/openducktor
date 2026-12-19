@@ -29,11 +29,9 @@ export const buildNotificationCopy = (occurrence: NotificationOccurrence): Notif
   const snoozeEnded = occurrence.kind === "session.snooze_ended";
   const label = toPlainNotificationText(
     workflowCopy?.title ??
-      (occurrence.kind === "task.auto_close_blocked"
-        ? NOTIFICATION_KIND_LABELS["task.auto_close_blocked"]
-        : snoozeEnded
-          ? NOTIFICATION_KIND_LABELS["session.snooze_ended"]
-          : (occurrence.sessionLabel ?? occurrence.role ?? "Agent")),
+      (occurrence.kind === "task.auto_close_blocked" || occurrence.kind === "session.snooze_ended"
+        ? NOTIFICATION_KIND_LABELS[occurrence.kind]
+        : (occurrence.sessionLabel ?? occurrence.role ?? "Agent")),
   );
   // A snoozed chat has no task, so its title is the session label.
   const taskTitle = toPlainNotificationText(

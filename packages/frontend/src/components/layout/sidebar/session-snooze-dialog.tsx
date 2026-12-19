@@ -36,8 +36,7 @@ export function SessionSnoozeDialog({
   onCloseAutoFocus: (event: Event) => void;
 }): ReactElement {
   const form = useCustomSnoozeForm(chat);
-  const { error } = form;
-  const isPending = form.pending;
+  const { error, pending: isPending } = form;
   const fieldId = useId();
   const statusId = `${fieldId}-status`;
   const submit = async (event: FormEvent) => {
@@ -60,7 +59,7 @@ export function SessionSnoozeDialog({
       >
         <form className="flex min-h-0 flex-col" noValidate onSubmit={(event) => void submit(event)}>
           <DialogHeader className="border-b border-border px-5 py-4 pr-12">
-            <DialogTitle>{SESSION_SNOOZE_LABELS.customTitle}</DialogTitle>
+            <DialogTitle>{SESSION_SNOOZE_LABELS.snooze}</DialogTitle>
             <DialogDescription className="truncate" title={title}>
               {title}
             </DialogDescription>

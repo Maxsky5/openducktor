@@ -10,17 +10,12 @@ export const customSnoozeFieldsDate = ({ date, time }: CustomSnoozeFields): Date
   return new Date(year, month - 1, day, hour, minute);
 };
 
-/** The fields after the date picker gives a day. The time stays. */
-export const withPickedDate = (fields: CustomSnoozeFields, picked: Date): CustomSnoozeFields => ({
-  ...fields,
-  date: customSnoozeFields(picked.getTime()).date,
-});
-
-/** The fields after the time picker gives a time. The date stays. */
-export const withPickedTime = (fields: CustomSnoozeFields, picked: Date): CustomSnoozeFields => ({
-  ...fields,
-  time: customSnoozeFields(picked.getTime()).time,
-});
+/** The fields after the date or the time picker gives a value. The other field stays. */
+export const withPicked = (
+  fields: CustomSnoozeFields,
+  mode: keyof CustomSnoozeFields,
+  picked: Date,
+): CustomSnoozeFields => ({ ...fields, [mode]: customSnoozeFields(picked.getTime())[mode] });
 
 const dateLabel = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
 const timeLabel = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });

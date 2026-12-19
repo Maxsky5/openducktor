@@ -49,31 +49,27 @@ export const createSqliteSessionSnoozeStore = ({
 }): SessionSnoozeStorePort => ({
   set: ({ chat, snoozedAt, wakeAt }) =>
     contextProvider(chat, "sessionSnoozes.set", ({ session }) =>
-      session.transaction("sessionSnoozes.set", (tx) =>
-        Effect.gen(function* () {
-          const owner =
-            chat.kind === "workspace_session"
-              ? { workspaceSessionId: chat.sessionId, taskId: null }
-              : { workspaceSessionId: null, taskId: chat.taskId };
-          yield* tx.execute(
-            (db) =>
-              db
-                .insert(sessionSnoozes)
-                .values({
-                  workspaceId: chat.workspaceId,
-                  chatKey: handoffChatKey(chat),
-                  ...owner,
-                  snoozedAt,
-                  wakeAt,
-                })
-                .onConflictDoUpdate({
-                  target: [sessionSnoozes.workspaceId, sessionSnoozes.chatKey],
-                  set: { snoozedAt, wakeAt },
-                }),
-            "sessionSnoozes.write",
-          );
-        }),
-      ),
+      session
+        .execute(
+          (db) =>
+            db
+              .insert(sessionSnoozes)
+              .values({
+                workspaceId: chat.workspaceId,
+                chatKey: handoffChatKey(chat),
+                ...(chat.kind === "workspace_session"
+                  ? { workspaceSessionId: chat.sessionId, taskId: null }
+                  : { workspaceSessionId: null, taskId: chat.taskId }),
+                snoozedAt,
+                wakeAt,
+              })
+              .onConflictDoUpdate({
+                target: [sessionSnoozes.workspaceId, sessionSnoozes.chatKey],
+                set: { snoozedAt, wakeAt },
+              }),
+          "sessionSnoozes.write",
+        )
+        .pipe(Effect.asVoid),
     ),
   // A closed workspace still ends its snoozes at their wake time, so these calls admit any
   // workspace. A removed workspace has no rows.

@@ -1,15 +1,13 @@
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import {
   customSnoozeStart,
   customSnoozeStatus,
   customSnoozeWakeAt,
-  customSnoozeWakeText,
   formatSessionWakeTime,
   sessionEntrySnoozeAction,
   sessionSnoozeChoices,
   sessionSnoozeText,
   sessionSnoozeTimeLeft,
-  submitCustomSnooze,
 } from "./session-snooze";
 
 const HOUR = 60 * 60_000;
@@ -92,41 +90,6 @@ describe("custom snooze", () => {
         "Pick a time in the future.",
       );
     });
-
-    test("snoozes until the picked time", async () => {
-      const snooze = mock(async (_wakeAt: number) => {});
-      expect(
-        await submitCustomSnooze({
-          fields: { date: "2026-10-20", time: "09:30" },
-          now: NOW,
-          snooze,
-        }),
-      ).toBeNull();
-      expect(snooze).toHaveBeenCalledWith(new Date(2026, 9, 20, 9, 30).getTime());
-    });
-
-    test("asks for a time in the future without a host command", async () => {
-      const snooze = mock(async (_wakeAt: number) => {});
-      expect(
-        await submitCustomSnooze({
-          fields: { date: "2026-10-19", time: "14:00" },
-          now: NOW,
-          snooze,
-        }),
-      ).toBe("Pick a time in the future.");
-      expect(snooze).not.toHaveBeenCalled();
-    });
-
-    test("returns the reason of the host when it refuses the snooze", async () => {
-      const result = await submitCustomSnooze({
-        fields: { date: "2026-10-20", time: "09:00" },
-        now: NOW,
-        snooze: async () => {
-          throw new Error("The session no longer exists.");
-        },
-      });
-      expect(result).toBe("The session no longer exists.");
-    });
   });
 });
 
@@ -149,14 +112,7 @@ describe("snooze labels", () => {
     expect(sessionSnoozeTimeLeft(snooze, at(17, 9, 0))).toBe("1h");
   });
 
-  test("states the wake time of the custom fields", () => {
-    const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
-    expect(customSnoozeWakeText(at(18, 9), at(17, 10))).toBe(
-      `Wakes Fri ${time.format(at(18, 9))}, or earlier when it needs you.`,
-    );
-  });
-
-  test("shows no time left for a snooze until the session needs you", () => {
+  test("shows no time left for an indefinite snooze", () => {
     expect(sessionSnoozeTimeLeft({ snoozedAt: 0, wakeAt: null }, at(17, 9))).toBeNull();
     expect(sessionSnoozeText({ snoozedAt: 0, wakeAt: null }, at(17, 9))).toBe(
       "Snoozed indefinitely",

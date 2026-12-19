@@ -112,9 +112,6 @@ export function SessionNavigationList({
   );
 }
 
-const SESSION_ROW_TIME_CLASS_NAME =
-  "text-[10px] font-medium leading-4 tabular-nums text-sidebar-muted-foreground";
-
 function SessionRowMetadata({
   entry,
   sampleNow,
@@ -126,22 +123,18 @@ function SessionRowMetadata({
   const liveTime = useMinuteClockLabel((now) => sessionEntryShortTime(entry, now));
   const shortTime = sampleNow === undefined ? liveTime : sessionEntryShortTime(entry, sampleNow);
   if (entry.attention.length > 0) return <AttentionBadges entry={entry} />;
-  const issueIcon = <SessionEntryIssueIcon entry={entry} />;
-  if (entry.snooze) {
-    return (
-      <span className="flex shrink-0 items-center gap-1">
-        {issueIcon}
-        <AlarmClock className="size-3 shrink-0 text-sidebar-muted-foreground" aria-hidden="true" />
-        {shortTime ? <span className={SESSION_ROW_TIME_CLASS_NAME}>{shortTime}</span> : null}
-      </span>
-    );
-  }
   return (
     <span className="flex shrink-0 items-center gap-1">
-      {issueIcon}
+      <SessionEntryIssueIcon entry={entry} />
+      {entry.snooze ? (
+        <AlarmClock className="size-3 shrink-0 text-sidebar-muted-foreground" aria-hidden="true" />
+      ) : null}
       {shortTime ? (
         <span
-          className={cn(SESSION_ROW_TIME_CLASS_NAME, isSessionEntryStartTime(entry) && "italic")}
+          className={cn(
+            "text-[10px] font-medium leading-4 tabular-nums text-sidebar-muted-foreground",
+            isSessionEntryStartTime(entry) && "italic",
+          )}
         >
           {shortTime}
         </span>

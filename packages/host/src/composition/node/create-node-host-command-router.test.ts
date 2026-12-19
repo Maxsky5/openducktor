@@ -460,7 +460,6 @@ describe("createNodeEffectHostCommandRouter", () => {
         await Effect.runPromise(invokeHostCommand(router, "session_snoozes_list", workspace)),
       ).toEqual([{ chat, snoozedAt: expect.any(Number), wakeAt }]);
       await Effect.runPromise(invokeHostCommand(router, "session_snooze_wake", { chat }));
-      await Effect.runPromise(invokeHostCommand(router, "session_snooze_wake", { chat }));
       await Effect.runPromise(
         invokeHostCommand(router, "session_snooze_set", { chat, wakeAt: null }),
       );

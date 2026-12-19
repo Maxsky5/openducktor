@@ -42,33 +42,40 @@ export function SessionRowSnoozeButton({
   const action = sessionEntrySnoozeAction(entry, snooze.supported);
   if (!action || (action.kind === "snooze" && action.unavailableReason)) return null;
   const { chat } = action;
-  const label = action.kind === "wake" ? SESSION_SNOOZE_LABELS.wake : SESSION_SNOOZE_LABELS.snooze;
-  if (action.kind === "wake") {
-    return (
-      <TooltipProvider>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <button
-              type="button"
-              tabIndex={-1}
-              aria-label={label}
-              data-row-snooze=""
-              onPointerEnter={() => closePreview(entry.key)}
-              className={ROW_BUTTON_CLASS_NAME}
-              onClick={() => {
-                // The button leaves with the row, so the focus goes to the row, also after it moved.
-                focusRow(entry.key);
-                void snooze.wake(chat);
-              }}
-            >
-              <AlarmClockOff className="size-3.5" aria-hidden="true" />
-            </button>
-          </TooltipTrigger>
-          <TooltipContent side="right">{label}</TooltipContent>
-        </Tooltip>
-      </TooltipProvider>
-    );
-  }
+  const wake = action.kind === "wake";
+  const label = wake ? SESSION_SNOOZE_LABELS.wake : SESSION_SNOOZE_LABELS.snooze;
+  const button = (
+    <button
+      type="button"
+      tabIndex={-1}
+      aria-label={label}
+      data-row-snooze=""
+      onPointerEnter={() => closePreview(entry.key)}
+      className={ROW_BUTTON_CLASS_NAME}
+      onClick={
+        wake
+          ? () => {
+              // The button leaves with the row, so the focus goes to the row, also after it moved.
+              focusRow(entry.key);
+              void snooze.wake(chat);
+            }
+          : undefined
+      }
+    >
+      {wake ? (
+        <AlarmClockOff className="size-3.5" aria-hidden="true" />
+      ) : (
+        <AlarmClock className="size-3.5" aria-hidden="true" />
+      )}
+    </button>
+  );
+  const withTooltip = (trigger: ReactElement) => (
+    <Tooltip>
+      <TooltipTrigger asChild>{trigger}</TooltipTrigger>
+      <TooltipContent side="right">{label}</TooltipContent>
+    </Tooltip>
+  );
+  if (wake) return <TooltipProvider>{withTooltip(button)}</TooltipProvider>;
   return (
     <TooltipProvider>
       <DropdownMenu
@@ -76,23 +83,7 @@ export function SessionRowSnoozeButton({
           if (open) setNow(Date.now());
         }}
       >
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <DropdownMenuTrigger asChild>
-              <button
-                type="button"
-                tabIndex={-1}
-                aria-label={label}
-                data-row-snooze=""
-                onPointerEnter={() => closePreview(entry.key)}
-                className={ROW_BUTTON_CLASS_NAME}
-              >
-                <AlarmClock className="size-3.5" aria-hidden="true" />
-              </button>
-            </DropdownMenuTrigger>
-          </TooltipTrigger>
-          <TooltipContent side="right">{label}</TooltipContent>
-        </Tooltip>
+        {withTooltip(<DropdownMenuTrigger asChild>{button}</DropdownMenuTrigger>)}
         <DropdownMenuContent
           align="start"
           side="right"

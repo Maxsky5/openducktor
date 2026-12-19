@@ -42,6 +42,7 @@ import { useRuntimeModelCatalogQuery } from "@openducktor/frontend-core/queries/
 import { workspaceSessionRoleKindLabel } from "@openducktor/frontend-core/workspace-sessions/workspace-session-role-label";
 import type {
   SessionNavigationEntry,
+  SessionNavigationSnooze,
   SessionNavigationWorkspace,
 } from "@openducktor/frontend-core/sessions/navigation/session-navigation-read-model";
 import { useWorkspaceActivityProjection } from "@openducktor/frontend-core/workspace-activity/workspace-activity-context";
@@ -143,11 +144,7 @@ function SessionPreviewBackgroundStatus(): ReactElement {
   );
 }
 
-function SessionPreviewSnooze({
-  snooze,
-}: {
-  snooze: NonNullable<SessionNavigationEntry["snooze"]>;
-}): ReactElement {
+function SessionPreviewSnooze({ snooze }: { snooze: SessionNavigationSnooze }): ReactElement {
   const text = useMinuteClockLabel((now) => sessionSnoozeText(snooze, now));
   return (
     <p className="flex items-center gap-1.5 text-xs text-muted-foreground">

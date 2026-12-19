@@ -139,17 +139,15 @@ export const createSessionSnoozeService = (deps: Dependencies) => {
   };
   const watchFailure = "Snoozed sessions do not wake early in this workspace. Reopen it.";
 
-  const publishEnded = (chat: AgentChatRef, timedWake: boolean) => {
-    const envelope: SnoozeChanged = {
+  const publishChange = (chat: AgentChatRef, snooze: SessionSnooze | null, timedWake = false) =>
+    deps.publish({
       type: "session_snooze_changed",
       runnerId,
       workspaceId: chat.workspaceId,
       chat,
-      snooze: null,
-    };
-    if (timedWake) envelope.timedWake = true;
-    deps.publish(envelope);
-  };
+      snooze,
+      ...(timedWake && { timedWake: true }),
+    });
 
   /** Ends a snooze in the lane of its workspace. Returns the deleted snooze, or null. */
   const endLocked = (chat: AgentChatRef, timedWake: boolean) =>
@@ -162,7 +160,7 @@ export const createSessionSnoozeService = (deps: Dependencies) => {
       syncWatches();
       // A task or chat delete can delete the row first. The clients still drop the snooze.
       const ended = removed ?? known;
-      if (ended) publishEnded(ended.chat, timedWake);
+      if (ended) publishChange(ended.chat, null, timedWake);
       return removed;
     });
   const end = (chat: AgentChatRef) =>
@@ -194,12 +192,10 @@ export const createSessionSnoozeService = (deps: Dependencies) => {
     Effect.gen(function* () {
       const watch = watches.get(workspaceId);
       if (!watch) return;
+      // The lane of the workspace runs every change of its snoozes, so the list stays the same.
+      const chats = snoozesOf(workspaceId).map(({ chat }) => chat);
       if (read !== "families") {
-        const data = yield* readSnoozedConversations(
-          deps,
-          workspaceId,
-          snoozesOf(workspaceId).map(({ chat }) => chat),
-        );
+        const data = yield* readSnoozedConversations(deps, workspaceId, chats);
         if (watches.get(workspaceId) !== watch) return;
         watch.setData(data);
       }
@@ -207,7 +203,7 @@ export const createSessionSnoozeService = (deps: Dependencies) => {
         yield* watch.readSessions(deps.live.attach({ runnerId, workspaceId }));
         if (watches.get(workspaceId) !== watch) return;
       }
-      const result = watch.rebuild(snoozesOf(workspaceId).map(({ chat }) => chat));
+      const result = watch.rebuild(chats);
       if (!result) return;
       for (const chat of result.left) yield* endLocked(chat, false);
       for (const key of result.wake) wakeEarly(key);
@@ -243,7 +239,8 @@ export const createSessionSnoozeService = (deps: Dependencies) => {
       Effect.map((data) => snoozeFamilyOf(data, chat)?.active ?? null),
     );
 
-  const timedWake = (snooze: SessionSnooze, wakeAt: number) => {
+  const timedWake = (snooze: SessionSnooze & { wakeAt: number }) => {
+    const { wakeAt } = snooze;
     const { workspaceId } = snooze.chat;
     const key = handoffChatKey(snooze.chat);
     return Effect.gen(function* () {
@@ -303,7 +300,7 @@ export const createSessionSnoozeService = (deps: Dependencies) => {
       (snooze): snooze is SessionSnooze & { wakeAt: number } =>
         snooze.wakeAt !== null && snooze.wakeAt <= now,
     );
-    for (const snooze of due) yield* timedWake(snooze, snooze.wakeAt);
+    for (const snooze of due) yield* timedWake(snooze);
     return now;
   });
 
@@ -376,7 +373,7 @@ export const createSessionSnoozeService = (deps: Dependencies) => {
               });
             yield* store.set(snooze);
             snoozes.set(handoffChatKey(chat), snooze);
-            deps.publish({ type: "session_snooze_changed", runnerId, workspaceId, chat, snooze });
+            publishChange(chat, snooze);
           }),
         );
         changeTimer();
@@ -391,8 +388,9 @@ export const createSessionSnoozeService = (deps: Dependencies) => {
     /** Reads a live change of a watched workspace. It reads no saved data. */
     acceptLive(envelope: AgentSessionLiveEnvelope) {
       const workspaceId = liveEnvelopeWorkspaceId(envelope);
-      const watch = workspaceId === null ? undefined : watches.get(workspaceId);
-      if (!watch || workspaceId === null) return;
+      if (workspaceId === null) return;
+      const watch = watches.get(workspaceId);
+      if (!watch) return;
       const { wake, recheck } = watch.applyLive(envelope);
       for (const key of wake) wakeEarly(key);
       if (recheck) queueCheck(workspaceId, "families");
@@ -415,8 +413,8 @@ export const createSessionSnoozeService = (deps: Dependencies) => {
       if (event.kind !== "tasks_updated" || event.eventId === lastTaskEventId) return;
       lastTaskEventId = event.eventId;
       const named = new Set([...event.taskIds, ...event.removedTaskIds]);
-      const affected = snoozesOf(event.workspaceId).filter(
-        ({ chat }) => chat.kind === "task_session" && named.has(chat.taskId),
+      const affected = snoozesOf(event.workspaceId).flatMap(({ chat }) =>
+        chat.kind === "task_session" && named.has(chat.taskId) ? [chat] : [],
       );
       if (affected.length === 0) return;
       if (watches.has(event.workspaceId)) {
@@ -424,8 +422,8 @@ export const createSessionSnoozeService = (deps: Dependencies) => {
         return;
       }
       // A closed workspace has no families, but a removed task still ends its snoozes.
-      for (const { chat } of affected)
-        if (chat.kind === "task_session" && event.removedTaskIds.includes(chat.taskId))
+      for (const chat of affected)
+        if (event.removedTaskIds.includes(chat.taskId))
           background(chat.workspaceId, watchFailure, end(chat));
     },
     /** Reads a saved chat change. An archive ends the snooze of the chat. */

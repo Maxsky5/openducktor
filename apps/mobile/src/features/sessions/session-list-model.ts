@@ -286,7 +286,7 @@ export const sessionEntryDotColor = (
   unread: boolean,
 ): DesktopColorName => DOT_COLORS[sessionEntryDotTone(entry, unread)];
 
-/** A snooze choice: until a wake time, until the session needs you, or a custom time. */
+/** A snooze choice: until a wake time, indefinitely, or a custom time. */
 export type SessionSnoozeMenuAction = `snooze:${number}` | "snooze:indefinite" | "snooze:custom";
 
 export type SessionMenuAction =
@@ -441,7 +441,7 @@ export const parseSessionMenuAction = (id: string): SessionMenuAction | null => 
 };
 
 /**
- * The wake time of a snooze action: a time, or null to wake when the session needs you.
+ * The wake time of a snooze action: a time, or null for an indefinite snooze.
  * Custom has no wake time until the user picks one.
  */
 export const snoozeActionWakeAt = (

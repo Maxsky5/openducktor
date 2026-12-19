@@ -53,6 +53,7 @@ import { WorkflowIntentRejectedError } from "../../ports/workflow-intent-rejecte
 import { SessionOperationError } from "../../ports/session-operation-error";
 import type { createRuntimeHandoffCommands } from "../../application/agent-sessions/runtime-handoff-command";
 import type { SessionSnoozeService } from "../../application/agent-sessions/session-snooze-service";
+import { sessionLiveRef } from "../../application/agent-sessions/agent-session-continuation-errors";
 
 const parseCommandInput = <Output>(
   schema: z.ZodType<Output>,
@@ -315,15 +316,8 @@ export const createWorkflowLaunchCommandHandlers = (
           Effect.sync(() => {
             // A new session has no snooze. A reused one got the message of the user.
             if (result.startMode !== "reuse" || !result.acceptedMessage || !result.session) return;
-            const { runnerId, runtimeKind, workingDirectory, externalSessionId } = result.session;
             snoozes.acceptUserMessage({
-              session: {
-                runnerId,
-                workspaceId: result.workspaceId,
-                runtimeKind,
-                workingDirectory,
-                externalSessionId,
-              },
+              session: sessionLiveRef({ ...result.session, workspaceId: result.workspaceId }),
             });
           }),
         ),

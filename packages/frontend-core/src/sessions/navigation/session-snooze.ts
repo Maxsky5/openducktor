@@ -1,6 +1,8 @@
 import { SESSION_SNOOZE_FUTURE_TIME_MESSAGE, type AgentChatRef } from "@openducktor/contracts";
-import { errorMessage } from "../../lib/errors";
-import type { SessionNavigationEntry } from "./session-navigation-read-model";
+import type {
+  SessionNavigationEntry,
+  SessionNavigationSnooze,
+} from "./session-navigation-read-model";
 
 /**
  * Snooze choices, wake time text, and the snooze action of a row. Both clients show the same
@@ -22,7 +24,6 @@ export const SESSION_SNOOZE_LABELS = {
   snooze: "Snooze session",
   wake: "Wake session",
   custom: "Custom…",
-  customTitle: "Snooze session",
   customSubmit: "Snooze",
   notWhileNeeded: "Not available while the session needs you",
 } as const;
@@ -82,10 +83,7 @@ export const formatSessionWakeTime = (wakeAt: number, now: number): string => {
 };
 
 /** The text of a snoozed row for its preview and accessible name. */
-export const sessionSnoozeText = (
-  snooze: NonNullable<SessionNavigationEntry["snooze"]>,
-  now: number,
-): string =>
+export const sessionSnoozeText = (snooze: SessionNavigationSnooze, now: number): string =>
   snooze.wakeAt === null
     ? "Snoozed indefinitely"
     : `Snoozed until ${formatSessionWakeTime(snooze.wakeAt, now)}`;
@@ -97,7 +95,7 @@ export const sessionSnoozeText = (
  * snooze reads `1h`, not `2h`.
  */
 export const sessionSnoozeTimeLeft = (
-  snooze: NonNullable<SessionNavigationEntry["snooze"]>,
+  snooze: SessionNavigationSnooze,
   now: number,
 ): string | null => {
   if (snooze.wakeAt === null) return null;
@@ -109,10 +107,6 @@ export const sessionSnoozeTimeLeft = (
   if (hours < 24) return `${hours}h`;
   return `${Math.ceil(left / DAY_MS)}d`;
 };
-
-/** The line under the custom fields: when the session wakes with the picked time. */
-export const customSnoozeWakeText = (wakeAt: number, now: number): string =>
-  `Wakes ${formatSessionWakeTime(wakeAt, now)}, or earlier when it needs you.`;
 
 /**
  * The custom fields as native date and time fields give them: `date` is `YYYY-MM-DD` and `time`
@@ -152,37 +146,15 @@ export const customSnoozeWakeAt = (
 /** The line under the custom fields: when the session wakes, or why the time cannot be used. */
 export const customSnoozeStatus = (fields: CustomSnoozeFields, now: number): string => {
   const result = customSnoozeWakeAt(fields, now);
-  return "wakeAt" in result ? customSnoozeWakeText(result.wakeAt, now) : result.error;
-};
-
-/**
- * Checks the custom fields, then snoozes until their time. Returns the reason to show under the
- * fields, or null when the host took the snooze. The fields keep their values after a failure, so
- * the user can fix them or try again.
- */
-export const submitCustomSnooze = async ({
-  fields,
-  now,
-  snooze,
-}: {
-  fields: CustomSnoozeFields;
-  now: number;
-  snooze: (wakeAt: number) => Promise<void>;
-}): Promise<string | null> => {
-  const result = customSnoozeWakeAt(fields, now);
-  if ("error" in result) return result.error;
-  try {
-    await snooze(result.wakeAt);
-    return null;
-  } catch (cause) {
-    return errorMessage(cause);
-  }
+  return "wakeAt" in result
+    ? `Wakes ${formatSessionWakeTime(result.wakeAt, now)}, or earlier when it needs you.`
+    : result.error;
 };
 
 /** The snooze action of a row, with the conversation that it snoozes or wakes. */
 export type SessionSnoozeAction =
   | { kind: "snooze"; chat: AgentChatRef; unavailableReason: string | null }
-  | { kind: "wake"; chat: AgentChatRef; snooze: NonNullable<SessionNavigationEntry["snooze"]> };
+  | { kind: "wake"; chat: AgentChatRef; snooze: SessionNavigationSnooze };
 
 /**
  * The snooze action of a row, or null when the row cannot snooze: a host without snoozes

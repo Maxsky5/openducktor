@@ -265,7 +265,6 @@ const createHarness = () => {
     events,
     notifications,
     health,
-    open,
     failures,
     addTask,
     snoozeKeys,
@@ -314,7 +313,7 @@ describe("session snoozes", () => {
       }),
     ));
 
-  test("refuses a wake time that is not in the future and a conversation outside the list", () =>
+  test("refuses a wake time that is not in the future", () =>
     runTest((h) =>
       Effect.gen(function* () {
         const chat = h.addTask(record("build-1"));
@@ -323,18 +322,20 @@ describe("session snoozes", () => {
         const past = yield* Effect.flip(h.service.set({ chat, wakeAt: now }));
         expect(past).toBeInstanceOf(HostValidationError);
         expect(past.message).toBe(SESSION_SNOOZE_FUTURE_TIME_MESSAGE);
-        h.tasks.set("task-1", { ...h.tasks.get("task-1")!, status: "closed" });
-        expect(yield* Effect.flip(h.service.set({ chat, wakeAt: null }))).toBeInstanceOf(
-          HostValidationError,
-        );
-        expect(
-          yield* Effect.flip(h.service.set({ chat: workspaceChat("chat-1"), wakeAt: null })),
-        ).toBeInstanceOf(HostValidationError);
         expect(h.events).toEqual([]);
       }),
     ));
 
   test.each([
+    ["an unknown chat", (): AgentChatRef => workspaceChat("chat-1")],
+    [
+      "a closed task",
+      (h: Harness): AgentChatRef => {
+        const chat = h.addTask(record("build-1"));
+        h.tasks.set("task-1", { ...h.tasks.get("task-1")!, status: "closed" });
+        return chat;
+      },
+    ],
     [
       "an archived chat",
       (h: Harness): AgentChatRef => {
