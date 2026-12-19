@@ -22,8 +22,8 @@ export function KanbanBoardEmptyState(): ReactElement {
   const isTaskCreationDisabled = isKanbanTaskCreationDisabled(activeWorkspace, taskStoreCheck);
 
   return (
-    <div className="flex min-h-full w-full items-center justify-center pr-4">
-      <div className="flex max-w-sm flex-col items-center gap-3 px-6 py-14 text-center">
+    <div className="flex w-full justify-center pr-4 pt-[clamp(3.5rem,18vh,10rem)]">
+      <div className="flex max-w-sm flex-col items-center gap-3 px-6 pb-14 text-center">
         <span className="flex size-10 items-center justify-center rounded-full bg-muted text-muted-foreground">
           <Columns3 className="size-5" aria-hidden="true" />
         </span>
