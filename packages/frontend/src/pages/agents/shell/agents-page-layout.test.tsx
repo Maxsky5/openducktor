@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { CommandPaletteTestContext } from "@/test-utils/command-palette-test-context";
 import { act, fireEvent, render as testingLibraryRender } from "@testing-library/react";
 import { type ChangeEvent, createElement, type ReactElement, useState } from "react";
-import { installPanelLayout } from "@/test-utils/panel-layout";
+import { installPanelLayout, panelFlexPercent } from "@/test-utils/panel-layout";
 import { QueryProvider } from "@/test-utils/query-provider";
 import {
   createSessionPanelFixture,
@@ -170,14 +170,14 @@ describe("AgentsPageWorkspace bottom panel visibility", () => {
       const hiddenTerminalPanel = view.container.querySelector<HTMLElement>(
         '[id^="agent-studio-terminal-panel-"]',
       );
-      expect(workspacePanel?.style.flexGrow).toBe("100");
-      expect(hiddenTerminalPanel?.style.flexGrow).toBe("0");
+      expect(panelFlexPercent(workspacePanel)).toBe(100);
+      expect(panelFlexPercent(hiddenTerminalPanel)).toBe(0);
       expect(view.queryByRole("separator", { name: "Resize bottom panel" })).toBeNull();
 
       view.rerender(renderWorkspace(true));
       const separator = view.getByRole("separator", { name: "Resize bottom panel" });
-      expect(workspacePanel?.style.flexGrow).toBe("72");
-      expect(hiddenTerminalPanel?.style.flexGrow).toBe("28");
+      expect(panelFlexPercent(workspacePanel)).toBe(72);
+      expect(panelFlexPercent(hiddenTerminalPanel)).toBe(28);
       expect(separator.getAttribute("aria-orientation")).toBe("horizontal");
       expect(separator.tabIndex).toBe(0);
       expect(separator.querySelector("svg")).not.toBeNull();
@@ -186,8 +186,8 @@ describe("AgentsPageWorkspace bottom panel visibility", () => {
       expect(document.activeElement).toBe(separator);
 
       view.rerender(renderWorkspace(false));
-      expect(workspacePanel?.style.flexGrow).toBe("100");
-      expect(hiddenTerminalPanel?.style.flexGrow).toBe("0");
+      expect(panelFlexPercent(workspacePanel)).toBe(100);
+      expect(panelFlexPercent(hiddenTerminalPanel)).toBe(0);
       expect(view.getByLabelText("Open a tab")).toBe(panel);
       view.rerender(renderWorkspace(true));
       expect(view.getByLabelText("Open a tab")).toBe(panel);

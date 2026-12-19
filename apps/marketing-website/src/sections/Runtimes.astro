@@ -43,14 +43,12 @@ const runtimes = [
         </p>
       </SectionHead>
       <IconList>
-        {
-          runtimes.map((runtime) => (
-            <IconItem title={runtime.name}>
-              <RuntimeIcon slot="icon" kind={runtime.kind} />
-              {runtime.text}
-            </IconItem>
-          ))
-        }
+        {runtimes.map((runtime) => (
+          <IconItem title={runtime.name}>
+            <RuntimeIcon slot="icon" kind={runtime.kind} />
+            {runtime.text}
+          </IconItem>
+        ))}
       </IconList>
     </Fragment>
     <ProductFigure caption={["Settings", "Repositories", "Agents"]}>

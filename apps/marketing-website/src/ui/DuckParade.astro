@@ -19,17 +19,15 @@ const WAVE = `M-24 73 ${Array.from({ length: 22 }, () => "q6 -3.5 12 0t12 0").jo
 <div class="duck-parade" data-parade aria-hidden="true">
   <svg viewBox="0 0 420 92">
     <g class="parade-train" data-parade-train>
-      {
-        ducklings.map(({ x, y }) => (
-          <g transform={`translate(${x} ${y}) scale(0.5)`}>
-            <g class="parade-duck parade-kid" data-parade-duck>
-              <path d={BODY} />
-              <path d={DUCKLING_HEAD} fill-rule="evenodd" />
-              <path d={BILL} />
-            </g>
+      {ducklings.map(({ x, y }) => (
+        <g transform={`translate(${x} ${y}) scale(0.5)`}>
+          <g class="parade-duck parade-kid" data-parade-duck>
+            <path d={BODY} />
+            <path d={DUCKLING_HEAD} fill-rule="evenodd" />
+            <path d={BILL} />
           </g>
-        ))
-      }
+        </g>
+      ))}
       <g transform="translate(334 22)">
         <g class="parade-duck parade-lead" data-parade-duck>
           <path d={BODY}></path>

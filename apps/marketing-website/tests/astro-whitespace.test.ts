@@ -7,7 +7,8 @@ const INLINE = "(?:a|abbr|b|cite|code|em|i|kbd|mark|q|s|samp|small|span|strong|s
 const openInline = new RegExp(`^<${INLINE}[\\s>]`);
 const closeInline = new RegExp(`</${INLINE}>$`);
 const textEnd = /[\w.,;:!?)\]'"%*+/-]$/;
-const textStart = /^[\w(["'.,;:!?%*+/-]/;
+// Punctuation such as `.` or `,` immediately after a closing tag intentionally has no space.
+const textStart = /^[\w(["'%*+/-]/;
 
 function astroFiles(directory: string): string[] {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {

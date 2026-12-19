@@ -24,12 +24,10 @@ const size = labelled ? 14 : 17;
 >
   <Copy class="copy-icon" size={size} />
   <Check class="check-icon" size={size} />
-  {
-    labelled && (
-      <>
-        <span class="copy-idle">Copy</span>
-        <span class="copy-done">Copied</span>
-      </>
-    )
-  }
+  {labelled && (
+    <>
+      <span class="copy-idle">Copy</span>
+      <span class="copy-done">Copied</span>
+    </>
+  )}
 </button>

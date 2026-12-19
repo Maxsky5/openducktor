@@ -1,4 +1,10 @@
-import { BaseEdge, type Edge, EdgeLabelRenderer, type EdgeProps, useStore } from "@xyflow/react";
+import {
+  BaseEdge,
+  type Edge,
+  EdgeLabelRenderer,
+  type EdgeProps,
+  useViewportStore,
+} from "@xyflow/react";
 import { CircleDashed, RotateCcw } from "lucide-react";
 import { type ReactElement, useMemo } from "react";
 import { cn } from "@/lib/utils";
@@ -131,7 +137,7 @@ export function EventEdge({
 }: EdgeProps<EventEdgeType>): ReactElement | null {
   const readOnly = useEditorState((state) => state.readOnly);
   const { drag, handlers } = useEndDrag({ eventId: data?.eventIds[0] ?? "", source, target });
-  const zoomShowsLabels = useStore(selectZoomShowsLabels);
+  const zoomShowsLabels = useViewportStore(selectZoomShowsLabels);
   if (!data) return null;
   const movableEnds = movableEndsOf(data, readOnly);
   return (

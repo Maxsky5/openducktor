@@ -19,23 +19,29 @@ const sections = Astro.url.pathname === "/" ? "" : "/";
       <a
         class="release"
         href={release.notes}
-        aria-label={`Release notes of version ${release.version}`}>v{release.version}</a
+        aria-label={`Release notes of version ${release.version}`}
       >
+        v{release.version}
+      </a>
     </div>
     <nav class="site-nav" aria-label="Main navigation">
-      <a href={`${sections}#workflow`}>Workflows</a><a href={`${sections}#palette`}>Palette</a><a
-        href={`${sections}#features`}>Features</a
-      ><a href={`${sections}#oversight`}>Usage</a><a href={`${sections}#local`}>Local</a><a
-        href={`${sections}#install`}>Install</a
-      ><a href={`${sections}#faq`}>FAQ</a>
+      <a href={`${sections}#workflow`}>Workflows</a>
+      <a href={`${sections}#palette`}>Palette</a>
+      <a href={`${sections}#features`}>Features</a>
+      <a href={`${sections}#oversight`}>Usage</a>
+      <a href={`${sections}#local`}>Local</a>
+      <a href={`${sections}#install`}>Install</a>
+      <a href={`${sections}#faq`}>FAQ</a>
     </nav>
     <div class="header-actions">
-      <a class="github-link docs-link" aria-label="Docs" href={links.docs}
-        ><BookOpen size={17} /><span>Docs</span></a
-      >
-      <a class="github-link" aria-label="GitHub repository" href={links.github}
-        ><GithubMark size={17} /><span>GitHub</span></a
-      >
+      <a class="github-link docs-link" aria-label="Docs" href={links.docs}>
+        <BookOpen size={17} />
+        <span>Docs</span>
+      </a>
+      <a class="github-link" aria-label="GitHub repository" href={links.github}>
+        <GithubMark size={17} />
+        <span>GitHub</span>
+      </a>
       <button
         class="icon-button motion-toggle"
         type="button"
@@ -43,19 +49,25 @@ const sections = Astro.url.pathname === "/" ? "" : "/";
         aria-label="Pause animations"
         aria-pressed="false"
         data-motion-toggle
-        ><Pause class="pause-icon" size={17} /><Play class="play-icon" size={17} /></button
       >
+        <Pause class="pause-icon" size={17} />
+        <Play class="play-icon" size={17} />
+      </button>
       <button
         class="icon-button theme-toggle"
         type="button"
         hidden
         aria-label="Use dark theme"
         aria-pressed="false"
-        data-theme-toggle><Moon class="moon" size={17} /><Sun class="sun" size={17} /></button
+        data-theme-toggle
       >
-      <ButtonLink href={links.latest} size="small" class="header-download"
-        ><Download size={16} />Download</ButtonLink
-      >
+        <Moon class="moon" size={17} />
+        <Sun class="sun" size={17} />
+      </button>
+      <ButtonLink href={links.latest} size="small" class="header-download">
+        <Download size={16} />
+        Download
+      </ButtonLink>
     </div>
   </div>
 </header>

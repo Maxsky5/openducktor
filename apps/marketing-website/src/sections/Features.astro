@@ -9,9 +9,9 @@ import SectionHead from "../ui/SectionHead.astro";
 <section id="features" class="section features" aria-labelledby="features-title">
   <div class="wrap-wide">
     <SectionHead eyebrow="Features" id="features-title">
-      <Fragment slot="title"
-        >Plan in a session, set a goal, control every prompt, and run your commands.</Fragment
-      >
+      <Fragment slot="title">
+        Plan in a session, set a goal, control every prompt, and run your commands.
+      </Fragment>
       <p>
         Sessions and the MCP server use the same local task store as the board. A task that an agent
         creates in a session or through MCP shows on the board at once.
@@ -35,9 +35,12 @@ import SectionHead from "../ui/SectionHead.astro";
         title="Use your tasks from any MCP client."
         size="half"
       >
-        Add <a class="text-link" href={links.mcp}><code>@openducktor/mcp</code></a> to another agent.
-        It can search, read, create, and update your tasks. It sends each call to the running app, so
-        the board shows a new task at once.
+        Add{" "}
+        <a class="text-link" href={links.mcp}>
+          <code>@openducktor/mcp</code>
+        </a>{" "}
+        to another agent. It can search, read, create, and update your tasks. It sends each call to
+        the running app, so the board shows a new task at once.
         <Scene name="mcp" slot="view" />
       </FeatureTile>
       <FeatureTile
@@ -58,10 +61,10 @@ import SectionHead from "../ui/SectionHead.astro";
         title="Give an agent a goal, and it works until the goal is met."
         size="full"
       >
-        Start the Builder in Goal mode, or type <code>/goal</code> in a session. The agent gets the goal
-        in place of a first message, and the runtime works turn after turn until it meets the goal. The
-        row above the composer shows the state of the goal. Goal mode works with recent versions of OpenCode,
-        Codex, Claude Code, and Antigravity.
+        Start the Builder in Goal mode, or type <code>/goal</code> in a session. The agent gets the
+        goal in place of a first message, and the runtime works turn after turn until it meets the
+        goal. The row above the composer shows the state of the goal. Goal mode works with recent
+        versions of OpenCode, Codex, Claude Code, and Antigravity.
         <Scene name="goal-mode" slot="view" />
       </FeatureTile>
       <FeatureTile

@@ -38,7 +38,9 @@ const titleId = `install-${id}`;
     label={label}
     prompt={prompt}
     command={command}
-    stage={stage}><slot /></Terminal
+    stage={stage}
   >
+    <slot />
+  </Terminal>
   <p class="install-note">{note}</p>
 </article>

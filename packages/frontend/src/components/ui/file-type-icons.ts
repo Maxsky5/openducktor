@@ -25,7 +25,13 @@ const TREE_ICON_COLORS = {
 
 type TreeIconColor = keyof typeof TREE_ICON_COLORS;
 
-const FILE_TYPE_COLORS: ReadonlyMap<string, TreeIconColor> = new Map<string, TreeIconColor>([
+const isTreeIconColor = (value: string): value is TreeIconColor => value in TREE_ICON_COLORS;
+
+const FILE_TYPE_COLORS: ReadonlyMap<string, TreeIconColor | `#${string}`> = new Map<
+  string,
+  TreeIconColor | `#${string}`
+>([
+  ["agents", "gray"],
   ["astro", "purple"],
   ["babel", "yellow"],
   ["bash", "green"],
@@ -36,25 +42,38 @@ const FILE_TYPE_COLORS: ReadonlyMap<string, TreeIconColor> = new Map<string, Tre
   ["c", "blue"],
   ["claude", "orange"],
   ["cpp", "blue"],
+  ["csharp", "purple"],
   ["css", "indigo"],
   ["database", "purple"],
   ["docker", "blue"],
+  ["drizzle", "green"],
+  ["elixir", "purple"],
   ["eslint", "indigo"],
+  ["file-symlink", "gray"],
   ["git", "vermilion"],
   ["go", "cyan"],
   ["graphql", "pink"],
   ["html", "orange"],
   ["image", "pink"],
   ["javascript", "yellow"],
+  ["javascript-test", "red"],
   ["json", "orange"],
+  ["kotlin", "pink"],
   ["markdown", "green"],
   ["mcp", "teal"],
+  ["mise", "purple"],
   ["npm", "red"],
+  ["nuxt", "green"],
+  ["objc", "#d5512f"],
   ["oxc", "cyan"],
+  ["pnpm", "orange"],
   ["postcss", "red"],
   ["prettier", "teal"],
+  ["prisma", "cyan"],
+  ["prisma-legacy", "indigo"],
   ["python", "blue"],
   ["react", "cyan"],
+  ["rolldown", "#d5512f"],
   ["ruby", "red"],
   ["rust", "orange"],
   ["sass", "pink"],
@@ -67,7 +86,9 @@ const FILE_TYPE_COLORS: ReadonlyMap<string, TreeIconColor> = new Map<string, Tre
   ["terraform", "indigo"],
   ["text", "gray"],
   ["typescript", "blue"],
+  ["typescript-test", "red"],
   ["vite", "purple"],
+  ["vitest", "green"],
   ["vscode", "blue"],
   ["vue", "green"],
   ["wasm", "indigo"],
@@ -93,7 +114,9 @@ export const resolveFileTypeIcon = (filePath: string): FileTypeIconSymbol | null
   const token = fileTypeIconTokenSchema.safeParse(icon.token);
   if (!token.success) return null;
   const color = FILE_TYPE_COLORS.get(token.data);
-  return { href: `#${icon.name}`, color: color ? TREE_ICON_COLORS[color] : null };
+  const resolvedColor =
+    color === undefined ? null : isTreeIconColor(color) ? TREE_ICON_COLORS[color] : color;
+  return { href: `#${icon.name}`, color: resolvedColor };
 };
 
 let spriteHost: HTMLDivElement | undefined;

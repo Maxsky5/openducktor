@@ -56,3 +56,17 @@ export const installPanelLayout = (): (() => void) => {
     }
   };
 };
+
+/** The share of its group that a resizable panel takes, as a rounded percentage from `flexGrow`. */
+export const panelFlexPercent = (panel: HTMLElement | null): number => {
+  const group = panel?.parentElement;
+  if (!panel || !group) return 0;
+  const grow = Number.parseFloat(panel.style.flexGrow);
+  if (!Number.isFinite(grow) || grow === 0) return 0;
+  let total = 0;
+  for (const sibling of group.querySelectorAll<HTMLElement>(":scope > [data-panel]")) {
+    const value = Number.parseFloat(sibling.style.flexGrow);
+    if (Number.isFinite(value)) total += value;
+  }
+  return total > 0 ? Math.round((grow / total) * 100) : 0;
+};

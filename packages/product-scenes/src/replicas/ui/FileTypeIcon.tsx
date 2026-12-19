@@ -8,7 +8,7 @@ import { classes } from "../classes";
 import "./FileTypeIcon.css";
 
 /** The file types of the samples, by the token of the icon resolver of @pierre/trees. */
-export type FileType = "typescript" | "react" | "markdown";
+export type FileType = "typescript" | "typescript-test" | "react" | "markdown";
 
 /** One path of an icon symbol in its 16 by 16 box. */
 export type IconPath = { d: string; opacity?: string; evenOdd?: true };
@@ -16,6 +16,12 @@ export type IconPath = { d: string; opacity?: string; evenOdd?: true };
 /** The paths of the icon of each file type, from the symbols of the icon sheet. */
 export const FILE_TYPE_ICONS = {
   typescript: [
+    { d: "M8 1C2.24 1 1 2.24 1 8s1.24 7 7 7 7-1.24 7-7-1.24-7-7-7", opacity: ".2" },
+    {
+      d: "M8.1 9.64h.95c.04.62.28.76 1.28.76s1.2-.14 1.2-.85c0-.66-.2-.85-1.2-1.07-1.79-.38-2.18-.7-2.18-1.86C8.15 5.3 8.54 5 10.31 5c1.67 0 2.04.26 2.07 1.42h-.95c-.02-.43-.23-.53-1.1-.53-1 0-1.22.14-1.22.74 0 .52.22.7 1.24.92 1.76.38 2.15.73 2.15 2 0 1.44-.4 1.75-2.24 1.75-1.8 0-2.18-.3-2.15-1.66m-3 1.57V5.99H3.5v-.9h4.21v.9H6.1v5.22z",
+    },
+  ],
+  "typescript-test": [
     { d: "M8 1C2.24 1 1 2.24 1 8s1.24 7 7 7 7-1.24 7-7-1.24-7-7-7", opacity: ".2" },
     {
       d: "M8.1 9.64h.95c.04.62.28.76 1.28.76s1.2-.14 1.2-.85c0-.66-.2-.85-1.2-1.07-1.79-.38-2.18-.7-2.18-1.86C8.15 5.3 8.54 5 10.31 5c1.67 0 2.04.26 2.07 1.42h-.95c-.02-.43-.23-.53-1.1-.53-1 0-1.22.14-1.22.74 0 .52.22.7 1.24.92 1.76.38 2.15.73 2.15 2 0 1.44-.4 1.75-2.24 1.75-1.8 0-2.18-.3-2.15-1.66m-3 1.57V5.99H3.5v-.9h4.21v.9H6.1v5.22z",
@@ -37,6 +43,7 @@ export const FILE_TYPE_ICONS = {
  */
 export const FILE_TYPE_COLORS = {
   typescript: "light-dark(#1a85d4, #69b1ff)",
+  "typescript-test": "light-dark(#d52c36, #ff6762)",
   react: "light-dark(#1ca1c7, #68cdf2)",
   markdown: "light-dark(#199f43, #5ecc71)",
 } as const satisfies Record<FileType, string>;
@@ -46,6 +53,14 @@ export const FILE_TYPE_COLORS = {
  * name, for the files of the samples. Null for a file type without an icon of the replica.
  */
 export function fileTypeOf(path: string): FileType | null {
+  if (
+    path.endsWith(".test.ts") ||
+    path.endsWith(".test.tsx") ||
+    path.endsWith(".spec.ts") ||
+    path.endsWith(".spec.tsx")
+  ) {
+    return "typescript-test";
+  }
   if (path.endsWith(".tsx")) return "react";
   if (path.endsWith(".ts")) return "typescript";
   if (path.endsWith(".md")) return "markdown";

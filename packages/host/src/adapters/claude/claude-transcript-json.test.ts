@@ -270,7 +270,7 @@ describe("Claude transcript JSON reader", () => {
   test("preserves escaped and chunk-split Unicode, duplicate keys, numbers, and JSON-owned properties", () => {
     const reader = createClaudeTranscriptJsonReader();
     const json =
-      '{"type":"user","uuid":"old","uuid":"new","message":{"content":"\\uD83D\\uDE00\\n\\t\\\"é\\\\\\uD800","id":"x"},"toolUseResult":{"value":-1.25e+3,"ok":true,"none":null,"__proto__":{"owned":true}}}';
+      '{"type":"user","uuid":"old","uuid":"new","message":{"content":"\\uD83D\\uDE00\\n\\t\\"é\\\\\\uD800","id":"x"},"toolUseResult":{"value":-1.25e+3,"ok":true,"none":null,"__proto__":{"owned":true}}}';
     for (const character of json) reader.write(character);
     const value = reader.finish()!;
     expect(value.uuid).toBe("new");

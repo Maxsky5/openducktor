@@ -11,14 +11,12 @@ const { caption } = Astro.props;
 
 <figure class="product-figure">
   <figcaption class="visual-caption">
-    {
-      caption.map((part, index) => (
-        <>
-          {index > 0 && <span>/</span>}
-          {part}
-        </>
-      ))
-    }
+    {caption.map((part, index) => (
+      <>
+        {index > 0 && <span>/</span>}
+        {part}
+      </>
+    ))}
   </figcaption>
   <slot />
 </figure>

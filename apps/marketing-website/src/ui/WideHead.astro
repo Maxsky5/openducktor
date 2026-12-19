@@ -14,7 +14,11 @@ const { eyebrow, id } = Astro.props;
 
 <div class="wide-head">
   <SectionHead eyebrow={eyebrow} id={id}>
-    <Fragment slot="title"><slot name="title" /></Fragment>
+    <Fragment slot="title">
+      <slot name="title" />
+    </Fragment>
   </SectionHead>
-  <p class="wide-copy"><slot /></p>
+  <p class="wide-copy">
+    <slot />
+  </p>
 </div>
