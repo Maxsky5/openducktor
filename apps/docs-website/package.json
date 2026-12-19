@@ -19,7 +19,7 @@
     "@openducktor/build-tools": "workspace:*",
     "@openducktor/product-scenes": "workspace:*",
     "@openducktor/theme": "workspace:*",
-    "@xyflow/react": "13.0.3",
+    "@xyflow/react": "13.1.0",
     "fumadocs-core": "16.20.5",
     "fumadocs-mdx": "15.6.4",
     "fumadocs-ui": "16.20.5",
