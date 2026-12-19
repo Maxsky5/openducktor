@@ -1,22 +1,14 @@
-import { TASK_CLOSED_STATE, type AgentChatRef, type SessionSnooze } from "@openducktor/contracts";
+import type { AgentChatRef, SessionSnooze } from "@openducktor/contracts";
 import { and, eq, isNotNull, lte } from "drizzle-orm";
 import { Effect } from "effect";
-import { hasSameAgentSessionIdentity } from "../../domain/agent-session-identity";
 import { handoffChatKey, parseHandoffChatKey } from "../../domain/handoff-chat-key";
 import { HostValidationError } from "../../effect/host-errors";
 import type { SessionSnoozeStorePort } from "../../ports/session-snooze-store-port";
-import {
-  type HostDatabaseSession,
-  sessionSnoozes,
-  tasks,
-  workspaceSessions,
-} from "./sqlite-host-database-schema";
+import { sessionSnoozes } from "./sqlite-host-database-schema";
 import type {
   SqliteHostDatabaseProvider,
   SqliteTaskRepositoryContextProvider,
 } from "./sqlite-task-repository-context";
-import { readTaskSessions } from "./sqlite-task-relations";
-import { workspaceSessionScope } from "./sqlite-workspace-session-reads";
 
 type SnoozeRow = typeof sessionSnoozes.$inferSelect;
 
@@ -48,47 +40,6 @@ const decodeRows = (rows: readonly SnoozeRow[]) =>
       }),
   });
 
-const notListed = () =>
-  new HostValidationError({
-    field: "chat",
-    message: "Only a session in the session list can snooze. Reload the session list.",
-  });
-
-/** Requires the conversation in the session list: an active chat, or a saved session of an open task. */
-const requireListed = (tx: HostDatabaseSession, chat: AgentChatRef) =>
-  Effect.gen(function* () {
-    const { workspaceId } = chat;
-    if (chat.kind === "workspace_session") {
-      const [row] = yield* tx.execute(
-        (db) =>
-          db
-            .select({ archivedAt: workspaceSessions.archivedAt })
-            .from(workspaceSessions)
-            .where(workspaceSessionScope(workspaceId, chat.sessionId)),
-        "sessionSnoozes.chat",
-      );
-      if (!row || row.archivedAt !== null) return yield* notListed();
-      return { workspaceSessionId: chat.sessionId, taskId: null };
-    }
-    const [task] = yield* tx.execute(
-      (db) =>
-        db
-          .select({ status: tasks.status })
-          .from(tasks)
-          .where(and(eq(tasks.workspaceId, workspaceId), eq(tasks.id, chat.taskId))),
-      "sessionSnoozes.task",
-    );
-    if (!task || task.status === TASK_CLOSED_STATE) return yield* notListed();
-    const records = yield* readTaskSessions(tx, workspaceId, chat.taskId);
-    if (
-      !records.some(
-        (record) => record.role === chat.role && hasSameAgentSessionIdentity(record, chat.first),
-      )
-    )
-      return yield* notListed();
-    return { workspaceSessionId: null, taskId: chat.taskId };
-  });
-
 export const createSqliteSessionSnoozeStore = ({
   contextProvider,
   withHostDatabase,
@@ -100,7 +51,10 @@ export const createSqliteSessionSnoozeStore = ({
     contextProvider(chat, "sessionSnoozes.set", ({ session }) =>
       session.transaction("sessionSnoozes.set", (tx) =>
         Effect.gen(function* () {
-          const owner = yield* requireListed(tx, chat);
+          const owner =
+            chat.kind === "workspace_session"
+              ? { workspaceSessionId: chat.sessionId, taskId: null }
+              : { workspaceSessionId: null, taskId: chat.taskId };
           yield* tx.execute(
             (db) =>
               db

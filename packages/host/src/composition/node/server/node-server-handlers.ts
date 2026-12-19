@@ -137,7 +137,10 @@ export const createNodeServerHandlers = (services: NodeServerServices) => {
         services.sessionSnoozes,
       ),
       ...createSessionSnoozeCommandHandlers(services.sessionSnoozes),
-      ...createWorkflowLaunchCommandHandlers(taskSessions.workflowLaunchService),
+      ...createWorkflowLaunchCommandHandlers(
+        taskSessions.workflowLaunchService,
+        services.sessionSnoozes,
+      ),
       ...createAgentRuntimeQueryCommandHandlers(taskSessions.agentRuntimeQueries),
       ...createTaskAssetCommandHandlers(assets.taskAssetStagingService),
       ...createTaskCommandHandlers(taskService),

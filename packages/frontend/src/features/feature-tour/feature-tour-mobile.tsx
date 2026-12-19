@@ -227,7 +227,7 @@ function RowMetadata({ entry }: { entry: SessionNavigationEntry }): ReactElement
       </span>
     );
   }
-  const time = entry.status.kind === "running" ? null : sessionEntryShortTime(entry, SAMPLE_NOW);
+  const time = sessionEntryShortTime(entry, SAMPLE_NOW);
   if (!time) return null;
   return (
     <span className="text-[11px] font-medium leading-[14px] tracking-[0.2px] text-sidebar-foreground tabular-nums">

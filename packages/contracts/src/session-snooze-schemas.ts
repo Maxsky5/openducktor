@@ -5,7 +5,8 @@ const epochMsSchema = z.number().int().nonnegative();
 
 /**
  * One snoozed conversation. A task conversation keeps its first handoff member as its key, so a
- * runtime handoff keeps the snooze. A `null` wake time snoozes until the session needs the user.
+ * runtime handoff keeps the snooze. A `null` wake time snoozes indefinitely. Every snooze wakes
+ * early when the session needs the user.
  */
 export const sessionSnoozeSchema = z.strictObject({
   chat: agentChatRefSchema,

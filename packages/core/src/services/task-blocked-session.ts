@@ -24,23 +24,36 @@ const isNewer = (record: TaskSessionRecord, current: TaskSessionRecord): boolean
   );
 };
 
-/**
- * The saved session that a Blocked task marks: the latest started session that no runtime
- * handoff replaced. A task that has an active session marks none, because that session shows the
- * task. The host and every client use this choice, so they mark the same session.
- */
-export const blockedTaskSession = <Record extends TaskSessionRecord>(
-  records: readonly Record[],
-  isActive: (record: Record) => boolean,
-): Record | null => {
+/** The saved sessions of a task that no runtime handoff replaced. */
+const currentTaskSessions = <Record extends TaskSessionRecord>(records: readonly Record[]) => {
   const replaced = new Set(
     records.flatMap(
       (record) => record.handoff?.links.map((link) => nativeSessionKey(link.from)) ?? [],
     ),
   );
-  const current = records.filter((record) => !replaced.has(nativeSessionKey(record)));
-  if (current.some(isActive)) return null;
+  return records.filter((record) => !replaced.has(nativeSessionKey(record)));
+};
+
+const latestStarted = <Record extends TaskSessionRecord>(records: readonly Record[]) => {
   let latest: Record | null = null;
-  for (const record of current) if (!latest || isNewer(record, latest)) latest = record;
+  for (const record of records) if (!latest || isNewer(record, latest)) latest = record;
   return latest;
+};
+
+/** The current session of a task: the latest started session that no runtime handoff replaced. */
+export const currentTaskSession = <Record extends TaskSessionRecord>(
+  records: readonly Record[],
+): Record | null => latestStarted(currentTaskSessions(records));
+
+/**
+ * The saved session that a Blocked task marks: its current session, unless a session that no
+ * handoff replaced is active, because that session then shows the task. The host and the clients
+ * use this choice, so they mark the same session.
+ */
+export const blockedTaskSession = <Record extends TaskSessionRecord>(
+  records: readonly Record[],
+  isActive: (record: Record) => boolean,
+): Record | null => {
+  const current = currentTaskSessions(records);
+  return current.some(isActive) ? null : latestStarted(current);
 };

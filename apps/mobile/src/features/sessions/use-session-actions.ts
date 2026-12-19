@@ -5,7 +5,7 @@ import {
 } from "@openducktor/frontend-core/sessions/navigation/session-entry-presentation";
 import { SESSION_LINK_COPIED_MESSAGE } from "@openducktor/frontend-core/workspace-sessions/workspace-session-menu";
 import type { SessionNavigationEntry } from "@openducktor/frontend-core/sessions/navigation/session-navigation-read-model";
-import type { useSessionSnooze } from "@openducktor/frontend-core/sessions/navigation/use-session-snooze";
+import { useSessionSnooze } from "@openducktor/frontend-core/sessions/navigation/use-session-snooze";
 import { useSetSessionUnread } from "@openducktor/frontend-core/sessions/navigation/session-read-state";
 import type { DraftDiscardPolicy } from "@openducktor/frontend-core/workspace-sessions/create/use-workspace-session-draft-core";
 import { useRouter } from "expo-router";
@@ -31,12 +31,11 @@ export type RunSessionAction = (
  * stays in its group.
  */
 export const useSessionActions = ({
-  snooze,
   onCustomSnooze,
 }: {
-  snooze: Pick<ReturnType<typeof useSessionSnooze>, "snooze" | "wake">;
   onCustomSnooze: (entry: SessionNavigationEntry) => void;
 }): RunSessionAction => {
+  const snooze = useSessionSnooze();
   const router = useRouter();
   const { copyText } = useClipboardCopy();
   const setUnread = useSetSessionUnread();

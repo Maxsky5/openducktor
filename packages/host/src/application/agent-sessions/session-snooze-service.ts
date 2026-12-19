@@ -3,7 +3,6 @@ import {
   type AgentChatRef,
   type AgentSessionLiveEnvelope,
   type AgentSessionLiveRef,
-  type AgentSessionLiveSnapshot,
   type ExternalTaskSyncEvent,
   type NotificationSessionIdentity,
   type SessionSnooze,
@@ -21,16 +20,9 @@ import type { SessionSnoozeStorePort } from "../../ports/session-snooze-store-po
 import type { SettingsConfigError } from "../../ports/settings-config-port";
 import type { AgentSessionLiveStateService } from "./agent-session-live-state-service.types";
 import { liveEnvelopeWorkspaceId } from "./live-envelope-workspace";
+import { snoozeFamilyOf } from "./session-snooze-attention";
 import {
-  pendingInputSessions,
-  sideChatsByParent,
-  snoozeAttentionCheck,
-  snoozeFamilyOf,
-  snoozeNeedsAttention,
-} from "./session-snooze-attention";
-import {
-  applySnoozeLiveChange,
-  emptySnoozeWatch,
+  createSnoozeWatch,
   readSnoozedConversations,
   type SnoozeConversationReads,
   type SnoozeWatch,
@@ -141,7 +133,7 @@ export const createSessionSnoozeService = (deps: Dependencies) => {
       }
     for (const workspaceId of wanted)
       if (open.has(workspaceId) && !watches.has(workspaceId)) {
-        watches.set(workspaceId, emptySnoozeWatch());
+        watches.set(workspaceId, createSnoozeWatch());
         queueCheck(workspaceId, "runner");
       }
   };
@@ -166,7 +158,7 @@ export const createSessionSnoozeService = (deps: Dependencies) => {
       const known = snoozes.get(key);
       const removed = yield* store.remove(chat);
       snoozes.delete(key);
-      watches.get(chat.workspaceId)?.families.delete(key);
+      watches.get(chat.workspaceId)?.forget(key);
       syncWatches();
       // A task or chat delete can delete the row first. The clients still drop the snooze.
       const ended = removed ?? known;
@@ -192,14 +184,6 @@ export const createSessionSnoozeService = (deps: Dependencies) => {
     );
   };
 
-  /** Wakes the conversations that need the user. `pending`: the sessions to check for input. */
-  const evaluate = (watch: SnoozeWatch, pending: readonly AgentSessionLiveSnapshot[]) => {
-    if (watch.families.size === 0) return;
-    const check = snoozeAttentionCheck(watch.sessions, pending);
-    for (const [key, family] of watch.families)
-      if (snoozeNeedsAttention(family, check)) wakeEarly(key);
-  };
-
   /**
    * Checks a watched workspace in the lane of the workspace. `saved` rereads the snoozed
    * conversations first, and `runner` also rereads the live sessions. The check then builds the
@@ -217,38 +201,16 @@ export const createSessionSnoozeService = (deps: Dependencies) => {
           snoozesOf(workspaceId).map(({ chat }) => chat),
         );
         if (watches.get(workspaceId) !== watch) return;
-        watch.data = data;
+        watch.setData(data);
       }
       if (read === "runner") {
-        const changed = new Set<string>();
-        watch.changed = changed;
-        const snapshot = yield* deps.live
-          .attach({ runnerId, workspaceId })
-          .pipe(Effect.ensuring(Effect.sync(() => (watch.changed = null))));
+        yield* watch.readSessions(deps.live.attach({ runnerId, workspaceId }));
         if (watches.get(workspaceId) !== watch) return;
-        // A live change during the read is newer than the read, also a removal.
-        const current = watch.sessions;
-        watch.sessions = new Map(
-          snapshot.sessions.map((session) => [agentSessionRefKey(session.ref), session]),
-        );
-        for (const key of changed) {
-          const session = current.get(key);
-          if (session) watch.sessions.set(key, session);
-          else watch.sessions.delete(key);
-        }
       }
-      const data = watch.data;
-      if (!data) return;
-      watch.families.clear();
-      const left: AgentChatRef[] = [];
-      const sideChats = sideChatsByParent(data);
-      for (const snooze of snoozesOf(workspaceId)) {
-        const family = snoozeFamilyOf(data, snooze.chat, sideChats);
-        if (family) watch.families.set(handoffChatKey(snooze.chat), family);
-        else left.push(snooze.chat);
-      }
-      for (const chat of left) yield* endLocked(chat, false);
-      evaluate(watch, pendingInputSessions(watch.sessions));
+      const result = watch.rebuild(snoozesOf(workspaceId).map(({ chat }) => chat));
+      if (!result) return;
+      for (const chat of result.left) yield* endLocked(chat, false);
+      for (const key of result.wake) wakeEarly(key);
       clearFailure(workspaceId, "watch");
     });
   /** Queues a check. A check that waits in the lane takes the request, with the later read. */
@@ -405,6 +367,13 @@ export const createSessionSnoozeService = (deps: Dependencies) => {
         yield* gate.run(
           workspaceId,
           Effect.gen(function* () {
+            // The same rule that ends a snooze when its conversation leaves the session list.
+            const data = yield* readSnoozedConversations(deps, workspaceId, [chat]);
+            if (!snoozeFamilyOf(data, chat))
+              return yield* new HostValidationError({
+                field: "chat",
+                message: "Only a session in the session list can snooze. Reload the session list.",
+              });
             yield* store.set(snooze);
             snoozes.set(handoffChatKey(chat), snooze);
             deps.publish({ type: "session_snooze_changed", runnerId, workspaceId, chat, snooze });
@@ -412,7 +381,7 @@ export const createSessionSnoozeService = (deps: Dependencies) => {
         );
         changeTimer();
         if (!open.has(workspaceId)) return;
-        if (!watches.has(workspaceId)) watches.set(workspaceId, emptySnoozeWatch());
+        if (!watches.has(workspaceId)) watches.set(workspaceId, createSnoozeWatch());
         // A set that races with a question or an error wakes at the check after it.
         queueCheck(workspaceId, "runner");
       }),
@@ -424,12 +393,9 @@ export const createSessionSnoozeService = (deps: Dependencies) => {
       const workspaceId = liveEnvelopeWorkspaceId(envelope);
       const watch = workspaceId === null ? undefined : watches.get(workspaceId);
       if (!watch || workspaceId === null) return;
-      const check = applySnoozeLiveChange(watch, envelope);
-      if (check?.type === "attention") evaluate(watch, check.pending);
-      else if (check?.type === "families") queueCheck(workspaceId, "families");
-      else if (check?.type === "error")
-        for (const [key, family] of watch.families)
-          if (family.attention.has(check.key)) wakeEarly(key);
+      const { wake, recheck } = watch.applyLive(envelope);
+      for (const key of wake) wakeEarly(key);
+      if (recheck) queueCheck(workspaceId, "families");
     },
     /**
      * Ends the snooze of a conversation that the user sends a message to: the conversation itself,
@@ -441,8 +407,8 @@ export const createSessionSnoozeService = (deps: Dependencies) => {
         return;
       }
       const key = agentSessionRefKey(target.session);
-      for (const [chatKey, family] of watches.get(target.session.workspaceId)?.families ?? [])
-        if (family.attention.has(key)) wakeEarly(chatKey);
+      for (const chatKey of watches.get(target.session.workspaceId)?.showing(key) ?? [])
+        wakeEarly(chatKey);
     },
     /** Reads a task change. It ends the snoozes of tasks that closed, left, or lost the session. */
     acceptTask(event: ExternalTaskSyncEvent) {
@@ -470,10 +436,7 @@ export const createSessionSnoozeService = (deps: Dependencies) => {
         background(workspaceId, watchFailure, end(chat));
         return;
       }
-      const watch = watches.get(workspaceId);
-      if (!watch?.data) return;
-      watch.data.chats.set(session.id, session);
-      queueCheck(workspaceId, "families");
+      if (watches.get(workspaceId)?.updateChat(session)) queueCheck(workspaceId, "families");
     },
     /** Watches the open workspaces only. A closed workspace still ends its snoozes at their wake time. */
     openWorkspacesChanged(workspaceIds: readonly string[]) {

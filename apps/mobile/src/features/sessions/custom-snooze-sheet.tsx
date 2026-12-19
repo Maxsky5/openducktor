@@ -1,11 +1,9 @@
-import { useMinuteClockLabel } from "@openducktor/frontend-core/lib/relative-time";
 import type { AgentChatRef } from "@openducktor/contracts";
 import {
   type CustomSnoozeFields,
-  customSnoozeStatus,
   SESSION_SNOOZE_LABELS,
-  submitCustomSnooze,
 } from "@openducktor/frontend-core/sessions/navigation/session-snooze";
+import { useCustomSnoozeForm } from "@openducktor/frontend-core/sessions/navigation/use-custom-snooze-form";
 import DateTimePicker, { DateTimePickerAndroid } from "@react-native-community/datetimepicker";
 import { type ReactElement, useState } from "react";
 import { Platform, View } from "react-native";
@@ -23,15 +21,8 @@ import {
   withPickedTime,
 } from "./custom-snooze-form";
 
-/** The session that Custom… snoozes, and the start values of the fields when the form opened. */
-export type CustomSnoozeTarget = { chat: AgentChatRef; title: string; start: CustomSnoozeFields };
-
-type FormState = {
-  target: CustomSnoozeTarget;
-  fields: CustomSnoozeFields;
-  error: string | null;
-  pending: boolean;
-};
+/** The session that Custom… snoozes. */
+export type CustomSnoozeTarget = { chat: AgentChatRef; title: string };
 
 type PickerMode = "date" | "time";
 
@@ -45,54 +36,53 @@ const PICKED = { date: withPickedDate, time: withPickedTime } as const;
  */
 export function CustomSnoozeSheet({
   target,
-  snooze,
   onClose,
 }: {
   target: CustomSnoozeTarget | null;
-  /** Rejects with the reason of the host. */
-  snooze: (chat: AgentChatRef, wakeAt: number) => Promise<void>;
+  onClose: () => void;
+}): ReactElement | null {
+  // Each open mounts a new form, from the start values. The closing sheet keeps its last values.
+  const [shown, setShown] = useState<{ target: CustomSnoozeTarget; open: number } | null>(null);
+  if (target !== null && shown?.target !== target) {
+    setShown({ target, open: (shown?.open ?? 0) + 1 });
+  }
+  if (!shown) return null;
+  return (
+    <CustomSnoozeForm
+      key={shown.open}
+      target={shown.target}
+      visible={target !== null}
+      onClose={onClose}
+    />
+  );
+}
+
+function CustomSnoozeForm({
+  target,
+  visible,
+  onClose,
+}: {
+  target: CustomSnoozeTarget;
+  visible: boolean;
   onClose: () => void;
 }): ReactElement {
-  // Each open starts again from its start values. The closing sheet keeps its last values.
-  const [form, setForm] = useState<FormState | null>(null);
-  if (target !== null && form?.target !== target) {
-    setForm({ target, fields: target.start, error: null, pending: false });
-  }
-  const pending = form?.pending ?? false;
-  useAnnounce(form?.error);
-  // The line under the fields follows the minute clock, so it stays current while the sheet is open.
-  const fields = form?.fields;
-  const status = useMinuteClockLabel((now) => (fields ? customSnoozeStatus(fields, now) : null));
-
+  const form = useCustomSnoozeForm(target.chat);
+  const { fields, pending, error } = form;
+  useAnnounce(error);
   const pick = (mode: PickerMode, picked: Date): void =>
-    setForm((current) =>
-      current ? { ...current, fields: PICKED[mode](current.fields, picked), error: null } : current,
-    );
+    form.update((current) => PICKED[mode](current, picked));
   const submit = async (): Promise<void> => {
-    if (!form || form.pending) return;
-    const opened = form.target;
-    setForm({ ...form, pending: true, error: null });
-    const error = await submitCustomSnooze({
-      fields: form.fields,
-      now: Date.now(),
-      snooze: (wakeAt) => snooze(opened.chat, wakeAt),
-    });
-    setForm((current) =>
-      current?.target === opened ? { ...current, pending: false, error } : current,
-    );
-    if (error === null) onClose();
+    if (await form.submit()) onClose();
   };
 
   return (
     <InPlaceSheet
-      visible={target !== null}
+      visible={visible}
       title={SESSION_SNOOZE_LABELS.customTitle}
       intro={
-        form ? (
-          <Text variant="subhead" tone="secondary" numberOfLines={2}>
-            {form.target.title}
-          </Text>
-        ) : null
+        <Text variant="subhead" tone="secondary" numberOfLines={2}>
+          {target.title}
+        </Text>
       }
       onClose={onClose}
       dismissible={!pending}
@@ -121,33 +111,19 @@ export function CustomSnoozeSheet({
         </>
       }
     >
-      {form ? (
-        <View style={styles.fields}>
-          <SnoozeField
-            label="Date"
-            mode="date"
-            fields={form.fields}
-            disabled={pending}
-            onPick={pick}
-          />
-          <SnoozeField
-            label="Time"
-            mode="time"
-            fields={form.fields}
-            disabled={pending}
-            onPick={pick}
-          />
-          {/* One line in a fixed slot: the wake time, or the reason in its place. */}
-          <Text
-            variant="footnote"
-            weight={form.error ? "medium" : "regular"}
-            tone={form.error ? "red" : "secondary"}
-            accessibilityLiveRegion="polite"
-          >
-            {form.error ?? status}
-          </Text>
-        </View>
-      ) : null}
+      <View style={styles.fields}>
+        <SnoozeField label="Date" mode="date" fields={fields} disabled={pending} onPick={pick} />
+        <SnoozeField label="Time" mode="time" fields={fields} disabled={pending} onPick={pick} />
+        {/* One line in a fixed slot: the wake time, or the reason in its place. */}
+        <Text
+          variant="footnote"
+          weight={error ? "medium" : "regular"}
+          tone={error ? "red" : "secondary"}
+          accessibilityLiveRegion="polite"
+        >
+          {form.status}
+        </Text>
+      </View>
     </InPlaceSheet>
   );
 }

@@ -326,8 +326,9 @@ export const sessionSnoozeMenuItems = (
  */
 const snoozeMenuItem = (
   entry: SessionNavigationEntry,
+  supported: boolean,
 ): (ActionMenuItem & { id: SessionMenuAction | "snooze" }) | null => {
-  const action = sessionEntrySnoozeAction(entry);
+  const action = sessionEntrySnoozeAction(entry, supported);
   if (action === null) return null;
   if (action.kind === "wake") {
     return {
@@ -387,7 +388,7 @@ export const sessionMenuItems = (
   if (chat) {
     items.push({ id: "rename", title: titleCase(SESSION_MENU_LABELS.rename), icon: "pencil" });
   }
-  const snooze = snoozeSupported ? snoozeMenuItem(entry) : null;
+  const snooze = snoozeMenuItem(entry, snoozeSupported);
   if (snooze) items.push(snooze);
   items.push(
     {

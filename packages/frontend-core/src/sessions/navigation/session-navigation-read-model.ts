@@ -4,7 +4,7 @@ import {
   roleWorkflowForTask,
   type ResolvedTaskCard as TaskCard,
 } from "@openducktor/workflows";
-import { blockedTaskSession } from "@openducktor/core";
+import { blockedTaskSession, currentTaskSession } from "@openducktor/core";
 import {
   DEFAULT_APPEARANCE_SETTINGS,
   type AgentChatRef,
@@ -311,7 +311,7 @@ const taskBlockTarget = (
   if (!taskNeedsInput(task) || read?.status !== "ready" || read.refreshError !== null) {
     return null;
   }
-  const record = blockedTaskSession(read.data, () => false);
+  const record = currentTaskSession(read.data);
   return record
     ? {
         kind: "task_session",
@@ -699,17 +699,22 @@ const workspaceDraftEntries = (
   });
 };
 
-/** Attention first, so a snoozed row that needs you shows in Needs you before the host wakes it. */
-const entryGroup = (entry: SessionNavigationEntry): SessionNavigationGroupId => {
+/** The group of a row as if it were not snoozed. */
+const liveGroup = (entry: SessionNavigationEntry): Exclude<SessionNavigationGroupId, "snoozed"> => {
   if (entry.attention.length > 0) return "needs_you";
-  if (entry.snooze) return "snoozed";
   if (entry.status.kind === "running") return "running";
   return "recent";
 };
 
+/** Attention first, so a snoozed row that needs you shows in Needs you before the host wakes it. */
+const entryGroup = (entry: SessionNavigationEntry): SessionNavigationGroupId => {
+  const group = liveGroup(entry);
+  return entry.snooze && group !== "needs_you" ? "snoozed" : group;
+};
+
 /** Task rows pick by this time as if no session were snoozed. */
 const entryOrderTime = (entry: SessionNavigationEntry): number | null => {
-  if (entry.attention.length === 0 && entry.status.kind === "running") return entry.startedAt;
+  if (liveGroup(entry) === "running") return entry.startedAt;
   return entry.time.kind === "none" ? null : entry.time.at;
 };
 

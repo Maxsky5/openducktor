@@ -7,7 +7,6 @@ import {
   type SessionNavigationSourceIssue,
   scopeSessionNavigationModel,
 } from "@openducktor/frontend-core/sessions/navigation/session-navigation-read-model";
-import { customSnoozeStart } from "@openducktor/frontend-core/sessions/navigation/session-snooze";
 import { useSessionSnooze } from "@openducktor/frontend-core/sessions/navigation/use-session-snooze";
 import { workspaceCatalogQueryOptions } from "@openducktor/frontend-core/queries/workspace";
 import { useTerminalTransport } from "@openducktor/frontend-core/terminals/use-terminal-transport";
@@ -313,16 +312,11 @@ export function SessionsScreen(): ReactElement {
   const [customSnooze, setCustomSnooze] = useState<CustomSnoozeTarget | null>(null);
   const openCustomSnooze = useCallback((entry: SessionNavigationEntry) => {
     if (entry.chat) {
-      // Tomorrow, 9:00 AM, as on desktop.
-      setCustomSnooze({
-        chat: entry.chat,
-        title: entry.title,
-        start: customSnoozeStart(Date.now()),
-      });
+      setCustomSnooze({ chat: entry.chat, title: entry.title });
     }
   }, []);
   const closeCustomSnooze = useCallback(() => setCustomSnooze(null), []);
-  const runAction = useSessionActions({ snooze, onCustomSnooze: openCustomSnooze });
+  const runAction = useSessionActions({ onCustomSnooze: openCustomSnooze });
   const swipeGroup = useSwipeRowGroup();
   const { openChat, pendingRecordId, failure, clearFailure } = useOpenWorkspaceChat();
 
@@ -525,7 +519,7 @@ export function SessionsScreen(): ReactElement {
           />
         )}
       </View>
-      <CustomSnoozeSheet target={customSnooze} snooze={snooze.set} onClose={closeCustomSnooze} />
+      <CustomSnoozeSheet target={customSnooze} onClose={closeCustomSnooze} />
     </Screen>
   );
 }

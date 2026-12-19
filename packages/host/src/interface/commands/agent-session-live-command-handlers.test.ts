@@ -22,7 +22,12 @@ import { createTestRuntimeAdmissionGate } from "../../test-support/runtime-admis
 import { createAgentSessionLiveStateService } from "../../application/agent-sessions/agent-session-live-state-service";
 import type { AgentSessionRuntimeAdapterPort } from "../../ports/agent-session-live-adapter-port";
 import { createEffectHostCommandRouter } from "../router/host-command-router";
-import { createAgentSessionLiveCommandHandlers } from "./agent-session-live-command-handlers";
+import {
+  createAgentSessionLiveCommandHandlers,
+  createWorkflowLaunchCommandHandlers,
+} from "./agent-session-live-command-handlers";
+import { requestFor } from "../../application/agent-sessions/test-support/workflow-launch-harness";
+import type { WorkflowLaunchResult } from "@openducktor/contracts";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { createInMemoryProcessStartAdmission } from "../../test-support/in-memory-process-start-admission";
 
@@ -522,5 +527,64 @@ describe("createAgentSessionLiveCommandHandlers", () => {
       },
       { ...target, action: { kind: "remove", submissionId: "submission-1" } },
     ]);
+  });
+});
+
+describe("workflow launch snoozes", () => {
+  const launched = (startMode: "fresh" | "reuse"): WorkflowLaunchResult => ({
+    workspaceId: "workspace",
+    status: "completed",
+    taskId: "task",
+    role: "build",
+    startMode,
+    session: {
+      runnerId: TEST_RUNNER_ID,
+      externalSessionId: "build-1",
+      runtimeKind: "codex",
+      workingDirectory: "/repo/worktree",
+      startedAt: "2026-06-10T10:00:00.000Z",
+      status: "running",
+    },
+    acceptedMessage: {
+      type: "user_message",
+      externalSessionId: "build-1",
+      timestamp: "2026-06-10T10:01:00.000Z",
+      messageId: "message-1",
+      message: "Fix the test",
+      parts: [{ kind: "text", text: "Fix the test" }],
+      state: "queued",
+    },
+  });
+
+  test.each([
+    ["a reused session gets the message, so its snooze ends", "reuse", true],
+    ["a new session has no snooze", "fresh", false],
+  ] as const)("%s", async (_name, startMode, wakes) => {
+    const userMessages: unknown[] = [];
+    const router = createEffectHostCommandRouter({
+      runnerId: TEST_RUNNER_ID,
+      handlers: createWorkflowLaunchCommandHandlers(
+        { launch: () => Effect.succeed(launched(startMode)) },
+        { acceptUserMessage: (target) => userMessages.push(target) },
+      ),
+    });
+    await Effect.runPromise(
+      invokeHostCommand(router, "agent_session_workflow_launch", requestFor("codex")),
+    );
+    expect(userMessages).toEqual(
+      wakes
+        ? [
+            {
+              session: {
+                runnerId: TEST_RUNNER_ID,
+                workspaceId: "workspace",
+                runtimeKind: "codex",
+                workingDirectory: "/repo/worktree",
+                externalSessionId: "build-1",
+              },
+            },
+          ]
+        : [],
+    );
   });
 });

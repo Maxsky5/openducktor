@@ -1,7 +1,7 @@
 import { useMinuteClockLabel } from "@openducktor/frontend-core/lib/relative-time";
 import { SessionPositionHint } from "@/features/shortcuts/position-hint";
 import { AlarmClock, ChevronDown } from "lucide-react";
-import { memo, type ReactElement, useId, useState } from "react";
+import { memo, type ReactElement, useId } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Spinner } from "@/components/ui/spinner";
 import { statusBadgeClassName, toneBadgeClassName } from "@/lib/task-status-presentation";
@@ -20,6 +20,7 @@ import { SessionRowSnoozeButton } from "./session-row-snooze-button";
 import {
   SESSION_GROUP_LABELS,
   sessionEntryAccessibleName,
+  isSessionEntryStartTime,
   sessionEntryShortTime,
   visibleSessionNavigationGroups,
 } from "@openducktor/frontend-core/sessions/navigation/session-navigation-entry-labels";
@@ -135,13 +136,12 @@ function SessionRowMetadata({
       </span>
     );
   }
-  if (entry.status.kind === "running") return issueIcon;
   return (
     <span className="flex shrink-0 items-center gap-1">
       {issueIcon}
       {shortTime ? (
         <span
-          className={cn(SESSION_ROW_TIME_CLASS_NAME, entry.time.kind === "started" && "italic")}
+          className={cn(SESSION_ROW_TIME_CLASS_NAME, isSessionEntryStartTime(entry) && "italic")}
         >
           {shortTime}
         </span>
@@ -338,14 +338,13 @@ const SessionRow = memo(function SessionRow({
   const commands = useSessionCommands(entry);
   const commandCount = commands.status === "ready" ? commands.commands.length : 0;
   const accessibleName = useMinuteClockLabel((now) => sessionEntryAccessibleName(entry, now));
-  const [snoozeMenuOpen, setSnoozeMenuOpen] = useState(false);
   return (
     <div
       className={cn(
         "group/session-row relative",
         // A hovered row, or a row with an open snooze menu, shows the snooze button in its time slot.
         "[&:has([data-row-snooze]):hover_[data-row-meta]]:invisible",
-        snoozeMenuOpen && "[&_[data-row-meta]]:invisible",
+        "[&:has([data-row-snooze][aria-expanded=true])_[data-row-meta]]:invisible",
       )}
     >
       <SessionEntryPreview entry={entry} isVisible={isVisible} onOpen={onOpen}>
@@ -376,14 +375,7 @@ const SessionRow = memo(function SessionRow({
           />
         </button>
       </SessionEntryPreview>
-      <SessionRowSnoozeButton
-        entry={entry}
-        onMenuOpenChange={setSnoozeMenuOpen}
-        className={cn(
-          "absolute top-1 right-2 opacity-0 pointer-events-none group-hover/session-row:pointer-events-auto group-hover/session-row:opacity-100",
-          snoozeMenuOpen && "pointer-events-auto opacity-100",
-        )}
-      />
+      <SessionRowSnoozeButton entry={entry} />
     </div>
   );
 });

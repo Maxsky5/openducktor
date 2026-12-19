@@ -1,24 +1,13 @@
 import type {
   AgentChatRef,
   AgentSessionLiveEnvelope,
-  AgentSessionRecord,
   SessionSnooze,
   WorkspaceRef,
-  WorkspaceSession,
 } from "@openducktor/contracts";
 import { type QueryClient, queryOptions } from "@tanstack/react-query";
 import { connectionHost } from "../connection/client-connection";
-import {
-  agentChatKey,
-  handoffLinkIdentities,
-  matchesAgentSessionIdentity,
-  toAgentSessionIdentity,
-} from "../lib/agent-session-identity";
-import { workspaceSessionReadKey } from "../sessions/navigation/session-read-keys";
-import { sessionReadStateKey } from "../sessions/navigation/session-read-state-store";
-import { agentSessionQueryKeys } from "./agent-sessions";
+import { agentChatKey } from "../lib/agent-session-identity";
 import { createSessionListQueries } from "./session-list-queries";
-import { workspaceSessionQueryKeys } from "./workspace-sessions";
 
 type SnoozeChange = Pick<
   Extract<AgentSessionLiveEnvelope, { type: "session_snooze_changed" }>,
@@ -76,29 +65,4 @@ export function observeTimedSnoozeWakes(client: QueryClient, listener: TimedWake
   return () => {
     listeners.delete(listener);
   };
-}
-
-/**
- * The read key of the active session of a conversation, from the cached session lists. Null when
- * this client has not read the conversation, so it has no row to mark.
- */
-export function snoozedChatReadKey(client: QueryClient, chat: AgentChatRef): string | null {
-  if (chat.kind === "workspace_session") {
-    const record = client
-      .getQueryData<WorkspaceSession[]>(workspaceSessionQueryKeys.list(chat.workspaceId, false))
-      ?.find((session) => session.id === chat.sessionId);
-    return record ? workspaceSessionReadKey(chat.workspaceId, record) : null;
-  }
-  const records = client.getQueryData<AgentSessionRecord[]>(
-    agentSessionQueryKeys.list({ workspaceId: chat.workspaceId }, chat.taskId),
-  );
-  const first = records?.find(
-    (record) =>
-      record.role === chat.role &&
-      matchesAgentSessionIdentity(record, { ...chat.first, runnerId: record.runnerId }),
-  );
-  if (!first) return null;
-  const last = first.handoff?.links.at(-1);
-  const active = last ? handoffLinkIdentities(last).to : toAgentSessionIdentity(first);
-  return sessionReadStateKey(chat.workspaceId, toAgentSessionIdentity(active));
 }

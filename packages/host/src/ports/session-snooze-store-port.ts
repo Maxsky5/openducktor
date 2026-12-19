@@ -7,9 +7,8 @@ type Result<A> = Effect.Effect<A, TaskStoreError>;
 /** Saves the snoozes of conversations. A task delete, a chat delete, or a workspace removal deletes them. */
 export type SessionSnoozeStorePort = {
   /**
-   * Saves the snooze and replaces an earlier snooze of the conversation. Fails when the
-   * conversation is not in the session list: an archived or unknown chat, or a closed or unknown
-   * task whose saved sessions do not start the conversation.
+   * Saves the snooze and replaces an earlier snooze of the conversation. The chat or task of the
+   * conversation must exist; the service checks that the conversation is in the session list.
    */
   set(snooze: SessionSnooze): Result<void>;
   /** Deletes the snooze of the conversation and returns it, or null when it had none. */

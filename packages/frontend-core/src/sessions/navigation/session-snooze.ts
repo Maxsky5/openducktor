@@ -1,4 +1,4 @@
-import { SESSION_SNOOZE_FUTURE_TIME_MESSAGE } from "@openducktor/contracts";
+import { SESSION_SNOOZE_FUTURE_TIME_MESSAGE, type AgentChatRef } from "@openducktor/contracts";
 import { errorMessage } from "../../lib/errors";
 import type { SessionNavigationEntry } from "./session-navigation-read-model";
 
@@ -92,7 +92,7 @@ export const sessionSnoozeText = (
 
 /**
  * The time left until wake, rounded up, in the short form of the session rows: `45m`, `3h`, or
- * `2d`. A snooze until the session needs you has no time. The minute clock of the rows can lag
+ * `2d`. An indefinite snooze has no time. The minute clock of the rows can lag
  * the snooze by up to a minute, so the time counts from the snooze at the earliest: a new 1-hour
  * snooze reads `1h`, not `2h`.
  */
@@ -179,18 +179,25 @@ export const submitCustomSnooze = async ({
   }
 };
 
-/** The snooze action of a row menu, or null when the row cannot be snoozed. */
+/** The snooze action of a row, with the conversation that it snoozes or wakes. */
 export type SessionSnoozeAction =
-  | { kind: "snooze"; unavailableReason: string | null }
-  | { kind: "wake"; snooze: NonNullable<SessionNavigationEntry["snooze"]> };
+  | { kind: "snooze"; chat: AgentChatRef; unavailableReason: string | null }
+  | { kind: "wake"; chat: AgentChatRef; snooze: NonNullable<SessionNavigationEntry["snooze"]> };
 
+/**
+ * The snooze action of a row, or null when the row cannot snooze: a host without snoozes
+ * (`supported` false), a draft, or a blocked task without a saved session.
+ */
 export const sessionEntrySnoozeAction = (
   entry: Pick<SessionNavigationEntry, "chat" | "snooze" | "attention">,
+  supported: boolean,
 ): SessionSnoozeAction | null => {
-  if (entry.chat === null) return null;
-  if (entry.snooze) return { kind: "wake", snooze: entry.snooze };
+  const { chat } = entry;
+  if (!supported || chat === null) return null;
+  if (entry.snooze) return { kind: "wake", chat, snooze: entry.snooze };
   return {
     kind: "snooze",
+    chat,
     unavailableReason: entry.attention.length > 0 ? SESSION_SNOOZE_LABELS.notWhileNeeded : null,
   };
 };

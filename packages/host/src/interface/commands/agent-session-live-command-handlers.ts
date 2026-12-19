@@ -302,11 +302,31 @@ export const createAgentSessionLiveReadCommandHandlers = (
       ),
   }) satisfies HostCommandHandlerDefinitions;
 
-export const createWorkflowLaunchCommandHandlers = (workflowLaunchService: WorkflowLaunchService) =>
+export const createWorkflowLaunchCommandHandlers = (
+  workflowLaunchService: Pick<WorkflowLaunchService, "launch">,
+  /** Ends the snooze of a session that a client launch sends a message to. */
+  snoozes: Pick<SessionSnoozeService, "acceptUserMessage">,
+) =>
   ({
     agent_session_workflow_launch: (args) =>
       parseCommandInput(workflowLaunchRequestSchema, args, "agent_session_workflow_launch").pipe(
         Effect.flatMap(workflowLaunchService.launch),
+        Effect.tap((result) =>
+          Effect.sync(() => {
+            // A new session has no snooze. A reused one got the message of the user.
+            if (result.startMode !== "reuse" || !result.acceptedMessage || !result.session) return;
+            const { runnerId, runtimeKind, workingDirectory, externalSessionId } = result.session;
+            snoozes.acceptUserMessage({
+              session: {
+                runnerId,
+                workspaceId: result.workspaceId,
+                runtimeKind,
+                workingDirectory,
+                externalSessionId,
+              },
+            });
+          }),
+        ),
       ),
   }) satisfies HostCommandHandlerDefinitions;
 

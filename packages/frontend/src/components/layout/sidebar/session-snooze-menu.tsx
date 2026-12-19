@@ -37,9 +37,9 @@ export function SessionSnoozeMenuItem({
   const detailId = useId();
   // The menu mounts when it opens, so the wake time reads the clock of that moment.
   const [now] = useState(Date.now);
-  const action = sessionEntrySnoozeAction(entry);
-  const { chat } = entry;
-  if (!snooze.supported || !action || !chat) return null;
+  const action = sessionEntrySnoozeAction(entry, snooze.supported);
+  if (!action) return null;
+  const { chat } = action;
   if (action.kind === "wake") {
     // The current snooze shows as a second line, in the words of the preview card, so it does not
     // read as the time that the action sets, as the times of the snooze choices do.

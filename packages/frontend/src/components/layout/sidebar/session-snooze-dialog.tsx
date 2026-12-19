@@ -1,16 +1,8 @@
 import type { AgentChatRef } from "@openducktor/contracts";
-import { useMinuteClock } from "@openducktor/frontend-core/lib/relative-time";
-import { useMountedRef } from "@openducktor/frontend-core/lib/use-mounted-ref";
-import {
-  customSnoozeFields,
-  customSnoozeStart,
-  customSnoozeStatus,
-  SESSION_SNOOZE_LABELS,
-  submitCustomSnooze,
-} from "@openducktor/frontend-core/sessions/navigation/session-snooze";
-import { useSessionSnooze } from "@openducktor/frontend-core/sessions/navigation/use-session-snooze";
+import { SESSION_SNOOZE_LABELS } from "@openducktor/frontend-core/sessions/navigation/session-snooze";
+import { useCustomSnoozeForm } from "@openducktor/frontend-core/sessions/navigation/use-custom-snooze-form";
 import { AlarmClock, LoaderCircle } from "lucide-react";
-import { type FormEvent, type ReactElement, useId, useState } from "react";
+import { type FormEvent, type ReactElement, useId } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -43,34 +35,14 @@ export function SessionSnoozeDialog({
   onClose: () => void;
   onCloseAutoFocus: (event: Event) => void;
 }): ReactElement {
-  const { set } = useSessionSnooze();
-  const mounted = useMountedRef();
+  const form = useCustomSnoozeForm(chat);
+  const { error } = form;
+  const isPending = form.pending;
   const fieldId = useId();
-  const [start] = useState(() => customSnoozeStart(Date.now()));
-  const [date, setDate] = useState(start.date);
-  const [time, setTime] = useState(start.time);
-  const [error, setError] = useState<string | null>(null);
-  const [isPending, setIsPending] = useState(false);
-  // The line follows the minute clock, so it stays current while the dialog is open.
-  const now = useMinuteClock();
   const statusId = `${fieldId}-status`;
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    const reason = await submitCustomSnooze({
-      fields: { date, time },
-      now: Date.now(),
-      // Only a valid time reaches the host, so only a host call shows the spinner.
-      snooze: (wakeAt) => {
-        setError(null);
-        setIsPending(true);
-        return set(chat, wakeAt);
-      },
-    });
-    // React ignores a state change of a closed dialog.
-    setIsPending(false);
-    if (!mounted.current) return;
-    if (reason === null) onClose();
-    else setError(reason);
+    if (await form.submit()) onClose();
   };
   return (
     <Dialog
@@ -101,11 +73,11 @@ export function SessionSnoozeDialog({
                   <Input
                     id={`${fieldId}-date`}
                     type="date"
-                    min={customSnoozeFields(now).date}
-                    value={date}
+                    min={form.minDate}
+                    value={form.fields.date}
                     onChange={(event) => {
-                      setDate(event.target.value);
-                      setError(null);
+                      const date = event.target.value;
+                      form.update((fields) => ({ ...fields, date }));
                     }}
                     aria-invalid={error !== null}
                     aria-describedby={statusId}
@@ -117,10 +89,10 @@ export function SessionSnoozeDialog({
                   <Input
                     id={`${fieldId}-time`}
                     type="time"
-                    value={time}
+                    value={form.fields.time}
                     onChange={(event) => {
-                      setTime(event.target.value);
-                      setError(null);
+                      const time = event.target.value;
+                      form.update((fields) => ({ ...fields, time }));
                     }}
                     aria-invalid={error !== null}
                     aria-describedby={statusId}
@@ -137,7 +109,7 @@ export function SessionSnoozeDialog({
                   error ? "text-destructive" : "text-muted-foreground",
                 )}
               >
-                {error ?? customSnoozeStatus({ date, time }, now)}
+                {form.status}
               </p>
             </DialogBody>
             <DialogFooter className="mt-0 border-t border-border px-5 py-4">

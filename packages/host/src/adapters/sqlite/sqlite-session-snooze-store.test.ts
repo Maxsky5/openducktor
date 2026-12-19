@@ -139,30 +139,13 @@ describe("saved session snoozes", () => {
       }),
     ],
     ["an unknown task", (chat: TaskChat): AgentChatRef => ({ ...chat, taskId: "missing" })],
-    ["a session of another role", (chat: TaskChat): AgentChatRef => ({ ...chat, role: "spec" })],
-    [
-      "an unknown first member",
-      (chat: TaskChat): AgentChatRef => ({
-        ...chat,
-        first: { ...chat.first, workingDirectory: "/other", externalSessionId: "x" },
-      }),
-    ],
-  ])("refuses %s", async (_name, chatOf) => {
+  ])("refuses %s, because a snooze needs its owner", async (_name, chatOf) => {
     const { store, taskChat } = await setup();
 
     await expect(
       run(store.set({ chat: chatOf(taskChat), snoozedAt: 1, wakeAt: null })),
-    ).rejects.toThrow("Only a session in the session list can snooze.");
-  });
-
-  test("refuses an archived chat and a closed task", async () => {
-    const { store, chats, taskChat, workspaceChat } = await setup("closed");
-    await run(chats.archive({ ...h.scope, sessionId: chatSession.id, archivedAt: 5 }));
-
-    for (const chat of [taskChat, workspaceChat])
-      await expect(run(store.set({ chat, snoozedAt: 1, wakeAt: null }))).rejects.toThrow(
-        "Only a session in the session list can snooze.",
-      );
+    ).rejects.toThrow();
+    expect(await run(store.listAll())).toEqual([]);
   });
 
   test("a task delete and a chat delete delete their snoozes", async () => {

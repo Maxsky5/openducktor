@@ -95,14 +95,22 @@ export const sessionEntryTimeText = (entry: SessionNavigationEntry, now: number)
   return `Started ${formatElapsedAgo(now - entry.time.at)}`;
 };
 
-/** The short time of a row: the time left until a snoozed row wakes, else the activity time. */
+/**
+ * The short time of a row: the time left until a snoozed row wakes, no time for a running row,
+ * which shows that it runs, else its activity time.
+ */
 export const sessionEntryShortTime = (
   entry: SessionNavigationEntry,
   now: number,
 ): string | null => {
   if (entry.snooze) return sessionSnoozeTimeLeft(entry.snooze, now);
-  return entry.time.kind === "none" ? null : formatElapsedShort(now - entry.time.at);
+  if (entry.status.kind === "running" || entry.time.kind === "none") return null;
+  return formatElapsedShort(now - entry.time.at);
 };
+
+/** Reports whether the short time of a row is a start time, which rows show in italic. */
+export const isSessionEntryStartTime = (entry: SessionNavigationEntry): boolean =>
+  !entry.snooze && entry.time.kind === "started";
 
 /** `now` dates the wake time of a snoozed row. Read it from the minute clock. */
 export const sessionEntryAccessibleName = (entry: SessionNavigationEntry, now: number): string => {

@@ -4,6 +4,7 @@ import { useMinuteClockLabel } from "@openducktor/frontend-core/lib/relative-tim
 import { useSessionUnread } from "@openducktor/frontend-core/sessions/navigation/session-read-state";
 import { isSessionEntryWaitingOnBackground } from "@openducktor/frontend-core/sessions/navigation/session-entry-presentation";
 import {
+  isSessionEntryStartTime,
   sessionEntryShortTime,
   ATTENTION_REASON_LABELS,
   visibleAttentionReasons,
@@ -102,19 +103,15 @@ function RowMetadata({
     );
   }
   const mark = rowStatusMark(entry);
-  const time = snooze || entry.status.kind !== "running" ? label : null;
-  if (!mark && !snooze && !time) return null;
+  if (!mark && !snooze && !label) return null;
   return (
     <View style={styles.meta}>
       {mark}
       {snooze ? <Icon name="alarm-clock" size={13} colorStyle={styles.snoozeMark} /> : null}
-      {time ? (
+      {label ? (
         // A start time, not a last activity, shows in italic, as on desktop.
-        <Text
-          tabular
-          style={[styles.time, !snooze && entry.time.kind === "started" ? styles.started : null]}
-        >
-          {time}
+        <Text tabular style={[styles.time, isSessionEntryStartTime(entry) ? styles.started : null]}>
+          {label}
         </Text>
       ) : null}
     </View>

@@ -3,8 +3,12 @@ import { afterEach, expect, test } from "bun:test";
 import type {
   AgentSessionLiveEnvelope,
   AgentSessionLiveSnapshot,
+  AgentSessionRecord,
   WorkspaceSession,
 } from "@openducktor/contracts";
+import { toAgentSessionIdentity } from "../../lib/agent-session-identity";
+import { agentSessionQueryKeys } from "../../queries/agent-sessions";
+import { targetReadKey } from "./session-read-keys";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render } from "@testing-library/react";
 import type { ReactElement } from "react";
@@ -96,13 +100,25 @@ const createObserver = () => {
   return { observer, send };
 };
 
+/** The unread state that the sidebar row of a task session reads. */
+function TaskRow({ record }: { record: AgentSessionRecord }): ReactElement {
+  const readKey = targetReadKey({
+    kind: "task_session",
+    workspaceId: "alpha",
+    taskId: "task-1",
+    role: record.role,
+    identity: toAgentSessionIdentity(record),
+  });
+  return <output aria-label="Task unread">{String(useSessionUnreadKey(readKey))}</output>;
+}
+
 function VisibleChat(): ReactElement {
   usePublishVisibleSessionTarget(target, identity);
   const unread = useSessionUnreadKey(sessionReadStateKey("alpha", identity));
   return <output aria-label="Unread">{String(unread)}</output>;
 }
 
-const renderReadState = () => {
+const renderReadState = (extra: ReactElement | null = null) => {
   const { visibility, setHidden } = createVisibility();
   const { observer, send } = createObserver();
   const { queryClient } = createTestClientConnection();
@@ -112,13 +128,14 @@ const renderReadState = () => {
         <VisibleSessionTargetProvider>
           <SessionReadStateProvider visibility={visibility}>
             <VisibleChat />
+            {extra}
           </SessionReadStateProvider>
         </VisibleSessionTargetProvider>
       </WorkspaceActivityContext>
     </QueryClientProvider>,
   );
   const unread = () => view.getByLabelText("Unread").textContent;
-  return { queryClient, setHidden, send, unread };
+  return { queryClient, setHidden, send, unread, view };
 };
 
 test("keeps a completion of the visible session unread while the app is hidden, then reads it when the app shows", () => {
@@ -177,4 +194,60 @@ test("marks a session unread when its snooze time ends, unless this client shows
   expect(unread()).toBe("false");
   wake(true);
   expect(unread()).toBe("true");
+});
+
+test("marks the row of a task conversation unread at its timed wake, also after a runtime handoff", () => {
+  const native = (externalSessionId: string) => ({
+    externalSessionId,
+    runtimeKind: "codex" as const,
+    workingDirectory: "/repos/alpha",
+  });
+  const first: AgentSessionRecord = {
+    runnerId: TEST_RUNNER_ID,
+    ...native("first"),
+    role: "build",
+    startedAt: "2026-09-30T08:00:00.000Z",
+    selectedModel: null,
+    handoff: {
+      links: [
+        {
+          runnerId: TEST_RUNNER_ID,
+          from: native("first"),
+          to: native("second"),
+          firstMessageId: "message-1",
+          partialHistory: false,
+        },
+      ],
+    },
+  };
+  // The session that the handoff reached is the active session, so the task row shows it.
+  const second: AgentSessionRecord = {
+    runnerId: TEST_RUNNER_ID,
+    ...native("second"),
+    role: "build",
+    startedAt: "2026-09-30T09:00:00.000Z",
+    selectedModel: null,
+  };
+  const { queryClient, view } = renderReadState(<TaskRow record={second} />);
+  queryClient.setQueryData(agentSessionQueryKeys.list({ workspaceId: "alpha" }, "task-1"), [
+    first,
+    second,
+  ]);
+  expect(view.getByLabelText("Task unread").textContent).toBe("false");
+
+  act(() =>
+    updateSessionSnooze(queryClient, {
+      workspaceId: "alpha",
+      chat: {
+        kind: "task_session",
+        workspaceId: "alpha",
+        taskId: "task-1",
+        role: "build",
+        first: native("first"),
+      },
+      snooze: null,
+      timedWake: true,
+    }),
+  );
+  expect(view.getByLabelText("Task unread").textContent).toBe("true");
 });

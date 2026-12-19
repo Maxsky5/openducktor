@@ -177,18 +177,26 @@ describe("snooze labels", () => {
 describe("sessionEntrySnoozeAction", () => {
   const chat = { kind: "workspace_session" as const, workspaceId: "alpha", sessionId: "chat" };
 
-  test("offers snooze, wake, or nothing by row state", () => {
-    expect(sessionEntrySnoozeAction({ chat, snooze: null, attention: [] })).toEqual({
+  test("offers snooze, wake, or nothing by row state and host support", () => {
+    expect(sessionEntrySnoozeAction({ chat, snooze: null, attention: [] }, true)).toEqual({
       kind: "snooze",
+      chat,
       unavailableReason: null,
     });
-    expect(sessionEntrySnoozeAction({ chat, snooze: null, attention: ["question"] })).toEqual({
-      kind: "snooze",
-      unavailableReason: "Not available while the session needs you",
-    });
+    expect(sessionEntrySnoozeAction({ chat, snooze: null, attention: ["question"] }, true)).toEqual(
+      {
+        kind: "snooze",
+        chat,
+        unavailableReason: "Not available while the session needs you",
+      },
+    );
     expect(
-      sessionEntrySnoozeAction({ chat, snooze: { snoozedAt: 1, wakeAt: null }, attention: [] }),
-    ).toEqual({ kind: "wake", snooze: { snoozedAt: 1, wakeAt: null } });
-    expect(sessionEntrySnoozeAction({ chat: null, snooze: null, attention: [] })).toBeNull();
+      sessionEntrySnoozeAction(
+        { chat, snooze: { snoozedAt: 1, wakeAt: null }, attention: [] },
+        true,
+      ),
+    ).toEqual({ kind: "wake", chat, snooze: { snoozedAt: 1, wakeAt: null } });
+    expect(sessionEntrySnoozeAction({ chat: null, snooze: null, attention: [] }, true)).toBeNull();
+    expect(sessionEntrySnoozeAction({ chat, snooze: null, attention: [] }, false)).toBeNull();
   });
 });

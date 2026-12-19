@@ -162,22 +162,8 @@ const createHarness = () => {
   const hooks: AttachHooks = {};
   const store: SessionSnoozeStorePort = {
     set: (snooze) =>
-      Effect.suspend(() => {
-        const { chat } = snooze;
-        const listed =
-          chat.kind === "workspace_session"
-            ? chats.get(chat.sessionId)?.archivedAt === null
-            : tasks.get(chat.taskId)?.status !== "closed" &&
-              (tasks
-                .get(chat.taskId)
-                ?.records.some(
-                  ({ externalSessionId }) => externalSessionId === chat.first.externalSessionId,
-                ) ??
-                false);
-        if (!listed)
-          return Effect.fail(new HostValidationError({ message: "Only a session in the list." }));
-        rows.set(handoffChatKey(chat), snooze);
-        return Effect.void;
+      Effect.sync(() => {
+        rows.set(handoffChatKey(snooze.chat), snooze);
       }),
     remove: (chat) =>
       Effect.suspend(() => {
@@ -347,6 +333,56 @@ describe("session snoozes", () => {
         expect(h.events).toEqual([]);
       }),
     ));
+
+  test.each([
+    [
+      "an archived chat",
+      (h: Harness): AgentChatRef => {
+        h.chats.set("chat-1", chatSession("chat-1", { archivedAt: 5 }));
+        return workspaceChat("chat-1");
+      },
+    ],
+    [
+      "a session of another role",
+      (h: Harness): AgentChatRef => ({
+        ...h.addTask(record("build-1")),
+        role: "spec",
+      }),
+    ],
+    [
+      "an unknown first member",
+      (h: Harness): AgentChatRef => {
+        const chat = h.addTask(record("build-1"));
+        return { ...chat, first: { ...chat.first, externalSessionId: "missing" } };
+      },
+    ],
+    [
+      "a side chat session of the task",
+      (h: Harness): AgentChatRef => {
+        const chat = h.addTask(record("build-1"));
+        h.sideChats.push({
+          id: "side",
+          kind: "task_session",
+          used: true,
+          readOnly: false,
+          parent: chat,
+          records: [record("side-1")],
+          title: "Side question",
+        });
+        return taskChat(record("side-1"));
+      },
+    ],
+  ])("refuses %s, as the session list leaves it out", (_name, chatOf) =>
+    runTest((h) =>
+      Effect.gen(function* () {
+        const error = yield* Effect.flip(h.service.set({ chat: chatOf(h), wakeAt: null }));
+        expect(error).toBeInstanceOf(HostValidationError);
+        expect(error.message).toContain("Only a session in the session list can snooze.");
+        expect(h.rows.size).toBe(0);
+        expect(h.events).toEqual([]);
+      }),
+    ),
+  );
 
   test("a wake ends the snooze once, and a wake without a snooze publishes nothing", () =>
     runTest((h) =>
@@ -812,8 +848,9 @@ describe("session snoozes", () => {
           yield* h.service.set({ chat, wakeAt: null });
           yield* settle;
 
-          // The check of the set reads once, and the two changes share the next check.
-          expect(h.taskReads()).toBe(2);
+          // The set reads once to check the conversation and once in its check. The two changes
+          // share the next check.
+          expect(h.taskReads()).toBe(3);
         }),
       ));
 
