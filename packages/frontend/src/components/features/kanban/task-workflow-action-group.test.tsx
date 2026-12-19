@@ -3,7 +3,7 @@ import { render } from "@testing-library/react";
 import { createElement } from "react";
 import { createTaskCardFixture } from "@/pages/agents/agent-studio-test-utils";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { TaskWorkflowActionGroup } from "./task-workflow-action-group";
+import { type LeadingTaskAction, TaskWorkflowActionGroup } from "./task-workflow-action-group";
 
 const noop = (): void => {};
 
@@ -12,13 +12,13 @@ const renderGroup = ({
   primary,
   secondary = ["reset_implementation"],
   surface,
-  hasActiveSession = false,
+  leadingAction,
   menuClassName,
 }: {
-  primary: string;
+  primary: string | null;
   secondary?: string[];
   surface: "board" | "details";
-  hasActiveSession?: boolean;
+  leadingAction?: LeadingTaskAction;
   menuClassName?: string;
 }) => {
   const rendered = render(
@@ -31,11 +31,11 @@ const renderGroup = ({
         actions: {
           primaryAction: primary,
           secondaryActions: secondary,
-          allActions: [primary, ...secondary],
+          allActions: primary ? [primary, ...secondary] : secondary,
         },
         size: "sm",
         surface,
-        hasActiveSession,
+        leadingAction,
         menuClassName,
       }),
     ),
@@ -80,17 +80,41 @@ describe("TaskWorkflowActionGroup on a board card", () => {
     expect(group.menu).not.toContain("rounded-l-none");
   });
 
-  test("joins the menu to a session chip in the colors of the chip", () => {
+  test("joins the menu to a leading session chip in the colors of the chip", () => {
     const { primary, menu } = renderGroup({
-      primary: "build_start",
+      primary: null,
       surface: "board",
-      hasActiveSession: true,
+      leadingAction: {
+        title: "Open Diagnoser",
+        content: "Diagnoser Running",
+        variant: "boardSecondary",
+        onSelect: noop,
+      },
       menuClassName: "bg-attention [--split-divider:var(--attention-divider)]",
     });
+
+    expect(primary).toContain("border");
     expect(primary).toContain("rounded-r-none");
     expect(menu).toContain("bg-attention");
     expect(menu).toContain("rounded-l-none");
     expect(menu).toContain("border-l-(color:--split-divider)");
+  });
+
+  test("keeps the menu apart from a warning leading action", () => {
+    const { primary, menu } = renderGroup({
+      primary: null,
+      surface: "board",
+      leadingAction: {
+        title: "Close Task",
+        content: "Close Task",
+        variant: "warning",
+        onSelect: noop,
+      },
+    });
+
+    expect(primary).not.toContain("rounded-r-none");
+    expect(menu).toContain("bg-board-action-secondary");
+    expect(menu).not.toContain("rounded-l-none");
   });
 
   test("joins nothing without a menu", () => {
@@ -113,11 +137,16 @@ describe("TaskWorkflowActionGroup in the task details", () => {
     expect(menu).not.toContain("board-action");
   });
 
-  test("keeps the menu apart from the action of an active session", () => {
+  test("keeps the menu apart from a leading session chip", () => {
     const { primary, menu } = renderGroup({
-      primary: "build_start",
+      primary: null,
       surface: "details",
-      hasActiveSession: true,
+      leadingAction: {
+        title: "Open Builder",
+        content: "Builder Running",
+        variant: "boardSecondary",
+        onSelect: noop,
+      },
     });
     expect(primary).not.toContain("rounded-r-none");
     expect(menu).not.toContain("rounded-l-none");

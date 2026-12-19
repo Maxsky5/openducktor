@@ -29,7 +29,11 @@ import {
 } from "@openducktor/frontend-core/tasks/board/kanban-task-footer";
 import { taskSessionStatusLabel } from "@openducktor/frontend-core/tasks/board/task-action-presentation";
 import { useCardFocus } from "@/components/features/kanban/use-kanban-card-focus";
-import { TaskWorkflowActionGroup } from "@/components/features/kanban/task-workflow-action-group";
+import {
+  type LeadingTaskAction,
+  TaskWorkflowActionGroup,
+} from "@/components/features/kanban/task-workflow-action-group";
+import { coreTaskActionShortcutId } from "@/features/shortcuts/catalogue";
 import { TaskPullRequestLink } from "@/components/features/task-pull-request-link";
 import { TaskSourceIssueLink } from "@/components/features/task-source-issue-link";
 import { TaskIdBadge } from "@/components/features/tasks/task-id-badge";
@@ -46,6 +50,7 @@ import {
 import { toDisplayTaskLabels } from "@openducktor/frontend-core/tasks/presentation/task-labels";
 import { cn } from "@/lib/utils";
 import { getPriorityStyle, taskIssueTypeStyle } from "./kanban-task-badge-model";
+import { coreTaskActionIcon, coreTaskActionPrimaryVariant } from "./task-action-ui";
 import { WORKFLOW_ICONS } from "@/lib/agent-role-presentation";
 
 /** The icon of a link to a role session, as the Open buttons of the built-in workflow show it. */
@@ -646,6 +651,103 @@ function SessionChipContent({
   );
 }
 
+type TaskFooter = ReturnType<typeof getTaskFooter>;
+
+const hasTaskFooterControls = (footer: TaskFooter): boolean =>
+  footer.actions.allActions.length > 0 ||
+  footer.shortcuts.length > 0 ||
+  footer.leadingCoreAction !== null ||
+  footer.leadingActiveSession !== null;
+
+function TaskSessionShortcuts({
+  taskId,
+  shortcuts,
+  compact,
+  onOpenSession,
+}: {
+  taskId: string;
+  shortcuts: TaskFooter["shortcuts"];
+  compact: boolean;
+  onOpenSession: ReturnType<typeof useRequiredTaskWorkflowActions>["onOpenSession"];
+}): ReactElement | null {
+  if (shortcuts.length === 0) return null;
+  return (
+    // The link height already spaces wrapped rows, so only the links in a row keep a gap.
+    <div className="flex flex-wrap items-center gap-x-2" data-kanban-session-shortcuts>
+      {shortcuts.map(({ role, label, options }) => (
+        <Tooltip key={role}>
+          <TooltipTrigger asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              className={cn(
+                "gap-1 px-1 text-muted-foreground hover:text-foreground [&_svg]:size-3",
+                compact ? "h-6" : "h-7",
+              )}
+              data-kanban-control={`session:${role}`}
+              aria-label={`Open ${label} session`}
+              onClick={(event) => {
+                event.stopPropagation();
+                onOpenSession(taskId, role, options);
+              }}
+            >
+              <span>{label}</span>
+              <OpenSessionIcon className="size-3.5" />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>Open {label} session</TooltipContent>
+        </Tooltip>
+      ))}
+    </div>
+  );
+}
+
+const taskLeadingAction = ({
+  task,
+  footer,
+  compact,
+  workflowActions,
+}: {
+  task: TaskCard;
+  footer: TaskFooter;
+  compact: boolean;
+  workflowActions: ReturnType<typeof useRequiredTaskWorkflowActions>;
+}): LeadingTaskAction | undefined => {
+  const { leadingCoreAction, leadingActiveSession, primarySessionState: sessionTone } = footer;
+  if (leadingCoreAction) {
+    return {
+      title: leadingCoreAction.label,
+      variant: coreTaskActionPrimaryVariant(leadingCoreAction),
+      shortcutId: coreTaskActionShortcutId(leadingCoreAction.id),
+      content: (
+        <>
+          {coreTaskActionIcon(leadingCoreAction)}
+          {leadingCoreAction.label}
+        </>
+      ),
+      onSelect: () => workflowActions.onConfirmTaskAction(task.id, leadingCoreAction.confirmation),
+    };
+  }
+  if (!leadingActiveSession) return undefined;
+  return {
+    title: `Open ${workflowRoleLabel(task.taskWorkflow, leadingActiveSession.role)}`,
+    variant: "boardSecondary",
+    content: (
+      <SessionChipContent
+        task={task}
+        session={leadingActiveSession}
+        sessionTone={sessionTone}
+        compact={compact}
+      />
+    ),
+    onSelect: () =>
+      workflowActions.onOpenSession(task.id, leadingActiveSession.role, {
+        session: leadingActiveSession,
+      }),
+  };
+};
+
 /** Open only resolved sessions; use workflow handlers for session starts and task changes. */
 function TaskActions({
   task,
@@ -675,11 +777,11 @@ function TaskActions({
     mergedTarget,
     autoCloseFailure,
   });
-  const { primaryActiveSession, primarySessionState: sessionTone, leadingCoreAction } = footer;
-  if (footer.actions.allActions.length === 0 && footer.shortcuts.length === 0 && !leadingCoreAction)
-    return null;
-  // The session chip replaces the next action, unless a core action leads the card.
-  const showsSession = hasActiveSession && !leadingCoreAction;
+  if (!hasTaskFooterControls(footer)) return null;
+
+  const { leadingActiveSession, primarySessionState: sessionTone } = footer;
+  const showsSession = leadingActiveSession !== null;
+  const leadingAction = taskLeadingAction({ task, footer, compact, workflowActions });
 
   const runAction = (action: TaskWorkflowAction): void =>
     workflowActions.runAction(task, action, {
@@ -692,73 +794,30 @@ function TaskActions({
         footer.shortcuts.length > 0 && (compact ? "mt-0" : "pt-0"),
       )}
     >
-      {footer.shortcuts.length > 0 ? (
-        // The link height already spaces wrapped rows, so only the links in a row keep a gap.
-        <div className="flex flex-wrap items-center gap-x-2" data-kanban-session-shortcuts>
-          {footer.shortcuts.map(({ role, label, options }) => (
-            <Tooltip key={role}>
-              <TooltipTrigger asChild>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="xs"
-                  className={cn(
-                    "gap-1 px-1 text-muted-foreground hover:text-foreground [&_svg]:size-3",
-                    compact ? "h-6" : "h-7",
-                  )}
-                  data-kanban-control={`session:${role}`}
-                  aria-label={`Open ${label} session`}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    workflowActions.onOpenSession(task.id, role, options);
-                  }}
-                >
-                  <span>{label}</span>
-                  <OpenSessionIcon className="size-3.5" />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>Open {label} session</TooltipContent>
-            </Tooltip>
-          ))}
-        </div>
-      ) : null}
+      <TaskSessionShortcuts
+        taskId={task.id}
+        shortcuts={footer.shortcuts}
+        compact={compact}
+        onOpenSession={workflowActions.onOpenSession}
+      />
       <TaskWorkflowActionGroup
         task={task}
         actions={footer.actions}
         disabledActions={footer.disabledActions}
         hideWhenEmpty
         onAction={runAction}
-        leadingCoreAction={
-          leadingCoreAction
-            ? {
-                action: leadingCoreAction,
-                onSelect: () =>
-                  workflowActions.onConfirmTaskAction(task.id, leadingCoreAction.confirmation),
-              }
-            : undefined
-        }
+        leadingAction={leadingAction}
         size="sm"
         expandPrimary
         compactMenuTrigger
         className={taskActionsGroupClassName(compact)}
         surface="board"
-        hasActiveSession={showsSession}
         primaryClassName={taskActionsPrimaryClassName({
           compact,
           hasActiveSession: showsSession,
           sessionTone,
         })}
         menuClassName={showsSession ? SESSION_CHIP_CLASSES[sessionTone] : undefined}
-        primaryContent={
-          hasActiveSession && primaryActiveSession ? (
-            <SessionChipContent
-              task={task}
-              session={primaryActiveSession}
-              sessionTone={sessionTone}
-              compact={compact}
-            />
-          ) : undefined
-        }
       />
     </div>
   );

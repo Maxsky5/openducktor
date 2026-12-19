@@ -1,5 +1,9 @@
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
-import { type ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
+import { resolveWorkspaceBoard, type ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
+import {
+  createReviewTaskWorkflow,
+  createWorkflowTaskCardFixture,
+} from "@openducktor/workflows/test-support";
 import { describe, expect, test } from "bun:test";
 import type { AgentSessionRecord } from "@openducktor/contracts";
 import { createTaskCardFixture } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
@@ -79,14 +83,20 @@ describe("buildTaskCardModel", () => {
   });
 
   test("names the running session on the primary control", () => {
+    const waitingBuilder = session("build", "waiting_input");
     const model = buildTaskCardModel({
       task: task({ status: "in_progress", availableActions: ["build_start", "open_builder"] }),
-      taskSessions: [session("build", "waiting_input")],
+      taskSessions: [waitingBuilder],
       historicalSessions: [],
       activeSessionRole: "build",
       taskActivityState: "waiting_input",
     });
-    expect(model.primary?.action).toEqual({ kind: "workflow", action: "open_builder" });
+    expect(model.primary?.action).toEqual({
+      kind: "session",
+      role: "build",
+      options: { session: waitingBuilder },
+    });
+    expect(model.menu).toEqual([]);
     expect(model.primary?.activeSession).toEqual({
       roleLabel: "Builder",
       statusLabel: "Waiting input",
@@ -206,5 +216,73 @@ describe("buildTaskCardModel", () => {
     expect(model.menu).toEqual([]);
     expect(model.visibleLabels).toEqual(["api", "ui"]);
     expect(model.hiddenLabels).toEqual(["docs", "mobile", "perf"]);
+  });
+
+  test("shows an active session as the primary control in a workflow without Open view actions", () => {
+    const workflow = createReviewTaskWorkflow();
+    const board = resolveWorkspaceBoard([{ workflow, latest: true }]);
+    const openTask = createWorkflowTaskCardFixture(workflow, board, {
+      id: "TASK-10",
+      runnerId: TEST_RUNNER_ID,
+      status: "open",
+    });
+    const writingTask = createWorkflowTaskCardFixture(workflow, board, {
+      id: "TASK-10",
+      runnerId: TEST_RUNNER_ID,
+      status: "writing",
+    });
+    const runningWriter = session("writer", "running");
+    const openModel = buildTaskCardModel({
+      task: openTask,
+      taskSessions: [runningWriter],
+      historicalSessions: [],
+      activeSessionRole: "writer",
+      taskActivityState: "active",
+    });
+
+    expect(openModel.primary).toEqual({
+      action: { kind: "session", role: "writer", options: { session: runningWriter } },
+      label: "Open Writer",
+      icon: "square-arrow-out-up-right",
+      appearance: "running",
+      command: false,
+      disabled: false,
+      activeSession: {
+        roleLabel: "Writer",
+        statusLabel: "Running",
+        state: "running",
+        mark: "play-circle",
+      },
+    });
+    expect(openModel.menu).toEqual([]);
+    expect(openModel.shortcuts).toEqual([]);
+
+    const editorHistory: AgentSessionRecord = {
+      runnerId: TEST_RUNNER_ID,
+      externalSessionId: "editor-1",
+      role: "editor",
+      startedAt: "2026-10-01T09:00:00.000Z",
+      runtimeKind: "opencode",
+      workingDirectory: "/repo/worktrees/task-10",
+      selectedModel: null,
+    };
+    const waitingWriter = session("writer", "waiting_input");
+    const writingModel = buildTaskCardModel({
+      task: writingTask,
+      taskSessions: [waitingWriter],
+      historicalSessions: [editorHistory],
+      activeSessionRole: "writer",
+      taskActivityState: "waiting_input",
+    });
+
+    expect(writingModel.primary?.action).toEqual({
+      kind: "session",
+      role: "writer",
+      options: { session: waitingWriter },
+    });
+    expect(writingModel.primary?.appearance).toBe("waiting");
+    expect(writingModel.primary?.activeSession?.statusLabel).toBe("Waiting input");
+    expect(writingModel.menu.map((item) => item.id)).toEqual(["drop_review"]);
+    expect(writingModel.shortcuts.map((shortcut) => shortcut.role)).toEqual(["editor"]);
   });
 });
