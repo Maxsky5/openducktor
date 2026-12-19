@@ -314,9 +314,12 @@ cmd_doctor() {
   return "$status"
 }
 
-# Saves the screenshot evidence/<file> and checks that the workspaces table has verify-scratch.
+# Evidence of onboard and add-scratch: the folder of the journey, or evidence/ when run alone.
+step_evidence() { printf '%s/%s' "${E:-$RUN_DIR/evidence}" "$1"; }
+
+# Saves the screenshot <file> and checks that the workspaces table has verify-scratch.
 confirm_scratch_workspace() {
-  ab screenshot "$RUN_DIR/evidence/$1" >/dev/null || fail "Could not save the screenshot."
+  ab screenshot "$(step_evidence "$1")" >/dev/null || fail "Could not save the screenshot."
   [[ $(count_workspaces "$WORKSPACE_NAME") == 1 ]] ||
     fail "The workspaces table has no row '$WORKSPACE_NAME'. Run: odt-verify db $RUN 'select * from workspaces'"
 }
@@ -327,6 +330,7 @@ cmd_onboard() {
     fail "Run '$RUN' already has workspaces. Onboarding needs a run started with: odt-verify launch <run> --empty"
   open_app ""
   wait_for "onboarding shows" --text "Set up your local coding workspace"
+  ab screenshot "$(step_evidence onboard-start.png)" >/dev/null || fail "Could not save the screenshot."
   press "Configure coding agents"
   press "Continue to notifications"
   press "Continue to workspace"
@@ -336,7 +340,7 @@ cmd_onboard() {
   wait_for "the welcome tour closes" --fn "!document.querySelector('[role=dialog]')"
   wait_for "the Kanban board shows" --text "Kanban Board"
   confirm_scratch_workspace onboard-kanban.png
-  ok "workspace '$WORKSPACE_NAME' is open on the Kanban board; screenshot evidence/onboard-kanban.png"
+  ok "workspace '$WORKSPACE_NAME' is open on the Kanban board; screenshot $(step_evidence onboard-kanban.png)"
 }
 
 cmd_add_scratch() {
@@ -370,6 +374,9 @@ cmd_journey() {
   [[ -f $SCRIPT_DIR/journeys/$journey.sh ]] ||
     fail "No journey '$journey'. Journeys: $(cd "$SCRIPT_DIR/journeys" && ls | sed 's/\.sh$//' | tr '\n' ' ')"
   E=$RUN_DIR/evidence/$journey
+  # Keep the evidence of the try before, so a rerun does not hide a failure.
+  rm -rf "$E.previous"
+  [[ ! -d $E ]] || mv "$E" "$E.previous"
   mkdir -p "$E"
   info "journey $journey: evidence in $E"
   # Each journey starts in a new browser. A tab that loads the dev app many times grows until it

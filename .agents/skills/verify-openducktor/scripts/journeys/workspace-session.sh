@@ -1,13 +1,16 @@
 # Journey workspace-session: open the most recent workspace session of a seeded workspace from the
 # sidebar. Proves that its transcript loads from the saved working directory. Opening a session
 # attaches its runtime thread to the run, so the journey picks a workspace whose newest session has
-# been idle for an hour: the user is not working in it.
+# been idle for an hour and does not use Codex: a Codex thread takes one writer, which would lock out
+# the user and parallel runs.
 if [[ -z ${W:-} ]]; then
   W=$(db_value "select w.workspace_name from workspace_sessions s join workspaces w on w.workspace_id = s.workspace_id
     where w.closed = 0 and s.archived_at_ms is null and w.workspace_id != $(sql_string "$WORKSPACE_NAME")
-    group by w.workspace_id having max(s.last_activity_at_ms) < (strftime('%s', 'now') - 3600) * 1000
-    order by max(s.last_activity_at_ms) desc limit 1")
-  [[ -n $W ]] || fail "No seeded workspace has a workspace session that was idle for an hour. Set W to a workspace name."
+      and s.runtime_kind != 'codex' and s.last_activity_at_ms < (strftime('%s', 'now') - 3600) * 1000
+      and s.last_activity_at_ms = (select max(s2.last_activity_at_ms) from workspace_sessions s2
+        where s2.workspace_id = s.workspace_id and s2.archived_at_ms is null)
+    order by s.last_activity_at_ms desc limit 1")
+  [[ -n $W ]] || fail "No seeded workspace has a newest workspace session that was idle for an hour and does not use Codex. Set W to a workspace name."
   info "workspace: $W (set W to choose another)"
 fi
 open_board "$W"
@@ -22,6 +25,7 @@ if [[ $(ab eval "document.body.innerText.includes('session is unavailable')") ==
   ab screenshot "$E/21-session.png" >/dev/null
   fail "The runtime has no transcript of '$session' any more (for example, Claude deletes old transcripts). This is data, not an app bug: set W to a workspace with a newer session."
 fi
+wait_for "the page is still" --fn "$JS_ALL_STILL"
 ab screenshot "$E/21-session.png" >/dev/null
 ab get url >"$E/22-session-url.txt"
 session_id=$(sed -n 's/.*session=\([^&]*\).*/\1/p' "$E/22-session-url.txt")

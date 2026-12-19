@@ -23,7 +23,8 @@ ab press Enter >/dev/null
 ab screenshot "$E/02-create-form.png" >/dev/null
 press "Create task"
 wait_for "the dialog closes" --fn "!document.querySelector('[role=dialog]')"
-wait_for "the new card shows" --text "$title"
+# The toast "Task created" also shows the title, so wait for the card in its lane.
+wait_for "the new card shows in the Backlog lane" --fn "[...document.querySelectorAll('[aria-label=\"Backlog lane\"] article')].some((a) => a.textContent.includes($(js_string "$title")))"
 ab snapshot -i >"$E/03-board-after.txt"
 ab screenshot "$E/03-board-after.png" >/dev/null
 

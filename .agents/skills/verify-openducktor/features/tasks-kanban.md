@@ -7,7 +7,7 @@ The user creates a task, sees it as a card in a lane, finds it, and opens its de
 - Create task dialog: step 1 picks the type (`Feature`, `Bug`, `Task`). A workspace with more than one workflow then shows the step `Workflow` (radio group `Workflows`, default `Spec, Plan, Build`, button `Continue`). The details step sets `Title *`, `Priority *`, `Remove worktree on close`, the description (`Visual` or `Markdown` editor), and labels.
 - Board: one lane region for each status of the workflow, such as `Backlog lane` and `Done lane`. When `kanban.emptyColumnDisplay` is `hidden` (Settings, `Kanban`), empty lanes do not show. A new task goes to `Backlog lane` with status `open`.
 - Card: an `article` with the title, type, priority, and task ID, plus `Open details for <title>`, `Copy task ID`, and `Open workflow actions menu`. Other buttons depend on the task state, for example `Start <role>`, `Open <role> session`, `PR #<n>`, or `Approve Task`.
-- Search and filters: the `Search tasks` box, the `Labels`, `Type`, and `Priority` menus, the `Task card view` choice (`Normal`, `Compact`), and `Refresh Tasks`. No journey covers the search box and the three filter menus yet. The card view is a global app setting: the `Kanban` section of Settings and the command palette actions `Task cards: Normal` and `Task cards: Compact` change it too.
+- Search and filters: the `Search tasks` box, the `Labels`, `Type`, and `Priority` menus, the `Task card view` choice (`Normal`, `Compact`), and `Refresh Tasks`. The journey `kanban-label-filter` covers the `Labels` menu and `Clear`. No journey covers the search box and the `Type` and `Priority` menus yet. The card view is a global app setting: the `Kanban` section of Settings and the command palette actions `Task cards: Normal` and `Task cards: Compact` change it too.
 - Task details sheet: the workflow, `DESCRIPTION`, `ARTIFACTS`, `Add artifact`, `Edit`, `Start <role>`, and `More`.
 - Live update: a task that another client creates (MCP, a second browser) shows without a reload.
 
@@ -21,9 +21,11 @@ The user creates a task, sees it as a card in a lane, finds it, and opens its de
 
 Run `$V journey <run> tasks-kanban` (`scripts/journeys/tasks-kanban.sh`). It picks the seeded workspace with the most open tasks; set `W` to the name of another workspace to choose it. It creates a task with a time-stamped title and the label `verify` through the dialog, and checks:
 
-- The card shows in `region "Backlog lane"`.
+- The card shows in `region "Backlog lane"`. The journey waits for the card in that lane, because the toast `Task created` also shows the title.
 - The task row has status `open`, type `task`, priority `2`, the description, and the label `verify`.
 - The task count of the workspace grows by one.
+
+Evidence of `tasks-kanban` goes to `evidence/tasks-kanban/`. A new task writes only the data copy of the run. To drive one step by hand, copy its `$V press`, `$V fill`, or `ab` line from the script and run it with `$V browser <run>` in place of `ab`.
 
 Run `$V journey <run> task-card-view` (`scripts/journeys/task-card-view.sh`) for the `Task card view` choice. It uses the same seeded workspace and `W`. It sets Compact and then Normal with the board toggle, sets Compact with the `Kanban` section of Settings, and sets Normal with the command palette action `Task cards: Normal`. It checks:
 
@@ -34,7 +36,12 @@ Run `$V journey <run> task-card-view` (`scripts/journeys/task-card-view.sh`) for
 
 The journey saves Settings only with `verify-scratch` selected, because `Save settings` also saves the selected repository. It adds `verify-scratch` when it is missing, and it ends on Normal. Evidence goes to `evidence/task-card-view/`.
 
-Evidence of `tasks-kanban` goes to `evidence/tasks-kanban/`. A new task writes only the data copy of the run. To drive one step by hand, copy its `$V press`, `$V fill`, or `ab` line from the script and run it with `$V browser <run>` in place of `ab`.
+Run `$V journey <run> kanban-label-filter` (`scripts/journeys/kanban-label-filter.sh`) for the `Labels` menu. It picks the seeded workspace with the most open tasks that have a label; set `W` to choose another. It reads the task IDs of the cards, and takes the label that the most cards have, but not all cards. It picks the label in the menu, clears it in the menu, picks it again, and clicks `Clear`. It only reads data. It checks:
+
+- With the label selected, the cards are the cards whose task has the label in `task_labels`, and the menu option of the label is the only checked option.
+- After each clear, the board shows all of the cards from before.
+
+Evidence goes to `evidence/kanban-label-filter/`. `01-cards.txt` gives the label, all card IDs, and the IDs of the cards with the label.
 
 ## Gotchas
 
@@ -45,3 +52,7 @@ Evidence of `tasks-kanban` goes to `evidence/tasks-kanban/`. A new task writes o
 - The type buttons come from the default workflow of the workspace. A custom workflow can rename a type or leave out `task`. Then the journey fails at the step `button 'Task Standard implementation work item.' is enabled`; set `W` to another workspace.
 - The `Workflow` step shows only when the workspace can use more than one workflow. The journey handles both cases.
 - agent-browser does not find `[contenteditable=true]`. Quote the attribute value: `[contenteditable="true"]`.
+- The filter menus open in a popover with `role=dialog`. Its values are `role=option` elements, not buttons, so `$V press` cannot click them. Click a value with `$V browser <run> find role option click --name <value> --exact`. A click keeps the menu open; `Escape` closes it. `aria-checked` tells if a value is selected.
+- With a selection, the name of the menu button changes, for example from `Labels` to `Labels: auth`, and the button `Clear` shows.
+- The `Labels` menu lists the labels of the cards on the board only. The board does not show the tasks that closed more than `kanban.doneVisibleDays` days ago.
+- A lane with 30 or more cards renders only the cards near the view. Then a count of the `article` elements is less than the count of the cards in the lane.

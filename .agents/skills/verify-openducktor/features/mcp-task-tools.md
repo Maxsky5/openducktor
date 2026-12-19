@@ -19,8 +19,8 @@ A user adds the server to an MCP client with `OPENDUCKTOR_CHANNEL=dev OPENDUCKTO
 Run `$V journey <run> mcp-task-tools` (`scripts/journeys/mcp-task-tools.sh`). It opens the board of the seeded workspace with the most open tasks (set `W` to choose another), calls `odt_list_workspaces`, `odt_create_task`, and `odt_search_tasks` through the dev MCP server, and checks:
 
 - `odt_list_workspaces` returns each open workspace.
-- `odt_create_task` returns status `open`, and the open board shows the new card without a reload.
-- `odt_search_tasks` finds the task once, and the task row has status `open`.
+- `odt_create_task` with the labels `verify` and `mcp` returns status `open` and both labels, and the open board shows the new card without a reload.
+- `odt_search_tasks` finds the task once, and the task row has status `open` and both labels.
 
 Evidence goes to `evidence/mcp-task-tools/`. For one call by hand, run `$V mcp <run> <tool> '<json arguments>'`. It prints the tool result as JSON and exits with 1 on a tool error.
 

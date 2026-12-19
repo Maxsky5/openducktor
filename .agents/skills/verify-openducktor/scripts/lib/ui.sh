@@ -7,6 +7,9 @@ JS_STILL="(element) => element.getAnimations({ subtree: true }).every((a) => a.p
 JS_TOP_DIALOG="() => [...document.querySelectorAll('[role=dialog]')].pop()"
 # A click lands where it should when no view transition runs and the top dialog, if any, is still.
 JS_PAGE_STILL="(() => { const d = ($JS_TOP_DIALOG)(); return !document.activeViewTransition && (!d || ($JS_STILL)(d)); })()"
+# A screenshot shows the end state when no finite animation runs on the page, such as the fade-in of
+# a transcript.
+JS_ALL_STILL="(!document.activeViewTransition && ($JS_STILL)(document.body))"
 # Names as the accessibility tree builds them: the aria-label, else the text outside aria-hidden
 # elements. A shortcut hint such as ⌃⇧O is aria-hidden, so it is not part of the name.
 JS_NAME="(text) => (text || '').replace(/\\s+/g, ' ').trim()"
@@ -42,7 +45,8 @@ wait_for() {
   if [[ -n ${E:-} ]]; then
     url=$(ab get url 2>/dev/null || true)
     ab screenshot "$E/failed-step.png" >/dev/null 2>&1 || true
-    fail "Timed out at step: $step. The page $url is in $E/failed-step.png."
+    ab snapshot -i >"$E/failed-step.txt" 2>/dev/null || true
+    fail "Timed out at step: $step. The page $url is in $E/failed-step.png and failed-step.txt."
   fi
   fail "Timed out at step: $step. Look at the page: odt-verify browser $RUN screenshot <file>"
 }

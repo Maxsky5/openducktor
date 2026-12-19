@@ -63,7 +63,11 @@ open_board() {
 
 # The session page shows a host error of the session as an error card.
 expect_no_error_card() {
-  expect_equal "error cards in the session" "\"\"" "$(ab eval "[...document.querySelectorAll('main article[data-notification-attention-kind=error]')].map((a) => a.innerText.replace(/\\s+/g, ' ').trim()).join(' | ')")"
+  local errors
+  errors=$(ab eval "[...document.querySelectorAll('main article[data-notification-attention-kind=error]')].map((a) => a.innerText.replace(/\\s+/g, ' ').trim()).join(' | ')")
+  expect_equal "error cards in the session" "\"\"" "$errors"
+  [[ $errors != *"already has an active writer"* ]] ||
+    info "Another app or run holds the Codex thread of this session. That is not an app bug: set W to another workspace, or stop the other run."
 }
 
 ensure_scratch_workspace() {

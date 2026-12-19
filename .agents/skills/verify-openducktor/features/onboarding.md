@@ -26,7 +26,7 @@ Onboarding shows only with an empty config dir. Start the run with `$V launch <r
 - The `workspaces` row is `verify-scratch | verify-scratch | main` (ID, name, target branch).
 - The runner holds the path of `scratch/repo` for `verify-scratch`.
 
-Evidence goes to `evidence/onboarding/` and `evidence/onboard-kanban.png`. To prove a change inside one step, drive the steps by hand with `$V press <run> "<button>"` and `$V fill <run> "<label>" "<text>"`. `$V press` waits for each button and for the end of the step transition before it clicks.
+Evidence goes to `evidence/onboarding/`: `onboard-start.png` before the first step and `onboard-kanban.png` at the end. `$V onboard <run>` alone writes the same files to `evidence/`. To prove a change inside one step, drive the steps by hand with `$V press <run> "<button>"` and `$V fill <run> "<label>" "<text>"`. `$V press` waits for each button and for the end of the step transition before it clicks.
 
 ## Gotchas
 

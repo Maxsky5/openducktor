@@ -23,8 +23,8 @@ $V help
 - Drive the browser only with `$V browser <run>`. It uses the headless agent-browser session `odt-verify-<checkout id>-<run>`, so runs in other checkouts with the same name stay apart. The other sessions belong to other agents.
 - Read the text of each confirm dialog before you confirm it. The close, archive, delete, and reset dialogs can remove worktrees and branches.
 - Agent runtimes are real. Claude, Codex, and OpenCode use the user's own authentication and bill real usage. Start an agent session only when the change needs one, and tell the user.
-- The seeded workspaces point at the user's real repositories, worktrees, runtime threads, and running processes. Views are safe there, and so is a new row in the data copy, such as a new task. One view has a side effect: opening a seeded session attaches its runtime thread to the run. While the run lives, another app that resumes that thread can fail, for example Codex with "already has an active writer". Open only sessions that the user is not working in, and stop the run when you are done. Do these actions only in the workspace `verify-scratch` (`$V add-scratch <run>`), or ask the user first:
-  - Send a message to a session, or start a session.
+- The seeded workspaces point at the user's real repositories, worktrees, runtime threads, and running processes. Views are safe there, and so is a new row in the data copy, such as a new task. One view has a side effect: opening a seeded session attaches its runtime thread to the run. While the run lives, another app or verify run that resumes that thread can fail, for example Codex with "already has an active writer". Open only sessions that the user is not working in, and stop the run when you are done. The session journeys open no Codex session for this reason. Do these actions only in the workspace `verify-scratch` (`$V add-scratch <run>`), or ask the user first:
+  - Send a message to a session, resume a stopped turn or a paused message queue (`Resume`, `Resume queue`), or start a session.
   - Create or remove a worktree. Close, archive, delete, or reset a task. These remove the real worktrees and branches of a seeded task.
   - Merge, push, or open a pull request.
   - Change a task status. Autopilot can then start an agent.
@@ -40,7 +40,7 @@ Preconditions: `bun install` is done, and `bun`, `node` 24.14 or later, `cargo`,
 3. Launch is done when it prints the host checks of [Doctor](#doctor) as `OK` lines, then `OK   run '<run>' is ready` and the `FRONTEND_URL`, `BACKEND_URL`, `INSTANCE_ID`, `HOST_PID`, `CONFIG_DIR`, `SCRATCH_REPO`, and `EVIDENCE_DIR` lines. The first launch of a run also prints `INFO seeded from ...` with the counts.
 4. When the journey changes Git or a process, run `$V add-scratch <run>`. It opens the scratch repository as workspace `verify-scratch` through the `Open repository` dialog and selects it. It is done when it prints `OK   workspace 'verify-scratch' is open`.
 
-To prove onboarding, launch with `$V launch <run> --empty` instead. The app then opens on onboarding, and `$V onboard <run>` drives it: see [features/onboarding.md](features/onboarding.md).
+To prove onboarding, launch with `$V launch <run> --empty` instead, and run `$V journey <run> onboarding`. `$V onboard <run>` drives the same steps without the checks. See [features/onboarding.md](features/onboarding.md).
 
 When launch fails, it stops what it started and prints `FAIL` with the cause. Read `evidence/launcher.log`. When a tool timeout kills launch, run `$V cleanup <run>`: launch saves the launcher pid before it waits, so cleanup stops it. When `onboard` or `add-scratch` fails, its `FAIL` line names the step. Then run `$V cleanup <run>` and launch a new run, because onboarding keeps its saved step.
 
@@ -51,7 +51,7 @@ To load host, CLI, or MCP edits, run `$V stop <run>` and then `$V launch <run>`.
 The first launch of a run copies `$ODT_VERIFY_SEED_DIR`, by default `~/.openducktor-dev`, the config dir of `bun run electron:dev` and `bun run browser:dev`. It refuses the production dir `~/.openducktor`.
 
 - It copies `database.sqlite`, `runner.sqlite`, and `usage-index.sqlite` with SQLite backups through read-only connections, and copies `config.json`, `task-assets`, and `session-html-previews`. It leaves out `worktrees`, `credentials`, `remote-access`, `browser`, `logs`, and backups.
-- The copy keeps the repository, worktree, and session paths, because a transcript loads only from its saved working directory. In the copy, launch turns off remote control, worktree removal when a task closes, and the resume of sessions after a usage limit.
+- The copy keeps the repository, worktree, and session paths, because a transcript loads only from its saved working directory. A workspace with no worktree folder gets `<seed dir>/worktrees/<workspace>`, the folder of the development app, because the host opens a task session only inside it. In the copy, launch turns off remote control, worktree removal when a task closes, and the resume of sessions after a usage limit.
 - Launch fails when the seed has fewer than 2 open workspaces with a repository on disk, 1 open task, or 1 workspace session. Then ask the user to add them in the development app, or to give another development config dir.
 - `evidence/seed-summary.txt` records the source and the counts.
 - Like the development app, the run fetches the remotes of the real repositories (`git fetch --prune`) for the Git panel and merge detection. That changes only remote-tracking branches.
@@ -73,22 +73,31 @@ Run `$V doctor <run>` first when anything looks wrong. It only reads. Exit code 
 
 ### Journeys
 
-A journey is a script in `scripts/journeys/` that drives one feature like a user and checks its end state. Each check prints one `OK` or `FAIL` line, a step that cannot go on fails at once with the name of the step, and the command exits with 1 on any failure. Each journey keeps its evidence in `evidence/<journey>/`. A step that times out also saves the page there as `failed-step.png`.
+A journey is a script in `scripts/journeys/` that drives one feature like a user and checks its end state. Each check prints one `OK` or `FAIL` line, a step that cannot go on fails at once with the name of the step, and the command exits with 1 on any failure. Each journey keeps its evidence in `evidence/<journey>/`. A step that times out also saves the page there as `failed-step.png` and its snapshot as `failed-step.txt`. A new try moves the evidence of the try before to `evidence/<journey>.previous/`.
 
 Each journey starts in a new browser, so no state of an earlier journey stays. After a failure, the browser stays open on the failed page until the next journey, so you can look at it with `$V browser <run> snapshot -i`.
 
 ```sh
-$V journey <run> all             # every journey except onboarding and session-start, about 30 seconds
+$V journey <run> all             # every journey except onboarding and session-start, about 1 minute
 $V journey <run> tasks-kanban    # one journey
 W=pocketfolio $V journey <run> tasks-kanban   # the same journey in another seeded workspace
 ```
 
+A full regression pass needs two runs, because a checkout has one runner and onboarding needs an empty run:
+
+```sh
+$V launch <run> && $V journey <run> all; $V cleanup <run>
+$V launch <run>-empty --empty && $V journey <run>-empty onboarding; $V cleanup <run>-empty
+```
+
+agent-browser can print a warning that its Chrome is old. Ignore it. Do not run `agent-browser install`, because other agents use the same Chrome.
+
 - After a change, run `$V journey <run> all` to find regressions in the journeys that exist. The `Code` column of [features/README.md](features/README.md) tells which journeys cover a source folder.
 - `onboarding` needs a run launched with `--empty`. `session-start` bills real model usage, so `all` skips it: run it only with the user's approval and with `MODEL` set (see [features/agent-sessions.md](features/agent-sessions.md)).
 - [features/README.md](features/README.md) maps each feature to its journeys. A feature file gives the user path, what the journey checks, and the gotchas. Prove every entry point that the file lists for the behavior that you change.
-- A flaky journey is a bug. Fix its wait or its data at the cause. Do not run it again until it passes.
-- When a journey fails, decide if the app or the journey is wrong before you change either. The `FAIL` line names the step or the check, and the evidence folder shows the page. To show that a change causes the failure, run the journey once without the change and once with it. Report an app bug to the user, and keep the journey as it is.
-- A new journey counts as proof only after it failed once against a broken feature. Change the feature code in the checkout so that the feature breaks, run the journey and see its `FAIL` line, restore the file with `git checkout -- <file>`, and run the journey again. Vite reloads a frontend change at once. A host, CLI, or MCP change needs `$V stop <run>` and `$V launch <run>` after the break and after the restore. Record the break in [features/README.md](features/README.md).
+- A flaky journey is a bug. Fix its wait or its data at the cause. Do not run it again in the hope that it passes. A `FAIL` line that names a data problem, such as a transcript that the runtime deleted or a Codex thread of another run, tells you what to change. Do that, then run it again.
+- When a journey fails, decide if the app or the journey is wrong before you change either. The `FAIL` line names the step or the check, and the evidence folder shows the page. To show that a change causes the failure, run the journey once without the change and once with it. To keep the change while you do that, save it with `git diff -- <files> > build/verify-openducktor/<run>/change.patch`, remove it with `git checkout -- <files>`, run the journey, then put it back with `git apply build/verify-openducktor/<run>/change.patch` and run the journey again. A host, CLI, or MCP change needs `$V stop <run>` and `$V launch <run>` after each switch. Report an app bug to the user, and keep the journey as it is.
+- A new journey counts as proof only after it failed once against a broken feature. Change the feature code in the checkout so that the feature breaks, run the journey and see its `FAIL` line, restore the file with `git checkout -- <file>`, and run the journey again. Vite reloads a change in `packages/frontend` or `packages/frontend-core` at once. A host, CLI, or MCP change needs `$V stop <run>` and `$V launch <run>` after the break and after the restore. Record the break in [features/README.md](features/README.md).
 
 ### Write a journey
 
@@ -109,8 +118,11 @@ expect_equal "tasks of '$W'" "$((before + 1))" "$(count_tasks)"
 
 - `odt-verify` sources the script inside its `journey` command, under `set -euo pipefail`. A command that fails without `|| fail "<what to do>"` ends the journey with no `FAIL` line. Do not assign the names `journey` and `failed`.
 - In scope: `$E` (the evidence folder), `$W`, `$RUN`, `$CONFIG_DIR`, `$REPO_DIR`, and `$WORKSPACE_NAME` (`verify-scratch`).
-- Steps (`scripts/lib/ui.sh`): `ab <agent-browser args>`, `eval_text <js>`, `open_app <path>`, `press <name>`, `fill_field <label> <text>`, `wait_for <step> <wait args>`, `dismiss_toasts`, and `js_string <value>`. `JS_PAGE_STILL` and `JS_ENABLED_BUTTON` are conditions for `wait --fn`.
+- Steps (`scripts/lib/ui.sh`): `ab <agent-browser args>`, `eval_text <js>`, `open_app <path>`, `press <name>`, `fill_field <label> <text>`, `wait_for <step> <wait args>`, `dismiss_toasts`, and `js_string <value>`. `JS_PAGE_STILL` (before a click), `JS_ALL_STILL` (before a screenshot), and `JS_ENABLED_BUTTON` are conditions for `wait --fn`. `JS_NAME`, `JS_TEXT`, and `JS_FIELD` read names, text, and fields in your own conditions.
 - Data and checks (`scripts/lib/journey.sh` and `odt-verify`): `db_value <sql>`, `sql_string <value>`, `json_value <file> <expression>`, `mcp_call <tool> [json]`, `count_workspaces [id]`, `pick_seeded_workspace`, `open_board <workspace>`, `ensure_scratch_workspace`, `expect_equal <what> <expected> <actual>`, `expect_true <what> <command...>`, `expect_no_error_card`, `snapshot_region_has <file> <region> <text>`, `info`, and `fail`.
+- `press` clicks buttons, also buttons with the role radio, tab, or switch. For another control, such as a menu option, wait for it and for `JS_PAGE_STILL`, then click it with `ab find role <role> click --name <name> --exact`. `toggle_label` in `kanban-label-filter.sh` shows how.
+- A journey that needs special data, such as tasks with labels, picks its workspace with its own SQL and keeps the `W` rule: a `W` that the user set wins.
+- `db_value` prints bare rows with `|` between the values. `$V db` prints a header and columns.
 - Give each new row a unique value, such as a time stamp in a title, so a second try finds its own row. A journey must pass when it runs again in the same run.
 
 ### Single steps
@@ -129,7 +141,8 @@ $V browser <run> snapshot -i
 $V browser <run> screenshot build/verify-openducktor/<run>/evidence/01-board.png
 ```
 
-- The UI names almost every control. Read the names in `snapshot -i`. A `@ref` from it is valid only until the next render; click a ref with `$V browser <run> click @<ref>` when several controls share a name.
+- Journeys use a 1440 by 900 page. Set it first with `$V browser <run> set viewport 1440 900`.
+- The UI names almost every control. Read the names in `snapshot -i`. `$V press <run> "<workspace>"` selects a workspace on the rail. `$V press` clicks the first control with the name. When several controls share a name, such as `Open Builder session` on the cards, click a ref with `$V browser <run> click @<ref>`. A `@ref` is valid only until the next render.
 - After `open`, wait until the startup splash `#openducktor-startup` is detached. It covers the page.
 - Wait for the result of each action before you read it: `wait --text`, `wait --url`, or `wait --fn "<js condition>"`. Dialogs and sheets fade out, so before an "after" screenshot wait with `wait --fn "!document.querySelector('[role=dialog]')"`.
 - A hidden headless tab runs no `requestAnimationFrame`. Click the chat composer before you type into it.
@@ -141,6 +154,7 @@ Data, read-only:
 ```sh
 $V db <run> "select id, title, status from tasks"          # host database: tasks, workspaces, sessions
 $V runner-db <run> "select workspace_id, repo_path from checkouts"   # runner database
+$V db <run> "pragma table_info(task_sessions)"              # columns of a table
 git -C build/verify-openducktor/<run>/scratch/repo log --oneline --all
 ```
 
