@@ -38,26 +38,26 @@ const historical = (externalSessionId: string, role: string): AgentSessionRecord
   selectedModel: null,
 });
 
+const createReviewWorkflow = (extraViews: Array<{ id: string; label: string; stepId: string }>) => {
+  if (extraViews.length === 0) return createReviewTaskWorkflow();
+  const definition = reviewTaskDefinition();
+  for (const view of extraViews) {
+    definition.actions.push({
+      id: view.id,
+      label: view.label,
+      kind: "view",
+      stepId: view.stepId,
+      availableWhen: false,
+    });
+  }
+  return createTaskWorkflow(definition, reviewTaskPromptTemplates, reviewTaskRoles);
+};
+
 const reviewWorkflowTask = (
   status: "open" | "writing" | "closed",
   extraViews: Array<{ id: string; label: string; stepId: string }> = [],
 ) => {
-  const workflow =
-    extraViews.length === 0
-      ? createReviewTaskWorkflow()
-      : (() => {
-          const definition = reviewTaskDefinition();
-          for (const view of extraViews) {
-            definition.actions.push({
-              id: view.id,
-              label: view.label,
-              kind: "view",
-              stepId: view.stepId,
-              availableWhen: false,
-            });
-          }
-          return createTaskWorkflow(definition, reviewTaskPromptTemplates, reviewTaskRoles);
-        })();
+  const workflow = createReviewWorkflow(extraViews);
   const board = resolveWorkspaceBoard([{ workflow, latest: true }]);
   return createWorkflowTaskCardFixture(workflow, board, {
     id: "TASK-10",

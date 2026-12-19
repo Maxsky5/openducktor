@@ -33,7 +33,6 @@ import {
   type LeadingTaskAction,
   TaskWorkflowActionGroup,
 } from "@/components/features/kanban/task-workflow-action-group";
-import { coreTaskActionIcon, coreTaskActionPrimaryVariant } from "./task-action-ui";
 import { coreTaskActionShortcutId } from "@/features/shortcuts/catalogue";
 import { TaskPullRequestLink } from "@/components/features/task-pull-request-link";
 import { TaskSourceIssueLink } from "@/components/features/task-source-issue-link";
@@ -51,6 +50,7 @@ import {
 import { toDisplayTaskLabels } from "@openducktor/frontend-core/tasks/presentation/task-labels";
 import { cn } from "@/lib/utils";
 import { getPriorityStyle, taskIssueTypeStyle } from "./kanban-task-badge-model";
+import { coreTaskActionIcon, coreTaskActionPrimaryVariant } from "./task-action-ui";
 import { WORKFLOW_ICONS } from "@/lib/agent-role-presentation";
 
 /** The icon of a link to a role session, as the Open buttons of the built-in workflow show it. */

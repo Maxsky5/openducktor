@@ -184,15 +184,17 @@ function TaskBoardContent({
       action: TaskCardAction,
       sessionOptionsByRole: TaskCardModel["sessionOptionsByRole"],
     ) => {
-      if (action.kind === "core") {
-        confirm(task, action.action.confirmation);
-        return;
+      switch (action.kind) {
+        case "core":
+          confirm(task, action.action.confirmation);
+          return;
+        case "session":
+          openSession(task, action.role, action.options);
+          return;
+        case "workflow":
+          runAction(task, action.action, (role: AgentRole) => sessionOptionsByRole[role]);
+          return;
       }
-      if (action.kind === "session") {
-        openSession(task, action.role, action.options);
-        return;
-      }
-      runAction(task, action.action, (role: AgentRole) => sessionOptionsByRole[role]);
     },
     [confirm, openSession, runAction],
   );
