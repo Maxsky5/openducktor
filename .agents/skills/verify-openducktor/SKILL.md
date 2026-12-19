@@ -23,7 +23,7 @@ $V help
 - Drive the browser only with `$V browser <run>`. It uses the headless agent-browser session `odt-verify-<checkout id>-<run>`, so runs in other checkouts with the same name stay apart. The other sessions belong to other agents.
 - Read the text of each confirm dialog before you confirm it. The close, archive, delete, and reset dialogs can remove worktrees and branches.
 - Agent runtimes are real. Claude, Codex, and OpenCode use the user's own authentication and bill real usage. Start an agent session only when the change needs one, and tell the user.
-- The seeded workspaces point at the user's real repositories, worktrees, runtime threads, and running processes. Views are safe there, and so is a new row in the data copy, such as a new task. One view has a side effect: opening a seeded session attaches its runtime thread to the run. While the run lives, another app or verify run that resumes that thread can fail, for example Codex with "already has an active writer". Open only sessions that the user is not working in, and stop the run when you are done. The session journeys open no Codex session for this reason. Do these actions only in the workspace `verify-scratch` (`$V add-scratch <run>`), or ask the user first:
+- The seeded workspaces point at the user's real repositories, worktrees, runtime threads, and running processes. Views are safe there, and so is a new row in the data copy, such as a new task. One view has a side effect: opening a seeded session attaches its runtime thread to the run. While the run lives, another app or verify run that resumes that thread can fail, for example Codex with "already has an active writer". Open only sessions that the user is not working in, and stop the run when you are done. The session journeys, also in `journey all`, follow this rule: they open only sessions that were idle for an hour, and no Codex session. Do these actions only in the workspace `verify-scratch` (`$V add-scratch <run>`), or ask the user first:
   - Send a message to a session, resume a stopped turn or a paused message queue (`Resume`, `Resume queue`), or start a session.
   - Create or remove a worktree. Close, archive, delete, or reset a task. These remove the real worktrees and branches of a seeded task.
   - Merge, push, or open a pull request.
@@ -83,11 +83,15 @@ $V journey <run> tasks-kanban    # one journey
 W=pocketfolio $V journey <run> tasks-kanban   # the same journey in another seeded workspace
 ```
 
-A full regression pass needs two runs, because a checkout has one runner and onboarding needs an empty run:
+A full regression pass needs two runs, because a checkout has one runner and onboarding needs an empty run. Run each command as its own step, and clean up a run only after you read its failures, because cleanup closes the failed page and deletes the data:
 
 ```sh
-$V launch <run> && $V journey <run> all; $V cleanup <run>
-$V launch <run>-empty --empty && $V journey <run>-empty onboarding; $V cleanup <run>-empty
+$V launch <run>
+$V journey <run> all                          # passes with: OK   all seeded journeys passed
+$V cleanup <run>
+$V launch <run>-empty --empty
+$V journey <run>-empty onboarding             # passes with: OK   journey onboarding passed
+$V cleanup <run>-empty
 ```
 
 agent-browser can print a warning that its Chrome is old. Ignore it. Do not run `agent-browser install`, because other agents use the same Chrome.

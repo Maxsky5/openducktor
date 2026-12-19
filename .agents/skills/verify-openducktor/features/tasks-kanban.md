@@ -36,10 +36,12 @@ Run `$V journey <run> task-card-view` (`scripts/journeys/task-card-view.sh`) for
 
 The journey saves Settings only with `verify-scratch` selected, because `Save settings` also saves the selected repository. It adds `verify-scratch` when it is missing, and it ends on Normal. Evidence goes to `evidence/task-card-view/`.
 
-Run `$V journey <run> kanban-label-filter` (`scripts/journeys/kanban-label-filter.sh`) for the `Labels` menu. It picks the seeded workspace with the most open tasks that have a label; set `W` to choose another. It reads the task IDs of the cards, and takes the label that the most cards have, but not all cards. It picks the label in the menu, clears it in the menu, picks it again, and clicks `Clear`. It only reads data. It checks:
+Run `$V journey <run> kanban-label-filter` (`scripts/journeys/kanban-label-filter.sh`) for the `Labels` menu. It picks the seeded workspace with the most open tasks that have a label; set `W` to choose another. It reads the task IDs of the cards, and takes the label that the most cards have, but not all cards. It leaves out the labels `verify` and `mcp`, which other journeys add. It picks the label in the menu, clears it in the menu, picks it again, and clicks `Clear`. It only reads data. It checks:
 
 - With the label selected, the cards are the cards whose task has the label in `task_labels`, and the menu option of the label is the only checked option.
 - After each clear, the board shows all of the cards from before.
+
+When the cards differ, the journey prints the extra and the missing cards. It selects one label only: for a change to how several selected labels combine, also select two labels by hand.
 
 Evidence goes to `evidence/kanban-label-filter/`. `01-cards.txt` gives the label, all card IDs, and the IDs of the cards with the label.
 
