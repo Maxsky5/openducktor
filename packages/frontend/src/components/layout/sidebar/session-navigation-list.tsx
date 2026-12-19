@@ -1,7 +1,7 @@
 import { useMinuteClockLabel } from "@openducktor/frontend-core/lib/relative-time";
 import { SessionPositionHint } from "@/features/shortcuts/position-hint";
 import { AlarmClock, ChevronDown } from "lucide-react";
-import { memo, type ReactElement, useId } from "react";
+import { memo, type ReactElement, useCallback, useId, useLayoutEffect, useRef } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Spinner } from "@/components/ui/spinner";
 import { statusBadgeClassName, toneBadgeClassName } from "@/lib/task-status-presentation";
@@ -71,9 +71,20 @@ export function SessionNavigationList({
   footer = null,
 }: SessionNavigationListProps): ReactElement {
   const visibleGroups = visibleSessionNavigationGroups(model.groups);
+  const list = useRef<HTMLDivElement>(null);
+  const groups = useRef(model.groups);
+  useLayoutEffect(() => {
+    groups.current = model.groups;
+  });
+  // A row that moved into a folded group, such as Snoozed, gives the focus to the group header.
+  const focusGroupOf = useCallback((key: string) => {
+    const group = groups.current.find(({ entries }) => entries.some((entry) => entry.key === key));
+    if (group)
+      list.current?.querySelector<HTMLElement>(`[data-session-group="${group.id}"]`)?.focus();
+  }, []);
   return (
-    <SessionPreviewProvider>
-      <div className="flex flex-col gap-3">
+    <SessionPreviewProvider onRowHidden={focusGroupOf}>
+      <div ref={list} className="flex flex-col gap-3">
         {model.issues.length > 0 ? (
           <p className="px-1 text-xs text-warning-muted">Session list is incomplete.</p>
         ) : null}
@@ -393,6 +404,7 @@ function SessionGroupSection({
       <div className="flex flex-col gap-1 pb-4">
         <button
           type="button"
+          data-session-group={group.id}
           aria-expanded={!collapsed}
           aria-controls={listId}
           onClick={onToggle}

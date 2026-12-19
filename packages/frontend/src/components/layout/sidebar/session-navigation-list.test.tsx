@@ -11,8 +11,9 @@ import {
   test,
 } from "bun:test";
 import * as cssPresence from "@/components/ui/css-presence";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { SessionNavigationEntry } from "@openducktor/frontend-core/sessions/navigation/session-navigation-read-model";
+import { SessionNavigationList as FoldableList } from "./session-navigation-list";
 import { SessionNavigationList } from "./session-navigation-list.test-view";
 import {
   alphaWorkspace,
@@ -56,12 +57,38 @@ describe("SessionNavigationList", () => {
     );
     const view = render(list(navigationModel({ recent: [entry] })));
     try {
-      view.getByRole("button", { name: /^Chat moving/ }).focus();
+      act(() => view.getByRole("button", { name: /^Chat moving/ }).focus());
       view.rerender(list(navigationModel({ snoozed: [snoozed] })));
       const moved = within(view.getByRole("region", { name: "Snoozed" })).getByRole("button", {
         name: /^Chat moving/,
       });
       expect(document.activeElement).toBe(moved);
+    } finally {
+      view.unmount();
+    }
+  });
+
+  test("a focused row that moves into a folded group gives the focus to the group header", async () => {
+    const entry = workspaceSessionEntry("folded");
+    const snoozed = { ...entry, snooze: { snoozedAt: NOW, wakeAt: null } };
+    const list = (model: ReturnType<typeof navigationModel>) => (
+      <SessionNavigationTestProvider selection={{ entryKey: null, visibleKey: null }}>
+        <FoldableList
+          model={model}
+          collapsedGroups={new Set(["snoozed"])}
+          onToggleGroup={() => {}}
+          onOpen={() => {}}
+          onRetry={() => {}}
+        />
+      </SessionNavigationTestProvider>
+    );
+    const view = render(list(navigationModel({ recent: [entry] })));
+    try {
+      act(() => view.getByRole("button", { name: /^Chat folded/ }).focus());
+      view.rerender(list(navigationModel({ snoozed: [snoozed] })));
+      const header = view.container.querySelector('[data-session-group="snoozed"]');
+      await waitFor(() => expect(document.activeElement).toBe(header));
+      expect(header?.getAttribute("aria-expanded")).toBe("false");
     } finally {
       view.unmount();
     }

@@ -27,7 +27,7 @@ import {
   createWorkflowLaunchCommandHandlers,
 } from "./agent-session-live-command-handlers";
 import { requestFor } from "../../application/agent-sessions/test-support/workflow-launch-harness";
-import type { WorkflowLaunchResult } from "@openducktor/contracts";
+import type { WorkflowLaunchResult, WorkspaceSession } from "@openducktor/contracts";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { createInMemoryProcessStartAdmission } from "../../test-support/in-memory-process-start-admission";
 
@@ -71,6 +71,7 @@ const createHarness = async (
   startWorkflowSession: Parameters<
     typeof createAgentSessionLiveCommandHandlers
   >[0]["startWorkflowSession"] = () => Effect.die(new Error("unexpected workflow session start")),
+  sideChats?: Parameters<typeof createAgentSessionLiveCommandHandlers>[0]["sideChats"],
 ) => {
   const envelopes: AgentSessionLiveEnvelope[] = [];
   const snapshots: AgentSessionLiveSnapshot[] = [];
@@ -204,6 +205,7 @@ const createHarness = async (
       handlers: createAgentSessionLiveCommandHandlers(
         {
           ...service,
+          sideChats,
           forkWorkflowSession: () => Effect.die(new Error("unexpected workflow fork")),
           startWorkflowSession,
           applyGoalAction: (input) =>
@@ -586,5 +588,62 @@ describe("workflow launch snoozes", () => {
           ]
         : [],
     );
+  });
+});
+
+describe("side chat snoozes", () => {
+  const parent = { workspaceId: "repo", kind: "workspace_session" as const, sessionId: "chat-1" };
+  const record: WorkspaceSession = {
+    id: "side-1",
+    runnerId: TEST_RUNNER_ID,
+    runtimeKind: "codex",
+    externalSessionId: "side-native",
+    roleSnapshot: null,
+    executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
+    selectedModel: null,
+    targetBranch: null,
+    manualTitle: null,
+    generatedTitle: "Side question",
+    archivedAt: null,
+    createdAt: 1,
+    updatedAt: 1,
+  };
+  const unexpected = () => Effect.die(new Error("unexpected side chat command"));
+
+  test.each([
+    ["a first question ends the snooze of the conversation", true],
+    ["an empty side chat leaves the snooze", false],
+  ] as const)("%s", async (_name, asks) => {
+    const { router, userMessages } = await createHarness(undefined, {
+      start: () =>
+        Effect.succeed({
+          sideChat: {
+            id: "side",
+            kind: "workspace_session",
+            used: asks,
+            readOnly: false,
+            parent,
+            record,
+          },
+          delivery: null,
+        }),
+      list: unexpected,
+      discard: unexpected,
+      updateTitle: unexpected,
+    });
+    await Effect.runPromise(
+      invokeHostCommand(router, "side_chat_start", {
+        parent,
+        expectedActive: {
+          runtimeKind: "codex",
+          workingDirectory: "/repo",
+          externalSessionId: "native",
+        },
+        ...(asks && {
+          question: { submissionId: "question-1", parts: [{ kind: "text", text: "Why?" }] },
+        }),
+      }),
+    );
+    expect(userMessages).toEqual(asks ? [{ chat: parent }] : []);
   });
 });

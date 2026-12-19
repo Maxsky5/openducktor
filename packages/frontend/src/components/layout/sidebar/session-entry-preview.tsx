@@ -45,7 +45,18 @@ const PRELOAD_DELAY_MS = 80;
 const PreviewContext = createContext<PreviewController | null>(null);
 
 /** Only one rich preview mounts at a time. An answer stays open until explicitly dismissed. */
-export function SessionPreviewProvider({ children }: { children: ReactNode }): ReactElement {
+export function SessionPreviewProvider({
+  children,
+  onRowHidden,
+}: {
+  children: ReactNode;
+  /** Takes the focus for a row that the list does not show, such as a row of a folded group. */
+  onRowHidden?: (key: string) => void;
+}): ReactElement {
+  const rowHidden = useRef(onRowHidden);
+  useLayoutEffect(() => {
+    rowHidden.current = onRowHidden;
+  });
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const pinnedKey = useRef<string | null>(null);
   const open = useCallback((key: string, fromKeyboard = false) => {
@@ -81,7 +92,9 @@ export function SessionPreviewProvider({ children }: { children: ReactNode }): R
     pendingFocus.current = key;
     // The layout effects of one commit run in one task, so the wait ends after it.
     queueMicrotask(() => {
-      if (pendingFocus.current === key) pendingFocus.current = null;
+      if (pendingFocus.current !== key) return;
+      pendingFocus.current = null;
+      rowHidden.current?.(key);
     });
   }, []);
   const value = useMemo(

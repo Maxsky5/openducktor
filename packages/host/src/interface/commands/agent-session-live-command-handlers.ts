@@ -102,7 +102,10 @@ type AgentSessionCommandService = Pick<
   ) => Effect.Effect<AgentSessionControlSummary, HostError | TaskServiceError>;
   applyGoalAction: (input: AgentSessionGoalControlInput) => Effect.Effect<void, HostError>;
   sideChats?:
-    | import("../../application/agent-sessions/side-chat-commands").SideChatCommands
+    | Pick<
+        import("../../application/agent-sessions/side-chat-commands").SideChatCommands,
+        "start" | "list" | "discard" | "updateTitle"
+      >
     | undefined;
   handoff?: Pick<ReturnType<typeof createRuntimeHandoffCommands>, "send" | "check"> | undefined;
 };
@@ -120,7 +123,16 @@ export const createAgentSessionLiveCommandHandlers = (
   ({
     side_chat_start: (args) =>
       parseCommandInput(sideChatStartSchema, args, "side_chat_start").pipe(
-        Effect.flatMap((input) => service.sideChats?.start(input) ?? unsupportedSideChat()),
+        Effect.flatMap((input) =>
+          (service.sideChats?.start(input) ?? unsupportedSideChat()).pipe(
+            // A first question is a message of the user to the conversation of the side chat.
+            Effect.tap(() =>
+              Effect.sync(() => {
+                if (input.question) snoozes.acceptUserMessage({ chat: input.parent });
+              }),
+            ),
+          ),
+        ),
       ),
     side_chats_list: (args) =>
       parseCommandInput(workspaceRefSchema, args, "side_chats_list").pipe(
