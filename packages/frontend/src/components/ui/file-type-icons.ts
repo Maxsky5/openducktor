@@ -27,6 +27,12 @@ type TreeIconColor = keyof typeof TREE_ICON_COLORS;
 
 const isTreeIconColor = (value: string): value is TreeIconColor => value in TREE_ICON_COLORS;
 
+const resolveTreeIconColor = (color: TreeIconColor | `#${string}` | undefined): string | null => {
+  if (color === undefined) return null;
+  if (isTreeIconColor(color)) return TREE_ICON_COLORS[color];
+  return color;
+};
+
 const FILE_TYPE_COLORS: ReadonlyMap<string, TreeIconColor | `#${string}`> = new Map<
   string,
   TreeIconColor | `#${string}`
@@ -113,10 +119,10 @@ export const resolveFileTypeIcon = (filePath: string): FileTypeIconSymbol | null
   if (!icon.token || icon.token === "default") return null;
   const token = fileTypeIconTokenSchema.safeParse(icon.token);
   if (!token.success) return null;
-  const color = FILE_TYPE_COLORS.get(token.data);
-  const resolvedColor =
-    color === undefined ? null : isTreeIconColor(color) ? TREE_ICON_COLORS[color] : color;
-  return { href: `#${icon.name}`, color: resolvedColor };
+  return {
+    href: `#${icon.name}`,
+    color: resolveTreeIconColor(FILE_TYPE_COLORS.get(token.data)),
+  };
 };
 
 let spriteHost: HTMLDivElement | undefined;
