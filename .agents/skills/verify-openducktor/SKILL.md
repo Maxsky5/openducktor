@@ -5,7 +5,7 @@ description: Launch an OpenDucktor web runner from this checkout with a copy of 
 
 # Verify OpenDucktor
 
-A verification run is one web runner (`bun run dev` of `packages/openducktor-web`) with its own config dir. The config dir starts as a copy of the user's development data, so the app shows several workspaces, real tasks in every lane, and workspace and task sessions with their transcripts. You drive it like a user and keep the evidence on disk.
+A verification run is one web runner (`bun run dev` of `packages/openducktor-web`) with its own config dir. The config dir starts as a copy of the user's development data, so the app shows the workspaces, tasks, and sessions of real use, with their transcripts. Launch requires at least 2 usable workspaces, 1 open task, and 1 workspace session (see [Seed data](#seed-data)). You drive it like a user and keep the evidence on disk.
 
 The web runner serves the same `packages/frontend` UI and `packages/host` host as the Electron app. Use it for every UI, host, and MCP feature. Only Electron shell behavior (preload, shell IPC, native menus, window chrome) needs the [Electron](#electron) path.
 
