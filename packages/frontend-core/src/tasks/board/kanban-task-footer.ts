@@ -99,11 +99,9 @@ export const getTaskFooter = ({
           allActions: resolved.allActions,
         }
       : resolved;
-  const primarySession =
-    !leadingActiveSession && workflowActions.primaryAction
-      ? sessions.find((session) => session.action === workflowActions.primaryAction)?.options
-          ?.session
-      : undefined;
+  const primarySession = workflowActions.primaryAction
+    ? sessions.find((session) => session.action === workflowActions.primaryAction)?.options?.session
+    : undefined;
   const leadingSessionIdentity = leadingActiveSession ?? primarySession;
   const leadingSessionKey = leadingSessionIdentity
     ? agentSessionIdentityKey(leadingSessionIdentity)

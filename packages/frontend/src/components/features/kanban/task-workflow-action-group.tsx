@@ -165,7 +165,7 @@ export function TaskWorkflowActionGroup(props: TaskWorkflowActionGroupProps): Re
     );
   }
 
-  const primary = leadingAction ? null : (primaryAction ?? allActions[0] ?? null);
+  const primary = leadingAction ? null : primaryAction;
   const isKanbanCard = surface === "board";
   const layout = primaryActionLayout({
     task,
