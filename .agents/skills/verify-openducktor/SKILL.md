@@ -20,7 +20,7 @@ $V help
 
 - Start a host only with `$V launch`. The installed app gives its agent shells `OPENDUCKTOR_CONFIG_DIR=~/.openducktor`, and development refuses that production dir, so a bare `bun run browser:dev` stops at startup. The helper gives each run its own config dir and checks with `lsof` that the host opened it.
 - Run one web runner per checkout. `bun run dev` rebuilds `packages/openducktor-web/dist`, and a live runner of the same checkout loads files from it. `launch` refuses when such a runner is live. Ask the user about a runner that you did not start.
-- Drive the browser only with `$V browser <run>`. It uses the headless agent-browser session `odt-verify-<run>`. The other sessions belong to other agents.
+- Drive the browser only with `$V browser <run>`. It uses the headless agent-browser session `odt-verify-<checkout id>-<run>`, so runs in other checkouts with the same name stay apart. The other sessions belong to other agents.
 - Read the text of each confirm dialog before you confirm it. The close, archive, delete, and reset dialogs can remove worktrees and branches.
 - Agent runtimes are real. Claude, Codex, and OpenCode use the user's own authentication and bill real usage. Start an agent session only when the change needs one, and tell the user.
 - The seeded workspaces point at the user's real repositories, worktrees, and running processes. Views are safe there, and so is a new row in the data copy, such as a new task. Do these actions only in the workspace `verify-scratch` (`$V add-scratch <run>`), or ask the user first:
@@ -139,7 +139,7 @@ Evidence goes to `build/verify-openducktor/<run>/evidence/`. Git ignores it, and
 Run `$V cleanup <run>` after each run, also after a failed one. It is done when it prints `OK   evidence kept in ...` with the file list.
 
 - It sends SIGINT to the process group of its own launcher, and waits up to 45 seconds for the host and its agent runtimes to stop.
-- It closes the browser session `odt-verify-<run>` and copies the host logs to evidence.
+- It closes the browser session of the run and copies the host logs to evidence.
 - It deletes `scratch/` (the data copy, the scratch repository, and the `verify-scratch` worktrees) and keeps `evidence/`. The seed dir and the real repositories stay as they are.
 
 `$V stop <run>` does the first two steps only and keeps `scratch/` for a later `launch`.
@@ -151,7 +151,7 @@ Use Electron only for shell behavior that the web runner does not have. The help
 1. Use a config dir that no other host uses: `C=$PWD/build/verify-openducktor/<run>/scratch/electron-config; mkdir -p "$C"`.
 2. Run `OPENDUCKTOR_CONFIG_DIR="$C" bun run electron:dev:cdp` in the background and read `[electron:dev] CDP endpoint: http://127.0.0.1:<port>`.
 3. The printed port can be wrong. Confirm it with `lsof -a -p <Electron main pid> -iTCP -sTCP:LISTEN` and `curl http://127.0.0.1:<port>/json/version`.
-4. Connect with `agent-browser --session odt-verify-<run>-electron connect <port>`.
+4. Connect with `agent-browser --session odt-verify-<run>-electron connect <port>`. Use this session only, and close it when you stop Electron.
 5. Stop with SIGINT to the pid that you started, before `$V cleanup <run>` deletes its config dir. Run only one Electron dev instance per worktree.
 
 ## Helpers

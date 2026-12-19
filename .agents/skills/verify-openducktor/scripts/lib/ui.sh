@@ -24,7 +24,7 @@ js_string() {
   printf "'%s'" "$value"
 }
 
-ab() { agent-browser --headed false --session "odt-verify-$RUN" "$@"; }
+ab() { agent-browser --headed false --session "$BROWSER_SESSION" "$@"; }
 
 wait_for() {
   local step=$1

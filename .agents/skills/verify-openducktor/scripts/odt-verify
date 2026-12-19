@@ -7,6 +7,8 @@ SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 REPO_ROOT=$(git -C "$SCRIPT_DIR" rev-parse --show-toplevel)
 WEB_DIR=$(cd "$REPO_ROOT/packages/openducktor-web" && pwd -P)
 VERIFY_ROOT=$REPO_ROOT/build/verify-openducktor
+# agent-browser sessions are global, so the session name holds an ID of this checkout too.
+CHECKOUT_ID=$(printf '%s' "$REPO_ROOT" | shasum | cut -c1-6)
 READY_TIMEOUT_S=${ODT_VERIFY_READY_TIMEOUT_S:-600}
 STOP_TIMEOUT_S=45
 WORKSPACE_NAME=verify-scratch
@@ -39,7 +41,7 @@ Usage: odt-verify <command> <run> [args]
   onboard <run>            Drive first-run onboarding with the scratch repo (--empty runs only).
   journey <run> <name>     Run one journey of scripts/journeys and print OK or FAIL for each
                            check. Exits with 1 when a check fails. `all` runs: $SEEDED_JOURNEYS.
-  browser <run> <args...>  Run agent-browser in the headless session of <run>.
+  browser <run> <args...>  Run agent-browser in the headless session of <run> in this checkout.
   press <run> <name>       Click the button with this accessible name when it is enabled, the page
                            is still, and no toast covers it.
   fill <run> <label> <text>
@@ -68,6 +70,7 @@ set_run() {
   REPO_DIR=$RUN_DIR/scratch/repo
   STATE_FILE=$RUN_DIR/scratch/state.env
   LOG_FILE=$RUN_DIR/evidence/launcher.log
+  BROWSER_SESSION=odt-verify-$CHECKOUT_ID-$RUN
 }
 
 load_state() {
@@ -127,7 +130,7 @@ require_live_host() {
 }
 
 browser_session_open() {
-  agent-browser session list 2>/dev/null | grep "odt-verify-$RUN\$" >/dev/null
+  agent-browser session list 2>/dev/null | grep "$BROWSER_SESSION\$" >/dev/null
 }
 
 # lsof exits with 1 when nothing matches, so `|| true` keeps pipefail from ending the script.
@@ -293,7 +296,7 @@ cmd_doctor() {
     sed -n 's/.*INFO \(The [A-Za-z]* runtime\) [0-9a-f-]* is ready: [^,]*, version \(.*\)\./\1 is ready: \2/p' |
     while read -r line; do info "$line"; done
   if browser_session_open; then
-    info "agent-browser session odt-verify-$RUN is open"
+    info "agent-browser session $BROWSER_SESSION is open"
   fi
   return "$status"
 }
@@ -379,7 +382,7 @@ cmd_stop() {
     waited=$((waited + 1))
   done
   if browser_session_open; then
-    agent-browser --session "odt-verify-$RUN" close >/dev/null
+    agent-browser --session "$BROWSER_SESSION" close >/dev/null
   fi
   if [[ -d $CONFIG_DIR/logs ]]; then
     mkdir -p "$RUN_DIR/evidence/host-logs"
@@ -444,6 +447,7 @@ case $command in
     [[ -n ${1:-} ]] || fail "Give the SQL. Example: odt-verify $command $RUN '.tables'"
     database=database.sqlite
     [[ $command == db ]] || database=runner.sqlite
+    [[ -f $CONFIG_DIR/$database ]] || fail "Run '$RUN' has no data. Run: odt-verify launch $RUN"
     sqlite3 -readonly -header -column "$CONFIG_DIR/$database" "$1"
     ;;
   mcp)
