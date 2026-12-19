@@ -4,7 +4,10 @@ import webKnipConfig from "./packages/openducktor-web/knip.config";
 export default {
   workspaces: {
     ".": {
-      entry: [".agents/skills/pr-spotlight/scripts/render.ts"],
+      entry: [
+        ".agents/skills/pr-spotlight/scripts/render.ts",
+        ".agents/skills/verify-openducktor/scripts/mcp-call.ts",
+      ],
     },
     "apps/docs-website": {
       entry: ["app/**/*.{ts,tsx}", "scripts/*.ts", "tests/*.test.ts", "browser-tests/*.ts"],
