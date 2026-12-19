@@ -21,18 +21,18 @@ A user adds the server to an MCP client with `OPENDUCKTOR_CHANNEL=dev OPENDUCKTO
 Show the board of the same workspace first, so it shows the live update. `W` is the workspace name, as the rail button shows it.
 
 ```sh
-R=<run>; W=<workspace name>; WID=<workspace id>; E=build/verify-openducktor/$R/evidence
+R=<run>; W=<workspace name>; WID=<workspace id>; T="Created through MCP $(date +%s)"; E=build/verify-openducktor/$R/evidence
 $V browser $R set viewport 1440 900
 $V browser $R open "$($V url $R)/kanban"
 $V browser $R wait "#openducktor-startup" --state detached
 $V press $R "$W"
 $V browser $R wait "button[aria-label='New task in $W']"
 $V mcp $R odt_list_workspaces > $E/10-mcp-workspaces.json
-$V mcp $R odt_create_task "{\"workspaceId\":\"$WID\",\"title\":\"Created through MCP\",\"issueType\":\"task\",\"priority\":2}" > $E/11-mcp-create.json
-$V browser $R wait --text "Created through MCP"
+$V mcp $R odt_create_task "{\"workspaceId\":\"$WID\",\"title\":\"$T\",\"issueType\":\"task\",\"priority\":2}" > $E/11-mcp-create.json
+$V browser $R wait --text "$T"
 $V browser $R screenshot $E/12-board-after-mcp.png
-$V mcp $R odt_search_tasks "{\"workspaceId\":\"$WID\",\"title\":\"Created through MCP\"}" > $E/13-mcp-search.json
-$V db $R "select id, title, status from tasks where workspace_id = '$WID' and title = 'Created through MCP'" > $E/14-task-row.txt
+$V mcp $R odt_search_tasks "{\"workspaceId\":\"$WID\",\"title\":\"$T\"}" > $E/13-mcp-search.json
+$V db $R "select id, title, status from tasks where workspace_id = '$WID' and title = '$T'" > $E/14-task-row.txt
 ```
 
 The end state that proves it:
@@ -44,6 +44,8 @@ The end state that proves it:
 
 ## Gotchas
 
+- `odt_create_task` accepts only the issue types of the default workflow of the workspace. A custom workflow can leave out `task`; then the tool returns an error, and you pick another issue type or workspace.
+- The title gets a time stamp, so the wait and the query find this task and not a task of an earlier try.
 - A rail button selects a workspace but keeps the current page. Open `/kanban` first to see the board.
 - The command exits with 1 when the tool returns an error. It prints the error content.
 - `odt_apply_workflow_event` changes a task status. Use it only on `verify-scratch` tasks, as the skill rules say.

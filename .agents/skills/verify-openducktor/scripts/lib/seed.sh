@@ -16,7 +16,8 @@ seed_repo() {
 load_data_counts() {
   local config=$1 workspace repo rows counts
   DATA_WORKSPACES=0 DATA_USABLE=0 DATA_TASKS=0 DATA_WORKSPACE_SESSIONS=0 DATA_TASK_SESSIONS=0
-  rows=$(sqlite3 -readonly "$config/database.sqlite" "attach '$config/runner.sqlite' as runner;
+  # Relative names keep the paths out of the SQL text, where a quote in a path would end the string.
+  rows=$(cd "$config" && sqlite3 -readonly database.sqlite "attach 'runner.sqlite' as runner;
     select w.workspace_id, c.repo_path from workspaces w
     join runner.checkouts c on c.workspace_id = w.workspace_id where w.closed = 0") || return 1
   while IFS='|' read -r workspace repo; do
@@ -39,14 +40,16 @@ data_summary() {
     "$DATA_USABLE" "$DATA_TASKS" "$DATA_WORKSPACE_SESSIONS" "$DATA_TASK_SESSIONS"
 }
 
-# Copies one database through a read-only connection. A read-only connection cannot create the
-# -shm file of a closed WAL database; with no -wal file, no writer is live, so it reads it immutable.
+# Copies one database to the same file name in <target dir> through a read-only connection. A
+# read-only connection cannot create the -shm file of a closed WAL database; with no -wal file, no
+# writer is live, so it reads it immutable. The target is a relative name for the same quote reason
+# as in load_data_counts.
 backup_sqlite() {
-  local database=$1 target=$2 uri="file:$1?mode=ro"
+  local database=$1 target_dir=$2 uri="file:$1?mode=ro"
   if [[ $(od -An -tu1 -j18 -N1 "$database" | tr -d ' ') == 2 && ! -e $database-wal ]]; then
     uri="$uri&immutable=1"
   fi
-  sqlite3 "$uri" ".backup '$target'"
+  (cd "$target_dir" && sqlite3 "$uri" ".backup '$(basename "$database")'")
 }
 
 # The copy keeps the real repository, worktree, and session paths, because a transcript loads only
@@ -89,7 +92,7 @@ seed_config() {
   rm -rf "$partial"
   mkdir -p "$partial"
   for name in database runner usage-index; do
-    [[ ! -f $seed/$name.sqlite ]] || backup_sqlite "$seed/$name.sqlite" "$partial/$name.sqlite" ||
+    [[ ! -f $seed/$name.sqlite ]] || backup_sqlite "$seed/$name.sqlite" "$partial" ||
       seed_fail "$partial" "Could not copy $seed/$name.sqlite. Read the SQLite error above."
   done
   cp "$seed/config.json" "$partial/config.json" || seed_fail "$partial" "Could not copy $seed/config.json."

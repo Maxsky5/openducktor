@@ -26,7 +26,7 @@ $V db <run> "select w.workspace_name, count(t.id) as open_tasks from workspaces 
 ```
 
 ```sh
-R=<run>; W=<workspace name>; E=build/verify-openducktor/$R/evidence
+R=<run>; W=<workspace name>; T="Verify greeting $(date +%s)"; E=build/verify-openducktor/$R/evidence
 $V browser $R set viewport 1440 900
 $V browser $R open "$($V url $R)/kanban"
 $V browser $R wait "#openducktor-startup" --state detached
@@ -39,7 +39,7 @@ $V press $R "Task Standard implementation work item."
 $V browser $R wait --fn "!!document.querySelector('[role=radiogroup][aria-label=Workflows], [contenteditable=true]')"
 if [ "$($V browser $R is visible '[role="radiogroup"][aria-label="Workflows"]')" = true ]; then $V press $R "Continue"; fi
 $V browser $R wait '[contenteditable="true"]'
-$V fill $R "Title *" "Verify: add a greeting script"
+$V fill $R "Title *" "$T"
 $V browser $R click '[contenteditable="true"]'
 $V browser $R keyboard type "Print a greeting from a shell script."
 $V browser $R find placeholder "Type a label and press Enter" fill "verify"
@@ -47,16 +47,16 @@ $V browser $R press Enter
 $V browser $R screenshot $E/02-create-form.png
 $V press $R "Create task"
 $V browser $R wait --fn "!document.querySelector('[role=dialog]')"
-$V browser $R wait --text "Verify: add a greeting script"
+$V browser $R wait --text "$T"
 $V browser $R snapshot -i > $E/03-board-after.txt
 $V browser $R screenshot $E/03-board-after.png
-$V db $R "select t.id, t.title, t.description, t.status, t.issue_type, t.priority, l.label from tasks t join workspaces w using (workspace_id) left join task_labels l on l.workspace_id = t.workspace_id and l.task_id = t.id where w.workspace_name = '$W' and t.title = 'Verify: add a greeting script'" > $E/04-task-row.txt
+$V db $R "select t.id, t.title, t.description, t.status, t.issue_type, t.priority, l.label from tasks t join workspaces w using (workspace_id) left join task_labels l on l.workspace_id = t.workspace_id and l.task_id = t.id where w.workspace_name = '$W' and t.title = '$T'" > $E/04-task-row.txt
 $V db $R "select count(*) as tasks from tasks t join workspaces w using (workspace_id) where w.workspace_name = '$W'" > $E/05-task-count-after.txt
 ```
 
 The end state that proves it:
 
-- `03-board-after.txt` has a new `article` inside `region "Backlog lane"`, next to the seeded cards. Its name starts with the title and holds `TaskP2`, the task ID, and the label.
+- `03-board-after.txt` has a new `article` inside `region "Backlog lane"`, next to the seeded cards. Its name starts with the title in `$T` and holds `TaskP2`, the task ID, and the label.
 - `04-task-row.txt` has one row with status `open`, issue type `task`, priority `2`, and label `verify`.
 - `05-task-count-after.txt` is one more than `01-task-count-before.txt`.
 - For the details sheet, run `$V press $R "Open details for <title>"` and wait for the heading with the title.
@@ -67,6 +67,8 @@ The end state that proves it:
 - The rail buttons have the workspace names. The `New task in <name>` button shows which workspace the board shows.
 - Moving a card to another lane changes the task status. Move only `verify-scratch` tasks, as the skill rules say.
 - The `Visual` editor turns a file name such as `hello.sh` into the link `[hello.sh](http://hello.sh)` in the stored description. Use plain words, or the `Markdown` editor, when the exact text matters.
+- The type buttons come from the default workflow of the workspace. A custom workflow can rename a type or leave out `task`; then read the button names in `snapshot -i`, or pick another workspace.
+- The title gets a time stamp, so the waits and the query find this task and not a task of an earlier try.
 - The `Workflow` step shows only when the workspace can use more than one workflow. A run with one workflow goes from the type to the details. The journey handles both.
 - The description editor mounts after the step text shows. Wait for `[contenteditable="true"]` before you click it. Quote the attribute value: agent-browser does not find `[contenteditable=true]`.
 - `Create task` stays disabled until the title has text.

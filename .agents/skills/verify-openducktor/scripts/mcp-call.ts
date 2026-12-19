@@ -5,7 +5,8 @@
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 
-const REPLY_TIMEOUT_MS = 30_000;
+// odt_wait_session_reply can wait 30 s in the host (SESSION_WAIT_TIMEOUT_MS), after the server start.
+const REPLY_TIMEOUT_MS = 60_000;
 const [serverScript, tool, rawArguments = "{}"] = process.argv.slice(2);
 if (!serverScript || !tool) {
   console.error("Usage: bun mcp-call.ts <openducktor-mcp.js> <tool> [json]");
