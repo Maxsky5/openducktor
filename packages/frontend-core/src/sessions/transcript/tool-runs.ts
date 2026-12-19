@@ -23,6 +23,7 @@ import {
 } from "../messages/tool-lifecycle";
 import type { AgentChatRuntimePresentation } from "../send/agent-chat.types";
 import type { AgentChatTranscriptRow } from "./agent-chat-transcript-model";
+import { getStreamingTailParentRows } from "./agent-chat-transcript-model-build";
 import type { AgentChatMessage } from "../../types/agent-orchestrator";
 
 /** The kinds of calls in a tool run, in the order that a run header counts them. */
@@ -433,12 +434,13 @@ const segmentEnd = (segment: ToolRunSegment): number =>
  * take the call at `changed`, so it is grouped again.
  */
 const keptSegments = (last: GroupedRows, changed: number): ToolRunSegment[] => {
-  const kept: ToolRunSegment[] = [];
-  for (const segment of last.segments) {
-    if (segmentEnd(segment) >= changed) break;
-    kept.push(segment);
+  let cutIndex = 0;
+  while (cutIndex < last.segments.length) {
+    const segment = last.segments[cutIndex];
+    if (!segment || segmentEnd(segment) >= changed) break;
+    cutIndex += 1;
   }
-  return kept;
+  return cutIndex === 0 ? [] : last.segments.slice(0, cutIndex);
 };
 
 /**
@@ -452,6 +454,27 @@ export const groupToolRuns = (
 ): readonly ToolRunSegment[] => {
   const last = lastGroups.get(classify);
   if (last?.rows === rows) return last.segments;
+  if (
+    last &&
+    rows.length > 0 &&
+    last.segments.length > 0 &&
+    getStreamingTailParentRows(rows) === last.rows
+  ) {
+    const lastRowIndex = rows.length - 1;
+    const lastRow = rows[lastRowIndex];
+    const lastSegment = last.segments[last.segments.length - 1];
+    if (
+      lastRow &&
+      lastSegment?.kind === "row" &&
+      lastSegment.index === lastRowIndex &&
+      !isToolRunRow(lastRow, classify)
+    ) {
+      const segments = last.segments.slice();
+      segments[segments.length - 1] = { kind: "row", row: lastRow, index: lastRowIndex };
+      lastGroups.set(classify, { rows, segments });
+      return segments;
+    }
+  }
   const segments = last ? keptSegments(last, firstChangedRow(last.rows, rows)) : [];
   const lastSegment = segments.at(-1);
   let index = lastSegment ? segmentEnd(lastSegment) : 0;

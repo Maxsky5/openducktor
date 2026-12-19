@@ -57,12 +57,11 @@ unsafe extern "C" {
 
 /// Text from a fixed C character buffer that ends with a NUL byte or at its end.
 fn c_text(chars: &[c_char]) -> String {
-  let bytes: Vec<u8> = chars
-    .iter()
-    .map(|char| u8::from_ne_bytes(char.to_ne_bytes()))
-    .take_while(|byte| *byte != 0)
-    .collect();
-  String::from_utf8_lossy(&bytes).into_owned()
+  let len = chars.iter().position(|char| *char == 0).unwrap_or(chars.len());
+  let slice = chars.get(..len).unwrap_or(&[]);
+  // SAFETY: `c_char` has the same size and alignment (1 byte) as `u8`, and `slice` is valid for `len` bytes.
+  let bytes = unsafe { std::slice::from_raw_parts(slice.as_ptr().cast::<u8>(), slice.len()) };
+  String::from_utf8_lossy(bytes).into_owned()
 }
 
 /// The error of a failed libproc call. A PID without a process can fail without `errno`.
@@ -193,6 +192,10 @@ impl ProcessSource for LibProc {
       // XNU gives the instance a new PID version on each `exec`.
       program: Some(u64::from(info.unique.id_version.cast_unsigned())),
     }))
+  }
+
+  fn identity(&mut self, pid: Pid) -> io::Result<Option<u64>> {
+    Ok(bsd_info(pid)?.map(|info| info.unique.unique_id))
   }
 
   fn cwd(&mut self, pid: Pid) -> io::Result<Option<String>> {

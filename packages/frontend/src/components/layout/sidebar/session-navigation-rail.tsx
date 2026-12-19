@@ -1,7 +1,8 @@
 import { SessionPositionHint } from "@/features/shortcuts/position-hint";
-import { CircleAlert, LoaderCircle } from "lucide-react";
+import { CircleAlert } from "lucide-react";
 import { memo, useId, type ReactElement } from "react";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import type { SessionNavigationTarget } from "@openducktor/frontend-core/sessions/navigation/session-navigation-target";
 import { useSessionUnread } from "@openducktor/frontend-core/sessions/navigation/session-read-state";
@@ -68,10 +69,10 @@ export function SessionNavigationRail({
           </CssPresenceList>
         </div>
         {model.isLoading ? (
-          <LoaderCircle
-            className="size-4 animate-spin text-sidebar-muted-foreground"
-            aria-label="Loading sessions"
+          <Spinner
             role="status"
+            label="Loading sessions"
+            className="size-4 text-sidebar-muted-foreground"
           />
         ) : null}
         {model.issues.length > 0 ? (

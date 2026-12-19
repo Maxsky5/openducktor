@@ -12,6 +12,21 @@ export const emptyAgentSessionCollection = (): AgentSessionCollection => new Map
 export const listAgentSessions = (collection: AgentSessionCollection): AgentSessionState[] =>
   Array.from(collection.values());
 
+const areOutOfOrderEntriesEquivalent = (
+  currentEntries: ReturnType<typeof Object.entries>,
+  nextEntries: ReturnType<typeof Object.entries>,
+  startIndex: number,
+): boolean => {
+  const nextByKey = new Map(nextEntries);
+  for (let index = startIndex; index < currentEntries.length; index += 1) {
+    const [key, value] = currentEntries[index]!;
+    if (!nextByKey.has(key) || nextByKey.get(key) !== value) {
+      return false;
+    }
+  }
+  return true;
+};
+
 /**
  * True when both sessions have the same own keys with the same values. The store runs this on each
  * commit for each session, so it compares keys without sorting them.
@@ -28,35 +43,23 @@ export const areAgentSessionStatesEquivalent = (
   if (currentEntries.length !== nextEntries.length) {
     return false;
   }
-  const nextValues = new Map(nextEntries);
-  return currentEntries.every(
-    ([key, value]) => nextValues.has(key) && nextValues.get(key) === value,
-  );
+  for (let index = 0; index < currentEntries.length; index += 1) {
+    const currentEntry = currentEntries[index]!;
+    const nextEntry = nextEntries[index]!;
+    if (currentEntry[0] !== nextEntry[0]) {
+      return areOutOfOrderEntriesEquivalent(currentEntries, nextEntries, index);
+    }
+    if (currentEntry[1] !== nextEntry[1]) {
+      return false;
+    }
+  }
+  return true;
 };
 
 export const hasAgentSessionStateChanges = (
   current: AgentSessionState,
   nextSession: AgentSessionState,
 ): boolean => !areAgentSessionStatesEquivalent(current, nextSession);
-
-export const areAgentSessionCollectionsEquivalent = (
-  current: AgentSessionCollection,
-  next: AgentSessionCollection,
-): boolean => {
-  if (current === next) {
-    return true;
-  }
-  if (current.size !== next.size) {
-    return false;
-  }
-  for (const [key, currentSession] of current) {
-    const nextSession = next.get(key);
-    if (!nextSession || !areAgentSessionStatesEquivalent(currentSession, nextSession)) {
-      return false;
-    }
-  }
-  return true;
-};
 
 export const createAgentSessionCollection = (
   sessions: Iterable<AgentSessionState>,

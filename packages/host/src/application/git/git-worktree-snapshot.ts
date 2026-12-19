@@ -15,18 +15,29 @@ const gitWorktreeHashVersion = 1;
 /** Local group snapshots hash full object IDs and the checkout revision. */
 const gitLocalChangesHashVersion = 2;
 
+const utf8Encoder = new TextEncoder();
+const stringScratchBuffer = new Uint8Array(4096);
+
 class WorktreeSnapshotHasher {
   private high = 0xcbf29ce4 | 0;
   private low = 0x84222325 | 0;
 
   updateByte(value: number): void {
-    this.updateBytes(Uint8Array.of(value));
+    let high = this.high;
+    let low = this.low ^ (value & 0xff);
+    // FNV prime = 2^40 + 435. Split the low product into 16-bit limbs for its carry.
+    const lowProduct = (low & 0xffff) * 435;
+    const middle = (low >>> 16) * 435 + (lowProduct >>> 16);
+    high = (Math.imul(high, 435) + (low << 8) + (middle >>> 16)) | 0;
+    low = Math.imul(low, 435);
+    this.high = high;
+    this.low = low;
   }
 
-  updateBytes(values: Uint8Array): void {
+  updateBytes(values: Uint8Array, length = values.length): void {
     let high = this.high;
     let low = this.low;
-    for (let index = 0; index < values.length; index += 1) {
+    for (let index = 0; index < length; index += 1) {
       low ^= values[index]!;
       // FNV prime = 2^40 + 435. Split the low product into 16-bit limbs for its carry.
       const lowProduct = (low & 0xffff) * 435;
@@ -43,19 +54,30 @@ class WorktreeSnapshotHasher {
   }
 
   updateU32(value: number): void {
-    const buffer = new ArrayBuffer(4);
-    new DataView(buffer).setUint32(0, value, true);
-    this.updateBytes(new Uint8Array(buffer));
+    const unsigned = value >>> 0;
+    this.updateByte(unsigned & 0xff);
+    this.updateByte((unsigned >>> 8) & 0xff);
+    this.updateByte((unsigned >>> 16) & 0xff);
+    this.updateByte((unsigned >>> 24) & 0xff);
   }
 
   updateU64(value: number): void {
-    const buffer = new ArrayBuffer(8);
-    new DataView(buffer).setBigUint64(0, BigInt(value), true);
-    this.updateBytes(new Uint8Array(buffer));
+    const low = value >>> 0;
+    const high = Math.floor(value / 0x100000000) >>> 0;
+    this.updateU32(low);
+    this.updateU32(high);
   }
 
   updateString(value: string): void {
-    const bytes = new TextEncoder().encode(value);
+    if (value.length <= 1024) {
+      const { read, written } = utf8Encoder.encodeInto(value, stringScratchBuffer);
+      if (read === value.length) {
+        this.updateU64(written);
+        this.updateBytes(stringScratchBuffer, written);
+        return;
+      }
+    }
+    const bytes = utf8Encoder.encode(value);
     this.updateU64(bytes.length);
     this.updateBytes(bytes);
   }

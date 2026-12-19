@@ -1,7 +1,8 @@
-import { Effect } from "effect";
+import { Effect, Exit } from "effect";
 import { toHostOperationError } from "../../effect/host-errors";
 import type { WorkspaceFileSearch } from "../file-search/workspace-file-search";
 import { resolveOpenDucktorMcpCommand } from "../mcp/openducktor-mcp-command";
+import { releaseClaudeFileSearchIfUnused } from "./claude-agent-sdk-file-search";
 import {
   createClaudeAgentSdkSession,
   type CreateClaudeAgentSdkSessionInput,
@@ -91,5 +92,17 @@ export const launchClaudeServiceSession = ({
     }
     return yield* fromPromise("claudeRuntime.createSession", () =>
       createClaudeAgentSdkSession(createSessionInput),
+    ).pipe(
+      Effect.onExit((exit) =>
+        Exit.isFailure(exit)
+          ? Effect.sync(() => {
+              releaseClaudeFileSearchIfUnused({
+                fileSearch,
+                sessionStore,
+                workingDirectory: input.workingDirectory,
+              });
+            })
+          : Effect.void,
+      ),
     );
   });

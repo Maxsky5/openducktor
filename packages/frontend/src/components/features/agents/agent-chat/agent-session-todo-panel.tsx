@@ -6,9 +6,9 @@ import {
   Circle,
   CircleDotDashed,
   ListTodo,
-  LoaderCircle,
 } from "lucide-react";
 import type { ReactElement } from "react";
+import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import {
   getActionableSessionTodo,
@@ -33,7 +33,7 @@ const statusIcon = (
   }
   if (status === "in_progress") {
     return isSessionWorking ? (
-      <LoaderCircle className="size-3.5 animate-spin text-status-running" />
+      <Spinner className="size-3.5" iconClassName="text-status-running" />
     ) : (
       <CircleDotDashed className="size-3.5 text-status-running" />
     );

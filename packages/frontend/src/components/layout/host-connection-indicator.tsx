@@ -1,6 +1,7 @@
-import { LoaderCircle, RefreshCw } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import type { ReactElement } from "react";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import { useShellPlatform } from "@/lib/shell-platform";
 import { useHostConnectionState } from "@openducktor/frontend-core/connection/use-host-connection-state";
 
@@ -27,10 +28,7 @@ export function HostConnectionIndicator({ onReload }: { onReload(): void }): Rea
         {reloadRequired ? (
           <RefreshCw aria-hidden="true" className="size-4 shrink-0 text-warning-accent" />
         ) : (
-          <LoaderCircle
-            aria-hidden="true"
-            className="size-4 shrink-0 animate-spin text-warning-accent"
-          />
+          <Spinner className="size-4 text-warning-accent" />
         )}
         <span>{reloadRequired ? HOST_RELOAD_REQUIRED_MESSAGE : HOST_RECONNECTING_MESSAGE}</span>
         {/* A host on a new address never answers the old page, so Reload stays available. */}

@@ -81,9 +81,12 @@ export type BrowserServerMessage = z.infer<typeof browserServerMessageSchema>;
 
 export type BrowserChannelMessage = BrowserClientMessage | BrowserServerMessage;
 
+const utf8Encoder = new TextEncoder();
+const utf8Decoder = new TextDecoder("utf-8", { fatal: true });
+
 /** Encodes one channel message as UTF-8 JSON. */
 export const encodeBrowserChannelMessage = (message: BrowserChannelMessage): Uint8Array => {
-  const bytes = new TextEncoder().encode(JSON.stringify(message));
+  const bytes = utf8Encoder.encode(JSON.stringify(message));
   if (bytes.byteLength > BROWSER_CHANNEL_MAX_MESSAGE_BYTES) {
     throw new Error("Browser channel message exceeds the 256 KiB message limit.");
   }
@@ -94,7 +97,7 @@ const decodeText = (bytes: Uint8Array): string => {
   if (bytes.byteLength > BROWSER_CHANNEL_MAX_MESSAGE_BYTES) {
     throw new Error("Browser channel message exceeds the 256 KiB message limit.");
   }
-  return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  return utf8Decoder.decode(bytes);
 };
 
 export const decodeBrowserClientMessage = (bytes: Uint8Array): BrowserClientMessage =>

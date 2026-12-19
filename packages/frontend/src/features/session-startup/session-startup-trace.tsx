@@ -304,12 +304,12 @@ function StartupStatus({ attempt }: { attempt: StartupAttempt }): ReactElement {
       aria-atomic="true"
       className="flex items-center gap-2 py-1.5 text-sm"
     >
-      <TraceIcon className="size-5">
+      <TraceIcon className={cn("size-5", pending && "odt-spinner motion-safe:animate-spin")}>
         <Icon
           aria-hidden="true"
           className={cn(
             "size-4",
-            pending && "text-info-surface-foreground motion-safe:animate-spin",
+            pending && "text-info-surface-foreground",
             ready && "text-success-icon",
             !pending && !ready && "text-destructive",
           )}
@@ -383,8 +383,14 @@ function StartupStepRow({
   };
   const line = (
     <TraceLine status={traceStatus} className={cn("min-h-8 w-full px-2 py-1.5", lineClass)}>
-      <TraceIcon className={cn("size-5 rounded-full", iconClass)}>
-        <Icon className={cn("size-3.5", step.state === "running" && "motion-safe:animate-spin")} />
+      <TraceIcon
+        className={cn(
+          "size-5 rounded-full",
+          iconClass,
+          step.state === "running" && "odt-spinner motion-safe:animate-spin",
+        )}
+      >
+        <Icon className="size-3.5" />
       </TraceIcon>
       <TraceTitle className="flex-1 text-[13px]">{step.label}</TraceTitle>
       {stateLabel === "Completed" ? (

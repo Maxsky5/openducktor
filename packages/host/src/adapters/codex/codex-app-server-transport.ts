@@ -43,7 +43,9 @@ import {
   writeJsonLine,
 } from "./codex-json-line-writer";
 const DEFAULT_REQUEST_TIMEOUT_MS = 120_000;
-const codexAppServerJsonObjectSchema = z.record(z.string(), z.json());
+const parsedStdoutJsonObjectSchema = z.custom<CodexAppServerJsonObject>(
+  (value) => value !== null && !Array.isArray(value) && value instanceof Object,
+);
 const exitDetail = (exitCode: number | null, signal: NodeJS.Signals | null): string =>
   signal === null ? `process exited with code ${exitCode}` : `process exited from signal ${signal}`;
 
@@ -341,7 +343,7 @@ export const createCodexAppServerTransport = (
     const trimmed = line.trim();
     if (closed || !trimmed) return;
     try {
-      const parsedMessage = codexAppServerJsonObjectSchema.safeParse(JSON.parse(trimmed));
+      const parsedMessage = parsedStdoutJsonObjectSchema.safeParse(JSON.parse(trimmed));
       if (!parsedMessage.success) {
         failFast(
           new HostValidationError({

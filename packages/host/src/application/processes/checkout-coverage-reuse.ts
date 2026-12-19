@@ -1,0 +1,137 @@
+import type { WorkspaceRecord } from "@openducktor/contracts";
+import { Effect } from "effect";
+import type { HostError } from "../../effect/host-errors";
+import type { TaskStoreError } from "../../ports/task-repository-ports";
+import type { WorkspaceRoots } from "./workspace-checkout-roots";
+import {
+  type CheckoutCoverage,
+  type ProcessCheckoutDependencies,
+  type ProcessRead,
+  readCheckoutCoverage,
+} from "./workspace-process-checkouts";
+
+type CachedWorkspaceIdentity = {
+  workspaceId: string;
+  repoPath: string | null;
+  worktreeBasePath: string | null;
+};
+
+type CachedCoverageEntry = {
+  catalogRevision: number;
+  workspaces: readonly CachedWorkspaceIdentity[];
+  readAt: number;
+  coverage: CheckoutCoverage;
+};
+
+type CachedWorkspaceRoots = {
+  repoPath: string | null;
+  readAt: number;
+  roots: WorkspaceRoots | null;
+};
+
+/**
+ * Reuses checkout coverage and Git roots across list reads for `maxAgeMs`. Clean coverage skips
+ * the full coverage pass; partial reads still reuse Git roots so stale worktree registrations do
+ * not spawn Git processes on every poll. `invalidate()` clears both caches.
+ */
+export type CheckoutCoverageReuse = {
+  read: (
+    dependencies: ProcessCheckoutDependencies,
+    catalogRevision: number,
+    workspaces: readonly WorkspaceRecord[],
+    read: ProcessRead,
+  ) => Effect.Effect<CheckoutCoverage, HostError | TaskStoreError>;
+  invalidate: () => void;
+};
+
+const matchesCachedCatalog = (
+  entry: CachedCoverageEntry,
+  catalogRevision: number,
+  workspaces: readonly WorkspaceRecord[],
+): boolean => {
+  if (entry.catalogRevision !== catalogRevision || entry.workspaces.length !== workspaces.length) {
+    return false;
+  }
+  return entry.workspaces.every((cached, index) => {
+    const current = workspaces[index];
+    return (
+      current !== undefined &&
+      cached.workspaceId === current.workspaceId &&
+      cached.repoPath === (current.checkout?.repoPath ?? null) &&
+      cached.worktreeBasePath === (current.checkout?.effectiveWorktreeBasePath ?? null)
+    );
+  });
+};
+
+export const createCheckoutCoverageReuse = (
+  maxAgeMs: number,
+  now: () => number = Date.now,
+): CheckoutCoverageReuse => {
+  let cachedCoverage: CachedCoverageEntry | null = null;
+  const rootsByWorkspace = new Map<string, CachedWorkspaceRoots>();
+  let generation = 0;
+
+  return {
+    read: (dependencies, catalogRevision, workspaces, read) =>
+      Effect.suspend(() => {
+        const startedAt = now();
+        const readGeneration = generation;
+        if (
+          cachedCoverage !== null &&
+          startedAt - cachedCoverage.readAt < maxAgeMs &&
+          cachedCoverage.coverage.issues.length === 0 &&
+          matchesCachedCatalog(cachedCoverage, catalogRevision, workspaces)
+        ) {
+          return Effect.succeed(cachedCoverage.coverage);
+        }
+        const reusedRead: ProcessRead = {
+          ...read,
+          readRoots: (workspace) => {
+            const repoPath = workspace.checkout?.repoPath ?? null;
+            const cachedRoots = rootsByWorkspace.get(workspace.workspaceId);
+            const rootReadAt = now();
+            if (cachedRoots?.repoPath === repoPath && rootReadAt - cachedRoots.readAt < maxAgeMs) {
+              return Effect.succeed(cachedRoots.roots);
+            }
+            return read.readRoots(workspace).pipe(
+              Effect.tap((roots) =>
+                Effect.sync(() => {
+                  if (generation !== readGeneration) return;
+                  rootsByWorkspace.set(workspace.workspaceId, {
+                    repoPath,
+                    readAt: rootReadAt,
+                    roots,
+                  });
+                }),
+              ),
+            );
+          },
+        };
+        return readCheckoutCoverage(dependencies, workspaces, reusedRead).pipe(
+          Effect.tap((coverage) =>
+            Effect.sync(() => {
+              if (generation !== readGeneration) return;
+              cachedCoverage =
+                coverage.issues.length === 0
+                  ? {
+                      catalogRevision,
+                      workspaces: workspaces.map((workspace) => ({
+                        workspaceId: workspace.workspaceId,
+                        repoPath: workspace.checkout?.repoPath ?? null,
+                        worktreeBasePath: workspace.checkout?.effectiveWorktreeBasePath ?? null,
+                      })),
+                      readAt: startedAt,
+                      coverage,
+                    }
+                  : null;
+            }),
+          ),
+        );
+      }),
+    invalidate: () => {
+      generation += 1;
+      cachedCoverage = null;
+      rootsByWorkspace.clear();
+    },
+  };
+};

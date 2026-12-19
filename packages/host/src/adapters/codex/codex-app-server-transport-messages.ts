@@ -4,6 +4,7 @@ import {
   type CodexAppServerJsonObject,
   type CodexAppServerJsonValue,
   type CodexAppServerRequestId,
+  isJsonObject,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { z } from "zod";
@@ -21,28 +22,41 @@ import {
   type CodexAppServerServerRequest,
   type CodexAppServerServerRequestMethod,
   codexAppServerServerRequestSchema,
-  codexAppServerServerNotificationSchema,
 } from "../../ports/codex-app-server-protocol";
 
 const MAX_CAPTURED_STDERR_BYTES = 64 * 1024;
 
-const responseIdSchema = z.number();
-const methodSchema = z.string();
-const serverRequestIdSchema = z.union([z.number(), z.string()]);
+const CODEX_SERVER_REQUEST_METHOD_SET = new Set<string>(CODEX_APP_SERVER_SERVER_REQUEST_METHODS);
+const responseIdSchema = z.compile(z.number());
+const stringSchema = z.compile(z.string());
+const serverRequestIdSchema = z.compile(z.union([z.number(), z.string()]));
 
 export const readCodexMessageRouting = (message: CodexAppServerJsonObject) => {
-  const parsedResponseId = responseIdSchema.safeParse(message.id);
-  const parsedServerRequestId = serverRequestIdSchema.safeParse(message.id);
+  const id = message.id;
+  let responseId: number | null = null;
+  let serverRequestId: CodexAppServerRequestId | null = null;
+  if (id !== undefined) {
+    const parsedResponseId = responseIdSchema.safeParse(id);
+    if (parsedResponseId.success) {
+      responseId = parsedResponseId.data;
+      serverRequestId = parsedResponseId.data;
+    } else {
+      const parsedStringId = stringSchema.safeParse(id);
+      if (parsedStringId.success) {
+        serverRequestId = parsedStringId.data;
+      }
+    }
+  }
   return {
-    responseId: parsedResponseId.success ? parsedResponseId.data : null,
-    serverRequestId: parsedServerRequestId.success ? parsedServerRequestId.data : null,
-    hasMethod: methodSchema.safeParse(message.method).success,
+    responseId,
+    serverRequestId,
+    hasMethod: message.method !== undefined && stringSchema.safeParse(message.method).success,
     hasResponse: "result" in message || "error" in message,
   };
 };
 
 const isCodexServerRequestMethod = (method: string): method is CodexAppServerServerRequestMethod =>
-  CODEX_APP_SERVER_SERVER_REQUEST_METHODS.some((candidate) => candidate === method);
+  CODEX_SERVER_REQUEST_METHOD_SET.has(method);
 
 export const resolveAfterQueuedMessages = (
   resolve: (value: CodexAppServerRequestResult) => void,
@@ -100,7 +114,7 @@ export function parseStreamMessage(
   message: CodexAppServerJsonObject,
   kind: "notification" | "server_request",
 ): CodexAppServerProtocolMessage {
-  const parsedMethod = methodSchema.safeParse(message.method);
+  const parsedMethod = stringSchema.safeParse(message.method);
   if (!parsedMethod.success || parsedMethod.data.trim().length === 0) {
     throw new HostValidationError({
       message: `Codex app-server ${kind} for ${runtimeId} is missing a method`,
@@ -149,25 +163,26 @@ export function parseStreamMessage(
       details: { runtimeId, kind, method },
     });
   }
-  const parsed = codexAppServerServerNotificationSchema.safeParse(message);
-  if (!parsed.success) {
+  // Every stdout notification arrives from JSON.parse as a CodexAppServerJsonObject, and
+  // codexAppServerServerNotificationSchema accepts any JSON value for params.
+  const params = message.params;
+  if (params === undefined) {
     throw new HostValidationError({
       message: `Codex app-server notification for ${runtimeId} has invalid params`,
       field: "params",
-      cause: parsed.error,
       details: { runtimeId, kind, method },
     });
   }
-  return parsed.data;
+  return { method, params };
 }
 
-const isJsonObject = (
+const isCodexJsonObject = (
   value: CodexAppServerJsonValue | undefined,
-): value is CodexAppServerJsonObject =>
-  value !== undefined && value !== null && !Array.isArray(value) && value instanceof Object;
+): value is CodexAppServerJsonObject => isJsonObject(value);
 
 const readJsonString = (value: CodexAppServerJsonValue | undefined): string | undefined => {
-  const parsed = methodSchema.safeParse(value);
+  if (value === undefined) return undefined;
+  const parsed = stringSchema.safeParse(value);
   return parsed.success ? parsed.data : undefined;
 };
 
@@ -181,9 +196,9 @@ export const mapCodexTurnCompletedError = (
   ) => CodexAppServerJsonObject | null,
 ): CodexAppServerServerNotification => {
   if (notification.method !== "turn/completed") return notification;
-  if (!isJsonObject(notification.params)) return notification;
+  if (!isCodexJsonObject(notification.params)) return notification;
   const turn = notification.params.turn;
-  if (!isJsonObject(turn) || !isJsonObject(turn.error)) return notification;
+  if (!isCodexJsonObject(turn) || !isCodexJsonObject(turn.error)) return notification;
   const nextError = mapError(
     turn.error,
     readJsonString(turn.status),
@@ -210,21 +225,26 @@ const redactJsonValue = (
     value === null ||
     value === true ||
     value === false ||
-    Number(value) === value ||
+    Number.isFinite(value) ||
     Number.isNaN(value)
   ) {
     return value;
   }
   if (Array.isArray(value)) {
-    let changed = false;
-    const next = value.map((entry) => {
+    let next: CodexAppServerJsonValue[] | null = null;
+    for (let index = 0; index < value.length; index += 1) {
+      const entry = value[index]!;
       const updated = redactJsonValue(entry, redact);
-      if (updated !== entry) changed = true;
-      return updated;
-    });
-    return changed ? next : value;
+      if (updated !== entry) {
+        if (next === null) {
+          next = value.slice();
+        }
+        next[index] = updated;
+      }
+    }
+    return next ?? value;
   }
-  if (isJsonObject(value)) return redactJsonObject(value, redact);
+  if (isCodexJsonObject(value)) return redactJsonObject(value, redact);
   return redact(String(value));
 };
 
@@ -232,14 +252,19 @@ export const redactJsonObject = (
   value: CodexAppServerJsonObject,
   redact: (text: string) => string,
 ): CodexAppServerJsonObject => {
-  let changed = false;
-  const next: CodexAppServerJsonObject = {};
-  for (const [key, entry] of Object.entries(value)) {
+  let next: CodexAppServerJsonObject | null = null;
+  for (const key in value) {
+    if (!Object.prototype.hasOwnProperty.call(value, key)) continue;
+    const entry = value[key]!;
     const updated = redactJsonValue(entry, redact);
-    if (updated !== entry) changed = true;
-    next[key] = updated;
+    if (updated !== entry) {
+      if (next === null) {
+        next = { ...value };
+      }
+      next[key] = updated;
+    }
   }
-  return changed ? next : value;
+  return next ?? value;
 };
 
 const codexRpcErrorSchema = z

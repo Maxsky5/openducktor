@@ -1,5 +1,5 @@
-import { LoaderCircle } from "lucide-react";
 import type { ReactElement } from "react";
+import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { formatAgentDuration } from "@openducktor/frontend-core/sessions/transcript/format-agent-duration";
 import "./agent-chat-tool-message-timing.css";
@@ -19,12 +19,7 @@ export const ToolMessageTiming = ({
 }): ReactElement => (
   <span className={cn("ml-auto inline-flex shrink-0 items-center gap-2 text-[11px]", className)}>
     {activity === "preparing" ? (
-      <span role="img" aria-label="Preparing tool" className="inline-flex size-3 shrink-0">
-        <LoaderCircle
-          aria-hidden="true"
-          className="size-3 animate-spin motion-reduce:animate-none"
-        />
-      </span>
+      <Spinner role="img" label="Preparing tool" className="size-3" />
     ) : null}
     {activity === "running" ? <ToolRunningBars label="Running tool" /> : null}
     {durationMs !== null ? <span>{formatAgentDuration(durationMs)}</span> : null}

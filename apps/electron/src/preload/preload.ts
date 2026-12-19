@@ -49,7 +49,6 @@ import {
   ELECTRON_BROWSER_EVENT_CHANNEL,
   ELECTRON_BROWSER_PICK_FILES_CHANNEL,
   ELECTRON_BROWSER_SEND_CHANNEL,
-  type ElectronBrowserEventEnvelope,
   electronBrowserEventEnvelopeSchema,
   electronBrowserPickFilesResultSchema,
   type OpenDucktorElectronBrowserApi,
@@ -68,7 +67,6 @@ import {
   ELECTRON_TERMINAL_SEND_CHANNEL,
   type ElectronAppUpdateCheckInput,
   electronTerminalEventEnvelopeSchema,
-  type ElectronTerminalEventEnvelope,
   type OpenDucktorElectronApi,
   type OpenDucktorElectronAppUpdateApi,
   type OpenDucktorElectronTerminalApi,
@@ -80,6 +78,68 @@ import {
 } from "../shared/electron-bridge-contract";
 
 const { contextBridge, ipcRenderer } = electron;
+
+const shortcutEventMessageSchema = z.strictObject({
+  sourceTabId: z.string().nullable(),
+  event: embeddedShortcutEventSchema,
+});
+
+const createClientEventDispatcher = <Frame>(
+  channel: string,
+  schema: z.ZodType<{ clientId: string; frame: Frame }>,
+) => {
+  const listenersByClientId = new Map<string, Set<(frame: Frame) => void>>();
+  let attached = false;
+  const handleEvent = (
+    _event: Electron.IpcRendererEvent,
+    value: { clientId: string; frame: Frame },
+  ) => {
+    if (!value) return;
+    const listeners = listenersByClientId.get(value.clientId);
+    if (!listeners || listeners.size === 0) return;
+    const parsedEnvelope = schema.safeParse(value);
+    if (!parsedEnvelope.success) return;
+    if (listeners.size === 1) {
+      listeners.values().next().value?.(parsedEnvelope.data.frame);
+      return;
+    }
+    for (const listener of Array.from(listeners)) {
+      listener(parsedEnvelope.data.frame);
+    }
+  };
+  return (clientId: string, listener: (frame: Frame) => void): (() => void) => {
+    let listeners = listenersByClientId.get(clientId);
+    if (!listeners) {
+      listeners = new Set();
+      listenersByClientId.set(clientId, listeners);
+    }
+    listeners.add(listener);
+    if (!attached) {
+      attached = true;
+      ipcRenderer.on(channel, handleEvent);
+    }
+    return () => {
+      listeners.delete(listener);
+      if (listeners.size === 0) {
+        listenersByClientId.delete(clientId);
+      }
+      if (listenersByClientId.size === 0 && attached) {
+        attached = false;
+        ipcRenderer.off(channel, handleEvent);
+      }
+    };
+  };
+};
+
+const subscribeTerminalEvents = createClientEventDispatcher(
+  ELECTRON_TERMINAL_EVENT_CHANNEL,
+  electronTerminalEventEnvelopeSchema,
+);
+
+const subscribeBrowserEvents = createClientEventDispatcher(
+  ELECTRON_BROWSER_EVENT_CHANNEL,
+  electronBrowserEventEnvelopeSchema,
+);
 
 const appUpdates: OpenDucktorElectronAppUpdateApi = {
   async getState() {
@@ -130,17 +190,7 @@ const terminals: OpenDucktorElectronTerminalApi = {
     await ipcRenderer.invoke(ELECTRON_TERMINAL_DISCONNECT_CHANNEL, clientId);
   },
   subscribe(clientId, listener) {
-    const handleEvent = (
-      _event: Electron.IpcRendererEvent,
-      value: ElectronTerminalEventEnvelope,
-    ) => {
-      const parsedEnvelope = electronTerminalEventEnvelopeSchema.safeParse(value);
-      if (parsedEnvelope.success && parsedEnvelope.data.clientId === clientId) {
-        listener(parsedEnvelope.data.frame);
-      }
-    };
-    ipcRenderer.on(ELECTRON_TERMINAL_EVENT_CHANNEL, handleEvent);
-    return () => ipcRenderer.off(ELECTRON_TERMINAL_EVENT_CHANNEL, handleEvent);
+    return subscribeTerminalEvents(clientId, listener);
   },
 };
 
@@ -155,17 +205,7 @@ const browser: OpenDucktorElectronBrowserApi = {
     await ipcRenderer.invoke(ELECTRON_BROWSER_DISCONNECT_CHANNEL, clientId);
   },
   subscribe(clientId, listener) {
-    const handleEvent = (
-      _event: Electron.IpcRendererEvent,
-      value: ElectronBrowserEventEnvelope,
-    ) => {
-      const parsedEnvelope = electronBrowserEventEnvelopeSchema.safeParse(value);
-      if (parsedEnvelope.success && parsedEnvelope.data.clientId === clientId) {
-        listener(parsedEnvelope.data.frame);
-      }
-    };
-    ipcRenderer.on(ELECTRON_BROWSER_EVENT_CHANNEL, handleEvent);
-    return () => ipcRenderer.off(ELECTRON_BROWSER_EVENT_CHANNEL, handleEvent);
+    return subscribeBrowserEvents(clientId, listener);
   },
   async setSurface(input) {
     await ipcRenderer.invoke(ELECTRON_BROWSER_SET_SURFACE_CHANNEL, input);
@@ -314,14 +354,7 @@ const electronApi: OpenDucktorElectronApi = {
         _event: Electron.IpcRendererEvent,
         message: { sourceTabId: unknown; event: unknown },
       ) => {
-        listener(
-          z
-            .strictObject({
-              sourceTabId: z.string().nullable(),
-              event: embeddedShortcutEventSchema,
-            })
-            .parse(message),
-        );
+        listener(shortcutEventMessageSchema.parse(message));
       };
       ipcRenderer.on(ELECTRON_SHORTCUT_EVENT_CHANNEL, handler);
       return () => ipcRenderer.removeListener(ELECTRON_SHORTCUT_EVENT_CHANNEL, handler);

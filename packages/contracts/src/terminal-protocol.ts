@@ -24,7 +24,7 @@ const subscriptionIdSchema = z.string().min(1).max(128);
 /** A frame that names a terminal also names its runner, because terminal IDs are local to a runner. */
 const terminalRefFields = { runnerId: runnerIdSchema, terminalId: terminalIdSchema };
 
-export const terminalClientMessageSchema = z.discriminatedUnion("type", [
+const terminalClientMessageOptions = [
   protocolBaseSchema
     .extend({
       type: z.literal("observe_list"),
@@ -65,10 +65,35 @@ export const terminalClientMessageSchema = z.discriminatedUnion("type", [
     })
     .strict(),
   protocolBaseSchema.extend({ type: z.literal("detach"), ...terminalRefFields }).strict(),
-]);
+] as const;
+
+export const terminalClientMessageSchema = z.discriminatedUnion(
+  "type",
+  terminalClientMessageOptions,
+);
 export type TerminalClientMessage = z.infer<typeof terminalClientMessageSchema>;
 
-export const terminalServerMessageSchema = z.discriminatedUnion("type", [
+const terminalServerMessageOptions = [
+  z.compile(
+    protocolBaseSchema
+      .extend({
+        type: z.literal("output"),
+        ...terminalRefFields,
+        sequenceStart: sequenceSchema,
+        sequenceEnd: sequenceSchema,
+        replay: z.boolean(),
+      })
+      .strict()
+      .superRefine((message, context) => {
+        if (message.sequenceEnd <= message.sequenceStart) {
+          context.addIssue({
+            code: "custom",
+            message: "sequenceEnd must be greater than sequenceStart",
+            path: ["sequenceEnd"],
+          });
+        }
+      }),
+  ),
   protocolBaseSchema
     .extend({
       type: z.literal("list_snapshot_start"),
@@ -119,26 +144,6 @@ export const terminalServerMessageSchema = z.discriminatedUnion("type", [
       complete: z.boolean(),
     })
     .strict(),
-  z.compile(
-    protocolBaseSchema
-      .extend({
-        type: z.literal("output"),
-        ...terminalRefFields,
-        sequenceStart: sequenceSchema,
-        sequenceEnd: sequenceSchema,
-        replay: z.boolean(),
-      })
-      .strict()
-      .superRefine((message, context) => {
-        if (message.sequenceEnd <= message.sequenceStart) {
-          context.addIssue({
-            code: "custom",
-            message: "sequenceEnd must be greater than sequenceStart",
-            path: ["sequenceEnd"],
-          });
-        }
-      }),
-  ),
   protocolBaseSchema
     .extend({
       type: z.literal("screen_restore"),
@@ -186,7 +191,12 @@ export const terminalServerMessageSchema = z.discriminatedUnion("type", [
         }
       }),
   ),
-]);
+] as const;
+
+export const terminalServerMessageSchema = z.discriminatedUnion(
+  "type",
+  terminalServerMessageOptions,
+);
 export type TerminalServerMessage = z.infer<typeof terminalServerMessageSchema>;
 export type TerminalListMessage = Extract<
   TerminalServerMessage,
@@ -206,10 +216,9 @@ export type TerminalActivityMessage = Extract<
 >;
 export type TerminalProtocolMessage = TerminalClientMessage | TerminalServerMessage;
 
-const terminalProtocolMessageSchema = z.union([
-  terminalClientMessageSchema,
-  terminalServerMessageSchema,
-]);
+const terminalProtocolMessageSchema = z.compile(
+  z.discriminatedUnion("type", [...terminalServerMessageOptions, ...terminalClientMessageOptions]),
+);
 
 export const isTerminalClientMessage = (
   message: TerminalProtocolMessage,
@@ -224,12 +233,14 @@ export const isTerminalClientMessage = (
   message.type === "ack" ||
   message.type === "detach";
 
-const terminalProtocolHeaderSchema = z
-  .object({
-    message: terminalProtocolMessageSchema,
-    payloadLength: z.number().int().nonnegative(),
-  })
-  .strict();
+const terminalProtocolHeaderSchema = z.compile(
+  z
+    .object({
+      message: terminalProtocolMessageSchema,
+      payloadLength: z.number().int().nonnegative(),
+    })
+    .strict(),
+);
 
 export type TerminalProtocolFrame = {
   message: TerminalProtocolMessage;
@@ -256,14 +267,15 @@ const assertPayloadContract = (message: TerminalProtocolMessage, payloadLength: 
   }
 };
 
+const utf8Encoder = new TextEncoder();
+const utf8Decoder = new TextDecoder("utf-8", { fatal: true });
+
 /** List metadata can include retained Action output, so it belongs in the bounded frame body. */
 export const encodeTerminalListSummary = (summary: TerminalSummary): Uint8Array =>
-  new TextEncoder().encode(JSON.stringify(terminalSummarySchema.parse(summary)));
+  utf8Encoder.encode(JSON.stringify(terminalSummarySchema.parse(summary)));
 
 export const decodeTerminalListSummary = (payload: Uint8Array): TerminalSummary =>
-  terminalSummarySchema.parse(
-    JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(payload)),
-  );
+  terminalSummarySchema.parse(JSON.parse(utf8Decoder.decode(payload)));
 
 export const encodeTerminalProtocolFrame = ({
   message,
@@ -271,7 +283,7 @@ export const encodeTerminalProtocolFrame = ({
 }: TerminalProtocolFrame): Uint8Array => {
   const parsedMessage = terminalProtocolMessageSchema.parse(message);
   assertPayloadContract(parsedMessage, payload.byteLength);
-  const headerBytes = new TextEncoder().encode(
+  const headerBytes = utf8Encoder.encode(
     JSON.stringify({ message: parsedMessage, payloadLength: payload.byteLength }),
   );
   if (headerBytes.byteLength > TERMINAL_PROTOCOL_MAX_HEADER_BYTES) {
@@ -282,9 +294,13 @@ export const encodeTerminalProtocolFrame = ({
     throw new Error("Terminal protocol frame exceeds the 8 MiB message limit.");
   }
   const frame = new Uint8Array(frameLength);
-  new DataView(frame.buffer).setUint32(0, headerBytes.byteLength, false);
+  const headerLength = headerBytes.byteLength;
+  frame[0] = (headerLength >>> 24) & 0xff;
+  frame[1] = (headerLength >>> 16) & 0xff;
+  frame[2] = (headerLength >>> 8) & 0xff;
+  frame[3] = headerLength & 0xff;
   frame.set(headerBytes, 4);
-  frame.set(payload, 4 + headerBytes.byteLength);
+  frame.set(payload, 4 + headerLength);
   return frame;
 };
 
@@ -295,10 +311,7 @@ export const decodeTerminalProtocolFrame = (frame: Uint8Array): TerminalProtocol
   if (frame.byteLength < 4) {
     throw new Error("Terminal protocol frame is missing its header length.");
   }
-  const headerLength = new DataView(frame.buffer, frame.byteOffset, frame.byteLength).getUint32(
-    0,
-    false,
-  );
+  const headerLength = ((frame[0]! << 24) | (frame[1]! << 16) | (frame[2]! << 8) | frame[3]!) >>> 0;
   if (headerLength === 0 || headerLength > TERMINAL_PROTOCOL_MAX_HEADER_BYTES) {
     throw new Error("Terminal protocol header length is invalid.");
   }
@@ -306,9 +319,7 @@ export const decodeTerminalProtocolFrame = (frame: Uint8Array): TerminalProtocol
   if (payloadOffset > frame.byteLength) {
     throw new Error("Terminal protocol frame header is truncated.");
   }
-  const headerText = new TextDecoder("utf-8", { fatal: true }).decode(
-    frame.subarray(4, payloadOffset),
-  );
+  const headerText = utf8Decoder.decode(frame.subarray(4, payloadOffset));
   const header = terminalProtocolHeaderSchema.parse(JSON.parse(headerText));
   const payload = frame.slice(payloadOffset);
   if (payload.byteLength !== header.payloadLength) {

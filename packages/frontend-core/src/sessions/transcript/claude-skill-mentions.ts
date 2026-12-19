@@ -1,16 +1,26 @@
 import type { AgentSkillReference, AgentUserMessageDisplayPart } from "@openducktor/core";
-import type { AgentChatMessage } from "../../types/agent-orchestrator";
+import type { AgentChatMessage, SessionMessagesState } from "../../types/agent-orchestrator";
+import {
+  getSessionMessagesSingleChange,
+  recordDerivedSessionMessagesSingleChange,
+} from "../agent-orchestrator/support/messages";
 import type { AgentChatTranscriptSession } from "./agent-chat-transcript.types";
 
 const REFERENCE_START_BOUNDARY_PATTERN = /[\s([{"']/u;
 const REFERENCE_END_BOUNDARY_PATTERN = /[\s,.;!?)}\]}"']/u;
+const EMPTY_REVISION_KEYS: readonly string[] = [];
 
 type SkillMention = Extract<AgentUserMessageDisplayPart, { kind: "skill_mention" }>;
 type SkillToken = { skill: AgentSkillReference; value: string };
 type MessageProjection = { message: AgentChatMessage; revisionKeys: string[] };
+type StateProjection = {
+  messages: SessionMessagesState | null;
+  revisionKeys: readonly string[];
+};
 type CatalogCache = {
   tokens: SkillToken[];
   messages: WeakMap<AgentChatMessage, MessageProjection>;
+  states: WeakMap<SessionMessagesState, StateProjection>;
 };
 
 const catalogs = new WeakMap<readonly AgentSkillReference[], CatalogCache>();
@@ -31,35 +41,99 @@ export const withClaudeSkillMentions = (
         .map((skill) => ({ skill, value: `/${skill.name}` }))
         .sort((left, right) => right.value.length - left.value.length),
       messages: new WeakMap(),
+      states: new WeakMap(),
     };
     catalogs.set(skills, catalog);
   }
 
-  let changed = false;
+  const cachedState = catalog.states.get(session.messages);
+  if (cachedState !== undefined) {
+    return cachedState.messages ? { ...session, messages: cachedState.messages } : session;
+  }
+
+  const singleChange = getSessionMessagesSingleChange(session.messages);
+  if (singleChange !== null) {
+    const previousState = catalog.states.get(singleChange.parent);
+    const changedMessage = session.messages.items[singleChange.index];
+    const previousMessage = singleChange.parent.items[singleChange.index];
+    if (
+      previousState !== undefined &&
+      changedMessage !== undefined &&
+      changedMessage.role !== "user" &&
+      previousMessage?.role !== "user"
+    ) {
+      if (previousState.messages === null) {
+        catalog.states.set(session.messages, previousState);
+        return session;
+      }
+      const nextItems = previousState.messages.items.slice();
+      nextItems[singleChange.index] = changedMessage;
+      let version = session.messages.version;
+      for (let index = 0; index < previousState.revisionKeys.length; index += 1) {
+        version = hashText(version, previousState.revisionKeys[index]!);
+      }
+      const projectedMessages: SessionMessagesState = {
+        ...session.messages,
+        items: nextItems,
+        version,
+      };
+      recordDerivedSessionMessagesSingleChange(
+        previousState.messages,
+        projectedMessages,
+        singleChange.index,
+      );
+      catalog.states.set(session.messages, {
+        messages: projectedMessages,
+        revisionKeys: previousState.revisionKeys,
+      });
+      return { ...session, messages: projectedMessages };
+    }
+  }
+
+  let nextItems: AgentChatMessage[] | null = null;
   let version = session.messages.version;
-  const items = session.messages.items.map((message) => {
+  let revisionKeys: string[] | null = null;
+  const sourceItems = session.messages.items;
+  for (let index = 0; index < sourceItems.length; index += 1) {
+    const message = sourceItems[index]!;
+    if (message.role !== "user") {
+      continue;
+    }
     const projection = projectMessage(message, catalog);
     if (projection.message === message) {
-      return message;
+      continue;
     }
-    changed = true;
+    if (nextItems === null) {
+      nextItems = sourceItems.slice();
+      revisionKeys = [];
+    }
+    nextItems[index] = projection.message;
     for (const key of projection.revisionKeys) {
       version = hashText(version, key);
+      revisionKeys!.push(key);
     }
-    return projection.message;
-  });
+  }
 
-  if (!changed) {
+  if (nextItems === null) {
+    catalog.states.set(session.messages, {
+      messages: null,
+      revisionKeys: EMPTY_REVISION_KEYS,
+    });
     return session;
   }
 
+  const projectedMessages: SessionMessagesState = {
+    ...session.messages,
+    items: nextItems,
+    version,
+  };
+  catalog.states.set(session.messages, {
+    messages: projectedMessages,
+    revisionKeys: revisionKeys ?? EMPTY_REVISION_KEYS,
+  });
   return {
     ...session,
-    messages: {
-      ...session.messages,
-      items,
-      version,
-    },
+    messages: projectedMessages,
   };
 };
 

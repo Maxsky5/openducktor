@@ -809,6 +809,48 @@ describe("workspace process service", () => {
       processRef: "112:112000",
     });
     expect(worktreeLists).toBe(2);
+    // Stop invalidates the reuse cache so the immediate refresh reads fresh checkouts.
+    await Effect.runPromise(service.list());
+    expect(worktreeLists).toBe(3);
+  });
+
+  test("does not refill checkout caches from a list read that started before stop", async () => {
+    let worktreeLists = 0;
+    const firstListStarted = Promise.withResolvers<void>();
+    const releaseFirstList = Promise.withResolvers<void>();
+    const gatedGit: typeof git = {
+      ...git,
+      listWorktrees: (...args) => {
+        worktreeLists += 1;
+        const callNumber = worktreeLists;
+        const result = git.listWorktrees(...args);
+        if (callNumber !== 1) return result;
+        return Effect.promise(async () => {
+          firstListStarted.resolve();
+          await releaseFirstList.promise;
+        }).pipe(Effect.andThen(result));
+      },
+    };
+    const { inspector } = createInspector({
+      processes: fixtureProcesses,
+      listeners,
+      inputs: fixtureInputs,
+    });
+    const service = createService(inspector, { managed, git: gatedGit });
+
+    const overlappingList = Effect.runPromise(service.list());
+    await firstListStarted.promise;
+    await stopOne(service, {
+      workspaceId: "repo",
+      checkoutPath: repoPath,
+      processRef: "112:112000",
+    });
+    releaseFirstList.resolve();
+    await overlappingList;
+
+    expect(worktreeLists).toBe(2);
+    await Effect.runPromise(service.list());
+    expect(worktreeLists).toBe(3);
   });
 
   test("stops the processes of one request after one read", async () => {

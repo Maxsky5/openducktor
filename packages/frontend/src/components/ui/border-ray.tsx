@@ -17,6 +17,7 @@ import {
   computeBorderRayGeometry,
   DEFAULT_BORDER_RAY_SIZE,
 } from "@/components/ui/border-ray-model";
+import { documentVisibility } from "@/features/session-navigation/document-visibility";
 import { cn } from "@/lib/utils";
 
 type BorderRayProps = {
@@ -31,6 +32,11 @@ type BorderRayProps = {
 };
 
 type BorderRayStyle = CSSProperties & { "--odt-border-ray-color"?: string };
+
+type BorderRayAnimationPair = {
+  bar: Animation;
+  path: Animation;
+};
 
 const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
 
@@ -86,8 +92,9 @@ function areBorderRaySizesClose(left: BorderRaySize, right: BorderRaySize): bool
 }
 
 /**
- * A ray that runs around the border of its parent. Each edge band moves one bar with a transform
- * animation, so the ray keeps running while the main thread is busy.
+ * A ray that runs around the border of its parent. Each edge slides a pure rectangular clipping
+ * window over a static counter-translating SVG stroke path, so the compositor runs the ray with
+ * exact subpixel geometry and zero per-frame offscreen `clip-path` GPU render passes.
  */
 export const BorderRay = memo(function BorderRay({
   className,
@@ -100,7 +107,7 @@ export const BorderRay = memo(function BorderRay({
   rayLengthMax = BORDER_RAY_DEFAULT_LENGTH_MAX,
 }: BorderRayProps): ReactElement {
   const rootRef = useRef<HTMLDivElement | null>(null);
-  const animationsRef = useRef<Animation[]>([]);
+  const animationsRef = useRef<BorderRayAnimationPair[]>([]);
   const [size, setSize] = useState<BorderRaySize>(DEFAULT_BORDER_RAY_SIZE);
 
   useLayoutEffect(() => {
@@ -131,26 +138,47 @@ export const BorderRay = memo(function BorderRay({
     [insetOffset, rayLengthMax, rayLengthMin, rayLengthRatio, size, strokeWidth],
   );
 
-  // The bars share one turn. The animations start before the first paint, so no bar shows at its
-  // resting place. A hidden <Activity> runs the cleanup, and the animations pause: a hidden view
-  // has no layout box, so the main thread would run them. The next run reuses them.
+  // The bars and their counter-translating edge paths share one turn. The animations start before
+  // the first paint, so no bar shows at its resting place. A hidden <Activity> runs the cleanup,
+  // and the animations pause: a hidden view has no layout box, so the main thread would run them.
+  // The next run reuses them.
   useLayoutEffect(() => {
     const root = rootRef.current;
     if (!root) {
       return;
     }
     if (animationsRef.current.length === 0) {
-      animationsRef.current = Array.from(
-        root.querySelectorAll<HTMLElement>(".odt-border-ray-bar"),
-        (bar) => bar.animate(null, { iterations: Infinity, easing: "linear" }),
-      );
+      const bars = Array.from(root.querySelectorAll<HTMLElement>(".odt-border-ray-bar"));
+      const paths = Array.from(root.querySelectorAll<HTMLElement>(".odt-border-ray-path"));
+      animationsRef.current = bars.flatMap((bar, index) => {
+        const pathEl = paths[index];
+        if (!pathEl) {
+          return [];
+        }
+        return [
+          {
+            bar: bar.animate(null, { iterations: Infinity, easing: "linear" }),
+            path: pathEl.animate(null, { iterations: Infinity, easing: "linear" }),
+          },
+        ];
+      });
     }
-    const animations = animationsRef.current;
+    const pairs = animationsRef.current;
     const reducedMotion = window.matchMedia(REDUCED_MOTION_QUERY);
+    let hasStarted = false;
     const holdStill = (): void => {
-      for (const animation of animations) {
-        animation.pause();
-        animation.currentTime = 0;
+      hasStarted = false;
+      for (const pair of pairs) {
+        pair.bar.pause();
+        pair.bar.currentTime = 0;
+        pair.path.pause();
+        pair.path.currentTime = 0;
+      }
+    };
+    const pauseInPlace = (): void => {
+      for (const pair of pairs) {
+        pair.bar.pause();
+        pair.path.pause();
       }
     };
     const applyMotion = (): void => {
@@ -158,28 +186,50 @@ export const BorderRay = memo(function BorderRay({
         holdStill();
         return;
       }
+      if (documentVisibility.isHidden()) {
+        pauseInPlace();
+        return;
+      }
+      if (hasStarted) {
+        for (const pair of pairs) {
+          pair.bar.play();
+          pair.path.play();
+        }
+        return;
+      }
+      hasStarted = true;
       const turnStart = document.timeline.currentTime;
-      for (const animation of animations) {
-        animation.play();
-        animation.startTime = turnStart;
+      for (const pair of pairs) {
+        pair.bar.play();
+        pair.bar.startTime = turnStart;
+        pair.path.play();
+        pair.path.startTime = turnStart;
       }
     };
     applyMotion();
     reducedMotion.addEventListener("change", applyMotion);
+    const unsubscribeVisibility = documentVisibility.subscribe(applyMotion);
     return () => {
       reducedMotion.removeEventListener("change", applyMotion);
+      unsubscribeVisibility();
       holdStill();
     };
   }, []);
 
-  // A new size changes the path of each bar and keeps its place in the turn.
+  // A new size updates the path of each window and its counter-translation while keeping its place
+  // in the turn.
   useLayoutEffect(() => {
     const duration = Math.max(turnDurationMs, 1);
-    animationsRef.current.forEach((animation, index) => {
+    animationsRef.current.forEach((pair, index) => {
+      const segment = geometry.segments[index];
       // SAFETY: Element.animate creates its animation with a KeyframeEffect.
-      const effect = animation.effect as KeyframeEffect;
-      effect.setKeyframes(geometry.segments[index]?.keyframes ?? []);
-      effect.updateTiming({ duration });
+      const barEffect = pair.bar.effect as KeyframeEffect;
+      barEffect.setKeyframes(segment?.keyframes ?? []);
+      barEffect.updateTiming({ duration });
+      // SAFETY: Element.animate creates its animation with a KeyframeEffect.
+      const pathEffect = pair.path.effect as KeyframeEffect;
+      pathEffect.setKeyframes(segment?.counterKeyframes ?? []);
+      pathEffect.updateTiming({ duration });
     });
   }, [geometry, turnDurationMs]);
 
@@ -204,12 +254,31 @@ export const BorderRay = memo(function BorderRay({
         <div
           key={segment.edge}
           className="odt-border-ray-segment"
-          style={{ clipPath: segment.clipPath }}
+          style={{
+            left: segment.stripLeft,
+            top: segment.stripTop,
+            width: segment.stripWidth,
+            height: segment.stripHeight,
+          }}
         >
           <span
             className="odt-border-ray-bar"
             style={{ width: segment.barWidth, height: segment.barHeight }}
-          />
+          >
+            <span
+              className="odt-border-ray-path"
+              style={{ width: segment.stripWidth, height: segment.stripHeight }}
+            >
+              <svg
+                className="odt-border-ray-svg"
+                width={segment.stripWidth}
+                height={segment.stripHeight}
+                viewBox={`${segment.stripLeft} ${segment.stripTop} ${segment.stripWidth} ${segment.stripHeight}`}
+              >
+                <path d={segment.path} fill="var(--odt-border-ray-color)" />
+              </svg>
+            </span>
+          </span>
         </div>
       ))}
     </div>

@@ -307,7 +307,8 @@ export const createAgentChatTranscriptCacheKeeper = (): AgentChatTranscriptCache
       },
     };
     following = current;
-    const unsubscribe = sessionStore.subscribe(() => {
+    const subscribe = sessionStore.subscribeAll ?? sessionStore.subscribe;
+    const unsubscribe = subscribe(() => {
       dropStaleWork();
       schedule();
     });

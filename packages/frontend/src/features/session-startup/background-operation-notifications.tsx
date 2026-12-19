@@ -23,6 +23,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import {
   Dialog,
   DialogContent,
@@ -146,12 +147,7 @@ function BackgroundToast({ attempt }: { attempt: BackgroundAttempt }) {
 function OperationIcon({ phase }: Pick<BackgroundAttempt, "phase">) {
   switch (phase) {
     case "running":
-      return (
-        <LoaderCircle
-          aria-hidden="true"
-          className="size-4 text-info-surface-foreground motion-safe:animate-spin"
-        />
-      );
+      return <Spinner className="size-4 text-info-surface-foreground" />;
     case "succeeded":
       return <Check aria-hidden="true" className="size-4 text-success-icon" />;
     case "failed":
@@ -168,7 +164,7 @@ const stepIcons = {
   waiting: { Icon: CircleDashed, color: "text-warning-surface-foreground" },
   running: {
     Icon: LoaderCircle,
-    color: "bg-info-surface text-info-surface-foreground motion-safe:[&_svg]:animate-spin",
+    color: "bg-info-surface text-info-surface-foreground odt-spinner motion-safe:animate-spin",
   },
   completed: { Icon: Check, color: "bg-success-surface text-success-icon" },
   failed: {

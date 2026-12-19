@@ -92,12 +92,17 @@ describe("border-ray-model", () => {
       "left",
     ]);
     for (const segment of geometry.segments) {
-      expect(segment.clipPath.startsWith('path("M ')).toBe(true);
+      expect(segment.path.startsWith("M ")).toBe(true);
+      expect(segment.counterKeyframes).toHaveLength(segment.keyframes.length);
     }
     // The ray starts at the top-left corner of the path box, 2.5 pixels into the layer.
     expect(geometry.segments[0]?.keyframes[0]).toEqual({
       offset: 0,
       transform: "translate(2.5px, 0px)",
+    });
+    expect(geometry.segments[0]?.counterKeyframes[0]).toEqual({
+      offset: 0,
+      transform: "translate(-2.5px, 0px)",
     });
   });
 });

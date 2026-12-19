@@ -4,18 +4,36 @@ import {
   findFirstChangedSessionMessageIndex,
   getSessionMessageAt,
   getSessionMessageCount,
+  getSessionMessagesMinSingleChangeIndex,
 } from "../agent-orchestrator/support/messages";
+import type { SessionMessagesState } from "../../types/agent-orchestrator";
 import type { AgentChatTranscriptSession } from "./agent-chat-transcript.types";
 import { isAssistantMessageStreaming } from "./agent-chat-streaming";
 import {
   type AgentChatTranscriptModel,
   type AgentChatTranscriptModelPrefixMode,
+  type AgentChatTranscriptRow,
   createAgentChatTranscriptModelBuilder,
   isVisibleTranscriptMessage,
   reuseUnchangedTranscriptRows,
   updateAgentChatTranscriptModelFromPrefix,
 } from "./agent-chat-transcript-model";
 import type { TranscriptModelCacheEntry } from "./agent-chat-transcript-model-cache";
+
+const streamingTailParentRows = new WeakMap<
+  readonly AgentChatTranscriptRow[],
+  WeakRef<readonly AgentChatTranscriptRow[]>
+>();
+
+const verifiedNoDuplicateMessageIdBefore = new WeakMap<
+  SessionMessagesState,
+  { id: string; index: number }
+>();
+
+/** Returns the previous rows array when `rows` replaced only a streaming assistant tail row. */
+export const getStreamingTailParentRows = (
+  rows: readonly AgentChatTranscriptRow[],
+): readonly AgentChatTranscriptRow[] | undefined => streamingTailParentRows.get(rows)?.deref();
 
 const CHUNK_BUDGET_MS = 6;
 const MAX_CHUNK_MESSAGES = 250;
@@ -77,6 +95,7 @@ const replaceStreamingAnswer = (
   }
   const rows = previous.rows.slice();
   rows[rows.length - 1] = { ...row, message };
+  streamingTailParentRows.set(rows, new WeakRef(previous.rows));
   return {
     rows,
     turnAnchors: previous.turnAnchors,
@@ -167,12 +186,14 @@ const planUpdate = (
 
   const previousMessage = previous.session.messages.items[startIndex];
   const message = getSessionMessageAt(session, startIndex);
-  if (
-    !previousMessage ||
-    !message ||
-    previousMessage.id !== message.id ||
-    !hasSamePrefix(previous, session, startIndex)
-  ) {
+  const minSingleChangeIndex = getSessionMessagesMinSingleChangeIndex(
+    previous.session.messages,
+    session.messages,
+  );
+  const samePrefix =
+    (minSingleChangeIndex !== null && minSingleChangeIndex >= startIndex) ||
+    hasSamePrefix(previous, session, startIndex);
+  if (!previousMessage || !message || previousMessage.id !== message.id || !samePrefix) {
     return null;
   }
   if (
@@ -192,12 +213,19 @@ const planUpdate = (
     }
     return { mode: "append", startIndex };
   }
+  const previousVerified = verifiedNoDuplicateMessageIdBefore.get(previous.session.messages);
+  const alreadyVerifiedUnique =
+    previousVerified !== undefined &&
+    previousVerified.id === message.id &&
+    previousVerified.index === startIndex;
   if (
     !isVisibleTranscriptMessage(message, showThinkingMessages) ||
-    hasMessageInPrefix(previous.session.messages, message.id, startIndex)
+    (!alreadyVerifiedUnique &&
+      hasMessageInPrefix(previous.session.messages, message.id, startIndex))
   ) {
     return null;
   }
+  verifiedNoDuplicateMessageIdBefore.set(session.messages, { id: message.id, index: startIndex });
   return { mode: "replace-tail", startIndex };
 };
 

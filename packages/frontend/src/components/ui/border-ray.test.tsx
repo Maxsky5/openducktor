@@ -151,4 +151,67 @@ describe("BorderRay", () => {
     // The thicker stroke widens the layer margin, so the top bar starts further from its corner.
     expect(keyframes[0]?.transform).toBe("translate(5.5px, 0px)");
   });
+
+  test("pauses in place while the document is hidden and resumes without jumping back to 0", () => {
+    const { host } = mount();
+    expectRunning(host);
+    const pathAnims = Array.from(
+      host.querySelectorAll<HTMLElement>(".odt-border-ray-path"),
+    ).flatMap((el) => el.getAnimations());
+    const allAnims = [...animations(host), ...pathAnims];
+    for (const animation of allAnims) {
+      animation.currentTime = 750;
+    }
+
+    const originalVisibility = Object.getOwnPropertyDescriptor(document, "visibilityState");
+    try {
+      Object.defineProperty(document, "visibilityState", {
+        configurable: true,
+        value: "hidden",
+      });
+      act(() => {
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      const pausedTimes = allAnims.map((animation) => {
+        expect(animation.playState).toBe("paused");
+        const time = Number(animation.currentTime);
+        expect(time).toBeGreaterThanOrEqual(750);
+        return time;
+      });
+
+      Object.defineProperty(document, "visibilityState", {
+        configurable: true,
+        value: "visible",
+      });
+      act(() => {
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      expectRunning(host);
+      allAnims.forEach((animation, index) => {
+        expect(Number(animation.currentTime)).toBeGreaterThanOrEqual(pausedTimes[index]!);
+      });
+    } finally {
+      if (originalVisibility) {
+        Object.defineProperty(document, "visibilityState", originalVisibility);
+      } else {
+        Reflect.deleteProperty(document, "visibilityState");
+      }
+    }
+  });
+
+  test("keeps counter-translating path animations in lockstep with each edge bar", () => {
+    const { host } = mount(<BorderRay strokeWidth={2.6} turnDurationMs={2000} />);
+    const barAnims = animations(host);
+    const pathEls = Array.from(host.querySelectorAll<HTMLElement>(".odt-border-ray-path"));
+    const pathAnims = pathEls.flatMap((el) => el.getAnimations());
+
+    expect(pathAnims).toHaveLength(4);
+    expect(barAnims).toHaveLength(4);
+    for (let i = 0; i < 4; i++) {
+      expect(pathAnims[i]?.playState).toBe("running");
+      expect(pathAnims[i]?.startTime).toBe(barAnims[i]?.startTime ?? null);
+      expect(pathAnims[i]?.effect?.getTiming().duration).toBe(2000);
+      expect(pathEls[i]?.querySelector("svg path")?.getAttribute("d")?.startsWith("M ")).toBe(true);
+    }
+  });
 });

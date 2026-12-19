@@ -101,15 +101,57 @@ export function useLiveNativeRow(row: NativeRow): NativeRow {
   return { ...current, pendingCount, state: nativeState(current.status, pendingCount) };
 }
 
+const EMPTY_NATIVE_ROWS: NativeRow[] = [];
+
+type CachedNativeRows = {
+  metas: readonly SubagentMeta[];
+  approvals: Record<string, number> | undefined;
+  questions: Record<string, number> | undefined;
+  rows: NativeRow[];
+};
+
+const cachedNativeRowsByParent = new WeakMap<AgentSessionTranscriptTarget, CachedNativeRows>();
+
+const haveSameSubagentMetas = (
+  left: readonly SubagentMeta[],
+  right: readonly SubagentMeta[],
+): boolean => {
+  if (left.length !== right.length) return false;
+  for (let index = 0; index < left.length; index += 1) {
+    if (left[index] !== right[index]) return false;
+  }
+  return true;
+};
+
 export function nativeRows(
   messages: readonly AgentChatMessage[] | undefined,
   parent: AgentSessionTranscriptTarget | null,
   pending?: SubagentPendingInputCounts,
 ): NativeRow[] {
-  if (!messages || !parent) return [];
-  return listSessionSubagents(messages)
-    .reverse()
-    .map(({ meta }) => nativeRow(meta, parent, pending));
+  if (!messages || !parent) return EMPTY_NATIVE_ROWS;
+  const subagents = listSessionSubagents(messages);
+  if (subagents.length === 0) return EMPTY_NATIVE_ROWS;
+  const metas = subagents.map(({ meta }) => meta);
+  const cached = cachedNativeRowsByParent.get(parent);
+  if (
+    cached &&
+    cached.approvals === pending?.approvals &&
+    cached.questions === pending?.questions &&
+    haveSameSubagentMetas(cached.metas, metas)
+  ) {
+    return cached.rows;
+  }
+  const rows: NativeRow[] = [];
+  for (let index = metas.length - 1; index >= 0; index -= 1) {
+    rows.push(nativeRow(metas[index]!, parent, pending));
+  }
+  cachedNativeRowsByParent.set(parent, {
+    metas,
+    approvals: pending?.approvals,
+    questions: pending?.questions,
+    rows,
+  });
+  return rows;
 }
 
 export const childState = {

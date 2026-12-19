@@ -46,6 +46,60 @@ export type AgentSessionPendingInputSummary = AgentSessionIdentity &
 
 type RepositoryAgentSessionSummary = Omit<AgentSessionSummary, "workspaceId" | "taskId" | "role">;
 
+type AgentActivitySnapshotSource = Pick<
+  AgentSessionState,
+  | "runnerId"
+  | "externalSessionId"
+  | "runtimeKind"
+  | "workingDirectory"
+  | "sessionAssociation"
+  | "sideChatId"
+  | "liveParentExternalSessionId"
+  | "title"
+  | "startedAt"
+  | "selectedModel"
+  | "runtimeProfileId"
+  | "mcpServerOverrides"
+  | "statusUnavailableReason"
+  | "livePresence"
+  | "status"
+  | "foregroundTurnActive"
+  | "pendingUserMessageStartedAt"
+  | "backgroundTasks"
+  | "backgroundResultPending"
+  | "goal"
+  | "pendingApprovals"
+  | "pendingQuestions"
+>;
+
+/** True when every session field read by `createAgentActivitySnapshot` kept the same reference. */
+export const hasSameActivitySnapshotFields = (
+  previous: AgentActivitySnapshotSource,
+  next: AgentActivitySnapshotSource,
+): boolean =>
+  previous.runnerId === next.runnerId &&
+  previous.externalSessionId === next.externalSessionId &&
+  previous.runtimeKind === next.runtimeKind &&
+  previous.workingDirectory === next.workingDirectory &&
+  previous.sessionAssociation === next.sessionAssociation &&
+  previous.sideChatId === next.sideChatId &&
+  previous.liveParentExternalSessionId === next.liveParentExternalSessionId &&
+  previous.title === next.title &&
+  previous.startedAt === next.startedAt &&
+  previous.selectedModel === next.selectedModel &&
+  previous.runtimeProfileId === next.runtimeProfileId &&
+  previous.mcpServerOverrides === next.mcpServerOverrides &&
+  previous.statusUnavailableReason === next.statusUnavailableReason &&
+  previous.livePresence === next.livePresence &&
+  previous.status === next.status &&
+  previous.foregroundTurnActive === next.foregroundTurnActive &&
+  previous.pendingUserMessageStartedAt === next.pendingUserMessageStartedAt &&
+  previous.backgroundTasks === next.backgroundTasks &&
+  previous.backgroundResultPending === next.backgroundResultPending &&
+  previous.goal === next.goal &&
+  previous.pendingApprovals === next.pendingApprovals &&
+  previous.pendingQuestions === next.pendingQuestions;
+
 export const createEmptyAgentActivitySnapshot = (
   workspaceId: string | null,
 ): AgentActivitySessionsSnapshot => createActivitySnapshot(workspaceId, []);
@@ -64,7 +118,7 @@ export const createAgentActivitySnapshot = ({
   const previousSummaryByIdentity = new Map(
     previous.sessions.map((summary) => [agentSessionIdentityKey(summary), summary]),
   );
-  const sessions = listAgentSessions(collection).sort(newestFirst);
+  const sessions = sortNewestFirst(listAgentSessions(collection));
   const nextActivitySessions = sessions.flatMap((session): AgentSessionSummary[] => {
     if (
       !isWorkflowAgentSession(session) ||
@@ -130,10 +184,21 @@ export const observeAgentSessionSummaries = (
   );
 };
 
-const newestFirst = (left: AgentSessionState, right: AgentSessionState): number => {
-  if (Date.parse(left.startedAt) > Date.parse(right.startedAt)) return -1;
-  if (Date.parse(left.startedAt) < Date.parse(right.startedAt)) return 1;
-  return 0;
+const sortNewestFirst = (sessions: AgentSessionState[]): AgentSessionState[] => {
+  if (sessions.length <= 1) {
+    return sessions;
+  }
+  const startedAtBySession = new Map<AgentSessionState, number>();
+  for (const session of sessions) {
+    startedAtBySession.set(session, Date.parse(session.startedAt));
+  }
+  return sessions.sort((left, right) => {
+    const leftMs = startedAtBySession.get(left) ?? Number.NaN;
+    const rightMs = startedAtBySession.get(right) ?? Number.NaN;
+    if (leftMs > rightMs) return -1;
+    if (leftMs < rightMs) return 1;
+    return 0;
+  });
 };
 
 const sameTaskSummary = (
@@ -145,7 +210,7 @@ const sameTaskSummary = (
   left?.taskId === right.taskId &&
   left?.role === right.role;
 
-const toSummary = (session: AgentSessionState): RepositoryAgentSessionSummary => {
+const toSummary = (session: AgentActivitySnapshotSource): RepositoryAgentSessionSummary => {
   const summary: RepositoryAgentSessionSummary = {
     ...toAgentSessionIdentity(session),
     startedAt: session.startedAt,
@@ -175,7 +240,8 @@ const sameSummary = (
   left.waitingOnBackground === right.waitingOnBackground &&
   left.statusUnavailableReason === right.statusUnavailableReason &&
   left.livePresence === right.livePresence &&
-  Date.parse(left.startedAt) === Date.parse(right.startedAt) &&
+  (left.startedAt === right.startedAt ||
+    Date.parse(left.startedAt) === Date.parse(right.startedAt)) &&
   left.workingDirectory === right.workingDirectory &&
   left.runtimeProfileId === right.runtimeProfileId &&
   left.selectedModel === right.selectedModel &&

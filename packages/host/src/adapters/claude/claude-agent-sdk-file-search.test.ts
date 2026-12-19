@@ -5,6 +5,7 @@ import {
 } from "../file-search/workspace-file-search";
 import {
   type ClaudeFileSearchSessionStore,
+  releaseClaudeFileSearchIfUnused,
   trackClaudeFileSearchSessions,
 } from "./claude-agent-sdk-file-search";
 import type { ClaudeSession } from "./claude-agent-sdk-types";
@@ -93,5 +94,19 @@ describe("trackClaudeFileSearchSessions", () => {
     sessionStore.close(0);
 
     expect(destroyed).toEqual([]);
+  });
+
+  test("releaseClaudeFileSearchIfUnused keeps a shared finder alive while another session uses it", () => {
+    const { createFinder, destroyed } = createFinderFactory();
+    const fileSearch = createWorkspaceFileSearch({ createFinder });
+    const sessionStore = createSessionStore(["/repo/a"]);
+
+    fileSearch.prewarm("/repo/a");
+    releaseClaudeFileSearchIfUnused({ fileSearch, sessionStore, workingDirectory: "/repo/a" });
+    expect(destroyed).toEqual([]);
+
+    sessionStore.close(0);
+    releaseClaudeFileSearchIfUnused({ fileSearch, sessionStore, workingDirectory: "/repo/a" });
+    expect(destroyed).toEqual(["/repo/a"]);
   });
 });

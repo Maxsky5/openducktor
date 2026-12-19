@@ -16,6 +16,7 @@ import {
 export const FILE_SEARCH_LIMIT = 30;
 const FILE_FINDER_CACHE_LIMIT = 3;
 const FILE_FINDER_SCAN_TIMEOUT_MS = 5_000;
+const FILE_FINDER_IDLE_TTL_MS = 120_000;
 const ASAR_SEGMENT = `${sep}app.asar${sep}`;
 
 export type WorkspaceFileFinder = {
@@ -34,6 +35,7 @@ type CachedFileFinder = {
   finder: WorkspaceFileFinder;
   released: boolean;
   searchesInFlight: number;
+  idleTimer: ReturnType<typeof setTimeout> | null;
 };
 
 export const toFileSearchResults = (result: MixedSearchResult): AgentFileSearchResult[] =>
@@ -104,7 +106,13 @@ export const waitForFileScan = async (
 
 export const createNativeFileFinder = (workingDirectory: string): WorkspaceFileFinder => {
   const { FileFinder } = loadFileFinderModule();
-  const created = FileFinder.create({ basePath: workingDirectory });
+  // File search queries only file and directory paths via mixedSearch, so mmap warmup and full
+  // content indexing are unused background CPU and memory overhead.
+  const created = FileFinder.create({
+    basePath: workingDirectory,
+    disableMmapCache: true,
+    disableContentIndexing: true,
+  });
   if (!created.ok) {
     throw new Error(`File search could not index '${workingDirectory}': ${created.error}`);
   }
@@ -125,18 +133,42 @@ export const createNativeFileFinder = (workingDirectory: string): WorkspaceFileF
 export const createWorkspaceFileSearch = ({
   createFinder = createNativeFileFinder,
   cacheLimit = FILE_FINDER_CACHE_LIMIT,
+  idleTtlMs = FILE_FINDER_IDLE_TTL_MS,
 }: {
   createFinder?: (workingDirectory: string) => WorkspaceFileFinder;
   cacheLimit?: number;
+  idleTtlMs?: number;
 } = {}): WorkspaceFileSearch => {
   const findersByDirectory = new Map<string, CachedFileFinder>();
 
+  const clearIdleTimer = (cached: CachedFileFinder): void => {
+    if (cached.idleTimer !== null) {
+      clearTimeout(cached.idleTimer);
+      cached.idleTimer = null;
+    }
+  };
+
   const destroyCachedFinder = (cached: CachedFileFinder): void => {
+    clearIdleTimer(cached);
     if (cached.searchesInFlight > 0) {
       cached.released = true;
       return;
     }
     cached.finder.destroy();
+  };
+
+  const armIdleTimer = (workingDirectory: string, cached: CachedFileFinder): void => {
+    clearIdleTimer(cached);
+    if (idleTtlMs <= 0) return;
+    const timer = setTimeout(() => {
+      cached.idleTimer = null;
+      if (findersByDirectory.get(workingDirectory) !== cached) return;
+      if (cached.searchesInFlight > 0) return;
+      findersByDirectory.delete(workingDirectory);
+      cached.finder.destroy();
+    }, idleTtlMs);
+    timer.unref?.();
+    cached.idleTimer = timer;
   };
 
   const destroyEvictedFinders = (): void => {
@@ -156,14 +188,17 @@ export const createWorkspaceFileSearch = ({
     if (existing) {
       findersByDirectory.delete(workingDirectory);
       findersByDirectory.set(workingDirectory, existing);
+      armIdleTimer(workingDirectory, existing);
       return existing;
     }
     const cached: CachedFileFinder = {
       finder: createFinder(workingDirectory),
       released: false,
       searchesInFlight: 0,
+      idleTimer: null,
     };
     findersByDirectory.set(workingDirectory, cached);
+    armIdleTimer(workingDirectory, cached);
     destroyEvictedFinders();
     return cached;
   };
@@ -194,7 +229,10 @@ export const createWorkspaceFileSearch = ({
       } finally {
         cached.searchesInFlight -= 1;
         if (cached.released && cached.searchesInFlight === 0) {
+          clearIdleTimer(cached);
           cached.finder.destroy();
+        } else if (findersByDirectory.get(input.workingDirectory) === cached) {
+          armIdleTimer(input.workingDirectory, cached);
         }
       }
     },

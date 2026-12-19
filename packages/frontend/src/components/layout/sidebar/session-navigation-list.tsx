@@ -1,8 +1,9 @@
 import { useMinuteClockLabel } from "@openducktor/frontend-core/lib/relative-time";
 import { SessionPositionHint } from "@/features/shortcuts/position-hint";
-import { ChevronDown, LoaderCircle } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import { memo, type ReactElement, useId } from "react";
 import { Badge } from "@/components/ui/badge";
+import { Spinner } from "@/components/ui/spinner";
 import { statusBadgeClassName, toneBadgeClassName } from "@/lib/task-status-presentation";
 import type { SessionNavigationTarget } from "@openducktor/frontend-core/sessions/navigation/session-navigation-target";
 import { useSessionUnread } from "@openducktor/frontend-core/sessions/navigation/session-read-state";
@@ -93,7 +94,7 @@ export function SessionNavigationList({
             className="flex items-center gap-2 px-1 text-xs text-sidebar-muted-foreground"
             role="status"
           >
-            <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
+            <Spinner className="size-3.5" />
             {model.entryCount === 0 ? "Loading sessions…" : "Loading more sessions…"}
           </p>
         ) : null}
