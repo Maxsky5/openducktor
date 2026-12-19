@@ -507,6 +507,42 @@ test.each([
   }
 });
 
+test("the snooze button of a row offers the same choices as its menu", async () => {
+  const entry = chatEntry("hovered");
+  const snoozeSet = mock(async (_input: SessionSnoozeSet) => undefined);
+  const view = renderMenu("list", [entry], null, { sessionSnoozeSet: snoozeSet });
+  try {
+    fireEvent.pointerDown(view.getByRole("button", { name: "Snooze session" }), {
+      button: 0,
+      ctrlKey: false,
+    });
+    const menu = within(await view.findByRole("menu"));
+    fireEvent.click(menu.getByRole("menuitem", { name: "Until it needs me" }));
+    await waitFor(() => expect(snoozeSet).toHaveBeenCalledWith({ chat: entry.chat, wakeAt: null }));
+  } finally {
+    view.unmount();
+    view.client.clear();
+  }
+});
+
+test("the snooze button of a snoozed row wakes it, and a row that needs you has none", async () => {
+  const sleeping = workspaceSessionEntry("sleeping", {
+    workspace: betaWorkspace,
+    snooze: { snoozedAt: NOW, wakeAt: null },
+  });
+  const asking = taskSessionEntry("asking", { workspace: betaWorkspace, attention: ["question"] });
+  const wake = mock(async (_input: SessionSnoozeWake) => undefined);
+  const view = renderMenu("list", [sleeping, asking], null, { sessionSnoozeWake: wake });
+  try {
+    expect(view.queryAllByRole("button", { name: "Snooze session" })).toHaveLength(0);
+    fireEvent.click(view.getByRole("button", { name: "Wake session" }));
+    await waitFor(() => expect(wake).toHaveBeenCalledWith({ chat: sleeping.chat }));
+  } finally {
+    view.unmount();
+    view.client.clear();
+  }
+});
+
 test("Custom keeps its values and shows the reason until the host accepts a future time", async () =>
   atSnoozeTime(async () => {
     const entry = chatEntry("custom");

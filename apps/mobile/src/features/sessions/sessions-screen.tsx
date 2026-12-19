@@ -1,6 +1,7 @@
 import type { WorkspaceRecord } from "@openducktor/contracts";
 import { sessionSourceIssueText } from "@openducktor/frontend-core/sessions/navigation/session-navigation-entry-labels";
 import {
+  SESSION_NAVIGATION_GROUPS_FOLDED_AT_START,
   type SessionNavigationEntry,
   type SessionNavigationGroupId,
   type SessionNavigationSourceIssue,
@@ -75,7 +76,6 @@ import {
 
 const keyOf = (item: SessionListItem): string => item.key;
 const typeOf = (item: SessionListItem): string => item.type;
-const NO_COLLAPSED: ReadonlySet<SessionNavigationGroupId> = new Set();
 
 function SessionsList(props: Omit<FlashListProps<SessionListItem>, "onLoad">): ReactElement {
   const [loadedKey, setLoadedKey] = useState<number | null>(null);
@@ -276,7 +276,7 @@ export function SessionsScreen(): ReactElement {
   const { workspaces, selectedWorkspace, error, refreshWorkspaces } = useMobileWorkspaces();
   const [scope, setScope] = useState<SessionScope>("all");
   const [query, setQuery] = useState("");
-  const [collapsed, setCollapsed] = useState(NO_COLLAPSED);
+  const [collapsed, setCollapsed] = useState(SESSION_NAVIGATION_GROUPS_FOLDED_AT_START);
   // The model renders at background priority, so the screen state reads the workspace list that
   // built it, not the current one.
   const {

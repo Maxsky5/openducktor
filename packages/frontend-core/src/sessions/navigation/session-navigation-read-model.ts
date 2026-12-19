@@ -216,6 +216,14 @@ export const SESSION_NAVIGATION_GROUP_ORDER: readonly SessionNavigationGroupId[]
   "snoozed",
 ];
 
+/** The groups that start folded: Snoozed holds the sessions that the user set aside. */
+export const SESSION_NAVIGATION_GROUPS_FOLDED_AT_START: ReadonlySet<SessionNavigationGroupId> =
+  new Set(["snoozed"]);
+
+/** Reports whether a group is folded: its start fold, changed when the user toggled the group. */
+export const isSessionGroupFolded = (id: SessionNavigationGroupId, toggled: boolean): boolean =>
+  toggled !== SESSION_NAVIGATION_GROUPS_FOLDED_AT_START.has(id);
+
 /**
  * Join saved records, task state, live facts, activity times, and snoozes into the sidebar groups.
  *

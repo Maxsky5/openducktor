@@ -17,6 +17,7 @@ import {
   ContextMenuSubContent,
   ContextMenuSubTrigger,
 } from "@/components/ui/context-menu";
+import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 
 /**
  * Snooze session or Wake session, in the group of the triage actions of the row. A row that needs
@@ -86,6 +87,7 @@ export function SessionSnoozeMenuItem({
       </ContextMenuSubTrigger>
       <ContextMenuSubContent className="min-w-56">
         <SessionSnoozeChoices
+          menu="context"
           now={now}
           onSnooze={(wakeAt) => void snooze.snooze(chat, wakeAt)}
           onCustom={() => onSnoozeCustom(chat)}
@@ -98,49 +100,54 @@ export function SessionSnoozeMenuItem({
 const WAKE_TIME_CLASS_NAME =
   "ml-auto whitespace-nowrap pl-4 text-xs tabular-nums text-muted-foreground";
 
+const MENU_PARTS = {
+  context: { Item: ContextMenuItem, Separator: ContextMenuSeparator },
+  dropdown: { Item: DropdownMenuItem, Separator: DropdownMenuSeparator },
+} as const;
+
 /**
  * The choices at the time the menu opens. A timed choice shows its wake time on the right. A
  * separator keeps the timed choices apart from the choices without a preset time.
  */
-function SessionSnoozeChoices({
+export function SessionSnoozeChoices({
+  menu,
   now,
   onSnooze,
   onCustom,
 }: {
+  /** The row menu or the menu of the snooze button of the row. */
+  menu: keyof typeof MENU_PARTS;
   now: number;
   onSnooze: (wakeAt: number | null) => void;
   onCustom: () => void;
 }): ReactElement {
+  const { Item, Separator } = MENU_PARTS[menu];
   return (
     <>
       {sessionSnoozeChoices(now).map((choice) => {
         if (choice.id === "until_needed") {
           return (
             <Fragment key={choice.id}>
-              <ContextMenuSeparator />
-              <ContextMenuItem className="cursor-pointer" onSelect={() => onSnooze(null)}>
+              <Separator />
+              <Item className="cursor-pointer" onSelect={() => onSnooze(null)}>
                 {choice.label}
-              </ContextMenuItem>
+              </Item>
             </Fragment>
           );
         }
         if (choice.id === "custom") {
           return (
-            <ContextMenuItem key={choice.id} className="cursor-pointer" onSelect={onCustom}>
+            <Item key={choice.id} className="cursor-pointer" onSelect={onCustom}>
               {choice.label}
-            </ContextMenuItem>
+            </Item>
           );
         }
         const { wakeAt } = choice;
         return (
-          <ContextMenuItem
-            key={choice.id}
-            className="cursor-pointer"
-            onSelect={() => onSnooze(wakeAt)}
-          >
+          <Item key={choice.id} className="cursor-pointer" onSelect={() => onSnooze(wakeAt)}>
             {choice.label}
             <span className={WAKE_TIME_CLASS_NAME}>{formatSessionWakeTime(wakeAt, now)}</span>
-          </ContextMenuItem>
+          </Item>
         );
       })}
     </>

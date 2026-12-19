@@ -1,7 +1,7 @@
 import { useMinuteClockLabel } from "@openducktor/frontend-core/lib/relative-time";
 import { SessionPositionHint } from "@/features/shortcuts/position-hint";
 import { AlarmClock, ChevronDown } from "lucide-react";
-import { memo, type ReactElement, useId } from "react";
+import { memo, type ReactElement, useId, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Spinner } from "@/components/ui/spinner";
 import { statusBadgeClassName, toneBadgeClassName } from "@/lib/task-status-presentation";
@@ -16,6 +16,7 @@ import type {
   SessionNavigationSourceIssue,
 } from "@openducktor/frontend-core/sessions/navigation/session-navigation-read-model";
 import { SessionEntryPreview, SessionPreviewProvider } from "./session-entry-preview";
+import { SessionRowSnoozeButton } from "./session-row-snooze-button";
 import {
   SESSION_GROUP_LABELS,
   sessionEntryAccessibleName,
@@ -215,7 +216,10 @@ export function SessionRowContent({
             {isSavedWorkspaceStarting || draft?.isStarting ? "Starting" : "Draft"}
           </Badge>
         )}
-        <SessionRowMetadata entry={entry} sampleNow={sampleNow} />
+        {/* The slot fits the snooze button that a hovered row shows in place of the time. */}
+        <span data-row-meta="" className="flex min-w-5 shrink-0 justify-end">
+          <SessionRowMetadata entry={entry} sampleNow={sampleNow} />
+        </span>
       </span>
       <span className="flex w-full min-w-0 items-center gap-2">
         <span className="shortcut-position-target grid h-4 min-w-4 shrink-0 place-items-center">
@@ -334,35 +338,53 @@ const SessionRow = memo(function SessionRow({
   const commands = useSessionCommands(entry);
   const commandCount = commands.status === "ready" ? commands.commands.length : 0;
   const accessibleName = useMinuteClockLabel((now) => sessionEntryAccessibleName(entry, now));
+  const [snoozeMenuOpen, setSnoozeMenuOpen] = useState(false);
   return (
-    <SessionEntryPreview entry={entry} isVisible={isVisible} onOpen={onOpen}>
-      <button
-        type="button"
-        aria-current={isSelected ? "true" : undefined}
-        aria-label={
-          (accessibleName ?? "") +
-          (commandCount > 0
-            ? `, ${commandCount} active ${commandCount === 1 ? "command" : "commands"}`
-            : "")
-        }
-        aria-describedby={readStatusId}
-        onClick={() => onOpen(entry)}
+    <div
+      className={cn(
+        "group/session-row relative",
+        // A hovered row, or a row with an open snooze menu, shows the snooze button in its time slot.
+        "[&:has([data-row-snooze]):hover_[data-row-meta]]:invisible",
+        snoozeMenuOpen && "[&_[data-row-meta]]:invisible",
+      )}
+    >
+      <SessionEntryPreview entry={entry} isVisible={isVisible} onOpen={onOpen}>
+        <button
+          type="button"
+          aria-current={isSelected ? "true" : undefined}
+          aria-label={
+            (accessibleName ?? "") +
+            (commandCount > 0
+              ? `, ${commandCount} active ${commandCount === 1 ? "command" : "commands"}`
+              : "")
+          }
+          aria-describedby={readStatusId}
+          onClick={() => onOpen(entry)}
+          className={cn(
+            // The margin keeps the group header in view when the list scrolls to this row.
+            "scroll-mt-10",
+            sessionRowClassName(entry, isSelected),
+          )}
+        >
+          <SessionRowContent
+            entry={entry}
+            unread={unread}
+            readStatusId={readStatusId}
+            commandCount={commandCount}
+            isSelected={isSelected}
+            positionHint={<SessionPositionHint entryKey={entry.key} />}
+          />
+        </button>
+      </SessionEntryPreview>
+      <SessionRowSnoozeButton
+        entry={entry}
+        onMenuOpenChange={setSnoozeMenuOpen}
         className={cn(
-          // The margin keeps the group header in view when the list scrolls to this row.
-          "scroll-mt-10",
-          sessionRowClassName(entry, isSelected),
+          "absolute top-1 right-2 opacity-0 pointer-events-none group-hover/session-row:pointer-events-auto group-hover/session-row:opacity-100",
+          snoozeMenuOpen && "pointer-events-auto opacity-100",
         )}
-      >
-        <SessionRowContent
-          entry={entry}
-          unread={unread}
-          readStatusId={readStatusId}
-          commandCount={commandCount}
-          isSelected={isSelected}
-          positionHint={<SessionPositionHint entryKey={entry.key} />}
-        />
-      </button>
-    </SessionEntryPreview>
+      />
+    </div>
   );
 });
 

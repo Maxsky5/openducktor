@@ -15,6 +15,7 @@ import { agentSessionIdentityKey, handoffNativeSessionOf } from "../../lib/agent
 import { createTaskCardFixture } from "../../test-support/shared-test-fixtures";
 import {
   buildSessionNavigationModel,
+  isSessionGroupFolded,
   scopeSessionNavigationModel,
   type SessionNavigationEntry,
   type SessionNavigationRead,
@@ -424,6 +425,13 @@ describe("Task grouping", () => {
     ]);
     expect(entries.filter((entry) => entry.target.kind === "workspace_session")).toHaveLength(4);
   });
+});
+
+test("Snoozed starts folded and the other groups start open, until the user toggles them", () => {
+  expect(isSessionGroupFolded("snoozed", false)).toBe(true);
+  expect(isSessionGroupFolded("snoozed", true)).toBe(false);
+  expect(isSessionGroupFolded("recent", false)).toBe(false);
+  expect(isSessionGroupFolded("recent", true)).toBe(true);
 });
 
 describe("scopeSessionNavigationModel", () => {

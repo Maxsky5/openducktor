@@ -37,7 +37,10 @@ import { useWatchSessionBlockers } from "@openducktor/frontend-core/sessions/nav
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { cn } from "@/lib/utils";
 import { useWorkspaceState } from "@/state/app-state-provider";
-import type { SessionNavigationEntry } from "@openducktor/frontend-core/sessions/navigation/session-navigation-read-model";
+import {
+  isSessionGroupFolded,
+  type SessionNavigationEntry,
+} from "@openducktor/frontend-core/sessions/navigation/session-navigation-read-model";
 import { AppBrand } from "./app-brand";
 import { SessionCreateSplitAction } from "./session-create-split-action";
 import { SessionNavigationList } from "./session-navigation-list";
@@ -238,15 +241,18 @@ export function WorkspaceSidebar({
     [],
   );
 
-  const [collapsedGroups, setCollapsedGroups] = useState<ReadonlySet<string>>(() => new Set());
+  // The groups whose fold the user changed, per list scope. The others keep their start fold.
+  const [toggledGroups, setToggledGroups] = useState<ReadonlySet<string>>(() => new Set());
   const { scopedCollapsed, numberedEntries, cyclingEntries } = useMemo(() => {
     const scopedCollapsed = new Set(
       model.groups
-        .filter((group) => collapsedGroups.has(`${listScopeKey}:${group.id}`))
+        .filter((group) =>
+          isSessionGroupFolded(group.id, toggledGroups.has(`${listScopeKey}:${group.id}`)),
+        )
         .map((group) => group.id),
     );
     return { scopedCollapsed, ...sessionShortcutEntries(model.groups, scopedCollapsed) };
-  }, [model.groups, collapsedGroups, listScopeKey]);
+  }, [model.groups, toggledGroups, listScopeKey]);
   // A session update gives `model.groups` a new identity. The hints read positions through context,
   // so the map keeps its identity while the order stays the same, and the hints do not render.
   const positionOrder = numberedEntries.map((entry) => entry.key).join("\n");
@@ -261,7 +267,7 @@ export function WorkspaceSidebar({
     [positionOrder],
   );
   const toggleGroup = (id: string) =>
-    setCollapsedGroups((current) => {
+    setToggledGroups((current) => {
       const next = new Set(current);
       const key = `${listScopeKey}:${id}`;
       if (next.has(key)) next.delete(key);

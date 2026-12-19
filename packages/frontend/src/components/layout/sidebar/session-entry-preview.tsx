@@ -91,6 +91,14 @@ export function SessionPreviewProvider({ children }: { children: ReactNode }): R
   return <PreviewContext value={value}>{children}</PreviewContext>;
 }
 
+/** Focuses the row of an entry, also after the row moved to another group. */
+export const useFocusSessionRow = (): ((key: string) => void) =>
+  useRequiredContext(PreviewContext, "useFocusSessionRow").focusRow;
+
+/** Closes the preview of an entry, so a control beside the row does not share its space. */
+export const useCloseSessionPreview = (): ((key: string) => void) =>
+  useRequiredContext(PreviewContext, "useCloseSessionPreview").close;
+
 /** Hover shows details; ArrowRight or Tab enters the preview without opening the session. */
 export function SessionEntryPreview({
   entry,

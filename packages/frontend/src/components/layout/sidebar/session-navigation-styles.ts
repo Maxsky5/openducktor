@@ -70,7 +70,8 @@ const REST_RING = "ring-(length:--session-row-ring)";
  * A selection strengthens its section's surface instead of replacing its state color. A running
  * session that waits on background tasks keeps a running surface in the calmer violet Background
  * colors. The theme sets the edge width, the shadow, and the fills of a row. A dark row at rest has
- * no edge and no fill, and the viewed row takes the tint of its state.
+ * no edge and no fill, and the viewed row takes the tint of its state. A list row keeps its hover
+ * fill while the pointer is on its snooze button.
  */
 export const sessionEntrySurfaceClassName = (
   entry: SessionNavigationEntry,
@@ -82,8 +83,8 @@ export const sessionEntrySurfaceClassName = (
       frame,
       "text-warning-surface-foreground focus-visible:ring-warning-ring",
       selected
-        ? "bg-warning-surface-selected ring-3 ring-warning-accent hover:bg-warning-surface-selected"
-        : `bg-warning-surface ${REST_RING} ring-warning-border hover:bg-warning-surface-hover`,
+        ? "bg-warning-surface-selected ring-3 ring-warning-accent hover:bg-warning-surface-selected group-hover/session-row:bg-warning-surface-selected"
+        : `bg-warning-surface ${REST_RING} ring-warning-border hover:bg-warning-surface-hover group-hover/session-row:bg-warning-surface-hover`,
     );
   }
   if (isSessionEntryWaitingOnBackground(entry)) {
@@ -91,8 +92,8 @@ export const sessionEntrySurfaceClassName = (
       frame,
       "text-pending-surface-foreground focus-visible:ring-pending-ring",
       selected
-        ? "bg-pending-surface-selected ring-3 ring-pending-accent hover:bg-pending-surface-selected"
-        : `bg-pending-surface ${REST_RING} ring-pending-border hover:bg-session-row-pending-hover`,
+        ? "bg-pending-surface-selected ring-3 ring-pending-accent hover:bg-pending-surface-selected group-hover/session-row:bg-pending-surface-selected"
+        : `bg-pending-surface ${REST_RING} ring-pending-border hover:bg-session-row-pending-hover group-hover/session-row:bg-session-row-pending-hover`,
     );
   }
   if (entry.status.kind === "running") {
@@ -100,16 +101,16 @@ export const sessionEntrySurfaceClassName = (
       frame,
       "text-info-surface-foreground focus-visible:ring-info-ring",
       selected
-        ? "bg-info-surface-selected ring-3 ring-info-accent hover:bg-info-surface-selected"
-        : `bg-info-surface ${REST_RING} ring-info-border hover:bg-session-row-info-hover`,
+        ? "bg-info-surface-selected ring-3 ring-info-accent hover:bg-info-surface-selected group-hover/session-row:bg-info-surface-selected"
+        : `bg-info-surface ${REST_RING} ring-info-border hover:bg-session-row-info-hover group-hover/session-row:bg-session-row-info-hover`,
     );
   }
   return cn(
     frame,
     "text-sidebar-foreground focus-visible:ring-sidebar-ring",
     selected
-      ? "bg-session-row-selected ring-3 ring-sidebar-foreground hover:bg-session-row-selected"
-      : `bg-sidebar ${REST_RING} ring-sidebar-border hover:bg-session-row-hover`,
+      ? "bg-session-row-selected ring-3 ring-sidebar-foreground hover:bg-session-row-selected group-hover/session-row:bg-session-row-selected"
+      : `bg-sidebar ${REST_RING} ring-sidebar-border hover:bg-session-row-hover group-hover/session-row:bg-session-row-hover`,
   );
 };
 
