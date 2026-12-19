@@ -69,11 +69,13 @@ export const createCheckoutCoverageReuse = (
 ): CheckoutCoverageReuse => {
   let cachedCoverage: CachedCoverageEntry | null = null;
   const rootsByWorkspace = new Map<string, CachedWorkspaceRoots>();
+  let generation = 0;
 
   return {
     read: (dependencies, catalogRevision, workspaces, read) =>
       Effect.suspend(() => {
         const startedAt = now();
+        const readGeneration = generation;
         if (
           cachedCoverage !== null &&
           startedAt - cachedCoverage.readAt < maxAgeMs &&
@@ -93,13 +95,14 @@ export const createCheckoutCoverageReuse = (
             }
             return read.readRoots(workspace).pipe(
               Effect.tap((roots) =>
-                Effect.sync(() =>
+                Effect.sync(() => {
+                  if (generation !== readGeneration) return;
                   rootsByWorkspace.set(workspace.workspaceId, {
                     repoPath,
                     readAt: rootReadAt,
                     roots,
-                  }),
-                ),
+                  });
+                }),
               ),
             );
           },
@@ -107,6 +110,7 @@ export const createCheckoutCoverageReuse = (
         return readCheckoutCoverage(dependencies, workspaces, reusedRead).pipe(
           Effect.tap((coverage) =>
             Effect.sync(() => {
+              if (generation !== readGeneration) return;
               cachedCoverage =
                 coverage.issues.length === 0
                   ? {
@@ -125,6 +129,7 @@ export const createCheckoutCoverageReuse = (
         );
       }),
     invalidate: () => {
+      generation += 1;
       cachedCoverage = null;
       rootsByWorkspace.clear();
     },
