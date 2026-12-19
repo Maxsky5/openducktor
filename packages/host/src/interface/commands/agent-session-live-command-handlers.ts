@@ -109,6 +109,12 @@ type AgentSessionCommandService = Pick<
 export const createAgentSessionLiveCommandHandlers = (
   service: AgentSessionCommandService,
   messageDelivery: Pick<AgentMessageDeliveryService, "submit" | "manage">,
+  /**
+   * Ends the snooze of a conversation that the user sends a message to. Only these client commands
+   * call it: automatic messages, such as Autopilot steps or messages of other sessions, enter
+   * inside the host.
+   */
+  snoozes: Pick<SessionSnoozeService, "acceptUserMessage">,
 ) =>
   ({
     side_chat_start: (args) =>
@@ -131,7 +137,9 @@ export const createAgentSessionLiveCommandHandlers = (
       parseCommandInput(agentChatHandoffSendSchema, args, "agent_chat_handoff_send").pipe(
         Effect.flatMap(
           (input): Effect.Effect<AgentChatHandoffResult, HostError> =>
-            service.handoff?.send(input) ??
+            service.handoff
+              ?.send(input)
+              .pipe(Effect.tap(() => Effect.sync(() => snoozes.acceptUserMessage(input)))) ??
             Effect.fail(
               new HostValidationError({ message: "This host does not support runtime handoffs." }),
             ),
@@ -165,7 +173,13 @@ export const createAgentSessionLiveCommandHandlers = (
       ),
     agent_session_message_submit: (args) =>
       parseCommandInput(agentMessageSubmitInputSchema, args, "agent_session_message_submit").pipe(
-        Effect.flatMap(messageDelivery.submit),
+        Effect.flatMap((input) =>
+          messageDelivery
+            .submit(input)
+            .pipe(
+              Effect.tap(() => Effect.sync(() => snoozes.acceptUserMessage({ session: input }))),
+            ),
+        ),
         Effect.mapError((error) =>
           error instanceof SessionOperationError ? error : new WorkflowIntentRejectedError(error),
         ),

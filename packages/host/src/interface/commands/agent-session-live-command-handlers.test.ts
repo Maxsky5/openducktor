@@ -75,6 +75,7 @@ const createHarness = async (
   const submits: AgentMessageSubmitInput[] = [];
   const queueActions: AgentMessageQueueManageInput[] = [];
   const goalActions: unknown[] = [];
+  const userMessages: unknown[] = [];
   const backgroundTaskStops: unknown[] = [];
   const diffLoads: unknown[] = [];
   const starts: AgentSessionControlStartInput[] = [];
@@ -217,10 +218,12 @@ const createHarness = async (
               return { queue: emptyQueue(input) };
             }),
         },
+        { acceptUserMessage: (target) => userMessages.push(target) },
       ),
     }),
     queueActions,
     goalActions,
+    userMessages,
     backgroundTaskStops,
     sends,
     starts,
@@ -436,7 +439,7 @@ describe("createAgentSessionLiveCommandHandlers", () => {
   });
 
   test("passes attachment intent to the host delivery owner", async () => {
-    const { router, submits } = await createHarness();
+    const { router, submits, userMessages } = await createHarness();
     const input = {
       submissionId: "submission-1",
       mode: "default" as const,
@@ -468,6 +471,8 @@ describe("createAgentSessionLiveCommandHandlers", () => {
     await Effect.runPromise(invokeHostCommand(router, "agent_session_message_submit", input));
 
     expect(submits).toEqual([input]);
+    // A message that the user sends ends the snooze of its conversation.
+    expect(userMessages).toEqual([{ session: input }]);
   });
 
   test("passes edited attachment intent and edit identity to the queue owner", async () => {

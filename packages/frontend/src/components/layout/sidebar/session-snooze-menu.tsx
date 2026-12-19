@@ -125,7 +125,7 @@ export function SessionSnoozeChoices({
   return (
     <>
       {sessionSnoozeChoices(now).map((choice) => {
-        if (choice.id === "until_needed") {
+        if (choice.id === "indefinite") {
           return (
             <Fragment key={choice.id}>
               <Separator />

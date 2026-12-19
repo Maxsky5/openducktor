@@ -33,7 +33,7 @@ describe("sessionSnoozeChoices", () => {
       "This evening",
       "Tomorrow",
       "Next week",
-      "Until it needs me",
+      "Indefinitely",
       "Custom…",
     ]);
     expect(wakeTimes(now)).toEqual({
@@ -42,7 +42,7 @@ describe("sessionSnoozeChoices", () => {
       evening: at(17, 18),
       tomorrow: at(18, 9),
       next_week: at(21, 9),
-      until_needed: null,
+      indefinite: null,
       custom: "dialog",
     });
   });
@@ -159,7 +159,7 @@ describe("snooze labels", () => {
   test("shows no time left for a snooze until the session needs you", () => {
     expect(sessionSnoozeTimeLeft({ snoozedAt: 0, wakeAt: null }, at(17, 9))).toBeNull();
     expect(sessionSnoozeText({ snoozedAt: 0, wakeAt: null }, at(17, 9))).toBe(
-      "Snoozed until it needs you",
+      "Snoozed indefinitely",
     );
   });
 

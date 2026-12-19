@@ -2,6 +2,7 @@ import {
   SESSION_SNOOZE_FUTURE_TIME_MESSAGE,
   type AgentChatRef,
   type AgentSessionLiveEnvelope,
+  type AgentSessionLiveRef,
   type AgentSessionLiveSnapshot,
   type ExternalTaskSyncEvent,
   type NotificationSessionIdentity,
@@ -175,13 +176,13 @@ export const createSessionSnoozeService = (deps: Dependencies) => {
   const end = (chat: AgentChatRef) =>
     gate.run(chat.workspaceId, Effect.asVoid(endLocked(chat, false)));
 
-  /** Ends the snooze of a conversation that needs the user, unless an earlier change ended it. */
+  /** Ends the snooze of a conversation before its time, unless an earlier change ended it. */
   const wakeEarly = (key: string) => {
     const snooze = snoozes.get(key);
     if (!snooze) return;
     background(
       snooze.chat.workspaceId,
-      "A snoozed session that needs you could not wake.",
+      "A snoozed session could not wake.",
       gate.run(
         snooze.chat.workspaceId,
         Effect.suspend(() =>
@@ -429,6 +430,19 @@ export const createSessionSnoozeService = (deps: Dependencies) => {
       else if (check?.type === "error")
         for (const [key, family] of watch.families)
           if (family.attention.has(check.key)) wakeEarly(key);
+    },
+    /**
+     * Ends the snooze of a conversation that the user sends a message to: the conversation itself,
+     * or a session that its row shows, such as the active session of a side chat.
+     */
+    acceptUserMessage(target: { chat: AgentChatRef } | { session: AgentSessionLiveRef }) {
+      if ("chat" in target) {
+        wakeEarly(handoffChatKey(target.chat));
+        return;
+      }
+      const key = agentSessionRefKey(target.session);
+      for (const [chatKey, family] of watches.get(target.session.workspaceId)?.families ?? [])
+        if (family.attention.has(key)) wakeEarly(chatKey);
     },
     /** Reads a task change. It ends the snoozes of tasks that closed, left, or lost the session. */
     acceptTask(event: ExternalTaskSyncEvent) {

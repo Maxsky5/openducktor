@@ -723,6 +723,44 @@ describe("session snoozes", () => {
         }),
       ));
 
+    test("a message that the user sends wakes its conversation without a notification", () =>
+      runTest((h) =>
+        Effect.gen(function* () {
+          h.chats.set("chat-1", chatSession("chat-1"));
+          h.chats.set("chat-2", chatSession("chat-2"));
+          h.chats.set("chat-3", chatSession("chat-3"));
+          h.sideChats.push({
+            id: "side",
+            kind: "workspace_session",
+            used: true,
+            readOnly: false,
+            parent: workspaceChat("chat-2"),
+            record: chatSession("side-chat"),
+          });
+          for (const id of ["chat-1", "chat-2", "chat-3"])
+            yield* h.service.set({ chat: workspaceChat(id), wakeAt: null });
+          yield* settle;
+
+          h.service.acceptUserMessage({ session: refOf({ externalSessionId: "chat-1-native" }) });
+          h.service.acceptUserMessage({
+            session: refOf({ externalSessionId: "side-chat-native" }),
+          });
+          h.service.acceptUserMessage({ session: refOf({ externalSessionId: "other-native" }) });
+          yield* settle;
+          expect(h.events.slice(3)).toEqual([
+            expect.objectContaining({ chat: workspaceChat("chat-1"), snooze: null }),
+            expect.objectContaining({ chat: workspaceChat("chat-2"), snooze: null }),
+          ]);
+          expect(h.events.slice(3).some((event) => event.timedWake)).toBe(false);
+
+          // A runtime switch names the conversation itself.
+          h.service.acceptUserMessage({ chat: workspaceChat("chat-3") });
+          yield* settle;
+          expect(h.events.at(-1)).toMatchObject({ chat: workspaceChat("chat-3"), snooze: null });
+          expect(h.notifications).toEqual([]);
+        }),
+      ));
+
     test("a failed watch check reports it until a later check succeeds", () =>
       runTest((h) =>
         Effect.gen(function* () {

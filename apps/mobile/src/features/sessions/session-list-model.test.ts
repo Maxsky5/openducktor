@@ -705,7 +705,7 @@ describe("snoozed sessions", () => {
     expect(snooze).toMatchObject({ title: "Snooze Session", icon: "alarm-clock", command: true });
     expect(snooze?.disabled).toBeUndefined();
     expect(snooze?.submenu?.title).toBe("Snooze session");
-    expect(snooze?.submenu?.items().map((item) => item.title)).toContain("Until It Needs Me");
+    expect(snooze?.submenu?.items().map((item) => item.title)).toContain("Indefinitely");
 
     expect(
       sessionMenuItems(entryOf("Chat later"), false, SNOOZE).find((item) => item.id === "wake"),
@@ -780,7 +780,7 @@ describe("snoozed sessions", () => {
         detail: formatSessionWakeTime(at(26, 9), now),
         command: true,
       },
-      { id: "snooze:until_needed", title: "Until It Needs Me", command: true },
+      { id: "snooze:indefinite", title: "Indefinitely", command: true },
       { id: "snooze:custom", title: "Custom…" },
     ]);
     // After 6:00 PM on a Sunday, This evening goes, and Next week equals Tomorrow.
@@ -789,7 +789,7 @@ describe("snoozed sessions", () => {
       "1 Hour",
       "3 Hours",
       "Tomorrow",
-      "Until It Needs Me",
+      "Indefinitely",
       "Custom…",
     ]);
   });
@@ -804,7 +804,7 @@ describe("snoozed sessions", () => {
       throw new Error("Not a timed snooze");
     }
     expect(snoozeActionWakeAt(action)).toBe(now + HOUR);
-    expect(snoozeActionWakeAt("snooze:until_needed")).toBeNull();
+    expect(snoozeActionWakeAt("snooze:indefinite")).toBeNull();
     expect(parseSessionMenuAction("snooze:custom")).toBe("snooze:custom");
     expect(parseSessionMenuAction("wake")).toBe("wake");
     // The parent item opens the choices and runs nothing.

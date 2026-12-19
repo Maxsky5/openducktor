@@ -287,7 +287,7 @@ export const sessionEntryDotColor = (
 ): DesktopColorName => DOT_COLORS[sessionEntryDotTone(entry, unread)];
 
 /** A snooze choice: until a wake time, until the session needs you, or a custom time. */
-export type SessionSnoozeMenuAction = `snooze:${number}` | "snooze:until_needed" | "snooze:custom";
+export type SessionSnoozeMenuAction = `snooze:${number}` | "snooze:indefinite" | "snooze:custom";
 
 export type SessionMenuAction =
   | "toggle_read"
@@ -311,7 +311,7 @@ export const sessionSnoozeMenuItems = (
   sessionSnoozeChoices(now).map((choice) => {
     const title = titleCase(choice.label);
     if (choice.id === "custom") return { id: "snooze:custom", title };
-    if (choice.wakeAt === null) return { id: "snooze:until_needed", title, command: true };
+    if (choice.wakeAt === null) return { id: "snooze:indefinite", title, command: true };
     return {
       id: `snooze:${choice.wakeAt}`,
       title,
@@ -428,7 +428,7 @@ const SESSION_MENU_ACTIONS: readonly SessionMenuAction[] = [
   "archive",
   "discard_draft",
   "wake",
-  "snooze:until_needed",
+  "snooze:indefinite",
   "snooze:custom",
 ];
 
@@ -446,7 +446,7 @@ export const parseSessionMenuAction = (id: string): SessionMenuAction | null => 
 export const snoozeActionWakeAt = (
   action: Exclude<SessionSnoozeMenuAction, "snooze:custom">,
 ): number | null =>
-  action === "snooze:until_needed" ? null : Number(action.slice("snooze:".length));
+  action === "snooze:indefinite" ? null : Number(action.slice("snooze:".length));
 
 export const isSessionSnoozeMenuAction = (
   action: SessionMenuAction,

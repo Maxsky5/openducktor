@@ -144,13 +144,13 @@ describe("SessionNavigationList", () => {
     const quietRow = within(snoozed).getByRole("button", { name: /Chat quiet/ });
     expect(quietRow.querySelector(".lucide-alarm-clock")).toBeTruthy();
     expect(quietRow.textContent).not.toContain("28m");
-    expect(quietRow.getAttribute("aria-label")).toContain("Snoozed until it needs you");
+    expect(quietRow.getAttribute("aria-label")).toContain("Snoozed indefinitely");
     const idleRow = screen.getByRole("button", { name: /Chat idle/ });
     expect(idleRow.querySelector(".lucide-alarm-clock")).toBeNull();
 
     fireEvent.focus(quietRow);
     const preview = await screen.findByRole("dialog", { name: untilNeeded.title });
-    expect(within(preview).getByText("Snoozed until it needs you")).toBeTruthy();
+    expect(within(preview).getByText("Snoozed indefinitely")).toBeTruthy();
 
     const header = within(snoozed).getByRole("button", { name: /^Snoozed/ });
     fireEvent.click(header);

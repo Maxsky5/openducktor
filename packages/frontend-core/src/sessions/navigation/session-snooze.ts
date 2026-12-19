@@ -15,7 +15,7 @@ const MORNING_HOUR = 9;
 
 export type SessionSnoozeChoice =
   | { id: "1h" | "3h" | "evening" | "tomorrow" | "next_week"; label: string; wakeAt: number }
-  | { id: "until_needed"; label: string; wakeAt: null }
+  | { id: "indefinite"; label: string; wakeAt: null }
   | { id: "custom"; label: string };
 
 export const SESSION_SNOOZE_LABELS = {
@@ -54,7 +54,7 @@ export const sessionSnoozeChoices = (now: number): SessionSnoozeChoice[] => {
   if (nextWeek !== tomorrow)
     choices.push({ id: "next_week", label: "Next week", wakeAt: nextWeek });
   choices.push(
-    { id: "until_needed", label: "Until it needs me", wakeAt: null },
+    { id: "indefinite", label: "Indefinitely", wakeAt: null },
     { id: "custom", label: SESSION_SNOOZE_LABELS.custom },
   );
   return choices;
@@ -87,7 +87,7 @@ export const sessionSnoozeText = (
   now: number,
 ): string =>
   snooze.wakeAt === null
-    ? "Snoozed until it needs you"
+    ? "Snoozed indefinitely"
     : `Snoozed until ${formatSessionWakeTime(snooze.wakeAt, now)}`;
 
 /**

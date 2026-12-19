@@ -387,7 +387,7 @@ const draftEntry = (): SessionNavigationEntry => ({
 
 test.each([
   ["Tomorrow", TOMORROW_MORNING],
-  ["Until it needs me", null],
+  ["Indefinitely", null],
 ] as const)("Snooze session %s sends its wake time to the host", async (choice, wakeAt) =>
   atSnoozeTime(async () => {
     const entry = chatEntry("snooze");
@@ -406,7 +406,7 @@ test.each([
         `This evening${at(8)}`,
         `Tomorrow${morning(1)}`,
         `Next week${morning(5)}`,
-        "Until it needs me",
+        "Indefinitely",
         "Custom…",
       ]);
       fireEvent.click(choices.getByRole("menuitem", { name: new RegExp(`^${choice}`) }));
@@ -517,7 +517,7 @@ test("the snooze button of a row offers the same choices as its menu", async () 
       ctrlKey: false,
     });
     const menu = within(await view.findByRole("menu"));
-    fireEvent.click(menu.getByRole("menuitem", { name: "Until it needs me" }));
+    fireEvent.click(menu.getByRole("menuitem", { name: "Indefinitely" }));
     await waitFor(() => expect(snoozeSet).toHaveBeenCalledWith({ chat: entry.chat, wakeAt: null }));
   } finally {
     view.unmount();
