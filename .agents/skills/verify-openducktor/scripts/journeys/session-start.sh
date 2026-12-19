@@ -11,7 +11,10 @@ open_board "$WORKSPACE_NAME"
 press "More actions for $WORKSPACE_NAME"
 press "New session"
 wait_for "the message composer shows" --fn "!!document.querySelector('[role=combobox][aria-label=\"Message composer\"]')"
-press "$(ab eval "[...document.querySelectorAll('button')].map((b) => b.getAttribute('aria-label') || '').find((n) => n.startsWith('Select model,')) || ''" | sed 's/^"//; s/"$//')"
+# The picker reads "Select model, Loading models..." until the runtimes list their models.
+JS_PICKER_NAME="[...document.querySelectorAll('button')].map((b) => b.getAttribute('aria-label') || '').find((n) => n.startsWith('Select model,')) || ''"
+wait_for "the model picker loads its models" --fn "(() => { const name = $JS_PICKER_NAME; return name !== '' && !name.includes('Loading'); })()"
+press "$(eval_text "$JS_PICKER_NAME")"
 fill_field "Search models" "$MODEL"
 press "Select $MODEL model"
 # The picker stays open after a choice, over the composer.

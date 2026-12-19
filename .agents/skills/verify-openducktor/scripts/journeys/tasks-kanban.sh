@@ -11,7 +11,7 @@ press "New task in $W"
 press "Task Standard implementation work item."
 # A workspace with more than one workflow asks for one first. Keep the default.
 wait_for "the workflow or the details step shows" --fn "!!document.querySelector('[role=radiogroup][aria-label=Workflows], [contenteditable=true]')"
-if [[ $(ab is visible '[role="radiogroup"][aria-label="Workflows"]') == true ]]; then
+if [[ $(ab eval "!!document.querySelector('[role=radiogroup][aria-label=Workflows]')") == true ]]; then
   press "Continue"
 fi
 wait_for "the description editor shows" '[contenteditable="true"]'

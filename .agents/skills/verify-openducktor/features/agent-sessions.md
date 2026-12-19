@@ -21,8 +21,8 @@ A workspace session is a chat with an agent runtime in a workspace. A role sessi
 
 Three journeys. The first two only read, so they are safe in a seeded workspace.
 
-- `$V journey <run> workspace-session` (`scripts/journeys/workspace-session.sh`) opens the newest workspace session of a seeded workspace from the sidebar (set `W` to choose the workspace). It checks the session row, that its working directory exists, and that no "unavailable" transcript error shows.
-- `$V journey <run> task-session` (`scripts/journeys/task-session.sh`) picks the open seeded task with the newest Builder session whose worktree exists. It opens `Open details for <title>`, then the workflow step `Builder`, and checks the URL (`kind=task`, the task ID, `agent=build`), the transcript, the count of `Branch changes`, and the button `Open task worktree in <terminal>`.
+- `$V journey <run> workspace-session` (`scripts/journeys/workspace-session.sh`) opens the newest workspace session of a seeded workspace from the sidebar. It picks a workspace whose newest session has been idle for an hour (set `W` to choose another). It checks the session row, that its working directory exists, and that the session shows no error card. When the runtime has no transcript of the session any more, it fails with a message that names this data problem.
+- `$V journey <run> task-session` (`scripts/journeys/task-session.sh`) picks the open seeded task with the newest Builder session whose worktree exists. It opens `Open details for <title>`, then the workflow step `Builder`, and checks the URL (`kind=task`, the task ID, `agent=build`), the transcript, the count of `Branch changes`, the button `Open task worktree in <terminal>`, and that the session shows no error card.
 - `MODEL="<model name>" $V journey <run> session-start` (`scripts/journeys/session-start.sh`) starts a workspace session in `verify-scratch` and gets a real reply. It bills real model usage, so `journey all` skips it. Run it only with the user's approval, and set `MODEL` to the name of a cheap model in the picker, for example `Haiku 5.5`. It sends a message whose answer is `DONE`, and checks the reply, one new session row, and that the session works in the scratch repository.
 
 Evidence goes to `evidence/<journey>/`.
@@ -30,6 +30,8 @@ Evidence goes to `evidence/<journey>/`.
 ## Gotchas
 
 - A seeded session runs in a real repository or worktree. A message in its composer starts a real agent turn there. Use `verify-scratch` sessions for messages.
+- Opening a seeded session attaches its runtime thread to the run. A Codex thread that another app holds shows the error card "thread/resume failed ... already has an active writer". That is the other app, not a bug: pick a session that nobody uses now.
+- A host error of a session shows as an error card, `article[data-notification-attention-kind=error]`. The session journeys fail on it and print its text.
 - A transcript loads only while its saved working directory exists. A session whose worktree is gone shows an error, the same as in the development app.
 - The `Branch changes` tab gets its count badge (`aria-label="<n> files"`) after the transcript loads, because the host compares the task branch with its target first.
 - The model picker stays open after a choice, over the composer. The journey closes it with Escape. Its effort buttons show only on hover, so the journey keeps the default effort.

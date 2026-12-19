@@ -28,3 +28,4 @@ ab snapshot >"$E/27-task-session.txt"
 
 expect_true "the URL names the task and the Builder" grep -q "task=$TASK_ID&.*agent=build" "$E/26-task-session-url.txt"
 expect_true "the worktree button shows" grep -q 'button "Open task worktree in' "$E/27-task-session.txt"
+expect_no_error_card

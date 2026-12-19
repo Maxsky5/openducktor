@@ -5,9 +5,9 @@ The user creates a task, sees it as a card in a lane, finds it, and opens its de
 ## Sub-features
 
 - Create task dialog: step 1 picks the type (`Feature`, `Bug`, `Task`). A workspace with more than one workflow then shows the step `Workflow` (radio group `Workflows`, default `Spec, Plan, Build`, button `Continue`). The details step sets `Title *`, `Priority *`, `Remove worktree on close`, the description (`Visual` or `Markdown` editor), and labels.
-- Board: eight lane regions, `Backlog lane` to `Done lane`. A new task goes to `Backlog lane` with status `open`.
+- Board: one lane region for each status of the workflow, such as `Backlog lane` and `Done lane`. When `kanban.emptyColumnDisplay` is `hidden` (Settings, `Kanban`), empty lanes do not show. A new task goes to `Backlog lane` with status `open`.
 - Card: an `article` with the title, type, priority, and task ID, plus `Open details for <title>`, `Copy task ID`, and `Open workflow actions menu`. Other buttons depend on the task state, for example `Start <role>`, `Open <role> session`, `PR #<n>`, or `Approve Task`.
-- Search and filters: the `Search tasks` box, the `Labels`, `Type`, and `Priority` menus, the `Task card view` choice (`Normal`, `Compact`), and `Refresh Tasks`.
+- Search and filters: the `Search tasks` box, the `Labels`, `Type`, and `Priority` menus, the `Task card view` choice (`Normal`, `Compact`), and `Refresh Tasks`. No journey covers the search box and the three filter menus yet. The card view is a global app setting: the `Kanban` section of Settings and the command palette actions `Task cards: Normal` and `Task cards: Compact` change it too.
 - Task details sheet: the workflow, `DESCRIPTION`, `ARTIFACTS`, `Add artifact`, `Edit`, `Start <role>`, and `More`.
 - Live update: a task that another client creates (MCP, a second browser) shows without a reload.
 
@@ -25,7 +25,16 @@ Run `$V journey <run> tasks-kanban` (`scripts/journeys/tasks-kanban.sh`). It pic
 - The task row has status `open`, type `task`, priority `2`, the description, and the label `verify`.
 - The task count of the workspace grows by one.
 
-Evidence goes to `evidence/tasks-kanban/`. A new task writes only the data copy of the run. To drive one step by hand, copy its `$V press`, `$V fill`, or `ab` line from the script and run it with `$V browser <run>` in place of `ab`.
+Run `$V journey <run> task-card-view` (`scripts/journeys/task-card-view.sh`) for the `Task card view` choice. It uses the same seeded workspace and `W`. It sets Compact and then Normal with the board toggle, sets Compact with the `Kanban` section of Settings, and sets Normal with the command palette action `Task cards: Normal`. It checks:
+
+- Compact: every card has an `Issue type: <type>` button, and the average card height drops by more than 10%.
+- Normal: no card has that button, and the average card height comes back within 2%.
+- `kanban.taskCardView` in `<CONFIG_DIR>/config.json` has the choice after each save, and the board shows Compact after a reload.
+- Settings saves only on `Save settings`.
+
+The journey saves Settings only with `verify-scratch` selected, because `Save settings` also saves the selected repository. It adds `verify-scratch` when it is missing, and it ends on Normal. Evidence goes to `evidence/task-card-view/`.
+
+Evidence of `tasks-kanban` goes to `evidence/tasks-kanban/`. A new task writes only the data copy of the run. To drive one step by hand, copy its `$V press`, `$V fill`, or `ab` line from the script and run it with `$V browser <run>` in place of `ab`.
 
 ## Gotchas
 

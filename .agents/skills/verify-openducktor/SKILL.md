@@ -23,12 +23,12 @@ $V help
 - Drive the browser only with `$V browser <run>`. It uses the headless agent-browser session `odt-verify-<checkout id>-<run>`, so runs in other checkouts with the same name stay apart. The other sessions belong to other agents.
 - Read the text of each confirm dialog before you confirm it. The close, archive, delete, and reset dialogs can remove worktrees and branches.
 - Agent runtimes are real. Claude, Codex, and OpenCode use the user's own authentication and bill real usage. Start an agent session only when the change needs one, and tell the user.
-- The seeded workspaces point at the user's real repositories, worktrees, and running processes. Views are safe there, and so is a new row in the data copy, such as a new task. Do these actions only in the workspace `verify-scratch` (`$V add-scratch <run>`), or ask the user first:
+- The seeded workspaces point at the user's real repositories, worktrees, runtime threads, and running processes. Views are safe there, and so is a new row in the data copy, such as a new task. One view has a side effect: opening a seeded session attaches its runtime thread to the run. While the run lives, another app that resumes that thread can fail, for example Codex with "already has an active writer". Open only sessions that the user is not working in, and stop the run when you are done. Do these actions only in the workspace `verify-scratch` (`$V add-scratch <run>`), or ask the user first:
   - Send a message to a session, or start a session.
   - Create or remove a worktree. Close, archive, delete, or reset a task. These remove the real worktrees and branches of a seeded task.
   - Merge, push, or open a pull request.
   - Change a task status. Autopilot can then start an agent.
-  - Save a setting "in repository", or run a repository script.
+  - Save the Settings dialog. `Save settings` also saves the selected repository, and some repository settings write files into it. Run a repository script.
   - Stop a process in `Processes`.
 
 ## Launch
@@ -36,7 +36,7 @@ $V help
 Preconditions: `bun install` is done, and `bun`, `node` 24.14 or later, `cargo`, `git`, `sqlite3`, `lsof`, `curl`, and `agent-browser` are on `PATH`.
 
 1. Pick a run name of lowercase letters, digits, and hyphens, for example `tasks-create-1`.
-2. Run `$V launch <run>`. It creates `build/verify-openducktor/<run>/`, commits one file to `scratch/repo`, copies the development data (see [Seed data](#seed-data)), starts `bun run dev` in its own process group, and waits for the `Instance: browser-...` ready line. Run it with a tool timeout of 600 seconds. The first launch of a checkout also compiles the Rust module of `packages/process-native`: about 10 seconds on a warm Cargo cache, some minutes on a cold one. Later launches take about 5 seconds.
+2. Run `$V launch <run>`. It creates `build/verify-openducktor/<run>/`, commits one file to `scratch/repo`, copies the development data (see [Seed data](#seed-data)), starts `bun run dev` in its own process group, and waits for the `Instance: browser-...` ready line. Run it with a tool timeout of 600 seconds. The first launch of a checkout builds the CLI and the Rust module of `packages/process-native`: about 30 seconds, or some minutes on a cold Cargo cache. Later launches take about 5 seconds.
 3. Launch is done when it prints the host checks of [Doctor](#doctor) as `OK` lines, then `OK   run '<run>' is ready` and the `FRONTEND_URL`, `BACKEND_URL`, `INSTANCE_ID`, `HOST_PID`, `CONFIG_DIR`, `SCRATCH_REPO`, and `EVIDENCE_DIR` lines. The first launch of a run also prints `INFO seeded from ...` with the counts.
 4. When the journey changes Git or a process, run `$V add-scratch <run>`. It opens the scratch repository as workspace `verify-scratch` through the `Open repository` dialog and selects it. It is done when it prints `OK   workspace 'verify-scratch' is open`.
 
@@ -67,26 +67,51 @@ Run `$V doctor <run>` first when anything looks wrong. It only reads. Exit code 
 - `/health` returns `{"ok":true}`, and the frontend serves `<title>OpenDucktor Web</title>`.
 - The data has at least 2 workspaces with a repository on disk, 1 open task, and 1 workspace session. A `--empty` run gets a `WARN` here.
 - The checkout did not change since launch. A `WARN` here means that host, CLI, and MCP edits are not loaded yet.
-- `INFO` lines give the version of each ready agent runtime and tell if the browser session is open.
+- `INFO` lines give the version of each agent runtime that is ready so far, and tell if the browser session is open. A runtime can get ready some seconds after launch, so a runtime that is missing right after launch is not an error.
 
 ## Drive
 
 ### Journeys
 
-A journey is a script in `scripts/journeys/` that drives one feature like a user and checks its end state. Each check prints one `OK` or `FAIL` line, a step that cannot go on fails at once with the name of the step, and the command exits with 1 on any failure. Each journey keeps its evidence in `evidence/<journey>/`.
+A journey is a script in `scripts/journeys/` that drives one feature like a user and checks its end state. Each check prints one `OK` or `FAIL` line, a step that cannot go on fails at once with the name of the step, and the command exits with 1 on any failure. Each journey keeps its evidence in `evidence/<journey>/`. A step that times out also saves the page there as `failed-step.png`.
+
+Each journey starts in a new browser, so no state of an earlier journey stays. After a failure, the browser stays open on the failed page until the next journey, so you can look at it with `$V browser <run> snapshot -i`.
 
 ```sh
-$V journey <run> all             # the seeded journeys, about 25 seconds
+$V journey <run> all             # every journey except onboarding and session-start, about 30 seconds
 $V journey <run> tasks-kanban    # one journey
 W=pocketfolio $V journey <run> tasks-kanban   # the same journey in another seeded workspace
 ```
 
-- After a change, run `$V journey <run> all` to find regressions in the journeys that exist.
+- After a change, run `$V journey <run> all` to find regressions in the journeys that exist. The `Code` column of [features/README.md](features/README.md) tells which journeys cover a source folder.
 - `onboarding` needs a run launched with `--empty`. `session-start` bills real model usage, so `all` skips it: run it only with the user's approval and with `MODEL` set (see [features/agent-sessions.md](features/agent-sessions.md)).
 - [features/README.md](features/README.md) maps each feature to its journeys. A feature file gives the user path, what the journey checks, and the gotchas. Prove every entry point that the file lists for the behavior that you change.
 - A flaky journey is a bug. Fix its wait or its data at the cause. Do not run it again until it passes.
-- When a journey fails, decide if the app or the journey is wrong before you change either. The `FAIL` line names the step or the check, and the evidence folder shows the page. Report an app bug to the user, and keep the journey as it is.
-- A new journey counts as proof only after it failed once against a broken feature. Change the feature code in the checkout so that the feature breaks, run the journey and see its `FAIL` line, restore the file with `git checkout -- <file>`, and run the journey again. Record the break in [features/README.md](features/README.md).
+- When a journey fails, decide if the app or the journey is wrong before you change either. The `FAIL` line names the step or the check, and the evidence folder shows the page. To show that a change causes the failure, run the journey once without the change and once with it. Report an app bug to the user, and keep the journey as it is.
+- A new journey counts as proof only after it failed once against a broken feature. Change the feature code in the checkout so that the feature breaks, run the journey and see its `FAIL` line, restore the file with `git checkout -- <file>`, and run the journey again. Vite reloads a frontend change at once. A host, CLI, or MCP change needs `$V stop <run>` and `$V launch <run>` after the break and after the restore. Record the break in [features/README.md](features/README.md).
+
+### Write a journey
+
+Put the script in `scripts/journeys/<name>.sh`. `journey all` runs it from then on. Describe it in the feature file of its feature: a new feature gets a new file and a row in [features/README.md](features/README.md), and a sub-feature gets a paragraph in the file of its feature.
+
+```sh
+# Journey <name>: <what it does>. Proves <the end state>.
+pick_seeded_workspace                      # sets W, unless the user set it
+count_tasks() { db_value "select count(*) from tasks t join workspaces w using (workspace_id) where w.workspace_name = $(sql_string "$W")"; }
+before=$(count_tasks)
+open_board "$W"
+press "New task in $W"                     # waits for the button, the still page, and no toast
+fill_field "Title *" "Verify $(date +%s)"
+wait_for "the dialog closes" --fn "!document.querySelector('[role=dialog]')"
+ab screenshot "$E/01-after.png" >/dev/null
+expect_equal "tasks of '$W'" "$((before + 1))" "$(count_tasks)"
+```
+
+- `odt-verify` sources the script inside its `journey` command, under `set -euo pipefail`. A command that fails without `|| fail "<what to do>"` ends the journey with no `FAIL` line. Do not assign the names `journey` and `failed`.
+- In scope: `$E` (the evidence folder), `$W`, `$RUN`, `$CONFIG_DIR`, `$REPO_DIR`, and `$WORKSPACE_NAME` (`verify-scratch`).
+- Steps (`scripts/lib/ui.sh`): `ab <agent-browser args>`, `eval_text <js>`, `open_app <path>`, `press <name>`, `fill_field <label> <text>`, `wait_for <step> <wait args>`, `dismiss_toasts`, and `js_string <value>`. `JS_PAGE_STILL` and `JS_ENABLED_BUTTON` are conditions for `wait --fn`.
+- Data and checks (`scripts/lib/journey.sh` and `odt-verify`): `db_value <sql>`, `sql_string <value>`, `json_value <file> <expression>`, `mcp_call <tool> [json]`, `count_workspaces [id]`, `pick_seeded_workspace`, `open_board <workspace>`, `ensure_scratch_workspace`, `expect_equal <what> <expected> <actual>`, `expect_true <what> <command...>`, `expect_no_error_card`, `snapshot_region_has <file> <region> <text>`, `info`, and `fail`.
+- Give each new row a unique value, such as a time stamp in a title, so a second try finds its own row. A journey must pass when it runs again in the same run.
 
 ### Single steps
 
@@ -142,7 +167,7 @@ Run `$V cleanup <run>` after each run, also after a failed one. It is done when 
 - It closes the browser session of the run and copies the host logs to evidence.
 - It deletes `scratch/` (the data copy, the scratch repository, and the `verify-scratch` worktrees) and keeps `evidence/`. The seed dir and the real repositories stay as they are.
 
-`$V stop <run>` does the first two steps only and keeps `scratch/` for a later `launch`.
+`$V stop <run>` does the first two steps only and keeps `scratch/` for a later `launch`. After a stop, `launcher.log` ends with `error: script "dev" exited with code 130`: that is the SIGINT of the stop, not an error.
 
 ## Electron
 

@@ -15,4 +15,4 @@ ab screenshot "$E/41-sidebar-after.png" >/dev/null
 db_value "select workspace_id, abbreviation from workspaces" >"$E/42-workspace-rows.txt"
 
 expect_equal "saved tile letters" "$letters" "$(db_value "select abbreviation from workspaces where workspace_id = $(sql_string "$WORKSPACE_NAME")")"
-expect_equal "letters on the rail tile" "\"$letters\"" "$(ab eval "document.querySelector('button[aria-label=$WORKSPACE_NAME]')?.innerText.trim()")"
+expect_equal "letters on the rail tile" "$letters" "$(eval_text "document.querySelector('button[aria-label=$WORKSPACE_NAME]')?.innerText.trim()")"

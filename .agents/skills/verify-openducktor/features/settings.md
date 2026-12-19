@@ -17,7 +17,7 @@ The Settings dialog holds the app settings and the settings of the selected repo
 
 ## Driving it with odt-verify
 
-Run `$V journey <run> settings` (`scripts/journeys/settings.sh`). Some repository settings save files into the repository, so the journey changes only `verify-scratch`, and adds it first when it is missing. It changes the tile letters to `VX`, or to `VY` when they are `VX` already, and checks:
+Run `$V journey <run> settings` (`scripts/journeys/settings.sh`). `Save settings` saves the whole dialog, also the selected repository, and some repository settings save files into the repository. So the journey saves only with `verify-scratch` selected, also for an app setting, and adds `verify-scratch` first when it is missing. It changes the tile letters to `VX`, or to `VY` when they are `VX` already, and checks:
 
 - The `workspaces` row has the new letters.
 - The rail tile of `verify-scratch` shows them.

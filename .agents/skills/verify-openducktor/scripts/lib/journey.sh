@@ -6,9 +6,6 @@ JOURNEY_FAILURES=0
 # Prints the result of read-only SQL on the host database.
 db_value() { sqlite3 -readonly "$CONFIG_DIR/database.sqlite" "$1"; }
 
-# Quotes a value as an SQL string.
-sql_string() { printf "'%s'" "${1//\'/\'\'}"; }
-
 # Prints a value of a JSON file: `json_value <file> <JavaScript expression of d>`.
 json_value() { node -e 'const d = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")); console.log(eval(process.argv[2]))' "$1" "$2"; }
 
@@ -62,6 +59,11 @@ open_board() {
   open_app kanban
   press "$1"
   wait_for "the board of '$1' shows" --fn "!!($JS_ENABLED_BUTTON)($(js_string "New task in $1"))"
+}
+
+# The session page shows a host error of the session as an error card.
+expect_no_error_card() {
+  expect_equal "error cards in the session" "\"\"" "$(ab eval "[...document.querySelectorAll('main article[data-notification-attention-kind=error]')].map((a) => a.innerText.replace(/\\s+/g, ' ').trim()).join(' | ')")"
 }
 
 ensure_scratch_workspace() {

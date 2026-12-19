@@ -2,13 +2,13 @@
 
 One file for each user-facing feature. Each file tells what the feature is, how a user reaches it, how to drive it with `odt-verify`, and which end state proves it. All commands use `V=.agents/skills/verify-openducktor/scripts/odt-verify` and a seeded run from [the skill](../SKILL.md). A journey that changes Git or a process uses the workspace `verify-scratch`.
 
-| Feature | File | Journeys | Last proven | Fails when broken |
-|---|---|---|---|---|
-| First-run onboarding and workspace | [onboarding.md](onboarding.md) | `onboarding` (`--empty` runs) | 2026-12-19 | Workspace name field ignores typing |
-| Tasks on the Kanban board | [tasks-kanban.md](tasks-kanban.md) | `tasks-kanban` | 2026-12-19 | Create task dialog drops the labels |
-| MCP task tools | [mcp-task-tools.md](mcp-task-tools.md) | `mcp-task-tools` | 2026-12-19 | Board ignores task events of other clients |
-| Settings | [settings.md](settings.md) | `settings` | 2026-12-19 | Tile letters saved in lowercase |
-| Agent sessions | [agent-sessions.md](agent-sessions.md) | `workspace-session`, `task-session`, `session-start` (billed) | 2026-12-19 | Transcript loads empty; git panel tabs lose their counts. `session-start` has no broken-feature run, because each run bills usage |
+| Feature | File | Journeys | Code | Last proven | Fails when broken |
+|---|---|---|---|---|---|
+| First-run onboarding and workspace | [onboarding.md](onboarding.md) | `onboarding` (`--empty` runs) | `packages/frontend/src/pages/onboarding`, `packages/frontend/src/components/features/repository` | 2026-12-19 | Workspace name field ignores typing |
+| Tasks on the Kanban board | [tasks-kanban.md](tasks-kanban.md) | `tasks-kanban`, `task-card-view` | `packages/frontend-core/src/tasks`, `packages/frontend/src/pages/kanban`, `packages/frontend/src/components/features/kanban`, `packages/host/src/application/tasks` | 2026-12-19 | `tasks-kanban`: Create task dialog drops the labels. `task-card-view`: cards ignore Compact; the host does not save Compact |
+| MCP task tools | [mcp-task-tools.md](mcp-task-tools.md) | `mcp-task-tools` | `packages/openducktor-mcp`, `packages/frontend-core/src/tasks/task-stream-controller.ts` | 2026-12-19 | Board ignores task events of other clients |
+| Settings | [settings.md](settings.md) | `settings` | `packages/frontend/src/components/features/settings` | 2026-12-19 | Tile letters saved in lowercase |
+| Agent sessions | [agent-sessions.md](agent-sessions.md) | `workspace-session`, `task-session`, `session-start` (billed) | `packages/frontend-core/src/sessions`, `packages/frontend/src/components/features/agents`, `packages/host/src/application/agent-sessions` | 2026-12-19 | Transcript loads empty; git panel tabs lose their counts. `session-start` has no broken-feature run, because each run bills usage |
 
 On 2026-12-18, the tasks, MCP, and session journeys also passed while a development host of the seed dir ran.
 

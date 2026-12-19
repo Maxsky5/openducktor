@@ -26,11 +26,25 @@ js_string() {
 
 ab() { agent-browser --headed false --session "$BROWSER_SESSION" "$@"; }
 
+# Prints the string result of a JavaScript expression without the JSON quotes of `ab eval`.
+eval_text() {
+  local value
+  value=$(ab eval "$1") || return 1
+  value=${value#\"}
+  printf '%s\n' "${value%\"}"
+}
+
+# On a timeout inside a journey, it saves the page as evidence/<journey>/failed-step.png.
 wait_for() {
-  local step=$1
+  local step=$1 url
   shift
-  ab wait "$@" >/dev/null ||
-    fail "Timed out at step: $step. Look at the page: odt-verify browser $RUN screenshot <file>"
+  ab wait "$@" >/dev/null && return 0
+  if [[ -n ${E:-} ]]; then
+    url=$(ab get url 2>/dev/null || true)
+    ab screenshot "$E/failed-step.png" >/dev/null 2>&1 || true
+    fail "Timed out at step: $step. The page $url is in $E/failed-step.png."
+  fi
+  fail "Timed out at step: $step. Look at the page: odt-verify browser $RUN screenshot <file>"
 }
 
 open_app() {
@@ -43,10 +57,8 @@ open_app() {
 # themselves. This prints each toast, then clicks its close button, as a user does.
 dismiss_toasts() {
   local titles
-  titles=$(ab eval "[...document.querySelectorAll('[data-sonner-toast]')].map((t) => t.querySelector('[data-title]')?.textContent.trim() || t.textContent.trim()).join(' | ')") ||
+  titles=$(eval_text "[...document.querySelectorAll('[data-sonner-toast]')].map((t) => t.querySelector('[data-title]')?.textContent.trim() || t.textContent.trim()).join(' | ')") ||
     fail "Could not read the toasts."
-  titles=${titles#\"}
-  titles=${titles%\"}
   [[ -n $titles ]] || return 0
   info "dismissed toasts: $titles"
   ab eval "document.querySelectorAll('[data-sonner-toast] [data-close-button]').forEach((b) => b.click())" >/dev/null ||
@@ -54,12 +66,15 @@ dismiss_toasts() {
   wait_for "the toasts close" --fn "!document.querySelector('[data-sonner-toast]')"
 }
 
-# Clicks an enabled button by its accessible name when the page is still and no toast covers it.
+# Clicks an enabled button element by its accessible name when the page is still and no toast covers
+# it. A button element can have another role, such as radio, tab, or switch; the click uses that role.
 press() {
+  local role
   wait_for "button '$1' is enabled" --fn "!!($JS_ENABLED_BUTTON)($(js_string "$1"))"
   wait_for "the page is still before '$1'" --fn "$JS_PAGE_STILL"
   dismiss_toasts
-  ab find role button click --name "$1" --exact >/dev/null || fail "Could not click the button '$1'."
+  role=$(eval_text "($JS_ENABLED_BUTTON)($(js_string "$1"))?.getAttribute('role') || 'button'") || fail "Could not read the role of '$1'."
+  ab find role "$role" click --name "$1" --exact >/dev/null || fail "Could not click the $role '$1'."
 }
 
 # Fills a text field by its label when it takes text and the page is still.

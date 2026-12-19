@@ -14,9 +14,9 @@ STOP_TIMEOUT_S=45
 WORKSPACE_NAME=verify-scratch
 PRODUCTION_DIR=$(cd ~ && pwd -P)/.openducktor
 SEED_DIR=${ODT_VERIFY_SEED_DIR:-$HOME/.openducktor-dev}
-# The journeys that `journey all` runs on a seeded run. onboarding needs an --empty run, and
-# session-start bills real model usage, so they run only by name.
-SEEDED_JOURNEYS="tasks-kanban mcp-task-tools settings workspace-session task-session"
+# `journey all` runs every journey of scripts/journeys except these: onboarding needs an --empty
+# run, and session-start bills real model usage, so they run only by name.
+EXPLICIT_JOURNEYS="onboarding session-start"
 
 fail() {
   printf 'FAIL %s\n' "$*" >&2
@@ -27,6 +27,16 @@ warn() { printf 'WARN %s\n' "$*"; }
 info() { printf 'INFO %s\n' "$*"; }
 # A failed check of `check_host`. The command goes on with the next check.
 check_failed() { printf 'FAIL %s\n' "$*"; }
+# Quotes a value as an SQL string.
+sql_string() { printf "'%s'" "${1//\'/\'\'}"; }
+
+seeded_journeys() {
+  local file name
+  for file in "$SCRIPT_DIR"/journeys/*.sh; do
+    name=$(basename "$file" .sh)
+    [[ " $EXPLICIT_JOURNEYS " == *" $name "* ]] || printf '%s\n' "$name"
+  done
+}
 
 usage() {
   cat <<EOF
@@ -40,7 +50,7 @@ Usage: odt-verify <command> <run> [args]
   add-scratch <run>        Open the scratch repo as workspace verify-scratch through the UI.
   onboard <run>            Drive first-run onboarding with the scratch repo (--empty runs only).
   journey <run> <name>     Run one journey of scripts/journeys and print OK or FAIL for each
-                           check. Exits with 1 when a check fails. `all` runs: $SEEDED_JOURNEYS.
+                           check. Exits with 1 when a check fails. "all" runs: $(seeded_journeys | tr '\n' ' ')
   browser <run> <args...>  Run agent-browser in the headless session of <run> in this checkout.
   press <run> <name>       Click the button with this accessible name when it is enabled, the page
                            is still, and no toast covers it.
@@ -148,8 +158,9 @@ other_hosts_in_checkout() {
 checkout_fingerprint() {
   {
     git -C "$REPO_ROOT" rev-parse HEAD
-    git -C "$REPO_ROOT" diff HEAD --binary
-    (cd "$REPO_ROOT" && git ls-files -z --others --exclude-standard | xargs -0 cat)
+    # The skill is read at each command, so its own edits need no restart.
+    git -C "$REPO_ROOT" diff HEAD --binary -- . ':(exclude).agents'
+    (cd "$REPO_ROOT" && git ls-files -z --others --exclude-standard -- . ':(exclude).agents' | xargs -0 cat)
   } | shasum -a 256 | cut -d ' ' -f 1
 }
 
@@ -297,6 +308,8 @@ cmd_doctor() {
     while read -r line; do info "$line"; done
   if browser_session_open; then
     info "agent-browser session $BROWSER_SESSION is open"
+  else
+    info "agent-browser session $BROWSER_SESSION is not open yet"
   fi
   return "$status"
 }
@@ -347,7 +360,7 @@ cmd_journey() {
   [[ -n $journey ]] || fail "Give a journey name or all. Example: odt-verify journey $RUN tasks-kanban"
   require_live_host
   if [[ $journey == all ]]; then
-    for journey in $SEEDED_JOURNEYS; do
+    for journey in $(seeded_journeys); do
       "$SCRIPT_DIR/odt-verify" journey "$RUN" "$journey" || failed="$failed $journey"
     done
     [[ -z $failed ]] || fail "These journeys failed:$failed"
@@ -359,6 +372,11 @@ cmd_journey() {
   E=$RUN_DIR/evidence/$journey
   mkdir -p "$E"
   info "journey $journey: evidence in $E"
+  # Each journey starts in a new browser. A tab that loads the dev app many times grows until it
+  # stops responding, and a new browser also leaves no state of an earlier journey.
+  if browser_session_open; then
+    agent-browser --session "$BROWSER_SESSION" close >/dev/null
+  fi
   # shellcheck source=/dev/null
   source "$SCRIPT_DIR/journeys/$journey.sh"
   ((JOURNEY_FAILURES == 0)) || fail "journey $journey: $JOURNEY_FAILURES checks failed. Evidence in $E"
@@ -389,7 +407,7 @@ cmd_stop() {
     cp "$CONFIG_DIR"/logs/*.log "$RUN_DIR/evidence/host-logs/" 2>/dev/null || true
   fi
   rm -f "$STATE_FILE"
-  ok "run '$RUN' stopped after ${waited}s; scratch data stays in $RUN_DIR/scratch"
+  ok "run '$RUN' stopped after ${waited}s"
 }
 
 cmd_cleanup() {
@@ -419,7 +437,10 @@ case $command in
   onboard) cmd_onboard ;;
   add-scratch) cmd_add_scratch ;;
   journey) cmd_journey "${1:-}" ;;
-  stop) cmd_stop ;;
+  stop)
+    cmd_stop
+    info "scratch data stays in $RUN_DIR/scratch for a later launch"
+    ;;
   cleanup) cmd_cleanup ;;
   browser)
     load_state
