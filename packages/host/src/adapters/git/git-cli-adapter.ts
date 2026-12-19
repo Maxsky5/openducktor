@@ -164,14 +164,19 @@ export const createGitCliAdapter = (input: CreateGitCliAdapterInput): Git.Machin
   const captureBranch = createGitReadCapture<GitCurrentBranch>();
   const captureChanges = createGitReadCapture<GitChangedFile[]>();
   const captureStatusOutput = createGitReadCapture<string>();
+  const captureIdentityCache = createGitReadCapture<string>();
   const checkouts = createGitCliCheckoutMethods(runner);
-  const captureIdentity = (dir: string) =>
-    runGit(runner, dir, ["rev-parse", "--absolute-git-dir"]).pipe(
-      Effect.flatMap((output) =>
-        Effect.tryPromise({
-          try: () => realpath(output.trim()),
-          catch: (cause) => toHostOperationError(cause, "git.readContext"),
-        }),
+  const captureIdentity = (dir: string, context: GitReadContext) =>
+    captureIdentityCache(
+      dir,
+      context,
+      runGit(runner, dir, ["rev-parse", "--absolute-git-dir"]).pipe(
+        Effect.flatMap((output) =>
+          Effect.tryPromise({
+            try: () => realpath(output.trim()),
+            catch: (cause) => toHostOperationError(cause, "git.readContext"),
+          }),
+        ),
       ),
     );
   // One refresh ID shares one read of each kind for the same repository.
@@ -181,10 +186,9 @@ export const createGitCliAdapter = (input: CreateGitCliAdapterInput): Git.Machin
       read: (dir: string) => Effect.Effect<A, GitPortError>,
     ) =>
     (dir: string, context?: GitReadContext) =>
-      Effect.gen(function* () {
-        if (!context) return yield* read(dir);
-        return yield* capture(yield* captureIdentity(dir), context, read(dir));
-      });
+      context
+        ? Effect.flatMap(captureIdentity(dir, context), (id) => capture(id, context, read(dir)))
+        : read(dir);
   const status = captured(captureStatus, (dir) => getStatusUnchecked(runner, dir));
   const branch = captured(captureBranch, (dir) => getCurrentBranchUnchecked(runner, dir));
   const statusOutput = captured(captureStatusOutput, (dir) =>
@@ -197,6 +201,7 @@ export const createGitCliAdapter = (input: CreateGitCliAdapterInput): Git.Machin
         captureBranch.clear();
         captureChanges.clear();
         captureStatusOutput.clear();
+        captureIdentityCache.clear();
         checkouts.clear();
       }),
     getFileTreeContext: (dir, target) => readFileTreeContext(runner, dir, target),
@@ -326,7 +331,7 @@ export const createGitCliAdapter = (input: CreateGitCliAdapterInput): Git.Machin
     listChangedFiles(workingDirectory, targetBranch, context) {
       return Effect.gen(function* () {
         if (!context) return yield* loadChangedFiles(runner, workingDirectory, targetBranch);
-        const identity = yield* captureIdentity(workingDirectory);
+        const identity = yield* captureIdentity(workingDirectory, context);
         return yield* captureChanges(
           JSON.stringify([identity, targetBranch]),
           context,
@@ -446,27 +451,13 @@ export const createGitCliAdapter = (input: CreateGitCliAdapterInput): Git.Machin
     commitAll(workingDirectory, message) {
       return commitAll(runner, workingDirectory, message);
     },
-    readPublicationTarget(input) {
-      return readPublicationTarget(runner, input);
-    },
-    inspectPublication(target) {
-      return inspectPublication(runner, target);
-    },
-    pushBranch(workingDirectory, branch, options) {
-      return pushBranch(runner, workingDirectory, branch, options);
-    },
-    pushBoundPublication(workingDirectory, input) {
-      return pushBoundPublication(runner, workingDirectory, input);
-    },
-    rebaseBranch(workingDirectory, targetBranch) {
-      return rebaseBranch(runner, workingDirectory, targetBranch);
-    },
-    rebaseAbort(workingDirectory) {
-      return rebaseAbort(runner, workingDirectory);
-    },
-    abortConflict(workingDirectory, operation) {
-      return abortConflict(runner, workingDirectory, operation);
-    },
+    readPublicationTarget: (input) => readPublicationTarget(runner, input),
+    inspectPublication: (target) => inspectPublication(runner, target),
+    pushBranch: (dir, branch, options) => pushBranch(runner, dir, branch, options),
+    pushBoundPublication: (dir, input) => pushBoundPublication(runner, dir, input),
+    rebaseBranch: (dir, targetBranch) => rebaseBranch(runner, dir, targetBranch),
+    rebaseAbort: (dir) => rebaseAbort(runner, dir),
+    abortConflict: (dir, operation) => abortConflict(runner, dir, operation),
   };
 };
 

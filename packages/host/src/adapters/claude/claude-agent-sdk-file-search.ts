@@ -3,6 +3,23 @@ import type { ClaudeSessionStore } from "./claude-agent-sdk-types";
 
 export type ClaudeFileSearchSessionStore = Pick<ClaudeSessionStore, "subscribeClose" | "values">;
 
+export const releaseClaudeFileSearchIfUnused = ({
+  fileSearch,
+  sessionStore,
+  workingDirectory,
+}: {
+  fileSearch: WorkspaceFileSearch;
+  sessionStore: Pick<ClaudeSessionStore, "values">;
+  workingDirectory: string;
+}): void => {
+  const inUse = [...sessionStore.values()].some(
+    (other) => other.input.workingDirectory === workingDirectory,
+  );
+  if (!inUse) {
+    fileSearch.release(workingDirectory);
+  }
+};
+
 export const trackClaudeFileSearchSessions = ({
   fileSearch,
   sessionStore,
@@ -11,11 +28,9 @@ export const trackClaudeFileSearchSessions = ({
   sessionStore: ClaudeFileSearchSessionStore;
 }): (() => void) =>
   sessionStore.subscribeClose((session) => {
-    const workingDirectory = session.input.workingDirectory;
-    const inUse = [...sessionStore.values()].some(
-      (other) => other.input.workingDirectory === workingDirectory,
-    );
-    if (!inUse) {
-      fileSearch.release(workingDirectory);
-    }
+    releaseClaudeFileSearchIfUnused({
+      fileSearch,
+      sessionStore,
+      workingDirectory: session.input.workingDirectory,
+    });
   });

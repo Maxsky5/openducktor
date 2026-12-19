@@ -93,12 +93,7 @@ function StartupNotice({ attempt }: { attempt: StartupAttempt }): null {
     const progressLabel = startupProgressToggleLabel(expanded, hasTrace, attempt.status.phase);
     let icon = <OctagonAlert aria-hidden="true" className="size-4 text-destructive" />;
     if (pending)
-      icon = (
-        <LoaderCircle
-          aria-hidden="true"
-          className="size-4 text-info-surface-foreground motion-safe:animate-spin"
-        />
-      );
+      icon = <LoaderCircle aria-hidden="true" className="size-4 text-info-surface-foreground" />;
     else if (attempt.status.phase === "ready" && !issue)
       icon = <Check aria-hidden="true" className="size-4 text-success-icon" />;
     const toggleDetails = () => {
@@ -108,7 +103,9 @@ function StartupNotice({ attempt }: { attempt: StartupAttempt }): null {
     };
     const headerContent = (
       <>
-        <TraceIcon className="size-5">{icon}</TraceIcon>
+        <TraceIcon className={cn("size-5", pending && "odt-spinner motion-safe:animate-spin")}>
+          {icon}
+        </TraceIcon>
         <span className="min-w-0 flex-1 truncate">{startupTitle(attempt)}</span>
         <div className="flex shrink-0 items-center gap-1">
           {hasTrace && (pending || !expanded) ? (

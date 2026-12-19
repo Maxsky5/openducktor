@@ -809,6 +809,9 @@ describe("workspace process service", () => {
       processRef: "112:112000",
     });
     expect(worktreeLists).toBe(2);
+    // Stop invalidates the reuse cache so the immediate refresh reads fresh checkouts.
+    await Effect.runPromise(service.list());
+    expect(worktreeLists).toBe(3);
   });
 
   test("stops the processes of one request after one read", async () => {

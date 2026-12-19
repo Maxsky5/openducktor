@@ -8,7 +8,10 @@ import { isClaudeSubagentTranscriptTarget } from "./claude-agent-sdk-subagent-tr
 import { decodeClaudeToolResultValue } from "./claude-agent-sdk-tool-shapes";
 import { isClaudeHumanUserMessage } from "./claude-agent-sdk-user-messages";
 import { historyMessageText } from "./claude-agent-sdk-utils";
-import { parseClaudeUserToolResultIngress } from "./claude-agent-sdk-ingress-schemas";
+import {
+  type ClaudeUserToolResultIngress,
+  parseClaudeUserToolResultIngress,
+} from "./claude-agent-sdk-ingress-schemas";
 import type {
   ClaudeSdkMessageProjection,
   ClaudeSdkUserMessageProjection,
@@ -38,22 +41,27 @@ const hasToolResultForParent = (
   return directResult?.toolUseId === parentToolUseId;
 };
 
-const isClaudeToolResultUserMessage = (message: ClaudeSdkUserMessageProjection): boolean => {
+const isClaudeToolResultUserMessage = (
+  message: ClaudeSdkUserMessageProjection,
+  parsedUserToolResult?: ClaudeUserToolResultIngress | undefined,
+): boolean => {
   const content = message.message.content;
   if (Array.isArray(content) && content.some((block) => block.type === "tool_result")) {
     return true;
   }
-  return parseClaudeUserToolResultIngress(message).toolResults.length > 0;
+  return (parsedUserToolResult ?? parseClaudeUserToolResultIngress(message)).toolResults.length > 0;
 };
 
 export const emitClaudeSubagentUserMessage = ({
   emit,
   message,
+  parsedUserToolResult,
   session,
   timestamp,
 }: {
   emit: (event: AgentEvent) => void;
   message: ClaudeSdkUserMessageProjection;
+  parsedUserToolResult?: ClaudeUserToolResultIngress | undefined;
   session: ClaudeEventSession;
   timestamp: string;
 }): void => {
@@ -61,7 +69,7 @@ export const emitClaudeSubagentUserMessage = ({
   const content = message.message;
   if (
     !isClaudeSubagentTranscriptTarget(session.externalSessionId) ||
-    isClaudeToolResultUserMessage(message) ||
+    isClaudeToolResultUserMessage(message, parsedUserToolResult) ||
     !isClaudeHumanUserMessage(messageValue)
   ) {
     return;

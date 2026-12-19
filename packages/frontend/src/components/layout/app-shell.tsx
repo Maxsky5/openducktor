@@ -1,5 +1,5 @@
 import { DiagnosticsTrigger } from "@/components/features/diagnostics";
-import { ChartSpline, LoaderCircle } from "lucide-react";
+import { ChartSpline } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import {
   memo,
@@ -24,6 +24,7 @@ import { useWorkspacePreviewTransitionGuard } from "@/components/layout/workspac
 import { SessionMenuProvider } from "@/components/layout/sidebar/session-menu-provider";
 import { WorkspaceDialogsProvider } from "@/components/layout/workspace-dialogs";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import { CommandPaletteProvider } from "@/features/command-palette/command-palette-provider";
 import { LinkOpenMenu } from "@/components/features/link-open-menu";
 import { BrowserLayer, BrowserRuntimeProvider, BrowserTabCoordinator } from "@/features/browser";
@@ -241,6 +242,23 @@ export const AppShell = memo(function AppShell(): ReactElement {
   const isUsageRoute = location.pathname === USAGE_PATH;
 
   useEffect(() => {
+    const root = document.documentElement;
+    const syncVisibility = (): void => {
+      if (documentVisibility.isHidden()) {
+        root.setAttribute("data-window-hidden", "true");
+      } else {
+        root.removeAttribute("data-window-hidden");
+      }
+    };
+    syncVisibility();
+    const unsubscribe = documentVisibility.subscribe(syncVisibility);
+    return () => {
+      unsubscribe();
+      root.removeAttribute("data-window-hidden");
+    };
+  }, []);
+
+  useEffect(() => {
     if (!isOnboardingRoute) {
       onboardingStartedWithoutWorkspaceRef.current = false;
     } else if (!isLoadingWorkspaces && !workspaceLoadError && !hasWorkspaces) {
@@ -269,7 +287,7 @@ export const AppShell = memo(function AppShell(): ReactElement {
     return (
       <main className="flex min-h-screen items-center justify-center bg-background text-foreground">
         <div className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
-          <LoaderCircle className="size-4 animate-spin" />
+          <Spinner className="size-4" />
           Loading workspaces…
         </div>
       </main>

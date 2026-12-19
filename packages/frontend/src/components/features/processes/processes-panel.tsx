@@ -111,11 +111,14 @@ export const ProcessesPanel = memo(function ProcessesPanel({
     (entry: ProcessGroupView) => contextRank(entry.group, focus, activeWorkspaceId),
     [focus, activeWorkspaceId],
   );
-  const views = useMemo(
-    () => buildGroupViews(openGroups, filter).sort((left, right) => rankOf(left) - rankOf(right)),
-    [openGroups, filter, rankOf],
-  );
   const allViews = useMemo(() => buildGroupViews(openGroups, ""), [openGroups]);
+  const views = useMemo(
+    () =>
+      (filter.trim().length === 0 ? [...allViews] : buildGroupViews(openGroups, filter)).sort(
+        (left, right) => rankOf(left) - rankOf(right),
+      ),
+    [allViews, openGroups, filter, rankOf],
+  );
   const failedRead = query.isError;
   // The cache can be older than the view. The view waits for its own first read before it shows
   // that the list is empty.

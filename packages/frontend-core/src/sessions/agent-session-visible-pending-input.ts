@@ -18,6 +18,51 @@ export type AgentSessionVisiblePendingInput = {
   pendingQuestions: readonly AgentQuestionRequest[];
 };
 
+type VisiblePendingInputSource = Pick<
+  AgentSessionState,
+  | "runnerId"
+  | "externalSessionId"
+  | "runtimeKind"
+  | "workingDirectory"
+  | "pendingApprovals"
+  | "pendingQuestions"
+>;
+
+/** True when every session field read by `getAgentSessionVisiblePendingInput` kept the same reference. */
+export const hasSamePendingInputFields = (
+  previous: VisiblePendingInputSource,
+  next: VisiblePendingInputSource,
+): boolean =>
+  previous.pendingApprovals === next.pendingApprovals &&
+  previous.pendingQuestions === next.pendingQuestions &&
+  previous.runnerId === next.runnerId &&
+  previous.externalSessionId === next.externalSessionId &&
+  previous.runtimeKind === next.runtimeKind &&
+  previous.workingDirectory === next.workingDirectory;
+
+export const areSameVisiblePendingInput = (
+  previous: AgentSessionVisiblePendingInput,
+  next: AgentSessionVisiblePendingInput,
+): boolean => {
+  if (
+    previous.pendingApprovals.length !== next.pendingApprovals.length ||
+    previous.pendingQuestions.length !== next.pendingQuestions.length
+  ) {
+    return false;
+  }
+  for (let index = 0; index < previous.pendingApprovals.length; index += 1) {
+    if (previous.pendingApprovals[index] !== next.pendingApprovals[index]) {
+      return false;
+    }
+  }
+  for (let index = 0; index < previous.pendingQuestions.length; index += 1) {
+    if (previous.pendingQuestions[index] !== next.pendingQuestions[index]) {
+      return false;
+    }
+  }
+  return true;
+};
+
 const EMPTY_AGENT_SESSION_VISIBLE_PENDING_INPUT: AgentSessionVisiblePendingInput = Object.freeze({
   pendingApprovals: Object.freeze(new Array<AgentApprovalRequest>()),
   pendingQuestions: Object.freeze(new Array<AgentQuestionRequest>()),
@@ -26,7 +71,7 @@ const EMPTY_AGENT_SESSION_VISIBLE_PENDING_INPUT: AgentSessionVisiblePendingInput
 type PendingInputRequest = AgentApprovalRequest | AgentQuestionRequest;
 
 const isMirroredSubagentRequestForSession = (
-  ownerSession: AgentSessionState,
+  ownerSession: VisiblePendingInputSource,
   request: PendingInputRequest,
   target: AgentSessionIdentity,
 ): boolean => {
@@ -45,7 +90,7 @@ const isMirroredSubagentRequestForSession = (
 };
 
 const isPendingInputVisibleForSession = (
-  ownerSession: AgentSessionState,
+  ownerSession: VisiblePendingInputSource,
   request: PendingInputRequest,
   target: AgentSessionIdentity,
 ): boolean =>
@@ -68,7 +113,7 @@ const addVisibleRequests = <Request extends PendingInputRequest>(
   requestsById: Map<string, Request>,
   requests: readonly Request[],
   targetRequestIds: ReadonlySet<string>,
-  ownerSession: AgentSessionState,
+  ownerSession: VisiblePendingInputSource,
   target: AgentSessionIdentity,
 ): void => {
   for (const request of requests) {

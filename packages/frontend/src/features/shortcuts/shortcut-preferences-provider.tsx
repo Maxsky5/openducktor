@@ -1,4 +1,4 @@
-import { useEffect, useState, type PropsWithChildren } from "react";
+import { useEffect, useMemo, useState, type PropsWithChildren } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useHostConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import { keyboardShortcutsQueryOptions } from "@openducktor/frontend-core/queries/keyboard-shortcuts";
@@ -51,9 +51,6 @@ export function ShortcutPreferencesProvider({ children }: PropsWithChildren) {
       release?.();
     };
   }, [host, client]);
-  return (
-    <ShortcutPreferencesContext value={{ query, save, updatesError }}>
-      {children}
-    </ShortcutPreferencesContext>
-  );
+  const contextValue = useMemo(() => ({ query, save, updatesError }), [query, save, updatesError]);
+  return <ShortcutPreferencesContext value={contextValue}>{children}</ShortcutPreferencesContext>;
 }

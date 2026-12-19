@@ -8,7 +8,7 @@ import {
 } from "drizzle-orm/sqlite-proxy";
 import type { DrizzleConfig } from "drizzle-orm/utils";
 import { Context, Deferred, Effect, Exit, Scope } from "effect";
-import type { ZodError } from "zod";
+import { z, type ZodError } from "zod";
 import {
   errorMessage,
   HostOperationError,
@@ -20,6 +20,7 @@ import {
   openSqliteDatabase,
   type SqliteDatabase,
   type SqliteDriverRuntime,
+  type SqliteStatement,
   type SqliteValue,
   type SqliteValueRow,
 } from "./sqlite-driver";
@@ -82,6 +83,7 @@ export const openSqliteDrizzleConnection = <TSchema extends Record<string, AnySQ
 > =>
   Effect.gen(function* () {
     const sqlite = yield* openSqliteDatabase(databasePath, runtime);
+    const statementCache = createSqliteStatementCache(sqlite);
     const closeCompletion = yield* Deferred.make<void, HostOperationErrorAggregate>();
     let closeStarted = false;
     const close = Effect.uninterruptible(
@@ -94,6 +96,7 @@ export const openSqliteDrizzleConnection = <TSchema extends Record<string, AnySQ
         if (!ownsClose) {
           return yield* Deferred.await(closeCompletion);
         }
+        yield* statementCache.clear;
         const closeExit = yield* Effect.exit(sqlite.close());
         yield* Deferred.done(closeCompletion, closeExit);
         if (Exit.isFailure(closeExit)) {
@@ -114,7 +117,7 @@ export const openSqliteDrizzleConnection = <TSchema extends Record<string, AnySQ
 
     let activeSignal: AbortSignal | undefined;
     const database = drizzle(
-      makeRemoteCallback(sqlite, () => activeSignal),
+      makeRemoteCallback(sqlite, statementCache, () => activeSignal),
       config,
     );
     const execute: SqliteDrizzleSession<TSchema>["execute"] = (run, operation, details) =>
@@ -192,44 +195,135 @@ const unsupportedParameterValue = (cause: ZodError): HostOperationError =>
     cause,
   });
 
+const STATEMENT_CACHE_MAX_ENTRIES = 128;
+const CACHEABLE_SQL_PATTERN = /^\s*(?:select|insert|update|delete|with)\b/i;
+
+type SqliteStatementCache = {
+  readonly getOrPrepare: (
+    query: string,
+  ) => Effect.Effect<SqliteStatement, HostOperationErrorAggregate>;
+  readonly evict: (query: string) => Effect.Effect<void>;
+  readonly clear: Effect.Effect<void>;
+};
+
+const createSqliteStatementCache = (database: SqliteDatabase): SqliteStatementCache => {
+  const entries = new Map<string, SqliteStatement>();
+  const finalizeIgnored = (statement: SqliteStatement) => statement.close().pipe(Effect.ignore);
+  return {
+    getOrPrepare: (query) =>
+      Effect.suspend(() => {
+        const existing = entries.get(query);
+        if (existing) {
+          entries.delete(query);
+          entries.set(query, existing);
+          return Effect.succeed(existing);
+        }
+        return database.prepare(query).pipe(
+          Effect.tap((statement) =>
+            Effect.suspend(() => {
+              const evicted: SqliteStatement[] = [];
+              entries.set(query, statement);
+              while (entries.size > STATEMENT_CACHE_MAX_ENTRIES) {
+                const oldestKey = entries.keys().next().value;
+                if (oldestKey === undefined) break;
+                const oldestStatement = entries.get(oldestKey);
+                entries.delete(oldestKey);
+                if (oldestStatement) evicted.push(oldestStatement);
+              }
+              return evicted.length === 0
+                ? Effect.void
+                : Effect.forEach(evicted, finalizeIgnored, { discard: true });
+            }),
+          ),
+        );
+      }),
+    evict: (query) =>
+      Effect.suspend(() => {
+        const statement = entries.get(query);
+        if (!statement) return Effect.void;
+        entries.delete(query);
+        return finalizeIgnored(statement);
+      }),
+    clear: Effect.suspend(() => {
+      if (entries.size === 0) return Effect.void;
+      const statements = [...entries.values()];
+      entries.clear();
+      return Effect.forEach(statements, finalizeIgnored, { discard: true });
+    }),
+  };
+};
+
+const EMPTY_SQLITE_VALUE_ROWS: SqliteValueRow[] = [];
+
+const runStatement = (
+  statement: SqliteStatement,
+  params: readonly SqliteValue[],
+  method: SqliteRemoteMethod,
+): Effect.Effect<SqliteRemoteRows, HostOperationErrorAggregate> => {
+  if (method === "run") {
+    return statement.run(...params).pipe(Effect.as({ rows: EMPTY_SQLITE_VALUE_ROWS }));
+  }
+  if (method === "get") {
+    return statement.values(...params).pipe(Effect.map((rows) => ({ rows: rows[0] ?? [] })));
+  }
+  return statement.values(...params).pipe(Effect.map((rows) => ({ rows })));
+};
+
 const executeRemoteQuery = (
   database: SqliteDatabase,
+  statementCache: SqliteStatementCache,
   query: string,
   params: readonly SqliteValue[],
   method: SqliteRemoteMethod,
-): Effect.Effect<SqliteRemoteRows, HostOperationErrorAggregate> =>
-  Effect.gen(function* () {
+): Effect.Effect<SqliteRemoteRows, HostOperationErrorAggregate> => {
+  if (CACHEABLE_SQL_PATTERN.test(query)) {
+    return statementCache
+      .getOrPrepare(query)
+      .pipe(
+        Effect.flatMap((statement) =>
+          runStatement(statement, params, method).pipe(
+            Effect.tapError(() => statementCache.evict(query)),
+          ),
+        ),
+      );
+  }
+  return Effect.gen(function* () {
+    yield* statementCache.clear;
     const statement = yield* database.prepare(query);
-    return yield* Effect.gen(function* () {
-      if (method === "run") {
-        yield* statement.run(...params);
-        return { rows: [] };
-      }
-
-      if (method === "get") {
-        const rows = yield* statement.values(...params);
-        return { rows: rows[0] ?? [] };
-      }
-
-      return { rows: yield* statement.values(...params) };
-    }).pipe(Effect.ensuring(statement.close().pipe(Effect.ignore)));
+    return yield* runStatement(statement, params, method).pipe(
+      Effect.ensuring(statement.close().pipe(Effect.ignore)),
+    );
   });
+};
+
+const sqliteParamsSchema = z.compile(z.array(sqliteValueSchema));
+
+const validateSqliteParams = (
+  params: unknown[],
+): { ok: true; values: SqliteValue[] } | { ok: false; error: HostOperationError } => {
+  if (params.length === 0) {
+    return { ok: true, values: [] };
+  }
+  const parsed = sqliteParamsSchema.safeParse(params);
+  if (!parsed.success) {
+    return { ok: false, error: unsupportedParameterValue(parsed.error) };
+  }
+  return { ok: true, values: parsed.data };
+};
 
 const makeRemoteCallback =
-  (database: SqliteDatabase, currentSignal: () => AbortSignal | undefined): AsyncRemoteCallback =>
+  (
+    database: SqliteDatabase,
+    statementCache: SqliteStatementCache,
+    currentSignal: () => AbortSignal | undefined,
+  ): AsyncRemoteCallback =>
   (query, params, method) => {
-    const sqliteParams = Effect.all(
-      params.map((param) => {
-        const parsed = sqliteValueSchema.safeParse(param);
-        return parsed.success
-          ? Effect.succeed(parsed.data)
-          : Effect.fail(unsupportedParameterValue(parsed.error));
-      }),
-    );
+    const validated = validateSqliteParams(params);
+    if (!validated.ok) {
+      return Promise.reject(validated.error);
+    }
     return Effect.runPromise(
-      sqliteParams.pipe(
-        Effect.flatMap((values) => executeRemoteQuery(database, query, values, method)),
-      ),
+      executeRemoteQuery(database, statementCache, query, validated.values, method),
       { signal: currentSignal() },
     );
   };

@@ -255,41 +255,7 @@ type AgentsPageLayoutProps = {
   model: AgentsPageLayoutModel;
 };
 
-const resolveAgentStudioSessionDetails = ({
-  chatModel,
-  sessionMcpControl,
-  workingDirectory,
-  isWorktree,
-  diffData,
-  onOpenDiffs,
-}: {
-  chatModel: AgentsPageLayoutModel["chatModel"];
-  sessionMcpControl: AgentsPageLayoutModel["sessionMcpControl"];
-  workingDirectory: string | null;
-  isWorktree: boolean;
-  diffData:
-    | NonNullable<
-        AgentsPageLayoutModel["rightPanelBridge"]
-      >["rightPanel"]["buildTools"]["buildToolsSnapshot"]["diffData"]
-    | undefined;
-  onOpenDiffs: () => void;
-}) => {
-  const transcriptSession = chatModel.thread.transcript.session;
-  return {
-    workingDirectory,
-    isWorktree,
-    gitSummary: summarizeDiffData(diffData),
-    onOpenDiffs,
-    subagents: nativeRows(transcriptSession?.messages.items, chatModel.thread.transcript.target, {
-      approvals: chatModel.thread.subagentPendingApprovalCountBySessionKey ?? {},
-      questions: chatModel.thread.subagentPendingQuestionCountBySessionKey ?? {},
-    }),
-    externalSessionId:
-      sessionMcpControl?.mode === "readonly" ? sessionMcpControl.session.externalSessionId : null,
-    contextUsage: chatModel.composer?.contextUsage ?? null,
-    mcp: sessionMcpControl,
-  };
-};
+const EMPTY_PENDING_COUNTS: Record<string, number> = {};
 
 export function AgentsPageLayout({ model }: AgentsPageLayoutProps): ReactElement {
   const {
@@ -343,23 +309,45 @@ export function AgentsPageLayout({ model }: AgentsPageLayoutProps): ReactElement
   const handleOpenDiffs = useCallback(() => {
     openSessionDiffsPanel(panels);
   }, [panels]);
-  const sessionDetails = useMemo(
+  const gitSummary = useMemo(
+    () => summarizeDiffData(buildToolsSnapshot?.diffData),
+    [buildToolsSnapshot?.diffData],
+  );
+  const transcriptMessages = chatModel.thread.transcript.session?.messages.items;
+  const transcriptTarget = chatModel.thread.transcript.target;
+  const subagentPendingApprovals =
+    chatModel.thread.subagentPendingApprovalCountBySessionKey ?? EMPTY_PENDING_COUNTS;
+  const subagentPendingQuestions =
+    chatModel.thread.subagentPendingQuestionCountBySessionKey ?? EMPTY_PENDING_COUNTS;
+  const subagents = useMemo(
     () =>
-      resolveAgentStudioSessionDetails({
-        chatModel,
-        sessionMcpControl,
-        workingDirectory: openInTargetPath,
-        isWorktree: openInContextMode === "worktree",
-        diffData: buildToolsSnapshot?.diffData,
-        onOpenDiffs: handleOpenDiffs,
+      nativeRows(transcriptMessages, transcriptTarget, {
+        approvals: subagentPendingApprovals,
+        questions: subagentPendingQuestions,
       }),
+    [transcriptMessages, transcriptTarget, subagentPendingApprovals, subagentPendingQuestions],
+  );
+  const contextUsage = chatModel.composer?.contextUsage ?? null;
+  const sessionDetails = useMemo(
+    () => ({
+      workingDirectory: openInTargetPath,
+      isWorktree: openInContextMode === "worktree",
+      gitSummary,
+      onOpenDiffs: handleOpenDiffs,
+      subagents,
+      externalSessionId:
+        sessionMcpControl?.mode === "readonly" ? sessionMcpControl.session.externalSessionId : null,
+      contextUsage,
+      mcp: sessionMcpControl,
+    }),
     [
-      buildToolsSnapshot?.diffData,
-      chatModel,
+      contextUsage,
+      gitSummary,
       handleOpenDiffs,
       openInContextMode,
       openInTargetPath,
       sessionMcpControl,
+      subagents,
     ],
   );
   // Header dialogs and menus sit in portals, so the header leaves as soon as the view hides.

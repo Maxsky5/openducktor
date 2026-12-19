@@ -11,10 +11,13 @@ import { z, type JSONType } from "zod";
 export type ClaudeProtocolValue = JSONType;
 export type ClaudeProtocolObject = Record<string, ClaudeProtocolValue>;
 export const claudeProtocolValueSchema = z.json();
-export const claudeProtocolObjectSchema = z.record(z.string(), claudeProtocolValueSchema);
+export const claudeProtocolObjectSchema = z.compile(
+  z.record(z.string(), claudeProtocolValueSchema),
+);
 export const isClaudeProtocolObject = (
   value: ClaudeProtocolValue | undefined,
-): value is ClaudeProtocolObject => claudeProtocolObjectSchema.safeParse(value).success;
+): value is ClaudeProtocolObject =>
+  value !== undefined && value !== null && !Array.isArray(value) && value instanceof Object;
 
 const claudeToolHookSchema = z.object({
   agent_id: z.string().min(1).optional(),
@@ -51,20 +54,22 @@ const claudeUserMessagePayloadSchema = z.object({
   content: z.union([z.string(), z.array(claudeContentBlockSchema)]),
 });
 
-const claudeToolResultBlockSchema = z.union([
-  claudeProtocolObjectSchema.and(
-    z.object({
-      tool_use_id: z.string().min(1),
-      type: z.literal("tool_result"),
-    }),
-  ),
-  claudeProtocolObjectSchema.and(
-    z.object({
-      tool_use_id: z.string().min(1),
-      type: z.literal("mcp_tool_result"),
-    }),
-  ),
-]);
+const claudeToolResultBlockSchema = z.compile(
+  z.discriminatedUnion("type", [
+    z
+      .object({
+        tool_use_id: z.string().min(1),
+        type: z.literal("tool_result"),
+      })
+      .catchall(claudeProtocolValueSchema),
+    z
+      .object({
+        tool_use_id: z.string().min(1),
+        type: z.literal("mcp_tool_result"),
+      })
+      .catchall(claudeProtocolValueSchema),
+  ]),
+);
 
 const claudeNonToolResultContentBlockSchema = claudeContentBlockSchema.extend({
   type: z
@@ -86,23 +91,25 @@ const claudeUserTurnOriginSchema = z.object({
   kind: z.string().min(1),
 });
 
-const claudeStructuredToolUseResultSchema = claudeProtocolObjectSchema.and(
-  z.object({
+const claudeStructuredToolUseResultSchema = z
+  .object({
     type: z
       .string()
       .min(1)
       .refine((type) => type !== "tool_result" && type !== "mcp_tool_result")
       .optional(),
-  }),
-);
+  })
+  .and(claudeProtocolObjectSchema);
 
-const claudeTopLevelToolUseResultSchema = z.union([
-  claudeToolResultBlockSchema.transform((result) => ({ kind: "tool_result" as const, result })),
-  claudeStructuredToolUseResultSchema.transform((structuredOutput) => ({
-    kind: "structured_output" as const,
-    structuredOutput,
-  })),
-]);
+const claudeTopLevelToolUseResultSchema = z.compile(
+  z.union([
+    claudeToolResultBlockSchema.transform((result) => ({ kind: "tool_result" as const, result })),
+    claudeStructuredToolUseResultSchema.transform((structuredOutput) => ({
+      kind: "structured_output" as const,
+      structuredOutput,
+    })),
+  ]),
+);
 
 const claudeAssistantMessagePayloadSchema = z.object({
   content: z.array(claudeContentBlockSchema),
@@ -215,14 +222,16 @@ const claudePostToolUseFailureIngressSchema = claudeToolHookSchema.extend({
   hook_event_name: z.literal("PostToolUseFailure"),
 });
 
-const claudeUserToolResultIngressSchema = z.object({
-  message: claudeUserToolResultMessagePayloadSchema,
-  origin: claudeUserTurnOriginSchema.optional(),
-  parent_tool_use_id: z.string().min(1).nullable().optional(),
-  shouldQuery: z.boolean().optional(),
-  type: z.literal("user"),
-  uuid: z.string().optional(),
-});
+const claudeUserToolResultIngressSchema = z.compile(
+  z.object({
+    message: claudeUserToolResultMessagePayloadSchema,
+    origin: claudeUserTurnOriginSchema.optional(),
+    parent_tool_use_id: z.string().min(1).nullable().optional(),
+    shouldQuery: z.boolean().optional(),
+    type: z.literal("user"),
+    uuid: z.string().optional(),
+  }),
+);
 
 const parseClaudeIngress = <Output>(
   parsed: z.ZodSafeParseResult<Output>,
@@ -346,10 +355,11 @@ export const parseClaudeUserToolResultIngress = (
   if (message.uuid !== undefined) {
     normalizedMessage.uuid = message.uuid;
   }
-  const parsedTopLevelToolUseResult = claudeTopLevelToolUseResultSchema.safeParse(
-    value.tool_use_result,
-  );
-  const topLevelToolUseResult = parsedTopLevelToolUseResult.success
+  const parsedTopLevelToolUseResult =
+    value.tool_use_result !== undefined
+      ? claudeTopLevelToolUseResultSchema.safeParse(value.tool_use_result)
+      : null;
+  const topLevelToolUseResult = parsedTopLevelToolUseResult?.success
     ? parsedTopLevelToolUseResult.data
     : undefined;
   if (topLevelToolUseResult?.kind === "tool_result") {
@@ -373,5 +383,8 @@ export const parseClaudeUserToolResultIngress = (
       })),
     };
   }
-  return { ...normalizedMessage, toolResults: contentToolResults.map((raw) => ({ raw })) };
+  return {
+    ...normalizedMessage,
+    toolResults: contentToolResults.map((raw) => ({ raw })),
+  };
 };

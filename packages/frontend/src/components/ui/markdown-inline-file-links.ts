@@ -87,6 +87,7 @@ function linkCompleteHtml(
 type HtmlRenderer = ReturnType<typeof createHtmlRenderer>;
 type HtmlUpdate = ReturnType<HtmlRenderer["render"]>;
 type CheckedPrefix = {
+  stableHtml: string;
   displayBlocks: number;
   strictBlocks: number;
   display: Cursor;
@@ -94,6 +95,7 @@ type CheckedPrefix = {
   displayHtml: string;
   strictHtml: string;
   linked: string;
+  hasUnconfirmedSpan: boolean;
 };
 
 /** Decorate Words' updates without replacing its completed DOM or its text and fence deltas. */
@@ -121,7 +123,21 @@ export function createInlineFileLinkRenderer(
   function linkPending(update: HtmlUpdate, source: string, incomplete: boolean): string {
     const html = update.pending;
     if (!incomplete) return linkCompleteHtml(html, chip, windows);
-    if (!POSSIBLE_FILE_CODE.test(html)) {
+    const activeChecked =
+      checked !== undefined &&
+      !checked.hasUnconfirmedSpan &&
+      checked.stableHtml === update.stable &&
+      html.startsWith(checked.displayHtml)
+        ? checked
+        : undefined;
+    const tail = activeChecked ? html.slice(activeChecked.display.offset) : html;
+    const candidateSpans = POSSIBLE_FILE_CODE.test(tail)
+      ? [...fileSpans(html, activeChecked ? activeChecked.display : startOfHtml(0), true, windows)]
+      : [];
+    if (candidateSpans.length === 0) {
+      if (activeChecked) {
+        return activeChecked.linked + tail;
+      }
       checked = undefined;
       return html;
     }
@@ -156,16 +172,24 @@ export function createInlineFileLinkRenderer(
       windows,
     );
     let match = confirmed.next().value;
-    let lastMatch: { display: Cursor; strict: Cursor } | undefined;
+    let lastMatch: { display: Cursor; strict: Cursor; hasUnconfirmedSpan: boolean } | undefined;
+    let hasUnconfirmedSpan = prefix?.hasUnconfirmedSpan ?? false;
 
     // Block and code ordinals identify occurrences. Equal paths can appear in different blocks,
     // including a tentative span in the reply body before a completed span in the footnotes.
-    for (const span of fileSpans(
-      html,
-      prefix?.display ?? startOfHtml(displayBlocks),
-      true,
-      windows,
-    )) {
+    // Reuse candidateSpans when starting from block 0 to avoid scanning pending HTML twice.
+    let spansToCheck: Iterable<FileSpan>;
+    if (prefix !== undefined && activeChecked !== undefined) {
+      spansToCheck = candidateSpans;
+    } else if (prefix === undefined && activeChecked === undefined) {
+      spansToCheck =
+        displayBlocks === 0
+          ? candidateSpans
+          : candidateSpans.map((span) => ({ ...span, block: span.block + displayBlocks }));
+    } else {
+      spansToCheck = fileSpans(html, prefix?.display ?? startOfHtml(displayBlocks), true, windows);
+    }
+    for (const span of spansToCheck) {
       while (match && positionDifference(match, span) < 0) match = confirmed.next().value;
       if (
         !match ||
@@ -173,17 +197,19 @@ export function createInlineFileLinkRenderer(
         match.tag !== span.tag ||
         match.path !== span.path
       ) {
+        hasUnconfirmedSpan = true;
         continue;
       }
       linked +=
         html.slice(offset, span.offset - span.markup.length) +
         renderMarkdownLocalLink(span.path, span.markup, chip, "inline-code");
       offset = span.offset;
-      lastMatch = { display: span, strict: match };
+      lastMatch = { display: span, strict: match, hasUnconfirmedSpan };
     }
     if (lastMatch) {
       checked = {
         ...lastMatch,
+        stableHtml: update.stable,
         displayBlocks,
         strictBlocks,
         displayHtml: html.slice(0, lastMatch.display.offset),

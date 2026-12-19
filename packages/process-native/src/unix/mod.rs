@@ -78,6 +78,10 @@ pub(crate) trait ProcessSource {
   fn pids(&mut self) -> io::Result<Vec<Pid>>;
   /// `Ok(None)` also for a zombie, which no longer runs.
   fn snapshot(&mut self, pid: Pid) -> io::Result<Option<Snapshot>>;
+  /// Lightweight post-read identity check that avoids allocating the process name again.
+  fn identity(&mut self, pid: Pid) -> io::Result<Option<u64>> {
+    self.snapshot(pid).map(|snapshot| snapshot.map(|entry| entry.identity))
+  }
   fn cwd(&mut self, pid: Pid) -> io::Result<Option<String>>;
   fn executable(&mut self, pid: Pid) -> io::Result<Option<String>>;
   fn arguments(&mut self, pid: Pid) -> io::Result<Option<Vec<String>>>;
@@ -170,8 +174,8 @@ pub(crate) fn list_processes_with(
       }
     });
     // Another identity means that the PID now belongs to another instance during the reads.
-    match source.snapshot(pid) {
-      Ok(Some(after)) if after.identity == snapshot.identity => {}
+    match source.identity(pid) {
+      Ok(Some(after_identity)) if after_identity == snapshot.identity => {}
       _ => continue,
     }
     processes.push(NativeProcess {

@@ -236,8 +236,9 @@ const sendToMainWindows = createWindowEventSender(getMainWindows, (channel, caus
     ),
   ),
 );
-const ipcMain = createMainWindowIpcRegistrar(nativeIpcMain, (sender) =>
-  getMainWindows().some((window) => !window.isDestroyed() && window.webContents === sender),
+const ipcMain = createMainWindowIpcRegistrar(
+  nativeIpcMain,
+  (sender) => !sender.isDestroyed() && browserRuntime.engine.isMainWindow(sender.id),
 );
 let activeHostCommandRouter: EffectHostCommandRouter | null = null;
 let activeAppUpdateService: ElectronAppUpdateService | null = null;
@@ -328,6 +329,9 @@ const onHostDatabaseImport = createDataUpgradeWindowHook({
   whenReady: () => app.whenReady(),
 });
 
+const readShellProcessIds = (): readonly number[] =>
+  app.getAppMetrics().map((metric) => metric.pid);
+
 const createElectronHostCommandRouter = (runtimeDistribution: HostRuntimeDistribution) =>
   createElectronEffectHostCommandRouter({
     gitProviderFetch: (input, init) =>
@@ -353,7 +357,7 @@ const createElectronHostCommandRouter = (runtimeDistribution: HostRuntimeDistrib
     runtimeDistribution,
     terminalPty: createNodePtyPort(),
     processNativeDirectory,
-    shellProcessIds: () => app.getAppMetrics().map((metric) => metric.pid),
+    shellProcessIds: readShellProcessIds,
     browserEngine: () => Effect.succeed(browserRuntime.engine),
   });
 

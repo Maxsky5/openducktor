@@ -700,6 +700,31 @@ describe("workspace tree refresh", () => {
       }
     });
   }, 10_000);
+
+  test("preserves head revision in file tree context on a detached HEAD checkout", async () => {
+    await withRepository(async (root, gitCommand) => {
+      await gitCommand(["checkout", "--detach", "HEAD"]);
+      const canonicalRoot = await realpath(root);
+      const git = createGitCliAdapter({ runner: liveRunner });
+      const service = createWorkspaceFilesService(createFilesystemAdapter(), git);
+      try {
+        const result = await Effect.runPromise(
+          service.refreshTree({
+            runnerId: TEST_RUNNER_ID,
+            rootPath: canonicalRoot,
+            targetBranch: "comparison",
+            mode: "full",
+            refreshId: randomUUID(),
+          }),
+        );
+        if (result.kind !== "snapshot") throw new Error("expected snapshot");
+        expect(result.context.branch).toBeNull();
+        expect(result.context.head).toMatch(/^[0-9a-f]{40}$/);
+      } finally {
+        await Effect.runPromise(service.dispose());
+      }
+    });
+  });
 });
 
 function treeFixture(root: string) {

@@ -127,10 +127,15 @@ export const createWorkspaceTreeRefresh = (filesystem: FilesystemPort, git: Tree
               ? yield* loadWorkspaceFileEntries(git, root, { readContext })
               : [];
             // Earlier Git captures can miss unstaged edits without changing this context.
-            const statuses = yield* git.getStatus(root);
-            const comparison = input.targetBranch
-              ? yield* git.listChangedFiles(root, input.targetBranch)
-              : [];
+            const [statuses, comparison] = yield* Effect.all(
+              [
+                git.getStatus(root),
+                input.targetBranch
+                  ? git.listChangedFiles(root, input.targetBranch)
+                  : Effect.succeed([]),
+              ],
+              { concurrency: "unbounded" },
+            );
             if (needsSnapshot) {
               const tree = yield* buildWorkspaceTree(
                 filesystem,

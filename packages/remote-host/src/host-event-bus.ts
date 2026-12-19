@@ -23,7 +23,8 @@ export type BufferedHostEventDeliveryReporter = {
   report(failure: { channel: HostEventChannel; cause: unknown }): void;
 };
 type ReplayBuffer = {
-  events: BufferedHostEvent[];
+  events: Array<BufferedHostEvent | undefined>;
+  head: number;
   bytes: number;
   evictedThroughId: number;
 };
@@ -33,6 +34,35 @@ const DEFAULT_REPLAY_LIMITS: ReplayLimits = {
   events: 4096,
   bytes: 2 * 1024 * 1024,
   totalBytes: 16 * 1024 * 1024,
+};
+
+const deliverToListeners = <T>(
+  listeners: ReadonlySet<(event: T) => void> | undefined,
+  event: T,
+  reportDeliveryFailure: (cause: unknown) => void,
+): void => {
+  if (!listeners || listeners.size === 0) {
+    return;
+  }
+  if (listeners.size === 1) {
+    const listener = listeners.values().next().value;
+    if (listener) {
+      try {
+        listener(event);
+      } catch (cause) {
+        reportDeliveryFailure(cause);
+      }
+    }
+    return;
+  }
+  // oxlint-disable-next-line unicorn/no-useless-spread -- listeners can unsubscribe during delivery
+  for (const listener of [...listeners]) {
+    try {
+      listener(event);
+    } catch (cause) {
+      reportDeliveryFailure(cause);
+    }
+  }
 };
 
 /**
@@ -66,14 +96,7 @@ export class BufferedHostEventStream {
       eventName,
     };
     this.retain(event);
-    // oxlint-disable-next-line unicorn/no-useless-spread -- listeners can unsubscribe during delivery
-    for (const listener of [...this.listeners]) {
-      try {
-        listener(event);
-      } catch (cause) {
-        reportDeliveryFailure(cause);
-      }
-    }
+    deliverToListeners(this.listeners, event, reportDeliveryFailure);
   }
 
   /** Returns the retained events after `lastSeenId` in publication order. */
@@ -82,8 +105,9 @@ export class BufferedHostEventStream {
     const gaps: string[] = [];
     for (const [eventName, buffer] of this.buffers) {
       if (buffer.evictedThroughId > lastSeenId) gaps.push(eventName);
-      for (const event of buffer.events) {
-        if (event.id > lastSeenId) events.push(event);
+      for (let index = buffer.head; index < buffer.events.length; index += 1) {
+        const event = buffer.events[index];
+        if (event && event.id > lastSeenId) events.push(event);
       }
     }
     events.sort((left, right) => left.id - right.id);
@@ -100,22 +124,27 @@ export class BufferedHostEventStream {
   private retain(event: BufferedHostEvent): void {
     let buffer = this.buffers.get(event.eventName);
     if (!buffer) {
-      buffer = { events: [], bytes: 0, evictedThroughId: 0 };
+      buffer = { events: [], head: 0, bytes: 0, evictedThroughId: 0 };
       this.buffers.set(event.eventName, buffer);
     }
     buffer.events.push(event);
     buffer.bytes += event.frame.byteLength;
     this.totalBytes += event.frame.byteLength;
-    while (buffer.events.length > this.limits.events || buffer.bytes > this.limits.bytes) {
+    while (
+      buffer.events.length - buffer.head > this.limits.events ||
+      buffer.bytes > this.limits.bytes
+    ) {
       this.evictFirst(buffer);
     }
     // The total limit evicts the oldest retained event of any event name.
     while (this.totalBytes > this.limits.totalBytes) {
       let oldest: ReplayBuffer | null = null;
+      let oldestId = Infinity;
       for (const candidate of this.buffers.values()) {
-        const firstId = candidate.events[0]?.id;
-        if (firstId !== undefined && firstId < (oldest?.events[0]?.id ?? Infinity)) {
+        const firstId = candidate.events[candidate.head]?.id;
+        if (firstId !== undefined && firstId < oldestId) {
           oldest = candidate;
+          oldestId = firstId;
         }
       }
       if (!oldest) break;
@@ -124,11 +153,17 @@ export class BufferedHostEventStream {
   }
 
   private evictFirst(buffer: ReplayBuffer): void {
-    const evicted = buffer.events.shift();
+    const evicted = buffer.events[buffer.head];
     if (!evicted) return;
+    buffer.events[buffer.head] = undefined;
+    buffer.head += 1;
     buffer.bytes -= evicted.frame.byteLength;
     this.totalBytes -= evicted.frame.byteLength;
     buffer.evictedThroughId = evicted.id;
+    if (buffer.head >= 1024 && buffer.head * 2 >= buffer.events.length) {
+      buffer.events = buffer.events.slice(buffer.head);
+      buffer.head = 0;
+    }
   }
 }
 
@@ -157,18 +192,9 @@ export class BufferedHostEventBus implements HostEventBusPort {
     this.eventStream.emit(envelope, (cause) =>
       this.reportDeliveryFailure({ channel: envelope.channel, cause }),
     );
-    const listeners = this.listenersByChannel.get(envelope.channel);
-    if (!listeners) {
-      return;
-    }
-    // oxlint-disable-next-line unicorn/no-useless-spread -- listeners can unsubscribe during delivery
-    for (const listener of [...listeners]) {
-      try {
-        listener(envelope);
-      } catch (cause) {
-        this.reportDeliveryFailure({ channel: envelope.channel, cause });
-      }
-    }
+    deliverToListeners(this.listenersByChannel.get(envelope.channel), envelope, (cause) =>
+      this.reportDeliveryFailure({ channel: envelope.channel, cause }),
+    );
   }
 
   subscribe(channel: string, listener: HostEventListener): HostEventUnsubscribe {

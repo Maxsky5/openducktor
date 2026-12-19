@@ -63,3 +63,24 @@ test("a total byte limit evicts the oldest events of any event name", () => {
   );
   expect(host.replayAfter(2).gaps).toEqual([]);
 });
+
+test("keeps accurate replay order and gaps after compacting more than 1024 evictions", () => {
+  const host = new BufferedHostEventStream({
+    events: 8,
+    bytes: 1024 * 1024,
+    totalBytes: 4 * 1024 * 1024,
+  });
+  for (let index = 0; index < 1500; index++) {
+    host.emit(liveEvent("repo", index), () => {});
+  }
+
+  const replay = host.replayAfter(0);
+  expect(replay.events.map((event) => event.id)).toEqual([
+    1493, 1494, 1495, 1496, 1497, 1498, 1499, 1500,
+  ]);
+  expect(replay.gaps).toEqual([
+    liveSessionStreamEventName({ runnerId: TEST_RUNNER_ID, workspaceId: "repo" }),
+  ]);
+  expect(host.replayAfter(1492).gaps).toEqual([]);
+  expect(host.replayAfter(1498).events.map((event) => event.id)).toEqual([1499, 1500]);
+});

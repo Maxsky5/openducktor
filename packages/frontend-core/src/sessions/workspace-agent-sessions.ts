@@ -5,10 +5,20 @@ import type { WorkspaceRef } from "@openducktor/contracts";
 /** Views read one workspace; shared listeners also keep hidden transcripts warm. */
 export const createWorkspaceAgentSessions = (): WorkspaceAgentSessions => {
   const controllers = new Map<string, { controller: AgentOrchestratorState; stop: () => void }>();
-  const listeners = new Set<() => void>();
+  const globalListeners = new Set<() => void>();
+  const workspaceListeners = new Map<string | null, Set<() => void>>();
   const empty = createAgentSessionsStore();
-  const notify = () => {
+  const notifySet = (listeners: Set<() => void> | undefined) => {
+    if (!listeners || listeners.size === 0) return;
+    if (listeners.size === 1) {
+      listeners.values().next().value?.();
+      return;
+    }
     for (const listener of Array.from(listeners)) listener();
+  };
+  const notifyWorkspace = (workspaceId: string) => {
+    notifySet(workspaceListeners.get(workspaceId));
+    notifySet(globalListeners);
   };
   const getStore = (workspaceId: string): AgentSessionsStore | null =>
     controllers.get(workspaceId)?.controller.sessionStore ?? null;
@@ -17,9 +27,25 @@ export const createWorkspaceAgentSessions = (): WorkspaceAgentSessions => {
   const removeTaskSessions = (scope: WorkspaceRef, taskIds: string[]) =>
     getStore(scope.workspaceId)?.removeTaskSessions(scope, taskIds);
   const subscribe: AgentSessionsStore["subscribe"] = (listener) => {
-    listeners.add(listener);
+    globalListeners.add(listener);
     return () => {
-      listeners.delete(listener);
+      globalListeners.delete(listener);
+    };
+  };
+  const subscribeWorkspace = (workspaceId: string | null): AgentSessionsStore["subscribe"] => {
+    return (listener) => {
+      let scoped = workspaceListeners.get(workspaceId);
+      if (!scoped) {
+        scoped = new Set();
+        workspaceListeners.set(workspaceId, scoped);
+      }
+      scoped.add(listener);
+      return () => {
+        scoped.delete(listener);
+        if (scoped.size === 0) {
+          workspaceListeners.delete(workspaceId);
+        }
+      };
     };
   };
   const createView = (workspaceId: string | null): AgentSessionsStore => {
@@ -33,7 +59,8 @@ export const createWorkspaceAgentSessions = (): WorkspaceAgentSessions => {
       return store;
     };
     return {
-      subscribe,
+      subscribe: subscribeWorkspace(workspaceId),
+      subscribeAll: subscribe,
       getWorkspaceStore: getStore,
       getSessionSource: (identity) => {
         const selected = selectedStore().getSessionSource(identity);
@@ -71,16 +98,17 @@ export const createWorkspaceAgentSessions = (): WorkspaceAgentSessions => {
     publish: (workspaceId: string, controller: AgentOrchestratorState) => {
       const current = controllers.get(workspaceId);
       if (current?.controller === controller) return;
+      current?.stop();
       controllers.set(workspaceId, {
         controller,
-        stop: current?.stop ?? controller.sessionStore.subscribe(notify),
+        stop: controller.sessionStore.subscribe(() => notifyWorkspace(workspaceId)),
       });
-      notify();
+      notifyWorkspace(workspaceId);
     },
     release: (workspaceId: string) => {
       controllers.get(workspaceId)?.stop();
       controllers.delete(workspaceId);
-      notify();
+      notifyWorkspace(workspaceId);
     },
   };
 };

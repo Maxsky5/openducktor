@@ -231,4 +231,34 @@ describe("createAgentChatTranscriptCacheKeeper", () => {
     expect(keeper.cache.size).toBe(0);
     stop();
   });
+
+  test("follows cross-workspace updates via subscribeAll when the view is workspace-scoped", () => {
+    const backgroundSession = withMessages("background", 2);
+    const { store, keeper, cacheAsOpened, cachedContents } = setup([backgroundSession]);
+    const globalListeners = new Set<() => void>();
+    const unsubscribeGlobal = store.subscribe(() => {
+      for (const listener of globalListeners) listener();
+    });
+    const scopedView = {
+      ...store,
+      subscribe: () => () => {},
+      subscribeAll: (listener: () => void) => {
+        globalListeners.add(listener);
+        return () => {
+          globalListeners.delete(listener);
+        };
+      },
+    };
+    cacheAsOpened(backgroundSession);
+    const stop = keeper.follow({ sessionStore: scopedView, prepare: null });
+
+    store.replaceSession(withMoreMessages(backgroundSession, 3));
+    jest.runAllTimers();
+    expect(cachedContents(backgroundSession)).toEqual(["Message 1", "Message 2", "Message 3"]);
+
+    store.removeSession(backgroundSession);
+    expect(keeper.cache.size).toBe(0);
+    stop();
+    unsubscribeGlobal();
+  });
 });

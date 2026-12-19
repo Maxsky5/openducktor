@@ -48,9 +48,9 @@ type NodeSqliteModule = typeof import("node:sqlite");
 
 const bunSqliteModuleSpecifier = "bun:sqlite";
 const nodeSqliteModuleSpecifier = "node:sqlite";
-const sqliteRowsSchema = z.array(sqliteRowSchema);
-const optionalSqliteRowSchema = sqliteRowSchema.nullish();
-const sqliteValueRowsSchema = z.array(sqliteValueRowSchema);
+const sqliteRowsSchema = z.compile(z.array(sqliteRowSchema));
+const optionalSqliteRowSchema = z.compile(sqliteRowSchema.nullish());
+const sqliteValueRowsSchema = z.compile(z.array(sqliteValueRowSchema));
 
 export const currentSqliteDriverRuntime = (): SqliteDriverRuntime =>
   "Bun" in globalThis ? "bun" : "node";
@@ -121,38 +121,56 @@ const loadNodeSqliteModule = (): Effect.Effect<NodeSqliteModule, HostOperationEr
       }),
   });
 
-const busyErrorSchema = z.union([
-  z.object({ code: z.literal("SQLITE_BUSY") }),
-  z.object({ errcode: z.number().int() }),
-]);
+const busyErrorSchema = z.compile(
+  z.union([z.object({ code: z.literal("SQLITE_BUSY") }), z.object({ errcode: z.number().int() })]),
+);
+
 const isBusy = (cause: unknown): boolean => {
   const parsed = busyErrorSchema.safeParse(cause);
   return parsed.success && ("code" in parsed.data || (parsed.data.errcode & 0xff) === 5);
 };
 
-const runSqliteOperation = <A>(
+const retryBusySqliteOperation = <A>(
   operation: string,
   run: () => A,
+  cause: unknown,
 ): Effect.Effect<A, HostOperationErrorAggregate> =>
   Effect.gen(function* () {
     const startedAt = yield* Clock.currentTimeMillis;
     let delay = 5;
+    let lastCause = cause;
     while (true) {
-      const result = yield* Effect.result(Effect.try({ try: run, catch: (cause) => cause }));
-      if (result._tag === "Success") return result.success;
-      if (!isBusy(result.failure)) {
-        return yield* toHostOperationError(result.failure, operation);
-      }
       if ((yield* Clock.currentTimeMillis) - startedAt >= 30_000) {
         return yield* new HostOperationError({
           operation,
           message:
             "The host database stayed locked for 30 seconds. Finish the other database operation, then retry.",
-          cause: result.failure,
+          cause: lastCause,
         });
       }
       yield* Effect.sleep(delay);
       delay = Math.min(delay * 2, 100);
+      const result = yield* Effect.result(Effect.try({ try: run, catch: (cause) => cause }));
+      if (result._tag === "Success") return result.success;
+      if (!isBusy(result.failure)) {
+        return yield* toHostOperationError(result.failure, operation);
+      }
+      lastCause = result.failure;
+    }
+  });
+
+const runSqliteOperation = <A>(
+  operation: string,
+  run: () => A,
+): Effect.Effect<A, HostOperationErrorAggregate> =>
+  Effect.suspend(() => {
+    try {
+      return Effect.succeed(run());
+    } catch (cause) {
+      if (!isBusy(cause)) {
+        return Effect.fail(toHostOperationError(cause, operation));
+      }
+      return retryBusySqliteOperation(operation, run, cause);
     }
   });
 
@@ -208,22 +226,16 @@ const adaptNodeStatement = (statement: NodeSqliteStatement): SqliteStatement => 
       ),
     ),
   values: (...params) =>
-    Effect.gen(function* () {
-      yield* runSqliteOperation("sqlite.nodeStatement.enableReturnArrays", () =>
-        statement.setReturnArrays(true),
-      );
-      const value = yield* runSqliteOperation("sqlite.nodeStatement.values", () =>
-        statement.all(...params),
-      );
-      return yield* parseSqliteValueRows(
-        "sqlite.nodeStatement.values",
-        sqliteValueRowsSchema.safeParse(value),
-      );
+    runSqliteOperation("sqlite.nodeStatement.values", () => {
+      statement.setReturnArrays(true);
+      try {
+        return statement.all(...params);
+      } finally {
+        statement.setReturnArrays(false);
+      }
     }).pipe(
-      Effect.ensuring(
-        runSqliteOperation("sqlite.nodeStatement.disableReturnArrays", () =>
-          statement.setReturnArrays(false),
-        ).pipe(Effect.ignore),
+      Effect.flatMap((value) =>
+        parseSqliteValueRows("sqlite.nodeStatement.values", sqliteValueRowsSchema.safeParse(value)),
       ),
     ),
 });

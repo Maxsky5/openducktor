@@ -120,6 +120,9 @@ const projectActivity = (
     event.delta.length > 0 &&
     (event.channel !== "text" || event.messageId)
   ) {
+    if (current.status === "running" && current.pendingUserMessageStartedAt === undefined) {
+      return current;
+    }
     return { ...current, status: "running", pendingUserMessageStartedAt: undefined };
   }
   if (event.type === "assistant_part") {

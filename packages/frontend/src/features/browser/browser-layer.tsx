@@ -42,29 +42,24 @@ export function BrowserLayer() {
 function ElectronSurfaces({ runtime }: { runtime: ElectronBrowserRuntime }) {
   const { tabs } = useBrowserTabs();
   const { bridge, focus, overlays, pans, slots } = runtime;
-  const occluders = usePageOccluders();
   const devToolsDocks = useBrowserDevToolsStore((state) => state.docks);
+  const startedPanelTabs = Array.from(tabs.values()).filter(
+    (tab) => tab.surface === "panel" && tab.started,
+  );
   const devToolsTabs = Object.keys(devToolsDocks).flatMap((tabId) => {
     const tab = tabs.get(tabId);
     return devToolsDocks[tabId]?.open && tab?.live ? [tab] : [];
   });
   return (
     <>
-      {Array.from(tabs.values()).map((tab) => {
-        // A saved tab has no page until the panels start it.
-        if (tab.surface !== "panel" || !tab.started) return null;
+      {startedPanelTabs.map((tab) => {
         const key = browserSurfaceKey(tab.tabId);
         return (
           <SurfaceFrame key={key} slots={slots} overlaps={overlays} surfaceKey={key}>
             {(placement) => (
-              <ElectronPageSurface
+              <ElectronOccludedPageSurface
                 bridge={bridge}
                 focus={focus}
-                // An overlay over the empty part of a slot, beside a small page, leaves the page.
-                occluded={pageIsOccluded(
-                  occluders,
-                  visiblePageBox(placement, tab.viewport, pans.zoomFactor()),
-                )}
                 placement={placement}
                 pans={pans}
                 tabId={tab.tabId}
@@ -83,6 +78,43 @@ function ElectronSurfaces({ runtime }: { runtime: ElectronBrowserRuntime }) {
         />
       ))}
     </>
+  );
+}
+
+/**
+ * Observes page occluders only while this Electron page surface is visible, so apps with zero
+ * visible browser tabs pay no global MutationObserver or rAF cost.
+ */
+function ElectronOccludedPageSurface({
+  bridge,
+  focus,
+  placement,
+  pans,
+  tabId,
+  viewport,
+}: {
+  bridge: ElectronBrowserRuntime["bridge"];
+  focus: ElectronBrowserRuntime["focus"];
+  placement: ReturnType<typeof useBrowserSurfacePlacement>;
+  pans: ElectronBrowserRuntime["pans"];
+  tabId: string;
+  viewport: Parameters<typeof ElectronPageSurface>[0]["viewport"];
+}) {
+  const occluders = usePageOccluders(placement.visible);
+  return (
+    <ElectronPageSurface
+      bridge={bridge}
+      focus={focus}
+      // An overlay over the empty part of a slot, beside a small page, leaves the page.
+      occluded={
+        placement.visible &&
+        pageIsOccluded(occluders, visiblePageBox(placement, viewport, pans.zoomFactor()))
+      }
+      placement={placement}
+      pans={pans}
+      tabId={tabId}
+      viewport={viewport}
+    />
   );
 }
 

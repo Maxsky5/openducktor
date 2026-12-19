@@ -23,6 +23,7 @@ import { useLocation } from "react-router";
 import { toast } from "sonner";
 import { useLocalHost } from "@/components/layout/host-connection";
 import type { FloatingWindowRect } from "@/components/ui/floating-window";
+import { documentVisibility } from "@/features/session-navigation/document-visibility";
 import { useOpenExternalUrl } from "@/lib/open-external-url";
 import { useWorkspaceScope } from "@/state/app-state-provider";
 
@@ -183,25 +184,54 @@ export function ProcessesProvider({ children }: PropsWithChildren): ReactElement
   );
 }
 
+const resolveRefreshInterval = (
+  visible: boolean,
+  open: boolean,
+  focused: boolean,
+): number | false => {
+  if (!visible) return false;
+  if (open) return LIVE_REFRESH_MS;
+  return focused ? AMBIENT_REFRESH_MS : false;
+};
+
 /**
  * The one read that refreshes the shared list. Other readers only watch the cache. The open view
- * reads while the app shows. The badge and the ports buttons read only while the app has the focus, and
- * the query reads again at once when the focus comes back.
+ * reads while the app shows, including on an unfocused monitor. The badge and the ports buttons
+ * read only while the app has focus, and the query reads again at once when visibility or focus
+ * comes back.
  */
 const LiveProcessRead = memo(function LiveProcessRead({ open }: { open: boolean }): null {
+  const [visible, setVisible] = useState(() => !documentVisibility.isHidden());
+  const [focused, setFocused] = useState(() => document.hasFocus());
   const { refetch } = useQuery({
     ...workspaceProcessesQueryOptions(),
-    refetchInterval: () => {
-      if (open) return LIVE_REFRESH_MS;
-      return document.hasFocus() ? AMBIENT_REFRESH_MS : false;
-    },
+    refetchInterval: resolveRefreshInterval(visible, open, focused),
   });
-  // The query refreshes when the page shows again, not when a visible window gets the focus back.
   useEffect(() => {
-    const onFocus = () => void refetch();
+    const unsubscribeVisibility = documentVisibility.subscribe(() => {
+      const nextVisible = !documentVisibility.isHidden();
+      setVisible(nextVisible);
+      if (nextVisible && (open || document.hasFocus())) {
+        void refetch();
+      }
+    });
+    const onFocus = () => {
+      setFocused(true);
+      if (!documentVisibility.isHidden()) {
+        void refetch();
+      }
+    };
+    const onBlur = () => {
+      setFocused(false);
+    };
     window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
-  }, [refetch]);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      unsubscribeVisibility();
+      window.removeEventListener("focus", onFocus);
+      window.removeEventListener("blur", onBlur);
+    };
+  }, [open, refetch]);
   useRefreshWhenWorkspacesClose();
   return null;
 });
