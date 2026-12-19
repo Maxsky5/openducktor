@@ -71,7 +71,26 @@ Run `$V doctor <run>` first when anything looks wrong. It only reads. Exit code 
 
 ## Drive
 
-Each feature file in [features/README.md](features/README.md) gives the user path, the commands, and the end state that proves the feature. Drive every entry point that the file lists for the behavior that you prove.
+### Journeys
+
+A journey is a script in `scripts/journeys/` that drives one feature like a user and checks its end state. Each check prints one `OK` or `FAIL` line, a step that cannot go on fails at once with the name of the step, and the command exits with 1 on any failure. Each journey keeps its evidence in `evidence/<journey>/`.
+
+```sh
+$V journey <run> all             # the seeded journeys, about 25 seconds
+$V journey <run> tasks-kanban    # one journey
+W=pocketfolio $V journey <run> tasks-kanban   # the same journey in another seeded workspace
+```
+
+- After a change, run `$V journey <run> all` to find regressions in the journeys that exist.
+- `onboarding` needs a run launched with `--empty`. `session-start` bills real model usage, so `all` skips it: run it only with the user's approval and with `MODEL` set (see [features/agent-sessions.md](features/agent-sessions.md)).
+- [features/README.md](features/README.md) maps each feature to its journeys. A feature file gives the user path, what the journey checks, and the gotchas. Prove every entry point that the file lists for the behavior that you change.
+- A flaky journey is a bug. Fix its wait or its data at the cause. Do not run it again until it passes.
+- When a journey fails, decide if the app or the journey is wrong before you change either. The `FAIL` line names the step or the check, and the evidence folder shows the page. Report an app bug to the user, and keep the journey as it is.
+- A new journey counts as proof only after it failed once against a broken feature. Change the feature code in the checkout so that the feature breaks, run the journey and see its `FAIL` line, restore the file with `git checkout -- <file>`, and run the journey again. Record the break in [features/README.md](features/README.md).
+
+### Single steps
+
+For a change that no journey covers yet, drive the app step by hand, then add a journey for it.
 
 Click buttons and fill fields with `$V press` and `$V fill`. They find the control by its accessible name, wait until the page is still and the control takes input, and close toasts that could cover it. Use `$V browser` for every other agent-browser command:
 
@@ -137,7 +156,9 @@ Use Electron only for shell behavior that the web runner does not have. The help
 
 ## Helpers
 
-- `scripts/odt-verify`: every command above. `$V help` prints the usage. It holds the run state, the host lifecycle, and the host checks.
+- `scripts/odt-verify`: every command above. `$V help` prints the usage. It holds the run state, the host lifecycle, the host checks, and the `journey` command.
 - `scripts/lib/seed.sh`: the scratch repository, the seed copy, and the data counts. Update `prepare_copy` when a migration changes `host_settings`, `remote_access_listener`, `remote_access_web_origins`, or `tasks.remove_worktree_on_close`, or when `chat.autoResumeAfterUsageLimits` moves in `config.json`.
 - `scripts/lib/ui.sh`: the browser steps of `press`, `fill`, `dismiss-toasts`, `onboard`, and `add-scratch`. Each wait names its step in its `FAIL` line.
+- `scripts/lib/journey.sh`: the checks (`expect_equal`, `expect_true`) and the shared steps of the journeys.
+- `scripts/journeys/<journey>.sh`: one journey each. `odt-verify` sources it with the run paths, the browser steps, and `E`, its evidence folder.
 - `scripts/mcp-call.ts`: the stdio MCP client that `$V mcp` runs.

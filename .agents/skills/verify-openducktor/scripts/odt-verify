@@ -12,6 +12,9 @@ STOP_TIMEOUT_S=45
 WORKSPACE_NAME=verify-scratch
 PRODUCTION_DIR=$(cd ~ && pwd -P)/.openducktor
 SEED_DIR=${ODT_VERIFY_SEED_DIR:-$HOME/.openducktor-dev}
+# The journeys that `journey all` runs on a seeded run. onboarding needs an --empty run, and
+# session-start bills real model usage, so they run only by name.
+SEEDED_JOURNEYS="tasks-kanban mcp-task-tools settings workspace-session task-session"
 
 fail() {
   printf 'FAIL %s\n' "$*" >&2
@@ -34,6 +37,8 @@ Usage: odt-verify <command> <run> [args]
   doctor <run>             Read-only check: is this instance ours, current, healthy, and seeded?
   add-scratch <run>        Open the scratch repo as workspace verify-scratch through the UI.
   onboard <run>            Drive first-run onboarding with the scratch repo (--empty runs only).
+  journey <run> <name>     Run one journey of scripts/journeys and print OK or FAIL for each
+                           check. Exits with 1 when a check fails. `all` runs: $SEEDED_JOURNEYS.
   browser <run> <args...>  Run agent-browser in the headless session of <run>.
   press <run> <name>       Click the button with this accessible name when it is enabled, the page
                            is still, and no toast covers it.
@@ -197,6 +202,13 @@ check_host() {
 source "$SCRIPT_DIR/lib/seed.sh"
 # shellcheck source=lib/ui.sh
 source "$SCRIPT_DIR/lib/ui.sh"
+# shellcheck source=lib/journey.sh
+source "$SCRIPT_DIR/lib/journey.sh"
+
+mcp_call() {
+  OPENDUCKTOR_CONFIG_DIR="$CONFIG_DIR" OPENDUCKTOR_CHANNEL=dev OPENDUCKTOR_DEV_INSTANCE="$INSTANCE_ID" \
+    bun "$SCRIPT_DIR/mcp-call.ts" "$WEB_DIR/dist/openducktor-mcp.js" "$1" ${2+"$2"}
+}
 
 cmd_launch() {
   local mode=${1:-} others started
@@ -324,6 +336,32 @@ cmd_add_scratch() {
   ok "workspace '$WORKSPACE_NAME' is open; its task worktrees go to $CONFIG_DIR/worktrees/$WORKSPACE_NAME"
 }
 
+# Runs scripts/journeys/<name>.sh with its evidence in evidence/<name>/. Returns 1 when a check
+# fails. A step that cannot go on ends the script with a FAIL line that names the step.
+cmd_journey() {
+  # Journey scripts run in this function, so they must not assign `journey` or `failed`.
+  local journey=${1:-} failed=''
+  [[ -n $journey ]] || fail "Give a journey name or all. Example: odt-verify journey $RUN tasks-kanban"
+  require_live_host
+  if [[ $journey == all ]]; then
+    for journey in $SEEDED_JOURNEYS; do
+      "$SCRIPT_DIR/odt-verify" journey "$RUN" "$journey" || failed="$failed $journey"
+    done
+    [[ -z $failed ]] || fail "These journeys failed:$failed"
+    ok "all seeded journeys passed"
+    return 0
+  fi
+  [[ -f $SCRIPT_DIR/journeys/$journey.sh ]] ||
+    fail "No journey '$journey'. Journeys: $(cd "$SCRIPT_DIR/journeys" && ls | sed 's/\.sh$//' | tr '\n' ' ')"
+  E=$RUN_DIR/evidence/$journey
+  mkdir -p "$E"
+  info "journey $journey: evidence in $E"
+  # shellcheck source=/dev/null
+  source "$SCRIPT_DIR/journeys/$journey.sh"
+  ((JOURNEY_FAILURES == 0)) || fail "journey $journey: $JOURNEY_FAILURES checks failed. Evidence in $E"
+  ok "journey $journey passed"
+}
+
 cmd_stop() {
   load_state
   local waited=0 launcher='' host=''
@@ -377,6 +415,7 @@ case $command in
   doctor) cmd_doctor ;;
   onboard) cmd_onboard ;;
   add-scratch) cmd_add_scratch ;;
+  journey) cmd_journey "${1:-}" ;;
   stop) cmd_stop ;;
   cleanup) cmd_cleanup ;;
   browser)
@@ -410,8 +449,7 @@ case $command in
   mcp)
     [[ -n ${1:-} ]] || fail "Give a tool name. Example: odt-verify mcp $RUN odt_search_tasks '{}'"
     load_state
-    OPENDUCKTOR_CONFIG_DIR="$CONFIG_DIR" OPENDUCKTOR_CHANNEL=dev OPENDUCKTOR_DEV_INSTANCE="$INSTANCE_ID" \
-      bun "$SCRIPT_DIR/mcp-call.ts" "$WEB_DIR/dist/openducktor-mcp.js" "$1" ${2+"$2"}
+    mcp_call "$1" ${2+"$2"}
     ;;
   *)
     usage >&2

@@ -21,22 +21,12 @@ A host with an empty config dir opens on `/onboarding`. The user confirms the ag
 
 ## Driving it with odt-verify
 
-Onboarding shows only with an empty config dir. Start the run with `$V launch <run> --empty`. `$V onboard <run>` drives the whole path with the scratch repository and workspace name `verify-scratch`, then saves `evidence/onboard-kanban.png`. To prove a change inside one step, drive the steps by hand:
+Onboarding shows only with an empty config dir. Start the run with `$V launch <run> --empty`, then run `$V journey <run> onboarding` (`scripts/journeys/onboarding.sh`). It runs `$V onboard`, which drives the whole path with the scratch repository and the workspace name `verify-scratch`, and checks:
 
-```sh
-$V browser <run> set viewport 1440 900
-$V browser <run> open "$($V url <run>)/"
-$V browser <run> wait "#openducktor-startup" --state detached
-$V browser <run> wait --text "Set up your local coding workspace"
-$V press <run> "Configure coding agents"
-$V browser <run> snapshot -i
-```
+- The `workspaces` row is `verify-scratch | verify-scratch | main` (ID, name, target branch).
+- The runner holds the path of `scratch/repo` for `verify-scratch`.
 
-`$V press` waits for each next button and for the end of the transition before it clicks. The end state that proves it:
-
-- The URL is `/kanban`, the heading `Kanban Board` shows, and the sidebar has the button `verify-scratch`.
-- `$V db <run> "select workspace_id, workspace_name, default_target_branch from workspaces"` gives `verify-scratch | verify-scratch | main`.
-- `$V runner-db <run> "select workspace_id, repo_path from checkouts"` gives the path of `scratch/repo`.
+Evidence goes to `evidence/onboarding/` and `evidence/onboard-kanban.png`. To prove a change inside one step, drive the steps by hand with `$V press <run> "<button>"` and `$V fill <run> "<label>" "<text>"`. `$V press` waits for each button and for the end of the step transition before it clicks.
 
 ## Gotchas
 

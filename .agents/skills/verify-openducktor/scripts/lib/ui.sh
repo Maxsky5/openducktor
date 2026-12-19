@@ -7,9 +7,11 @@ JS_STILL="(element) => element.getAnimations({ subtree: true }).every((a) => a.p
 JS_TOP_DIALOG="() => [...document.querySelectorAll('[role=dialog]')].pop()"
 # A click lands where it should when no view transition runs and the top dialog, if any, is still.
 JS_PAGE_STILL="(() => { const d = ($JS_TOP_DIALOG)(); return !document.activeViewTransition && (!d || ($JS_STILL)(d)); })()"
-# Visible names, as the accessibility tree builds them from an aria-label or the visible text.
+# Names as the accessibility tree builds them: the aria-label, else the text outside aria-hidden
+# elements. A shortcut hint such as ⌃⇧O is aria-hidden, so it is not part of the name.
 JS_NAME="(text) => (text || '').replace(/\\s+/g, ' ').trim()"
-JS_ENABLED_BUTTON="(name) => [...document.querySelectorAll('button')].find((b) => !b.disabled && ($JS_NAME)(b.getAttribute('aria-label') || b.innerText) === name)"
+JS_TEXT="(element) => { const parts = []; const walk = (node) => { for (const child of node.childNodes) { if (child.nodeType === Node.TEXT_NODE) parts.push(child.textContent); else if (child.nodeType === Node.ELEMENT_NODE && child.getAttribute('aria-hidden') !== 'true') walk(child); } }; walk(element); return parts.join(' '); }"
+JS_ENABLED_BUTTON="(name) => [...document.querySelectorAll('button')].find((b) => !b.disabled && ($JS_NAME)(b.getAttribute('aria-label') || ($JS_TEXT)(b)) === name)"
 JS_FIELD="(label) => [...document.querySelectorAll('input, textarea')].find((e) => ($JS_NAME)(e.getAttribute('aria-label') || e.labels?.[0]?.innerText) === label)"
 # A dialog field takes text only when its dialog is the top dialog, holds the focus, and shows no
 # loading skeleton (.animate-pulse). Before that, a fill fails with not_editable.
