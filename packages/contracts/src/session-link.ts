@@ -20,7 +20,7 @@ export const sessionAddressSchema = z.discriminatedUnion("kind", [
 ]);
 export type SessionAddress = z.infer<typeof sessionAddressSchema>;
 
-const SESSION_LINK_PREFIX = "openducktor://session?";
+export const SESSION_LINK_PREFIX = "openducktor://session?";
 
 const TASK_SESSION_ID_PREFIX = "task:";
 const CHAT_SESSION_ID_PREFIX = "chat:";
@@ -111,119 +111,8 @@ export const parseSessionLink = (value: string): SessionAddress | null => {
   return { workspaceId, kind, taskId, role, externalSessionId: session };
 };
 
-/** One session link in a text. `start` and `end` cover the whole Markdown link or URL. */
-export type SessionLinkMatch = {
-  start: number;
-  end: number;
-  href: string;
-  /** The label of a Markdown link. */
-  label: string | null;
-  address: SessionAddress;
-};
-
-export type TextRange = { start: number; end: number };
-
-const FENCE_OPEN = /^( {0,3})(`{3,}|~{3,})/;
-
-/** The ranges of fenced code blocks and code spans, where links and references stay text. */
-export const findCodeRanges = (text: string): TextRange[] => {
-  const ranges: TextRange[] = [];
-  let lineStart = 0;
-  let fence: { marker: string; start: number } | null = null;
-  const proseRanges: TextRange[] = [];
-  let proseStart = 0;
-  while (lineStart <= text.length) {
-    const newline = text.indexOf("\n", lineStart);
-    const lineEnd = newline < 0 ? text.length : newline;
-    const line = text.slice(lineStart, lineEnd);
-    const match = FENCE_OPEN.exec(line);
-    if (fence === null && match) {
-      fence = { marker: match[2] ?? "```", start: lineStart };
-      proseRanges.push({ start: proseStart, end: lineStart });
-    } else if (fence !== null && match && (match[2] ?? "").startsWith(fence.marker)) {
-      const rest = line.slice((match[0] ?? "").length);
-      if (rest.trim().length === 0) {
-        ranges.push({ start: fence.start, end: lineEnd });
-        fence = null;
-        proseStart = lineEnd;
-      }
-    }
-    if (newline < 0) break;
-    lineStart = newline + 1;
-  }
-  if (fence !== null) {
-    ranges.push({ start: fence.start, end: text.length });
-  } else {
-    proseRanges.push({ start: proseStart, end: text.length });
-  }
-  for (const prose of proseRanges) {
-    let index = prose.start;
-    while (index < prose.end) {
-      const open = text.indexOf("`", index);
-      if (open < 0 || open >= prose.end) break;
-      let runEnd = open;
-      while (runEnd < prose.end && text[runEnd] === "`") runEnd += 1;
-      const run = text.slice(open, runEnd);
-      let close = text.indexOf(run, runEnd);
-      while (close >= 0 && close < prose.end && text[close + run.length] === "`") {
-        let skip = close;
-        while (text[skip] === "`") skip += 1;
-        close = text.indexOf(run, skip);
-      }
-      if (close < 0 || close >= prose.end) {
-        index = runEnd;
-        continue;
-      }
-      ranges.push({ start: open, end: close + run.length });
-      index = close + run.length;
-    }
-  }
-  return ranges.toSorted((left, right) => left.start - right.start);
-};
-
-/** Matches whole Markdown links, autolinks, and bare URLs so non-session links are skipped intact. */
-const LINK_PATTERN =
-  /\[(?<label>[^[\]\n]*)\]\(<?(?<mdHref>[^\s<>()]+)>?\)|<(?<autoHref>[^\s<>]+)>|(?<bareHref>[a-zA-Z][a-zA-Z\d+.-]{0,31}:\/\/[^\s<>()[\]`"']+)/g;
-const TRAILING_PUNCTUATION = /[.,;:!?]+$/;
-const BARE_URL_PREFIX = /[\w:+./-]/;
-
 /** False when a text cannot hold a session link, so a caller can skip the full scan. */
 export const mayHoldSessionLink = (text: string): boolean => text.includes(SESSION_LINK_PREFIX);
-
-/**
- * Finds the session links in a text: Markdown links, autolinks, and bare URLs. Links in code
- * spans and fenced code stay text, as do other URLs.
- */
-export const findSessionLinks = (text: string): SessionLinkMatch[] => {
-  if (!mayHoldSessionLink(text)) return [];
-  const codeRanges = findCodeRanges(text);
-  // Matches come in text order, so one index walks the sorted code ranges.
-  let codeIndex = 0;
-  const insideCode = (start: number, end: number): boolean => {
-    while ((codeRanges[codeIndex]?.end ?? Number.POSITIVE_INFINITY) <= start) codeIndex += 1;
-    const range = codeRanges[codeIndex];
-    return range !== undefined && range.start < end;
-  };
-  const matches: SessionLinkMatch[] = [];
-  for (const match of text.matchAll(LINK_PATTERN)) {
-    const { label, mdHref, autoHref, bareHref } = match.groups ?? {};
-    const start = match.index;
-    let end = start + match[0].length;
-    let href = mdHref ?? autoHref ?? bareHref ?? "";
-    if (bareHref !== undefined) {
-      const previous = start > 0 ? text[start - 1] : undefined;
-      if (previous !== undefined && BARE_URL_PREFIX.test(previous)) continue;
-      const trimmed = href.replace(TRAILING_PUNCTUATION, "");
-      end -= href.length - trimmed.length;
-      href = trimmed;
-    }
-    if (insideCode(start, end)) continue;
-    const address = parseSessionLink(href);
-    if (address === null) continue;
-    matches.push({ start, end, href, label: mdHref !== undefined ? (label ?? "") : null, address });
-  }
-  return matches;
-};
 
 /**
  * The label of a session link from its visible text: null when the text is empty or only repeats

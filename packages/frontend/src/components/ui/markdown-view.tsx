@@ -199,8 +199,9 @@ function useFileLinkSpriteRootId(
 }
 
 /**
- * The text that the view formats, with each bare session link as a Markdown link, and the island
- * that shows each session link as a chip. A view without a session link renderer keeps the text.
+ * The text that the view formats, with each bare or inline-code session link as a Markdown link,
+ * and the island that shows each session link as a chip. A view without a session link renderer
+ * keeps the text.
  */
 function useMarkdownSessionLinks(markdown: string, links: MarkdownViewProps["links"]) {
   const sessionLink = links !== "text" ? links?.local?.sessionLink : undefined;

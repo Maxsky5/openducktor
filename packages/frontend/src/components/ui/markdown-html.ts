@@ -2,7 +2,8 @@
  * The HTML hooks and URL rules that the Markdown views give to `@pierre/words`. Words writes each
  * element as an HTML string, and a hook returns the HTML that replaces it.
  */
-import { findSessionLinks, parseSessionLink, sessionLinkLabel } from "@openducktor/contracts";
+import { parseSessionLink, sessionLinkLabel } from "@openducktor/contracts";
+import { findSessionLinks } from "@openducktor/frontend-core/sessions/messages/session-links";
 import type { Components, IslandData } from "@pierre/words/react";
 import { escapeHtml } from "@pierre/words/html";
 import type { ReactElement } from "react";
@@ -80,8 +81,8 @@ export const parseSessionLinkData = (
 };
 
 /**
- * Writes each bare session link as an autolink, so Markdown makes it a link. Links in code and
- * Markdown links stay as they are.
+ * Writes each bare or inline-code session link as an autolink, so Markdown makes it a link. Links
+ * in code blocks, code spans with other text, and Markdown links stay as they are.
  */
 export const autolinkSessionLinks = (markdown: string): string => {
   let result = markdown;
