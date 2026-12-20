@@ -91,7 +91,7 @@ export function SettingsChatSection({
       {composerPredictionsAvailable ? (
         <SettingsSwitchRow
           title="Suggest next prompt"
-          description="After a turn completes, an empty composer shows a predicted next message. Press Tab to use it. Only Claude, Codex, and Antigravity give predictions. Each prediction uses one more cached model request of your plan, and it runs no tools. Restart open Claude sessions and the Antigravity runtime to apply a change to them."
+          description="After a turn completes, an empty composer shows a predicted next message when the runtime sends one. Press Tab to use it. Each prediction uses one more cached model request of your plan, and it runs no tools. Open sessions can need a restart to apply a change."
           checked={chat.composerPredictions}
           disabled={disabled}
           ariaLabel="Suggest next prompt"
