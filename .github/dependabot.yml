@@ -18,6 +18,11 @@ updates:
       # 45.2.3 rejects canvas font strings with a leading space (electron/electron#55616).
       - dependency-name: "electron"
         versions: ["45.2.3"]
+      # The Expo SDK sets the React Native minor version. The precompiled Expo modules crash with another minor version.
+      - dependency-name: "react-native"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: "@react-native/*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
     groups:
       bun-non-major:
         patterns:
