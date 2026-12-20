@@ -236,6 +236,57 @@ describe("useComposerDraftEditor", () => {
     expect(showModel).not.toHaveBeenCalled();
   });
 
+  test("keeps a picked model when keys edit the text from before the pick", async () => {
+    const target = {
+      runtimeKind: "claude",
+      runtimeProfileId: "claude",
+      providerId: "claude",
+      modelId: "lyra-3",
+    } as const;
+    const { result, rerender, showModel } = renderEditor(draftWith("Ask @lyra", "query"));
+    act(() => {
+      result.current.noteFocus(true);
+      result.current.select(9, 9);
+      result.current.applyStructuralEdit({
+        type: "insert_model_mention",
+        textSegmentId: "query",
+        rangeStart: 4,
+        rangeEnd: 9,
+        target,
+      });
+    });
+    rerender({ draft: result.current.draftRef.current });
+    // The native field drops the text of the pick, so each key edits the text from before it.
+    for (const native of ["Ask @lyrat", "Ask @lyrate", "Ask @lyrates", "Ask @lyratest"]) {
+      act(() => {
+        result.current.changeText(native);
+        result.current.select(native.length, native.length);
+      });
+      rerender({ draft: result.current.draftRef.current });
+    }
+    await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+
+    const draft = result.current.draftRef.current;
+    expect(segmentTexts(draft)).toEqual(["Ask ", "model_mention", "test"]);
+    expect(draft.segments[1]).toMatchObject({ kind: "model_mention", target });
+    expect(result.current.selectionRequest).toEqual({
+      position: result.current.layout.text.length,
+    });
+    expect(showModel).not.toHaveBeenCalled();
+
+    // The field shows the draft again, so the next key edits that text.
+    const { text } = result.current.layout;
+    act(() => {
+      result.current.select(text.length, text.length);
+      result.current.changeText(`${text}!`);
+    });
+    expect(segmentTexts(result.current.draftRef.current)).toEqual([
+      "Ask ",
+      "model_mention",
+      "test!",
+    ]);
+  });
+
   test("puts the caret after a chip that a suggestion inserted", () => {
     const { result, commits, rerender } = renderEditor(draftWith("/rev", "text-6"));
     act(() => {

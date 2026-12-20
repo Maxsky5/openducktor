@@ -140,6 +140,16 @@ export const positionInLayout = (layout: ComposerLayout, caret: ComposerCaret): 
   return span ? span.start + Math.min(caret.offset, span.end - span.start) : layout.text.length;
 };
 
+/** The text that `next` inserts into `text` at `position`, or null for another change. */
+export const insertionAt = (text: string, next: string, position: number): string | null => {
+  const length = next.length - text.length;
+  if (length <= 0) return null;
+  if (!next.startsWith(text.slice(0, position)) || !next.endsWith(text.slice(position))) {
+    return null;
+  }
+  return next.slice(position, position + length);
+};
+
 export type ComposerTextChange = {
   draft: AgentChatComposerDraft;
   /** The text of the input for the new draft. It differs from the typed text after a chip edit. */

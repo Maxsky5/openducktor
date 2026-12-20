@@ -17,6 +17,7 @@ import {
   type ComposerCaret,
   caretInLayout,
   chipAtPosition,
+  insertionAt,
   layoutComposerDraft,
   type ComposerTextChange,
   positionInLayout,
@@ -220,8 +221,46 @@ export function useComposerDraftEditor({
 
   // Until the native field replaces a deleted pill, key repeat can keep shortening its label.
   const removal = useRef<{ change: ComposerTextChange; native: string } | null>(null);
+  // The native field drops a text update that is older than its last key. A key right after a
+  // chip edit then edits the text from before the edit, and the field keeps that text and its
+  // caret until it takes the draft again.
+  const staleField = useRef<{
+    draft: AgentChatComposerDraft;
+    native: string;
+    nativeCaret: number;
+    caret: ComposerCaret;
+  } | null>(null);
   const changeText = useCallback(
     (text: string): void => {
+      const stale = staleField.current;
+      staleField.current = null;
+      const typed =
+        stale?.draft === draftRef.current
+          ? insertionAt(stale.native, text, stale.nativeCaret)
+          : null;
+      if (stale && typed !== null) {
+        // Type the keys at the caret of the draft, as if the field showed it.
+        const current = layoutOf(stale.draft);
+        const at = positionInLayout(current, stale.caret);
+        const result = applyComposerTextChange(
+          stale.draft,
+          current.text.slice(0, at) + typed + current.text.slice(at),
+          displaysRef.current,
+        );
+        commit(result.draft);
+        request(result.caret);
+        const caret = caretInLayout(layoutOf(result.draft), result.caret);
+        if (caret) {
+          staleField.current = {
+            draft: result.draft,
+            native: text,
+            nativeCaret: stale.nativeCaret + typed.length,
+            caret,
+          };
+        }
+        convertInsertedLinks(result);
+        return;
+      }
       const pending = removal.current;
       if (pending?.change.draft === draftRef.current) {
         const { text: corrected, caret } = pending.change;
@@ -247,7 +286,7 @@ export function useComposerDraftEditor({
       else request(result.caret);
       convertInsertedLinks(result);
     },
-    [acceptPrediction, commit, convertInsertedLinks, place, request],
+    [acceptPrediction, commit, convertInsertedLinks, layoutOf, place, request],
   );
 
   /**
@@ -257,6 +296,12 @@ export function useComposerDraftEditor({
    */
   const select = useCallback(
     (start: number, end: number): void => {
+      const stale = staleField.current;
+      if (stale?.draft === draftRef.current && start === stale.nativeCaret && end === start) {
+        // The caret of the text from before a chip edit, not of the draft.
+        return;
+      }
+      staleField.current = null;
       place(end);
       if (start !== end) return;
       if (snapFrameRef.current !== null) cancelAnimationFrame(snapFrameRef.current);
@@ -281,11 +326,21 @@ export function useComposerDraftEditor({
     (edit: AgentChatComposerDraftEdit): boolean => {
       const result = applyComposerDraftEdit(draftRef.current, edit);
       if (!result) return false;
+      const nativeCaret = selectionRef.current;
+      staleField.current =
+        result.focusTarget && nativeCaret !== null
+          ? {
+              draft: result.draft,
+              native: layoutOf(draftRef.current).text,
+              nativeCaret,
+              caret: result.focusTarget,
+            }
+          : null;
       focusAfterEdit.current = result.focusTarget;
       commit(result.draft);
       return true;
     },
-    [commit],
+    [commit, layoutOf],
   );
 
   const addAttachments = useCallback(
