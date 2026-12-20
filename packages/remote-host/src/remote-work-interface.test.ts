@@ -170,7 +170,7 @@ const fixture = async (barrier?: MutationBarrier, cards: TaskCard[] = [], mediaR
     const response = await fetch(`${base}/connections`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ ...input, clientKind: "mobile" }),
+      body: JSON.stringify(input),
     });
     const result = await response.json();
     if (result.status === "accepted") remember(result);
@@ -231,6 +231,7 @@ test("streams only authorized file ranges while the remote channel is open", asy
     }
     const { result } = await f.negotiate({
       ...hello,
+      clientKind: "browser",
       optionalCapabilities: [MEDIA_PREVIEW_CAPABILITY],
     });
     const channel = await f.channel(result.connectionId, { origin });
@@ -310,7 +311,8 @@ test("streams downloads to a native client that requested them", async () => {
       ...hello,
       optionalCapabilities: [FILE_DOWNLOAD_CAPABILITY],
     });
-    const channel = await f.channel(result.connectionId);
+    // The Android socket of the mobile app sends the host origin, as OkHttp does.
+    const channel = await f.channel(result.connectionId, { origin: "https://machine.test" });
     const local = await channel.request({
       method: "invoke",
       command,

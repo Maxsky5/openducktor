@@ -401,7 +401,7 @@ The remote host refuses a download with the local file scope, because a stream U
 
 ### Native clients
 
-A native client, such as the mobile app, opens its host channel without an `Origin` header. The remote host gives the leases of that channel an empty origin. A lease with an empty origin accepts only a request that sends neither `Origin` nor `Sec-Fetch-Site`. Browsers always send `Sec-Fetch-Site`, so a browser cannot use the lease of a native client.
+The remote host gives an empty origin to the leases of a channel without an `Origin` header, and to the leases of each connection whose hello has `clientKind: "mobile"`. The mobile app is a native client: its Android socket sends the host origin, but its stream requests send no `Origin`. A lease with an empty origin accepts only a request that sends neither `Origin` nor `Sec-Fetch-Site`. Browsers always send `Sec-Fetch-Site`, so a browser cannot use the lease of a native client.
 
 ### Byte ranges
 

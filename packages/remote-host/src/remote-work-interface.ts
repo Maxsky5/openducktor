@@ -86,6 +86,11 @@ type Connection = {
   token: string;
   mediaStreams: boolean;
   fileDownloads: boolean;
+  /**
+   * The mobile app is a native client. Its socket can send the host origin, but its stream
+   * requests send no `Origin`, so its leases use the native client rule.
+   */
+  nativeClient: boolean;
   compactTaskLists: boolean;
   modelFavoriteProfiles: boolean;
   abort: AbortController;
@@ -350,6 +355,7 @@ export const createRemoteWorkInterface = (
           token: connectionToken,
           mediaStreams: hello.optionalCapabilities.includes(MEDIA_PREVIEW_CAPABILITY),
           fileDownloads: hello.optionalCapabilities.includes(FILE_DOWNLOAD_CAPABILITY),
+          nativeClient: hello.clientKind === "mobile",
           compactTaskLists: hello.optionalCapabilities.includes(
             REMOTE_COMPACT_TASK_LIST_CAPABILITY,
           ),
@@ -601,7 +607,10 @@ export const createRemoteWorkInterface = (
           data:
             route === "/channel"
               ? createHostChannelSocketData({
-                  media: { previews: mediaPreviews, origin: origin ?? "" },
+                  media: {
+                    previews: mediaPreviews,
+                    origin: connection.nativeClient ? "" : (origin ?? ""),
+                  },
                   hostEvents: services.eventBus.stream(),
                   notifications: services.notificationStream,
                   leases: connection.leases,
