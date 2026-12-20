@@ -65,11 +65,12 @@ export const loadClaudeSessionLaunchState = (
       !launch.options.resume ||
       launch.options.forkSession === true ||
       launch.forkSourceWorkingDirectory !== undefined;
-    const claudePolicy = isNew
-      ? yield* policy.resolve({
-          role: input.sessionScope.kind === "workflow" ? input.sessionScope.role : null,
-        })
-      : null;
+    const claudePolicy =
+      isNew || input.sessionScope.subagent
+        ? yield* policy.resolve({
+            role: input.sessionScope.kind === "workflow" ? input.sessionScope.role : null,
+          })
+        : null;
     const initialTodos = launch.options.resume
       ? yield* loadClaudeTodos(
           {
@@ -146,6 +147,9 @@ export const forkedClaudeReplySessionLaunch = (
   options: { resume: externalSessionId },
 });
 
+export const usesClaudeWorkflowsMcp = (scope: RuntimeSessionScope) =>
+  !scope.subagent && isWorkflowDesignerSessionScope(scope);
+
 export const requireClaudeOpenDucktorMcpForScope = async (
   scope: RuntimeSessionScope,
   query: Pick<Query, "mcpServerStatus">,
@@ -154,7 +158,7 @@ export const requireClaudeOpenDucktorMcpForScope = async (
   if (scope.kind !== "repository") {
     return;
   }
-  const serverNames = isWorkflowDesignerSessionScope(scope)
+  const serverNames = usesClaudeWorkflowsMcp(scope)
     ? ["openducktor", ODT_WORKFLOWS_MCP_SERVER_NAME]
     : ["openducktor"];
   const statuses = await withTimeout(

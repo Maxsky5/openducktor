@@ -4,7 +4,11 @@ import {
   type RuntimeDescriptor,
 } from "@openducktor/contracts";
 import type { AgentModelCatalog, AgentModelSelection } from "@openducktor/core";
-import type { ComposerDeliveryModeState } from "@openducktor/frontend-core/sessions/composer/agent-chat-composer-policy";
+import type {
+  ComposerDeliveryModeState,
+  ComposerPolicy,
+  ComposerPolicyModel,
+} from "@openducktor/frontend-core/sessions/composer/agent-chat-composer-policy";
 import {
   type ModelSpeedTone,
   resolveModelTriggerSummary,
@@ -15,42 +19,44 @@ import type {
   AgentChatPendingSendGroupKey,
 } from "@openducktor/frontend-core/sessions/send/agent-chat.types";
 
+/** Above this scale a compact field has room for only one hint or suggestion title. */
+export const COMPOSER_LARGE_TYPE_THRESHOLD = 1.3;
+
 /** The placeholder of the message field and the hint that a screen reader reads with it. */
 export type ComposerFieldText = { placeholder: string; hint: string | null };
 
-/**
- * The field shows compact trigger labels on mobile (such as "@ files · / commands · $ skills") so
- * the placeholder stays on one row without shifting the composer height when typing begins, or a
- * state message such as a pending request. A screen reader reads the full trigger hints as a
- * sentence, and a state message as it is.
- */
-export const composerFieldText = ({
-  placeholder,
-  hints,
-  supportsFileSearch,
-  supportsSubagentReferences,
-  supportsSlashCommands,
-  supportsSkillReferences,
-  supportsPullRequestReferences,
-}: {
-  placeholder: string;
-  /** The hints that the placeholder lists, or null when it tells the state of the session. */
-  hints: readonly string[] | null;
-  supportsFileSearch?: boolean | undefined;
-  supportsSubagentReferences?: boolean | undefined;
-  supportsSlashCommands?: boolean | undefined;
-  supportsSkillReferences?: boolean | undefined;
-  supportsPullRequestReferences?: boolean | undefined;
-}): ComposerFieldText => {
+/** Show compact trigger labels and keep the full hint for screen readers. */
+export const composerFieldText = (
+  {
+    placeholder,
+    placeholderHints: hints,
+  }: Pick<ComposerPolicy, "placeholder" | "placeholderHints">,
+  model: Pick<
+    ComposerPolicyModel,
+    | "supportsFileSearch"
+    | "supportsSubagentReferences"
+    | "sessionMentionScope"
+    | "supportsSlashCommands"
+    | "supportsSkillReferences"
+    | "pullRequestSource"
+  >,
+  firstHintOnly = false,
+): ComposerFieldText => {
   if (hints === null) return { placeholder, hint: placeholder };
+  const { sessionMentionScope } = model;
+  const references: string[] = [];
+  if (model.supportsFileSearch) references.push("files");
+  else if (model.supportsSubagentReferences) references.push("subagents");
+  else if (sessionMentionScope?.directory) references.push("sessions");
+  if (sessionMentionScope?.modelCheckout) references.push("models");
   const parts = [
-    supportsFileSearch ? "@ files" : supportsSubagentReferences ? "@ subagents" : null,
-    supportsSlashCommands ? "/ commands" : null,
-    supportsSkillReferences ? "$ skills" : null,
-    supportsPullRequestReferences ? "# PRs" : null,
-  ].filter((part): part is string => part !== null);
+    references.length ? `@ ${references.join(", ")}` : null,
+    model.supportsSlashCommands ? "/ commands" : null,
+    model.supportsSkillReferences ? "$ skills" : null,
+    model.pullRequestSource ? "# PRs" : null,
+  ].filter(Boolean);
   return {
-    placeholder: parts.length > 0 ? parts.join(" · ") : placeholder,
+    placeholder: firstHintOnly ? (parts[0] ?? placeholder) : parts.join(" · ") || placeholder,
     hint: hints.length > 0 ? `Type ${hints.join(", ")}.` : null,
   };
 };

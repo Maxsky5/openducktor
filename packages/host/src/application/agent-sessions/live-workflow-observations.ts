@@ -83,10 +83,6 @@ export const createLiveWorkflowObservations = () => {
         isInRunnerWorkspace(value.ref, scope),
       ),
     }),
-    hasScheduledAutoResume: (key: string) => {
-      const entry = autoResumes.get(key);
-      return entry !== undefined && entry.state !== "failed";
-    },
     /** Retains the auto-resume entry of a session. Returns false when it did not change. */
     autoResume: (ref: AgentSessionLiveRef, autoResume: UsageLimitAutoResume | null): boolean => {
       const key = agentSessionRefKey(ref);

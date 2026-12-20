@@ -4,6 +4,7 @@ import { all, must } from "../../motion/dom";
 import { fadeIn, morphHeight } from "../../motion/effects";
 import type { Scene } from "../../motion/scene";
 import type { Pointer } from "../shell/cursor";
+import { QUESTION_HINT } from "../vocabulary";
 
 /** The answer steps of the question card `card`. The card holds a page for each question. */
 export function questionCard(scene: Scene, card: HTMLElement, cursor: Pointer) {
@@ -20,7 +21,7 @@ export function questionCard(scene: Scene, card: HTMLElement, cursor: Pointer) {
       part("[data-answered-count]").textContent = `${index + 1}/${questions} answered`;
       // A single question has no summary: its answer enables Confirm Answers at once.
       if (questions === 1) {
-        part("[data-q-status]").textContent = "All questions answered.";
+        part("[data-q-status]").textContent = QUESTION_HINT.complete;
         part("[data-q-confirm]").removeAttribute("data-disabled");
       }
     });
@@ -44,7 +45,7 @@ export function questionCard(scene: Scene, card: HTMLElement, cursor: Pointer) {
           part("[data-q-confirm]").hidden = false;
         }
         if (to === "summary") {
-          part("[data-q-status]").textContent = "All questions answered.";
+          part("[data-q-status]").textContent = QUESTION_HINT.complete;
           part("[data-q-confirm]").removeAttribute("data-disabled");
         }
       });

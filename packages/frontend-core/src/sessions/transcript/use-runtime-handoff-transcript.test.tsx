@@ -1,7 +1,9 @@
 import "../../test-support/dom-environment";
 import { expect, test } from "bun:test";
 import type { AgentSessionHistoryMessage, HandoffLink } from "@openducktor/contracts";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { ClientConnectionProvider } from "../../connection/client-connection-react";
+import { createTestClientConnection } from "../../test-support/test-client-connection";
+import { QueryClient } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { createAgentOperationsFixture } from "../../test-support/agent-operations-fixture";
@@ -28,12 +30,13 @@ const renderTranscript = ({
 }) => {
   const operations = createAgentOperationsFixture({ readSessionHistory });
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const connection = createTestClientConnection({ queryClient });
   const wrapper = ({ children }: PropsWithChildren) => (
-    <QueryClientProvider client={queryClient}>
+    <ClientConnectionProvider connection={connection}>
       <HostRuntimeStatusContext value={runtimeStatus}>
         <AgentOperationsContext value={operations}>{children}</AgentOperationsContext>
       </HostRuntimeStatusContext>
-    </QueryClientProvider>
+    </ClientConnectionProvider>
   );
   const hook = renderHook(
     (session: AgentChatTranscriptSession) =>

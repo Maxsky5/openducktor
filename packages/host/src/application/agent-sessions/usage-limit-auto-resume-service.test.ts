@@ -130,7 +130,9 @@ describe("usage-limit auto-resume", () => {
     await h.run(
       Effect.gen(function* () {
         yield* h.stop();
+        expect(h.service.hasScheduled(claudeRef)).toBe(true);
         h.service.observe(change);
+        expect(h.service.hasScheduled(claudeRef)).toBe(false);
         yield* h.advanceTo(DUE);
         expect(h.published.at(-1)).toBeNull();
         expect(h.resumes).toEqual([]);
@@ -400,6 +402,46 @@ describe("usage-limit auto-resume", () => {
           resumeAtEpochMs: DUE + 60 * 60_000 + USAGE_LIMIT_RESUME_GRACE_MS,
           state: "scheduled",
         });
+      }),
+    );
+  });
+
+  test("does not start delegated work from a saved usage limit after a host restart", async () => {
+    const h = createHarness({
+      roots: [
+        {
+          ...claudeRef,
+          sessionScope: {
+            ...sessionScope,
+            subagent: {
+              subagentId: "review",
+              binding: {
+                rolePolicy: { tools: [], readOnly: true },
+                native: [{ kind: "claude", policy: {} }],
+                mcpTools: [],
+              },
+            },
+          },
+        },
+      ],
+    });
+    await h.run(
+      Effect.gen(function* () {
+        h.service.runtimeRegistered({
+          binding: { runtimeKind: "claude" },
+          queries: {
+            readLatestUsageLimitStop: () =>
+              Effect.succeed({
+                stopId: "limit",
+                occurredAtEpochMs: BASE - 60_000,
+                resetsAtEpochMs: RESET,
+              }),
+          },
+        });
+        yield* flush;
+        yield* h.advanceTo(DUE);
+        expect(h.resumes).toEqual([]);
+        expect(h.published).toEqual([]);
       }),
     );
   });

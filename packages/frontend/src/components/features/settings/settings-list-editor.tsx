@@ -1,8 +1,9 @@
 import { CircleAlert, Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
-
-type SettingsListItem = { id: string; label: string; errorTitle?: string | undefined };
+import { cn } from "@/lib/utils";
+import { SETTINGS_SPLIT_CLASS_NAME } from "./settings-modal-constants";
+import { SettingsPicker, type SettingsListItem } from "./settings-picker";
 
 export function SettingsListEditor({
   title,
@@ -26,15 +27,31 @@ export function SettingsListEditor({
   children: ReactNode;
 }) {
   return (
-    <div className="grid h-full min-h-0 lg:grid-cols-[260px_minmax(0,1fr)]">
-      <aside className="flex h-full min-h-0 flex-col gap-3 border-r border-border bg-pane/50 p-3">
-        <div className="flex shrink-0 flex-col gap-1">
+    <div className={SETTINGS_SPLIT_CLASS_NAME}>
+      <aside
+        className={cn(
+          "flex min-h-0 min-w-0 items-center gap-2 border-b border-border bg-pane/50 p-2 lg:flex-col lg:items-stretch lg:gap-3 lg:border-b-0 lg:border-r lg:p-3",
+          !selectedId && "max-lg:hidden",
+        )}
+      >
+        <div className="hidden shrink-0 flex-col gap-1 lg:flex">
           <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
             {title}
           </p>
           <p className="text-xs text-muted-foreground">{description}</p>
         </div>
-        <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto">
+        {selectedId ? (
+          <div className="min-w-0 flex-1 lg:hidden">
+            <SettingsPicker
+              label={title}
+              items={items}
+              value={selectedId}
+              disabled={disabled}
+              onChange={onSelect}
+            />
+          </div>
+        ) : null}
+        <div className="hidden min-h-0 flex-1 flex-col gap-1 overflow-y-auto lg:flex">
           {items.map((item) => (
             <Button
               key={item.id}
@@ -57,14 +74,19 @@ export function SettingsListEditor({
           type="button"
           size="sm"
           variant="outline"
-          className="w-full shrink-0"
+          className="shrink-0 lg:w-full"
           disabled={disabled}
           onClick={onAdd}
         >
           {addLabel}
         </Button>
       </aside>
-      <div className="min-h-0 min-w-0 overflow-y-auto p-4">{children}</div>
+      <div
+        key={selectedId}
+        className="settings-pane min-h-0 min-w-0 overflow-y-auto p-4 max-lg:row-start-2"
+      >
+        {children}
+      </div>
     </div>
   );
 }
@@ -85,8 +107,8 @@ export function SettingsListEditorCard({
   return (
     <div className="flex flex-col gap-4 rounded-md border border-border bg-card p-4">
       <div className="flex items-start justify-between gap-3">
-        <div className="flex flex-col gap-1">
-          <h3 className="text-base font-semibold text-foreground">{title}</h3>
+        <div className="flex min-w-0 flex-col gap-1">
+          <h3 className="text-base font-semibold wrap-anywhere text-foreground">{title}</h3>
           <p className="text-xs text-muted-foreground">{description}</p>
         </div>
         <Button

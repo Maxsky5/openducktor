@@ -1,3 +1,4 @@
+import { workspaceLaunchModels } from "./test-support/workspace-launch-models";
 import { invokeHostCommand } from "../../test-support/invoke-host-command";
 import { createLocalSessionWorktreeRemoval } from "../runner-steps/workspaces/workspace-session-worktree-removal";
 import { createMachinePathsTestDouble } from "../../test-support/worktree-bases";
@@ -381,6 +382,7 @@ describe("host-owned Workspace Session lifecycle", () => {
     );
     // The server and the test runner use the same machine ports.
     const dependencies = withRunnerSteps(terminalPty, {
+      ...workspaceLaunchModels(),
       sessionMcp: options?.sessionMcp ?? passthroughSessionMcpService(),
       claudeSessionMetadata: createClaudeSessionMetadataTestDouble(),
       runtimeAdmission: { admit: (_kind, work) => work },
@@ -742,6 +744,28 @@ describe("host-owned Workspace Session lifecycle", () => {
       expect(h.calls).toEqual(["save"]);
     },
   );
+
+  test("an excluded source model blocks a new fork before creating its worktree", async () => {
+    const h = setup();
+    const draft = await Effect.runPromise(h.service.create(input()));
+    const ref = { workspaceId: "fairnest", sessionId: draft.session.id };
+    await Effect.runPromise(h.service.start(ref));
+    h.calls.length = 0;
+    const service = createService({
+      ...h.dependencies,
+      ...workspaceLaunchModels(input().selectedModel!),
+    });
+    await expect(
+      Effect.runPromise(
+        service.fork({
+          ...ref,
+          forkPoint: { messageId: "completed-reply" },
+          destination: { kind: "new_worktree", name: "fork-chat", branchName: "odt/fork-chat" },
+        }),
+      ),
+    ).rejects.toThrow("No models are enabled");
+    expect(h.calls).toEqual([]);
+  });
 
   test("rejects a fork worktree with a tracked-upstream target before creating it", async () => {
     const h = setup();
@@ -2127,6 +2151,84 @@ describe("host-owned Workspace Session lifecycle", () => {
       expect(h.calls).toEqual(callsBefore);
     },
   );
+
+  test("archive removes the worktree of a chat with a nested subagent", async () => {
+    const h = setup();
+    const { session } = await Effect.runPromise(h.service.create(worktreeInput()));
+    const parent = { ...database.scope, kind: "workspace_session" as const, sessionId: session.id };
+    const started = await Effect.runPromise(h.service.start(parent));
+    const store = createSqliteSideChatStore(database.contextProvider);
+    const ownershipScope = { catalogRevision: 0, workspaces: [database.scope] };
+    const side = { ...parent, sessionId: "side" };
+    await Effect.runPromise(
+      store.create({
+        parent,
+        child: side,
+        id: side.sessionId,
+        ownershipScope,
+        session: { ...started.session, id: side.sessionId, externalSessionId: "side" },
+      }),
+    );
+    await Effect.runPromise(
+      store.create({
+        parent: side,
+        child: { ...parent, sessionId: "nested" },
+        id: "nested",
+        ownershipScope,
+        session: {
+          ...started.session,
+          id: "nested",
+          externalSessionId: "nested",
+          roleSnapshot: null,
+        },
+        subagent: {
+          title: "Check changes",
+          delegation: {
+            clientRequestId: "check",
+            firstRunId: "review",
+            requestFingerprint: "a".repeat(64),
+            binding: {
+              rolePolicy: { tools: [], readOnly: true },
+              native: [{ kind: "claude", policy: {} }],
+              mcpTools: [],
+            },
+          },
+        },
+      }),
+    );
+    const preview = await Effect.runPromise(h.service.archivePreview(parent));
+    expect(preview.sharedWith).toEqual([]);
+    const { workingDirectory } = started.session.executionTarget;
+    h.state.observation = "idle";
+    const { archive } = createWorkspaceSessionService({
+      ...h.dependencies,
+      live: {
+        ...h.dependencies.live,
+        read: (ref) =>
+          h.dependencies.live.read(ref).pipe(
+            Effect.map((state) => {
+              if (state.type === "live" && ref.externalSessionId === "nested")
+                state.session.goal = { objective: "Check changes", status: "active" };
+              return state;
+            }),
+          ),
+      },
+    });
+    const request = {
+      ...parent,
+      removeWorktree: true,
+      worktreeConfirmation: { workingDirectory, branchName: preview.branchName! },
+    };
+    await expect(Effect.runPromise(archive({ ...request, confirmStop: false }))).rejects.toThrow(
+      "Confirm Stop",
+    );
+    await Effect.runPromise(archive({ ...request, confirmStop: true }));
+    expect(h.calls.filter((call) => call === "stop")).toHaveLength(1);
+    expect(h.paths.has(workingDirectory)).toBe(false);
+    expect(await Effect.runPromise(store.listSubagents(database.scope))).toMatchObject([
+      { readOnly: true },
+    ]);
+  });
 
   test("one archive confirmation stops both running side chats of an idle parent", async () => {
     const h = setup();

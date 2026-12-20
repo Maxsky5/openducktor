@@ -74,7 +74,7 @@ const readPendingMigrations = <TSchema extends Record<string, AnySQLiteTable>, T
   migrations: readonly MigrationMeta[],
   databasePath: string,
   rule: MigrationHistoryRule,
-  reordered: ReorderedMigration | undefined,
+  reorderedMigrations: readonly ReorderedMigration[],
 ) =>
   Effect.gen(function* () {
     const tables = yield* transaction.execute(
@@ -115,7 +115,10 @@ const readPendingMigrations = <TSchema extends Record<string, AnySQLiteTable>, T
     }
     let move: { migration: MigrationMeta; originalDate: number } | undefined;
     const applied = history.data;
-    if (reordered && applied.length === reordered.originalIndex + 1) {
+    const reordered = reorderedMigrations.find(
+      ({ originalIndex }) => originalIndex === applied.length - 1,
+    );
+    if (reordered) {
       const candidate = migrations[reordered.currentIndex];
       const old = applied[reordered.originalIndex];
       if (candidate && old?.[0] === candidate.hash && old[1] === reordered.originalDate) {
@@ -152,7 +155,7 @@ export const applyMigrations = <TSchema extends Record<string, AnySQLiteTable>, 
   migrationsFolder: string,
   databasePath: string,
   rule: MigrationHistoryRule,
-  reordered?: ReorderedMigration,
+  reorderedMigrations: readonly ReorderedMigration[] = [],
   dataSteps: readonly MigrationDataStep<TSchema, TransactionError>[] = [],
 ): Effect.Effect<void, HostOperationErrorAggregate | TransactionError> =>
   Effect.gen(function* () {
@@ -176,7 +179,7 @@ export const applyMigrations = <TSchema extends Record<string, AnySQLiteTable>, 
             migrations,
             databasePath,
             rule,
-            reordered,
+            reorderedMigrations,
           );
           if (pending.length === 0) return;
           for (const migration of pending) {

@@ -1,10 +1,5 @@
-// The Settings dialog of SettingsDialog.tsx over a window. It opens with the motion of dialog.css,
-// a section of the menu shows its pane at once, and Save settings saves. The shared Settings of
-// SettingsModalProvider in settings-modal.tsx unmounts the dialog when it closes, so the dialog
-// goes at once, with no close motion.
 import { all, data, must } from "../../motion/dom";
 import type { Scene } from "../../motion/scene";
-import { modal } from "../studio/modal";
 import type { SettingsSection } from "./SettingsDialog";
 
 /** The parts of the Settings dialog, and the steps that change it. */
@@ -20,8 +15,7 @@ type SettingsDialogSteps = {
 
 /** The Settings dialog in the window `root`, and the steps that change it. */
 export function settingsDialog(scene: Scene, root: HTMLElement): SettingsDialogSteps {
-  const overlay = must(root, "[data-settings-dialog]");
-  const { box, open, unmount } = modal(scene, root, overlay);
+  const box = must(root, "[data-settings-dialog]");
   const save = must(box, "[data-settings-save]");
   const cancel = must(box, "[data-settings-cancel]");
   const menuItem = (section: SettingsSection): HTMLElement =>
@@ -39,7 +33,7 @@ export function settingsDialog(scene: Scene, root: HTMLElement): SettingsDialogS
 
   /** Build time: the dialog is closed, and it opens on `section`. */
   const reset = (section: SettingsSection): void => {
-    overlay.hidden = true;
+    box.hidden = true;
     showNow(section);
   };
 
@@ -60,11 +54,16 @@ export function settingsDialog(scene: Scene, root: HTMLElement): SettingsDialogS
       save.toggleAttribute("data-busy", true);
       for (const button of [save, cancel]) button.toggleAttribute("data-disabled", true);
     });
-    unmount(end);
+    scene.at(end, () => {
+      box.hidden = true;
+    });
   };
 
   return {
-    open,
+    open: (at) =>
+      scene.at(at, () => {
+        box.hidden = false;
+      }),
     reset,
     hover,
     select,

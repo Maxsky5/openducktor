@@ -1,7 +1,8 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { AgentRuntimeIcon } from "../agent-runtime-icon";
-import type { PullRequestReference, SessionKey } from "@openducktor/contracts";
+import { ModelMention } from "./agent-chat-model-mention";
+import type { ModelTarget, PullRequestReference, SessionKey } from "@openducktor/contracts";
 import type { AgentSkillReference, AgentSubagentReference } from "@openducktor/core";
 import type { SessionChipDisplay } from "@openducktor/frontend-core/sessions/session-directory-presentation";
 import {
@@ -118,6 +119,15 @@ export const buildComposerTerminalExcerptChipMarkup = (
     cn(AGENT_CHAT_TERMINAL_EXCERPT_CHIP_BASE_CLASS_NAME, "mx-0.5 mr-2 align-middle"),
   )}"><span class="${escapeHtml(AGENT_CHAT_TERMINAL_EXCERPT_CHIP_ICON_CLASS_NAME)}">${getAgentChatTerminalExcerptIconMarkup()}</span><span class="${escapeHtml(AGENT_CHAT_TERMINAL_EXCERPT_CHIP_NAME_CLASS_NAME)}">${escapeHtml(name)}</span><span class="${escapeHtml(AGENT_CHAT_TERMINAL_EXCERPT_CHIP_RANGE_CLASS_NAME)}">${escapeHtml(range)}</span><button type="button" data-terminal-excerpt-remove-id="${escapeHtml(segmentId)}" aria-label="Remove terminal excerpt from ${escapeHtml(source)}" class="${escapeHtml(AGENT_CHAT_TERMINAL_EXCERPT_CHIP_REMOVE_CLASS_NAME)}">${getAgentChatTerminalExcerptCloseIconMarkup()}</button></span>`;
 };
+
+export const buildComposerModelChipMarkup = (
+  target: ModelTarget,
+  segmentId: string,
+  display: SessionChipDisplay | undefined,
+) =>
+  renderToStaticMarkup(createElement(ModelMention, { target, segmentId, display }), {
+    identifierPrefix: segmentId,
+  });
 
 export const buildComposerPullRequestReferenceChipMarkup = (
   pullRequest: PullRequestReference,

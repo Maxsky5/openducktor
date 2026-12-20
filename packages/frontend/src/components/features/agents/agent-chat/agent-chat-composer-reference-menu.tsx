@@ -1,4 +1,9 @@
 import type { AgentFileSearchResult, AgentSubagentReference } from "@openducktor/core";
+import { AgentRuntimeIcon } from "../agent-runtime-icon";
+import {
+  modelMenuText,
+  type ModelMentionResults,
+} from "@openducktor/frontend-core/sessions/composer/model-mentions";
 import { Bot, MessagesSquare } from "lucide-react";
 import { Fragment, type ReactElement } from "react";
 import { Button } from "@/components/ui/button";
@@ -13,7 +18,7 @@ import {
   resolveAgentChatComposerReferenceMenuVisibility,
 } from "./agent-chat-composer-menu-state";
 import { AgentChatFileReferenceIcon } from "./agent-chat-file-reference-icon";
-import type { SessionDirectoryEntry } from "@openducktor/contracts";
+import { modelMentionLabel, type SessionDirectoryEntry } from "@openducktor/contracts";
 import { useMinuteClockLabel } from "@openducktor/frontend-core/lib/relative-time";
 import {
   sessionDirectoryMenuActivity,
@@ -33,13 +38,12 @@ type AgentChatComposerReferenceMenuProps = {
   fileSearchError: string | null;
   isFileSearchPending: boolean;
   isFileSearchLoading: boolean;
-  supportsSubagentReferences: boolean;
+  filesOnly: boolean;
   subagentsError: string | null;
   isSubagentsLoading: boolean;
   onRetrySubagents: (() => void) | null;
-  onSelectFile: (result: AgentFileSearchResult) => void;
-  onSelectSubagent: (subagent: AgentSubagentReference) => void;
-  onSelectSession: (entry: SessionDirectoryEntry) => void;
+  onSelectReference: (item: ReferenceMenuItem) => void;
+  modelResults?: ModelMentionResults;
   /** The search of sessions failed. */
   sessionSearchError: string | null;
 };
@@ -50,6 +54,36 @@ const referenceMenuLoadingText = (subagents: boolean, files: boolean): string | 
   return files ? "Searching files" : null;
 };
 
+function SearchError({
+  message,
+  retry,
+}: {
+  message?: string | null | undefined;
+  retry?: (() => void) | null | undefined;
+}) {
+  if (!message) return null;
+  return (
+    <div
+      role="alert"
+      className="flex items-center justify-between gap-2 border-b border-border px-3 py-2 text-sm text-destructive"
+    >
+      <span className="min-w-0 wrap-anywhere">{message}</span>
+      {retry ? (
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="h-7 shrink-0 px-2"
+          onPointerDown={(event) => event.preventDefault()}
+          onClick={retry}
+        >
+          Retry
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
 export function AgentChatComposerReferenceMenu({
   listboxId,
   items,
@@ -57,18 +91,19 @@ export function AgentChatComposerReferenceMenu({
   fileSearchError,
   isFileSearchPending,
   isFileSearchLoading,
-  supportsSubagentReferences,
+  filesOnly,
   subagentsError,
   isSubagentsLoading,
   onRetrySubagents,
-  onSelectFile,
-  onSelectSubagent,
-  onSelectSession,
+  onSelectReference,
+  modelResults,
   sessionSearchError,
 }: AgentChatComposerReferenceMenuProps): ReactElement | null {
   const { showSubagentsLoading, showFileSearchLoading, showEmptyState, shouldRenderMenu } =
     resolveAgentChatComposerReferenceMenuVisibility({
       itemCount: items.length,
+      modelResults,
+      sessionSearchError,
       fileSearchError,
       isFileSearchPending,
       isFileSearchLoading,
@@ -88,41 +123,22 @@ export function AgentChatComposerReferenceMenu({
       label="References"
       activeIndex={activeIndex}
       items={items}
-      loading={referenceMenuLoadingText(showSubagentsLoading, showFileSearchLoading)}
+      loading={
+        modelResults?.isLoading
+          ? "Loading models"
+          : referenceMenuLoadingText(showSubagentsLoading, showFileSearchLoading)
+      }
       feedback={
         <>
-          {subagentsError ? (
-            <div
-              role="alert"
-              className="flex items-center justify-between gap-2 border-b border-border px-3 py-2 text-sm text-destructive"
-            >
-              <span className="min-w-0">{subagentsError}</span>
-              {onRetrySubagents ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  className="h-7 shrink-0 px-2"
-                  onClick={onRetrySubagents}
-                >
-                  Retry
-                </Button>
-              ) : null}
-            </div>
-          ) : null}
-          {sessionSearchError ? (
-            <div role="alert" className="border-b border-border px-3 py-2 text-sm text-destructive">
-              {sessionSearchError}
-            </div>
-          ) : null}
-          {fileSearchError ? (
-            <div role="alert" className="border-b border-border px-3 py-2 text-sm text-destructive">
-              {fileSearchError}
-            </div>
-          ) : null}
+          <SearchError message={subagentsError} retry={onRetrySubagents} />
+          <SearchError message={sessionSearchError} />
+          <SearchError message={fileSearchError} />
+          <SearchError message={modelResults?.error} retry={modelResults?.retry} />
           {showEmptyState ? (
             <AgentChatComposerMenuEmptyState
-              title={supportsSubagentReferences ? "No references found." : "No files found."}
+              title={
+                modelResults?.notice ?? (filesOnly ? "No files found." : "No references found.")
+              }
             />
           ) : null}
         </>
@@ -141,9 +157,7 @@ export function AgentChatComposerReferenceMenu({
               item={item}
               optionId={optionId}
               isActive={isActive}
-              onSelectSession={onSelectSession}
-              onSelectSubagent={onSelectSubagent}
-              onSelectFile={onSelectFile}
+              onSelect={() => onSelectReference(item)}
             />
           </Fragment>
         );
@@ -152,73 +166,55 @@ export function AgentChatComposerReferenceMenu({
   );
 }
 
-function ReferenceMenuItemRow({
-  item,
-  optionId,
-  isActive,
-  onSelectSession,
-  onSelectSubagent,
-  onSelectFile,
-}: {
-  item: ReferenceMenuItem;
+type ReferenceRowProps = {
   optionId: string;
   isActive: boolean;
-  onSelectSession: (entry: SessionDirectoryEntry) => void;
-  onSelectSubagent: (subagent: AgentSubagentReference) => void;
-  onSelectFile: (result: AgentFileSearchResult) => void;
-}): ReactElement {
-  if (item.kind === "session") {
-    return (
-      <SessionReferenceMenuRow
-        optionId={optionId}
-        entry={item.entry}
-        isActive={isActive}
-        onSelect={onSelectSession}
-      />
-    );
+  onSelect: () => void;
+};
+
+function ReferenceMenuItemRow({
+  item,
+  ...props
+}: ReferenceRowProps & { item: ReferenceMenuItem }): ReactElement {
+  switch (item.kind) {
+    case "session":
+      return <SessionReferenceMenuRow {...props} entry={item.entry} />;
+    case "subagent":
+      return <SubagentReferenceMenuRow {...props} subagent={item.subagent} />;
+    case "file":
+      return <FileReferenceMenuRow {...props} result={item.result} />;
+    case "model": {
+      const { title, subtitle, description } = modelMenuText(item);
+      return (
+        <AgentChatComposerMenuRow {...props}>
+          <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-muted">
+            <AgentRuntimeIcon runtimeKind={item.target.runtimeKind} />
+          </span>
+          <span className="min-w-0 flex-1" title={modelMentionLabel(item.target)}>
+            <span className="block truncate text-sm font-medium">{title}</span>
+            <span className="flex flex-wrap items-center justify-between gap-x-2 text-xs text-muted-foreground">
+              <span className="truncate">{subtitle}</span>
+              {description && (
+                <span className="max-w-full truncate font-mono text-[11px]">{description}</span>
+              )}
+            </span>
+          </span>
+        </AgentChatComposerMenuRow>
+      );
+    }
   }
-  if (item.kind === "subagent") {
-    return (
-      <SubagentReferenceMenuRow
-        optionId={optionId}
-        subagent={item.subagent}
-        isActive={isActive}
-        onSelect={onSelectSubagent}
-      />
-    );
-  }
-  return (
-    <FileReferenceMenuRow
-      optionId={optionId}
-      result={item.result}
-      isActive={isActive}
-      onSelect={onSelectFile}
-    />
-  );
 }
 
 function SessionReferenceMenuRow({
-  optionId,
   entry,
-  isActive,
-  onSelect,
-}: {
-  optionId: string;
-  entry: SessionDirectoryEntry;
-  isActive: boolean;
-  onSelect: (entry: SessionDirectoryEntry) => void;
-}): ReactElement {
+  ...props
+}: ReferenceRowProps & { entry: SessionDirectoryEntry }): ReactElement {
   // The time since the last activity tells apart the sessions of one role. It updates each minute.
   const activity = useMinuteClockLabel((now) => sessionDirectoryMenuActivity(entry, now));
   const { title, subtitle } = sessionDirectoryMenuItem(entry);
   const singleLine = subtitle === null;
   return (
-    <AgentChatComposerMenuRow
-      optionId={optionId}
-      isActive={isActive}
-      className={singleLine ? "items-center" : undefined}
-      onSelect={() => onSelect(entry)}
-    >
+    <AgentChatComposerMenuRow {...props} className={singleLine ? "items-center" : undefined}>
       <span
         className={cn(
           "flex size-7 shrink-0 items-center justify-center rounded-full bg-indigo-100 text-indigo-700 dark:bg-indigo-500/(--chip-fill) dark:text-indigo-300",
@@ -246,25 +242,12 @@ function SessionReferenceMenuRow({
   );
 }
 
-type SubagentReferenceMenuRowProps = {
-  optionId: string;
-  subagent: AgentSubagentReference;
-  isActive: boolean;
-  onSelect: (subagent: AgentSubagentReference) => void;
-};
-
 function SubagentReferenceMenuRow({
-  optionId,
   subagent,
-  isActive,
-  onSelect,
-}: SubagentReferenceMenuRowProps): ReactElement {
+  ...props
+}: ReferenceRowProps & { subagent: AgentSubagentReference }): ReactElement {
   return (
-    <AgentChatComposerMenuRow
-      optionId={optionId}
-      isActive={isActive}
-      onSelect={() => onSelect(subagent)}
-    >
+    <AgentChatComposerMenuRow {...props}>
       <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-teal-100 text-teal-700 dark:bg-teal-500/(--chip-fill) dark:text-teal-300">
         <Bot className="size-3.5" />
       </span>
@@ -281,25 +264,12 @@ function SubagentReferenceMenuRow({
   );
 }
 
-type FileReferenceMenuRowProps = {
-  optionId: string;
-  result: AgentFileSearchResult;
-  isActive: boolean;
-  onSelect: (result: AgentFileSearchResult) => void;
-};
-
 function FileReferenceMenuRow({
-  optionId,
   result,
-  isActive,
-  onSelect,
-}: FileReferenceMenuRowProps): ReactElement {
+  ...props
+}: ReferenceRowProps & { result: AgentFileSearchResult }): ReactElement {
   return (
-    <AgentChatComposerMenuRow
-      optionId={optionId}
-      isActive={isActive}
-      onSelect={() => onSelect(result)}
-    >
+    <AgentChatComposerMenuRow {...props}>
       <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground dark:bg-sky-500/(--chip-fill)">
         <AgentChatFileReferenceIcon
           kind={result.kind}

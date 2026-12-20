@@ -1,9 +1,10 @@
+import { useCompactHeight, useFontScale } from "@/ui/window-metrics";
 import { useSessionMentionScope } from "@openducktor/frontend-core/sessions/composer/session-mentions";
 import type { PullRequestPickerSource } from "@openducktor/frontend-core/sessions/composer/pull-request-picker";
 import { useSessionBackgroundTasks } from "@openducktor/frontend-core/sessions/background-tasks/use-session-background-tasks";
 import { useSessionGoalRow } from "@openducktor/frontend-core/sessions/goals/use-agent-session-goal-row";
 import type { AgentMessageSubmitMode } from "@openducktor/contracts";
-import { findCatalogModel } from "@openducktor/core";
+import { sessionModelDescriptor } from "@openducktor/core";
 import { useRuntimeAvailabilityContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import type { AgentChatComposerDraft } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
@@ -41,7 +42,7 @@ import { useSessionFacts } from "@/features/session/use-session-facts";
 import { useSessionRuntimeInfo } from "@/features/session/use-session-runtime-info";
 import { useSessionSelector } from "@/features/session/use-session-selector";
 import type { ComposerFailure } from "@openducktor/frontend-core/sessions/composer/composer-failure";
-import { composerFieldText } from "./composer-presentation";
+import { COMPOSER_LARGE_TYPE_THRESHOLD, composerFieldText } from "./composer-presentation";
 import { useComposerDraftEditor } from "./use-composer-draft-editor";
 import { useSessionMentions } from "./use-session-mentions";
 import { sessionAddressOfTarget } from "@/features/session/session-visible-target";
@@ -176,7 +177,7 @@ export function useSessionComposer({ onSent }: { onSent: () => void }) {
   });
   const modelCatalog = runtimeInfo.modelCatalog;
   const selectedModelDescriptor = useMemo(
-    () => findCatalogModel(modelCatalog, facts.selectedModel),
+    () => sessionModelDescriptor(modelCatalog, facts.selectedModel),
     [facts.selectedModel, modelCatalog],
   );
   const runningTurnMessages = useMemo(
@@ -226,6 +227,7 @@ export function useSessionComposer({ onSent }: { onSent: () => void }) {
   const sessionMentionScope = useSessionMentionScope(
     target.workspace.workspaceId,
     sessionAddressOfTarget(target),
+    identity.workingDirectory,
   );
   const delivery = useAgentChatSend({
     identity,
@@ -320,19 +322,16 @@ export function useSessionComposer({ onSent }: { onSent: () => void }) {
     settingsReady,
     steerShortcutLabel: null,
   });
-  // A pending request, an archived chat, or a settings read shows in the placeholder.
-  const fieldText = composerFieldText({
-    placeholder: policy.placeholder,
-    hints: policy.placeholderHints,
-    supportsFileSearch: promptInput.support.supportsFileSearch,
-    supportsSubagentReferences: promptInput.support.supportsSubagentReferences,
-    supportsSlashCommands: promptInput.slashCommands.supportsSlashCommands,
-    supportsSkillReferences: promptInput.support.supportsSkillReferences,
-    supportsPullRequestReferences: true,
-  });
+  const fontScale = useFontScale();
+  const fieldText = composerFieldText(
+    policy,
+    policyModel,
+    useCompactHeight() && fontScale > COMPOSER_LARGE_TYPE_THRESHOLD,
+  );
 
   const sessionMentions = useSessionMentions(sessionMentionScope, draftState.draft);
   const editor = useComposerDraftEditor({
+    fontScale,
     draft: draftState.draft,
     commitDraft: draftState.commitDraft,
     sessionMentions,

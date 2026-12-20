@@ -31,6 +31,36 @@ export const resolveOpencodeSessionPolicy = (
   if (!sessionScope) {
     throw new Error(`Cannot ${action} without session context.`);
   }
+  if (sessionScope.subagent) {
+    const { rolePolicy, mcpTools } = sessionScope.subagent.binding;
+    const deny = (permission: string, pattern = "*"): OpencodePermissionRule => ({
+      permission,
+      pattern,
+      action: "deny",
+    });
+    // OpenCode V2 checks MCP calls against the single-character resource "*".
+    // Cover late server activations without denying native external_directory paths.
+    const permission = [
+      deny("*_*", "?"),
+      ...buildRoleScopedPermissionRules({
+        rolePolicy: { ...rolePolicy, tools: mcpTools },
+        runtimeDescriptor,
+      }),
+      ...buildWorkflowsToolPermissionRules(false),
+      ...(rolePolicy.readOnly ? [deny("shell")] : []),
+      deny("subagent"),
+    ];
+    return withAgentSessionTitle<OpencodeSessionPolicy>(
+      {
+        permission,
+        scope:
+          sessionScope.kind === "workflow"
+            ? { kind: "workflow", role: sessionScope.role }
+            : { kind: "repository" },
+      },
+      sessionScope,
+    );
+  }
   const policy: OpencodeSessionPolicy =
     sessionScope.kind === "workflow"
       ? {

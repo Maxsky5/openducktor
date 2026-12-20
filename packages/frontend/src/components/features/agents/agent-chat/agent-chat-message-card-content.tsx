@@ -5,7 +5,8 @@ import { SentFeedbackRow } from "@/features/feedback/sent-feedback-row";
 import { AgentChatImageGeneration } from "./agent-chat-image-generation";
 import type { AgentModelCatalog } from "@openducktor/core";
 import { Brain, FileX, Hammer } from "lucide-react";
-import { Fragment, type ReactElement, type ReactNode, useState } from "react";
+import { Fragment, type ReactElement, type ReactNode, use, useState } from "react";
+import { SideChatContext } from "@openducktor/frontend-core/sessions/side-chats";
 import type { SentBrowserAnnotation } from "@/features/browser-annotations/browser-annotation-message";
 import type { SentReviewComment } from "@openducktor/frontend-core/drafts/review-comment-message";
 import { AgentChatTerminalExcerptChip } from "./agent-chat-terminal-excerpt-chip";
@@ -27,6 +28,7 @@ import {
 import type { ToolMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
 import { RegularToolMessage } from "./agent-chat-regular-tool-message";
 import { AgentChatTaskTool } from "./agent-chat-task-tool";
+import { MessageModelMention } from "./agent-chat-model-mention";
 import {
   renderUserMessagePullRequestChip,
   renderUserMessageReferenceChip,
@@ -37,6 +39,7 @@ import {
   type UserAttachmentPart,
   type UserMessageContentNode,
   type UserMessageOrigin,
+  userMessageBlocks,
   userMessageOriginLabel,
 } from "@openducktor/frontend-core/sessions/messages/agent-chat-user-message-content";
 import { AgentChatSessionChip } from "./agent-chat-session-chip";
@@ -137,13 +140,7 @@ const ReasoningMessage = ({ content, streaming }: ReasoningMessageProps): ReactE
   );
 };
 
-const renderUserMessageInlineContent = (
-  nodes: UserMessageContentNode[] | null,
-): ReactElement | null => {
-  if (!nodes) {
-    return null;
-  }
-
+const renderUserMessageInlineContent = (nodes: UserMessageContentNode[]): ReactElement => {
   return (
     <AgentChatTranscriptProse className="leading-6">
       {nodes.map((node) => {
@@ -158,6 +155,8 @@ const renderUserMessageInlineContent = (
             />
           );
         }
+        if (node.kind === "model")
+          return <MessageModelMention key={node.key} target={node.target} />;
         if (node.kind === "pull_request") {
           return renderUserMessagePullRequestChip(node.pullRequest, node.key);
         }
@@ -204,11 +203,26 @@ type UserMessageDisplay = {
   origin: UserMessageOrigin | null;
 };
 
-const readUserMessageDisplay = (message: AgentChatMessage): UserMessageDisplay => {
+const useUserMessageDisplay = (message: AgentChatMessage): UserMessageDisplay => {
   const { nodes, citations, reviewComments, annotations, attachments, isUnread, origin } =
-    readUserMessageDisplayContent(message);
+    readUserMessageDisplayContent(message, use(SideChatContext)?.kind === "delegated");
   return {
-    inline: renderUserMessageInlineContent(nodes),
+    inline: nodes && (
+      <>
+        {userMessageBlocks(nodes).map(({ key, inline, reply }) => (
+          <Fragment key={key}>
+            {renderUserMessageInlineContent(inline)}
+            {reply && (
+              <AgentChatMarkdownRenderer
+                markdown={reply}
+                variant="compact"
+                className="mb-2 last:mb-0"
+              />
+            )}
+          </Fragment>
+        ))}
+      </>
+    ),
     citations,
     reviewComments,
     annotations: annotations ?? [],
@@ -257,12 +271,12 @@ const UserMessageDisplayContent = ({ display }: { display: UserMessageDisplay })
 
 /** The text, reference chips, and attachment chips of a user message, as its bubble shows them. */
 export function UserMessageContent({ message }: { message: AgentChatMessage }): ReactElement {
-  return <UserMessageDisplayContent display={readUserMessageDisplay(message)} />;
+  return <UserMessageDisplayContent display={useUserMessageDisplay(message)} />;
 }
 
 /** The first rendered line of a user message, or its first quote or attachment names without text. */
 export function UserMessageFirstLine({ message }: { message: AgentChatMessage }): ReactElement {
-  const { inline, citations, attachments } = readUserMessageDisplay(message);
+  const { inline, citations, attachments } = useUserMessageDisplay(message);
   const attachmentNames = attachments.map((part) => part.attachment.name).join(", ");
   return (
     <div className="line-clamp-1">{inline ?? citationQuoteLine(citations) ?? attachmentNames}</div>
@@ -335,7 +349,7 @@ const UserMessage = ({
   message: AgentChatMessage;
   timeLabel: string;
 }): ReactElement => {
-  const display = readUserMessageDisplay(message);
+  const display = useUserMessageDisplay(message);
   const { isUnread, origin } = display;
   // A message that another agent or the tools sent names its sender above the bubble.
   const agentParty = readAgentParty(origin);

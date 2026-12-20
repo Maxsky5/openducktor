@@ -31,7 +31,7 @@ const FILE_ICONS = {
 
 /** The desktop icon of a chip. A Slash Command chip has none. */
 export const referenceChipIcon = (
-  kind: ReferenceChipKind,
+  kind: ReferenceChipKind | "model",
   fileKind: AgentFileSearchResultKind,
 ): IconName | null => {
   switch (kind) {
@@ -51,6 +51,7 @@ export const referenceChipIcon = (
       return "git-pull-request";
     // The desktop session chip shows the icon of the Session List. A task session draws its role
     // icon with `SessionRoleGlyph`, because role icons are drawings, not font glyphs.
+    case "model":
     case "session_task":
       return null;
     case "session_chat":
@@ -116,8 +117,6 @@ export const referenceChipColors = (
         borderColor: dark ? edge(palette.emerald800) : palette.emerald200,
         color: dark ? palette.emerald200 : palette.emerald800,
       };
-    // The desktop session chip: `bg-indigo-100 border-indigo-200 text-indigo-800`, and in a dark
-    // theme `bg-indigo-500/(--chip-fill) border-indigo-800/(--chip-edge) text-indigo-200`.
     case "session_task":
     case "session_chat":
       return {

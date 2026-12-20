@@ -40,6 +40,7 @@ describe("OpenCode live session controls", () => {
       },
     });
     const live = createAgentSessionLiveStateService({
+      readModelPreferences: (_, id) => Effect.succeed({ name: id }),
       processStartAdmission: createInMemoryProcessStartAdmission(),
       batchPublications: unbatchedPublications,
       runtimeAdmission: { admit: (_kind, work) => work },

@@ -1,57 +1,46 @@
 @layer replica {
   :where(.stage) {
-    /*
-     * The Settings dialog of settings-modal.tsx. DialogContent has flex h-[90vh] max-w-7xl flex-col
-     * overflow-clip p-0, with rounded-xl border bg-card shadow-xl, in a positioner with p-4. The
-     * window takes the place of the viewport.
-     */
-    .set-dialog {
-      position: relative;
-      display: flex;
-      flex-direction: column;
-      width: min(100% - 32 * var(--u), 1280 * var(--u));
-      height: 90%;
-      overflow: hidden;
-      border: calc(1 * var(--u)) solid var(--overlay-border);
-      border-radius: calc(16 * var(--u));
-      background: var(--dialog);
-      color: var(--popover-foreground);
-      box-shadow: var(--shadow-xl);
-    }
-    /* A card in the dialog keeps its edge and takes the dialog color, as styles.css. */
     .set-dialog {
       --card: var(--dialog);
+      position: absolute;
+      inset: 0;
+      z-index: 25;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      background: var(--dialog);
+      color: var(--foreground);
     }
-    /* DialogHeader: border-b px-6 pb-4 pt-6 pr-14 gap-1.5. The title is text-lg font-semibold
-       leading-6, and the description is text-sm leading-6 text-muted-foreground. */
+    .set-dialog[hidden],
+    .set-section[hidden] {
+      display: none;
+    }
+    .app-window:has(> .set-dialog:not([hidden])) > .traffic {
+      z-index: 26;
+    }
     .set-dialog-head {
       display: flex;
       flex: none;
-      flex-direction: column;
-      gap: calc(6 * var(--u));
-      padding: calc(24 * var(--u)) calc(56 * var(--u)) calc(16 * var(--u)) calc(24 * var(--u));
+      align-items: center;
+      justify-content: space-between;
+      height: calc(56 * var(--u));
+      padding: 0 calc(12 * var(--u)) 0 calc(20 * var(--u));
       border-bottom: calc(1 * var(--u)) solid var(--border);
+    }
+    .set-dialog .set-dialog-head {
+      height: calc(40 * var(--u));
+      padding-left: calc(100 * var(--u));
     }
     .set-dialog-head b {
       font-size: calc(18 * var(--u));
       font-weight: 600;
       line-height: calc(24 * var(--u));
     }
-    .set-dialog-head p {
-      color: var(--muted-foreground);
-      font-size: calc(14 * var(--u));
-      line-height: calc(24 * var(--u));
-    }
-    /* The close button of DialogContent: absolute right-3 top-3 size-9 text-muted-foreground. */
     .set-close {
-      position: absolute;
-      top: calc(12 * var(--u));
-      right: calc(12 * var(--u));
       display: grid;
       place-items: center;
       width: calc(36 * var(--u));
       height: calc(36 * var(--u));
-      color: var(--muted-foreground);
     }
     /* DialogBody: the menu column is at least 13.75rem wide, and the pane takes the rest. */
     .set-dialog-body {

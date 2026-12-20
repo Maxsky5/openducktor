@@ -1,4 +1,6 @@
 import { goalObjectiveLengthProblem } from "@openducktor/core";
+import { REMOTE_SUBAGENTS_CAPABILITY } from "@openducktor/contracts";
+import { useHostCapability } from "../../connection/use-host-capability";
 import { useState } from "react";
 import { errorMessage } from "../../lib/errors";
 import type { SessionStartGoalMode, SessionStartModalModel } from "./session-start-modal-model";
@@ -119,14 +121,19 @@ export type SessionStartInstructionDrafts = {
 
 /** The goal and the first message of a start form. Goal mode sends the goal instead of the message. */
 export function useSessionStartInstructionDrafts(
-  model: Pick<SessionStartModalModel, "requestId" | "open" | "goalMode" | "kickoffPrompt">,
+  model: Pick<
+    SessionStartModalModel,
+    "requestId" | "open" | "goalMode" | "kickoffPrompt" | "workspace"
+  >,
 ): SessionStartInstructionDrafts {
+  const supportsModels = useHostCapability(REMOTE_SUBAGENTS_CAPABILITY);
   const goal = useSessionStartGoalDraft({
     requestId: model.requestId,
     open: model.open,
     goalMode: model.goalMode,
   });
   const kickoff = useSessionStartKickoffDraft({
+    checkout: supportsModels ? model.workspace : null,
     requestId: model.requestId,
     open: model.open,
     prompt: goal.enabled ? undefined : model.kickoffPrompt,

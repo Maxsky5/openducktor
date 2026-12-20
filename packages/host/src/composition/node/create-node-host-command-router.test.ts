@@ -312,6 +312,34 @@ describe("createNodeEffectHostCommandRouter", () => {
       await Effect.runPromise(
         sideChats.accept({ ...workspace, id: "child", firstMessageId: "first" }),
       );
+      await Effect.runPromise(
+        sideChats.create({
+          id: "review",
+          parent: { ...parent, sessionId: "child" },
+          child: { ...parent, sessionId: "review" },
+          ownershipScope,
+          session: {
+            ...session,
+            id: "review",
+            externalSessionId: "review-native",
+            manualTitle: "Review",
+            selectedModel: { providerId: "openai", modelId: "test", runtimeKind: "codex" },
+          },
+          subagent: {
+            title: "Review",
+            delegation: {
+              firstRunId: "first",
+              clientRequestId: "once",
+              requestFingerprint: "e".repeat(64),
+              binding: {
+                rolePolicy: { tools: [], readOnly: true },
+                mcpTools: [],
+                native: [{ kind: "claude", policy: {} }],
+              },
+            },
+          },
+        }),
+      );
       expect((await Effect.runPromise(store.listActive(workspace))).map((row) => row.id)).toEqual([
         "parent",
       ]);
@@ -329,6 +357,18 @@ describe("createNodeEffectHostCommandRouter", () => {
         invokeHostCommand(router, "side_chats_list", workspace),
       );
       expect(children).toMatchObject([{ id: "child", used: true, parent }]);
+      const delegated = await Effect.runPromise(
+        invokeHostCommand(router, "subagents_list", workspace),
+      );
+      expect(delegated).toMatchObject([
+        {
+          subagentId: "review",
+          parent: { ...parent, sessionId: "child" },
+          title: "Review",
+          child: { ...parent, sessionId: "review" },
+        },
+      ]);
+      expect(JSON.stringify(delegated)).not.toContain("requestFingerprint");
       const input = {
         workspaceId: workspace.workspaceId,
         sessionIds: ["chat:child"],
@@ -344,6 +384,19 @@ describe("createNodeEffectHostCommandRouter", () => {
       );
       expect(lookup.entries).toMatchObject([
         { displayName: "Question", sideChat: { id: "child", parentTitle: "Parent" } },
+      ]);
+      const nested = await Effect.runPromise(
+        invokeHostCommand(router, "session_directory_list", {
+          ...input,
+          includeSideChats: true,
+          sessionIds: ["chat:review"],
+        }),
+      );
+      expect(nested.entries).toMatchObject([
+        {
+          displayName: "Review",
+          sideChat: { id: "review", parentTitle: "Question", delegated: true },
+        },
       ]);
       await Effect.runPromise(
         invokeHostCommand(router, "side_chat_update_title", {

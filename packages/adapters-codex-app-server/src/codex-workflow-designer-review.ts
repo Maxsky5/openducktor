@@ -1,7 +1,8 @@
-import type {
-  CodexAppServerApprovalsReviewer,
-  CodexAppServerAskForApproval,
-  CodexAppServerConfigRequirementsReadResponse,
+import type { CodexSessionScopePolicy } from "./codex-session-scope-policy";
+import {
+  type CodexAppServerApprovalsReviewer,
+  type CodexAppServerAskForApproval,
+  type CodexAppServerConfigRequirementsReadResponse,
 } from "@openducktor/contracts";
 import type { CodexAppServerClient } from "./types";
 
@@ -9,6 +10,7 @@ import type { CodexAppServerClient } from "./types";
 type CodexThreadLaunchReview = {
   approvalPolicy: CodexAppServerAskForApproval;
   approvalsReviewer: CodexAppServerApprovalsReviewer;
+  sandbox: import("@openducktor/contracts").CodexAppServerSandboxPolicy;
   model: string;
   thread: { id: string };
 };
@@ -77,18 +79,16 @@ const threadReviewProblem = (
   return `Codex did not accept user review for Workflow designer thread '${threadId}': it keeps ${kept.join(" and ")}. The Workflow designer approval tools need an approval policy other than 'never' and the approvals reviewer 'user'. Remove the managed Codex requirement that locks approval_policy or approvals_reviewer (for example in requirements.toml), then open the session again.`;
 };
 
-/**
- * A managed Codex requirement can keep approval policy `never`, an automatic reviewer, or
- * automatic review for the thread model. Then a Workflow designer approval tool would run without
- * the user, so OpenDucktor leaves the thread and does not register it.
- */
-const requireCodexWorkflowDesignerUserReview = async (
+const readOnlyProblem = ({ sandbox, approvalPolicy }: CodexThreadLaunchReview) =>
+  sandbox.type === "readOnly" && !sandbox.networkAccess && approvalPolicy === "never"
+    ? null
+    : "Codex could not keep this subagent read-only. Check the managed sandbox and approval settings.";
+
+const rejectThread = async (
   client: Pick<CodexAppServerClient, "threadUnsubscribe">,
   response: CodexThreadLaunchReview,
-  requirementsRead: PromiseSettledResult<CodexAppServerConfigRequirementsReadResponse>,
-): Promise<void> => {
-  const message = threadReviewProblem(response, requirementsRead);
-  if (!message) return;
+  message: string,
+): Promise<never> => {
   try {
     await client.threadUnsubscribe({ threadId: response.thread.id });
   } catch (cause) {
@@ -100,35 +100,37 @@ const requireCodexWorkflowDesignerUserReview = async (
   throw new Error(message);
 };
 
-/**
- * The client of one session. For a Workflow designer session, each `thread/start`,
- * `thread/resume`, and `thread/fork` request must keep user review, also for the model of the
- * thread. OpenDucktor reads the managed requirements while Codex opens the thread. It leaves a
- * thread that does not keep user review and gives its ID to `release`. Another session gets
- * `client` unchanged.
- */
+/** Check the user review of a Workflow designer and the sandbox of a read-only child before input. */
 export const reviewedThreadClient = (
   client: CodexAppServerClient,
-  sessionPolicy: { readonly workflowDesigner: boolean },
+  sessionPolicy: CodexSessionScopePolicy,
   release: (threadId: string) => void,
 ): CodexAppServerClient => {
-  if (!sessionPolicy.workflowDesigner) return client;
+  const readOnly = sessionPolicy.sessionScope.subagent?.binding.rolePolicy.readOnly;
+  if (!sessionPolicy.workflowDesigner && !readOnly) return client;
   const reviewed = async <Response extends CodexThreadLaunchReview>(
     request: Promise<Response>,
   ): Promise<Response> => {
-    const [opened, requirementsRead] = await Promise.allSettled([
-      request,
-      client.configRequirementsRead(),
-    ]);
-    if (opened.status === "rejected") throw opened.reason;
-    const response = opened.value;
-    try {
-      await requireCodexWorkflowDesignerUserReview(client, response, requirementsRead);
-    } catch (cause) {
-      release(response.thread.id);
-      throw cause;
+    let response: Response;
+    let problem: string | null;
+    if (readOnly) {
+      response = await request;
+      problem = readOnlyProblem(response);
+    } else {
+      const [opened, requirementsRead] = await Promise.allSettled([
+        request,
+        client.configRequirementsRead(),
+      ]);
+      if (opened.status === "rejected") throw opened.reason;
+      response = opened.value;
+      problem = threadReviewProblem(response, requirementsRead);
     }
-    return response;
+    if (!problem) return response;
+    try {
+      return await rejectThread(client, response, problem);
+    } finally {
+      release(response.thread.id);
+    }
   };
   return {
     ...client,

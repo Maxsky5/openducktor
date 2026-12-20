@@ -210,6 +210,18 @@ describe("OpenCode workflows tool approvals at the host reply boundary", () => {
     workspaceId: "repo",
     builtinRole: BUILTIN_WORKFLOW_DESIGNER_ROLE_ID,
   };
+  const subagent: RuntimeSessionScope = {
+    kind: "repository",
+    workspaceId: "repo",
+    subagent: {
+      subagentId: "worker",
+      binding: {
+        native: [{ kind: "opencode", policy: [] }],
+        mcpTools: ["odt_get_subagent"],
+        rolePolicy: { tools: ["odt_get_subagent"], readOnly: false },
+      },
+    },
+  };
   const cases: [
     string,
     RuntimeSessionScope,
@@ -235,6 +247,19 @@ describe("OpenCode workflows tool approvals at the host reply boundary", () => {
       { outcome: "approve_always", error: "Approve this OpenCode workflow tool once" },
     ],
     ["a designer session", designer, editStates, { outcome: "approve_always", error: null }],
+    [
+      "a delegated workspace",
+      subagent,
+      "openducktor_odt_create_task",
+      { outcome: "approve_once", error: "cannot approve" },
+    ],
+    [
+      "a delegated workspace",
+      subagent,
+      "openducktor_odt_get_subagent",
+      { outcome: "approve_once", error: null },
+    ],
+    ["a delegated workspace", subagent, "shell", { outcome: "approve_always", error: "project" }],
   ];
   test.each(cases)("checks %s replies to %s", async (_label, sessionScope, permission, reply) => {
     const harness = createRuntimeHarness();
@@ -267,6 +292,11 @@ describe("OpenCode workflows tool approvals at the host reply boundary", () => {
     const read = await Effect.runPromise(prepared.adapter.readSnapshot(ref));
     if (read.type !== "live") throw new Error("Expected an attached session");
     const requestId = read.session.pendingApprovals[0]!.requestId;
+    if (sessionScope.subagent)
+      expect(read.session.pendingApprovals[0]?.supportedReplyOutcomes).toEqual([
+        "approve_once",
+        "reject",
+      ]);
     const replied = Effect.runPromise(
       prepared.adapter.replyApproval({ ...ref, requestId, outcome: reply.outcome }),
     );

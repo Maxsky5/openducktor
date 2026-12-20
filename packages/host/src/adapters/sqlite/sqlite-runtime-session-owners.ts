@@ -3,6 +3,12 @@ import { runtimeKindSchema } from "@openducktor/contracts";
 import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { union } from "drizzle-orm/sqlite-core";
 import { Effect } from "effect";
+import {
+  delegatedOwner,
+  workspaceDelegation,
+  taskDelegation,
+  taskHandoffMember,
+} from "./sqlite-subagent-owners";
 import { SqliteTaskStoreDataError } from "./sqlite-task-store-errors";
 import type {
   RuntimeSessionOwner,
@@ -12,6 +18,7 @@ import type {
 import {
   runtimeHandoffs,
   taskSessions,
+  sideChats,
   type HostDatabaseSession,
 } from "./sqlite-host-database-schema";
 import { workspaceSessions } from "./sqlite-workspace-session-schema";
@@ -39,6 +46,7 @@ export const listRuntimeSessionOwners = (
         union(
           db
             .select({
+              delegated: delegatedOwner,
               workspaceId: workspaceSessions.workspaceId,
               runtimeKind: workspaceSessions.runtimeKind,
               runtimeProfileId: workspaceSessions.runtimeProfileId,
@@ -49,6 +57,7 @@ export const listRuntimeSessionOwners = (
               roleSnapshotId: workspaceSessions.roleSnapshotId,
             })
             .from(workspaceSessions)
+            .leftJoin(sideChats, workspaceDelegation)
             .where(
               and(
                 inArray(workspaceSessions.workspaceId, sqliteValues([...workspaceIds])),
@@ -66,6 +75,7 @@ export const listRuntimeSessionOwners = (
             ),
           db
             .select({
+              delegated: delegatedOwner,
               workspaceId: taskSessions.workspaceId,
               runtimeKind: taskSessions.runtimeKind,
               runtimeProfileId: taskSessions.runtimeProfileId,
@@ -76,6 +86,8 @@ export const listRuntimeSessionOwners = (
               roleSnapshotId: sql<string | null>`null`,
             })
             .from(taskSessions)
+            .leftJoin(runtimeHandoffs, taskHandoffMember)
+            .leftJoin(sideChats, taskDelegation)
             .where(
               and(
                 inArray(taskSessions.workspaceId, sqliteValues([...workspaceIds])),
@@ -89,6 +101,7 @@ export const listRuntimeSessionOwners = (
             ),
           db
             .select({
+              delegated: delegatedOwner,
               workspaceId: runtimeHandoffs.workspaceId,
               runtimeKind: runtimeHandoffs.sourceRuntime,
               runtimeProfileId: runtimeHandoffs.sourceRuntimeProfileId,
@@ -106,6 +119,7 @@ export const listRuntimeSessionOwners = (
                 eq(workspaceSessions.id, runtimeHandoffs.workspaceSessionId),
               ),
             )
+            .leftJoin(sideChats, workspaceDelegation)
             .where(
               and(
                 inArray(runtimeHandoffs.workspaceId, sqliteValues([...workspaceIds])),
@@ -125,6 +139,7 @@ export const listRuntimeSessionOwners = (
       if (row.externalSessionId === null) continue;
       const runtimeKind = yield* parseSavedRuntimeKind(row.runtimeKind);
       owners.push({
+        ...(row.delegated && { delegated: true }),
         workspaceId: row.workspaceId,
         runtimeKind,
         runtimeProfileId: row.runtimeProfileId,

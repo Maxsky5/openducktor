@@ -4,6 +4,8 @@ import {
   ODT_HOST_BRIDGE_RESPONSE_SCHEMAS,
   ODT_MCP_BRIDGE_VERSION,
   ODT_TOOL_SCHEMAS,
+  ODT_SUBAGENT_TOOL_NAMES,
+  isOdtSubagentToolName,
   ODT_WORKFLOW_DESIGNER_TOOL_NAMES,
   ODT_WORKFLOWS_MCP_CONNECTED_COMMAND,
   ODT_WORKFLOWS_MCP_READY_COMMAND,
@@ -244,7 +246,14 @@ export class OdtHostBridgeClient implements OdtHostBridgeClientPort {
       odtHostBridgeReadySchema,
       "is incompatible",
     );
-    assertToolCoverage(Object.keys(ODT_TOOL_SCHEMAS), ready, "MCP");
+    assertToolCoverage(
+      Object.keys(ODT_TOOL_SCHEMAS).filter((name) => !isOdtSubagentToolName(name)),
+      ready,
+      "MCP",
+    );
+    if (ready.toolNames.some(isOdtSubagentToolName)) {
+      assertToolCoverage(ODT_SUBAGENT_TOOL_NAMES, ready, "subagent");
+    }
     return ready;
   }
 
@@ -265,7 +274,11 @@ export class OdtHostBridgeClient implements OdtHostBridgeClientPort {
     if (caller) {
       body.caller = caller;
     }
-    return this.invokeJson(toolName, body);
+    return this.invokeJson(
+      toolName,
+      body,
+      isOdtSubagentToolName(toolName) ? ODT_BROWSER_BRIDGE_TIMEOUT_MS : DEFAULT_TIMEOUT_MS,
+    );
   }
 
   async callSessionTool<Name extends OdtSessionToolName>(

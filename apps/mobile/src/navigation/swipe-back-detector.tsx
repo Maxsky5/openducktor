@@ -6,10 +6,18 @@ import {
   use,
   useCallback,
   useEffect,
+  useRef,
 } from "react";
-import { BackHandler, findNodeHandle, Platform, useWindowDimensions } from "react-native";
-import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import {
+  BackHandler,
+  findNodeHandle,
+  Platform,
+  type StyleProp,
+  useWindowDimensions,
+  type ViewStyle,
+} from "react-native";
+import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
+import Animated, {
   type AnimatedScreenTransition,
   type ScreenTransitionConfig,
   startScreenTransition,
@@ -21,11 +29,16 @@ import type { GestureProviderProps, ScreenStackProps } from "react-native-screen
 // `GestureDetectorProvider` gives the stack its detector through this context. The app gives its
 // own detector, so the context comes from the source module that `ScreenStack` reads.
 import { GHContext } from "react-native-screens/src/contexts";
-import { AttachedBackContext } from "./swipe-back";
+import {
+  AttachedBackContext,
+  type InlineSwipe,
+  InlineSwipeContext,
+  useInlineSwipeBack,
+} from "./swipe-back";
 
 /**
  * A swipe back starts anywhere on the screen once the finger moves this far to the end side. A
- * horizontal scroll view under the finger, such as a code block, takes the touch first.
+ * horizontal native gesture takes the touch first, including fast swipes in code blocks and tables.
  */
 const START_DISTANCE = 16;
 /** A release past this part of the width, or a flick, goes back. */
@@ -33,6 +46,67 @@ const BACK_FRACTION = 1 / 3;
 /** A release faster than this, in points per second, goes back at any distance. */
 const FLICK_VELOCITY = 500;
 const SETTLE = { duration: 300, dampingRatio: 1, overshootClamping: true } as const;
+
+function shouldGoBack(
+  end: { canceled: boolean; velocityX: number; translationX: number },
+  width: number,
+) {
+  "worklet";
+  return (
+    !end.canceled &&
+    (end.velocityX > FLICK_VELOCITY ||
+      (end.velocityX > -FLICK_VELOCITY && end.translationX > width * BACK_FRACTION))
+  );
+}
+
+type PaneProps = PropsWithChildren<{
+  close: (() => void) | null;
+  style: StyleProp<ViewStyle>;
+}>;
+
+export function InlineSwipePane({ close, style, children }: PaneProps) {
+  const { offset, style: swipe } = useInlineSwipeBack(close);
+  const pane = <Animated.View style={[style, close && swipe]}>{children}</Animated.View>;
+  return Platform.OS === "ios" ? (
+    <IosEdgeSwipe close={close} offset={offset}>
+      {pane}
+    </IosEdgeSwipe>
+  ) : (
+    pane
+  );
+}
+
+/** A child shares the route. An iOS stack swipe would reveal the session list and reset the parent. */
+function IosEdgeSwipe({
+  close,
+  offset,
+  children,
+}: {
+  close: PaneProps["close"];
+  offset: InlineSwipe["offset"];
+  children: ReactElement;
+}) {
+  const { width } = useWindowDimensions();
+  const pan = usePanGesture({
+    enabled: close !== null,
+    hitSlop: { left: 0, width: 20 },
+    activeOffsetX: START_DISTANCE,
+    failOffsetX: -START_DISTANCE,
+    failOffsetY: [-START_DISTANCE, START_DISTANCE],
+    onUpdate: (event) => {
+      offset.set(Math.max(0, event.translationX));
+    },
+    onDeactivate: (end) => {
+      const back = shouldGoBack(end, width);
+      offset.set(
+        withSpring(back ? width : 0, { ...SETTLE, velocity: end.velocityX }, (finished) => {
+          if (finished && back && close) scheduleOnRN(close);
+        }),
+      );
+    },
+  });
+  return <GestureDetector gesture={pan}>{children}</GestureDetector>;
+}
 
 type ShadowNode = ScreenTransitionConfig["topScreenId"];
 type ScreenRef = NonNullable<GestureProviderProps["screensRefs"]>["current"][string]["current"];
@@ -61,6 +135,9 @@ const screensModule = (globalThis as { RNScreensTurboModule?: TurboModule }).RNS
 const SwipeBackContext = createContext<(() => boolean) | null>(null);
 
 type AttachedScreens = { top: number; below: number; topKey: string };
+type SwipeTarget =
+  | { kind: "inline"; pane: InlineSwipe }
+  | { kind: "screen"; tag: number; attachedKey: string | null };
 
 export const useSwipeBackRequest = () => use(SwipeBackContext);
 
@@ -121,14 +198,15 @@ function GHWrapper({
   const { width, height } = useWindowDimensions();
   const stackTag = useSharedValue(-1);
   const screens = useSharedValue<Record<number, ShadowNode>>({});
+  const screenTags = useRef("");
+  const inlineSwipe = useSharedValue<InlineSwipe | null>(null);
   const attachedBack = use(AttachedBackContext);
   const attachedScreens = useSharedValue<AttachedScreens | null>(null);
-  const attachedSwipeKey = useSharedValue<string | null>(null);
   const event = useSharedValue(at(0));
   const drive = useSharedValue(0);
   // The gesture settles after the finger lifts. A successful dismissal then waits for Android.
   const active = useSharedValue(false);
-  const trackingTag = useSharedValue<number | null>(null);
+  const tracking = useSharedValue<SwipeTarget | null>(null);
   const dismissingTag = useSharedValue<number | null>(null);
   const backRequested = useSharedValue(false);
 
@@ -159,7 +237,13 @@ function GHWrapper({
       const host = screenHost(ref.current);
       if (host) next[host.__nativeTag] = host.__internalInstanceHandle.stateNode.node;
     }
-    screens.set(next);
+    // A new Fabric node can retain a whole transcript on the UI thread. The transition only
+    // needs one node per native screen, even when its header or content changes.
+    const tags = Object.keys(next).join(",");
+    if (screenTags.current !== tags) {
+      screens.set(next);
+      screenTags.current = tags;
+    }
     if (attachedBack && currentScreenId === attachedBack.topKey) {
       const top = screenHost(screensRefs?.current[attachedBack.topKey]?.current);
       const below = screenHost(screensRefs?.current[attachedBack.belowKey]?.current);
@@ -201,6 +285,12 @@ function GHWrapper({
       // finishTransition sends the dismissal to React. Android can still have both fragments
       // attached until it applies that dismissal, and startTransition would attach one again.
       if (!screensModule || active.get() || dismissingTag.get() !== null) return;
+      const inline = inlineSwipe.get();
+      if (inline) {
+        active.set(true);
+        tracking.set({ kind: "inline", pane: inline });
+        return;
+      }
       const tag = stackTag.get();
       const attached = currentScreenId === undefined ? null : attachedScreens.get();
       if (currentScreenId !== undefined && attached?.topKey !== currentScreenId) return;
@@ -230,30 +320,44 @@ function GHWrapper({
         goBackGesture: "swipeRight",
         screenDimensions: { x: 0, y: 0, width, height, pageX: 0, pageY: 0 },
       });
-      attachedSwipeKey.set(attached?.topKey ?? null);
       active.set(true);
-      trackingTag.set(transition.topScreenTag);
+      tracking.set({
+        kind: "screen",
+        tag: transition.topScreenTag,
+        attachedKey: attached?.topKey ?? null,
+      });
     },
     onUpdate: (update) => {
-      if (trackingTag.get() === null || !screensModule) return;
+      const target = tracking.get();
+      if (target === null || !screensModule) return;
       const x = Math.max(0, update.translationX);
+      if (target.kind === "inline") {
+        target.pane.offset.set(x);
+        return;
+      }
       event.set(at(x));
-      if (attachedSwipeKey.get() === null)
-        screensModule.updateTransition(stackTag.get(), x / width);
+      if (target.attachedKey === null) screensModule.updateTransition(stackTag.get(), x / width);
     },
     onDeactivate: (end) => {
-      const topTag = trackingTag.get();
-      if (topTag === null || !screensModule) return;
-      trackingTag.set(null);
-      const module = screensModule;
-      const attachedKey = attachedSwipeKey.get();
-      const tag = stackTag.get();
+      const target = tracking.get();
+      if (target === null || !screensModule) return;
+      tracking.set(null);
       const x = Math.max(0, end.translationX);
-      const back =
-        backRequested.get() ||
-        (!end.canceled &&
-          (end.velocityX > FLICK_VELOCITY ||
-            (end.velocityX > -FLICK_VELOCITY && x > width * BACK_FRACTION)));
+      const back = backRequested.get() || shouldGoBack(end, width);
+      if (target.kind === "inline") {
+        const { offset, close } = target.pane;
+        offset.set(
+          withSpring(back ? width : 0, { ...SETTLE, velocity: end.velocityX }, (finished) => {
+            if (finished && (back || backRequested.get())) scheduleOnRN(close);
+            backRequested.set(false);
+            active.set(false);
+          }),
+        );
+        return;
+      }
+      const module = screensModule;
+      const { tag: topTag, attachedKey } = target;
+      const tag = stackTag.get();
       drive.set(x);
       // The settle callback removes this listener. An unmount cancels the spring in the cleanup
       // of `useSharedValue`, and the callback runs then too. A listener gets each spring frame
@@ -271,7 +375,6 @@ function GHWrapper({
           if (!canceled) dismissingTag.set(topTag);
           if (attachedKey === null) module.finishTransition(tag, canceled);
           else if (!canceled) scheduleOnRN(dismissAttached, attachedKey);
-          attachedSwipeKey.set(null);
           backRequested.set(false);
           active.set(false);
         }),
@@ -281,9 +384,11 @@ function GHWrapper({
 
   return (
     <SwipeBackContext.Provider value={requestBack}>
-      <GestureDetector gesture={pan}>
-        {cloneElement(stack, { onFinishTransitioning })}
-      </GestureDetector>
+      <InlineSwipeContext value={inlineSwipe}>
+        <GestureDetector gesture={pan}>
+          {cloneElement(stack, { onFinishTransitioning })}
+        </GestureDetector>
+      </InlineSwipeContext>
     </SwipeBackContext.Provider>
   );
 }

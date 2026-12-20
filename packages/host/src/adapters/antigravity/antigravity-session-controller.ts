@@ -129,6 +129,7 @@ export class AntigravitySessionController {
   }
 
   private isReadOnly(sessionScope: RuntimeSessionScope, externalSessionId: string): boolean {
+    if (sessionScope.subagent) return sessionScope.subagent.binding.rolePolicy.readOnly;
     return (
       sessionScope.kind === "workflow" &&
       this.options.resolveWorkflowRolePolicy({ ...sessionScope, externalSessionId }).readOnly

@@ -1,3 +1,7 @@
+import {
+  type ModelMentionResults,
+  useModelMentionResults,
+} from "@openducktor/frontend-core/sessions/composer/model-mentions";
 import type { PullRequestSearchItem, SessionDirectoryEntry } from "@openducktor/contracts";
 import type { AgentFileSearchResult } from "@openducktor/core";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
@@ -58,6 +62,22 @@ const NO_STATUS: SuggestionListStatus = {
 };
 
 const NONE: ComposerSuggestions = { ...NO_STATUS, items: [] };
+
+export function useModelSuggestions(
+  scope: SessionMentionScope,
+  trigger: ComposerTrigger | null,
+): ComposerSuggestions {
+  const models = useModelMentionResults(scope, trigger?.query ?? null);
+  return useMemo(
+    () => ({
+      ...models,
+      items: models.items.slice(0, MAX_SUGGESTIONS),
+      retry: models.retry ?? null,
+      visible: true,
+    }),
+    [models],
+  );
+}
 
 /** A list that does not show, for a field without a trigger. */
 export const HIDDEN_SUGGESTIONS: ComposerSuggestions = { ...NONE, visible: false };
@@ -175,6 +195,7 @@ export function useComposerSuggestions(
   );
   // A bare `@` proposes sessions from the current task or chat first, followed by subagents and files.
   const sessions = useSessionMentionResults(sessionMentionScope, referenceQuery);
+  const models = useModelMentionResults(sessionMentionScope, referenceQuery);
 
   const commandCatalog = slashCommands.slashCommands;
   const skillCatalog = skills.skills;
@@ -188,12 +209,14 @@ export function useComposerSuggestions(
             subagents: supportsSubagentReferences ? subagentCatalog : null,
             files: current?.results ?? [],
             sessions: sessions.entries,
+            models: models.items,
           })
         : [],
     [
       commandCatalog,
       current,
       sessions,
+      models.items,
       skillCatalog,
       subagentCatalog,
       supportsSubagentReferences,
@@ -202,10 +225,12 @@ export function useComposerSuggestions(
   );
 
   if (!trigger || trigger.kind === "pull_request") return NONE;
+  const status = triggerStatus(trigger, promptInput, { files: current, sessions, models });
   return {
     ...NONE,
     items,
-    ...triggerStatus(trigger, promptInput, { files: current, sessions }),
+    notice: !items.length && !status.isLoading && !status.error ? models.notice : null,
+    ...status,
   };
 }
 
@@ -216,6 +241,7 @@ const triggerStatus = (
   searches: {
     files: Search<AgentFileSearchResult> | null;
     sessions: SessionMentionResults;
+    models: ModelMentionResults;
   },
 ): Pick<ComposerSuggestions, "isLoading" | "error" | "retry"> => {
   if (trigger.kind === "slash") {
@@ -235,26 +261,37 @@ const triggerStatus = (
   const { files, sessions } = searches;
   const filesPending = support.supportsFileSearch && (files === null || files.pending);
   return {
-    isLoading: subagents.isSubagentsLoading || filesPending || sessions.isPending,
-    ...referenceFailure(files?.error ?? null, sessions.error, subagents),
+    isLoading:
+      subagents.isSubagentsLoading ||
+      filesPending ||
+      sessions.isPending ||
+      searches.models.isLoading,
+    ...referenceFailure(files?.error ?? null, sessions.error, searches.models, subagents),
   };
 };
 
-/** The error of the `@` menu, and its retry, which only the subagent catalog has. */
+/** Use the retry action of the source whose error the menu shows. */
 const referenceFailure = (
   fileError: string | null,
   sessionError: string | null,
+  models: ModelMentionResults,
   subagents: SessionPromptInput["subagents"],
 ): Pick<ComposerSuggestions, "error" | "retry"> => {
   const failure = referenceMenuError({
     files: fileError,
     sessions: sessionError,
+    models: models.error,
     subagents: subagents.subagentsError,
   });
   if (failure === null) return { error: null, retry: null };
   return {
     error: failure.error,
-    retry: failure.source === "subagents" ? subagents.retrySubagents : null,
+    retry:
+      failure.source === "subagents"
+        ? subagents.retrySubagents
+        : failure.source === "models"
+          ? (models.retry ?? null)
+          : null,
   };
 };
 
@@ -268,6 +305,7 @@ const suggestionItems = (
     subagents: SessionPromptInput["subagents"]["subagents"] | null;
     files: AgentFileSearchResult[];
     sessions: readonly SessionDirectoryEntry[];
+    models: ModelMentionResults["items"];
   },
 ): ComposerSuggestion[] => {
   if (trigger.kind === "slash") {
@@ -285,6 +323,7 @@ const suggestionItems = (
     : [];
   return buildReferenceMenuItems({
     sessions: catalogs.sessions,
+    models: catalogs.models,
     subagents: subagentMatches,
     files: catalogs.files,
     query: trigger.query,

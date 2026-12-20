@@ -71,7 +71,9 @@ const decodeRuntimeProfileRow = (
         loginFolder: row.loginFolder,
         arguments: storedArgumentsSchema.parse(JSON.parse(row.argumentsJson)),
         environment: storedEnvironmentSchema.parse(JSON.parse(row.environmentJson)),
+        disabledModels: JSON.parse(row.disabledModelsJson),
       });
+      if (!parsed.disabledModels?.length) delete parsed.disabledModels;
       return {
         ...parsed,
         createdAt: row.createdAt,
@@ -206,6 +208,7 @@ export const applyRuntimeProfileWritePlanInSession = (
               loginFolder: profile.loginFolder,
               argumentsJson: JSON.stringify(profile.arguments),
               environmentJson: JSON.stringify(profile.environment),
+              disabledModelsJson: JSON.stringify(profile.disabledModels ?? []),
             })
             .where(and(eq(runtimeProfiles.id, profile.id), isNull(runtimeProfiles.removedAt))),
         writeOperation,
@@ -224,6 +227,7 @@ export const applyRuntimeProfileWritePlanInSession = (
             loginFolder: profile.loginFolder,
             argumentsJson: JSON.stringify(profile.arguments),
             environmentJson: JSON.stringify(profile.environment),
+            disabledModelsJson: JSON.stringify(profile.disabledModels ?? []),
             createdAt: profile.createdAt,
             removedAt: null,
           }),

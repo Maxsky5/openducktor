@@ -82,7 +82,26 @@ describe("useSuggestionKeys", () => {
     expect(dismissed).toBe(1);
   });
 
-  test("starts new rows at the first row", () => {
+  test("keeps the selection when a catalog refresh rebuilds the rows", () => {
+    const picked: ComposerSuggestion[] = [];
+    const { result, rerender } = renderHook(
+      ({ ids }) =>
+        useSuggestionKeys({
+          items: ids.map(suggestion),
+          pick: (item) => picked.push(item),
+          dismiss: () => {},
+        }),
+      { initialProps: { ids: [42, 41] } },
+    );
+    act(() => result.current.onHardwareNavigation(key("down")));
+    expect(result.current.activeIndex).toBe(1);
+    rerender({ ids: [43, 42, 41] });
+    expect(result.current.activeIndex).toBe(2);
+    act(() => result.current.onHardwareNavigation(key("tab")));
+    expect(picked).toEqual([suggestion(41)]);
+  });
+
+  test("clears the selection when a row disappears or the list closes", () => {
     const { result, rerender } = renderHook(
       ({ rows }) => useSuggestionKeys({ items: rows, pick: () => {}, dismiss: () => {} }),
       { initialProps: { rows: items } },
@@ -90,6 +109,11 @@ describe("useSuggestionKeys", () => {
     act(() => result.current.onHardwareNavigation(key("down")));
     expect(result.current.activeIndex).toBe(1);
 
+    rerender({ rows: [suggestion(7), suggestion(6)] });
+    expect(result.current.activeIndex).toBe(0);
+    act(() => result.current.onHardwareNavigation(key("down")));
+    rerender({ rows: [] });
+    expect(result.current.activeIndex).toBe(0);
     rerender({ rows: [suggestion(7), suggestion(6)] });
     expect(result.current.activeIndex).toBe(0);
   });

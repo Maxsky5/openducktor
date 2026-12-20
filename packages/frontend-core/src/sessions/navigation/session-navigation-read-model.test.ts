@@ -1146,6 +1146,148 @@ describe("buildSessionNavigationModel", () => {
   });
 });
 
+test("shows a nested subagent request once on its snoozed root and opens the owner", () => {
+  const parent = { kind: "workspace_session", workspaceId: "alpha", sessionId: "parent" } as const;
+  const child = { ...parent, sessionId: "child" };
+  const input = sources({
+    chats: [chat("parent")],
+    snoozes: [snooze(parent, null)],
+    live: liveReady([[key("native-nested"), facts({ pendingQuestion: true })]]),
+  });
+  input.subagents = ready([
+    {
+      kind: "workspace_session",
+      title: "A",
+      subagentId: "first",
+      parent,
+      child,
+      record: chat("child"),
+    },
+    {
+      kind: "workspace_session",
+      title: "B",
+      subagentId: "second",
+      parent: child,
+      child: { ...parent, sessionId: "nested" },
+      record: chat("nested"),
+    },
+  ]);
+  const run = {
+    runId: "one",
+    subagentId: "second",
+    title: "B",
+    status: "waiting",
+    startedAt: "2026-12-01T10:00:00Z",
+    waitingFor: ["question"],
+    pendingInput: [{ kind: "question", blocking: true, parentCanAnswer: true }],
+    model: {
+      runtimeKind: "codex",
+      runtimeProfileId: "codex",
+      providerId: "openai",
+      modelId: "gpt",
+    },
+  } as const;
+  input.runs = [
+    {
+      parent: child,
+      run: { ...run, waitingFor: [...run.waitingFor], pendingInput: [...run.pendingInput] },
+    },
+  ];
+  const model = buildSessionNavigationModel([input], "none");
+  expect(model.entryCount).toBe(1);
+  expect(model.groups.find((group) => group.id === "needs_you")?.entries).toMatchObject([
+    {
+      attention: ["question"],
+      attentionChildId: "second",
+      snooze: { wakeAt: null },
+      title: "Chat parent",
+      status: { kind: "running", waitingOnBackground: true },
+    },
+  ]);
+  const failed = {
+    ...run,
+    status: "failed" as const,
+    pendingInput: [],
+    waitingFor: [],
+    problem: { reason: "Missing model", correction: "Select a different model." },
+  };
+  const parentEntry = () =>
+    buildSessionNavigationModel([input], "none").groups.flatMap((group) => group.entries)[0]!;
+  input.live = liveReady([[key("native-nested"), facts({ activityState: "error" })]]);
+  input.runs = [{ parent: child, run: { ...failed, delivery: "pending" } }];
+  expect(parentEntry()).toMatchObject({ attention: [], fault: "B · Missing model" });
+  for (const delivery of ["delivered", "suppressed"] as const) {
+    input.runs = [{ parent: child, run: { ...failed, delivery } }];
+    expect(parentEntry()).toMatchObject({
+      attention: [],
+      fault: null,
+      status: { kind: "settled", failed: false },
+    });
+  }
+  input.runs = [{ parent: child, run: { ...failed, subagentId: "unlinked", delivery: "failed" } }];
+  expect(parentEntry().fault).toBe("B · Delivery failed");
+  input.runs = [
+    { parent: child, run: { ...failed, subagentId: "unlinked", delivery: "delivered" } },
+  ];
+  expect(parentEntry().fault).toBeNull();
+});
+
+test.each(["unknown", "failed", "sending"] as const)(
+  "a later run leaves an earlier %s delivery visible until it settles",
+  (delivery) => {
+    const parent = {
+      kind: "workspace_session",
+      workspaceId: "alpha",
+      sessionId: "parent",
+    } as const;
+    const input = sources({ chats: [chat("parent")], live: liveReady() });
+    const common = {
+      subagentId: "worker",
+      title: "Review",
+      status: "succeeded" as const,
+      model: {
+        runtimeKind: "codex" as const,
+        runtimeProfileId: "codex",
+        providerId: "openai",
+        modelId: "gpt",
+      },
+      pendingInput: [],
+      waitingFor: [],
+    };
+    const first = { ...common, runId: "first", startedAt: "2026-12-01T10:00:00Z" };
+    const second = {
+      ...common,
+      runId: "second",
+      startedAt: "2026-12-01T10:01:00Z",
+      delivery: "delivered" as const,
+    };
+    input.runs = [
+      {
+        parent,
+        run: {
+          ...first,
+          delivery,
+          ...(delivery === "unknown" && {
+            deliveryProblem: { reason: "Lost receipt.", correction: "Inspect." },
+          }),
+        },
+      },
+      { parent, run: second },
+    ];
+    const read = () =>
+      buildSessionNavigationModel([input], "none").groups.flatMap((group) => group.entries)[0]!;
+    if (delivery === "unknown") expect(read().fault).toBe("Review · Lost receipt.");
+    else if (delivery === "failed") expect(read().fault).toBe("Review · Delivery failed");
+    else expect(read().status.kind).toBe("running");
+    input.runs = [
+      { parent, run: { ...first, delivery: "delivered" } },
+      { parent, run: second },
+    ];
+    expect(read().status.kind).toBe("settled");
+    expect(read().fault).toBeNull();
+  },
+);
+
 test("a side chat adds only input and failure indicators to its running parent", () => {
   const input = sources({
     chats: [chat("parent")],

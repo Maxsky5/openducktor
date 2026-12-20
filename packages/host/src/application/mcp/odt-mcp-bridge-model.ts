@@ -1,4 +1,5 @@
 import {
+  isSubagentModelTool,
   type FreeTaskArtifact,
   type McpTaskArtifact,
   type OdtToolName,
@@ -13,7 +14,7 @@ import {
   type UpdateTaskInput,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
-import type { JSONType, z } from "zod";
+import { type JSONType, z } from "zod";
 import { normalizeLabels } from "../../domain/task/task-labels";
 import { HostValidationError } from "../../effect/host-errors";
 import type { TaskReference } from "../../ports/task-repository-ports";
@@ -213,7 +214,12 @@ export const parseToolInput = <Output>(
     try: () => schema.parse(input),
     catch: (cause) =>
       new HostValidationError({
-        message: cause instanceof Error ? cause.message : String(cause),
+        message:
+          isSubagentModelTool(toolName) && cause instanceof z.ZodError
+            ? cause.issues.map((issue) => [...issue.path, issue.message].join(" ")).join(". ")
+            : cause instanceof Error
+              ? cause.message
+              : String(cause),
         cause,
         details: {
           operation: `${toolName}.parse_input`,

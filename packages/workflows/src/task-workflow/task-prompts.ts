@@ -1,7 +1,11 @@
 import {
   isOdtBrowserToolName,
+  isOdtSubagentToolName,
+  availableOdtTools,
   promptOverrideKey,
   ROLE_INSTRUCTIONS_PROMPT_ID,
+  SUBAGENT_QUESTION_GUIDANCE,
+  MODEL_DELEGATION_GUIDANCE,
   WORKFLOW_PROMPT_IDS,
   type AgentPromptPlaceholder,
   type AgentToolName,
@@ -102,12 +106,14 @@ type BuiltAgentPrompt = {
 };
 
 type SystemPromptInput = {
+  supportsSubagents?: boolean | undefined;
   role: string;
   task: PromptTaskContext;
   settings: PromptSettings;
 };
 
 type KickoffPromptInput = {
+  supportsSubagents?: boolean | undefined;
   launchActionId: string;
   /** The role of the session. The core pull request launch needs it. */
   role?: string | undefined;
@@ -422,13 +428,14 @@ export const createTaskPrompts = (
       throw new Error(`Task workflow "${definition.id}" has no role "${roleId}".`);
     return roleKey(roleId);
   };
-  const toolList = (roleId: string): string => {
+  const toolList = (roleId: string, supportsSubagents = true): string => {
     const role = rolesById.get(roleId);
     if (!role) throw new Error(`Task workflow "${definition.id}" has no role "${roleId}".`);
-    const lines = role.tools
-      .filter((tool) => !isOdtBrowserToolName(tool))
+    const tools = availableOdtTools(role.tools, supportsSubagents);
+    const lines = tools
+      .filter((tool) => !isOdtBrowserToolName(tool) && !isOdtSubagentToolName(tool))
       .map((tool) => `- ${formatOdtToolArgs(definition, tool)}`);
-    if (role.tools.includes("odt_set_task_artifact"))
+    if (tools.includes("odt_set_task_artifact"))
       lines.push(
         `- Allowed workflow codes for odt_set_task_artifact: ${role.writes.length > 0 ? role.writes.join(", ") : "none"}. Free-artifact writes are also allowed.`,
       );
@@ -437,13 +444,22 @@ export const createTaskPrompts = (
       for (const { id, description, note } of role.agentEvents)
         lines.push(`  - ${id}${note === "required" ? " (note required)" : ""}: ${description}`);
     }
-    // The MCP definitions of the browser tools describe their input, so the prompt only names them.
-    const browserTools = role.tools.filter(isOdtBrowserToolName);
+    const subagentTools = tools.filter(isOdtSubagentToolName);
+    if (subagentTools.length > 0) {
+      lines.push(
+        `- Subagent tools: ${subagentTools.join(", ")}`,
+        `- ${MODEL_DELEGATION_GUIDANCE}`,
+        "- Children share your checkout. Only the original session can change tasks, artifacts, workflows or pull requests.",
+        `- ${SUBAGENT_QUESTION_GUIDANCE}`,
+      );
+    }
+    const browserTools = tools.filter(isOdtBrowserToolName);
     if (browserTools.length > 0) lines.push(`- Browser tools: ${browserTools.join(", ")}`);
     return lines.join("\n");
   };
 
   const placeholderValues = (input: {
+    supportsSubagents?: boolean | undefined;
     role: string;
     task: PromptTaskContext;
     humanFeedback?: string | undefined;
@@ -457,7 +473,7 @@ export const createTaskPrompts = (
     }
     const values = new Map<AgentPromptPlaceholder, string>([
       ["role", role],
-      ["role.allowedTools", toolList(role)],
+      ["role.allowedTools", toolList(role, input.supportsSubagents)],
       ["task.id", task.taskId],
       ["task.title", compact(task.title)],
       ["task.issueType", compact(task.issueType)],
@@ -564,13 +580,13 @@ export const createTaskPrompts = (
   return {
     templates,
     templateRoles: (id) => templateRolesByKey.get(template(workflowKey(id)).key)!,
-    systemPrompt: ({ role, task, settings }) =>
+    systemPrompt: ({ settings, ...input }) =>
       buildPrompt(
-        [systemTemplateOf(role), ...SYSTEM_PROMPT_IDS.map(workflowKey)],
-        placeholderValues({ role, task }),
+        [systemTemplateOf(input.role), ...SYSTEM_PROMPT_IDS.map(workflowKey)],
+        placeholderValues(input),
         settings,
       ),
-    kickoffPrompt: ({ launchActionId, role, task, humanFeedback, targetBranch, settings }) => {
+    kickoffPrompt: ({ launchActionId, role, targetBranch, settings, ...input }) => {
       const launch = launchTemplate(launchActionId, "kickoff");
       const pullRequestTarget = isPullRequestLaunch(launchActionId)
         ? requirePullRequestTarget(launch.templateId, targetBranch)
@@ -578,9 +594,8 @@ export const createTaskPrompts = (
       return buildPrompt(
         [workflowKey(launch.templateId)],
         placeholderValues({
+          ...input,
           role: roleOfLaunch(launchActionId, role),
-          task,
-          humanFeedback,
           pullRequestTarget,
         }),
         settings,

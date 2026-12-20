@@ -187,6 +187,7 @@ const createHarness = async (
   const runtimeAdmission = createTestRuntimeAdmissionGate();
   runtimeAdmission.open("opencode");
   const service = createAgentSessionLiveStateService({
+    readModelPreferences: (_, id) => Effect.succeed({ name: id }),
     processStartAdmission: createInMemoryProcessStartAdmission(),
     batchPublications: unbatchedPublications,
     adapterRegistry: createLiveSessionAdapterRegistry(),

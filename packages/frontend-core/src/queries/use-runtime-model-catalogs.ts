@@ -15,7 +15,7 @@ import {
   useQueries,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useCallback, useMemo } from "react";
+import { use, useCallback, useMemo } from "react";
 import { isRuntimeProfileEnabled } from "../lib/runtime-profile-eligibility";
 import { sortRuntimeProfiles } from "../lib/runtime-profile-labels";
 import {
@@ -23,7 +23,10 @@ import {
   type RuntimeReadinessSnapshot,
 } from "../lib/runtime-readiness";
 import type { WorkspaceCheckoutRef } from "../workspaces/workspace-runner";
-import { useHostRuntimeStatusContext } from "../sessions/session-contexts";
+import {
+  HostRuntimeStatusContext,
+  useHostRuntimeStatusContext,
+} from "../sessions/session-contexts";
 import {
   catalogQueryOptions,
   RUNTIME_CATALOG_STALE_TIME_MS,
@@ -172,14 +175,13 @@ const sourceQueryOptions = (
     const executablePath =
       target.executablePath ?? source.agentRuntimes[runtimeKind].executablePath;
     return catalogQueryOptions(
-      [
-        "workspace-model-preview",
+      runtimeCatalogQueryKeys.preview(
         runnerId,
         checkout.repoPath,
         runtimeKind,
         runtimeProfileId,
         executablePath,
-      ],
+      ),
       () => {
         const previewInput: AgentRuntimePreviewModelsInput = {
           runnerId,
@@ -308,7 +310,7 @@ export function useRuntimeModelCatalogs(args: UseRuntimeModelCatalogsArgs) {
     runtimeProfiles,
     enabledProfileIds,
   } = args;
-  const runtimeStatus = useHostRuntimeStatusContext();
+  const runtimeStatus = use(HostRuntimeStatusContext);
   const source = useMemo<LiveCatalogSource | PreviewCatalogSource>(() => {
     if (args.loadPreviewModels) {
       return { loadPreviewModels: args.loadPreviewModels, agentRuntimes: args.agentRuntimes };
@@ -351,19 +353,20 @@ export function useRuntimeModelCatalogs(args: UseRuntimeModelCatalogsArgs) {
   );
 
   // A preview read does not use the shared runtime, so only live reads wait for it.
-  const readinessByTarget = useMemo(
-    () =>
-      uniqueTargets.map((target) =>
-        source.loadPreviewModels
-          ? PREVIEW_READINESS
-          : readRuntimeProfileReadiness(
-              runtimeStatus,
-              RUNTIME_DESCRIPTORS_BY_KIND[target.runtimeKind],
-              target.runtimeProfileId,
-            ),
-      ),
-    [runtimeStatus, source, uniqueTargets],
-  );
+  const readinessByTarget = useMemo(() => {
+    if (!uniqueTargets.length) return [];
+    if (!runtimeStatus)
+      throw new Error("Runtime catalogs require the host runtime status provider.");
+    return uniqueTargets.map((target) =>
+      source.loadPreviewModels
+        ? PREVIEW_READINESS
+        : readRuntimeProfileReadiness(
+            runtimeStatus,
+            RUNTIME_DESCRIPTORS_BY_KIND[target.runtimeKind],
+            target.runtimeProfileId,
+          ),
+    );
+  }, [runtimeStatus, source, uniqueTargets]);
   const catalogQueries = useQueries({
     queries: uniqueTargets.map((target, index) => {
       return {

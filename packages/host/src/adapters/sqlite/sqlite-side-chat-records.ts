@@ -2,10 +2,13 @@ import {
   TASK_CLOSED_STATE,
   type AgentSessionRecord,
   type SideChat,
+  type AgentChatRef,
+  type SubagentLink,
   type WorkspaceRef,
 } from "@openducktor/contracts";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, type SQL } from "drizzle-orm";
 import { Effect } from "effect";
+import { displayTitle } from "../../domain/workspace-sessions/workspace-session-title";
 import { HostValidationError } from "../../effect/host-errors";
 import type { SideChatRow } from "../../ports/side-chat-store-port";
 import {
@@ -23,7 +26,37 @@ import {
 import { readTaskSessionsForTasks } from "./sqlite-task-relations";
 import { decodeWorkspaceSessions } from "./sqlite-workspace-session-reads";
 
-export type SideChatPublisher = (scope: WorkspaceRef, id: string, record: SideChat | null) => void;
+export type SideChatPublisher = (
+  scope: WorkspaceRef,
+  id: string,
+  record: SideChat | null,
+  delegatedChild?: AgentChatRef,
+) => void;
+
+export const subagentLinkOf = (record: SideChat, child: AgentChatRef): SubagentLink => {
+  const state = record.readOnly ? { readOnly: true as const } : {};
+  if (record.kind === "workspace_session" && child.kind === "workspace_session")
+    return {
+      ...state,
+      kind: record.kind,
+      child,
+      parent: record.parent,
+      record: record.record,
+      subagentId: record.id,
+      title: displayTitle(record.record),
+    };
+  if (record.kind === "task_session" && child.kind === "task_session")
+    return {
+      ...state,
+      kind: record.kind,
+      child,
+      parent: record.parent,
+      records: record.records,
+      subagentId: record.id,
+      title: record.title,
+    };
+  throw new Error("The subagent and its session have different owners.");
+};
 
 export const missingSideChat = () =>
   new HostValidationError({
@@ -146,7 +179,10 @@ export const publishSideChatRecords = (
     const records = yield* readSideChatRecords(tx, scope, links, updated);
     yield* tx.afterCommit(
       Effect.sync(() => {
-        for (const record of records) publish(scope, record.id, record);
+        records.forEach((record, index) => {
+          const link = links[index]!;
+          publish(scope, record.id, record, link.delegation ? link.child : undefined);
+        });
       }),
     );
   });
@@ -159,7 +195,8 @@ export const publishSideChatRemovals = (
 ) =>
   tx.afterCommit(
     Effect.sync(() => {
-      for (const link of links) publish?.(scope, link.id, null);
+      for (const link of links)
+        publish?.(scope, link.id, null, link.delegation ? link.child : undefined);
     }),
   );
 
@@ -181,4 +218,19 @@ export const clearTaskSideChats = (
       "sideChats.clearTask",
     );
     yield* publishSideChatRemovals(tx, scope, removed, publish);
+  });
+
+export const readSubagents = (tx: HostDatabaseSession, scope: WorkspaceRef, filter?: SQL) =>
+  Effect.gen(function* () {
+    const links = yield* readSideChatLinks(tx, scope, and(isNotNull(sideChats.delegation), filter));
+    const records = yield* readSideChatRecords(tx, scope, links);
+    return records.map((record, index) => {
+      const link = links[index]!;
+      return {
+        link: subagentLinkOf(record, link.child),
+        delegation: link.delegation!,
+        firstMessageId: link.firstMessageId,
+        readOnly: record.readOnly,
+      };
+    });
   });

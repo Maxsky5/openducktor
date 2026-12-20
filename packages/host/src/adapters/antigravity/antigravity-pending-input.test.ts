@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { CreateElicitationRequest, ToolCallUpdate } from "@agentclientprotocol/sdk/unstable";
 import { readAntigravityMcpCall } from "./antigravity-native-payloads";
 import {
+  decideAntigravityPermission,
   toAntigravityApprovalRequest,
   toAntigravityQuestionForm,
   toAntigravityQuestionResponse,
@@ -157,6 +158,30 @@ const permission = (name: string, rawInput: ToolCallUpdate["rawInput"] = {}) => 
   sessionId: "session-1",
   toolCall: { toolCallId: "call-1", name, kind: "other" as const, rawInput },
   options: [],
+});
+
+test("delegated ACP calls cannot bypass inherited denials or enable other MCP servers", () => {
+  const check = (name: string, readOnly = true) =>
+    decideAntigravityPermission(permission(name), {
+      readOnly,
+      approvesRequests: true,
+      delegation: {
+        rolePolicy: { readOnly, tools: ["odt_get_subagent"] },
+        mcpTools: ["odt_get_subagent"],
+        native: [{ kind: "antigravity", policy: { mode: "default" } }],
+      },
+    });
+  expect(check("mcp_other_tool", false).kind).toBe("refuse");
+  expect(check("mcp_openducktor_unknown", false).kind).toBe("refuse");
+  expect(check("run_command", false).kind).toBe("allow");
+  expect(check("mcp_openducktor_odt_get_subagent").kind).toBe("allow");
+  for (const name of [
+    "mcp_openducktor_odt_create_task",
+    "call_mcp_tool",
+    "mcp_other_tool",
+    "run_command",
+  ])
+    expect(check(name).kind).toBe("refuse");
 });
 
 describe("readAntigravityMcpCall", () => {

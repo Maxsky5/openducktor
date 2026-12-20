@@ -44,6 +44,24 @@ export const runtimeCatalogQueryKeys = {
       resolveRuntimeProfileId(runtimeKind, runtimeProfileId),
       normalizeWorkingDirectory(workingDirectory),
     ] as const,
+  preview: (
+    runnerId: string,
+    repoPath: string,
+    runtimeKind: RuntimeKind,
+    runtimeProfileId: RuntimeProfileId,
+    executablePath: string,
+  ) =>
+    [
+      "workspace-model-preview",
+      runnerId,
+      repoPath,
+      runtimeKind,
+      runtimeProfileId,
+      executablePath,
+    ] as const,
+  matchesModelCatalog: (key: QueryKey, runnerId: string, profile: RuntimeProfileId) =>
+    (key[0] === "workspace-model-preview" && key[1] === runnerId && key[4] === profile) ||
+    (key[3] === runnerId && runtimeCatalogQueryKeys.matchesCatalogRuntimeProfile(key, profile)),
   /** True for a catalog key of this runtime kind in any workspace or directory. */
   matchesCatalogRuntimeKind: (key: QueryKey, runtimeKind: RuntimeKind): boolean =>
     key[0] === runtimeCatalogKey[0] && key[1] === "catalog" && key[4] === runtimeKind,

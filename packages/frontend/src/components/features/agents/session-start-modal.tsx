@@ -84,7 +84,10 @@ export function SessionStartModal({ model }: { model: SessionStartModalModel }):
         )}
         closeButton={isStarting ? null : undefined}
         onEscapeKeyDown={(event) => {
-          if (isStarting) event.preventDefault();
+          const inMenu =
+            event.target instanceof Element &&
+            event.target.closest('[data-composer-editor][aria-expanded="true"]');
+          if (isStarting || inMenu) event.preventDefault();
         }}
         onPointerDownOutside={(event) => {
           if (isStarting) event.preventDefault();
@@ -136,6 +139,11 @@ function SessionStartModelPickerField({
     <div className="grid gap-1.5" data-testid="session-start-model-picker-field">
       <p className="text-sm font-medium text-foreground">Runtime and model</p>
       <SessionStartModelPicker model={model} speed={speed} />
+      {model.disabledModelReason && !isReuseMode && (
+        <p role="alert" className="wrap-anywhere text-sm text-destructive">
+          {model.disabledModelReason}
+        </p>
+      )}
       {speed.blockedReason ? (
         <p role="alert" className="text-sm text-destructive">
           {speed.blockedReason}

@@ -64,6 +64,22 @@ describe("resolveModelPickerActiveView", () => {
     );
   });
 
+  test("a disabled favorite does not open an empty tab and reappears when the alias is enabled", () => {
+    const target = runtime(CLAUDE_RUNTIME_DESCRIPTOR);
+    const entry = { ...model, aliases: ["legacy"] };
+    const favorites = [{ ...claudeFavorite, modelId: "legacy" }];
+    const catalog = { models: [], disabledEntries: [entry], defaultModelsByProvider: {} };
+    target.resource = { status: "ready", catalog };
+    expect(resolveModelPickerActiveView([target], favorites, { kind: "editable" })).toBe("claude");
+    target.resource = {
+      status: "ready",
+      catalog: { ...catalog, models: [entry], disabledEntries: [] },
+    };
+    expect(resolveModelPickerActiveView([target], favorites, { kind: "editable" })).toBe(
+      "favorites",
+    );
+  });
+
   test("opens the first runtime that can show favorites when no favorite exists", () => {
     expect(resolveModelPickerActiveView(runtimes, [], { kind: "editable" })).toBe("opencode");
     expect(

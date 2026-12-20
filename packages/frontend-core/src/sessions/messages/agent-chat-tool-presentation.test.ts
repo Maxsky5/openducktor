@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { PullRequest } from "@openducktor/contracts";
+import type { AgentToolData, PullRequest } from "@openducktor/contracts";
 import type { ToolMeta } from "./agent-chat-message-card-model.types";
 import {
   buildComputerUsePresentation,
@@ -33,6 +33,57 @@ const meta = (overrides: Partial<ToolMeta> = {}): ToolMeta => ({
 });
 
 describe("tool presentation", () => {
+  test("summarizes subagent tools without exposing wire data in the transcript", () => {
+    const model = {
+      runtimeKind: "claude",
+      runtimeProfileId: "claude",
+      providerId: "claude",
+      modelId: "haiku",
+    };
+    const summary = (tool: string, output: AgentToolData, input: AgentToolData = {}) => {
+      const raw = JSON.stringify(output);
+      return resolveRegularToolSummary(
+        meta({ tool, toolType: "generic", input, output: raw, preview: raw }),
+        raw,
+      ).text;
+    };
+    expect(
+      summary(
+        "openducktor_odt_list_subagent_models",
+        {
+          models: [{ ...model, modelName: "Haiku", profileName: "Default" }],
+          remaining: 2,
+          nextCursor: "next",
+        },
+        { query: "Haiku" },
+      ),
+    ).toBe("Haiku · 1 model · 2 more");
+    expect(
+      summary("odt_list_subagent_models", {
+        models: [],
+        remaining: 0,
+        problem: { reason: "Claude is unavailable.", correction: "Start Claude." },
+      }),
+    ).toBe("Claude is unavailable.");
+    expect(
+      summary("mcp__openducktor__odt_get_subagent", {
+        model,
+        subagentId: "child",
+        runId: "run",
+        title: "Check addition",
+        status: "waiting",
+        startedAt: "2026-12-01T10:00:00Z",
+        waitingFor: ["descendants"],
+        pendingInput: [],
+        questions: [],
+      }),
+    ).toBe("Check addition · Waiting");
+    expect(
+      summary("odt_answer_subagent_question", { answered: true }, { answers: [["Blue"]] }),
+    ).toBe("");
+    expect(summary("odt_stop_subagent", { stopped: true })).toBe("");
+  });
+
   test("previews the error of a failed call, and shows the cancel text when the summary is empty", () => {
     expect(
       resolveRegularToolSummary(

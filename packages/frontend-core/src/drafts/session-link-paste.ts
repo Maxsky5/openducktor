@@ -2,7 +2,6 @@ import { formatSessionId, mayHoldSessionLink } from "@openducktor/contracts";
 import type { QueryClient } from "@tanstack/react-query";
 import { errorMessage } from "../lib/errors";
 import { resolveSessionEntry } from "../queries/session-directory";
-import type { SessionMentionScope } from "../sessions/composer/session-mentions";
 import { findSessionLinks } from "../sessions/messages/session-links";
 import {
   type AgentChatComposerDraft,
@@ -13,6 +12,12 @@ import {
   createTextSegment,
   normalizeComposerDraft,
 } from "./agent-chat-composer-draft";
+
+export type SessionLinkScope = {
+  workspaceId: string;
+  /** The OpenDucktor session ID that the composer sends to. */
+  currentSessionId: string | null;
+};
 
 /**
  * Turns the session links of pasted text into session chips. A link becomes a chip when its
@@ -25,11 +30,8 @@ export const resolvePastedSessionLinks = async ({
   workspaceId,
   currentSessionId,
   text,
-}: {
+}: SessionLinkScope & {
   queryClient: QueryClient;
-  workspaceId: string;
-  /** The OpenDucktor session ID of the session that the composer sends to. */
-  currentSessionId: string | null;
   text: string;
 }): Promise<AgentChatComposerSegment[] | null> => {
   const links = findSessionLinks(text).filter(
@@ -180,7 +182,7 @@ export const resolveDraftSessionReferences = async <Draft extends AgentChatCompo
   draft,
 }: {
   queryClient: QueryClient;
-  scope: Pick<SessionMentionScope, "workspaceId" | "currentSessionId">;
+  scope: SessionLinkScope;
   draft: Draft;
 }): Promise<Draft> => {
   const linked = await Promise.all(

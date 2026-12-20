@@ -45,7 +45,7 @@ const VALUE_TYPES: ReadonlySet<string> = new Set([
 ]);
 
 /** The citation text of one top-level block, and the place of each text node in it. */
-const readBlockCitationText = (block: RootContent): BlockCitationText => {
+const readBlockCitationText = (block: RootContent, cellBreak = CELL_BREAK): BlockCitationText => {
   let text = "";
   const leaves: CitationLeaf[] = [];
   const visitAll = (nodes: readonly Nodes[], separator: string): void => {
@@ -76,7 +76,7 @@ const readBlockCitationText = (block: RootContent): BlockCitationText => {
         visitAll(node.children, ROW_BREAK);
         return;
       case "tableRow":
-        visitAll(node.children, CELL_BREAK);
+        visitAll(node.children, cellBreak);
         return;
       default:
         // Images, footnote references, rules, definitions, and HTML show no text of their own.
@@ -95,12 +95,12 @@ type ReadMarkdown = {
 };
 
 /** The citation text of Markdown. A block without text adds no break. */
-const readMarkdown = (markdown: string): ReadMarkdown => {
+const readMarkdown = (markdown: string, cellBreak?: string): ReadMarkdown => {
   const root = fromMarkdown(markdown, CITATION_MARKDOWN_PARSE_OPTIONS);
   let text = "";
   const places = new Map<Nodes, { start: number; end: number }>();
   for (const block of root.children) {
-    const blockText = readBlockCitationText(block);
+    const blockText = readBlockCitationText(block, cellBreak);
     if (blockText.text.length > 0 && text.length > 0) text += CITATION_BLOCK_BREAK;
     for (const leaf of blockText.leaves) {
       places.set(leaf.node, { start: text.length + leaf.start, end: text.length + leaf.end });
@@ -112,6 +112,9 @@ const readMarkdown = (markdown: string): ReadMarkdown => {
 
 /** The citation text of Markdown. */
 export const markdownCitationText = (markdown: string): string => readMarkdown(markdown).text;
+
+/** A plain text preview needs visible column boundaries even when the font collapses tabs. */
+export const markdownPreviewText = (markdown: string): string => readMarkdown(markdown, " | ").text;
 
 const TO_MARKDOWN_OPTIONS: ToMarkdownOptions = {
   bullet: "-",

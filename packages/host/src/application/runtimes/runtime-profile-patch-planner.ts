@@ -285,8 +285,10 @@ export const planRuntimeProfilePatch = ({
         edit.environment !== undefined
           ? toStoredVariableList(edit.environment)
           : existing.environment;
+      const disabledModels = edit.disabledModels ?? existing.disabledModels;
       const nextProfile: RuntimeProfileSettings = {
         id: existing.id,
+        ...(disabledModels?.length && { disabledModels }),
         runtimeKind: existing.runtimeKind,
         name: edit.name !== undefined ? edit.name.trim() : existing.name,
         enabled: edit.enabled !== undefined ? edit.enabled : existing.enabled,
@@ -335,6 +337,7 @@ export const planRuntimeProfilePatch = ({
         loginFolder: normalizeLoginFolder(createInput.loginFolder),
         arguments: [...createInput.arguments],
         environment: toStoredVariableList(createInput.environment),
+        ...(createInput.disabledModels?.length && { disabledModels: createInput.disabledModels }),
       };
       yield* validateProfileFields(nextProfile, checkDirectory);
 

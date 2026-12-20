@@ -121,7 +121,9 @@ const createLifecycle = async (
     shutdownWorkspaceImports,
     shutdownWorkspaceSessionPersistence: () => Effect.void,
     drainSessionFacts: () => Effect.sync(() => order.push("session_fact_journal")),
-    shutdownMessageDeliveries: () => Effect.void,
+    shutdownSubagents: () => Effect.sync(() => void order.push("subagents")),
+    shutdownSessionLaunches: () => Effect.sync(() => void order.push("session_launches")),
+    shutdownMessageDeliveries: () => Effect.sync(() => void order.push("message_deliveries")),
     initializeMessageQueues: () => Effect.void,
     unsubscribeImportCatalogs: undefined,
     notifications: {
@@ -133,7 +135,6 @@ const createLifecycle = async (
       dispose: () => Effect.sync(() => void order.push("session_snoozes")),
     },
     autopilot,
-    sessionLaunches: { shutdown: () => Effect.sync(() => void order.push("session_launches")) },
     workspaceProviderSetup: { shutdown: () => Effect.void },
     runner: createRemoteRunnerLifecycle(link.serverEnd.runner),
     lifecycleLogger: recordingLogger(logs),
@@ -155,7 +156,9 @@ const STOP_ORDER = [
   "session_snoozes",
   "server_notifications",
   // The session launches stop before the runtimes that they use.
+  "subagents",
   "session_launches",
+  "message_deliveries",
   "runner_stop",
   "task_assets",
   // The facts of the stopped runtimes are saved before the task store closes.
@@ -251,12 +254,6 @@ describe("host router lifecycle", () => {
 
     expect(failure.message).toBe("runner services: The runner did not answer.");
     expect(logs).toContain("Failed to stop runner services: The runner did not answer.");
-    expect(order.slice(-5)).toEqual([
-      "session_launches",
-      "task_assets",
-      "session_fact_journal",
-      "task_store",
-      "runner_close",
-    ]);
+    expect(order).toEqual(STOP_ORDER.filter((step) => step !== "runner_stop"));
   });
 });

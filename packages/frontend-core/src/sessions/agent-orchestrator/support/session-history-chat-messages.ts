@@ -1,3 +1,4 @@
+import { managedRunMessage } from "../../transcript/managed-subagents";
 import { buildSessionErrorNoticeMessage } from "./session-notice-messages";
 import { settleImageGenerationMessages } from "./image-generation-settlement";
 import { createImageGenerationMessage } from "./image-generation-messages";
@@ -48,6 +49,7 @@ const userMessageMeta = (
   const { state, origin } = message;
   const effectiveModel = mergeModelSelection(null, message.model);
   const meta: UserMessageMeta = { kind: "user", state };
+  if (message.delegatedRun) meta.delegatedRun = message.delegatedRun;
   if (effectiveModel?.providerId) {
     meta.providerId = effectiveModel.providerId;
   }
@@ -404,6 +406,7 @@ const convertHistoryToChatMessages = (
       next.push(primaryMessage);
     }
 
+    for (const run of message.subagentRuns ?? []) next.push(managedRunMessage(run));
     if (message.role === "assistant" && message.error)
       next.push(
         buildSessionErrorNoticeMessage(message.timestamp, message.error, message.messageId),

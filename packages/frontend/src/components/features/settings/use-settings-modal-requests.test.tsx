@@ -1,6 +1,28 @@
 import { expect, mock, test } from "bun:test";
-import { act, renderHook } from "@testing-library/react";
+import { act, render, renderHook } from "@testing-library/react";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useSettingsModalRequests } from "./use-settings-modal-requests";
+
+test("Settings returns to the Run details button when the shortcut closes its popover", () => {
+  const view = render(
+    <Popover defaultOpen>
+      <PopoverTrigger>Run details</PopoverTrigger>
+      <PopoverContent aria-label="Run details" tabIndex={-1}>
+        Result
+      </PopoverContent>
+    </Popover>,
+  );
+  const hook = renderHook(useSettingsModalRequests);
+  try {
+    const trigger = view.getByRole("button", { name: "Run details" });
+    view.getByRole("dialog", { name: "Run details" }).focus();
+    act(() => hook.result.current.openSettings());
+    expect(hook.result.current.activeRequest?.trigger === trigger).toBe(true);
+  } finally {
+    hook.unmount();
+    view.unmount();
+  }
+});
 
 test("keeps the active editor and pairs only its open and close callbacks", () => {
   const first = mock((_open: boolean) => {});

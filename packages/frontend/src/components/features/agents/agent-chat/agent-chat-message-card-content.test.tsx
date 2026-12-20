@@ -4,6 +4,7 @@ import {
   CODEX_RUNTIME_DESCRIPTOR,
   formatMessageContextText,
   formatSessionLink,
+  SUBAGENT_RESULTS_HEADER,
   type SessionDirectoryEntry,
 } from "@openducktor/contracts";
 import {
@@ -272,6 +273,24 @@ You are NO LONGER in Plan mode. The previous Plan restrictions no longer apply. 
     expect(rendered.getByRole("status").textContent).toContain(
       "The original passage is unavailable.",
     );
+  });
+
+  test("renders the child's reply as Markdown and keeps the launch title literal", () => {
+    const result = {
+      subagentId: "review",
+      runId: "first",
+      title: "**Review**",
+      outcome: "succeeded",
+      answer: "**Actual:** `3`",
+    };
+    const text = formatMessageContextText({
+      sender: { kind: "tools" },
+      body: [{ kind: "text", text: SUBAGENT_RESULTS_HEADER + "\n" + JSON.stringify(result) }],
+    });
+    const { container } = render(createUserMessageBody(text));
+    expect(container.textContent).toContain("**Review** finished.");
+    expect(container.querySelector("strong")?.textContent).toBe("Actual:");
+    expect(container.querySelector("code")?.textContent).toBe("3");
   });
 
   test("shows a session mention with the current title and a sender of another agent", async () => {

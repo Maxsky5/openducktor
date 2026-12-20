@@ -66,6 +66,80 @@ describe("layoutComposerDraft", () => {
     );
   });
 
+  test("keeps the complete model target through a large-text edit and removes it with one backspace", () => {
+    const target = {
+      runtimeKind: "claude",
+      runtimeProfileId: "claude",
+      modelId: "claude-opus-5-5-20261101",
+      providerId: "claude",
+    } as const;
+    const draft = draftOf(
+      createTextSegment("Use ", "before"),
+      { id: "model", kind: "model_mention", target },
+      createTextSegment("", "after"),
+    );
+    const displays = { sessions: {}, fontScale: 2 };
+    const layout = layoutComposerDraft(draft, displays);
+    expect(layout.text.length).toBeLessThan(layoutComposerDraft(draft).text.length);
+    const name = "DeepSeek V4.1 Flash 1214";
+    const labeled = layoutComposerDraft(draft, {
+      sessions: { model: { label: name, unavailable: false } },
+      fontScale: 2,
+    });
+    expect(labeled.text.replaceAll("\u2060", "")).toContain(name);
+    const change = applyComposerTextChange(draft, layout.text + " here", displays);
+    expect(change.draft.segments[1]).toMatchObject({ kind: "model_mention", target });
+    expect(change.caret).toBe(change.text.length);
+    const removed = applyComposerTextChange(draft, layout.text.slice(0, -1), displays);
+    expect(removed.text).toBe("Use ");
+  });
+
+  test("fast typing after a model preserves the selection before the input redraws", () => {
+    const target = {
+      runtimeKind: "codex",
+      runtimeProfileId: "codex",
+      providerId: "codex",
+      modelId: "gpt-6-luna",
+    } as const;
+    const draft = draftOf(
+      { kind: "model_mention", id: "model", target },
+      createTextSegment("", "end"),
+    );
+    const input = layoutComposerDraft(draft).text;
+    const first = applyComposerTextChange(draft, input + "a");
+    const next = applyComposerTextChange(first.draft, input + "and");
+    expect(next.draft.segments).toContainEqual({ kind: "model_mention", id: "model", target });
+    expect(next.draft.segments.at(-1)).toMatchObject({ kind: "text", text: "and" });
+    expect(next.caret).toBe(next.text.length);
+  });
+
+  test("editing identical model labels preserves both providers in order", () => {
+    const target = {
+      runtimeKind: "opencode",
+      runtimeProfileId: "opencode",
+      modelId: "gpt-6-luna",
+    } as const;
+    const draft = draftOf(
+      { id: "go", kind: "model_mention", target: { ...target, providerId: "opencode-go" } },
+      createTextSegment(" and ", "middle"),
+      { id: "ai", kind: "model_mention", target: { ...target, providerId: "openai" } },
+      createTextSegment("", "end"),
+    );
+    const displays = {
+      sessions: {
+        go: { label: "GPT-6 Luna", unavailable: false },
+        ai: { label: "GPT-6 Luna", unavailable: false },
+      },
+      fontScale: 1.3,
+    };
+    const { text } = layoutComposerDraft(draft, displays);
+    const shown = text.replaceAll("\u2060", "").replaceAll("\u00a0", " ");
+    expect(shown.match(/GPT-6 Luna/g)).toHaveLength(2);
+    const change = applyComposerTextChange(draft, text + " please", displays);
+    const models = change.draft.segments.filter((segment) => segment.kind === "model_mention");
+    expect(models.map((segment) => segment.target.providerId)).toEqual(["opencode-go", "openai"]);
+  });
+
   test("maps a caret between the input text and the text runs", () => {
     const layout = layoutComposerDraft(
       draftOf(createTextSegment("ab", "t1"), review, createTextSegment("cd", "t2")),

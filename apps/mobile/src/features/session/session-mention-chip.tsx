@@ -17,13 +17,14 @@ import { sessionChipOfLookup } from "@openducktor/frontend-core/sessions/session
 import { useTranscriptSessions } from "@openducktor/frontend-core/sessions/transcript/transcript-session-references";
 import { sessionRoleOf } from "@openducktor/frontend-core/sessions/session-role-icon";
 import { useNavigation, useRouter } from "expo-router";
-import { memo, type ReactElement, useCallback } from "react";
+import { memo, type ReactElement, use, useCallback } from "react";
 import { useFeedbackStore } from "@/app-shell/app-services";
 import { closeScreen } from "@/navigation/close-screen";
 import { routes, sessionDirectoryEntryRoute } from "@/navigation/routes";
 import { blurFocusedField } from "@/ui/keyboard-dismiss";
 import { Touchable } from "@/ui/touchable";
 import { ReferenceChip } from "./reference-chip";
+import { ChildNavigationContext } from "./child-navigation";
 
 /** The route names of the session screen and of the tool details above it. */
 const SESSION_SCREEN = "session";
@@ -41,17 +42,19 @@ const TOOL_CALL_SCREEN = "tool-call";
 export const useOpenSession = (): ((session: SessionKey) => void) => {
   const router = useRouter();
   const navigation = useNavigation();
+  const openLinkedChild = use(ChildNavigationContext)?.openLinkedChild;
   const { feedback } = useFeedbackStore();
   const open = useCallback(
     (parent: SessionDirectoryEntry, sideChatId?: string) => {
-      const route = sessionDirectoryEntryRoute(parent, sideChatId);
       const state = navigation.getState();
       const screen = state?.routes[state.index]?.name;
+      if (screen === SESSION_SCREEN && sideChatId && openLinkedChild?.(parent, sideChatId)) return;
+      const route = sessionDirectoryEntryRoute(parent, sideChatId);
       if (screen === TOOL_CALL_SCREEN) closeScreen(navigation);
       if (screen === SESSION_SCREEN || screen === TOOL_CALL_SCREEN) router.replace(route);
       else router.push(route);
     },
-    [navigation, router],
+    [navigation, router, openLinkedChild],
   );
   const report = useCallback(
     (failure: SessionOpenFailure) =>

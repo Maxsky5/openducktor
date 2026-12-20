@@ -1,12 +1,14 @@
 import {
   resolveRuntimeProfileId,
   type AgentSessionScope,
+  type AgentChatRef,
   type HandoffLink,
 } from "@openducktor/contracts";
 import type { PolicyBoundSessionRef } from "@openducktor/core";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 import {
+  agentChatKey,
   agentSessionIdentityKey,
   matchesAgentSessionIdentity,
   handoffLinkIdentities,
@@ -23,6 +25,9 @@ import {
   useHostRuntimeProfiles,
   useHostRuntimeStatusContext,
 } from "../session-contexts";
+import { useSubagentInventory } from "../../queries/subagents";
+import { useSubagentRuns } from "../subagent-live";
+import { projectManagedSubagents } from "./managed-subagents";
 import { createReadonlyTranscriptSession } from "../readonly-transcript/readonly-transcript-session";
 import { buildSessionErrorNoticeMessage } from "../agent-orchestrator/support/session-notice-messages";
 import { createSessionMessagesState } from "../agent-orchestrator/support/messages";
@@ -61,8 +66,10 @@ export const useRuntimeHandoffTranscript = <Session extends HandoffTranscriptSou
   workspaceId,
   scope,
   links,
+  chat,
 }: {
   session: Session | null;
+  chat?: AgentChatRef | null | undefined;
   workspaceId: string | null;
   scope: AgentSessionScope | null;
   links: readonly HandoffLink[] | undefined;
@@ -237,9 +244,31 @@ export const useRuntimeHandoffTranscript = <Session extends HandoffTranscriptSou
       earlierSegments.version + activeMessages.version,
     );
   }, [activeMessages, earlierSegments]);
+  const parentKey = chat && agentChatKey(chat);
+  const runnerId = session?.runnerId;
+  const { links: childLinks } = useSubagentInventory(chat ?? null);
+  const { runs } = useSubagentRuns(
+    chat && session ? { runnerId: session.runnerId, workspaceId: chat.workspaceId } : null,
+  );
+  const base = messages ?? activeMessages;
+  const projected = useMemo(() => {
+    if (!parentKey || !base || !runnerId || !workspaceId) return base;
+    return projectManagedSubagents(
+      base,
+      runs.filter((item) => agentChatKey(item.parent) === parentKey).map((item) => item.run),
+      childLinks.filter((item) => agentChatKey(item.parent) === parentKey),
+      { runnerId, workspaceId },
+    );
+  }, [base, childLinks, parentKey, runs, runnerId, workspaceId]);
   return useMemo<(Session & { hasEarlierHandoffSegments?: true }) | null>(
     () =>
-      session && messages ? { ...session, hasEarlierHandoffSegments: true, messages } : session,
-    [messages, session],
+      session && projected && projected !== session.messages
+        ? {
+            ...session,
+            ...(messages && { hasEarlierHandoffSegments: true }),
+            messages: projected,
+          }
+        : session,
+    [messages, projected, session],
   );
 };

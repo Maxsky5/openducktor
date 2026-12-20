@@ -19,6 +19,7 @@ import { SetTaskArtifactInputSchema } from "./odt-artifact-schemas";
 import { ODT_BROWSER_TOOL_NAMES } from "./odt-browser-tool-schemas";
 import {
   ODT_EXTERNAL_MCP_TOOL_NAMES,
+  ODT_SUBAGENT_TOOL_NAMES,
   ODT_MCP_TOOL_NAMES,
   ODT_WORKFLOW_AGENT_TOOL_NAMES,
 } from "./odt-tool-names";
@@ -120,6 +121,7 @@ describe("odt mcp public task schemas", () => {
         "odt_update_task",
         ...ODT_BROWSER_TOOL_NAMES,
         ...ODT_SESSION_TOOL_NAMES,
+        ...ODT_SUBAGENT_TOOL_NAMES,
       ].sort(),
     );
   });
@@ -140,6 +142,7 @@ describe("odt mcp public task schemas", () => {
       ...ODT_BROWSER_TOOL_NAMES,
       "odt_list_workspaces",
       ...ODT_SESSION_TOOL_NAMES,
+      ...ODT_SUBAGENT_TOOL_NAMES,
     ]);
     expect(ODT_EXTERNAL_MCP_TOOL_NAMES).toEqual([
       ...ODT_MCP_TOOL_NAMES.slice(0, 10),

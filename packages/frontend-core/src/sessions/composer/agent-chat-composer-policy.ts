@@ -2,7 +2,7 @@ import type { SessionMentionScope } from "./session-mentions";
 import type { PullRequestPickerSource } from "./pull-request-picker";
 import type { AgentMessageSubmitMode, AgentSessionGoalStatus } from "@openducktor/contracts";
 import type { AgentModelAttachmentSupport, AgentModelCatalog } from "@openducktor/core";
-import { SideChatContext } from "../side-chats";
+import { isChildChat, SideChatContext } from "../side-chats";
 import { sideChatQuestion } from "../side-chat-model";
 import { use, useMemo } from "react";
 import { validateComposerAttachments } from "../../drafts/agent-chat-attachments";
@@ -47,7 +47,7 @@ export type ComposerPolicyModel = {
   steerBlockedReason: string | null;
   supportsFileSearch: boolean;
   supportsSubagentReferences: boolean;
-  /** Where `@` finds the sessions of the workspace, or null when the composer has none. */
+  /** Sources for session links and model mentions in the workspace. */
   sessionMentionScope: SessionMentionScope | null;
   supportsSlashCommands: boolean;
   supportsSkillReferences: boolean;
@@ -214,8 +214,14 @@ export function useComposerPolicy({
 }: ComposerPolicyInput): ComposerPolicy {
   const canSteerForeground = !handoffSelection && hasForegroundTurn(model);
   const steersTurn = canSteerForeground && steersRunningTurn(primaryMode, true);
-  const attachmentPolicy = useAttachmentPolicy(model, draft, steersTurn, handoffSelection);
   const scope = use(SideChatContext);
+  const attachmentPolicy = useAttachmentPolicy(
+    model,
+    draft,
+    steersTurn,
+    handoffSelection,
+    scope?.kind === "delegated",
+  );
   const policy = deriveComposerPolicy({
     model,
     draft,
@@ -227,10 +233,16 @@ export function useComposerPolicy({
     steersTurn,
   });
   // Waiting for input only blocks sends to the parent. Keep the editor open for /side.
-  if (scope && scope !== "child" && scope.supported && model.isWaitingInput && !model.isReadOnly) {
+  if (
+    scope &&
+    !isChildChat(scope) &&
+    scope.supported &&
+    model.isWaitingInput &&
+    !model.isReadOnly
+  ) {
     policy.isComposerInputDisabled = false;
   }
-  if (!sideChatQuestion(draft)) return policy;
+  if (scope?.kind === "delegated" || !sideChatQuestion(draft)) return policy;
   const blockedReason = Object.values(attachmentPolicy.defaultAttachmentErrors)[0] ?? null;
   const disabled = policy.isComposerInputDisabled || blockedReason !== null;
   const mode = { disabled, blockedReason };
@@ -251,8 +263,10 @@ function useAttachmentPolicy(
   draft: AgentChatComposerDraft,
   steersTurn: boolean,
   handoffSelection: ComposerPolicyInput["handoffSelection"],
+  delegated: boolean,
 ) {
-  const supportsAttachments = handoffSelection?.supportsAttachments ?? model.supportsAttachments;
+  const supportsAttachments =
+    !delegated && (handoffSelection?.supportsAttachments ?? model.supportsAttachments);
   const attachmentSupport = (handoffSelection?.descriptor ?? model.selectedModelDescriptor)
     ?.attachmentSupport;
   const defaultAttachmentErrors = useMemo(
@@ -327,7 +341,8 @@ const composerPlaceholderFor = (
   const references = [
     supportsFileSearch ? "files" : null,
     supportsSubagentReferences ? "subagents" : null,
-    model.sessionMentionScope !== null ? "sessions" : null,
+    model.sessionMentionScope?.directory ? "sessions" : null,
+    model.sessionMentionScope?.modelCheckout ? "models" : null,
   ].filter((reference): reference is string => reference !== null);
   const referenceHint =
     references.length === 0

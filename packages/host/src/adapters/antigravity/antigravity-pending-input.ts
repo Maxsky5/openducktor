@@ -12,6 +12,7 @@ import {
   type AgentSessionLivePendingApprovalRequest,
   type AgentSessionLivePendingQuestionRequest,
   type RuntimeApprovalReplyOutcome,
+  type SubagentBinding,
 } from "@openducktor/contracts";
 import {
   type AntigravityQuestionProperty,
@@ -51,9 +52,30 @@ export const decideAntigravityPermission = (
   session: {
     readonly readOnly: boolean;
     readonly approvesRequests: boolean;
+    readonly delegation?: SubagentBinding | undefined;
   },
 ): AntigravityPermissionDecision => {
   const mcp = readAntigravityMcpCall(request.toolCall);
+  if (session.delegation) {
+    const forbiddenTool =
+      (mcp ||
+        request.toolCall.name === "call_mcp_tool" ||
+        request.toolCall.name?.startsWith("mcp_")) &&
+      !(
+        mcp?.managed &&
+        mcp.serverName === "openducktor" &&
+        session.delegation.mcpTools.some((name) => name === mcp.toolName)
+      );
+    if (
+      forbiddenTool ||
+      (!mcp && session.readOnly && classifyAntigravityPermission(request) !== "read_only")
+    )
+      return {
+        kind: "refuse",
+        reason: "parent",
+        message: "The parent does not permit this operation.",
+      };
+  }
   if (mcp?.managed) return { kind: mcp.requiresApproval ? "ask" : "allow" };
   if (session.readOnly && classifyAntigravityPermission(request) === "mutating") {
     return {

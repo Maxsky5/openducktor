@@ -2,6 +2,7 @@ import {
   knownRuntimeKindValues,
   type RuntimeKind,
   type RuntimeProfileId,
+  type RuntimeProfileEntry,
 } from "@openducktor/contracts";
 import type { Query, QueryClient, QueryKey } from "@tanstack/react-query";
 import { agentAssetQueryKeys } from "../agent-assets/agent-asset-query-keys";
@@ -25,11 +26,26 @@ const RUNTIME_KIND_MATCHERS: ReadonlyArray<(key: QueryKey, runtimeKind: RuntimeK
   agentAssetQueryKeys.matchesRuntimeKind,
 ];
 
-/**
- * A new runtime generation cannot serve reads cached from the old one. This covers every
- * workspace and directory of the kind. An active read refetches when the kind is ready; a read
- * of a kind that is not ready stays invalidated until the next read.
- */
+/** Discard stale choices before a new read. Preview reads do not call the live runtime. */
+export function resetProfileModelCatalogs(
+  queryClient: QueryClient,
+  runnerId: string,
+  entry: RuntimeProfileEntry,
+  refreshLive: boolean,
+) {
+  const predicate = (query: Query) =>
+    runtimeCatalogQueryKeys.matchesModelCatalog(query.queryKey, runnerId, entry.id);
+  for (const query of queryClient.getQueryCache().findAll({ predicate })) query.reset();
+  if (entry.removed || !entry.status || entry.status.state === "disabled") return;
+  void queryClient.refetchQueries({
+    type: "active",
+    predicate: (query) =>
+      predicate(query) &&
+      (refreshLive ||
+        !runtimeCatalogQueryKeys.matchesCatalogRuntimeProfile(query.queryKey, entry.id)),
+  });
+}
+
 /**
  * A new runtime profile generation cannot serve reads cached from the old one.
  * Catalog and external-import queries match by exact profile so restarting one profile

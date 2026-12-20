@@ -1,3 +1,4 @@
+import { createQueueActions } from "./agent-message-queue-actions";
 import { createQueuedMessageDispatch } from "./agent-message-queue-dispatch";
 import {
   createQueuePersistence,
@@ -14,7 +15,6 @@ import { createSubmissionReservations } from "./submission-reservations";
 import type {
   AcceptedAgentInput,
   AcceptedAgentUserMessage,
-  AgentMessageQueueAction,
   AgentMessageQueueManageInput,
   AgentMessageQueueManageResult,
   AgentMessageQueueSnapshot,
@@ -30,23 +30,15 @@ import type {
 import {
   type AgentDeliveryAvailability,
   agentSessionRefKey,
-  agentSessionScopesEqual,
-  BLOCKED_ON_INPUT_REASON,
   isQueuedDeliveryStarted,
 } from "@openducktor/core";
 import { Effect } from "effect";
 import { type HostError } from "../../effect/host-errors";
-import type { AgentSessionSendOptions } from "../../ports/agent-session-live-adapter-port";
+import type { SessionLaunchSendOptions } from "../../ports/session-launch-runtime-port";
 import {
-  ACCEPTANCE_UNKNOWN_REASON,
-  QUEUE_SETTLEMENT_WRITE_FAILED_REASON,
-  SESSION_LEFT_RUNTIME_REASON,
-  actionError,
-  changeEntry,
   contentOf,
   endPauseIfEmpty,
   findAcceptedEntry,
-  findEntry,
   type MessageQueue,
   removeAcceptedEntry,
   type SubmittedContent,
@@ -81,7 +73,7 @@ export type AgentMessageDeliveryDependencies = {
   /** Sends one message to its configured runtime session. */
   readonly send: (
     input: AgentSessionControlSendInput,
-    options?: AgentSessionSendOptions,
+    options?: SessionLaunchSendOptions,
   ) => Effect.Effect<AcceptedAgentInput, HostError>;
   /** Tells if the runtime of this session can steer running work. */
   readonly steeringAvailability: (
@@ -93,6 +85,13 @@ export type AgentMessageDeliveryDependencies = {
   readonly runInBackground: (effect: Effect.Effect<void, HostError>) => void;
   readonly persistence: QueuePersistenceDependencies;
   readonly isClosing?: () => boolean;
+  readonly subagents?:
+    | {
+        hold: (key: string) => boolean;
+        holdSteer: (key: string) => boolean;
+        queueChanged: (ref: AgentSessionLiveRef, paused: boolean) => void;
+      }
+    | undefined;
   readonly isWorkspaceBlocked?: (workspaceId: string) => boolean;
   readonly runQueueMaintenance?: AgentMessageDeliveryDependencies["runOperation"];
   readonly now: () => string;
@@ -134,16 +133,30 @@ export type AgentMessageDeliveryService = {
   readonly pauseForStop: (ref: AgentSessionLiveRef) => Effect.Effect<void, HostError>;
 };
 
+export type SubagentMessageDelivery = {
+  readonly sendNotice: (
+    input: AgentSessionControlSendInput,
+    options: SessionLaunchSendOptions,
+  ) => ReturnType<typeof sendOutcome>;
+  readonly canSteerNotice: (ref: AgentSessionLiveRef) => Effect.Effect<boolean, HostError>;
+  readonly noticePaused: (ref: AgentSessionLiveRef) => boolean;
+  readonly releaseQueue: (ref: AgentSessionLiveRef) => void;
+  readonly cancelQueue: (ref: AgentSessionLiveRef) => Effect.Effect<void, HostError>;
+};
+
 export const createAgentMessageDeliveryService = (
   dependencies: AgentMessageDeliveryDependencies,
-): AgentMessageDeliveryService => {
+): AgentMessageDeliveryService & SubagentMessageDelivery => {
   const registry = createQueueRegistry({
-    publishSnapshot: (queue) => dependencies.publish({ type: "message_queue_updated", queue }),
+    publishSnapshot: (queue) => {
+      dependencies.publish({ type: "message_queue_updated", queue });
+      dependencies.subagents?.queueChanged(queue.target, !!queue.pause);
+    },
     now: dependencies.now,
     isWorkspaceBlocked: dependencies.isWorkspaceBlocked,
   });
   const { publish, forgetIfUnused, queueFor } = registry;
-  const conditions = createSessionConditions();
+  const conditions = createSessionConditions(dependencies.subagents?.hold);
   const persistence = createQueuePersistence(registry, dependencies.persistence);
   const { mutate, mutateObserved, holdAfterWriteFailure } = persistence;
   const { pause, observePause, pauseForStop, resume, releaseAfterCompletedTurn } =
@@ -256,12 +269,6 @@ export const createAgentMessageDeliveryService = (
       return yield* Effect.fail(outcome.error);
     });
 
-  const publishAndRelease = (queue: MessageQueue): AgentMessageQueueManageResult => {
-    const snapshot = publish(queue);
-    release(queue);
-    return { queue: snapshot };
-  };
-
   const evictMatching = (matches: (target: AgentMessageTarget) => boolean) => {
     for (const queue of registry.all()) {
       if (!matches(queue.target)) continue;
@@ -272,51 +279,6 @@ export const createAgentMessageDeliveryService = (
       publish(queue);
     }
   };
-
-  const applyAction = (
-    queue: MessageQueue | undefined,
-    action: AgentMessageQueueAction,
-  ): Effect.Effect<AgentMessageQueueManageResult, HostError> =>
-    Effect.gen(function* () {
-      if (action.kind === "resume") {
-        if (!queue) return yield* actionError("This session has no queued messages.");
-        const hold = queue.pauseHold;
-        if (hold?.writeFailed && queue.entries.some(isQueuedDeliveryStarted))
-          return yield* actionError(QUEUE_SETTLEMENT_WRITE_FAILED_REASON);
-        // A pause stays while its cause remains. Running work does not block Resume.
-        if (queue.entries.some((entry) => entry.state === "acceptance_unknown"))
-          return yield* actionError(ACCEPTANCE_UNKNOWN_REASON);
-        if (conditions.isBlockedOnInput(queue.key))
-          return yield* actionError(BLOCKED_ON_INPUT_REASON);
-        const head = queue.entries[0];
-        if (head) {
-          if (conditions.isDetached(queue.key))
-            return yield* actionError(SESSION_LEFT_RUNTIME_REASON);
-          yield* dependencies.prepareQueueResume(head.content);
-        }
-        yield* resume(queue, hold);
-        return publishAndRelease(queue);
-      }
-      const { queue: owner, entry } = yield* findEntry(queue, action.submissionId);
-      if (action.kind === "steer") return yield* steerEntry(owner, entry);
-      if (action.kind === "save_edit") {
-        const prepared = yield* dependencies.prepare({
-          ...entry.content,
-          parts: action.parts,
-        });
-        action = { ...action, parts: prepared.parts };
-      }
-      const change = action;
-      const releasesQueue = yield* mutate(owner, (draft, keep) =>
-        Effect.gen(function* () {
-          const { entry } = yield* findEntry(draft, change.submissionId);
-          const releases = yield* changeEntry(draft, entry, change, registry.nextEditId);
-          if (change.kind === "save_edit") yield* keep(entry);
-          return releases;
-        }),
-      );
-      return releasesQueue ? publishAndRelease(owner) : { queue: publish(owner) };
-    });
 
   const resolveAccepted = (ref: AgentSessionLiveRef, acceptedMessage: AcceptedAgentUserMessage) =>
     Effect.gen(function* () {
@@ -329,6 +291,50 @@ export const createAgentMessageDeliveryService = (
     });
 
   return {
+    sendNotice: (input, options) =>
+      sendOutcome(
+        dependencies.runOperation(
+          input,
+          Effect.suspend(() =>
+            dependencies.send(
+              { ...input, resolvedQuestionRequestIds: [] },
+              { ...options, notice: true },
+            ),
+          ),
+          input.submissionId,
+        ),
+      ),
+    canSteerNotice: (ref) =>
+      ref.runtimeKind === "codex" || ref.runtimeKind === "opencode"
+        ? dependencies
+            .steeringAvailability(ref.runtimeKind, ref)
+            .pipe(Effect.map((value) => value.available))
+        : Effect.succeed(false),
+    noticePaused: (ref) => {
+      const queue = registry.findFor(ref);
+      return !!(
+        queue?.pause ||
+        queue?.pauseHold?.blocksDelivery ||
+        dependencies.isClosing?.() ||
+        dependencies.isWorkspaceBlocked?.(ref.workspaceId)
+      );
+    },
+    releaseQueue: (ref) => {
+      const queue = registry.findFor(ref);
+      if (queue) release(queue);
+    },
+    cancelQueue: (ref) =>
+      Effect.gen(function* () {
+        const queue = registry.findFor(ref);
+        if (!queue) return;
+        yield* mutate(queue, (draft) =>
+          Effect.sync(() => {
+            draft.entries = [];
+            draft.pause = null;
+          }),
+        );
+        publish(queue);
+      }),
     submit: (input, options, queuedCommit) =>
       submissions.reserve(
         input,
@@ -350,46 +356,23 @@ export const createAgentMessageDeliveryService = (
               return yield* enqueue(queueFor(content), content, "last", options, queuedCommit).pipe(
                 Effect.uninterruptible,
               );
-            return yield* input.mode === "default"
+            return yield* input.mode === "default" ||
+            dependencies.subagents?.holdSteer(agentSessionRefKey(content))
               ? submitDefault(content, options)
               : submitSteer(content, options);
           }),
           input.submissionId,
         ),
       ),
-    manage: (input) =>
-      Effect.gen(function* () {
-        const target = input;
-        const { action } = input;
-        const queue = registry.findFor(target);
-        const maintenance =
-          action.kind === "dismiss" ||
-          action.kind === "remove" ||
-          action.kind === "begin_edit" ||
-          action.kind === "cancel_edit" ||
-          (action.kind === "resume" &&
-            queue &&
-            (queue.entries.length === 0 ||
-              queue.entries.some((entry) => entry.state === "acceptance_unknown")));
-        const run = maintenance
-          ? (dependencies.runQueueMaintenance ?? dependencies.runOperation)
-          : dependencies.runOperation;
-        return yield* run(
-          target,
-          Effect.gen(function* () {
-            const current = registry.findFor(target);
-            if (
-              current &&
-              !agentSessionScopesEqual(current.target.sessionScope, input.sessionScope)
-            )
-              return yield* actionError(
-                "This queue belongs to another session. Reload the session and try again.",
-              );
-            return yield* applyAction(current, action);
-          }),
-          action.kind === "steer" ? action.submissionId : undefined,
-        );
-      }),
+    manage: createQueueActions({
+      dependencies,
+      registry,
+      conditions,
+      mutate,
+      release,
+      resume,
+      steerEntry,
+    }),
     matchingSubmission: (ref, message) => {
       const queue = registry.findFor(ref);
       return queue && findAcceptedEntry(queue, message)?.content;

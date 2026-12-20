@@ -1,13 +1,24 @@
 import type { CodexAppServerConfigReadResponse } from "@openducktor/contracts";
 import { z } from "zod";
 
-/**
- * The features that register a model tool in Codex (`codex-rs/core/src/tools/spec_plan.rs`,
- * `codex-rs/tools/src/tool_config.rs`, and the extensions in `codex-rs/ext`), plus the features
- * that the temporary structured threads of Codex turn off.
- */
-const DISABLED_FEATURES = [
+const SHARED_DISABLED_FEATURES = [
   "apps",
+  "enable_fanout",
+  "hooks",
+  "memories",
+  "multi_agent",
+  "multi_agent_v2",
+  "plugin_hooks",
+  "plugins",
+  "request_permissions_tool",
+  "standalone_web_search",
+  "web_search_cached",
+  "web_search_request",
+];
+const DELEGATION_DISABLED_FEATURES = [...SHARED_DISABLED_FEATURES, "skill_mcp_dependency_install"];
+// Temporary structured threads also turn off the tools of a normal session.
+const GENERATION_DISABLED_FEATURES = [
+  ...SHARED_DISABLED_FEATURES,
   "code_mode",
   "code_mode_only",
   "code_mode_tool_search",
@@ -15,43 +26,27 @@ const DISABLED_FEATURES = [
   "current_time_reminder",
   "default_mode_request_user_input",
   "deferred_executor",
-  "enable_fanout",
   "goals",
-  "hooks",
   "image_generation",
-  "memories",
-  "multi_agent",
-  "multi_agent_v2",
-  "plugin_hooks",
-  "plugins",
-  "request_permissions_tool",
   "send_message_to_user_async",
   "shell_snapshot",
   "shell_tool",
   "sleep_tool",
-  "standalone_web_search",
   "token_budget",
   "tool_suggest",
   "unified_exec",
   "view_image",
-  "web_search_cached",
-  "web_search_request",
-] as const;
+];
 
-/**
- * Legacy names that Codex still reads for the turned-off features (`codex-rs/features/src/legacy.rs`):
- * `codex_hooks` is `hooks`, `collab` is `multi_agent`, `connectors` is `apps`,
- * `experimental_use_unified_exec_tool` is `unified_exec`, `imagegenext` is `image_generation`, and
- * `web_search` is `web_search_request`. A managed setting can use them.
- */
-const LEGACY_FEATURE_NAMES = [
-  "codex_hooks",
-  "collab",
-  "connectors",
-  "experimental_use_unified_exec_tool",
-  "imagegenext",
-  "web_search",
-] as const;
+// Managed settings can still use the keys in codex-rs/features/src/legacy.rs.
+const LEGACY_FEATURE_NAMES = {
+  collab: "multi_agent",
+  connectors: "apps",
+  experimental_use_unified_exec_tool: "unified_exec",
+  imagegenext: "image_generation",
+  memory_tool: "memories",
+  web_search: "web_search_request",
+};
 
 /**
  * Hooks and the legacy notify command run commands that the organization or the user configured,
@@ -61,11 +56,29 @@ const LEGACY_FEATURE_NAMES = [
  */
 const HOOK_FEATURE_NAMES = new Set(["hooks", "plugin_hooks", "codex_hooks"]);
 
-/** Every feature name that gives the model a tool, a child agent, or web search. */
-const ISOLATION_FEATURE_NAMES: readonly string[] = [
-  ...DISABLED_FEATURES,
-  ...LEGACY_FEATURE_NAMES,
-].filter((name) => !HOOK_FEATURE_NAMES.has(name));
+const isolationFeatures = (disabled: readonly string[]) => [
+  ...disabled.filter((name) => !HOOK_FEATURE_NAMES.has(name)),
+  ...Object.entries(LEGACY_FEATURE_NAMES).flatMap(([alias, name]) =>
+    disabled.includes(name) ? [alias] : [],
+  ),
+];
+
+const isolationConfig = (disabled: readonly string[]) => ({
+  ...Object.fromEntries(disabled.map((feature) => [`features.${feature}`, false])),
+  notify: [],
+  "agents.enabled": false,
+  web_search: "disabled",
+  "skills.include_instructions": false,
+  "cloud.skills.enabled": false,
+});
+
+export const codexDelegationConfig = (networkAccess: boolean) => ({
+  ...isolationConfig(DELEGATION_DISABLED_FEATURES),
+  "sandbox_workspace_write.writable_roots": [],
+  "sandbox_workspace_write.network_access": networkAccess,
+  "sandbox_workspace_write.exclude_slash_tmp": true,
+  "sandbox_workspace_write.exclude_tmpdir_env_var": true,
+});
 
 /**
  * Thread config overrides of a text generation, as in the temporary structured threads of Codex
@@ -76,16 +89,9 @@ const ISOLATION_FEATURE_NAMES: readonly string[] = [
  * and ignores it.
  */
 export const codexTextGenerationConfig = (configuredMcpServers: readonly string[]) => ({
-  ...Object.fromEntries(DISABLED_FEATURES.map((feature) => [`features.${feature}`, false])),
-  notify: [],
-  // A model catalog entry can turn on multi-agent tools before the feature flags apply, so
-  // `agents.enabled` turns child agents off too.
-  "agents.enabled": false,
-  web_search: "disabled",
+  ...isolationConfig(GENERATION_DISABLED_FEATURES),
   "tools.update_plan.enabled": false,
   "tools.experimental_request_user_input.enabled": false,
-  "skills.include_instructions": false,
-  "cloud.skills.enabled": false,
   mcp_servers: Object.fromEntries(configuredMcpServers.map((name) => [name, { enabled: false }])),
 });
 
@@ -105,17 +111,18 @@ const isolationSettingsSchema = z.object({
 });
 
 /** The first setting that undoes an isolation override, or null. */
-const settingThatUndoesIsolation = ({
-  features = {},
-  agents,
-  mcp_servers: servers = {},
-  web_search: webSearch,
-  tools = {},
-}: z.infer<typeof isolationSettingsSchema>): string | null => {
+const settingThatUndoesIsolation = (
+  {
+    features = {},
+    agents,
+    mcp_servers: servers = {},
+    web_search: webSearch,
+    tools = {},
+  }: z.infer<typeof isolationSettingsSchema>,
+  disabled: readonly string[],
+): string | null => {
   // A layer that sets one of these to false keeps it off, as the thread overrides do.
-  const feature = ISOLATION_FEATURE_NAMES.find(
-    (name) => features[name] !== undefined && features[name] !== false,
-  );
+  const feature = disabled.find((name) => features[name] !== undefined && features[name] !== false);
   if (feature !== undefined) return `features.${feature}`;
   if (agents?.enabled !== undefined && agents.enabled !== false) return "agents.enabled";
   if (Object.keys(servers).length > 0) return "mcp_servers";
@@ -140,38 +147,43 @@ const forcedHookFeature = (
   );
 
 /**
- * Why Codex cannot run a text generation in isolation, or null. Managed requirements can pin a
+ * Why Codex cannot enforce the requested isolation, or null. Managed requirements can pin a
  * feature on, and a legacy managed config layer applies after the thread overrides. Either one can
  * give the model a tool, a child agent, MCP, or web search back, so OpenDucktor does not start the
  * thread. Managed hooks and notify commands may stay on: the organization configured them.
  */
 export const codexIsolationProblem = ({
+  purpose = "a text generation",
   featureRequirements,
   allowManagedHooksOnly,
   layers,
 }: {
+  purpose?: "a text generation" | "a delegated session";
   featureRequirements: Readonly<Record<string, boolean>> | null | undefined;
   allowManagedHooksOnly: boolean | null | undefined;
   layers: NonNullable<CodexAppServerConfigReadResponse["layers"]>;
 }): string | null => {
   const ask = "Use a model of another runtime, or ask your administrator.";
-  const pinned = ISOLATION_FEATURE_NAMES.find((name) => featureRequirements?.[name] === true);
+  const disabled = isolationFeatures(
+    purpose === "a delegated session" ? DELEGATION_DISABLED_FEATURES : GENERATION_DISABLED_FEATURES,
+  );
+  const pinned = disabled.find((name) => featureRequirements?.[name] === true);
   if (pinned !== undefined)
-    return `The managed Codex requirements of this machine turn on the feature ${pinned}, which OpenDucktor must turn off for a text generation. ${ask}`;
+    return `The managed Codex requirements of this machine turn on the feature ${pinned}, which OpenDucktor must turn off for ${purpose}. ${ask}`;
   const managedFeatures: ManagedFeatures[] = [];
   for (const layer of layers) {
     if (!LAYERS_ABOVE_THREAD_OVERRIDES.has(layer.name.type) || layer.disabledReason) continue;
     const parsed = isolationSettingsSchema.safeParse(layer.config);
     // A layer whose shape OpenDucktor cannot read can still turn a feature on.
     const setting = parsed.success
-      ? settingThatUndoesIsolation(parsed.data)
+      ? settingThatUndoesIsolation(parsed.data, disabled)
       : "settings that OpenDucktor cannot read";
     if (setting !== null)
-      return `The managed Codex configuration of this machine sets ${setting}, which OpenDucktor must turn off for a text generation. ${ask}`;
+      return `The managed Codex configuration of this machine sets ${setting}, which OpenDucktor must turn off for ${purpose}. ${ask}`;
     if (parsed.success && parsed.data.features) managedFeatures.push(parsed.data.features);
   }
   const hooks = forcedHookFeature(featureRequirements, managedFeatures);
   if (hooks !== undefined && allowManagedHooksOnly !== true)
-    return `The managed Codex settings of this machine turn on the feature ${hooks} without allow_managed_hooks_only, so hooks of the user and the project would run in a text generation. ${ask}`;
+    return `The managed Codex settings of this machine turn on the feature ${hooks} without allow_managed_hooks_only, so hooks of the user and the project would run in ${purpose}. ${ask}`;
   return null;
 };

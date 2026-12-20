@@ -1,5 +1,4 @@
-import type { HTMLAttributes, ReactElement } from "react";
-import { useId } from "react";
+import type { ReactElement } from "react";
 import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible";
 import { pendingInputIdentity } from "@openducktor/frontend-core/lib/pending-input-identity";
 import type { AgentQuestionRequest } from "@openducktor/frontend-core/types/agent-orchestrator";
@@ -7,10 +6,7 @@ import { QuestionFeedback, QuestionSubmitFooter } from "./agent-session-question
 import { QuestionSummaryTab } from "./agent-session-question-summary-tab";
 import { QuestionTabs } from "./agent-session-question-tabs";
 import { QuestionTab } from "./agent-session-question-tab";
-import {
-  QUESTION_SUMMARY_TAB_ID,
-  useQuestionDraft,
-} from "@openducktor/frontend-core/sessions/pending-input/use-agent-session-question-draft";
+import { useQuestionDraft } from "@openducktor/frontend-core/sessions/pending-input/use-agent-session-question-draft";
 import { RequestCardHeader } from "./request-card-header";
 import { questionAnsweredStatus } from "@openducktor/frontend-core/sessions/pending-input/pending-input-labels";
 import { useRequestCardCollapse } from "./use-request-card-collapse";
@@ -53,7 +49,6 @@ export function AgentSessionQuestionCard({
     resetDraft,
     buildAnswers,
   } = useQuestionDraft({ request });
-  const tabGroupId = useId();
 
   if (request.questions.length === 0) {
     return null;
@@ -67,31 +62,19 @@ export function AgentSessionQuestionCard({
     activeQuestionIndex + 1 < request.questions.length
       ? activeQuestionIndex + 1
       : null;
-  const getTabId = (tabId: string): string => `${tabGroupId}-tab-${tabId}`;
-  const getPanelId = (tabId: string): string => `${tabGroupId}-panel-${tabId}`;
-  const goToQuestionTab = (index: number): void => {
-    const tabId = String(index);
-    setActiveTabId(tabId);
-    document.getElementById(getTabId(tabId))?.focus();
-  };
-  const getPanelProps = (tabId: string): HTMLAttributes<HTMLDivElement> | undefined => {
-    if (!hasMultipleQuestions) {
-      return undefined;
-    }
-    return {
-      role: "tabpanel",
-      id: getPanelId(tabId),
-      "aria-labelledby": getTabId(tabId),
-    };
-  };
 
   let panel: ReactElement | null = null;
-  if (isSummaryTab) {
+  if (request.unsupportedReason) {
+    panel = (
+      <p role="alert" className="text-sm text-destructive">
+        {request.unsupportedReason}
+      </p>
+    );
+  } else if (isSummaryTab) {
     panel = (
       <QuestionSummaryTab
         request={request}
         draft={normalizedDraft}
-        panelProps={getPanelProps(QUESTION_SUMMARY_TAB_ID)}
         onSelectQuestion={(index) => setActiveTabId(String(index))}
       />
     );
@@ -101,11 +84,10 @@ export function AgentSessionQuestionCard({
         question={activeQuestion}
         questionIndex={activeQuestionIndex}
         entry={activeEntry}
-        disabled={disabled || isSubmitting || Boolean(request.unsupportedReason)}
+        disabled={disabled || isSubmitting}
         onSelectOption={(optionValue) => selectOption(activeQuestionIndex, optionValue)}
         onToggleFreeText={() => toggleFreeText(activeQuestionIndex)}
         onChangeFreeText={(value) => updateFreeText(activeQuestionIndex, value)}
-        panelProps={getPanelProps(String(activeQuestionIndex))}
       />
     );
   }
@@ -113,7 +95,7 @@ export function AgentSessionQuestionCard({
   return (
     <Collapsible open={isExpanded} onOpenChange={onExpandedChange} asChild>
       <section
-        className="rounded-xl border border-input bg-card shadow-sm"
+        className="@container/question flex max-h-[max(18rem,calc(100cqh-5rem))] flex-col rounded-xl border border-input bg-card shadow-sm"
         data-notification-attention-kind="question"
         data-notification-attention-id={pendingInputIdentity(request)}
         tabIndex={-1}
@@ -132,26 +114,22 @@ export function AgentSessionQuestionCard({
           ref={contentRef}
           hidden={!isExpanded}
           style={{ display: isExpanded ? undefined : "none" }}
-          className="space-y-2 border-t border-input p-2.5"
+          className="flex min-h-0 flex-col gap-2 border-t border-input p-2.5"
         >
-          {hasMultipleQuestions ? (
-            <QuestionTabs
-              request={request}
-              draft={normalizedDraft}
-              activeTabId={activeTabId}
-              onSelectTab={setActiveTabId}
-              getTabId={getTabId}
-              getPanelId={getPanelId}
-            />
-          ) : null}
-
-          {request.unsupportedReason ? (
-            <p role="alert" className="text-sm text-destructive">
-              {request.unsupportedReason}
-            </p>
-          ) : (
-            panel
-          )}
+          <div className="-m-1 min-h-0 overflow-y-auto scroll-py-1 p-1">
+            {hasMultipleQuestions ? (
+              <QuestionTabs
+                request={request}
+                draft={normalizedDraft}
+                activeTabId={activeTabId}
+                onSelectTab={setActiveTabId}
+              >
+                {panel}
+              </QuestionTabs>
+            ) : (
+              panel
+            )}
+          </div>
           <QuestionSubmitFooter
             disabled={disabled}
             isSubmitting={isSubmitting}
@@ -167,7 +145,9 @@ export function AgentSessionQuestionCard({
             }}
             onReset={resetDraft}
             onNext={
-              nextQuestionIndex === null ? undefined : () => goToQuestionTab(nextQuestionIndex)
+              nextQuestionIndex === null
+                ? undefined
+                : () => setActiveTabId(String(nextQuestionIndex))
             }
             onSubmit={() => {
               clearSubmitError();

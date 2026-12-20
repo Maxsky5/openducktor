@@ -556,7 +556,7 @@ test("loads scoped Claude history before preparation completes and keeps Send lo
   ]);
   const context = spyOn(operations, "loadAgentSessionContext");
   const historyReadGeneration = createSessionHistoryReadGeneration();
-  const chat = (visible: boolean) => (
+  const chat = (visible: boolean, archiving = false) => (
     <Harness>
       <AgentSessionHistoryLoadContext
         value={{
@@ -574,7 +574,7 @@ test("loads scoped Claude history before preparation completes and keeps Send lo
       >
         <SessionViewContext value={{ id: entry.id, isActive: visible }}>
           <WorkspaceSessionChat
-            isActive={visible}
+            isActive={visible && !archiving}
             workspace={workspace}
             record={entry}
             chatSettings={DEFAULT_CHAT_SETTINGS}
@@ -591,6 +591,10 @@ test("loads scoped Claude history before preparation completes and keeps Send lo
     await waitFor(() => expect(view.getByLabelText("Pending queries").textContent).toBe("0"));
     expect(start).not.toHaveBeenCalled();
     expect(readHistory).not.toHaveBeenCalled();
+    view.rerender(chat(true, true));
+    await act(async () => {});
+    expect(start).not.toHaveBeenCalled();
+    expect(context).not.toHaveBeenCalled();
     view.rerender(chat(true));
     await waitFor(() => expect(start).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(readHistory).toHaveBeenCalledTimes(1));

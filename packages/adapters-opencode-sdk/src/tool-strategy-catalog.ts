@@ -137,6 +137,14 @@ const OPENCODE_TOOL_STRATEGY_CATALOG: readonly OpenCodeToolStrategyDefinition[] 
     resolveCanonicalName: matchExact(FILE_EDIT_TOOL_NAMES),
   },
   {
+    toolType: "workflow",
+    previewStrategy: "workflow",
+    resolveCanonicalName: (normalizedName) =>
+      WORKFLOW_CANONICAL_NAME_BY_ALIAS.get(normalizedName) ??
+      retiredArtifactToolName(normalizedName) ??
+      null,
+  },
+  {
     toolType: "question",
     previewStrategy: "question",
     resolveCanonicalName: (normalizedName) =>
@@ -147,14 +155,6 @@ const OPENCODE_TOOL_STRATEGY_CATALOG: readonly OpenCodeToolStrategyDefinition[] 
     previewStrategy: "task",
     streamPartKind: "subagent",
     resolveCanonicalName: matchExact(TASK_TOOL_NAMES),
-  },
-  {
-    toolType: "workflow",
-    previewStrategy: "workflow",
-    resolveCanonicalName: (normalizedName) =>
-      WORKFLOW_CANONICAL_NAME_BY_ALIAS.get(normalizedName) ??
-      retiredArtifactToolName(normalizedName) ??
-      null,
   },
   {
     toolType: "web",

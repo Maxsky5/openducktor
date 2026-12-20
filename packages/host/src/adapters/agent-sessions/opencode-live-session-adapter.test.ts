@@ -1639,6 +1639,7 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
     });
     const envelopes: Array<{ type: string }> = [];
     const service = createAgentSessionLiveStateService({
+      readModelPreferences: (_, id) => Effect.succeed({ name: id }),
       processStartAdmission: createInMemoryProcessStartAdmission(),
       batchPublications: unbatchedPublications,
       adapterRegistry: createLiveSessionAdapterRegistry(),
@@ -1770,6 +1771,7 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
     };
     const adapterRegistry = createLiveSessionAdapterRegistry();
     const service = createAgentSessionLiveStateService({
+      readModelPreferences: (_, id) => Effect.succeed({ name: id }),
       processStartAdmission: createInMemoryProcessStartAdmission(),
       batchPublications: unbatchedPublications,
       adapterRegistry,

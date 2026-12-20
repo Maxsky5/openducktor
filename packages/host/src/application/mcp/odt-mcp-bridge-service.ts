@@ -3,6 +3,7 @@ import {
   ODT_HOST_BRIDGE_RESPONSE_SCHEMAS,
   ODT_MCP_BRIDGE_VERSION,
   ODT_MCP_TOOL_NAMES,
+  availableOdtTools,
   ODT_TOOL_SCHEMAS,
   TASK_CLOSED_STATE,
   type OdtBrowserToolName,
@@ -10,6 +11,8 @@ import {
   type OdtHostBridgeReady,
   ODT_HTML_PREVIEW_TOOL_NAME,
   type OdtSessionToolName,
+  isOdtSubagentToolName,
+  type OdtSubagentToolName,
   type WorkflowDescriptor,
 } from "@openducktor/contracts";
 import {
@@ -41,6 +44,7 @@ import {
   type OdtMcpRunnerToolContext,
   type OdtMcpTaskToolName,
 } from "./odt-mcp-bridge-tool-context";
+import { executeSubagentTool } from "./odt-mcp-bridge-subagent-tools";
 import { toForwardedToolCall } from "./odt-mcp-tool-forwarding";
 
 export type { OdtMcpBrowserBridgeError } from "./odt-mcp-bridge-browser-tools";
@@ -56,7 +60,7 @@ export type OdtMcpBridgeService = {
   listWorkspaces(input?: JSONType): Effect.Effect<ListWorkspacesResult, OdtMcpBridgeError>;
   /**
    * Runs one task tool on the server. `body` is the tool input plus `workspaceId`; `caller` is the
-   * caller that the runner sent. Only artifact writes and workflow events take a caller.
+   * caller that the runner sent. Managed task mutations take a caller.
    */
   invokeForwarded(
     toolName: OdtForwardedTaskToolName,
@@ -64,15 +68,11 @@ export type OdtMcpBridgeService = {
     caller: OdtRequestCaller,
   ): Effect.Effect<WorkspaceScopedOdtToolResult, OdtMcpBridgeError>;
   /**
-   * Runs one task tool for the bridge of this process. `body` can also have the native `caller`,
-   * which the runner part reads into a caller chain before the server part runs the tool.
-   */
-  /**
    * Runs one session tool on the server. `body` is the tool input plus `workspaceId`; `caller` is
-   * the caller that the runner sent. Only a send uses it.
+   * the caller that the runner sent. Sends and subagent tools use it.
    */
   invokeForwardedSessionTool(
-    toolName: OdtSessionToolName,
+    toolName: OdtSessionToolName | OdtSubagentToolName,
     body: JSONType,
     caller: OdtRequestCaller,
   ): Effect.Effect<OdtSessionToolResult, OdtMcpSessionToolsError>;
@@ -91,7 +91,7 @@ export type OdtMcpBridgeService = {
   ): Effect.Effect<OdtBrowserToolResult, OdtMcpBrowserBridgeError>;
   /** `input` is the tool input plus `workspaceId` and, for a managed session, its caller. */
   invokeSessionTool(
-    toolName: OdtSessionToolName,
+    toolName: OdtSessionToolName | OdtSubagentToolName,
     input: JSONType,
   ): Effect.Effect<OdtSessionToolResult, OdtMcpSessionToolsError | HostError>;
 };
@@ -110,7 +110,7 @@ export const createOdtMcpServerTools = (input: CreateOdtMcpToolContextInput): Od
       return context.workspaceWorkflows.catalog().pipe(
         Effect.map(({ workflows }) => ({
           bridgeVersion: ODT_MCP_BRIDGE_VERSION,
-          toolNames: [...ODT_MCP_TOOL_NAMES],
+          toolNames: availableOdtTools(ODT_MCP_TOOL_NAMES, !!context.subagents),
           activeStatuses: hostActiveStatuses(workflows),
         })),
       );
@@ -137,7 +137,9 @@ export const createOdtMcpServerTools = (input: CreateOdtMcpToolContextInput): Od
         ? executeOdtMcpReadTool(context, toolName, body)
         : executeOdtMcpMutationTool(context, toolName, body, caller),
     invokeForwardedSessionTool: (toolName, body, caller) =>
-      executeOdtMcpSessionTool(context, toolName, body, caller),
+      isOdtSubagentToolName(toolName)
+        ? executeSubagentTool(context, toolName, body, caller)
+        : executeOdtMcpSessionTool(context, toolName, body, caller),
   };
 };
 

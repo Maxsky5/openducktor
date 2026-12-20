@@ -11,7 +11,8 @@ import {
   resolveRuntimeGoalAvailability,
   resolveRuntimeSteeringAvailability,
 } from "@openducktor/core";
-import { useCallback, useMemo } from "react";
+import { SideChatContext } from "../side-chats";
+import { use, useCallback, useMemo } from "react";
 import type { AgentChatMessageQueueModel, AgentChatSend } from "./agent-chat.types";
 import type { OutgoingComposerDraft } from "../../drafts/agent-chat-composer-draft";
 import type { AgentChatSendResult } from "./agent-chat-send-result";
@@ -126,6 +127,7 @@ export function useAgentChatSend({
   handoff,
   decorateParts,
 }: UseAgentChatSendArgs): AgentChatSend {
+  const literal = use(SideChatContext)?.kind === "delegated";
   const { stageAttachment, queryClient } = useClientConnection();
   const stageSendAttachment = useMemo(
     () => createAgentChatSendAttachmentStager(stageAttachment),
@@ -134,10 +136,14 @@ export function useAgentChatSend({
   // A send carries the current session references: links that are still text and chip titles.
   const resolveReferences = useCallback(
     (draft: OutgoingComposerDraft): Promise<OutgoingComposerDraft> =>
-      sessionMentionScope === null
+      literal || !sessionMentionScope?.directory
         ? Promise.resolve(draft)
-        : resolveDraftSessionReferences({ queryClient, scope: sessionMentionScope, draft }),
-    [queryClient, sessionMentionScope],
+        : resolveDraftSessionReferences({
+            queryClient,
+            scope: sessionMentionScope.directory,
+            draft,
+          }),
+    [queryClient, sessionMentionScope, literal],
   );
   const { manageAgentMessageQueue } = useAgentOperationsContext();
   const { statusByKind, statusByProfileId } = useHostRuntimeStatusContext();
@@ -194,7 +200,8 @@ export function useAgentChatSend({
         if (!entry) throw new Error("This message is no longer in the queue.");
         const resolved = await resolveReferences(draft);
         const parts = await resolveAgentChatSendDraftParts({
-          draft: goalsAvailable ? promoteTypedGoalCommand(resolved) : resolved,
+          literal,
+          draft: !literal && goalsAvailable ? promoteTypedGoalCommand(resolved) : resolved,
           reusablePrompts,
           modelDescriptor: selectedModelDescriptor,
           supportsAttachments,
@@ -212,14 +219,17 @@ export function useAgentChatSend({
           kind: "save_edit",
           submissionId,
           editId,
-          parts: decorateParts
-            ? decorateParts(parts)
-            : restoreWorkflowEditorContext(entry.parts, parts),
+          parts: literal
+            ? parts
+            : decorateParts
+              ? decorateParts(parts)
+              : restoreWorkflowEditorContext(entry.parts, parts),
         });
       },
     };
   }, [
     decorateParts,
+    literal,
     goalsAvailable,
     manageAgentMessageQueue,
     resolveReferences,
@@ -248,7 +258,9 @@ export function useAgentChatSend({
       try {
         const resolvedDraft = await resolveReferences(draft);
         const resolvedParts = await resolveAgentChatSendDraftParts({
-          draft: goalsAvailable ? promoteTypedGoalCommand(resolvedDraft) : resolvedDraft,
+          literal,
+          draft:
+            !literal && goalsAvailable ? promoteTypedGoalCommand(resolvedDraft) : resolvedDraft,
           reusablePrompts,
           // A steer joins the running turn, so the model of that turn checks the content.
           modelDescriptor:
@@ -258,10 +270,11 @@ export function useAgentChatSend({
           stageAttachment: stageSendAttachment,
         });
         if (!resolvedParts || !isCurrentRecipient()) return false;
-        const parts = decorateParts ? decorateParts(resolvedParts) : resolvedParts;
+        const parts = !literal && decorateParts ? decorateParts(resolvedParts) : resolvedParts;
         if (handoff?.selection) return await handoff.send(parts);
         // Without a session, the target refuses a system command with its own reason.
-        if (identity) assertGoalCommandAllowed(parts, runtimeDescriptor, runtimeVersion);
+        if (identity && !literal)
+          assertGoalCommandAllowed(parts, runtimeDescriptor, runtimeVersion);
         const resolved = await target.resolve(parts, { steersRunningTurn: steersTurn });
         if (!resolved) return false;
         if ("result" in resolved) return resolved.result;
@@ -287,6 +300,7 @@ export function useAgentChatSend({
     },
     [
       decorateParts,
+      literal,
       goalsAvailable,
       hasActiveForegroundTurn,
       identity,

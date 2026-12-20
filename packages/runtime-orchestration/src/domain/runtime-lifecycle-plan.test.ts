@@ -103,6 +103,15 @@ describe("settingsActionKey", () => {
     expect(renamePlan.plans).toHaveLength(1);
     expect(renamePlan.plans[0]?.effect).toBeNull();
 
+    const preferencePlan = planSettingsChange(
+      before,
+      before.map((profile) => ({
+        ...profile,
+        disabledModels: [{ providerId: "openai", modelIds: ["model"] }],
+      })),
+    );
+    expect(preferencePlan.lifecycleProfileIds).toEqual([]);
+    expect(preferencePlan.plans).toMatchObject([{ effect: null }]);
     const secretPlan = planSettingsChange(before, before, new Set(["codex"]));
     expect(secretPlan.lifecycleProfileIds).toEqual(["codex"]);
     expect(secretPlan.plans[0]?.effect).toBe("replace");

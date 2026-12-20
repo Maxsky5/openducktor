@@ -3,6 +3,8 @@ import {
   type AgentModelSelection,
   canChangeLiveProfile,
   findCatalogModel,
+  sessionModelDescriptor,
+  disabledSelectionMessage,
 } from "@openducktor/core";
 import { toPrimaryAgentOptions } from "./catalog-select-options";
 import type { SelectOption } from "../../lib/select-option";
@@ -23,7 +25,13 @@ export const resolveModelSelectionOptions = ({
   selectionCatalog: AgentModelCatalog | null;
   selectedModelSelection: AgentModelSelection | null;
 }): ModelSelectionOptions => {
-  const selectedModelEntry = findCatalogModel(selectionCatalog, selectedModelSelection);
+  const selectedModelEntry = liveSession
+    ? sessionModelDescriptor(selectionCatalog, selectedModelSelection)
+    : findCatalogModel(selectionCatalog, selectedModelSelection);
+  const disabled =
+    liveSession &&
+    selectedModelSelection &&
+    disabledSelectionMessage(selectionCatalog, selectedModelSelection);
   const profileOptions = toAgentProfileOptions(
     selectionCatalog,
     selectedModelSelection,
@@ -31,14 +39,17 @@ export const resolveModelSelectionOptions = ({
   );
   return {
     selectedModelEntry,
-    agentProfileOptions: canChangeLiveProfile(selectedModelEntry, liveSession)
-      ? profileOptions
-      : profileOptions.map((option) => ({
-          ...option,
-          disabled: true,
-          description: "Start a new session to change the agent profile.",
-        })),
-    variantOptions: toVariantOptions(selectedModelEntry, selectedModelSelection, liveSession),
+    agentProfileOptions:
+      !disabled && canChangeLiveProfile(selectedModelEntry, liveSession)
+        ? profileOptions
+        : profileOptions.map((option) => ({
+            ...option,
+            disabled: true,
+            description: disabled || "Start a new session to change the agent profile.",
+          })),
+    variantOptions: disabled
+      ? []
+      : toVariantOptions(selectedModelEntry, selectedModelSelection, liveSession),
   };
 };
 
@@ -70,7 +81,7 @@ export const findRunningTurnModelEntry = (
   runningTurnModel?: AgentModelSelection | null,
 ): AgentModelCatalog["models"][number] | null => {
   if (runningTurnModel === null) return null;
-  return findCatalogModel(
+  return sessionModelDescriptor(
     selectionCatalog,
     runningTurnModel ?? findRunningTurnMessage(messages)?.meta,
   );

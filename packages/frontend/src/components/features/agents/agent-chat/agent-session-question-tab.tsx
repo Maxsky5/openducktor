@@ -1,5 +1,5 @@
 import { CheckSquare, MessageSquarePlus } from "lucide-react";
-import { useId, type HTMLAttributes, type ReactElement } from "react";
+import { useId, type ReactElement } from "react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SegmentedControlItem, SegmentedControlRoot } from "@/components/ui/segmented-control";
@@ -11,6 +11,7 @@ import {
   type AgentQuestionDraftEntry,
   agentQuestionTitle,
 } from "@openducktor/frontend-core/sessions/pending-input/agent-session-question-draft";
+import { questionOptionDescription } from "@openducktor/frontend-core/sessions/pending-input/pending-input-labels";
 
 type QuestionTabProps = {
   question: AgentQuestionRequest["questions"][number];
@@ -20,7 +21,6 @@ type QuestionTabProps = {
   onSelectOption: (optionValue: string) => void;
   onToggleFreeText: () => void;
   onChangeFreeText: (value: string) => void;
-  panelProps?: HTMLAttributes<HTMLDivElement> | undefined;
 };
 
 export const QuestionTab = ({
@@ -31,14 +31,12 @@ export const QuestionTab = ({
   onSelectOption,
   onToggleFreeText,
   onChangeFreeText,
-  panelProps,
 }: QuestionTabProps): ReactElement => {
   const answerId = useId();
-  const { className: panelClassName, ...rootProps } = panelProps ?? {};
   const selectedOptionValues = new Set(entry?.selectedOptionValues ?? []);
 
   return (
-    <div {...rootProps} className={cn("space-y-2", panelClassName)}>
+    <div className="space-y-2 wrap-anywhere">
       <div className="space-y-1">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
@@ -52,7 +50,7 @@ export const QuestionTab = ({
         {question.multiple ? (
           <p className="inline-flex items-center gap-1 rounded-full border border-input bg-secondary px-1.5 py-0 text-[10px] font-semibold text-foreground">
             <CheckSquare className="size-3" />
-            Multiple choice - select one or more answers
+            Select all that apply
           </p>
         ) : null}
       </div>
@@ -61,10 +59,12 @@ export const QuestionTab = ({
         <div className="space-y-1">
           {question.options.map((option) => {
             const isSelected = selectedOptionValues.has(option.value ?? option.label);
+            const description = questionOptionDescription(option.label, option.description);
             return (
               <button
                 key={`option:${questionIndex}:${option.value ?? option.label}`}
                 type="button"
+                aria-pressed={isSelected}
                 disabled={disabled}
                 className={cn(
                   "flex min-h-10 w-full items-center rounded-md border px-2 py-1 text-left",
@@ -84,9 +84,11 @@ export const QuestionTab = ({
                   </span>
                   <span className="min-w-0">
                     <span className="block text-[12px] font-medium leading-4">{option.label}</span>
-                    <span className="block text-[10px] leading-4 text-muted-foreground">
-                      {option.description}
-                    </span>
+                    {description ? (
+                      <span className="block text-[10px] leading-4 text-muted-foreground">
+                        {description}
+                      </span>
+                    ) : null}
                   </span>
                 </div>
               </button>

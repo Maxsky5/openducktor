@@ -2801,6 +2801,7 @@ describe("OpenCode V2 live observation", () => {
           messageId: "msg_parked",
           message: "Keep @review parked",
           parts: parkedDisplayParts,
+          model: { providerId: "test", modelId: "test-model" },
           state: "read",
           timestamp: new Date(10).toISOString(),
         },
@@ -3219,6 +3220,7 @@ describe("OpenCode V2 live observation", () => {
           messageId: "msg_delivered_user",
           message: "Delivery behind the snapshot",
           parts: [{ kind: "text", text: "Delivery behind the snapshot" }],
+          model: { providerId: "test", modelId: "test-model" },
           state: "read",
           timestamp: new Date(10).toISOString(),
         },
@@ -4391,8 +4393,12 @@ describe("OpenCode V2 live observation", () => {
       },
     });
     expect(events.find((event) => event.type === "assistant_message")).toMatchObject({
+      timestamp: new Date(40).toISOString(),
       durationMs: 30,
     });
+    expect(events.find((event) => event.type === "assistant_part")?.timestamp).toBe(
+      new Date(25).toISOString(),
+    );
     const history = projectMessages([...projector.messages.values()]);
     expect(history.find((message) => message.messageId === "msg_final")).toMatchObject({
       durationMs: 30,

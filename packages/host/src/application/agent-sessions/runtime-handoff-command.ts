@@ -1,5 +1,4 @@
 import {
-  defaultRuntimeProfileId,
   type AgentChatHandoffCheckInput,
   type AgentChatHandoffSendInput,
   type AgentChatRef,
@@ -9,11 +8,8 @@ import {
   type AgentSessionScope,
   type RuntimeProfileId,
 } from "@openducktor/contracts";
-import {
-  agentSessionRefsEqual,
-  findCatalogModel,
-  type WithRuntimeSessionScope,
-} from "@openducktor/core";
+import { literalSubagentParts, SUBAGENT_PROMPT } from "../subagents/subagent-prompt";
+import { agentSessionRefsEqual, type WithRuntimeSessionScope } from "@openducktor/core";
 import { Effect } from "effect";
 import { createHostOperationWorkers } from "../../effect/host-operation-workers";
 import { HostValidationError } from "../../effect/host-errors";
@@ -23,13 +19,14 @@ import { nativeMember } from "./side-chat-context";
 import { sendOutcome } from "./agent-message-send-outcome";
 import {
   prepareHandoffModel,
+  readHandoffDestination,
   requireHandoffSourceReady,
   unsupportedHandoffParts,
 } from "./runtime-handoff-readiness";
 import {
   prepareRuntimeHandoffHistory,
   projectHandoffEnvelope,
-  readRuntimeHandoffHistory,
+  prepareRuntimeHandoffSource,
 } from "./runtime-handoff-history";
 import {
   handoffChatKey,
@@ -92,6 +89,8 @@ export const createRuntimeHandoffCommands = (deps: RuntimeHandoffCommandDependen
     publishOwner: deps.publishOwner,
     publish,
     onCommit: (chat) => {
+      const staged = byChat.get(handoffChatKey(chat))?.staged;
+      if (staged) deps.subagents?.rebind(chat, staged);
       byChat.delete(handoffChatKey(chat));
     },
     releaseSource: (ref) =>
@@ -111,49 +110,43 @@ export const createRuntimeHandoffCommands = (deps: RuntimeHandoffCommandDependen
     source: AgentMessageTarget,
   ) =>
     Effect.gen(function* () {
-      const systemPrompt = yield* owner.prepareSend;
-      yield* requireHandoffSourceReady(source, deps.runtime, deps.ensureNoScheduledWork);
-      const sourceProfileId =
-        owner.active.runtimeProfileId ?? defaultRuntimeProfileId(source.runtimeKind);
-      const targetProfileId =
-        input.destination.runtimeProfileId ??
-        defaultRuntimeProfileId(input.destination.runtimeKind);
-      const target = {
-        runnerId: source.runnerId,
-        workspaceId: source.workspaceId,
-        workingDirectory: source.workingDirectory,
-        runtimeKind: input.destination.runtimeKind,
-        runtimeProfileId: targetProfileId,
-        sessionScope: owner.scope,
-        systemPrompt,
-      };
-      if (targetProfileId === sourceProfileId)
-        return yield* invalid("Choose a model on another runtime or runtime profile.");
-      const catalog = yield* deps.queries.loadRuntimeCatalog(target);
-      const models = catalog.models?.status === "available" ? catalog.models.catalog : null;
-      const model = findCatalogModel(models, input.destination);
-      if (!models || !model)
-        return yield* invalid(
-          "The selected destination model is unavailable. Refresh the model list and choose a model.",
-        );
-      const promptInput = catalog.runtime?.capabilities.promptInput;
-      if (!promptInput)
-        return yield* invalid("Refresh the destination catalog before switching runtimes.");
-      const unsupported = unsupportedHandoffParts(input.parts, promptInput, model);
+      yield* requireHandoffSourceReady(source, deps);
+      const { side, readSegments } = yield* prepareRuntimeHandoffSource(deps, input.chat, owner);
+      const delegation = side?.row.delegation
+        ? {
+            subagentId: side.row.id,
+            binding: side.row.delegation.binding,
+            source: {
+              runnerId: source.runnerId,
+              workspaceId: source.workspaceId,
+              ...nativeMember(source),
+            },
+          }
+        : undefined;
+      const { target, targetProfileId, model, models, promptInput } = yield* readHandoffDestination(
+        deps.queries,
+        input,
+        owner,
+        source,
+        !!delegation,
+      );
+      const systemPrompt = delegation ? SUBAGENT_PROMPT : yield* owner.prepareSend;
+      const content = delegation ? yield* literalSubagentParts(input.parts) : input.parts;
+      const unsupported = unsupportedHandoffParts(content, promptInput, model);
       if (unsupported.length) {
         attempt.result.handoff.unsupportedPartIndexes = unsupported.map(({ index }) => index);
         return yield* invalid(unsupported.map(({ reason }) => reason).join(" "));
       }
-      const parts = yield* deps.resolveParts(input.parts);
-      const { side, segments } = yield* readRuntimeHandoffHistory(deps, input.chat, owner);
+      const parts = delegation ? content : yield* deps.resolveParts(content);
       const destination = {
         ...(yield* prepareHandoffModel(models, input.destination)),
         runtimeProfileId: targetProfileId,
       };
+      const segments = yield* readSegments;
       attempt.result.handoff.destination = destination;
       yield* deps.requireDestinationAdmission(target.runtimeKind, targetProfileId);
       const started = yield* deps.creation.startSession(
-        { ...target, model: destination },
+        { ...target, systemPrompt, model: destination, ...(delegation && { delegation }) },
         side ? source.externalSessionId : undefined,
       );
       const staged: WithRuntimeSessionScope<AgentMessageTarget> & {
@@ -165,9 +158,19 @@ export const createRuntimeHandoffCommands = (deps: RuntimeHandoffCommandDependen
         runtimeKind: started.runtimeKind,
         runtimeProfileId: targetProfileId,
         externalSessionId: started.externalSessionId,
-        sessionScope: owner.scope,
+        sessionScope:
+          delegation && started.delegation
+            ? {
+                ...owner.scope,
+                subagent: { subagentId: delegation.subagentId, binding: started.delegation },
+              }
+            : owner.scope,
       };
       attempt.staged = staged;
+      if (delegation && !started.delegation)
+        return yield* invalid(
+          "The destination did not confirm the inherited permissions. Update the runner before switching harnesses.",
+        );
       attempt.result.handoff.destinationStartedAt = started.startedAt;
       const admissionId = deps.admission.create(staged.runtimeKind, operationKey(input));
       const budget = yield* deps.readDestinationBudget(staged, destination, model.contextWindow);
@@ -197,7 +200,9 @@ export const createRuntimeHandoffCommands = (deps: RuntimeHandoffCommandDependen
       }
       attempt.receipt = history.receipt;
       attempt.partialHistory = history.partialHistory;
-      yield* requireHandoffSourceReady(source, deps.runtime, deps.ensureNoScheduledWork);
+      yield* requireHandoffSourceReady(source, deps);
+      if (delegation && deps.subagents)
+        yield* deps.subagents.prepareHandoff(input.chat, source, staged);
       attempt.admissionId = admissionId;
       const outcome = yield* sendOutcome(
         deps.runtime.sendUserMessage({
@@ -206,6 +211,7 @@ export const createRuntimeHandoffCommands = (deps: RuntimeHandoffCommandDependen
           parts,
           submissionId: input.submissionId,
           delivery: "new_turn",
+          ...(delegation && { resolvedQuestionRequestIds: [] }),
           handoff: { admissionId, historyPrefix: history.prefix },
         }),
       );
@@ -251,6 +257,8 @@ export const createRuntimeHandoffCommands = (deps: RuntimeHandoffCommandDependen
   const readReceipt = createHandoffReceiptReader(byChat, deps);
   return {
     sideChats: deps.sideChats,
+    resolveOwner: deps.resolveOwner,
+    readHistory: deps.readHistory,
     send: (input: AgentChatHandoffSendInput) =>
       workers
         .run(
@@ -274,13 +282,14 @@ export const createRuntimeHandoffCommands = (deps: RuntimeHandoffCommandDependen
                   if (previous) return previous.result;
                   const current = yield* deps.resolveOwner(input.chat);
                   yield* current.requireWritable;
-                  if (
-                    !agentSessionRefsEqual(source, {
-                      ...current.active,
-                      runnerId: ref.runnerId,
-                      workspaceId: ref.workspaceId,
-                    })
-                  )
+                  const expectedActive = nativeMember(current.active);
+                  const active = {
+                    ...expectedActive,
+                    runnerId: ref.runnerId,
+                    workspaceId: ref.workspaceId,
+                    sessionScope: current.scope,
+                  };
+                  if (!agentSessionRefsEqual(source, active))
                     return yield* invalid(
                       "The active runtime changed. Reopen the chat and confirm the destination before sending.",
                     );
@@ -288,9 +297,6 @@ export const createRuntimeHandoffCommands = (deps: RuntimeHandoffCommandDependen
                     return yield* invalid(
                       "Check the pending handoff before sending another message.",
                     );
-                  const expectedActive = current.active.runtimeProfileId
-                    ? { ...input.expectedActive, runtimeProfileId: current.active.runtimeProfileId }
-                    : input.expectedActive;
                   const attempt: PendingHandoff = {
                     result: newHandoffResult(deps.runnerId, { ...input, expectedActive }),
                   };
@@ -299,11 +305,13 @@ export const createRuntimeHandoffCommands = (deps: RuntimeHandoffCommandDependen
                   yield* publish(attempt);
                   const sent = yield* Effect.result(
                     deps.worktreeReads.runWorktreeRead(
-                      source.workingDirectory,
-                      runSend(input, attempt, current, source),
+                      active.workingDirectory,
+                      runSend(input, attempt, current, active),
                     ),
                   );
                   if (sent._tag === "Failure") {
+                    if (attempt.staged?.sessionScope.subagent)
+                      deps.subagents?.rebind(input.chat, active);
                     const released = yield* Effect.result(
                       releaseStagedHandoff(attempt, deps.runtime.releaseSession),
                     );

@@ -1,3 +1,5 @@
+import { modelDefaultsForReview } from "./repository-sharing-model";
+import { findDefaultsUsingProfile } from "../settings-runtime-profiles-model";
 import { describe, expect, test } from "bun:test";
 import {
   CLAUDE_RUNTIME_DESCRIPTOR,
@@ -29,6 +31,50 @@ const claudeCatalog: AgentModelCatalog = {
   ],
   defaultModelsByProvider: { claude: "claude-opus-5-5" },
 };
+
+test("the model warning uses the trusted default and respects local overrides and unsaved shared edits", () => {
+  const model = {
+    runtimeKind: "claude" as const,
+    providerId: "claude",
+    modelId: "claude-opus-5-5",
+  };
+  const shared = settingsReview({ version: 1, defaultModel: model });
+  const local = localConfig();
+  const affected = (snapshot: ReturnType<typeof modelDefaultsForReview>) =>
+    findDefaultsUsingProfile(
+      snapshot,
+      [],
+      "claude",
+      [{ providerId: "claude", modelIds: [model.modelId] }],
+      claudeCatalog,
+    ).map((entry) => entry.scope);
+  const review = [{ data: shared, error: null }];
+  expect(affected(modelDefaultsForReview([local], review, {}))).toEqual(["Default model"]);
+  expect(
+    affected(
+      modelDefaultsForReview([local], review, {
+        repo: { file: { version: 1, namingModel: model } },
+      }),
+    ),
+  ).toEqual(["Naming model"]);
+  const override = localConfig({
+    sharedSettingOverrides: [sharedSettingKey({ name: "defaultModel" })],
+  });
+  expect(affected(modelDefaultsForReview([override], review, {}))).toEqual([]);
+  expect(
+    affected(
+      modelDefaultsForReview(
+        [local],
+        [{ data: { ...shared, trust: "untrusted" }, error: null }],
+        {},
+      ),
+    ),
+  ).toEqual([]);
+  expect(
+    modelDefaultsForReview([local], [{ error: new Error("Offline"), data: undefined }], {}).notice,
+  ).toContain("Repo");
+  expect(local.defaultModel).toBeUndefined();
+});
 
 const copyPathsField = () => screen.getByRole("textbox", { name: /Files copied to worktrees/ });
 

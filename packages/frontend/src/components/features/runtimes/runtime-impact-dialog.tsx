@@ -42,6 +42,7 @@ export type RuntimeImpactPathChange = {
 };
 
 type RuntimeImpactDialogProps = {
+  onCloseAutoFocus?: (event: Event) => void;
   open: boolean;
   title: string;
   description?: string;
@@ -72,6 +73,7 @@ export const NO_IMPACT_MESSAGE = "No live sessions are affected.";
  * runtime settings application. `Cancel` changes nothing.
  */
 export function RuntimeImpactDialog({
+  onCloseAutoFocus,
   open,
   title,
   description,
@@ -96,6 +98,7 @@ export function RuntimeImpactDialog({
       }}
     >
       <DialogContent
+        onCloseAutoFocus={onCloseAutoFocus}
         className="max-w-xl overflow-hidden p-0"
         loading={isLoadingImpact && impact === null}
         loadingLabel="Loading affected sessions…"

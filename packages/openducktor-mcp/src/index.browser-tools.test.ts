@@ -91,6 +91,8 @@ describe("browser tools", () => {
       "odt_list_sessions",
       "odt_read_session",
       "odt_wait_session_reply",
+      "odt_list_subagent_models",
+      "odt_get_subagent",
     ]);
     // A bound session can still list the sessions of another workspace.
     const listSessions = tools.find((tool) => tool.name === "odt_list_sessions");

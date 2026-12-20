@@ -33,14 +33,14 @@ export function RequestCardHeader({
           ref={triggerRef}
           type="button"
           variant="ghost"
-          className="h-auto w-full justify-start gap-2 rounded-xl px-3 py-1.5 text-left whitespace-normal"
+          className="h-auto w-full justify-start gap-2 rounded-xl px-3 py-1.5 text-left whitespace-normal @max-[15rem]/question:gap-1 @max-[15rem]/question:px-2"
           aria-label={`${actionLabel} ${kind} request`}
         >
           <span className="min-w-0 flex-1">
             <span className="flex flex-wrap items-center gap-2 text-foreground">
               <Icon
                 className={cn(
-                  "size-4 shrink-0",
+                  "size-4 shrink-0 @max-[15rem]/question:hidden",
                   isPermission ? "text-warning-muted" : "text-muted-foreground",
                 )}
                 aria-hidden="true"
@@ -71,7 +71,9 @@ export function RequestCardHeader({
             <span
               className={cn(
                 "text-[11px] font-medium",
-                isPermission ? "text-muted-foreground" : "text-foreground",
+                isPermission
+                  ? "text-muted-foreground @max-[18rem]/approval:sr-only"
+                  : "text-foreground",
               )}
             >
               {status}

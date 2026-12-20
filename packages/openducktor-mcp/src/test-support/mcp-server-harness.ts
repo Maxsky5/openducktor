@@ -9,6 +9,7 @@ import type { RegisteredToolName } from "../listed-tool-schema";
 import { createMcpServer } from "../mcp-server";
 import {
   ODT_MCP_TOOL_NAMES,
+  isOdtSubagentToolName,
   ODT_TOOL_SCHEMAS,
   type OdtToolErrorPayload,
   type ReadTaskArtifactsResult,
@@ -132,7 +133,11 @@ export const BROWSER_CLOSE_FAILURE =
   "The user shares this tab. You can close only your agent tabs.";
 
 export const startMockBridge = async (
-  options: { artifactReadResult?: ReadTaskArtifactsResult; activeStatuses?: string[] } = {},
+  options: {
+    artifactReadResult?: ReadTaskArtifactsResult;
+    activeStatuses?: string[];
+    legacy?: boolean;
+  } = {},
 ): Promise<{ url: string; requests: RecordedRequest[] }> => {
   const requests: RecordedRequest[] = [];
   const server = createServer(async (request, response) => {
@@ -158,12 +163,24 @@ export const startMockBridge = async (
       requests.push({ url, body: await readJsonBody(request) });
       writeJson(response, {
         bridgeVersion: ODT_MCP_BRIDGE_VERSION,
-        toolNames: [...ODT_MCP_TOOL_NAMES],
+        toolNames: ODT_MCP_TOOL_NAMES.filter(
+          (name) => !options.legacy || !isOdtSubagentToolName(name),
+        ),
         activeStatuses: options.activeStatuses ?? TEST_ACTIVE_STATUSES,
       });
       return;
     }
 
+    if (url === "/invoke/odt_start_subagent") {
+      requests.push({ url, body: await readJsonBody(request) });
+      writeJson(response, {
+        returned: "started",
+        subagentId: "worker",
+        runId: "run",
+        status: "starting",
+      });
+      return;
+    }
     if (url === "/invoke/odt_list_workspaces") {
       requests.push({ url, body: await readJsonBody(request) });
       writeJson(response, {

@@ -34,7 +34,6 @@ export function SessionHoverCardBody({
   return (
     <div data-testid="session-hover-card">
       <SessionPreviewDetails
-        kind="session"
         icon={<SessionIcon address={entry.address} className="size-4" />}
         title={entry.displayName}
         subtitle={

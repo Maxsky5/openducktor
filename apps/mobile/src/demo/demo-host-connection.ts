@@ -4,6 +4,8 @@ import {
   type HostEventPayload,
   REMOTE_AGENT_ASSETS_CAPABILITY,
   REMOTE_SESSION_MCP_CAPABILITY,
+  REMOTE_SUBAGENTS_CAPABILITY,
+  REMOTE_MODEL_SELECTION_CAPABILITY,
   REMOTE_SIDE_CHATS_CAPABILITY,
   REMOTE_SIDE_CHAT_TITLES_CAPABILITY,
   REMOTE_SESSION_SNOOZE_CAPABILITY,
@@ -104,6 +106,8 @@ export const createDemoHostConnection = (client: HostClient, clock: DemoClock) =
     connectionState: connectedHostConnectionState,
     hasCapability: (capability) =>
       capability !== REMOTE_AGENT_ASSETS_CAPABILITY &&
+      capability !== REMOTE_SUBAGENTS_CAPABILITY &&
+      capability !== REMOTE_MODEL_SELECTION_CAPABILITY &&
       capability !== REMOTE_SIDE_CHATS_CAPABILITY &&
       capability !== REMOTE_SIDE_CHAT_TITLES_CAPABILITY &&
       capability !== REMOTE_SESSION_SNOOZE_CAPABILITY &&

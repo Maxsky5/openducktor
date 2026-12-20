@@ -53,6 +53,7 @@ export const stagedHandoffOwners = (
   (sessions?.agentSessionCommandService.handoff?.stagedOwners() ?? [])
     .filter(({ chat }) => chat.workspaceId === workspaceId)
     .map(({ chat, target }) => ({
+      ...(target.sessionScope.subagent && { delegated: true as const }),
       runtimeKind: target.runtimeKind,
       runtimeProfileId:
         ("runtimeProfileId" in target && target.runtimeProfileId) ||
@@ -76,6 +77,7 @@ export const composeRuntimeHandoff = (deps: {
   /** The embedded runner, which runs both sessions of a handoff. */
   runnerId: string;
   sideChatServices: SideChatServices;
+  subagents: NonNullable<CommandDependencies["subagents"]>;
   assets: Pick<NodeTaskAssetServices, "workspaceSessionStore" | "runtimeHandoffs" | "taskStore">;
   taskWorkflows: TaskWorkflowResolver;
   /** The role policy that a live session keeps on the runner. */
@@ -90,7 +92,7 @@ export const composeRuntimeHandoff = (deps: {
   };
   /** True while the session has queued messages or a scheduled auto-resume. */
   hasScheduledWork: (
-    ref: AgentSessionLiveRef,
+    members: readonly AgentSessionLiveRef[],
   ) => Effect.Effect<boolean, import("../../../effect/host-errors").HostError>;
   queries: CommandDependencies["queries"] &
     Pick<
@@ -130,7 +132,7 @@ export const composeRuntimeHandoff = (deps: {
       creation: {
         startSession: (input, inheritFrom) => {
           const scope = input.sessionScope;
-          if (scope.kind !== "workflow") return creation.startSession(input);
+          if (scope.kind !== "workflow" || input.delegation) return creation.startSession(input);
           return (
             inheritFrom
               ? deps.readWorkflowRolePolicy({ ...scope, externalSessionId: inheritFrom })
@@ -224,7 +226,7 @@ export const composeRuntimeHandoff = (deps: {
             taskId: chat.taskId,
             role: chat.role,
           };
-          const prepareSend = Effect.gen(function* () {
+          const requireWritable = Effect.gen(function* () {
             const task = yield* taskStore.getTask(chat);
             if (task.status === "closed") return yield* noOwner();
             yield* validateTaskSessionWorkflowAvailable(
@@ -233,6 +235,8 @@ export const composeRuntimeHandoff = (deps: {
               chat.role,
               chat.workspaceId,
             );
+          }).pipe(Effect.mapError((cause) => toHostOperationError(cause, "handoff.task")));
+          const prepareSend = Effect.gen(function* () {
             const prompt = yield* deps.taskPrompt({
               ...active,
               runnerId: deps.runnerId,
@@ -247,7 +251,7 @@ export const composeRuntimeHandoff = (deps: {
             record: current,
             scope,
             prepareSend,
-            requireWritable: Effect.void,
+            requireWritable,
             active,
             links,
           };
@@ -264,15 +268,15 @@ export const composeRuntimeHandoff = (deps: {
                 usedTokens: usage?.totalTokens ?? 0,
               })),
             ),
-      ensureNoScheduledWork: (ref) =>
-        deps.hasScheduledWork(ref).pipe(
+      ensureNoScheduledWork: (members) =>
+        deps.hasScheduledWork(members).pipe(
           Effect.flatMap((scheduled) =>
             scheduled
               ? Effect.fail(
                   new HostValidationError({
                     field: "handoff",
                     message:
-                      "Clear queued messages or cancel the scheduled resume before switching runtimes.",
+                      "Finish or stop delegated work, clear queued messages and cancel scheduled resumes before switching runtimes.",
                   }),
                 )
               : Effect.void,

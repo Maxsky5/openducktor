@@ -20,6 +20,7 @@ import {
   readInheritedItems,
   type ReadInheritedHistory,
 } from "../agent-sessions/runtime-handoff-history";
+import { readHistoryTurns } from "./session-history-turn-reads";
 import { applySavedTurns } from "./session-history-saved-turns";
 import type { QueryInput } from "./runtime-query-scope";
 
@@ -131,7 +132,7 @@ export const createAgentRuntimeQueryService = (
         {
           native: dependencies.reads.loadSessionHistory(input, access),
           turns: Effect.result(
-            dependencies.sessionTurns.listTurns({
+            readHistoryTurns(dependencies.sessionTurns, {
               runtimeKind: input.runtimeKind,
               externalSessionId: input.externalSessionId,
             }),

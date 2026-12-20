@@ -337,6 +337,7 @@ export const sendClaudeUserMessage = async (input: {
   sdkMessage.uuid = messageId;
   sdkMessage.session_id = session.externalSessionId;
   sdkMessage.timestamp = timestamp;
+  if (messageInput.notice) sdkMessage.client_composed = true;
   if (input.hidden) {
     // The CLI tells the model that a synthetic message does not come from the user, so a consent
     // must keep the human origin. `client_composed` keeps its text as written.

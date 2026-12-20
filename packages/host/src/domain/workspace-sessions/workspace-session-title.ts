@@ -5,6 +5,7 @@ import {
   type AcceptedAgentUserMessage,
   type AgentSessionUserMessagePart,
   shortenPullRequestReferences,
+  shortenModelMentions,
   stripWorkflowEditorContext,
   textAfterLeadingGoalCommand,
   type WorkspaceSession,
@@ -93,7 +94,7 @@ export const visibleMessageText = (parts: readonly VisiblePart[]): string => {
       part.kind === "text" ? messageContextBodyText(part.body) : visiblePartText(part.value),
     )
     .join(" ");
-  return normalizeTitleText(shortenPullRequestReferences(text));
+  return normalizeTitleText(shortenModelMentions(shortenPullRequestReferences(text), "summary"));
 };
 
 const normalizeTitleText = (text: string): string => text.trim().replace(/\s+/g, " ");

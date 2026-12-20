@@ -1,8 +1,20 @@
+import { formatModelMention } from "@openducktor/contracts";
+import {
+  draftToUserMessageParts,
+  userMessagePartsToComposerDraft,
+  userMessageContentToComposerDraft,
+} from "./agent-chat-composer-message-parts";
+import { buildMessage } from "../test-support/agent-chat-transcript-fixtures";
+import {
+  buildUserMessageContent,
+  buildQueuedMessageContent,
+} from "../sessions/messages/agent-chat-user-message-content";
 import { describe, expect, test } from "bun:test";
 import {
   type AgentChatComposerDraft,
   createComposerAttachment,
   createFileReferenceSegment,
+  createModelMentionSegment,
   createSkillReferenceSegment,
   createSlashCommandSegment,
   createPullRequestReferenceSegment,
@@ -106,6 +118,60 @@ const buildStructuredDraft = (): AgentChatComposerDraft => ({
 });
 
 describe("agent chat draft storage", () => {
+  test("keeps exact ordered model targets through storage, queue edits and recall without a catalog", () => {
+    const storage = createMemoryStorage();
+    const first = {
+      runtimeKind: "opencode",
+      runtimeProfileId: "company",
+      providerId: "team",
+      modelId: 'opus:4.7"test',
+    } as const;
+    const second = { ...first, runtimeProfileId: "opencode" };
+    const draft = {
+      segments: [
+        createTextSegment("@opus and "),
+        createModelMentionSegment(first),
+        createTextSegment(" then "),
+        createModelMentionSegment(second),
+        createTextSegment("."),
+      ],
+      attachments: [],
+    };
+    const now = new Date();
+    writeAgentChatDraftToStorage({
+      storage,
+      identity,
+      taskId: "one",
+      draft,
+      updatedAt: now.toISOString(),
+    });
+    expect(storage.getItem(toAgentChatDraftStorageKey(identity))).not.toContain("model_mention");
+    const result = readAgentChatDraftFromStorage({ storage, identity, now });
+    if (result.status !== "restored") throw new Error(result.status);
+    expect(result.value.draft.segments).toEqual(draft.segments);
+    const text = `@opus and ${formatModelMention(first)} then ${formatModelMention(second)}.`;
+    const parts = draftToUserMessageParts(result.value.draft);
+    expect(parts).toEqual([{ kind: "text", text }]);
+    expect(buildQueuedMessageContent(parts).items.map((item) => item.kind)).toEqual([
+      "text",
+      "model",
+      "text",
+      "model",
+      "text",
+    ]);
+    const nodes = buildUserMessageContent(buildMessage("user", text)).nodes ?? [];
+    for (const edits of [
+      userMessagePartsToComposerDraft(parts),
+      userMessageContentToComposerDraft(nodes),
+    ]) {
+      expect(
+        edits.segments
+          .filter((segment) => segment.kind === "model_mention")
+          .map((segment) => segment.target),
+      ).toEqual([first, second]);
+      expect(draftToUserMessageParts(edits)).toEqual(parts);
+    }
+  });
   test("round-trips a workspace chat draft with no runtime identity and isolates it from Agent Studio", () => {
     const storage = createMemoryStorage();
     const workspaceIdentity = { workspaceId: identity.workspaceId, workspaceSessionId: "chat/one" };

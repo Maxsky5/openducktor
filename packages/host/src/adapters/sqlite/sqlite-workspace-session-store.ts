@@ -1,10 +1,4 @@
-import { handoffChatKey } from "../../domain/handoff-chat-key";
-import { sideChats } from "./sqlite-host-database-schema";
-import {
-  ordinaryWorkspaceSession,
-  readSideChatLink,
-  readSideChatLinks,
-} from "./sqlite-side-chat-links";
+import { ordinaryWorkspaceSession, readWorkspaceSessionChildren } from "./sqlite-side-chat-links";
 import { publishSideChatRecords, type SideChatPublisher } from "./sqlite-side-chat-records";
 import type { ClearedQueues } from "../../ports/session-message-queue-store-port";
 import { clearWorkspaceSessionMessageQueues } from "./sqlite-session-message-queues";
@@ -80,17 +74,6 @@ const claimScope = (
       )
     : assertRuntimeOwnershipScope(session, scope, target);
 
-const readChildren = (tx: HostDatabaseSession, ref: WorkspaceSessionStoreRef) =>
-  Effect.gen(function* () {
-    const chat = { ...ref, kind: "workspace_session" } as const;
-    if (yield* readSideChatLink(tx, chat))
-      return yield* new HostValidationError({
-        field: "sessionId",
-        message: "Archive or restore a side chat from its parent session.",
-      });
-    return yield* readSideChatLinks(tx, ref, eq(sideChats.parentKey, handoffChatKey(chat)));
-  });
-
 export const createSqliteWorkspaceSessionStore = ({
   contextProvider,
   workspacesProvider,
@@ -152,7 +135,7 @@ export const createSqliteWorkspaceSessionStore = ({
             );
           }
           if (current.archivedAt !== next.archivedAt) {
-            const links = yield* readChildren(transaction, ref);
+            const links = yield* readWorkspaceSessionChildren(transaction, ref);
             for (const { child } of links) {
               if (child.kind !== "workspace_session")
                 return yield* new HostValidationError({ message: "Invalid side chat owner." });
@@ -282,7 +265,7 @@ export const createSqliteWorkspaceSessionStore = ({
     listSideChatIds: (ref) =>
       withDatabase(ref, "workspaceSessionStore.children", (session) =>
         session.readTransaction("workspaceSessionStore.children", (tx) =>
-          readChildren(tx, ref).pipe(
+          readWorkspaceSessionChildren(tx, ref).pipe(
             Effect.map((links) =>
               links.flatMap(({ child }) =>
                 child.kind === "workspace_session" ? [child.sessionId] : [],

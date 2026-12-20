@@ -62,6 +62,7 @@ describe("citeMarkdownPassage", () => {
 
   test("keeps the columns of a cited table row", () => {
     const markdown = "| Name | Size |\n| --- | --- |\n| a.ts | 12 |\n| b.ts | 40 |";
+    expect(markdownCitationText(markdown)).toBe("Name\tSize\na.ts\t12\nb.ts\t40");
     const passage = cite(markdown, "b.ts");
     expect(passage.markdown).toBe("| b.ts |   |\n| ---- | - |");
   });

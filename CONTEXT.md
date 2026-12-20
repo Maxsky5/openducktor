@@ -449,15 +449,15 @@ Any unresolved **Permission Prompt** or **Structured Question** for an **Agent S
 _Avoid_: Blocked, Task Status, QA Rejection
 
 **Subagent**:
-A runtime-supported child agent activity launched inside a parent **Agent Session**. A **Subagent** can run in `foreground` or `background` mode when the **Runtime** supports those execution modes.
+A child agent that works for a parent **Agent Session**. The harness starts a **Native Subagent**. OpenDucktor starts an **OpenDucktor Subagent** in a separate session when the parent requests it.
 _Avoid_: Workflow Role, Agent Role, Task-bound Session
 
 **Subagent Session**:
-An **Agent Session** created or used by a **Subagent** inside a parent **Agent Session**. A **Subagent Session** is inspected through a **Read-only Session View** when interaction stays anchored in the parent session.
+An **Agent Session** of a **Subagent**. An **OpenDucktor Subagent** has an interactive session in the parent’s checkout. A **Native Subagent** uses a **Read-only Session View** when interaction stays in the parent.
 _Avoid_: Subagent Transcript, Workflow Role, Task-bound Session
 
 **Subagent Execution Mode**:
-How a **Subagent** runs relative to its parent **Agent Session**. Current modes are `foreground` and `background`.
+How a **Native Subagent** runs relative to its parent **Agent Session**. Current modes are `foreground` and `background`.
 _Avoid_: Start Mode, Workflow Role, Session Status
 
 **Subagent Message**:
@@ -693,7 +693,7 @@ Use **File Reference** in the **Chat Composer**. Use **File Diff** in the **Git 
 Use **Agent Role** for any OpenDucktor-owned session persona. Use **Workflow Role** when an **Agent Role** participates in the **Task Workflow**.
 
 **Subagent vs Agent Role**:
-Use **Subagent** for runtime-supported child activity inside a parent **Agent Session**. Use **Agent Role** or **Workflow Role** for OpenDucktor-assigned session roles such as **Builder Agent** or **QA Agent**.
+Use **Subagent** for work delegated to a child agent. Use **Agent Role** or **Workflow Role** for OpenDucktor-assigned session roles such as **Builder Agent** or **QA Agent**.
 
 **Subagent Message vs Read-only Session View**:
 Use **Subagent Message** for the parent **Transcript** entry summarizing child activity. Use **Read-only Session View** when the display surface for inspecting a child session transcript is meant.

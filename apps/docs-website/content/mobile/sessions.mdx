@@ -67,7 +67,7 @@ The host keeps the snoozes, so the desktop app, the web app, and the phone show 
     { at: "title", title: "Title", text: "Tap it to open the task details." },
     { at: "header-buttons", title: "Header buttons", text: "Task sessions, Quick actions, and Session actions. See the list under the screenshot." },
     { at: "workflow-steps", title: "Workflow steps", text: "Spec, Planner, Builder, and QA. Tap a step to open its last session, or its start sheet." },
-    { at: "message", title: "Message", text: "Type @ for files and subagents, / for commands, $ for skills, and # for pull requests." },
+    { at: "message", title: "Message", text: "Type @ for files, sessions, models, and subagents, / for commands, $ for skills, and # for pull requests." },
     { at: "composer-buttons", title: "Composer buttons", text: "Attachments, Message options, Context, and Send. See the list under the screenshot." },
   ]}
 />
@@ -92,7 +92,12 @@ A wide screen shows the side chat beside the parent. On a smaller screen, use **
 
 Open **Side chats** to return to a chat you used. If you close an empty chat, the host discards it.
 
-Open **Subagents** to inspect a read-only transcript. Answer subagent requests in the parent.
+To [delegate work](/coding-sessions/#delegate), type `@opus` or another model name. Tap the model with the correct harness, profile, and provider. Tell the parent what to delegate and send the message. The parent keeps its model.
+
+Tap a card or select a session in **Subagents**. Press and hold a card to open **Subagent details**.
+
+- In an OpenDucktor subagent session, you can send follow-ups and answer questions or approval requests. Use **Back** to return to the parent. The subagent continues until it finishes or you stop it.
+- A native subagent opens a read-only transcript. Answer its requests in the parent.
 
 ## Answer the agent [#answer-pending-input]
 

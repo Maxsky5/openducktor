@@ -153,6 +153,7 @@ for (const shell of ["electron", "web"] as const) {
       {
         ...router,
         hostInstanceId: "host-body-test",
+        runnerFeatures: { subagents: false, modelSelection: false },
         hostSettings: {
           readRemoteAccessSettings: () => Effect.succeed({ enabled: false, configuration: null }),
           saveRemoteAccessSettings: () => Effect.void,
@@ -318,6 +319,7 @@ test("closing a channel or a terminal on Node clears the client presence", async
     {
       ...createEffectHostCommandRouter({ runnerId: TEST_RUNNER_ID, handlers: {} }),
       hostInstanceId: "host-presence-test",
+      runnerFeatures: { subagents: false, modelSelection: false },
       hostSettings: {
         readRemoteAccessSettings: () => Effect.succeed({ enabled: false, configuration: null }),
         saveRemoteAccessSettings: () => Effect.void,

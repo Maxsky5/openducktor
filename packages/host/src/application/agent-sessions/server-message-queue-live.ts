@@ -12,6 +12,7 @@ import type { AgentSessionLiveControlPort } from "./agent-session-live-state-ser
 export const withServerMessageQueues = (
   live: AgentSessionLiveControlPort,
   messageQueues: () => Pick<AgentMessageDeliveryService, "listQueues" | "observeAttached">,
+  listRuns?: import("../subagents/subagent-coordinator").SubagentCoordinator["listRuns"],
 ): AgentSessionLiveControlPort => {
   const observeAttached = (ref: AgentSessionLiveRef) =>
     Effect.sync(() => messageQueues().observeAttached(ref));
@@ -22,6 +23,7 @@ export const withServerMessageQueues = (
         Effect.map((snapshot) => ({
           ...snapshot,
           messageQueues: messageQueues().listQueues(snapshot),
+          ...(listRuns && { subagentRuns: listRuns(snapshot) }),
         })),
       ),
     // Only a completed reattach or continuation attaches a recovered queue. A snapshot can list a

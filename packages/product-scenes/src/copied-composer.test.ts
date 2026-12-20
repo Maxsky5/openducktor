@@ -37,7 +37,9 @@ type PolicyModel = PromptInput & {
   steerBlockedReason: null;
   readOnlyReason: null;
   messageQueue: null;
-  sessionMentionScope: { workspaceId: string; currentSessionId: null; context: null };
+  sessionMentionScope: {
+    directory: { workspaceId: string; currentSessionId: null; context: null };
+  };
 };
 /** The draft of the composer: its segments, such as text. */
 type Draft = { segments: readonly { kind: string }[] };
@@ -109,7 +111,9 @@ function appPlaceholder(runtime: RuntimeKind, working: boolean, applePlatform: b
         steerBlockedReason: null,
         readOnlyReason: null,
         messageQueue: null,
-        sessionMentionScope: { workspaceId: "workspace", currentSessionId: null, context: null },
+        sessionMentionScope: {
+          directory: { workspaceId: "workspace", currentSessionId: null, context: null },
+        },
       },
       draft: createEmptyComposerDraft(),
       primaryMode: "default",

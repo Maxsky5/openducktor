@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import type { AgentQuestionRequest } from "../../types/agent-orchestrator";
 import {
   type AgentQuestionDraftEntry,
-  agentQuestionCompletionText,
   agentQuestionTitle,
   buildAgentQuestionAnswers,
   createAgentQuestionDraft,
@@ -147,10 +146,5 @@ describe("question presentation", () => {
 
     expect(formatAgentQuestionAnswerPreview(secret, typed)).toBe("Hidden answer");
     expect(formatAgentQuestionAnswerPreview(secret, undefined)).toBe("No answer yet");
-  });
-
-  test("tells whether the answers are complete", () => {
-    expect(agentQuestionCompletionText(true)).toBe("All questions answered.");
-    expect(agentQuestionCompletionText(false)).toBe("Answer all questions to confirm.");
   });
 });

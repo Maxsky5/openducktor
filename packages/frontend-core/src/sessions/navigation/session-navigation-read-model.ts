@@ -4,7 +4,12 @@ import {
   roleWorkflowForTask,
   type ResolvedTaskCard as TaskCard,
 } from "@openducktor/workflows";
-import { blockedTaskSession, currentTaskSession } from "@openducktor/core";
+import {
+  blockedTaskSession,
+  canResendSubagentResult,
+  currentTaskSession,
+  hasActiveSubagentDelivery,
+} from "@openducktor/core";
 import {
   DEFAULT_APPEARANCE_SETTINGS,
   type AgentChatRef,
@@ -13,6 +18,9 @@ import {
   type RuntimeProfileId,
   type SessionSnooze,
   type SideChat,
+  type SubagentLink,
+  type LiveSubagentRun,
+  type SubagentRun,
   type SidebarSessionGrouping,
   type WorkspaceRecord,
   type WorkspaceSession,
@@ -36,7 +44,8 @@ import {
   handoffLinkIdentities,
   handoffNativeSessionOf,
 } from "../../lib/agent-session-identity";
-import { sideChatIdentity } from "../side-chat-model";
+import { subagentChat, isSubagentChat } from "../../queries/subagents";
+import { childTree, sideChatIdentity, hasActiveDelegation } from "../side-chat-model";
 import { buildRoleWorkflowState } from "../../lib/agent-workflow-state";
 import { parseTimestamp } from "../../lib/timestamps";
 import {
@@ -88,6 +97,8 @@ export type SessionNavigationWorkspaceSources = {
   sideChats?: SessionNavigationRead<SideChat[]>;
   /** The snoozes of the workspace. A host without session snoozes has none. */
   snoozes?: SessionNavigationRead<SessionSnooze[]>;
+  subagents?: SessionNavigationRead<SubagentLink[]>;
+  runs?: readonly LiveSubagentRun[];
   workspaceDrafts?: readonly WorkspaceSessionDraft[];
   /** Startup state keyed by draft ID, derived from `StartupAttemptStore`. */
   workspaceDraftStartups?: ReadonlyMap<string, WorkspaceDraftStartupNavigationState>;
@@ -128,6 +139,7 @@ export type SessionNavigationEntry = {
   /** Stable React list key across draft -> saved handoff so the sidebar row morphs in place. */
   listKey?: string;
   target: SessionNavigationTarget;
+  attentionChildId?: string;
   workspace: SessionNavigationWorkspace;
   title: string;
   /** Saved runtime identity, or null for a task without a saved session. */
@@ -176,6 +188,7 @@ export type SessionNavigationSourceIssue = {
     | "workspace_sessions"
     | "side_chats"
     | "snoozes"
+    | "subagents"
     | "live_status";
   message: string;
 };
@@ -235,7 +248,7 @@ export const buildSessionNavigationModel = (
   grouping: SidebarSessionGrouping = DEFAULT_APPEARANCE_SETTINGS.sidebarSessionGrouping,
 ): SessionNavigationModel => {
   const entries = workspaces.flatMap((sources) => {
-    const children = sideChatAttention(sources);
+    const children = childActivity(sources);
     const snoozes = snoozesByChat(sources);
     return [
       ...taskEntries(sources, grouping, children, snoozes),
@@ -390,34 +403,99 @@ const taskSessionTime = (record: AgentSessionRecord): SessionNavigationTime => {
   return startedAt === null ? { kind: "none" } : { kind: "started", at: startedAt };
 };
 
-/** A child can request attention without changing the parent's running state or pending input. */
-function sideChatAttention(sources: SessionNavigationWorkspaceSources) {
+function subagentProblemLabel(run: SubagentRun) {
+  if (run.deliveryProblem) return run.deliveryProblem.reason;
+  if (run.delivery === "unknown") return "Delivery unknown";
+  if (run.delivery === "failed") return "Delivery failed";
+  if (run.status === "failed" && !hasActiveSubagentDelivery(run)) return null;
+  if (run.problem) return run.problem.reason;
+  if (run.status === "delivery_unknown") return "Delivery unknown";
+  if (run.status === "unconfirmed") return "Activity unconfirmed";
+  if (run.status === "failed") return "Failed";
+  return null;
+}
+
+/** Aggregate each request at its root. Only the owning child opens the reply form. */
+function childActivity(sources: SessionNavigationWorkspaceSources) {
+  const linked =
+    sources.subagents?.status === "ready" ? sources.subagents.data.map(subagentChat) : [];
+  const owners = [
+    ...(sources.sideChats?.status === "ready" ? sources.sideChats.data : []),
+    ...linked,
+  ];
+  const tree = childTree(owners);
   const parents = new Map<
     string,
-    { attention: Set<SessionNavigationAttentionReason>; fault: string | null }
+    {
+      attention: Set<SessionNavigationAttentionReason>;
+      fault: string | null;
+      working: boolean;
+      childId?: string;
+    }
   >();
-  for (const chat of sources.sideChats?.status === "ready" ? sources.sideChats.data : []) {
+  const signalsFor = (parent: AgentChatRef, runnerId: string) => {
+    const root = tree.root(parent);
+    const owner =
+      root.kind === "workspace_session"
+        ? "chat:" + root.sessionId
+        : "task:" + agentSessionIdentityKey({ ...root.first, runnerId });
+    let signals = parents.get(owner);
+    if (!signals) {
+      signals = { attention: new Set(), fault: null, working: false };
+      parents.set(owner, signals);
+    }
+    return signals;
+  };
+  for (const chat of owners) {
     if (!chat.used || chat.readOnly) continue;
     const identity = sideChatIdentity(chat);
-    const owner =
-      chat.parent.kind === "workspace_session"
-        ? "chat:" + chat.parent.sessionId
-        : "task:" + agentSessionIdentityKey({ ...chat.parent.first, runnerId: identity.runnerId });
     const child = sessionLiveFactsOf(sources.live, identity);
-    const signals = parents.get(owner) ?? {
-      attention: new Set<SessionNavigationAttentionReason>(),
-      fault: null,
-    };
-    for (const reason of liveAttention(child.facts)) signals.attention.add(reason);
-    if (child.facts?.activityState === "error" || child.fault)
-      signals.fault ??= child.fault ?? "A side chat failed.";
-    if (signals.attention.size || signals.fault) parents.set(owner, signals);
+    const attention = liveAttention(child.facts);
+    const signals = signalsFor(chat.parent, identity.runnerId);
+    for (const reason of attention) signals.attention.add(reason);
+    if (attention.length && isSubagentChat(chat)) signals.childId ??= chat.id;
+    // A managed run owns its outcome. Its session can stay in error after the parent got the result.
+    if (child.fault) signals.fault ??= child.fault;
+    else if (!isSubagentChat(chat) && child.facts?.activityState === "error")
+      signals.fault ??= "A side chat failed.";
   }
-  return (parent: string, live: SessionLiveFacts) => {
-    const child = parents.get(parent);
+  const runner = sources.workspace.checkout?.runnerId;
+  const runs = sources.runs ?? [];
+  const latest = new Map(runs.map(({ run }) => [run.subagentId, run]));
+  if (runner)
+    for (const { parent, run } of runs) {
+      // An earlier result can still be in flight or require a resend after a follow-up.
+      const active = hasActiveDelegation(run);
+      if (
+        latest.get(run.subagentId) !== run &&
+        !active &&
+        !run.deliveryProblem &&
+        !canResendSubagentResult(run)
+      )
+        continue;
+      const signals = signalsFor(parent, runner);
+      if (active) signals.working = true;
+      const issue = subagentProblemLabel(run);
+      if (issue) signals.fault ??= run.title + " · " + issue;
+      for (const input of run.pendingInput) {
+        signals.attention.add(input.kind === "question" ? "question" : "permission");
+        if (run.session) signals.childId ??= run.subagentId;
+      }
+    }
+  return (key: string, live: SessionLiveFacts) => {
+    const signals = parents.get(key);
     const own = liveAttention(live.facts);
-    const attention = child ? [...new Set([...own, ...child.attention])] : own;
-    return { attention, fault: live.fault ?? child?.fault ?? null };
+    const attention = signals ? [...new Set([...own, ...signals.attention])] : own;
+    const status = sessionStatus(sources.live, live);
+    return {
+      attention,
+      fault: live.fault ?? signals?.fault ?? null,
+      ...(!own.length && signals?.childId && { attentionChildId: signals.childId }),
+      status:
+        signals?.working && status.kind === "settled"
+          ? ({ kind: "running", waitingOnBackground: true } as const)
+          : status,
+    };
   };
 }
 
@@ -470,7 +548,7 @@ const bestTaskRow = (entries: readonly SessionNavigationEntry[]): SessionNavigat
 const taskEntries = (
   sources: SessionNavigationWorkspaceSources,
   grouping: SidebarSessionGrouping,
-  children: ReturnType<typeof sideChatAttention>,
+  children: ReturnType<typeof childActivity>,
   snoozeOf: SnoozeOf,
 ): SessionNavigationEntry[] => {
   if (sources.tasks.status !== "ready") return [];
@@ -537,7 +615,8 @@ const taskEntries = (
       const { facts } = liveFacts;
       const key = agentSessionIdentityKey(identity);
       const first = firstMembers.get(key) ?? record;
-      const { attention, fault } = children("task:" + agentSessionIdentityKey(first), liveFacts);
+      const activity = children("task:" + agentSessionIdentityKey(first), liveFacts);
+      const { attention } = activity;
       if (record === blockedRecord) attention.push("blocked");
       const chat: AgentChatRef = {
         kind: "task_session",
@@ -567,11 +646,9 @@ const taskEntries = (
             hasSession: true,
             waitingOnBackground: facts?.waitingOnBackground ?? false,
           }).tone,
-          attention,
-          status: sessionStatus(live, liveFacts),
+          ...activity,
           startedAt: parseTimestamp(record.startedAt),
           time: taskSessionTime(record),
-          fault,
           chat,
           snooze: snoozeOf(chat),
           context: { kind: "task", task, sessions: read.data },
@@ -612,7 +689,7 @@ const taskEntries = (
 
 const workspaceEntries = (
   sources: SessionNavigationWorkspaceSources,
-  children: ReturnType<typeof sideChatAttention>,
+  children: ReturnType<typeof childActivity>,
   snoozeOf: SnoozeOf,
 ): SessionNavigationEntry[] => {
   if (sources.workspaceSessions.status !== "ready") return [];
@@ -620,9 +697,9 @@ const workspaceEntries = (
   return sources.workspaceSessions.data.flatMap((record): SessionNavigationEntry[] => {
     if (record.archivedAt !== null) return [];
     const liveFacts = sessionLiveFactsOf(live, workspaceSessionIdentity(record));
-    const { attention, fault } = children("chat:" + record.id, liveFacts);
+    const activity = children("chat:" + record.id, liveFacts);
     const startup = workspaceStartupSessions?.get(record.id);
-    const baseStatus = sessionStatus(live, liveFacts);
+    const baseStatus = activity.status;
     const status: SessionNavigationStatus =
       startup?.isStarting && baseStatus.kind === "settled" && !baseStatus.failed
         ? { kind: "running" }
@@ -646,14 +723,13 @@ const workspaceEntries = (
         runtimeKind: record.runtimeKind,
         runtimeProfileId: record.runtimeProfileId,
         workflowTone: null,
-        attention,
+        ...activity,
         status,
         startedAt: record.createdAt,
         time:
           record.lastActivityAt === undefined
             ? { kind: "started", at: record.createdAt }
             : { kind: "activity", at: record.lastActivityAt },
-        fault,
         chat,
         snooze: snoozeOf(chat),
         context: startup?.isStarting
@@ -809,6 +885,7 @@ const workspaceIssues = (
   ...readIssue(sources.workspace, "workspace_sessions", sources.workspaceSessions),
   ...(sources.sideChats ? readIssue(sources.workspace, "side_chats", sources.sideChats) : []),
   ...(sources.snoozes ? readIssue(sources.workspace, "snoozes", sources.snoozes) : []),
+  ...(sources.subagents ? readIssue(sources.workspace, "subagents", sources.subagents) : []),
   ...(sources.live.kind === "unavailable"
     ? [
         {
@@ -825,4 +902,5 @@ const isWorkspaceLoading = (sources: SessionNavigationWorkspaceSources): boolean
   sources.workspaceSessions.status === "loading" ||
   sources.sideChats?.status === "loading" ||
   sources.snoozes?.status === "loading" ||
+  sources.subagents?.status === "loading" ||
   [...sources.taskSessions.values()].some((read) => read.status === "loading");

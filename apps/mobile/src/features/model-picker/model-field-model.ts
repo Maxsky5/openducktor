@@ -1,8 +1,7 @@
 import { resolveRuntimeProfileId, type RuntimeKind } from "@openducktor/contracts";
 import {
   type AgentModelSelection,
-  findCatalogModel,
-  resolveSavedModelAlias,
+  sessionModelDescriptor,
   STANDARD_SPEED,
 } from "@openducktor/core";
 
@@ -39,16 +38,13 @@ export const modelSummary = (
   const targetProfileId = runtimeKind
     ? resolveRuntimeProfileId(runtimeKind, selection.runtimeProfileId)
     : null;
-  const runtime =
-    (targetProfileId
-      ? runtimes.find((entry) => modelPickerRuntimeProfileId(entry) === targetProfileId)
-      : undefined) ??
-    runtimes.find((entry) => entry.descriptor.kind === runtimeKind) ??
-    null;
+  const runtime = runtimes.find(
+    (entry) =>
+      entry.descriptor.kind === runtimeKind &&
+      modelPickerRuntimeProfileId(entry) === targetProfileId,
+  );
   const catalog = selectableModelPickerCatalog(runtime?.resource);
-  const entry = catalog
-    ? findCatalogModel(catalog, resolveSavedModelAlias(catalog, selection))
-    : null;
+  const entry = sessionModelDescriptor(catalog, selection);
   const parts: string[] = [];
   if (runtime) {
     parts.push(formatModelPickerRuntimeLabel(runtime.descriptor.label, runtime.profileLabel));

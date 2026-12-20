@@ -44,7 +44,7 @@ import {
   createTaskSessionLifecycleCoordinator,
   createWorktreeGates,
 } from "../tasks/worktrees/task-session-lifecycle-coordinator";
-import { projectSavedHandoffHistory, readRuntimeHandoffHistory } from "./runtime-handoff-history";
+import { projectSavedHandoffHistory, prepareRuntimeHandoffSource } from "./runtime-handoff-history";
 import { createRuntimeHistoryInput } from "../runtimes/session-runtime-policy";
 import { createAgentRuntimeQueryService } from "../runtimes/agent-runtime-query-service";
 import { unexpectedRuntimeQueries } from "../../test-support/runtime-query-test-doubles";
@@ -359,6 +359,7 @@ const setup = async (
     target,
     send,
     child,
+    childRuntime: current,
     forkRequests,
     start: (draft?: typeof question) =>
       Effect.runPromise(commands.start({ parent, expectedActive, question: draft })),
@@ -386,9 +387,10 @@ test("a first-turn copy hides the prefix and reuses only the frozen context at h
   h.source.push(user("later", "Parent changes"));
   h.historyReads.length = 0;
   const owner = await Effect.runPromise(h.deps.resolveOwner(h.child));
-  const { side, segments } = await Effect.runPromise(
-    readRuntimeHandoffHistory({ ...h.deps, sideChats: h.commands }, h.child, owner),
+  const { side, readSegments } = await Effect.runPromise(
+    prepareRuntimeHandoffSource({ ...h.deps, sideChats: h.commands }, h.child, owner),
   );
+  const segments = await Effect.runPromise(readSegments);
   expect(h.historyReads).toEqual(["child-native"]);
   expect(segments[0]?.messages[0]?.text).toBe("What did you see?");
   expect(side?.inherited?.items.map((i) => i.text)).toEqual(["Read the project.", "A café"]);
@@ -653,8 +655,8 @@ test("a later handoff reads the original copy and each subsequent session once",
   };
   h.histories.set(active.externalSessionId, [user("later-first", "Keep reviewing.")]);
   h.historyReads.length = 0;
-  const { segments, side } = await Effect.runPromise(
-    readRuntimeHandoffHistory({ ...h.deps, sideChats: h.commands }, h.child, {
+  const { side, readSegments } = await Effect.runPromise(
+    prepareRuntimeHandoffSource({ ...h.deps, sideChats: h.commands }, h.child, {
       ...owner,
       links: [
         {
@@ -668,6 +670,8 @@ test("a later handoff reads the original copy and each subsequent session once",
       active,
     }),
   );
+  expect(h.historyReads).toEqual(["child-native"]);
+  const segments = await Effect.runPromise(readSegments);
   expect(h.historyReads).toEqual(["child-native", "later"]);
   expect(segments).toMatchObject([
     { messages: [{ text: "What did you see?" }], knownOmissions: false },
@@ -721,6 +725,15 @@ test("a failed native fork never starts a copy", async () => {
   await expect(h.start()).rejects.toThrow("Fork failed");
   expect(h.starts).toEqual([]);
   expect(h.releases).toEqual([]);
+});
+
+test("a side chat in the wrong checkout is released before it can receive context", async () => {
+  const h = await setup();
+  h.childRuntime.workingDirectory = "/other";
+  await expect(h.start(question)).rejects.toThrow("selected checkout");
+  expect(h.releases).toEqual(["child-native"]);
+  expect(h.sent).toHaveLength(0);
+  expect(h.events).toHaveLength(0);
 });
 
 test("an empty start releases a child that cannot fit the context", async () => {

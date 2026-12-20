@@ -73,7 +73,7 @@ export function SettingsKeyboardShortcutsSection({ disabled }: { disabled: boole
   };
 
   return (
-    <section aria-label="Keyboard shortcuts" className="grid gap-4 p-4">
+    <section aria-label="Keyboard shortcuts" className="grid grid-cols-1 gap-4 p-4">
       <header className="space-y-2">
         <h3
           ref={heading}
@@ -332,13 +332,13 @@ function FamilyRows({
         aria-label={`${family.label}, ${summary}`}
         aria-describedby={`shortcut-family-${family.key}`}
         onClick={() => setOpened(!expanded)}
-        className="group/family flex min-h-16 w-full items-center gap-4 px-4 py-3 text-left outline-none hover:bg-accent focus-visible:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset disabled:pointer-events-none disabled:opacity-50"
+        className="group/family flex min-h-16 w-full items-center gap-4 px-4 py-3 text-left outline-none max-sm:flex-col max-sm:items-start max-sm:gap-2 hover:bg-accent focus-visible:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset disabled:pointer-events-none disabled:opacity-50"
       >
         <span className="flex min-w-0 flex-1 flex-col gap-1">
           <span className="text-sm font-medium text-foreground">{family.label}</span>
           <span
             id={`shortcut-family-${family.key}`}
-            className="flex h-5 items-center gap-1.5 text-xs text-muted-foreground"
+            className="flex min-h-5 flex-wrap items-center gap-1.5 text-xs text-muted-foreground"
           >
             When
             <span className="text-foreground/80">

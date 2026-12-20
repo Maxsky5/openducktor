@@ -3,7 +3,12 @@ import type { workspaceSessionValidationError } from "@openducktor/frontend-core
 import type { ReactElement } from "react";
 import { ScrollView, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
-import { ComposerCard, ComposerControlsBar, ComposerDock } from "@/features/composer/composer-card";
+import {
+  ComposerCard,
+  ComposerControlsBar,
+  ComposerDock,
+  useComposerDockLayout,
+} from "@/features/composer/composer-card";
 import { QuietSelector, SendButton } from "@/features/composer/composer-controls";
 import { RuntimeIcon } from "@/ui/brand-icons";
 import { Callout } from "@/ui/callout";
@@ -52,22 +57,23 @@ export function NewChatHeroView({
 
 export function NewChatComposerDock({
   composer,
+  availableHeight,
   runtimeKind,
   isReadOnly,
-  compact,
   onOpenModelSheet,
   onSend,
 }: {
   composer: NewChatDraftController["composer"];
+  availableHeight: number;
   runtimeKind: RuntimeKind | null;
   isReadOnly: boolean;
-  compact: boolean;
   onOpenModelSheet: () => void;
   onSend: () => void;
 }): ReactElement {
+  const layout = useComposerDockLayout(availableHeight);
   return (
     <ComposerDock
-      keyboardPadding={composer.keyboardPadding}
+      layout={layout}
       trigger={composer.trigger}
       suggestions={composer.suggestions}
       activeSuggestionIndex={composer.activeSuggestionIndex}
@@ -81,7 +87,7 @@ export function NewChatComposerDock({
         editable={!composer.policy.isComposerInputDisabled}
         onRemoveAttachment={composer.editor.removeAttachment}
         hasSlashAttachmentConflict={composer.policy.hasSlashAttachmentConflict}
-        compact={compact}
+        layout={layout}
         focused={composer.focused}
         onHardwareEnter={composer.onHardwareEnter}
         navigationKeys={composer.navigationKeys}
@@ -92,7 +98,7 @@ export function NewChatComposerDock({
         accessibilityHint={composer.fieldText.hint}
         controls={
           <ComposerControlsBar
-            compact={compact}
+            compact={layout.compact}
             pickers={composer.pickers}
             attachmentPickers={composer.attachmentPickers}
             modelSelector={

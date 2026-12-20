@@ -46,6 +46,7 @@ const emitClaudePendingToolPart = ({
     type: "assistant_part",
     externalSessionId: session.externalSessionId,
     timestamp,
+    ...(session.streamAssistantModelId && { reportedModelId: session.streamAssistantModelId }),
     part: createClaudePendingToolPart({ inputStreaming: true, messageId, toolUse }),
   });
 };
@@ -67,6 +68,7 @@ export const handleClaudeStreamEvent = ({
     session.streamAssistantMessageIdsByBlockIndex.clear();
     session.streamAssistantMessageOrdinal += 1;
     session.streamReasoningByBlockIndex?.clear();
+    session.streamAssistantModelId = event.message.model;
     if (event.message.id) {
       session.streamAssistantResponseId = event.message.id;
     } else {

@@ -300,7 +300,7 @@ describe("AgentChatMessageCard system messages", () => {
   });
 
   test("keeps the task text available when the title is truncated", () => {
-    const html = renderToStaticMarkup(
+    const { getByText } = render(
       createMessageCardElement({
         message: buildMessage("system", "Subagent (build): long token", {
           id: "subagent-long-summary",
@@ -320,8 +320,7 @@ describe("AgentChatMessageCard system messages", () => {
       }),
     );
 
-    expect(html).toContain(LONG_TRANSCRIPT_SAMPLE);
-    expect(html).toContain("block truncate text-sm");
+    expect(getByText(LONG_TRANSCRIPT_SAMPLE).classList.contains("truncate")).toBe(true);
   });
 
   test("renders the subagent transcript action when a transcript target is available", () => {
@@ -513,8 +512,8 @@ describe("AgentChatMessageCard system messages", () => {
     expect(html).toContain("Timed out after 5m while waiting for permission.");
   });
 
-  test("keeps the complete error text in the single-line subagent preview", () => {
-    const html = renderToStaticMarkup(
+  test("keeps the complete error in the two-line subagent preview", () => {
+    const { getByText } = render(
       createMessageCardElement({
         message: buildMessage("system", "Subagent (explorer): long error", {
           id: "subagent-long-error",
@@ -535,8 +534,9 @@ describe("AgentChatMessageCard system messages", () => {
       }),
     );
 
-    expect(html).toContain(LONG_TRANSCRIPT_SAMPLE);
-    expect(html).toContain("truncate text-xs font-normal text-destructive");
+    const error = getByText(LONG_TRANSCRIPT_SAMPLE);
+    expect(error.classList.contains("line-clamp-2")).toBe(true);
+    expect(error.classList.contains("text-destructive")).toBe(true);
   });
 
   test("shows formatted reasoning in the transcript without a disclosure or copy button", async () => {

@@ -1,3 +1,4 @@
+import { disabledSelectionMessage } from "@openducktor/core";
 import type { AgentModelFavorite } from "@openducktor/contracts";
 import type { AgentModelSelection } from "@openducktor/core";
 import type {
@@ -155,7 +156,9 @@ function emptyStateOf(
   if (!runtime || runtime.resource.status !== "ready") return null;
   return {
     title: "No models",
-    message: `The host lists no ${runtime.descriptor.label} models.`,
+    message:
+      disabledSelectionMessage(runtime.resource.catalog) ??
+      `The host lists no ${runtime.descriptor.label} models.`,
     icon: "cpu",
   };
 }

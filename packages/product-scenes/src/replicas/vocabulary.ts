@@ -1,6 +1,11 @@
 // Text copied from the desktop app. The states, the actions, and the notifications come from the
 // Spec, Plan, Build workflow in packages/workflows/src/builtin/spec-plan-build/definition.ts.
 
+export const QUESTION_HINT = {
+  open: "Answer the required questions to confirm.",
+  complete: "Ready to confirm.",
+} as const;
+
 /** The lanes of the Kanban board, in the order of the board. */
 export const LANES = [
   "open",

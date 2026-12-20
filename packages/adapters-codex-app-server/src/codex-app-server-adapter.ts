@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import {
   GOAL_COMMAND_ACCEPTED,
   InterruptedTurnResumeError,
@@ -55,7 +56,6 @@ import {
   type CodexAppServerJsonValue,
   agentSessionLiveSnapshotSchema,
   isAgentSessionTranscriptEventType,
-  isWorkflowDesignerSessionScope,
   CODEX_RUNTIME_DESCRIPTOR,
   MANUAL_SESSION_COMPACTION_SLASH_COMMAND,
   type RuntimeDescriptor,
@@ -151,9 +151,8 @@ import {
   openSessionCovers,
   resolveCodexPolicyBoundSession,
   sessionStateFromExistingThread,
-  sessionStateFromThreadFork,
   sessionStateFromThreadResume,
-  sessionStateFromThreadStart,
+  sessionStateFromThreadLaunch,
 } from "./codex-session-lifecycle";
 import {
   assertCodexRuntimePolicyBinding,
@@ -182,11 +181,16 @@ import {
   mapCodexMcpRuntimeStatus,
   resolveCodexThreadConfig,
 } from "./codex-managed-mcp";
+import { isWorkflowDesignerSessionScope } from "@openducktor/contracts";
 import {
   requireCodexWorkflowDesignerModelReview,
   reviewedThreadClient,
 } from "./codex-workflow-designer-review";
-import { codexIsolationProblem, codexTextGenerationConfig } from "./codex-text-generation-config";
+import {
+  codexDelegationConfig,
+  codexIsolationProblem,
+  codexTextGenerationConfig,
+} from "./codex-isolation-config";
 import {
   CodexSubagentLinkState,
   type CodexSubagentRoute,
@@ -537,18 +541,44 @@ export class CodexAppServerAdapter
 
   /** Configure live settings and bind the managed MCP servers for this thread. */
   private async threadConfig(
-    workspaceId: string,
-    sessionPolicy: Pick<
-      CodexSessionScopePolicy,
-      "enabledTools" | "sessionScope" | "workflowDesigner"
-    >,
+    client: CodexAppServerClient,
+    { workspaceId, workingDirectory }: Pick<SessionRef, "workspaceId" | "workingDirectory">,
+    sessionPolicy: CodexSessionScopePolicy,
     mcpOverrides?: ReadonlyArray<CodexSessionMcpOverride>,
   ): Promise<CodexThreadConfig & { "features.step_model_switching": true }> {
+    if (sessionPolicy.sessionScope.subagent) {
+      const [{ config: native, layers }, { requirements }] = await Promise.all([
+        client.configRead({ cwd: workingDirectory, includeLayers: true }),
+        client.configRequirementsRead(),
+      ]);
+      const problem = codexIsolationProblem({
+        purpose: "a delegated session",
+        featureRequirements: requirements?.featureRequirements,
+        allowManagedHooksOnly: requirements?.allowManagedHooksOnly,
+        layers: layers ?? [],
+      });
+      if (problem) throw new Error(`Cannot enforce the subagent tool restrictions. ${problem}`);
+      const servers = Object.keys(native.mcp_servers ?? {}).filter(
+        (name) => name !== "openducktor",
+      );
+      const config = await resolveCodexThreadConfig(
+        this.options.resolveManagedMcpServer,
+        workspaceId,
+        sessionPolicy.enabledTools,
+        "delegated",
+        servers.map((name) => ({ name, enabled: false })),
+      );
+      return {
+        ...config,
+        ...codexDelegationConfig(sessionPolicy.runtimePolicy.commandNetworkAccess),
+        "features.step_model_switching": true,
+      };
+    }
     const config = await resolveCodexThreadConfig(
       this.options.resolveManagedMcpServer,
       workspaceId,
       sessionPolicy.enabledTools,
-      sessionPolicy.workflowDesigner,
+      sessionPolicy.workflowDesigner ? "designer" : "session",
       mcpOverrides,
     );
     // Codex applies managed feature requirements after the per-thread overrides.
@@ -561,7 +591,7 @@ export class CodexAppServerAdapter
    */
   private sessionClient(
     client: CodexAppServerClient,
-    sessionPolicy: Pick<CodexSessionScopePolicy, "workflowDesigner">,
+    sessionPolicy: CodexSessionScopePolicy,
   ): CodexAppServerClient {
     return reviewedThreadClient(client, sessionPolicy, (threadId) => {
       if (this.localSessions.has(threadId)) this.localSessions.release(threadId);
@@ -571,7 +601,7 @@ export class CodexAppServerAdapter
   /** Resolves the runtime client of a session under `sessionPolicy`. */
   private async resolveSessionClient(
     input: Parameters<CodexRuntimeClientResolver["resolve"]>[0],
-    sessionPolicy: Pick<CodexSessionScopePolicy, "workflowDesigner">,
+    sessionPolicy: CodexSessionScopePolicy,
     action: string,
   ): Promise<{ runtimeId: string; client: CodexAppServerClient }> {
     const { runtimeId, client } = await this.runtimeClients.resolve(input, action);
@@ -628,7 +658,8 @@ export class CodexAppServerAdapter
       }),
     );
     const config: Record<string, CodexAppServerJsonValue> = await this.threadConfig(
-      input.workspaceId,
+      client,
+      input,
       sessionPolicy,
       input.mcpPlan?.overrides,
     );
@@ -645,7 +676,7 @@ export class CodexAppServerAdapter
     });
     this.clearThreadInventory(runtimeId);
     const title = sessionPolicy.title;
-    const session = sessionStateFromThreadStart(
+    const session = sessionStateFromThreadLaunch(
       input,
       runtimeId,
       model,
@@ -690,10 +721,31 @@ export class CodexAppServerAdapter
         );
       }
       assertRuntimeContextCompatibleWithSession(current, input, "resume session");
+      const registered = current.summary.sessionAssociation;
+      const active = runningTurnOf(this.activeTurnsBySessionId, current.threadId) !== null;
+      const delegated = sessionPolicy.sessionScope.subagent;
       if (
-        current.summary.sessionAssociation.kind !== "unbound" &&
-        (this.freshTitleState.get(current) !== "tried" ||
-          runningTurnOf(this.activeTurnsBySessionId, current.threadId) !== null)
+        registered.kind !== "unbound" &&
+        registered.subagent &&
+        registered.subagent.subagentId !== delegated?.subagentId
+      )
+        throw new Error(
+          "Cannot resume this subagent without its original permission binding. Reopen its parent.",
+        );
+      const delegationChanged =
+        delegated &&
+        (registered.kind === "unbound" ||
+          !isDeepStrictEqual(registered.subagent, delegated) ||
+          current.runtimePolicy.kind !== "codex" ||
+          !isDeepStrictEqual(current.runtimePolicy.policy, sessionPolicy.runtimePolicy));
+      if (delegationChanged && active)
+        throw new Error(
+          "Wait for the current turn to finish before changing delegated permissions.",
+        );
+      if (
+        registered.kind !== "unbound" &&
+        !delegationChanged &&
+        (active || this.freshTitleState.get(current) !== "tried")
       ) {
         assertAgentWorkStartCurrent(input);
         markAgentWorkAccepted(input);
@@ -719,7 +771,8 @@ export class CodexAppServerAdapter
         );
         await this.runtimeEvents.ensureRuntimeEventSubscription(runtimeId);
         const config = await this.threadConfig(
-          input.workspaceId,
+          client,
+          input,
           sessionPolicy,
           this.resolveInputMcpOverrides(input),
         );
@@ -742,6 +795,7 @@ export class CodexAppServerAdapter
             )
               throw new Error("Codex resumed a different conversation or directory.");
             markAgentWorkAccepted(input);
+            current.threadReadOnly = resumed.sandbox.type === "readOnly";
             this.runtimeEvents.restoreResumedTurn(current, resumed);
             return resumed;
           },
@@ -820,7 +874,8 @@ export class CodexAppServerAdapter
     const threadResumeInput: CodexAppServerThreadResumeParams = {
       ...codexTransportPolicy(policy),
       config: await this.threadConfig(
-        input.workspaceId,
+        client,
+        input,
         sessionPolicy,
         this.resolveInputMcpOverrides(input),
       ),
@@ -1033,7 +1088,8 @@ export class CodexAppServerAdapter
     const threadResumeInput: CodexAppServerThreadResumeParams = {
       ...codexTransportPolicy(policy),
       config: await this.threadConfig(
-        input.workspaceId,
+        client,
+        input,
         sessionPolicy,
         this.resolveInputMcpOverrides(input),
       ),
@@ -1118,11 +1174,7 @@ export class CodexAppServerAdapter
         workingDirectory: input.workingDirectory,
       }),
     );
-    const config = await this.threadConfig(
-      input.workspaceId,
-      sessionPolicy,
-      input.mcpPlan?.overrides,
-    );
+    const config = await this.threadConfig(client, input, sessionPolicy, input.mcpPlan?.overrides);
     assertAgentWorkStartCurrent(input);
     const request: CodexThreadForkParams = {
       ...codexTransportPolicy(policy),
@@ -1177,7 +1229,13 @@ export class CodexAppServerAdapter
           })
         : response;
       const title = sessionPolicy.title;
-      const session = sessionStateFromThreadFork(input, runtimeId, model, preparedResponse, title);
+      const session = sessionStateFromThreadLaunch(
+        input,
+        runtimeId,
+        model,
+        preparedResponse,
+        title,
+      );
       if (title !== undefined) {
         await client.threadSetName({
           threadId: session.threadId,
@@ -1590,7 +1648,9 @@ export class CodexAppServerAdapter
     options: CodexSendOptions,
   ): Promise<AcceptedAgentUserMessage> {
     let resolvedQuestionRequestIds: readonly string[];
-    if (systemInvocation.kind === "manual_session_compaction") {
+    const scope = session.summary.sessionAssociation;
+    const verbatim = input.notice || (scope.kind !== "unbound" && !!scope.subagent);
+    if (verbatim || systemInvocation.kind === "manual_session_compaction") {
       resolvedQuestionRequestIds = [];
     } else if (input.resolvedQuestionRequestIds !== undefined) {
       resolvedQuestionRequestIds = input.resolvedQuestionRequestIds;
@@ -1630,6 +1690,7 @@ export class CodexAppServerAdapter
     context.assertCurrent = options.assertCurrent ?? input.workStartGuard?.assertCurrent;
     context.systemPrompt = input.delivery === "new_turn" ? input.systemPrompt : undefined;
     context.handoff = input.handoff;
+    context.verbatim = verbatim;
     const accepted = await sendCodexUserMessage(
       context,
       input.externalSessionId,
@@ -1771,6 +1832,10 @@ export class CodexAppServerAdapter
 
   readSessionContextUsage(runtimeId: string, threadId: string): CodexSessionContextUsage | null {
     return this.runtimeEvents.latestContextUsage(runtimeId, threadId);
+  }
+
+  isThreadReadOnly(input: SessionRef): boolean {
+    return this.requireRegisteredSession(input, "delegate from").threadReadOnly === true;
   }
 
   listLiveSessionSnapshots(runtimeId: string): AgentSessionLiveSnapshot[] {
@@ -1978,7 +2043,7 @@ export class CodexAppServerAdapter
     await this.runtimeEvents.ensureRuntimeEventSubscription(runtimeId);
     const mcpOverrides = this.resolveInputMcpOverrides(input);
     const threadResumeInput: CodexAppServerThreadResumeParams = {
-      config: await this.threadConfig(input.workspaceId, sessionPolicy, mcpOverrides),
+      config: await this.threadConfig(client, input, sessionPolicy, mcpOverrides),
       threadId: input.externalSessionId,
       excludeTurns: true,
     };
@@ -2153,7 +2218,8 @@ export class CodexAppServerAdapter
 
     const policy = sessionPolicy.runtimePolicy;
     const config = await this.threadConfig(
-      input.workspaceId,
+      client,
+      input,
       sessionPolicy,
       this.resolveInputMcpOverrides(input),
     );

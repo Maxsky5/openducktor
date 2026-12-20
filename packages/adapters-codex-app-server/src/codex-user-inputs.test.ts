@@ -4,6 +4,14 @@ import { codexUserInputListToText, toDisplayParts } from "./codex-user-input-dis
 import { codexUserInputsFromItem, toCodexTurnInputList } from "./codex-user-inputs";
 
 describe("Codex user inputs and display parts", () => {
+  test("keeps literal skill names and model references intact in the native echo and history", () => {
+    const text = 'Read $check, $pkg:test and model:{"modelId":"$special"} as text.';
+    const content = toCodexTurnInputList([{ kind: "text", text }], [], true);
+    const item = { type: "userMessage" as const, id: "literal", clientId: null, content };
+    expect(codexUserInputListToText(codexUserInputsFromItem(item))).toBe(text);
+    expect(toHistoryMessage(item)).toMatchObject({ text, displayParts: [{ kind: "text", text }] });
+  });
+
   test("keeps local audio and remote audio references out of message text", () => {
     const message = toHistoryMessage({
       type: "userMessage",

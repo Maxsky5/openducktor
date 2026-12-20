@@ -102,7 +102,11 @@ export const applyOpenCodeSessionSources = ({
     }
     if (source.goal !== undefined) goals.set(source.externalSessionId, source.goal);
     const approvals = source.pendingApprovals.map((request) =>
-      pendingRequests.stageApproval(ref, request),
+      pendingRequests.stageApproval(
+        ref,
+        request,
+        source.sessionAssociation.kind !== "unbound" && !!source.sessionAssociation.subagent,
+      ),
     );
     const questions = source.pendingQuestions.map((request) =>
       pendingRequests.stageQuestion(ref, request),

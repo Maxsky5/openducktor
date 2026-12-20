@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { subagentRunSchema } from "./managed-subagent-schemas";
+import { disabledModelsSchema } from "./model-availability";
 import { runtimeDescriptorSchema } from "./agent-runtime-schemas";
 import { agentSpeedAvailabilitySchema, agentSpeedLevelSchema } from "./agent-speed-schemas";
 import {
@@ -76,6 +78,9 @@ export const agentModelCatalogSchema = z
   .object({
     runtime: runtimeDescriptorSchema.optional(),
     models: z.array(agentModelDescriptorSchema),
+    disabledEntries: z.array(agentModelDescriptorSchema).optional(),
+    unlistedDisabledModels: disabledModelsSchema.optional(),
+    disabledProfileName: z.string().optional(),
     speedAvailability: agentSpeedAvailabilitySchema.optional(),
     defaultModelsByProvider: z.record(z.string(), z.string()),
     profiles: z.array(agentDescriptorSchema).optional(),
@@ -119,6 +124,7 @@ const sessionHistoryNoticeSchema = z.discriminatedUnion("reason", [
 ]);
 
 const sessionHistoryMessageFields = {
+  subagentRuns: z.array(subagentRunSchema).optional(),
   messageId: nonEmptyStringSchema,
   timestamp: nonEmptyStringSchema,
   timestampIsApproximate: z.literal(true).optional(),
@@ -130,6 +136,8 @@ export const agentSessionHistoryMessageSchema = z.discriminatedUnion("role", [
     .object({
       ...sessionHistoryMessageFields,
       role: z.literal("user"),
+      /** The run that began with this prompt in a delegated session. */
+      delegatedRun: subagentRunSchema.optional(),
       displayParts: z.array(agentUserMessageDisplayPartSchema),
       state: agentUserMessageStateSchema,
       origin: agentUserMessageOriginSchema.optional(),
@@ -142,6 +150,7 @@ export const agentSessionHistoryMessageSchema = z.discriminatedUnion("role", [
     .object({
       ...sessionHistoryMessageFields,
       role: z.literal("assistant"),
+      reportedModelId: nonEmptyStringSchema.optional(),
       forkPoint: agentSessionForkPointSchema.optional(),
       error: z.string().optional(),
       durationMs: z.number().optional(),

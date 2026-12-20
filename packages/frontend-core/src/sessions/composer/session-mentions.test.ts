@@ -61,7 +61,7 @@ describe("useSessionMentionScope", () => {
     );
 
     const first = view.result.current;
-    expect(first).toEqual({
+    expect(first?.directory).toEqual({
       workspaceId: "ws-1",
       currentSessionId: "task:odt-42:ses-1",
       context: { kind: "task", taskId: "odt-42", externalSessionId: "ses-1" },
@@ -76,7 +76,7 @@ describe("useSessionMentionScope", () => {
 
     // Unstarted task tab has task context without self-exclusion ID.
     view.rerender({ workspaceId: "ws-1", current: { kind: "task", taskId: "odt-42" } });
-    expect(view.result.current).toEqual({
+    expect(view.result.current?.directory).toEqual({
       workspaceId: "ws-1",
       currentSessionId: null,
       context: { kind: "task", taskId: "odt-42" },
@@ -84,7 +84,7 @@ describe("useSessionMentionScope", () => {
 
     // Null current produces workspace-only scope with null context.
     view.rerender({ workspaceId: "ws-1", current: null });
-    expect(view.result.current).toEqual({
+    expect(view.result.current?.directory).toEqual({
       workspaceId: "ws-1",
       currentSessionId: null,
       context: null,
@@ -116,14 +116,18 @@ describe("useSessionMentionResults", () => {
   };
 
   const scopeTaskA: SessionMentionScope = {
-    workspaceId: "ws-1",
-    currentSessionId: "task:odt-1:self",
-    context: taskContextA,
+    directory: {
+      workspaceId: "ws-1",
+      currentSessionId: "task:odt-1:self",
+      context: taskContextA,
+    },
   };
   const scopeTaskB: SessionMentionScope = {
-    workspaceId: "ws-1",
-    currentSessionId: "task:odt-2:self",
-    context: taskContextB,
+    directory: {
+      workspaceId: "ws-1",
+      currentSessionId: "task:odt-2:self",
+      context: taskContextB,
+    },
   };
 
   test("proposes only same-context sessions immediately on bare @, keeps same-context placeholder rows while typing, and drops stale rows on context switch or close", async () => {
@@ -149,9 +153,11 @@ describe("useSessionMentionResults", () => {
     });
 
     const draftScope: SessionMentionScope = {
-      workspaceId: "ws-1",
-      currentSessionId: null,
-      context: null,
+      directory: {
+        workspaceId: "ws-1",
+        currentSessionId: null,
+        context: null,
+      },
     };
     const view = renderHook<ReturnType<typeof useSessionMentionResults>, ResultsHookProps>(
       ({ scope, query }) => useSessionMentionResults(scope, query),
@@ -261,9 +267,11 @@ describe("useSessionMentionResults", () => {
     });
     const connection = createTestClientConnection({ host });
     const scope: SessionMentionScope = {
-      workspaceId: "ws-1",
-      currentSessionId: selfEntry.sessionId,
-      context: { kind: "workspace", workspaceSessionId: "c-self" },
+      directory: {
+        workspaceId: "ws-1",
+        currentSessionId: selfEntry.sessionId,
+        context: { kind: "workspace", workspaceSessionId: "c-self" },
+      },
     };
 
     const view = renderHook<ReturnType<typeof useSessionMentionResults>, { query: string }>(

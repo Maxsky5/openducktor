@@ -43,7 +43,6 @@ export const updateClaudeSessionModel = (
           workStartGuard: input.workStartGuard,
           onWorkIssued: input.onWorkIssued,
           runtimePolicy: { kind: "claude" },
-          // A Workflow designer session renders its prompt fresh, so it needs the current prompt.
           systemPrompt: input.systemPrompt ?? "",
         },
         {

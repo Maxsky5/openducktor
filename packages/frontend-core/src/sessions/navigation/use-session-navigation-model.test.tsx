@@ -127,6 +127,7 @@ test("joins session sources across workspaces and changes grouping without more 
     client: {
       sideChatsList: async () => [],
       sessionSnoozesList: async () => [],
+      subagentsList: async () => [],
       tasksList: async (workspace) => tasksByWorkspace.get(workspace.workspaceId) ?? [],
       agentSessionsListForTasks: readSessions,
       workspaceSessionListActive: async (workspaceId) =>
@@ -213,6 +214,7 @@ test("reports a failed batch session read and reads it again on retry", async ()
     client: {
       sideChatsList: async () => [],
       sessionSnoozesList: async () => [],
+      subagentsList: async () => [],
       tasksList: async () => [createWireTaskCardFixture({ id: "task-1", title: "Retry me" })],
       agentSessionsListForTasks: async (_workspace, taskIds) => {
         batchReads += 1;
@@ -268,6 +270,7 @@ test("reports a failed side chat read and keeps cached attention on a failed ref
       workspaceSessionListActive: async () => [chat("parent", "/alpha", 1)],
       sideChatsList,
       sessionSnoozesList: async () => [],
+      subagentsList: async () => [],
     },
   });
   const observer = createWorkspaceActivityObserverStub(
@@ -324,6 +327,7 @@ test("skips side chat reads and refreshes on hosts without the capability", asyn
         workspaceSessionListActive: async () => [],
         sideChatsList,
         sessionSnoozesList: async () => [],
+        subagentsList: async () => [],
       },
     }),
   });
@@ -419,6 +423,7 @@ test("keeps cached task sessions listed while the batch read of a new task fails
     client: {
       sideChatsList: async () => [],
       sessionSnoozesList: async () => [],
+      subagentsList: async () => [],
       tasksList: async () => [
         createWireTaskCardFixture({ id: "cached", title: "Cached task" }),
         createWireTaskCardFixture({ id: "new", title: "New task" }),
@@ -465,6 +470,7 @@ test("keeps every unchanged entry and the model of an equal rebuild", async () =
     client: {
       sideChatsList: async () => [],
       sessionSnoozesList: async () => [],
+      subagentsList: async () => [],
       tasksList: async () => [createWireTaskCardFixture({ id: "build", title: "Build it" })],
       agentSessionsListForTasks: async (
         _workspace: import("@openducktor/contracts").WorkspaceRef,
@@ -523,6 +529,7 @@ test("gives a running chat a new entry when it starts to wait on background task
     client: {
       sideChatsList: async () => [],
       sessionSnoozesList: async () => [],
+      subagentsList: async () => [],
       tasksList: async () => [],
       agentSessionsListForTasks: async () => [],
       workspaceSessionListActive: async () => chats,
@@ -625,6 +632,7 @@ test("keeps the draft key when moving workspaces and ignores hidden untouched dr
     client: {
       sideChatsList: async () => [],
       sessionSnoozesList: async () => [],
+      subagentsList: async () => [],
       tasksList: async () => [],
       agentSessionsListForTasks: async () => [],
       workspaceSessionListActive: async () => [],
@@ -690,6 +698,7 @@ test("keeps a stable listKey across draft handoff and prunes it after the sessio
     client: {
       sideChatsList: async () => [],
       sessionSnoozesList: async () => [],
+      subagentsList: async () => [],
       tasksList: async () => [],
       agentSessionsListForTasks: async () => [],
       workspaceSessionListActive: async () => [saved],

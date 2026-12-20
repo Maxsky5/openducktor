@@ -58,7 +58,7 @@ export type ClearedQueues = {
 };
 
 export type SessionMessageQueueStorePort = {
-  /** Loads every saved queue. A dispatch that a stopped host left becomes `acceptance_unknown`. */
+  /** Loads every queue and pauses delegated work. A dispatch that a stopped host left becomes `acceptance_unknown`. */
   loadAndRecoverAll(): Effect.Effect<RecoveredQueue[], HostError>;
   /** Saves `after` when the saved queue still equals `before`. */
   write(write: QueueWrite): Effect.Effect<void, HostError>;

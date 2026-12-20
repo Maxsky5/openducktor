@@ -1,3 +1,5 @@
+import { requireCheckout } from "../../domain/workspace-checkout";
+import { requireLaunchModel } from "../runtimes/runtime-model-selection";
 import { requireShared } from "./shared-repo-settings-reads";
 import {
   defaultRuntimeProfileId,
@@ -162,9 +164,23 @@ export const createWorkspaceSessionLaunchService = (deps: WorkspaceSessionLaunch
           defaultRuntimeProfileId(request.runtimeKind);
         const runtime = yield* startupStep(
           { id: "checks", label: "Check runtime availability" },
-          deps.runtime.requireReady(runtimeProfileId),
+          Effect.gen(function* () {
+            const ready = yield* deps.runtime.requireReady(runtimeProfileId);
+            yield* attempt.checkCanceled();
+            yield* requireLaunchModel(
+              deps,
+              {
+                runnerId: deps.runnerId,
+                workspaceId: request.workspaceId,
+                runtimeKind: request.runtimeKind,
+                runtimeProfileId,
+                workingDirectory: (yield* requireCheckout(config)).repoPath,
+              },
+              request.selectedModel,
+            );
+            return ready;
+          }),
         );
-        yield* attempt.checkCanceled();
         const parts = yield* deps.resolveParts(request.parts);
         const goal = yield* firstGoalOf(parts);
         if (goal) {

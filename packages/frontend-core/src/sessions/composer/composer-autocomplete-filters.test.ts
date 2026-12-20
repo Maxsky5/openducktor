@@ -180,7 +180,7 @@ describe("composer autocomplete filters", () => {
     const sessionsOnly = {
       supportsFileSearch: false,
       supportsSubagentReferences: false,
-      supportsSessionMentions: true,
+      supportsSessionOrModelMentions: true,
     };
     expect(isReferenceTriggerAvailable(sessionsOnly, "")).toBe(false);
     expect(isReferenceTriggerAvailable(sessionsOnly, "fix")).toBe(true);
@@ -193,11 +193,18 @@ describe("composer autocomplete filters", () => {
   });
 
   test("shows a failed search before failed subagents", () => {
-    expect(referenceMenuError({ files: null, sessions: "No host", subagents: "No list" })).toEqual({
+    expect(
+      referenceMenuError({ files: null, sessions: "No host", subagents: "No list", models: null }),
+    ).toEqual({
       source: "sessions",
       error: "No host",
     });
-    expect(referenceMenuError({ files: null, sessions: null, subagents: null })).toBeNull();
+    const clear = { files: null, sessions: null, subagents: null, models: null };
+    expect(referenceMenuError(clear)).toBeNull();
+    expect(referenceMenuError({ ...clear, models: "Catalog offline" })).toEqual({
+      source: "models",
+      error: "Catalog offline",
+    });
   });
 
   test("labels the leading current-context section and the following section", () => {

@@ -287,7 +287,16 @@ For an agent tool:
 5. The tool result enters the session stream.
 6. The frontend sees the completed mutation tool and refreshes tasks.
 
-Managed and external MCP clients use the same bridge. The host alone owns SQLite. Repository sessions get all `ODT_MCP_TOOL_NAMES` and use runtime approval rules. Task workflow sessions keep their role tool limits. They can call `odt_create_task`, `odt_update_task`, and `odt_search_tasks`. Every session also gets `odt_list_workspaces` and the session tools.
+Managed and external MCP clients use the same bridge. The host alone owns SQLite. Independent repository sessions get the supported `ODT_MCP_TOOL_NAMES` and use runtime approval rules. Task workflow sessions keep their role tool limits. They can call `odt_create_task`, `odt_update_task`, and `odt_search_tasks`. Every session also gets `odt_list_workspaces` and the session tools.
+
+## Delegate work to an OpenDucktor subagent
+
+A managed session can start a separate conversation in its checkout on the same runner. The caller supplies a title, an explicit prompt, and a model. Delegation creates no task, workflow step, role, or worktree. A native subagent belongs to its harness.
+
+- The server binds the [subagent tools](external-mcp.md#subagent-tools) to the direct caller. The runner checks the exact target and the [permission binding](runtime-integration-guide.md#delegated-sessions). A child cannot change tasks, artifacts, workflows, or pull requests.
+- The server owns each run until its final outcome. It tracks acceptance, pending input, and child results from ordered live changes. A wait can deliver a result inline. Otherwise the server sends pending results to the direct parent when that parent can accept input.
+- The [saved links and turn facts](host-database.md#openducktor-subagents) identify conversations across handoffs. The runtime keeps the transcript.
+- The [client projection](agent-orchestrator-module-map.md#openducktor-subagents) joins each run to the parent transcript. Stop cancels work below the selected session. Closing the view leaves work running.
 
 ## Generate a pull request
 
@@ -310,6 +319,8 @@ The page does not parse chat text to create a pull request.
 | ODT tool names and schemas | `packages/contracts/src/odt-tool-names.ts`, `packages/contracts/src/odt-mcp-schemas.ts` | Contracts |
 | Role tool list | The host role catalog. Every bound role also gets the session tools | Workflows |
 | Message Context text, session IDs, and session links | `packages/contracts/src/message-context.ts`, `packages/contracts/src/session-link.ts` | Contracts |
+| Model mention text and exact targets | `packages/contracts/src/model-mention.ts` | Contracts |
+| Delegation, model search, result delivery, and stop | `packages/host/src/application/subagents/` | Host |
 | Session Directory, session tools, and sent message tracking | `packages/host/src/application/session-directory/*` | Host |
 | Generic workflow definitions, display vocabularies, and decisions | `packages/contracts/src/workflow-*-schemas.ts` | Contracts |
 | Workflow evaluation and built-in rules | `packages/workflows/src/*` | Workflows |

@@ -257,7 +257,7 @@ export const computeOpenCodeSessionMcpDenyRules = (
   return buildOpenCodeMcpDenyRules([...denied]);
 };
 
-const wildcardMatches = (pattern: string, value: string): boolean => {
+export const wildcardMatches = (pattern: string, value: string): boolean => {
   const escaped = pattern
     .replace(/[.+^${}()|[\]\\]/g, "\\$&")
     .replace(/\*/g, ".*")
@@ -307,25 +307,24 @@ export const installOpenCodePolicy = async (input: {
   const mandatory = policy.permission;
   let permissions = [...(input.native ?? detail.permissions ?? [])];
   let ownership: Ownership;
+  const context = ownershipContext(scope);
+  const append = (
+    layer: Ownership["spans"][number]["layer"],
+    rules: readonly OpencodePermissionRule[],
+  ) => {
+    if (!rules.length) return;
+    ownership.spans.push({
+      layer,
+      context,
+      start: permissions.length,
+      rules: rules.map((rule) => ({ ...rule })),
+    });
+    permissions.push(...rules.map(compilePermissionRule));
+  };
   if (creationSettings) {
     ownership = { version: 1, legacyAmbiguous: false, spans: [] };
-    const context = ownershipContext(scope);
-    for (const [layer, rules] of [
-      ["defaults", creationSettings.defaults],
-      ["role", creationSettings.role],
-      ["mandatory", mandatory],
-      ["mcp", mcpDenyRules],
-    ] as const) {
-      const compiled = rules;
-      if (compiled.length)
-        ownership.spans.push({
-          layer,
-          context,
-          start: permissions.length,
-          rules: compiled.map((rule) => ({ ...rule })),
-        });
-      permissions.push(...compiled.map(compilePermissionRule));
-    }
+    append("defaults", creationSettings.defaults);
+    append("role", creationSettings.role);
   } else {
     const parsed = ownershipSchema.safeParse(detail.metadata?.[ownershipKey]);
     ownership = parsed.success
@@ -335,7 +334,6 @@ export const installOpenCodePolicy = async (input: {
           legacyAmbiguous: permissions.some(controlsOdtTool),
           spans: [],
         };
-    const context = ownershipContext(scope);
     // Replace only matching app-owned controls (`mandatory` and `mcp`). Keep native rules, saved
     // creation rules, and unproven V1 markers, which still prevent an unsafe fork.
     const replaced = ownership.spans.filter(
@@ -358,23 +356,17 @@ export const installOpenCodePolicy = async (input: {
         ...span,
         start: span.start - [...removed].filter((index) => index < span.start).length,
       }));
-    ownership.spans.push({
-      layer: "mandatory",
-      context,
-      start: permissions.length,
-      rules: mandatory,
-    });
-    permissions.push(...mandatory.map(compilePermissionRule));
-    if (mcpDenyRules.length > 0) {
-      ownership.spans.push({
-        layer: "mcp",
-        context,
-        start: permissions.length,
-        rules: mcpDenyRules.map((rule) => ({ ...rule })),
-      });
-      permissions.push(...mcpDenyRules.map(compilePermissionRule));
-    }
   }
+  if (scope.subagent) {
+    // Only whole-action denials remove tool definitions from the model's context.
+    const servers = await client.mcp.list({ location: { directory: detail.location.directory } });
+    const hidden = buildOpenCodeMcpDenyRules(servers.data.map((server) => server.name));
+    mandatory.unshift(
+      ...hidden.filter((rule) => !wildcardMatches(rule.permission, "external_directory")),
+    );
+  }
+  append("mandatory", mandatory);
+  append("mcp", mcpDenyRules);
   await client.session.update({
     sessionID: detail.id,
     permissions,

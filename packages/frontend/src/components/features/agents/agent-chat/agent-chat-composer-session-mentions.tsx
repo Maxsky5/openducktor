@@ -18,10 +18,7 @@ export type ComposerSessionMentionSource = SessionMentionSource & {
   iconOf: SessionIconOf;
 };
 
-/**
- * A composer without a session scope has no session mentions. The editor of such a composer reads
- * no query, so it also renders without a query client.
- */
+/** An editor without either mention source can render without a query client. */
 export const NO_SESSION_MENTIONS: ComposerSessionMentionSource = {
   resolvePastedText: null,
   chipDisplays: {},
@@ -50,7 +47,7 @@ export function useComposerSessionMentions({
     ...source,
     openSegment: (segmentId) => {
       const segment = draft.segments.find(({ id }) => id === segmentId);
-      if (segment?.kind === "session_mention") openAddress(segment.session);
+      if (scope.directory && segment?.kind === "session_mention") openAddress(segment.session);
     },
     iconOf,
   };

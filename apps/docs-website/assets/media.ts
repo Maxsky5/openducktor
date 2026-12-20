@@ -75,6 +75,8 @@ import settingsGeneralLight from "./screens/settings-general-light.webp";
 import settingsGeneralDark from "./screens/settings-general-dark.webp";
 import settingsHarnessesLight from "./screens/settings-harnesses-light.webp";
 import settingsHarnessesDark from "./screens/settings-harnesses-dark.webp";
+import settingsModelsLight from "./screens/settings-models-light.webp";
+import settingsModelsDark from "./screens/settings-models-dark.webp";
 import settingsKanbanLight from "./screens/settings-kanban-light.webp";
 import settingsKanbanDark from "./screens/settings-kanban-dark.webp";
 import settingsNotificationsLight from "./screens/settings-notifications-light.webp";
@@ -313,6 +315,7 @@ export const SCREENS = {
   "settings-autopilot": { light: settingsAutopilotLight, dark: settingsAutopilotDark },
   "settings-general": { light: settingsGeneralLight, dark: settingsGeneralDark },
   "settings-harnesses": { light: settingsHarnessesLight, dark: settingsHarnessesDark },
+  "settings-models": { light: settingsModelsLight, dark: settingsModelsDark },
   "settings-kanban": { light: settingsKanbanLight, dark: settingsKanbanDark },
   "settings-notifications": { light: settingsNotificationsLight, dark: settingsNotificationsDark },
   "remote-add-device": { light: remoteAddDeviceLight, dark: remoteAddDeviceDark },

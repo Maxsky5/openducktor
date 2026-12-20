@@ -1,6 +1,7 @@
-import { useNavigationState, useRoute } from "expo-router/react-navigation";
-import { createContext } from "react";
+import { useIsFocused, useNavigationState, useRoute } from "expo-router/react-navigation";
+import { createContext, use, useLayoutEffect } from "react";
 import { Platform } from "react-native";
+import { type SharedValue, useAnimatedStyle, useSharedValue } from "react-native-reanimated";
 import type { ScreenStackProps } from "react-native-screens";
 
 type StackNativeProps = Partial<Omit<ScreenStackProps, "children">>;
@@ -8,6 +9,26 @@ type StackNativeProps = Partial<Omit<ScreenStackProps, "children">>;
 const everyScreen = (): boolean => true;
 const NO_SWIPE: StackNativeProps = {};
 const SWIPE: StackNativeProps = { goBackGesture: "swipeRight" };
+
+export type InlineSwipe = { offset: SharedValue<number>; close: () => void };
+export const InlineSwipeContext = createContext<SharedValue<InlineSwipe | null> | null>(null);
+
+/** A phone child shares its parent's route. Swiping it must leave the native screen in place. */
+export function useInlineSwipeBack(close: (() => void) | null) {
+  const swipe = use(InlineSwipeContext);
+  const focused = useIsFocused();
+  const offset = useSharedValue(0);
+  useLayoutEffect(() => {
+    if (!focused || !close) return;
+    swipe?.set({ offset, close });
+    return () => {
+      swipe?.set(null);
+      offset.set(0);
+    };
+  }, [close, focused, offset, swipe]);
+  const style = useAnimatedStyle(() => ({ transform: [{ translateX: offset.get() }] }));
+  return { offset, style };
+}
 
 export const AttachedBackContext = createContext<{
   topKey: string;

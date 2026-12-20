@@ -61,6 +61,7 @@ export const createOpenCodePendingRequestRouter = ({
     stageApproval: (
       ref: AgentSessionLiveRef,
       request: AgentPendingApprovalRequest,
+      delegated: boolean,
     ): StagedOpenCodeRequest<AgentSessionLivePendingApprovalRequest> => {
       const route = stageRoute(ref, "approval", request.requestId);
       const {
@@ -68,6 +69,13 @@ export const createOpenCodePendingRequestRouter = ({
         requestInstanceId: _requestInstanceId,
         ...publicRequest
       } = request;
+      if (delegated) {
+        delete publicRequest.persistentGrant;
+        if (publicRequest.supportedReplyOutcomes)
+          publicRequest.supportedReplyOutcomes = publicRequest.supportedReplyOutcomes.filter(
+            (outcome) => outcome !== "approve_always",
+          );
+      }
       return {
         route,
         request: agentSessionLivePendingApprovalRequestSchema.parse({

@@ -1998,9 +1998,9 @@ describe("createAgentSessionCommandService", () => {
     const calls: string[] = [];
     const runtimeModels: unknown[] = [];
     const service = createModelUpdateService({
-      updateRuntimeModel: (input) =>
+      updateRuntimeModel: (input, mode) =>
         Effect.sync(() => {
-          calls.push("runtime");
+          calls.push(mode ?? "runtime");
           runtimeModels.push(input.model);
         }),
       updateStoredModel: () => {
@@ -2027,7 +2027,7 @@ describe("createAgentSessionCommandService", () => {
       ),
     ).rejects.toThrow("task store unavailable");
 
-    expect(calls).toEqual(["runtime", "store", "runtime"]);
+    expect(calls).toEqual(["runtime", "store", "restore"]);
     expect(runtimeModels).toEqual([
       {
         providerId: "openai",

@@ -1,6 +1,7 @@
 import { Effect } from "effect";
 import { HostOperationError, type HostOperationErrorAggregate } from "../../effect/host-errors";
 import type { AgentSessionLiveStateService } from "../agent-sessions/agent-session-live-state-service";
+import { hasSessionWork } from "../agent-sessions/session-foreground-readiness";
 import type { TerminalService } from "../terminals/terminal-service";
 
 export type WorkspaceActivityBlocker = {
@@ -25,10 +26,15 @@ const toHostOperationError = (operation: string, message: string, cause: unknown
 export const createWorkspaceActivityInspector = ({
   runnerId,
   agentSessionLiveStateService,
+  subagents,
   terminalService,
 }: {
   /** The embedded runner, which runs the sessions of the workspace. */
   runnerId: string;
+  subagents?: Pick<
+    import("../subagents/subagent-coordinator").SubagentCoordinator,
+    "hasWork" | "withOwnerCleanup"
+  >;
   agentSessionLiveStateService: Pick<AgentSessionLiveStateService, "list" | "releaseSession">;
   terminalService: Pick<TerminalService, "inspectWorkspaceActivity">;
 }): WorkspaceActivityPort => ({
@@ -47,10 +53,13 @@ export const createWorkspaceActivityInspector = ({
           ),
         );
       for (const session of sessions) {
-        if (session.activity !== "idle") {
+        if (hasSessionWork(session) || subagents?.hasWork(session.ref)) {
           blockers.push({
             kind: "agent-session",
-            label: `agent session ${session.ref.externalSessionId} is ${session.activity}`,
+            label:
+              session.activity === "idle"
+                ? `agent session ${session.ref.externalSessionId} has active work`
+                : `agent session ${session.ref.externalSessionId} is ${session.activity}`,
           });
         }
       }
@@ -94,7 +103,7 @@ export const createWorkspaceActivityInspector = ({
             ),
           ),
         );
-      yield* Effect.forEach(
+      const release = Effect.forEach(
         sessions,
         (session) =>
           agentSessionLiveStateService
@@ -110,5 +119,11 @@ export const createWorkspaceActivityInspector = ({
             ),
         { discard: true },
       );
+      yield* subagents
+        ? subagents.withOwnerCleanup(
+            sessions.map((s) => s.ref),
+            release,
+          )
+        : release;
     }),
 });

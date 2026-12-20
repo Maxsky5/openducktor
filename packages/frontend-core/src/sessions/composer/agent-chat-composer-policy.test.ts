@@ -7,6 +7,7 @@ import {
   createSlashCommandSegment,
   createTextSegment,
 } from "../../drafts/agent-chat-composer-draft";
+import { testWorkspaceCheckout } from "../../test-support/runner-fixture";
 import { createHookHarness } from "../../test-support/react-hook-harness";
 import { type ComposerPolicyModel, useComposerPolicy } from "./agent-chat-composer-policy";
 
@@ -90,6 +91,27 @@ describe("useComposerPolicy", () => {
     expect(policy.placeholder).toBe(
       "@ for files and subagents; / for commands; $ for skills; # for PRs",
     );
+  });
+
+  test("names models in the reference hint only on a host with model mentions", async () => {
+    const modelCheckout = testWorkspaceCheckout();
+    const policy = await resolve({
+      model: model({
+        sessionMentionScope: {
+          modelCheckout,
+          directory: {
+            workspaceId: modelCheckout.workspaceId,
+            currentSessionId: null,
+            context: null,
+          },
+        },
+      }),
+    });
+    expect(policy.placeholderHints?.[0]).toBe("@ for files, subagents, sessions and models");
+    const modelsOnly = await resolve({
+      model: model({ sessionMentionScope: { modelCheckout, directory: null } }),
+    });
+    expect(modelsOnly.placeholderHints?.[0]).toBe("@ for files, subagents and models");
   });
 
   test("lists no hint when the runtime offers no trigger", async () => {

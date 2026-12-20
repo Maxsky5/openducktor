@@ -6,6 +6,7 @@ import {
   agentModelCatalogSchema,
   RUNTIME_DESCRIPTORS_BY_KIND,
   SHARED_SETTING_NAMES,
+  SUBAGENT_QUESTION_GUIDANCE,
   type AgentMessageTarget,
   type AgentSessionModelSelection,
 } from "@openducktor/contracts";
@@ -50,13 +51,14 @@ const catalog = agentModelCatalogSchema.parse({
   profiles: [{ name: "build", mode: "primary" }],
 });
 /** `brokenSharedFile` blocks every shared setting, as a broken trusted file does. */
-const setup = (brokenSharedFile = false) => {
+const setup = (brokenSharedFile = false, supportsSubagents = true) => {
   let currentCatalog = catalog;
   let description = "First task context";
   const settings = createDefaultGlobalConfig();
   const readGlobalConfig = mock(() => Effect.succeed(settings));
   const getSettingsSnapshot = mock(() => Effect.succeed(toSettingsSnapshot(settings)));
   const preparation = createSessionTurnPreparation({
+    supportsSubagents,
     taskWorkflows: builtinTaskWorkflows,
     settingsConfig: { readGlobalConfig },
     settings: createWorkspaceSettingsServiceTestDouble({
@@ -103,6 +105,18 @@ const setup = (brokenSharedFile = false) => {
 };
 
 describe("session turn preparation", () => {
+  test.each([true, false])(
+    "lists only tools of the connected runner (subagents %s)",
+    async (supported) => {
+      const { preparation } = setup(false, supported);
+      const prompt = await Effect.runPromise(preparation.context(target));
+      expect(prompt).toContain("odt_read_task");
+      expect(prompt?.includes("odt_start_subagent")).toBe(supported);
+      expect(prompt?.includes("odt_list_subagent_models")).toBe(supported);
+      expect(prompt?.includes(SUBAGENT_QUESTION_GUIDANCE)).toBe(supported);
+    },
+  );
+
   test("reads current task context for each new turn", async () => {
     const { preparation, setDescription, settingsReads } = setup();
     expect(await Effect.runPromise(preparation.context(target))).toContain("First task context");
@@ -118,7 +132,12 @@ describe("session turn preparation", () => {
     const { preparation } = setup();
     expect(await Effect.runPromise(preparation.model(target, selected))).toEqual(selected);
     expect(
-      await Effect.runPromise(preparation.model(target, selected, { ...selected, variant: "low" })),
+      await Effect.runPromise(
+        preparation.model(target, selected, {
+          kind: "change",
+          previous: { ...selected, variant: "low" },
+        }),
+      ),
     ).toEqual(selected);
   });
 
@@ -146,6 +165,29 @@ describe("session turn preparation", () => {
       });
     },
   );
+
+  test("keeps the saved model for a continuation without making it selectable", async () => {
+    const { preparation, setCatalog } = setup();
+    setCatalog({
+      ...catalog,
+      models: [],
+      disabledEntries: catalog.models,
+      disabledProfileName: "Team",
+      defaultModelsByProvider: {},
+    });
+    await expect(Effect.runPromise(preparation.model(target, selected))).rejects.toThrow("Team");
+    await expect(
+      Effect.runPromise(
+        preparation.model(target, selected, {
+          kind: "change",
+          previous: { ...selected, modelId: "other" },
+        }),
+      ),
+    ).rejects.toThrow("No models are enabled in profile “Team”");
+    expect(
+      await Effect.runPromise(preparation.model(target, selected, { kind: "continuation" })),
+    ).toMatchObject(selected);
+  });
 
   test("an empty required profile catalog blocks a selection without a saved profile", async () => {
     const { preparation, setCatalog } = setup();
@@ -192,6 +234,23 @@ describe("session turn preparation", () => {
       modelId: "opus",
       variant: "max",
     };
+    test("a saved alias cannot select a disabled model for new work", async () => {
+      const { preparation, setCatalog } = setup();
+      setCatalog({
+        ...aliasCatalog,
+        models: aliasCatalog.models.slice(1),
+        disabledEntries: aliasCatalog.models.slice(0, 1),
+        disabledProfileName: "Default",
+      });
+      await expect(Effect.runPromise(preparation.model(claudeTarget, savedAlias))).rejects.toThrow(
+        "disabled",
+      );
+      expect(
+        await Effect.runPromise(
+          preparation.model(claudeTarget, savedAlias, { kind: "continuation" }),
+        ),
+      ).toEqual({ ...savedAlias, modelId: claudeModel.modelId });
+    });
     test("accepts the model that an alias points to and keeps its variant", async () => {
       const { preparation, setCatalog } = setup();
       setCatalog(aliasCatalog);

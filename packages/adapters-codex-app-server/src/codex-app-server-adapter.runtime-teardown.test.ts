@@ -20,6 +20,7 @@ import {
   RecordingTransport,
   TEST_RUNNER_ID,
 } from "./codex-app-server-adapter.test-harness";
+import { CodexSteerTurnEndedError } from "./codex-turn-lifecycle";
 import { CodexMessageAcceptedError } from "./codex-message-accepted-error";
 import { releaseCodexRuntimeState } from "./codex-runtime-cleanup";
 import type { CodexLiveSessionMutation } from "./types";
@@ -594,6 +595,26 @@ describe("CodexAppServerAdapter runtime teardown", () => {
     } finally {
       unsubscribe();
     }
+  });
+
+  test("reports a steer that missed its turn before issuing any native request", async () => {
+    const transport = new DeferredSteerTransport();
+    const adapter = createAdapterWithTransport(transport);
+    await adapter.startSession(codexStartSessionInput());
+    let issued = false;
+    const failure = await failureOf(
+      adapter.sendUserMessage(
+        codexUserMessageInput({ parts: [{ kind: "text", text: "Result" }], delivery: "steer" }),
+        {
+          onSent: () => {
+            issued = true;
+          },
+        },
+      ),
+    );
+    expect(failure).toBeInstanceOf(CodexSteerTurnEndedError);
+    expect(issued).toBe(false);
+    expect(transport.calls.some((call) => call.method === "turn/steer")).toBe(false);
   });
 
   test("refuses a new turn while the current turn runs", async () => {

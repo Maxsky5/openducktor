@@ -1,6 +1,13 @@
-import type { PreparedSessionModelUpdate } from "./agent-session-operation-policy";
+import { withSavedRootScope } from "./session-saved-scope";
+import { SUBAGENT_PROMPT } from "../subagents/subagent-prompt";
+import type { createSessionCommandReadiness } from "./session-command-readiness";
+import type {
+  AgentSessionOperationPolicy,
+  PreparedSessionModelUpdate,
+} from "./agent-session-operation-policy";
 import type {
   AgentSessionControlResumeInput,
+  AgentSessionScope,
   AgentSessionLiveSnapshot,
   AgentSessionModelSelection,
   AgentSessionLiveRef,
@@ -23,11 +30,18 @@ export const createSessionModelPreparation = ({
   owner,
   runtime,
   turnPreparation,
+  policyFor,
+  readAvailableSession,
+  checkPending,
 }: {
+  policyFor: (scope: AgentSessionScope) => AgentSessionOperationPolicy;
   owner: ReturnType<typeof createSessionOperationOwner>;
   runtime: Pick<AgentSessionLiveStateService, "updateSessionModel" | "read">;
   turnPreparation: ReturnType<typeof createSessionTurnPreparation>;
-}) => {
+} & Pick<
+  ReturnType<typeof createSessionCommandReadiness>,
+  "readAvailableSession" | "checkPending"
+>) => {
   const waiters = new Map<
     string,
     { ref: AgentSessionLiveRef; waiter: Deferred.Deferred<void, HostError> }
@@ -157,25 +171,27 @@ export const createSessionModelPreparation = ({
           });
         selected = { ...live.model, runtimeKind: live.model.runtimeKind ?? input.runtimeKind };
       }
-      return yield* turnPreparation.model(input, selected);
+      // Only prepareResume and the native child snapshot can supply this binding.
+      return yield* turnPreparation.model(withSavedRootScope(input, root), selected, {
+        kind: "continuation",
+      });
     });
 
   const updateModel = (prepared: PreparedSessionModelUpdate) =>
     Effect.uninterruptible(
       Effect.gen(function* () {
         const guarded = yield* owner.options("model");
-        yield* owner.modelChanged(
-          prepared.input.model
-            ? { ...prepared.input.model, runtimeKind: prepared.input.runtimeKind }
-            : null,
-          "unresolved",
-        );
+        const workStartGuard = guarded.assertCurrent
+          ? { assertCurrent: guarded.assertCurrent }
+          : undefined;
+        const selection = prepared.input.model
+          ? { ...prepared.input.model, runtimeKind: prepared.input.runtimeKind }
+          : null;
+        yield* owner.modelChanged(selection, "unresolved");
         const native = yield* Effect.result(
           runtime.updateSessionModel({
             ...prepared.input,
-            workStartGuard: guarded.assertCurrent
-              ? { assertCurrent: guarded.assertCurrent }
-              : undefined,
+            workStartGuard,
             onWorkIssued: guarded.onSent,
             onWorkAccepted: guarded.onAccepted,
           }),
@@ -187,32 +203,19 @@ export const createSessionModelPreparation = ({
           return yield* Effect.fail(native.failure);
         const saved = yield* Effect.result(prepared.save);
         if (saved._tag === "Success") {
-          yield* owner.modelChanged(
-            prepared.input.model
-              ? { ...prepared.input.model, runtimeKind: prepared.input.runtimeKind }
-              : null,
-            "committed",
-          );
+          yield* owner.modelChanged(selection, "committed");
           yield* saved.success;
           if (native._tag === "Failure") return yield* Effect.fail(native.failure);
           return;
         }
         const restored = yield* Effect.result(
-          runtime.updateSessionModel({
-            ...prepared.input,
-            model: prepared.previousModel,
-            workStartGuard: guarded.assertCurrent
-              ? { assertCurrent: guarded.assertCurrent }
-              : undefined,
-          }),
+          runtime.updateSessionModel(
+            { ...prepared.input, model: prepared.previousModel, workStartGuard },
+            "restore",
+          ),
         );
         if (restored._tag === "Failure") {
-          yield* owner.modelChanged(
-            prepared.input.model
-              ? { ...prepared.input.model, runtimeKind: prepared.input.runtimeKind }
-              : null,
-            "unresolved",
-          );
+          yield* owner.modelChanged(selection, "unresolved");
           return yield* new HostOperationError({
             operation: "agent-session.update-model",
             message: `${saved.failure.message} Runtime model restore failed: ${restored.failure.message}`,
@@ -234,5 +237,55 @@ export const createSessionModelPreparation = ({
       }),
     );
 
-  return { continuationModel, updateModel, waitUntilReady, observe, cancel };
+  type ModelUpdateInput = Parameters<typeof runtime.updateSessionModel>[0];
+  const prepareUpdate = (input: ModelUpdateInput, policy: AgentSessionOperationPolicy) =>
+    Effect.gen(function* () {
+      yield* checkPending(input);
+      const prepared = yield* policy.prepareModelUpdate(input);
+      const root = yield* owner.root(input);
+      if (root.sessionScope.subagent) {
+        if (input.model?.profileId !== undefined)
+          return yield* new HostValidationError({
+            field: "model",
+            message:
+              "A subagent cannot use a native agent preset. Select a model without a preset.",
+          });
+        prepared.input = {
+          ...withSavedRootScope(prepared.input, root),
+          systemPrompt: SUBAGENT_PROMPT,
+        };
+      }
+      const { model, runtimeKind } = input;
+      if (model) {
+        const previous = prepared.previousModel;
+        yield* turnPreparation.model(
+          prepared.input,
+          { ...model, profileId: model.profileId ?? previous?.profileId, runtimeKind },
+          { kind: "change", previous: previous ? { ...previous, runtimeKind } : null },
+        );
+      }
+      return prepared;
+    });
+
+  return {
+    continuationModel,
+    observe,
+    cancel,
+    updateSessionModel: (input: ModelUpdateInput) =>
+      Effect.gen(function* () {
+        const policy = policyFor(input.sessionScope);
+        const change = prepareUpdate(input, policy).pipe(Effect.flatMap(updateModel));
+        yield* owner.run(
+          input,
+          "model",
+          Effect.gen(function* () {
+            yield* readAvailableSession(input);
+            yield* waitUntilReady(input);
+            yield* policy.run(input, "model", change);
+          }),
+          undefined,
+          input.workStartGuard?.assertCurrent,
+        );
+      }),
+  };
 };

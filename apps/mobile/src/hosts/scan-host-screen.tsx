@@ -13,6 +13,8 @@ import { Text } from "@/ui/text";
 import { Touchable } from "@/ui/touchable";
 import { scannedAddress } from "./scanned-address";
 import { closeScreen } from "@/navigation/close-screen";
+import { iosStatusBar } from "@/navigation/stack-theme";
+import { useAppTheme } from "@/theme/app-theme-context";
 
 const CORNERS = ["topLeft", "topRight", "bottomLeft", "bottomRight"] as const;
 
@@ -61,6 +63,7 @@ function CloseButton({
  */
 export function ScanHostScreen(): ReactElement {
   const navigation = useNavigation();
+  const { scheme } = useAppTheme();
   const [permission, requestPermission, readPermission] = useCameraPermissions();
   // The user can allow the camera in the system settings and come back, so the screen reads the
   // permission again on each return to the app.
@@ -147,7 +150,7 @@ export function ScanHostScreen(): ReactElement {
 
   return (
     <View style={styles.screen}>
-      <Stack.Screen options={{ headerShown: false }} />
+      <Stack.Screen options={{ headerShown: false, ...iosStatusBar(live ? "dark" : scheme) }} />
       {/* The camera is dark, so the status bar shows light icons over it. */}
       {live ? <AppSystemBars icons="light" /> : null}
       {content}

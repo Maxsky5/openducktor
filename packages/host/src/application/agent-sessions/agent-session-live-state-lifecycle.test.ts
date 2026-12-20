@@ -31,6 +31,7 @@ describe("live runtime registration lifecycle", () => {
       const runtimeAdmission = createTestRuntimeAdmissionGate();
       runtimeAdmission.open(runtime.kind);
       const service = createAgentSessionLiveStateService({
+        readModelPreferences: (_, id) => Effect.succeed({ name: id }),
         processStartAdmission: createInMemoryProcessStartAdmission(),
         batchPublications: unbatchedPublications,
         runtimeAdmission,

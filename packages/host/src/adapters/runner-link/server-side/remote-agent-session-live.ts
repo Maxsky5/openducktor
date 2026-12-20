@@ -1,9 +1,11 @@
 import type { AgentSessionLiveRef, RunnerWorkspaceRef } from "@openducktor/contracts";
-import type {
-  RunnerOperationEvent,
-  RunnerOperationInput,
-  RunnerOperationName,
-  RunnerOperationResult,
+import {
+  RUNNER_MODEL_SELECTION_CAPABILITY,
+  RUNNER_SUBAGENTS_CAPABILITY,
+  type RunnerOperationEvent,
+  type RunnerOperationInput,
+  type RunnerOperationName,
+  type RunnerOperationResult,
 } from "@openducktor/contracts/runner-link";
 import type { AgentWorkStartOptions } from "@openducktor/core";
 import { Effect } from "effect";
@@ -14,6 +16,7 @@ import type {
   AgentSessionRolePolicyOption,
 } from "../../../application/agent-sessions/agent-session-live-state-service.types";
 import { CurrentPreparationRuntime } from "../../../application/agent-sessions/session-startup-progress";
+import { runnerRolePolicy } from "../../../application/agent-sessions/session-role-policies";
 import { HOST_ERRORS, type HostError } from "../../../effect/host-errors";
 import type { RunnerPort } from "../../../ports/runner-port";
 import { runnerCaller } from "../link-caller";
@@ -66,27 +69,10 @@ const launchInputOf = <Input extends LaunchControlInput>(input: Input) => {
   return { ...rest, ...launch };
 };
 
-/** The role policy of a launch control as the JSON that crosses the link. */
-const rolePolicyOf = ({ rolePolicy }: AgentSessionRolePolicyOption) =>
-  rolePolicy ? { tools: rolePolicy.tools, readOnly: rolePolicy.readOnly } : null;
-
 const guardOf = (input: AgentWorkStartOptions) => {
   const guard = input.workStartGuard;
   return guard ? () => guard.assertCurrent() : undefined;
 };
-
-/**
- * The operation input of a start, fork, or resume: the launch input, its work start guard, and
- * its role policy. Each caller names its operation, so the schema of that operation checks it.
- */
-const launchRequestOf =
-  <Input extends LaunchControlInput>(input: Input) =>
-  (link: LiveCall) => ({
-    input: launchInputOf(input),
-    workStart: { guardId: link.guard(guardOf(input)) },
-    rolePolicy: rolePolicyOf(input),
-    events: link.events,
-  });
 
 /**
  * The live state of the runner for the server. Each method calls the `live.*` operation of the
@@ -96,6 +82,7 @@ const launchRequestOf =
 export const createRemoteAgentSessionLive = (
   runner: RunnerPort,
   relay: WorkStartGuardRelay,
+  capabilities: ReadonlySet<string>,
 ): AgentSessionLiveControlPort & {
   /**
    * Revokes on the runner the work start checks that fail now. The Stop command calls it after it
@@ -106,6 +93,15 @@ export const createRemoteAgentSessionLive = (
   revokeStaleWorkStarts: WorkStartGuardRelay["revokeStale"];
 } => {
   const call = runnerCaller(runner, HOST_ERRORS);
+  const supportsSubagents = capabilities.has(RUNNER_SUBAGENTS_CAPABILITY);
+  const launchRequestOf =
+    <Input extends LaunchControlInput>(input: Input) =>
+    (link: LiveCall) => ({
+      input: launchInputOf(input),
+      workStart: { guardId: link.guard(guardOf(input)) },
+      rolePolicy: input.rolePolicy ? runnerRolePolicy(input.rolePolicy, supportsSubagents) : null,
+      events: link.events,
+    });
   /** Calls a live operation with the callbacks and the startup of the caller. */
   const liveCall = <Name extends RunnerOperationName>(
     name: Name,
@@ -211,9 +207,13 @@ export const createRemoteAgentSessionLive = (
           events: link.events,
         }),
       ),
-    updateSessionModel: (input) =>
+    updateSessionModel: (input, mode) =>
       liveCall("live.updateSessionModel", workStartCallbacks(input), (link) => ({
         input: withoutClosures(input),
+        ...(mode === "restore" &&
+          capabilities.has(RUNNER_MODEL_SELECTION_CAPABILITY) && {
+            restoreSavedModel: true as const,
+          }),
         workStart: { guardId: link.guard(guardOf(input)) },
         events: link.events,
       })).pipe(done),

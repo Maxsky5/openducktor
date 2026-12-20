@@ -1,12 +1,14 @@
 import {
   ODT_SESSION_TOOL_RESPONSE_SCHEMAS,
+  ODT_SUBAGENT_TOOL_RESPONSE_SCHEMAS,
+  type OdtSubagentToolName,
   ODT_TOOL_SCHEMAS,
   type OdtSessionToolName,
 } from "@openducktor/contracts";
 import type { OdtRequestCaller } from "@openducktor/contracts/runner-link";
 import { Effect } from "effect";
 import type { JSONType, z } from "zod";
-import { HostValidationError } from "../../effect/host-errors";
+import { type HostError, HostValidationError } from "../../effect/host-errors";
 import type { SessionDirectoryError } from "../session-directory/session-directory-service";
 import type { SessionToolCaller } from "../session-directory/session-tools";
 import { parseResponse, parseToolInput } from "./odt-mcp-bridge-model";
@@ -14,18 +16,19 @@ import {
   type OdtMcpBridgeError,
   type OdtMcpToolContext,
   resolveRequestCaller,
+  isDirectCaller,
 } from "./odt-mcp-bridge-tool-context";
 
-export type OdtMcpSessionToolsError = OdtMcpBridgeError | SessionDirectoryError;
+export type OdtMcpSessionToolsError = OdtMcpBridgeError | SessionDirectoryError | HostError;
 
 export type OdtSessionToolResult = z.output<
-  (typeof ODT_SESSION_TOOL_RESPONSE_SCHEMAS)[OdtSessionToolName]
+  | (typeof ODT_SESSION_TOOL_RESPONSE_SCHEMAS)[OdtSessionToolName]
+  | (typeof ODT_SUBAGENT_TOOL_RESPONSE_SCHEMAS)[OdtSubagentToolName]
 >;
 
 /**
- * Runs one session tool in the workspace of the call. The tools have no task lock: every agent can
- * read and message any session of any workspace, which a session link names. A managed caller
- * names its own session as the sender of a message. `caller` is the caller that the runner sent.
+ * A managed sender uses its own session identity from the runner. Only its direct parent
+ * can send a follow-up to a delegated session through the session tools.
  */
 export const executeOdtMcpSessionTool = (
   context: OdtMcpToolContext,
@@ -48,7 +51,9 @@ export const executeOdtMcpSessionTool = (
     ): Effect.Effect<SessionToolCaller, OdtMcpSessionToolsError> =>
       caller === null
         ? Effect.succeed(undefined)
-        : resolveRequestCaller(context.savedOwners, workspaceId, caller);
+        : resolveRequestCaller(context.savedOwners, workspaceId, caller).pipe(
+            Effect.map((owner) => ({ ...owner, direct: isDirectCaller(caller, owner) })),
+          );
     const tools = context.sessionTools;
     switch (toolName) {
       case "odt_list_sessions": {

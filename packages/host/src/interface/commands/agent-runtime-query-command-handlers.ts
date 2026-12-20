@@ -10,6 +10,8 @@ import {
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { z } from "zod";
+import { withHistoryTurnReads } from "../../application/runtimes/session-history-turn-reads";
+import type { SubagentHistory } from "../../application/subagents/subagent-history";
 import type { AgentRuntimeQueryPort } from "../../ports/agent-runtime-query-port";
 import type { ClaudeToolCatalogPort } from "../../ports/claude-tool-catalog-port";
 import type { HostError } from "../../effect/host-errors";
@@ -96,7 +98,10 @@ export const createAgentRuntimeToolCommandHandlers = (
       }),
   }) satisfies HostCommandHandlerDefinitions;
 
-export const createAgentRuntimeQueryCommandHandlers = (service: AgentRuntimeQueryPort) =>
+export const createAgentRuntimeQueryCommandHandlers = (
+  service: AgentRuntimeQueryPort,
+  projectSubagents: SubagentHistory["project"],
+) =>
   ({
     agent_runtime_load_catalog: createQueryHandler(
       AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS.loadCatalog,
@@ -109,12 +114,22 @@ export const createAgentRuntimeQueryCommandHandlers = (service: AgentRuntimeQuer
     ),
     agent_runtime_load_session_history: createQueryHandler(
       AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS.loadSessionHistory,
-      ({ toolDetails, ...input }) => {
-        const history = service.loadSessionHistory(input);
-        return toolDetails === "on_demand"
-          ? history.pipe(Effect.map(withToolDetailsOnDemand))
-          : history;
-      },
+      ({ toolDetails, ...input }) =>
+        Effect.gen(function* () {
+          const history = yield* service.loadSessionHistory(input);
+          const transcript = yield* projectSubagents(input, history).pipe(
+            Effect.mapError((cause) =>
+              runtimeQueryError(
+                "loadSessionHistory",
+                input,
+                "runtime_unavailable",
+                cause.message,
+                cause,
+              ),
+            ),
+          );
+          return toolDetails === "on_demand" ? withToolDetailsOnDemand(transcript) : transcript;
+        }).pipe(withHistoryTurnReads),
     ),
     agent_runtime_load_session_tool_part: createQueryHandler(
       AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS.loadSessionToolPart,

@@ -60,7 +60,7 @@ type DraftConfigurationBarProps = {
 function DraftInlineError({ message }: { message: string | null }): ReactElement | null {
   if (!message) return null;
   return (
-    <p role="alert" className="text-[11px] text-destructive">
+    <p role="alert" className="wrap-anywhere text-xs text-destructive">
       {message}
     </p>
   );

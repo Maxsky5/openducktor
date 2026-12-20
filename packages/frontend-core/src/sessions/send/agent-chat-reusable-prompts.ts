@@ -130,6 +130,7 @@ export const resolveReusablePromptDraftToUserMessageParts = (
     switch (segment.kind) {
       case "text":
       case "terminal_excerpt":
+      case "model_mention":
       case "pull_request_reference":
       case "session_mention":
         break;

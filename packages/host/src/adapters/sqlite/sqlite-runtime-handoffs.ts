@@ -1,5 +1,10 @@
 import type { SideChatCopy } from "../../ports/side-chat-store-port";
-import { acceptSideChat, readSideChatLink, readSideChatLinks } from "./sqlite-side-chat-links";
+import {
+  acceptSideChat,
+  readSideChatLink,
+  readSideChatLinks,
+  sideChatScope,
+} from "./sqlite-side-chat-links";
 import {
   handoffContextPrefixSchema,
   handoffLinkSchema,
@@ -8,6 +13,7 @@ import {
   type AgentSessionModelSelection,
   type HandoffContextPrefix,
   type HandoffLink,
+  type SubagentActivation,
 } from "@openducktor/contracts";
 import { and, asc, eq, inArray, isNotNull, max, sql } from "drizzle-orm";
 import { Effect } from "effect";
@@ -263,6 +269,7 @@ export const createSqliteRuntimeHandoffStore = (database: SqliteTaskRepositoryCo
     model: AgentSessionModelSelection;
     acceptedAt: number;
     contextPrefix: HandoffContextPrefix | null;
+    subagent?: SubagentActivation;
     sideChatCopy?: SideChatCopy | undefined;
   }) =>
     database(input.chat, "runtimeHandoffs.commit", ({ session }) =>
@@ -318,6 +325,19 @@ export const createSqliteRuntimeHandoffStore = (database: SqliteTaskRepositoryCo
             ? saveWorkspaceBinding(tx, chat, link, model, acceptedAt)
             : saveTaskBinding(tx, chat, link, model, acceptedAt);
           const side = yield* readSideChatLink(tx, chat);
+          if (side?.delegation || input.subagent) {
+            const activation = input.subagent;
+            if (!side?.delegation || !activation || activation.subagentId !== side.id)
+              return yield* new HostValidationError({
+                message:
+                  "Cannot verify the subagent permissions for this handoff. Check the destination session.",
+              });
+            const delegation = { ...side.delegation, binding: activation.binding };
+            yield* tx.execute(
+              (db) => db.update(sideChats).set({ delegation }).where(sideChatScope(side)),
+              "runtimeHandoffs.bindSubagent",
+            );
+          }
           if (side) yield* acceptSideChat(tx, side, link.firstMessageId, input.sideChatCopy);
         }),
       ),

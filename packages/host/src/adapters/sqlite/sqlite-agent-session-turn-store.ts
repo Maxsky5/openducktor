@@ -1,13 +1,20 @@
-import { type RuntimeKind, runtimeKindSchema } from "@openducktor/contracts";
+import { z } from "zod";
+import { type RuntimeKind, runtimeKindSchema, subagentRunKeySchema } from "@openducktor/contracts";
 import type { AgentModelSelection } from "@openducktor/core";
 import { and, asc, eq } from "drizzle-orm";
 import { Effect } from "effect";
-import { type HostError, isHostError, toHostOperationError } from "../../effect/host-errors";
+import {
+  type HostError,
+  HostValidationError,
+  isHostError,
+  toHostOperationError,
+} from "../../effect/host-errors";
 import type { SqliteDrizzleExecutor } from "../../infrastructure/sqlite/sqlite-drizzle-client";
 import type {
   AgentSessionTurnRecord,
   AgentSessionTurnSessionKey,
   AgentSessionTurnStorePort,
+  TurnRelation,
 } from "../../ports/agent-session-turn-store-port";
 import { type AgentSessionTurnRow, agentSessionTurns } from "./sqlite-agent-session-turn-schema";
 import type { hostDatabaseSchema } from "./sqlite-host-database-schema";
@@ -15,6 +22,18 @@ import type { SqliteHostDatabaseManager } from "./sqlite-task-repository-context
 
 type HostDatabaseExecutor = SqliteDrizzleExecutor<typeof hostDatabaseSchema>;
 
+const turnRelation = z
+  .strictObject({
+    runId: z.string().min(1).optional(),
+    resultOf: z.array(subagentRunKeySchema).nonempty().optional(),
+    terminal: z.enum(["succeeded", "failed", "cancelled"]).optional(),
+  })
+  .refine((value) => (value.runId || value.resultOf) && (!value.terminal || value.runId))
+  .transform(({ runId, resultOf, terminal }): TurnRelation => ({
+    ...(runId && { runId }),
+    ...(resultOf && { resultOf }),
+    ...(terminal && { terminal }),
+  }));
 const toIso = (milliseconds: number): string => new Date(milliseconds).toISOString();
 
 const sessionTurns = (session: AgentSessionTurnSessionKey) =>
@@ -44,6 +63,7 @@ const toRecord = (row: AgentSessionTurnRow): AgentSessionTurnRecord => {
     externalSessionId: row.externalSessionId,
     userMessageId: row.userMessageId,
     userMessageHash: row.userMessageHash,
+    ...(row.delegation !== null && { delegation: turnRelation.parse(row.delegation) }),
     startedAt: toIso(row.startedAt),
     ...(model && { model }),
     ...(row.completedAt !== null &&
@@ -115,6 +135,67 @@ export const createSqliteAgentSessionTurnStore = (
           })
           .where(and(sessionTurns(turn), eq(agentSessionTurns.userMessageId, turn.userMessageId))),
       ).pipe(Effect.asVoid),
+    relateTurn: (turn, relation) => {
+      const operation = "agentSessionTurns.relate";
+      const where = and(
+        sessionTurns(turn),
+        eq(agentSessionTurns.userMessageId, turn.userMessageId),
+        eq(agentSessionTurns.workspaceId, turn.workspaceId),
+      );
+      return database
+        .withHostDatabase(operation, (session) =>
+          session.transaction(operation, (tx) =>
+            Effect.gen(function* () {
+              const [row] = yield* tx.execute(
+                (db) =>
+                  db
+                    .select({ delegation: agentSessionTurns.delegation })
+                    .from(agentSessionTurns)
+                    .where(where),
+                operation,
+              );
+              if (!row)
+                return yield* new HostValidationError({
+                  field: "userMessageId",
+                  message:
+                    "Cannot associate a subagent with a turn that the runtime did not record. Inspect the session history.",
+                });
+              const delegation = yield* Effect.try({
+                try: () => {
+                  const old = row.delegation === null ? {} : turnRelation.parse(row.delegation);
+                  if (old.runId && relation.runId && old.runId !== relation.runId)
+                    throw new Error("The turn already belongs to another run.");
+                  if (old.terminal && relation.terminal && old.terminal !== relation.terminal)
+                    throw new Error("The run already ended.");
+                  const next = { ...old };
+                  if (relation.runId !== undefined) next.runId = relation.runId;
+                  if (relation.terminal !== undefined) next.terminal = relation.terminal;
+                  if (relation.resultOf) {
+                    const outcomes = new Map(
+                      [...(old.resultOf ?? []), ...relation.resultOf].map((key) => [
+                        JSON.stringify([key.subagentId, key.runId]),
+                        key,
+                      ]),
+                    );
+                    next.resultOf = [...outcomes.values()];
+                  }
+                  return turnRelation.parse(next);
+                },
+                catch: (cause) => toHostOperationError(cause, operation),
+              });
+              yield* tx.execute(
+                (db) => db.update(agentSessionTurns).set({ delegation }).where(where),
+                operation,
+              );
+            }),
+          ),
+        )
+        .pipe(
+          Effect.mapError((cause) =>
+            isHostError(cause) ? cause : toHostOperationError(cause, operation),
+          ),
+        );
+    },
     listTurns: (session) =>
       query("agentSessionTurns.listTurns", (db) =>
         db

@@ -121,11 +121,23 @@ export const sideChats = sqliteTable(
     taskTitle: text("task_title"),
     firstMessageId: text("first_message_id"),
     copy: text("copy", { mode: "json" }),
+    delegation: text("delegation", { mode: "json" }),
   },
   (table) => [
     primaryKey({ columns: [table.workspaceId, table.id] }),
     uniqueIndex("idx_side_chats_child").on(table.workspaceId, table.childKey),
     index("idx_side_chats_parent").on(table.workspaceId, table.parentKey),
+    uniqueIndex("idx_side_chats_launch")
+      .on(
+        table.workspaceId,
+        table.parentKey,
+        sql`json_extract(${column(table.delegation)}, '$.clientRequestId')`,
+      )
+      .where(sql`${column(table.delegation)} is not null`),
+    check(
+      "chk_side_chats_delegation",
+      sql`${column(table.delegation)} is null or (${column(table.copy)} is null and json_valid(${column(table.delegation)}) and json_type(${column(table.delegation)}) = 'object' and json_type(${column(table.delegation)}, '$.clientRequestId') is 'text')`,
+    ),
     foreignKey({
       columns: [table.workspaceId, table.workspaceSessionId],
       foreignColumns: [workspaceSessions.workspaceId, workspaceSessions.id],

@@ -181,6 +181,7 @@ export type ClaudeSessionQuery = AsyncGenerator<SDKMessage, void> &
     | "close"
     | "getContextUsage"
     | "initializationResult"
+    | "interrupt"
     | "mcpServerStatus"
     | "setModel"
     | "stopTask"

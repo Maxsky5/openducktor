@@ -50,7 +50,10 @@ import {
   workspaceSessionWorkingDirectory,
 } from "@openducktor/frontend-core/sessions/agent-orchestrator/session-read-model/workspace-session-records";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
-import { useArchiveWorkspaceSession } from "@openducktor/frontend-core/workspace-sessions/use-archive-workspace-session";
+import {
+  useArchiveWorkspaceSession,
+  useWorkspaceSessionClosing,
+} from "@openducktor/frontend-core/workspace-sessions/use-archive-workspace-session";
 import { workspaceSessionRoleKindLabel } from "@openducktor/frontend-core/workspace-sessions/workspace-session-role-label";
 import { useOpenNewWorkspaceSession } from "@/features/session-navigation/use-open-new-workspace-session";
 import type { ActiveWorkspace } from "@/types/state-slices";
@@ -182,6 +185,7 @@ export const WorkspaceSessions = memo(function WorkspaceSessions({
   const {
     isLive,
     sessionId,
+    changingSession,
     draftId,
     updateNavigation,
     matchingDraft,
@@ -274,6 +278,7 @@ export const WorkspaceSessions = memo(function WorkspaceSessions({
   );
   const selected = isDraftMode ? null : resolvedSelected;
   const selectedId = selected?.id ?? null;
+  const closing = useWorkspaceSessionClosing(workspace.workspaceId, selectedId);
   const { deferRightReveal, headerChromeReveal, startupTitleFallback } = useHandedOffSessionState(
     workspace.workspaceId,
     selectedId,
@@ -343,11 +348,19 @@ export const WorkspaceSessions = memo(function WorkspaceSessions({
   const selection = useMemo(
     () => ({
       missingSessionId,
+      changingSession: archiveCompleted || changingSession,
       onDismissMissing: dismissMissing,
       hasSessions,
       onCreate: handleCreate,
     }),
-    [dismissMissing, handleCreate, hasSessions, missingSessionId],
+    [
+      archiveCompleted,
+      changingSession,
+      dismissMissing,
+      handleCreate,
+      hasSessions,
+      missingSessionId,
+    ],
   );
   const archiveSelected = useCallback(
     (onCloseAutoFocus: (event: Event) => void) => {
@@ -360,11 +373,11 @@ export const WorkspaceSessions = memo(function WorkspaceSessions({
   const header = useMemo(
     () => ({
       onArchive: archiveSelected,
-      isArchiving: archive.isPending,
+      isArchiving: archive.isPending || closing,
       chromeReveal: headerChromeReveal,
       startupTitleFallback,
     }),
-    [archive.isPending, archiveSelected, headerChromeReveal, startupTitleFallback],
+    [archive.isPending, archiveSelected, closing, headerChromeReveal, startupTitleFallback],
   );
   if (navigationPersistenceError)
     return (
@@ -464,6 +477,7 @@ function WorkspaceSessionRecordsRefreshNotice({
 
 type WorkspaceSessionActiveSelection = {
   missingSessionId: string | null;
+  changingSession: boolean;
   onDismissMissing: () => void;
   hasSessions: boolean;
   onCreate: () => void;
@@ -493,7 +507,7 @@ const WorkspaceSessionActiveContent = memo(function WorkspaceSessionActiveConten
   selection: WorkspaceSessionActiveSelection;
   header: WorkspaceSessionActiveHeader;
 }): ReactElement {
-  const isChatActive = isActive && selected !== null;
+  const isChatActive = isActive && selected !== null && !header.isArchiving;
   return (
     <>
       {/* Header dialogs and menus sit in portals, so the header leaves as soon as the view hides. */}
@@ -538,7 +552,11 @@ const WorkspaceSessionActiveContent = memo(function WorkspaceSessionActiveConten
             className="min-h-0 min-w-0 flex-1 overflow-hidden"
             mainClassName="flex h-full min-h-0 flex-col"
           >
-            {selection.missingSessionId !== null ? (
+            {selection.missingSessionId !== null && selection.changingSession ? (
+              <p role="status" className="p-6 text-muted-foreground">
+                Loading sessions…
+              </p>
+            ) : selection.missingSessionId !== null ? (
               <WorkspaceSessionUnavailable onDismiss={selection.onDismissMissing} />
             ) : (
               <WorkspaceSessionEmptyState

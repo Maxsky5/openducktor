@@ -62,6 +62,7 @@ export const HOST_READ_COMMAND_NAMES = [
   "session_mcp_options",
   "session_snoozes_list",
   "side_chats_list",
+  "subagents_list",
   "system_get_platform",
   "system_list_open_in_tools",
   "task_approval_context_get",

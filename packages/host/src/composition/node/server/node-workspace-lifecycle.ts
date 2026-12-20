@@ -1,3 +1,4 @@
+import { Effect } from "effect";
 import type { TaskBranchClaimsPort } from "../../../ports/task-branch-claims-port";
 import type { WorkspaceCheckoutsPort } from "../../../ports/workspace-checkouts-port";
 import type { AgentSessionLiveControlPort } from "../../../application/agent-sessions/agent-session-live-state-service";
@@ -23,6 +24,7 @@ import { createNodeWorkspaceStorageRemoval } from "./node-workspace-storage-remo
 export const createNodeWorkspaceLifecycle = ({
   runner: { runnerId, taskBranchClaims: branchClaims, checkouts, filesystem },
   onWorkspaceReopened,
+  subagents,
   agentSessionLiveStateService,
   terminalService,
   hasUnresolvedHandoff,
@@ -47,6 +49,10 @@ export const createNodeWorkspaceLifecycle = ({
     filesystem: Pick<FilesystemPort, "canonicalize" | "exists">;
   };
   onWorkspaceReopened: Parameters<typeof createWorkspaceLifecycleService>[0]["onWorkspaceReopened"];
+  subagents: Pick<
+    import("../../../application/subagents/subagent-coordinator").SubagentCoordinator,
+    "hasWork" | "withOwnerCleanup" | "evict"
+  >;
   agentSessionLiveStateService: Pick<AgentSessionLiveControlPort, "list" | "releaseSession">;
   terminalService: Pick<TerminalService, "inspectWorkspaceActivity">;
   hasUnresolvedHandoff: (workspaceId: string) => boolean;
@@ -70,6 +76,7 @@ export const createNodeWorkspaceLifecycle = ({
   createWorkspaceLifecycleService({
     onWorkspaceReopened,
     activity: createWorkspaceActivityInspector({
+      subagents,
       runnerId,
       agentSessionLiveStateService,
       terminalService,
@@ -85,7 +92,10 @@ export const createNodeWorkspaceLifecycle = ({
       gitlabConnection: gitlab.connection,
       browserService,
       sessionHtmlPreviewStore: htmlPreviews.store,
-      removeWorkspaceMessageQueues,
+      removeWorkspaceMessageQueues: (workspaceId) =>
+        removeWorkspaceMessageQueues(workspaceId).pipe(
+          Effect.tap(() => Effect.sync(() => subagents.evict({ workspaceId }))),
+        ),
     }),
     taskSessionLifecycleCoordinator,
     taskStore: assets.taskStore,

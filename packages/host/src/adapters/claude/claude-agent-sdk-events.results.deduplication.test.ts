@@ -124,8 +124,10 @@ describe("handleClaudeSdkMessage result deduplication", () => {
       expect.objectContaining({
         messageId: "c7448f99-fd5e-4080-8ee9-a0821866c71f",
         message: "Partial answer",
+        reportedModelId: "claude-sonnet-4-6",
       }),
     );
+    expect(events[0]).toMatchObject({ reportedModelId: "claude-sonnet-4-6" });
     expect(events.map((event) => event.type)).toEqual([
       "assistant_part",
       "assistant_message",

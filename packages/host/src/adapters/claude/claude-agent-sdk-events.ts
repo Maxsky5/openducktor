@@ -405,6 +405,7 @@ const handleAssistantMessage = ({
           type: "assistant_part",
           externalSessionId: session.externalSessionId,
           timestamp,
+          ...(assistantModel && { reportedModelId: assistantModel.modelId }),
           part,
         });
         continue;
@@ -425,6 +426,7 @@ const handleAssistantMessage = ({
         emitClaudeRunningToolPart({
           emit,
           fallbackMessageId: assistantMessageId,
+          reportedModelId: assistantModel?.modelId,
           session,
           timestamp,
           toolUse,
@@ -461,6 +463,7 @@ const handleAssistantMessage = ({
       };
       if (assistantModel) {
         event.model = assistantModel;
+        event.reportedModelId = assistantModel.modelId;
       }
       const durationMs = claudeReplyDurationMs(session.replyStartedAt, timestamp);
       if (durationMs !== undefined) {
@@ -481,6 +484,7 @@ const handleAssistantMessage = ({
     if (durationMs !== undefined) session.lastAssistantTextDurationMs = durationMs;
     emit(
       claudeAssistantTextPartEvent({
+        reportedModelId: assistantModel?.modelId,
         externalSessionId: session.externalSessionId,
         messageId: assistantMessageId,
         text,

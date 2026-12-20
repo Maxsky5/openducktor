@@ -26,6 +26,7 @@ const setup = async (
   const harness = createRuntimeHarness({ release });
   const adapterRegistry = createLiveSessionAdapterRegistry();
   const service = createAgentSessionLiveStateService({
+    readModelPreferences: (_, id) => Effect.succeed({ name: id }),
     processStartAdmission: createInMemoryProcessStartAdmission(),
     batchPublications: unbatchedPublications,
     adapterRegistry,

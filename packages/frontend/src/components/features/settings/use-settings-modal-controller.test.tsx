@@ -29,6 +29,7 @@ import {
   createSettingsSnapshotFixture,
 } from "@/test-utils/shared-test-fixtures";
 import { useSettingsModalController } from "./use-settings-modal-controller";
+import { ensureRuntimeProfiles } from "./settings-runtime-profiles-model";
 import { savedSettingsResult } from "@/test-utils/settings-save-fixtures";
 import {
   TEST_RUNNER_ID,
@@ -78,6 +79,12 @@ const createSettingsSnapshot = (): SettingsSnapshot =>
       },
     },
   });
+
+const createProfileSettingsSnapshot = (): SettingsSnapshot => {
+  const snapshot = createSettingsSnapshot();
+  snapshot.runtimeProfiles = ensureRuntimeProfiles(snapshot);
+  return snapshot;
+};
 
 let settingsSnapshotFactory = createSettingsSnapshot;
 const loadSettingsSnapshot = mock(async (): Promise<SettingsSnapshot> => settingsSnapshotFactory());
@@ -234,8 +241,7 @@ const createHookHarness = (
     ({ isOpen, shouldLoad }: { isOpen: boolean; shouldLoad: boolean }) => {
       const hookInput: Parameters<typeof useSettingsModalController>[0] = {
         open: isOpen,
-        shouldLoadCatalog: shouldLoad,
-        shouldReadSharedFiles: false,
+        section: shouldLoad ? "runtimes" : "general",
         onRuntimeAvailabilityError: () => {},
       };
       if (options && "requiredWorkspaceId" in options) {
@@ -756,6 +762,41 @@ describe("useSettingsModalController", () => {
     }
   });
 
+  test("keeps local model warnings when the selected workspace has no checkout", async () => {
+    workspaceRecords[0]!.checkout = null;
+    const model = { runtimeKind: "codex" as const, providerId: "openai", modelId: "o3" };
+    settingsSnapshotFactory = () => {
+      const snapshot = createSettingsSnapshot();
+      snapshot.workspaces.repo!.checkout = null;
+      snapshot.workspaces.repo!.defaultModel = model;
+      snapshot.runtimeProfiles = [
+        {
+          id: "codex",
+          name: "Codex",
+          runtimeKind: "codex",
+          enabled: true,
+          arguments: [],
+          environment: [],
+          executablePath: "",
+          loginFolder: null,
+          disabledModels: [{ providerId: "openai", modelIds: ["o3"] }],
+        },
+      ];
+      return snapshot;
+    };
+    const harness = createHookHarness(true, true);
+    try {
+      await harness.mount();
+      await harness.waitFor((state) => state.snapshotDraft !== null);
+      const selection = harness.getLatest().modelSelection;
+      expect(selection?.hasCheckout).toBe(false);
+      expect(selection?.snapshot.workspaces.repo?.defaultModel).toEqual(model);
+      expect(selection?.snapshot.notice).toBeFalsy();
+    } finally {
+      await harness.unmount();
+    }
+  });
+
   test("saves unrelated settings while retaining defaults for a disabled runtime", async () => {
     const defaultModel = { runtimeKind: "codex" as const, providerId: "openai", modelId: "o3" };
     settingsSnapshotFactory = () => {
@@ -1004,7 +1045,8 @@ describe("useSettingsModalController", () => {
     });
   }
 
-  test("does not enable catalog loading unless the agents section requests it", async () => {
+  test("loads profile catalogs for Agent runtimes and skips them in General", async () => {
+    settingsSnapshotFactory = createProfileSettingsSnapshot;
     const loadRepoRuntimeCatalog = mock(async () => ({
       models: {
         status: "available" as const,
@@ -1224,6 +1266,7 @@ describe("useSettingsModalController", () => {
   });
 
   test("recalculates catalog runtime kinds when the selected repo changes", async () => {
+    settingsSnapshotFactory = createProfileSettingsSnapshot;
     const loadRepoRuntimeCatalog = mock(async () => ({
       models: {
         status: "available" as const,

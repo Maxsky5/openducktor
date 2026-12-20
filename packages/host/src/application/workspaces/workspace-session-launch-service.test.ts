@@ -1,3 +1,4 @@
+import { workspaceLaunchModels } from "./test-support/workspace-launch-models";
 import { savedRepoSettingsReads } from "../../test-support/repo-settings-test-doubles";
 import { createMachinePathsTestDouble } from "../../test-support/worktree-bases";
 import { createTestRunnerPorts } from "../../test-support/test-runner-ports";
@@ -242,6 +243,23 @@ test("refuses a first /goal action that needs an existing goal before it saves a
   expect(h.starts).toEqual([]);
 });
 
+test("rejects a disabled target before it saves the draft or prepares a worktree", async () => {
+  const h = await createPersistenceHarness(database, "codex", true);
+  const service = h.launchService(workspaceLaunchModels(h.record.selectedModel!));
+  const { result, snapshots } = await runWithProgress(
+    service.launch(
+      launchRequest(h, {
+        location: "local_worktree",
+        worktree: { mode: "from_name", name: "fix", branchName: "fix" },
+      }),
+    ),
+  );
+  expect(result.failure?.message).toContain("No models are enabled in profile “codex”");
+  expect(snapshots.at(-1)?.steps.find((step) => step.id === "checks")?.state).toBe("failed");
+  expect(result.record).toBeUndefined();
+  expect(h.starts).toHaveLength(0);
+});
+
 test("pre-save failure rolls back worktree resources and omits sessionId and record", async () => {
   const h = await createPersistenceHarness(database, "codex", true);
   const removedWorktrees: string[] = [];
@@ -301,6 +319,7 @@ test("pre-save failure rolls back worktree resources and omits sessionId and rec
     }),
   });
   const service = createWorkspaceSessionLaunchService({
+    ...workspaceLaunchModels(),
     runnerId: TEST_RUNNER_ID,
     sessionMcp: passthroughSessionMcpService(),
     settings: {
@@ -480,6 +499,7 @@ test("naming model failure sets warning on naming step and uses prefixed fallbac
     }),
   });
   const service = createWorkspaceSessionLaunchService({
+    ...workspaceLaunchModels(),
     runnerId: TEST_RUNNER_ID,
     sessionMcp: passthroughSessionMcpService(),
     settings: {

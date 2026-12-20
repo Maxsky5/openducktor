@@ -214,8 +214,12 @@ export const codexTurnItemsFromThreadRead = (
   });
 };
 
+export const CODEX_USER_MESSAGE_PREFIX = "codex-user-";
+
 export const codexUserMessageId = (item: Extract<CodexTimedThreadItem, { type: "userMessage" }>) =>
-  item.clientId?.startsWith("odt-handoff-") ? item.clientId : item.id;
+  item.clientId?.startsWith("odt-handoff-") || item.clientId?.startsWith(CODEX_USER_MESSAGE_PREFIX)
+    ? item.clientId
+    : item.id;
 
 export const toHistoryMessage = (
   item: CodexTimedThreadItem | undefined,

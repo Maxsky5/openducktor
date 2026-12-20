@@ -245,19 +245,23 @@ export const createUsageLimitAutoResumeService = (
         adapter.binding.runtimeProfileId,
       );
       yield* Effect.forEach(
-        roots
-          .flat()
-          .filter(
-            (root) =>
-              root.runtimeKind === adapter.binding.runtimeKind &&
-              resolveRuntimeProfileId(root.runtimeKind, root.runtimeProfileId) === adapterProfileId,
-          ),
+        roots.flat().filter(
+          (root) =>
+            // Restoring subagent history cannot restart delegated work.
+            !root.sessionScope.subagent &&
+            root.runtimeKind === adapter.binding.runtimeKind &&
+            resolveRuntimeProfileId(root.runtimeKind, root.runtimeProfileId) === adapterProfileId,
+        ),
         (root) => restore(adapter, root),
         { concurrency: REBUILD_CONCURRENCY, discard: true },
       );
     });
 
   return {
+    hasScheduled: (ref: AgentSessionLiveRef) => {
+      const current = stops.entry(ref);
+      return current !== null && current.state !== "failed";
+    },
     /** Reads the setting and starts the scheduler. */
     initialize: (): Effect.Effect<void> =>
       Effect.gen(function* () {

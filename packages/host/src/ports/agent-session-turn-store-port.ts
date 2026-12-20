@@ -1,4 +1,4 @@
-import type { AgentTurnOutcome, RuntimeKind } from "@openducktor/contracts";
+import type { AgentTurnOutcome, RuntimeKind, SubagentRunKey } from "@openducktor/contracts";
 import type { AgentModelSelection } from "@openducktor/core";
 import type { Effect } from "effect";
 import type { HostError } from "../effect/host-errors";
@@ -30,9 +30,17 @@ type AgentSessionTurnEnd = {
   readonly interruption?: { readonly messageId: string; readonly message: string } | undefined;
 };
 
+/** Relationships only. Turn text and native responses stay with the runtime. */
+export type TurnRelation = {
+  runId?: string;
+  resultOf?: SubagentRunKey[];
+  terminal?: "succeeded" | "failed" | "cancelled";
+};
+
 /** One turn that the host saw while the session was live. A turn with no end is open or not last. */
 export type AgentSessionTurnRecord = Omit<AgentSessionTurnStart, "workspaceId"> & {
   readonly end?: AgentSessionTurnEnd | undefined;
+  readonly delegation?: TurnRelation;
 };
 
 /**
@@ -45,6 +53,10 @@ export type AgentSessionTurnStorePort = {
   readonly recordTurnEnd: (
     turn: AgentSessionTurnSessionKey & { readonly userMessageId: string },
     end: AgentSessionTurnEnd,
+  ) => Effect.Effect<void, HostError>;
+  readonly relateTurn: (
+    turn: AgentSessionTurnSessionKey & { workspaceId: string; userMessageId: string },
+    relation: TurnRelation,
   ) => Effect.Effect<void, HostError>;
   /** The turns of a session in start order. */
   readonly listTurns: (

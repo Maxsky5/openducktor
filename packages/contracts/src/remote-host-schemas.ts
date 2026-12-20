@@ -3,6 +3,8 @@ import { z } from "zod";
 export const MEDIA_PREVIEW_CAPABILITY = "filesystem.media_stream.v1";
 /** The host serves `filesystem_prepare_file_download` and file downloads through media streams. */
 export const FILE_DOWNLOAD_CAPABILITY = "filesystem.file_download.v1";
+export const REMOTE_SUBAGENTS_CAPABILITY = "session.subagents.v1";
+export const REMOTE_MODEL_SELECTION_CAPABILITY = "runtime.model_selection.v1";
 export const REMOTE_SIDE_CHATS_CAPABILITY = "session.side_chats.v1";
 export const REMOTE_SIDE_CHAT_TITLES_CAPABILITY = "session.side_chat_titles.v1";
 /**

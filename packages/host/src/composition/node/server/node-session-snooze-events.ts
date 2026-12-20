@@ -5,10 +5,12 @@ import type { HostEventBusPort } from "../../../events/host-event-bus";
 
 /**
  * The live changes that the server publishes itself: the saved records of a task and the side
- * chats. The runner changes reach the snoozes through the runner link.
+ * chats and delegated sessions. The runner changes reach the snoozes through the runner link.
  */
 export const isServerRecordChange = (envelope: AgentSessionLiveEnvelope) =>
-  envelope.type === "task_session_records_updated" || envelope.type === "side_chat_record_changed";
+  envelope.type === "task_session_records_updated" ||
+  envelope.type === "side_chat_record_changed" ||
+  envelope.type === "subagent_link_changed";
 
 /** Starts the snoozes after the runner, and gives them the saved chat and record changes. */
 export const createNodeSessionSnoozeEvents = (

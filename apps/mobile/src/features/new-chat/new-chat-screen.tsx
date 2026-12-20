@@ -359,6 +359,8 @@ function NewChatDraftView(props: NewChatDraftViewProps): ReactElement {
   const { discard } = actions;
   const { isStarting } = startup;
   const { sendBlockedReason } = composer.policy;
+  const choosingSuggestion = composer.trigger !== null && composer.suggestions.visible;
+  const [availableHeight, setAvailableHeight] = useState(0);
   const headerOptions = useMemo(
     (): NativeStackNavigationOptions => ({
       title: "New Session",
@@ -380,53 +382,60 @@ function NewChatDraftView(props: NewChatDraftViewProps): ReactElement {
       <Stack.Screen options={headerOptions} />
       <InlineStartupLease attemptId={startup.attemptId} suppressBackground={startup.isHandedOff} />
       <KeyboardInsetView style={styles.fill} barSafeArea>
-        {startup.showingTranscript && startup.attemptId ? (
-          <StartupTranscriptScroll
-            attemptId={startup.attemptId}
-            canContinueInBackground={startup.isAttemptPending}
-            submittedText={startup.submittedText}
-            attachmentCount={startup.submittedAttachmentCount}
-          />
-        ) : (
-          <NewChatHeroView
-            workspaceName={workspace.workspaceName}
-            preSaveError={ui.preSaveError}
-            hostValidationError={ui.hostValidationError}
-          />
-        )}
-
-        <KeyboardInputScroll>
-          {sendBlockedReason ? (
-            <Text
-              variant="footnote"
-              tone="secondary"
-              accessibilityRole="text"
-              style={styles.sendNotice}
-            >
-              {sendBlockedReason}
-            </Text>
-          ) : null}
-          {!startup.showingTranscript ? (
-            <NewChatOptionChips
-              workspace={workspace}
-              workspaces={ui.workspaces}
-              runtimeKind={model.runtimeKind}
-              runtimeProfileId={model.runtimeProfileId ?? undefined}
-              optionsModel={optionsModel}
-              disabled={startup.isStarting}
-              onSwitchWorkspace={actions.switchWorkspace}
+        <View
+          style={styles.fill}
+          onLayout={(event) => setAvailableHeight(event.nativeEvent.layout.height)}
+        >
+          {startup.showingTranscript && startup.attemptId ? (
+            <StartupTranscriptScroll
+              attemptId={startup.attemptId}
+              canContinueInBackground={startup.isAttemptPending}
+              submittedText={startup.submittedText}
+              attachmentCount={startup.submittedAttachmentCount}
             />
-          ) : null}
+          ) : choosingSuggestion && !ui.preSaveError ? (
+            <View style={styles.fill} />
+          ) : (
+            <NewChatHeroView
+              workspaceName={workspace.workspaceName}
+              preSaveError={ui.preSaveError}
+              hostValidationError={ui.hostValidationError}
+            />
+          )}
 
-          <NewChatComposerDock
-            composer={composer}
-            runtimeKind={model.runtimeKind}
-            isReadOnly={startup.isReadOnly}
-            compact={ui.compact}
-            onOpenModelSheet={actions.openModelSheet}
-            onSend={actions.send}
-          />
-        </KeyboardInputScroll>
+          <KeyboardInputScroll revealEnd>
+            {sendBlockedReason ? (
+              <Text
+                variant="footnote"
+                tone="secondary"
+                accessibilityRole="text"
+                style={styles.sendNotice}
+              >
+                {sendBlockedReason}
+              </Text>
+            ) : null}
+            {!startup.showingTranscript ? (
+              <NewChatOptionChips
+                workspace={workspace}
+                workspaces={ui.workspaces}
+                runtimeKind={model.runtimeKind}
+                runtimeProfileId={model.runtimeProfileId ?? undefined}
+                optionsModel={optionsModel}
+                disabled={startup.isStarting}
+                onSwitchWorkspace={actions.switchWorkspace}
+              />
+            ) : null}
+
+            <NewChatComposerDock
+              composer={composer}
+              availableHeight={availableHeight}
+              runtimeKind={model.runtimeKind}
+              isReadOnly={startup.isReadOnly}
+              onOpenModelSheet={actions.openModelSheet}
+              onSend={actions.send}
+            />
+          </KeyboardInputScroll>
+        </View>
       </KeyboardInsetView>
 
       <DraftModelOptionsSheet

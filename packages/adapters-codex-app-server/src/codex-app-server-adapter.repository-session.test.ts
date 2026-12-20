@@ -239,6 +239,13 @@ describe("CodexAppServerAdapter repository sessions", () => {
       sessionAssociation: sessionScope,
     });
     const calls = transports.get("runtime-live")?.calls ?? [];
+    const turn = calls.find((call) => call.method === "turn/start");
+    const context = Object.values(turn?.params.additionalContext ?? {})
+      .map((entry) => entry.value)
+      .join("\n");
+    expect(context).toContain("Use the repo rules.");
+    expect(context).toContain("odt_start_subagent");
+    expect(context).toContain("odt_list_subagent_models");
     expect(calls.filter((call) => call.method === "thread/name/set")).toEqual([
       {
         method: "thread/name/set",

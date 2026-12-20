@@ -13,12 +13,12 @@ describe("resolveCodexThreadConfig per-session MCP overrides", () => {
     environment: { ODT_HOST_URL: "http://127.0.0.1:4321" },
   });
 
-  test("preserves dotted server names in nested mcp_servers alongside managed openducktor keys", async () => {
+  test("sends a single table so dotted server names cannot overwrite the managed server", async () => {
     const config = await resolveCodexThreadConfig(
       resolveManaged,
       "ws-1",
       ["odt_read_task"],
-      false,
+      "session",
       [
         { name: "my.dotted.server", enabled: false },
         { name: "linear", enabled: true },
@@ -27,9 +27,13 @@ describe("resolveCodexThreadConfig per-session MCP overrides", () => {
       ],
     );
 
-    expect(config["mcp_servers.openducktor.enabled"]).toBe(true);
-    expect(config["mcp_servers.openducktor.required"]).toBe(true);
+    expect(Object.keys(config)).toEqual(["mcp_servers"]);
     expect(config.mcp_servers).toEqual({
+      openducktor: expect.objectContaining({
+        enabled: true,
+        required: true,
+        env: { ODT_HOST_URL: "http://127.0.0.1:4321" },
+      }),
       "my.dotted.server": { enabled: false },
       linear: { enabled: true },
     });

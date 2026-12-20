@@ -107,6 +107,19 @@ const hasRenderedUserMessage = (
 const firstError = (errors: readonly (string | null | undefined)[]): string | null =>
   errors.find((error) => error != null) ?? null;
 
+function useWorkspaceChatReadiness(record: WorkspaceSession, isActive: boolean) {
+  const readModel = useAgentSessionReadModelState();
+  const runtimeReadiness = useRuntimeReadiness({
+    hasWorkspace: true,
+    runtimeTarget: runtimeReadinessTargetForRuntime(record.runtimeKind, record.runtimeProfileId),
+  });
+  const canPrepare =
+    isActive &&
+    runtimeReadiness.state === "ready" &&
+    readModel.sessionReadModelLoadState.kind === "ready";
+  return { readModel, runtimeReadiness, canPrepare };
+}
+
 function useWorkspaceSessionChatSurface({
   isActive,
   workspace,
@@ -129,26 +142,26 @@ function useWorkspaceSessionChatSurface({
   const session = useAgentSession(identity);
   useWorkspaceSessionToolRefresh(session, onToolRefresh);
   const chatDrafts = useClientConnection().drafts.chat;
-  const sessionMentionScope = useSessionMentionScope(workspace.workspaceId, {
-    kind: "workspace",
-    workspaceSessionId: record.id,
-  });
+  const sessionMentionScope = useSessionMentionScope(
+    workspace.workspaceId,
+    {
+      kind: "workspace",
+      workspaceSessionId: record.id,
+    },
+    record.executionTarget.workingDirectory,
+  );
   const draftPersistence = useMemo(
     () => createWorkspaceSessionChatDraftPersistence(chatDrafts, workspace.workspaceId, record.id),
     [chatDrafts, workspace.workspaceId, record.id],
   );
   const operations = useAgentOperations();
-  const readModel = useAgentSessionReadModelState();
   const runtime = useRuntimeAvailabilityContext();
-  const runtimeReadiness = useRuntimeReadiness({
-    hasWorkspace: true,
-    runtimeTarget: runtimeReadinessTargetForRuntime(record.runtimeKind, record.runtimeProfileId),
-  });
+  const { readModel, runtimeReadiness, canPrepare } = useWorkspaceChatReadiness(record, isActive);
   const actions = useWorkspaceSessionChatActions(
     workspace,
     record,
     isMounted,
-    runtimeReadiness.state === "ready" && readModel.sessionReadModelLoadState.kind === "ready",
+    canPrepare,
     visitKey,
   );
   const { isStarting, isStartupPending, pendingFirstMessage } = actions;
@@ -175,10 +188,11 @@ function useWorkspaceSessionChatSurface({
       workspace.workspaceId,
     ],
   );
+  const canLoadRuntime = isActive && !isStarting;
   const runtimeData = useSessionRuntimeData({
     workspaceId: workspace.workspaceId,
     selectedSession:
-      identity && !isStarting
+      identity && canLoadRuntime
         ? {
             identity,
             runtimeProfileId: record.runtimeProfileId,
@@ -208,7 +222,7 @@ function useWorkspaceSessionChatSurface({
     runtimeReadinessState: runtimeReadiness.state,
   });
   const contextError = useSelectedSessionContextLoad({
-    session: isStarting ? null : session,
+    session: canLoadRuntime ? session : null,
     runtimeReadinessState: runtimeReadiness.state,
   });
   const picker = useWorkspaceSessionModelPicker(workspace.workspaceId, modelTarget);
@@ -242,6 +256,7 @@ function useWorkspaceSessionChatSurface({
     subagentPendingApprovalCountBySessionKey,
     subagentPendingQuestionCountBySessionKey,
   } = useWorkspaceSessionTranscript({
+    sessionId: record.id,
     workspace,
     state: chatState,
     identity,

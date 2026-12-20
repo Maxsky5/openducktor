@@ -1,6 +1,7 @@
 import type { AgentChatComposerDraft } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import type { AgentChatMessage } from "@openducktor/frontend-core/types/agent-orchestrator";
-import { type MutableRefObject, useLayoutEffect, useMemo, useRef } from "react";
+import { SideChatContext } from "@openducktor/frontend-core/sessions/side-chats";
+import { type MutableRefObject, use, useLayoutEffect, useMemo, useRef } from "react";
 import {
   type AgentChatComposerPromptRecall,
   type PromptRecallPosition,
@@ -10,6 +11,7 @@ import {
 const createPromptRecallController = (
   positionRef: MutableRefObject<PromptRecallPosition | null>,
   readConversationMessages: () => readonly AgentChatMessage[],
+  literalPrompt: boolean,
 ): AgentChatComposerPromptRecall => ({
   step: ({ direction, draft: currentDraft, isCaretOnEdgeLine }) => {
     const transition = stepPromptRecall({
@@ -18,6 +20,7 @@ const createPromptRecallController = (
       isCaretOnEdgeLine,
       position: positionRef.current,
       messages: readConversationMessages(),
+      literalPrompt,
     });
     positionRef.current = transition.position;
     return transition.step;
@@ -39,6 +42,7 @@ export const useAgentChatComposerPromptRecall = ({
   readConversationMessages: (() => readonly AgentChatMessage[]) | undefined;
 }): AgentChatComposerPromptRecall | undefined => {
   const positionRef = useRef<PromptRecallPosition | null>(null);
+  const literalPrompt = use(SideChatContext)?.kind === "delegated";
 
   useLayoutEffect(() => {
     if (positionRef.current && draft !== positionRef.current.draft) {
@@ -54,6 +58,6 @@ export const useAgentChatComposerPromptRecall = ({
     if (!readConversationMessages) {
       return undefined;
     }
-    return createPromptRecallController(positionRef, readConversationMessages);
-  }, [readConversationMessages]);
+    return createPromptRecallController(positionRef, readConversationMessages, literalPrompt);
+  }, [readConversationMessages, literalPrompt]);
 };

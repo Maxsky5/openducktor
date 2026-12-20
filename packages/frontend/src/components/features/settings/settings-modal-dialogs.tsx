@@ -23,7 +23,10 @@ export function SettingsRefreshErrorAlert({
 }: SettingsRefreshErrorAlertProps): ReactElement | null {
   if (!settingsError || !hasSnapshotDraft) return null;
   return (
-    <p role="alert" className="text-sm text-destructive">
+    <p
+      role="alert"
+      className="max-h-[25vh] overflow-y-auto px-5 pb-3 text-sm wrap-anywhere text-destructive"
+    >
       Settings could not refresh: {settingsError}
       <Button variant="outline" size="sm" onClick={onRetry}>
         <RefreshCw data-icon="inline-start" />
@@ -34,6 +37,7 @@ export function SettingsRefreshErrorAlert({
 }
 
 type SettingsConfirmationDialogsProps = {
+  onCloseAutoFocus: (event: Event) => void;
   profileConfirmEntries: readonly RuntimeProfileConfirmEntry[] | null;
   onConfirmProfileConfirm: () => void;
   onCancelProfileConfirm: () => void;
@@ -44,6 +48,7 @@ type SettingsConfirmationDialogsProps = {
 };
 
 export function SettingsConfirmationDialogs({
+  onCloseAutoFocus,
   profileConfirmEntries,
   onConfirmProfileConfirm,
   onCancelProfileConfirm,
@@ -55,12 +60,14 @@ export function SettingsConfirmationDialogs({
   return (
     <>
       <RuntimeProfileConfirmDialog
+        onCloseAutoFocus={onCloseAutoFocus}
         open={profileConfirmEntries !== null}
         entries={profileConfirmEntries ?? []}
         onConfirm={onConfirmProfileConfirm}
         onCancel={onCancelProfileConfirm}
       />
       <RuntimeImpactDialog
+        onCloseAutoFocus={onCloseAutoFocus}
         open={runtimeReview !== null}
         title="Apply runtime changes"
         description="Saving these settings stops or replaces agent runtimes."

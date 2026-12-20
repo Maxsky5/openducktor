@@ -74,8 +74,9 @@ The embedded runner of the host serves the bridge. The server of the host runs t
 | `/health`, `odt_workflows_mcp_ready`, `odt_workflows_mcp_connected` | Runner | None |
 | `odt_browser_*`, `odt_publish_html` | Runner, which reads the saved owner with `owner.read` | Required |
 | `odt_mcp_ready`, `odt_list_workspaces` | Server, through `mcp.toolInvoke` | None |
-| `odt_create_task`, `odt_update_task`, `odt_search_tasks`, `odt_set_pull_request`, `odt_read_task`, `odt_read_task_assets`, `odt_read_task_artifacts` | Server, through `mcp.toolInvoke` | None |
-| `odt_set_task_artifact`, `odt_delete_task_artifact`, `odt_apply_workflow_event` | Server, through `mcp.toolInvoke` | Caller chain, rejected caller, or none |
+| `odt_search_tasks`, `odt_read_task`, `odt_read_task_assets`, `odt_read_task_artifacts` | Server, through `mcp.toolInvoke` | None |
+| `odt_create_task`, `odt_update_task`, `odt_set_pull_request`, `odt_set_task_artifact`, `odt_delete_task_artifact`, `odt_apply_workflow_event` | Server, through `mcp.toolInvoke` | Required for managed sessions |
+| [Subagent tools](#subagent-tools) | Server, through `mcp.toolInvoke` | One active managed owner on this runner |
 | `odt_list_sessions`, `odt_read_session`, `odt_send_session_message`, `odt_wait_session_reply` | Server, through `mcp.toolInvoke`. The server reads the live state, the history, the catalog, and the files of a session from its runner | Caller chain, rejected caller, or none. Only a send uses it |
 | Workflow designer tools | Server, through `mcp.toolInvoke` | Required |
 
@@ -142,15 +143,15 @@ Task-bound sessions with the Spec Agent, Planner Agent, Builder Agent, or QA Age
 | Builder | `spec`, `plan` |
 | QA | `qaReport` |
 
-Every role can write free artifacts. The host resolves the native caller to its root session before checking workflow codes. Repository sessions and external clients have no workflow role restriction. See [artifact actions](task-workflow-actions.md#artifact-actions) for revision and approval rules.
+A role can write free artifacts in its own session. An OpenDucktor subagent and its native descendants cannot change tasks, artifacts, workflows, or pull requests. The host resolves the native caller to its root session before checking workflow codes. Repository sessions and external clients have no workflow role restriction. See [artifact actions](task-workflow-actions.md#artifact-actions) for revision and approval rules.
 
 `odt_apply_workflow_event` sends a workflow event that the task workflow declares for agents. [Send a workflow event](#send-a-workflow-event) describes it.
 
-`odt_set_task_artifact`, `odt_delete_task_artifact`, and `odt_apply_workflow_event` send the native caller of a managed session to the host. The host resolves the caller to its root session. A task session can run these tools only on its own task.
+The host checks the native caller of each managed mutation. A task session can use `odt_set_task_artifact`, `odt_delete_task_artifact`, and `odt_apply_workflow_event` only on its own task.
 
 The built-in `Workflow designer` role gets a second server, `openducktor_workflows`, with the workflow authoring tools. Only its sessions get it. [Workflows MCP server](workflows-mcp.md) describes it.
 
-External clients do not get the `odt_browser_*` tools or `odt_publish_html`. [Browser tools](#browser-tools) describes the browser tools.
+External clients do not get [subagent tools](#subagent-tools), the `odt_browser_*` tools, or `odt_publish_html`. [Browser tools](#browser-tools) describes the browser tools.
 
 ## Session tools
 
@@ -168,7 +169,7 @@ The `session` input takes an OpenDucktor Session ID, such as `task:<taskId>:<ses
 |---|---|
 | `odt_list_sessions` | Lists sessions, newest activity first. Filters by title text or task ID with `query`. Archived chats show only with `includeArchived`. Pages with `cursor`. |
 | `odt_read_session` | Reads user and agent messages and never changes the session. The newest page comes first. `beforePosition`, `afterPosition`, `messageId`, and `textOffset` read other parts. A result stays within 30,000 bytes, and a `note` tells what it left out. |
-| `odt_send_session_message` | Sends text to another session with the rules of a user send and steer. The text can name references with the tokens of the composer: `/command` at the start, `$skill`, and `@path` or `@"path with spaces"`. The host checks each token against the receiving session: `/goal`, a command or a skill of its runtime catalog, or a file or folder in its working directory. A known token reaches the runtime as a reference, and another token stays text. A message that starts with a command has no sender note, so the runtime runs the command, and it cannot steer. It refuses the own session, the sessions of closed tasks, and text that holds the `<openducktor_context>` envelope. It reattaches the target first, as opening a chat does, so a session that the runtime has not prepared since a host restart can take the message. It returns the `sendId`, the delivery result, and the pause reason of a paused queue. |
+| `odt_send_session_message` | Sends text to another session with the rules of a user send and steer. For a delegated child, see [Subagent tools](#subagent-tools). For other sessions, the text can use composer references such as `/command` at the start, `$skill`, and `@path` or `@"path with spaces"`. The host checks each token against the receiving session: `/goal`, a command or a skill of its runtime catalog, or a file or folder in its working directory. A known token reaches the runtime as a reference, and another token stays text. A message that starts with a command has no sender note, so the runtime runs the command, and it cannot steer. It refuses the own session, the sessions of closed tasks, and text that holds the `<openducktor_context>` envelope. It reattaches the target first, as opening a chat does, so a session that the runtime has not prepared since a host restart can take the message. It returns the `sendId`, the delivery result, and the pause reason of a paused queue. |
 | `odt_wait_session_reply` | Waits up to 30 seconds for the turn that handles a send. It returns the final answer, or the status at once when the target waits for input, fails, stops, or has a paused queue. A reply longer than 4,000 characters is cut, and the result gives the fields that read its rest. |
 
 The results hold what the agent can use, so a long list or read does not fill its context:
@@ -183,10 +184,57 @@ A sent message starts with a sender note: the agent of the named session sent it
 
 The server keeps each `sendId` in memory. A server restart forgets it, and a wait then tells the agent to read the target with `odt_read_session`. The wait call uses the bridge time limit of browser tools.
 
+## Subagent tools
+
+The host advertises these five tools together to managed sessions when the runner supports `live.subagents.v1`. The client checks the advertisement in `odt_mcp_ready`. Stored roles do not list these tools. The server verifies the live caller and its saved owner for each call.
+
+| Tool | Use |
+|---|---|
+| `odt_list_subagent_models` | Search enabled models on the same runner and checkout. |
+| `odt_start_subagent` | Start a separate session with a title, prompt, model, and fresh `clientRequestId`. |
+| `odt_get_subagent` | Read a `subagentId` and optional `runId`. The default is the latest run. |
+| `odt_answer_subagent_question` | Send `answers` with the child, run, and current `requestId`. |
+| `odt_stop_subagent` | Stop a child and all its descendants. |
+
+Use the exact target in a selected `model:` reference directly. To search, use `query` and the optional filters `runtimeKind`, `runtimeProfileId`, and `providerId`. Each search word must occur in the model name or ID. Exact matches come first.
+
+To launch a search result, copy `runtimeKind`, `runtimeProfileId`, `providerId`, and `modelId` into `model`. Omit the display names `modelName` and `profileName`. The launch schema rejects extra model fields.
+
+The page has at most eight models and fits in 4,096 UTF-8 bytes. Pass `nextCursor` as `cursor` to request more. Repeat the search if the cursor is invalid. If a catalog fails, `problem` identifies the affected scope and `remaining` counts only known matches.
+
+This example requests a separate review. Use the actual provider and model IDs of the target.
+
+```json
+{
+  "clientRequestId": "review-1",
+  "title": "Check the migration",
+  "prompt": "Review the uncommitted migration for data loss. Report findings with file paths.",
+  "model": { "runtimeKind": "claude", "providerId": "claude", "modelId": "opus" }
+}
+```
+
+- A model needs `providerId` and `modelId`. With the same or omitted harness, the child keeps the parent profile. A different harness uses its default profile. Specify `runtimeProfileId` only when you have the exact profile ID. Never derive it from `providerId`.
+- For a delegation request with `model:` references, call `odt_start_subagent` once for each selected target. Pass the JSON object after `model:` as `model`. A native subagent tool cannot resolve an OpenDucktor selection.
+- Keep the scope, constraints and requested output in the plain text prompt. Include necessary summaries, paths or excerpts. OpenDucktor copies no parent messages or instructions.
+- The child shares the checkout. Ask for file changes only when the assignment requires them.
+- The default `mode` is `async`. Only `mode: "wait"` accepts `timeoutMs`, an integer from 1 to 30,000. The default wait is 30 seconds, including startup. Input, uncertainty, or timeout ends the wait early. The child can continue.
+- If the reply is lost, repeat the same request ID, title, prompt, and model. This reads the original launch. Use a new ID for new work. A retry or status read never acknowledges a result.
+- A replay or a wait without a successful answer can omit previews, long question text and error details to fit the 4,096-byte limit. If `pendingInput` shows a question you can answer but `questions` is empty, read the full request with `odt_get_subagent`. A wait sends the question reference separately in this case.
+- If the required fields exceed the limit, the tool gives the status, `subagentId`, and `runId` in an error. Use `odt_get_subagent` with these IDs to inspect the run.
+- Once the run has a `session` link, use `odt_read_session` to inspect it. For revisions, send the same child a follow-up with `odt_send_session_message`. Only the direct parent can do this. The text stays literal. A steer joins the active run. A new turn starts another run.
+- Use `odt_stop_subagent` only to cancel work. Completed children need no cleanup.
+- The user sees the child's question. Do not ask it again. Answer only a current, ordinary question when the task or the user already gives the answer. Leave decisions, private input, and approvals to the user. A message cannot answer a request.
+- In `answers`, send one array per question in the order received. Use the option's `value` when present. Otherwise use its `label`. For example, `[["s"], ["Blue"]]` selects the value `s` for the first question and the label `Blue` for the second.
+- The parent receives a completed wait result inline. Otherwise the server groups pending results in completion order and sends them when the parent can take input. Use `odt_read_session` with the supplied message ID and offset for a long answer.
+- After a timeout, a question reply or a follow-up, continue other work or end the turn. The result wakes the parent. Do not poll. A child send includes a reminder in `note` unless the queue is paused or delivery is uncertain.
+- Use `odt_wait_session_reply` for messages to other sessions with a `sendId` from `odt_send_session_message`. A subagent `runId` cannot identify a send.
+- The host never repeats an issued delivery automatically. After an uncertain or failed delivery, the user can check both transcripts and request a resend of one result. A resend can duplicate an accepted result.
+
 ## Tool listing
 
-The tool list keeps tool descriptions short, because runtimes send the whole list to the model.
+Keep tool descriptions short. Some runtimes send the full set of tool definitions to the model on each turn.
 
+- Workflow prompts name the subagent and browser tools. The MCP schemas describe their inputs.
 - `annotations.readOnlyHint: true` marks tools that change no repository files, task fields, workflow status, or task artifacts. A client can run them without an approval. This includes `odt_publish_html`, which stores only the rendered preview for the calling session, and `odt_list_sessions`, `odt_read_session`, and `odt_wait_session_reply`.
 - A server that forbids `workspaceId` input hides `workspaceId` in the tool schemas. It sends no server instructions, because Codex repeats them in front of each tool description. Other servers send one sentence about `workspaceId`.
 - The listed input and output schemas omit the `$schema` URL, UUID patterns, and size limits. The server still checks each input with the full schema.
@@ -220,7 +268,7 @@ The `mcpCaller` field of `RUNTIME_HOST_TRAITS_BY_KIND` names the source. The MCP
 - The runner follows the live parent links of a subagent session to its root session.
 - The root session must belong to a task or to an active Workspace Session of the call workspace, with the same runtime kind. Otherwise the call fails with `browser_unmanaged_caller`.
 
-The bridge request body is the tool input plus `workspaceId` and `caller: { runtime, runtimeSessionId }`, or `caller: { runtime, callerBindingId }` for a runtime that names a caller binding. Browser calls wait up to 35 seconds for the host, which ends each call within 30 seconds. Other tools wait up to 10 seconds.
+The bridge request body is the tool input plus `workspaceId` and `caller: { runtime, runtimeSessionId }`, or `caller: { runtime, callerBindingId }` for a runtime that names a caller binding. Browser calls wait up to 35 seconds for the host, which ends each call within 30 seconds. Session waits and subagent calls also have a 35-second bridge limit. Other tools wait up to 10 seconds.
 
 Browser tools have no MCP `outputSchema` or `structuredContent`. The result has text blocks and, for `odt_browser_screenshot`, an `image` block. A browser failure returns its message to the agent. `details.browserFailure.code` keeps the browser failure code.
 

@@ -2,6 +2,9 @@ import { stripWorkflowEditorContextFromParts } from "../sessions/messages/workfl
 import {
   type AgentSessionUserMessagePart,
   formatMessageContextParts,
+  formatModelMention,
+  splitModelMentionText,
+  shortenModelMentions,
   formatPullRequestReferenceText,
   type MessageContext,
   type MessageContextBodyPart,
@@ -17,6 +20,7 @@ import {
   type AgentChatComposerSegment,
   type OutgoingComposerDraft,
   createFileReferenceSegment,
+  createModelMentionSegment,
   createPullRequestReferenceSegment,
   createSessionMentionSegment,
   createSkillReferenceSegment,
@@ -36,8 +40,9 @@ import { SESSION_PLACEHOLDER_LABEL } from "../sessions/session-directory-present
 
 export type StructuredMessagePart = Exclude<AgentUserMessagePart, { kind: "text" | "attachment" }>;
 
-const WORDLIKE_TEXT_START_PATTERN = /^[\p{L}\p{N}_]/u;
-const WORDLIKE_TEXT_END_PATTERN = /[\p{L}\p{N}_]$/u;
+/** The editor and the sent message separate references from words, but keep punctuation close. */
+export const needsSpaceAfterReference = (text: string) => /^[\p{L}\p{N}_]/u.test(text);
+export const needsSpaceBeforeReference = (text: string) => /[\p{L}\p{N}_]$/u.test(text);
 
 /**
  * The Message Context body of the segments: text, inline contexts, and structured parts in order.
@@ -52,10 +57,7 @@ export const segmentsToMessageContextBody = (
   let afterInlineChip = false;
   const pushInlineChip = (part: MessageContextBodyPart): void => {
     const previous = body.at(-1);
-    if (
-      afterInlineChip ||
-      (previous?.kind === "text" && WORDLIKE_TEXT_END_PATTERN.test(previous.text))
-    )
+    if (afterInlineChip || (previous?.kind === "text" && needsSpaceBeforeReference(previous.text)))
       body.push({ kind: "text", text: " " });
     body.push(part);
     afterInlineChip = true;
@@ -63,13 +65,16 @@ export const segmentsToMessageContextBody = (
   for (const segment of segments) {
     if (segment.kind === "text") {
       if (afterInlineChip && segment.text.length > 0) {
-        if (WORDLIKE_TEXT_START_PATTERN.test(segment.text)) body.push({ kind: "text", text: " " });
+        if (needsSpaceAfterReference(segment.text)) body.push({ kind: "text", text: " " });
         afterInlineChip = false;
       }
       body.push({ kind: "text", text: segment.text });
       continue;
     }
     switch (segment.kind) {
+      case "model_mention":
+        pushInlineChip({ kind: "text", text: formatModelMention(segment.target) });
+        continue;
       case "pull_request_reference":
         pushInlineChip({ kind: "text", text: formatPullRequestReferenceText(segment.pullRequest) });
         continue;
@@ -192,10 +197,14 @@ export const resolveDraftToUserMessageParts = async (
 
 /** The segments of a message text: pull request references become chips. */
 const textToComposerSegments = (text: string): AgentChatComposerSegment[] =>
-  splitPullRequestReferences(text).map((piece) =>
-    piece.kind === "text"
-      ? createTextSegment(piece.text)
-      : createPullRequestReferenceSegment(piece.reference),
+  splitModelMentionText(text).flatMap((piece): AgentChatComposerSegment[] =>
+    piece.kind === "model"
+      ? [createModelMentionSegment(piece.target)]
+      : splitPullRequestReferences(piece.text).map((part) =>
+          part.kind === "text"
+            ? createTextSegment(part.text)
+            : createPullRequestReferenceSegment(part.reference),
+        ),
   );
 
 const contextSegment = (context: MessageContext): AgentChatComposerSegment | null => {
@@ -270,6 +279,8 @@ export const userMessageContentToComposerDraft = (
           return createTextSegment(index < nodes.length - 1 ? "/goal " : "/goal");
         case "terminal_excerpt":
           return createTerminalExcerptSegment(node.excerpt);
+        case "model":
+          return createModelMentionSegment(node.target);
         case "pull_request":
           return createPullRequestReferenceSegment(node.pullRequest);
         case "session":
@@ -301,14 +312,17 @@ const referenceSegment = (
  * add nothing. Titles and submitted message previews use it.
  */
 export const draftToSerializedText = (draft: AgentChatComposerDraft): string =>
-  serializeAgentUserMessagePartsToText(
-    segmentsToMessageContextBody(normalizeComposerDraft(draft).segments).map(
-      (piece): AgentUserMessagePart => {
-        if (piece.kind === "opaque") return piece.value;
-        if (piece.kind === "text") return piece;
-        return { kind: "text", text: messageContextBodyText([piece]) };
-      },
+  shortenModelMentions(
+    serializeAgentUserMessagePartsToText(
+      segmentsToMessageContextBody(normalizeComposerDraft(draft).segments).map(
+        (piece): AgentUserMessagePart => {
+          if (piece.kind === "opaque") return piece.value;
+          if (piece.kind === "text") return piece;
+          return { kind: "text", text: messageContextBodyText([piece]) };
+        },
+      ),
     ),
+    "summary",
   );
 
 /** True when a send of the draft would carry anything: text, a chip, or a file. */

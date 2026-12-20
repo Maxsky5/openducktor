@@ -10,12 +10,11 @@ import { legacyWorktreeBasePath, readWorktreeBaseEntries } from "./task-worktree
 import { applyMigrations } from "./sqlite-migrations";
 import { prepareRunnerStore } from "./runner-store/sqlite-runner-store-connection";
 
-// The preview branch applied the same handoff SQL in slot 5, before main used that slot.
-const runtimeHandoffMigration = {
-  originalIndex: 5,
-  originalDate: 1795306864035,
-  currentIndex: 8,
-};
+// These previews applied the same SQL before main used their original migration numbers.
+const reorderedMigrations = [
+  { originalIndex: 5, originalDate: 1795306864035, currentIndex: 8 }, // runtime handoffs
+  { originalIndex: 17, originalDate: 1797231124300, currentIndex: 18 }, // subagents
+];
 
 /** The position of `0015_runner_split`, which moves the machine-local data to the runner store. */
 const RUNNER_SPLIT_MIGRATION_INDEX = 15;
@@ -160,7 +159,7 @@ export const ensureSchema = (
       hostMigrationsFolder,
       databasePath,
       "exact",
-      runtimeHandoffMigration,
+      reorderedMigrations,
       [createRunnerSplitDataStep(path.dirname(databasePath))],
     );
     if (!(yield* isRunnerSplitPending(session))) return yield* migrate;

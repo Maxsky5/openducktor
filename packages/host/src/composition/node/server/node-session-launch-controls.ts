@@ -20,16 +20,25 @@ export const createNodeSessionLaunchControls = <
   commands: Commands,
   services: SessionLaunchControls[],
   revokeStaleWorkStarts: () => Effect.Effect<void, HostError>,
+  withDescendants?: import("../../../application/subagents/subagent-coordinator").SubagentCoordinator["withDescendants"],
 ) => ({
   commands: {
     ...commands,
-    stopSession: (ref: AgentSessionLiveRef) =>
-      commands.stopSession(ref, {
-        onValidated: (canonical) =>
-          Effect.sync(() => {
-            for (const service of services) service.cancelSessionLaunches(canonical);
-          }).pipe(Effect.andThen(revokeStaleWorkStarts())),
-      }),
+    stopSession: (ref: AgentSessionLiveRef) => {
+      const stop: import("../../../application/subagents/subagent-stop").StopWithValidation = (
+        onValidated,
+      ) =>
+        commands.stopSession(ref, {
+          onValidated: (canonical) =>
+            Effect.sync(() => {
+              for (const service of services) service.cancelSessionLaunches(canonical);
+            }).pipe(
+              Effect.andThen(revokeStaleWorkStarts()),
+              Effect.andThen(() => onValidated(canonical)),
+            ),
+        });
+      return withDescendants ? withDescendants(ref, stop) : stop(() => Effect.void);
+    },
   },
   shutdown: () => Effect.forEach(services, (service) => service.shutdown(), { discard: true }),
 });

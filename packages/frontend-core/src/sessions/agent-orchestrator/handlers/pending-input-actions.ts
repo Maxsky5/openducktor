@@ -123,6 +123,8 @@ export const createPendingInputActions = (dependencies: PendingInputActionDepend
         requestId: request.requestId,
         answers,
       };
+    if (request.requestInstanceId && dependencies.readSessionSnapshot(responseSession)?.delegated)
+      input.requestInstanceId = request.requestInstanceId;
     if (request.blocking !== undefined) input.blocking = request.blocking;
     if (sessionScope !== undefined) input.sessionScope = sessionScope;
     let handledRequestIds: readonly string[] = [request.requestId];

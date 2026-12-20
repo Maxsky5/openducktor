@@ -43,13 +43,20 @@ The server checks a caller chain of a runner as follows:
 - The runner sends a caller that it could not read or resolve as `rejected`. A rejected caller can only fail.
 - The server applies the own-task, role, and Workflow designer checks.
 
+## Subagent callers
+
+- The runner and server must identify one live managed caller for the [subagent tools](external-mcp.md#subagent-tools). A missing or ambiguous identity fails the call. External MCP clients cannot use these tools.
+- A native descendant cannot act for its root. After a handoff, the previous session cannot act for the active session.
+- Only the direct parent can inspect a run through the tools, answer an ordinary question, send a follow-up to the child, or stop it. A question reply must match the current run and request occurrence. A private question or approval needs the user.
+- The server checks the saved owner on each task, artifact, workflow, and pull request mutation. It denies these operations to delegated sessions and their native descendants. The runner enforces the [OpenDucktor role, read-only and tool limits](runtime-integration-guide.md#delegated-sessions) independently. The selected application controls its own native approvals.
+
 ## Session tool callers
 
-Every agent can read and message every session of its workspace. This is a user decision, so the session tools have no task lock.
+Agents can read sessions in their workspace. Only the direct parent can send a message to its OpenDucktor subagent. Other session messages have no task lock.
 
 - A send names the calling root session as its sender. The server resolves the caller chain of the runner as it does for task tools.
 - The target acts with its own role and permissions. A read-only agent can ask a Builder to change code, and the Builder decides with its own permissions.
-- Any agent can send a message to a write-capable session with `odt_send_session_message`, and that session acts with its own permissions. Prompt guidance is the only guard, so text that an agent reads, such as a web page, can cause such a message.
+- Except for delegated targets, any agent can send a message to a write-capable session with `odt_send_session_message`, and that session acts with its own permissions. Prompt guidance is the only guard, so text that an agent reads, such as a web page, can cause such a message.
 - A session cannot send to itself, so a message cannot start turns without end.
 - Prompt guidance is the only limit on agents that message each other in a loop.
 

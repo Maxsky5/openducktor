@@ -171,6 +171,24 @@ const fixture = (accepted?: AcceptedAgentInput) => {
   };
 };
 
+test("an admitted launch can be stopped before its first send and joins native cleanup", async () => {
+  const { service, sends, stops } = fixture();
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const gate = Deferred.makeUnsafe<void>();
+      const entered = Deferred.makeUnsafe<void>();
+      const launch = yield* service.admit({ key: "review", sessionId: "child", entered, gate });
+      yield* Deferred.await(entered);
+      const stopping = launch.cancelAndWait();
+      yield* Deferred.succeed(gate, undefined);
+      expect((yield* stopping).status).toBe("canceled");
+      expect((yield* launch.settled).status).toBe("canceled");
+    }),
+  );
+  expect(sends).toEqual([]);
+  expect(stops).toEqual(["child"]);
+});
+
 const yieldToFibers = Effect.gen(function* () {
   for (let index = 0; index < 20; index += 1) yield* Effect.yieldNow;
 });

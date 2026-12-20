@@ -1,3 +1,4 @@
+import { workspaceLaunchModels } from "./test-support/workspace-launch-models";
 import { invokeHostCommand } from "../../test-support/invoke-host-command";
 import { savedRepoSettingsReads } from "../../test-support/repo-settings-test-doubles";
 import { createTestRunnerPorts } from "../../test-support/test-runner-ports";
@@ -14,7 +15,7 @@ import type {
   AgentSessionLiveRef,
   WorkspaceSession,
 } from "@openducktor/contracts";
-import { workspaceSessionStartResultSchema } from "@openducktor/contracts";
+import { formatModelMention, workspaceSessionStartResultSchema } from "@openducktor/contracts";
 import { BUILTIN_WORKFLOW_DESIGNER_ROLE_ID, hostInvokeFailureSchema } from "@openducktor/contracts";
 import { BUILTIN_WORKFLOW_DESIGNER_ROLE } from "@openducktor/workflows";
 import { OpenCodeOperationError } from "@openducktor/adapters-opencode-sdk";
@@ -293,6 +294,31 @@ describe("Workspace Session persistence through the shared command module", () =
     expect(saved.generatedTitle).toBe("First accepted prompt");
     expect(saved.updatedAt).toBe(Date.parse("2026-09-07T10:00:00Z"));
     expect(h.updates.at(-1)).toEqual({ workspaceId: "fairnest", session: saved });
+  });
+
+  test("a workspace turn routes exact model mentions without editing the message or switching the parent", async () => {
+    const h = await setup();
+    const luna = {
+      modelId: "gpt-6-luna",
+      runtimeKind: "codex",
+      runtimeProfileId: "codex",
+      providerId: "codex",
+    } as const;
+    const openCode = {
+      ...luna,
+      runtimeKind: "opencode",
+      runtimeProfileId: "opencode",
+      providerId: "openai",
+    } as const;
+    const text = `Please ask ${formatModelMention(luna)} and ${formatModelMention(openCode)} for one poem each`;
+    await h.send(text);
+    expect(h.inputs[0]).toMatchObject({
+      systemPrompt: expect.stringMatching(/^Original instructions\.[\s\S]*odt_start_subagent/),
+      parts: [{ kind: "text", text }],
+    });
+    expect(h.inputs[0]).not.toHaveProperty("model");
+    await h.send("Tell me more about model:{invalid}.");
+    expect(h.inputs[1]).toMatchObject({ systemPrompt: "Original instructions." });
   });
 
   test("applies the stored Workspace Session title on resume and send", async () => {
@@ -1024,6 +1050,7 @@ describe("Workspace Session persistence through the shared command module", () =
       ...machine,
     });
     const workspace = createWorkspaceSessionService({
+      ...workspaceLaunchModels(),
       sessionMcp: passthroughSessionMcpService(),
       taskOwnership: database.taskOwnership,
       claudeSessionMetadata: createClaudeSessionMetadataTestDouble(),

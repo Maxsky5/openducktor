@@ -30,6 +30,8 @@ import {
   agentWorkflowSessionStartInputSchema,
   agentSessionUsageLimitAutoResumeCancelInputSchema,
   agentChatHandoffSendSchema,
+  subagentStopSchema,
+  subagentResultResendSchema,
   sideChatStartSchema,
   sideChatDiscardUnusedSchema,
   sideChatUpdateTitleSchema,
@@ -101,6 +103,10 @@ type AgentSessionCommandService = Pick<
     input: AgentWorkflowSessionStartInput,
   ) => Effect.Effect<AgentSessionControlSummary, HostError | TaskServiceError>;
   applyGoalAction: (input: AgentSessionGoalControlInput) => Effect.Effect<void, HostError>;
+  subagents?: Pick<
+    import("../../application/subagents/subagent-coordinator").SubagentCoordinator,
+    "list" | "stop" | "resend"
+  >;
   sideChats?:
     | Pick<
         import("../../application/agent-sessions/side-chat-commands").SideChatCommands,
@@ -109,6 +115,14 @@ type AgentSessionCommandService = Pick<
     | undefined;
   handoff?: Pick<ReturnType<typeof createRuntimeHandoffCommands>, "send" | "check"> | undefined;
 };
+
+const unsupportedSubagents = (): Effect.Effect<never, HostError> =>
+  Effect.fail(
+    new HostValidationError({
+      field: "runner",
+      message: "Update the runner to use OpenDucktor subagents.",
+    }),
+  );
 
 export const createAgentSessionLiveCommandHandlers = (
   service: AgentSessionCommandService,
@@ -121,6 +135,18 @@ export const createAgentSessionLiveCommandHandlers = (
   snoozes: Pick<SessionSnoozeService, "acceptUserMessage">,
 ) =>
   ({
+    subagents_list: (args) =>
+      parseCommandInput(workspaceRefSchema, args, "subagents_list").pipe(
+        Effect.flatMap((input) => service.subagents?.list(input) ?? unsupportedSubagents()),
+      ),
+    subagent_stop: (args) =>
+      parseCommandInput(subagentStopSchema, args, "subagent_stop").pipe(
+        Effect.flatMap((input) => service.subagents?.stop(input) ?? unsupportedSubagents()),
+      ),
+    subagent_result_resend: (args) =>
+      parseCommandInput(subagentResultResendSchema, args, "subagent_result_resend").pipe(
+        Effect.flatMap((input) => service.subagents?.resend(input) ?? unsupportedSubagents()),
+      ),
     side_chat_start: (args) =>
       parseCommandInput(sideChatStartSchema, args, "side_chat_start").pipe(
         Effect.flatMap((input) =>

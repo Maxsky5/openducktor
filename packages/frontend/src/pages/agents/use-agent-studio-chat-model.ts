@@ -182,6 +182,7 @@ function useAgentStudioHandoffTranscript({
   );
   const handoffTranscript = useRuntimeHandoffTranscript({
     session: rawTranscriptSession,
+    chat: handoff?.chat,
     workspaceId: workspace?.workspaceId ?? null,
     scope: handoff
       ? {

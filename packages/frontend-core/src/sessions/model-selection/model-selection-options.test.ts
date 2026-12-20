@@ -33,6 +33,27 @@ const makeCatalogWithProfile = (): AgentModelCatalog => ({
 });
 
 describe("model-selection-options", () => {
+  test("keeps a disabled model as session information without offering it to new sessions", () => {
+    const catalog = makeCatalogWithProfile();
+    const selectionCatalog = {
+      ...catalog,
+      models: [],
+      disabledEntries: catalog.models,
+      disabledProfileName: "Team",
+    };
+    const input = { selectionCatalog, selectedModelSelection: makeSelectedSessionModel() };
+    const live = resolveModelSelectionOptions({ ...input, liveSession: true });
+    expect(live.selectedModelEntry?.modelName).toBe("Claude Sonnet");
+    expect(live.agentProfileOptions[0]).toMatchObject({
+      disabled: true,
+      description: expect.stringContaining("Team"),
+    });
+    expect(live.variantOptions).toEqual([]);
+    expect(resolveModelSelectionOptions(input).selectedModelEntry).toBeNull();
+    expect(findRunningTurnModelEntry(selectionCatalog, [], input.selectedModelSelection)).toBe(
+      catalog.models[0]!,
+    );
+  });
   test("keeps the native effort value and description in the shared picker", () => {
     const catalog = makeCatalogWithProfile();
     const options = resolveModelSelectionOptions({

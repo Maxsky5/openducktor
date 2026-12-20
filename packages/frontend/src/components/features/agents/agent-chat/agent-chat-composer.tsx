@@ -1,4 +1,5 @@
 import { PendingFeedbackRow } from "@/features/feedback/pending-feedback-row";
+import { SideChatContext } from "@openducktor/frontend-core/sessions/side-chats";
 import {
   ShortcutScope,
   ShortcutButton,
@@ -122,9 +123,11 @@ const resolveModelPickerReadOnlyReason = ({
 
 export function AgentChatComposer({
   model,
+  autoFocus = true,
   ref,
 }: {
   model: AgentChatComposerModel;
+  autoFocus?: boolean;
   ref?: Ref<AgentChatComposerHandle>;
 }): ReactElement {
   const chatSettings = useAgentChatSettings();
@@ -236,7 +239,7 @@ export function AgentChatComposer({
   const sessionView = use(SessionViewContext);
   const scheduleComposerFocus = useAgentChatComposerFocus({
     composerEditorRef,
-    displayedSessionKey,
+    displayedSessionKey: autoFocus ? displayedSessionKey : null,
     isComposerInputDisabled,
   });
 
@@ -463,6 +466,7 @@ const AgentChatComposerControls = memo(function AgentChatComposerControls({
   sendDisabled: boolean;
 }): ReactElement {
   const modelTrigger = useRef<HTMLButtonElement>(null);
+  const delegated = use(SideChatContext)?.kind === "delegated";
   const shortcutDisabledReason = hardModelPickerReadOnlyReason ?? closedModelPickerDisabledReason;
   const shortcutOwner = useLocalShortcuts(
     modelTrigger,
@@ -524,11 +528,13 @@ const AgentChatComposerControls = memo(function AgentChatComposerControls({
                       value: selectedModelSelection?.variant,
                       onSelect: onSelectVariant,
                     },
-                    profile: {
-                      options: agentOptions,
-                      value: selectedModelSelection?.profileId,
-                      onSelect: onSelectAgent,
-                    },
+                    profile: delegated
+                      ? undefined
+                      : {
+                          options: agentOptions,
+                          value: selectedModelSelection?.profileId,
+                          onSelect: onSelectAgent,
+                        },
                     speed: {
                       control: speed
                         ? {

@@ -1,6 +1,6 @@
 import { describe, expect, mock, spyOn, test } from "bun:test";
 import type { HostRuntimeSnapshot, HostRuntimeStatus } from "@openducktor/contracts";
-import { QueryClient } from "@tanstack/react-query";
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { waitForExpectation } from "../test-support/wait-for-expectation";
 import { scheduleTask as defaultScheduleTask, type ScheduleTask } from "../lib/scheduling";
 import type { RuntimeChangeListener } from "../connection/host-connection";
@@ -10,6 +10,9 @@ import {
   createHostMcpBridgeStatusFixture,
   createHostRuntimeStatusFixture,
 } from "../test-support/shared-test-fixtures";
+import { runnerQueryKeys } from "../queries/runners";
+import { workspaceQueryKeys } from "../queries/workspace";
+import { runtimeCatalogQueryKeys } from "../queries/runtime-catalog";
 import { createHostRuntimeStatusOwner } from "./host-runtime-status-owner";
 
 const snapshot = (
@@ -85,6 +88,124 @@ const createHarness = (scheduleTask: ScheduleTask = defaultScheduleTask) => {
 };
 
 describe("createHostRuntimeStatusOwner", () => {
+  test("a model-only revision clears both catalog surfaces for exactly the affected profile and runner", async () => {
+    const h = createHarness();
+    const runnerId = "runner";
+    h.queryClient.setQueryData(runnerQueryKeys.list, { runners: [{ runnerId, embedded: true }] });
+    const live = runtimeCatalogQueryKeys.catalog({
+      runnerId,
+      workspaceId: "repo",
+      workingDirectory: "/repo",
+      runtimeKind: "codex",
+      runtimeProfileId: "team",
+    });
+    const preview = (runner: string, profile: string) =>
+      runtimeCatalogQueryKeys.preview(runner, "/repo", "codex", profile, "codex");
+    const affected = [live, preview(runnerId, "team")];
+    const other = [preview(runnerId, "codex"), preview("other", "team"), ["history", "codex"]];
+    for (const key of [...affected, ...other]) h.queryClient.setQueryData(key, "cached");
+    const settings = workspaceQueryKeys.settingsSnapshot();
+    h.queryClient.setQueryData(settings, "previous choices");
+    const readSettings = mock(async () => "saved choices");
+    const observer = new QueryObserver(h.queryClient, {
+      queryKey: settings,
+      queryFn: readSettings,
+      staleTime: Infinity,
+    });
+    const unsubscribe = observer.subscribe(() => {});
+    h.owner.start();
+    await waitForExpectation(() => expect(h.events).toContain("baseline"));
+    const profile = {
+      id: "team",
+      runtimeKind: "codex",
+      name: "Team",
+      removed: false,
+      status: createHostRuntimeStatusFixture({ kind: "codex", state: "ready" }),
+      revision: 1,
+    } as const;
+    h.lastBaseline().resolve({ ...snapshot("host", []), runtimeProfiles: [profile] });
+    await waitForExpectation(() => expect(h.owner.getConnection().hasBaseline).toBe(true));
+    expect(readSettings).not.toHaveBeenCalled();
+    const update = {
+      type: "runtime_profile_changed",
+      hostInstanceId: "host",
+      profile: { ...profile, revision: 2 },
+    } as const;
+    h.emit(update);
+    h.emit(update);
+    await waitForExpectation(() =>
+      expect(h.queryClient.getQueryData(settings)).toBe("saved choices"),
+    );
+    expect(readSettings).toHaveBeenCalledTimes(1);
+    unsubscribe();
+    for (const key of affected) expect(h.queryClient.getQueryData(key)).toBeUndefined();
+    for (const key of other) expect(h.queryClient.getQueryData(key)).toBe("cached");
+    expect(h.onRuntimeGenerationChange).not.toHaveBeenCalled();
+    h.owner.stop();
+  });
+  test.each(["before", "after"] as const)(
+    "applies a model revision %s the baseline when the runner arrives and skips disabled runtimes",
+    async (timing) => {
+      const h = createHarness();
+      const runnerId = "runner";
+      const key = runtimeCatalogQueryKeys.catalog({
+        runnerId,
+        workspaceId: "repo",
+        workingDirectory: "/repo",
+        runtimeKind: "codex",
+        runtimeProfileId: "team",
+      });
+      const preview = runtimeCatalogQueryKeys.preview(runnerId, "/repo", "codex", "team", "codex");
+      h.queryClient.setQueryData(preview, "cached");
+      h.queryClient.setQueryData(key, "cached");
+      const load = mock(async () => "updated");
+      const observer = new QueryObserver(h.queryClient, {
+        queryKey: key,
+        queryFn: load,
+        staleTime: Infinity,
+      });
+      const release = observer.subscribe(() => {});
+      h.owner.start();
+      await waitForExpectation(() => expect(h.events).toContain("baseline"));
+      const profile = {
+        id: "team",
+        runtimeKind: "codex",
+        name: "Team",
+        removed: false,
+        status: createHostRuntimeStatusFixture({ kind: "codex", state: "ready" }),
+        revision: 1,
+      } as const;
+      const change = () =>
+        h.emit({
+          type: "runtime_profile_changed",
+          hostInstanceId: "host",
+          profile: { ...profile, revision: 2 },
+        });
+      if (timing === "before") change();
+      h.lastBaseline().resolve({ ...snapshot("host", []), runtimeProfiles: [profile] });
+      await waitForExpectation(() => expect(h.owner.getConnection().hasBaseline).toBe(true));
+      if (timing === "after") change();
+      expect(load).not.toHaveBeenCalled();
+      h.queryClient.setQueryData(runnerQueryKeys.list, { runners: [{ runnerId, embedded: true }] });
+      expect(h.queryClient.getQueryData(key)).toBeUndefined();
+      expect(h.queryClient.getQueryData(preview)).toBeUndefined();
+      await waitForExpectation(() => expect(h.queryClient.getQueryData(key)).toBe("updated"));
+      h.emit({
+        type: "runtime_profile_changed",
+        hostInstanceId: "host",
+        profile: {
+          ...profile,
+          revision: 3,
+          status: createHostRuntimeStatusFixture({ kind: "codex", state: "disabled" }),
+        },
+      });
+      expect(h.queryClient.getQueryData(key)).toBeUndefined();
+      expect(load).toHaveBeenCalledTimes(1);
+      release();
+      h.owner.stop();
+    },
+  );
+
   test("subscribes before the baseline and keeps newer event revisions over a late baseline", async () => {
     const harness = createHarness();
     harness.owner.start();

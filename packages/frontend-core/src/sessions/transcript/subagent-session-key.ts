@@ -8,6 +8,7 @@ export type ParentSessionRuntimeContext = Pick<
 >;
 
 type SubagentSessionReference = {
+  managed?: { subagentId: string } | undefined;
   externalSessionId?: string | null | undefined;
   parentSession: ParentSessionRuntimeContext | null | undefined;
   sourceSession?: ParentSessionRuntimeContext | undefined;
@@ -41,9 +42,12 @@ export const toSubagentTranscriptTarget = (
   const source = reference.sourceSession ?? reference.parentSession;
   const sessionScope = source?.sessionScope;
   const runtimeProfileId = source?.runtimeProfileId;
-  if (runtimeProfileId)
-    return { ...identity, runtimeProfileId, ...(sessionScope && { sessionScope }) };
-  return sessionScope ? { ...identity, sessionScope } : identity;
+  return {
+    ...identity,
+    ...(runtimeProfileId && { runtimeProfileId }),
+    ...(sessionScope && { sessionScope }),
+    ...(reference.managed && { subagentId: reference.managed.subagentId }),
+  };
 };
 
 const getSubagentMessageSessionIdentity = ({

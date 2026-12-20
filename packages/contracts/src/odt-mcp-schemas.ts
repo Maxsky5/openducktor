@@ -8,6 +8,10 @@ import {
   mcpArtifactDeleteResultSchema,
 } from "./odt-artifact-schemas";
 import { z } from "zod";
+import {
+  ODT_SUBAGENT_TOOL_SCHEMAS,
+  ODT_SUBAGENT_TOOL_RESPONSE_SCHEMAS,
+} from "./odt-subagent-tool-schemas";
 import { gitTargetBranchSchema, pullRequestSchema } from "./git-schemas";
 import { odtToolWorkspaceIdSchema } from "./odt-tool-workspace-id-schema";
 import {
@@ -33,6 +37,12 @@ import { taskPrioritySchema, taskStatusSchema } from "./task-schemas";
 import { workflowArtifactIdSchema, workflowIdSchema } from "./workflow-condition-schemas";
 
 const odtToolErrorDetailsSchema = z.record(z.string(), z.json());
+
+/** MCP supplies both representations. Include both when sizing a page for a tool. */
+export const odtStructuredToolResult = <T extends object>(payload: T) => ({
+  content: [{ type: "text" as const, text: JSON.stringify(payload) }],
+  structuredContent: payload,
+});
 
 export const ODT_MCP_BRIDGE_VERSION = 6;
 
@@ -217,8 +227,17 @@ export type ListWorkspacesInput = z.infer<typeof ListWorkspacesInputSchema>;
 export const odtToolNameSchema = z.enum(ODT_TOOL_NAMES);
 export type OdtToolName = z.infer<typeof odtToolNameSchema>;
 
-export const ODT_TOOL_SCHEMAS = {
-  odt_list_workspaces: ListWorkspacesInputSchema,
+export type WorkspaceScopedOdtToolName = Exclude<
+  OdtToolName,
+  typeof ODT_WORKSPACE_DISCOVERY_TOOL_NAME
+>;
+
+export const ODT_WORKSPACE_SCOPED_TOOL_NAMES = ODT_TOOL_NAMES.filter(
+  (toolName): toolName is WorkspaceScopedOdtToolName =>
+    toolName !== ODT_WORKSPACE_DISCOVERY_TOOL_NAME,
+);
+
+export const ODT_WORKSPACE_SCOPED_TOOL_SCHEMAS = {
   odt_create_task: CreateTaskInputSchema,
   odt_search_tasks: SearchTasksInputSchema,
   odt_read_task: ReadTaskInputSchema,
@@ -232,52 +251,16 @@ export const ODT_TOOL_SCHEMAS = {
   odt_publish_html: OdtPublishHtmlInputSchema,
   ...ODT_BROWSER_TOOL_SCHEMAS,
   ...ODT_SESSION_TOOL_SCHEMAS,
+  ...ODT_SUBAGENT_TOOL_SCHEMAS,
+} as const satisfies Record<WorkspaceScopedOdtToolName, z.ZodTypeAny>;
+
+export const ODT_TOOL_SCHEMAS = {
+  [ODT_WORKSPACE_DISCOVERY_TOOL_NAME]: ListWorkspacesInputSchema,
+  ...ODT_WORKSPACE_SCOPED_TOOL_SCHEMAS,
 } as const satisfies Record<OdtToolName, z.ZodTypeAny>;
 
-export const ODT_WORKFLOW_TOOL_SCHEMAS = {
-  odt_list_workspaces: ODT_TOOL_SCHEMAS.odt_list_workspaces,
-  odt_create_task: ODT_TOOL_SCHEMAS.odt_create_task,
-  odt_search_tasks: ODT_TOOL_SCHEMAS.odt_search_tasks,
-  odt_read_task: ODT_TOOL_SCHEMAS.odt_read_task,
-  odt_read_task_assets: ODT_TOOL_SCHEMAS.odt_read_task_assets,
-  odt_read_task_artifacts: ODT_TOOL_SCHEMAS.odt_read_task_artifacts,
-  odt_set_task_artifact: ODT_TOOL_SCHEMAS.odt_set_task_artifact,
-  odt_delete_task_artifact: ODT_TOOL_SCHEMAS.odt_delete_task_artifact,
-  odt_update_task: ODT_TOOL_SCHEMAS.odt_update_task,
-  odt_apply_workflow_event: ODT_TOOL_SCHEMAS.odt_apply_workflow_event,
-  odt_set_pull_request: ODT_TOOL_SCHEMAS.odt_set_pull_request,
-  odt_publish_html: ODT_TOOL_SCHEMAS.odt_publish_html,
-  ...ODT_BROWSER_TOOL_SCHEMAS,
-  ...ODT_SESSION_TOOL_SCHEMAS,
-} as const;
-
+export const ODT_WORKFLOW_TOOL_SCHEMAS = ODT_TOOL_SCHEMAS;
 export type OdtWorkflowToolName = keyof typeof ODT_WORKFLOW_TOOL_SCHEMAS;
-
-export type WorkspaceScopedOdtToolName = Exclude<
-  OdtToolName,
-  typeof ODT_WORKSPACE_DISCOVERY_TOOL_NAME
->;
-
-export const ODT_WORKSPACE_SCOPED_TOOL_NAMES = ODT_TOOL_NAMES.filter(
-  (toolName): toolName is WorkspaceScopedOdtToolName =>
-    toolName !== ODT_WORKSPACE_DISCOVERY_TOOL_NAME,
-);
-
-export const ODT_WORKSPACE_SCOPED_TOOL_SCHEMAS = {
-  odt_create_task: ODT_TOOL_SCHEMAS.odt_create_task,
-  odt_search_tasks: ODT_TOOL_SCHEMAS.odt_search_tasks,
-  odt_read_task: ODT_TOOL_SCHEMAS.odt_read_task,
-  odt_read_task_assets: ODT_TOOL_SCHEMAS.odt_read_task_assets,
-  odt_read_task_artifacts: ODT_TOOL_SCHEMAS.odt_read_task_artifacts,
-  odt_set_task_artifact: ODT_TOOL_SCHEMAS.odt_set_task_artifact,
-  odt_delete_task_artifact: ODT_TOOL_SCHEMAS.odt_delete_task_artifact,
-  odt_update_task: ODT_TOOL_SCHEMAS.odt_update_task,
-  odt_apply_workflow_event: ODT_TOOL_SCHEMAS.odt_apply_workflow_event,
-  odt_set_pull_request: ODT_TOOL_SCHEMAS.odt_set_pull_request,
-  odt_publish_html: ODT_TOOL_SCHEMAS.odt_publish_html,
-  ...ODT_BROWSER_TOOL_SCHEMAS,
-  ...ODT_SESSION_TOOL_SCHEMAS,
-} as const;
 
 export const searchTasksResultSchema = z
   .object({
@@ -402,4 +385,5 @@ export const ODT_HOST_BRIDGE_RESPONSE_SCHEMAS = {
   odt_publish_html: odtPublishHtmlResultSchema,
   ...ODT_BROWSER_TOOL_RESPONSE_SCHEMAS,
   ...ODT_SESSION_TOOL_RESPONSE_SCHEMAS,
+  ...ODT_SUBAGENT_TOOL_RESPONSE_SCHEMAS,
 } as const;

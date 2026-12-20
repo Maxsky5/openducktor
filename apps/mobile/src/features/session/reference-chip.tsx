@@ -112,7 +112,7 @@ const styles = StyleSheet.create((theme, rt) => ({
     gap: 4,
     paddingHorizontal: 8,
   },
-  defaultChip: { height: 24, gap: 6, paddingHorizontal: 10 },
+  defaultChip: { minHeight: 24, gap: 6, paddingHorizontal: 10, paddingVertical: 3 },
   label: {
     flexShrink: 1,
     fontFamily: theme.fonts.sans.medium,

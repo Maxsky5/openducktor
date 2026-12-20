@@ -1,12 +1,13 @@
 import { useSingleFlight } from "@openducktor/frontend-core/lib/use-single-flight";
 import { useAgentOperationsContext } from "@openducktor/frontend-core/sessions/session-contexts";
-import { useCallback, useState } from "react";
+import { SideChatContext } from "@openducktor/frontend-core/sessions/side-chats";
+import { use, useCallback, useState } from "react";
 import { type CommandFailure, toCommandFailure } from "@/host-session/command-outcome";
 import { useSessionTarget } from "@/features/session/session-target";
 import { useSessionFacts } from "@/features/session/use-session-facts";
 
 export type SessionStop = {
-  /** True while the session runs a turn or waits for input, so Stop applies. */
+  /** Stop also applies to work that continues after the parent turn ends. */
   available: boolean;
   isStopping: boolean;
   failure: CommandFailure | null;
@@ -22,7 +23,9 @@ export function useSessionStop(): SessionStop {
   // One stop at a time. A second stop after the first one ended the turn would fail.
   const stopFlight = useSingleFlight();
   const [failure, setFailure] = useState<CommandFailure | null>(null);
-  const available = !target.readOnly && (facts.isWorking || facts.isWaitingInput);
+  const scope = use(SideChatContext);
+  const available =
+    !target.readOnly && (facts.isWorking || facts.isWaitingInput || !!scope?.canStopDelegation);
   const { identity } = target;
   // A turn that ended on its own makes an old stop failure obsolete.
   if (!available && failure !== null) setFailure(null);

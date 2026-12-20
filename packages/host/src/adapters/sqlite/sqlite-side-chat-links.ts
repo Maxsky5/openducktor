@@ -1,4 +1,6 @@
+import type { WorkspaceSessionStoreRef } from "../../ports/workspace-session-store-port";
 import {
+  subagentBindingSchema,
   handoffContextPrefixSchema,
   handoffNativeSessionSchema,
   type AgentChatRef,
@@ -6,17 +8,30 @@ import {
   type WorkspaceRef,
 } from "@openducktor/contracts";
 import { agentSessionRefKey } from "@openducktor/core";
-import { and, eq, isNull, sql, type SQL } from "drizzle-orm";
+import { and, eq, isNull, isNotNull, or, sql, type SQL } from "drizzle-orm";
 import { Effect } from "effect";
 import { z } from "zod";
 import { handoffChatKey, parseHandoffChatKey } from "../../domain/handoff-chat-key";
 import { HostValidationError } from "../../effect/host-errors";
-import type { SideChatCopy, SideChatRow } from "../../ports/side-chat-store-port";
+import type {
+  SideChatCopy,
+  SideChatRow,
+  SideChatStorePort,
+} from "../../ports/side-chat-store-port";
 import {
   type HostDatabaseSession,
   sideChats,
+  taskSessions,
+  runtimeHandoffs,
   workspaceSessions,
 } from "./sqlite-host-database-schema";
+
+export const savedDelegationSchema = z.strictObject({
+  firstRunId: z.string().min(1),
+  clientRequestId: z.string().trim().min(1),
+  requestFingerprint: z.string().regex(/^[a-f0-9]{64}$/),
+  binding: subagentBindingSchema,
+});
 
 const copySchema = z.strictObject({
   partialHistory: z.boolean(),
@@ -92,6 +107,8 @@ export const readSideChatLinks = (
           };
           if (row.taskTitle !== null) link.taskTitle = row.taskTitle;
           if (row.copy !== null) link.copy = copySchema.parse(row.copy);
+          if (row.delegation !== null)
+            link.delegation = savedDelegationSchema.parse(row.delegation);
           return link;
         }),
       catch: (cause) =>
@@ -184,4 +201,120 @@ export const acceptSideChat = (
       "sideChats.accept",
     );
     return true;
+  });
+
+export const findSideChatBySession = (
+  tx: HostDatabaseSession,
+  ref: Parameters<SideChatStorePort["findBySession"]>[0],
+) =>
+  Effect.gen(function* () {
+    const matches = (table: typeof workspaceSessions | typeof taskSessions) =>
+      and(
+        eq(table.workspaceId, ref.workspaceId),
+        eq(table.runnerId, ref.runnerId),
+        eq(table.runtimeKind, ref.runtimeKind),
+        eq(table.externalSessionId, ref.externalSessionId),
+        eq(table.workingDirectory, ref.workingDirectory),
+      );
+    const [chat] = yield* tx.execute(
+      (db) =>
+        db
+          .select({ key: sideChats.childKey })
+          .from(workspaceSessions)
+          .innerJoin(
+            sideChats,
+            and(
+              eq(sideChats.workspaceId, workspaceSessions.workspaceId),
+              eq(sideChats.workspaceSessionId, workspaceSessions.id),
+            ),
+          )
+          .where(matches(workspaceSessions)),
+      "sideChats.workspaceOwner",
+    );
+    if (chat)
+      return (yield* readSideChatLinks(tx, ref, eq(sideChats.childKey, chat.key)))[0] ?? null;
+    const [task] = yield* tx.execute(
+      (db) =>
+        db
+          .select({ taskId: taskSessions.taskId, role: taskSessions.role })
+          .from(taskSessions)
+          .where(matches(taskSessions)),
+      "sideChats.taskOwner",
+    );
+    if (task) {
+      const first = {
+        runtimeKind: ref.runtimeKind,
+        workingDirectory: ref.workingDirectory,
+        externalSessionId: ref.externalSessionId,
+      };
+      const link = yield* readSideChatLink(tx, { ...ref, ...task, kind: "task_session", first });
+      if (link) return link;
+    }
+    const [handoff] = yield* tx.execute(
+      (db) =>
+        db
+          .select()
+          .from(runtimeHandoffs)
+          .where(
+            and(
+              eq(runtimeHandoffs.workspaceId, ref.workspaceId),
+              eq(runtimeHandoffs.runnerId, ref.runnerId),
+              eq(runtimeHandoffs.workingDirectory, ref.workingDirectory),
+              or(
+                and(
+                  eq(runtimeHandoffs.targetRuntime, ref.runtimeKind),
+                  eq(runtimeHandoffs.targetSessionId, ref.externalSessionId),
+                ),
+                and(
+                  eq(runtimeHandoffs.sourceRuntime, ref.runtimeKind),
+                  eq(runtimeHandoffs.sourceSessionId, ref.externalSessionId),
+                ),
+              ),
+            ),
+          ),
+      "sideChats.handoffOwner",
+    );
+    if (!handoff) return null;
+    if (handoff.workspaceSessionId)
+      return yield* readSideChatLink(tx, {
+        ...ref,
+        kind: "workspace_session",
+        sessionId: handoff.workspaceSessionId,
+      });
+    const links = yield* readSideChatLinks(tx, ref, eq(sideChats.taskId, handoff.taskId ?? ""));
+    return (
+      links.find(
+        ({ child }) =>
+          child.kind === "task_session" &&
+          child.role === handoff.taskRole &&
+          child.first.runtimeKind === handoff.firstRuntime &&
+          child.first.externalSessionId === handoff.firstSessionId &&
+          child.first.workingDirectory === handoff.workingDirectory,
+      ) ?? null
+    );
+  });
+
+export const readWorkspaceSessionChildren = (
+  tx: HostDatabaseSession,
+  ref: WorkspaceSessionStoreRef,
+) =>
+  Effect.gen(function* () {
+    const chat = { ...ref, kind: "workspace_session" } as const;
+    if (yield* readSideChatLink(tx, chat))
+      return yield* new HostValidationError({
+        field: "sessionId",
+        message: "Archive or restore a side chat from its parent session.",
+      });
+    const links = yield* readSideChatLinks(tx, ref, isNotNull(sideChats.workspaceSessionId));
+    const children = new Map<string, typeof links>();
+    for (const link of links) {
+      const key = handoffChatKey(link.parent);
+      const group = children.get(key) ?? [];
+      group.push(link);
+      children.set(key, group);
+    }
+    const descendants = new Set(children.get(handoffChatKey(chat)));
+    for (const link of descendants)
+      for (const child of children.get(handoffChatKey(link.child)) ?? []) descendants.add(child);
+    return [...descendants];
   });

@@ -88,6 +88,12 @@ export const assertApprovalAllowed = ({
     session = requireSession(parentRef);
   }
   const scope = session.sessionScope;
+  const binding = scope?.subagent?.binding;
+  if (binding && outcome === "approve_always")
+    throw new HostValidationError({
+      field: "outcome",
+      message: "A subagent cannot save a project grant. Approve once or reject the request.",
+    });
   const names = [request.action?.name, request.tool?.name].filter(
     (name): name is string => name !== undefined,
   );
@@ -96,7 +102,7 @@ export const assertApprovalAllowed = ({
   );
   if (workflowsTools.length) {
     // Only a Workflow designer session runs the `openducktor_workflows` tools.
-    if (!isWorkflowDesignerSessionScope(scope))
+    if (binding || !isWorkflowDesignerSessionScope(scope))
       throw new HostValidationError({
         field: "outcome",
         message:
@@ -130,18 +136,23 @@ export const assertApprovalAllowed = ({
       });
     return input ? approvalTools.map((toolName) => ({ toolName, input })) : [];
   }
-  if (scope?.kind !== "workflow") return [];
-  const rolePolicy = resolveWorkflowRolePolicy({
-    ...scope,
-    externalSessionId: session.snapshot.ref.externalSessionId,
-  });
+  const rolePolicy =
+    binding?.rolePolicy ??
+    (scope?.kind === "workflow"
+      ? resolveWorkflowRolePolicy({
+          ...scope,
+          externalSessionId: session.snapshot.ref.externalSessionId,
+        })
+      : null);
+  if (!rolePolicy) return [];
+  const role = scope?.kind === "workflow" ? scope.role : "subagent";
   const descriptor = OPENCODE_RUNTIME_DESCRIPTOR;
   let allowedOdt = false;
   const forbid = (): never => {
     throw new HostValidationError({
       field: "outcome",
-      message: `The ${scope.role} role cannot approve this OpenCode operation. Reject the request or use an authorized workflow role.`,
-      details: { ref: route.ref, requestId: route.occurrenceId, role: scope.role },
+      message: `The ${role} role cannot approve this OpenCode operation. Reject the request or use an authorized workflow role.`,
+      details: { ref: route.ref, requestId: route.occurrenceId, role },
     });
   };
   for (const name of names) {
@@ -151,7 +162,7 @@ export const assertApprovalAllowed = ({
       name.startsWith("odt_") ||
       OPENCODE_ODT_TOOL_ID_PREFIXES.some((prefix) => name.startsWith(prefix))
     ) {
-      if (!canonical || !rolePolicy.tools.some((tool) => tool === canonical)) forbid();
+      if (!canonical || !(binding?.mcpTools ?? rolePolicy.tools).includes(canonical)) forbid();
       allowedOdt = true;
     }
     if (

@@ -1,3 +1,4 @@
+import { workspaceLaunchModels } from "./workspace-launch-models";
 import { passthroughSessionMcpService } from "../../../test-support/agent-asset-test-doubles";
 import { createTestRunnerPorts } from "../../../test-support/test-runner-ports";
 import { prepareNoRolePolicy } from "../../../test-support/workflow-role-policy";
@@ -306,6 +307,7 @@ export const createPersistenceHarness = async (
     log: () => Effect.void,
   });
   const live = createAgentSessionLiveStateService({
+    readModelPreferences: (_, id) => Effect.succeed({ name: id }),
     processStartAdmission: createInMemoryProcessStartAdmission(),
     batchPublications: unbatchedPublications,
     adapterRegistry: createLiveSessionAdapterRegistry(),
@@ -529,6 +531,7 @@ export const createPersistenceHarness = async (
     const runner = createTestRunnerPorts(machine);
     return {
       ...machine,
+      ...workspaceLaunchModels(),
       checkoutReads: runner.checkoutReads,
       worktreeStart: runner.worktreeStart,
       sessionWorktrees: runner.sessionWorktrees,
@@ -604,9 +607,10 @@ export const createPersistenceHarness = async (
     releases,
     stops,
     workspaceService: () => createWorkspaceSessionService(workspaceDependencies()),
-    launchService: () =>
+    launchService: (models = workspaceLaunchModels()) =>
       createWorkspaceSessionLaunchService({
         ...workspaceDependencies(),
+        ...models,
         chatNaming: {
           registerCreated: persistence.registerCreated,
         },

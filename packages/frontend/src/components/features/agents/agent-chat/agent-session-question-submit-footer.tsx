@@ -1,6 +1,7 @@
 import { ChevronRight, LoaderCircle, Sparkles } from "lucide-react";
 import type { ReactElement } from "react";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { agentQuestionCompletionText } from "@openducktor/frontend-core/sessions/pending-input/agent-session-question-draft";
 import { PENDING_INPUT_LABELS } from "@openducktor/frontend-core/sessions/pending-input/pending-input-labels";
 
@@ -26,9 +27,16 @@ export const QuestionSubmitFooter = ({
   onNext,
 }: QuestionSubmitFooterProps): ReactElement => {
   return (
-    <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-input pt-1.5">
-      <p className="text-[11px] text-muted-foreground">{agentQuestionCompletionText(isComplete)}</p>
-      <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+    <footer className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-input pt-1.5">
+      <p
+        className={cn(
+          "text-[11px] text-muted-foreground",
+          isComplete && "@max-[18rem]/question:sr-only",
+        )}
+      >
+        {agentQuestionCompletionText(isComplete)}
+      </p>
+      <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5 @max-[18rem]/question:w-full @max-[18rem]/question:*:grow @max-[18rem]/question:*:px-2.5">
         {canCancel ? (
           <Button
             type="button"

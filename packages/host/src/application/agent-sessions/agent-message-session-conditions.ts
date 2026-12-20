@@ -30,7 +30,7 @@ export type QueueSignal =
  * Tracks foreground work, blocking input, unavailable status, and runtime membership.
  * Background work does not stop a new turn when the runtime reports foreground readiness.
  */
-export const createSessionConditions = () => {
+export const createSessionConditions = (hold?: (key: string) => boolean) => {
   const working = new Set<string>();
   /**
    * An active goal drives the work, so the runtime starts each next turn by itself. A queued
@@ -42,6 +42,7 @@ export const createSessionConditions = () => {
   const leftRuntime = new Set<string>();
   const unavailable = new Set<string>();
   const canDeliver = (key: string) =>
+    !hold?.(key) &&
     !working.has(key) &&
     !goalDriven.has(key) &&
     !blockedOnInput.has(key) &&
@@ -62,6 +63,7 @@ export const createSessionConditions = () => {
       queue: Pick<MessageQueue, "key" | "entries" | "sendingNewTurn">,
       parts: AgentSessionUserMessagePart[],
     ): boolean =>
+      !!hold?.(queue.key) ||
       queue.entries.some((entry) => entry.state === "acceptance_unknown") ||
       (goalDriven.has(queue.key)
         ? classifySessionMessageSystemCommand(parts).kind !== "goal"

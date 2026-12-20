@@ -13,6 +13,7 @@ import {
 import { useHostCapability } from "@openducktor/frontend-core/connection/use-host-capability";
 import {
   useSharedRepoSettingsReview,
+  useSharedRepoSettingsReviews,
   useSharedRepoSettingsWrites,
 } from "@openducktor/frontend-core/queries/shared-repo-files";
 import { useState } from "react";
@@ -21,6 +22,7 @@ import {
   actionsViewOf,
   fileAfterEdit,
   localAfterEdit,
+  modelDefaultsForReview,
   repositoryEditedTargets,
   repositoryValueOf,
   reviewFileOf,
@@ -67,6 +69,7 @@ export type SelectedRepositorySharing = {
 };
 
 export type RepositorySharing = {
+  readonly modelDefaults: ReturnType<typeof modelDefaultsForReview>;
   /** The repository config that the repository sections show: a shared setting has its file value. */
   readonly view: SettingsRepoConfig | null;
   /** Applies an edit of `view`. A shared setting changes in the shared draft, any other locally. */
@@ -155,13 +158,16 @@ const settingState = (
 export const useRepositorySharing = ({
   open,
   readFiles,
+  inspectModelDefaults,
   workspace,
   local,
   updateLocal,
 }: {
   open: boolean;
-  /** False while the user is outside Repository settings, so Settings reads no shared file. */
+  /** Read the selected checkout in Repository settings. */
   readFiles: boolean;
+  /** Open checkouts affected by exclusions in Agent runtimes. */
+  inspectModelDefaults?: readonly SettingsRepoConfig[];
   /** The saved workspace of `local`. Null for the draft of a workspace that is gone. */
   workspace: WorkspaceRef | null;
   local: SettingsRepoConfig | null;
@@ -176,6 +182,11 @@ export const useRepositorySharing = ({
 
   const discard = () => setDrafts(NO_DRAFTS);
   const dirty = Object.values(drafts).some(isDraftChanged);
+  const checkouts = inspectModelDefaults ?? [];
+  const reviews = useSharedRepoSettingsReviews(
+    available ? checkouts.map(({ workspaceId }) => ({ workspaceId })) : [],
+  );
+  const modelDefaults = modelDefaultsForReview(checkouts, reviews, drafts);
   const save = async () => {
     // Each checkout has its own file, so the saves run together. A saved draft leaves.
     await Promise.all(
@@ -188,9 +199,9 @@ export const useRepositorySharing = ({
         }),
     );
   };
+  const state = { modelDefaults, dirty, save, discard };
   const data = review.data;
-  if (!scope || !local)
-    return { view: local, update: updateLocal, selected: null, dirty, save, discard };
+  if (!scope || !local) return { view: local, update: updateLocal, selected: null, ...state };
 
   const { workspaceId } = scope;
   const selected = {
@@ -205,9 +216,7 @@ export const useRepositorySharing = ({
       view: local,
       update: updateLocal,
       selected: { ...selected, setting: () => null },
-      dirty,
-      save,
-      discard,
+      ...state,
     };
 
   const source: SharingSource = {
@@ -233,9 +242,7 @@ export const useRepositorySharing = ({
         setting: (target) =>
           settingState(source, local, target, { file: editFile, local: updateLocal }),
       },
-      dirty,
-      save,
-      discard,
+      ...state,
     };
   /** The config that the sections show: the repository values, and the actions view. */
   const showOf = (current: SettingsRepoConfig, file: SharedRepoSettingsFile) => ({
@@ -266,8 +273,6 @@ export const useRepositorySharing = ({
       setting: (target) =>
         settingState(source, local, target, { file: editFile, local: updateLocal }),
     },
-    dirty,
-    save,
-    discard,
+    ...state,
   };
 };

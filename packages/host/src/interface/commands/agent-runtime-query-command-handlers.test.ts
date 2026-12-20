@@ -1,10 +1,13 @@
 import { describe, expect, mock, test } from "bun:test";
 import {
   AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS,
+  type AgentSessionHistoryMessage,
+  type AgentSessionLiveRef,
   OPENCODE_RUNTIME_DESCRIPTOR,
 } from "@openducktor/contracts";
 import { AgentRuntimeQueryError } from "@openducktor/core";
 import { Effect } from "effect";
+import { HostValidationError } from "../../effect/host-errors";
 import { createRuntimeQueryAdapter } from "../../adapters/agent-sessions/runtime-query-adapter";
 import {
   unexpectedNativeRuntimeQueries,
@@ -18,6 +21,7 @@ import {
 } from "./agent-runtime-query-command-handlers";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 
+const unexpectedSubagentHistory = () => Effect.die("Unexpected subagent history");
 const unexpectedTextGeneration = () => Effect.die("Unexpected text generation");
 
 test("reads a Claude tool catalog without a repository and rejects extra routing input", async () => {
@@ -64,11 +68,14 @@ const previewCatalog = {
     catalog: { ...modelsCatalog, runtime: OPENCODE_RUNTIME_DESCRIPTOR },
   },
 };
-const handlers = createAgentRuntimeQueryCommandHandlers({
-  ...unexpectedRuntimeQueries,
-  loadRuntimeCatalog: () =>
-    Effect.succeed({ models: { status: "available" as const, catalog: modelsCatalog } }),
-});
+const handlers = createAgentRuntimeQueryCommandHandlers(
+  {
+    ...unexpectedRuntimeQueries,
+    loadRuntimeCatalog: () =>
+      Effect.succeed({ models: { status: "available" as const, catalog: modelsCatalog } }),
+  },
+  unexpectedSubagentHistory,
+);
 
 const previewHandlers = createAgentRuntimePreviewModelsCommandHandlers(() =>
   Effect.succeed(previewCatalog),
@@ -139,14 +146,17 @@ test("rejects a preview catalog for another runtime", async () => {
 });
 
 test("rejects a catalog describing the wrong runtime", async () => {
-  const handlers = createAgentRuntimeQueryCommandHandlers({
-    ...unexpectedRuntimeQueries,
-    loadRuntimeCatalog: () =>
-      Effect.succeed({
-        runtime: OPENCODE_RUNTIME_DESCRIPTOR,
-        models: { status: "available" as const, catalog: modelsCatalog },
-      }),
-  });
+  const handlers = createAgentRuntimeQueryCommandHandlers(
+    {
+      ...unexpectedRuntimeQueries,
+      loadRuntimeCatalog: () =>
+        Effect.succeed({
+          runtime: OPENCODE_RUNTIME_DESCRIPTOR,
+          models: { status: "available" as const, catalog: modelsCatalog },
+        }),
+    },
+    unexpectedSubagentHistory,
+  );
   const error = await Effect.runPromise(
     Effect.flip(
       handlers.agent_runtime_load_catalog({
@@ -159,14 +169,17 @@ test("rejects a catalog describing the wrong runtime", async () => {
 });
 
 test("rejects a malformed combined catalog response", async () => {
-  const handlers = createAgentRuntimeQueryCommandHandlers({
-    ...unexpectedRuntimeQueries,
-    // SAFETY: Invalid catalog data tests host response checks.
-    loadRuntimeCatalog: () =>
-      Effect.succeed({
-        models: { status: "available", catalog: { models: [{ id: "broken" }] } },
-      } as never),
-  });
+  const handlers = createAgentRuntimeQueryCommandHandlers(
+    {
+      ...unexpectedRuntimeQueries,
+      // SAFETY: Invalid catalog data tests host response checks.
+      loadRuntimeCatalog: () =>
+        Effect.succeed({
+          models: { status: "available", catalog: { models: [{ id: "broken" }] } },
+        } as never),
+    },
+    unexpectedSubagentHistory,
+  );
   expect(
     (
       await Effect.runPromise(
@@ -240,12 +253,9 @@ describe("session history tool details", () => {
     status: "completed",
     output,
   } as const;
-  const reads: unknown[] = [];
-  const historyHandlers = createAgentRuntimeQueryCommandHandlers({
-    ...unexpectedRuntimeQueries,
-    loadSessionHistory: (request) => {
-      reads.push(request);
-      return Effect.succeed([
+  const historyFixture = () => {
+    const loadSessionHistory = mock((_ref: AgentSessionLiveRef) =>
+      Effect.succeed<AgentSessionHistoryMessage[]>([
         {
           messageId: "message",
           role: "assistant",
@@ -253,30 +263,63 @@ describe("session history tool details", () => {
           text: "",
           parts: [part],
         },
-      ]);
-    },
-  });
+      ]),
+    );
+    const project = mock((_ref: AgentSessionLiveRef, history: AgentSessionHistoryMessage[]) =>
+      Effect.succeed(history.map((message) => ({ ...message, subagentRuns: [] }))),
+    );
+    const historyHandlers = createAgentRuntimeQueryCommandHandlers(
+      { ...unexpectedRuntimeQueries, loadSessionHistory },
+      project,
+    );
+    return { historyHandlers, loadSessionHistory, project };
+  };
 
   test("cuts tool details only when the client asks for them on demand", async () => {
-    reads.length = 0;
+    const { historyHandlers, loadSessionHistory, project } = historyFixture();
     const [full] = await Effect.runPromise(
       historyHandlers.agent_runtime_load_session_history({ runnerId: TEST_RUNNER_ID, input: ref }),
     );
     expect(full?.parts).toEqual([part]);
+    expect(full?.subagentRuns).toEqual([]);
     const [compact] = await Effect.runPromise(
       historyHandlers.agent_runtime_load_session_history({
         runnerId: TEST_RUNNER_ID,
         input: { ...ref, toolDetails: "on_demand" },
       }),
     );
+    expect(compact?.subagentRuns).toEqual([]);
+    expect(project).toHaveBeenLastCalledWith(ref, [expect.objectContaining({ parts: [part] })]);
     expect(compact?.parts).toEqual([
       { ...part, output: output.slice(0, 1024), detailsOmitted: { output: true } },
     ]);
-    expect(reads).toEqual([ref, ref]);
+    expect(loadSessionHistory.mock.calls).toEqual([[ref], [ref]]);
+  });
+
+  test("reports a subagent history failure with the selected session", async () => {
+    const cause = new HostValidationError({
+      field: "subagent",
+      message: "Restore the saved owner.",
+    });
+    const commands = createAgentRuntimeQueryCommandHandlers(
+      { ...unexpectedRuntimeQueries, loadSessionHistory: () => Effect.succeed([]) },
+      () => Effect.fail(cause),
+    );
+    const error = await Effect.runPromise(
+      Effect.flip(
+        commands.agent_runtime_load_session_history({ runnerId: TEST_RUNNER_ID, input: ref }),
+      ),
+    );
+    expect(error.failure).toMatchObject({
+      code: "runtime_unavailable",
+      externalSessionId: ref.externalSessionId,
+      detail: cause.message,
+    });
+    expect(error.cause).toBe(cause);
   });
 
   test("reads one full tool part and fails with an action when it is gone", async () => {
-    reads.length = 0;
+    const { historyHandlers, loadSessionHistory, project } = historyFixture();
     expect(
       await Effect.runPromise(
         historyHandlers.agent_runtime_load_session_tool_part({
@@ -285,7 +328,8 @@ describe("session history tool details", () => {
         }),
       ),
     ).toEqual(part);
-    expect(reads).toEqual([ref]);
+    expect(loadSessionHistory.mock.calls).toEqual([[ref]]);
+    expect(project).not.toHaveBeenCalled();
     const error = await Effect.runPromise(
       Effect.flip(
         historyHandlers.agent_runtime_load_session_tool_part({

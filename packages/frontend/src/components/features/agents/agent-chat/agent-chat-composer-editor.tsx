@@ -4,9 +4,11 @@ import {
   NO_SESSION_MENTIONS,
   useComposerSessionMentions,
 } from "./agent-chat-composer-session-mentions";
+import { MODEL_UNAVAILABLE_GUIDANCE } from "@openducktor/frontend-core/sessions/composer/model-mentions";
 import type { SessionMentionScope } from "@openducktor/frontend-core/sessions/composer/session-mentions";
 import { sessionChipDisplayOf } from "@openducktor/frontend-core/sessions/session-directory-presentation";
 import {
+  buildComposerModelChipMarkup,
   buildComposerFileReferenceChipMarkup,
   buildComposerPullRequestReferenceChipMarkup,
   buildComposerSessionMentionChipMarkup,
@@ -41,7 +43,11 @@ import {
   type AgentChatComposerDraft,
   type AgentChatComposerFocusTarget,
 } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
-import { draftHasMeaningfulContent } from "@openducktor/frontend-core/drafts/agent-chat-composer-message-parts";
+import {
+  draftHasMeaningfulContent,
+  needsSpaceAfterReference,
+  needsSpaceBeforeReference,
+} from "@openducktor/frontend-core/drafts/agent-chat-composer-message-parts";
 import {
   getComposerPopupOptionId,
   resolveAgentChatComposerReferenceMenuVisibility,
@@ -56,7 +62,6 @@ import { AgentChatComposerSkillMenu } from "./agent-chat-composer-skill-menu";
 import { AgentChatComposerSlashMenu } from "./agent-chat-composer-slash-menu";
 import { ComposerTerminalExcerptPortalTooltip } from "./agent-chat-terminal-excerpt-chip";
 import { useComposerTerminalExcerptHover } from "./agent-chat-terminal-excerpt-chip-markup";
-import { removeTerminalExcerptFromDraft } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import type { AgentChatComposerPromptRecall } from "./agent-chat-prompt-recall";
 import {
   AgentChatComposerPullRequestMenu,
@@ -113,6 +118,7 @@ const isReferenceChipSegment = (segment: AgentChatComposerSegment | undefined): 
     segment?.kind === "skill_mention" ||
     segment?.kind === "subagent_reference" ||
     segment?.kind === "terminal_excerpt" ||
+    segment?.kind === "model_mention" ||
     segment?.kind === "pull_request_reference" ||
     segment?.kind === "session_mention"
   );
@@ -164,6 +170,8 @@ const buildComposerContentMarkup = (
         return buildComposerTerminalExcerptChipMarkup(segment.excerpt, segment.id);
       }
 
+      if (segment.kind === "model_mention")
+        return buildComposerModelChipMarkup(segment.target, segment.id, chipDisplays[segment.id]);
       if (segment.kind === "pull_request_reference") {
         return buildComposerPullRequestReferenceChipMarkup(segment.pullRequest, segment.id);
       }
@@ -211,6 +219,8 @@ const readExpectedTextSegmentClassName = (
     throw new Error("Expected composer text segment when reading class name.");
   }
 
+  const followsModel = segments[index - 1]?.kind === "model_mention";
+  const precedesModel = segments[index + 1]?.kind === "model_mention";
   const segmentText = segment.text.trim();
   const hasTrailingBlankLine = segment.text.endsWith("\n");
   const isEmptyAdjacentToChip =
@@ -220,6 +230,13 @@ const readExpectedTextSegmentClassName = (
   return cn(
     COMPOSER_TEXT_SEGMENT_BASE_CLASS_NAME,
     isEmptyAdjacentToChip ? "inline-block min-w-[1px]" : "inline",
+    followsModel &&
+      needsSpaceAfterReference(segment.text) &&
+      "before:whitespace-normal before:content-['_']",
+    precedesModel &&
+      needsSpaceBeforeReference(segment.text) &&
+      "after:whitespace-normal after:content-['_']",
+    followsModel && precedesModel && !segment.text && "min-w-1",
     hasTrailingBlankLine && COMPOSER_TEXT_SEGMENT_TRAILING_LINE_CLASS_NAME,
   );
 };
@@ -294,6 +311,17 @@ const syncComposerDomInPlace = (
         );
       }
 
+      if (segment.kind === "model_mention") {
+        if (node.dataset.modelMention !== segment.id) return false;
+        const display = chipDisplays[segment.id];
+        if (
+          node.dataset.modelLabel !== display?.label ||
+          (node.dataset.modelUnavailable === "true") !== !!display?.unavailable
+        ) {
+          node.outerHTML = buildComposerModelChipMarkup(segment.target, segment.id, display);
+        }
+        return true;
+      }
       if (segment.kind === "pull_request_reference") {
         return (
           node.dataset.chipSegmentId === segment.id &&
@@ -365,7 +393,7 @@ const resolveChipClickFocusTarget = (
   currentTarget: HTMLDivElement,
   clientX: number,
 ): { segmentId: string; offset: number } | null => {
-  if (!(target instanceof HTMLElement)) {
+  if (!(target instanceof Element)) {
     return null;
   }
   if (target.closest('button,a,input,textarea,select,[role="button"]')) {
@@ -458,11 +486,14 @@ export type AgentChatComposerEditorCatalog = {
   searchFiles: (query: string) => Promise<AgentFileSearchResult[]>;
   /** Where `#` finds pull requests. Every runtime can take them, because they go as text. */
   pullRequestSource: PullRequestPickerSource | null;
-  /** Null: the composer offers no sessions. */
   sessionMentionScope: SessionMentionScope | null;
 };
 
 type AgentChatComposerEditorProps = {
+  field?: Pick<
+    React.HTMLAttributes<HTMLDivElement>,
+    "id" | "aria-label" | "aria-invalid" | "aria-describedby"
+  >;
   title?: string | undefined;
   draft: AgentChatComposerDraft;
   onDraftChange: (draft: AgentChatComposerDraft) => void;
@@ -473,7 +504,8 @@ type AgentChatComposerEditorProps = {
   selectionMemoryRef?: React.RefObject<AgentChatComposerFocusTarget | null> | undefined;
   onEditorInput: () => void;
   primaryMode?: AgentMessageSubmitMode;
-  onSend: (mode: AgentMessageSubmitMode) => void;
+  /** A form field uses Enter for a line break and leaves submission to the form. */
+  onSend: ((mode: AgentMessageSubmitMode) => void) | null;
   catalog: AgentChatComposerEditorCatalog;
   promptRecall?: AgentChatComposerPromptRecall | undefined;
 };
@@ -571,7 +603,7 @@ const useComposerChipHover = (draft: AgentChatComposerDraft) => {
     terminalExcerptHover,
     onMouseOver: (event: ReactMouseEvent<HTMLDivElement>): void => {
       terminalExcerptHover.handleChipMouseOver(event.target);
-      chipTooltip.onMouseOver(event);
+      chipTooltip.show(event.target);
     },
     onMouseOut: (event: ReactMouseEvent<HTMLDivElement>): void => {
       terminalExcerptHover.handleChipMouseOut(event.target, event.relatedTarget);
@@ -605,30 +637,6 @@ function ComposerChipHoverTooltips({
   );
 }
 
-/** A click on the remove button of a terminal excerpt chip removes the chip; other clicks go on. */
-const removeClickedTerminalExcerpt = (
-  event: ReactMouseEvent<HTMLDivElement>,
-  {
-    disabled,
-    draft,
-    onDraftChange,
-    onRemoved,
-  }: {
-    disabled: boolean;
-    draft: AgentChatComposerDraft;
-    onDraftChange: (draft: AgentChatComposerDraft) => void;
-    onRemoved: () => void;
-  },
-): boolean => {
-  const removeSegmentId = readTerminalExcerptRemoveId(event.target);
-  if (disabled || !removeSegmentId) return false;
-  event.preventDefault();
-  event.stopPropagation();
-  onDraftChange(removeTerminalExcerptFromDraft(draft, removeSegmentId));
-  onRemoved();
-  return true;
-};
-
 export function AgentChatComposerEditor(props: AgentChatComposerEditorProps): ReactElement {
   const scope = props.catalog.sessionMentionScope;
   return scope ? (
@@ -647,8 +655,43 @@ function ComposerEditorWithSessionMentions({
   return <ComposerEditorBody {...props} sessionSource={sessionSource} />;
 }
 
+function useComposerEditorDom(
+  editorRef: AgentChatComposerEditorProps["editorRef"],
+  draftSegments: AgentChatComposerSegments,
+  { chipDisplays, iconOf }: ComposerSessionChips,
+  onEditorInput: () => void,
+) {
+  // Sync the editor DOM before pending focus runs so caret placement hits the new segments immediately.
+  useLayoutEffect(() => {
+    const editor = editorRef.current;
+    if (!editor) {
+      return;
+    }
+    const sessionChips = { chipDisplays, iconOf };
+    if (!syncComposerDomInPlace(editor, draftSegments, sessionChips)) {
+      editor.innerHTML = buildComposerContentMarkup(draftSegments, sessionChips);
+    }
+    onEditorInput();
+  }, [draftSegments, editorRef, onEditorInput, chipDisplays, iconOf]);
+
+  // Opening a child panel can rewrap the draft without an input event.
+  useEffect(() => {
+    const editor = editorRef.current;
+    if (!editor) return;
+    let width: number | undefined;
+    const observer = new ResizeObserver(([entry]) => {
+      if (!entry || entry.contentRect.width === width) return;
+      width = entry.contentRect.width;
+      onEditorInput();
+    });
+    observer.observe(editor);
+    return () => observer.disconnect();
+  }, [editorRef, onEditorInput]);
+}
+
 function ComposerEditorBody({
   sessionSource,
+  field,
   title,
   draft,
   onDraftChange,
@@ -693,18 +736,7 @@ function ComposerEditorBody({
   const chipHover = useComposerChipHover(draft);
   const draftSegments = draft.segments;
 
-  // Sync the editor DOM before pending focus runs so caret placement hits the new segments immediately.
-  useLayoutEffect(() => {
-    const editor = editorRef.current;
-    if (!editor) {
-      return;
-    }
-    const sessionChips = { chipDisplays: sessionSource.chipDisplays, iconOf: sessionSource.iconOf };
-    if (!syncComposerDomInPlace(editor, draftSegments, sessionChips)) {
-      editor.innerHTML = buildComposerContentMarkup(draftSegments, sessionChips);
-    }
-    onEditorInput();
-  }, [draftSegments, editorRef, onEditorInput, sessionSource.chipDisplays, sessionSource.iconOf]);
+  useComposerEditorDom(editorRef, draftSegments, sessionSource, onEditorInput);
 
   const {
     filteredSlashCommands,
@@ -716,6 +748,7 @@ function ComposerEditorBody({
     showSkillMenu,
     activeReferenceIndex,
     showReferenceMenu,
+    filesOnly,
     fileSearchError,
     isFileSearchPending,
     isFileSearchLoading,
@@ -725,13 +758,13 @@ function ComposerEditorBody({
     dismissPullRequestMenu,
     focusLastTextSegment,
     focusTextSegmentAt,
+    removeChip,
     selectPullRequest,
     selectSlashCommand,
     selectSkillReference,
-    selectSubagentReference,
-    selectFileSearchResult,
-    selectSessionMention,
+    selectReference,
     sessionSearchError,
+    modelResults,
     handleEditorInput,
     handleEditorBeforeInput,
     handleEditorPaste,
@@ -771,6 +804,8 @@ function ComposerEditorBody({
   const isReferenceMenuVisible =
     showReferenceMenu &&
     resolveAgentChatComposerReferenceMenuVisibility({
+      modelResults,
+      sessionSearchError,
       itemCount: referenceMenuItems.length,
       fileSearchError,
       isFileSearchPending,
@@ -781,6 +816,12 @@ function ComposerEditorBody({
   // Opening a catalog menu is the next consumer action. Fetch the combined
   // catalog when the cached entry is stale; a fresh entry is reused.
   useCatalogMenuOpenEffect([showSlashMenu, showSkillMenu, showReferenceMenu], onCatalogMenuOpen);
+
+  const removeFromEditor = (editor: HTMLDivElement, segmentId: string) => {
+    chipHover.hide();
+    editor.focus({ preventScroll: true });
+    removeChip(segmentId);
+  };
 
   const activePopup = resolveActiveComposerPopup({
     isReferenceMenuVisible,
@@ -813,13 +854,12 @@ function ComposerEditorBody({
           fileSearchError={fileSearchError}
           isFileSearchPending={isFileSearchPending}
           isFileSearchLoading={isFileSearchLoading}
-          supportsSubagentReferences={supportsSubagentReferences}
+          filesOnly={filesOnly}
           subagentsError={subagentsError}
           isSubagentsLoading={isSubagentsLoading}
           onRetrySubagents={retryWhenErrored(subagentsError, retrySubagents)}
-          onSelectFile={selectFileSearchResult}
-          onSelectSubagent={selectSubagentReference}
-          onSelectSession={selectSessionMention}
+          onSelectReference={selectReference}
+          modelResults={modelResults}
           sessionSearchError={sessionSearchError}
         />
       ) : null}
@@ -871,6 +911,7 @@ function ComposerEditorBody({
         data-composer-content-root
         role="combobox"
         aria-label="Message composer"
+        {...field}
         aria-expanded={activePopup !== null}
         aria-controls={activePopup?.listboxId}
         aria-autocomplete="list"
@@ -889,7 +930,10 @@ function ComposerEditorBody({
         onBeforeInput={handleEditorBeforeInput}
         onPaste={handleEditorPaste}
         onInput={(event) => handleEditorInput(event.currentTarget)}
-        onFocus={handleEditorFocus}
+        onFocus={(event) => {
+          chipHover.chipTooltip.show(event.target);
+          handleEditorFocus(event);
+        }}
         onClick={(event) => {
           const openSegmentId = readSessionMentionOpenId(event.target);
           if (openSegmentId) {
@@ -898,19 +942,32 @@ function ComposerEditorBody({
             sessionSource.openSegment(openSegmentId);
             return;
           }
-          const removed = removeClickedTerminalExcerpt(event, {
-            disabled,
-            draft,
-            onDraftChange,
-            onRemoved: () => {
-              chipHover.terminalExcerptHover.clearTooltip();
-              onEditorInput();
-            },
-          });
-          if (!removed) handleEditorClick(event);
+          const removeId = readTerminalExcerptRemoveId(event.target);
+          if (!disabled && removeId) {
+            event.preventDefault();
+            event.stopPropagation();
+            removeFromEditor(event.currentTarget, removeId);
+            return;
+          }
+          handleEditorClick(event);
         }}
         onKeyUp={handleEditorKeyUp}
-        onKeyDown={handleEditorKeyDown}
+        onKeyDown={(event) => {
+          const deleting = event.key === "Backspace" || event.key === "Delete";
+          const mentionId =
+            event.target instanceof HTMLElement && event.target.dataset.modelMention;
+          if (mentionId) {
+            if (!disabled && deleting && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              removeFromEditor(event.currentTarget, mentionId);
+            } else if (event.key === "Escape") {
+              event.currentTarget.focus({ preventScroll: true });
+            }
+            return;
+          }
+          if (deleting || event.key === "Escape") chipHover.hide();
+          handleEditorKeyDown(event);
+        }}
         onMouseOver={chipHover.onMouseOver}
         onMouseOut={chipHover.onMouseOut}
         onBlur={(event) => {
@@ -921,6 +978,14 @@ function ComposerEditorBody({
           handleComposerMouseDownCapture(event, disabled, focusTextSegmentAt, focusLastTextSegment);
         }}
       />
+      {draftSegments.some(
+        (segment) =>
+          segment.kind === "model_mention" && sessionSource.chipDisplays[segment.id]?.unavailable,
+      ) ? (
+        <p role="status" className="px-3 pb-2 text-xs text-warning-muted">
+          {MODEL_UNAVAILABLE_GUIDANCE}
+        </p>
+      ) : null}
     </div>
   );
 }

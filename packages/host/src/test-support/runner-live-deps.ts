@@ -14,6 +14,9 @@ export const testRunnerLiveDeps = (
   approval: { reply: unserved("approval.reply"), shutdown: unserved("approval shutdown") },
   autoResume: {
     initialize: unserved("auto-resume start"),
+    hasScheduled: () => {
+      throw new Error("Unexpected auto-resume check");
+    },
     setEnabled: unserved("autoResume.setEnabled"),
     cancel: unserved("autoResume.cancel"),
     dispose: unserved("autoResume dispose"),

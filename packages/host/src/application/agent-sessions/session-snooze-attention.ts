@@ -8,9 +8,14 @@ import {
   type SideChat,
   type WorkspaceSession,
 } from "@openducktor/contracts";
-import { agentSessionRefKey, blockedTaskSession, liveSessionRootKey } from "@openducktor/core";
+import {
+  agentChatKey,
+  agentSessionRefKey,
+  blockedTaskSession,
+  childTree,
+  liveSessionRootKey,
+} from "@openducktor/core";
 import { hasSameAgentSessionIdentity } from "../../domain/agent-session-identity";
-import { handoffChatKey } from "../../domain/handoff-chat-key";
 import { sessionLiveRef } from "./agent-session-continuation-errors";
 
 /** The saved data of the snoozed conversations of one workspace. */
@@ -20,7 +25,7 @@ export type SnoozedConversations = {
   tasks: Map<string, { status: string; records: AgentSessionRecord[] }>;
   /** The active chats with a snooze. A chat that is not here left the session list. */
   chats: Map<string, WorkspaceSession>;
-  /** The side chats of the snoozed conversations, by side chat ID. */
+  /** Side chats and delegated sessions by their link ID. */
   sideChats: Map<string, SideChat>;
 };
 
@@ -64,27 +69,14 @@ const sideChatActive = (workspaceId: string, sideChat: SideChat): AgentSessionLi
   return first ? activeTaskMember(workspaceId, first) : null;
 };
 
-/** The used, editable side chats of the snoozed conversations, by the key of their parent. */
-export const sideChatsByParent = (data: SnoozedConversations) => {
-  const byParent = new Map<string, SideChat[]>();
-  for (const sideChat of data.sideChats.values()) {
-    if (!sideChat.used || sideChat.readOnly) continue;
-    const key = handoffChatKey(sideChat.parent);
-    const group = byParent.get(key);
-    if (group) group.push(sideChat);
-    else byParent.set(key, [sideChat]);
-  }
-  return byParent;
-};
-
 /**
  * The live sessions of a snoozed conversation. Null: the conversation left the session list, so
- * its snooze ends. `sideChats`: the result of `sideChatsByParent` for `data`.
+ * its snooze ends.
  */
 export const snoozeFamilyOf = (
   data: SnoozedConversations,
   chat: AgentChatRef,
-  sideChats: ReadonlyMap<string, readonly SideChat[]> = sideChatsByParent(data),
+  children = childTree(data.sideChats.values()),
 ): SnoozeFamily | null => {
   const { workspaceId } = data;
   let active: AgentSessionLiveRef | null;
@@ -107,7 +99,8 @@ export const snoozeFamilyOf = (
     attention: new Set(active ? [agentSessionRefKey(active)] : []),
     task,
   };
-  for (const sideChat of sideChats.get(handoffChatKey(chat)) ?? []) {
+  for (const sideChat of children.descendants(agentChatKey(chat))) {
+    if (!sideChat.used || sideChat.readOnly) continue;
     const sideActive = sideChatActive(workspaceId, sideChat);
     if (sideActive) family.attention.add(agentSessionRefKey(sideActive));
   }

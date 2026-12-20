@@ -25,7 +25,7 @@ export function sideChatMenuItems(
 ): ActionMenuItem<SideChatAction>[] {
   if (!chat) return [];
   const items: ActionMenuItem<SideChatAction>[] = [];
-  if (chat.used && !chat.readOnly && !parentReadOnly) {
+  if (!("subagentId" in chat) && chat.used && !chat.readOnly && !parentReadOnly) {
     items.push({ id: "add", title: SIDE_CHAT_MENTION.label, icon: "at-sign" });
     if (title.available) {
       items.push(

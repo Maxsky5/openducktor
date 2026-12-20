@@ -30,6 +30,7 @@ import { unexpectedRuntimeQueries } from "../../../test-support/runtime-query-te
 import { unexpectedSessionImport } from "../../../test-support/session-import-test-doubles";
 import { unexpectedTextGeneration } from "../../../test-support/text-generation-test-doubles";
 import { createRemoteAgentSessionLive } from "./remote-agent-session-live";
+import { createRemoteRolePolicies } from "./remote-role-policies";
 import { createWorkStartGuardRelay } from "./work-start-guard-relay";
 import { createInMemoryProcessStartAdmission } from "../../../test-support/in-memory-process-start-admission";
 
@@ -85,11 +86,17 @@ const remoteLive = async ({
   resume = unexpected("resume"),
   sideChatFork = unexpected("sideChatFork"),
   forkSession = unexpected("forkSession"),
+  updateSessionModel = unexpected("updateSessionModel"),
+  disabledModels,
+  capabilities,
 }: {
   send?: Send;
   resume?: AgentSessionRuntimeAdapterPort["resumeSession"];
   sideChatFork?: AgentSessionRuntimeAdapterPort["sideChatFork"];
   forkSession?: AgentSessionRuntimeAdapterPort["forkSession"];
+  updateSessionModel?: AgentSessionRuntimeAdapterPort["updateSessionModel"];
+  disabledModels?: import("@openducktor/contracts").DisabledProviderModels[];
+  capabilities?: ReadonlySet<string>;
 }) => {
   const adapter: AgentSessionRuntimeAdapterPort = {
     queries: unexpectedRuntimeQueries,
@@ -118,7 +125,7 @@ const remoteLive = async ({
     sideChatFork,
     forkSession,
     sendUserMessage: send,
-    updateSessionModel: unexpected("updateSessionModel"),
+    updateSessionModel,
     controlGoal: unexpected("controlGoal"),
     updateSessionTitle: unexpected("updateSessionTitle"),
     stopBackgroundTask: unexpected("stopBackgroundTask"),
@@ -129,6 +136,7 @@ const remoteLive = async ({
   const runtimeAdmission = createTestRuntimeAdmissionGate();
   runtimeAdmission.open("opencode");
   const live = createAgentSessionLiveStateService({
+    readModelPreferences: (_, id) => Effect.succeed({ name: id, disabledModels }),
     processStartAdmission: createInMemoryProcessStartAdmission(),
     batchPublications: unbatchedPublications,
     adapterRegistry: createLiveSessionAdapterRegistry(),
@@ -137,12 +145,19 @@ const remoteLive = async ({
     publish: (envelope) => published.push(envelope),
   });
   await Effect.runPromise(live.registerRuntimeAdapter(adapter));
-  const link = await openRunnerCoreLink({}, () =>
-    testRunnerLiveDeps({ live, resolveSessionProfileId: () => Effect.succeed("opencode") }),
+  const link = await openRunnerCoreLink(
+    {},
+    () => testRunnerLiveDeps({ live, resolveSessionProfileId: () => Effect.succeed("opencode") }),
+    { "settings.agentRuntimesRead": () => Effect.succeed({}) },
   );
   links.push(link);
   const relay = createWorkStartGuardRelay(link.runner);
-  return { published, relay, remote: createRemoteAgentSessionLive(link.runner, relay) };
+  return {
+    published,
+    relay,
+    remote: createRemoteAgentSessionLive(link.runner, relay, capabilities ?? link.capabilities),
+    policies: createRemoteRolePolicies(link.runner),
+  };
 };
 
 const startupRecorder = (expected: string[]): StartupProgressRecorder => {
@@ -164,6 +179,60 @@ const startupRecorder = (expected: string[]): StartupProgressRecorder => {
 };
 
 describe("remote live sessions", () => {
+  test("a workflow fork sends only known role tools to a runner without subagents", async () => {
+    const { remote, policies } = await remoteLive({
+      capabilities: new Set(),
+      forkSession: () =>
+        Effect.succeed({
+          ...ref,
+          externalSessionId: "fork",
+          startedAt: snapshot.startedAt,
+          status: "idle",
+        }),
+    });
+    const sessionScope = {
+      kind: "workflow" as const,
+      workspaceId: "repo",
+      taskId: "t",
+      role: "build",
+    };
+    const { externalSessionId, ...source } = ref;
+    await Effect.runPromise(
+      remote.forkSession({
+        ...source,
+        sessionScope,
+        systemPrompt: "Build.",
+        parentExternalSessionId: externalSessionId,
+        rolePolicy: {
+          tools: ["odt_start_subagent", "odt_read_task", "odt_get_subagent"],
+          readOnly: true,
+        },
+      }),
+    );
+    expect(
+      await Effect.runPromise(policies.read({ ...sessionScope, externalSessionId: "fork" })),
+    ).toEqual({ tools: ["odt_read_task"], readOnly: true });
+  });
+
+  test("the server can restore a disabled binding after a failed save but cannot reselect it", async () => {
+    const models: string[] = [];
+    const { remote } = await remoteLive({
+      disabledModels: [{ providerId: "provider", modelIds: ["disabled"] }],
+      updateSessionModel: ({ model }) =>
+        Effect.sync(() => {
+          models.push(model!.modelId);
+        }),
+    });
+    const input = {
+      ...ref,
+      sessionScope: sendInput.sessionScope,
+      model: { providerId: "provider", modelId: "disabled" },
+    };
+    await expect(Effect.runPromise(remote.updateSessionModel(input))).rejects.toThrow("disabled");
+    await Effect.runPromise(remote.updateSessionModel(input, "restore"));
+    await expect(Effect.runPromise(remote.updateSessionModel(input))).rejects.toThrow("disabled");
+    expect(models).toEqual(["disabled"]);
+  });
   test("reads a runner session and reports the runtime that the startup waits for", async () => {
     const { remote } = await remoteLive({});
     const expected: string[] = [];

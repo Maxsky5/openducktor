@@ -110,6 +110,7 @@ export const loadClaudeRuntimeCatalog = async (
     claudeExecutablePath,
     createQuery,
     launchOptions,
+    input.forSubagent,
   );
   try {
     return await readClaudeCatalogSurfaces(session);
@@ -148,6 +149,7 @@ const openClaudeCatalogSession = async (
   claudeExecutablePath: string,
   createQuery: ClaudeCatalogQueryFactory,
   launchOptions?: ClaudeCatalogLaunchOptions,
+  forSubagent = false,
 ): Promise<ClaudeCatalogSession> => {
   const queue = new AsyncInputQueue<SDKUserMessage>();
   const abortController = new AbortController();
@@ -159,6 +161,7 @@ const openClaudeCatalogSession = async (
       profileArguments: launchOptions?.profileArguments,
       redact: launchOptions?.redact,
     }),
+    ...(forSubagent && { strictMcpConfig: true, skills: [] }),
     abortController,
   } satisfies NonNullable<Parameters<typeof query>[0]>["options"];
   const sdkQuery = createQuery({

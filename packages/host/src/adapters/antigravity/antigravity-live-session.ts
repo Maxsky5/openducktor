@@ -345,6 +345,7 @@ export class AntigravityLiveSession {
     const decision = decideAntigravityPermission(params, {
       readOnly: this.readOnly,
       approvesRequests: this.approvals.approvesRequests,
+      delegation: this.sessionScope.subagent?.binding,
     });
     if (decision.kind === "allow") return Promise.resolve(allowAntigravityPermissionOnce(params));
     if (decision.kind === "refuse") {

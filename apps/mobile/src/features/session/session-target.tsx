@@ -8,6 +8,7 @@ import type {
   WorkspaceSession,
 } from "@openducktor/contracts";
 import type { RuntimeReadiness } from "@openducktor/frontend-core/lib/use-runtime-readiness";
+import type { useRuntimeTranscriptSessionHistory } from "@openducktor/frontend-core/sessions/readonly-transcript/use-runtime-transcript-session-history";
 import type { AgentSessionIdentity } from "@openducktor/frontend-core/types/agent-orchestrator";
 import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import { createContext, type PropsWithChildren, type ReactElement, use, useMemo } from "react";
@@ -56,6 +57,8 @@ export type SessionInteraction = {
 export type SessionScreenValue = {
   target: SessionTarget;
   interaction: SessionInteraction;
+  closing: boolean;
+  archive?: ReturnType<typeof useRuntimeTranscriptSessionHistory> | undefined;
   /** The route asked to scroll to and focus the pending input. */
   focusPendingInput: boolean;
   /** The startup attempt passed on the route, or null. */
@@ -64,7 +67,7 @@ export type SessionScreenValue = {
 
 type SessionScreenRoute = Pick<
   SessionScreenValue,
-  "target" | "focusPendingInput" | "startupAttemptId"
+  "target" | "focusPendingInput" | "startupAttemptId" | "archive" | "closing"
 >;
 
 // The interaction changes while the session prepares and when the connection changes. A separate
@@ -75,13 +78,15 @@ const SessionInteractionContext = createContext<SessionInteraction | null>(null)
 export function SessionScreenProvider({
   target,
   interaction,
+  closing,
+  archive,
   focusPendingInput,
   startupAttemptId,
   children,
 }: PropsWithChildren<SessionScreenValue>): ReactElement {
   const route = useMemo(
-    () => ({ target, focusPendingInput, startupAttemptId }),
-    [focusPendingInput, startupAttemptId, target],
+    () => ({ target, focusPendingInput, startupAttemptId, archive, closing }),
+    [focusPendingInput, startupAttemptId, target, archive, closing],
   );
   return (
     <SessionRouteContext value={route}>
@@ -90,7 +95,7 @@ export function SessionScreenProvider({
   );
 }
 
-const useSessionRoute = (): SessionScreenRoute => {
+export const useSessionRoute = (): SessionScreenRoute => {
   const value = use(SessionRouteContext);
   if (!value) throw new Error("Session views need the session screen of a session route.");
   return value;

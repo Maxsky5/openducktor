@@ -1,19 +1,71 @@
+import { defaultRuntimeProfileId } from "@openducktor/contracts";
+import type {
+  RuntimeHandoffOwner,
+  RuntimeHandoffCommandDependencies,
+} from "./runtime-handoff-command-types";
 import type {
   AgentMessageTarget,
   AgentModelCatalog,
   AgentModelDescriptor,
   AgentChatHandoffSendInput,
-  AgentSessionLiveRef,
   AgentSessionUserMessagePart,
   RuntimeDescriptor,
 } from "@openducktor/contracts";
-import { readAttachmentValidationError, resolveSavedSessionModel } from "@openducktor/core";
+import {
+  agentSessionRefKey,
+  disabledSelectionMessage,
+  findCatalogModel,
+  readAttachmentValidationError,
+  resolveSavedSessionModel,
+} from "@openducktor/core";
 import { Effect } from "effect";
-import { HostValidationError, type HostError } from "../../effect/host-errors";
-import type { AgentSessionLiveStateService } from "./agent-session-live-state-service";
-import { hasBlockingInput, hasForegroundTurn } from "./session-foreground-readiness";
+import { HostValidationError } from "../../effect/host-errors";
+import { hasBlockingInput, hasSessionWork } from "./session-foreground-readiness";
 
 const invalid = (message: string) => new HostValidationError({ field: "handoff", message });
+
+export const readHandoffDestination = (
+  queries: RuntimeHandoffCommandDependencies["queries"],
+  input: AgentChatHandoffSendInput,
+  owner: RuntimeHandoffOwner,
+  source: AgentMessageTarget,
+  forSubagent: boolean,
+) =>
+  Effect.gen(function* () {
+    const sourceProfileId =
+      owner.active.runtimeProfileId ?? defaultRuntimeProfileId(source.runtimeKind);
+    const targetProfileId =
+      input.destination.runtimeProfileId ?? defaultRuntimeProfileId(input.destination.runtimeKind);
+    const target = {
+      runnerId: source.runnerId,
+      workspaceId: source.workspaceId,
+      workingDirectory: source.workingDirectory,
+      runtimeKind: input.destination.runtimeKind,
+      runtimeProfileId: targetProfileId,
+      sessionScope: owner.scope,
+    };
+    if (targetProfileId === sourceProfileId)
+      return yield* invalid("Choose a model on another runtime or runtime profile.");
+    const catalog = yield* queries.loadRuntimeCatalog(
+      forSubagent ? { ...target, forSubagent } : target,
+    );
+    const models = catalog.models?.status === "available" ? catalog.models.catalog : null;
+    const disabled = disabledSelectionMessage(
+      models,
+      input.destination,
+      models?.disabledProfileName ?? targetProfileId,
+    );
+    if (disabled) return yield* invalid(disabled);
+    const model = findCatalogModel(models, input.destination);
+    if (!models || !model)
+      return yield* invalid(
+        "The selected destination model is unavailable. Refresh the model list and choose a model.",
+      );
+    const promptInput = catalog.runtime?.capabilities.promptInput;
+    if (!promptInput)
+      return yield* invalid("Refresh the destination catalog before switching runtimes.");
+    return { target, targetProfileId, model, models, promptInput };
+  });
 
 export const prepareHandoffModel = (
   catalog: AgentModelCatalog,
@@ -61,8 +113,14 @@ export const unsupportedHandoffParts = (
 
 export const requireHandoffSourceReady = (
   source: AgentMessageTarget,
-  runtime: Pick<AgentSessionLiveStateService, "read" | "list">,
-  ensureNoScheduledWork: (ref: AgentSessionLiveRef) => Effect.Effect<void, HostError>,
+  {
+    runtime,
+    subagents,
+    ensureNoScheduledWork,
+  }: Pick<RuntimeHandoffCommandDependencies, "ensureNoScheduledWork"> & {
+    runtime: Pick<RuntimeHandoffCommandDependencies["runtime"], "read" | "list">;
+    subagents?: Pick<NonNullable<RuntimeHandoffCommandDependencies["subagents"]>, "family">;
+  },
 ) =>
   Effect.gen(function* () {
     const live = yield* runtime.read(source);
@@ -70,36 +128,43 @@ export const requireHandoffSourceReady = (
       return yield* invalid(
         "Reopen the source session to confirm its runtime status before switching.",
       );
+    const family = subagents ? yield* subagents.family(source) : [source];
     const snapshots = yield* runtime.list({
       runnerId: source.runnerId,
       workspaceId: source.workspaceId,
     });
-    const memberIds = new Set([source.externalSessionId]);
+    const members = new Map(family.map((ref) => [agentSessionRefKey(ref), ref]));
+    const sourceKey = agentSessionRefKey(source);
     const descendants = [live.session];
-    for (let index = 0; index < descendants.length; index++) {
-      const parent = descendants[index];
+    for (const snapshot of snapshots) {
+      const key = agentSessionRefKey(snapshot.ref);
+      if (key !== sourceKey && members.has(key)) descendants.push(snapshot);
+    }
+    // A managed child can run on another harness and have native children of its own.
+    for (const parent of descendants) {
       for (const child of snapshots) {
         if (
-          child.ref.runtimeKind !== source.runtimeKind ||
-          child.parentExternalSessionId !== parent?.ref.externalSessionId ||
-          memberIds.has(child.ref.externalSessionId)
+          child.ref.runtimeKind !== parent.ref.runtimeKind ||
+          child.parentExternalSessionId !== parent.ref.externalSessionId
         )
           continue;
-        memberIds.add(child.ref.externalSessionId);
+        const key = agentSessionRefKey(child.ref);
+        if (members.has(key)) continue;
+        members.set(key, child.ref);
         descendants.push(child);
       }
     }
-    if (descendants.some((session) => hasBlockingInput(session)))
+    if (descendants.some((session) => session.statusUnavailableReason))
+      return yield* invalid("Check the connection to each child session before switching.");
+    if (descendants.some((session) => hasBlockingInput(session) || session.pendingQuestions.length))
       return yield* invalid("Resolve the source's questions and approvals before switching.");
-    if (descendants.some((session) => hasForegroundTurn(session) || session.activity !== "idle"))
-      return yield* invalid(
-        "Wait for the source and its child agents to finish, or stop their work.",
-      );
     if (
       descendants.some(({ goal }) => goal && goal.status !== "ended" && goal.status !== "complete")
     )
       return yield* invalid("End the source's goal before switching.");
-    yield* Effect.forEach(descendants, ({ ref }) => ensureNoScheduledWork(ref), {
-      discard: true,
-    });
+    if (descendants.some(hasSessionWork))
+      return yield* invalid(
+        "Wait for the source and its child agents to finish, or stop their work.",
+      );
+    yield* ensureNoScheduledWork([...members.values()]);
   });

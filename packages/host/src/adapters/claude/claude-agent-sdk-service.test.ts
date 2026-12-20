@@ -66,8 +66,8 @@ const createSession = (overrides: Partial<ClaudeSession> = {}): ClaudeSession =>
   });
 
 describe("createClaudeAgentSdkService", () => {
-  for (const operation of ["start", "fork", "resume"] as const) {
-    test(`${operation} applies OpenDucktor settings only to new sessions`, async () => {
+  for (const operation of ["start", "fork", "resume", "resume child"] as const) {
+    test(`${operation} applies the current policy on fresh and delegated activations`, async () => {
       const request = {
         ...claudeRepoScope,
         workingDirectory: "/repo/worktree/",
@@ -77,6 +77,16 @@ describe("createClaudeAgentSdkService", () => {
           workspaceId: "repo",
           taskId: "task-1",
           role: "qa" as const,
+          ...(operation === "resume child" && {
+            subagent: {
+              subagentId: "worker",
+              binding: {
+                native: [{ kind: "claude" as const, policy: {} }],
+                mcpTools: [],
+                rolePolicy: { tools: [], readOnly: true },
+              },
+            },
+          }),
         },
         systemPrompt: "Review",
       };

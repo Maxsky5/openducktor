@@ -55,6 +55,7 @@ describe("session send tracker", () => {
       target,
       messageId: "user-send-1",
       outcome: "completed",
+      completedAt: "2026-12-01T00:00:02.000Z",
       reply: { messageId: "a2", text: "Final" },
       error: null,
     });

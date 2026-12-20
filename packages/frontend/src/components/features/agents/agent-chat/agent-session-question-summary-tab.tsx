@@ -1,5 +1,5 @@
 import { CheckCircle2, Circle } from "lucide-react";
-import type { HTMLAttributes, ReactElement } from "react";
+import type { ReactElement } from "react";
 import { cn } from "@/lib/utils";
 import type { AgentQuestionRequest } from "@openducktor/frontend-core/types/agent-orchestrator";
 import {
@@ -14,23 +14,17 @@ type QuestionSummaryTabProps = {
   request: AgentQuestionRequest;
   draft: AgentQuestionDraftEntry[];
   onSelectQuestion: (index: number) => void;
-  panelProps?: HTMLAttributes<HTMLDivElement> | undefined;
 };
 
 export const QuestionSummaryTab = ({
   request,
   draft,
   onSelectQuestion,
-  panelProps,
 }: QuestionSummaryTabProps): ReactElement => {
   const questionContentEntries = buildQuestionContentEntries(request.questions);
-  const { className: panelClassName, ...rootProps } = panelProps ?? {};
 
   return (
-    <div
-      {...rootProps}
-      className={cn("space-y-1.5 rounded-lg border border-input bg-card p-1.5", panelClassName)}
-    >
+    <div className="space-y-1.5 rounded-lg border border-input bg-card p-1.5 wrap-anywhere">
       {questionContentEntries.map(({ question, contentKey }, index) => {
         const answered = isAgentQuestionAnswered(question, draft[index]);
         return (

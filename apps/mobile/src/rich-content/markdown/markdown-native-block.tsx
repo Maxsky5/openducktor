@@ -12,12 +12,13 @@ import type {
   Table,
 } from "mdast";
 import { createContext, type ReactElement, use, useMemo } from "react";
-import { ScrollView, Text, type TextStyle, View, type ViewStyle } from "react-native";
+import { Text, type TextStyle, View, type ViewStyle } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { sansWeight } from "@/theme/tokens";
 import { Icon } from "@/ui/icon";
 import { useNativeParagraphKey } from "@/ui/use-native-paragraph-key";
 import { useFontScale } from "@/ui/window-metrics";
+import { BlockScroll } from "../block-scroll";
 import { CodeBlock } from "../code/code-block";
 import { MARKDOWN_BODY, type MarkdownAppearance, useMarkdownContext } from "./markdown-context";
 import { lastDescendant } from "./markdown-document";
@@ -436,7 +437,7 @@ function TableBlock({ node }: { node: Table }): ReactElement {
   const lastRow = node.children.length - 1;
   const lastColumn = columnStyles.length - 1;
   return (
-    <ScrollView horizontal style={styles.tableScroll} showsHorizontalScrollIndicator={false}>
+    <BlockScroll style={styles.tableScroll}>
       <View>
         {node.children.map((row, rowIndex) => (
           <View
@@ -478,7 +479,7 @@ function TableBlock({ node }: { node: Table }): ReactElement {
           </View>
         ))}
       </View>
-    </ScrollView>
+    </BlockScroll>
   );
 }
 

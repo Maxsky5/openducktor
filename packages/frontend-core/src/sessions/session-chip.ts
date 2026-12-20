@@ -40,6 +40,18 @@ function openResolvedEntry(
   );
 }
 
+async function resolveRootEntry(client: ReturnType<typeof useQueryClient>, address: SessionKey) {
+  const seen = new Set<string>();
+  let entry = await resolveSessionEntry(client, address);
+  while (entry?.sideChat) {
+    if (seen.has(entry.sideChat.id))
+      throw new Error("Cannot open a session with a circular parent link.");
+    seen.add(entry.sideChat.id);
+    entry = await resolveSessionEntry(client, entry.sideChat.parent);
+  }
+  return entry;
+}
+
 /** Resolve the current parent after a handoff, even if the child uses another runtime. */
 export const useOpenSessionEntryTarget = (
   navigate: (root: SessionDirectoryEntry, sideChatId?: string) => void,
@@ -51,7 +63,7 @@ export const useOpenSessionEntryTarget = (
       if (!entry.sideChat) return navigate(entry);
       const { parent, id } = entry.sideChat;
       openResolvedEntry(
-        resolveSessionEntry(client, parent),
+        resolveRootEntry(client, parent),
         (root) => navigate(root, id),
         report,
         "parent",

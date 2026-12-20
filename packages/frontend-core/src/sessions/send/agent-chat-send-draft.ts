@@ -1,5 +1,9 @@
 import type { ReusablePrompt } from "@openducktor/contracts";
-import type { AgentModelCatalog, AgentUserMessagePart } from "@openducktor/core";
+import {
+  serializeAgentUserMessagePartsToText,
+  type AgentModelCatalog,
+  type AgentUserMessagePart,
+} from "@openducktor/core";
 import { validateComposerAttachments } from "../../drafts/agent-chat-attachments";
 import {
   type AgentChatComposerAttachment,
@@ -8,6 +12,7 @@ import {
 } from "../../drafts/agent-chat-composer-draft";
 import {
   draftHasMeaningfulContent,
+  draftToUserMessageParts,
   resolveDraftToUserMessageParts,
 } from "../../drafts/agent-chat-composer-message-parts";
 import { resolveReusablePromptDraftToUserMessageParts } from "./agent-chat-reusable-prompts";
@@ -19,6 +24,7 @@ export type StageAgentChatSendAttachment = (
 
 export type AgentChatSendDraftInput = {
   draft: OutgoingComposerDraft;
+  literal?: boolean;
   reusablePrompts: ReusablePrompt[];
   /** The model that checks the attachments: the turn model for a steer, else the selected one. */
   modelDescriptor: AgentModelCatalog["models"][number] | null | undefined;
@@ -48,11 +54,23 @@ export const createAgentChatSendAttachmentStager =
  */
 export const resolveAgentChatSendDraftParts = ({
   draft,
+  literal,
   reusablePrompts,
   modelDescriptor,
   supportsAttachments,
   stageAttachment,
 }: AgentChatSendDraftInput): AgentChatSendDraftParts | null => {
+  if (literal) {
+    if (draft.attachments?.length)
+      throw new Error(
+        "Subagents accept plain text. Include a path or excerpt instead of an attachment.",
+      );
+    if (!draftHasMeaningfulContent(draft)) return null;
+    const parts = draftToUserMessageParts(draft);
+    return parts.every((part) => part.kind === "text")
+      ? parts
+      : [{ kind: "text", text: serializeAgentUserMessagePartsToText(parts) }];
+  }
   const reusablePromptMessageParts = resolveReusablePromptDraftToUserMessageParts(
     draft,
     reusablePrompts,

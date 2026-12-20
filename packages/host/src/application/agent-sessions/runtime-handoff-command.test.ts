@@ -4,6 +4,8 @@ import {
   RUNTIME_DESCRIPTORS_BY_KIND,
   HANDOFF_ATTEMPT_MISSING,
   agentChatHandoffResultSchema,
+  subagentLaunchSchema,
+  type SubagentBinding,
   type AgentChatHandoffSendInput,
   type AgentMessageTarget,
   type AgentSessionLiveEnvelope,
@@ -52,6 +54,7 @@ const setup = ({
   acceptedThenFailed = false,
   savedLinks = [],
   activeOverride,
+  delegation,
   targetOverride = target,
   prepareSend = Effect.succeed("Review only."),
   scope = { kind: "repository", workspaceId: "scope" },
@@ -63,6 +66,7 @@ const setup = ({
   acceptedThenFailed?: boolean;
   savedLinks?: HandoffLink[];
   activeOverride?: HandoffLink["to"];
+  delegation?: { saved: SubagentBinding; activated: SubagentBinding };
   targetOverride?:
     | typeof target
     | {
@@ -97,7 +101,44 @@ const setup = ({
   const started: Parameters<
     Parameters<typeof createRuntimeHandoffCommands>[0]["creation"]["startSession"]
   >[0][] = [];
+  const unexpected = (): never => {
+    throw new Error("Unexpected side chat operation");
+  };
   const commands = createRuntimeHandoffCommands({
+    ...(delegation && {
+      sideChats: {
+        start: unexpected,
+        list: unexpected,
+        discard: unexpected,
+        updateTitle: unexpected,
+        pendingPrefix: unexpected,
+        name: unexpected,
+        confirmQueued: unexpected,
+        send: unexpected,
+        inheritance: (child) =>
+          Effect.succeed({
+            row: {
+              workspaceId: child.workspaceId,
+              id: "review",
+              child,
+              parent: {
+                kind: "workspace_session",
+                workspaceId: child.workspaceId,
+                sessionId: "parent",
+              },
+              firstMessageId: "original",
+              delegation: {
+                firstRunId: "first",
+                clientRequestId: "request",
+                requestFingerprint: "hash",
+                binding: delegation.saved,
+              },
+            },
+            inherited: undefined,
+            copied: undefined,
+          }),
+      },
+    }),
     runnerId: TEST_RUNNER_ID,
     worktreeReads: createTaskSessionLifecycleCoordinator(createWorktreeGates()),
     runtime: {
@@ -201,6 +242,7 @@ const setup = ({
           started.push(request);
           return {
             ...targetOverride,
+            ...(delegation && { delegation: delegation.activated }),
             startedAt: timestamp,
             title: "Review",
             status: "idle",
@@ -527,6 +569,35 @@ test("keeps an unrecognized receipt uncertain until native history confirms the 
     await Effect.runPromise(commands.shutdown());
   }
 });
+
+test.each([undefined, "team"] as const)(
+  "a delegated handoff verifies the saved source profile (%s) and commits only the new binding",
+  async (runtimeProfileId) => {
+    const saved: SubagentBinding = {
+      rolePolicy: { tools: ["odt_read_task"], readOnly: false },
+      native: [{ kind: "opencode", policy: [] }],
+      mcpTools: ["odt_read_task"],
+    };
+    const activated = { ...saved, rolePolicy: { ...saved.rolePolicy, readOnly: true } };
+    const { commands, started, committed, sent } = setup({
+      activeOverride: { ...expectedActive, runtimeProfileId },
+      delegation: { saved, activated },
+    });
+    try {
+      const result = await Effect.runPromise(commands.send(input));
+      expect(result.handoff.committed).toBe(true);
+      expect(subagentLaunchSchema.parse(started[0]?.delegation)).toEqual({
+        subagentId: "review",
+        binding: saved,
+        source: { ...source, runtimeProfileId },
+      });
+      expect(committed[0]?.subagent).toEqual({ subagentId: "review", binding: activated });
+      expect(sent).toHaveLength(1);
+    } finally {
+      await Effect.runPromise(commands.shutdown());
+    }
+  },
+);
 
 test("preserves active source runtimeProfileId on same-harness cross-profile handoff", async () => {
   const sameHarnessTarget = {

@@ -57,6 +57,7 @@ Startup moves every saved delivery that started to **Delivery unknown**. When a 
 ### Runtime profiles
 
 - The runner store table `runtime_profiles` stores one row for each runtime profile of the runner, including the default profile of each runtime kind (whose ID equals the runtime kind) and user-created named profiles. Each row stores `runtime_kind`, `name`, `enabled`, `executable_path`, `login_folder`, `arguments_json`, and `environment_json`.
+- Runner migration `0001_disabled_models` adds `disabled_models_json`. It stores each excluded provider ID and its distinct model IDs. An empty array enables all models. Omission from an update preserves the saved exclusions.
 - `environment_json` stores ordinary variable values and secret variable names with `secret: true`, never secret values. The OS secure store keeps the secret values under the service name `OpenDucktor Runtime Profiles`, keyed by a hash of the resolved configuration directory and the profile ID, with no plain-file fallback.
 - `task_sessions`, `workspace_sessions`, workspace model defaults, role defaults, and session handoff links store `runtime_profile_id`. Existing rows backfill to their `runtime_kind` default profile ID on migration. Each runner has its own profiles, so these columns have no foreign key to a profile. A launch with a removed, disabled, or unknown profile fails.
 - The `enabled` state and executable of a runtime kind are the values of its default profile in the runner store. The server database keeps the runtime policy.
@@ -83,6 +84,17 @@ Migration `0017_session_snoozes` adds the `session_snoozes` table. Each row snoo
 - The host deletes a row at its wake time, when the session needs the user, and when the conversation leaves the session list. It does not change the task, the saved session records, or the runtime.
 
 `notifications.snoozeEnded` in `config.json` holds the **Snooze ended** setting. It is not a key of `notifications.kinds`, because an older client rejects an unknown key there. When the field is missing, a read adds the default: enabled, with in-app and OS delivery and the global sound.
+
+### OpenDucktor subagents
+
+Server migration `0018_subagents` adds two nullable fields. Existing rows keep their behavior.
+
+- `side_chats.delegation` holds the first run ID, the parent's request ID, a fingerprint of the title, prompt and requested model, and the permission binding. A unique index scopes request IDs to the logical parent in its workspace. A delegated link cannot have a context copy.
+- `agent_session_turns.delegation` links the turn to its run and any results it received. The last turn can record the terminal outcome. One parent turn can receive several results.
+- The host stores no separate prompt, result text, error, pending input, or credential in these fields. The runtime keeps the transcript. The normal message queue can keep unsent follow-ups.
+- On restart the server reads the links, turn facts across handoffs, and matching runtime messages. A read does not restart a launch or repeat a delivery. Recovered follow-ups wait for the user to resume the queue.
+- When a launch fails before a child session exists, the parent can still show the failure. Use the completed tool reply or match the launch receipt to the verified result message in the parent's history. Do not create a child link during recovery.
+- Archive, restore, reset, and removal follow the parent links through all levels.
 
 ### Shared repository files
 
@@ -133,7 +145,7 @@ A missing legacy workspace database represents an empty store. Unregistered dire
 
 The import gives the embedded runner to each task that has a session or a folder at `<effective worktree base>/<taskId>`, as migration `0015_runner_split` does. The import reads the worktree bases before its write transaction. An unreadable, corrupt, invalid, or unsupported existing source stops the import.
 
-Migration preserves the data and migration history from `main`. Earlier schemas from this development branch are not supported upgrade sources.
+Migration preserves the data and migration history from `main`. The host also recognizes two preview histories that end with the same SQL at an earlier position. Runtime handoffs moved from `0005` to `0008`. Subagents moved from `0017` to `0018`. The host checks the original date, SQL hash and preceding history before it applies the intervening migrations and updates the recorded date. It does not run the same SQL twice.
 
 Task-session start times retain their exact instant as integer milliseconds. Their public form becomes canonical UTC ISO 8601. A date that cannot convert without loss stops the import and identifies the record to correct.
 

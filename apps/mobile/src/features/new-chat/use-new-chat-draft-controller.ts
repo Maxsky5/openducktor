@@ -22,6 +22,7 @@ import { draftFlushVisibility } from "@/composition/app-visibility";
 import { useMobileWorkspaces } from "@/composition/workspace-selection";
 import {
   composerCardState,
+  COMPOSER_LARGE_TYPE_THRESHOLD,
   composerFieldText,
   composerModelText,
   sendButtonState,
@@ -35,8 +36,7 @@ import { closeScreen } from "@/navigation/close-screen";
 import { workspaceSessionRoute } from "@/navigation/routes";
 import { haptics } from "@/ui/haptics";
 import { blurFocusedField } from "@/ui/keyboard-dismiss";
-import { useBottomEdgePadding } from "@/ui/keyboard-inset-view";
-import { useCompactHeight } from "@/ui/window-metrics";
+import { useCompactHeight, useFontScale } from "@/ui/window-metrics";
 import { resolveNewChatModelReadiness, toNewChatModel } from "./use-new-chat-model";
 import { useDiscardWorkspaceDraft } from "./use-open-workspace-chat";
 
@@ -66,7 +66,6 @@ export function useNewChatDraftController({
   const { workspaces } = useMobileWorkspaces();
   const { favorites } = useModelFavorites();
   const gate = useCommandGate();
-  const compact = useCompactHeight();
   const navigation = useNavigation();
   const router = useRouter();
   const discardDraft = useDiscardWorkspaceDraft();
@@ -105,7 +104,9 @@ export function useNewChatDraftController({
   });
 
   const sessionMentions = useSessionMentions(core.sessionMentionScope, draftState.draft);
+  const fontScale = useFontScale();
   const editor = useComposerDraftEditor({
+    fontScale,
     draft: draftState.draft,
     commitDraft: draftState.commitDraft,
     sessionMentions,
@@ -174,10 +175,11 @@ export function useNewChatDraftController({
     settingsReady: true,
     steerShortcutLabel: null,
   });
-  const fieldText = composerFieldText({
-    placeholder: policy.placeholder,
-    hints: policy.placeholderHints,
-  });
+  const fieldText = composerFieldText(
+    policy,
+    policyModel,
+    useCompactHeight() && fontScale > COMPOSER_LARGE_TYPE_THRESHOLD,
+  );
 
   const submitStateRef = useRef({
     canSubmit: core.validation.canSubmit,
@@ -283,7 +285,6 @@ export function useNewChatDraftController({
     sessionMentions,
   });
 
-  const keyboardPadding = useBottomEdgePadding(8);
   const modelDisplay = composerModelText({
     selectedModel: model.selection,
     modelName: model.selectedModelEntry?.modelName,
@@ -308,7 +309,6 @@ export function useNewChatDraftController({
   return {
     ui: {
       workspaces,
-      compact,
       preSaveError: core.preSaveError,
       hostValidationError: core.hostValidationError,
       modelSheetOpen,
@@ -332,7 +332,6 @@ export function useNewChatDraftController({
       policy,
       fieldText,
       promptInput: core.promptInput,
-      keyboardPadding,
       modelDisplay,
       sendState,
       cardState,

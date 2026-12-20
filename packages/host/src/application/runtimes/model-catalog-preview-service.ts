@@ -1,5 +1,6 @@
 import type { AgentRuntimeCatalog, AgentRuntimePreviewModelsInput } from "@openducktor/contracts";
 import { Effect } from "effect";
+import { applyModelPreferences, type ReadModelPreferences } from "./runtime-model-selection";
 import { errorMessage } from "../../effect/host-errors";
 import type { GitPort } from "../../ports/git-port";
 import type { ModelCatalogPreviewReader } from "../../ports/model-catalog-preview-port";
@@ -14,10 +15,12 @@ export const createModelCatalogPreviewService =
     gitPort,
     runtimeDefinitionsService,
     readModels,
+    readModelPreferences,
   }: {
     gitPort: Pick<GitPort, "canonicalizePath" | "isGitRepository">;
     runtimeDefinitionsService: RuntimeDefinitionsService;
     readModels: ModelCatalogPreviewReader;
+    readModelPreferences: ReadModelPreferences;
   }): ((
     input: AgentRuntimePreviewModelsInput,
   ) => Effect.Effect<AgentRuntimeCatalog, RuntimeQueryError>) =>
@@ -77,5 +80,10 @@ export const createModelCatalogPreviewService =
           "The model catalog belongs to a different runtime. Reload the model list.",
         );
       }
-      return { runtime, models: { status: "available" as const, catalog } };
+      return yield* applyModelPreferences(
+        readModelPreferences,
+        "agent_runtime_preview_models",
+        input,
+        { runtime, models: { status: "available", catalog } },
+      );
     });

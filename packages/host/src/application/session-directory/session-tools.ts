@@ -10,6 +10,7 @@ import {
   holdsMessageContext,
   MESSAGE_CONTEXT_ENVELOPE_OPEN,
   formatSessionLink,
+  resolveRuntimeProfileId,
   formatSessionId,
   type ListSessionsInput,
   type ListSessionsResult,
@@ -82,7 +83,7 @@ export type SessionToolsDependencies = SessionMessagePartsDependencies & {
 };
 
 /** The calling session: the saved root session of a managed runtime, or none for other clients. */
-export type SessionToolCaller = RuntimeSessionOwner | undefined;
+export type SessionToolCaller = (RuntimeSessionOwner & { direct?: boolean }) | undefined;
 
 /** A directory entry as an agent sees it: its link and its facts, without empty fields. */
 const toPublicEntry = (entry: SessionDirectoryEntry): PublicSessionEntry => {
@@ -349,6 +350,21 @@ export const createSessionTools = (deps: SessionToolsDependencies): SessionTools
           message:
             "A session cannot send a message to itself. Pass the session ID of another session.",
         });
+      const delegated = target.sideChat?.delegated === true;
+      if (
+        target.sideChat?.delegated &&
+        (!caller?.direct ||
+          !sender ||
+          sender.link !== formatSessionLink(target.sideChat.parent) ||
+          sender.externalSessionId !== caller.externalSessionId ||
+          sender.runtimeKind !== caller.runtimeKind ||
+          resolveRuntimeProfileId(sender.runtimeKind, sender.runtimeProfileId) !==
+            caller.runtimeProfileId)
+      )
+        return yield* new HostValidationError({
+          field: "session",
+          message: "Only the direct parent can send a follow-up to this subagent.",
+        });
       if (target.address.kind === "task") {
         const status = yield* deps.findTaskStatus({ ...scope, taskId: target.address.taskId });
         if (status === TASK_CLOSED_STATE)
@@ -363,7 +379,9 @@ export const createSessionTools = (deps: SessionToolsDependencies): SessionTools
       // a host restart, so every send reattaches it first, as opening the chat does. A session that
       // is ready reattaches at once.
       yield* deps.reattach({ address: target.address, target: messageTargetRef });
-      const messageParts = yield* sessionMessageParts(deps, messageTargetRef, input.message);
+      const messageParts = delegated
+        ? [{ kind: "text" as const, text: input.message }]
+        : yield* sessionMessageParts(deps, messageTargetRef, input.message);
       // A command runs only at the start of a message, so a command message has no sender note.
       const startsWithCommand = messageParts[0]?.kind === "slash_command";
       if (startsWithCommand && input.mode === "steer")
@@ -372,14 +390,15 @@ export const createSessionTools = (deps: SessionToolsDependencies): SessionTools
           message:
             "A message that starts with a slash command cannot steer the running work. Send it with mode default.",
         });
-      const parts = startsWithCommand
-        ? messageParts
-        : formatMessageContextParts({
-            sender: sender ? { kind: "session", ...targetOf(sender) } : { kind: "tools" },
-            body: messageParts.map((part) =>
-              part.kind === "text" ? part : { kind: "opaque" as const, value: part },
-            ),
-          }).map((part) => (part.kind === "text" ? part : part.value));
+      const parts =
+        startsWithCommand || delegated
+          ? messageParts
+          : formatMessageContextParts({
+              sender: sender ? { kind: "session", ...targetOf(sender) } : { kind: "tools" },
+              body: messageParts.map((part) =>
+                part.kind === "text" ? part : { kind: "opaque" as const, value: part },
+              ),
+            }).map((part) => (part.kind === "text" ? part : part.value));
       const sendId = deps.newSendId();
       tracker.track(
         sendId,
@@ -412,6 +431,9 @@ export const createSessionTools = (deps: SessionToolsDependencies): SessionTools
       const sent: SendSessionMessageResult = { sendId, delivery };
       const pause = queueOf(messageTargetRef)?.pause;
       if (pause) sent.queuePaused = pause.message;
+      else if (delegated && delivery !== "uncertain")
+        sent.note =
+          "The result arrives automatically. Skip odt_get_subagent and odt_wait_session_reply. End your turn or continue other work.";
       return sent;
     });
 

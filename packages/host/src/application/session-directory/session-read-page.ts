@@ -9,6 +9,7 @@ import {
   splitMessageSender,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
+import { parentCanAnswer } from "../subagents/subagent-input";
 import { HostValidationError } from "../../effect/host-errors";
 
 /** A message with text, at its position from 0. Its sender and text are read only for a page. */
@@ -46,6 +47,12 @@ const readableMessages = (history: readonly AgentSessionHistoryMessage[]): Reada
   const messages: ReadableMessage[] = [];
   for (const message of history) {
     if (message.role === "system" || message.text.trim().length === 0) continue;
+    if (
+      message.role === "assistant" &&
+      message.questionRequest &&
+      !parentCanAnswer(message.questionRequest)
+    )
+      continue;
     messages.push({ position: messages.length, message });
   }
   return messages;

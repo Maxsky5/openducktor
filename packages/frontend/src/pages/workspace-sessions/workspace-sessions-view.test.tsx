@@ -1561,6 +1561,9 @@ test("a bare URL restores the saved chat after loading, and an explicit link ove
 }, 5_000);
 
 test("keeps an unknown URL and clears a known archive after the clean chat leaves first", async () => {
+  chatStub.mockImplementation(({ isActive }) => (
+    <output>{isActive ? "Chat active" : "Chat inactive"}</output>
+  ));
   const archived = { ...sessionRecord("First"), archivedAt: 2000 };
   const archiveReply = Promise.withResolvers<WorkspaceSession>();
   const hostClient: Partial<HostClient> = {
@@ -1583,7 +1586,9 @@ test("keeps an unknown URL and clears a known archive after the clean chat leave
     );
     await openArchive(view, "First");
     const archive = await view.findByRole("button", { name: "Archive session" });
+    expect(view.getByText("Chat active")).toBeTruthy();
     await act(async () => fireEvent.click(archive));
+    expect(view.getByText("Chat inactive")).toBeTruthy();
     await act(async () =>
       updateWorkspaceSessionQueries(view.queryClient, view.workspaceId, archived),
     );

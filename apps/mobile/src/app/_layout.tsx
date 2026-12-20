@@ -18,6 +18,7 @@ import {
   SwitchingHostScreen,
 } from "@/app-shell/startup-screens";
 import { FeedbackHost } from "@/feedback/feedback-host";
+import { iosStatusBar } from "@/navigation/stack-theme";
 import { SwipeBackProvider } from "@/navigation/swipe-back-detector";
 import { AppThemeProvider, useAppTheme } from "@/theme/app-theme-context";
 import { AndroidActivityPopovers } from "@/ui/android-popover-layer";
@@ -31,6 +32,7 @@ if (Platform.OS === "android") {
 
 function RootNavigator(): ReactElement {
   const state = useHostSessionState();
+  const { scheme } = useAppTheme();
   useEffect(() => {
     void SplashScreen.hideAsync();
   }, []);
@@ -39,7 +41,7 @@ function RootNavigator(): ReactElement {
     return state.demo ? <ClosingDemoScreen /> : <SwitchingHostScreen label={state.host.label} />;
   const active = state.status === "active" ? state.session : null;
   const navigator = (
-    <Stack screenOptions={{ headerShown: false }}>
+    <Stack screenOptions={{ headerShown: false, ...iosStatusBar(scheme) }}>
       <Stack.Protected guard={active === null}>
         <Stack.Screen name="(setup)" />
       </Stack.Protected>

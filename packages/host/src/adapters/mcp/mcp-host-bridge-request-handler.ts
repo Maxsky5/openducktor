@@ -4,6 +4,8 @@ import {
   isOdtBrowserToolName,
   type OdtBrowserToolName,
   isOdtSessionToolName,
+  isOdtSubagentToolName,
+  type OdtSubagentToolName,
   type OdtSessionToolName,
   isOdtWorkflowDesignerToolName,
   type OdtBrowserToolResult,
@@ -58,7 +60,7 @@ export type McpHostBridgeService = {
   listWorkspaces(body: JSONType): BridgeCall;
   invoke(toolName: OdtMcpTaskToolName, body: JSONType): BridgeCall;
   invokeBrowserTool(toolName: OdtBrowserToolName, body: JSONType): BridgeCall;
-  invokeSessionTool(toolName: OdtSessionToolName, body: JSONType): BridgeCall;
+  invokeSessionTool(toolName: OdtSessionToolName | OdtSubagentToolName, body: JSONType): BridgeCall;
 };
 
 /** The `openducktor_workflows` commands and tools that the HTTP bridge runs. */
@@ -73,6 +75,7 @@ const APP_TOKEN_HEADER = "x-openducktor-app-token";
 const isTaskToolName = (command: string): command is OdtMcpTaskToolName =>
   !isOdtBrowserToolName(command) &&
   !isOdtSessionToolName(command) &&
+  !isOdtSubagentToolName(command) &&
   ODT_WORKSPACE_SCOPED_TOOL_NAMES.some((toolName) => toolName === command);
 
 const bridgeHttpResponse = (
@@ -147,7 +150,7 @@ export const createBridgeRequestHandler =
       if (isOdtBrowserToolName(command)) {
         return bridgeHttpResponse(200, yield* bridgeService.invokeBrowserTool(command, body));
       }
-      if (isOdtSessionToolName(command)) {
+      if (isOdtSessionToolName(command) || isOdtSubagentToolName(command)) {
         return bridgeHttpResponse(200, yield* bridgeService.invokeSessionTool(command, body));
       }
       if (!isTaskToolName(command)) {

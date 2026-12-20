@@ -206,16 +206,19 @@ export const claudeAssistantTextPartEvent = ({
   externalSessionId,
   messageId,
   partId,
+  reportedModelId,
   text,
   timestamp,
 }: {
   externalSessionId: string;
   messageId: string;
   partId?: string;
+  reportedModelId?: string | undefined;
   text: string;
   timestamp: string;
 }): AgentEvent => ({
   type: "assistant_part",
+  ...(reportedModelId && { reportedModelId }),
   externalSessionId,
   timestamp,
   part: createClaudeAssistantTextPart(partId ? { messageId, partId, text } : { messageId, text }),

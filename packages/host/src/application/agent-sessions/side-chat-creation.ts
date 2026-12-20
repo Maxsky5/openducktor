@@ -1,15 +1,12 @@
 import {
   resolveRuntimeProfileId,
-  type AgentChatRef,
   type AgentMessageTarget,
-  type AgentSessionRecord,
   type SideChatStart,
-  type WorkspaceSession,
 } from "@openducktor/contracts";
-import { agentSessionRefsEqual } from "@openducktor/core";
+import { agentSessionRefsEqual, agentSessionScopeForChat } from "@openducktor/core";
 import { Clock, Effect } from "effect";
 import type { SideChatCopy } from "../../ports/side-chat-store-port";
-import { resolveRuntimeOwnershipScopeInCatalog } from "../workspaces/workspace-session-import-owners";
+import { childSessionOwner, isIdleChildSession, resolveChildOwnershipScope } from "./child-session";
 import { runnerWorkspaceScopeOf } from "./runner-workspace-scope";
 import { handoffChatKey } from "./runtime-handoff-result";
 import { hasBlockingInput, hasForegroundTurn } from "./session-foreground-readiness";
@@ -164,16 +161,7 @@ export function createSideChatLauncher(
         mcpPlan: mcp?.plan,
         preLaunchMcpNotices: mcp?.notices,
       };
-      const catalog = yield* deps.settings.getWorkspaceCatalog();
-      const saved = catalog.openWorkspaces.find(
-        (item) => item.workspaceId === workspaceId,
-      )?.checkout;
-      if (!saved || saved.runnerId !== source.runnerId) return yield* stale();
-      const ownershipScope = yield* resolveRuntimeOwnershipScopeInCatalog(
-        deps.checkoutReads,
-        catalog,
-        { workspaceId, repoPath: saved.repoPath },
-      );
+      const ownershipScope = yield* resolveChildOwnershipScope(deps, checkout, stale);
       const started = yield* fork
         ? deps.creation.forkSession({
             ...options,
@@ -200,28 +188,18 @@ export function createSideChatLauncher(
   type Child = Effect.Success<ReturnType<typeof startRuntime>>;
 
   const saveChild = (
-    { parent, source, owner, record }: Parent,
+    { parent, source, record }: Parent,
     { model, range }: StartContext,
     { started, member, ref, ownershipScope, mcpServerOverrides }: Child,
     id: string,
     question: SideChatStart["question"],
   ) =>
     Effect.gen(function* () {
-      const { workspaceId } = parent;
-      const { scope } = owner;
-      if (
-        started.status !== "idle" ||
-        started.runnerId !== source.runnerId ||
-        started.runtimeKind !== source.runtimeKind ||
-        started.workingDirectory !== source.workingDirectory
-      )
+      if (!isIdleChildSession(started, source))
         return yield* invalidSideChat(
           "The runtime did not create an idle side chat in the selected checkout.",
         );
-      const target: AgentMessageTarget = {
-        ...ref,
-        sessionScope: scope.kind === "workflow" ? scope : { kind: "repository", workspaceId },
-      };
+      const target: AgentMessageTarget = { ...ref, sessionScope: agentSessionScopeForChat(parent) };
       let copy: SideChatCopy | undefined;
       if (range) {
         const { partialHistory } = question
@@ -229,38 +207,17 @@ export function createSideChatLauncher(
           : yield* context.prepare(target, model, [], range.history, id);
         copy = { context: range.context, partialHistory };
       }
-      const now = yield* Clock.currentTimeMillis;
-      const child: AgentChatRef =
-        parent.kind === "workspace_session"
-          ? { ...parent, sessionId: id }
-          : { ...parent, first: member };
-      const settings = { runnerId: started.runnerId, selectedModel: model, mcpServerOverrides };
-      const session: WorkspaceSession | AgentSessionRecord =
-        "executionTarget" in record
-          ? {
-              id,
-              externalSessionId: member.externalSessionId,
-              runtimeKind: member.runtimeKind,
-              runtimeProfileId: member.runtimeProfileId,
-              ...settings,
-              executionTarget: record.executionTarget,
-              targetBranch: record.targetBranch,
-              roleSnapshot: record.roleSnapshot,
-              manualTitle: null,
-              generatedTitle: "Side chat",
-              createdAt: now,
-              updatedAt: now,
-              archivedAt: null,
-            }
-          : { ...member, ...settings, role: record.role, startedAt: started.startedAt };
-      const sideChat = yield* store.create({
+      const saved = childSessionOwner({
         id,
         parent,
-        child,
-        session,
-        ownershipScope,
-        copy,
+        record,
+        member,
+        model,
+        startedAt: started.startedAt,
+        now: yield* Clock.currentTimeMillis,
+        mcpServerOverrides,
       });
+      const sideChat = yield* store.create({ ...saved, ownershipScope, copy });
       return { sideChat, target, ref };
     });
 

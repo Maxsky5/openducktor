@@ -22,6 +22,8 @@ import {
   REMOTE_SESSION_MCP_CAPABILITY,
   REMOTE_SESSION_DIRECTORY_CONTEXT_CAPABILITY,
   REMOTE_SESSION_MENTIONS_CAPABILITY,
+  REMOTE_SUBAGENTS_CAPABILITY,
+  REMOTE_MODEL_SELECTION_CAPABILITY,
   REMOTE_SIDE_CHATS_CAPABILITY,
   REMOTE_SIDE_CHAT_TITLES_CAPABILITY,
   REMOTE_SESSION_SNOOZE_CAPABILITY,
@@ -72,6 +74,7 @@ export type RemoteHostServices = Pick<
   EffectNodeHostCommandRouter,
   | "dispatch"
   | "hostInstanceId"
+  | "runnerFeatures"
   | "hostSettings"
   | "taskEventStream"
   | "notificationStream"
@@ -206,13 +209,16 @@ export const createRemoteWorkInterface = (
     onClientsChanged?(clients: ReadonlySet<string>): void;
   },
 ) => {
+  const capabilities = [...HOST_CAPABILITIES];
+  if (services.runnerFeatures.subagents) capabilities.push(REMOTE_SUBAGENTS_CAPABILITY);
+  if (services.runnerFeatures.modelSelection) capabilities.push(REMOTE_MODEL_SELECTION_CAPABILITY);
   const descriptor: RemoteHostDescriptor = {
     shell: options.shell,
     appVersion: options.appVersion,
     hostInstanceId: services.hostInstanceId,
     hostId: options.hostId,
     accessPolicy: "pairing",
-    protocols: [{ version: REMOTE_PROTOCOL_VERSION, capabilities: [...HOST_CAPABILITIES] }],
+    protocols: [{ version: REMOTE_PROTOCOL_VERSION, capabilities }],
   };
   const endpoint = new URL(options.publicEndpoint);
   const mountPath = endpoint.pathname.replace(/\/$/, "");
@@ -314,7 +320,6 @@ export const createRemoteWorkInterface = (
             },
           };
         }
-        const capabilities = HOST_CAPABILITIES;
         const missing = hello.requiredCapabilities.filter((name) => !capabilities.includes(name));
         if (missing.length) {
           const legacyTerminal = missing.every((name) => name === "terminal.v2");

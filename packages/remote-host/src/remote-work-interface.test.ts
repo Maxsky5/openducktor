@@ -29,6 +29,8 @@ import {
   REMOTE_CONNECTION_HEADER,
   REMOTE_SHARED_REPO_FILES_CAPABILITY,
   REMOTE_SESSION_DIRECTORY_CONTEXT_CAPABILITY,
+  REMOTE_SUBAGENTS_CAPABILITY,
+  REMOTE_MODEL_SELECTION_CAPABILITY,
   REMOTE_SIDE_CHAT_TITLES_CAPABILITY,
   HOST_CHANNEL_SUBPROTOCOL,
   TERMINAL_PROTOCOL_SUBPROTOCOL,
@@ -76,7 +78,17 @@ const hello: RemoteConnectionRequest = {
   ],
 };
 type MutationBarrier = { started(): void; gate: Promise<void> };
-const fixture = async (barrier?: MutationBarrier, cards: TaskCard[] = [], mediaRoot?: string) => {
+const fixture = async ({
+  barrier,
+  cards = [],
+  mediaRoot,
+  runnerFeatures = { subagents: true, modelSelection: true },
+}: {
+  barrier?: MutationBarrier;
+  cards?: TaskCard[];
+  mediaRoot?: string;
+  runnerFeatures?: { subagents: boolean; modelSelection: boolean };
+} = {}) => {
   const gitPort = {
     readCheckout: (root) => Effect.succeed({ root, commonDirectory: root }),
     listFiles: (root) =>
@@ -122,6 +134,7 @@ const fixture = async (barrier?: MutationBarrier, cards: TaskCard[] = [], mediaR
     ...router,
     dispatch: commands.dispatch,
     hostInstanceId: "host-a",
+    runnerFeatures,
     hostSettings: {
       readRemoteAccessSettings: () => Effect.succeed({ enabled: false, configuration: null }),
       saveRemoteAccessSettings: () => Effect.void,
@@ -230,7 +243,7 @@ const fixture = async (barrier?: MutationBarrier, cards: TaskCard[] = [], mediaR
 
 test("streams only authorized file ranges while the remote channel is open", async () => {
   const rootPath = await realpath(await mkdtemp(path.join(os.tmpdir(), "odt-media-")));
-  const f = await fixture(undefined, [], rootPath);
+  const f = await fixture({ mediaRoot: rootPath });
   const origin = "https://app.openducktor.dev";
   const relativePath = "video.webm";
   const file = path.join(rootPath, relativePath);
@@ -307,7 +320,7 @@ test("streams only authorized file ranges while the remote channel is open", asy
 
 test("streams downloads to a native client that requested them", async () => {
   const rootPath = await realpath(await mkdtemp(path.join(os.tmpdir(), "odt-download-")));
-  const f = await fixture(undefined, [], rootPath);
+  const f = await fixture({ mediaRoot: rootPath });
   try {
     await writeFile(path.join(rootPath, "notes.txt"), "hello");
     await writeFile(path.join(rootPath, "empty.txt"), "");
@@ -487,6 +500,33 @@ test("accepts a hello at the byte limit and refuses one extra UTF-8 byte", async
         })
       ).status,
     ).toBe(400);
+  } finally {
+    await f.close();
+  }
+});
+
+test.each([
+  { subagents: false, modelSelection: true },
+  { subagents: true, modelSelection: false },
+])("negotiates only the supported runner features %o", async (features) => {
+  const f = await fixture({ runnerFeatures: features });
+  try {
+    const optionalCapabilities = [REMOTE_SUBAGENTS_CAPABILITY, REMOTE_MODEL_SELECTION_CAPABILITY];
+    const supported = features.subagents
+      ? REMOTE_SUBAGENTS_CAPABILITY
+      : REMOTE_MODEL_SELECTION_CAPABILITY;
+    const missing = features.subagents
+      ? REMOTE_MODEL_SELECTION_CAPABILITY
+      : REMOTE_SUBAGENTS_CAPABILITY;
+    const { result } = await f.negotiate({ ...hello, optionalCapabilities });
+    expect(result.host.protocols[0].capabilities).toContain(supported);
+    expect(result.host.protocols[0].capabilities).not.toContain(missing);
+    expect(result.missingOptionalCapabilities).toEqual([missing]);
+    const required = await f.negotiate({
+      ...hello,
+      requiredCapabilities: [...hello.requiredCapabilities, missing],
+    });
+    expect(required.result.failure.missingCapabilities[0].name).toBe(missing);
   } finally {
     await f.close();
   }
@@ -691,7 +731,7 @@ test("task lists share workflow projections only on admissions that ask for them
     { ...task, id: "task-2", workflow: { id: "ship-maintenance", revision: 2 } },
     { ...task, id: "task-3", title: "Third task" },
   ];
-  const f = await fixture(undefined, cards);
+  const f = await fixture({ cards });
   try {
     for (const optionalCapabilities of [[], [REMOTE_COMPACT_TASK_LIST_CAPABILITY]]) {
       const { result } = await f.negotiate({ ...hello, optionalCapabilities });
@@ -1240,7 +1280,7 @@ test("an open channel holds its admission, and closing the last channel arms its
 test("ending the listener leaves accepted channel work under the host command lifetime", async () => {
   const started = Promise.withResolvers<void>();
   const gate = Promise.withResolvers<void>();
-  const f = await fixture({ started: started.resolve, gate: gate.promise });
+  const f = await fixture({ barrier: { started: started.resolve, gate: gate.promise } });
   try {
     const channel = await f.channel((await f.negotiate()).result.connectionId);
     channel.socket.send(

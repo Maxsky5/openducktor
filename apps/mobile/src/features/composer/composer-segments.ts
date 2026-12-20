@@ -13,7 +13,15 @@ import type {
   AgentSlashCommand,
   AgentSubagentReference,
 } from "@openducktor/core";
-import type { PullRequestSearchItem } from "@openducktor/contracts";
+import {
+  formatModelMention,
+  RUNTIME_DESCRIPTORS_BY_KIND,
+  type PullRequestSearchItem,
+} from "@openducktor/contracts";
+import {
+  modelMenuText,
+  type ModelMenuItem,
+} from "@openducktor/frontend-core/sessions/composer/model-mentions";
 import {
   type AgentChatComposerDraft,
   type AgentChatComposerDraftEdit,
@@ -30,6 +38,7 @@ import {
 } from "@openducktor/frontend-core/terminals/terminal-excerpt";
 import {
   isReferenceTriggerAvailable,
+  referenceDraftEdit,
   type ReferenceMenuItem,
   type ReferenceTriggerSupport,
 } from "@openducktor/frontend-core/sessions/composer/composer-autocomplete-filters";
@@ -40,6 +49,7 @@ import {
 import type { SessionDirectoryEntry } from "@openducktor/contracts";
 
 export type ComposerChipKind =
+  | "model"
   | "file"
   | "subagent"
   | "slash_command"
@@ -65,7 +75,7 @@ export type ComposerToken =
       text: string;
       /** The kind of a file reference, which picks the chip icon. */
       fileKind: AgentFileSearchResultKind;
-      /** True for a session chip whose session is not available. It shows muted. */
+      /** True if the session or model is unavailable. */
       unavailable: boolean;
       /** The role of a task session chip, which picks its role icon. */
       runtime?: SessionChipRuntime | undefined;
@@ -79,6 +89,19 @@ const chipFor = (
   displays: SessionChipDisplays,
 ): Extract<ComposerToken, { kind: "chip" }> => {
   switch (segment.kind) {
+    case "model_mention": {
+      const display = displays[segment.id];
+      return {
+        kind: "chip",
+        segmentId: segment.id,
+        chip: "model",
+        runtime: RUNTIME_DESCRIPTORS_BY_KIND[segment.target.runtimeKind],
+        label: display?.label ?? segment.target.modelId,
+        text: formatModelMention(segment.target),
+        fileKind: "default",
+        unavailable: display?.unavailable ?? false,
+      };
+    }
     case "file_reference":
       return {
         kind: "chip",
@@ -224,6 +247,7 @@ export const readComposerTrigger = (
 
 /** A suggestion that the composer can insert as a chip. */
 export type ComposerSuggestion =
+  | ModelMenuItem
   | { kind: "slash_command"; id: string; command: AgentSlashCommand }
   | { kind: "skill"; id: string; skill: AgentSkillReference }
   | { kind: "subagent"; id: string; subagent: AgentSubagentReference }
@@ -231,8 +255,17 @@ export type ComposerSuggestion =
   | { kind: "pull_request"; id: string; pullRequest: PullRequestSearchItem }
   | { kind: "session"; id: string; entry: SessionDirectoryEntry };
 
+export const isReferenceSuggestion = (
+  suggestion: ComposerSuggestion,
+): suggestion is Extract<ComposerSuggestion, { kind: ReferenceMenuItem["kind"] }> =>
+  suggestion.kind === "session" ||
+  suggestion.kind === "subagent" ||
+  suggestion.kind === "model" ||
+  suggestion.kind === "file";
+
 export const toReferenceSuggestion = (item: ReferenceMenuItem): ComposerSuggestion => {
   switch (item.kind) {
+    case "model":
     case "session":
       return item;
     case "subagent":
@@ -258,6 +291,8 @@ export type SuggestionText = {
 
 export const suggestionText = (suggestion: ComposerSuggestion): SuggestionText => {
   switch (suggestion.kind) {
+    case "model":
+      return { ...modelMenuText(suggestion), source: null };
     case "slash_command":
       return {
         title: `/${suggestion.command.trigger}`,
@@ -323,8 +358,6 @@ export const suggestionText = (suggestion: ComposerSuggestion): SuggestionText =
   }
 };
 
-/** The kind of a session as text: a task session or a chat. */
-
 /** The draft edit that replaces the trigger text with the chip of the suggestion. */
 export const insertSuggestionEdit = (
   trigger: ComposerTrigger,
@@ -341,9 +374,14 @@ export const insertSuggestionEdit = (
     case "skill":
       return { type: "insert_skill_reference", ...range, skill: suggestion.skill };
     case "subagent":
-      return { type: "insert_subagent_reference", ...range, subagent: suggestion.subagent };
+    case "model":
+    case "session":
+      return referenceDraftEdit(suggestion, range);
     case "file":
-      return { type: "insert_file_reference", ...range, file: suggestion.file };
+      return referenceDraftEdit(
+        { kind: "file", id: suggestion.id, result: suggestion.file },
+        range,
+      );
     case "pull_request": {
       const { number, title, url } = suggestion.pullRequest;
       return {
@@ -352,12 +390,5 @@ export const insertSuggestionEdit = (
         pullRequest: { number, title, url },
       };
     }
-    case "session":
-      return {
-        type: "insert_session_mention",
-        ...range,
-        session: suggestion.entry.address,
-        label: suggestion.entry.displayName,
-      };
   }
 };

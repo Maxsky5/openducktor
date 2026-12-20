@@ -221,7 +221,7 @@ function ResumeOffer({
       <View style={styles.offerIcon}>
         <Icon name="info" size={16} colorValue={theme.desktop.infoAccent} />
       </View>
-      <View style={styles.offerText} accessible accessibilityLabel={`${notice.title}. ${detail}`}>
+      <View style={styles.offerText} accessible accessibilityLabel={`${notice.title} ${detail}`}>
         <Text variant="callout" weight="medium" style={styles.offerForeground}>
           {notice.title}
         </Text>

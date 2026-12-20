@@ -6,7 +6,7 @@ import {
   BUILTIN_WORKFLOW_DESIGNER_ROLE_ID,
   type RuntimeSessionScope,
 } from "@openducktor/contracts";
-import { Effect } from "effect";
+import { Deferred, Effect, Fiber } from "effect";
 import { HostOperationError } from "../../effect/host-errors";
 import { allowAllGoalCommands } from "../../test-support/service-test-doubles";
 import { builtinTaskWorkflows } from "../../test-support/task-workflows";
@@ -35,7 +35,8 @@ const clientScope = { kind: "repository" as const, workspaceId: "fairnest", titl
 
 const setup = (
   rootScope: RuntimeSessionScope = designerScope,
-  stop: {
+  options: {
+    contextRead?: Effect.Effect<void>;
     pauseForStop?: () => Effect.Effect<void, HostOperationError>;
     nativeStop?: () => void;
   } = {},
@@ -59,7 +60,7 @@ const setup = (
     taskLifecycle: createTaskSessionLifecycleCoordinator(createWorktreeGates()),
     taskSessionStart: { prepare: unexpected, complete: unexpected },
     persistTaskModel: unexpected,
-    pauseForStop: stop.pauseForStop ?? (() => Effect.void),
+    pauseForStop: options.pauseForStop ?? (() => Effect.void),
     readSessionRootRefs: () => Effect.succeed([{ ...ref, sessionScope: rootScope }]),
     turnPreparation: commandPreparationFixture,
     goalRules: allowAllGoalCommands,
@@ -88,14 +89,19 @@ const setup = (
             status: "idle" as const,
           };
         }),
-      resumeSession: unexpected,
+      resumeSession: (input) =>
+        Effect.sync(() => {
+          received.push({ operation: "resume", sessionScope: input.sessionScope });
+          return { ...ref, startedAt: snapshot.startedAt, status: "idle" as const };
+        }),
       continueInterruptedTurn: unexpected,
       releaseSession: unexpected,
       stopBackgroundTask: unexpected,
-      stopSession: () => (stop.nativeStop ? Effect.sync(stop.nativeStop) : unexpected()),
+      stopSession: () => (options.nativeStop ? Effect.sync(options.nativeStop) : unexpected()),
       sendUserMessage: unexpected,
       loadContext: (input) =>
-        Effect.sync(() => {
+        Effect.gen(function* () {
+          yield* options.contextRead ?? Effect.void;
           received.push({ operation: "context", sessionScope: input.sessionScope });
           return null;
         }),
@@ -123,7 +129,7 @@ const setup = (
         }),
       prepareDelivery: unexpected,
       prepareSend: unexpected,
-      prepareResume: unexpected,
+      prepareResume: (input) => Effect.succeed({ input, save: () => Effect.void }),
       prepareModelUpdate: unexpected,
       recordAcceptedMessage: unexpected,
       recordAcceptedGoal: unexpected,
@@ -199,6 +205,32 @@ describe("agent session commands take the session scope from the saved root", ()
     expect(h.received).toEqual([
       { operation: "question", sessionScope: { kind: "repository", workspaceId: "fairnest" } },
     ]);
+  });
+
+  test("opening a stopped Codex session waits for the context read to finish attaching the thread", async () => {
+    const entered = Deferred.makeUnsafe<void>();
+    const release = Deferred.makeUnsafe<void>();
+    const h = setup(clientScope, {
+      contextRead: Deferred.succeed(entered, undefined).pipe(
+        Effect.andThen(Deferred.await(release)),
+      ),
+    });
+    const target = { ...ref, sessionScope: clientScope };
+    await run(h, (commands) =>
+      Effect.gen(function* () {
+        const read = yield* Effect.forkChild(commands.loadContext(target));
+        yield* Deferred.await(entered);
+        const resume = yield* Effect.forkChild(
+          commands.resumeSession({ ...target, resumeMode: "reattach" }),
+          { startImmediately: true },
+        );
+        yield* Effect.yieldNow;
+        yield* Deferred.succeed(release, undefined);
+        yield* Fiber.join(read);
+        yield* Fiber.join(resume);
+      }),
+    );
+    expect(h.received.map(({ operation }) => operation)).toEqual(["context", "resume"]);
   });
 
   test("context usage and goal actions send the designer scope", async () => {

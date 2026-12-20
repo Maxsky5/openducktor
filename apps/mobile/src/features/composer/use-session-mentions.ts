@@ -1,4 +1,4 @@
-import type { SessionAddress } from "@openducktor/contracts";
+import type { ModelTarget, SessionAddress } from "@openducktor/contracts";
 import type { AgentChatComposerDraft } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import {
   SESSION_LINK_CHECK_FAILED_TITLE,
@@ -12,13 +12,15 @@ import {
 import { useCallback, useMemo } from "react";
 import { useFeedbackStore } from "@/app-shell/app-services";
 import { useOpenSession } from "@/features/session/session-mention-chip";
+import { showModelDetails } from "@/features/session/model-mention-presentation";
 
 /** Everything that a composer does with session mentions. */
 export type SessionMentions = SessionMentionSource & {
-  /** Where `@` finds sessions, or null when the host has no session mentions. */
+  /** The session directory and model catalogs available for this composer. */
   scope: SessionMentionScope | null;
   /** Opens the session of a tapped chip. The draft stays saved. */
-  openSession: (session: SessionAddress) => void;
+  openSession: ((session: SessionAddress) => void) | null;
+  showModel: (target: ModelTarget, unavailable: boolean) => void;
   /** Shows why the session links of a paste stay text. */
   reportLinkCheckFailure: (cause: unknown) => void;
 };
@@ -39,7 +41,14 @@ export function useSessionMentions(
     [feedback],
   );
   return useMemo(
-    () => ({ scope, resolvePastedText, chipDisplays, openSession, reportLinkCheckFailure }),
-    [chipDisplays, openSession, reportLinkCheckFailure, resolvePastedText, scope],
+    () => ({
+      scope,
+      resolvePastedText,
+      chipDisplays,
+      openSession: scope?.directory ? openSession : null,
+      showModel: (target, unavailable) => showModelDetails(feedback, target, unavailable),
+      reportLinkCheckFailure,
+    }),
+    [chipDisplays, feedback, openSession, reportLinkCheckFailure, resolvePastedText, scope],
   );
 }

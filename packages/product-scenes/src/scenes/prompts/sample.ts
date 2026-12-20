@@ -5,30 +5,11 @@
 // workflow-prompt-settings.ts in packages/frontend-core/src/queries. src/copied-settings.test.ts
 // compares the labels with the app.
 
+import type { SettingsSection } from "../../replicas/settings/SettingsDialog";
 import type { RoleId } from "../../replicas/vocabulary";
 
-/** The labels of SETTINGS_SECTIONS in the order of the app. */
-export const SECTION_LABELS = [
-  "General",
-  "Keyboard shortcuts",
-  "Appearance",
-  "Remote control",
-  "Git",
-  "Agent runtimes",
-  "Repositories",
-  "System prompts",
-  "Reusable prompts",
-  "Custom agent roles",
-  "Sessions",
-  "Notifications",
-  "Kanban",
-  "Autopilot",
-] as const;
-
-export type SectionLabel = (typeof SECTION_LABELS)[number];
-
 /** The section that the scene shows. */
-export const ACTIVE_SECTION: SectionLabel = "System prompts";
+export const ACTIVE_SECTION: SettingsSection = "System prompts";
 
 /** A workflow prompt: what it does, and the roles that get it. */
 type PromptRow = { label: string; description: string; roles: readonly RoleId[] };

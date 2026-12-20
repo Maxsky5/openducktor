@@ -15,6 +15,7 @@ import type { UseQueryResult } from "@tanstack/react-query";
 type NewChatModelState =
   | { kind: "loading" }
   | { kind: "ready" }
+  | { kind: "disabled"; message: string }
   /** The repository has no Default Model and the user chose no model. */
   | { kind: "no_default" }
   /** The repository settings, which hold the Default Model, did not load. */
@@ -92,6 +93,8 @@ const newChatModelState = ({
 
 const newChatModelError = (model: NewChatModelState): string | null => {
   switch (model.kind) {
+    case "disabled":
+      return model.message;
     case "no_default":
       return "This repository has no Default Model. Choose a model, or set a Default Model in the repository settings on the host.";
     case "settings_failed":
@@ -124,6 +127,7 @@ function resolveNewChatModelState(
   defaultSelection: AgentModelSelection | null,
   repoSettings: RepoSettingsRead,
 ): NewChatModelState {
+  if (model.disabledReason) return { kind: "disabled", message: model.disabledReason };
   // Until the Default Model is checked against its catalog, the state reads that catalog.
   const runtimeKind = model.runtimeKind ?? defaultSelection?.runtimeKind ?? null;
   const runtimeProfileId =
@@ -135,11 +139,9 @@ function resolveNewChatModelState(
     runtimeKind,
     runtimeKinds: model.runtimeKinds,
     resource:
-      (runtimeProfileId
-        ? model.resources.find((entry) => entry.runtimeProfileId === runtimeProfileId)
-        : undefined) ??
-      model.resources.find((entry) => entry.runtimeKind === runtimeKind) ??
-      null,
+      model.resources.find(
+        (entry) => entry.runtimeProfileId === runtimeProfileId && entry.runtimeKind === runtimeKind,
+      ) ?? null,
     selectedModelFound: model.selectedModelEntry !== null,
   });
 }

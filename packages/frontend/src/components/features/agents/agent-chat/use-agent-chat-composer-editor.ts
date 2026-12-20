@@ -1,8 +1,4 @@
-import type {
-  AgentMessageSubmitMode,
-  PullRequestSearchItem,
-  SessionDirectoryEntry,
-} from "@openducktor/contracts";
+import type { AgentMessageSubmitMode, PullRequestSearchItem } from "@openducktor/contracts";
 import type {
   PullRequestPickerSource,
   PullRequestPickerState,
@@ -37,7 +33,10 @@ import type { PullRequestMenuKeyboard } from "./agent-chat-composer-editor-keydo
 import { closeComposerAutocompleteMenus } from "./agent-chat-composer-menu-state";
 import type { AgentChatComposerPromptRecall } from "./agent-chat-prompt-recall";
 import { useAgentChatComposerEditorAutocomplete } from "./use-agent-chat-composer-editor-autocomplete";
-import type { ReferenceMenuItem } from "@openducktor/frontend-core/sessions/composer/composer-autocomplete-filters";
+import {
+  referenceDraftEdit,
+  type ReferenceMenuItem,
+} from "@openducktor/frontend-core/sessions/composer/composer-autocomplete-filters";
 import { useAgentChatComposerEditorEvents } from "./use-agent-chat-composer-editor-events";
 import {
   resolveTextSelectionTarget,
@@ -54,7 +53,7 @@ type UseAgentChatComposerEditorArgs = {
   disabled: boolean;
   onEditorInput: () => void;
   primaryMode?: AgentMessageSubmitMode;
-  onSend: (mode: AgentMessageSubmitMode) => void;
+  onSend: ((mode: AgentMessageSubmitMode) => void) | null;
   supportsSlashCommands: boolean;
   supportsFileSearch: boolean;
   supportsSkillReferences: boolean;
@@ -64,7 +63,6 @@ type UseAgentChatComposerEditorArgs = {
   subagents: AgentSubagentReference[];
   searchFiles: (query: string) => Promise<AgentFileSearchResult[]>;
   pullRequestSource: PullRequestPickerSource | null;
-  /** The session mention scope, or null when the composer offers no sessions. */
   sessionMentionScope: SessionMentionScope | null;
   resolvePastedText: ((text: string) => Promise<AgentChatComposerSegment[] | null>) | null;
   promptRecall?: AgentChatComposerPromptRecall | undefined;
@@ -80,8 +78,10 @@ type UseAgentChatComposerEditorResult = {
   showSkillMenu: boolean;
   activeReferenceIndex: number;
   showReferenceMenu: boolean;
+  filesOnly: boolean;
   fileSearchError: string | null;
   sessionSearchError: string | null;
+  modelResults: import("@openducktor/frontend-core/sessions/composer/model-mentions").ModelMentionResults;
   isFileSearchPending: boolean;
   isFileSearchLoading: boolean;
   pullRequestPicker: PullRequestPickerState | null;
@@ -89,13 +89,12 @@ type UseAgentChatComposerEditorResult = {
   closePullRequestMenu: () => void;
   dismissPullRequestMenu: () => void;
   focusLastTextSegment: () => void;
+  removeChip: (segmentId: string) => void;
   focusTextSegmentAt: (segmentId: string, offset: number) => void;
   selectPullRequest: (item: PullRequestSearchItem) => void;
   selectSlashCommand: (command: AgentSlashCommand) => void;
   selectSkillReference: (skill: AgentSkillReference) => void;
-  selectSubagentReference: (subagent: AgentSubagentReference) => void;
-  selectFileSearchResult: (result: AgentFileSearchResult) => void;
-  selectSessionMention: (entry: SessionDirectoryEntry) => void;
+  selectReference: (item: ReferenceMenuItem) => void;
   handleEditorInput: (root: HTMLDivElement) => void;
   handleEditorBeforeInput: (event: ReactFormEvent<HTMLDivElement>) => void;
   handleEditorPaste: (event: ReactClipboardEvent<HTMLDivElement>) => void;
@@ -171,6 +170,7 @@ export const useAgentChatComposerEditor = ({
     showReferenceMenu,
     fileSearchError,
     sessionSearchError,
+    modelResults,
     isFileSearchPending,
     isFileSearchLoading,
     pullRequestMenuState,
@@ -313,30 +313,16 @@ export const useAgentChatComposerEditor = ({
     [applyEditResult, closeSlashMenu, slashMenuState],
   );
 
-  const selectFileSearchResult = useCallback(
-    (result: AgentFileSearchResult) => {
-      if (!referenceMenuState) {
-        return;
-      }
-
-      const sourceDraft = latestDraftRef.current;
-
-      const didApply = applyEditResult(
-        applyComposerDraftEdit(sourceDraft, {
-          type: "insert_file_reference",
-          textSegmentId: referenceMenuState.textSegmentId,
-          rangeStart: referenceMenuState.rangeStart,
-          rangeEnd: referenceMenuState.rangeEnd,
-          file: result,
-        }),
-      );
-      if (didApply) {
+  const selectReference = useCallback(
+    (item: ReferenceMenuItem) => {
+      if (!referenceMenuState) return;
+      const { textSegmentId, rangeStart, rangeEnd } = referenceMenuState;
+      const edit = referenceDraftEdit(item, { textSegmentId, rangeStart, rangeEnd });
+      if (applyEditResult(applyComposerDraftEdit(latestDraftRef.current, edit)))
         closeReferenceMenu();
-      }
     },
     [applyEditResult, closeReferenceMenu, referenceMenuState],
   );
-
   const selectSkillReference = useCallback(
     (skill: AgentSkillReference) => {
       if (!skillMenuState) {
@@ -357,28 +343,6 @@ export const useAgentChatComposerEditor = ({
       }
     },
     [applyEditResult, closeSkillMenu, skillMenuState],
-  );
-
-  const selectSubagentReference = useCallback(
-    (subagent: AgentSubagentReference) => {
-      if (!referenceMenuState) {
-        return;
-      }
-
-      const didApply = applyEditResult(
-        applyComposerDraftEdit(latestDraftRef.current, {
-          type: "insert_subagent_reference",
-          textSegmentId: referenceMenuState.textSegmentId,
-          rangeStart: referenceMenuState.rangeStart,
-          rangeEnd: referenceMenuState.rangeEnd,
-          subagent,
-        }),
-      );
-      if (didApply) {
-        closeReferenceMenu();
-      }
-    },
-    [applyEditResult, closeReferenceMenu, referenceMenuState],
   );
 
   const selectPullRequest = useCallback(
@@ -422,29 +386,6 @@ export const useAgentChatComposerEditor = ({
     ],
   );
 
-  const selectSessionMention = useCallback(
-    (entry: SessionDirectoryEntry) => {
-      if (!referenceMenuState) {
-        return;
-      }
-
-      const didApply = applyEditResult(
-        applyComposerDraftEdit(latestDraftRef.current, {
-          type: "insert_session_mention",
-          textSegmentId: referenceMenuState.textSegmentId,
-          rangeStart: referenceMenuState.rangeStart,
-          rangeEnd: referenceMenuState.rangeEnd,
-          session: entry.address,
-          label: entry.displayName,
-        }),
-      );
-      if (didApply) {
-        closeReferenceMenu();
-      }
-    },
-    [applyEditResult, closeReferenceMenu, referenceMenuState],
-  );
-
   const {
     handleEditorInput,
     handleEditorBeforeInput,
@@ -485,9 +426,7 @@ export const useAgentChatComposerEditor = ({
     insertNewlineAtSelectionTarget,
     selectSlashCommand,
     selectSkillReference,
-    selectSubagentReference,
-    selectFileSearchResult,
-    selectSessionMention,
+    selectReference,
     resolvePastedText,
     promptRecall,
   });
@@ -503,6 +442,7 @@ export const useAgentChatComposerEditor = ({
     [selection],
   );
 
+  const retryModels = modelResults.retry;
   return {
     filteredSlashCommands,
     filteredSkills,
@@ -513,8 +453,19 @@ export const useAgentChatComposerEditor = ({
     showSkillMenu,
     activeReferenceIndex,
     showReferenceMenu,
+    filesOnly: !supportsSubagentReferences && !(referenceMenuState?.query && sessionMentionScope),
     fileSearchError,
     sessionSearchError,
+    modelResults: retryModels
+      ? {
+          ...modelResults,
+          retry: () => {
+            const caret = getRememberedSelectionTarget();
+            if (caret) focusTextSegmentAt(caret.segmentId, caret.offset);
+            retryModels();
+          },
+        }
+      : modelResults,
     isFileSearchPending,
     isFileSearchLoading,
     pullRequestPicker,
@@ -523,12 +474,17 @@ export const useAgentChatComposerEditor = ({
     dismissPullRequestMenu,
     focusLastTextSegment,
     focusTextSegmentAt,
+    removeChip: (segmentId) => {
+      const current = latestDraftRef.current;
+      const segment = current.segments.find((item) => item.id === segmentId);
+      const type =
+        segment?.kind === "model_mention" ? "remove_model_mention" : "remove_terminal_excerpt";
+      applyEditResult(applyComposerDraftEdit(current, { type, segmentId }));
+    },
     selectPullRequest,
     selectSlashCommand,
     selectSkillReference,
-    selectSubagentReference,
-    selectFileSearchResult,
-    selectSessionMention,
+    selectReference,
     handleEditorInput,
     handleEditorBeforeInput,
     handleEditorPaste,

@@ -65,6 +65,7 @@ export const createLocalRuntimeQueryService = ({
     ...server,
     settingsConfig: { readRepoConfig: () => Effect.succeed(saved) },
     reads: createRuntimeQueryReads({
+      readModelPreferences: (_, id) => Effect.succeed({ name: id }),
       checkouts,
       checkoutReads: createCheckoutReads({
         git: createGitPortTestDouble(gitPort),

@@ -65,6 +65,7 @@ const createHarness = (
 ) => {
   const events: AgentSessionLiveEnvelope[] = [];
   const service = createAgentSessionLiveStateService({
+    readModelPreferences: (_, id) => Effect.succeed({ name: id }),
     processStartAdmission: createInMemoryProcessStartAdmission(),
     batchPublications: unbatchedPublications,
     adapterRegistry: createLiveSessionAdapterRegistry(),

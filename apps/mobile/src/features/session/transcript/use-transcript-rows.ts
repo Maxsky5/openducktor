@@ -1,3 +1,4 @@
+import type { SubagentMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
 import { useRuntimeDefinitionsContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
 import { useWorkspaceChatSettings } from "@openducktor/frontend-core/queries/use-workspace-chat-settings";
 import type { ParentSessionRuntimeContext } from "@openducktor/frontend-core/sessions/transcript/subagent-session-key";
@@ -13,20 +14,21 @@ import type { TranscriptRowsContextValue } from "./transcript-rows-context";
 
 /**
  * The live state that rows read: the streaming message and the pending input counts of
- * Subagent sessions. A change renders only the rows that read it.
+ * Subagent sessions. A held list also reads current subagent actions from the live rows.
  */
 export const useRowState = (
   activeStreamingMessageId: string | null,
   subagentPendingCountBySessionKey: Readonly<Record<string, number>>,
+  managed: readonly SubagentMeta[] | null,
 ) => {
   const [rowState] = useState(() => {
     const store = createRowStateStore();
-    store.set(activeStreamingMessageId, subagentPendingCountBySessionKey);
+    store.set(activeStreamingMessageId, subagentPendingCountBySessionKey, managed);
     return store;
   });
   useLayoutEffect(() => {
-    rowState.set(activeStreamingMessageId, subagentPendingCountBySessionKey);
-  }, [activeStreamingMessageId, rowState, subagentPendingCountBySessionKey]);
+    rowState.set(activeStreamingMessageId, subagentPendingCountBySessionKey, managed);
+  }, [activeStreamingMessageId, rowState, subagentPendingCountBySessionKey, managed]);
   return rowState;
 };
 

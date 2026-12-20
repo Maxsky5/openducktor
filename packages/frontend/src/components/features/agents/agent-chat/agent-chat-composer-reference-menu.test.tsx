@@ -46,6 +46,30 @@ const subagentItems = (subagents: AgentSubagentReference[]): ReferenceMenuItem[]
   }));
 
 describe("AgentChatComposerReferenceMenu", () => {
+  test("only shows a qualified model notice after every reference source is empty", () => {
+    const notice = "No models match this search.";
+    const props = {
+      listboxId: LISTBOX_ID,
+      activeIndex: 0,
+      fileSearchError: null,
+      isFileSearchPending: false,
+      isFileSearchLoading: false,
+      filesOnly: false,
+      subagentsError: null,
+      isSubagentsLoading: false,
+      onRetrySubagents: null,
+      onSelectReference: () => {},
+      modelResults: { items: [], isLoading: false, error: null, notice },
+      sessionSearchError: null,
+    };
+    const view = render(<AgentChatComposerReferenceMenu {...props} items={fileItems(RESULTS)} />);
+    expect(screen.queryByText(notice)).toBeNull();
+    view.rerender(<AgentChatComposerReferenceMenu {...props} items={[]} isFileSearchPending />);
+    expect(screen.queryByText(notice)).toBeNull();
+    view.rerender(<AgentChatComposerReferenceMenu {...props} items={[]} />);
+    expect(screen.getByRole("status").textContent).toContain(notice);
+  });
+
   test("does not render an empty shell while file search is pending but hidden", () => {
     const rendered = render(
       <AgentChatComposerReferenceMenu
@@ -55,19 +79,57 @@ describe("AgentChatComposerReferenceMenu", () => {
         fileSearchError={null}
         isFileSearchPending={true}
         isFileSearchLoading={false}
-        supportsSubagentReferences={false}
+        filesOnly={true}
         subagentsError={null}
         isSubagentsLoading={false}
-        onSelectFile={() => {}}
         onRetrySubagents={null}
-        onSelectSubagent={() => {}}
-        onSelectSession={() => {}}
+        onSelectReference={() => {}}
         sessionSearchError={null}
       />,
     );
 
     expect(rendered.container.firstChild).toBeNull();
   });
+
+  test.each([true, false])(
+    "keeps all search errors visible while file search is pending=%s",
+    (pending) => {
+      const retry = mock(() => {});
+      render(
+        <AgentChatComposerReferenceMenu
+          listboxId={LISTBOX_ID}
+          items={[]}
+          activeIndex={0}
+          fileSearchError={null}
+          isFileSearchPending={pending}
+          isFileSearchLoading={false}
+          filesOnly={false}
+          subagentsError={null}
+          isSubagentsLoading={false}
+          onRetrySubagents={null}
+          onSelectReference={() => {}}
+          modelResults={{
+            items: [],
+            isLoading: false,
+            error: "Profile offline",
+            notice: null,
+            retry,
+          }}
+          sessionSearchError="Session search failed"
+        />,
+      );
+
+      expect(screen.getAllByRole("alert").map((row) => row.textContent)).toEqual([
+        "Session search failed",
+        expect.stringContaining("Profile offline"),
+      ]);
+      const retryButton = screen.getByRole("button", { name: "Retry" });
+      expect(fireEvent.pointerDown(retryButton, { cancelable: true })).toBe(false);
+      fireEvent.click(retryButton);
+      expect(retry).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText("No references found.")).toBeNull();
+    },
+  );
 
   test("announces reference loading in the menu header while the listbox is busy", () => {
     render(
@@ -78,13 +140,11 @@ describe("AgentChatComposerReferenceMenu", () => {
         fileSearchError={null}
         isFileSearchPending={true}
         isFileSearchLoading={true}
-        supportsSubagentReferences={true}
+        filesOnly={false}
         subagentsError={null}
         isSubagentsLoading={true}
-        onSelectFile={() => {}}
         onRetrySubagents={null}
-        onSelectSubagent={() => {}}
-        onSelectSession={() => {}}
+        onSelectReference={() => {}}
         sessionSearchError={null}
       />,
     );
@@ -107,13 +167,11 @@ describe("AgentChatComposerReferenceMenu", () => {
         fileSearchError={null}
         isFileSearchPending={true}
         isFileSearchLoading={true}
-        supportsSubagentReferences={false}
+        filesOnly={true}
         subagentsError={null}
         isSubagentsLoading={false}
-        onSelectFile={() => {}}
         onRetrySubagents={null}
-        onSelectSubagent={() => {}}
-        onSelectSession={() => {}}
+        onSelectReference={() => {}}
         sessionSearchError={null}
       />,
     );
@@ -131,13 +189,11 @@ describe("AgentChatComposerReferenceMenu", () => {
         fileSearchError={null}
         isFileSearchPending={false}
         isFileSearchLoading={false}
-        supportsSubagentReferences={true}
+        filesOnly={false}
         subagentsError={null}
         isSubagentsLoading={true}
-        onSelectFile={() => {}}
         onRetrySubagents={null}
-        onSelectSubagent={() => {}}
-        onSelectSession={() => {}}
+        onSelectReference={() => {}}
         sessionSearchError={null}
       />,
     );
@@ -155,13 +211,11 @@ describe("AgentChatComposerReferenceMenu", () => {
         fileSearchError={null}
         isFileSearchPending={false}
         isFileSearchLoading={false}
-        supportsSubagentReferences={false}
+        filesOnly={true}
         subagentsError={null}
         isSubagentsLoading={false}
-        onSelectFile={() => {}}
         onRetrySubagents={null}
-        onSelectSubagent={() => {}}
-        onSelectSession={() => {}}
+        onSelectReference={() => {}}
         sessionSearchError={null}
       />,
     );
@@ -182,8 +236,7 @@ describe("AgentChatComposerReferenceMenu", () => {
   });
 
   test("selects subagent and file rows on pointer down", () => {
-    const onSelectFile = mock(() => {});
-    const onSelectSubagent = mock(() => {});
+    const onSelectReference = mock(() => {});
 
     render(
       <AgentChatComposerReferenceMenu
@@ -193,13 +246,11 @@ describe("AgentChatComposerReferenceMenu", () => {
         fileSearchError={null}
         isFileSearchPending={false}
         isFileSearchLoading={false}
-        supportsSubagentReferences={true}
+        filesOnly={false}
         subagentsError={null}
         isSubagentsLoading={false}
         onRetrySubagents={null}
-        onSelectFile={onSelectFile}
-        onSelectSubagent={onSelectSubagent}
-        onSelectSession={() => {}}
+        onSelectReference={onSelectReference}
         sessionSearchError={null}
       />,
     );
@@ -207,8 +258,10 @@ describe("AgentChatComposerReferenceMenu", () => {
     fireEvent.pointerDown(screen.getByRole("option", { name: /@reviewer/i }));
     fireEvent.pointerDown(screen.getByRole("option", { name: /agent-chat-composer\.tsx/i }));
 
-    expect(onSelectSubagent).toHaveBeenCalledWith(SUBAGENTS[0]);
-    expect(onSelectFile).toHaveBeenCalledWith(RESULTS[0]);
+    expect(onSelectReference).toHaveBeenCalledWith(
+      expect.objectContaining({ subagent: SUBAGENTS[0] }),
+    );
+    expect(onSelectReference).toHaveBeenCalledWith(expect.objectContaining({ result: RESULTS[0] }));
   });
 
   test("uses the selected surface token for the active subagent row", () => {
@@ -220,13 +273,11 @@ describe("AgentChatComposerReferenceMenu", () => {
         fileSearchError={null}
         isFileSearchPending={false}
         isFileSearchLoading={false}
-        supportsSubagentReferences={true}
+        filesOnly={false}
         subagentsError={null}
         isSubagentsLoading={false}
-        onSelectFile={() => {}}
         onRetrySubagents={null}
-        onSelectSubagent={() => {}}
-        onSelectSession={() => {}}
+        onSelectReference={() => {}}
         sessionSearchError={null}
       />,
     );
@@ -252,13 +303,11 @@ describe("AgentChatComposerReferenceMenu", () => {
         fileSearchError="File search unavailable."
         isFileSearchPending={false}
         isFileSearchLoading={false}
-        supportsSubagentReferences={true}
+        filesOnly={false}
         subagentsError="Subagents unavailable."
         isSubagentsLoading={false}
-        onSelectFile={() => {}}
         onRetrySubagents={null}
-        onSelectSubagent={() => {}}
-        onSelectSession={() => {}}
+        onSelectReference={() => {}}
         sessionSearchError={null}
       />,
     );
@@ -284,13 +333,11 @@ describe("AgentChatComposerReferenceMenu", () => {
         fileSearchError={null}
         isFileSearchPending={false}
         isFileSearchLoading={false}
-        supportsSubagentReferences={true}
+        filesOnly={false}
         subagentsError="Subagents unavailable."
         isSubagentsLoading={false}
-        onSelectFile={() => {}}
         onRetrySubagents={onRetrySubagents}
-        onSelectSubagent={() => {}}
-        onSelectSession={() => {}}
+        onSelectReference={() => {}}
         sessionSearchError={null}
       />,
     );
@@ -309,13 +356,11 @@ describe("AgentChatComposerReferenceMenu", () => {
         fileSearchError={null}
         isFileSearchPending={false}
         isFileSearchLoading={false}
-        supportsSubagentReferences={false}
+        filesOnly={true}
         subagentsError={null}
         isSubagentsLoading={false}
-        onSelectFile={() => {}}
         onRetrySubagents={null}
-        onSelectSubagent={() => {}}
-        onSelectSession={() => {}}
+        onSelectReference={() => {}}
         sessionSearchError={null}
       />,
     );
@@ -380,7 +425,7 @@ describe("AgentChatComposerReferenceMenu", () => {
       lastActivityAt: "2026-04-09T10:00:00.000Z",
       archived: false,
     };
-    const onSelectSession = mock((_entry: SessionDirectoryEntry) => {});
+    const onSelectReference = mock((_item: ReferenceMenuItem) => {});
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
@@ -406,13 +451,11 @@ describe("AgentChatComposerReferenceMenu", () => {
           fileSearchError={null}
           isFileSearchPending={false}
           isFileSearchLoading={false}
-          supportsSubagentReferences={true}
+          filesOnly={false}
           subagentsError={null}
           isSubagentsLoading={false}
-          onSelectFile={() => {}}
           onRetrySubagents={null}
-          onSelectSubagent={() => {}}
-          onSelectSession={onSelectSession}
+          onSelectReference={onSelectReference}
           sessionSearchError={null}
         />
       </QueryClientProvider>,
@@ -433,7 +476,11 @@ describe("AgentChatComposerReferenceMenu", () => {
     expect(options[1]?.textContent).not.toContain("Task session");
 
     fireEvent.pointerDown(options[0]!);
-    expect(onSelectSession).toHaveBeenCalledWith(currentTaskSession);
+    expect(onSelectReference).toHaveBeenCalledWith({
+      kind: "session",
+      id: `session:${currentTaskSession.sessionId}`,
+      entry: currentTaskSession,
+    });
   });
 
   test("renders side chats with a clean monochrome chat icon instead of a runtime badge", () => {
@@ -492,13 +539,11 @@ describe("AgentChatComposerReferenceMenu", () => {
           fileSearchError={null}
           isFileSearchPending={false}
           isFileSearchLoading={false}
-          supportsSubagentReferences={false}
+          filesOnly={false}
           subagentsError={null}
           isSubagentsLoading={false}
-          onSelectFile={() => {}}
           onRetrySubagents={null}
-          onSelectSubagent={() => {}}
-          onSelectSession={() => {}}
+          onSelectReference={() => {}}
           sessionSearchError={null}
         />
       </QueryClientProvider>,

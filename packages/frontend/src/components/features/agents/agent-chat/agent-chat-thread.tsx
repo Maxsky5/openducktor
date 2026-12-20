@@ -176,10 +176,10 @@ export function AgentChatThread({
               <ToolDetailsStoreContext value={toolDetails}>
                 <ToolCallSourceContext value={toolCallSourceContext}>
                   <ToolRunActionsContext value={toolRunActions}>
-                    <div className="relative flex min-h-0 flex-1 flex-col">
+                    <div className="relative flex min-h-0 flex-1 flex-col [container-type:size]">
                       {/* Details beside the transcript take the width of its rows, not of its bottom cards. */}
                       <div className="flex min-h-0 flex-1">
-                        <div className="@container/transcript relative flex min-h-0 min-w-0 flex-1 flex-col">
+                        <div className="@container-size/transcript relative flex min-h-0 min-w-0 flex-1 flex-col">
                           <TranscriptSessionsContext value={transcriptSessions}>
                             <AgentChatTranscript
                               topContent={topContent}
@@ -206,6 +206,15 @@ export function AgentChatThread({
                               navigation={navigation}
                             />
                           </TranscriptSessionsContext>
+                          {session ? (
+                            <div className="[@container_transcript_(height<7rem)]:hidden">
+                              <ScrollToTopButton visible={!isNearTop} onClick={scrollToTop} />
+                              <ScrollToBottomButton
+                                visible={!isNearBottom}
+                                onClick={scrollToBottom}
+                              />
+                            </div>
+                          ) : null}
                         </div>
                         {ownToolDetails ? (
                           <AgentChatToolDetailsBeside store={ownToolDetails} />
@@ -240,12 +249,6 @@ export function AgentChatThread({
                             onToggleTodoPanel={onToggleTodoPanel}
                           />
                         </div>
-                      ) : null}
-                      {session ? (
-                        <ScrollToTopButton visible={!isNearTop} onClick={scrollToTop} />
-                      ) : null}
-                      {session ? (
-                        <ScrollToBottomButton visible={!isNearBottom} onClick={scrollToBottom} />
                       ) : null}
                     </div>
                   </ToolRunActionsContext>

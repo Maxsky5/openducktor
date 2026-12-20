@@ -19,6 +19,7 @@ export const createTestRunnerPorts = (
   openLinks.push(opened);
   const link = Effect.promise(() => opened);
   return createServerRunnerPorts({
+    capabilities: new Set(),
     runner: {
       runnerId: TEST_RUNNER_ID,
       invoke: (name, input, options) =>

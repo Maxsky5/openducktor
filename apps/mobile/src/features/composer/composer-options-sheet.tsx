@@ -93,12 +93,14 @@ export function ComposerOptionsSheet(): ReactElement {
 
 type OptionsFacts = {
   present: boolean;
+  delegated: boolean;
   selectedModel: AgentSessionState["selectedModel"];
   runtimeProfileId: RuntimeProfileId | undefined;
 };
 
 const ABSENT: OptionsFacts = Object.freeze({
   present: false,
+  delegated: false,
   selectedModel: null,
   runtimeProfileId: undefined,
 });
@@ -107,6 +109,7 @@ const selectOptionsFacts = (session: AgentSessionState | null): OptionsFacts =>
   session
     ? {
         present: true,
+        delegated: session.delegated === true,
         selectedModel: session.selectedModel,
         runtimeProfileId: session.runtimeProfileId,
       }
@@ -301,7 +304,8 @@ function SessionOptions({
     refreshCatalog,
     handleSelectModelPair: actions.handleSelectModelPair,
   });
-  const supportsProfiles = descriptor?.capabilities.optionalSurfaces.supportsProfiles ?? false;
+  const supportsProfiles =
+    !facts.delegated && descriptor?.capabilities.optionalSurfaces.supportsProfiles;
 
   const modelName = modelSummary(runtime ? [runtime] : NO_RUNTIMES, selection, runtimeKind).title;
   const profiles = options.agentProfileOptions;

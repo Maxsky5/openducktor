@@ -68,6 +68,43 @@ describe("useQuestionDraft", () => {
     await harness.unmount();
   });
 
+  test("keeps an unsent answer only for the same live request when switching panels", async () => {
+    const request = buildRequest();
+    const first = createHookHarness(request);
+    await first.mount();
+    await first.run((state) => state.updateFreeText(0, "Review the layout"));
+    await first.unmount();
+
+    const other = createHookHarness(buildRequest());
+    await other.mount();
+    expect(other.getLatest().answeredCount).toBe(0);
+    await other.unmount();
+
+    const reopened = createHookHarness(request);
+    await reopened.mount();
+    expect(reopened.getLatest().buildAnswers()).toEqual([["Review the layout"]]);
+    await reopened.run((state) => state.resetDraft());
+    await reopened.unmount();
+    const reset = createHookHarness(request);
+    await reset.mount();
+    expect(reset.getLatest().answeredCount).toBe(0);
+    await reset.unmount();
+  });
+
+  test("discards the whole draft on unmount if any question is private", async () => {
+    const request = buildRequest({ questions: [baseQuestion(), baseQuestion({ secret: true })] });
+    const first = createHookHarness(request);
+    await first.mount();
+    await first.run((state) => state.selectOption(0, "Backend"));
+    await first.run((state) => state.updateFreeText(1, "Sensitive input"));
+    await first.unmount();
+
+    const reopened = createHookHarness(request);
+    await reopened.mount();
+    expect(reopened.getLatest().answeredCount).toBe(0);
+    await reopened.unmount();
+  });
+
   test("counts an optional question as answered only after the user answers it", async () => {
     const harness = createHookHarness(
       buildRequest({ questions: [baseQuestion({ required: false })] }),

@@ -1,14 +1,23 @@
 import { type ReactElement, useState } from "react";
-import { formatElapsedAgo, useMinuteClock } from "@openducktor/frontend-core/lib/relative-time";
+import {
+  formatElapsedAgo,
+  useMinuteClockLabel,
+} from "@openducktor/frontend-core/lib/relative-time";
 import { resolveSessionProfileBadge } from "@openducktor/frontend-core/lib/runtime-profile-labels";
 import { useHostRuntimeProfiles } from "@openducktor/frontend-core/sessions/session-contexts";
-import { formatAgentDuration } from "@openducktor/frontend-core/sessions/transcript/format-agent-duration";
+import { useSubagentRowDuration } from "@openducktor/frontend-core/sessions/session-view/use-subagent-duration";
 import { ChevronRight } from "lucide-react";
 import { AgentRuntimeIcon } from "@/components/features/agents/agent-runtime-icon";
 import { SessionDetailsSectionHeader } from "@/components/features/agents/session-details-section-header";
 import { RunningStatusDot } from "@/components/ui/running-status-dot";
 import { cn } from "@/lib/utils";
-import { childState, type ChildRuntime, type SessionChildRow } from "./session-child-rows";
+import {
+  childState,
+  subagentClock,
+  type ChildRuntime,
+  type NativeRow,
+  type SessionChildRow,
+} from "./session-child-rows";
 
 export function ChildRuntimeIcon({
   runtime,
@@ -40,15 +49,17 @@ export function ChildRuntimeIcon({
   );
 }
 
-function childTime(row: SessionChildRow, now: number) {
-  if ("sideChat" in row) return formatElapsedAgo(now - row.lastActivityAt);
-  if (row.durationMs !== null) return formatAgentDuration(row.durationMs);
-  if (
-    row.startedAtMs !== undefined &&
-    (row.state === "running" || row.state === "waiting_for_input")
-  )
-    return formatAgentDuration(now - row.startedAtMs);
-  return null;
+function SideChatTime({ lastActivityAt }: { lastActivityAt: number }) {
+  return useMinuteClockLabel((now) => formatElapsedAgo(now - lastActivityAt));
+}
+
+function SubagentTime({ row }: { row: NativeRow }) {
+  const active = row.state === "running" || row.state === "waiting_for_input";
+  return useSubagentRowDuration(
+    active ? row.startedAtMs : undefined,
+    row.durationMs,
+    subagentClock,
+  );
 }
 
 export function SessionChildRows({
@@ -95,11 +106,11 @@ function SessionChildList({
   onOpen: ((row: SessionChildRow) => void) | undefined;
   compact: boolean;
 }): ReactElement {
-  const now = useMinuteClock();
   return (
     <ul className={compact ? "space-y-0.5 px-1.5" : "space-y-1"}>
       {rows.map((row) => {
         const state = childState[row.state];
+        const label = ("statusLabel" in row && row.statusLabel) || state.label;
         const canOpen = onOpen !== undefined && (!("target" in row) || row.target !== null);
         return (
           <li key={"sideChat" in row ? row.sideChat.id : row.key}>
@@ -115,7 +126,7 @@ function SessionChildList({
                   : "enabled:hover:bg-accent",
               )}
             >
-              {compact && <ChildStatusDot state={row.state} />}
+              {compact && <ChildStatusDot state={row.state} label={label} />}
               <ChildRuntimeIcon runtime={row} showProfile />
               <span className="min-w-0 flex-1">
                 <span
@@ -127,7 +138,7 @@ function SessionChildList({
                 {!compact && (
                   <span className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
                     <span className={cn("size-1.5 shrink-0 rounded-full", state.dot)} />
-                    {state.label}
+                    {label}
                     {row.pendingCount > 0 && <span>({row.pendingCount})</span>}
                   </span>
                 )}
@@ -141,7 +152,11 @@ function SessionChildList({
                 </span>
               )}
               <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
-                {childTime(row, now)}
+                {"sideChat" in row ? (
+                  <SideChatTime lastActivityAt={row.lastActivityAt} />
+                ) : (
+                  <SubagentTime row={row} />
+                )}
               </span>
               {canOpen && (
                 <ChevronRight
@@ -157,8 +172,14 @@ function SessionChildList({
   );
 }
 
-function ChildStatusDot({ state }: { state: SessionChildRow["state"] }): ReactElement {
-  const { label, dot } = childState[state];
+function ChildStatusDot({
+  state,
+  label,
+}: {
+  state: SessionChildRow["state"];
+  label: string;
+}): ReactElement {
+  const { dot } = childState[state];
   return (
     <span role="img" aria-label={label} title={label} className="flex size-2.5 shrink-0">
       {state === "running" ? (

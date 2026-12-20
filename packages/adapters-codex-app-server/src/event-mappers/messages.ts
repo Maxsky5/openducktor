@@ -44,7 +44,8 @@ export const userMessageMapper: CodexEventMapper = {
     const skippedQuestionRequestIds = parseCodexAsyncQuestionSkipIds(sourceParts);
     const parts = stripCodexAsyncQuestionSkipMarker(sourceParts);
     const message = codexUserInputListToText(parts);
-    const asyncQuestionReplies = parseCodexAsyncQuestionReplyInputs(parts);
+    const asyncQuestionReplies =
+      skippedQuestionRequestIds === undefined ? parseCodexAsyncQuestionReplyInputs(parts) : null;
     if (!asyncQuestionReplies && isCodexContextualUserMessage(input.item)) {
       return { handled: true, events: [] };
     }

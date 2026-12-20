@@ -39,6 +39,7 @@ export const sessionDirectoryEntrySchema = z.strictObject({
       parentTitle: z.string(),
       /** Compact label of the parent task session within its task, such as `Planner #1`. */
       parentShortTitle: z.string().min(1).optional(),
+      delegated: z.literal(true).optional(),
     })
     .optional(),
   address: sessionAddressSchema,

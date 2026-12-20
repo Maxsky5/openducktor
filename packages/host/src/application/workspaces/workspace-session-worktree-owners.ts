@@ -43,6 +43,26 @@ type OwnerReadSource =
   | { kind: "chat"; sessionId: string }
   | { kind: "tasks"; taskIds: readonly string[] };
 
+function outsideChatFamily(
+  sessions: WorktreeOwnershipChat[],
+  workspaceId: string,
+  sourceId: string,
+) {
+  const children = new Map<string, string[]>();
+  for (const chat of sessions) {
+    if (chat.workspaceId !== workspaceId || !chat.sideChatParentKey) continue;
+    const ids = children.get(chat.sideChatParentKey) ?? [];
+    ids.push(chat.id);
+    children.set(chat.sideChatParentKey, ids);
+  }
+  const family = new Set([sourceId]);
+  for (const sessionId of family) {
+    const key = handoffChatKey({ kind: "workspace_session", workspaceId, sessionId });
+    for (const id of children.get(key) ?? []) family.add(id);
+  }
+  return sessions.filter((chat) => chat.workspaceId !== workspaceId || !family.has(chat.id));
+}
+
 /**
  * Archive removal stops when another workspace, a task, or another saved chat still needs the
  * worktree. A Claude chat whose native history uses it also stops it, because archive asks for no
@@ -143,16 +163,10 @@ export const readWorktreePathOwners = (
         ? [{ name: candidateConfig.workspaceName, repoPath: candidateConfig.checkout.repoPath }]
         : [],
     );
-    const sourceKey =
+    const chatSessions =
       source.kind === "chat"
-        ? handoffChatKey({ ...scope, ...source, kind: "workspace_session" })
-        : null;
-    const chatSessions = sessions.filter(
-      (session) =>
-        source.kind !== "chat" ||
-        session.workspaceId !== scope.workspaceId ||
-        (session.id !== source.sessionId && session.sideChatParentKey !== sourceKey),
-    );
+        ? outsideChatFamily(sessions, scope.workspaceId, source.sessionId)
+        : sessions;
     const configs = new Map(
       configured.map(({ scope: candidate, config: candidateConfig }) => [
         candidate.workspaceId,

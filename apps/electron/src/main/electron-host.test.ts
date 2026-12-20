@@ -1282,6 +1282,8 @@ describe("createElectronHostCommandRouter", () => {
       openInTools: createOpenInTools(),
       runtimeHealth: createRuntimeHealth(),
       config: globalConfig({
+        workspaces: { repo: repoConfig() },
+        workspaceOrder: ["repo"],
         agentRuntimes: {
           ...agentRuntimes({ opencode: true }),
           opencode: {

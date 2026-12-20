@@ -1,5 +1,6 @@
 import { formatSessionLink } from "@openducktor/contracts";
-import { sideChatRow } from "@openducktor/frontend-core/sessions/side-chat-model";
+import { isSubagentChat, useSubagentInventory } from "@openducktor/frontend-core/queries/subagents";
+import { childTree, sideChatRow } from "@openducktor/frontend-core/sessions/side-chat-model";
 import {
   type SideChatRow,
   useSideChatInventory,
@@ -94,22 +95,31 @@ export function WorkspaceSessionHistoryDialog({
 
 function useArchivedSideChats(workspaceId: string) {
   const { sideChats, ready, supported, error } = useSideChatInventory({ workspaceId });
+  const delegated = useSubagentInventory({ workspaceId });
   const rows = useMemo(() => {
     const byParent = new Map<string, SideChatRow[]>();
     const byId = new Map<string, SideChatRow>();
-    for (const chat of sideChats) {
+    const owners = [...sideChats, ...delegated.children];
+    const tree = childTree(owners);
+    for (const chat of owners) {
       if (chat.parent.kind !== "workspace_session" || !chat.used || !chat.readOnly) continue;
       const row = sideChatRow(chat, undefined);
       byId.set(chat.id, row);
-      const siblings = byParent.get(chat.parent.sessionId);
+      const parent = tree.root(chat.parent);
+      if (parent.kind !== "workspace_session") continue;
+      const siblings = byParent.get(parent.sessionId);
       if (siblings) siblings.push(row);
-      else byParent.set(chat.parent.sessionId, [row]);
+      else byParent.set(parent.sessionId, [row]);
     }
     for (const siblings of byParent.values())
       siblings.sort((a, b) => b.lastActivityAt - a.lastActivityAt);
     return { byId, byParent };
-  }, [sideChats]);
-  return { ...rows, error, loading: supported && !ready && !error };
+  }, [sideChats, delegated.children]);
+  return {
+    ...rows,
+    error: error ?? delegated.error,
+    loading: (supported && !ready && !error) || (!delegated.ready && !delegated.error),
+  };
 }
 
 function useArchivedSessionList(checkout: RunnerWorkspaceRef) {
@@ -248,13 +258,18 @@ function ArchivedSessionList({
               restore={restore}
               listFetching={archived.isFetching}
             />
-            <SessionChildRows
-              title="Side chats"
-              rows={byParent.get(record.id) ?? []}
-              onOpen={(row) => {
-                if ("sideChat" in row) onOpen(row.sideChat.id);
-              }}
-            />
+            {["Side chats", "Subagents"].map((title) => (
+              <SessionChildRows
+                key={title}
+                title={title}
+                rows={(byParent.get(record.id) ?? []).filter(
+                  (row) => isSubagentChat(row.sideChat) === (title === "Subagents"),
+                )}
+                onOpen={(row) => {
+                  if ("sideChat" in row) onOpen(row.sideChat.id);
+                }}
+              />
+            ))}
           </div>
         ))}
         {settledTotal !== null ? (

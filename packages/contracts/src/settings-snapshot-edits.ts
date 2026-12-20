@@ -549,6 +549,7 @@ const diffRuntimeProfiles = (
         executablePath: profile.executablePath,
         loginFolder: profile.loginFolder,
         arguments: [...profile.arguments],
+        ...(profile.disabledModels?.length && { disabledModels: profile.disabledModels }),
         environment: profile.environment.map((entry) =>
           toVariableInput(profile.id, entry, pendingSecrets),
         ),
@@ -561,6 +562,8 @@ const diffRuntimeProfiles = (
     if (previous.executablePath !== profile.executablePath)
       patch.executablePath = profile.executablePath;
     if (previous.loginFolder !== profile.loginFolder) patch.loginFolder = profile.loginFolder;
+    if (!jsonValuesEqual(previous.disabledModels ?? [], profile.disabledModels ?? []))
+      patch.disabledModels = profile.disabledModels ?? [];
     if (!jsonValuesEqual(previous.arguments, profile.arguments))
       patch.arguments = [...profile.arguments];
     const hasPendingSecretUpdate = Object.keys(pendingSecrets?.[profile.id] ?? {}).length > 0;
@@ -613,6 +616,10 @@ const applyRuntimeProfiles = (
     if (edit.executablePath !== undefined) updated.executablePath = edit.executablePath;
     if (edit.loginFolder !== undefined) updated.loginFolder = edit.loginFolder;
     if (edit.arguments !== undefined) updated.arguments = [...edit.arguments];
+    if (edit.disabledModels !== undefined) {
+      if (edit.disabledModels.length) updated.disabledModels = edit.disabledModels;
+      else delete updated.disabledModels;
+    }
     if (edit.environment !== undefined) {
       updated.environment = edit.environment.map(toStoredVariable);
     }
@@ -629,6 +636,7 @@ const applyRuntimeProfiles = (
       executablePath: created.executablePath,
       loginFolder: created.loginFolder,
       arguments: [...created.arguments],
+      ...(created.disabledModels?.length && { disabledModels: created.disabledModels }),
       environment: created.environment.map(toStoredVariable),
     });
   }

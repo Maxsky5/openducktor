@@ -1,3 +1,4 @@
+import { hashText } from "./transcript-version";
 import type { AgentSkillReference, AgentUserMessageDisplayPart } from "@openducktor/core";
 import type { AgentChatMessage, SessionMessagesState } from "../../types/agent-orchestrator";
 import {
@@ -230,11 +231,3 @@ const hasStartBoundary = (text: string, start: number): boolean =>
 
 const hasEndBoundary = (text: string, end: number): boolean =>
   end === text.length || REFERENCE_END_BOUNDARY_PATTERN.test(text[end] ?? "");
-
-const hashText = (seed: number, value: string): number => {
-  let hash = seed;
-  for (let index = 0; index < value.length; index += 1) {
-    hash = (hash * 31 + value.charCodeAt(index)) | 0;
-  }
-  return hash;
-};

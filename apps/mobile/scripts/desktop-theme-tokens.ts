@@ -37,6 +37,7 @@ const DESKTOP_TOKEN_NAMES = [
   "switch-thumb",
   "chat-background",
   "chat-surface",
+  "transcript-file-link-foreground",
   "secondary",
   "secondary-foreground",
   "muted",

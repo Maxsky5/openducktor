@@ -6,7 +6,7 @@ import type {
 import { RUNTIME_PROFILE_RULES } from "@openducktor/core";
 import type { RuntimeExecutableValidationResult } from "@openducktor/frontend-core/queries/use-runtime-executable-validation";
 import { FolderOpen, Info, Plus, RefreshCw, Trash2, X } from "lucide-react";
-import { type ReactElement, type ReactNode, type RefObject, useState } from "react";
+import { type ReactElement, type ReactNode, useEffect, useRef, useState } from "react";
 import { AgentRuntimeIcon } from "@/components/features/agents/agent-runtime-icon";
 import { FolderPickerDialog } from "@/components/features/repository/folder-picker-dialog";
 import { Badge } from "@/components/ui/badge";
@@ -40,8 +40,8 @@ const resolveLoginFolderGuidance = (
 const SHARED_LOGIN_NOTICES = {
   claude: null,
   codex: null,
-  opencode: "All OpenCode runtime profiles share the one OpenCode sign-in and history of the host.",
-  antigravity: "All Antigravity runtime profiles share the one Antigravity login of the host.",
+  opencode: "OpenCode profiles share sign-in and history on this host.",
+  antigravity: "Antigravity profiles share the same login on this host.",
 } as const satisfies Record<RuntimeKind, string | null>;
 
 type RuntimeProfileListFieldProps = {
@@ -130,18 +130,26 @@ export function RuntimeProfileHeader({
   const title = profile.name.trim() || definition.label;
 
   return (
-    <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border px-6 py-3">
-      <div className="flex min-h-8 min-w-0 items-center gap-2.5">
+    <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border px-6 py-3 @max-[31rem]:gap-y-2 @max-[31rem]:px-3">
+      <div className="flex min-h-8 min-w-0 flex-1 items-center gap-2">
         <span
           data-runtime-logo={isDefault ? profile.runtimeKind : undefined}
           className="flex size-5 shrink-0 items-center justify-center text-foreground"
         >
           <AgentRuntimeIcon runtimeKind={profile.runtimeKind} className="size-5" />
         </span>
-        <h3 id={`${baseId}-title`} className="truncate text-base font-semibold text-foreground">
+        <h3
+          id={`${baseId}-title`}
+          title={title}
+          className="truncate text-base font-semibold text-foreground"
+        >
           {title}
         </h3>
-        {isDefault ? <Badge variant="secondary">Default</Badge> : null}
+        {isDefault ? (
+          <Badge variant="secondary" className="@max-[38rem]:hidden">
+            Default
+          </Badge>
+        ) : null}
         <RuntimeStatusBadge
           result={result}
           isChecking={isCheckingExecutable}
@@ -154,12 +162,13 @@ export function RuntimeProfileHeader({
         <div className="flex items-center gap-2">
           <Label
             htmlFor={`${baseId}-enabled`}
-            className="text-sm font-normal text-muted-foreground"
+            className="text-sm font-normal text-muted-foreground @max-[31rem]:sr-only"
           >
             Enabled
           </Label>
           <Switch
             id={`${baseId}-enabled`}
+            title={`Enable ${title}`}
             checked={profile.enabled}
             disabled={disabled}
             onCheckedChange={onEnabledChange}
@@ -174,7 +183,7 @@ export function RuntimeProfileHeader({
             onClick={onRemoveProfile}
           >
             <Trash2 data-icon="inline-start" aria-hidden="true" className="size-3.5" />
-            Remove
+            <span className="@max-[46rem]:sr-only">Remove</span>
           </Button>
         ) : null}
       </div>
@@ -187,11 +196,11 @@ type RuntimeProfileExecutableFieldProps = {
   profile: RuntimeProfileSettings;
   definition: RuntimeDescriptor;
   isDefault: boolean;
-  executableInputRef: RefObject<HTMLInputElement | null>;
+  focusExecutable: boolean;
+  onFocusExecutableHandled: (() => void) | undefined;
   result: RuntimeExecutableValidationResult | undefined;
   isCheckingExecutable: boolean;
   showInvalidState: boolean;
-  inputInvalid: boolean;
   disabled: boolean;
   onExecutablePathChange: (executablePath: string) => void;
   onCheckAgain: () => void;
@@ -202,16 +211,26 @@ export function RuntimeProfileExecutableField({
   profile,
   definition,
   isDefault,
-  executableInputRef,
+  focusExecutable,
+  onFocusExecutableHandled,
   result,
   isCheckingExecutable,
   showInvalidState,
-  inputInvalid,
   disabled,
   onExecutablePathChange,
   onCheckAgain,
 }: RuntimeProfileExecutableFieldProps): ReactElement {
   const [pickerOpen, setPickerOpen] = useState(false);
+  const inputInvalid = profile.enabled && showInvalidState;
+  const executableInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!focusExecutable) return;
+    const input = executableInputRef.current;
+    if (!input) return;
+    input.focus();
+    onFocusExecutableHandled?.();
+  }, [focusExecutable, onFocusExecutableHandled]);
 
   return (
     <div className="flex flex-col gap-1.5">
@@ -221,6 +240,7 @@ export function RuntimeProfileExecutableField({
           ref={executableInputRef}
           id={baseId}
           value={profile.executablePath}
+          title={profile.executablePath}
           disabled={disabled}
           aria-invalid={inputInvalid}
           aria-describedby={`${baseId}-status`}
@@ -311,7 +331,7 @@ export function RuntimeProfileLoginFolderField({
   if (!loginGuidance) {
     if (!sharedLogin) return null;
     return (
-      <div className="flex items-center gap-2 rounded-md border border-info-border bg-info-surface px-3 py-2.5 text-xs text-info-surface-foreground">
+      <div className="flex items-center gap-2 text-xs text-muted-foreground">
         <Info className="size-4 shrink-0" aria-hidden="true" />
         <p>{sharedLogin}</p>
       </div>

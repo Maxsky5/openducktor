@@ -22,10 +22,83 @@ import {
   workspaceSessionRecord,
   worktreeExecutionTarget,
 } from "../test-support/workspace-session-fixtures";
-import { useArchiveWorkspaceSession } from "./use-archive-workspace-session";
+import {
+  useArchiveWorkspaceSession,
+  useWorkspaceSessionClosing,
+} from "./use-archive-workspace-session";
 import { TEST_RUNNER_ID, testWorkspaceCheckout } from "../test-support/runner-fixture";
 
 const visibility = { isHidden: () => false, subscribe: () => () => {} };
+
+test("archive from another device pauses the open chat until it leaves or the operation fails", async () => {
+  let receive:
+    | Parameters<
+        ReturnType<typeof createTestHostConnection>["subscribeBackgroundOperationProgress"]
+      >[0]
+    | undefined;
+  const connection = createTestClientConnection({
+    host: createTestHostConnection({
+      subscribeBackgroundOperationProgress: async (listener) => {
+        receive = listener;
+        return () => {
+          receive = undefined;
+        };
+      },
+    }),
+  });
+  const harness = createHookHarness<string, boolean>(
+    (id: string) => useWorkspaceSessionClosing("workspace", id),
+    "chat",
+    {
+      wrapper: ({ children }) => (
+        <ClientConnectionProvider connection={connection}>{children}</ClientConnectionProvider>
+      ),
+    },
+  );
+  const progress = {
+    workspace: { workspaceId: "workspace" },
+    hostInstanceId: "host",
+    target: { kind: "chat", sessionId: "chat" },
+    operationId: "other-device",
+    phase: "running",
+    revision: 1,
+    steps: [],
+  } satisfies BackgroundOperationSnapshot;
+  const emit = (payload: BackgroundOperationSnapshot) =>
+    harness.run(() =>
+      receive?.({ channel: "openducktor://background-operation-progress", payload }),
+    );
+  try {
+    await harness.mount();
+    await emit({ ...progress, workspace: { workspaceId: "elsewhere" } });
+    expect(harness.getLatest()).toBe(false);
+    await emit(progress);
+    expect(harness.getLatest()).toBe(true);
+    await emit({
+      ...progress,
+      phase: "failed",
+      revision: 2,
+      failure: {
+        stage: "session",
+        code: "cleanup_failed",
+        message: "Could not stop",
+        nextAction: "Stop the chat",
+      },
+    });
+    expect(harness.getLatest()).toBe(false);
+    const retry = { ...progress, operationId: "retry" };
+    await emit(retry);
+    await emit({ ...retry, phase: "succeeded", revision: 2 });
+    expect(harness.getLatest()).toBe(true);
+    await harness.update("other");
+    expect(harness.getLatest()).toBe(false);
+    await harness.update("chat");
+    expect(harness.getLatest()).toBe(false);
+  } finally {
+    await harness.unmount();
+    await connection.dispose();
+  }
+});
 
 test.each(["event first", "reply first", "dismissed before event"] as const)(
   "clears both checkout paths once for archive success (%s)",

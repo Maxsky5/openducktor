@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { testWorkspaceCheckout } from "@openducktor/frontend-core/test-support/runner-fixture";
 import {
   CLAUDE_RUNTIME_DESCRIPTOR,
   CODEX_RUNTIME_DESCRIPTOR,
@@ -15,49 +16,106 @@ import {
 } from "./composer-presentation";
 
 describe("composerFieldText", () => {
-  test("shows compact one-row trigger labels and reads full hints to screen readers", () => {
-    expect(
-      composerFieldText({
-        placeholder: "@ for files and subagents; / for commands; $ for skills",
-        hints: ["@ for files and subagents", "/ for commands", "$ for skills"],
+  const noTriggers = {
+    supportsFileSearch: false,
+    supportsSubagentReferences: false,
+    supportsSlashCommands: false,
+    supportsSkillReferences: false,
+    pullRequestSource: null,
+    sessionMentionScope: null,
+  };
+
+  test("keeps the full reference hint for screen readers and names models on supported hosts", () => {
+    const modelCheckout = testWorkspaceCheckout();
+    const references = "@ for files, subagents, sessions and models";
+    const text = composerFieldText(
+      {
+        placeholder: references,
+        placeholderHints: [references, "/ for commands", "$ for skills", "# for PRs"],
+      },
+      {
         supportsFileSearch: true,
         supportsSubagentReferences: true,
         supportsSlashCommands: true,
         supportsSkillReferences: true,
-      }),
+        pullRequestSource: { workspace: { workspaceId: modelCheckout.workspaceId } },
+        sessionMentionScope: {
+          modelCheckout,
+          directory: {
+            workspaceId: modelCheckout.workspaceId,
+            currentSessionId: null,
+            context: null,
+          },
+        },
+      },
+    );
+    expect(text).toEqual({
+      placeholder: "@ files, models · / commands · $ skills · # PRs",
+      hint: "Type @ for files, subagents, sessions and models, / for commands, $ for skills, # for PRs.",
+    });
+  });
+
+  test("names models when the host only offers model mentions", () => {
+    const hint = "@ for models";
+    expect(
+      composerFieldText(
+        { placeholder: hint, placeholderHints: [hint] },
+        {
+          ...noTriggers,
+          sessionMentionScope: { modelCheckout: testWorkspaceCheckout(), directory: null },
+        },
+      ),
+    ).toEqual({ placeholder: "@ models", hint: "Type @ for models." });
+  });
+
+  test("shortens the visible hint at large text sizes while retaining every spoken hint", () => {
+    const text = composerFieldText(
+      {
+        placeholder: "@ for models; $ for skills",
+        placeholderHints: ["@ for models", "$ for skills"],
+      },
+      {
+        ...noTriggers,
+        supportsSkillReferences: true,
+        sessionMentionScope: { modelCheckout: testWorkspaceCheckout(), directory: null },
+      },
+      true,
+    );
+    expect(text).toEqual({ placeholder: "@ models", hint: "Type @ for models, $ for skills." });
+  });
+
+  test("keeps the compact trigger labels on hosts without model mentions", () => {
+    const hints = ["@ for files and subagents", "/ for commands", "$ for skills"];
+    expect(
+      composerFieldText(
+        { placeholder: hints.join("; "), placeholderHints: hints },
+        {
+          ...noTriggers,
+          supportsFileSearch: true,
+          supportsSubagentReferences: true,
+          supportsSlashCommands: true,
+          supportsSkillReferences: true,
+        },
+      ),
     ).toEqual({
       placeholder: "@ files · / commands · $ skills",
       hint: "Type @ for files and subagents, / for commands, $ for skills.",
     });
-
     expect(
-      composerFieldText({
-        placeholder: "@ for subagents; / for commands",
-        hints: ["@ for subagents", "/ for commands"],
-        supportsFileSearch: false,
-        supportsSubagentReferences: true,
-        supportsSlashCommands: true,
-        supportsSkillReferences: false,
-      }),
-    ).toEqual({
-      placeholder: "@ subagents · / commands",
-      hint: "Type @ for subagents, / for commands.",
-    });
-    expect(
-      composerFieldText({
-        placeholder: "/ for commands; # for PRs",
-        hints: ["/ for commands", "# for PRs"],
-        supportsSlashCommands: true,
-        supportsPullRequestReferences: true,
-      }),
-    ).toEqual({
-      placeholder: "/ commands · # PRs",
-      hint: "Type / for commands, # for PRs.",
-    });
+      composerFieldText(
+        { placeholder: "@ for subagents", placeholderHints: ["@ for subagents"] },
+        {
+          ...noTriggers,
+          supportsSubagentReferences: true,
+        },
+      ),
+    ).toEqual({ placeholder: "@ subagents", hint: "Type @ for subagents." });
   });
 
   test("gives no hint when the runtime offers no trigger", () => {
-    expect(composerFieldText({ placeholder: "Type a message", hints: [] })).toEqual({
+    expect(
+      composerFieldText({ placeholder: "Type a message", placeholderHints: [] }, noTriggers),
+    ).toEqual({
       placeholder: "Type a message",
       hint: null,
     });
@@ -66,17 +124,11 @@ describe("composerFieldText", () => {
   test("keeps a state message of the policy as the placeholder", () => {
     const text = "Resolve the pending request above to continue";
     expect(
-      composerFieldText({
-        placeholder: text,
-        hints: null,
-        supportsFileSearch: true,
-        supportsSlashCommands: true,
-        supportsSkillReferences: true,
-      }),
-    ).toEqual({
-      placeholder: text,
-      hint: text,
-    });
+      composerFieldText(
+        { placeholder: text, placeholderHints: null },
+        { ...noTriggers, supportsFileSearch: true },
+      ),
+    ).toEqual({ placeholder: text, hint: text });
   });
 });
 

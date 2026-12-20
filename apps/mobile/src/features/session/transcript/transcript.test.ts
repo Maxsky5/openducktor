@@ -96,11 +96,23 @@ describe("transcript rows", () => {
       id: "s1",
       meta: { kind: "subagent", partId: "s1-part", correlationKey: "c1", status: "running" },
     });
+    const child = buildMessage("system", "Review", {
+      id: "s2",
+      meta: {
+        kind: "subagent",
+        partId: "linked:child",
+        correlationKey: "linked:child",
+        managed: { subagentId: "child" },
+        status: "pending",
+      },
+    });
     const model = buildAgentChatTranscriptModel(
-      sessionWith([user("u1", "Run it"), tool, subagent, notice]),
+      sessionWith([user("u1", "Run it"), tool, subagent, child, notice]),
       { showThinkingMessages: false },
     );
-    expect(rowTypes(model.rows)).toEqual(["user", "tool", "subagent", "notice"]);
+    const { rows, managed } = mobileTranscriptRows(model.rows);
+    expect(rowTypes(rows)).toEqual(["user", "tool", "subagent", "subagent", "notice"]);
+    expect(managed.map((meta) => meta.correlationKey)).toEqual(["linked:child"]);
   });
 
   test("shows a blocked call as a tool line, whatever its tool", () => {
@@ -273,7 +285,7 @@ describe("transcript rows", () => {
       sessionWith([prompt, user("u1", "Build it"), update]),
       { showThinkingMessages: false },
     );
-    const rows = mobileTranscriptRows(model.rows);
+    const { rows } = mobileTranscriptRows(model.rows);
     expect(rows.map((row) => row.key)).not.toContain(model.rows[0]?.key);
     expect(rowTypes(rows)).toEqual(["user", "system"]);
   });
@@ -297,7 +309,7 @@ describe("transcript rows", () => {
     const model = buildAgentChatTranscriptModel(sessionWith(messages), {
       showThinkingMessages: false,
     });
-    expect(mobileTranscriptRows(model.rows)).toBe(model.rows);
+    expect(mobileTranscriptRows(model.rows).rows).toBe(model.rows);
   });
 });
 

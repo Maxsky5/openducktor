@@ -21,6 +21,7 @@ export type CreateRuntimeTaskActivityGuardInput = {
   /** The embedded runner, whose live sessions the guard reads. */
   runnerId: string;
   runtimeRegistry: RuntimeRegistryCallsPort;
+  withOwnerCleanup?: import("../subagents/subagent-coordinator").SubagentCoordinator["withOwnerCleanup"];
   hasUnresolvedTaskHandoff: (input: { workspaceId: string; taskId: string }) => boolean;
   sessionService: Pick<AgentSessionLiveStateService, "list" | "releaseSession" | "stopSession">;
   readSessionRootRefs: (
@@ -245,6 +246,7 @@ export const createRuntimeTaskActivityGuard = ({
   runnerId,
   runtimeRegistry,
   hasUnresolvedTaskHandoff,
+  withOwnerCleanup,
   sessionService,
   readSessionRootRefs,
 }: CreateRuntimeTaskActivityGuardInput): TaskActivityGuardPort => {
@@ -355,47 +357,54 @@ export const createRuntimeTaskActivityGuard = ({
         }
         const operation = "runtimeTaskActivityGuard.cleanupTaskSessions";
         const { liveSessions, ownedSnapshots } = yield* collectOwnedSessions(input, operation);
-        // A release does not end a goal, and Codex continues an active goal on an idle thread.
-        // So each session with an active goal first gets the user Stop, which pauses the goal.
-        yield* Effect.forEach(
-          ownedSnapshots.filter((snapshot) => snapshot.goal?.status === "active"),
-          (snapshot) =>
-            sessionService.stopSession(snapshot.ref).pipe(
-              Effect.mapError(
-                (cause) =>
-                  new HostOperationError({
-                    operation,
-                    message: `Cannot stop session ${snapshot.ref.externalSessionId}, which has an active goal, so no task session was released: ${cause.message}`,
-                    cause,
-                  }),
+        const release = Effect.gen(function* () {
+          // A release does not end a goal, and Codex continues an active goal on an idle thread.
+          // So each session with an active goal first gets the user Stop, which pauses the goal.
+          yield* Effect.forEach(
+            ownedSnapshots.filter((snapshot) => snapshot.goal?.status === "active"),
+            (snapshot) =>
+              sessionService.stopSession(snapshot.ref).pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new HostOperationError({
+                      operation,
+                      message: `Cannot stop session ${snapshot.ref.externalSessionId}, which has an active goal, so no task session was released: ${cause.message}`,
+                      cause,
+                    }),
+                ),
               ),
-            ),
-          { concurrency: "unbounded", discard: true },
+            { concurrency: "unbounded", discard: true },
+          );
+          const stoppedSessionCount = yield* stopLiveSessionRecords(
+            runtimeRegistry,
+            sessionService,
+            workspaceId,
+            operation,
+            childrenFirst(liveSessions, ownedSnapshots, workspaceId),
+          );
+          const stopped = new Set(
+            liveSessions.map((session) => agentSessionRefKey({ workspaceId, ...session })),
+          );
+          for (const snapshot of ownedSnapshots) {
+            if (!stopped.has(agentSessionRefKey(snapshot.ref)))
+              yield* sessionService.releaseSession(snapshot.ref).pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new HostOperationError({
+                      operation,
+                      message: `Failed releasing task session state: ${cause.message}`,
+                      cause,
+                    }),
+                ),
+              );
+          }
+          return { stoppedSessionCount } satisfies TaskActivityCleanupResult;
+        });
+        if (!withOwnerCleanup) return yield* release;
+        const refs = input.taskSessions.flatMap(({ sessions }) =>
+          sessions.flatMap(handoffChatMembers).map((session) => ({ ...session, workspaceId })),
         );
-        const stoppedSessionCount = yield* stopLiveSessionRecords(
-          runtimeRegistry,
-          sessionService,
-          workspaceId,
-          operation,
-          childrenFirst(liveSessions, ownedSnapshots, workspaceId),
-        );
-        const stopped = new Set(
-          liveSessions.map((session) => agentSessionRefKey({ workspaceId, ...session })),
-        );
-        for (const snapshot of ownedSnapshots) {
-          if (!stopped.has(agentSessionRefKey(snapshot.ref)))
-            yield* sessionService.releaseSession(snapshot.ref).pipe(
-              Effect.mapError(
-                (cause) =>
-                  new HostOperationError({
-                    operation,
-                    message: `Failed releasing task session state: ${cause.message}`,
-                    cause,
-                  }),
-              ),
-            );
-        }
-        return { stoppedSessionCount } satisfies TaskActivityCleanupResult;
+        return yield* withOwnerCleanup(refs, release);
       });
     },
   };

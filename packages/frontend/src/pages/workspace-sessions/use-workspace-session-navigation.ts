@@ -16,6 +16,7 @@ type UseWorkspaceSessionNavigationArgs = {
 };
 
 type WorkspaceSessionNavigation = Navigation & {
+  changingSession: boolean;
   updateNavigation: (update: Partial<Navigation>, replace?: boolean) => void;
 };
 
@@ -131,6 +132,7 @@ export function useWorkspaceSessionNavigation({
   return {
     draftId: activeDraftId,
     sessionId: activeDraftId ? null : (ownedSessionId ?? currentNavigation.sessionId),
+    changingSession: ownedSessionId !== null && ownedSessionId !== currentNavigation.sessionId,
     updateNavigation,
   };
 }

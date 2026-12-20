@@ -77,7 +77,7 @@ import {
 import { resolveOpencodeSessionPolicy } from "./opencode-session-policy";
 import { buildOpenCodePromptText } from "./opencode-user-message-encoding";
 import { OPENCODE_GOAL_PLUGIN_OFF_MESSAGE, openCodeGoalCommandText } from "./opencode-goals";
-import { iso, modelSelection, projectInboxUser } from "./opencode-message-projection";
+import { iso, selectedModel, projectInboxUser } from "./opencode-message-projection";
 import { readOpenCodeLatestTurn } from "./opencode-interrupted-turn";
 import {
   readReplyForkBoundary,
@@ -287,10 +287,8 @@ export class OpencodeSdkAdapter {
       status: running ? "running" : "idle",
     };
     if (binding.detail.title) summary.title = binding.detail.title;
-    if (binding.detail.model) {
-      summary.model = modelSelection(binding.detail.model);
-      if (binding.detail.agent) summary.model.profileId = binding.detail.agent;
-    }
+    const model = selectedModel(binding.detail);
+    if (model) summary.model = model;
     if (mcpNotices && mcpNotices.length > 0) summary.mcpNotices = [...mcpNotices];
     return summary;
   }
@@ -938,6 +936,8 @@ export class OpencodeSdkAdapter {
             "OpenCode accepted the input for a different conversation.",
           );
         const accepted = projectInboxUser(item);
+        const model = selectedModel(binding.detail);
+        if (model) accepted.model = model;
         if (input.submissionId) accepted.submissionId = input.submissionId;
         return accepted;
       } catch (cause) {

@@ -40,6 +40,7 @@ describe("message acceptance through the command and live adapter modules", () =
       const runtimeAdmission = createTestRuntimeAdmissionGate();
       runtimeAdmission.open(runtime.kind);
       const live = createAgentSessionLiveStateService({
+        readModelPreferences: (_, id) => Effect.succeed({ name: id }),
         processStartAdmission: createInMemoryProcessStartAdmission(),
         batchPublications: unbatchedPublications,
         adapterRegistry: createLiveSessionAdapterRegistry(),

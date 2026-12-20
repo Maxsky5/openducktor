@@ -1199,6 +1199,13 @@ describe("agent-chat-message-card-model", () => {
       ).toBeUndefined();
     });
 
+    test("keeps a slow, nonzero generation rate distinct from zero", () => {
+      const message = createMessage({
+        meta: { kind: "assistant", isFinal: true, generationTokensPerSecond: 2 / 74 },
+      });
+      expect(getAssistantFooterData(message, "opencode").generationRateLabel).toBe("<0.1 tok/s");
+    });
+
     test("does not show footer for assistant messages without final metadata", () => {
       const footer = getAssistantFooterData(createMessage(), null);
       expect(footer.infoParts).toEqual([]);

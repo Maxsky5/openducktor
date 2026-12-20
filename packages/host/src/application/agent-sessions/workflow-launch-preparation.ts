@@ -1,3 +1,4 @@
+import { requireLaunchModel } from "../runtimes/runtime-model-selection";
 import { runtimeDescriptorForProfile } from "@openducktor/contracts";
 import {
   defaultRuntimeProfileId,
@@ -156,6 +157,7 @@ export const prepareWorkflowLaunch = (
           request.instruction.kind === "kickoff" && request.instruction.text !== undefined
             ? request.instruction.text
             : workflow.prompts.kickoffPrompt({
+                supportsSubagents: deps.supportsSubagents,
                 launchActionId: action.id,
                 role: action.role,
                 task: toPromptTask(task),
@@ -300,6 +302,22 @@ export const prepareWorkflowLaunch = (
         `Runtime '${runtimeKind}' does not support '${decision.startMode}'. Select a supported launch mode.`,
       );
     yield* deps.registry.requireReady(runtimeProfileId);
+    if (
+      decision.startMode === "fork" ||
+      (request.policy.kind === "manual" && decision.startMode === "fresh")
+    )
+      yield* requireLaunchModel(
+        deps,
+        {
+          runnerId: deps.runnerId,
+          workspaceId: request.workspaceId,
+          runtimeKind,
+          runtimeProfileId,
+          workingDirectory:
+            decision.startMode === "fork" ? decision.sourceSession.workingDirectory : repoPath,
+        },
+        model,
+      );
     if (request.goal) {
       if (request.policy.kind === "automatic")
         return yield* launchValidationError("Automatic starts cannot use Goal mode.");
@@ -349,6 +367,7 @@ export const prepareWorkflowLaunch = (
       });
     yield* validateLaunchAvailable(workflow, task, action, request.workspaceId);
     const systemPrompt = workflow.prompts.systemPrompt({
+      supportsSubagents: deps.supportsSubagents,
       role: action.role,
       task: toPromptTask(task),
       settings: promptSettings,

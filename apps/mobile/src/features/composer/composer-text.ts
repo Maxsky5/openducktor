@@ -8,6 +8,7 @@ import {
 } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import type { SessionChipDisplays } from "@openducktor/frontend-core/sessions/session-directory-presentation";
 import { buildComposerTokens, type ComposerChipKind } from "./composer-segments";
+import { inlineModelName } from "../session/model-mention-presentation";
 
 /** One run of the text of the composer input: typed text, or the text that a chip pill covers. */
 export type ComposerSpan =
@@ -21,10 +22,10 @@ export type ComposerSpan =
       chip: ComposerChipKind;
       /** The pad before the label, which also holds the icon of the pill. */
       padStart: string;
-      /** The label as the pill shows it, with no line break point inside. */
+      /** Model names can wrap between words. Other references stay on one line. */
       label: string;
       fileKind: AgentFileSearchResultKind;
-      /** True for a session chip whose session is not available. It shows muted. */
+      /** True if the session or model is unavailable. */
       unavailable: boolean;
       /** The role of a task session chip, which picks its role icon. */
       runtime?: SessionChipRuntime | undefined;
@@ -52,6 +53,7 @@ export const CHIP_PAD = "\u2007";
 export const CHIP_MARGIN_END = "\u2008\u2008";
 /** The start pad of a chip with an icon also holds the 14-point icon and its 6-point gap. */
 const ICON_PAD = CHIP_PAD.repeat(3);
+const MODEL_ICON_PAD = CHIP_PAD.repeat(2);
 
 /** A word joiner between label characters, so a hyphen or a slash in a label never breaks a line. */
 const NO_BREAK = "\u2060";
@@ -59,11 +61,13 @@ const NO_BREAK = "\u2060";
 /** The longest label that a pill shows, as the desktop chip truncates a long name. */
 const CHIP_LABEL_MAX_LENGTH = 32;
 
-const pillLabel = (label: string): string => {
-  const shown =
-    label.length > CHIP_LABEL_MAX_LENGTH ? `${label.slice(0, CHIP_LABEL_MAX_LENGTH - 1)}…` : label;
-  return Array.from(shown).join(NO_BREAK);
+const pillLabel = (label: string, limit: number): string => {
+  const characters = Array.from(label);
+  if (characters.length > limit) characters.splice(limit - 1, characters.length, "…");
+  return characters.join(NO_BREAK);
 };
+
+type ChipDisplays = { sessions: SessionChipDisplays; fontScale: number };
 
 /**
  * The composer draft as the text of one multiline input. Text runs show as typed, and each chip
@@ -72,19 +76,25 @@ const pillLabel = (label: string): string => {
  */
 export const layoutComposerDraft = (
   draft: AgentChatComposerDraft,
-  displays?: SessionChipDisplays,
+  displays?: ChipDisplays,
 ): ComposerLayout => {
   let position = 0;
-  const spans = buildComposerTokens(draft, displays).map((token): ComposerSpan => {
+  const spans = buildComposerTokens(draft, displays?.sessions).map((token): ComposerSpan => {
     const start = position;
     if (token.kind === "text") {
       position += token.text.length;
       return { kind: "text", segmentId: token.segmentId, start, end: position, text: token.text };
     }
-    const label = pillLabel(token.label);
-    // A Slash Command pill has no icon.
-    const padStart = token.chip === "slash_command" ? CHIP_PAD : ICON_PAD;
-    const text = `${CHIP_MARGIN_START}${padStart}${label}${CHIP_PAD}${CHIP_MARGIN_END}`;
+    const model = token.chip === "model";
+    const scale = Math.max(1, displays?.fontScale ?? 1);
+    const label = model
+      ? inlineModelName(token.label, scale)
+          .split(" ")
+          .map((word) => pillLabel(word, Math.floor(CHIP_LABEL_MAX_LENGTH / scale)))
+          .join(" ")
+      : pillLabel(token.label, CHIP_LABEL_MAX_LENGTH);
+    const padStart = model ? MODEL_ICON_PAD : token.chip === "slash_command" ? CHIP_PAD : ICON_PAD;
+    const text = `${CHIP_MARGIN_START}${padStart}${label}${model ? "" : CHIP_PAD}${CHIP_MARGIN_END}`;
     position += text.length;
     return {
       kind: "chip",
@@ -147,7 +157,7 @@ export type ComposerTextChange = {
 export const applyComposerTextChange = (
   draft: AgentChatComposerDraft,
   nextText: string,
-  displays?: SessionChipDisplays,
+  displays?: ChipDisplays,
 ): ComposerTextChange => {
   const layout = layoutComposerDraft(draft, displays);
   const base = layout.text;

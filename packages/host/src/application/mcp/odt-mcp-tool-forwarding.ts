@@ -1,4 +1,8 @@
-import { isOdtWorkflowDesignerToolName, odtCallerSchema } from "@openducktor/contracts";
+import {
+  isOdtSubagentToolName,
+  isOdtWorkflowDesignerToolName,
+  odtCallerSchema,
+} from "@openducktor/contracts";
 import {
   type McpToolInvokeInput,
   odtToolTakesCaller,
@@ -7,7 +11,7 @@ import {
 } from "@openducktor/contracts/runner-link";
 import { Effect } from "effect";
 import { type JSONType, z } from "zod";
-import type { HostError } from "../../effect/host-errors";
+import { type HostError, HostValidationError } from "../../effect/host-errors";
 import type { CallerChainResolver } from "../agent-sessions/caller-chain-resolver";
 import { issuesOf } from "./workflows/odt-workflows-bridge-input";
 
@@ -31,6 +35,11 @@ export const toForwardedToolCall = (
     const workspace = workspaceIdSchema.safeParse(record.success ? record.data.workspaceId : null);
     const workspaceId = workspace.success ? workspace.data : null;
     const designerTool = isOdtWorkflowDesignerToolName(toolName);
+    if (isOdtSubagentToolName(toolName) && (!record.success || !record.data.caller))
+      return yield* new HostValidationError({
+        field: "caller",
+        message: "A subagent tool requires a managed, live session. Reopen the calling session.",
+      });
     if (!record.success || !odtToolTakesCaller(toolName)) {
       return { toolName, workspaceId, body, caller: null };
     }
@@ -62,17 +71,23 @@ const requestCaller = (
       },
     });
   }
-  return callerChains.resolve({ workspaceId, caller: parsed.data }).pipe(
-    Effect.catchTag("HostValidationError", (error) => {
-      if (error.field !== "caller") return Effect.fail(error);
-      const details = detailsSchema.safeParse(error.details);
-      return Effect.succeed({
-        rejected: {
-          message: error.message,
-          details: details.success ? details.data : {},
-          issues: [],
-        },
-      });
-    }),
-  );
+  return callerChains
+    .resolve({
+      workspaceId,
+      caller: parsed.data,
+      ...(isOdtSubagentToolName(toolName) && { requireLive: true }),
+    })
+    .pipe(
+      Effect.catchTag("HostValidationError", (error) => {
+        if (error.field !== "caller") return Effect.fail(error);
+        const details = detailsSchema.safeParse(error.details);
+        return Effect.succeed({
+          rejected: {
+            message: error.message,
+            details: details.success ? details.data : {},
+            issues: [],
+          },
+        });
+      }),
+    );
 };

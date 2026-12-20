@@ -59,7 +59,7 @@ import {
 } from "./opencode-pending";
 import {
   iso,
-  modelSelection,
+  selectedModel,
   readMessages,
   projectVisibleInboxUser,
   projectContextUsage,
@@ -944,14 +944,6 @@ export const createPrepareOpencodeSessionRuntime =
         });
         return;
       }
-      if (event.type === "permission.replied") {
-        emit({
-          type: "session_event",
-          externalSessionId,
-          event: { ...base, type: "approval_resolved", requestId: event.data.requestID },
-        });
-        return;
-      }
       if (event.type === "form.created") {
         emit({
           type: "session_event",
@@ -980,7 +972,14 @@ export const createPrepareOpencodeSessionRuntime =
       if (event.type === "session.revert.staged") binding.detail.revert = event.data.revert;
       if (event.type === "session.revert.cleared" || event.type === "session.revert.committed")
         delete binding.detail.revert;
+      if (event.type === "session.model.selected") binding.detail.model = event.data.model;
+      if (event.type === "session.agent.selected") binding.detail.agent = event.data.agent;
       for (let projected of projector.apply(event, !nativeRunning.has(externalSessionId))) {
+        // A live inbox event can start the turn before the prompt receipt arrives.
+        if (projected.type === "user_message") {
+          const model = selectedModel(binding.detail);
+          if (model) projected.model = model;
+        }
         if (projected.type === "session_status" && projected.status.type !== "idle") {
           nativeRunning.add(externalSessionId);
           background.replyStarted(externalSessionId);
@@ -1539,16 +1538,10 @@ export const createPrepareOpencodeSessionRuntime =
             "unsupported_operation",
             "Import the root conversation instead of a delegated child.",
           );
-        let selectedModel: Awaited<
-          ReturnType<RuntimeSessionImportPort["inspectSession"]>
-        >["selectedModel"] = null;
-        if (detail.model) {
-          selectedModel = { ...modelSelection(detail.model), runtimeKind: "opencode" };
-          if (detail.agent) selectedModel.profileId = detail.agent;
-        }
+        const model = selectedModel(detail);
         return {
           metadata: sessionImportMetadata(detail),
-          selectedModel,
+          selectedModel: model ? { ...model, runtimeKind: "opencode" } : null,
           attach: async () => {
             await controller.bind({
               ...ref,

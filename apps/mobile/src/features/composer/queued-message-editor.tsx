@@ -1,3 +1,4 @@
+import { useFontScale } from "@/ui/window-metrics";
 import type { AgentMessageTarget, AgentQueuedMessage } from "@openducktor/contracts";
 import type { AgentModelAttachmentSupport } from "@openducktor/core";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
@@ -29,11 +30,8 @@ import { useAttachmentPickers } from "./use-attachment-pickers";
 import { useComposerDraftEditor } from "./use-composer-draft-editor";
 import { ComposerSuggestionList } from "./composer-suggestion-list";
 import { HIDDEN_SUGGESTIONS, usePullRequestSuggestions } from "./use-composer-suggestions";
-import { useCaretTrigger, useSuggestionPicking } from "./use-suggestion-keys";
-import {
-  type HardwareEnterEvent,
-  HardwareKeyboardView,
-} from "../../../modules/openducktor-keyboard";
+import { useCaretTrigger, useFormSuggestions } from "./use-suggestion-keys";
+import { HardwareKeyboardView } from "../../../modules/openducktor-keyboard";
 
 /** The queued message editor offers only the `#` picker, as the desktop queued message editor. */
 const QUEUED_EDIT_TRIGGERS = {
@@ -42,7 +40,7 @@ const QUEUED_EDIT_TRIGGERS = {
   supportsSubagentReferences: false,
   supportsSkillReferences: false,
   supportsPullRequestReferences: true,
-  supportsSessionMentions: false,
+  supportsSessionOrModelMentions: false,
 } as const;
 import { useSessionMentions } from "./use-session-mentions";
 import { useSessionMentionScope } from "@openducktor/frontend-core/sessions/composer/session-mentions";
@@ -132,14 +130,15 @@ function QueuedMessageEditor({
   const sessionMentionScope = useSessionMentionScope(
     sessionTarget.workspace.workspaceId,
     sessionAddressOfTarget(sessionTarget),
+    target.workingDirectory,
   );
   const sessionMentions = useSessionMentions(sessionMentionScope, draft);
   const editor = useComposerDraftEditor({
+    fontScale: useFontScale(),
     draft,
     commitDraft,
     sessionMentions,
   });
-  const { caret, applyStructuralEdit } = editor;
   const { focused, onFocusChange, trigger, dismiss } = useCaretTrigger({
     draft,
     editor,
@@ -150,29 +149,10 @@ function QueuedMessageEditor({
   const {
     pickSuggestion,
     activeSuggestionIndex,
-    pickActive,
+    onHardwareEnter,
     navigationKeys,
     onHardwareNavigation,
-  } = useSuggestionPicking({ trigger, suggestions, dismiss, applyStructuralEdit });
-  // The field reads hardware keys only while a `#` trigger is active. Enter without a row then
-  // adds the line break that the field adds without the picker.
-  const onHardwareEnter = useCallback(
-    ({ nativeEvent }: HardwareEnterEvent) => {
-      if (nativeEvent.shift) return;
-      if (suggestions.items.length > 0) {
-        pickActive();
-        return;
-      }
-      if (caret) {
-        applyStructuralEdit({
-          type: "insert_newline",
-          segmentId: caret.segmentId,
-          caretOffset: caret.offset,
-        });
-      }
-    },
-    [applyStructuralEdit, caret, pickActive, suggestions],
-  );
+  } = useFormSuggestions(editor, trigger, suggestions, dismiss);
   const attachmentPickers = useAttachmentPickers({
     pickers,
     enabled: commandsOpen && !isPending,

@@ -11,7 +11,7 @@ import type {
   SESSION_AUTOMATION_SERVER_REQUESTS,
   SESSION_SERVER_REQUESTS,
 } from "@openducktor/contracts/runner-link";
-import { type Cause, Effect, Queue } from "effect";
+import { type Cause, Deferred, Effect, Queue } from "effect";
 import {
   readOnlyRejectionWith,
   readSessionRolePolicies,
@@ -36,6 +36,7 @@ export type LiveServerRequestHandlers = OperationHandlers<
 >;
 
 export type LiveServerRequestsInput = {
+  readonly supportsSubagents: boolean;
   readonly readSessionRootRefs: (
     scope: RunnerWorkspaceRef,
   ) => Effect.Effect<AgentSessionAuthorizedRoot[], HostError>;
@@ -63,12 +64,20 @@ export const createLiveServerRequests = (
   input: LiveServerRequestsInput,
 ): LiveServerRequestHandlers => {
   return {
-    "session.rootsRead": ({ scope }) => input.readSessionRootRefs(scope),
+    "session.rootsRead": ({ scope }) =>
+      input
+        .readSessionRootRefs(scope)
+        .pipe(
+          Effect.map((roots) =>
+            input.supportsSubagents ? roots : roots.filter((root) => !root.sessionScope.subagent),
+          ),
+        ),
     "session.policyRead": ({ workspaceId, sessions, includeRejection }) =>
       readSessionRolePolicies(
         input.workspaceWorkflows.sessionTaskWorkflow,
         workspaceId,
         sessions,
+        input.supportsSubagents,
         includeRejection ? readOnlyRejectionWith(input.promptSettings) : undefined,
       ).pipe(Effect.map((reads) => ({ sessions: reads }))),
     "session.profileRead": (query) => input.profiles.findSessionProfileId(query),
@@ -93,6 +102,7 @@ export const createLiveServerRequests = (
 /** The message queues of the server, which read the live changes of the runners. */
 export type ForwardedMessageQueues = {
   listQueues(scope: RunnerWorkspaceRef): AgentMessageQueueSnapshot[];
+  listRuns?: import("../../../application/subagents/subagent-coordinator").SubagentCoordinator["listRuns"];
   observeChanges(envelopes: ReadonlyArray<AgentSessionLiveEnvelope>): Effect.Effect<void>;
 };
 
@@ -101,6 +111,8 @@ export type RunnerHostEventForwarder = Pick<
   RunnerLinkServerSide,
   "onHostEvent" | "onHostEventBatch"
 > & {
+  /** Waits for the events received through the last journal frame to reach their observers. */
+  flush(): Effect.Effect<void>;
   /**
    * Takes no more host events. The forwarder forwards the events that it has, and reports their
    * failures, and then stops. Call it after the runner link closed.
@@ -136,7 +148,11 @@ export const createRunnerHostEventForwarder = ({
     return Effect.gen(function* () {
       let payload = envelope.payload;
       if (payload.type === "snapshot") {
-        payload = { ...payload, messageQueues: messageQueues.listQueues(payload) };
+        payload = {
+          ...payload,
+          messageQueues: messageQueues.listQueues(payload),
+          ...(messageQueues.listRuns && { subagentRuns: messageQueues.listRuns(payload) }),
+        };
       } else if (
         confirmQueued &&
         payload.type === "transcript_event" &&
@@ -173,10 +189,10 @@ export const createRunnerHostEventForwarder = ({
     );
   // One consumer forwards the host events and the batch boundaries in their order. A pause can
   // wait for its queue write, so the later events wait in the queue behind it.
-  const queue = Effect.runSync(Queue.unbounded<HostEventEnvelope | "start" | "end", Cause.Done>());
+  const queue = Effect.runSync(Queue.unbounded<Effect.Effect<void>, Cause.Done>());
   Effect.runFork(
     Queue.takeAll(queue).pipe(
-      Effect.flatMap((items) => Effect.forEach(items, forwardReported, { discard: true })),
+      Effect.flatMap((items) => Effect.all(items, { discard: true })),
       Effect.forever,
       // The queue fails only with `Done`, after `close` and the last event.
       Effect.ignore,
@@ -184,11 +200,17 @@ export const createRunnerHostEventForwarder = ({
   );
   return {
     onHostEvent: (envelope) => {
-      Queue.offerUnsafe(queue, envelope);
+      Queue.offerUnsafe(queue, forwardReported(envelope));
     },
     onHostEventBatch: (boundary) => {
-      Queue.offerUnsafe(queue, boundary);
+      Queue.offerUnsafe(queue, forwardReported(boundary));
     },
+    flush: () =>
+      Effect.gen(function* () {
+        const done = Deferred.makeUnsafe<void>();
+        if (Queue.offerUnsafe(queue, Deferred.succeed(done, undefined).pipe(Effect.asVoid)))
+          yield* Deferred.await(done);
+      }),
     close: () => {
       Queue.endUnsafe(queue);
     },

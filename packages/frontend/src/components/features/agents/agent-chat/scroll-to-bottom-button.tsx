@@ -14,6 +14,7 @@ export function ScrollToBottomButton({
 }: ScrollToBottomButtonProps): ReactElement {
   return (
     <div
+      inert={!visible}
       className={cn(
         "pointer-events-none absolute bottom-6 left-1/2 z-20 -translate-x-1/2 transition-opacity duration-200",
         visible && "pointer-events-auto opacity-100",

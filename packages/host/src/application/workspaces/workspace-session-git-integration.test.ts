@@ -1,3 +1,4 @@
+import { workspaceLaunchModels } from "./test-support/workspace-launch-models";
 import { invokeHostCommand } from "../../test-support/invoke-host-command";
 import { createLocalSessionWorktreeRemoval } from "../runner-steps/workspaces/workspace-session-worktree-removal";
 import { savedRepoSettingsReads } from "../../test-support/repo-settings-test-doubles";
@@ -235,6 +236,7 @@ describe("Workspace Session commands with real Git and SQLite", () => {
     };
     const store = createSqliteWorkspaceSessionStore(database);
     const dependencies: WorkspaceSessionServiceDependencies = {
+      ...workspaceLaunchModels(),
       sessionMcp: passthroughSessionMcpService(),
       taskOwnership: database.taskOwnership,
       checkoutSettings: {

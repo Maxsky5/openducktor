@@ -26,13 +26,18 @@ import { readInputString } from "./tool-input-utils";
 import { getWorkflowToolPhase, type WorkflowToolPhase } from "./tool-lifecycle";
 import { parseToolOutput } from "./tool-output-utils";
 
-/** The names of the session tools in the tool details. Their lines name them in words. */
+/** The names of session and subagent tools in the transcript and tool details. */
 export const SESSION_TOOL_DISPLAY_NAMES: ReadonlyMap<OdtToolName, string> = new Map([
   [ODT_WORKSPACE_DISCOVERY_TOOL_NAME, "List Workspaces"],
   [ODT_LIST_SESSIONS_TOOL_NAME, "List Sessions"],
   [ODT_READ_SESSION_TOOL_NAME, "Read Session"],
   [ODT_SEND_SESSION_MESSAGE_TOOL_NAME, "Send Message"],
   [ODT_WAIT_SESSION_REPLY_TOOL_NAME, "Wait for Reply"],
+  ["odt_list_subagent_models", "Find models"],
+  ["odt_start_subagent", "Start subagent"],
+  ["odt_get_subagent", "Inspect subagent"],
+  ["odt_answer_subagent_question", "Answer question"],
+  ["odt_stop_subagent", "Stop subagent"],
 ]);
 
 /** A session that a session tool call names. */

@@ -12,6 +12,13 @@ import type {
 } from "../../ports/workspace-session-store-port";
 import { repositoryScopeForSession } from "../../domain/workspace-sessions/workspace-session-role";
 import { sqliteValues } from "./sqlite-parameters";
+import {
+  readActivation,
+  delegationFields,
+  workspaceDelegation,
+  taskDelegation,
+  taskHandoffMember,
+} from "./sqlite-subagent-owners";
 import { parseSavedRuntimeKind } from "./sqlite-runtime-session-owners";
 import type { SqliteTaskStoreDataError } from "./sqlite-task-store-errors";
 import {
@@ -21,6 +28,7 @@ import {
 import {
   type HostDatabaseSession,
   taskSessions,
+  runtimeHandoffs,
   tasks,
   sideChats,
 } from "./sqlite-host-database-schema";
@@ -143,12 +151,15 @@ export const readLiveSessionRoots = (
             workspaceId: workspaceSessions.workspaceId,
             runtimeKind: workspaceSessions.runtimeKind,
             runtimeProfileId: workspaceSessions.runtimeProfileId,
+            id: workspaceSessions.id,
             // The filter below drops chats without a native conversation.
             externalSessionId: sql<string>`${workspaceSessions.externalSessionId}`,
             workingDirectory: workspaceSessions.workingDirectory,
             roleSnapshotId: workspaceSessions.roleSnapshotId,
+            ...delegationFields,
           })
           .from(workspaceSessions)
+          .leftJoin(sideChats, workspaceDelegation)
           .where(
             and(
               inArray(workspaceSessions.workspaceId, sqliteValues(workspaceIds)),
@@ -170,8 +181,11 @@ export const readLiveSessionRoots = (
             runtimeProfileId: taskSessions.runtimeProfileId,
             externalSessionId: taskSessions.externalSessionId,
             workingDirectory: taskSessions.workingDirectory,
+            ...delegationFields,
           })
           .from(taskSessions)
+          .leftJoin(runtimeHandoffs, taskHandoffMember)
+          .leftJoin(sideChats, taskDelegation)
           .innerJoin(
             tasks,
             and(eq(tasks.workspaceId, taskSessions.workspaceId), eq(tasks.id, taskSessions.taskId)),
@@ -194,21 +208,43 @@ export const readLiveSessionRoots = (
     for (const chat of chats) {
       const { workspaceId, runtimeKind, runtimeProfileId, externalSessionId, workingDirectory } =
         chat;
+      const subagent = yield* readActivation(chat);
       roots.push({
-        sessionScope: repositoryScopeForSession(workspaceId, chat.roleSnapshotId),
+        sessionScope: {
+          ...repositoryScopeForSession(workspaceId, chat.roleSnapshotId),
+          ...(subagent && { subagent }),
+        },
         runtimeKind: yield* parseSavedRuntimeKind(runtimeKind),
         runtimeProfileId,
         externalSessionId,
         workingDirectory,
       });
     }
-    for (const { workspaceId, taskId, role, runtimeKind, runtimeProfileId, ...root } of taskRoots)
+    for (const row of taskRoots) {
+      const {
+        workspaceId,
+        taskId,
+        role,
+        runtimeKind,
+        runtimeProfileId,
+        externalSessionId,
+        workingDirectory,
+      } = row;
+      const subagent = yield* readActivation(row);
       roots.push({
-        sessionScope: { kind: "workflow", workspaceId, taskId, role },
+        sessionScope: {
+          kind: "workflow",
+          workspaceId,
+          taskId,
+          role,
+          ...(subagent && { subagent }),
+        },
         runtimeKind: yield* parseSavedRuntimeKind(runtimeKind),
         runtimeProfileId,
-        ...root,
+        externalSessionId,
+        workingDirectory,
       });
+    }
     return roots;
   });
 

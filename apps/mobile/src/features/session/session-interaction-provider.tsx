@@ -1,13 +1,15 @@
 import { runtimeReadinessTargetForRuntime } from "@openducktor/frontend-core/lib/runtime-readiness";
 import { useRuntimeReadiness } from "@openducktor/frontend-core/lib/use-runtime-readiness";
 import { useAgentSessionReadModelStateContext } from "@openducktor/frontend-core/sessions/session-contexts";
+import { useRuntimeTranscriptSessionHistory } from "@openducktor/frontend-core/sessions/readonly-transcript/use-runtime-transcript-session-history";
 import type { AgentSessionState } from "@openducktor/frontend-core/types/agent-orchestrator";
-import { type ReactElement, type ReactNode, useMemo } from "react";
+import { type PropsWithChildren, type ReactElement, type ReactNode, useMemo } from "react";
 import { useCommandGate } from "@/host-session/active-session-context";
 import { resolveSessionInteraction } from "./session-interaction-model";
 import {
   type SessionInteraction,
   SessionScreenProvider,
+  type SessionScreenValue,
   type SessionTarget,
 } from "./session-target";
 import { useSessionSelector } from "./use-session-selector";
@@ -17,11 +19,13 @@ const selectPresent = (session: AgentSessionState | null): boolean => session !=
 
 export function SessionInteractionProvider({
   target,
+  closing,
   focusPendingInput,
   startupAttemptId,
   children,
 }: {
   target: SessionTarget;
+  closing: boolean;
   children: ReactNode;
   focusPendingInput: boolean;
   startupAttemptId: string | null;
@@ -50,12 +54,13 @@ export function SessionInteractionProvider({
   const readModelReady = readModelState.kind === "ready";
   const preparation = useSessionPreparation(
     target,
-    gate.open && sessionPresent && readModelReady && runtimeReadiness.state === "ready",
+    !closing && gate.open && sessionPresent && readModelReady && runtimeReadiness.state === "ready",
   );
   const faultMessage = readModel.getSessionFault(target.identity)?.message ?? null;
+  const archived = target.owner.kind === "chat" && target.owner.record.archivedAt !== null;
   const { canInteract, blockedReason, isPreparing, reasonShown } = resolveSessionInteraction({
     readOnly: target.readOnly,
-    archived: target.owner.kind === "chat" && target.owner.record.archivedAt !== null,
+    archived,
     gateOpen: gate.open,
     runtimeReadiness,
     readModelReady,
@@ -68,14 +73,29 @@ export function SessionInteractionProvider({
     () => ({ canInteract, blockedReason, isPreparing, reasonShown, runtimeReadiness }),
     [blockedReason, canInteract, isPreparing, reasonShown, runtimeReadiness],
   );
+  const Provider = archived ? ArchivedChatProvider : SessionScreenProvider;
   return (
-    <SessionScreenProvider
+    <Provider
       target={target}
+      closing={closing}
       interaction={interaction}
       focusPendingInput={focusPendingInput}
       startupAttemptId={startupAttemptId}
     >
       {children}
-    </SessionScreenProvider>
+    </Provider>
   );
+}
+
+/** Archived chats have no live store entry. Share one history read with the transcript and its menu. */
+function ArchivedChatProvider(props: PropsWithChildren<SessionScreenValue>) {
+  const { identity, runtimeProfileId, sessionScope, workspace } = props.target;
+  const archive = useRuntimeTranscriptSessionHistory({
+    isOpen: true,
+    workspaceId: workspace.workspaceId,
+    target: { ...identity, runtimeProfileId, sessionScope },
+    runtimeReadinessState: props.interaction.runtimeReadiness.state,
+    liveSession: null,
+  });
+  return <SessionScreenProvider {...props} archive={archive} />;
 }

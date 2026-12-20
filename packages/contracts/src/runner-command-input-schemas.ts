@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { subagentStopSchema, subagentResultResendSchema } from "./managed-subagent-schemas";
 import { AGENT_ASSET_COMMAND_CONTRACTS } from "./agent-asset-schemas";
 import { AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS } from "./agent-runtime-query-command-contracts";
 import type { HostCommandName } from "./host-command-contracts";
@@ -267,6 +268,8 @@ export const RUNNER_COMMAND_INPUT_SCHEMAS = {
   runtime_status: runnerRefSchema,
   session_html_preview_read: sessionHtmlPreviewReadRequestSchema,
   session_mcp_options: envelopeOf(SESSION_MCP_COMMAND_CONTRACTS.options.inputSchema),
+  subagent_stop: subagentStopSchema,
+  subagent_result_resend: subagentResultResendSchema,
   system_get_platform: runnerRefSchema,
   system_list_open_in_tools: systemListOpenInToolsRequestSchema,
   system_open_directory_in_tool: systemOpenDirectoryInToolRequestSchema,

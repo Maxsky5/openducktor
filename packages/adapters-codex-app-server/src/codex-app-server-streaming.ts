@@ -31,6 +31,7 @@ import {
 } from "./codex-app-server-threads";
 import {
   type CodexTokenUsageTotals,
+  CODEX_USER_MESSAGE_PREFIX,
   codexItemTypeMatches,
   extractCodexTokenUsageTotals,
   shouldReplaceCodexBufferedFinalAgentMessage,
@@ -46,7 +47,7 @@ import {
 import type { CodexEventMapperPipeline } from "./codex-event-mapper-pipeline";
 import type { CodexTimedThreadItem } from "./codex-event-mapper";
 import { codexUserInputListToText, toDisplayParts } from "./codex-user-input-display";
-import { codexUserInputsFromItem } from "./codex-user-inputs";
+import { codexUserInputsFromItem, joinCodexLiteralText } from "./codex-user-inputs";
 import type { CodexNotificationRecord, CodexSessionState, CodexUserInput } from "./types";
 import { type CodexAsyncQuestionState, parseCodexAsyncQuestionItem } from "./codex-async-questions";
 import type { CodexBackgroundTerminals } from "./codex-background-terminals";
@@ -330,7 +331,7 @@ const createCodexAcceptedUserMessageId = (timestamp = Date.now()): string => {
   }
 
   acceptedUserMessageCounter += 1;
-  return `codex-user-${timestamp}-${acceptedUserMessageCounter}`;
+  return `${CODEX_USER_MESSAGE_PREFIX}${timestamp}-${acceptedUserMessageCounter}`;
 };
 
 const emitFinalAgentMessage = (
@@ -405,7 +406,7 @@ export const expectCodexUserMessageEcho = (
   input: CodexUserInput[],
 ): CodexExpectedEcho => {
   const echo: CodexUserMessageEcho = {
-    text: codexUserInputListToText(input),
+    text: codexUserInputListToText(joinCodexLiteralText(input)),
   };
   const pendingEchoes =
     context.syntheticUserMessageEchoesByThreadId.get(event.externalSessionId) ?? [];

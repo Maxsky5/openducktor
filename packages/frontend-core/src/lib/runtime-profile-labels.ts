@@ -148,6 +148,17 @@ export const resolveKnownRuntimeProfiles = (
   });
 };
 
+/** Profile column beside a separate harness label. */
+export function modelProfileName(
+  runtimeKind: RuntimeKind,
+  runtimeProfileId: RuntimeProfileId,
+  profiles: readonly RuntimeProfileEntry[],
+) {
+  return isDefaultRuntimeProfileId(runtimeKind, runtimeProfileId)
+    ? "Default"
+    : (profiles.find((profile) => profile.id === runtimeProfileId)?.name ?? runtimeProfileId);
+}
+
 export type FormattedRuntimeProfileLabel = {
   /** Harness label alone for single-profile harnesses; "Harness · Profile" for multi-profile or removed. */
   readonly label: string;

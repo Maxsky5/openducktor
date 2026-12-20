@@ -121,6 +121,7 @@ export const RUNTIME_QUERY_OPERATIONS = {
       z.object({
         ...runtimeWorkingDirectoryRefSchema.shape,
         externalSessionId: nonEmptyStringSchema.optional(),
+        forSubagent: z.literal(true).optional(),
       }),
     ),
     result: agentRuntimeCatalogSchema,

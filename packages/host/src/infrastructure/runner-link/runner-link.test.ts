@@ -10,7 +10,7 @@ import { hostCommandFailure } from "../../interface/router/host-invoke-failure";
 import { createInMemoryLinkTransport } from "./in-memory-link-transport";
 import type { HostChannelReply, RunnerLinkResponder } from "../../ports/runner-link-channel-port";
 import { createRunnerLinkEnd } from "./runner-link-end";
-import { acceptRunnerLink } from "./runner-link-handshake";
+import { acceptRunnerLink, connectRunnerLink } from "./runner-link-handshake";
 import { openTestLinkEnds } from "../../test-support/test-runner-link";
 
 type Invoke = (command: string, args: HostCommandInputRecord) => Promise<HostChannelReply>;
@@ -103,6 +103,55 @@ describe("runner link", () => {
     expect(failure.message).toContain("before runner.hello");
   });
 
+  test("a legacy welcome omits only the caller fields added with delegation", async () => {
+    const [server, runner] = createInMemoryLinkTransport();
+    const seen: HostCommandInputRecord[] = [];
+    const peer = createRunnerLinkEnd({
+      transport: server,
+      responder: responderOf(async (_, args) => {
+        seen.push(args);
+        return { result: null };
+      }),
+      refusal: () => null,
+      control: () => ({ result: { protocolVersion: 1, optionalCapabilities: [] } }),
+      reportFailure: () => {},
+    });
+    const end = await connectRunnerLink({
+      transport: runner,
+      runnerId: "5a6eb31f-021b-4c0c-8550-b3fa90f06aa0",
+      appVersion: "test",
+      responder: responderOf(async () => ({ result: null })),
+      reportFailure: () => {},
+    });
+    const caller = {
+      runnerId: "5a6eb31f-021b-4c0c-8550-b3fa90f06aa0",
+      runtimeKind: "codex",
+      nativeCaller: { runtime: "codex", runtimeSessionId: "parent" },
+      sessionChain: ["parent"],
+      end: "root",
+    };
+    for (const toolName of [
+      "odt_create_task",
+      "odt_update_task",
+      "odt_set_pull_request",
+      "odt_apply_workflow_event",
+    ]) {
+      await end.request({
+        method: "invoke",
+        command: "mcp.toolInvoke",
+        args: { toolName, workspaceId: "repo", caller, body: { workspaceId: "repo" } },
+      });
+    }
+    const rejected = { rejected: { message: "Unknown caller", details: {}, issues: [] } };
+    await end.request({
+      method: "invoke",
+      command: "mcp.toolInvoke",
+      args: { toolName: "odt_update_task", workspaceId: "repo", caller: rejected, body: {} },
+    });
+    expect(seen.map((entry) => entry.caller)).toEqual([null, null, null, caller, rejected]);
+    peer.close(new Error("Test complete"));
+  });
+
   test("an older runner receives ordinary forks and file reads without new options", async () => {
     const [server, runner] = createInMemoryLinkTransport();
     const accepted = acceptRunnerLink({
@@ -138,6 +187,22 @@ describe("runner link", () => {
     await expect(invoke("live.forkSession", { activeForkMessageId: "reply" })).rejects.toThrow(
       "does not support side chats",
     );
+    await expect(invoke("live.startSession", { delegation: {} })).rejects.toThrow(
+      "does not support OpenDucktor subagents",
+    );
+    await expect(invoke("live.resumeSession", { delegation: {} })).rejects.toThrow(
+      "does not support OpenDucktor subagents",
+    );
+    await expect(invoke("live.sendUserMessage", { notice: {} })).rejects.toThrow(
+      "does not support OpenDucktor subagents",
+    );
+    await expect(
+      accepted.end.request({
+        method: "invoke",
+        command: "runtimeProfiles.planPatch",
+        args: { patch: { update: [{ disabledModels: [] }] } },
+      }),
+    ).rejects.toThrow("does not support runtime model preferences");
     accepted.end.close(new Error("Test complete"));
   });
 

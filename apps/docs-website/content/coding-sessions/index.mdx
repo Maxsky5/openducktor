@@ -39,6 +39,7 @@ Consecutive commands, file reads, and searches show as one group that you can fo
 | Option | Use it to |
 |---|---|
 | **Runtime and model** | Choose the runtime profile and model of this session, and its **Effort**, **Agent**, or **Speed**. See [Change the model of one session](/models/#session-model). |
+| **Customize first message** | Edit the instructions before you start. Type `@` to select a [model for a subagent](#delegate). Press Enter to add a line. |
 | **Target branch** | Choose the branch that the work merges into. It shows for <Action>Start Builder</Action> and <Action>Generate Pull Request</Action>. See [Git and pull requests](/git-and-pull-requests/). |
 | **Session mode** | Continue an earlier session of the role with **Reuse existing**, or start a new one with **Start fresh**. It shows for <Action>Request QA Review</Action>, <Action>Address QA Feedbacks</Action>, <Action>Request Changes</Action>, and <Action>Resolve Git Conflict</Action>. For <Action>Generate Pull Request</Action>, choose **Reuse existing** or **Fork existing**. |
 | **Goal mode** | Give the Builder a goal instead of a first message. It shows for <Action>Start Builder</Action>, <Action>Address QA Feedbacks</Action>, and <Action>Request Changes</Action>. See [Work toward a goal](#goal-mode). |
@@ -53,7 +54,7 @@ To add a reference to a message, type its key in the composer, then select an it
 | Key | What it adds |
 |---|---|
 | `/` | A command of the harness, `/goal`, or one of your [reusable prompts](/customize-openducktor/#add-a-reusable-prompt). With some harnesses, also a skill. |
-| `@` | A file, a session, or a side chat. Some harnesses also offer subagents. |
+| `@` | A file, a session, a side chat, or a [model](#delegate). Some harnesses also offer native subagents. |
 | `$` | A skill. |
 | `#` | A pull request of the repository. |
 
@@ -95,11 +96,38 @@ Answer requests and stop work in the tab that needs it. You can change the model
 
 Close a used side chat to hide its tab. Open it again from **New tab** or the session details. Closing an empty chat discards it. A side chat follows its parent when you archive or restore the parent.
 
-The dot on the runtime icon shows the subagent state. It glows blue while the subagent runs, turns green when it finishes and turns red if it fails. The second line shows the state, the start of the reply or the error.
+### Delegate work to a subagent [#delegate]
 
-Hold the pointer over the card for half a second to see the agent, execution mode and runtime. On mobile, press and hold the card.
+You can ask a Builder to get a separate review while it continues its work. The subagent works in the same checkout and can see uncommitted changes. A review title does not prevent edits. A read-only parent can start only read-only work.
 
-Select a subagent card with a chevron to open its transcript in a tab. Select the same subagent again to return to that tab. You can answer a request there or in the parent.
+<Steps>
+<Step>In the composer, type a model name or ID after `@`, for example `@opus`. Add a harness or profile to narrow the results, for example `@opus:opencode`.</Step>
+<Step>Check the harness, profile, and provider. Select the model. The runtime icon and model name appear together in the composer and in the sent message. To check the provider again, hover over the name, press Tab to focus it, or tap it on mobile. To remove the mention, put the cursor after it and press Backspace. The parent keeps its own model.</Step>
+<Step>Tell the parent what to delegate. For example, ask it to use the selected model to review the uncommitted changes in a file while it adds tests. Send the message.</Step>
+</Steps>
+
+The parent gives the subagent a title and a prompt. It must include any context that the subagent needs from the conversation. OpenDucktor sends the prompt as plain text.
+
+The subagent keeps the parent's OpenDucktor role limits and allowed tools. If the parent is read-only, the subagent is also read-only.
+
+The selected application uses its own rules for files, commands, network access and approvals. For example, when OpenCode asks Codex to review a file, Codex uses its own settings to decide whether to ask you first.
+
+If the model becomes unavailable, the draft keeps the mention. Remove it and type `@` to choose an [enabled model](/models/#model-availability).
+
+The parent receives the result automatically. The subagent card shows the result or a request for input. The dot on the runtime icon shows the subagent state. It glows blue while the subagent runs, turns green when it finishes and turns red if it fails. The card shows the state, the start of the reply or the error beside the title. In a narrow panel, it shows this text below the title.
+
+Hold the pointer over the card or focus it with the keyboard to open **Subagent details**. On mobile, press and hold the card. The details identify the type of subagent. The runtime icon appears beside the model name. A named profile appears on the same line. On mobile, tap the model name to see the exact selection. Press and hold the name to copy the details. If an OpenDucktor subagent fails, read the cause on its card and **Next step** in its details.
+
+- Open an **OpenDucktor subagent** from its card or the subagent list. Read the prompt and replies, send follow-ups, and answer requests in that session. Each new turn has its own card. A steer updates the current run.
+- Open a **Native subagent** to inspect the transcript that the harness supplies. Use the parent to answer requests.
+
+In the OpenDucktor subagent session, select **Run details** to inspect each prompt and outcome. On mobile, use the checklist button. If the prompt contains a model reference, select **Show original** to see the exact instructions from the parent. Select **Show formatted** to see the model names again. Check what the subagent needs before you stop it or resend a result.
+
+Only you can give private answers or approve an action. The parent can answer an ordinary question if the task or your instructions already give the answer. Select a request in **Needs you** to open the session that needs input.
+
+Closing a tab leaves the work running. The square **Stop subagent** button on a card stops that subagent and its descendants. **Stop session** in the parent stops all its delegated work. File changes remain in the checkout.
+
+Select **Delivery unknown** or **Delivery failed** on the card to check the delivery problem. Read both transcripts before you act. OpenDucktor does not repeat the prompt or result automatically. **Resend result** can send a duplicate if the parent already received the result.
 
 ### Fork from a reply [#fork]
 

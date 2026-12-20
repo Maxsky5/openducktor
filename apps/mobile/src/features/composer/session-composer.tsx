@@ -20,8 +20,6 @@ import { BorderRay } from "@/ui/border-ray";
 import { RuntimeIcon } from "@/ui/brand-icons";
 import { haptics } from "@/ui/haptics";
 import { blurFocusedField } from "@/ui/keyboard-dismiss";
-import { useBottomEdgePadding } from "@/ui/keyboard-inset-view";
-import { useCompactHeight } from "@/ui/window-metrics";
 import { ArchivedChatNotice } from "./archived-chat-notice";
 import { BackgroundTaskBar } from "./background-task-bar";
 import { resolveAttachmentPickers } from "./composer-attachments";
@@ -30,6 +28,7 @@ import {
   ComposerCard,
   ComposerControlsBar,
   ComposerDock,
+  useComposerDockLayout,
 } from "./composer-card";
 import { TerminalExcerptLogSheet } from "./composer-terminal-excerpt-sheet";
 import { ComposerTextButton, QuietSelector, SendButton, StopButton } from "./composer-controls";
@@ -114,8 +113,7 @@ function SessionComposerView({
   composer: SessionComposerModel;
   availableHeight: number;
 }): ReactElement {
-  const theme = useAppTheme();
-  const compact = useCompactHeight();
+  const layout = useComposerDockLayout(availableHeight);
   const { target, draft, editor, policy, primaryMode, submit, delivery, gateOpen } = composer;
   const stop = useSessionStop();
   useLayoutEffect(() => {
@@ -175,9 +173,6 @@ function SessionComposerView({
     ],
   );
 
-  // The session screen covers the tabs, so the composer keeps the bottom safe area. The keyboard
-  // covers that padding when it opens.
-  const keyboardPadding = useBottomEdgePadding(theme.space.sm);
   const editable = !policy.isComposerInputDisabled;
   // The card state picks a whole style entry: a variant would build the stylesheet again on each
   // keystroke, and the composer renders on each one.
@@ -186,15 +181,11 @@ function SessionComposerView({
     inputDisabled: policy.isComposerInputDisabled,
     isSubmitting: policy.isSubmitting,
   });
-  const cardMaxHeight =
-    availableHeight > 0
-      ? Math.max(0, availableHeight - theme.space.xs - keyboardPadding.paddingBottom)
-      : undefined;
   const commandsOpen = gateOpen && composer.canInteract;
 
   return (
     <ComposerDock
-      keyboardPadding={keyboardPadding}
+      layout={layout}
       notices={<ComposerNotices composer={composer} stopFailure={stop.failure} />}
       trigger={interactions.trigger}
       suggestions={interactions.suggestions}
@@ -233,8 +224,7 @@ function SessionComposerView({
           editable={editable}
           onRemoveAttachment={editor.removeAttachment}
           hasSlashAttachmentConflict={policy.hasSlashAttachmentConflict}
-          compact={compact}
-          maxHeight={cardMaxHeight}
+          layout={layout}
           focused={interactions.focused}
           onHardwareEnter={interactions.onHardwareEnter}
           navigationKeys={interactions.navigationKeys}
@@ -247,7 +237,7 @@ function SessionComposerView({
           controls={
             <ComposerControls
               composer={composer}
-              compact={compact}
+              compact={layout.compact}
               stop={stop}
               pickers={interactions.pickers}
               attachmentPickers={interactions.attachmentPickers}

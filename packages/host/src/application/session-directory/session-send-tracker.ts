@@ -1,3 +1,4 @@
+import { parentCanAnswer } from "../subagents/subagent-input";
 import type {
   AgentQueuedMessageState,
   AgentSessionLiveEnvelope,
@@ -28,6 +29,7 @@ export type TrackedSend =
       readonly target: string;
       readonly messageId: string;
       readonly outcome: AgentTurnOutcome;
+      readonly completedAt?: string;
       readonly reply: { readonly messageId: string; readonly text: string } | null;
       /** The error of a session that failed, such as a runtime stream failure. */
       readonly error: string | null;
@@ -127,7 +129,10 @@ export const createSessionSendTracker = (
   const endSends = (
     target: string,
     states: ReadonlySet<TrackedSend["state"]>,
-    end: Pick<Extract<TrackedSend, { state: "ended" }>, "outcome" | "reply" | "error">,
+    end: Pick<
+      Extract<TrackedSend, { state: "ended" }>,
+      "outcome" | "reply" | "error" | "completedAt"
+    >,
   ) => {
     lastReplies.delete(target);
     lastErrors.delete(target);
@@ -182,6 +187,7 @@ export const createSessionSendTracker = (
       }
       case "assistant_message": {
         if (!hasOpenSend(target, ACCEPTED)) return;
+        if (event.questionRequest && !parentCanAnswer(event.questionRequest)) return;
         const at = Date.parse(event.timestamp);
         const current = lastReplies.get(target);
         if (!current || at >= current.at)
@@ -200,6 +206,7 @@ export const createSessionSendTracker = (
         const { turnOutcome } = event;
         endSends(target, ACCEPTED, {
           outcome: turnOutcome,
+          completedAt: reply ? new Date(reply.at).toISOString() : event.timestamp,
           reply:
             turnOutcome === "completed" && reply
               ? { messageId: reply.messageId, text: reply.text }
@@ -215,6 +222,7 @@ export const createSessionSendTracker = (
       }
       // An error alone does not end a turn: Codex reports request errors and goes on. The error
       // names why a send failed when its turn fails or its session closes.
+      case "turn_error":
       case "session_error": {
         if (hasOpenSend(target, RUNNING)) lastErrors.set(target, event.message);
         return;

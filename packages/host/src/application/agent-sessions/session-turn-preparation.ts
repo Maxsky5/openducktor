@@ -5,10 +5,13 @@ import {
   type AgentMessageTarget,
   type AgentSessionModelSelection,
   type RuntimeProfileId,
+  type RuntimeSessionScope,
   type WorkspaceRef,
 } from "@openducktor/contracts";
 import { promptSettingsOf, type PromptSettings, type TaskWorkflow } from "@openducktor/workflows";
 import {
+  disabledSelectionMessage,
+  excludedCatalogModel,
   resolveSavedSessionModel,
   savedSessionModelNeedsDefault,
   isSameSelection,
@@ -28,11 +31,13 @@ import type { TaskStorePort } from "../../ports/task-repository-ports";
 import type { TaskWorkflowResolver } from "../../ports/task-workflow-port";
 import type { WorkspaceSettingsService } from "../workspaces/workspace-settings-service";
 
-type PreparationTarget = Omit<AgentMessageTarget, "externalSessionId"> & {
+type PreparationTarget = Omit<AgentMessageTarget, "externalSessionId" | "sessionScope"> & {
+  sessionScope: RuntimeSessionScope;
   runtimeProfileId?: RuntimeProfileId | undefined;
 };
 
 export const createSessionTurnPreparation = (deps: {
+  supportsSubagents: boolean;
   settings: Pick<WorkspaceSettingsService, "readRepoSettings">;
   settingsConfig: Pick<SettingsConfigPort, "readGlobalConfig">;
   queries: Pick<AgentRuntimeQueryPort, "loadRuntimeCatalog">;
@@ -41,7 +46,9 @@ export const createSessionTurnPreparation = (deps: {
 }) => {
   const catalogFor = (target: PreparationTarget) =>
     Effect.gen(function* () {
-      const read = yield* deps.queries.loadRuntimeCatalog(target);
+      const read = yield* deps.queries.loadRuntimeCatalog(
+        target.sessionScope.subagent ? { ...target, forSubagent: true } : target,
+      );
       if (read.models?.status !== "available")
         return yield* new HostValidationError({
           field: "model",
@@ -106,6 +113,7 @@ export const createSessionTurnPreparation = (deps: {
           });
         }
         return workflow.prompts.systemPrompt({
+          supportsSubagents: deps.supportsSubagents,
           role: target.sessionScope.role,
           task: {
             taskId: task.id,
@@ -120,7 +128,9 @@ export const createSessionTurnPreparation = (deps: {
     model: (
       target: PreparationTarget,
       saved: AgentSessionModelSelection | null,
-      previous?: AgentSessionModelSelection | null,
+      use?:
+        | { kind: "change"; previous: AgentSessionModelSelection | null }
+        | { kind: "continuation" },
     ) =>
       Effect.gen(function* () {
         if (saved?.runtimeKind && saved.runtimeKind !== target.runtimeKind)
@@ -129,6 +139,7 @@ export const createSessionTurnPreparation = (deps: {
             message:
               "The selected model belongs to another runtime. Select a model for this session's runtime.",
           });
+        const previous = use?.kind === "change" ? use.previous : undefined;
         const targetProfileId = target.runtimeProfileId ?? previous?.runtimeProfileId;
         if (
           saved?.runtimeProfileId &&
@@ -142,9 +153,27 @@ export const createSessionTurnPreparation = (deps: {
               "The selected model belongs to another runtime profile. Select a model for this session's runtime profile.",
           });
         const catalogProfileId = saved?.runtimeProfileId ?? targetProfileId;
-        const catalog = yield* catalogFor(
+        const enabled = yield* catalogFor(
           catalogProfileId ? { ...target, runtimeProfileId: catalogProfileId } : target,
         );
+        const excluded = saved && excludedCatalogModel(enabled, saved);
+        if (use?.kind !== "continuation") {
+          const disabled = disabledSelectionMessage(
+            enabled,
+            saved,
+            enabled.disabledProfileName ??
+              resolveRuntimeProfileId(target.runtimeKind, catalogProfileId),
+          );
+          if (disabled)
+            return yield* new HostValidationError({ field: "model", message: disabled });
+        }
+        const catalog = excluded
+          ? {
+              ...enabled,
+              models: [...enabled.models, excluded],
+              disabledEntries: enabled.disabledEntries?.filter((entry) => entry !== excluded),
+            }
+          : enabled;
         const current = saved ? resolveSavedModelAlias(catalog, saved) : null;
         const scope = target.sessionScope;
         // A saved model that the catalog has needs no default, so its read needs no shared file.

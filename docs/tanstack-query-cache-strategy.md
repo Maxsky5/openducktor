@@ -124,6 +124,8 @@ The settings snapshot includes the saved Autopilot rules. The `autopilot_setting
 
 The `openducktor://runtime-changed` event stream owns host runtime status and MCP bridge status after the first read. Merge each event into the cached snapshot by host instance and revision. Do not poll it.
 
+When a runtime profile revision changes, clear its cached model catalogs and refresh the settings snapshot. The profile editor uses the snapshot for saved model choices. It keeps local draft edits by profile ID and refreshes fields that the user did not edit.
+
 The `openducktor://task-merge-status-updated` event replaces the task merge status entry of its repository. A reconnect with missed events invalidates all entries. Do not poll it.
 
 The `openducktor://usage-index-progress` event stream is live state, not query data. The Usage page keeps the latest event in component state while its read runs, and drops it when the read ends. Do not poll it.

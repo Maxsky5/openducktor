@@ -171,6 +171,28 @@ describe("OpenCode host live-session state", () => {
     });
   });
 
+  test("a failed native subagent without a child session cannot settle or rename its parent", () => {
+    const state = createState();
+    state.applyControlSummary(REPO, summary("parent"));
+    const parent = state.listSnapshots()[0]!;
+    const changes = state.applyEvent(parent.ref, {
+      type: "assistant_part",
+      externalSessionId: "parent",
+      timestamp: "2026-07-16T10:02:00.000Z",
+      part: {
+        kind: "subagent",
+        messageId: "reply",
+        partId: "call:subagent",
+        correlationKey: "call",
+        description: "Poem via Codex",
+        status: "error",
+        error: "Model unavailable",
+      },
+    });
+    expect(changes).toEqual([]);
+    expect(state.listSnapshots()).toEqual([parent]);
+  });
+
   test("admits descendants only through registered parent lineage", () => {
     const state = createState();
     state.applyControlSummary(REPO, summary("parent"));

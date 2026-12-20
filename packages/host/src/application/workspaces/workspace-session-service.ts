@@ -1,4 +1,5 @@
 import { releaseWorkspaceSessionAgents } from "./workspace-session-archive-agents";
+import { requireLaunchModel } from "../runtimes/runtime-model-selection";
 import { requireShared } from "./shared-repo-settings-reads";
 import {
   planBackgroundSteps,
@@ -70,6 +71,10 @@ export type WorkspaceSessionServiceDependencies = WorkspaceSessionTargetDependen
   WorkspaceSessionRestoreDependencies & {
     lifecycle: TaskSessionLifecycleCoordinator;
     operationGate: ReturnType<typeof createWorkspaceSessionOperationGate>;
+    subagents?: Pick<
+      import("../subagents/subagent-coordinator").SubagentCoordinator,
+      "hasWork" | "withOwnerCleanup"
+    >;
     hasUnresolvedHandoff: (ref: WorkspaceSessionStoreRef) => boolean;
     sessionTitleGate: ReturnType<typeof createWorkspaceSessionOperationGate>;
     isTitleSyncPending: (ref: AgentSessionLiveRef) => boolean;
@@ -149,6 +154,17 @@ export const createWorkspaceSessionService = (
               message: "Only an active draft can change its saved model.",
             });
           }
+          yield* requireLaunchModel(
+            dependencies,
+            {
+              runnerId: session.runnerId,
+              workspaceId: input.workspaceId,
+              runtimeKind: input.selectedModel.runtimeKind,
+              runtimeProfileId: input.selectedModel.runtimeProfileId ?? session.runtimeProfileId,
+              workingDirectory: session.executionTarget.workingDirectory,
+            },
+            input.selectedModel,
+          );
           return yield* store.setSelectedModel({ ...ref, selectedModel: input.selectedModel });
         }),
       ),

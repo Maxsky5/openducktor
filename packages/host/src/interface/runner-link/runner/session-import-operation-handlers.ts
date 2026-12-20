@@ -3,6 +3,7 @@ import type {
   SESSION_IMPORT_OPERATIONS,
 } from "@openducktor/contracts/runner-link";
 import { Effect } from "effect";
+import type { SubagentActivations } from "../../../application/subagents/subagent-activation";
 import { invalidImport } from "../../../application/workspaces/workspace-session-import-target";
 import { HostInvariantError, type HostError } from "../../../effect/host-errors";
 import type { OperationHandlers } from "../runner-link-operations";
@@ -30,6 +31,7 @@ const closedScan = () =>
  */
 export const createSessionImportOperationHandlers = (
   adapters: Pick<AgentSessionLiveAdapterRegistryPort, "resolveForScope">,
+  activations: Pick<SubagentActivations, "attachImport">,
 ): OperationHandlers<typeof SESSION_IMPORT_OPERATIONS> => {
   const scans = new Map<string, Scan>();
   // The server runs one import at a time, so the runner keeps only the source of the last read.
@@ -102,7 +104,10 @@ export const createSessionImportOperationHandlers = (
           const inspectionId = crypto.randomUUID();
           inspected = {
             inspectionId,
-            attach: source.attach,
+            attach: activations.attachImport(
+              { ...request, runtimeProfileId: adapter.runtimeProfileId },
+              source.attach,
+            ),
             dispose: source.dispose ?? Effect.void,
           };
           return {

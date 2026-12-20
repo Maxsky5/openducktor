@@ -52,9 +52,10 @@ export const antigravityManagedMcpServers = (
   externalSessionId: string | null,
 ): McpServer[] => {
   const tools =
-    sessionScope.kind === "workflow"
+    sessionScope.subagent?.binding.mcpTools ??
+    (sessionScope.kind === "workflow"
       ? resolveWorkflowRolePolicy({ ...sessionScope, externalSessionId }).tools
-      : ODT_MCP_TOOL_NAMES;
+      : ODT_MCP_TOOL_NAMES);
   const servers = [
     toStdioMcpServer(ODT_MCP_SERVER_NAME, server.command, {
       ...server.environment,
@@ -62,7 +63,7 @@ export const antigravityManagedMcpServers = (
       [OPENDUCKTOR_MCP_CALLER_BINDING_ID_ENV]: callerBindingId,
     }),
   ];
-  if (isWorkflowDesignerSessionScope(sessionScope)) {
+  if (!sessionScope.subagent && isWorkflowDesignerSessionScope(sessionScope)) {
     servers.push(
       toStdioMcpServer(ODT_WORKFLOWS_MCP_SERVER_NAME, server.command, {
         ...toWorkflowsMcpEnvironment(server.environment),

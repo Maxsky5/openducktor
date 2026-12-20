@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { disabledModelsSchema } from "./model-availability";
 import {
   knownRuntimeKindValues,
   type RuntimeKind,
@@ -91,6 +92,7 @@ export const runtimeProfileVariableInputSchema = z.union([
 export type RuntimeProfileVariableInput = z.infer<typeof runtimeProfileVariableInputSchema>;
 
 export const runtimeProfileSettingsSchema = z.strictObject({
+  disabledModels: disabledModelsSchema.optional(),
   id: runtimeProfileIdSchema,
   runtimeKind: runtimeKindSchema,
   name: runtimeProfileNameSchema,
@@ -103,6 +105,7 @@ export const runtimeProfileSettingsSchema = z.strictObject({
 export type RuntimeProfileSettings = z.infer<typeof runtimeProfileSettingsSchema>;
 
 export const runtimeProfileCreateInputSchema = z.strictObject({
+  disabledModels: disabledModelsSchema.optional(),
   runtimeKind: runtimeKindSchema,
   name: runtimeProfileNameSchema,
   enabled: z.boolean(),
@@ -114,6 +117,7 @@ export const runtimeProfileCreateInputSchema = z.strictObject({
 export type RuntimeProfileCreateInput = z.infer<typeof runtimeProfileCreateInputSchema>;
 
 export const runtimeProfileUpdateInputSchema = z.strictObject({
+  disabledModels: disabledModelsSchema.optional(),
   id: runtimeProfileIdSchema,
   name: runtimeProfileNameSchema.optional(),
   enabled: z.boolean().optional(),

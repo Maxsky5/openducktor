@@ -1,4 +1,4 @@
-import { SideChatContext } from "@openducktor/frontend-core/sessions/side-chats";
+import { isChildChat, SideChatContext } from "@openducktor/frontend-core/sessions/side-chats";
 import { SessionSideChatsSheet } from "../panels/session-side-chats-sheet";
 import { SessionNoticeRow } from "../session-notice-row";
 import { useTaskActions } from "@/features/workflow/use-task-actions";
@@ -331,7 +331,7 @@ function useSessionHeaderMenu(target: SessionTarget, pullRequest: PullRequest | 
     [mcpNoticeCount, mcpSupported, openMcp],
   );
   const scope = use(SideChatContext);
-  const sideChats = scope && scope !== "child" && scope.supported && !readOnly ? scope : null;
+  const sideChats = scope && !isChildChat(scope) && scope.supported && !readOnly ? scope : null;
   const [sideChatsOpen, setSideChatsOpen] = useState(false);
   const openSideChats = () => setSideChatsOpen(true);
   const sheets = { openSubagents, mcp, openSideChats: sideChats ? openSideChats : null };
@@ -461,8 +461,9 @@ export function SessionHeader({
       selectMenuItem,
     ],
   );
+  // Expo merges options on this route. Restore the native button and swipe on return.
   const options = useMemo<NativeStackNavigationOptions>(
-    () => ({ title, headerTitle, headerRight }),
+    () => ({ title, headerLeft: () => null, headerTitle, headerRight, gestureEnabled: true }),
     [headerRight, headerTitle, title],
   );
 

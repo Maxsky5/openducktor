@@ -7,7 +7,7 @@ export type NodeRunnerSessionAutomation = {
   readonly approval: Pick<HostApprovalPolicy, "reply" | "shutdown">;
   readonly autoResume: Pick<
     UsageLimitAutoResumeService,
-    "initialize" | "setEnabled" | "cancel" | "dispose"
+    "initialize" | "setEnabled" | "cancel" | "dispose" | "hasScheduled"
   >;
 };
 

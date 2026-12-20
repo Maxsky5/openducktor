@@ -17,12 +17,13 @@ import {
 } from "lucide-react";
 import type { ReactElement } from "react";
 import type { Question } from "../transcript/model";
+import { QUESTION_HINT } from "../vocabulary";
 import { ReplyButton, RequestCard, REQUEST_LABELS } from "./RequestCard";
 import "./QuestionCard.css";
 
 /** The words of the card that the app writes in its markup or builds from its draft. */
 export const QUESTION_TEXT = {
-  hint: { open: "Answer all questions to confirm.", complete: "All questions answered." },
+  hint: QUESTION_HINT,
   reset: "Reset",
   submit: "Confirm Answers",
   submitting: "Submitting…",

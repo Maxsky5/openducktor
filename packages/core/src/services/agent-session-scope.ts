@@ -1,4 +1,5 @@
 import type {
+  AgentChatRef,
   AgentSessionRepositoryScope,
   AgentSessionScope,
   RuntimeSessionAssociation,
@@ -10,12 +11,17 @@ export type AgentSessionAssociationTransition =
   | { kind: "accepted"; association: RuntimeSessionAssociation }
   | { kind: "conflict"; previous: RuntimeSessionScope; incoming: RuntimeSessionScope };
 
+export const agentSessionScopeForChat = (chat: AgentChatRef): AgentSessionScope =>
+  chat.kind === "workspace_session"
+    ? { kind: "repository", workspaceId: chat.workspaceId }
+    : { kind: "workflow", workspaceId: chat.workspaceId, taskId: chat.taskId, role: chat.role };
+
 /** The scope that a live snapshot shows a client. The built-in role stays in the host. */
 export const toClientRepositoryScope = (
   scope: RuntimeSessionRepositoryScope,
 ): AgentSessionRepositoryScope => {
-  const { builtinRole: _, ...clientScope } = scope;
-  return clientScope;
+  const { kind, workspaceId, title } = scope;
+  return { kind, workspaceId, ...(title !== undefined && { title }) };
 };
 
 export const agentSessionScopesEqual = (
@@ -54,7 +60,19 @@ export const resolveAgentSessionAssociationTransition = (
     return { kind: "accepted", association: previous };
   }
   if (agentSessionScopesEqual(previous, incoming)) {
-    return { kind: "accepted", association: incoming };
+    if (
+      previous.subagent &&
+      incoming.subagent &&
+      previous.subagent.subagentId !== incoming.subagent.subagentId
+    )
+      return { kind: "conflict", previous, incoming };
+    return {
+      kind: "accepted",
+      association:
+        previous.subagent && !incoming.subagent
+          ? { ...incoming, subagent: previous.subagent }
+          : incoming,
+    };
   }
   return { kind: "conflict", previous, incoming };
 };

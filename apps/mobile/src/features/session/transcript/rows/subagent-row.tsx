@@ -1,57 +1,78 @@
-import type { RuntimeKind } from "@openducktor/contracts";
+import type { AgentSessionTranscriptTarget } from "@openducktor/frontend-core/sessions/transcript/agent-session-transcript-target";
+import { subagentControls } from "@openducktor/frontend-core/sessions/session-view/use-subagent-action";
+import { useNativeModelPresentation } from "@openducktor/frontend-core/sessions/session-view/use-run-presentation";
+import {
+  RunHeading,
+  RunModel,
+  RunText,
+  SubagentAction,
+  SubagentIcon,
+  SubagentRunDetails,
+} from "../../subagent-run";
+import { useSessionMentionScope } from "@openducktor/frontend-core/sessions/composer/session-mentions";
+import { subagentClock } from "../../subagent-clock";
+import type { RuntimeKind, SubagentRun } from "@openducktor/contracts";
 import { resolveSessionProfileBadge } from "@openducktor/frontend-core/lib/runtime-profile-labels";
 import type { SubagentMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
 import { useHostRuntimeProfiles } from "@openducktor/frontend-core/sessions/session-contexts";
 import { subagentCardDetail } from "@openducktor/frontend-core/sessions/session-view/subagent-activity";
-import {
-  createSubagentClock,
-  useSubagentDuration,
-} from "@openducktor/frontend-core/sessions/session-view/use-subagent-duration";
+import { useSubagentDuration } from "@openducktor/frontend-core/sessions/session-view/use-subagent-duration";
 import { toSubagentTranscriptTarget } from "@openducktor/frontend-core/sessions/transcript/subagent-session-key";
 import { memo, type ReactElement, useMemo } from "react";
 import { View } from "react-native";
 import { ScrollView } from "react-native-gesture-handler";
 import { StyleSheet } from "react-native-unistyles";
-import { appStateVisibility } from "@/composition/app-visibility";
 import {
   describeSubagent,
   subagentCardLabel,
   type SubagentView,
 } from "@/features/session/panels/subagent-rows";
+import { useFontScale } from "@/ui/window-metrics";
 import { useAppTheme } from "@/theme/app-theme-context";
 import { withAlpha } from "@/theme/color-alpha";
-import { AnchoredPopover, type PopoverCardSize, useAnchoredPopover } from "@/ui/anchored-popover";
-import { RuntimeIcon } from "@/ui/brand-icons";
+import { AnchoredPopover, type PopoverView, useAnchoredPopover } from "@/ui/anchored-popover";
 import { Icon } from "@/ui/icon";
 import { POPOVER_EDGE } from "@/ui/popover-placement";
-import { StatusDot } from "@/ui/status-dot";
 import { Text } from "@/ui/text";
 import { Touchable, type TouchableProps } from "@/ui/touchable";
-import { SessionFact } from "../../session-fact";
 import { useSessionSelector } from "../../use-session-selector";
+import { useSubagentMeta } from "../transcript-row-state";
 import { useTranscriptRows } from "../transcript-rows-context";
 import { useRowVisible } from "../transcript-visibility";
 
-const subagentClock = createSubagentClock(appStateVisibility);
 const CHEVRON_SIZE = 16;
-const RUNTIME_SIZE = 18;
 
-const detailsSize: PopoverCardSize = ({ width, fontScale }) => ({
-  width: Math.min(340 * fontScale, width - POPOVER_EDGE * 2),
-  height: 220 * fontScale,
-});
-
-const STATUS_COLORS = {
-  pending: "mutedForeground",
-  running: "statusRunning",
-  success: "successAccent",
-  cancelled: "cancelledMuted",
-  destructive: "destructive",
-  warning: "statusInputUnread",
-} as const;
+function SubagentIdentity({
+  subagent,
+  meta,
+  detail,
+}: {
+  subagent: SubagentView;
+  meta: SubagentMeta;
+  detail: string;
+}) {
+  const fontScale = useFontScale();
+  const large = fontScale > 1.2;
+  const run = meta.managed?.run;
+  const detailLines = large || run?.pendingInput.length || run?.problem ? 2 : 1;
+  return (
+    <View style={!large && styles.identity}>
+      <Text variant="subhead" weight="medium" numberOfLines={large ? 2 : 1}>
+        {subagent.summary ?? subagent.name}
+      </Text>
+      <Text
+        variant="caption1"
+        tone={subagent.tone === "destructive" ? "red" : "secondary"}
+        numberOfLines={detailLines}
+      >
+        {detail}
+      </Text>
+    </View>
+  );
+}
 
 export const SubagentRow = memo(function SubagentRow({
-  meta,
+  meta: initialMeta,
   pendingCount,
   timeLabel,
   rowKey,
@@ -62,23 +83,30 @@ export const SubagentRow = memo(function SubagentRow({
   rowKey: string;
 }): ReactElement {
   const theme = useAppTheme();
-  const { parentSession, onOpenSubagent } = useTranscriptRows();
+  const { parentSession, onOpenSubagent, rowState } = useTranscriptRows();
+  const meta = useSubagentMeta(rowState, initialMeta);
   const target = useMemo(
     () => toSubagentTranscriptTarget({ ...meta, parentSession }),
     [meta, parentSession],
   );
+  const managed = meta.managed;
+  const controls = subagentControls(managed?.controls, managed?.run, true);
   const subagent = describeSubagent(meta, target, pendingCount);
-  const statusColor = STATUS_COLORS[subagent.tone];
-  const { trigger, show, view } = useAnchoredPopover(detailsSize);
-  const title = useSessionSelector(target, (child) => child?.title?.trim()) || subagent.name;
-  const runtime = meta.sourceSession ?? parentSession;
+  const { trigger, show, view } = useAnchoredPopover(({ width, height, fontScale }) => ({
+    width: Math.min(400 * fontScale, width - POPOVER_EDGE * 2),
+    // Prompts and recovery steps can span many lines. Prefer the side with more room.
+    height: meta.managed ? height : 220 * fontScale,
+  }));
+  const title =
+    useSessionSelector(target?.subagentId ? null : target, (child) => child?.title?.trim()) ||
+    subagent.name;
+  const runtime = meta.managed?.run?.model ?? meta.sourceSession ?? parentSession;
   const profiles = useHostRuntimeProfiles();
   const profile = resolveSessionProfileBadge({
     runtimeKind: runtime.runtimeKind,
     runtimeProfileId: runtime.runtimeProfileId,
     profiles,
   });
-  const task = subagent.summary ?? subagent.name;
   const detail = subagentCardDetail(meta, pendingCount);
   return (
     <View ref={trigger} collapsable={false} style={styles.card}>
@@ -86,50 +114,40 @@ export const SubagentRow = memo(function SubagentRow({
         meta={meta}
         rowKey={rowKey}
         timeLabel={timeLabel}
+        icon={<SubagentIcon runtimeKind={runtime.runtimeKind} tone={subagent.tone} />}
         label={(duration) =>
           subagentCardLabel(subagent, detail, profile.ariaLabel, duration, timeLabel)
         }
-        feedback={target ? "highlight" : "none"}
+        feedback="highlight"
         radius={theme.radius.md}
         onPress={target ? () => onOpenSubagent({ ...target, title }) : undefined}
         onLongPress={show}
         delayLongPress={500}
-        accessibilityRole={target ? "button" : "text"}
+        accessibilityRole="button"
         accessibilityHint={
           target
-            ? "Opens the read-only subagent transcript. Long press for details."
-            : "Long press for subagent details."
+            ? meta.managed
+              ? "Opens the subagent session. Long press for details."
+              : "Opens the read-only subagent transcript. Long press for details."
+            : "Shows subagent details."
         }
-        style={[styles.row, !target && styles.withoutChevron]}
+        style={styles.row}
       >
-        <View>
-          <RuntimeIcon runtimeKind={runtime.runtimeKind} size={RUNTIME_SIZE} />
-          <View style={styles.dot}>
-            <StatusDot color={statusColor} running={subagent.tone === "running"} />
-          </View>
-        </View>
-        <View style={styles.identity}>
-          <Text variant="subhead" weight="medium" numberOfLines={1}>
-            {task}
-          </Text>
-          <Text
-            variant="caption1"
-            tone={subagent.tone === "destructive" ? "red" : "secondary"}
-            numberOfLines={1}
-          >
-            {detail}
-          </Text>
-        </View>
+        <SubagentIdentity subagent={subagent} meta={meta} detail={detail} />
       </SubagentButton>
-      <AnchoredPopover popover={view} accessibilityLabel="Subagent details">
-        {() => (
+      {controls && <SubagentAction controls={controls} />}
+      {view.placement &&
+        (meta.managed?.run ? (
+          <RunPreview run={meta.managed.run} status={subagent.statusLabel} popover={view} />
+        ) : (
           <SubagentDetails
+            popover={view}
             subagent={subagent}
+            meta={meta}
             runtimeKind={runtime.runtimeKind}
             runtimeLabel={profile.runtimeLabel}
           />
-        )}
-      </AnchoredPopover>
+        ))}
     </View>
   );
 });
@@ -140,21 +158,31 @@ function SubagentButton({
   rowKey,
   timeLabel,
   label,
+  icon,
   children,
   ...props
 }: TouchableProps & {
   meta: SubagentMeta;
   rowKey: string;
   timeLabel: string;
+  icon: ReactElement;
   label: (duration: string | null) => string;
 }): ReactElement {
   const { visibleRows } = useTranscriptRows();
   const visible = useRowVisible(visibleRows, meta.status === "running" ? rowKey : null);
+  const large = useFontScale() > 1.2;
   const duration = useSubagentDuration(meta, subagentClock, visible);
   return (
-    <Touchable {...props} accessibilityLabel={label(duration)}>
-      {children}
-      <SubagentTiming duration={duration} timeLabel={timeLabel} />
+    <Touchable
+      {...props}
+      onPress={props.onPress ?? props.onLongPress}
+      accessibilityLabel={label(duration)}
+    >
+      {icon}
+      <View style={large ? styles.stacked : styles.main}>
+        {children}
+        <SubagentTiming duration={duration} timeLabel={timeLabel} large={large} />
+      </View>
       {props.onPress ? (
         <Icon name="chevron-right" size={CHEVRON_SIZE} color="secondaryLabel" />
       ) : null}
@@ -165,20 +193,28 @@ function SubagentButton({
 function SubagentTiming({
   duration,
   timeLabel,
+  large,
 }: {
+  large: boolean;
   duration: string | null;
   timeLabel: string;
 }): ReactElement | null {
   if (!duration && !timeLabel) return null;
+  if (large)
+    return (
+      <Text variant="caption1" tone="secondary" tabular>
+        {[duration, timeLabel].filter(Boolean).join(" · ")}
+      </Text>
+    );
   return (
     <View style={styles.timing}>
       {duration ? (
-        <Text variant="subhead" weight="medium" tabular>
+        <Text variant="footnote" weight="medium" tabular>
           {duration}
         </Text>
       ) : null}
       {timeLabel ? (
-        <Text variant="footnote" tone="secondary" tabular>
+        <Text variant="caption1" tone="secondary" tabular>
           {timeLabel}
         </Text>
       ) : null}
@@ -186,80 +222,136 @@ function SubagentTiming({
   );
 }
 
-function SubagentDetails({
-  subagent,
-  runtimeKind,
-  runtimeLabel,
+// Android renders the popover outside the session and query providers.
+function RunPreview({
+  run,
+  status,
+  popover,
 }: {
+  run: SubagentRun;
+  status: string;
+  popover: PopoverView;
+}) {
+  const { workspaceId, workingDirectory } = useTranscriptRows();
+  const scope = useSessionMentionScope(workspaceId, null, workingDirectory);
+  return <SubagentRunDetails run={run} status={status} modelScope={scope} popover={popover} />;
+}
+
+type DetailProps = {
   subagent: SubagentView;
+  meta: SubagentMeta;
   runtimeKind: RuntimeKind;
   runtimeLabel: string;
-}): ReactElement {
+  popover: PopoverView;
+};
+
+function SubagentDetails(props: DetailProps) {
+  const target = props.subagent.session;
+  return !props.meta.managed && target?.sessionScope ? (
+    <NativeDetails {...props} target={target} />
+  ) : (
+    <DetailPopover {...props} />
+  );
+}
+
+function NativeDetails({
+  target,
+  ...props
+}: DetailProps & { target: AgentSessionTranscriptTarget }) {
+  const { modelCatalog } = useTranscriptRows();
+  const native = useNativeModelPresentation(target, modelCatalog);
+  return <DetailPopover {...props} native={native} />;
+}
+
+function DetailPopover({
+  subagent,
+  meta,
+  runtimeKind,
+  runtimeLabel,
+  popover,
+  native,
+}: DetailProps & { native?: ReturnType<typeof useNativeModelPresentation> }) {
+  const excerpt = subagent.error ?? meta.responsePreview;
   return (
-    <ScrollView contentContainerStyle={styles.details}>
-      <Text variant="subhead" weight="semibold">
-        {subagent.summary ?? subagent.name}
-      </Text>
-      <SessionFact label="Agent" icon={<Icon name="bot" size={16} color="secondaryLabel" />}>
-        <Text variant="footnote" weight="medium" style={styles.value}>
-          {subagent.name}
-        </Text>
-      </SessionFact>
-      {subagent.mode ? (
-        <SessionFact label="Mode" icon={<Icon name="layers" size={16} color="secondaryLabel" />}>
-          <Text variant="footnote" weight="medium" style={styles.value}>
-            {subagent.mode}
+    <AnchoredPopover popover={popover} accessibilityLabel="Subagent details">
+      {() => (
+        <ScrollView contentContainerStyle={styles.details}>
+          <RunHeading title={subagent.summary ?? subagent.name} status={subagent.statusLabel} />
+          <View style={styles.line}>
+            {!native?.model && (
+              <View accessible accessibilityLabel={runtimeLabel} accessibilityRole="image">
+                <SubagentIcon runtimeKind={runtimeKind} tone={subagent.tone} />
+              </View>
+            )}
+            {!meta.managed && subagent.summary && subagent.summary !== subagent.name && (
+              <Text variant="footnote">{subagent.name}</Text>
+            )}
+            {subagent.mode && (
+              <Text variant="footnote" tone="secondary">
+                {subagent.mode}
+              </Text>
+            )}
+          </View>
+          {native?.model && <RunModel model={native.model} />}
+          {native?.loading && (
+            <Text variant="footnote" tone="secondary">
+              Loading model…
+            </Text>
+          )}
+          {native?.error && (
+            <Text variant="footnote" tone="red">
+              {native.error}
+            </Text>
+          )}
+          {excerpt && (
+            <RunText label={subagent.error ? "Error" : "Result"} error={!!subagent.error}>
+              {excerpt}
+            </RunText>
+          )}
+          {!meta.managed && meta.prompt && meta.prompt !== subagent.summary && (
+            <RunText label="Prompt">{meta.prompt}</RunText>
+          )}
+          <Text variant="caption1" tone="secondary" style={styles.origin}>
+            {meta.managed ? "OpenDucktor subagent" : "Native subagent"}
           </Text>
-        </SessionFact>
-      ) : null}
-      <SessionFact label="Runtime" icon={<RuntimeIcon runtimeKind={runtimeKind} size={16} />}>
-        <Text variant="footnote" weight="medium" style={styles.value}>
-          {runtimeLabel}
-        </Text>
-      </SessionFact>
-      <SessionFact label="State" icon={<StatusDot color={STATUS_COLORS[subagent.tone]} />}>
-        <Text variant="footnote" weight="medium" style={styles.value}>
-          {subagent.statusLabel}
-        </Text>
-      </SessionFact>
-      {subagent.error ? (
-        <Text variant="footnote" tone="red" selectable>
-          {subagent.error}
-        </Text>
-      ) : null}
-    </ScrollView>
+        </ScrollView>
+      )}
+    </AnchoredPopover>
   );
 }
 
 const styles = StyleSheet.create((theme) => ({
   card: {
     alignSelf: "stretch",
-    marginVertical: theme.space.xs,
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    marginVertical: theme.space.xxs,
     borderRadius: theme.radius.md,
     borderCurve: "continuous",
     backgroundColor: theme.desktop.chatSurface,
     borderWidth: 1,
     borderColor: withAlpha(theme.desktop.mutedForeground, 0.25),
   },
+  origin: {
+    borderTopColor: theme.desktop.border,
+    borderTopWidth: theme.hairline,
+    paddingTop: theme.space.sm,
+  },
   row: {
+    flexGrow: 1,
+    flexBasis: "50%",
     minHeight: theme.touchTarget,
     flexDirection: "row",
     alignItems: "center",
     paddingHorizontal: theme.space.md,
-    paddingVertical: theme.space.sm,
+    paddingVertical: theme.space.xs,
     gap: theme.space.sm,
   },
-  withoutChevron: { paddingEnd: theme.space.md + theme.space.sm + CHEVRON_SIZE },
-  identity: { flex: 1, gap: theme.space.xxs },
-  timing: { alignItems: "flex-end", gap: theme.space.xxs },
-  dot: {
-    position: "absolute",
-    top: -4,
-    right: -4,
-    padding: 1,
-    borderRadius: theme.radius.pill,
-    backgroundColor: theme.desktop.chatSurface,
-  },
+  main: { flex: 1, flexDirection: "row", alignItems: "center", gap: theme.space.sm },
+  stacked: { flex: 1, gap: theme.space.xxs },
+  identity: { flex: 1 },
+  timing: { alignItems: "flex-end" },
   details: { padding: theme.space.md, gap: theme.space.sm },
-  value: { flexShrink: 1 },
+  line: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: theme.space.sm },
 }));

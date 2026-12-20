@@ -55,8 +55,8 @@ export function useComposerInteractions({
   const supportsSlashCommands = promptInput.slashCommands.supportsSlashCommands;
   const supportsPullRequestReferences = pullRequestSource !== null;
   const sessionMentionScope = sessionMentions.scope;
-  const supportsSessionMentions = sessionMentionScope !== null;
-  const hasSessionMentionContext = sessionMentionScope?.context != null;
+  const supportsSessionOrModelMentions = sessionMentionScope !== null;
+  const hasSessionMentionContext = sessionMentionScope?.directory?.context != null;
   const triggerSupport = useMemo(
     () => ({
       // Reusable prompts of the host settings are slash commands too, as on desktop.
@@ -65,14 +65,14 @@ export function useComposerInteractions({
       supportsSubagentReferences,
       supportsSkillReferences,
       supportsPullRequestReferences,
-      supportsSessionMentions,
+      supportsSessionOrModelMentions,
       hasSessionMentionContext,
     }),
     [
       hasSessionMentionContext,
       supportsFileSearch,
       supportsPullRequestReferences,
-      supportsSessionMentions,
+      supportsSessionOrModelMentions,
       supportsSkillReferences,
       supportsSlashCommands,
       supportsSubagentReferences,

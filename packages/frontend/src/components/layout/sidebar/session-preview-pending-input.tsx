@@ -1,7 +1,9 @@
-import type {
-  AgentSessionLiveReplyApprovalInput,
-  AgentSessionLiveReplyQuestionInput,
-  RuntimeDescriptor,
+import { useHostCapability } from "@openducktor/frontend-core/connection/use-host-capability";
+import {
+  REMOTE_SUBAGENTS_CAPABILITY,
+  type AgentSessionLiveReplyApprovalInput,
+  type AgentSessionLiveReplyQuestionInput,
+  type RuntimeDescriptor,
 } from "@openducktor/contracts";
 import { useCallback, useState, type ReactElement } from "react";
 import { AgentSessionApprovalCard } from "@/components/features/agents/agent-chat/agent-session-approval-card";
@@ -28,6 +30,7 @@ export function SessionPreviewPendingRequests({
 }): ReactElement {
   const observer = useRequiredContext(WorkspaceActivityContext, "SessionPreviewPendingRequests");
   const host = useHostClient();
+  const supportsSubagents = useHostCapability(REMOTE_SUBAGENTS_CAPABILITY);
   const [sent, setSent] = useState<ReadonlySet<string>>(() => new Set());
   const requireCurrentRequest = useCallback(
     (
@@ -85,11 +88,13 @@ export function SessionPreviewPendingRequests({
         answers,
         sessionScope: input.scope,
       };
+      if (supportsSubagents && request.requestInstanceId !== undefined)
+        reply.requestInstanceId = request.requestInstanceId;
       if (request.blocking !== undefined) reply.blocking = request.blocking;
       await host.agentSessionLiveReplyQuestion(reply);
       setSent((current) => new Set([...current, `question:${pendingInputIdentity(request)}`]));
     },
-    [host, input.ref, input.scope, requireCurrentRequest],
+    [host, input.ref, input.scope, requireCurrentRequest, supportsSubagents],
   );
   const definition = runtimeDefinitions.find((runtime) => runtime.kind === input.ref.runtimeKind);
   const interactions = useRuntimeTranscriptInteractions({

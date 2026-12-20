@@ -96,14 +96,17 @@ const { needsYouBadgeText } = await importProduct<{ needsYouBadgeText: (count: n
 );
 // SAFETY: composer-presentation.ts imports no React Native code.
 const { composerFieldText, sendDeliveryMenu } = await importProduct<{
-  composerFieldText: (input: {
-    placeholder: string;
-    hints: readonly string[] | null;
-    supportsFileSearch?: boolean;
-    supportsSubagentReferences?: boolean;
-    supportsSlashCommands?: boolean;
-    supportsSkillReferences?: boolean;
-  }) => { placeholder: string; hint: string | null };
+  composerFieldText: (
+    policy: { placeholder: string; placeholderHints: readonly string[] | null },
+    model: {
+      supportsFileSearch: boolean;
+      supportsSubagentReferences: boolean;
+      supportsSlashCommands: boolean;
+      supportsSkillReferences: boolean;
+      sessionMentionScope: null;
+      pullRequestSource: null;
+    },
+  ) => { placeholder: string; hint: string | null };
   sendDeliveryMenu: (input: {
     turnActive: boolean;
     handoffSelected: boolean;
@@ -243,14 +246,20 @@ describe("the mobile app copied in the replicas", () => {
       `isWaitingInput ? "${COMPOSER_PLACEHOLDERS.waiting}"`,
     );
     expect(
-      composerFieldText({
-        placeholder: "@ for files and subagents; / for commands; $ for skills",
-        hints: ["@ for files and subagents", "/ for commands", "$ for skills"],
-        supportsFileSearch: true,
-        supportsSubagentReferences: true,
-        supportsSlashCommands: true,
-        supportsSkillReferences: true,
-      }).placeholder,
+      composerFieldText(
+        {
+          placeholder: "@ for files and subagents; / for commands; $ for skills",
+          placeholderHints: ["@ for files and subagents", "/ for commands", "$ for skills"],
+        },
+        {
+          supportsFileSearch: true,
+          supportsSubagentReferences: true,
+          supportsSlashCommands: true,
+          supportsSkillReferences: true,
+          sessionMentionScope: null,
+          pullRequestSource: null,
+        },
+      ).placeholder,
     ).toBe(COMPOSER_PLACEHOLDERS.ready);
   });
 

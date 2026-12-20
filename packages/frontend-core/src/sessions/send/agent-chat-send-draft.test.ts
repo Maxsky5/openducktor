@@ -1,10 +1,15 @@
 import { describe, expect, mock, test } from "bun:test";
-import { LOCAL_ATTACHMENT_BYTE_LIMIT, type ReusablePrompt } from "@openducktor/contracts";
+import {
+  formatModelMention,
+  LOCAL_ATTACHMENT_BYTE_LIMIT,
+  type ReusablePrompt,
+} from "@openducktor/contracts";
 import type { AgentModelCatalog } from "@openducktor/core";
 import {
   type AgentChatComposerDraft,
   createComposerAttachment,
   createFileReferenceSegment,
+  createModelMentionSegment,
   createSlashCommandSegment,
   createSessionMentionSegment,
   createTextSegment,
@@ -63,6 +68,31 @@ const resolveParts = async (
   });
 
 describe("resolveAgentChatSendDraftParts", () => {
+  test("sends a delegated command, model and file as literal text without reusable prompt expansion", async () => {
+    const target = {
+      runtimeKind: "claude",
+      runtimeProfileId: "team",
+      providerId: "anthropic",
+      modelId: "opus",
+    } as const;
+    const draft = {
+      segments: [
+        createSlashCommandSegment(toReusablePromptSlashCommand(createPrompt())),
+        createTextSegment(" "),
+        createModelMentionSegment(target),
+        createTextSegment(" "),
+        createFileReferenceSegment(file),
+      ],
+    };
+    expect(
+      await resolveParts({
+        literal: true,
+        draft,
+        modelDescriptor,
+        reusablePrompts: [createPrompt()],
+      }),
+    ).toEqual([{ kind: "text", text: `/review ${formatModelMention(target)} @src/main.ts` }]);
+  });
   test("returns text message parts for a normal draft", async () => {
     await expect(
       resolveParts({

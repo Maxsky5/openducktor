@@ -3,7 +3,7 @@ import {
   type SessionSubagent,
 } from "@openducktor/frontend-core/sessions/session-view/subagent-activity";
 import { useAgentSessionVisiblePendingInput } from "@openducktor/frontend-core/sessions/session-store-hooks";
-import { formatAgentDuration } from "@openducktor/frontend-core/sessions/transcript/format-agent-duration";
+import { useSubagentRowDuration } from "@openducktor/frontend-core/sessions/session-view/use-subagent-duration";
 import { useSubagentPendingInputCounts } from "@openducktor/frontend-core/sessions/transcript/subagent-pending-input-counts";
 import type {
   AgentChatMessage,
@@ -12,29 +12,21 @@ import type {
 } from "@openducktor/frontend-core/types/agent-orchestrator";
 import { resolveSessionProfileBadge } from "@openducktor/frontend-core/lib/runtime-profile-labels";
 import { useHostRuntimeProfiles } from "@openducktor/frontend-core/sessions/session-contexts";
-import { useMinuteClock } from "@openducktor/frontend-core/lib/relative-time";
-import { RuntimeIcon } from "@/ui/brand-icons";
+import { subagentClock } from "../subagent-clock";
+import { SubagentIcon } from "../subagent-run";
 import { useChildNavigation, type SubagentViewTarget } from "../child-navigation";
 import { memo, type ReactElement, useCallback, useMemo } from "react";
 import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
-import { useAppTheme } from "@/theme/app-theme-context";
-import { sansWeight } from "@/theme/tokens";
 import { Icon } from "@/ui/icon";
 import { InPlaceSheet } from "@/ui/in-place-sheet";
 import { Text } from "@/ui/text";
 import { Touchable } from "@/ui/touchable";
-import { LoaderSpinner } from "@/ui/loader-spinner";
 import { mergePendingCounts } from "../session-transcript-state";
 import { useSessionTarget } from "../session-target";
 import { useSessionTranscript } from "../use-session-transcript";
 import { useSessionSelector } from "../use-session-selector";
-import {
-  buildSubagentRows,
-  type SubagentRow,
-  subagentPillColors,
-  subagentsSummaryLabel,
-} from "./subagent-rows";
+import { buildSubagentRows, type SubagentRow, subagentsSummaryLabel } from "./subagent-rows";
 
 const EMPTY: readonly SessionSubagent[] = Object.freeze([]);
 // One list for each messages array, so a store update without new messages costs nothing.
@@ -91,10 +83,7 @@ export const useSessionSubagentRows = (identity: AgentSessionIdentity): Subagent
   );
 };
 
-/**
- * The Subagents of the session, which the session menu opens. Selecting a Subagent with a session
- * opens it as a Read-only Session View.
- */
+/** The session menu opens this sheet. Delegated sessions open with their own composer. */
 export function SessionSubagentsSheet({
   rows,
   visible,
@@ -123,10 +112,6 @@ export function SessionSubagentsSheet({
   );
 }
 
-/**
- * One Subagent, as the desktop `SubagentMessage`: the runtime icon, the name, the status pill, the
- * execution mode, the time, the task, and the failure. A Subagent with a session opens it.
- */
 const SubagentRowView = memo(function SubagentRowView({
   row,
   first,
@@ -136,67 +121,70 @@ const SubagentRowView = memo(function SubagentRowView({
   first: boolean;
   onOpen: (session: SubagentViewTarget) => void;
 }): ReactElement {
-  const theme = useAppTheme();
   const { session } = row;
-  const title = useSessionSelector(session, (child) => child?.title?.trim()) || row.name;
+  const title =
+    useSessionSelector(session?.subagentId ? null : session, (child) => child?.title?.trim()) ||
+    row.name;
   const profiles = useHostRuntimeProfiles();
   const profile = resolveSessionProfileBadge({
     runtimeKind: row.runtime.runtimeKind,
     runtimeProfileId: row.runtime.runtimeProfileId,
     profiles,
   });
-  const now = useMinuteClock();
+  const durationLabel = useSubagentRowDuration(
+    row.active ? row.startedAtMs : undefined,
+    row.durationMs,
+    subagentClock,
+  );
   const pending = row.pendingInputCount ? `${row.pendingInputCount} pending` : null;
-  const pill = subagentPillColors(theme, row.tone);
-  const duration =
-    row.active && row.startedAtMs !== undefined
-      ? Math.max(0, now - row.startedAtMs)
-      : row.durationMs;
-  const durationLabel = duration === null ? null : formatAgentDuration(duration);
-  const label = [title, row.statusLabel, row.summary, profile.ariaLabel, pending, durationLabel]
+  const subtitle = [
+    row.statusLabel,
+    row.mode,
+    profile.kind === "none" ? null : profile.text,
+    pending,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const label = [
+    title,
+    row.statusLabel,
+    row.mode,
+    row.summary,
+    row.error,
+    profile.ariaLabel,
+    pending,
+    durationLabel,
+  ]
     .filter(Boolean)
     .join(", ");
   const content = (
     <>
       {first ? null : <View style={styles.separator} />}
-      <View style={styles.tile}>
-        <RuntimeIcon runtimeKind={row.runtime.runtimeKind} size={16} />
-      </View>
+      <SubagentIcon runtimeKind={row.runtime.runtimeKind} tone={row.tone} />
       <View style={styles.rowText}>
-        <View style={styles.rowTitle}>
-          <Text variant="callout" weight="semibold" numberOfLines={1} style={styles.name}>
-            {title}
-          </Text>
-          <View style={[styles.pill, { borderColor: pill.border, backgroundColor: pill.surface }]}>
-            <Text numberOfLines={1} style={[styles.pillText, { color: pill.text }]}>
-              {row.statusLabel}
-            </Text>
-          </View>
-          {row.mode ? (
-            <View style={[styles.pill, styles.modePill]}>
-              <Text numberOfLines={1} style={[styles.pillText, styles.modeText]}>
-                {row.mode}
-              </Text>
-            </View>
-          ) : null}
-        </View>
-        {profile.kind !== "none" || pending ? (
-          <Text variant="footnote" tone="secondary">
-            {[profile.kind === "none" ? null : profile.text, pending].filter(Boolean).join(" · ")}
-          </Text>
-        ) : null}
-        {row.summary ? (
-          <Text variant="callout" numberOfLines={2} style={styles.muted}>
+        <Text variant="subhead" weight="medium" numberOfLines={2}>
+          {title}
+        </Text>
+        <Text variant="caption1" tone="secondary">
+          {subtitle}
+        </Text>
+        {row.summary && (
+          <Text variant="footnote" tone="secondary" numberOfLines={2}>
             {row.summary}
           </Text>
-        ) : null}
-        {row.error ? (
-          <Text variant="callout" weight="medium" numberOfLines={3} selectable style={styles.error}>
+        )}
+        {row.error && (
+          <Text variant="footnote" tone="red" selectable>
             {row.error}
           </Text>
-        ) : null}
-        <SubagentTiming row={row} durationLabel={durationLabel} />
+        )}
       </View>
+      {durationLabel && (
+        <Text variant="footnote" tone="secondary" tabular>
+          {durationLabel}
+        </Text>
+      )}
+      {session && <Icon name="chevron-right" size={16} color="secondaryLabel" />}
     </>
   );
   if (!session) {
@@ -212,7 +200,11 @@ const SubagentRowView = memo(function SubagentRowView({
       onPress={() => onOpen({ ...session, title })}
       accessibilityRole="button"
       accessibilityLabel={label}
-      accessibilityHint="Opens the Subagent session, read only."
+      accessibilityHint={
+        session.subagentId
+          ? "Opens the subagent session."
+          : "Opens the Subagent session, read only."
+      }
       style={styles.row}
     >
       {content}
@@ -220,37 +212,7 @@ const SubagentRowView = memo(function SubagentRowView({
   );
 });
 
-function SubagentTiming({
-  row,
-  durationLabel,
-}: {
-  row: SubagentRow;
-  durationLabel: string | null;
-}): ReactElement | null {
-  const theme = useAppTheme();
-  const { session } = row;
-  const running = row.tone === "running";
-  if (!running && !durationLabel && !session) return null;
-  return (
-    <View style={styles.metaLine}>
-      {running ? <LoaderSpinner size={12} color={theme.desktop.mutedForeground} /> : null}
-      {durationLabel ? (
-        <Text tabular style={styles.meta}>
-          {durationLabel}
-        </Text>
-      ) : null}
-      {session ? (
-        <View style={styles.sessionLink}>
-          <Icon name="eye" size={13} colorValue={theme.desktop.foreground} />
-          <Text style={styles.sessionLinkText}>Subagent session</Text>
-        </View>
-      ) : null}
-    </View>
-  );
-}
-
 const styles = StyleSheet.create((theme) => ({
-  // The desktop card look: `rounded-xl border border-input bg-card`.
   card: {
     borderRadius: theme.radius.xl,
     borderCurve: "continuous",
@@ -262,7 +224,7 @@ const styles = StyleSheet.create((theme) => ({
   row: {
     minHeight: theme.touchTarget,
     flexDirection: "row",
-    alignItems: "flex-start",
+    alignItems: "center",
     gap: theme.space.md,
     paddingHorizontal: theme.space.md,
     paddingVertical: theme.space.sm,
@@ -275,53 +237,5 @@ const styles = StyleSheet.create((theme) => ({
     height: theme.hairline,
     backgroundColor: theme.desktop.border,
   },
-  tile: {
-    padding: theme.space.sm,
-    borderRadius: theme.radius.md,
-    borderCurve: "continuous",
-    borderWidth: 1,
-    borderColor: theme.desktop.border,
-    backgroundColor: theme.desktop.pendingSurface,
-  },
-  rowText: { flex: 1, minWidth: 0, gap: theme.space.xs },
-  rowTitle: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: theme.space.sm },
-  name: { flexShrink: 1, color: theme.desktop.foreground },
-  pill: {
-    paddingHorizontal: theme.space.sm,
-    paddingVertical: 2,
-    borderRadius: theme.radius.pill,
-    borderWidth: 1,
-  },
-  pillText: {
-    ...sansWeight("semibold"),
-    fontSize: 10,
-    lineHeight: 14,
-    letterSpacing: 0.4,
-    textTransform: "uppercase",
-  },
-  modePill: { borderColor: theme.desktop.border, backgroundColor: theme.desktop.muted },
-  modeText: { ...sansWeight("medium"), color: theme.desktop.mutedForeground },
-  muted: { color: theme.desktop.mutedForeground },
-  error: { color: theme.desktop.destructive },
-  metaLine: { flexDirection: "row", alignItems: "center", gap: theme.space.sm },
-  meta: { fontSize: 11, lineHeight: 14, color: theme.desktop.mutedForeground },
-  sessionLink: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    marginLeft: "auto",
-    paddingHorizontal: theme.space.sm,
-    height: 24,
-    borderRadius: theme.radius.md,
-    borderCurve: "continuous",
-    borderWidth: 1,
-    borderColor: theme.desktop.input,
-    backgroundColor: theme.desktop.raised,
-  },
-  sessionLinkText: {
-    ...sansWeight("medium"),
-    fontSize: 12,
-    lineHeight: 16,
-    color: theme.desktop.foreground,
-  },
+  rowText: { flex: 1, minWidth: 0, gap: theme.space.xxs },
 }));

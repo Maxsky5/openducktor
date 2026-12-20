@@ -1,9 +1,11 @@
+import { ModelMentionText } from "../../model-mention";
 import { pullRequestChipLabel } from "@openducktor/frontend-core/tasks/pull-requests/pull-request-presentation";
 import type { SentChatCitation } from "@openducktor/frontend-core/citations/chat-citation-block";
 import {
   buildUserMessageContent,
   type UserMessageContentNode,
   type UserMessageOrigin,
+  userMessageBlocks,
   userMessageReferenceLabel,
   userMessageOriginLabel,
 } from "@openducktor/frontend-core/sessions/messages/agent-chat-user-message-content";
@@ -14,7 +16,8 @@ import {
   type TerminalExcerpt,
 } from "@openducktor/frontend-core/terminals/terminal-excerpt";
 import type { AgentChatMessage } from "@openducktor/frontend-core/types/agent-orchestrator";
-import { memo, type ReactElement, useCallback, useMemo, useState } from "react";
+import { Fragment, memo, type ReactElement, use, useCallback, useMemo, useState } from "react";
+import { SideChatContext } from "@openducktor/frontend-core/sessions/side-chats";
 import { Text as NativeText, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { TerminalExcerptLogSheet } from "@/features/composer/composer-terminal-excerpt-sheet";
@@ -23,6 +26,7 @@ import type { SentReviewComment } from "@openducktor/frontend-core/drafts/review
 import { ReferenceChip } from "@/features/session/reference-chip";
 import type { PullRequestReference } from "@openducktor/contracts";
 import { useLinkOpener } from "@/rich-content/links/use-link-opener";
+import { MarkdownView } from "@/rich-content/markdown/markdown-view";
 import { SessionMentionChip } from "@/features/session/session-mention-chip";
 import { sansWeight } from "@/theme/tokens";
 import { blurFocusedField } from "@/ui/keyboard-dismiss";
@@ -104,8 +108,8 @@ function InlineTerminalExcerpt({
   );
 }
 
-const readMobileUserMessageDisplay = (message: AgentChatMessage) => {
-  const content = buildUserMessageContent(message);
+const readMobileUserMessageDisplay = (message: AgentChatMessage, literalPrompt: boolean) => {
+  const content = buildUserMessageContent(message, null, literalPrompt);
   const hasText =
     content.nodes?.some((node) => node.kind === "text" && node.text.trim().length > 0) ?? false;
   const hasFeedback = content.citations.length + content.reviewComments.length > 0;
@@ -119,48 +123,52 @@ const readMobileUserMessageDisplay = (message: AgentChatMessage) => {
 
 function UserMessageNodes({
   nodes,
-  hasText,
+  hasText: alignWithText,
   onInspectExcerpt,
 }: {
   nodes: NonNullable<ReturnType<typeof buildUserMessageContent>["nodes"]>;
   hasText: boolean;
   onInspectExcerpt: (excerpt: TerminalExcerpt) => void;
 }): ReactElement {
+  const content = nodes.map((node) => {
+    if (node.kind === "text") {
+      return <NativeText key={node.key}>{node.text}</NativeText>;
+    }
+    if (node.kind === "model") return <ModelMentionText key={node.key} target={node.target} />;
+    if (node.kind === "goal_command") {
+      return (
+        <View key={node.key} style={[styles.goal, alignWithText ? styles.referenceWithText : null]}>
+          <ReferenceChip kind="goal" label="Goal" />
+        </View>
+      );
+    }
+    if (node.kind === "pull_request") {
+      return (
+        <InlinePullRequest
+          key={node.key}
+          pullRequest={node.pullRequest}
+          alignWithText={alignWithText}
+        />
+      );
+    }
+    if (node.kind === "terminal_excerpt") {
+      return (
+        <InlineTerminalExcerpt
+          key={node.key}
+          node={node}
+          alignWithText={alignWithText}
+          onInspect={onInspectExcerpt}
+        />
+      );
+    }
+    if (node.kind === "session") {
+      return <InlineSession key={node.key} node={node} alignWithText={alignWithText} />;
+    }
+    return <InlineReference key={node.key} node={node} alignWithText={alignWithText} />;
+  });
   return (
     <Text selectable style={styles.text}>
-      {nodes.map((node) => {
-        if (node.kind === "text") return <NativeText key={node.key}>{node.text}</NativeText>;
-        if (node.kind === "goal_command") {
-          return (
-            <View key={node.key} style={[styles.goal, hasText ? styles.referenceWithText : null]}>
-              <ReferenceChip kind="goal" label="Goal" />
-            </View>
-          );
-        }
-        if (node.kind === "pull_request") {
-          return (
-            <InlinePullRequest
-              key={node.key}
-              pullRequest={node.pullRequest}
-              alignWithText={hasText}
-            />
-          );
-        }
-        if (node.kind === "terminal_excerpt") {
-          return (
-            <InlineTerminalExcerpt
-              key={node.key}
-              node={node}
-              alignWithText={hasText}
-              onInspect={onInspectExcerpt}
-            />
-          );
-        }
-        if (node.kind === "session") {
-          return <InlineSession key={node.key} node={node} alignWithText={hasText} />;
-        }
-        return <InlineReference key={node.key} node={node} alignWithText={hasText} />;
-      })}
+      {content}
     </Text>
   );
 }
@@ -207,9 +215,19 @@ function UserMessageBody({
           beforeContent={nodes !== null || attachments.length > 0}
         />
       ) : null}
-      {nodes ? (
-        <UserMessageNodes nodes={nodes} hasText={hasText} onInspectExcerpt={onInspectExcerpt} />
-      ) : null}
+      {nodes &&
+        userMessageBlocks(nodes).map(({ key, inline, reply }) => (
+          <Fragment key={key}>
+            <UserMessageNodes
+              nodes={inline}
+              hasText={hasText}
+              onInspectExcerpt={onInspectExcerpt}
+            />
+            {reply && (
+              <MarkdownView markdown={reply} variant="compact" highlightCode={false} selectable />
+            )}
+          </Fragment>
+        ))}
       <UserMessageAttachments
         attachments={attachments}
         rowKey={rowKey}
@@ -275,7 +293,11 @@ export const UserMessageRow = memo(function UserMessageRow({
   /** The desktop message time, or "" when the history has no exact time. */
   timeLabel: string;
 }): ReactElement {
-  const display = useMemo(() => readMobileUserMessageDisplay(message), [message]);
+  const literalPrompt = use(SideChatContext)?.kind === "delegated";
+  const display = useMemo(
+    () => readMobileUserMessageDisplay(message, literalPrompt),
+    [message, literalPrompt],
+  );
   const [inspectedExcerpt, setInspectedExcerpt] = useState<TerminalExcerpt | null>(null);
   const openExcerpt = useCallback((excerpt: TerminalExcerpt) => {
     blurFocusedField();
@@ -391,12 +413,12 @@ const styles = StyleSheet.create((theme, rt) => ({
     fontSize: 15,
     lineHeight: 24,
   },
-  reference: { marginHorizontal: theme.space.xs },
+  reference: { maxWidth: "100%", flexShrink: 1, marginHorizontal: theme.space.xs },
   /** The goal chip starts the message, so it has space only after it. */
   goal: { marginRight: theme.space.sm },
   // A 16-point placeholder aligns the 24-point capsule with the 15-point message text.
-  // Follow half the 12-point label growth when the system text size changes.
-  referenceWithText: { height: 16 + 6 * (rt.fontScale - 1) },
+  // At large sizes let the inline view reserve the full height of its label.
+  referenceWithText: { height: rt.fontScale > 1.2 ? "auto" : 16 + 6 * (rt.fontScale - 1) },
   attachments: {
     flexDirection: "row",
     flexWrap: "wrap",

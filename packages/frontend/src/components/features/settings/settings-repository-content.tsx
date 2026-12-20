@@ -17,7 +17,11 @@ import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { repositoryGitProviderContextQueryOptionsOrSkip } from "@openducktor/frontend-core/queries/git-provider-context";
 import { settingsSnapshotQueryOptions } from "@openducktor/frontend-core/queries/workspace";
 import type { SettingsContentFocusRequest } from "./settings-deep-link";
-import { REPOSITORY_PROMPTS_TITLE, type RepositorySectionId } from "./settings-modal-constants";
+import {
+  REPOSITORY_PROMPTS_TITLE,
+  SETTINGS_SPLIT_CLASS_NAME,
+  type RepositorySectionId,
+} from "./settings-modal-constants";
 import { RepositorySidebar } from "./settings-modal-sidebars";
 import { PromptLayersSection } from "./settings-prompt-layers-section";
 import { PROMPT_HOME_VIEW, type PromptView } from "./settings-prompt-owners";
@@ -269,7 +273,7 @@ export function SettingsRepositoryContent({
 
   return (
     // The repository and section pickers stay in place while the section scrolls.
-    <div className="grid h-full min-h-0 min-w-0 grid-cols-1 grid-rows-[auto_minmax(0,1fr)] lg:grid-cols-[240px_minmax(0,1fr)] lg:grid-rows-1">
+    <div className={SETTINGS_SPLIT_CLASS_NAME}>
       <RepositorySidebar
         workspaces={selectableWorkspaces}
         selectedWorkspaceId={selectedWorkspaceId}
@@ -285,7 +289,10 @@ export function SettingsRepositoryContent({
         onSelectSection={onRepositorySectionChange}
       />
 
-      <div className="min-h-0 min-w-0 space-y-4 overflow-y-auto">
+      <div
+        key={repositorySection}
+        className="settings-pane min-h-0 min-w-0 space-y-4 overflow-y-auto"
+      >
         <RepositoryAvailabilityBanner notice={repositoryAvailabilityNotice} />
         <RepositorySharingScope
           sharing={selectedRepoConfig ? controller.repositorySharing : null}

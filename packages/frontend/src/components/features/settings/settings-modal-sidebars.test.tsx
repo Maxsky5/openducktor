@@ -30,6 +30,8 @@ describe("settings modal sidebars", () => {
 
     expect(html).toContain("General");
     expect(html).toContain("Git");
+    expect(html).toContain("Agent runtimes");
+    expect(html).not.toContain("Models");
     expect(html).toContain("Repositories");
     expect(html).toContain("System prompts");
     expect(html).toContain("Reusable prompts");

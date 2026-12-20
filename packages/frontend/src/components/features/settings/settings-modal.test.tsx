@@ -23,6 +23,7 @@ import { settingsSnapshotQueryOptions } from "@openducktor/frontend-core/queries
 import { keyboardShortcutsQueryOptions } from "@openducktor/frontend-core/queries/keyboard-shortcuts";
 import {
   createChecksStateFixture,
+  createRuntimeCatalogFixture,
   createGitProviderContextFixture,
   createHostRuntimeStatusContextValue,
   createSettingsSnapshotFixture,
@@ -37,6 +38,7 @@ import { FeatureTourDialogHost } from "@/features/feature-tour/feature-tour-dial
 import { ShortcutPreferencesProvider } from "@/features/shortcuts/shortcut-preferences-provider";
 import type { WorkspaceStateContextValue } from "@/types/state-slices";
 import { SettingsModal, SettingsModalProvider } from "./settings-modal";
+import { ensureRuntimeProfiles } from "./settings-runtime-profiles-model";
 import { savedSettingsResult } from "@/test-utils/settings-save-fixtures";
 import {
   TEST_RUNNER_ID,
@@ -115,6 +117,96 @@ test("cached shared Settings keeps navigation across triggers through Cancel and
   }
 });
 
+test("the compact section pickers share navigation and Close settings preserves the draft", async () => {
+  const settings = renderSettings(true);
+  const page = within(document.body);
+  async function select(current: string, next: string) {
+    fireEvent.click(page.getByRole("button", { name: current }));
+    fireEvent.click(await page.findByRole("option", { name: next }));
+  }
+  try {
+    await settings.open();
+    await select("Repository section, Configuration", "Scripts");
+    expect(
+      page.getByLabelText("Before worktree removal script (one command per line)"),
+    ).toBeTruthy();
+    await select("Settings section, Repositories", "Sessions");
+    const thinking = () =>
+      page.getByRole("switch", { name: "Show thinking messages in session transcripts" });
+    fireEvent.click(thinking());
+    fireEvent.click(page.getByRole("button", { name: "Close settings" }));
+    await waitFor(() => expect(page.queryByRole("dialog")).toBeNull());
+    const reopened = await settings.open();
+    expect(thinking().getAttribute("aria-checked")).toBe("true");
+    await settings.close(reopened);
+    await settings.open();
+    expect(thinking().getAttribute("aria-checked")).toBe("false");
+    expect(settings.saveSettingsSnapshot).not.toHaveBeenCalled();
+  } finally {
+    settings.unmount();
+  }
+});
+
+test("Agent runtimes keeps model changes in the same profile draft until Save settings", async () => {
+  const settings = renderSettings(true, undefined, {
+    enabledRuntime: true,
+    modelCatalog: createRuntimeCatalogFixture({
+      models: {
+        models: [
+          {
+            id: "openai/luna",
+            providerId: "openai",
+            providerName: "OpenAI",
+            modelId: "luna",
+            modelName: "Luna",
+            variants: [],
+          },
+        ],
+        defaultModelsByProvider: {},
+      },
+    }),
+  });
+  const luna = async (content: SettingsContent) => {
+    fireEvent.click(await content.findByRole("button", { name: "Choose models" }));
+    return content.getByRole("switch", { name: /Luna .*OpenAI/ });
+  };
+  try {
+    let content = await settings.open();
+    expect(content.queryByRole("button", { name: "Models" })).toBeNull();
+    fireEvent.click(content.getByRole("button", { name: "Agent runtimes" }));
+    expect(content.getByRole("textbox", { name: "Executable path" })).toBeTruthy();
+    fireEvent.click(await luna(content));
+    expect(content.getByText("0 of 1 enabled")).toBeTruthy();
+    fireEvent.click(content.getByRole("button", { name: "Sessions" }));
+    fireEvent.click(content.getByRole("button", { name: "Agent runtimes" }));
+    expect((await luna(content)).getAttribute("aria-checked")).toBe("false");
+    const search = content.getByRole<HTMLInputElement>("textbox", { name: "Search models" });
+    fireEvent.change(search, { target: { value: "other" } });
+    fireEvent.keyDown(search, { key: "Escape" });
+    expect(search.value).toBe("");
+    await settings.close(content);
+    expect(settings.saveSettingsSnapshot).not.toHaveBeenCalled();
+
+    content = await settings.open();
+    const restored = await luna(content);
+    expect(restored.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(restored);
+    await settings.close(content, true);
+    expect(settings.saveSettingsSnapshot).toHaveBeenCalledTimes(1);
+    expect(settings.saveSettingsSnapshot.mock.calls[0]?.[0]).toEqual({
+      global: {
+        runtimeProfiles: {
+          update: [
+            { id: "opencode", disabledModels: [{ providerId: "openai", modelIds: ["luna"] }] },
+          ],
+        },
+      },
+    });
+  } finally {
+    settings.unmount();
+  }
+});
+
 test("Settings keeps the ready form visible during executable checks", async () => {
   const discovery = Promise.withResolvers<RuntimeExecutableCheck>();
   const validation = Promise.withResolvers<RuntimeExecutableCheck>();
@@ -124,7 +216,9 @@ test("Settings keeps the ready form visible during executable checks", async () 
   const settings = renderSettings(true, check);
   try {
     const content = await settings.open();
+    expect(content.queryByRole("button", { name: "Models" })).toBeNull();
     fireEvent.click(content.getByRole("button", { name: "Agent runtimes" }));
+    expect(content.queryByRole("region", { name: "Models" })).toBeNull();
     fireEvent.click(content.getByRole("switch", { name: "Enabled" }));
     const input = content.getByRole<HTMLInputElement>("textbox", { name: "Executable path" });
     const result = (path: string): RuntimeExecutableCheck => ({
@@ -468,6 +562,7 @@ function renderSettings(
     cacheSnapshot?: boolean;
     cacheExecutables?: boolean;
     enabledRuntime?: boolean;
+    modelCatalog?: ReturnType<typeof createRuntimeCatalogFixture>;
     /**
      * Mounts the shared Settings inside the feature tour, as the app does. "state" mounts no tour
      * dialog and records the tour state in `tourStateProbe`.
@@ -484,6 +579,9 @@ function renderSettings(
     },
   });
   if (options.enabledRuntime) snapshot.agentRuntimes.opencode.enabled = true;
+  if (options.modelCatalog) {
+    snapshot.runtimeProfiles = ensureRuntimeProfiles(snapshot);
+  }
   const checkoutPathOf = (workspaceId: string): string =>
     snapshot.workspaces[workspaceId]?.checkout?.repoPath ?? "";
   const saveSettingsSnapshot = mock<WorkspaceStateContextValue["saveSettingsSnapshot"]>(async () =>
@@ -597,6 +695,7 @@ function renderSettings(
     refreshRuntimeSettings: async () => {},
     refreshRuntimeDefinitions: async () => [OPENCODE_RUNTIME_DESCRIPTOR],
     loadRepoRuntimeCatalog: async () => {
+      if (options.modelCatalog) return options.modelCatalog;
       throw new Error("Not used in this test");
     },
     loadRepoRuntimeFileSearch: async () => [],

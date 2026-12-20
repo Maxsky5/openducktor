@@ -101,6 +101,23 @@
     "odt_delete_task_artifact": [
       "openducktor_odt_delete_task_artifact",
       "functions.openducktor_odt_delete_task_artifact"
+    ],
+    "odt_list_subagent_models": [
+      "openducktor_odt_list_subagent_models",
+      "functions.openducktor_odt_list_subagent_models"
+    ],
+    "odt_start_subagent": [
+      "openducktor_odt_start_subagent",
+      "functions.openducktor_odt_start_subagent"
+    ],
+    "odt_get_subagent": ["openducktor_odt_get_subagent", "functions.openducktor_odt_get_subagent"],
+    "odt_answer_subagent_question": [
+      "openducktor_odt_answer_subagent_question",
+      "functions.openducktor_odt_answer_subagent_question"
+    ],
+    "odt_stop_subagent": [
+      "openducktor_odt_stop_subagent",
+      "functions.openducktor_odt_stop_subagent"
     ]
   },
   "capabilities": {

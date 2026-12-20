@@ -158,47 +158,49 @@ describe("CodexAppServerAdapter history loading", () => {
     }
   });
 
-  test("keeps the handoff admission ID when reading a saved turn", async () => {
-    const base = new RecordingTransport("runtime-live", false);
-    const externalSessionId = "thread-idle";
-    const clientId = "odt-handoff-admission";
-    const thread = {
-      id: externalSessionId,
-      cwd: "/repo",
-      turns: [
-        {
-          id: "turn",
-          status: "completed" as const,
-          items: [
-            codexUserMessageItemFixture({
-              id: "native-message-id",
-              clientId,
-              content: [{ type: "text", text: "Prior context.\n\nContinue.", text_elements: [] }],
-            }),
-          ],
+  test.each(["odt-handoff-admission", "codex-user-1797246699214-1"])(
+    "keeps the admitted user message ID %s when reading a saved turn",
+    async (clientId) => {
+      const base = new RecordingTransport("runtime-live", false);
+      const externalSessionId = "thread-idle";
+      const thread = {
+        id: externalSessionId,
+        cwd: "/repo",
+        turns: [
+          {
+            id: "turn",
+            status: "completed" as const,
+            items: [
+              codexUserMessageItemFixture({
+                id: "native-message-id",
+                clientId,
+                content: [{ type: "text", text: "Prior context.\n\nContinue.", text_elements: [] }],
+              }),
+            ],
+          },
+        ],
+      };
+      const adapter = createAdapterWithTransport({
+        request: async (request) => {
+          if (request.method === "thread/read") return paginatedThreadReadResponse(thread);
+          if (request.method === "thread/turns/list") return paginatedTurnsListResponse(thread);
+          return base.request(request);
         },
-      ],
-    };
-    const adapter = createAdapterWithTransport({
-      request: async (request) => {
-        if (request.method === "thread/read") return paginatedThreadReadResponse(thread);
-        if (request.method === "thread/turns/list") return paginatedTurnsListResponse(thread);
-        return base.request(request);
-      },
-    });
-    try {
-      const history = await adapter.loadSessionHistory(codexSessionRuntimeRef(externalSessionId));
-      expect(history).toEqual([
-        expect.objectContaining({
-          role: "user",
-          messageId: clientId,
-          text: "Prior context.\n\nContinue.",
-        }),
-      ]);
-    } finally {
-      adapter.releaseRuntime("runtime-live");
-    }
-  });
+      });
+      try {
+        const history = await adapter.loadSessionHistory(codexSessionRuntimeRef(externalSessionId));
+        expect(history).toEqual([
+          expect.objectContaining({
+            role: "user",
+            messageId: clientId,
+            text: "Prior context.\n\nContinue.",
+          }),
+        ]);
+      } finally {
+        adapter.releaseRuntime("runtime-live");
+      }
+    },
+  );
 
   test("keeps running output when a paginated turn omits its unfinished command", async () => {
     const stream = createRuntimeStreamSubscription();

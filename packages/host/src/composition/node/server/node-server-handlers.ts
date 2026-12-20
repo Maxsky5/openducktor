@@ -1,6 +1,7 @@
 import { RELAYED_RUNNER_COMMANDS, type ServerRunRunnerCommandName } from "@openducktor/contracts";
 import { SERVER_REQUESTS } from "@openducktor/contracts/runner-link";
 import { Effect } from "effect";
+import { HostValidationError } from "../../../effect/host-errors";
 import { createSavedOwnerResolver } from "../../../application/agent-sessions/saved-owner-resolver";
 import type { AutopilotService } from "../../../application/autopilot/autopilot-service";
 import { createBrowserOwnerAccess } from "../../../application/browser/browser-owner-access";
@@ -85,6 +86,7 @@ type NodeServerServices = {
   readonly workspaceChats: ReturnType<typeof createNodeWorkspaceSessionServices>;
   readonly taskSessions: ReturnType<typeof createNodeTaskSessionServices>;
   readonly taskWorktreeService: TaskWorktreeService;
+  readonly subagents: import("../../../application/subagents/subagent-coordinator").SubagentCoordinator;
   readonly messageDelivery: ReturnType<typeof createNodeSessionMessageQueues>;
   readonly launchCommands: Parameters<typeof createAgentSessionLiveCommandHandlers>[0];
   readonly notificationService: NotificationService;
@@ -103,9 +105,10 @@ type NodeServerServices = {
  */
 export const createNodeServerHandlers = (services: NodeServerServices) => {
   const { ports, settingsConfig, gitProviders, assets, taskSessions, workspaceSessions } = services;
-  const { workspaceSettingsService, messageDelivery, notificationService, eventBus } = services;
+  const { workspaceSettingsService, messageDelivery, notificationService, eventBus, subagents } =
+    services;
   const { runner, taskWorkflows, workspaceWorkflows } = ports;
-  const { runnerId } = runner;
+  const { runnerId, features } = runner;
   const { taskService, agentSessionCommandService } = taskSessions;
   const sessionDirectory = createNodeSessionDirectory({
     runnerId,
@@ -132,7 +135,10 @@ export const createNodeServerHandlers = (services: NodeServerServices) => {
       ...createWorkflowLibraryCommandHandlers(taskSessions.workflowLibrary),
       ...createWorkflowReadCommandHandlers(taskSessions.workflowReads),
       ...createAgentSessionLiveCommandHandlers(
-        services.launchCommands,
+        {
+          ...services.launchCommands,
+          ...(features.subagents && { subagents }),
+        },
         messageDelivery,
         services.sessionSnoozes,
       ),
@@ -141,7 +147,10 @@ export const createNodeServerHandlers = (services: NodeServerServices) => {
         taskSessions.workflowLaunchService,
         services.sessionSnoozes,
       ),
-      ...createAgentRuntimeQueryCommandHandlers(taskSessions.agentRuntimeQueries),
+      ...createAgentRuntimeQueryCommandHandlers(
+        taskSessions.agentRuntimeQueries,
+        subagents.project,
+      ),
       ...createTaskAssetCommandHandlers(assets.taskAssetStagingService),
       ...createTaskCommandHandlers(taskService),
       ...createTaskMergeStatusCommandHandlers(taskSessions.mergeDetection),
@@ -161,7 +170,13 @@ export const createNodeServerHandlers = (services: NodeServerServices) => {
       ...createRuntimeCommandHandlers(
         createTaskSessionStopService({
           runtimeDefinitionsService: services.runtimeDefinitionsService,
-          runtimeRegistry: runner.runtimes.registry,
+          sessionControls: {
+            read: runner.live.read,
+            stopSession: services.launchCommands.stopSession,
+            withDescendants: subagents.withDescendants,
+            pauseForStop: messageDelivery.pauseForStop,
+            stopDetached: runner.runtimes.registry.stopSession,
+          },
           taskReader: assets.taskStore,
         }),
       ),
@@ -198,7 +213,14 @@ export const createNodeServerHandlers = (services: NodeServerServices) => {
   // queues read each live change.
   const hostEvents = createRunnerHostEventForwarder({
     publish: (envelope) => eventBus?.publish(envelope),
-    messageQueues: messageDelivery,
+    messageQueues: {
+      listQueues: messageDelivery.listQueues,
+      listRuns: subagents.listRuns,
+      observeChanges: (changes) =>
+        Effect.sync(() => subagents.observe(changes)).pipe(
+          Effect.andThen(() => messageDelivery.observeChanges(changes)),
+        ),
+    },
     confirmQueued: agentSessionCommandService.sideChats?.confirmQueued,
     observeLive: (envelope) => {
       observeWorkflowOperation(envelope);
@@ -218,6 +240,9 @@ export const createNodeServerHandlers = (services: NodeServerServices) => {
             workspaceWorkflows,
             savedOwners,
             sessionTools: sessionDirectory.sessionTools,
+            ...(features.subagents && {
+              subagents: subagents.tools,
+            }),
             taskAssetReadService: assets.taskAssetReadService,
             taskService,
             workspaceSettingsService,
@@ -239,12 +264,21 @@ export const createNodeServerHandlers = (services: NodeServerServices) => {
         ...createRuntimeSettingsServerRequests(services.runtimeSettings),
         ...createRuntimeHostServerRequests(() => agentSessionCommandService.handoff),
         ...createLiveServerRequests({
+          supportsSubagents: features.subagents,
           readSessionRootRefs: workspaceSessions.readSessionRootRefs,
           workspaceWorkflows,
           profiles: services.profileSessions,
           admission: services.workspaceAdmissionService,
           promptSettings: taskSessions.turnPreparation.promptSettings,
-          resumeSession: agentSessionCommandService.resumeSession,
+          resumeSession: (intent) =>
+            subagents.stopped(intent)
+              ? Effect.fail(
+                  new HostValidationError({
+                    field: "session",
+                    message: "This session was stopped. Resume it explicitly before starting work.",
+                  }),
+                )
+              : agentSessionCommandService.resumeSession(intent),
           readAutoResumeEnabled: () =>
             settingsConfig
               .readGlobalConfig()
@@ -269,5 +303,10 @@ export const createNodeServerHandlers = (services: NodeServerServices) => {
     onHostEventBatch: hostEvents.onHostEventBatch,
     applySessionFact: workspaceSessions.createFactConsumer(runner.sessionFacts.consumer).apply,
   };
-  return { commands, side, closeHostEvents: hostEvents.close };
+  return {
+    commands,
+    side,
+    closeHostEvents: hostEvents.close,
+    flushHostEvents: hostEvents.flush,
+  };
 };

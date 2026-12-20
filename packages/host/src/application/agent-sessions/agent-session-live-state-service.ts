@@ -58,6 +58,7 @@ import type {
 } from "./agent-session-live-state-service.types";
 
 export const createAgentSessionLiveStateService = ({
+  readModelPreferences,
   adapterRegistry,
   runtimeAdmission,
   readSessionRootRefs,
@@ -303,6 +304,7 @@ export const createAgentSessionLiveStateService = ({
   });
 
   const controls = createLiveSessionControlOperations({
+    readModelPreferences,
     adapterRegistry,
     engagement,
     lifecycle,
@@ -326,7 +328,7 @@ export const createAgentSessionLiveStateService = ({
       sequence: () => liveSequence.value,
     }),
     readStartedRoots: startedRoots.read,
-    hasScheduledAutoResume: (ref) => observations.hasScheduledAutoResume(agentSessionRefKey(ref)),
+    sessionActivations: startedRoots.activations,
     resolvePendingApproval: (input) =>
       resolveProfileId(input).pipe(
         Effect.flatMap((runtimeProfileId) =>

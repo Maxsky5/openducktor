@@ -15,7 +15,8 @@ import type {
   WorkspaceSessionForkResult,
 } from "@openducktor/contracts";
 import { type QueryClient } from "@tanstack/react-query";
-import { useSyncExternalStore } from "react";
+import { use, useSyncExternalStore } from "react";
+import { SideChatContext } from "./side-chats";
 import { connectionHost, connectionOf } from "../connection/client-connection";
 import { agentSessionIdentityKey } from "../lib/agent-session-identity";
 import { agentSessionQueryKeys, updateAgentSessionListQuery } from "../queries/agent-sessions";
@@ -289,5 +290,9 @@ export const useReplyForkSupport = (
   profileId: string | undefined,
 ): boolean => {
   const profiles = useHostRuntimeProfiles();
-  return source !== null && profileAllowsFork(source, profileId, profiles);
+  return (
+    use(SideChatContext)?.kind !== "delegated" &&
+    source !== null &&
+    profileAllowsFork(source, profileId, profiles)
+  );
 };

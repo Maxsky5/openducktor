@@ -167,7 +167,9 @@ Follow these rules, or sheets and screens open and close late. React Native show
 - A side chat has its own requests, composer, queue and model controls. Use **Mention in parent** to insert a reference to the side chat in the parent draft. Copy session link copies its address.
 - After you send a message, open the side chat menu and select Rename to set a name or Regenerate name to ask the naming model for a new one. These actions need a writable side chat and a host that supports title changes.
 - Tap an archived session title to read it and open its side chats. Restore remains a separate action.
-- Select a subagent in the Subagents sheet or from its transcript card. The transcript opens read-only. Answer its requests in the session that started it.
+- Select a subagent in the Subagents sheet or from its transcript card. Press and hold the card for Subagent details. Native subagents open a read-only transcript. Answer native requests in the parent.
+- An OpenDucktor subagent opens an interactive session. Send follow-ups and answer requests there. Back returns to the previous session. Stop applies to the selected session and its delegated work.
+- Use `@` to select an enabled model for a prompt. The text keeps the exact harness, profile, provider, and model across drafts, queue edits, and history. See [Delegate work to a subagent](../docs-website/content/coding-sessions/index.mdx#delegate).
 
 ### Runtime globals
 
@@ -295,7 +297,7 @@ Run these commands in `apps/mobile`. `bun run ios`, `bun run android`, and `bun 
 | Area | Library |
 |---|---|
 | Navigation | `expo-router` (native stack, JavaScript tabs with the app tab bar in `src/navigation/tab-bar`), `react-native-screens`. The swipe back of `src/navigation/swipe-back-detector.tsx` reads a source module and the Fabric fields of `react-native-screens`, so `package.json` pins its exact version. Test the swipe back before you change it. |
-| Styles | `react-native-unistyles` v3 with `react-native-nitro-modules`. `AppSystemBars` in `src/ui/app-system-bars.tsx` sets the system bar icons: the React Native `StatusBar` for the activity status bar and `react-native-edge-to-edge` for Android navigation buttons. `AndroidModalWindow` applies icon styles to each Android modal window. |
+| Styles | `react-native-unistyles` v3 with `react-native-nitro-modules`. On iOS, `src/navigation/stack-theme.ts` sets the status bar icons from the app theme. The live camera keeps light icons. On Android, `AppSystemBars` sets the activity status bar and navigation buttons. `AndroidModalWindow` applies icon styles to each Android modal window. |
 | Lists | `@shopify/flash-list` v2, with `patches/@shopify%2Fflash-list@2.3.3.patch`. The patch applies the guard of the open upstream pull request [Shopify/flash-list#2293](https://github.com/Shopify/flash-list/pull/2293): a cell layout event that arrives after the list data shrank no longer stops the app. It also skips a render stack entry past the end of the data in the render after the data shrank, so the list does not read an item that is gone. It also changes the anchor of an inverted list. See [Transcript list](#transcript-list). Remove each part when a release has it. |
 | Motion and gestures | `react-native-reanimated` 4, `react-native-worklets`, `react-native-gesture-handler` |
 | Keyboard | `react-native-keyboard-controller`, `modules/openducktor-keyboard` |
@@ -340,6 +342,7 @@ Automated tests cannot measure frame timing, input latency, memory, or accessibi
 | A 5,000-line diff in Changes and in a Tool Call | Changes scrolls smoothly. In the transcript, Show all opens the full diff in its own list. |
 | Background for 5 seconds, then for 2 minutes; network off and on; host restart; host switch | The app reconnects, restores work, and repeats no command. |
 | VoiceOver and TalkBack, large text, rotation, light, dark, and Midnight themes | Every control has a label and a usable size. |
+| Midnight on light iOS and Light on dark iOS | The clock and battery stay readable in setup, tabs, sessions and sheets. The live camera keeps light icons. |
 
 Measure frames with the Android GPU rendering profile (`adb shell dumpsys gfxinfo com.openducktor.mobile`) and the Xcode Instruments Animation Hitches template. Measure memory with Android Studio Memory Profiler and the Instruments Allocations template. Record the device, OS version, build number, and the results in the release pull request.
 
@@ -376,6 +379,39 @@ An Android keyboard can use its native full-screen editor in landscape; the chec
 It leaves the automation session open for inspection and restores light appearance, normal text, and portrait orientation on exit.
 After review, run `agent-device close --session <name>`.
 The ordinary Bun suites exclude `native-tests`, since they do not load React Native components.
+
+### Child session navigation on Android and iOS
+
+Open a QA session in portrait on a phone with `agent-device`.
+Start with a completed child card in view and the keyboard closed.
+Use short text replies so the middle of each child screen has no horizontal scroll area.
+From `apps/mobile`, pass the automation session and the visible card titles in order from parent to child.
+This example uses the session `child-review` and two levels of delegation.
+
+```sh
+bun run native-tests/child-swipe-back.test.ts child-review "Oak branch" "Birch leaf"
+```
+
+The test opens each child, cancels and completes a swipe at each level, and checks the original card position.
+
+On iOS, put `--ios` after the session name.
+The test starts each swipe at the left edge and repeats the return with the Back button.
+It also checks that the title leaves space for Run details.
+Repeat the check with large accessibility text and a long child name.
+
+```sh
+bun run native-tests/child-swipe-back.test.ts child-review --ios "Oak branch" "Birch leaf"
+```
+
+To test horizontal scrolling, start in an open child with a wide Markdown table and code block in view.
+Scroll both blocks to their left edges.
+Pass `--scroll`, the child title and the start of one unique text label per block.
+Use labels that stay at least partly visible when you scroll to the right edge.
+The test checks that each block moves and returns to its first position without closing the child.
+
+```sh
+bun run native-tests/child-swipe-back.test.ts child-review --scroll Haiku "Row index 064" "function sum("
+```
 
 ### Files search focus on iOS
 

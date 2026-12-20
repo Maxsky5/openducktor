@@ -23,6 +23,7 @@ export const openServerLinkEnd = async (
   Pick<RunnerLinkPort, "awaitJournalApplied"> & {
     /** The runner that the server welcomed on the link. */
     runnerId: string;
+    capabilities: ReadonlySet<string>;
     requester: RunnerLinkRequester;
     close(): void;
   }
@@ -58,6 +59,7 @@ export const openServerLinkEnd = async (
   return {
     runnerId,
     requester: accepted.end,
+    capabilities: accepted.capabilities,
     awaitJournalApplied: journal.awaitApplied,
     close: () => {
       journal.close();

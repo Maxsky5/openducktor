@@ -9,6 +9,9 @@ import { join } from "node:path";
 import {
   BUILTIN_WORKFLOW_DESIGNER_ROLE_ID,
   type ClaudePolicyFields,
+  formatModelMention,
+  MODEL_DELEGATION_GUIDANCE,
+  type SubagentBinding,
   isOdtWorkflowDesignerApprovalToolName,
   ODT_BROWSER_TOOL_NAMES,
   ODT_HTML_PREVIEW_TOOL_NAME,
@@ -172,6 +175,7 @@ const buildOptions = async (
   },
   claudePolicy?: ClaudePolicyFields | null,
   sessionOptions: Partial<realClaudeSdk.Options> = {},
+  preserveNativeSettings = false,
 ) => {
   events?.resolvedBridgeWorkspaceIds?.push(session.input.workspaceId);
   const request: Parameters<typeof buildClaudeAgentSdkOptions>[0] = {
@@ -191,6 +195,7 @@ const buildOptions = async (
     randomId: () => "id",
     emit: (_session, event) => events?.emitted?.push(event),
     sessionOptions,
+    preserveNativeSettings,
   };
   if (claudePolicy !== undefined) request.claudePolicy = claudePolicy;
   return (await buildClaudeAgentSdkOptions(request)).options;
@@ -452,6 +457,173 @@ test("a materialized repository fork replaces the source directory prompt withou
     append: expect.stringContaining(`cwd set to ${destination}`),
   });
   session.abortController.abort();
+});
+
+describe("Claude subagents of a Codex session", () => {
+  const delegated = (readOnly = false) => {
+    const session = createRepositorySession();
+    const binding: SubagentBinding = {
+      rolePolicy: { tools: ["odt_get_subagent"], readOnly },
+      mcpTools: ["odt_get_subagent"],
+      native: [
+        {
+          kind: "codex",
+          policy: {
+            sandboxMode: "workspace-write",
+            commandNetworkAccess: false,
+            approvalPolicy: "on-request",
+            approvalsReviewer: "auto_review",
+            approvalsReviewerApplies: true,
+          },
+        },
+        {
+          kind: "claude",
+          policy: { permissions: { deny: ["Read(.env)"] }, toolAvailability: { Grep: false } },
+        },
+      ],
+    };
+    session.input.sessionScope = {
+      ...session.input.sessionScope,
+      subagent: { subagentId: "review", binding },
+    };
+    return session;
+  };
+  const denied = { hookSpecificOutput: { permissionDecision: "deny" } };
+  test.each(["default", "acceptEdits", "bypassPermissions", "auto"] as const)(
+    "a writable child uses Claude's %s settings and only the permitted tools",
+    async (permissionMode) => {
+      const session = delegated();
+      try {
+        const options = await buildOptions(
+          session,
+          undefined,
+          {
+            permissionMode,
+            toolAvailability: { Grep: false },
+            permissions: { ask: ["Read(.env)"], allow: ["Bash(ls)"] },
+            sandbox: { enabled: false },
+          },
+          { resume: session.externalSessionId },
+        );
+        expect(options.strictMcpConfig).toBe(true);
+        expect(options.verbatimPrompts).toBe(true);
+        expect(options.hooks).not.toHaveProperty("UserPromptSubmit");
+        expect(options.env?.CLAUDE_CODE_TMPDIR).toBeUndefined();
+        expect(options.settings).toMatchObject({
+          permissions: { ask: ["Read(.env)"], allow: ["Bash(ls)"] },
+        });
+        expect(options.permissionMode).toBe(permissionMode);
+        expect(options.sandbox).toMatchObject({ enabled: false });
+        const call = (toolName: string, toolInput: ClaudeToolInput = {}) =>
+          preToolUseHook(options, { toolName, toolInput, permissionMode });
+        expect(await call("Write", { file_path: "src/new.ts" })).toEqual({});
+        expect(await call("Bash", { command: "ls" })).toEqual({});
+        expect(await call("Grep")).toMatchObject(denied);
+        expect(await call("mcp__openducktor__odt_create_task")).toMatchObject(denied);
+        expect(await call("mcp__openducktor_workflows__odt_list_workflows")).toMatchObject(denied);
+        expect(await call("mcp__other__odt_get_subagent")).toMatchObject(denied);
+        expect(await call("mcp__openducktor__odt_get_subagent")).toMatchObject({
+          hookSpecificOutput: { permissionDecision: "allow" },
+        });
+      } finally {
+        session.abortController.abort();
+      }
+    },
+  );
+  test.each(["default", "dontAsk"] as const)(
+    "a delegated cold change keeps its instructions and trusted MCP calls in %s mode",
+    async (permissionMode) => {
+      const session = delegated(true);
+      try {
+        const options = await buildOptions(
+          session,
+          undefined,
+          { permissionMode },
+          { resume: session.externalSessionId },
+          true,
+        );
+        expect(options.systemPrompt).toMatchObject({
+          append: expect.stringContaining("Help with this repository"),
+          snapshot: false,
+        });
+        expect(
+          await preToolUseHook(options, {
+            toolName: "mcp__openducktor__odt_get_subagent",
+            toolInput: {},
+            permissionMode,
+          }),
+        ).toMatchObject({ hookSpecificOutput: { permissionDecision: "allow" } });
+      } finally {
+        session.abortController.abort();
+      }
+    },
+  );
+
+  test("no approval can enable edits or unsandboxed commands under a read-only parent", async () => {
+    const session = delegated(true);
+    try {
+      const options = await buildOptions(session, undefined, {
+        permissionMode: "bypassPermissions",
+      });
+      expect(options.tools).not.toContain("Bash");
+      expect(options.env?.CLAUDE_CODE_TMPDIR).toBeUndefined();
+      for (const toolName of ["Bash", "Edit", "NotebookEdit", "PowerShell", "Agent", "WebFetch"])
+        expect(
+          await preToolUseHook(options, {
+            toolName,
+            toolInput: {},
+            permissionMode: "bypassPermissions",
+          }),
+        ).toMatchObject(denied);
+    } finally {
+      session.abortController.abort();
+    }
+  });
+  test("a read-only child cannot use file tools to read outside the checkout", async () => {
+    const session = delegated(true);
+    const root = await mkdtemp(join(tmpdir(), "child-read-"));
+    const cwd = join(root, "checkout");
+    await mkdir(cwd);
+    session.input.workingDirectory = cwd;
+    session.checkoutPath = cwd;
+    try {
+      await fsPromises.symlink(root, join(cwd, "exit"), "junction");
+      await fsPromises.writeFile(join(root, "private"), "outside");
+      await fsPromises.writeFile(join(cwd, "app"), "inside");
+      const options = await buildOptions(session);
+      const call = (toolName: string, toolInput: ClaudeToolInput) =>
+        preToolUseHook(options, { toolName, toolInput, permissionMode: "bypassPermissions" });
+      expect(await call("Read", { file_path: "app" })).toEqual({});
+      expect(await call("Read", { file_path: "../private" })).toMatchObject(denied);
+      expect(await call("Glob", { path: "exit", pattern: "*" })).toMatchObject(denied);
+      expect(await call("TodoWrite", {})).toMatchObject(denied);
+    } finally {
+      session.abortController.abort();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("native project settings do not prevent a read-only launch", async () => {
+    const session = delegated(true);
+    const project = {
+      hooks: { SessionStart: [{ hooks: [{ type: "command" as const, command: "true" }] }] },
+      permissions: { allow: ["Write"] },
+    };
+    const settings = spyOn(realClaudeSdk, "resolveSettings").mockResolvedValue({
+      effective: project,
+      provenance: {},
+      sources: [{ source: "project", settings: project }],
+    });
+    try {
+      const options = await buildOptions(session);
+      expect(options.tools).toContain("Read");
+      expect(options.tools).not.toContain("Write");
+      expect(options.tools).not.toContain("Bash");
+    } finally {
+      settings.mockRestore();
+      session.abortController.abort();
+    }
+  });
 });
 
 describe("buildClaudeAgentSdkBaseOptions", () => {
@@ -738,6 +910,43 @@ describe("buildClaudeAgentSdkOptions", () => {
       }
     },
   );
+
+  test("adds delegation guidance only to repository prompts with model mentions", async () => {
+    const session = createRepositorySession();
+    try {
+      const options = await buildOptions(session);
+      const hook = options.hooks?.UserPromptSubmit?.[0]?.hooks[0];
+      if (!hook) throw new Error("Missing repository prompt hook");
+      const submit = (prompt: string) =>
+        hook(
+          {
+            hook_event_name: "UserPromptSubmit",
+            session_id: session.externalSessionId,
+            transcript_path: "/repo/transcript.jsonl",
+            cwd: session.input.workingDirectory,
+            prompt,
+          },
+          undefined,
+          { signal: session.abortController.signal },
+        );
+      const model = formatModelMention({
+        runtimeKind: "codex",
+        runtimeProfileId: "codex",
+        providerId: "codex",
+        modelId: "gpt-6-luna",
+      });
+      expect(await submit("Explain the project")).toEqual({});
+      expect(await submit(`Ask ${model} for a review`)).toEqual({
+        hookSpecificOutput: {
+          hookEventName: "UserPromptSubmit",
+          additionalContext: MODEL_DELEGATION_GUIDANCE,
+        },
+      });
+      expect(await submit("Explain the review")).toEqual({});
+    } finally {
+      session.abortController.abort();
+    }
+  });
 
   test("keeps the full workspace-bound OpenDucktor catalog available for repository sessions", async () => {
     const session = createRepositorySession();

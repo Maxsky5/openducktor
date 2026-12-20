@@ -5,28 +5,11 @@
 // and settings-modal-footer.tsx in packages/frontend/src/components/features/settings, and
 // workflow-prompt-settings.ts in packages/frontend-core/src/queries. The markup
 // holds the frame before the save: the append instructions are on and show in the final text.
-import {
-  Bell,
-  Columns3,
-  Cpu,
-  FolderGit2,
-  Keyboard,
-  LoaderCircle,
-  type LucideIcon,
-  MessageSquare,
-  MessageSquarePlus,
-  MessageSquareText,
-  Palette,
-  Radio,
-  Save,
-  SlidersHorizontal,
-  Trash2,
-  Workflow,
-  X,
-} from "lucide-react";
+import { LoaderCircle, Save, Trash2 } from "lucide-react";
 import type { ReactElement } from "react";
 import { SceneFrame, type SceneViewProps } from "../../frame/SceneFrame";
-import { flag } from "../../replicas/flag";
+import { SettingsHeader, SettingsMenu } from "../../replicas/settings/SettingsDialog";
+import { Combobox } from "../../replicas/ui/Combobox";
 import { SettingsPane } from "../../replicas/settings/SettingsPane";
 import { Pointer } from "../../replicas/shell/Pointer";
 import { Badge } from "../../replicas/ui/Badge";
@@ -39,49 +22,11 @@ import {
   QA_KICKOFF,
   QA_KICKOFF_CARD,
   QA_KICKOFF_PLACEHOLDERS,
-  SECTION_LABELS,
-  type SectionLabel,
   STATUS_LABELS,
 } from "./sample";
 import { PromptOverview } from "./PromptOverview";
 import { PromptCrumbs } from "./PromptCrumbs";
 import "./view.css";
-
-/** The icon of each section, as SETTINGS_SECTIONS gives it. */
-const SECTION_ICONS = {
-  General: SlidersHorizontal,
-  "Keyboard shortcuts": Keyboard,
-  Appearance: Palette,
-  "Remote control": Radio,
-  Git: FolderGit2,
-  "Agent runtimes": Cpu,
-  Repositories: FolderGit2,
-  "System prompts": MessageSquareText,
-  "Reusable prompts": MessageSquarePlus,
-  "Custom agent roles": MessageSquareText,
-  Sessions: MessageSquare,
-  Notifications: Bell,
-  Kanban: Columns3,
-  Autopilot: Workflow,
-} satisfies Record<SectionLabel, LucideIcon>;
-
-function SectionNav(): ReactElement {
-  return (
-    <div className="pd-nav">
-      {SECTION_LABELS.map((label) => {
-        const Icon = SECTION_ICONS[label];
-        return (
-          <span className="pd-nav-item" data-active={flag(label === ACTIVE_SECTION)} key={label}>
-            <span className="pd-nav-label">
-              <Icon className="i16" />
-              <span>{label}</span>
-            </span>
-          </span>
-        );
-      })}
-    </div>
-  );
-}
 
 /** The text of a final text part, with each placeholder marked as the app marks it. */
 function MarkedText({ text }: { text: string }): ReactElement {
@@ -195,15 +140,11 @@ export function PromptsView(props: SceneViewProps): ReactElement {
       alt="The Settings dialog on System prompts. The first screen lists the role instructions and the workflows. The visitor opens the Spec, Plan, Build workflow, then its QA Kickoff prompt. The visitor types append instructions. The append turns on, the prompt gets the Appended badge, and the final text shows the built-in prompt and then the global append. The visitor saves the settings."
     >
       <SettingsPane className="prompts-dialog" data-prompts>
-        <div className="pd-header">
-          <strong>Settings</strong>
-          <p>Manage your agents, workspaces and app preferences.</p>
-          <span className="pd-close">
-            <X className="i16" />
-          </span>
-        </div>
+        <SettingsHeader>
+          <Combobox className="pd-section-picker">{ACTIVE_SECTION}</Combobox>
+        </SettingsHeader>
         <div className="pd-body">
-          <SectionNav />
+          <SettingsMenu section={ACTIVE_SECTION} />
           <div className="pd-content">
             <PromptOverview />
             <Editor />

@@ -6,8 +6,8 @@ import {
 import {
   type AgentModelCatalog,
   type AgentModelSelection,
-  findCatalogModel,
-  resolveSavedModelAlias,
+  sessionModelDescriptor,
+  isCatalogModelDisabled,
   STANDARD_SPEED,
 } from "@openducktor/core";
 import { useCallback, useMemo, useState } from "react";
@@ -37,7 +37,7 @@ export function useSpeedControl({
   runtimeKind,
   catalog,
   selection,
-  disabled,
+  disabled: controlDisabled,
   onSelect,
 }: {
   key: string;
@@ -52,10 +52,9 @@ export function useSpeedControl({
     runtimeKind !== null &&
     RUNTIME_DESCRIPTORS_BY_KIND[runtimeKind].capabilities.speed.support !== "none";
   const current = change?.key === key ? change : null;
-  const model =
-    catalog && selection
-      ? findCatalogModel(catalog, resolveSavedModelAlias(catalog, selection))
-      : null;
+  const model = catalog && selection ? sessionModelDescriptor(catalog, selection) : null;
+  const disabled =
+    controlDisabled || Boolean(catalog && selection && isCatalogModelDisabled(catalog, selection));
   const availability = catalog?.speedAvailability;
   const choice = current?.pending ? current.choice : (selection?.speed ?? STANDARD_SPEED);
   const levels = model?.speedLevels ?? NO_SPEED_LEVELS;

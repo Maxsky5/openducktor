@@ -1,4 +1,8 @@
-import { isOdtSessionToolName, isOdtWorkflowDesignerToolName } from "@openducktor/contracts";
+import {
+  isOdtSessionToolName,
+  isOdtSubagentToolName,
+  isOdtWorkflowDesignerToolName,
+} from "@openducktor/contracts";
 import {
   type McpToolInvokeInput,
   odtToolTakesCaller,
@@ -38,7 +42,12 @@ export type CreateMcpServerRequestHandlersInput = {
 /** The owner fields of the contract, without the workspace of a saved owner. */
 const ownerFields = (owner: RuntimeSessionOwner): RuntimeSessionOwner => {
   const { runtimeKind, runtimeProfileId, externalSessionId } = owner;
-  const base = { runtimeKind, runtimeProfileId, externalSessionId };
+  const base = {
+    runtimeKind,
+    runtimeProfileId,
+    externalSessionId,
+    ...(owner.delegated && { delegated: owner.delegated }),
+  };
   return owner.kind === "task"
     ? { kind: "task", ...base, taskId: owner.taskId, role: owner.role }
     : {
@@ -76,7 +85,7 @@ export const createMcpServerRequestHandlers = ({
       );
     if (toolName === "odt_mcp_ready") return bridgeService.ready(body);
     if (toolName === "odt_list_workspaces") return bridgeService.listWorkspaces(body);
-    if (isOdtSessionToolName(toolName))
+    if (isOdtSessionToolName(toolName) || isOdtSubagentToolName(toolName))
       return bridgeService.invokeForwardedSessionTool(toolName, body, caller);
     if (isOdtWorkflowDesignerToolName(toolName))
       return workflowsService.invokeForwarded(toolName, body, caller);

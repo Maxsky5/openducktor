@@ -48,6 +48,8 @@ import {
   createLiveOperationHandlers,
   type NodeRunnerLiveDeps,
 } from "../../../interface/runner-link/runner/live-operation-handlers";
+import { createSessionImportOperationHandlers } from "../../../interface/runner-link/runner/session-import-operation-handlers";
+import { createSubagentActivations } from "../../../application/subagents/subagent-activation";
 import { createRunnerWorkStartGuards } from "../../../interface/runner-link/runner/live-work-starts";
 import { createRolePolicyOperationHandlers } from "../../../interface/runner-link/runner/role-policy-operation-handlers";
 import {
@@ -57,6 +59,7 @@ import {
 } from "../../../interface/runner-link/runner/runtime-operation-handlers";
 import { createSessionAutomationRunnerCommands } from "../../../interface/runner-link/runner/session-automation-operation-handlers";
 import { createWorktreeGates } from "../../../application/tasks/worktrees/task-session-lifecycle-coordinator";
+import { readModelPreferences } from "../../../application/runtimes/runtime-model-selection";
 import { createRuntimeQueryReads } from "../../../application/runner-steps/runtimes/runtime-query-reads";
 import {
   createRunnerStoreOperationHandlers,
@@ -237,6 +240,7 @@ export const createNodeRunnerCore = (
   );
   const git = createGitRunnerServices(link.server, machine, checkoutReads, runnerId);
   const runtimeQueryReads = createRuntimeQueryReads({
+    readModelPreferences: readModelPreferences(runtimeSettings.runtimeInputs.runtimeProfiles),
     checkouts: machine.store.checkouts,
     checkoutReads,
     worktreeGates,
@@ -247,6 +251,14 @@ export const createNodeRunnerCore = (
       worktreeBases,
       worktreeFiles: machine.worktreeFiles,
     },
+  });
+  const activations = createSubagentActivations({
+    readSessionRootRefs: liveInputs.readSessionRootRefs,
+    resolveWorkflowRolePolicy: liveInputs.resolveWorkflowRolePolicy,
+    ...runtimeSettings.runtimeInputs,
+    queries: runtimeQueryReads,
+    live: live.live,
+    resolveAdapter: live.adapterRegistry.resolveForScope,
   });
   /**
    * A stop phase of the runner. The server calls each phase at its place in the host shutdown. It
@@ -301,7 +313,8 @@ export const createNodeRunnerCore = (
     ...createWorktreeFileOperationHandlers(machine.worktreeFiles),
     ...createRepositoryFileOperationHandlers(machine.repositoryFiles),
     ...createFilesystemOperationHandlers(machine.filesystem),
-    ...createLiveOperationHandlers(live, createRunnerWorkStartGuards(), rolePolicies),
+    ...createLiveOperationHandlers(live, createRunnerWorkStartGuards(), rolePolicies, activations),
+    ...createSessionImportOperationHandlers(live.adapterRegistry, activations),
     ...createRolePolicyOperationHandlers(rolePolicies),
     ...createRunnerStoreOperationHandlers(machine.store, machine.git),
     ...createRunnerSettingsOperationHandlers({

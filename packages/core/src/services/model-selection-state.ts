@@ -1,3 +1,4 @@
+import { isCatalogModelDisabled } from "./model-availability";
 import {
   resolveRuntimeProfileId,
   type AgentModelFavorite,
@@ -145,6 +146,8 @@ export const resolvePreferredModelSelection = ({
   preferredSelection: AgentModelSelection | null;
   fallbackSelection: AgentModelSelection | null;
 }): AgentModelSelection | null => {
+  if (catalog && preferredSelection && isCatalogModelDisabled(catalog, preferredSelection))
+    return null;
   const normalizedPreferred = coerceVisibleSelectionToCatalog(catalog, preferredSelection);
   if (normalizedPreferred) {
     return normalizedPreferred;
@@ -193,6 +196,12 @@ export const resolveInitialModelSelection = ({
     defaultSelection && matchesTargetProfile(defaultSelection)
       ? withProfile(defaultSelection)
       : null;
+  if (
+    runtimeCatalog &&
+    requestedSelection &&
+    isCatalogModelDisabled(runtimeCatalog, requestedSelection)
+  )
+    return null;
   const normalizedRequested = runtimeCatalog
     ? coerceVisibleSelectionToCatalog(runtimeCatalog, requestedSelection)
     : requestedSelection;

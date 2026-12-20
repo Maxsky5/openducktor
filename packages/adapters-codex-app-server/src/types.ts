@@ -180,6 +180,7 @@ export type CodexSessionState = {
   threadId: string;
   workingDirectory: string;
   runtimePolicy: AgentSessionRuntimePolicy;
+  threadReadOnly?: boolean;
   preserveNativeSettings?: boolean;
   mcpOverrides?: ReadonlyArray<{ readonly name: string; readonly enabled: boolean }>;
   /**

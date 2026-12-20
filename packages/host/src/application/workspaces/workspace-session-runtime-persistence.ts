@@ -162,6 +162,7 @@ export const createWorkspaceSessionRuntimePersistence = ({
       if (!known) return { input: { ...input, sessionScope: scope }, known };
       const prepared = {
         ...input,
+        runtimeProfileId: input.runtimeProfileId ?? known.session.runtimeProfileId,
         sessionScope: scope,
         systemPrompt: resolveWorkspaceSessionSystemPrompt(known.session.roleSnapshot),
       };
@@ -449,6 +450,7 @@ export const createWorkspaceSessionRuntimePersistence = ({
           // A runtime that attaches a cold session needs the current role prompt.
           input: {
             ...input,
+            runtimeProfileId: input.runtimeProfileId ?? known.session.runtimeProfileId,
             systemPrompt: resolveWorkspaceSessionSystemPrompt(known.session.roleSnapshot),
           },
           previousModel: known.session.selectedModel,

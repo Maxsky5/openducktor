@@ -1,3 +1,4 @@
+import { ModelMentionText } from "../session/model-mention";
 import { REMOTE_MESSAGE_QUEUE_DISMISS_CAPABILITY } from "@openducktor/contracts";
 import { useHostCapability } from "@openducktor/frontend-core/connection/use-host-capability";
 import { ConfirmDialogHost, useConfirm } from "@/ui/confirm-dialog";
@@ -614,6 +615,8 @@ function QueuedMessageOrigin({ origin }: { origin: UserMessageOrigin }): ReactNo
 
 const inlineItem = (item: QueuedMessageContent["items"][number]): ReactNode => {
   switch (item.kind) {
+    case "model":
+      return <ModelMentionText target={item.target} compact />;
     case "text":
       return item.text;
     case "pull_request":

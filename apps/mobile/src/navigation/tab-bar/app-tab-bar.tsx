@@ -1,7 +1,8 @@
 import type { BottomTabBarProps } from "expo-router/js-tabs";
 import { type ReactElement, useCallback, useLayoutEffect, useRef } from "react";
 import { useWindowDimensions, View } from "react-native";
-import { useKeyboardState } from "react-native-keyboard-controller";
+import { useKeyboardContext } from "react-native-keyboard-controller";
+import Animated, { useAnimatedStyle } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Path } from "react-native-svg";
 import { StyleSheet } from "react-native-unistyles";
@@ -45,7 +46,12 @@ function BottomTabBar({ state, descriptors, emitter, navigateToTab }: BottomTabB
   const { width } = useWindowDimensions();
   const { bottom } = useSafeAreaInsets();
   const surfaceHeight = TAB_BAR.height + bottom;
-  const keyboardVisible = useKeyboardState((keyboard) => keyboard.isVisible);
+  // Android can replace the activity on a font change without sending a keyboard hide event.
+  // The keyboard height belongs to the current window.
+  const { height: keyboardHeight } = useKeyboardContext().reanimated;
+  const visibility = useAnimatedStyle(() => ({
+    display: keyboardHeight.get() === 0 ? "flex" : "none",
+  }));
   const { progress, open, menuMounted, close, toggle } = useCreateFan();
 
   // A tab press reads the latest state, so each tab keeps one press handler and a tab change
@@ -65,7 +71,7 @@ function BottomTabBar({ state, descriptors, emitter, navigateToTab }: BottomTabB
       {menuMounted ? <CreateFan placement="bottom" progress={progress} onClose={close} /> : null}
       {/* The bar stays mounted while the keyboard hides it. A sheet that closes with the keyboard,
           such as Rename Chat, then does not mount the whole bar in the frame of its close. */}
-      <View pointerEvents="box-none" style={[styles.dock, keyboardVisible && styles.hidden]}>
+      <Animated.View pointerEvents="box-none" style={[styles.dock, visibility]}>
         {/* The bar takes the touches under its cradle, also in the bottom safe area, so a tap
             there never reaches a row behind the bar. The surface draws over it. A view needs a
             background to stop the touch on Android. */}
@@ -105,7 +111,7 @@ function BottomTabBar({ state, descriptors, emitter, navigateToTab }: BottomTabB
             onPress={toggle}
           />
         </View>
-      </View>
+      </Animated.View>
     </>
   );
 }
@@ -119,7 +125,6 @@ const styles = StyleSheet.create((theme, runtime) => ({
     paddingTop: CREATE_RISE,
     paddingBottom: runtime.insets.bottom,
   },
-  hidden: { display: "none" },
   touchShield: {
     position: "absolute",
     left: 0,

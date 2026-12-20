@@ -63,7 +63,7 @@ describe("agent-orchestrator/handlers/session-actions model", () => {
     }
   });
 
-  test("syncs selected model to the runtime for an observed live session", async () => {
+  test.each([false, true])("syncs live models (delegated %s)", async (delegated) => {
     const adapter = new AgentRuntimeTestAdapter();
     const originalUpdateSessionModel = adapter.updateSessionModel;
     const modelCalls: Array<Parameters<AgentRuntimeTestAdapter["updateSessionModel"]>[0]> = [];
@@ -71,7 +71,7 @@ describe("agent-orchestrator/handlers/session-actions model", () => {
       modelCalls.push(input);
     };
 
-    const sessionsRef = createSessionsRef([buildSession()]);
+    const sessionsRef = createSessionsRef([buildSession(delegated ? { delegated: true } : {})]);
     const actions = createSessionActions({
       adapter,
       sessionsRef,
@@ -97,11 +97,13 @@ describe("agent-orchestrator/handlers/session-actions model", () => {
           providerId: "openai",
           modelId: "gpt-5",
           variant: "high",
-          profileId: "build",
+          ...(!delegated && { profileId: "build" }),
         },
       });
       expect(getSession(sessionsRef)?.selectedModel?.modelId).toBe("gpt-5");
-      expect(getSession(sessionsRef)?.selectedModel?.profileId).toBe("build");
+      expect(getSession(sessionsRef)?.selectedModel?.profileId).toBe(
+        delegated ? undefined : "build",
+      );
     } finally {
       adapter.updateSessionModel = originalUpdateSessionModel;
     }

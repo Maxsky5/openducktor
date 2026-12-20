@@ -1,6 +1,6 @@
 import type {
   AgentSessionModelSelection,
-  RuntimeSessionRepositoryScope,
+  RuntimeSessionScope,
   GitTargetBranch,
   RuntimeKind,
   RuntimeProfileId,
@@ -44,9 +44,7 @@ export type RuntimeSessionMatch = WorkspaceSessionStoreScope & { session: Worksp
 
 /** A native conversation that an active chat or an open task owns. */
 export type LiveSessionRoot = {
-  sessionScope:
-    | RuntimeSessionRepositoryScope
-    | { kind: "workflow"; workspaceId: string; taskId: string; role: string };
+  sessionScope: RuntimeSessionScope;
   runtimeKind: RuntimeKind;
   runtimeProfileId: RuntimeProfileId;
   externalSessionId: string;

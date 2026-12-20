@@ -1,5 +1,7 @@
 import type { ClientStorage } from "../platform/client-storage";
 import {
+  formatModelMention,
+  modelMentions,
   pullRequestReferenceSchema,
   runnerIdSchema,
   runtimeKindSchema,
@@ -20,6 +22,8 @@ import { buildComposerAttachmentFromPath } from "./agent-chat-attachments";
 import {
   type AgentChatComposerAttachment,
   type AgentChatComposerDraft,
+  createModelMentionSegment,
+  createTextSegment,
   type AgentChatComposerSegment,
 } from "./agent-chat-composer-draft";
 import { draftHasMeaningfulContent } from "./agent-chat-composer-message-parts";
@@ -172,13 +176,24 @@ const toPersistedComposerDraft = (draft: AgentChatComposerDraft): PersistedCompo
     if (!persistedAttachment) return null;
     attachments.push(persistedAttachment);
   }
-  return { segments: draft.segments, attachments };
+  const segments = draft.segments.map((segment) =>
+    segment.kind === "model_mention"
+      ? createTextSegment(formatModelMention(segment.target), segment.id)
+      : segment,
+  );
+  return { segments, attachments };
 };
 
 const restorePersistedComposerDraft = (
   persisted: PersistedComposerDraft,
 ): AgentChatComposerDraft | null => {
-  const segments: AgentChatComposerSegment[] = [...persisted.segments];
+  const segments: AgentChatComposerSegment[] = persisted.segments.map((segment) => {
+    if (segment.kind !== "text" || !segment.text.startsWith("model:")) return segment;
+    const [mention] = modelMentions(segment.text);
+    return mention?.start === 0 && mention.end === segment.text.length
+      ? createModelMentionSegment(mention.target, segment.id)
+      : segment;
+  });
   const attachments: AgentChatComposerAttachment[] = [];
   for (const attachmentValue of persisted.attachments) {
     const attachment = parseAttachment(attachmentValue);

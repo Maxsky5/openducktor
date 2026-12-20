@@ -98,6 +98,18 @@ export const createRunnerLiveInputs = (
     primeRolePolicies: (scope, roots) =>
       Effect.gen(function* () {
         const workspaceId = scope.workspaceId;
+        for (const root of roots) {
+          const { sessionScope: scope, externalSessionId } = root;
+          if (scope.kind === "workflow" && scope.subagent)
+            rolePolicies.prime(
+              { ...scope, externalSessionId },
+              {
+                status: "bound",
+                policy: scope.subagent.binding.rolePolicy,
+                readOnlyRejection: null,
+              },
+            );
+        }
         const lacking = roots.flatMap((root) =>
           root.sessionScope.kind === "workflow" &&
           rolePolicies.lacks({ ...root.sessionScope, externalSessionId: root.externalSessionId })

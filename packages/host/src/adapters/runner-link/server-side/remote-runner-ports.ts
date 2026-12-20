@@ -1,3 +1,7 @@
+import {
+  RUNNER_MODEL_SELECTION_CAPABILITY,
+  RUNNER_SUBAGENTS_CAPABILITY,
+} from "@openducktor/contracts/runner-link";
 import type { RunnerLinkPort } from "../../../ports/runner-port";
 import { createRemoteAgentSessionLive } from "./remote-agent-session-live";
 import { createRemoteBrowserTabs, createRemoteHtmlPreviews } from "./remote-browser";
@@ -36,10 +40,15 @@ import { createWorkStartGuardRelay } from "./work-start-guard-relay";
  */
 export const createServerRunnerPorts = ({
   runner,
+  capabilities,
   relayCommand,
   awaitJournalApplied,
 }: RunnerLinkPort) => ({
   runnerId: runner.runnerId,
+  features: {
+    subagents: capabilities.has(RUNNER_SUBAGENTS_CAPABILITY),
+    modelSelection: capabilities.has(RUNNER_MODEL_SELECTION_CAPABILITY),
+  },
   /** The start and the stop phases of the runner. */
   lifecycle: createRemoteRunnerLifecycle(runner),
   /** Sends a client command that runs on the runner, and returns its result unchanged. */
@@ -55,7 +64,7 @@ export const createServerRunnerPorts = ({
   checkouts: createRemoteWorkspaceCheckouts(runner),
   taskBranchClaims: createRemoteTaskBranchClaims(runner),
   /** The live sessions of the runner, with the work start checks of the server. */
-  live: createRemoteAgentSessionLive(runner, createWorkStartGuardRelay(runner)),
+  live: createRemoteAgentSessionLive(runner, createWorkStartGuardRelay(runner), capabilities),
   /** The role policies that the live sessions of the runner keep. */
   rolePolicies: createRemoteRolePolicies(runner),
   /** The shared runtimes, the runtime reads, and the worktree gates of the runner. */

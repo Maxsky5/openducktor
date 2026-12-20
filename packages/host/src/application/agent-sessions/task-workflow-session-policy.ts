@@ -136,7 +136,12 @@ export const createTaskWorkflowSessionPolicy = ({
       ): Effect.Effect<A, E | HostError, R> =>
         Effect.scoped(
           Effect.gen(function* () {
-            yield* taskLifecycle.acquireLifecycle(scope.workspaceId, [scope.taskId], operation);
+            yield* taskLifecycle.acquireLifecycle(
+              scope.workspaceId,
+              [scope.taskId],
+              operation,
+              "session",
+            );
             return yield* effect;
           }),
         );
@@ -164,6 +169,7 @@ export const createTaskWorkflowSessionPolicy = ({
               input: {
                 ...input,
                 runtimeKind: stored.runtimeKind,
+                runtimeProfileId: input.runtimeProfileId ?? stored.runtimeProfileId,
                 workingDirectory: isRoot ? stored.workingDirectory : input.workingDirectory,
                 model: isRoot ? (stored.selectedModel ?? undefined) : undefined,
                 mcpPlan: resolvedMcp?.plan,
@@ -239,6 +245,7 @@ export const createTaskWorkflowSessionPolicy = ({
             const runtimeInput = {
               ...input,
               runtimeKind: stored.runtimeKind,
+              runtimeProfileId: input.runtimeProfileId ?? stored.runtimeProfileId,
               workingDirectory: stored.workingDirectory,
             };
             const selectedModel = input.model ? toRecordModelSelection(input.model, stored) : null;

@@ -156,9 +156,7 @@ const createKeyDownTestSetup = (overrides: KeyDownTestSetupOverrides = {}) => {
   const insertNewlineAtSelectionTarget = mock(() => true);
   const selectSlashCommand = mock(() => {});
   const selectSkillReference = mock(() => {});
-  const selectSubagentReference = mock(() => {});
-  const selectFileSearchResult = mock(() => {});
-  const selectSessionMention = mock(() => {});
+  const selectReference = mock(() => {});
   const applyEditResult = mock(() => overrides.applyEditResult ?? true);
 
   return {
@@ -177,9 +175,7 @@ const createKeyDownTestSetup = (overrides: KeyDownTestSetupOverrides = {}) => {
     insertNewlineAtSelectionTarget,
     selectSlashCommand,
     selectSkillReference,
-    selectSubagentReference,
-    selectFileSearchResult,
-    selectSessionMention,
+    selectReference,
     applyEditResult,
     selectComposerContents,
     isComposerContentFullySelected,
@@ -216,9 +212,7 @@ const createKeyDownTestSetup = (overrides: KeyDownTestSetupOverrides = {}) => {
         insertNewlineAtSelectionTarget,
         selectSlashCommand,
         selectSkillReference,
-        selectSubagentReference,
-        selectFileSearchResult,
-        selectSessionMention,
+        selectReference,
         applyEditResult,
       };
       if (overrides.promptRecall) {
@@ -362,7 +356,9 @@ describe("agent-chat-composer-editor-keydown", () => {
 
     expect(setup.handled()).toBe(true);
     expect(setup.event.preventDefault).toHaveBeenCalledTimes(1);
-    expect(setup.selectFileSearchResult).toHaveBeenCalledWith(results[1]);
+    expect(setup.selectReference).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "file", result: results[1] }),
+    );
     expect(setup.onSend).not.toHaveBeenCalled();
   });
 
@@ -400,8 +396,9 @@ describe("agent-chat-composer-editor-keydown", () => {
 
     expect(setup.handled()).toBe(true);
     expect(setup.event.preventDefault).toHaveBeenCalledTimes(1);
-    expect(setup.selectSubagentReference).toHaveBeenCalledWith(subagent);
-    expect(setup.selectFileSearchResult).not.toHaveBeenCalled();
+    expect(setup.selectReference).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "subagent", subagent }),
+    );
     expect(setup.onSend).not.toHaveBeenCalled();
   });
 
@@ -421,8 +418,7 @@ describe("agent-chat-composer-editor-keydown", () => {
 
     expect(setup.handled()).toBe(true);
     expect(setup.event.preventDefault).toHaveBeenCalledTimes(1);
-    expect(setup.selectSubagentReference).not.toHaveBeenCalled();
-    expect(setup.selectFileSearchResult).not.toHaveBeenCalled();
+    expect(setup.selectReference).not.toHaveBeenCalled();
     expect(setup.onSend).not.toHaveBeenCalled();
   });
 

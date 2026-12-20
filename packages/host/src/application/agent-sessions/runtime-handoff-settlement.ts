@@ -9,6 +9,7 @@ import type {
   HandoffContextPrefix,
   HandoffLink,
   RuntimeProfileId,
+  SubagentActivation,
   WorkflowFailure,
 } from "@openducktor/contracts";
 import {
@@ -69,6 +70,7 @@ export type HandoffCommit = (input: {
   model: AgentChatHandoffSendInput["destination"];
   contextPrefix: HandoffContextPrefix | null;
   acceptedAt: number;
+  subagent?: SubagentActivation;
   sideChatCopy?: import("../../ports/side-chat-store-port").SideChatCopy | undefined;
 }) => Effect.Effect<void, HostError>;
 
@@ -187,6 +189,7 @@ export const settleAcceptedHandoff =
           acceptedAt: attempt.acceptedAt,
           contextPrefix: attempt.receipt ?? null,
           ...(attempt.sideChatCopy && { sideChatCopy: attempt.sideChatCopy }),
+          ...(staged.sessionScope.subagent && { subagent: staged.sessionScope.subagent }),
         }),
       );
       attempt.result.pending = false;

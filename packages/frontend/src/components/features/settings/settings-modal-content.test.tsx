@@ -63,6 +63,7 @@ const createMockController = (snapshot: SettingsSnapshot) => ({
   getCatalogErrorForRuntime: () => null,
   isCatalogLoadingForRuntime: () => false,
   catalogResources: [],
+  modelSelection: { resources: [], hasCheckout: false, snapshot, workspaces: [] },
   favoriteState: {
     favorites: [],
     isLoading: false,

@@ -16,6 +16,8 @@ export type SessionLaunchSendOptions = AgentSessionSendOptions & {
    * that only the hold shows.
    */
   readonly launchHold?: boolean;
+  /** Only the server can send an automatic notice. */
+  readonly notice?: true;
 };
 
 /** Controls and observations that a launch needs from the live runtime. */

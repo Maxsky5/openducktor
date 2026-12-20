@@ -33,12 +33,14 @@ import type { NodeRunnerLiveInputs } from "../../../adapters/runner-link/runner-
  */
 export const createRunnerLiveState = ({
   inputs,
+  readModelPreferences,
   runtimeAdmission,
   definitions,
   lifecycleLogger,
   onBackgroundFailure,
 }: {
   inputs: NodeRunnerLiveInputs;
+  readModelPreferences: import("../../../application/runtimes/runtime-model-selection").ReadModelPreferences;
   runtimeAdmission: RuntimeAdmissionPort;
   definitions: RuntimeDefinitionsService;
   lifecycleLogger: HostLifecycleLogger;
@@ -56,6 +58,7 @@ export const createRunnerLiveState = ({
   );
   const agentSessionLiveStateService: AgentSessionLiveStateService =
     createAgentSessionLiveStateService({
+      readModelPreferences,
       runtimeAdmission,
       // Only a user message that starts with the handoff intro waits for its server receipt.
       projectLiveEnvelope: (envelope) =>

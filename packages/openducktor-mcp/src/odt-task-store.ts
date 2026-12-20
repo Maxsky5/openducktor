@@ -1,6 +1,10 @@
 import type { RequestMeta } from "@modelcontextprotocol/sdk/types.js";
 import {
   ODT_TOOL_SCHEMAS,
+  type OdtSubagentToolName,
+  isOdtSubagentToolName,
+  requiresSubagentCallerCapability,
+  ODT_SUBAGENT_CALLER_TASK_TOOLS,
   TASK_ARTIFACT_MAX_FILE_BYTES,
   type OdtBrowserToolName,
   type OdtSessionToolName,
@@ -26,7 +30,11 @@ type ToolInput<Name extends OdtToolName> = z.infer<(typeof ODT_TOOL_SCHEMAS)[Nam
  * Task write tools that name the calling session of a managed runtime, so the host keeps a task
  * session on its own task. A call from a user client names no caller.
  */
-export type CallerToolName = "odt_delete_task_artifact" | "odt_apply_workflow_event";
+export type CallerToolName =
+  | (typeof ODT_SUBAGENT_CALLER_TASK_TOOLS)[number]
+  | "odt_delete_task_artifact"
+  | "odt_apply_workflow_event"
+  | OdtSubagentToolName;
 export type PlainWorkspaceToolName = Exclude<
   WorkspaceTaskToolName,
   "odt_set_task_artifact" | "odt_publish_html" | CallerToolName
@@ -35,11 +43,13 @@ export type PlainWorkspaceToolName = Exclude<
 export class OdtTaskStore {
   readonly workspaceId: string | undefined;
   private readonly resolveCaller: RuntimeCallerResolver | undefined;
+  private readonly supportsSubagents: boolean;
   private readonly client: OdtHostBridgeClientPort;
 
   constructor(options: Omit<OdtStoreOptions, "activeStatuses">, deps: OdtTaskStoreDeps = {}) {
     this.workspaceId = options.workspaceId;
     this.resolveCaller = options.resolveCaller;
+    this.supportsSubagents = options.supportsSubagents === true;
     this.client =
       deps.client ??
       new OdtHostBridgeClient({ baseUrl: options.hostUrl, appToken: options.hostToken });
@@ -74,9 +84,12 @@ export class OdtTaskStore {
     input: ToolInput<Name>,
     meta: RequestMeta | undefined,
   ) {
-    const caller = this.resolveCaller?.(meta);
+    const caller = isOdtSubagentToolName(toolName)
+      ? requireRuntimeCaller(this.resolveCaller, meta)
+      : this.resolveCaller?.(meta);
     const workspaceId = this.resolveWorkspaceId(toolName, input);
-    return this.client.call(toolName, workspaceId, input, caller);
+    const includeCaller = this.supportsSubagents || !requiresSubagentCallerCapability(toolName);
+    return this.client.call(toolName, workspaceId, input, includeCaller ? caller : undefined);
   }
 
   /**

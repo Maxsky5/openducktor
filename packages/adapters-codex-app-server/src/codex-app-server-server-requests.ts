@@ -44,6 +44,13 @@ const decideTrustedOdtTool = (
   serverName: string,
   toolName: string | undefined,
 ): TrustedOdtToolDecision => {
+  const association = session.summary.sessionAssociation;
+  if (association.kind !== "unbound" && association.subagent) {
+    return serverName === "openducktor" &&
+      association.subagent.binding.mcpTools.some((tool) => tool === toolName)
+      ? { kind: "allow" }
+      : { kind: "reject", reason: "the parent does not authorize this MCP tool" };
+  }
   if (serverName !== "openducktor") {
     return { kind: "unmanaged" };
   }
@@ -419,6 +426,7 @@ export const handleCodexServerRequest = async (
     const policyAssociation = routeContext.policySession.summary.sessionAssociation;
     if (
       policyAssociation.kind === "workflow" &&
+      !policyAssociation.subagent &&
       context.resolveWorkflowRolePolicy({
         ...policyAssociation,
         externalSessionId: routeContext.policySession.summary.externalSessionId,

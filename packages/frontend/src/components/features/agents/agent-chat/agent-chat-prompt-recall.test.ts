@@ -155,6 +155,32 @@ describe("agent-chat-prompt-recall", () => {
     ]);
   });
 
+  test("recalls a delegated prompt literally when history infers a file reference", () => {
+    const text = "/goal @app.ts is an example";
+    const message = userMessage("prompt", text, {
+      kind: "user",
+      state: "read",
+      parts: [
+        { kind: "text", text: "/goal " },
+        {
+          kind: "file_reference",
+          file: buildFileSearchResult({ path: "app.ts", name: "app.ts" }),
+          sourceText: { value: "@app.ts", start: 6, end: 13 },
+        },
+        { kind: "text", text: " is an example" },
+      ],
+    });
+    const { step } = stepPromptRecall({
+      direction: "older",
+      draft: createEmptyComposerDraft(),
+      isCaretOnEdgeLine: () => true,
+      position: null,
+      messages: [message],
+      literalPrompt: true,
+    });
+    expect(step).toMatchObject({ kind: "show", draft: { segments: [{ kind: "text", text }] } });
+  });
+
   test("restores session mentions as chips and session links of the text as text", () => {
     const mentioned = {
       workspaceId: "ws-1",

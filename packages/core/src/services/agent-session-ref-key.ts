@@ -1,4 +1,4 @@
-import type { RunnerWorkspaceRef } from "@openducktor/contracts";
+import type { AgentChatRef, RunnerWorkspaceRef } from "@openducktor/contracts";
 import { trimTrailingPathSeparators } from "@openducktor/path-support";
 import type { AgentEvent, SessionRef } from "../types/agent-orchestrator";
 
@@ -7,6 +7,22 @@ const SESSION_REF_KEY_SEPARATOR = "|";
 const encodeSessionRefKeyPart = (value: string): string => encodeURIComponent(value);
 
 const normalizeSessionRefPath = (value: string): string => trimTrailingPathSeparators(value.trim());
+
+/** The key of a conversation. It stays the same across runtime handoffs. */
+export function agentChatKey(parent: AgentChatRef) {
+  return JSON.stringify(
+    parent.kind === "workspace_session"
+      ? [parent.workspaceId, parent.sessionId]
+      : [
+          parent.workspaceId,
+          parent.taskId,
+          parent.role,
+          parent.first.runtimeKind,
+          parent.first.externalSessionId,
+          normalizeSessionRefPath(parent.first.workingDirectory),
+        ],
+  );
+}
 
 type SessionRuntimeStreamRef = Pick<SessionRef, "runnerId" | "workspaceId" | "runtimeKind">;
 

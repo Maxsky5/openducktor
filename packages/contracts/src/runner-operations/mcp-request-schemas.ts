@@ -1,4 +1,9 @@
 import { z } from "zod";
+import {
+  isOdtSubagentToolName,
+  ODT_SUBAGENT_TOOL_NAMES,
+  ODT_SUBAGENT_CALLER_TASK_TOOLS,
+} from "../odt-tool-names";
 import { runtimeKindSchema } from "../agent-runtime-schemas";
 import { browserTabOwnerSchema } from "../browser-tab-schemas";
 import { odtCallerIdSchema, odtCallerSchema } from "../odt-browser-tool-schemas";
@@ -68,6 +73,7 @@ export const odtRequestCallerSchema = z
 export type OdtRequestCaller = z.infer<typeof odtRequestCallerSchema>;
 
 const runtimeSessionOwnerFields = {
+  delegated: z.literal(true).optional(),
   runtimeKind: runtimeKindSchema,
   runtimeProfileId: runtimeProfileIdSchema,
   externalSessionId: z.string().min(1),
@@ -112,6 +118,7 @@ export type OdtForwardedTaskToolName = (typeof ODT_FORWARDED_TASK_TOOL_NAMES)[nu
 
 /** The forwarded task tools that also send the caller. */
 export const ODT_CALLER_TASK_TOOL_NAMES = [
+  ...ODT_SUBAGENT_CALLER_TASK_TOOLS,
   "odt_set_task_artifact",
   "odt_delete_task_artifact",
   "odt_apply_workflow_event",
@@ -121,11 +128,12 @@ const CALLER_TASK_TOOL_NAME_SET: ReadonlySet<string> = new Set(ODT_CALLER_TASK_T
 
 /**
  * Reports whether a forwarded tool takes a caller: a Workflow designer tool, a caller task tool, or
- * a session tool. Only a send uses the caller of a session tool, as its sender.
+ * a session tool or a subagent tool. A session send uses the caller as its sender.
  */
 export const odtToolTakesCaller = (toolName: OdtForwardedToolName): boolean =>
   isOdtWorkflowDesignerToolName(toolName) ||
   isOdtSessionToolName(toolName) ||
+  isOdtSubagentToolName(toolName) ||
   CALLER_TASK_TOOL_NAME_SET.has(toolName);
 
 /** The bridge commands that need server data and no caller. */
@@ -136,6 +144,7 @@ const forwardedToolNameSchema = z.union([
     ...ODT_FORWARDED_BRIDGE_COMMANDS,
     ...ODT_FORWARDED_TASK_TOOL_NAMES,
     ...ODT_SESSION_TOOL_NAMES,
+    ...ODT_SUBAGENT_TOOL_NAMES,
   ]),
   z.enum(ODT_WORKFLOW_DESIGNER_TOOL_NAMES),
 ]);

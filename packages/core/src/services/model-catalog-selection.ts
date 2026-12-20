@@ -1,3 +1,4 @@
+import { excludedCatalogModel, isCatalogModelDisabled } from "./model-availability";
 import type { AgentSpeedLevel } from "@openducktor/contracts";
 import type { AgentModelCatalog, AgentModelSelection } from "../types/agent-orchestrator";
 
@@ -37,13 +38,26 @@ export const resolveSavedModelAlias = <
   catalog: AgentModelCatalog,
   selection: Selection,
 ): Selection => {
-  if (findCatalogModel(catalog, selection)) return selection;
+  if (findCatalogModel(catalog, selection) || isCatalogModelDisabled(catalog, selection))
+    return selection;
   const model = catalog.models.find(
     (entry) =>
       entry.providerId === selection.providerId && entry.aliases?.includes(selection.modelId),
   );
   return model ? { ...selection, modelId: model.modelId } : selection;
 };
+
+/** Session information includes the current model after a preference change. Selectors use findCatalogModel. */
+export function sessionModelDescriptor(
+  catalog: AgentModelCatalog | null | undefined,
+  selection: Pick<AgentModelSelection, "providerId" | "modelId"> | null | undefined,
+) {
+  if (!catalog || !selection) return null;
+  return (
+    excludedCatalogModel(catalog, selection) ??
+    findCatalogModel(catalog, resolveSavedModelAlias(catalog, selection))
+  );
+}
 
 export const pickCatalogDefaultModel = (catalog: AgentModelCatalog): CatalogModel | null => {
   for (const model of catalog.models) {

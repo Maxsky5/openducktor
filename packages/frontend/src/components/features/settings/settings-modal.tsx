@@ -5,6 +5,7 @@ import {
 } from "./use-settings-modal-requests";
 import { SettingsConfirmationDialogs, SettingsRefreshErrorAlert } from "./settings-modal-dialogs";
 import type { RuntimeKind } from "@openducktor/contracts";
+import { X } from "lucide-react";
 import {
   type PropsWithChildren,
   type ReactElement,
@@ -15,9 +16,11 @@ import {
   useRef,
   useState,
 } from "react";
+import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogBody,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogHeader,
@@ -25,7 +28,11 @@ import {
 } from "@/components/ui/dialog";
 import { returnFocusOnClose } from "@/components/ui/open-dialogs";
 import type { SettingsContentFocusRequest, SettingsDeepLink } from "./settings-deep-link";
-import type { RepositorySectionId, SettingsSectionId } from "./settings-modal-constants";
+import {
+  SETTINGS_DESCRIPTION,
+  type RepositorySectionId,
+  type SettingsSectionId,
+} from "./settings-modal-constants";
 import { SettingsModalContent } from "./settings-modal-content";
 import { SettingsModalFooter } from "./settings-modal-footer";
 import { isSettingsInteractionDisabled, settingsSectionPresentation } from "./settings-modal-model";
@@ -36,7 +43,7 @@ import {
   selectRepositorySection,
   selectSection,
 } from "./settings-modal-open-state";
-import { SettingsSidebar } from "./settings-modal-sidebars";
+import { SettingsSectionPicker, SettingsSidebar } from "./settings-modal-sidebars";
 import { SettingsModalOpenButton, SettingsModalTrigger } from "./settings-modal-trigger";
 import type { SettingsWorkspaceSelectionPolicy } from "./settings-workspace-selection";
 import {
@@ -257,7 +264,7 @@ function SettingsDialog({
   }, []);
   const controller = useSettingsModalController({
     open,
-    ...hostReadsOf(open, navigation),
+    section: navigation.section,
     workspaceSelectionPolicy,
     onRuntimeAvailabilityError: handleRuntimeAvailabilityError,
   });
@@ -328,6 +335,13 @@ function SettingsDialog({
   };
 
   const { handoff, onCloseAutoFocus } = useSettingsDialogHandoffState(focusReturn, dismiss);
+  const saveButtonRef = useRef<HTMLButtonElement>(null);
+  const sidebar = {
+    section: navigation.section,
+    disabled: sectionPresentation.sidebarDisabled || sectionPresentation.loading,
+    errorCountById: controller.settingsSectionErrorCountById,
+    onChange: handleSectionChange,
+  };
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -336,15 +350,41 @@ function SettingsDialog({
       <DialogContent
         loading={sectionPresentation.loading}
         loadingLabel="Loading settings…"
-        // The dialog and its body clip instead of scroll, so `scrollIntoView` moves only the pane
-        // of the open section, never the dialog itself.
-        className="flex h-[90vh] max-h-[90vh] max-w-7xl flex-col overflow-clip p-0"
+        motion="instant"
+        positionerClassName="grid-cols-1 grid-rows-1 overflow-clip p-0"
+        overlayClassName="backdrop-blur-none"
+        className="settings-shell h-full max-h-none min-w-0 max-w-none overflow-clip rounded-none border-0 p-0 shadow-none"
+        closeButton={null}
         onCloseAutoFocus={onCloseAutoFocus}
         onOpenAutoFocus={focusActiveSection}
+        onEscapeKeyDown={(event) => {
+          // The dialog sees Escape before the model search can clear its query.
+          if (
+            event.target instanceof HTMLInputElement &&
+            event.target.value &&
+            event.target.closest("[data-profile-model-search]")
+          ) {
+            event.preventDefault();
+          }
+        }}
       >
-        <DialogHeader className="shrink-0 border-b border-border px-6 pb-4 pt-6 pr-14">
-          <DialogTitle>Settings</DialogTitle>
-          <DialogDescription>Manage your agents, workspaces and app preferences.</DialogDescription>
+        <DialogHeader className="gap-0 border-b border-border pr-0">
+          <div className="electron-titlebar-safe-area flex h-[var(--electron-titlebar-height,3.5rem)] items-center justify-between gap-3 pr-3 pl-5 max-sm:pr-2 max-sm:pl-3">
+            <DialogTitle>Settings</DialogTitle>
+            <DialogDescription className="sr-only">{SETTINGS_DESCRIPTION}</DialogDescription>
+            <SettingsSectionPicker {...sidebar} />
+            <DialogClose asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label="Close settings"
+                title="Close settings"
+              >
+                <X aria-hidden />
+              </Button>
+            </DialogClose>
+          </div>
           <SettingsRefreshErrorAlert
             settingsError={controller.settingsError}
             hasSnapshotDraft={Boolean(controller.snapshotDraft)}
@@ -353,14 +393,9 @@ function SettingsDialog({
         </DialogHeader>
 
         <DialogBody className="min-h-0 flex-1 overflow-clip">
-          <div className="grid h-full min-h-0 grid-cols-1 grid-rows-[auto_minmax(0,1fr)] md:grid-cols-[minmax(13.75rem,max-content)_minmax(0,1fr)] md:grid-rows-1">
-            <SettingsSidebar
-              section={navigation.section}
-              disabled={sectionPresentation.sidebarDisabled}
-              errorCountById={controller.settingsSectionErrorCountById}
-              onChange={handleSectionChange}
-            />
-            <div className="min-h-0 min-w-0 overflow-y-auto">
+          <div className="grid h-full min-h-0 grid-cols-1 grid-rows-1 md:grid-cols-[minmax(13.75rem,max-content)_minmax(0,1fr)]">
+            <SettingsSidebar {...sidebar} />
+            <div key={navigation.section} className="settings-pane min-h-0 min-w-0 overflow-y-auto">
               <SettingsDialogHandoffContext.Provider value={handoff}>
                 <ShortcutDraftContext value={shortcutDraft}>
                   <SettingsModalContent
@@ -389,6 +424,7 @@ function SettingsDialog({
         </DialogBody>
 
         <SettingsModalFooter
+          saveButtonRef={saveButtonRef}
           saveState={footerProps.saveState}
           validationSummary={footerProps.validationSummary}
           errors={footerProps.errors}
@@ -398,6 +434,11 @@ function SettingsDialog({
         />
       </DialogContent>
       <SettingsConfirmationDialogs
+        onCloseAutoFocus={(event) => {
+          if (document.activeElement !== document.body) return;
+          event.preventDefault();
+          saveButtonRef.current?.focus();
+        }}
         profileConfirmEntries={controller.runtimeProfiles.confirmEntries}
         onConfirmProfileConfirm={controller.runtimeProfiles.confirm}
         onCancelProfileConfirm={controller.runtimeProfiles.cancelConfirm}
@@ -410,23 +451,14 @@ function SettingsDialog({
   );
 }
 
-/**
- * The host reads that the open section needs: the model catalogs, and the shared files. Each
- * repository section can open the trust review, which names the models of the shared settings.
- */
-const hostReadsOf = (open: boolean, navigation: Navigation) => {
-  const repositories = open && navigation.section === "repositories";
-  return { shouldLoadCatalog: repositories, shouldReadSharedFiles: repositories };
-};
-
 /** Opening on a section, such as from a deep link, focuses that section rather than the first. */
 const focusActiveSection = (event: Event): void => {
   const content = event.currentTarget;
   if (!(content instanceof HTMLElement)) return;
   const active = content.querySelector<HTMLElement>('[aria-current="page"]');
-  if (!active) return;
+  if (!active?.getClientRects().length) return;
   event.preventDefault();
-  active.focus({ preventScroll: true });
+  active.focus();
 };
 
 type SettingsFormHandle = {

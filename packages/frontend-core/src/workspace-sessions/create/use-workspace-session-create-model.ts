@@ -4,6 +4,7 @@ import { resolveRuntimeProfileId, type RuntimeProfileId } from "@openducktor/con
 import {
   type AgentModelSelection,
   coerceVisibleSelectionToCatalog,
+  disabledSelectionMessage,
   STANDARD_SPEED,
 } from "@openducktor/core";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -209,6 +210,9 @@ export function useWorkspaceSessionCreateModel(
     }
   }, [checkout, refreshRuntimeCatalog, runtimeKind, runtimeProfileId, runtimeProfiles]);
   return {
+    disabledReason: draftSelection
+      ? disabledSelectionMessage(catalog, draftSelection)
+      : disabledSelectionMessage(defaultCatalog, defaultSelection),
     selection,
     catalog,
     runtimeKind,

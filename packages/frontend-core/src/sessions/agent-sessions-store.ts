@@ -324,7 +324,7 @@ export const createAgentSessionsStore = (
       buildSessionErrorNoticeMessage,
     );
   };
-  const retainOperation = (observation: SessionOperationObservation) => {
+  const retainOperation = (observation: SessionOperationObservation, fromSnapshot = false) => {
     const key = agentSessionIdentityKey(observation.ref);
     noticeUpdates.add(key);
     const submission =
@@ -342,7 +342,17 @@ export const createAgentSessionsStore = (
     else current.delete(id);
     operations.set(key, current);
     const notices = operationFailures.get(key) ?? new Map<string, AgentChatMessage>();
-    if (observation.failure && observation.kind !== "handoff")
+    // A snapshot retains refused sends for reconciliation, but has no time for the original
+    // failure. Only report a refusal on reconnect if this client still awaits that send.
+    const pastRefusal =
+      fromSnapshot &&
+      observation.kind === "submission" &&
+      !observation.pending &&
+      observation.nativeOutcome === "refused" &&
+      observation.failure?.stage === "submission" &&
+      observation.submissionId !== undefined &&
+      observation.submissionId !== sessionCollection.get(key)?.pendingSubmissionId;
+    if (observation.failure && observation.kind !== "handoff" && !pastRefusal)
       notices.set(
         id,
         buildSessionErrorNoticeMessage(
@@ -604,7 +614,8 @@ export const createAgentSessionsStore = (
           }
           // Snapshot absence cannot undo a known admission, including a removed queue entry.
           for (const snapshot of envelope.sessions) retainLiveNotices(snapshot);
-          for (const observation of envelope.sessionOperations ?? []) retainOperation(observation);
+          for (const observation of envelope.sessionOperations ?? [])
+            retainOperation(observation, true);
           for (const acknowledgement of envelope.submissionAcknowledgements ?? []) {
             retainAcknowledgement(
               acknowledgement.ref,

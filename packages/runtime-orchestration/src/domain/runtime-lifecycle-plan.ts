@@ -131,6 +131,7 @@ export const settingsActionKey = (change: RuntimeSettingsChange): string =>
       plan.profile.loginFolder,
       plan.profile.arguments,
       plan.profile.environment,
+      plan.profile.disabledModels ?? [],
     ]),
   )}`;
 
