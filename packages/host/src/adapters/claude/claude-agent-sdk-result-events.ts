@@ -14,6 +14,7 @@ import {
 import { isClaudeForegroundTurnActive } from "./claude-agent-sdk-activity";
 import { applyClaudeLifecycleEvent } from "./claude-agent-sdk-lifecycle";
 import {
+  claudeResultWarning,
   failedClaudeResultText,
   isClaudeResultStoppedBySteer,
   isClaudeResultStoppedByUserReject,
@@ -26,12 +27,11 @@ import type { ClaudeToolInput } from "./claude-agent-sdk-types";
 import { claudeReplyDurationMs } from "./claude-agent-sdk-message-timestamp";
 import { disabledToolReason } from "./claude-tool-availability";
 import type {
-  ClaudeSdkMessageProjection,
+  ClaudeSdkPermissionDeniedMessageProjection,
   ClaudeSdkResultMessageProjection,
 } from "./claude-agent-sdk-message-projection";
 import {
-  claudeDeniedActionConsent,
-  claudePermissionDeniedDenial,
+  claudePermissionDeniedRecord,
   recordClaudeToolDenial,
 } from "./claude-agent-sdk-tool-denials";
 import { isClaudeSubagentTranscriptTarget } from "./claude-agent-sdk-subagent-transcripts";
@@ -161,12 +161,12 @@ export const handleClaudeResultMessage = ({
   for (const messageId of messageIds) session.nativeCommandStates.set(messageId, "result");
   session.foregroundMessageIds?.clear();
   const consumedMessageCount = messageIds.filter((messageId) => acceptedIds.has(messageId)).length;
+  const redact = session.redact ?? ((text: string) => text);
   if (failed) {
     clearClaudeManualCompaction(session);
     clearClaudeTurnCompletionForFailedTurn(session, completedUserTurnIndex);
     const lastError =
       session.lastError?.turnIndex === completedUserTurnIndex ? session.lastError : undefined;
-    const redact = session.redact ?? ((text: string) => text);
     const rawTurnErrorMessage = failedClaudeResultText(message);
     const turnError: Extract<AgentEvent, { type: "turn_error" }> = {
       type: "turn_error",
@@ -181,14 +181,19 @@ export const handleClaudeResultMessage = ({
   }
   let turnOutcome: AgentTurnOutcome = failed ? "failed" : "completed";
   if (stoppedByUserReject) turnOutcome = "interrupted";
-  emit({
+  const turnFinished: Extract<AgentEvent, { type: "session_turn_finished" }> = {
     type: "session_turn_finished",
     externalSessionId: session.externalSessionId,
     timestamp,
     completionId: message.uuid,
     messageIds,
     turnOutcome,
-  });
+  };
+  const warning = claudeResultWarning(message);
+  if (warning !== null) {
+    turnFinished.warning = { ...warning, message: redact(warning.message) };
+  }
+  emit(turnFinished);
   applyClaudeLifecycleEvent({
     emit,
     session,
@@ -247,9 +252,8 @@ const emitClaudePermissionDeniedToolPart = ({
 };
 
 /**
- * Shows a call that Claude denied without a prompt as a failed tool. A known policy gives it a
- * denial, and only a main-session auto mode denial can be allowed: the SDK cannot send a message
- * to a running subagent.
+ * Shows a call that Claude denied without a prompt as a failed tool, and records the denial that a
+ * known policy gives it.
  */
 export const handleClaudePermissionDeniedMessage = ({
   emit,
@@ -258,7 +262,7 @@ export const handleClaudePermissionDeniedMessage = ({
   timestamp,
 }: {
   emit: (event: AgentEvent) => void;
-  message: Extract<ClaudeSdkMessageProjection, { type: "system"; subtype: "permission_denied" }>;
+  message: ClaudeSdkPermissionDeniedMessageProjection;
   session: ClaudeEventSession;
   timestamp: string;
 }): void => {
@@ -292,22 +296,8 @@ export const handleClaudePermissionDeniedMessage = ({
   if (message.decision_reason) {
     permissionMetadata.decisionReason = message.decision_reason;
   }
-  const denial = claudePermissionDeniedDenial({
-    decisionReasonType: message.decision_reason_type,
-    decisionReason: message.decision_reason,
-    message: message.message,
-  });
-  if (denial) {
-    const consent =
-      denial.source === "auto_mode" && !message.agent_id
-        ? claudeDeniedActionConsent({ toolName: message.tool_name, input })
-        : undefined;
-    recordClaudeToolDenial(
-      session,
-      message.tool_use_id,
-      consent === undefined ? { denial } : { denial, allow: { consent } },
-    );
-  }
+  const record = claudePermissionDeniedRecord(message, input);
+  if (record) recordClaudeToolDenial(session, message.tool_use_id, record);
   emitClaudePermissionDeniedToolPart({ emit, session: permissionSession, timestamp, permission });
 };
 
@@ -388,10 +378,7 @@ const emitSuccessfulResultText = ({
   session,
   timestamp,
 }: ClaudeResultEventInput & { completedUserTurnIndex: number }): void => {
-  if (message.subtype !== "success" || message.is_error) {
-    return;
-  }
-  if (isFailedClaudeResult(message)) {
+  if (message.subtype !== "success" || isFailedClaudeResult(message)) {
     return;
   }
   const text = message.result.trim();
