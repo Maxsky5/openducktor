@@ -9,8 +9,9 @@ import type { ComposerCaret } from "./composer-text";
 export type StaleField = {
   /** The draft that the field does not show yet. */
   draft: AgentChatComposerDraft;
-  /** The text and caret of the field. */
+  /** The text of the field. */
   native: string;
+  /** The caret of the field in `native`. */
   nativeCaret: number;
   /** The caret in the draft that matches the caret of the field. */
   caret: ComposerCaret;
