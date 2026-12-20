@@ -142,6 +142,10 @@ describe("composer predictions", () => {
     ["...", null],
     [" -- ", null],
     ["[OpenDucktor: the agent sent this]", null],
+    // Codex shows an empty command result as `(no output)`, and a sample can copy it.
+    ["(no output)", null],
+    ["[empty]", null],
+    ["Run the tests (unit only)", "Run the tests (unit only)"],
   ])("offers the pushed text %p as %p", async (text, expected) => {
     const harness = await enabledHarness();
     harness.observe(userMessage("Fix the bug"), completed);

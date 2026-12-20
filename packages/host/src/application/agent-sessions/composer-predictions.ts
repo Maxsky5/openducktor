@@ -21,6 +21,11 @@ import type { LiveStateCoordinator } from "./live-state-coordinator";
 
 const SENDER_PREFIX = "[OpenDucktor:";
 const LETTER_OR_NUMBER = /[\p{L}\p{N}]/u;
+/**
+ * A whole text in parentheses or brackets is a placeholder, not a message. A sample that should
+ * reply with nothing can copy one, such as the `(no output)` of an empty Codex command result.
+ */
+const PLACEHOLDER = /^(?:\(.*\)|\[.*\])$/s;
 
 /**
  * The text that the composer can offer, or null. A prediction is plain text, so it cannot imitate
@@ -32,7 +37,7 @@ const readComposerPredictionText = (
 ): string | null => {
   const trimmed = text?.trim() ?? "";
   if (!LETTER_OR_NUMBER.test(trimmed)) return null;
-  if (trimmed.startsWith(SENDER_PREFIX)) return null;
+  if (trimmed.startsWith(SENDER_PREFIX) || PLACEHOLDER.test(trimmed)) return null;
   if (attachmentMessage !== null && trimmed === attachmentMessage.trim()) return null;
   return trimmed;
 };
