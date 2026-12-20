@@ -17,25 +17,12 @@ The Settings dialog holds the app settings and the settings of the selected repo
 
 ## Driving it with odt-verify
 
-Precondition: `$V add-scratch <run>` is done, so `verify-scratch` is the selected workspace. Some repository settings save files into the repository, so change settings only on `verify-scratch`. This journey changes its tile letters.
+Run `$V journey <run> settings` (`scripts/journeys/settings.sh`). `Save settings` saves the whole dialog, also the selected repository, and some repository settings save files into the repository. So the journey saves only with `verify-scratch` selected, also for an app setting, and adds `verify-scratch` first when it is missing. It changes the tile letters to `VX`, or to `VY` when they are `VX` already, and checks:
 
-```sh
-R=<run>; E=build/verify-openducktor/$R/evidence
-$V press $R "Settings"
-$V browser $R wait --text "Repository folder"
-$V browser $R screenshot $E/40-settings-before.png
-$V fill $R "Tile letters" "VX"
-$V press $R "Save settings"
-$V browser $R wait --fn "!document.querySelector('[role=dialog]')"
-$V browser $R screenshot $E/41-sidebar-after.png
-$V db $R "select workspace_id, abbreviation from workspaces" > $E/42-workspace-row.txt
-```
+- The `workspaces` row has the new letters.
+- The rail tile of `verify-scratch` shows them.
 
-The end state that proves it:
-
-- The dialog closes, and the workspace tile in the sidebar rail shows `VX` instead of `VS`.
-- `42-workspace-row.txt` has `verify-scratch | VX`.
-- For an app setting, read the changed key in `<CONFIG_DIR>/config.json`, for example `kanban.taskCardView`.
+Evidence goes to `evidence/settings/`. For an app setting, read the changed key in `<CONFIG_DIR>/config.json`, for example `kanban.taskCardView`.
 
 ## Gotchas
 

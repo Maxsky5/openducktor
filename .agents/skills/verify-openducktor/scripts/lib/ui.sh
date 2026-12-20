@@ -7,9 +7,14 @@ JS_STILL="(element) => element.getAnimations({ subtree: true }).every((a) => a.p
 JS_TOP_DIALOG="() => [...document.querySelectorAll('[role=dialog]')].pop()"
 # A click lands where it should when no view transition runs and the top dialog, if any, is still.
 JS_PAGE_STILL="(() => { const d = ($JS_TOP_DIALOG)(); return !document.activeViewTransition && (!d || ($JS_STILL)(d)); })()"
-# Visible names, as the accessibility tree builds them from an aria-label or the visible text.
+# A screenshot shows the end state when no finite animation runs on the page, such as the fade-in of
+# a transcript.
+JS_ALL_STILL="(!document.activeViewTransition && ($JS_STILL)(document.body))"
+# Names as the accessibility tree builds them: the aria-label, else the text outside aria-hidden
+# elements. A shortcut hint such as ⌃⇧O is aria-hidden, so it is not part of the name.
 JS_NAME="(text) => (text || '').replace(/\\s+/g, ' ').trim()"
-JS_ENABLED_BUTTON="(name) => [...document.querySelectorAll('button')].find((b) => !b.disabled && ($JS_NAME)(b.getAttribute('aria-label') || b.innerText) === name)"
+JS_TEXT="(element) => { const parts = []; const walk = (node) => { for (const child of node.childNodes) { if (child.nodeType === Node.TEXT_NODE) parts.push(child.textContent); else if (child.nodeType === Node.ELEMENT_NODE && child.getAttribute('aria-hidden') !== 'true') walk(child); } }; walk(element); return parts.join(' '); }"
+JS_ENABLED_BUTTON="(name) => [...document.querySelectorAll('button')].find((b) => !b.disabled && ($JS_NAME)(b.getAttribute('aria-label') || ($JS_TEXT)(b)) === name)"
 JS_FIELD="(label) => [...document.querySelectorAll('input, textarea')].find((e) => ($JS_NAME)(e.getAttribute('aria-label') || e.labels?.[0]?.innerText) === label)"
 # A dialog field takes text only when its dialog is the top dialog, holds the focus, and shows no
 # loading skeleton (.animate-pulse). Before that, a fill fails with not_editable.
@@ -22,13 +27,28 @@ js_string() {
   printf "'%s'" "$value"
 }
 
-ab() { agent-browser --headed false --session "odt-verify-$RUN" "$@"; }
+ab() { agent-browser --headed false --session "$BROWSER_SESSION" "$@"; }
 
+# Prints the string result of a JavaScript expression without the JSON quotes of `ab eval`.
+eval_text() {
+  local value
+  value=$(ab eval "$1") || return 1
+  value=${value#\"}
+  printf '%s\n' "${value%\"}"
+}
+
+# On a timeout inside a journey, it saves the page as evidence/<journey>/failed-step.png.
 wait_for() {
-  local step=$1
+  local step=$1 url
   shift
-  ab wait "$@" >/dev/null ||
-    fail "Timed out at step: $step. Look at the page: odt-verify browser $RUN screenshot <file>"
+  ab wait "$@" >/dev/null && return 0
+  if [[ -n ${E:-} ]]; then
+    url=$(ab get url 2>/dev/null || true)
+    ab screenshot "$E/failed-step.png" >/dev/null 2>&1 || true
+    ab snapshot -i >"$E/failed-step.txt" 2>/dev/null || true
+    fail "Timed out at step: $step. The page $url is in $E/failed-step.png and failed-step.txt."
+  fi
+  fail "Timed out at step: $step. Look at the page: odt-verify browser $RUN screenshot <file>"
 }
 
 open_app() {
@@ -41,10 +61,8 @@ open_app() {
 # themselves. This prints each toast, then clicks its close button, as a user does.
 dismiss_toasts() {
   local titles
-  titles=$(ab eval "[...document.querySelectorAll('[data-sonner-toast]')].map((t) => t.querySelector('[data-title]')?.textContent.trim() || t.textContent.trim()).join(' | ')") ||
+  titles=$(eval_text "[...document.querySelectorAll('[data-sonner-toast]')].map((t) => t.querySelector('[data-title]')?.textContent.trim() || t.textContent.trim()).join(' | ')") ||
     fail "Could not read the toasts."
-  titles=${titles#\"}
-  titles=${titles%\"}
   [[ -n $titles ]] || return 0
   info "dismissed toasts: $titles"
   ab eval "document.querySelectorAll('[data-sonner-toast] [data-close-button]').forEach((b) => b.click())" >/dev/null ||
@@ -52,12 +70,15 @@ dismiss_toasts() {
   wait_for "the toasts close" --fn "!document.querySelector('[data-sonner-toast]')"
 }
 
-# Clicks an enabled button by its accessible name when the page is still and no toast covers it.
+# Clicks an enabled button element by its accessible name when the page is still and no toast covers
+# it. A button element can have another role, such as radio, tab, or switch; the click uses that role.
 press() {
+  local role
   wait_for "button '$1' is enabled" --fn "!!($JS_ENABLED_BUTTON)($(js_string "$1"))"
   wait_for "the page is still before '$1'" --fn "$JS_PAGE_STILL"
   dismiss_toasts
-  ab find role button click --name "$1" --exact >/dev/null || fail "Could not click the button '$1'."
+  role=$(eval_text "($JS_ENABLED_BUTTON)($(js_string "$1"))?.getAttribute('role') || 'button'") || fail "Could not read the role of '$1'."
+  ab find role "$role" click --name "$1" --exact >/dev/null || fail "Could not click the $role '$1'."
 }
 
 # Fills a text field by its label when it takes text and the page is still.

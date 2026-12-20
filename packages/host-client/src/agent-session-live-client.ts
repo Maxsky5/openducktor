@@ -1,4 +1,10 @@
 import {
+  type SessionSnoozeSet,
+  type SessionSnoozeWake,
+  sessionSnoozeSetSchema,
+  sessionSnoozeWakeSchema,
+} from "@openducktor/contracts";
+import {
   type SideChatStart,
   type SideChatDiscardUnused,
   type SideChatUpdateTitle,
@@ -191,6 +197,18 @@ export class HostAgentSessionLiveClient {
 
   async sideChatUpdateTitle(input: SideChatUpdateTitle) {
     return this.invokeFn("side_chat_update_title", sideChatUpdateTitleSchema.parse(input));
+  }
+
+  async sessionSnoozesList(input: WorkspaceRef, options?: InvokeOptions) {
+    return this.invokeFn("session_snoozes_list", workspaceRefSchema.parse(input), options);
+  }
+
+  async sessionSnoozeSet(input: SessionSnoozeSet) {
+    return this.invokeFn("session_snooze_set", sessionSnoozeSetSchema.parse(input));
+  }
+
+  async sessionSnoozeWake(input: SessionSnoozeWake) {
+    return this.invokeFn("session_snooze_wake", sessionSnoozeWakeSchema.parse(input));
   }
 
   async agentChatHandoffSend(input: AgentChatHandoffSendInput, options?: InvokeOptions) {

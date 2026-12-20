@@ -19,6 +19,8 @@ export type SessionReadStateStore = {
   subscribe(listener: () => void): () => void;
   isUnread(key: string): boolean;
   setUnread(key: string, value: boolean): void;
+  /** Marks a session unread, unless this client shows it. */
+  markUnread(key: string): void;
   setVisibleKey(key: string | null): void;
   observeLiveSnapshot(snapshot: WorkspaceSessionLiveSnapshot): void;
   observeTaskBlocks(
@@ -59,6 +61,9 @@ export const createSessionReadStateStore = (): SessionReadStateStore => {
       if (value) unread.add(key);
       else unread.delete(key);
       emit();
+    },
+    markUnread(key) {
+      if (markUnread(key)) emit();
     },
     setVisibleKey(key) {
       visibleKey = key;

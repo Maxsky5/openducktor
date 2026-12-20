@@ -2,6 +2,8 @@ import type { HostEventBusPort } from "../../../events/host-event-bus";
 import { createLiveSessionPublisher } from "../shared/runtime-lifecycle-publisher";
 import { createSqliteSideChatStore } from "../../../adapters/sqlite/sqlite-side-chat-store";
 import type { SideChatStorePort } from "../../../ports/side-chat-store-port";
+import { createSqliteSessionSnoozeStore } from "../../../adapters/sqlite/sqlite-session-snooze-store";
+import type { SessionSnoozeStorePort } from "../../../ports/session-snooze-store-port";
 import type { SideChatPublisher } from "../../../adapters/sqlite/sqlite-side-chat-records";
 import { createCheckoutPathResolver } from "../shared/node-checkout-path";
 import type { ClearedQueues } from "../../../ports/session-message-queue-store-port";
@@ -67,6 +69,7 @@ const unsupportedIssueImportStore: IssueImportStorePort = {
 
 export type NodeTaskAssetServices = {
   sideChats: SideChatStorePort;
+  sessionSnoozes: SessionSnoozeStorePort;
   runtimeHandoffs: ReturnType<typeof createSqliteRuntimeHandoffStore>;
   workspaceSessionStore: WorkspaceSessionStorePort;
   agentSessionTurnStore: AgentSessionTurnStorePort;
@@ -178,6 +181,10 @@ export const createNodeTaskAssetServices = ({
     agentSessionTurnStore: createSqliteAgentSessionTurnStore(contextManager),
     runtimeHandoffs: createSqliteRuntimeHandoffStore(contextProvider),
     sideChats,
+    sessionSnoozes: createSqliteSessionSnoozeStore({
+      contextProvider,
+      withHostDatabase: contextManager.withHostDatabase,
+    }),
     workspaceSessionStore: createSqliteWorkspaceSessionStore({
       contextProvider,
       onQueuesCleared,

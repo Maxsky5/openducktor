@@ -5,6 +5,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -29,6 +30,13 @@ type PreviewController = {
   open: (key: string, fromKeyboard?: boolean) => void;
   close: (key: string) => void;
   pin: (key: string) => void;
+  /** Adds the focus of the row on screen for an entry. Returns the removal. */
+  registerRow: (key: string, focus: () => void) => () => void;
+  /**
+   * Focuses the row on screen for an entry. A row that moves to another group, such as after a
+   * snooze, mounts its new row in the same commit, so the focus waits for that commit only.
+   */
+  focusRow: (key: string) => void;
 };
 
 /** The pointer rests on an entry this long before its session history loads. */
@@ -37,7 +45,18 @@ const PRELOAD_DELAY_MS = 80;
 const PreviewContext = createContext<PreviewController | null>(null);
 
 /** Only one rich preview mounts at a time. An answer stays open until explicitly dismissed. */
-export function SessionPreviewProvider({ children }: { children: ReactNode }): ReactElement {
+export function SessionPreviewProvider({
+  children,
+  onRowHidden,
+}: {
+  children: ReactNode;
+  /** Takes the focus for a row that the list does not show, such as a row of a folded group. */
+  onRowHidden?: (key: string) => void;
+}): ReactElement {
+  const rowHidden = useRef(onRowHidden);
+  useLayoutEffect(() => {
+    rowHidden.current = onRowHidden;
+  });
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const pinnedKey = useRef<string | null>(null);
   const open = useCallback((key: string, fromKeyboard = false) => {
@@ -52,9 +71,46 @@ export function SessionPreviewProvider({ children }: { children: ReactNode }): R
   const pin = useCallback((key: string) => {
     pinnedKey.current = key;
   }, []);
-  const value = useMemo(() => ({ activeKey, open, close, pin }), [activeKey, open, close, pin]);
+  const rows = useRef(new Map<string, () => void>());
+  const pendingFocus = useRef<string | null>(null);
+  const registerRow = useCallback((key: string, focus: () => void) => {
+    rows.current.set(key, focus);
+    if (pendingFocus.current === key) {
+      pendingFocus.current = null;
+      focus();
+    }
+    return () => {
+      if (rows.current.get(key) === focus) rows.current.delete(key);
+    };
+  }, []);
+  const focusRow = useCallback((key: string) => {
+    const focus = rows.current.get(key);
+    if (focus) {
+      focus();
+      return;
+    }
+    pendingFocus.current = key;
+    // The layout effects of one commit run in one task, so the wait ends after it.
+    queueMicrotask(() => {
+      if (pendingFocus.current !== key) return;
+      pendingFocus.current = null;
+      rowHidden.current?.(key);
+    });
+  }, []);
+  const value = useMemo(
+    () => ({ activeKey, open, close, pin, registerRow, focusRow }),
+    [activeKey, open, close, pin, registerRow, focusRow],
+  );
   return <PreviewContext value={value}>{children}</PreviewContext>;
 }
+
+/** Focuses the row of an entry, also after the row moved to another group. */
+export const useFocusSessionRow = (): ((key: string) => void) =>
+  useRequiredContext(PreviewContext, "useFocusSessionRow").focusRow;
+
+/** Closes the preview of an entry, so a control beside the row does not share its space. */
+export const useCloseSessionPreview = (): ((key: string) => void) =>
+  useRequiredContext(PreviewContext, "useCloseSessionPreview").close;
 
 /** Hover shows details; ArrowRight or Tab enters the preview without opening the session. */
 export function SessionEntryPreview({
@@ -73,6 +129,8 @@ export function SessionEntryPreview({
     open: openPreview,
     close: closePreview,
     pin: pinPreview,
+    registerRow,
+    focusRow,
   } = useRequiredContext(PreviewContext, "SessionEntryPreview");
   const preload = use(SessionHistoryPreloadContext);
   const isPresent = useSessionPresent();
@@ -132,11 +190,24 @@ export function SessionEntryPreview({
     pinPreview(entry.key);
     content.current?.focus();
   };
+  // The menu or dialog of a row that moved returns the focus to the row in its new group.
   const restoreFocus = (event: Event) => {
     event.preventDefault();
-    suppressFocus.current = true;
-    anchor.current?.focus();
+    focusRow(entry.key);
   };
+  useLayoutEffect(() => {
+    if (!isPresent) return;
+    const unregister = registerRow(entry.key, () => {
+      suppressFocus.current = true;
+      anchor.current?.focus();
+    });
+    const row = anchor.current;
+    return () => {
+      unregister();
+      // A focused row that leaves hands the focus to its row in another group, if one mounts.
+      if (row?.contains(document.activeElement)) focusRow(entry.key);
+    };
+  }, [entry.key, focusRow, isPresent, registerRow]);
   return (
     <ContextMenu
       onOpenChange={(next) => {

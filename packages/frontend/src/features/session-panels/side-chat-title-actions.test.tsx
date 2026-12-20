@@ -79,6 +79,7 @@ test("Rename requires a new name, keeps the draft on failure and returns focus o
   fireEvent.click(save);
   await waitFor(() => expect(document.activeElement === trigger).toBe(true));
   expect(screen.queryByRole("dialog")).toBeNull();
+  expect(document.body.style.pointerEvents).toBe("");
 });
 
 test("Regenerate name reports the host error and leaves Rename available", async () => {

@@ -42,6 +42,7 @@ export const createNodeHostRouterLifecycle = ({
   shutdownMessageDeliveries,
   unsubscribeImportCatalogs,
   notifications,
+  sessionSnoozes,
   autopilot,
   sessionLaunches,
   azureDevOpsConnection,
@@ -62,6 +63,11 @@ export const createNodeHostRouterLifecycle = ({
   shutdownMessageDeliveries: () => Effect.Effect<void>;
   unsubscribeImportCatalogs: (() => void) | undefined;
   notifications: Pick<NotificationService, "initialize" | "dispose">;
+  /** Deletes the past-due snoozes before the host serves commands, then watches the others. */
+  sessionSnoozes: {
+    initialize(): Effect.Effect<void, TaskStoreError | WorkspaceSettingsError>;
+    dispose(): Effect.Effect<void>;
+  };
   autopilot: Pick<AutopilotService, "initialize" | "dispose">;
   assets: { taskStoreConnectionShutdownStep: HostShutdownStep };
   sessionLaunches: Pick<SessionLaunchControls, "shutdown">;
@@ -80,6 +86,7 @@ export const createNodeHostRouterLifecycle = ({
   let taskSyncLoop: TaskSyncLoopHandle | null = null;
   let taskAssetStagingSwept = false;
   let queuesInitialized = false;
+  let snoozesInitialized = false;
   const stopTaskSyncLoop = () =>
     Effect.gen(function* () {
       if (!taskSyncLoop) {
@@ -108,6 +115,10 @@ export const createNodeHostRouterLifecycle = ({
         // The runner starts its own parts, such as its shared runtimes, in its own order.
         yield* runner.start();
         yield* notifications.initialize();
+        if (!snoozesInitialized) {
+          yield* sessionSnoozes.initialize();
+          snoozesInitialized = true;
+        }
         if (taskSyncService && taskSyncLoop === null) {
           taskSyncLoop = yield* taskSyncService.startTaskSyncLoop();
         }
@@ -131,6 +142,8 @@ export const createNodeHostRouterLifecycle = ({
               // auto-resume. The session commands and runtimes that the auto-resume uses still
               // run.
               { label: "runner work", runGroup: runner.quiesce },
+              // The snoozes send their notifications through the notification service.
+              { label: "session snoozes", run: sessionSnoozes.dispose },
               { label: "notifications", run: notifications.dispose },
               { label: "workspace session imports", run: shutdownWorkspaceImports },
               { label: "queued message deliveries", run: shutdownMessageDeliveries },

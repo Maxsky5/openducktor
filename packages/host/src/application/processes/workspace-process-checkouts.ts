@@ -80,44 +80,18 @@ export type ProcessRead = {
   readRoots: (workspace: WorkspaceRecord) => Effect.Effect<WorkspaceRoots | null, HostError>;
 };
 
-/** Git roots from earlier reads, by workspace, with the repository path and time of each read. */
-export type RootsReuse = {
-  cache: Map<string, { repoPath: string | null; readAt: number; roots: WorkspaceRoots | null }>;
-  maxAgeMs: number;
-  now: () => number;
-};
-
-/**
- * The helpers of one read. With `reuse`, the read takes the Git roots of a workspace from an
- * earlier read that is younger than `maxAgeMs`, so it starts no Git process for them.
- */
+/** The helpers of one read. They resolve each path and check each folder once. */
 export const createProcessRead = (
   dependencies: ProcessCheckoutDependencies,
   refreshId: string,
-  reuse?: RootsReuse,
 ): ProcessRead => {
   const context = { refreshId };
   const resolvePath = createPathResolver(dependencies);
-  const readRoots = (workspace: WorkspaceRecord) => {
-    const read = readWorkspaceRoots(dependencies, workspace, context, resolvePath);
-    if (!reuse) return read;
-    const { workspaceId } = workspace;
-    const repoPath = workspace.checkout?.repoPath ?? null;
-    const cached = reuse.cache.get(workspaceId);
-    const startedAt = reuse.now();
-    if (cached?.repoPath === repoPath && startedAt - cached.readAt < reuse.maxAgeMs)
-      return Effect.succeed(cached.roots);
-    return read.pipe(
-      Effect.tap((roots) =>
-        Effect.sync(() => reuse.cache.set(workspaceId, { repoPath, readAt: startedAt, roots })),
-      ),
-    );
-  };
   return {
     context,
     resolvePath,
     walkGitEntries: createGitEntryWalk(dependencies),
-    readRoots,
+    readRoots: (workspace) => readWorkspaceRoots(dependencies, workspace, context, resolvePath),
   };
 };
 

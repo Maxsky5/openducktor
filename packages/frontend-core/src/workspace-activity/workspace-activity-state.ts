@@ -1,4 +1,5 @@
 import type { AgentSessionLiveSnapshot } from "@openducktor/contracts";
+import { liveSessionRootKey } from "@openducktor/core";
 import { pendingInputIdentity } from "../lib/pending-input-identity";
 import {
   getAgentSessionActivityState,
@@ -69,27 +70,15 @@ export const sameWorkspaceActivityState = (
   return true;
 };
 
-/**
- * Walk to the topmost reachable ancestor of a session.
- *
- * A subagent whose parent is not reported is its own owner, so real runtime
- * activity is reported instead of dropped.
- */
+/** The root of a session, by the rule that the host and every client share. */
 export const resolveWorkspaceSessionOwnerKey = (
   sessions: ReadonlyMap<string, WorkspaceActivitySession>,
   key: string,
-): string => {
-  let ownerKey = key;
-  const visited = new Set([key]);
-  for (;;) {
-    const parentKey = sessions.get(ownerKey)?.parentKey ?? null;
-    if (parentKey === null || visited.has(parentKey) || !sessions.has(parentKey)) {
-      return ownerKey;
-    }
-    visited.add(parentKey);
-    ownerKey = parentKey;
-  }
-};
+): string =>
+  liveSessionRootKey(key, (current) => {
+    const parentKey = sessions.get(current)?.parentKey ?? null;
+    return parentKey !== null && sessions.has(parentKey) ? parentKey : null;
+  });
 
 /**
  * Decide whether a session belongs to an archived chat.

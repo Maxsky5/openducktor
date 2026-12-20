@@ -15,6 +15,7 @@
   background-color: currentColor;
   opacity: 0.45;
   transform: scaleY(0.4);
+  will-change: transform, opacity;
   animation: agent-tool-running-pulse 1200ms var(--motion-ease-out) infinite;
 }
 
@@ -38,6 +39,10 @@
     opacity: 1;
     transform: scaleY(1);
   }
+}
+
+:root[data-window-hidden="true"] .agent-tool-running > span {
+  animation-play-state: paused !important;
 }
 
 @media (prefers-reduced-motion: reduce) {

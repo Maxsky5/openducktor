@@ -27,12 +27,28 @@ const makeReleaseDirectory = async (): Promise<string> => {
 
 const REQUIRED_SIDECAR_IDS = ["openducktor-mcp"] as const;
 
+const WINDOWS_DELETE_ATTEMPTS = 20;
+
+const isBusy = (cause: unknown): boolean =>
+  cause instanceof Error && "code" in cause && cause.code === "EBUSY";
+
+// Windows keeps an executable locked for a short time after its process exits, so the delete of
+// the MCP sidecar that a test ran fails with EBUSY. Node's `maxRetries` of `rm` covers this, but
+// Bun ignores it, so the delete tries again here.
+const removeDirectory = async (directory: string): Promise<void> => {
+  for (let attempt = 1; attempt < WINDOWS_DELETE_ATTEMPTS; attempt += 1) {
+    try {
+      return await rm(directory, { force: true, recursive: true });
+    } catch (cause) {
+      if (process.platform !== "win32" || !isBusy(cause)) throw cause;
+      await Bun.sleep(100);
+    }
+  }
+  await rm(directory, { force: true, recursive: true });
+};
+
 const removeReleaseDirectories = async (): Promise<void> => {
-  await Promise.all(
-    Array.from(releaseDirectories, (releaseDirectory) =>
-      rm(releaseDirectory, { force: true, recursive: true }),
-    ),
-  );
+  await Promise.all(Array.from(releaseDirectories, removeDirectory));
   releaseDirectories.clear();
 };
 

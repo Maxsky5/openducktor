@@ -15,10 +15,11 @@ import {
   SESSION_LINK_COPIED_MESSAGE,
   SIDE_CHAT_MENTION,
 } from "@openducktor/frontend-core/workspace-sessions/workspace-session-menu";
-import { AtSign, Link2, LoaderCircle } from "lucide-react";
+import { AtSign, Link2 } from "lucide-react";
 import { use, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { AgentChatSurface } from "@/components/features/agents/agent-chat/agent-chat";
 import { ChatFileLinkProvider } from "@/components/features/agents/agent-chat/agent-chat-file-link-provider";
@@ -40,10 +41,7 @@ export function SessionChildView({ tab }: { tab: ChildPanelTab }) {
         role="status"
         className="fade-in-late flex h-full flex-col items-center justify-center gap-2 p-6 text-center"
       >
-        <LoaderCircle
-          aria-hidden="true"
-          className="size-5 text-muted-foreground motion-safe:animate-spin"
-        />
+        <Spinner className="size-5 text-muted-foreground" />
         <p className="text-sm font-medium text-foreground">Starting side chat</p>
         <p className="max-w-64 text-xs text-muted-foreground">
           Preparing context from the parent conversation…

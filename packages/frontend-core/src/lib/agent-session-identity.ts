@@ -1,4 +1,5 @@
 import {
+  type AgentChatRef,
   type HandoffLink,
   type HandoffNativeSession,
   runnerIdSchema,
@@ -122,3 +123,19 @@ export const handoffNativeSessionOf = ({
   runtimeKind,
   workingDirectory,
 });
+
+/** The key of a conversation. It stays the same across runtime handoffs. */
+export function agentChatKey(parent: AgentChatRef) {
+  return JSON.stringify(
+    parent.kind === "workspace_session"
+      ? [parent.workspaceId, parent.sessionId]
+      : [
+          parent.workspaceId,
+          parent.taskId,
+          parent.role,
+          parent.first.runtimeKind,
+          parent.first.externalSessionId,
+          normalizeWorkingDirectory(parent.first.workingDirectory),
+        ],
+  );
+}

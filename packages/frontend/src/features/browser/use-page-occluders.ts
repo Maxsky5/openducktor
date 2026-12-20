@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { registerBrowserLayoutObserver } from "./browser-layout-tracker";
 import "./page-occluders.css";
 
 /** One open host overlay, in viewport pixels. */
@@ -19,13 +20,17 @@ type PageBox = {
 
 const OCCLUDER_SELECTOR = "[data-page-occluder]";
 const NO_PAGE_OCCLUDERS: readonly PageOccluderBox[] = [];
+const TRACKED_OCCLUDER_ATTRIBUTES = ["style", "class", "hidden", "data-state"];
 
 let occluders: readonly PageOccluderBox[] = NO_PAGE_OCCLUDERS;
 /** The overlay elements of the document. Only a change of the document can change them. */
 let occluderElements: readonly Element[] = [];
 const listeners = new Set<() => void>();
 let observer: MutationObserver | null = null;
-let frame = 0;
+let resizeObserver: ResizeObserver | null = null;
+let elementAttributeObserver: MutationObserver | null = null;
+let observedResizeElements = new Set<Element>();
+let layoutTracker: { wake: () => void; dispose: () => void } | null = null;
 
 const boxOf = (element: Element): PageOccluderBox => {
   const rect = element.getBoundingClientRect();
@@ -45,24 +50,94 @@ const sameBoxes = (a: readonly PageOccluderBox[], b: readonly PageOccluderBox[])
     );
   });
 
-/**
- * Measures the overlays that a user can see. A hidden browser surface keeps its portals mounted,
- * and a portal that inherits `visibility: hidden` still has a box that would cover the page of
- * another tab. Opacity does not count: an overlay that `holdPageOccluders` keeps transparent still
- * covers its page, so the page can make way for it. Each frame measures only the known overlay elements, so a large page costs no more
- * than a small one. A long-lived overlay, such as a floating window, keeps the frames running.
- */
-const measureOccluders = (): void => {
-  const next = occluderElements
+const readVisibleOccluderBoxes = (elements: readonly Element[]): readonly PageOccluderBox[] => {
+  const next = elements
     .filter((element) => element.checkVisibility({ visibilityProperty: true }))
     .map(boxOf);
-  if (sameBoxes(occluders, next)) {
-    startTicking();
+  return next.length === 0 ? NO_PAGE_OCCLUDERS : next;
+};
+
+const wakeOccluders = (): void => {
+  if (occluderElements.length === 0) return;
+  ensureLayoutTracker().wake();
+};
+
+const measureOccluders = (): boolean => {
+  const next = readVisibleOccluderBoxes(occluderElements);
+  const changed = !sameBoxes(occluders, next);
+  if (changed) {
+    occluders = next;
+  }
+  if (next.length === 0 && occluderElements.length === 0) {
+    releaseLayoutTracker();
+  }
+  if (changed) {
+    for (const listener of listeners) listener();
+  }
+  return changed;
+};
+
+const ensureLayoutTracker = (): { wake: () => void; dispose: () => void } => {
+  if (!layoutTracker) {
+    layoutTracker = registerBrowserLayoutObserver(measureOccluders);
+  }
+  return layoutTracker;
+};
+
+const releaseLayoutTracker = (): void => {
+  if (!layoutTracker) return;
+  layoutTracker.dispose();
+  layoutTracker = null;
+};
+
+const syncElementObservers = (): void => {
+  if (occluderElements.length === 0) {
+    resizeObserver?.disconnect();
+    resizeObserver = null;
+    observedResizeElements.clear();
+    elementAttributeObserver?.disconnect();
+    elementAttributeObserver = null;
+    releaseLayoutTracker();
     return;
   }
-  occluders = next;
-  startTicking();
-  for (const listener of listeners) listener();
+
+  const ResizeObserverCtor = globalThis.ResizeObserver;
+  if (ResizeObserverCtor) {
+    if (!resizeObserver) {
+      resizeObserver = new ResizeObserverCtor(wakeOccluders);
+    }
+    const nextSet = new Set(occluderElements);
+    for (const element of observedResizeElements) {
+      if (!nextSet.has(element)) resizeObserver.unobserve(element);
+    }
+    for (const element of nextSet) {
+      if (!observedResizeElements.has(element)) resizeObserver.observe(element);
+    }
+    observedResizeElements = nextSet;
+  }
+
+  // Watch style/class/visibility mutations on each open overlay and its ancestor wrappers
+  // (such as Radix Popper transform wrappers) so non-resizing repositions and visibility toggles
+  // wake measurement immediately.
+  const MutationObserverCtor = globalThis.MutationObserver;
+  if (MutationObserverCtor) {
+    elementAttributeObserver?.disconnect();
+    elementAttributeObserver = new MutationObserverCtor(wakeOccluders);
+    const observedAncestors = new Set<Element>();
+    for (const element of occluderElements) {
+      let current: Element | null = element;
+      while (current && current !== document.documentElement) {
+        if (!observedAncestors.has(current)) {
+          observedAncestors.add(current);
+          elementAttributeObserver.observe(current, {
+            attributes: true,
+            attributeFilter: TRACKED_OCCLUDER_ATTRIBUTES,
+          });
+        }
+        current = current.parentElement;
+      }
+    }
+  }
 };
 
 /**
@@ -77,18 +152,10 @@ export const refreshPageOccluders = (): void => {
 /** Finds the overlay elements again, after a change of the document, then measures them. */
 const refreshOccluders = (): void => {
   occluderElements = Array.from(document.querySelectorAll(OCCLUDER_SELECTOR));
+  syncElementObservers();
   measureOccluders();
-};
-
-/** Re-measures an open overlay every frame, because animations, scroll, and resize move it. */
-const tickOccluders = (): void => {
-  frame = 0;
-  measureOccluders();
-};
-
-const startTicking = (): void => {
-  if (frame === 0 && occluders.length > 0) {
-    frame = requestAnimationFrame(tickOccluders);
+  if (occluderElements.length > 0) {
+    ensureLayoutTracker().wake();
   }
 };
 
@@ -140,13 +207,36 @@ const subscribe = (listener: () => void): (() => void) => {
     if (listeners.size === 0) {
       observer?.disconnect();
       observer = null;
+      resizeObserver?.disconnect();
+      resizeObserver = null;
+      elementAttributeObserver?.disconnect();
+      elementAttributeObserver = null;
+      observedResizeElements.clear();
+      releaseLayoutTracker();
       occluderElements = [];
-      if (frame !== 0) {
-        cancelAnimationFrame(frame);
-        frame = 0;
-      }
+      occluders = NO_PAGE_OCCLUDERS;
     }
   };
+};
+
+const subscribeNoop = (): (() => void) => () => {};
+const getEmptyOccluders = (): readonly PageOccluderBox[] => NO_PAGE_OCCLUDERS;
+
+/**
+ * Reads the current overlay snapshot. On the first enabled render before `subscribe` attaches,
+ * measures existing `[data-page-occluder]` elements synchronously so child effects never place a
+ * native browser view over an already-open overlay on frame 1.
+ */
+const getEnabledOccluders = (): readonly PageOccluderBox[] => {
+  if (observer === null) {
+    const current = readVisibleOccluderBoxes(
+      Array.from(document.querySelectorAll(OCCLUDER_SELECTOR)),
+    );
+    if (!sameBoxes(occluders, current)) {
+      occluders = current;
+    }
+  }
+  return occluders;
 };
 
 /** True when an overlay covers some part of the page box, so the page must give it its place. */
@@ -162,11 +252,11 @@ export const pageIsOccluded = (
 };
 
 /** The open host overlays. A native page view shows only where no overlay covers it. */
-export const usePageOccluders = (): readonly PageOccluderBox[] =>
+export const usePageOccluders = (enabled = true): readonly PageOccluderBox[] =>
   useSyncExternalStore(
-    subscribe,
-    () => occluders,
-    () => NO_PAGE_OCCLUDERS,
+    enabled ? subscribe : subscribeNoop,
+    enabled ? getEnabledOccluders : getEmptyOccluders,
+    getEmptyOccluders,
   );
 
 const HOLD_ATTRIBUTE = "data-page-occluders-held";

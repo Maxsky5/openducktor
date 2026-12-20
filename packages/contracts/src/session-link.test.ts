@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import {
-  findSessionLinks,
   formatSessionId,
   formatSessionLink,
   mayHoldSessionLink,
@@ -71,7 +70,6 @@ describe("session links", () => {
   ])("reject non-openducktor session URL %s", (url) => {
     expect(parseSessionLink(url)).toBeNull();
     expect(mayHoldSessionLink(url)).toBe(false);
-    expect(findSessionLinks(`[Session](${url}) and ${url}`)).toEqual([]);
   });
 
   test("reject malformed links", () => {
@@ -81,35 +79,5 @@ describe("session links", () => {
     ).toBeNull();
     expect(parseSessionLink("https://example.com/other?workspace=ws-1")).toBeNull();
     expect(parseSessionLink("not a link")).toBeNull();
-  });
-});
-
-describe("findSessionLinks", () => {
-  const link = formatSessionLink(chatAddress);
-
-  test("find Markdown links, autolinks, and bare links", () => {
-    const text = `See [the chat](${link}), <${link}>, (${link}), "${link}", [${link}], and ${link}.`;
-    const matches = findSessionLinks(text);
-    expect(matches.map((match) => match.label)).toEqual(["the chat", null, null, null, null, null]);
-    expect(matches.every((match) => match.href === link)).toBe(true);
-    const last = matches.at(-1);
-    expect(last && text.slice(last.start, last.end)).toBe(link);
-  });
-
-  test("skip links in code spans and fences", () => {
-    const text = `\`${link}\`\n\n\`\`\`\n${link}\n\`\`\`\nafter ${link}`;
-    expect(findSessionLinks(text)).toHaveLength(1);
-  });
-
-  test.each([
-    "https://example.com/sessions?x=1",
-    `https://example.com/?next=${link}`,
-    `[Open](https://example.com/?next=${link})`,
-    `[${link}](https://example.com)`,
-    `[See ${link}](https://example.com)`,
-    `my-${link}`,
-    `foo:${link}`,
-  ])("skip non-standalone or other URL %s", (text) => {
-    expect(findSessionLinks(text)).toEqual([]);
   });
 });

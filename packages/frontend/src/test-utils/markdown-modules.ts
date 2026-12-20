@@ -38,5 +38,8 @@ const loadDiagramRenderer = async (): Promise<void> => {
  * Await it at the top of a test file.
  */
 export const loadMarkdownModules = async (): Promise<void> => {
-  await Promise.all([loadDiagramRenderer(), loadCodeHighlighter()]);
+  // Run sequentially: waitFor clears IS_REACT_ACT_ENVIRONMENT while act snapshots and restores it,
+  // so running both concurrently can leave IS_REACT_ACT_ENVIRONMENT set to false for later tests.
+  await loadDiagramRenderer();
+  await loadCodeHighlighter();
 };

@@ -46,12 +46,18 @@ describe("findAgentMessageTextTokens", () => {
   test("reads a command only at the start of the text", () => {
     expect(values("Run /goal later, see /usr/bin")).toEqual([]);
     expect(values("  /compact")).toEqual(["/compact"]);
+    expect(values("    /compact")).toEqual(["/compact"]);
+    expect(values("\t/compact")).toEqual(["/compact"]);
     expect(values("/usr/bin/env")).toEqual([]);
   });
 
-  test("leaves amounts, emails, and tokens in code as text", () => {
+  test("leaves amounts, emails, and tokens in code as text while keeping indented prose tokens", () => {
     expect(values("It costs $5, mail me@example.com, run `$review @a.md`.")).toEqual([]);
     expect(values("```\n@src/a.ts $review\n```\nthen @src/b.ts")).toEqual(["@src/b.ts"]);
+    expect(values("Please review:\n\n    @src/app.ts and $review")).toEqual([
+      "@src/app.ts",
+      "$review",
+    ]);
   });
 
   test("removes trailing punctuation from a bare token", () => {

@@ -1,5 +1,6 @@
 import {
   AGENT_NOTIFICATION_KIND_VALUES,
+  DEFAULT_SNOOZE_ENDED_NOTIFICATION_SETTING,
   DEFAULT_TASK_NOTIFICATION_KIND_SETTINGS,
   ROLE_INSTRUCTIONS_PROMPT_ID,
   TASK_NOTIFICATION_KIND_VALUES,
@@ -290,6 +291,9 @@ export const applyGlobalTaskWorkflowSettings = <Settings extends GlobalSettings>
         ...DEFAULT_TASK_NOTIFICATION_KIND_SETTINGS,
         ...host.notificationDefaults,
         ...config.notifications.kinds,
+      },
+      snoozeEnded: config.notifications.snoozeEnded ?? {
+        ...DEFAULT_SNOOZE_ENDED_NOTIFICATION_SETTING,
       },
     },
     autopilot: {

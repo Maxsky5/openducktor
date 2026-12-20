@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { ClientConnectionProvider } from "@openducktor/frontend-core/connection/client-connection-react";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
-import { installPanelLayout } from "@/test-utils/panel-layout";
+import { installPanelLayout, panelFlexPercent } from "@/test-utils/panel-layout";
 import { createSessionPanelFixture } from "@/test-utils/session-panel-fixtures";
 import {
   BottomPanelSplit,
@@ -114,7 +114,7 @@ describe("SessionPanelSplit", () => {
       view.rerender(inView(true, "open"));
       view.rerender(inView(false, "open"));
 
-      expect(panelElement().style.flexGrow).toBe(String(sizes.panel));
+      expect(panelFlexPercent(panelElement())).toBe(sizes.panel);
     });
   });
 
@@ -128,9 +128,9 @@ describe("SessionPanelSplit", () => {
         fireEvent.keyDown(separator, { key: "ArrowRight" });
       });
       view.rerender(renderSplit("open", undefined, "horizontal", true));
-      expect(panelElement().style.flexGrow).toBe("100");
+      expect(panelFlexPercent(panelElement())).toBe(100);
       view.rerender(renderSplit("open"));
-      expect(panelElement().style.flexGrow).toBe(String(sizes.panel - 5));
+      expect(panelFlexPercent(panelElement())).toBe(sizes.panel - 5);
     } finally {
       removePanelLayout();
     }
@@ -154,7 +154,7 @@ describe("SessionPanelSplit", () => {
           fireEvent.keyDown(separator, { key });
         });
 
-        expect(panelElement().style.flexGrow).toBe(String(sizes.panel - 5));
+        expect(panelFlexPercent(panelElement())).toBe(sizes.panel - 5);
       } finally {
         removePanelLayout();
       }
@@ -215,7 +215,7 @@ describe("SessionPanelSplit", () => {
       view.rerender(renderSplit("opening", onSettled));
 
       expect(panelElement().parentElement?.dataset.panelMotion).toBe("opening");
-      expect(panelElement().style.flexGrow).toBe(String(sizes.panel));
+      expect(panelFlexPercent(panelElement())).toBe(sizes.panel);
       expect(contentElement().dataset.moving).toBe("opening");
       expect(contentElement().hasAttribute("inert")).toBe(false);
       expect(screen.getByRole("separator", { hidden: true }).style.visibility).toBe("");
@@ -264,7 +264,7 @@ describe("SessionPanelSplit", () => {
       view.rerender(renderSplit("closing", onSettled));
 
       expect(panelElement().parentElement?.dataset.panelMotion).toBe("closing");
-      expect(panelElement().style.flexGrow).toBe("0");
+      expect(panelFlexPercent(panelElement())).toBe(0);
       expect(contentElement().dataset.moving).toBe("closing");
       expect(contentElement().hasAttribute("inert")).toBe(true);
       // The separator stays with the panel edge, but a moving panel does not resize.
@@ -290,7 +290,7 @@ describe("SessionPanelSplit", () => {
       dispatchMoveEvent("transitioncancel");
 
       expect(contentElement().dataset.moving).toBe("opening");
-      expect(panelElement().style.flexGrow).toBe(String(sizes.panel));
+      expect(panelFlexPercent(panelElement())).toBe(sizes.panel);
       expect(onSettled).not.toHaveBeenCalled();
 
       move.end();

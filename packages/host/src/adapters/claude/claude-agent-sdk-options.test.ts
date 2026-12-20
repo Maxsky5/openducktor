@@ -1553,12 +1553,11 @@ describe("buildClaudeAgentSdkOptions per-session MCP overrides", () => {
       emit: () => {},
       sessionOptions: {},
     });
-    session.abortController.abort();
-    return result;
+    return { ...result, session };
   };
 
   test("adds flag-tier deniedMcpServers and passes soft-disabled .mcp.json servers via initialize without putting secrets in argv", async () => {
-    const { options, mcpNotices } = await buildWithMcp(
+    const { options, mcpNotices, session } = await buildWithMcp(
       {
         onRuntimeFailure: "fail",
         overrides: [
@@ -1577,20 +1576,24 @@ describe("buildClaudeAgentSdkOptions per-session MCP overrides", () => {
       "2.1.332",
     );
 
-    expect(mcpNotices).toEqual([]);
-    expect(options.settings).toMatchObject({
-      deniedMcpServers: [{ serverName: "github" }],
-    });
-    expect(options.mcpServers?.linear).toEqual({
-      type: "http",
-      url: "https://mcp.example/linear",
-      headers: { Authorization: "Bearer super-secret-token" },
-    });
-    expect(options.mcpServers?.openducktor).toBeDefined();
+    try {
+      expect(mcpNotices).toEqual([]);
+      expect(options.settings).toMatchObject({
+        deniedMcpServers: [{ serverName: "github" }],
+      });
+      expect(options.mcpServers?.linear).toEqual({
+        type: "http",
+        url: "https://mcp.example/linear",
+        headers: { Authorization: "Bearer super-secret-token" },
+      });
+      expect(options.mcpServers?.openducktor).toBeDefined();
 
-    // Verify secrets never appear in spawned Claude CLI argv (SDK uses initialize delivery).
-    const launchArgs = captureSdkLaunchArgs(options);
-    expect(launchArgs.join(" ")).not.toContain("super-secret-token");
+      // Verify secrets never appear in spawned Claude CLI argv (SDK uses initialize delivery).
+      const launchArgs = captureSdkLaunchArgs(options);
+      expect(launchArgs.join(" ")).not.toContain("super-secret-token");
+    } finally {
+      session.abortController.abort();
+    }
   });
 
   test("fails strictly on Claude CLI older than 2.1.332 and returns a notice in lenient mode", async () => {
@@ -1609,12 +1612,16 @@ describe("buildClaudeAgentSdkOptions per-session MCP overrides", () => {
     );
 
     const lenient = await buildWithMcp({ ...plan, onRuntimeFailure: "notice" }, "2.1.300");
-    expect(lenient.options.mcpServers?.linear).toBeUndefined();
-    expect(lenient.mcpNotices).toEqual([
-      expect.objectContaining({
-        serverName: "linear",
-        reason: expect.stringContaining("2.1.332"),
-      }),
-    ]);
+    try {
+      expect(lenient.options.mcpServers?.linear).toBeUndefined();
+      expect(lenient.mcpNotices).toEqual([
+        expect.objectContaining({
+          serverName: "linear",
+          reason: expect.stringContaining("2.1.332"),
+        }),
+      ]);
+    } finally {
+      lenient.session.abortController.abort();
+    }
   });
 });

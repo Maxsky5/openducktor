@@ -303,7 +303,8 @@ Run these commands in `apps/mobile`. `bun run ios`, `bun run android`, and `bun 
 | Network | `modules/openducktor-network`, `expo-network` for link state |
 | Files and images | `expo-file-system`, `expo-document-picker`, `expo-image-picker`, `expo-image-manipulator`, `expo-image` |
 | Camera | `expo-camera` for the host QR code only |
-| Menus | `ActionMenu` in `src/ui/action-menu.tsx` |
+| Menus | `ActionMenu` in `src/ui/action-menu.tsx`. An item with a submenu, such as Snooze session, shows the submenu choices in the same card. The submenu title goes back to the items. |
+| Date and time | `@react-native-community/datetimepicker`, the date and time picker of the Expo SDK, for the custom snooze time. iOS shows the compact system pickers in the form. Android opens the system date and time dialogs, which use the accent color of `plugins/with-android-theme-colors.js`, so the app does not use the config plugin of the package. |
 | Isolated pages | `react-native-webview` v14. HTML previews authenticate wrapper messages with a per-mount random token instead of a native patch. See [HTML previews](../docs/html-previews.md). |
 | Icons | The Lucide font from `lucide-static`, `react-native-svg` for role icons and runtime marks |
 | Fonts | `@expo-google-fonts/space-grotesk`, `@expo-google-fonts/ibm-plex-mono` |

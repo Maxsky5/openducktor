@@ -81,15 +81,17 @@ const readToolUseResults = (message: ClaudeUserToolResultIngress): ClaudeDecoded
 export const handleClaudeUserToolResultMessage = ({
   emit,
   message,
+  parsedUserToolResult,
   session,
   timestamp,
 }: {
   emit: (event: AgentEvent) => void;
   message: ClaudeSdkUserMessageProjection;
+  parsedUserToolResult?: ClaudeUserToolResultIngress | undefined;
   session: ClaudeToolResultSession;
   timestamp: string;
 }): void => {
-  const toolResultMessage = parseClaudeUserToolResultIngress(message);
+  const toolResultMessage = parsedUserToolResult ?? parseClaudeUserToolResultIngress(message);
   for (const result of readToolUseResults(toolResultMessage)) {
     if (isClaudeToolUseRetracted(session, result.toolUseId)) {
       continue;

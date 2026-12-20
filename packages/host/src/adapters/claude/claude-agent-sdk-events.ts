@@ -41,7 +41,10 @@ import { handleClaudeStreamEvent } from "./claude-agent-sdk-stream-events";
 import { isClaudeSubagentTranscriptTarget } from "./claude-agent-sdk-subagent-transcripts";
 import { handleClaudeSubagentSystemMessage } from "./claude-agent-sdk-subagents";
 import { clearClaudePreviousAssistantTracking } from "./claude-agent-sdk-turn-completion";
-import { parseClaudeUserToolResultIngress } from "./claude-agent-sdk-ingress-schemas";
+import {
+  type ClaudeUserToolResultIngress,
+  parseClaudeUserToolResultIngress,
+} from "./claude-agent-sdk-ingress-schemas";
 import {
   clearClaudeStreamToolInputs,
   consumeClaudeStreamEmittedToolInput,
@@ -68,6 +71,7 @@ type SdkMessageHandlerInput = {
   emit: (event: AgentEvent) => void;
   message: ClaudeSdkMessageProjection;
   modelSelection: (model: string) => AgentModelSelection;
+  parsedUserToolResult?: ClaudeUserToolResultIngress | undefined;
   session: ClaudeEventSession;
   timestamp: string;
 };
@@ -76,6 +80,7 @@ export const handleClaudeSdkMessage = ({
   emit,
   message,
   modelSelection,
+  parsedUserToolResult,
   session,
   timestamp,
 }: SdkMessageHandlerInput): void => {
@@ -117,21 +122,29 @@ export const handleClaudeSdkMessage = ({
     }
     if (message.subtype === "init") return;
   }
-  if (message.type === "user") {
-    parseClaudeUserToolResultIngress(message);
-  }
+  const userToolResultMessage =
+    message.type === "user"
+      ? (parsedUserToolResult ?? parseClaudeUserToolResultIngress(message))
+      : undefined;
   const forwardedSubagentMessage = resolveForwardedClaudeSubagentMessage(session, message);
   if (forwardedSubagentMessage !== undefined) {
     if (!forwardedSubagentMessage) {
       return;
     }
-    handleClaudeSdkMessage({
+    const forwardedInput: SdkMessageHandlerInput = {
       emit,
       message: forwardedSubagentMessage.message,
       modelSelection,
       session: forwardedSubagentMessage.session,
       timestamp,
-    });
+    };
+    if (userToolResultMessage !== undefined) {
+      forwardedInput.parsedUserToolResult = {
+        ...userToolResultMessage,
+        parent_tool_use_id: null,
+      };
+    }
+    handleClaudeSdkMessage(forwardedInput);
     return;
   }
   const isRootSession = !isClaudeSubagentTranscriptTarget(session.externalSessionId);
@@ -152,15 +165,27 @@ export const handleClaudeSdkMessage = ({
     return;
   }
   if (message.type === "user") {
-    const userToolResultMessage = parseClaudeUserToolResultIngress(message);
-    if (isRootSession && isClaudeWakeUserMessage(message, userToolResultMessage)) {
+    const parsedUserMessage = userToolResultMessage ?? parseClaudeUserToolResultIngress(message);
+    if (isRootSession && isClaudeWakeUserMessage(message, parsedUserMessage)) {
       session.replyStartedAt ??= timestamp;
       clearClaudePreviousAssistantTracking(session);
       session.sdkInitiatedTurnActive = true;
       applyClaudeLifecycleEvent({ emit, session, timestamp, event: { kind: "sdk_turn_started" } });
     }
-    emitClaudeSubagentUserMessage({ emit, message, session, timestamp });
-    handleClaudeUserToolResultMessage({ emit, message, session, timestamp });
+    emitClaudeSubagentUserMessage({
+      emit,
+      message,
+      parsedUserToolResult: parsedUserMessage,
+      session,
+      timestamp,
+    });
+    handleClaudeUserToolResultMessage({
+      emit,
+      message,
+      parsedUserToolResult: parsedUserMessage,
+      session,
+      timestamp,
+    });
     return;
   }
   if (message.type === "stream_event") {

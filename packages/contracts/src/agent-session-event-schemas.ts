@@ -438,6 +438,8 @@ const agentSessionTurnFinishedEventSchema = transcriptEventSchema({
   completionId: z.string().min(1),
   messageIds: z.array(z.string().min(1)),
   turnOutcome: agentTurnOutcomeSchema,
+  /** A problem that the runtime reports for a turn that finished, such as actions that did not run. */
+  warning: z.strictObject({ title: z.string().trim().min(1), message: z.string() }).optional(),
 });
 export type AgentSessionTurnFinishedEvent = z.infer<typeof agentSessionTurnFinishedEventSchema>;
 

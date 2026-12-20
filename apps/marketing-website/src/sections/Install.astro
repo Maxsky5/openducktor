@@ -21,15 +21,27 @@ import "./Install.css";
         </p>
       </SectionHead>
       <div class="needs-box">
-        <h3 class="install-label" id="install-needs">You need</h3>
+        <h3 class="install-label" id="install-needs">
+          You need
+        </h3>
         <ul class="needs" aria-labelledby="install-needs">
-          <li><Check size={16} /><span>Git</span></li>
-          <li><Check size={16} /><span>OpenCode, Codex, Claude Code, or Antigravity</span></li>
           <li>
-            <Check size={16} /><span>GitHub CLI (<code>gh</code>) for pull requests on GitHub</span>
+            <Check size={16} />
+            <span>Git</span>
           </li>
           <li>
-            <Check size={16} /><span>No CLI for GitLab: sign in or add a token in OpenDucktor</span>
+            <Check size={16} />
+            <span>OpenCode, Codex, Claude Code, or Antigravity</span>
+          </li>
+          <li>
+            <Check size={16} />
+            <span>
+              GitHub CLI (<code>gh</code>) for pull requests on GitHub
+            </span>
+          </li>
+          <li>
+            <Check size={16} />
+            <span>No CLI for GitLab: sign in or add a token in OpenDucktor</span>
           </li>
         </ul>
       </div>
@@ -37,7 +49,9 @@ import "./Install.css";
     <div class="install-modes">
       <div class="install-mode">
         <div class="install-mode-head">
-          <IconBadge><MonitorDown size={20} /></IconBadge>
+          <IconBadge>
+            <MonitorDown size={20} />
+          </IconBadge>
           <h3 id="install-desktop">Desktop app</h3>
           <p>
             For macOS, Windows, and Linux. The app checks GitHub for new releases and asks before it
@@ -45,7 +59,9 @@ import "./Install.css";
           </p>
         </div>
         <div class="install-methods">
-          {desktopInstalls.map((method) => <InstallMethod {...method} />)}
+          {desktopInstalls.map((method) => (
+            <InstallMethod {...method} />
+          ))}
         </div>
         <p class="install-links">
           <ArrowLink href={links.latest}>Download from GitHub Releases</ArrowLink>
@@ -54,7 +70,9 @@ import "./Install.css";
       </div>
       <div class="install-mode">
         <div class="install-mode-head">
-          <IconBadge><AppWindow size={20} /></IconBadge>
+          <IconBadge>
+            <AppWindow size={20} />
+          </IconBadge>
           <h3 id="install-web">Browser version</h3>
           <p>
             The same app in your browser. The command starts the OpenDucktor host and the web app on

@@ -8,11 +8,11 @@ import {
   CircleSlash,
   CircleX,
   Clock3,
-  LoaderCircle,
   type LucideIcon,
   ShieldAlert,
 } from "lucide-react";
 import type { ReactElement } from "react";
+import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { toolIcon } from "./agent-chat-tool-icon";
 import { ToolRunningBars } from "./agent-chat-tool-message-timing";
@@ -110,9 +110,7 @@ const readToolCallGlyph = (phase: ToolLifecyclePhase): ToolCallGlyph => {
 const renderToolCallGlyph = (glyph: ToolCallGlyph, meta: ToolMeta): ReactElement => {
   if (glyph === "bars") return <ToolRunningBars />;
   if (glyph === "spinner") {
-    return (
-      <LoaderCircle aria-hidden="true" className="size-3 animate-spin motion-reduce:animate-none" />
-    );
+    return <Spinner className="size-3" />;
   }
   return toolIcon(meta);
 };

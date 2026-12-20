@@ -15,6 +15,7 @@ import type {
   createAgentSessionLiveCommandHandlers,
   createAgentSessionLiveReadCommandHandlers,
   createSessionAutomationCommandHandlers,
+  createSessionSnoozeCommandHandlers,
 } from "../commands/agent-session-live-command-handlers";
 import type {
   createAgentRuntimePreviewModelsCommandHandlers,
@@ -75,6 +76,7 @@ type AllHostCommandHandlers = ReturnType<typeof createWorkflowReadCommandHandler
   ReturnType<typeof createAgentSessionLiveReadCommandHandlers> &
   ReturnType<typeof createWorkflowLaunchCommandHandlers> &
   ReturnType<typeof createSessionAutomationCommandHandlers> &
+  ReturnType<typeof createSessionSnoozeCommandHandlers> &
   ReturnType<typeof createAgentRuntimeQueryCommandHandlers> &
   ReturnType<typeof createAgentRuntimeToolCommandHandlers> &
   ReturnType<typeof createAgentRuntimePreviewModelsCommandHandlers> &

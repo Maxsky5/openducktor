@@ -112,6 +112,26 @@ export const keeperWindowOptions = (
 type Frame = {
   readonly native: electron.WebContentsView;
   readonly container: electron.View;
+  nativeBounds: ElectronViewBox;
+  containerBounds: ElectronViewBox;
+};
+
+const sameBounds = (left: ElectronViewBox, right: ElectronViewBox): boolean =>
+  left.x === right.x &&
+  left.y === right.y &&
+  left.width === right.width &&
+  left.height === right.height;
+
+const setNativeBounds = (frame: Frame, bounds: ElectronViewBox): void => {
+  if (sameBounds(frame.nativeBounds, bounds)) return;
+  frame.nativeBounds = bounds;
+  frame.native.setBounds(bounds);
+};
+
+const setContainerBounds = (frame: Frame, bounds: ElectronViewBox): void => {
+  if (sameBounds(frame.containerBounds, bounds)) return;
+  frame.containerBounds = bounds;
+  frame.container.setBounds(bounds);
 };
 
 /** The page viewport, at minus the pan in its container. */
@@ -224,7 +244,12 @@ export const createElectronBrowserViewPort = (
       clipper.prepareContainer(container);
       container.addChildView(native);
       container.setBounds(DEFAULT_VIEW_BOX);
-      frames.set(native, { native, container });
+      frames.set(native, {
+        native,
+        container,
+        nativeBounds: DEFAULT_VIEW_BOX,
+        containerBounds: DEFAULT_VIEW_BOX,
+      });
       return native;
     },
     showInWindow(view, windowId, { area, page, pan, covered }) {
@@ -232,23 +257,23 @@ export const createElectronBrowserViewPort = (
       if (window === undefined || window.isDestroyed()) {
         return false;
       }
-      const { native, container } = place(view, window);
+      const frame = place(view, window);
       const pageBox = pageBounds(page, pan);
       const visible = covered ? hiddenPixel(window) : filledArea(area, page);
-      native.setBounds(pageBox);
-      container.setBounds(visible);
+      setNativeBounds(frame, pageBox);
+      setContainerBounds(frame, visible);
       clipper.place(window, view, visible, pageBox);
       return true;
     },
     keepInKeeper(view, page) {
-      const { native, container } = place(view, keeperWindow());
+      const frame = place(view, keeperWindow());
       const bounds = unpannedBounds(page);
-      native.setBounds(bounds);
-      container.setBounds(bounds);
+      setNativeBounds(frame, bounds);
+      setContainerBounds(frame, bounds);
     },
     detach(view, page) {
       unplace(view);
-      frameOf(view).native.setBounds(unpannedBounds(page));
+      setNativeBounds(frameOf(view), unpannedBounds(page));
     },
     close(view) {
       unplace(view);

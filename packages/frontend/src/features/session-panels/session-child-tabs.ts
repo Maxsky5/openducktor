@@ -3,7 +3,7 @@ import { toAgentChatTranscriptSession } from "@openducktor/frontend-core/session
 import { useRuntimeHandoffTranscript } from "@openducktor/frontend-core/sessions/transcript/use-runtime-handoff-transcript";
 import { usePanelContentFocus } from "./panel-content-focus";
 import { toAgentSessionIdentity } from "@openducktor/frontend-core/lib/agent-session-identity";
-import { sideChatParentKey } from "@openducktor/frontend-core/sessions/side-chat-model";
+import { agentChatKey } from "@openducktor/frontend-core/lib/agent-session-identity";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { useAgentSession } from "@openducktor/frontend-core/sessions/session-store-hooks";
 import {
@@ -36,7 +36,7 @@ export function useSessionChildTabs(
   const contentFocus = usePanelContentFocus();
   const store = useSessionPanelLayoutStore();
   const session = useAgentSession(identity);
-  const parentKey = parent ? sideChatParentKey(parent) : "";
+  const parentKey = parent ? agentChatKey(parent) : "";
   const rows = useSessionNativeRows(session, parent?.workspaceId ?? null, links);
   const owner = useMemo<SessionPanelOwner | null>(() => {
     if (!parent) return null;

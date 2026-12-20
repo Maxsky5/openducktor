@@ -4,7 +4,12 @@ import {
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { type ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 import { describe, expect, test } from "bun:test";
-import type { AgentSessionRecord, WorkspaceSession } from "@openducktor/contracts";
+import type {
+  AgentChatRef,
+  AgentSessionRecord,
+  SessionSnooze,
+  WorkspaceSession,
+} from "@openducktor/contracts";
 import { agentSessionIdentityKey } from "@openducktor/frontend-core/lib/agent-session-identity";
 import {
   buildSessionNavigationModel,
@@ -13,12 +18,14 @@ import {
   type SessionNavigationWorkspaceSources,
 } from "@openducktor/frontend-core/sessions/navigation/session-navigation-read-model";
 import { createTaskCardFixture } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
+import { formatSessionWakeTime } from "@openducktor/frontend-core/sessions/navigation/session-snooze";
 import type {
   WorkspaceSessionLiveFacts,
   WorkspaceSessionLiveState,
 } from "@openducktor/frontend-core/workspace-activity/workspace-activity-state";
 import {
   buildSessionListItems,
+  isSessionSnoozeMenuAction,
   parseSessionMenuAction,
   sessionEntryDestination,
   sessionEntryDotColor,
@@ -28,12 +35,16 @@ import {
   sessionMenuItems,
   sessionRowAccessibleLabel,
   sessionRowSurface,
+  sessionSnoozeMenuItems,
   sessionsNeedsYouCount,
   sessionsScreenState,
+  snoozeActionWakeAt,
 } from "./session-list-model";
 
 const NOW = Date.parse("2026-10-19T12:00:00.000Z");
 const OPEN = { collapsed: new Set<never>(), query: "" };
+const NO_SNOOZE = { snoozeSupported: false };
+const SNOOZE = { snoozeSupported: true };
 const minutesAgo = (minutes: number): number => NOW - minutes * 60_000;
 
 const workspace = (id: string): SessionNavigationWorkspace => ({
@@ -121,21 +132,39 @@ const sources = ({
   tasks = [],
   sessionsByTask = {},
   chats = [],
+  snoozes,
   liveState = live([]),
 }: {
   id: string;
   tasks?: TaskCard[];
   sessionsByTask?: Record<string, AgentSessionRecord[]>;
   chats?: WorkspaceSession[];
+  snoozes?: SessionSnooze[];
   liveState?: WorkspaceSessionLiveState;
-}): SessionNavigationWorkspaceSources => ({
-  workspace: workspace(id),
-  tasks: ready(tasks),
-  taskSessions: new Map(
-    Object.entries(sessionsByTask).map(([taskId, records]) => [taskId, ready(records)]),
-  ),
-  workspaceSessions: ready(chats),
-  live: liveState,
+}): SessionNavigationWorkspaceSources => {
+  const result: SessionNavigationWorkspaceSources = {
+    workspace: workspace(id),
+    tasks: ready(tasks),
+    taskSessions: new Map(
+      Object.entries(sessionsByTask).map(([taskId, records]) => [taskId, ready(records)]),
+    ),
+    workspaceSessions: ready(chats),
+    live: liveState,
+  };
+  if (snoozes) result.snoozes = ready(snoozes);
+  return result;
+};
+
+const chatRef = (workspaceId: string, sessionId: string): AgentChatRef => ({
+  kind: "workspace_session",
+  workspaceId,
+  sessionId,
+});
+
+const snoozed = (chat: AgentChatRef, wakeAt: number | null, snoozedAt = NOW): SessionSnooze => ({
+  chat,
+  snoozedAt,
+  wakeAt,
 });
 
 /** Two open workspaces with attention, running work, and settled work in both. */
@@ -422,6 +451,7 @@ describe("sessionRowAccessibleLabel", () => {
       commandCount: 0,
       unread: false,
       starting: false,
+      now: NOW,
     });
     expect(name.length).toBeGreaterThan(0);
     expect(name).not.toContain("Unread");
@@ -433,12 +463,13 @@ describe("sessionRowAccessibleLabel", () => {
       commandCount: 0,
       unread: false,
       starting: false,
+      now: NOW,
     });
-    expect(sessionRowAccessibleLabel(row, { commandCount: 1, unread: true, starting: true })).toBe(
-      `${name}, 1 active command, Unread, Starting`,
-    );
     expect(
-      sessionRowAccessibleLabel(row, { commandCount: 2, unread: false, starting: false }),
+      sessionRowAccessibleLabel(row, { commandCount: 1, unread: true, starting: true, now: NOW }),
+    ).toBe(`${name}, 1 active command, Unread, Starting`);
+    expect(
+      sessionRowAccessibleLabel(row, { commandCount: 2, unread: false, starting: false, now: NOW }),
     ).toBe(`${name}, 2 active commands`);
   });
 });
@@ -450,7 +481,7 @@ describe("sessionMenuItems", () => {
     const task = entries.find((entry) => entry.title === "Build login");
     const blocked = entries.find((entry) => entry.title === "Blocked alone");
     if (!chatEntry || !task || !blocked) throw new Error("Missing entries");
-    expect(sessionMenuItems(chatEntry, true).map((item) => item.id)).toEqual([
+    expect(sessionMenuItems(chatEntry, true, NO_SNOOZE).map((item) => item.id)).toEqual([
       "toggle_read",
       "rename",
       "copy_working_directory",
@@ -458,7 +489,7 @@ describe("sessionMenuItems", () => {
       "copy_session_link",
       "archive",
     ]);
-    expect(sessionMenuItems(chatEntry, true).map((item) => item.title)).toEqual([
+    expect(sessionMenuItems(chatEntry, true, NO_SNOOZE).map((item) => item.title)).toEqual([
       "Mark as Read",
       "Rename Session",
       "Copy Working Directory",
@@ -466,7 +497,9 @@ describe("sessionMenuItems", () => {
       "Copy Session Link",
       "Archive Session",
     ]);
-    expect(sessionMenuItems(task, false).map((item) => [item.id, item.disabled ?? false])).toEqual([
+    expect(
+      sessionMenuItems(task, false, NO_SNOOZE).map((item) => [item.id, item.disabled ?? false]),
+    ).toEqual([
       ["toggle_read", false],
       ["copy_working_directory", false],
       ["copy_external_session_id", false],
@@ -474,7 +507,7 @@ describe("sessionMenuItems", () => {
     ]);
     // A blocked task without a saved session has no session link.
     expect(
-      sessionMenuItems(blocked, false).map((item) => [item.id, item.disabled ?? false]),
+      sessionMenuItems(blocked, false, NO_SNOOZE).map((item) => [item.id, item.disabled ?? false]),
     ).toEqual([
       ["toggle_read", false],
       ["copy_working_directory", true],
@@ -505,6 +538,8 @@ describe("sessionMenuItems", () => {
       startedAt: minutesAgo(1),
       time: { kind: "activity" as const, at: minutesAgo(1) },
       fault: null,
+      chat: null,
+      snooze: null,
       context: {
         kind: "workspace_draft" as const,
         draftId: "draft-1",
@@ -529,7 +564,7 @@ describe("sessionMenuItems", () => {
     });
     expect(sessionMatchesQuery(draftEntry, "login alpha")).toBe(true);
     expect(sessionMatchesQuery(draftEntry, "beta")).toBe(false);
-    expect(sessionMenuItems(draftEntry, false)).toEqual([
+    expect(sessionMenuItems(draftEntry, false, SNOOZE)).toEqual([
       {
         id: "discard_draft",
         title: "Discard Draft",
@@ -538,7 +573,7 @@ describe("sessionMenuItems", () => {
         disabled: false,
       },
     ]);
-    expect(sessionMenuItems(startingDraft, false)[0]?.disabled).toBe(true);
+    expect(sessionMenuItems(startingDraft, false, SNOOZE)[0]?.disabled).toBe(true);
   });
 });
 
@@ -577,5 +612,190 @@ describe("sessionsScreenState", () => {
   test("asks for a workspace, then for a first session", () => {
     expect(state({ workspaceCount: 0 })).toBe("no_workspace");
     expect(state({ model: model({}) })).toBe("no_sessions");
+  });
+});
+
+describe("snoozed sessions", () => {
+  const HOUR = 3_600_000;
+  const snoozedModel = () =>
+    buildSessionNavigationModel(
+      [
+        sources({
+          id: "alpha",
+          chats: [
+            chat("alpha", "idle", { lastActivityAt: minutesAgo(30) }),
+            chat("alpha", "later", { lastActivityAt: minutesAgo(40) }),
+            chat("alpha", "sooner", { lastActivityAt: minutesAgo(50) }),
+            chat("alpha", "open", { lastActivityAt: minutesAgo(60) }),
+            chat("alpha", "asking", { lastActivityAt: minutesAgo(70) }),
+          ],
+          snoozes: [
+            snoozed(chatRef("alpha", "later"), NOW + 3 * HOUR),
+            snoozed(chatRef("alpha", "open"), null),
+            snoozed(chatRef("alpha", "sooner"), NOW + HOUR),
+            snoozed(chatRef("alpha", "asking"), NOW + HOUR),
+          ],
+          liveState: live([
+            [
+              liveKey("native-sooner", "claude", "/repos/alpha"),
+              facts({ activityState: "running" }),
+            ],
+            [
+              liveKey("native-asking", "claude", "/repos/alpha"),
+              facts({ activityState: "waiting_input", pendingQuestion: true }),
+            ],
+          ]),
+        }),
+      ],
+      "task",
+    );
+  const entryOf = (title: string) => {
+    const entry = snoozedModel()
+      .groups.flatMap((group) => group.entries)
+      .find((candidate) => candidate.title === title);
+    if (!entry) throw new Error(`Missing ${title}`);
+    return entry;
+  };
+
+  test("show Snoozed after Recent, by wake time, with running work and without a session that needs you", () => {
+    expect(
+      buildSessionListItems(snoozedModel(), OPEN).map((item) =>
+        item.type === "entry" ? `${item.groupId}:${item.entry.title}` : item.key,
+      ),
+    ).toEqual([
+      "header:needs_you",
+      "needs_you:Chat asking",
+      "header:running",
+      "header:recent",
+      "recent:Chat idle",
+      "header:snoozed",
+      // The snoozed agent keeps working; only its group changes.
+      "snoozed:Chat sooner",
+      "snoozed:Chat later",
+      "snoozed:Chat open",
+    ]);
+    expect(
+      buildSessionListItems(snoozedModel(), OPEN).find((item) => item.key === "header:snoozed"),
+    ).toMatchObject({ label: "Snoozed", count: 3 });
+  });
+
+  test("hide Snoozed without snoozed sessions, and fold it like the other groups", () => {
+    expect(
+      buildSessionListItems(mergedModel(), OPEN).some((item) => item.key === "header:snoozed"),
+    ).toBe(false);
+    const folded = buildSessionListItems(snoozedModel(), {
+      collapsed: new Set(["snoozed" as const]),
+      query: "",
+    });
+    expect(folded.at(-1)).toMatchObject({ type: "header", groupId: "snoozed", collapsed: true });
+  });
+
+  test("offer Snooze session with its choices, and Wake session when snoozed", () => {
+    const idle = sessionMenuItems(entryOf("Chat idle"), false, SNOOZE);
+    expect(idle.map((item) => item.id)).toEqual([
+      "toggle_read",
+      "rename",
+      "snooze",
+      "copy_working_directory",
+      "copy_external_session_id",
+      "copy_session_link",
+      "archive",
+    ]);
+    const snooze = idle.find((item) => item.id === "snooze");
+    expect(snooze).toMatchObject({ title: "Snooze Session", icon: "alarm-clock", command: true });
+    expect(snooze?.disabled).toBeUndefined();
+    expect(snooze?.submenu?.title).toBe("Snooze session");
+    expect(snooze?.submenu?.items().map((item) => item.title)).toContain("Indefinitely");
+
+    expect(
+      sessionMenuItems(entryOf("Chat later"), false, SNOOZE).find((item) => item.id === "wake"),
+    ).toMatchObject({ title: "Wake Session", icon: "alarm-clock-off", command: true });
+    expect(
+      sessionMenuItems(entryOf("Chat later"), false, SNOOZE).some((item) => item.id === "snooze"),
+    ).toBe(false);
+
+    // A snoozed session that needs you can still wake.
+    expect(
+      sessionMenuItems(entryOf("Chat asking"), false, SNOOZE).map((item) => item.id),
+    ).toContain("wake");
+  });
+
+  test("show Snooze session as unavailable while the session needs you", () => {
+    const entries = mergedModel().groups.flatMap((group) => group.entries);
+    const asking = entries.find((entry) => entry.title === "Chat asking");
+    if (!asking) throw new Error("Missing entries");
+    const item = sessionMenuItems(asking, false, SNOOZE).find((entry) => entry.id === "snooze");
+    expect(item).toMatchObject({
+      disabled: true,
+      detail: "Not available while the session needs you",
+    });
+    expect(item?.submenu).toBeUndefined();
+  });
+
+  test("hide every snooze action when the host has no session snoozes", () => {
+    for (const title of ["Chat idle", "Chat later", "Chat asking"]) {
+      const ids = sessionMenuItems(entryOf(title), false, NO_SNOOZE).map((item) => item.id);
+      expect(ids).not.toContain("snooze");
+      expect(ids).not.toContain("wake");
+    }
+  });
+
+  test("list the snooze choices in the desktop order with the wake time of each timed choice", () => {
+    // A Monday at 2:00 PM in the time zone of the device.
+    const now = new Date(2026, 9, 19, 14, 0).getTime();
+    const at = (day: number, hour: number) => new Date(2026, 9, day, hour, 0).getTime();
+    expect(sessionSnoozeMenuItems(now)).toEqual([
+      {
+        id: `snooze:${at(19, 15)}`,
+        title: "1 Hour",
+        detail: formatSessionWakeTime(at(19, 15), now),
+        command: true,
+      },
+      {
+        id: `snooze:${at(19, 17)}`,
+        title: "3 Hours",
+        detail: formatSessionWakeTime(at(19, 17), now),
+        command: true,
+      },
+      {
+        id: `snooze:${at(19, 18)}`,
+        title: "This Evening",
+        detail: formatSessionWakeTime(at(19, 18), now),
+        command: true,
+      },
+      {
+        id: `snooze:${at(20, 9)}`,
+        title: "Tomorrow",
+        detail: formatSessionWakeTime(at(20, 9), now),
+        command: true,
+      },
+      {
+        id: `snooze:${at(26, 9)}`,
+        title: "Next Week",
+        detail: formatSessionWakeTime(at(26, 9), now),
+        command: true,
+      },
+      { id: "snooze:indefinite", title: "Indefinitely", command: true },
+      { id: "snooze:custom", title: "Custom…" },
+    ]);
+  });
+
+  test("snooze until the wake time that the menu showed", () => {
+    const now = new Date(2026, 9, 19, 14, 0).getTime();
+    const [oneHour] = sessionSnoozeMenuItems(now);
+    if (!oneHour) throw new Error("Missing choice");
+    const action = parseSessionMenuAction(oneHour.id);
+    expect(action).toBe(oneHour.id);
+    if (!action || !isSessionSnoozeMenuAction(action) || action === "snooze:custom") {
+      throw new Error("Not a timed snooze");
+    }
+    expect(snoozeActionWakeAt(action)).toBe(now + HOUR);
+    expect(snoozeActionWakeAt("snooze:indefinite")).toBeNull();
+    expect(parseSessionMenuAction("snooze:custom")).toBe("snooze:custom");
+    expect(parseSessionMenuAction("wake")).toBe("wake");
+    // The parent item opens the choices and runs nothing.
+    expect(parseSessionMenuAction("snooze")).toBeNull();
+    expect(parseSessionMenuAction("snooze:soon")).toBeNull();
+    expect(isSessionSnoozeMenuAction("archive")).toBe(false);
   });
 });

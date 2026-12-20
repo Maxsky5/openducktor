@@ -562,7 +562,8 @@ describe("createElectronHostCommandRouter", () => {
     } finally {
       await rm(configDirectory, { force: true, recursive: true });
     }
-  });
+    // First router test opens and migrates a real SQLite database and starts/stops both runtimes.
+  }, 5_000);
 
   test("registers migrated filesystem host commands", async () => {
     const router = await createElectronHostCommandRouter({

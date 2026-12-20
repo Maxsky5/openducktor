@@ -1,5 +1,69 @@
-import { findCodeRanges } from "@openducktor/contracts";
 import type { AgentUserMessagePart } from "../types/agent-orchestrator";
+
+type CodeRange = { start: number; end: number };
+
+const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})/;
+
+const collectInlineCodeRanges = (
+  text: string,
+  start: number,
+  end: number,
+  ranges: CodeRange[],
+): void => {
+  let index = start;
+  while (index < end) {
+    const open = text.indexOf("`", index);
+    if (open < 0 || open >= end) break;
+    let runEnd = open + 1;
+    while (runEnd < end && text[runEnd] === "`") runEnd += 1;
+    const run = text.slice(open, runEnd);
+    let close = text.indexOf(run, runEnd);
+    while (close >= 0 && close + run.length <= end && text[close + run.length] === "`") {
+      let skip = close + run.length;
+      while (skip < end && text[skip] === "`") skip += 1;
+      close = text.indexOf(run, skip);
+    }
+    if (close < 0 || close + run.length > end) {
+      index = runEnd;
+      continue;
+    }
+    ranges.push({ start: open, end: close + run.length });
+    index = close + run.length;
+  }
+};
+
+/** The ranges of fenced code blocks and inline code spans, where tokens stay plain text. */
+const findCodeRanges = (text: string): CodeRange[] => {
+  const ranges: CodeRange[] = [];
+  let fence: { marker: string; start: number } | null = null;
+  let lineStart = 0;
+  let proseStart = 0;
+  while (lineStart <= text.length) {
+    const newline = text.indexOf("\n", lineStart);
+    const lineEnd = newline < 0 ? text.length : newline;
+    const line = text.slice(lineStart, lineEnd);
+    const match = FENCE_OPEN.exec(line);
+    const marker = match?.[1];
+    if (match !== null && marker !== undefined) {
+      if (fence === null) {
+        collectInlineCodeRanges(text, proseStart, lineStart, ranges);
+        fence = { marker, start: lineStart };
+      } else if (
+        marker.startsWith(fence.marker) &&
+        line.slice(match[0].length).trim().length === 0
+      ) {
+        ranges.push({ start: fence.start, end: lineEnd });
+        fence = null;
+        proseStart = lineEnd;
+      }
+    }
+    if (newline < 0) break;
+    lineStart = newline + 1;
+  }
+  if (fence !== null) ranges.push({ start: fence.start, end: text.length });
+  else collectInlineCodeRanges(text, proseStart, text.length, ranges);
+  return ranges;
+};
 
 /**
  * A reference that message text names with the tokens that `serializeAgentUserMessagePartsToText`

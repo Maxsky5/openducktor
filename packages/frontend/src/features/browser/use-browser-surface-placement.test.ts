@@ -55,4 +55,73 @@ describe("useBrowserSurfacePlacement", () => {
 
     expect(result.current).toEqual({ visible: false, left: 10, top: 20, width: 800, height: 500 });
   });
+
+  test("settles after inactivity, tracks pointer drags, and wakes on ancestor childList changes", async () => {
+    let now = 0;
+    globalThis.requestAnimationFrame = (callback) => frames.push(callback);
+    const flushAll = (stepMs: number, maxFrames = 30): number => {
+      let ran = 0;
+      while (frames.length > 0 && ran < maxFrames) {
+        now += stepMs;
+        const cb = frames.shift();
+        act(() => cb?.(now));
+        ran += 1;
+      }
+      return ran;
+    };
+
+    const container = document.createElement("div");
+    const element = document.createElement("div");
+    container.append(element);
+    document.body.append(container);
+
+    const slots = createBrowserSurfaceRegistry<BrowserSlot>();
+    let left = 10;
+    element.getBoundingClientRect = () =>
+      DOMRect.fromRect({ x: left, y: 20, width: 800, height: 500 });
+    slots.register("browser:tab-1", { element, visible: true });
+
+    const { result, unmount } = renderHook(() =>
+      useBrowserSurfacePlacement(slots, "browser:tab-1"),
+    );
+    try {
+      expect(result.current.left).toBe(10);
+
+      // Settles once stationary for 250 ms and stops requesting frames.
+      flushAll(50);
+      expect(frames).toHaveLength(0);
+
+      // Pointer drag keeps tracking every frame until pointerup.
+      act(() => {
+        window.dispatchEvent(new Event("pointerdown"));
+      });
+      for (let i = 0; i < 10; i += 1) {
+        left = 10 + i * 5;
+        now += 50;
+        act(() => frames.shift()?.(now));
+      }
+      expect(result.current.left).toBe(55);
+      expect(frames.length).toBeGreaterThan(0);
+
+      act(() => {
+        window.dispatchEvent(new Event("pointerup"));
+      });
+      flushAll(50);
+      expect(frames).toHaveLength(0);
+
+      // Inserting a sibling into an ancestor wakes placement immediately after settle.
+      left = 120;
+      const sibling = document.createElement("div");
+      await act(async () => {
+        container.prepend(sibling);
+        await Promise.resolve();
+      });
+      flushAll(50);
+      expect(result.current.left).toBe(120);
+      expect(frames).toHaveLength(0);
+    } finally {
+      unmount();
+      container.remove();
+    }
+  });
 });

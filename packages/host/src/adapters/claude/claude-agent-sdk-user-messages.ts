@@ -1,6 +1,9 @@
 import type { SDKMessage, SessionStoreEntry } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
-import type { ClaudeUserToolResultIngress } from "./claude-agent-sdk-ingress-schemas";
+import {
+  type ClaudeUserToolResultIngress,
+  parseClaudeUserToolResultIngress,
+} from "./claude-agent-sdk-ingress-schemas";
 
 const claudeUserTurnSchema = z.looseObject({
   isReplay: z.boolean().optional(),
@@ -19,6 +22,23 @@ export const isClaudeWakeUserMessage = (
   message.shouldQuery !== false &&
   parsed.parent_tool_use_id === null &&
   parsed.toolResults.length === 0;
+
+/** Parses a non-human user frame while idle so peer hand-back replay frames can start the reply timer. */
+export const parseClaudePeerWakeUserMessage = (
+  message: SDKMessage,
+  foregroundTurnActive: boolean,
+): { parsed: ClaudeUserToolResultIngress; isWake: boolean } | undefined => {
+  if (
+    message.type !== "user" ||
+    message.origin === undefined ||
+    message.origin.kind === "human" ||
+    foregroundTurnActive
+  ) {
+    return undefined;
+  }
+  const parsed = parseClaudeUserToolResultIngress(message);
+  return { parsed, isWake: isClaudeWakeUserMessage(message, parsed) };
+};
 
 export const readClaudeTurnOriginKind = (message: ClaudeUserTurn): string | undefined => {
   const parsed = claudeUserTurnSchema.safeParse(message);

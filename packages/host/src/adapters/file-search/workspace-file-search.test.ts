@@ -1,5 +1,5 @@
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, jest, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -27,6 +27,7 @@ const score: Score = {
   distancePenalty: 0,
   currentFilePenalty: 0,
   comboMatchBoost: 0,
+  pathAlignmentBonus: 0,
   exactMatch: false,
   matchType: "fuzzy",
 };
@@ -326,6 +327,102 @@ describe("createWorkspaceFileSearch", () => {
     await expect(searchFiles(fileSearch, "/repo/a", "index")).rejects.toThrow(
       "fff native library not found",
     );
+  });
+
+  test("destroys an idle cached finder after its TTL and recreates it on the next search", async () => {
+    jest.useFakeTimers();
+    try {
+      const { createFinder, created, destroyed } = createFinderFactory();
+      const fileSearch = createWorkspaceFileSearch({ createFinder, idleTtlMs: 1_000 });
+
+      fileSearch.prewarm("/repo/a");
+      expect(created).toEqual(["/repo/a"]);
+      expect(destroyed).toEqual([]);
+
+      jest.advanceTimersByTime(999);
+      expect(destroyed).toEqual([]);
+
+      jest.advanceTimersByTime(1);
+      expect(destroyed).toEqual(["/repo/a"]);
+
+      await searchFiles(fileSearch, "/repo/a", "index");
+      expect(created).toEqual(["/repo/a", "/repo/a"]);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test("resets the idle timer when a cached finder is reused before expiry", async () => {
+    jest.useFakeTimers();
+    try {
+      const { createFinder, created, destroyed } = createFinderFactory();
+      const fileSearch = createWorkspaceFileSearch({ createFinder, idleTtlMs: 1_000 });
+
+      fileSearch.prewarm("/repo/a");
+      jest.advanceTimersByTime(600);
+      await searchFiles(fileSearch, "/repo/a", "index");
+
+      jest.advanceTimersByTime(600);
+      expect(destroyed).toEqual([]);
+      expect(created).toEqual(["/repo/a"]);
+
+      jest.advanceTimersByTime(400);
+      expect(destroyed).toEqual(["/repo/a"]);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test("keeps a cached finder alive across expiry while a search is in flight and re-arms on completion", async () => {
+    jest.useFakeTimers();
+    try {
+      const destroyed: string[] = [];
+      const pendingSearch = Promise.withResolvers<AgentFileSearchResult[]>();
+      const fileSearch = createWorkspaceFileSearch({
+        idleTtlMs: 1_000,
+        createFinder: () => ({
+          search: () => pendingSearch.promise,
+          destroy: () => {
+            destroyed.push("/repo/a");
+          },
+        }),
+      });
+
+      const pending = searchFiles(fileSearch, "/repo/a", "index");
+      jest.advanceTimersByTime(2_000);
+      expect(destroyed).toEqual([]);
+
+      pendingSearch.resolve([]);
+      await expect(pending).resolves.toEqual([]);
+      expect(destroyed).toEqual([]);
+
+      jest.advanceTimersByTime(999);
+      expect(destroyed).toEqual([]);
+
+      jest.advanceTimersByTime(1);
+      expect(destroyed).toEqual(["/repo/a"]);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test("cancels pending idle timers on release and dispose so finders destroy once", () => {
+    jest.useFakeTimers();
+    try {
+      const { createFinder, destroyed } = createFinderFactory();
+      const fileSearch = createWorkspaceFileSearch({ createFinder, idleTtlMs: 1_000 });
+
+      fileSearch.prewarm("/repo/a");
+      fileSearch.prewarm("/repo/b");
+      fileSearch.release("/repo/a");
+      fileSearch.dispose();
+      expect(destroyed).toEqual(["/repo/a", "/repo/b"]);
+
+      jest.advanceTimersByTime(2_000);
+      expect(destroyed).toEqual(["/repo/a", "/repo/b"]);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });
 

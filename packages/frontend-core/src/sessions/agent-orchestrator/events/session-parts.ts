@@ -37,12 +37,41 @@ const shouldRecordPartAsTurnActivity = (
   return current ? !isInactiveSessionStatus(current.status) : true;
 };
 
+const sanitizedStreamingMessages = new WeakSet<AgentChatMessage>();
+
+const appendSanitizedStreamingDelta = (baseContent: string, delta: string): string => {
+  const cleanDelta = delta.includes("\n\n\n") ? delta.replace(/\n{3,}/g, "\n\n") : delta;
+  if (cleanDelta.length === 0) {
+    return baseContent;
+  }
+  let trailingNewlines = 0;
+  for (
+    let index = baseContent.length - 1;
+    index >= 0 && baseContent.charCodeAt(index) === 10 && trailingNewlines < 2;
+    index -= 1
+  ) {
+    trailingNewlines += 1;
+  }
+  if (trailingNewlines === 0 || cleanDelta.charCodeAt(0) !== 10) {
+    return `${baseContent}${cleanDelta}`;
+  }
+  let leadingNewlines = 0;
+  while (
+    leadingNewlines < cleanDelta.length &&
+    cleanDelta.charCodeAt(leadingNewlines) === 10 &&
+    leadingNewlines < 2
+  ) {
+    leadingNewlines += 1;
+  }
+  const excess = trailingNewlines + leadingNewlines - 2;
+  return excess > 0 ? `${baseContent}${cleanDelta.slice(excess)}` : `${baseContent}${cleanDelta}`;
+};
+
 const resolvePartModelSelection = (
   context: SessionPartEventContext,
   current: AgentSessionState,
-  messageId: string,
+  existingMessage: AgentChatMessage | undefined,
 ): AgentSessionState["selectedModel"] | null => {
-  const existingMessage = findSessionMessageById(current, messageId);
   if (existingMessage?.meta?.kind === "assistant") {
     if (!existingMessage.meta.providerId || !existingMessage.meta.modelId) {
       return null;
@@ -69,6 +98,8 @@ const resolvePartModelSelection = (
 
 type UpsertLiveAssistantMessageInput = {
   current: AgentSessionState;
+  existingMessage?: AgentChatMessage | undefined;
+  markSanitized?: boolean;
   model: AgentSessionState["selectedModel"] | null;
   messageId: string;
   partId?: string;
@@ -80,6 +111,8 @@ type UpsertLiveAssistantMessageInput = {
 
 const upsertLiveAssistantMessage = ({
   current,
+  existingMessage: providedExistingMessage,
+  markSanitized = false,
   model,
   messageId,
   partId,
@@ -92,7 +125,10 @@ const upsertLiveAssistantMessage = ({
     return current;
   }
 
-  const existingMessage = findSessionMessageById(current, replacedMessageId ?? messageId);
+  const existingMessage =
+    providedExistingMessage !== undefined
+      ? providedExistingMessage
+      : findSessionMessageById(current, replacedMessageId ?? messageId);
   const assistantMeta =
     existingMessage?.meta?.kind === "assistant"
       ? existingMessage.meta
@@ -100,14 +136,11 @@ const upsertLiveAssistantMessage = ({
           ...toAssistantMessageMeta(current, undefined, undefined, model),
           isFinal: false,
         };
-  const nextMeta: Extract<NonNullable<AgentChatMessage["meta"]>, { kind: "assistant" }> = {
-    ...assistantMeta,
-  };
-  if (partId) {
-    nextMeta.partId = partId;
-  }
-  if (sourceMessageId) {
-    nextMeta.sourceMessageId = sourceMessageId;
+  let nextMeta = assistantMeta;
+  if (partId || sourceMessageId) {
+    nextMeta = { ...assistantMeta };
+    if (partId) nextMeta.partId = partId;
+    if (sourceMessageId) nextMeta.sourceMessageId = sourceMessageId;
   }
   const nextMessage: AgentChatMessage = {
     id: messageId,
@@ -116,11 +149,20 @@ const upsertLiveAssistantMessage = ({
     timestamp: existingMessage?.timestamp ?? timestamp,
     meta: nextMeta,
   };
+  const nextMessages = replacedMessageId
+    ? replaceSessionMessageById(current, replacedMessageId, nextMessage)
+    : upsertSessionMessage(current, nextMessage);
+  if (markSanitized) {
+    const stored = nextMessages.items[nextMessages.items.length - 1];
+    if (stored?.id === messageId && stored.content === text) {
+      sanitizedStreamingMessages.add(stored);
+    } else {
+      sanitizedStreamingMessages.add(nextMessage);
+    }
+  }
   return {
     ...current,
-    messages: replacedMessageId
-      ? replaceSessionMessageById(current, replacedMessageId, nextMessage)
-      : upsertSessionMessage(current, nextMessage),
+    messages: nextMessages,
   };
 };
 
@@ -137,11 +179,17 @@ export const handleAssistantDelta = (
     context.store.updateSession(context.session.identity, (current) => {
       const existingMessage = findSessionMessageById(current, messageId);
       const baseContent = existingMessage?.role === "assistant" ? existingMessage.content : "";
+      const text =
+        baseContent.length > 0 && existingMessage && sanitizedStreamingMessages.has(existingMessage)
+          ? appendSanitizedStreamingDelta(baseContent, event.delta)
+          : sanitizeStreamingText(`${baseContent}${event.delta}`);
       return upsertLiveAssistantMessage({
         current,
-        model: resolvePartModelSelection(context, current, messageId),
+        existingMessage,
+        markSanitized: true,
+        model: resolvePartModelSelection(context, current, existingMessage),
         messageId,
-        text: sanitizeStreamingText(`${baseContent}${event.delta}`),
+        text,
         timestamp: event.timestamp,
       });
     });
@@ -169,7 +217,7 @@ const handleTextPart = (
       prepared.runtimeKind === "claude" || prepared.runtimeKind === "opencode";
     const input: UpsertLiveAssistantMessageInput = {
       current: prepared,
-      model: resolvePartModelSelection(context, prepared, part.messageId),
+      model: resolvePartModelSelection(context, prepared, sourceMessage),
       messageId: usesPartIdentity ? toTextMessageId(part.messageId, part.partId) : part.messageId,
       text: part.text,
       timestamp: event.timestamp,

@@ -56,3 +56,35 @@ export const installPanelLayout = (): (() => void) => {
     }
   };
 };
+
+const readPanelFlexGrow = (element: HTMLElement): number => {
+  const raw = element.style.flexGrow.trim();
+  if (raw === "") {
+    throw new Error("Expected a panel with a numeric flexGrow style.");
+  }
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value < 0) {
+    throw new Error(`Expected a non-negative finite flexGrow value, received "${raw}".`);
+  }
+  return value;
+};
+
+/** The share of its group that a resizable panel takes, as a rounded percentage from `flexGrow`. */
+export const panelFlexPercent = (panel: HTMLElement | null): number => {
+  if (!panel) {
+    throw new Error("Expected a panel element to measure its flex share.");
+  }
+  const group = panel.parentElement;
+  if (!group) {
+    throw new Error("Expected the panel element to belong to a group.");
+  }
+  const grow = readPanelFlexGrow(panel);
+  let total = 0;
+  for (const sibling of group.querySelectorAll<HTMLElement>(":scope > [data-panel]")) {
+    total += readPanelFlexGrow(sibling);
+  }
+  if (total <= 0) {
+    throw new Error("Expected the panel group to have a positive total flexGrow.");
+  }
+  return Math.round((grow / total) * 100);
+};

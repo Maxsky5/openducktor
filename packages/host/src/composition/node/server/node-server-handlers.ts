@@ -8,18 +8,21 @@ import { createTaskStoreDiagnosticsService } from "../../../application/diagnost
 import { createOdtMcpServerTools } from "../../../application/mcp/odt-mcp-bridge-service";
 import { createOdtWorkflowsServerTools } from "../../../application/mcp/workflows/odt-workflows-bridge-service";
 import type { NotificationService } from "../../../application/notifications/notification-service";
+import type { SessionSnoozeService } from "../../../application/agent-sessions/session-snooze-service";
+import { isServerRecordChange } from "./node-session-snooze-events";
 import type { HostRuntimeSettingsService } from "../../../application/runtimes/host-runtime-service";
 import type { RuntimeDefinitionsService } from "../../../application/runtimes/runtime-definitions-service";
 import { createTaskSessionStopService } from "../../../application/tasks/task-session-stop-service";
 import type { TaskWorktreeService } from "../../../application/tasks/worktrees/task-worktree-service";
 import type { WorkspaceAdmissionService } from "../../../application/workspaces/workspace-admission-service";
-import { openWorkspacesInEffectiveOrder } from "../../../application/workspaces/workspace-catalog-model";
+import { openWorkspaceIdsOf } from "../../../application/workspaces/workspace-catalog-model";
 import type { WorkspaceSettingsService } from "../../../application/workspaces/workspace-settings-model";
 import type { HostOperationErrorAggregate } from "../../../effect/host-errors";
 import type { HostEventBusPort } from "../../../events/host-event-bus";
 import { createAgentRuntimeQueryCommandHandlers } from "../../../interface/commands/agent-runtime-query-command-handlers";
 import {
   createAgentSessionLiveCommandHandlers,
+  createSessionSnoozeCommandHandlers,
   createWorkflowLaunchCommandHandlers,
 } from "../../../interface/commands/agent-session-live-command-handlers";
 import { createAutopilotCommandHandlers } from "../../../interface/commands/autopilot-command-handlers";
@@ -85,6 +88,7 @@ type NodeServerServices = {
   readonly messageDelivery: ReturnType<typeof createNodeSessionMessageQueues>;
   readonly launchCommands: Parameters<typeof createAgentSessionLiveCommandHandlers>[0];
   readonly notificationService: NotificationService;
+  readonly sessionSnoozes: SessionSnoozeService;
   readonly autopilot: AutopilotService;
   readonly runtimeDefinitionsService: RuntimeDefinitionsService;
   readonly runtimeSettings: HostRuntimeSettingsService;
@@ -127,8 +131,16 @@ export const createNodeServerHandlers = (services: NodeServerServices) => {
       ...createAutopilotCommandHandlers(services.autopilot),
       ...createWorkflowLibraryCommandHandlers(taskSessions.workflowLibrary),
       ...createWorkflowReadCommandHandlers(taskSessions.workflowReads),
-      ...createAgentSessionLiveCommandHandlers(services.launchCommands, messageDelivery),
-      ...createWorkflowLaunchCommandHandlers(taskSessions.workflowLaunchService),
+      ...createAgentSessionLiveCommandHandlers(
+        services.launchCommands,
+        messageDelivery,
+        services.sessionSnoozes,
+      ),
+      ...createSessionSnoozeCommandHandlers(services.sessionSnoozes),
+      ...createWorkflowLaunchCommandHandlers(
+        taskSessions.workflowLaunchService,
+        services.sessionSnoozes,
+      ),
       ...createAgentRuntimeQueryCommandHandlers(taskSessions.agentRuntimeQueries),
       ...createTaskAssetCommandHandlers(assets.taskAssetStagingService),
       ...createTaskCommandHandlers(taskService),
@@ -238,16 +250,7 @@ export const createNodeServerHandlers = (services: NodeServerServices) => {
               .readGlobalConfig()
               .pipe(Effect.map((config) => config.chat.autoResumeAfterUsageLimits)),
           listOpenWorkspaceIds: () =>
-            settingsConfig.readWorkspaceCatalogSnapshot().pipe(
-              Effect.map((snapshot) =>
-                openWorkspacesInEffectiveOrder({
-                  ...snapshot,
-                  workspaces: Object.fromEntries(
-                    snapshot.workspaces.map((workspace) => [workspace.workspaceId, workspace]),
-                  ),
-                }).map(({ workspaceId }) => workspaceId),
-              ),
-            ),
+            settingsConfig.readWorkspaceCatalogSnapshot().pipe(Effect.map(openWorkspaceIdsOf)),
         }),
       },
       refuseUnknownCommand,
@@ -255,8 +258,12 @@ export const createNodeServerHandlers = (services: NodeServerServices) => {
     onHostEvent: (envelope) => {
       // The notifications read each live change when it arrives, so they read it before the
       // result of a later live attach.
-      if (envelope.channel === "openducktor://agent-session-live-event")
+      if (envelope.channel === "openducktor://agent-session-live-event") {
         notificationService.acceptLive(envelope.payload);
+        // The snoozes read the record changes from the event bus, which also has the server ones.
+        if (!isServerRecordChange(envelope.payload))
+          services.sessionSnoozes.acceptLive(envelope.payload);
+      }
       hostEvents.onHostEvent(envelope);
     },
     onHostEventBatch: hostEvents.onHostEventBatch,

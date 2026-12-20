@@ -4,6 +4,8 @@ import type { LucideName } from "./icon-names";
 /** The Lucide font glyph of each Lucide icon that an app icon uses. */
 export const LUCIDE_GLYPHS = {
   activity: "\u{e038}",
+  "alarm-clock": "\u{e03a}",
+  "alarm-clock-off": "\u{e23b}",
   archive: "\u{e041}",
   "archive-restore": "\u{e2cd}",
   "arrow-down": "\u{e042}",

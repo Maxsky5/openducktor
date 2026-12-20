@@ -22,14 +22,23 @@ const { title, titleId, label = title, prompt, command, stage = false } = Astro.
 
 <div class="terminal" data-command={command}>
   <div class="terminal-bar">
-    <span class="terminal-dots" aria-hidden="true"><i></i><i></i><i></i></span>
-    <h4 class="terminal-title" id={titleId}>{title}</h4>
+    <span class="terminal-dots" aria-hidden="true">
+      <i></i>
+      <i></i>
+      <i></i>
+    </span>
+    <h4 class="terminal-title" id={titleId}>
+      {title}
+    </h4>
     <CopyButton label={label} labelled />
   </div>
   <div class="terminal-screen" data-stage={stage ? "" : undefined}>
     <p class="t-line t-input" data-input>
       <span class="t-prompt" aria-hidden="true" set:text={prompt} />
-      <code><span class="t-typed" data-typed set:text={command} /><span data-rest></span></code>
+      <code>
+        <span class="t-typed" data-typed set:text={command} />
+        <span data-rest></span>
+      </code>
     </p>
     <slot />
   </div>

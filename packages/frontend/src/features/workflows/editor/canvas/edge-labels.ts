@@ -6,7 +6,7 @@ import {
   triggerName,
   type WorkflowElementKey,
 } from "@openducktor/workflows";
-import type { ReactFlowState } from "@xyflow/react";
+import type { ViewportStore } from "@xyflow/react";
 import type { EventEdgeData } from "../model/canvas-graph";
 import { LABEL_MAX_WIDTH } from "./label-size";
 import type { CanvasEmphasis } from "./state-node";
@@ -18,7 +18,7 @@ export const LABEL_MIN_ZOOM = 0.6;
  * Whether the zoom shows every event label. The value changes only when the zoom crosses
  * `LABEL_MIN_ZOOM`, so a zoom step does not render the edges again.
  */
-export const selectZoomShowsLabels = (state: Pick<ReactFlowState, "transform">): boolean =>
+export const selectZoomShowsLabels = (state: Pick<ViewportStore, "transform">): boolean =>
   state.transform[2] >= LABEL_MIN_ZOOM;
 
 /**

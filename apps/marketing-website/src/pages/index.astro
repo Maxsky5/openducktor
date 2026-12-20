@@ -17,9 +17,21 @@ import Closing from "../sections/Closing.astro";
 import Footer from "../sections/Footer.astro";
 ---
 
-<SiteLayout title={title} description={description} indexable
-  ><Header /><main id="main" tabindex="-1">
-    <Hero /><Workflow /><CustomWorkflows /><Palette /><Runtimes /><Autopilot /><Features
-    /><Oversight /><Local /><Install /><Faq /><Closing />
-  </main><Footer /></SiteLayout
->
+<SiteLayout title={title} description={description} indexable>
+  <Header />
+  <main id="main" tabindex="-1">
+    <Hero />
+    <Workflow />
+    <CustomWorkflows />
+    <Palette />
+    <Runtimes />
+    <Autopilot />
+    <Features />
+    <Oversight />
+    <Local />
+    <Install />
+    <Faq />
+    <Closing />
+  </main>
+  <Footer />
+</SiteLayout>

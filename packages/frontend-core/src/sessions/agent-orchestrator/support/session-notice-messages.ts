@@ -1,4 +1,4 @@
-import type { RuntimeKind } from "@openducktor/contracts";
+import type { AgentSessionTurnFinishedEvent, RuntimeKind } from "@openducktor/contracts";
 import type { AgentChatMessage, SessionMessagesState } from "../../../types/agent-orchestrator";
 import type { AgentSessionUsageLimit } from "@openducktor/contracts";
 
@@ -77,6 +77,19 @@ export const buildSessionErrorNoticeMessage = (
   }
   return buildSessionNoticeMessage(input);
 };
+
+/** The notice of a turn warning. The completion id of the turn makes its id. */
+export const buildTurnWarningNoticeMessage = (
+  timestamp: string,
+  completionId: string,
+  warning: NonNullable<AgentSessionTurnFinishedEvent["warning"]>,
+): AgentChatMessage =>
+  buildSessionNoticeMessage({
+    id: `turn-warning:${completionId}`,
+    timestamp,
+    content: warning.message,
+    meta: { kind: "session_notice", tone: "warning", reason: "turn_warning", title: warning.title },
+  });
 
 const buildSessionCompactionNoticeMessage = (
   timestamp: string,

@@ -856,3 +856,44 @@ test.each(["idle", "running"] as const)(
     expect(store.getSessionSnapshot(session)?.pendingUserMessageStartedAt).toBeUndefined();
   },
 );
+
+test("preserves activity and visible pending input snapshot identity during message-only updates", () => {
+  const store = createAgentSessionsStore("workspace-1");
+  const question = {
+    requestId: "question-1",
+    questions: [],
+  };
+  const session = createAgentSessionFixture({
+    externalSessionId: "session-1",
+    workingDirectory: "/repo/tree",
+    runtimeKind: "codex",
+    status: "running",
+    pendingQuestions: [question],
+    sessionAssociation: {
+      kind: "workflow",
+      workspaceId: "workspace-1",
+      taskId: "task-1",
+      role: "build",
+    },
+  });
+  replaceStoreSessions(store, [session]);
+
+  const activityBefore = store.getActivitySnapshot();
+  const pendingBefore = store.getVisiblePendingInputSnapshot(session);
+  expect(pendingBefore.pendingQuestions).toEqual([question]);
+
+  store.updateSession(session, (current) => ({
+    ...current,
+    messages: createSessionMessagesState(current.externalSessionId, [
+      {
+        id: "msg-1",
+        role: "assistant",
+        content: "Streaming reply chunk",
+        timestamp: "2026-12-18T21:00:01.000Z",
+      },
+    ]),
+  }));
+
+  expect(store.getActivitySnapshot()).toBe(activityBefore);
+  expect(store.getVisiblePendingInputSnapshot(session)).toBe(pendingBefore);
+});

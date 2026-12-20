@@ -25,6 +25,7 @@ import {
   createWireTaskCardFixture,
   createWorkspaceActivityObserverStub,
 } from "../../test-support/shared-test-fixtures";
+import { updateSessionSnooze } from "../../queries/session-snoozes";
 import { useSessionNavigationModel } from "./use-session-navigation-model";
 import { TEST_RUNNER_ID, testWorkspaceRecordCheckout } from "../../test-support/runner-fixture";
 
@@ -125,6 +126,7 @@ test("joins session sources across workspaces and changes grouping without more 
   const connection = createTestClientConnection({
     client: {
       sideChatsList: async () => [],
+      sessionSnoozesList: async () => [],
       tasksList: async (workspace) => tasksByWorkspace.get(workspace.workspaceId) ?? [],
       agentSessionsListForTasks: readSessions,
       workspaceSessionListActive: async (workspaceId) =>
@@ -210,6 +212,7 @@ test("reports a failed batch session read and reads it again on retry", async ()
   const connection = createTestClientConnection({
     client: {
       sideChatsList: async () => [],
+      sessionSnoozesList: async () => [],
       tasksList: async () => [createWireTaskCardFixture({ id: "task-1", title: "Retry me" })],
       agentSessionsListForTasks: async (_workspace, taskIds) => {
         batchReads += 1;
@@ -264,6 +267,7 @@ test("reports a failed side chat read and keeps cached attention on a failed ref
       tasksList: async () => [],
       workspaceSessionListActive: async () => [chat("parent", "/alpha", 1)],
       sideChatsList,
+      sessionSnoozesList: async () => [],
     },
   });
   const observer = createWorkspaceActivityObserverStub(
@@ -319,6 +323,7 @@ test("skips side chat reads and refreshes on hosts without the capability", asyn
         tasksList: async () => [],
         workspaceSessionListActive: async () => [],
         sideChatsList,
+        sessionSnoozesList: async () => [],
       },
     }),
   });
@@ -340,6 +345,7 @@ test("reads the tasks, chats, and task sessions of the refreshed workspaces agai
   const reads: string[] = [];
   const connection = createTestClientConnection({
     client: {
+      sessionSnoozesList: async () => [],
       sideChatsList: async ({ workspaceId }) => {
         reads.push(`side chats ${workspaceId}`);
         return [];
@@ -412,6 +418,7 @@ test("keeps cached task sessions listed while the batch read of a new task fails
   const connection = createTestClientConnection({
     client: {
       sideChatsList: async () => [],
+      sessionSnoozesList: async () => [],
       tasksList: async () => [
         createWireTaskCardFixture({ id: "cached", title: "Cached task" }),
         createWireTaskCardFixture({ id: "new", title: "New task" }),
@@ -457,6 +464,7 @@ test("keeps every unchanged entry and the model of an equal rebuild", async () =
   const connection = createTestClientConnection({
     client: {
       sideChatsList: async () => [],
+      sessionSnoozesList: async () => [],
       tasksList: async () => [createWireTaskCardFixture({ id: "build", title: "Build it" })],
       agentSessionsListForTasks: async (
         _workspace: import("@openducktor/contracts").WorkspaceRef,
@@ -514,6 +522,7 @@ test("gives a running chat a new entry when it starts to wait on background task
   const connection = createTestClientConnection({
     client: {
       sideChatsList: async () => [],
+      sessionSnoozesList: async () => [],
       tasksList: async () => [],
       agentSessionsListForTasks: async () => [],
       workspaceSessionListActive: async () => chats,
@@ -572,10 +581,50 @@ test("gives a running chat a new entry when it starts to wait on background task
   expect(waiting?.status).toEqual({ kind: "running", waitingOnBackground: true });
 });
 
+test("moves a chat to Snoozed with its snooze when the snooze changes", async () => {
+  const chats = [chat("idle", "/alpha", Date.parse("2026-09-30T07:00:00.000Z"))];
+  const connection = createTestClientConnection({
+    client: {
+      sideChatsList: async () => [],
+      sessionSnoozesList: async () => [],
+      tasksList: async () => [],
+      agentSessionsListForTasks: async () => [],
+      workspaceSessionListActive: async () => chats,
+    },
+  });
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <ClientConnectionProvider connection={connection}>
+      <WorkspaceActivityContext.Provider value={createWorkspaceActivityObserverStub()}>
+        {children}
+      </WorkspaceActivityContext.Provider>
+    </ClientConnectionProvider>
+  );
+  const { result } = renderHook(() => useSessionNavigationModel([alpha], "none").model, {
+    wrapper,
+  });
+  await waitFor(() => expect(result.current.groups[2]?.entries).toHaveLength(1));
+  const chatRef = { kind: "workspace_session" as const, workspaceId: "alpha", sessionId: "idle" };
+
+  act(() =>
+    updateSessionSnooze(connection.queryClient, {
+      workspaceId: "alpha",
+      chat: chatRef,
+      snooze: { chat: chatRef, snoozedAt: 1, wakeAt: 2 },
+    }),
+  );
+
+  // The snoozes read can still run. The change applies when it commits.
+  await waitFor(() =>
+    expect(result.current.groups[3]?.entries[0]?.snooze).toEqual({ snoozedAt: 1, wakeAt: 2 }),
+  );
+  expect(result.current.groups[2]?.entries).toEqual([]);
+});
+
 test("keeps the draft key when moving workspaces and ignores hidden untouched draft removal", async () => {
   const connection = createTestClientConnection({
     client: {
       sideChatsList: async () => [],
+      sessionSnoozesList: async () => [],
       tasksList: async () => [],
       agentSessionsListForTasks: async () => [],
       workspaceSessionListActive: async () => [],
@@ -640,6 +689,7 @@ test("keeps a stable listKey across draft handoff and prunes it after the sessio
   const connection = createTestClientConnection({
     client: {
       sideChatsList: async () => [],
+      sessionSnoozesList: async () => [],
       tasksList: async () => [],
       agentSessionsListForTasks: async () => [],
       workspaceSessionListActive: async () => [saved],

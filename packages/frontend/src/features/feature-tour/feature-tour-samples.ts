@@ -239,6 +239,8 @@ const taskSession = (
     startedAt: at,
     time: { kind: "activity", at },
     fault: null,
+    chat: null,
+    snooze: null,
     context: { kind: "task", task, sessions: [] },
   };
 };
@@ -261,6 +263,8 @@ const chatSession = (session: WorkspaceSession): SessionNavigationEntry => {
     startedAt: session.createdAt,
     time: { kind: "activity", at: session.lastActivityAt ?? session.createdAt },
     fault: null,
+    chat: null,
+    snooze: null,
     context: { kind: "workspace", session },
   };
 };

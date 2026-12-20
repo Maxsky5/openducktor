@@ -1,5 +1,4 @@
 import {
-  findSessionLinks,
   formatSessionId,
   REMOTE_SESSION_MENTIONS_CAPABILITY,
   type SessionAddress,
@@ -19,6 +18,7 @@ import { workflowCatalogQueryOptions } from "../../queries/workflows";
 import { workspaceListQueryOptions } from "../../queries/workspace";
 import type { AgentChatMessage } from "../../types/agent-orchestrator";
 import { buildUserMessageContent } from "../messages/agent-chat-user-message-content";
+import { findSessionLinks } from "../messages/session-links";
 import { readSessionToolLine, sessionToolTargetKey } from "../messages/session-tool-call";
 import type {
   AgentChatTranscriptModel,

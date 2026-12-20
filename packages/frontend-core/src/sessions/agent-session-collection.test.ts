@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createAgentSessionFixture } from "../test-support/shared-test-fixtures";
 import {
-  areAgentSessionCollectionsEquivalent,
   areAgentSessionStatesEquivalent,
   createAgentSessionCollection,
   getAgentSession,
@@ -66,21 +65,6 @@ describe("agent-session-collection", () => {
 
     expect(nextCollection).toBe(collection);
     expect(getAgentSession(nextCollection, original)).toBe(original);
-  });
-
-  test("compares collections by session identity and state", () => {
-    const original = createAgentSessionFixture({
-      externalSessionId: "external-1",
-      runtimeKind: "opencode",
-      workingDirectory: "/repo-a",
-      status: "idle",
-    });
-    const current = createAgentSessionCollection([original]);
-    const equivalent = createAgentSessionCollection([{ ...original }]);
-    const changed = createAgentSessionCollection([{ ...original, status: "running" }]);
-
-    expect(areAgentSessionCollectionsEquivalent(current, equivalent)).toBe(true);
-    expect(areAgentSessionCollectionsEquivalent(current, changed)).toBe(false);
   });
 
   test("moves a session when an update changes its identity fields", () => {

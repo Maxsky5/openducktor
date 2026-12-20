@@ -58,6 +58,8 @@ const chatEntry = (overrides: Partial<SessionNavigationEntry> = {}): SessionNavi
   status: { kind: "settled", failed: false },
   time: { kind: "activity", at: NOW - 28 * 60_000 },
   fault: null,
+  chat: { kind: "workspace_session", workspaceId: "alpha", sessionId: "chat" },
+  snooze: null,
   context: { kind: "workspace", session: chat },
   ...overrides,
 });
@@ -148,10 +150,10 @@ describe("session navigation entry labels", () => {
   });
 
   test("reads the title, type, workspace, state, task status, runtime, and fault", () => {
-    expect(sessionEntryAccessibleName(taskSessionEntry({ attention: ["question"] }))).toBe(
+    expect(sessionEntryAccessibleName(taskSessionEntry({ attention: ["question"] }), NOW)).toBe(
       "Chat, Builder Task session, Alpha, Needs you: Question, Task status: Blocked needs input, Codex runtime",
     );
-    expect(sessionEntryAccessibleName(chatEntry({ fault: "Stream lagged." }))).toBe(
+    expect(sessionEntryAccessibleName(chatEntry({ fault: "Stream lagged." }), NOW)).toBe(
       "Chat, Workspace session, Alpha, Idle, Codex runtime, Observation fault: Stream lagged.",
     );
   });

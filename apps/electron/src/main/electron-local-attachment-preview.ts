@@ -87,11 +87,9 @@ export const resolveElectronLocalAttachmentPreview = async (
   try {
     requestedPath = readLocalAttachmentPreviewPath(filePath);
   } catch (cause) {
-    if (
-      !(
-        cause instanceof ElectronValidationError && cause.operation === "electron.preview.read-path"
-      )
-    ) {
+    if (!(
+      cause instanceof ElectronValidationError && cause.operation === "electron.preview.read-path"
+    )) {
       reportFailure(cause);
     }
     return { ok: false, message: errorMessage(cause) };
@@ -111,12 +109,10 @@ export const resolveElectronLocalAttachmentPreview = async (
         message: LOCAL_ATTACHMENT_UNAVAILABLE_MESSAGE,
       };
     }
-    if (
-      !(
-        cause instanceof ElectronValidationError &&
-        cause.operation === "electron.preview.resolve-staged-path"
-      )
-    ) {
+    if (!(
+      cause instanceof ElectronValidationError &&
+      cause.operation === "electron.preview.resolve-staged-path"
+    )) {
       reportFailure(cause);
     }
     return { ok: false, message: errorMessage(cause) };

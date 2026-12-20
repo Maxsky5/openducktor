@@ -22,12 +22,12 @@ import type {
   WorkspaceSettingsError,
   WorkspaceSettingsService,
 } from "../workspaces/workspace-settings-model";
+import { createCheckoutCoverageReuse } from "./checkout-coverage-reuse";
 import {
   type CoveredCheckout,
   type ProcessCheckoutDependencies,
   createProcessRead,
   readCheckoutCoverage,
-  type RootsReuse,
 } from "./workspace-process-checkouts";
 import {
   appName,
@@ -72,11 +72,11 @@ export type WorkspaceProcessService = {
 const REFRESH: WorkspaceProcessIssue["nextAction"] = "Refresh the list.";
 const DEFAULT_STOP_TIMEOUT_MS = 5_000;
 /**
- * A list read reuses the Git roots of a workspace for this long. The view reads every 2 seconds
- * while open and every 5 seconds while closed, so most reads start no Git process. A stop always
- * reads the roots again.
+ * A list read reuses clean checkout coverage for this long. The view reads every 2 seconds while
+ * open and every 5 seconds while closed, so most reads start no Git process. A stop always reads
+ * checkout coverage again and clears the cache.
  */
-const ROOTS_REUSE_MS = 30_000;
+const CHECKOUT_COVERAGE_REUSE_MS = 30_000;
 
 const outOfDate = (message: string, nextAction = REFRESH): WorkspaceProcessStopResult => ({
   kind: "out_of_date",
@@ -116,9 +116,8 @@ export const createWorkspaceProcessService = (
   const pendingStops = new Set<string>();
   // Each read gets its own Git read context and caches, so one refresh reads each thing once.
   let reads = 0;
-  const rootsReuse: RootsReuse = { cache: new Map(), maxAgeMs: ROOTS_REUSE_MS, now: Date.now };
-  const nextRead = (reuse?: RootsReuse) =>
-    createProcessRead(dependencies, `processes-${(reads += 1)}`, reuse);
+  const coverageReuse = createCheckoutCoverageReuse(CHECKOUT_COVERAGE_REUSE_MS);
+  const nextRead = () => createProcessRead(dependencies, `processes-${(reads += 1)}`);
   const stopTimeoutMs = dependencies.stopTimeoutMs ?? DEFAULT_STOP_TIMEOUT_MS;
   const keyOf = (path: string) => pathKey(path, dependencies.pathPlatform);
   const { readAssignedProcesses } = createProcessAssigner(dependencies);
@@ -265,8 +264,13 @@ export const createWorkspaceProcessService = (
   const list: WorkspaceProcessService["list"] = () =>
     Effect.gen(function* () {
       const catalog = yield* dependencies.workspaceSettings.getWorkspaceCatalog();
-      const read = nextRead(rootsReuse);
-      const coverage = yield* readCheckoutCoverage(dependencies, catalog.openWorkspaces, read);
+      const read = nextRead();
+      const coverage = yield* coverageReuse.read(
+        dependencies,
+        catalog.catalogRevision,
+        catalog.openWorkspaces,
+        read,
+      );
       // Nothing could be read, so the list would only hide the reason.
       if (coverage.checkouts.length === 0 && coverage.issues.length > 0)
         return yield* new HostOperationError({
@@ -302,6 +306,7 @@ export const createWorkspaceProcessService = (
         );
         return () => result;
       }
+      coverageReuse.invalidate();
       const read = nextRead();
       const coverage = yield* readCheckoutCoverage(dependencies, [workspace], read);
       const requestedKey = keyOf(request.checkoutPath);

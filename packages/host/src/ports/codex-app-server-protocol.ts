@@ -17,6 +17,5 @@ export type {
 export {
   CODEX_APP_SERVER_SERVER_REQUEST_METHODS,
   codexAppServerServerRequestSchema,
-  codexAppServerServerNotificationSchema,
   parseCodexAppServerRequestResult,
 } from "@openducktor/contracts";

@@ -14,7 +14,12 @@ import {
 } from "../shared/electron-bridge-contract";
 
 /** Holds the renderer contents, because a closed window throws when code reads its `webContents`. */
-type WindowRouting = { contents: WebContents; rules: ElectronShortcutRules; release(): void };
+type WindowRouting = {
+  contents: WebContents;
+  rules: ElectronShortcutRules;
+  claims: ReadonlySet<string>;
+  release(): void;
+};
 const windows = new Map<number, WindowRouting>();
 const releaseWindow = (id: number): void => {
   windows.get(id)?.release();
@@ -49,6 +54,7 @@ const publish = (
     renderer.send(ELECTRON_SHORTCUT_EVENT_CHANNEL, { sourceTabId, event });
 };
 const guestHintStates = new Map<number, boolean>();
+const guestIgnoreStates = new Map<number, boolean>();
 export const bindShortcutGuest = (
   id: number,
   identity: () => { windowId: number | null; tabId: string },
@@ -57,10 +63,12 @@ export const bindShortcutGuest = (
   return () => {
     guests.delete(id);
     guestHintStates.delete(id);
+    guestIgnoreStates.delete(id);
   };
 };
 export const focusShortcutGuest = (guestId: number): void => {
   guestHintStates.delete(guestId);
+  guestIgnoreStates.delete(guestId);
   const identity = guests.get(guestId)?.();
   const routing =
     identity && identity.windowId !== null ? windows.get(identity.windowId) : undefined;
@@ -87,9 +95,12 @@ export const routeGuestShortcut = (
     publish(routing.contents, identity.tabId, { type: "key-state", input });
   }
   const signature = claimedSignature(input);
-  guest.setIgnoreMenuShortcuts(
-    routing.rules.recording || (signature !== null && routing.rules.claims.includes(signature)),
-  );
+  const shouldIgnore =
+    routing.rules.recording || (signature !== null && routing.claims.has(signature));
+  if (guestIgnoreStates.get(guestId) !== shouldIgnore) {
+    guestIgnoreStates.set(guestId, shouldIgnore);
+    guest.setIgnoreMenuShortcuts(shouldIgnore);
+  }
   if (routing.rules.recording || signature === null) return false;
   const route = routing.rules.guestRoutes[identity.tabId]?.find(
     (candidate) => candidate.signature === signature,
@@ -125,16 +136,22 @@ export function registerElectronShortcutIpc(
     const id = contents.id;
     releaseWindow(id);
     const rules = electronShortcutRulesSchema.parse(raw);
+    const claims = new Set(rules.claims);
+    let lastIgnored: boolean | null = null;
+    const setIgnored = (next: boolean): void => {
+      if (lastIgnored === next) return;
+      lastIgnored = next;
+      contents.setIgnoreMenuShortcuts(next);
+    };
     const onInput = (_event: Electron.Event, rawInput: Input) => {
       const signature = claimedSignature(toInput(rawInput));
-      contents.setIgnoreMenuShortcuts(
-        rules.recording || (signature !== null && rules.claims.includes(signature)),
-      );
+      setIgnored(rules.recording || (signature !== null && claims.has(signature)));
     };
     const onBlur = () => {
       guestHintStates.clear();
+      guestIgnoreStates.clear();
       rules.recording = false;
-      contents.setIgnoreMenuShortcuts(false);
+      setIgnored(false);
       publish(contents, null, { type: "blur" });
     };
     const onDestroyed = () => releaseWindow(id);
@@ -144,7 +161,7 @@ export function registerElectronShortcutIpc(
       window.removeListener("blur", onBlur);
       if (!contents.isDestroyed()) contents.setIgnoreMenuShortcuts(false);
     };
-    windows.set(id, { contents, rules, release });
+    windows.set(id, { contents, rules, claims, release });
     contents.on("before-input-event", onInput);
     window.on("blur", onBlur);
     contents.once("destroyed", onDestroyed);

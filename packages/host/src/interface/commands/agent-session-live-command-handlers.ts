@@ -33,6 +33,8 @@ import {
   sideChatStartSchema,
   sideChatDiscardUnusedSchema,
   sideChatUpdateTitleSchema,
+  sessionSnoozeSetSchema,
+  sessionSnoozeWakeSchema,
   workspaceRefSchema,
   agentChatHandoffCheckSchema,
   type AgentChatHandoffResult,
@@ -50,6 +52,8 @@ import type { HostCommandArgs } from "./command-inputs";
 import { WorkflowIntentRejectedError } from "../../ports/workflow-intent-rejected-error";
 import { SessionOperationError } from "../../ports/session-operation-error";
 import type { createRuntimeHandoffCommands } from "../../application/agent-sessions/runtime-handoff-command";
+import type { SessionSnoozeService } from "../../application/agent-sessions/session-snooze-service";
+import { sessionLiveRef } from "../../application/agent-sessions/agent-session-continuation-errors";
 
 const parseCommandInput = <Output>(
   schema: z.ZodType<Output>,
@@ -98,7 +102,10 @@ type AgentSessionCommandService = Pick<
   ) => Effect.Effect<AgentSessionControlSummary, HostError | TaskServiceError>;
   applyGoalAction: (input: AgentSessionGoalControlInput) => Effect.Effect<void, HostError>;
   sideChats?:
-    | import("../../application/agent-sessions/side-chat-commands").SideChatCommands
+    | Pick<
+        import("../../application/agent-sessions/side-chat-commands").SideChatCommands,
+        "start" | "list" | "discard" | "updateTitle"
+      >
     | undefined;
   handoff?: Pick<ReturnType<typeof createRuntimeHandoffCommands>, "send" | "check"> | undefined;
 };
@@ -106,11 +113,26 @@ type AgentSessionCommandService = Pick<
 export const createAgentSessionLiveCommandHandlers = (
   service: AgentSessionCommandService,
   messageDelivery: Pick<AgentMessageDeliveryService, "submit" | "manage">,
+  /**
+   * Ends the snooze of a conversation that the user sends a message to. Only these client commands
+   * call it: automatic messages, such as Autopilot steps or messages of other sessions, enter
+   * inside the host.
+   */
+  snoozes: Pick<SessionSnoozeService, "acceptUserMessage">,
 ) =>
   ({
     side_chat_start: (args) =>
       parseCommandInput(sideChatStartSchema, args, "side_chat_start").pipe(
-        Effect.flatMap((input) => service.sideChats?.start(input) ?? unsupportedSideChat()),
+        Effect.flatMap((input) =>
+          (service.sideChats?.start(input) ?? unsupportedSideChat()).pipe(
+            // A first question is a message of the user to the conversation of the side chat.
+            Effect.tap(() =>
+              Effect.sync(() => {
+                if (input.question) snoozes.acceptUserMessage({ chat: input.parent });
+              }),
+            ),
+          ),
+        ),
       ),
     side_chats_list: (args) =>
       parseCommandInput(workspaceRefSchema, args, "side_chats_list").pipe(
@@ -128,7 +150,9 @@ export const createAgentSessionLiveCommandHandlers = (
       parseCommandInput(agentChatHandoffSendSchema, args, "agent_chat_handoff_send").pipe(
         Effect.flatMap(
           (input): Effect.Effect<AgentChatHandoffResult, HostError> =>
-            service.handoff?.send(input) ??
+            service.handoff
+              ?.send(input)
+              .pipe(Effect.tap(() => Effect.sync(() => snoozes.acceptUserMessage(input)))) ??
             Effect.fail(
               new HostValidationError({ message: "This host does not support runtime handoffs." }),
             ),
@@ -162,7 +186,13 @@ export const createAgentSessionLiveCommandHandlers = (
       ),
     agent_session_message_submit: (args) =>
       parseCommandInput(agentMessageSubmitInputSchema, args, "agent_session_message_submit").pipe(
-        Effect.flatMap(messageDelivery.submit),
+        Effect.flatMap((input) =>
+          messageDelivery
+            .submit(input)
+            .pipe(
+              Effect.tap(() => Effect.sync(() => snoozes.acceptUserMessage({ session: input }))),
+            ),
+        ),
         Effect.mapError((error) =>
           error instanceof SessionOperationError ? error : new WorkflowIntentRejectedError(error),
         ),
@@ -245,6 +275,25 @@ export const createAgentSessionLiveCommandHandlers = (
       ).pipe(Effect.flatMap(service.replyQuestion)),
   }) satisfies HostCommandHandlerDefinitions;
 
+/** The snoozes of conversations. Clients update their snoozes only from `session_snooze_changed`. */
+export const createSessionSnoozeCommandHandlers = (
+  snoozes: Pick<SessionSnoozeService, "list" | "set" | "wake">,
+) =>
+  ({
+    session_snoozes_list: (args) =>
+      parseCommandInput(workspaceRefSchema, args, "session_snoozes_list").pipe(
+        Effect.flatMap(snoozes.list),
+      ),
+    session_snooze_set: (args) =>
+      parseCommandInput(sessionSnoozeSetSchema, args, "session_snooze_set").pipe(
+        Effect.flatMap(snoozes.set),
+      ),
+    session_snooze_wake: (args) =>
+      parseCommandInput(sessionSnoozeWakeSchema, args, "session_snooze_wake").pipe(
+        Effect.flatMap(snoozes.wake),
+      ),
+  }) satisfies HostCommandHandlerDefinitions;
+
 /** Runs the live session reads on the runner, with its live sessions. */
 export const createAgentSessionLiveReadCommandHandlers = (
   service: Pick<AgentSessionLiveControlPort, "list" | "read" | "refresh">,
@@ -266,11 +315,24 @@ export const createAgentSessionLiveReadCommandHandlers = (
       ),
   }) satisfies HostCommandHandlerDefinitions;
 
-export const createWorkflowLaunchCommandHandlers = (workflowLaunchService: WorkflowLaunchService) =>
+export const createWorkflowLaunchCommandHandlers = (
+  workflowLaunchService: Pick<WorkflowLaunchService, "launch">,
+  /** Ends the snooze of a session that a client launch sends a message to. */
+  snoozes: Pick<SessionSnoozeService, "acceptUserMessage">,
+) =>
   ({
     agent_session_workflow_launch: (args) =>
       parseCommandInput(workflowLaunchRequestSchema, args, "agent_session_workflow_launch").pipe(
         Effect.flatMap(workflowLaunchService.launch),
+        Effect.tap((result) =>
+          Effect.sync(() => {
+            // A new session has no snooze. A reused one got the message of the user.
+            if (result.startMode !== "reuse" || !result.acceptedMessage || !result.session) return;
+            snoozes.acceptUserMessage({
+              session: sessionLiveRef({ ...result.session, workspaceId: result.workspaceId }),
+            });
+          }),
+        ),
       ),
   }) satisfies HostCommandHandlerDefinitions;
 

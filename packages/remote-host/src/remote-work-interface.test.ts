@@ -149,11 +149,20 @@ const fixture = async (barrier?: MutationBarrier, cards: TaskCard[] = [], mediaR
     reportFailure: () => {},
   };
   const work = createRemoteWorkInterface(services, options);
+  const closedChannels: Array<() => void> = [];
   const server = await startNodeFetchServer({
     hostname: "127.0.0.1",
     port: 0,
     fetch: work.handle,
-    websocket: hostWebSocketHandler,
+    websocket: {
+      ...hostWebSocketHandler,
+      close(socket) {
+        hostWebSocketHandler.close(socket);
+        if (socket.data.kind === "channel") {
+          for (const notify of closedChannels.splice(0)) notify();
+        }
+      },
+    },
     onError: () => {},
   });
   const base = `http://127.0.0.1:${server.port}/api/remote`;
@@ -183,6 +192,10 @@ const fixture = async (barrier?: MutationBarrier, cards: TaskCard[] = [], mediaR
       { connectionId: id, connectionToken: tokens.get(id) ?? "invalid" },
       extra,
     );
+  const nextChannelClose = () =>
+    new Promise<void>((resolve) => {
+      closedChannels.push(resolve);
+    });
   let stopped = false;
   const stopNetwork = async () => {
     if (stopped) return;
@@ -205,6 +218,7 @@ const fixture = async (barrier?: MutationBarrier, cards: TaskCard[] = [], mediaR
     mutations,
     negotiate,
     channel,
+    nextChannelClose,
     close: async () => {
       await stopNetwork();
       await Effect.runPromise(commands.drain());
@@ -281,7 +295,9 @@ test("streams only authorized file ranges while the remote channel is open", asy
     const replacement = await channel.request({ method: "invoke", command, args });
     expect(JSON.parse(replacement.body ?? "").streamId).not.toBe(metadata.streamId);
     expect((await read("bytes=0-4")).status).toBe(410);
+    const serverClosed = f.nextChannelClose();
     await channel.close();
+    await serverClosed;
     expect((await read("bytes=0-4")).status).toBe(404);
   } finally {
     await f.close();

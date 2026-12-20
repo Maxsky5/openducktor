@@ -19,6 +19,8 @@ import type { AgentSessionLiveStateService } from "../agent-sessions/agent-sessi
 import type { WorkspaceSessionStorePort } from "../../ports/workspace-session-store-port";
 import type { SettingsConfigView, SettingsConfigPort } from "../../ports/settings-config-port";
 import type { TaskWorkflowResolver } from "../../ports/task-workflow-port";
+import { liveEnvelopeWorkspaceId } from "../agent-sessions/live-envelope-workspace";
+import type { SnoozeEnded } from "../agent-sessions/session-snooze-service";
 import { openWorkspacesInEffectiveOrder } from "../workspaces/workspace-catalog-model";
 import { createNotificationStream } from "./notification-stream";
 import {
@@ -225,6 +227,11 @@ export const createNotificationService = ({
       if (state) state.observer.accept(input);
       else if (startup !== "ready") captureStartup(workspace.workspaceId, input);
     },
+    /** Sends **Snooze ended** for a timed wake. A closed workspace sends nothing. */
+    acceptSnoozeEnded(workspaceId: string, ended: SnoozeEnded) {
+      if (stopped) return;
+      workspaces.get(workspaceId)?.observer.accept({ type: "snooze_ended", ...ended });
+    },
     /**
      * Reads a published live change. A baseline change seeds the notifications without an alert.
      * The snapshot of a live read is no change.
@@ -234,12 +241,7 @@ export const createNotificationService = ({
       provenance: "baseline" | "live" = ("provenance" in envelope && envelope.provenance) || "live",
     ) {
       if (stopped || envelope.type === "snapshot") return;
-      let workspaceId: string | null;
-      if (envelope.type === "session_upsert") workspaceId = envelope.session.ref.workspaceId;
-      else if (envelope.type === "session_removed") workspaceId = envelope.ref.workspaceId;
-      else if (envelope.type === "transcript_event")
-        workspaceId = envelope.event.sessionRef.workspaceId;
-      else workspaceId = "workspaceId" in envelope ? envelope.workspaceId : null;
+      const workspaceId = liveEnvelopeWorkspaceId(envelope);
       if (!workspaceId) return;
       const input: WorkspaceNotificationInput = { type: "live", envelope, provenance };
       const state = workspaces.get(workspaceId);

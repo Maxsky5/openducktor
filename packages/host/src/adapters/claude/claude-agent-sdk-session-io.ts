@@ -22,7 +22,6 @@ import { isClaudeContinuationAdmission } from "./claude-agent-sdk-continuation-a
 import { withClaudeNativeProcessDiagnostic } from "./claude-agent-sdk-native-process";
 import { handleClaudeSdkMessage } from "./claude-agent-sdk-events";
 import { publishClaudeBackgroundTasks } from "./claude-agent-sdk-background-task-list";
-import { parseClaudeUserToolResultIngress } from "./claude-agent-sdk-ingress-schemas";
 import { applyClaudeLifecycleEvent } from "./claude-agent-sdk-lifecycle";
 import { readClaudeSdkMessageTimestamp } from "./claude-agent-sdk-message-timestamp";
 import { isClaudeMessageUuid } from "./claude-agent-sdk-messages";
@@ -57,7 +56,7 @@ import {
   rejectPendingAdmissions,
   waitForUserMessageAdmission,
 } from "./claude-agent-sdk-user-message-admission";
-import { isClaudeWakeUserMessage } from "./claude-agent-sdk-user-messages";
+import { parseClaudePeerWakeUserMessage } from "./claude-agent-sdk-user-messages";
 import { modelSelection } from "./claude-agent-sdk-utils";
 
 export const applyClaudeSessionModel = async (
@@ -156,6 +155,7 @@ export const consumeClaudeSession = (input: {
   const wrapError = (cause: unknown): ClaudeSessionError =>
     new ClaudeSessionError(operation, [cause]);
   const emitEvent = (event: ClaudeAgentSdkEvent): void => emit(session, event);
+  const emitLive = (event: ClaudeTranscriptLiveEvent): void => input.emitLive(session, event);
   let startupValid = input.startupValidation === undefined;
   const stream = Effect.tryPromise({
     try: async () => {
@@ -167,15 +167,11 @@ export const consumeClaudeSession = (input: {
         if (!isLiveSession() || isClaudeSessionClosing(session)) continue;
         const timestamp = readClaudeSdkMessageTimestamp(message, now);
         // Peer hand-backs arrive as hidden replay frames.
-        if (
-          message.type === "user" &&
-          message.origin !== undefined &&
-          message.origin.kind !== "human" &&
-          !isClaudeForegroundTurnActive(session) &&
-          isClaudeWakeUserMessage(message, parseClaudeUserToolResultIngress(message))
-        ) {
-          session.replyStartedAt = timestamp;
-        }
+        const peerWake = parseClaudePeerWakeUserMessage(
+          message,
+          isClaudeForegroundTurnActive(session),
+        );
+        if (peerWake?.isWake) session.replyStartedAt = timestamp;
         if (onContinuationAdmission && isClaudeContinuationAdmission(message)) {
           // The resumed turn starts here. The wait before the resume is not work.
           if (!continuationAdmitted) session.replyStartedAt ??= timestamp;
@@ -184,19 +180,23 @@ export const consumeClaudeSession = (input: {
         }
         if (applyClaudeUserMessageSignal({ emit: emitEvent, message, session, timestamp }))
           continue;
-        handleClaudeSdkMessage({ session, message, timestamp, emit: emitEvent, modelSelection });
+        handleClaudeSdkMessage({
+          session,
+          message,
+          timestamp,
+          emit: emitEvent,
+          modelSelection,
+          parsedUserToolResult: peerWake?.parsed,
+        });
         // Task runs and pending results change only with system frames.
-        if (message.type === "system")
-          publishClaudeBackgroundTasks({
-            session,
-            timestamp,
-            emit: (event) => input.emitLive(session, event),
-          });
+        if (message.type === "system") {
+          publishClaudeBackgroundTasks({ session, timestamp, emit: emitLive });
+        }
         observeClaudeGoalFrame({
           session,
           message,
           now,
-          emit: (event) => input.emitLive(session, event),
+          emit: emitLive,
           onFailure: (error) => Effect.runFork(onBackgroundFailure(error)),
         });
         if (shouldRefreshClaudeContextUsageForMessage(message)) {

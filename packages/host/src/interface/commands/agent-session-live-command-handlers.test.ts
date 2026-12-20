@@ -22,7 +22,12 @@ import { createTestRuntimeAdmissionGate } from "../../test-support/runtime-admis
 import { createAgentSessionLiveStateService } from "../../application/agent-sessions/agent-session-live-state-service";
 import type { AgentSessionRuntimeAdapterPort } from "../../ports/agent-session-live-adapter-port";
 import { createEffectHostCommandRouter } from "../router/host-command-router";
-import { createAgentSessionLiveCommandHandlers } from "./agent-session-live-command-handlers";
+import {
+  createAgentSessionLiveCommandHandlers,
+  createWorkflowLaunchCommandHandlers,
+} from "./agent-session-live-command-handlers";
+import { requestFor } from "../../application/agent-sessions/test-support/workflow-launch-harness";
+import type { WorkflowLaunchResult, WorkspaceSession } from "@openducktor/contracts";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { createInMemoryProcessStartAdmission } from "../../test-support/in-memory-process-start-admission";
 
@@ -66,6 +71,7 @@ const createHarness = async (
   startWorkflowSession: Parameters<
     typeof createAgentSessionLiveCommandHandlers
   >[0]["startWorkflowSession"] = () => Effect.die(new Error("unexpected workflow session start")),
+  sideChats?: Parameters<typeof createAgentSessionLiveCommandHandlers>[0]["sideChats"],
 ) => {
   const envelopes: AgentSessionLiveEnvelope[] = [];
   const snapshots: AgentSessionLiveSnapshot[] = [];
@@ -75,6 +81,7 @@ const createHarness = async (
   const submits: AgentMessageSubmitInput[] = [];
   const queueActions: AgentMessageQueueManageInput[] = [];
   const goalActions: unknown[] = [];
+  const userMessages: unknown[] = [];
   const backgroundTaskStops: unknown[] = [];
   const diffLoads: unknown[] = [];
   const starts: AgentSessionControlStartInput[] = [];
@@ -198,6 +205,7 @@ const createHarness = async (
       handlers: createAgentSessionLiveCommandHandlers(
         {
           ...service,
+          sideChats,
           forkWorkflowSession: () => Effect.die(new Error("unexpected workflow fork")),
           startWorkflowSession,
           applyGoalAction: (input) =>
@@ -217,10 +225,12 @@ const createHarness = async (
               return { queue: emptyQueue(input) };
             }),
         },
+        { acceptUserMessage: (target) => userMessages.push(target) },
       ),
     }),
     queueActions,
     goalActions,
+    userMessages,
     backgroundTaskStops,
     sends,
     starts,
@@ -436,7 +446,7 @@ describe("createAgentSessionLiveCommandHandlers", () => {
   });
 
   test("passes attachment intent to the host delivery owner", async () => {
-    const { router, submits } = await createHarness();
+    const { router, submits, userMessages } = await createHarness();
     const input = {
       submissionId: "submission-1",
       mode: "default" as const,
@@ -468,6 +478,8 @@ describe("createAgentSessionLiveCommandHandlers", () => {
     await Effect.runPromise(invokeHostCommand(router, "agent_session_message_submit", input));
 
     expect(submits).toEqual([input]);
+    // A message that the user sends ends the snooze of its conversation.
+    expect(userMessages).toEqual([{ session: input }]);
   });
 
   test("passes edited attachment intent and edit identity to the queue owner", async () => {
@@ -517,5 +529,121 @@ describe("createAgentSessionLiveCommandHandlers", () => {
       },
       { ...target, action: { kind: "remove", submissionId: "submission-1" } },
     ]);
+  });
+});
+
+describe("workflow launch snoozes", () => {
+  const launched = (startMode: "fresh" | "reuse"): WorkflowLaunchResult => ({
+    workspaceId: "workspace",
+    status: "completed",
+    taskId: "task",
+    role: "build",
+    startMode,
+    session: {
+      runnerId: TEST_RUNNER_ID,
+      externalSessionId: "build-1",
+      runtimeKind: "codex",
+      workingDirectory: "/repo/worktree",
+      startedAt: "2026-06-10T10:00:00.000Z",
+      status: "running",
+    },
+    acceptedMessage: {
+      type: "user_message",
+      externalSessionId: "build-1",
+      timestamp: "2026-06-10T10:01:00.000Z",
+      messageId: "message-1",
+      message: "Fix the test",
+      parts: [{ kind: "text", text: "Fix the test" }],
+      state: "queued",
+    },
+  });
+
+  test.each([
+    ["a reused session gets the message, so its snooze ends", "reuse", true],
+    ["a new session has no snooze", "fresh", false],
+  ] as const)("%s", async (_name, startMode, wakes) => {
+    const userMessages: unknown[] = [];
+    const router = createEffectHostCommandRouter({
+      runnerId: TEST_RUNNER_ID,
+      handlers: createWorkflowLaunchCommandHandlers(
+        { launch: () => Effect.succeed(launched(startMode)) },
+        { acceptUserMessage: (target) => userMessages.push(target) },
+      ),
+    });
+    await Effect.runPromise(
+      invokeHostCommand(router, "agent_session_workflow_launch", requestFor("codex")),
+    );
+    expect(userMessages).toEqual(
+      wakes
+        ? [
+            {
+              session: {
+                runnerId: TEST_RUNNER_ID,
+                workspaceId: "workspace",
+                runtimeKind: "codex",
+                workingDirectory: "/repo/worktree",
+                externalSessionId: "build-1",
+              },
+            },
+          ]
+        : [],
+    );
+  });
+});
+
+describe("side chat snoozes", () => {
+  const parent = { workspaceId: "repo", kind: "workspace_session" as const, sessionId: "chat-1" };
+  const record: WorkspaceSession = {
+    id: "side-1",
+    runnerId: TEST_RUNNER_ID,
+    runtimeKind: "codex",
+    externalSessionId: "side-native",
+    roleSnapshot: null,
+    executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
+    selectedModel: null,
+    targetBranch: null,
+    manualTitle: null,
+    generatedTitle: "Side question",
+    archivedAt: null,
+    createdAt: 1,
+    updatedAt: 1,
+  };
+  const unexpected = () => Effect.die(new Error("unexpected side chat command"));
+
+  test.each([
+    ["a first question ends the snooze of the conversation", true],
+    ["an empty side chat leaves the snooze", false],
+  ] as const)("%s", async (_name, asks) => {
+    const { router, userMessages } = await createHarness(undefined, {
+      start: () =>
+        Effect.succeed({
+          sideChat: {
+            id: "side",
+            kind: "workspace_session",
+            used: asks,
+            readOnly: false,
+            parent,
+            record,
+          },
+          delivery: null,
+        }),
+      list: unexpected,
+      discard: unexpected,
+      updateTitle: unexpected,
+    });
+    await Effect.runPromise(
+      invokeHostCommand(router, "side_chat_start", {
+        parent,
+        expectedActive: {
+          runtimeKind: "codex",
+          workingDirectory: "/repo",
+          externalSessionId: "native",
+        },
+        ...(asks && {
+          question: { submissionId: "question-1", parts: [{ kind: "text", text: "Why?" }] },
+        }),
+      }),
+    );
+    expect(userMessages).toEqual(asks ? [{ chat: parent }] : []);
   });
 });

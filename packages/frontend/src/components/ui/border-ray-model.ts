@@ -34,12 +34,19 @@ export type BorderRayStop = { offset: number; distance: number };
 
 type BorderRaySegment = {
   edge: BorderRayEdge;
-  /** The stroke band of the edge, up to the middle of each corner. */
-  clipPath: string;
+  /** SVG path of the stroke band for this edge, up to the middle of each corner. */
+  path: string;
+  /** Tight strip bounds inside the layer that enclose the edge path. */
+  stripLeft: number;
+  stripTop: number;
+  stripWidth: number;
+  stripHeight: number;
   barWidth: number;
   barHeight: number;
-  /** Moves the bar so its tail follows the ray over one turn. */
+  /** Moves the clipping window so its tail follows the ray over one turn. */
   keyframes: Keyframe[];
+  /** Counter-translates the static edge path so it stays anchored to the border. */
+  counterKeyframes: Keyframe[];
 };
 
 type BorderRayGeometry = {
@@ -61,6 +68,8 @@ type BorderRayOptions = {
 type Point = { x: number; y: number };
 
 const round = (value: number): number => Math.round(value * 1000) / 1000;
+
+const negate = (value: number): number => (value === 0 ? 0 : -value);
 
 const pointAt = (center: Point, radius: number, degrees: number): string => {
   const radians = (degrees * Math.PI) / 180;
@@ -158,60 +167,95 @@ export function computeBorderRayGeometry(
   const topRight = { x: right - radius, y: top + radius };
   const bottomRight = { x: right - radius, y: bottom - radius };
   const bottomLeft = { x: left + radius, y: bottom - radius };
+  const outer = radius + half;
+  const inner = Math.max(radius - half, 0);
+  // Distance from the path centerline to the deepest corner point at 45 degrees.
+  const innerOffset = Math.max(half, radius - inner * Math.SQRT1_2);
   // Each edge runs clockwise from its first corner. `start` is its place in the turn, and
-  // `translate` puts the tail of the bar at a distance from the start of the edge.
+  // `offset` gives the window translation along the edge's axis.
   const edges = [
     {
       edge: "top",
+      isHorizontal: true,
       angle: -90,
       from: topLeft,
       to: topRight,
       start: 0,
-      translate: (distance: number) => `translate(${round(left + distance)}px, 0px)`,
+      stripLeft: 0,
+      stripRight: layerWidth,
+      stripTop: Math.max(0, Math.floor(top - half) - 1),
+      stripBottom: Math.min(layerHeight, Math.ceil(top + innerOffset + 1)),
+      offset: (distance: number) => round(left + distance),
     },
     {
       edge: "right",
+      isHorizontal: false,
       angle: 0,
       from: topRight,
       to: bottomRight,
       start: pathWidth,
-      translate: (distance: number) => `translate(0px, ${round(top + distance)}px)`,
+      stripLeft: Math.max(0, Math.floor(right - innerOffset) - 1),
+      stripRight: Math.min(layerWidth, Math.ceil(right + half + 1)),
+      stripTop: 0,
+      stripBottom: layerHeight,
+      offset: (distance: number) => round(top + distance),
     },
     {
       edge: "bottom",
+      isHorizontal: true,
       angle: 90,
       from: bottomRight,
       to: bottomLeft,
       start: pathWidth + pathHeight,
-      translate: (distance: number) => `translate(${round(right - distance - length)}px, 0px)`,
+      stripLeft: 0,
+      stripRight: layerWidth,
+      stripTop: Math.max(0, Math.floor(bottom - innerOffset) - 1),
+      stripBottom: Math.min(layerHeight, Math.ceil(bottom + half + 1)),
+      offset: (distance: number) => round(right - distance - length),
     },
     {
       edge: "left",
+      isHorizontal: false,
       angle: 180,
       from: bottomLeft,
       to: topLeft,
       start: 2 * pathWidth + pathHeight,
-      translate: (distance: number) => `translate(0px, ${round(bottom - distance - length)}px)`,
+      stripLeft: Math.max(0, Math.floor(left - half) - 1),
+      stripRight: Math.min(layerWidth, Math.ceil(left + innerOffset + 1)),
+      stripTop: 0,
+      stripBottom: layerHeight,
+      offset: (distance: number) => round(bottom - distance - length),
     },
   ] as const;
   const segments = edges.map((side): BorderRaySegment => {
-    const isHorizontal = side.edge === "top" || side.edge === "bottom";
+    const stripWidth = Math.max(1, side.stripRight - side.stripLeft);
+    const stripHeight = Math.max(1, side.stripBottom - side.stripTop);
+    const stops = computeBorderRayStops(side.start, travel, length);
+    const formatTransform = (value: number): string =>
+      side.isHorizontal ? `translate(${value}px, 0px)` : `translate(0px, ${value}px)`;
     return {
       edge: side.edge,
-      clipPath: `path("${segmentPath(
-        side.from,
-        side.to,
-        side.angle,
-        radius + half,
-        Math.max(radius - half, 0),
-      )}")`,
-      barWidth: round(isHorizontal ? length : layerWidth),
-      barHeight: round(isHorizontal ? layerHeight : length),
-      keyframes: computeBorderRayStops(side.start, travel, length).map((stop) => ({
+      path: segmentPath(side.from, side.to, side.angle, outer, inner),
+      stripLeft: side.stripLeft,
+      stripTop: side.stripTop,
+      stripWidth,
+      stripHeight,
+      barWidth: round(side.isHorizontal ? length : stripWidth),
+      barHeight: round(side.isHorizontal ? stripHeight : length),
+      keyframes: stops.map((stop) => ({
         offset: stop.offset,
-        transform: side.translate(stop.distance),
+        transform: formatTransform(side.offset(stop.distance)),
+      })),
+      counterKeyframes: stops.map((stop) => ({
+        offset: stop.offset,
+        transform: formatTransform(negate(side.offset(stop.distance))),
       })),
     };
   });
-  return { margin, width: layerWidth, height: layerHeight, segments };
+  return {
+    margin,
+    width: layerWidth,
+    height: layerHeight,
+    segments,
+  };
 }

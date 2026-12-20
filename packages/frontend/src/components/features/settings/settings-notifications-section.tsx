@@ -1,12 +1,15 @@
 import {
   AGENT_NOTIFICATION_KIND_VALUES,
+  REMOTE_SESSION_SNOOZE_CAPABILITY,
   TASK_NOTIFICATION_KIND_VALUES,
   notificationCueSchema,
   notificationSoundSchema,
   type NotificationCue,
+  type NotificationKindSetting,
   type NotificationSettings,
   type NotificationTarget,
 } from "@openducktor/contracts";
+import { useHostCapability } from "@openducktor/frontend-core/connection/use-host-capability";
 import { Bell, BellRing } from "lucide-react";
 import { memo, useCallback, useMemo, type ReactElement } from "react";
 import { Button } from "@/components/ui/button";
@@ -33,12 +36,45 @@ import {
 } from "./settings-notification-sound-options";
 import { NotificationSoundPicker } from "./settings-notification-sound-picker";
 
-const AGENT_NOTIFICATION_KINDS = AGENT_NOTIFICATION_KIND_VALUES.map((id) => ({
-  id,
+/** One notification row: its text, and where its setting lives in the notification settings. */
+type NotificationKindEntry = {
+  key: string;
+  label: string;
+  description: string;
+  read: (settings: NotificationSettings) => NotificationKindSetting | undefined;
+  write: (settings: NotificationSettings, setting: NotificationKindSetting) => NotificationSettings;
+};
+
+/** A kind of `kinds`. */
+const kindEntry = (
+  id: SettingsNotificationKind,
+  label: string,
+  description: string,
+): NotificationKindEntry => ({
   key: id,
-  label: NOTIFICATION_KIND_LABELS[id],
-  description: NOTIFICATION_KIND_DESCRIPTIONS[id],
-}));
+  label,
+  description,
+  read: (settings) => settings.kinds[id],
+  write: (settings, setting) => ({ ...settings, kinds: { ...settings.kinds, [id]: setting } }),
+});
+
+const AGENT_NOTIFICATION_KINDS = AGENT_NOTIFICATION_KIND_VALUES.map((id) =>
+  kindEntry(id, NOTIFICATION_KIND_LABELS[id], NOTIFICATION_KIND_DESCRIPTIONS[id]),
+);
+
+/** **Snooze ended** has its own settings field, which only a host with session snoozes has. */
+const SNOOZE_ENDED_NOTIFICATION_KIND: NotificationKindEntry = {
+  key: "session.snooze_ended",
+  label: NOTIFICATION_KIND_LABELS["session.snooze_ended"],
+  description: NOTIFICATION_KIND_DESCRIPTIONS["session.snooze_ended"],
+  read: (settings) => settings.snoozeEnded,
+  write: (settings, snoozeEnded) => ({ ...settings, snoozeEnded }),
+};
+
+const AGENT_NOTIFICATION_KINDS_WITH_SNOOZE = [
+  ...AGENT_NOTIFICATION_KINDS,
+  SNOOZE_ENDED_NOTIFICATION_KIND,
+];
 
 type SegmentedOption<Value extends string> = {
   value: Value;
@@ -102,9 +138,7 @@ function SettingsRadioGroup<Value extends string>({
 }
 
 type NotificationKindRowProps = {
-  kind: SettingsNotificationKind;
-  label: string;
-  description: string;
+  kind: NotificationKindEntry;
   settings: NotificationSettings;
   disabled: boolean;
   onUpdate: (updater: (current: NotificationSettings) => NotificationSettings) => void;
@@ -113,29 +147,29 @@ type NotificationKindRowProps = {
 
 function NotificationKindRow({
   kind,
-  label: kindLabel,
-  description,
   settings,
   disabled,
   onUpdate,
   onPreview,
 }: NotificationKindRowProps): ReactElement {
-  const kindSettings = settings.kinds[kind];
+  const { label: kindLabel, description } = kind;
+  const kindSettings = kind.read(settings);
   if (!kindSettings) {
-    throw new Error(`Notification settings have no ${kind} setting. Report this settings error.`);
+    throw new Error(
+      `Notification settings have no ${kind.key} setting. Report this settings error.`,
+    );
   }
   const selectedSound =
     kindSettings.sound === "inherit" || kindSettings.sound === "none"
       ? kindSettings.sound
       : resolveNotificationCuePickerValue(kindSettings.sound);
-  const updateKind = (next: Partial<typeof kindSettings>): void => {
-    onUpdate((current) => ({
-      ...current,
-      kinds: {
-        ...current.kinds,
-        [kind]: { ...current.kinds[kind], ...next },
-      },
-    }));
+  const updateKind = (next: Partial<NotificationKindSetting>): void => {
+    onUpdate((current) =>
+      kind.write(current, {
+        ...(kind.read(current) ?? kindSettings),
+        ...next,
+      }),
+    );
   };
 
   return (
@@ -179,12 +213,7 @@ function NotificationKindRow({
 
 type NotificationKindGroupProps = {
   title: string;
-  kinds: readonly {
-    id: SettingsNotificationKind;
-    label: string;
-    description: string;
-    key: string;
-  }[];
+  kinds: readonly NotificationKindEntry[];
   settings: NotificationSettings;
   disabled: boolean;
   onUpdate: (updater: (current: NotificationSettings) => NotificationSettings) => void;
@@ -213,9 +242,7 @@ const NotificationKindGroup = memo(function NotificationKindGroup({
           {kinds.map((kind) => (
             <NotificationKindRow
               key={kind.key}
-              kind={kind.id}
-              label={kind.label}
-              description={kind.description}
+              kind={kind}
               settings={settings}
               disabled={disabled}
               onUpdate={onUpdate}
@@ -268,12 +295,9 @@ type SettingsNotificationsSectionProps = {
   onUpdateNotifications: (updater: (current: NotificationSettings) => NotificationSettings) => void;
 };
 
-const TASK_NOTIFICATION_KINDS = TASK_NOTIFICATION_KIND_VALUES.map((id) => ({
-  id,
-  key: id,
-  label: NOTIFICATION_KIND_LABELS[id],
-  description: NOTIFICATION_KIND_DESCRIPTIONS[id],
-}));
+const TASK_NOTIFICATION_KINDS = TASK_NOTIFICATION_KIND_VALUES.map((id) =>
+  kindEntry(id, NOTIFICATION_KIND_LABELS[id], NOTIFICATION_KIND_DESCRIPTIONS[id]),
+);
 
 export function SettingsNotificationsSection({
   notifications,
@@ -284,13 +308,18 @@ export function SettingsNotificationsSection({
   const workflowNotifications = workflows.data?.workflowNotifications;
   const workflowKinds = useMemo(
     () =>
-      workflowNotifications?.map((notification) => ({
-        ...notification,
-        id: notification.kind,
-        key: notification.kind,
-      })) ?? [],
+      workflowNotifications?.map((notification) =>
+        kindEntry(notification.kind, notification.label, notification.description),
+      ) ?? [],
     [workflowNotifications],
   );
+  // An older host rejects the unknown `snoozeEnded` field on save, so only a host with session
+  // snoozes shows Snooze ended.
+  const supportsSnooze = useHostCapability(REMOTE_SESSION_SNOOZE_CAPABILITY);
+  const agentKinds =
+    supportsSnooze && notifications.snoozeEnded
+      ? AGENT_NOTIFICATION_KINDS_WITH_SNOOZE
+      : AGENT_NOTIFICATION_KINDS;
   const notificationRuntime = useNotificationContext();
   const {
     capability,
@@ -456,7 +485,7 @@ export function SettingsNotificationsSection({
 
       <NotificationKindGroup
         title="Agent activity"
-        kinds={AGENT_NOTIFICATION_KINDS}
+        kinds={agentKinds}
         settings={notifications}
         disabled={disabled}
         onUpdate={onUpdateNotifications}

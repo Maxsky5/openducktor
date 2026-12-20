@@ -1,7 +1,9 @@
+import { useMinuteClockLabel } from "@openducktor/frontend-core/lib/relative-time";
 import { SessionPositionHint } from "@/features/shortcuts/position-hint";
-import { CircleAlert, LoaderCircle } from "lucide-react";
+import { CircleAlert } from "lucide-react";
 import { memo, useId, type ReactElement } from "react";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import type { SessionNavigationTarget } from "@openducktor/frontend-core/sessions/navigation/session-navigation-target";
 import { useSessionUnread } from "@openducktor/frontend-core/sessions/navigation/session-read-state";
@@ -42,15 +44,18 @@ type SessionNavigationRailProps = {
 };
 
 /**
- * The collapsed session list: one icon per session under the same three groups. Its icons read
- * the selection from `SessionSelectionContext`.
+ * The collapsed session list: one icon per session under the groups of the list, without Snoozed.
+ * Its icons read the selection from `SessionSelectionContext`.
  */
 export function SessionNavigationRail({
   model,
   onOpen,
   onRetry,
 }: SessionNavigationRailProps): ReactElement {
-  const visibleGroups = visibleSessionNavigationGroups(model.groups);
+  // The rail leaves out Snoozed. A snoozed session that needs you shows in Needs you.
+  const visibleGroups = visibleSessionNavigationGroups(model.groups).filter(
+    (group) => group.id !== "snoozed",
+  );
   const issueText = model.issues.map(sessionSourceIssueText).join("\n");
   return (
     <SessionPreviewProvider>
@@ -68,10 +73,10 @@ export function SessionNavigationRail({
           </CssPresenceList>
         </div>
         {model.isLoading ? (
-          <LoaderCircle
-            className="size-4 animate-spin text-sidebar-muted-foreground"
-            aria-label="Loading sessions"
+          <Spinner
             role="status"
+            label="Loading sessions"
+            className="size-4 text-sidebar-muted-foreground"
           />
         ) : null}
         {model.issues.length > 0 ? (
@@ -126,12 +131,13 @@ const SessionRailIcon = memo(function SessionRailIcon({
   const unread = useSessionUnread(entry);
   const Icon = sessionEntryIcon(entry);
   const readStatusId = useId();
+  const accessibleName = useMinuteClockLabel((now) => sessionEntryAccessibleName(entry, now));
   return (
     <SessionEntryPreview entry={entry} isVisible={isVisible} onOpen={onOpen}>
       <button
         type="button"
         aria-current={isSelected ? "true" : undefined}
-        aria-label={sessionEntryAccessibleName(entry)}
+        aria-label={accessibleName ?? undefined}
         aria-describedby={readStatusId}
         onClick={() => onOpen(entry)}
         className={cn(

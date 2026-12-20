@@ -14,8 +14,9 @@ import {
   startupStepCounts,
 } from "@openducktor/frontend-core/sessions/startup/startup-trace";
 import type { StartupAttempt } from "@openducktor/frontend-core/sessions/startup/startup-attempt-store";
-import { Check, LoaderCircle, OctagonAlert, TriangleAlert, X } from "lucide-react";
+import { Check, OctagonAlert, TriangleAlert, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import { REVEAL_ELEMENT_EVENT } from "@/lib/reveal-element";
 import { cn } from "@/lib/utils";
 import { TraceIcon } from "@/components/ui/trace";
@@ -101,12 +102,7 @@ function InlineStatusIcon({
   issue: string | undefined;
 }): ReactElement {
   if (pending) {
-    return (
-      <LoaderCircle
-        aria-hidden="true"
-        className="size-4 text-info-surface-foreground motion-safe:animate-spin"
-      />
-    );
+    return <Spinner className="size-4 text-info-surface-foreground" />;
   }
   if (cleanReady) {
     return <Check aria-hidden="true" className="size-4 text-success-icon" />;

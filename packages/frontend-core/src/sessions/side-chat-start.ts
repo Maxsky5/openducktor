@@ -28,7 +28,8 @@ import {
 import { resolveDraftSessionReferences } from "../drafts/session-link-paste";
 import { createAgentChatSendAttachmentStager } from "./send/agent-chat-send-draft";
 import type { AgentMessageQueuesStore } from "./agent-message-queues-store";
-import { sideChatIdentity, sideChatParentKey } from "./side-chat-model";
+import { sideChatIdentity } from "./side-chat-model";
+import { agentChatKey } from "../lib/agent-session-identity";
 
 type Delivery =
   | { kind: "pending" }
@@ -59,11 +60,11 @@ function recoverChild(
 ) {
   if (start.stopRecovery) return;
   const { queryClient } = connection;
-  const parentKey = sideChatParentKey(start.parent);
+  const parentKey = agentChatKey(start.parent);
   const openIfPresent = () => {
     const chat = cachedSideChats(queryClient, start.parent).find(
       (candidate) =>
-        sideChatParentKey(candidate.parent) === parentKey &&
+        agentChatKey(candidate.parent) === parentKey &&
         matchesAgentSessionIdentity(sideChatIdentity(candidate), recipient),
     );
     if (!chat) return false;
@@ -94,7 +95,7 @@ function settleStart(connection: ClientConnection, start: Start) {
 
   const starts = sideChatStarts(connection);
   const next = new Map(starts.getState());
-  next.delete(sideChatParentKey(start.parent));
+  next.delete(agentChatKey(start.parent));
   starts.setState(next, true);
   if (delivery.kind === "accepted") start.confirm?.();
 }
@@ -205,7 +206,7 @@ export async function startSideChat({
   confirm?: (() => void) | undefined;
   queues?: AgentMessageQueuesStore | null;
 }) {
-  const key = sideChatParentKey(parent);
+  const key = agentChatKey(parent);
   const starts = sideChatStarts(connection);
   if (starts.getState().has(key)) throw new Error("A side chat is already starting.");
   const start: Start = {

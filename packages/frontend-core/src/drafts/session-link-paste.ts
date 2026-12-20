@@ -1,8 +1,9 @@
-import { findSessionLinks, formatSessionId, mayHoldSessionLink } from "@openducktor/contracts";
+import { formatSessionId, mayHoldSessionLink } from "@openducktor/contracts";
 import type { QueryClient } from "@tanstack/react-query";
 import { errorMessage } from "../lib/errors";
 import { resolveSessionEntry } from "../queries/session-directory";
 import type { SessionMentionScope } from "../sessions/composer/session-mentions";
+import { findSessionLinks } from "../sessions/messages/session-links";
 import {
   type AgentChatComposerDraft,
   type AgentChatComposerDraftEditResult,

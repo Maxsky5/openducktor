@@ -4,13 +4,12 @@ import { fireEvent, render as renderView, waitFor, within } from "@testing-libra
 import type { ReactElement, ReactNode } from "react";
 import { toast } from "sonner";
 import { refreshWorkspaceFileQueries } from "@openducktor/frontend-core/queries/filesystem";
+import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import {
-  createTestClientConnection,
-  createTestHostConnection,
-} from "@openducktor/frontend-core/test-support/test-client-connection";
-import { formatSessionLink, type SessionDirectoryEntry } from "@openducktor/contracts";
+  sessionDirectoryWorkspaceConnection,
+  sessionEntryFixture,
+} from "@openducktor/frontend-core/test-support/session-directory-fixtures";
 import { MemoryRouter } from "react-router";
-import { createWorkspaceRecordFixture } from "@/test-utils/shared-test-fixtures";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { ChatFileLinkContext } from "./agent-chat-file-link-context";
 import { AgentChatMarkdownRenderer } from "./agent-chat-markdown-renderer";
@@ -479,60 +478,84 @@ describe("chat file links", () => {
     }
   });
 
+  const createSessionLinkFixture = () => {
+    const entry = sessionEntryFixture(
+      { workspaceId: "ws-1", kind: "workspace", workspaceSessionId: "c-1" },
+      "Login decision",
+    );
+    return {
+      link: entry.link,
+      connection: sessionDirectoryWorkspaceConnection("ws-1", [entry]),
+    };
+  };
+
   test("shows openducktor session links as chips and keeps HTTP session URLs as links", async () => {
-    const address = { workspaceId: "ws-1", kind: "workspace" as const, workspaceSessionId: "c-1" };
-    const link = formatSessionLink(address);
+    const { link, connection } = createSessionLinkFixture();
     const devServerUrl =
       "http://localhost:57317/sessions?workspace=ws-1&kind=workspace&session=c-1";
-    const entry: SessionDirectoryEntry = {
-      sessionId: "chat:c-1",
-      link,
-      address,
-      workspaceName: "Workspace",
-      displayName: "Login decision",
-      kind: "workspace",
-      runnerId: TEST_RUNNER_ID,
-      runtimeKind: "codex",
-      externalSessionId: "native-1",
-      workingDirectory: "/repo",
-      status: "idle",
-      lastActivityAt: "2026-12-06T10:00:00.000Z",
-      archived: false,
-    };
-    const connection = createTestClientConnection({
-      host: createTestHostConnection({
-        hasCapability: () => true,
-        client: {
-          workspaceList: async () => [createWorkspaceRecordFixture({ workspaceId: "ws-1" })],
-          sessionDirectoryList: async ({ sessionIds = [] }) => ({
-            entries: [entry],
-            nextCursor: null,
-            total: 1,
-            matches: Object.fromEntries(sessionIds.map((id) => [id, entry.sessionId])),
-          }),
-        },
-      }),
-    });
     const view = renderView(
       <MemoryRouter>
         <QueryProvider connection={connection}>
           {chat(
-            `See [the plan](${link}) and ${link}. Not \`${link}\` or [Dev server](${devServerUrl}) or ${devServerUrl}.`,
+            [
+              `See [the plan](${link}), ${link}, and (\`${link}\`, delivery \`started\`).`,
+              `Not \`see ${link}\`, [\`${link}\`](${devServerUrl} "Dev"), [\`${link}\`][dev], [\`${link}\`][], [\`${link}\`], [Dev server](${devServerUrl}), or ${devServerUrl}.`,
+              `\`\`\`\n${link}\n\`\`\``,
+              `    \`${link}\``,
+              `- \`\`\`\n  \`${link}\`\n  \`\`\``,
+              `[dev]: ${devServerUrl}\n[\`${link}\`]: ${devServerUrl}`,
+            ].join("\n\n"),
           )}
         </QueryProvider>
       </MemoryRouter>,
     );
 
     await waitFor(() =>
-      expect(view.getAllByRole("button", { name: "Open session: Login decision" })).toHaveLength(2),
+      expect(view.getAllByRole("button", { name: "Open session: Login decision" })).toHaveLength(3),
     );
-    expect(view.queryAllByTestId("session-chip")).toHaveLength(2);
-    expect(view.container.querySelector("code")?.textContent).toBe(link);
+    expect(view.queryAllByTestId("session-chip")).toHaveLength(3);
+    expect(view.container.querySelector("a button")).toBeNull();
+    expect(
+      Array.from(view.container.querySelectorAll("code"), (code) => code.textContent?.trim()),
+    ).toEqual([
+      "started",
+      `see ${link}`,
+      link,
+      link,
+      link,
+      link,
+      link,
+      `\`${link}\``,
+      `\`${link}\``,
+    ]);
     expect(
       view.getAllByRole("link").map((anchor) => [anchor.textContent, anchor.getAttribute("href")]),
     ).toEqual([
+      [link, devServerUrl],
+      [link, devServerUrl],
+      [link, devServerUrl],
+      [link, devServerUrl],
       ["Dev server", devServerUrl],
       [devServerUrl, devServerUrl],
     ]);
+  });
+
+  test("converts a streamed inline-code session link only once its closing backtick arrives", async () => {
+    const { link, connection } = createSessionLinkFixture();
+    const renderStreamed = (markdown: string) => (
+      <MemoryRouter>
+        <QueryProvider connection={connection}>{chat(markdown, true)}</QueryProvider>
+      </MemoryRouter>
+    );
+
+    const view = renderView(renderStreamed(`Check \`${link}`));
+    expect(view.queryAllByTestId("session-chip")).toHaveLength(0);
+    expect(view.container.querySelector("code")?.textContent).toBe(link);
+
+    view.rerender(renderStreamed(`Check \`${link}\` for its fix`));
+    await waitFor(() =>
+      expect(view.getByRole("button", { name: "Open session: Login decision" })).toBeTruthy(),
+    );
+    expect(view.container.querySelector("code")).toBeNull();
   });
 });

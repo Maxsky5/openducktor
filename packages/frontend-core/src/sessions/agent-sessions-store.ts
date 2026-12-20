@@ -17,7 +17,7 @@ import { agentSessionIdentityKey, handoffLinkIdentities } from "../lib/agent-ses
 import {
   type AgentSessionCollection,
   type AgentSessionCollectionUpdater,
-  areAgentSessionCollectionsEquivalent,
+  areAgentSessionStatesEquivalent,
   emptyAgentSessionCollection,
   getAgentSession,
   hasAgentSessionStateChanges,
@@ -30,10 +30,13 @@ import {
   type AgentActivitySessionsSnapshot,
   createAgentActivitySnapshot,
   createEmptyAgentActivitySnapshot,
+  hasSameActivitySnapshotFields,
 } from "./agent-session-snapshots";
 import {
   type AgentSessionVisiblePendingInput,
+  areSameVisiblePendingInput,
   getAgentSessionVisiblePendingInput,
+  hasSamePendingInputFields,
 } from "./agent-session-visible-pending-input";
 import type {
   AgentChatMessage,
@@ -41,6 +44,7 @@ import type {
   AgentSessionState,
 } from "../types/agent-orchestrator";
 import {
+  getSessionMessagesNoticeFlags,
   removeSessionMessageById,
   upsertSessionMessage,
   upsertSessionMessageByTimestamp,
@@ -94,6 +98,8 @@ export type AgentSessionsStore = {
   getWorkspaceStore: (workspaceId: string) => AgentSessionsStore | null;
   getSessionSource: (identity: AgentSessionIdentity) => AgentSessionSource | null;
   subscribe: (listener: Listener) => () => void;
+  /** Subscribes to updates across all open workspaces when backed by a multi-workspace view. */
+  subscribeAll?: (listener: Listener) => () => void;
   getActivitySnapshot: () => AgentActivitySessionsSnapshot;
   listSessionSnapshots: () => AgentSessionState[];
   getSessionSnapshot: (identity: AgentSessionIdentity | null) => AgentSessionState | null;
@@ -118,6 +124,17 @@ export type AgentSessionsStore = {
   removeTaskSessions: (scope: WorkspaceRef, taskIds: string[]) => void;
 };
 
+const hasAddedCollectionKey = (
+  previous: AgentSessionCollection,
+  next: AgentSessionCollection,
+): boolean => {
+  if (next.size > previous.size) return true;
+  for (const key of next.keys()) {
+    if (!previous.has(key)) return true;
+  }
+  return false;
+};
+
 export const createAgentSessionsStore = (
   workspaceId: string | null = null,
   historyFreshness?: SessionHistoryFreshnessTracker,
@@ -133,6 +150,10 @@ export const createAgentSessionsStore = (
     byIdentityKey: Map<string | null, AgentSessionVisiblePendingInput>;
   };
   let visiblePendingInputSnapshots: VisiblePendingInputSnapshots | null = null;
+  let previousVisiblePendingInputByIdentityKey: Map<
+    string | null,
+    AgentSessionVisiblePendingInput
+  > | null = null;
   const listeners = new Set<Listener>();
   // Keep the current notices of each live identity, including roots not registered yet. History
   // reloads replace messages, so each commit puts the notices back.
@@ -171,70 +192,99 @@ export const createAgentSessionsStore = (
   };
   const projectLiveNotices = (collection: AgentSessionCollection): AgentSessionCollection => {
     // A launch failure can come before later runtime history, so it keeps its time order.
-    let projected = projectNotices(
-      projectNotices(collection, policyNotices, upsertSessionMessage),
-      launchFailures,
-      upsertSessionMessageByTimestamp,
-    );
-    projected = projectNotices(projected, approvalFailures, upsertSessionMessageByTimestamp);
-    for (const session of listAgentSessions(projected)) {
-      const key = agentSessionIdentityKey(session);
+    let projected =
+      policyNotices.size > 0
+        ? projectNotices(collection, policyNotices, upsertSessionMessage)
+        : collection;
+    if (launchFailures.size > 0) {
+      projected = projectNotices(projected, launchFailures, upsertSessionMessageByTimestamp);
+    }
+    if (approvalFailures.size > 0) {
+      projected = projectNotices(projected, approvalFailures, upsertSessionMessageByTimestamp);
+    }
+    for (const [key, session] of projected) {
       if (!needsNoticeProjection(key, session)) continue;
-      const hostOperations = replaceEqualDeep(session.hostOperations ?? [], [
-        ...(operations.get(key)?.values() ?? []),
-      ]);
-      const settledRefusals = hostOperations.filter(
-        (operation) =>
-          !operation.pending &&
-          operation.kind === "submission" &&
-          (operation.nativeOutcome === "not_issued" || operation.nativeOutcome === "refused"),
-      );
+      const operationsForSession = operations.get(key);
+      const hasOperations = operationsForSession !== undefined && operationsForSession.size > 0;
+      const hostOperations =
+        !hasOperations &&
+        (session.hostOperations === undefined || session.hostOperations.length === 0)
+          ? (session.hostOperations ?? [])
+          : replaceEqualDeep(session.hostOperations ?? [], [
+              ...(operationsForSession?.values() ?? []),
+            ]);
+      const settledRefusals =
+        hostOperations.length === 0
+          ? []
+          : hostOperations.filter(
+              (operation) =>
+                !operation.pending &&
+                operation.kind === "submission" &&
+                (operation.nativeOutcome === "not_issued" || operation.nativeOutcome === "refused"),
+            );
       const retainedFailures = operationFailures.get(key);
       const receipts =
-        workspaceId === null
+        workspaceId === null || acknowledged.size === 0
           ? undefined
           : acknowledged.get(agentSessionRefKey({ ...session, workspaceId }));
       let next = session;
-      for (const message of session.messages.items) {
-        if (message.id.startsWith("host-operation:") && !retainedFailures?.has(message.id))
-          next = { ...next, messages: removeSessionMessageById(next, message.id) };
-        const unresolvedSubmissionId =
-          message.meta?.kind === "session_notice" && message.meta.reason === "session_error"
-            ? message.meta.unresolvedSubmissionId
-            : undefined;
-        if (
-          unresolvedSubmissionId &&
-          (receipts?.has(unresolvedSubmissionId) ||
-            settledRefusals.some((operation) => operation.submissionId === unresolvedSubmissionId))
-        )
-          next = { ...next, messages: removeSessionMessageById(next, message.id) };
+      const messageFlags = getSessionMessagesNoticeFlags(session.messages);
+      if (
+        messageFlags.hasHostOperation ||
+        (messageFlags.hasUnresolvedSessionError &&
+          ((receipts !== undefined && receipts.size > 0) || settledRefusals.length > 0))
+      ) {
+        for (const message of session.messages.items) {
+          if (message.id.startsWith("host-operation:") && !retainedFailures?.has(message.id))
+            next = { ...next, messages: removeSessionMessageById(next, message.id) };
+          const unresolvedSubmissionId =
+            message.meta?.kind === "session_notice" && message.meta.reason === "session_error"
+              ? message.meta.unresolvedSubmissionId
+              : undefined;
+          if (
+            unresolvedSubmissionId &&
+            (receipts?.has(unresolvedSubmissionId) ||
+              settledRefusals.some(
+                (operation) => operation.submissionId === unresolvedSubmissionId,
+              ))
+          )
+            next = { ...next, messages: removeSessionMessageById(next, message.id) };
+        }
       }
       if (
         hostOperations !== session.hostOperations &&
         (hostOperations.length > 0 || session.hostOperations !== undefined)
       )
         next = { ...next, hostOperations };
-      const autoResume = autoResumes.get(key);
+      const autoResume = autoResumes.size > 0 ? autoResumes.get(key) : undefined;
       const usageLimitAutoResume = autoResume
         ? replaceEqualDeep(session.usageLimitAutoResume, autoResume)
         : undefined;
       if (usageLimitAutoResume !== session.usageLimitAutoResume)
         next = { ...next, usageLimitAutoResume };
-      const settledRefusal = settledRefusals.some(
-        (operation) => operation.submissionId === session.pendingSubmissionId,
-      );
-      if (
-        session.pendingSubmissionId &&
-        (receipts?.has(session.pendingSubmissionId) || settledRefusal)
-      ) {
-        next = { ...next, pendingSubmissionId: undefined, pendingUserMessageStartedAt: undefined };
-        const activity = observedActivity.get(key);
-        const receipt = receipts?.get(session.pendingSubmissionId);
-        if ((settledRefusal || receipt?.outcome === "queued" || receipt?.fromSnapshot) && activity)
-          next = { ...next, ...projectSessionSnapshotActivity(next, activity) };
+      if (session.pendingSubmissionId) {
+        const settledRefusal = settledRefusals.some(
+          (operation) => operation.submissionId === session.pendingSubmissionId,
+        );
+        if (receipts?.has(session.pendingSubmissionId) || settledRefusal) {
+          next = {
+            ...next,
+            pendingSubmissionId: undefined,
+            pendingUserMessageStartedAt: undefined,
+          };
+          const activity = observedActivity.get(key);
+          const receipt = receipts?.get(session.pendingSubmissionId);
+          if (
+            (settledRefusal || receipt?.outcome === "queued" || receipt?.fromSnapshot) &&
+            activity
+          )
+            next = { ...next, ...projectSessionSnapshotActivity(next, activity) };
+        }
       }
-      for (const notice of operationFailures.get(key)?.values() ?? [])
-        next = { ...next, messages: upsertSessionMessageByTimestamp(next, notice) };
+      if (retainedFailures && retainedFailures.size > 0) {
+        for (const notice of retainedFailures.values())
+          next = { ...next, messages: upsertSessionMessageByTimestamp(next, notice) };
+      }
       if (next !== session) projected = replaceAgentSession(projected, next);
     }
     return projected;
@@ -336,6 +386,11 @@ export const createAgentSessionsStore = (
   };
 
   const notifyListeners = (): void => {
+    if (listeners.size === 0) return;
+    if (listeners.size === 1) {
+      listeners.values().next().value?.();
+      return;
+    }
     // oxlint-disable-next-line unicorn/no-useless-spread -- listeners can unsubscribe during delivery
     for (const listener of [...listeners]) {
       listener();
@@ -346,16 +401,24 @@ export const createAgentSessionsStore = (
     commit: AgentSessionCollectionCommit<Result>,
   ): Result => {
     const { collection: projected, result } = commit(sessionCollection);
-    const collection = projectHandoffMembers(
-      projected,
-      pendingHandoffMembers,
-      operations.values(),
-      observedActivity,
-    );
+    const collection =
+      operations.size === 0 && pendingHandoffMembers.size === 0
+        ? projected
+        : projectHandoffMembers(
+            projected,
+            pendingHandoffMembers,
+            operations.values(),
+            observedActivity,
+          );
+    if (collection === sessionCollection && noticeUpdates.size === 0 && !handoffChanged) {
+      return result;
+    }
     // A snapshot can come before the record of its session, so a commit that adds the session
     // applies the kept snapshot.
     const withLiveState =
-      collection === sessionCollection
+      collection === sessionCollection ||
+      observedActivity.size === 0 ||
+      !hasAddedCollectionKey(sessionCollection, collection)
         ? collection
         : applyLiveSnapshotsToAddedSessions({
             previous: sessionCollection,
@@ -366,15 +429,56 @@ export const createAgentSessionsStore = (
     noticeUpdates.clear();
     const notifyHandoff = handoffChanged;
     handoffChanged = false;
-    const changed = !areAgentSessionCollectionsEquivalent(sessionCollection, nextCollection);
+    let changed = false;
+    let activityChanged = notifyHandoff;
+    let pendingInputChanged = false;
+    if (sessionCollection !== nextCollection) {
+      if (sessionCollection.size !== nextCollection.size) {
+        changed = true;
+        activityChanged = true;
+        pendingInputChanged = true;
+      } else {
+        for (const [key, currentSession] of sessionCollection) {
+          const nextSession = nextCollection.get(key);
+          if (!nextSession) {
+            changed = true;
+            activityChanged = true;
+            pendingInputChanged = true;
+            break;
+          }
+          if (currentSession === nextSession) continue;
+          if (!areAgentSessionStatesEquivalent(currentSession, nextSession)) {
+            changed = true;
+            if (!activityChanged && !hasSameActivitySnapshotFields(currentSession, nextSession)) {
+              activityChanged = true;
+            }
+            if (!pendingInputChanged && !hasSamePendingInputFields(currentSession, nextSession)) {
+              pendingInputChanged = true;
+            }
+          }
+        }
+      }
+    }
     if (!changed && !notifyHandoff) return result;
-    if (changed) sessionCollection = nextCollection;
-    activitySnapshot = createAgentActivitySnapshot({
-      collection: sessionCollection,
-      previous: activitySnapshot,
-      workspaceId,
-      pendingHandoffMembers,
-    });
+    if (changed) {
+      sessionCollection = nextCollection;
+      if (visiblePendingInputSnapshots) {
+        if (!pendingInputChanged) {
+          visiblePendingInputSnapshots.collection = sessionCollection;
+        } else {
+          previousVisiblePendingInputByIdentityKey = visiblePendingInputSnapshots.byIdentityKey;
+          visiblePendingInputSnapshots = null;
+        }
+      }
+    }
+    if (activityChanged) {
+      activitySnapshot = createAgentActivitySnapshot({
+        collection: sessionCollection,
+        previous: activitySnapshot,
+        workspaceId,
+        pendingHandoffMembers,
+      });
+    }
     notifyListeners();
     return result;
   };
@@ -444,7 +548,10 @@ export const createAgentSessionsStore = (
       const identityKey = identity ? agentSessionIdentityKey(identity) : null;
       const cached = visiblePendingInputSnapshots.byIdentityKey.get(identityKey);
       if (cached) return cached;
-      const snapshot = getAgentSessionVisiblePendingInput(sessionCollection, identity);
+      const computed = getAgentSessionVisiblePendingInput(sessionCollection, identity);
+      const previous = previousVisiblePendingInputByIdentityKey?.get(identityKey);
+      const snapshot =
+        previous && areSameVisiblePendingInput(previous, computed) ? previous : computed;
       visiblePendingInputSnapshots.byIdentityKey.set(identityKey, snapshot);
       return snapshot;
     },

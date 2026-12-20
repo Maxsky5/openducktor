@@ -5,6 +5,7 @@
   "useTabs": false,
   "sortPackageJson": true,
   "ignorePatterns": [
+    "**/*.astro",
     "**/*.md",
     "**/*.mdx",
     "**/*.toml",

@@ -1,10 +1,13 @@
 import {
-  findSessionLinks,
   formatSessionLink,
   parseSessionLink,
   type SessionAddress,
   sessionLinkLabel,
 } from "@openducktor/contracts";
+import {
+  findBareSessionLinks,
+  parseInlineCodeSessionLink,
+} from "@openducktor/frontend-core/sessions/messages/session-links";
 import bidiFactory, { type EmbeddingLevels } from "bidi-js";
 import type { PhrasingContent } from "mdast";
 import type { MarkdownDefinitions } from "./markdown-document";
@@ -81,8 +84,12 @@ export function inlineParagraph(
     for (const node of children) {
       switch (node.type) {
         case "text": {
+          if (format.link !== undefined) {
+            append(node.value, format);
+            break;
+          }
           let cursor = 0;
-          for (const link of findSessionLinks(node.value)) {
+          for (const link of findBareSessionLinks(node.value)) {
             append(node.value.slice(cursor, link.start), format);
             session(link.address, link.label, format);
             cursor = link.end;
@@ -114,7 +121,15 @@ export function inlineParagraph(
           }
           break;
         }
-        case "inlineCode":
+        case "inlineCode": {
+          const parsed = format.link === undefined ? parseInlineCodeSessionLink(node) : null;
+          if (parsed) {
+            session(parsed.address, null, format);
+            break;
+          }
+          append(node.value, { ...format, code: true });
+          break;
+        }
         case "inlineMath":
           append(node.value, { ...format, code: true });
           break;

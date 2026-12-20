@@ -56,11 +56,15 @@ backup_sqlite() {
 # from its saved working directory. These changes stop the copy from listening on the network,
 # from removing a real worktree when it closes a merged task, and from resuming a real session after
 # a usage limit. The sqlite3 CLI runs without foreign keys, so the web origins go before the listener.
+# A workspace without a worktree folder uses <config dir>/worktrees/<workspace>, so the copy points
+# it at the folder of the seed: the host accepts a task session only in its workspace's worktree folder.
 prepare_copy() {
-  local copy=$1
+  local seed=$1 copy=$2
   sqlite3 -bail "$copy/database.sqlite" "update host_settings set remote_access_enabled = 0, remove_worktree_on_close = 0;
     delete from remote_access_web_origins; delete from remote_access_listener;
     update tasks set remove_worktree_on_close = null;" &&
+    sqlite3 -bail "$copy/runner.sqlite" "update checkouts set worktree_base_path = $(sql_string "$seed/worktrees/")
+      || workspace_id where worktree_base_path is null;" &&
     node -e '
       const fs = require("node:fs");
       const file = process.argv[1];
@@ -96,11 +100,11 @@ seed_config() {
       seed_fail "$partial" "Could not copy $seed/$name.sqlite. Read the SQLite error above."
   done
   cp "$seed/config.json" "$partial/config.json" || seed_fail "$partial" "Could not copy $seed/config.json."
-  for name in task-assets session-html-previews; do
+  for name in task-assets task-asset-owners session-html-previews message-queue-attachments; do
     [[ ! -d $seed/$name ]] || cp -R "$seed/$name" "$partial/$name" ||
       seed_fail "$partial" "Could not copy $seed/$name."
   done
-  prepare_copy "$partial" ||
+  prepare_copy "$seed" "$partial" ||
     seed_fail "$partial" "Could not prepare the copy. Read the error above. When it names a missing table, column, or setting, the host schema changed: update prepare_copy in scripts/lib/seed.sh."
 
   load_data_counts "$partial" || seed_fail "$partial" "Could not count the data of the copy. Read the SQLite error above."

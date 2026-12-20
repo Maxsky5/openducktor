@@ -8,6 +8,7 @@ import { HostInvariantError } from "../../effect/host-errors";
 import type {
   ReportedCatalogRepo,
   ServerCatalogRepo,
+  ServerCatalogSnapshot,
   WorkspaceCatalogSnapshot,
 } from "../../ports/settings-config-port";
 
@@ -104,13 +105,22 @@ export const openWorkspacesInEffectiveOrder = <Repo extends ServerCatalogRepo>(
     const workspace = config.workspaces[workspaceId];
     return workspace && !isBlockedWorkspace(config, workspaceId) ? [workspace] : [];
   });
+const snapshotConfig = <Repo extends ServerCatalogRepo>(
+  snapshot: Pick<WorkspaceCatalogSnapshot, "workspaceOrder" | "activeWorkspace"> & {
+    workspaces: Repo[];
+  },
+): CatalogConfig<Repo> => ({
+  workspaceOrder: snapshot.workspaceOrder,
+  activeWorkspace: snapshot.activeWorkspace,
+  workspaces: Object.fromEntries(
+    snapshot.workspaces.map((workspace) => [workspace.workspaceId, workspace]),
+  ),
+});
+/** The IDs of the open workspaces of a snapshot, in the order of the workspace rail. */
+export const openWorkspaceIdsOf = (snapshot: ServerCatalogSnapshot): string[] =>
+  openWorkspacesInEffectiveOrder(snapshotConfig(snapshot)).map(({ workspaceId }) => workspaceId);
 export const buildWorkspaceCatalog = (snapshot: WorkspaceCatalogSnapshot): WorkspaceCatalog => {
-  const config: CatalogConfig = {
-    ...snapshot,
-    workspaces: Object.fromEntries(
-      snapshot.workspaces.map((workspace) => [workspace.workspaceId, workspace]),
-    ),
-  };
+  const config = snapshotConfig(snapshot);
   const records = workspaceRecordsInEffectiveOrder(config);
   return {
     catalogRevision: snapshot.catalogRevision,

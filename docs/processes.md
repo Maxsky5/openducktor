@@ -35,7 +35,7 @@ The host covers the repository checkout of each open workspace and the registere
 
 - A task links a worktree through its managed worktree path, a saved session directory, or a branch that `ownsTaskBranch` gives to the task.
 - A Workspace Session links the worktree of its working directory.
-- The files of Git must confirm each linked worktree in every read. See [Worktree confirmation](#worktree-confirmation).
+- The files of Git must confirm each linked worktree whenever the host reads checkout coverage. See [Worktree confirmation](#worktree-confirmation).
 - A workspace can open a linked worktree, so a Workspace Session can use the main worktree.
 - A registered worktree without a confirmed link stays a boundary. Its processes never count for the repository that contains it.
 - The nearest `.git` entry at or above the working directory decides the checkout of a process, like the search of Git for the checkout root. A nested repository is not part of the checkout around it.
@@ -63,7 +63,7 @@ Paths in these files can be relative to the folder that holds the file. A plain 
 
 A read starts two Git processes for each workspace: `readCheckout` of the repository and `git worktree list`. A third read happens only when several registrations lead to one path. File reads answer all other questions.
 
-A list read reuses the Git roots of a workspace for 30 seconds (`RootsReuse`), so the view, which reads at once when it opens, every 2 seconds while open, and every 5 seconds while closed, starts no Git process in most reads. A new worktree can take up to 30 seconds to show. A stop always reads the roots again.
+A list read reuses clean checkout coverage (Git roots, confirmed worktrees, and task or Workspace Session links) for 30 seconds (`CheckoutCoverageReuse`), so the view, which reads at once when it opens, every 2 seconds while open, and every 5 seconds while closed, starts no Git process in most reads. A new worktree or link can take up to 30 seconds to show. A stop always reads checkout coverage again and clears the cache.
 
 One read (`createProcessRead`) also resolves each saved path once and checks each folder for a `.git` entry once (`GitPort.hasGitEntry`). A process gets file reads only when its working directory or executable lies below a listed root.
 

@@ -106,6 +106,35 @@ describe("notification copy", () => {
     });
   });
 
+  test.each([
+    [{ task: { id: "task-1", title: "Build notifications" } }, "Build notifications"],
+    [{ sessionLabel: "Review the cache" }, "Review the cache"],
+  ])("names the session of an ended snooze", (owner, title) => {
+    const occurrence: NotificationOccurrence = {
+      occurrenceId: "session.snooze_ended:workspace-1:chat:1700000000000",
+      kind: "session.snooze_ended",
+      workspaceId: "workspace-1",
+      repositoryLabel: "Repo",
+      ...owner,
+      status: "Back in the session list of Repo.",
+      navigationTarget: {
+        type: "agent_session",
+        workspaceId: "workspace-1",
+        session: {
+          runnerId: "runner-1",
+          externalSessionId: "session-1",
+          runtimeKind: "codex",
+          workingDirectory: "/repo",
+        },
+      },
+    };
+
+    expect(buildNotificationCopy(occurrence)).toEqual({
+      title: `Snooze ended - ${title}`,
+      body: "Back in the session list of Repo.",
+    });
+  });
+
   test("removes Markdown marks from native notification text", () => {
     const occurrence: NotificationOccurrence = {
       occurrenceId: "agent.session_idle:/repo:task-1:cycle-1",

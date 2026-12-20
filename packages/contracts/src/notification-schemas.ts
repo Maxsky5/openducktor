@@ -17,6 +17,12 @@ export const AGENT_NOTIFICATION_KIND_VALUES = [
 /** Notifications of host task actions that no user started, such as a pull request sync. */
 export const TASK_NOTIFICATION_KIND_VALUES = ["task.auto_close_blocked"] as const;
 
+/**
+ * Notifications of a session that no agent sent. They have their own settings field, not a key of
+ * `kinds`, because an older client rejects an unknown key of `kinds`.
+ */
+export const SESSION_NOTIFICATION_KIND_VALUES = ["session.snooze_ended"] as const;
+
 export const NOTIFICATION_CUE_VALUES = [
   "chime",
   "sparkle",
@@ -50,6 +56,12 @@ export const notificationKindSchema = z.union([
   taskNotificationKindSchema,
   workflowNotificationKindSchema,
 ]);
+export const sessionNotificationKindSchema = z.enum(SESSION_NOTIFICATION_KIND_VALUES);
+/** The kind of a notification occurrence: a kind of `kinds`, or a session kind. */
+export const notificationOccurrenceKindSchema = z.union([
+  notificationKindSchema,
+  sessionNotificationKindSchema,
+]);
 export const notificationCueSchema = z.enum(NOTIFICATION_CUE_VALUES);
 export const notificationTargetSchema = z.enum(NOTIFICATION_TARGET_VALUES);
 export const notificationSoundSchema = z.union([
@@ -64,6 +76,8 @@ export type AgentNotificationKind = z.infer<typeof agentNotificationKindSchema>;
 export type TaskNotificationKind = z.infer<typeof taskNotificationKindSchema>;
 export type WorkflowNotificationKind = z.infer<typeof workflowNotificationKindSchema>;
 export type NotificationKind = z.infer<typeof notificationKindSchema>;
+export type SessionNotificationKind = z.infer<typeof sessionNotificationKindSchema>;
+export type NotificationOccurrenceKind = z.infer<typeof notificationOccurrenceKindSchema>;
 export type NotificationCue = z.infer<typeof notificationCueSchema>;
 export type NotificationTarget = z.infer<typeof notificationTargetSchema>;
 export type NotificationSound = z.infer<typeof notificationSoundSchema>;
@@ -93,6 +107,16 @@ export const DEFAULT_TASK_NOTIFICATION_KIND_SETTINGS = {
   "task.auto_close_blocked": { enabled: true, target: "both", sound: "inherit" },
 } satisfies Record<TaskNotificationKind, NotificationKindSetting>;
 
+/**
+ * Configs from before **Snooze ended** have no `snoozeEnded` field, so the host adds this default
+ * when it reads the settings.
+ */
+export const DEFAULT_SNOOZE_ENDED_NOTIFICATION_SETTING = {
+  enabled: true,
+  target: "both",
+  sound: "inherit",
+} satisfies NotificationKindSetting;
+
 /** The host adds the workflow kinds of the workflow and rejects other workflow kinds. */
 const notificationKindSettingsSchema = z
   .record(notificationKindSchema, notificationKindSettingSchema)
@@ -110,6 +134,8 @@ export const notificationSettingsSchema = z
     osFocus: notificationOsFocusSchema,
     soundFocus: notificationSoundFocusSchema,
     kinds: notificationKindSettingsSchema,
+    /** The **Snooze ended** setting. A host without session snoozes has no field. */
+    snoozeEnded: notificationKindSettingSchema.optional(),
   })
   .default(() => createDefaultNotificationSettings());
 export type NotificationSettings = z.infer<typeof notificationSettingsSchema>;
@@ -128,7 +154,17 @@ export function createDefaultNotificationSettings(
       ...DEFAULT_TASK_NOTIFICATION_KIND_SETTINGS,
       ...workflowKinds,
     }),
+    snoozeEnded: { ...DEFAULT_SNOOZE_ENDED_NOTIFICATION_SETTING },
   };
+}
+
+/** The setting of one occurrence kind. A session kind reads its own field. */
+export function notificationKindSettingOf(
+  settings: NotificationSettings,
+  kind: NotificationOccurrenceKind,
+): NotificationKindSetting | undefined {
+  if (kind === "session.snooze_ended") return settings.snoozeEnded;
+  return settings.kinds[kind];
 }
 
 const notificationRepoTargetFields = {
@@ -190,7 +226,7 @@ export const notificationOccurrenceSchema = z.strictObject({
   workflow: workflowReferenceSchema.optional(),
   copy: z.strictObject({ title: z.string(), body: z.string() }).optional(),
   occurrenceId: withMaxUtf16Length(z.string().trim().min(1), 1024),
-  kind: notificationKindSchema,
+  kind: notificationOccurrenceKindSchema,
   repositoryLabel: withMaxUtf16Length(z.string().trim().min(1), 120),
   task: z
     .strictObject({

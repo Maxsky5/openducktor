@@ -1,5 +1,4 @@
 import type {
-  AgentChatRef,
   HandoffLink,
   RuntimeKind,
   RuntimeProfileId,
@@ -17,7 +16,6 @@ import {
   handoffLinkIdentities,
   toAgentSessionIdentity,
 } from "../lib/agent-session-identity";
-import { normalizeWorkingDirectory } from "../lib/working-directory";
 import type { AgentSessionIdentity, AgentSessionState } from "../types/agent-orchestrator";
 import type { WorkspaceSessionLiveState } from "../workspace-activity/workspace-activity-state";
 import {
@@ -46,21 +44,6 @@ export function hasSideChatContext(session: AgentSessionState | null) {
       (message) =>
         message.role === "user" && (message.meta?.kind !== "user" || message.meta.state === "read"),
     ) ?? false
-  );
-}
-
-export function sideChatParentKey(parent: AgentChatRef) {
-  return JSON.stringify(
-    parent.kind === "workspace_session"
-      ? [parent.workspaceId, parent.sessionId]
-      : [
-          parent.workspaceId,
-          parent.taskId,
-          parent.role,
-          parent.first.runtimeKind,
-          parent.first.externalSessionId,
-          normalizeWorkingDirectory(parent.first.workingDirectory),
-        ],
   );
 }
 

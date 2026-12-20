@@ -1,5 +1,4 @@
 import {
-  agentChatRefSchema,
   handoffContextPrefixSchema,
   handoffNativeSessionSchema,
   type AgentChatRef,
@@ -10,7 +9,7 @@ import { agentSessionRefKey } from "@openducktor/core";
 import { and, eq, isNull, sql, type SQL } from "drizzle-orm";
 import { Effect } from "effect";
 import { z } from "zod";
-import { handoffChatKey } from "../../domain/handoff-chat-key";
+import { handoffChatKey, parseHandoffChatKey } from "../../domain/handoff-chat-key";
 import { HostValidationError } from "../../effect/host-errors";
 import type { SideChatCopy, SideChatRow } from "../../ports/side-chat-store-port";
 import {
@@ -69,9 +68,8 @@ export const readSideChatLinks = (
     return yield* Effect.try({
       try: () =>
         rows.map((row): SideChatRow => {
-          const decode = (key: string) => agentChatRefSchema.parse(JSON.parse(key));
-          const parent = decode(row.parentKey);
-          const child = decode(row.childKey);
+          const parent = parseHandoffChatKey(row.parentKey);
+          const child = parseHandoffChatKey(row.childKey);
           if (
             parent.workspaceId !== scope.workspaceId ||
             child.workspaceId !== scope.workspaceId ||

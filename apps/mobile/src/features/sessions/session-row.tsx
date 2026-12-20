@@ -4,6 +4,7 @@ import { useMinuteClockLabel } from "@openducktor/frontend-core/lib/relative-tim
 import { useSessionUnread } from "@openducktor/frontend-core/sessions/navigation/session-read-state";
 import { isSessionEntryWaitingOnBackground } from "@openducktor/frontend-core/sessions/navigation/session-entry-presentation";
 import {
+  isSessionEntryStartTime,
   sessionEntryShortTime,
   ATTENTION_REASON_LABELS,
   visibleAttentionReasons,
@@ -75,7 +76,10 @@ function SessionStatusDot({
   );
 }
 
-/** The right side of the first line: what the session asks, or a problem and the time. */
+/**
+ * The right side of the first line: what the session asks, or a problem and the time. A snoozed
+ * session shows the snooze mark and the time left until it wakes, also while it runs.
+ */
 function RowMetadata({
   entry,
   starting,
@@ -83,7 +87,8 @@ function RowMetadata({
   entry: SessionNavigationEntry;
   starting: boolean;
 }): ReactElement | null {
-  const elapsed = useMinuteClockLabel((now) => sessionEntryShortTime(entry, now));
+  const { snooze } = entry;
+  const label = useMinuteClockLabel((now) => sessionEntryShortTime(entry, now));
   if (starting) return <StartingSpinner />;
   const reasons = visibleAttentionReasons(entry);
   if (reasons.length > 0) {
@@ -98,15 +103,15 @@ function RowMetadata({
     );
   }
   const mark = rowStatusMark(entry);
-  const time = entry.status.kind === "running" ? null : elapsed;
-  if (!mark && !time) return null;
+  if (!mark && !snooze && !label) return null;
   return (
     <View style={styles.meta}>
       {mark}
-      {time ? (
+      {snooze ? <Icon name="alarm-clock" size={13} colorStyle={styles.snoozeMark} /> : null}
+      {label ? (
         // A start time, not a last activity, shows in italic, as on desktop.
-        <Text tabular style={[styles.time, entry.time.kind === "started" ? styles.started : null]}>
-          {time}
+        <Text tabular style={[styles.time, isSessionEntryStartTime(entry) ? styles.started : null]}>
+          {label}
         </Text>
       ) : null}
     </View>
@@ -238,6 +243,7 @@ export const SessionRow = memo(function SessionRow({
   entry,
   starting,
   failure,
+  snoozeSupported,
   swipeGroup,
   onOpen,
   onAction,
@@ -246,6 +252,8 @@ export const SessionRow = memo(function SessionRow({
   entry: SessionNavigationEntry;
   /** True while a chat starts its runtime session before it opens. */
   starting: boolean;
+  /** False when the host has no session snoozes: the menu then offers no snooze action. */
+  snoozeSupported: boolean;
   /** Why the last open of this chat failed. */
   failure: CommandFailure | null;
   swipeGroup: SwipeRowGroup;
@@ -267,10 +275,16 @@ export const SessionRow = memo(function SessionRow({
         : null,
     [entry.runtimeKind, entry.runtimeProfileId, profiles],
   );
-  const items = useMemo(() => sessionMenuItems(entry, unread), [entry, unread]);
+  const items = useMemo(
+    () => sessionMenuItems(entry, unread, { snoozeSupported }),
+    [entry, snoozeSupported, unread],
+  );
+  // The snooze choices show in the menu, which the long press action opens.
   const accessibilityActions = useMemo(
     () =>
-      items.filter((item) => !item.disabled).map((item) => ({ name: item.id, label: item.title })),
+      items
+        .filter((item) => !item.disabled && !item.submenu)
+        .map((item) => ({ name: item.id, label: item.title })),
     [items],
   );
   const select = useCallback(
@@ -298,7 +312,10 @@ export const SessionRow = memo(function SessionRow({
   const swipe = resolveSwipeAction(entry, starting, archive, discardDraft);
   const notStarted = sessionEntryDestination(entry).kind === "not_started";
   const commandCount = useSessionCommandCount(entry);
-  const label = sessionRowAccessibleLabel(entry, { commandCount, unread, starting: rowStarting });
+  const label =
+    useMinuteClockLabel((now) =>
+      sessionRowAccessibleLabel(entry, { commandCount, unread, starting: rowStarting, now }),
+    ) ?? undefined;
   const surface = styles[SURFACE_STYLES[sessionRowSurface(entry)]];
 
   return (
@@ -474,6 +491,7 @@ const styles = StyleSheet.create((theme) => ({
   failedIssue: { color: theme.desktop.destructive },
   unavailableIssue: { color: theme.desktop.sidebarMutedForeground },
   backgroundMark: { color: theme.desktop.pendingMuted },
+  snoozeMark: { color: theme.desktop.sidebarMutedForeground },
   commandMark: { color: theme.desktop.statusRunningForeground },
   workspace: {
     ...theme.type.caption1,

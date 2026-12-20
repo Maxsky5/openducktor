@@ -32,6 +32,8 @@ import {
   type AgentSessionLiveStateService,
 } from "../agent-sessions/agent-session-live-state-service";
 import { createNotificationService } from "./notification-service";
+import { handoffChatKey } from "../../domain/handoff-chat-key";
+import { displayTitle } from "../../domain/workspace-sessions/workspace-session-title";
 import type { TaskService } from "../tasks/task-service";
 import { taskCardFixture } from "../../test-support/task-card-fixture";
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";
@@ -318,6 +320,72 @@ test("a merged task that the pull request sync cannot close notifies and opens t
         },
       },
     ]);
+    expect(h.failures).toEqual([]);
+  } finally {
+    await Effect.runPromise(h.service.dispose());
+  }
+});
+
+test("a timed snooze wake notifies with the session to open and its owner", async () => {
+  const h = harness();
+  try {
+    await Effect.runPromise(h.service.initialize());
+    await flush();
+    const session = {
+      runnerId: TEST_RUNNER_ID,
+      externalSessionId: "root",
+      runtimeKind: "codex" as const,
+      workingDirectory: "/alpha",
+    };
+    const chat = {
+      workspaceId: "alpha",
+      kind: "workspace_session" as const,
+      sessionId: "association-root",
+    };
+    const taskChat = {
+      workspaceId: "alpha",
+      kind: "task_session" as const,
+      taskId: "task",
+      role: "build",
+      first: {
+        runtimeKind: "codex" as const,
+        workingDirectory: "/alpha",
+        externalSessionId: "first",
+      },
+    };
+    h.service.acceptSnoozeEnded("alpha", { chat, wakeAt: 1_000, session });
+    h.service.acceptSnoozeEnded("alpha", { chat: taskChat, wakeAt: 2_000, session });
+    // A closed workspace sends no notification.
+    h.service.acceptSnoozeEnded("gamma", {
+      chat: { ...chat, workspaceId: "gamma" },
+      wakeAt: 1,
+      session,
+    });
+    await flush();
+
+    const [chatEnded, taskEnded, ...others] = occurrences(h.frames).map(
+      (frame) => frame.selected.occurrence,
+    );
+    expect(chatEnded).toEqual({
+      occurrenceId: `session.snooze_ended:alpha:${handoffChatKey(chat)}:1000`,
+      kind: "session.snooze_ended",
+      workspaceId: "alpha",
+      repositoryLabel: "Alpha",
+      sessionLabel: displayTitle(association()),
+      status: "Back in the session list of Alpha.",
+      navigationTarget: { type: "agent_session", workspaceId: "alpha", session },
+    });
+    expect(taskEnded).toEqual({
+      occurrenceId: `session.snooze_ended:alpha:${handoffChatKey(taskChat)}:2000`,
+      kind: "session.snooze_ended",
+      workspaceId: "alpha",
+      repositoryLabel: "Alpha",
+      task: { id: "task" },
+      role: "build",
+      status: "Back in the session list of Alpha.",
+      navigationTarget: { type: "agent_session", workspaceId: "alpha", taskId: "task", session },
+    });
+    expect(others).toEqual([]);
     expect(h.failures).toEqual([]);
   } finally {
     await Effect.runPromise(h.service.dispose());

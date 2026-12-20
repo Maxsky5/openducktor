@@ -34,7 +34,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { Link, MemoryRouter, useLocation, useNavigate } from "react-router";
-import { installPanelLayout } from "@/test-utils/panel-layout";
+import { installPanelLayout, panelFlexPercent } from "@/test-utils/panel-layout";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { SettingsModalProvider } from "@/components/features/settings/settings-modal";
 import { WorkspacePreviewTransitionGuardProvider } from "@/components/layout/workspace-preview-transition-guard";
@@ -1109,8 +1109,8 @@ test.each([true, false])(
           .closest('[data-group][id^="workspace-session-terminal-layout"]');
         const panels = split!.querySelectorAll<HTMLElement>(":scope > [data-panel]");
         expect(panels).toHaveLength(2);
-        expect(panels[0]!.style.flexGrow).toBe(hasTerminals ? "72" : "100");
-        expect(panels[1]!.style.flexGrow).toBe(hasTerminals ? "28" : "0");
+        expect(panelFlexPercent(panels[0]!)).toBe(hasTerminals ? 72 : 100);
+        expect(panelFlexPercent(panels[1]!)).toBe(hasTerminals ? 28 : 0);
       });
       expect(viewport?.isConnected).toBe(true);
       expect(draft.isConnected).toBe(true);
