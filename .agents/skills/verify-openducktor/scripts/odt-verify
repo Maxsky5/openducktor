@@ -7,11 +7,16 @@ SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 REPO_ROOT=$(git -C "$SCRIPT_DIR" rev-parse --show-toplevel)
 WEB_DIR=$(cd "$REPO_ROOT/packages/openducktor-web" && pwd -P)
 VERIFY_ROOT=$REPO_ROOT/build/verify-openducktor
+# agent-browser sessions are global, so the session name holds an ID of this checkout too.
+CHECKOUT_ID=$(printf '%s' "$REPO_ROOT" | shasum | cut -c1-6)
 READY_TIMEOUT_S=${ODT_VERIFY_READY_TIMEOUT_S:-600}
 STOP_TIMEOUT_S=45
 WORKSPACE_NAME=verify-scratch
 PRODUCTION_DIR=$(cd ~ && pwd -P)/.openducktor
 SEED_DIR=${ODT_VERIFY_SEED_DIR:-$HOME/.openducktor-dev}
+# `journey all` runs every journey of scripts/journeys except these: onboarding needs an --empty
+# run, and session-start bills real model usage, so they run only by name.
+EXPLICIT_JOURNEYS="onboarding session-start"
 
 fail() {
   printf 'FAIL %s\n' "$*" >&2
@@ -22,6 +27,16 @@ warn() { printf 'WARN %s\n' "$*"; }
 info() { printf 'INFO %s\n' "$*"; }
 # A failed check of `check_host`. The command goes on with the next check.
 check_failed() { printf 'FAIL %s\n' "$*"; }
+# Quotes a value as an SQL string.
+sql_string() { printf "'%s'" "${1//\'/\'\'}"; }
+
+seeded_journeys() {
+  local file name
+  for file in "$SCRIPT_DIR"/journeys/*.sh; do
+    name=$(basename "$file" .sh)
+    [[ " $EXPLICIT_JOURNEYS " == *" $name "* ]] || printf '%s\n' "$name"
+  done
+}
 
 usage() {
   cat <<EOF
@@ -34,7 +49,9 @@ Usage: odt-verify <command> <run> [args]
   doctor <run>             Read-only check: is this instance ours, current, healthy, and seeded?
   add-scratch <run>        Open the scratch repo as workspace verify-scratch through the UI.
   onboard <run>            Drive first-run onboarding with the scratch repo (--empty runs only).
-  browser <run> <args...>  Run agent-browser in the headless session of <run>.
+  journey <run> <name>     Run one journey of scripts/journeys and print OK or FAIL for each
+                           check. Exits with 1 when a check fails. "all" runs: $(seeded_journeys | tr '\n' ' ')
+  browser <run> <args...>  Run agent-browser in the headless session of <run> in this checkout.
   press <run> <name>       Click the button with this accessible name when it is enabled, the page
                            is still, and no toast covers it.
   fill <run> <label> <text>
@@ -63,6 +80,7 @@ set_run() {
   REPO_DIR=$RUN_DIR/scratch/repo
   STATE_FILE=$RUN_DIR/scratch/state.env
   LOG_FILE=$RUN_DIR/evidence/launcher.log
+  BROWSER_SESSION=odt-verify-$CHECKOUT_ID-$RUN
 }
 
 load_state() {
@@ -122,7 +140,7 @@ require_live_host() {
 }
 
 browser_session_open() {
-  agent-browser session list 2>/dev/null | grep "odt-verify-$RUN\$" >/dev/null
+  agent-browser session list 2>/dev/null | grep "$BROWSER_SESSION\$" >/dev/null
 }
 
 # lsof exits with 1 when nothing matches, so `|| true` keeps pipefail from ending the script.
@@ -140,8 +158,9 @@ other_hosts_in_checkout() {
 checkout_fingerprint() {
   {
     git -C "$REPO_ROOT" rev-parse HEAD
-    git -C "$REPO_ROOT" diff HEAD --binary
-    (cd "$REPO_ROOT" && git ls-files -z --others --exclude-standard | xargs -0 cat)
+    # The skill is read at each command, so its own edits need no restart.
+    git -C "$REPO_ROOT" diff HEAD --binary -- . ':(exclude).agents'
+    (cd "$REPO_ROOT" && git ls-files -z --others --exclude-standard -- . ':(exclude).agents' | xargs -0 cat)
   } | shasum -a 256 | cut -d ' ' -f 1
 }
 
@@ -197,6 +216,13 @@ check_host() {
 source "$SCRIPT_DIR/lib/seed.sh"
 # shellcheck source=lib/ui.sh
 source "$SCRIPT_DIR/lib/ui.sh"
+# shellcheck source=lib/journey.sh
+source "$SCRIPT_DIR/lib/journey.sh"
+
+mcp_call() {
+  OPENDUCKTOR_CONFIG_DIR="$CONFIG_DIR" OPENDUCKTOR_CHANNEL=dev OPENDUCKTOR_DEV_INSTANCE="$INSTANCE_ID" \
+    bun "$SCRIPT_DIR/mcp-call.ts" "$WEB_DIR/dist/openducktor-mcp.js" "$1" ${2+"$2"}
+}
 
 cmd_launch() {
   local mode=${1:-} others started
@@ -281,14 +307,19 @@ cmd_doctor() {
     sed -n 's/.*INFO \(The [A-Za-z]* runtime\) [0-9a-f-]* is ready: [^,]*, version \(.*\)\./\1 is ready: \2/p' |
     while read -r line; do info "$line"; done
   if browser_session_open; then
-    info "agent-browser session odt-verify-$RUN is open"
+    info "agent-browser session $BROWSER_SESSION is open"
+  else
+    info "agent-browser session $BROWSER_SESSION is not open yet"
   fi
   return "$status"
 }
 
-# Saves the screenshot evidence/<file> and checks that the workspaces table has verify-scratch.
+# Evidence of onboard and add-scratch: the folder of the journey, or evidence/ when run alone.
+step_evidence() { printf '%s/%s' "${E:-$RUN_DIR/evidence}" "$1"; }
+
+# Saves the screenshot <file> and checks that the workspaces table has verify-scratch.
 confirm_scratch_workspace() {
-  ab screenshot "$RUN_DIR/evidence/$1" >/dev/null || fail "Could not save the screenshot."
+  ab screenshot "$(step_evidence "$1")" >/dev/null || fail "Could not save the screenshot."
   [[ $(count_workspaces "$WORKSPACE_NAME") == 1 ]] ||
     fail "The workspaces table has no row '$WORKSPACE_NAME'. Run: odt-verify db $RUN 'select * from workspaces'"
 }
@@ -299,6 +330,7 @@ cmd_onboard() {
     fail "Run '$RUN' already has workspaces. Onboarding needs a run started with: odt-verify launch <run> --empty"
   open_app ""
   wait_for "onboarding shows" --text "Set up your local coding workspace"
+  ab screenshot "$(step_evidence onboard-start.png)" >/dev/null || fail "Could not save the screenshot."
   press "Configure coding agents"
   press "Continue to notifications"
   press "Continue to workspace"
@@ -308,7 +340,7 @@ cmd_onboard() {
   wait_for "the welcome tour closes" --fn "!document.querySelector('[role=dialog]')"
   wait_for "the Kanban board shows" --text "Kanban Board"
   confirm_scratch_workspace onboard-kanban.png
-  ok "workspace '$WORKSPACE_NAME' is open on the Kanban board; screenshot evidence/onboard-kanban.png"
+  ok "workspace '$WORKSPACE_NAME' is open on the Kanban board; screenshot $(step_evidence onboard-kanban.png)"
 }
 
 cmd_add_scratch() {
@@ -322,6 +354,40 @@ cmd_add_scratch() {
   wait_for "workspace '$WORKSPACE_NAME' is selected" "button[aria-label=\"New task in $WORKSPACE_NAME\"]"
   confirm_scratch_workspace add-scratch.png
   ok "workspace '$WORKSPACE_NAME' is open; its task worktrees go to $CONFIG_DIR/worktrees/$WORKSPACE_NAME"
+}
+
+# Runs scripts/journeys/<name>.sh with its evidence in evidence/<name>/. Returns 1 when a check
+# fails. A step that cannot go on ends the script with a FAIL line that names the step.
+cmd_journey() {
+  # Journey scripts run in this function, so they must not assign `journey` or `failed`.
+  local journey=${1:-} failed=''
+  [[ -n $journey ]] || fail "Give a journey name or all. Example: odt-verify journey $RUN tasks-kanban"
+  require_live_host
+  if [[ $journey == all ]]; then
+    for journey in $(seeded_journeys); do
+      "$SCRIPT_DIR/odt-verify" journey "$RUN" "$journey" || failed="$failed $journey"
+    done
+    [[ -z $failed ]] || fail "These journeys failed:$failed"
+    ok "all seeded journeys passed"
+    return 0
+  fi
+  [[ -f $SCRIPT_DIR/journeys/$journey.sh ]] ||
+    fail "No journey '$journey'. Journeys: $(cd "$SCRIPT_DIR/journeys" && ls | sed 's/\.sh$//' | tr '\n' ' ')"
+  E=$RUN_DIR/evidence/$journey
+  # Keep the evidence of the try before, so a rerun does not hide a failure.
+  rm -rf "$E.previous"
+  [[ ! -d $E ]] || mv "$E" "$E.previous"
+  mkdir -p "$E"
+  info "journey $journey: evidence in $E"
+  # Each journey starts in a new browser. A tab that loads the dev app many times grows until it
+  # stops responding, and a new browser also leaves no state of an earlier journey.
+  if browser_session_open; then
+    agent-browser --session "$BROWSER_SESSION" close >/dev/null
+  fi
+  # shellcheck source=/dev/null
+  source "$SCRIPT_DIR/journeys/$journey.sh"
+  ((JOURNEY_FAILURES == 0)) || fail "journey $journey: $JOURNEY_FAILURES checks failed. Evidence in $E"
+  ok "journey $journey passed"
 }
 
 cmd_stop() {
@@ -341,14 +407,14 @@ cmd_stop() {
     waited=$((waited + 1))
   done
   if browser_session_open; then
-    agent-browser --session "odt-verify-$RUN" close >/dev/null
+    agent-browser --session "$BROWSER_SESSION" close >/dev/null
   fi
   if [[ -d $CONFIG_DIR/logs ]]; then
     mkdir -p "$RUN_DIR/evidence/host-logs"
     cp "$CONFIG_DIR"/logs/*.log "$RUN_DIR/evidence/host-logs/" 2>/dev/null || true
   fi
   rm -f "$STATE_FILE"
-  ok "run '$RUN' stopped after ${waited}s; scratch data stays in $RUN_DIR/scratch"
+  ok "run '$RUN' stopped after ${waited}s"
 }
 
 cmd_cleanup() {
@@ -377,7 +443,11 @@ case $command in
   doctor) cmd_doctor ;;
   onboard) cmd_onboard ;;
   add-scratch) cmd_add_scratch ;;
-  stop) cmd_stop ;;
+  journey) cmd_journey "${1:-}" ;;
+  stop)
+    cmd_stop
+    info "scratch data stays in $RUN_DIR/scratch for a later launch"
+    ;;
   cleanup) cmd_cleanup ;;
   browser)
     load_state
@@ -405,13 +475,13 @@ case $command in
     [[ -n ${1:-} ]] || fail "Give the SQL. Example: odt-verify $command $RUN '.tables'"
     database=database.sqlite
     [[ $command == db ]] || database=runner.sqlite
+    [[ -f $CONFIG_DIR/$database ]] || fail "Run '$RUN' has no data. Run: odt-verify launch $RUN"
     sqlite3 -readonly -header -column "$CONFIG_DIR/$database" "$1"
     ;;
   mcp)
     [[ -n ${1:-} ]] || fail "Give a tool name. Example: odt-verify mcp $RUN odt_search_tasks '{}'"
     load_state
-    OPENDUCKTOR_CONFIG_DIR="$CONFIG_DIR" OPENDUCKTOR_CHANNEL=dev OPENDUCKTOR_DEV_INSTANCE="$INSTANCE_ID" \
-      bun "$SCRIPT_DIR/mcp-call.ts" "$WEB_DIR/dist/openducktor-mcp.js" "$1" ${2+"$2"}
+    mcp_call "$1" ${2+"$2"}
     ;;
   *)
     usage >&2

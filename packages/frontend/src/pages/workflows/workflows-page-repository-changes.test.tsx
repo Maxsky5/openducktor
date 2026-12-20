@@ -1,6 +1,7 @@
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, jest, mock, test } from "bun:test";
 import type { WorkflowImportPreview, WorkflowLibraryInputs } from "@openducktor/contracts";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { MINIMUM_LOADER_MS } from "@openducktor/frontend-core/lib/use-minimum-loader";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import {
   currentPath,
   menuCommand,
@@ -36,6 +37,21 @@ const reviewFlowPreview = (existingDraft: boolean): WorkflowImportPreview => ({
   existingDraft,
   roles: [],
 });
+
+/**
+ * Clicks the control that opens an import dialog. The dialog holds its loader for
+ * `MINIMUM_LOADER_MS` while the preview reads, so fake timers pass that time at once.
+ */
+const openImport = async (control: HTMLElement) => {
+  jest.useFakeTimers();
+  try {
+    fireEvent.click(control);
+    await act(async () => jest.advanceTimersByTime(0));
+    await act(async () => jest.advanceTimersByTime(MINIMUM_LOADER_MS));
+  } finally {
+    jest.useRealTimers();
+  }
+};
 
 describe("WorkflowsPage changed repository files", () => {
   test("keeps a changed file on Apply and marks it apart from an older file", async () => {
@@ -125,7 +141,7 @@ describe("WorkflowsPage changed repository files", () => {
       workflowImportCommit,
     });
     const popover = await openRepositories(CHANGED_CELL);
-    fireEvent.click(within(popover).getByRole("button", { name: "Import" }));
+    await openImport(within(popover).getByRole("button", { name: "Import" }));
     const dialog = await screen.findByRole("dialog", { name: "Import the repository file" });
     const use = await within(dialog).findByRole("button", { name: "Import" });
     await waitFor(() => expect(use.hasAttribute("disabled")).toBe(false));
@@ -150,7 +166,7 @@ describe("WorkflowsPage changed repository files", () => {
       workflowImportCommit,
     });
     const popover = await openRepositories(CHANGED_CELL);
-    fireEvent.click(within(popover).getByRole("button", { name: "Import" }));
+    await openImport(within(popover).getByRole("button", { name: "Import" }));
     const dialog = await screen.findByRole("dialog", { name: "Import the repository file" });
     const confirm = await within(dialog).findByRole("checkbox", {
       name: "The workflow has an unpublished draft. Replace it with the file content. The changes of the draft are lost.",
@@ -182,7 +198,7 @@ describe("WorkflowsPage changed repository files", () => {
       workflowImportCommit,
     });
     const add = await menuCommand("Bug flow in Team repo", "Add to library");
-    fireEvent.click(add!);
+    await openImport(add!);
     const dialog = await screen.findByRole("dialog", { name: "Add to library" });
     const button = await within(dialog).findByRole("button", { name: "Add to library" });
     await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false));
