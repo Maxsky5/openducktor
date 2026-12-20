@@ -38,7 +38,7 @@ const staysIn = (shown: ReadonlyMap<string, unknown>, element: Element): boolean
 type ScopeProps = {
   /** The groups that the list shows, in their order. Keep the array while they do not change. */
   groups: readonly SessionNavigationGroup[];
-  /** The list shows the rows that come while it loads at once. */
+  /** Until the initial read ends, the list shows each change at once. Later loads keep the motion. */
   isLoading: boolean;
   /** A collapsed group shows no rows, so a row that goes there leaves and one that comes enters. */
   collapsedGroups?: ReadonlySet<string> | undefined;
@@ -101,8 +101,8 @@ const inertCopy = (element: HTMLElement, keep: ReadonlyMap<string, unknown>): HT
  *
  * Each motion runs with the Web Animations API on `transform` and `opacity` only. The compositor
  * plays it, so it stays smooth while React renders the rest of the page. The scope reads the
- * places before each commit and plays the motion from them after the commit. The initial read,
- * and rows that come while the list loads, show at once.
+ * places before each commit and plays the motion from them after the commit. The rows of the
+ * initial read show at once.
  */
 export class SessionMotionScope extends Component<ScopeProps> {
   private readonly container = createRef<HTMLDivElement>();

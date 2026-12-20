@@ -2,7 +2,12 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { createTestWebView, serveFixturePage } from "../browser-fixture-page.test-support";
 
 type RowFrame = { top: number; opacity: number; shown: boolean; zIndex: string };
-type Frame = { rows: RowFrame[]; groupTop: number | null; time: number };
+type Frame = {
+  rows: RowFrame[];
+  groupTop: number | null;
+  groupOpacity: number | null;
+  time: number;
+};
 type Groups = Partial<Record<"needs_you" | "running" | "recent" | "snoozed", string[]>>;
 
 let view: Bun.WebView;
@@ -10,6 +15,7 @@ let app: Bun.Server<unknown>;
 
 // The page has no Tailwind build. These rules give the list the layout that the motion needs.
 const PAGE_STYLES = `
+  :root { --color-sidebar: rgb(1, 2, 3); }
   body { margin: 0; width: 280px; font: 13px/20px sans-serif; }
   ul { margin: 0; padding: 0; list-style: none; }
   button { display: block; width: 100%; padding: 4px; text-align: left; }
@@ -52,6 +58,10 @@ const SAMPLER = `
           };
         }),
       groupTop: document.querySelector('section[aria-label="' + group + '"]')?.getBoundingClientRect().top ?? null,
+      groupOpacity: (() => {
+        const section = document.querySelector('section[aria-label="' + group + '"]');
+        return section ? Number(getComputedStyle(section).opacity) : null;
+      })(),
     });
     const start = performance.now();
     const at = () => ({ ...frame(), time: performance.now() - start });
@@ -163,22 +173,31 @@ test("a group that leaves fades out at its place while its last session moves aw
   const leaving = frames.filter((frame) => frame.groupTop !== null);
   expect(leaving.length).toBeGreaterThan(1);
   for (const frame of leaving) expect(Math.abs(frame.groupTop! - groupTop)).toBeLessThan(1);
+  const opacities = leaving.map((frame) => frame.groupOpacity!);
+  for (let index = 1; index < opacities.length; index += 1) {
+    expect(opacities[index]!).toBeLessThanOrEqual(opacities[index - 1]!);
+  }
+  expect(opacities.at(-1)!).toBeLessThan(0.5);
   expect(frames.at(-1)!.groupTop).toBeNull();
   for (const frame of frames) expect(shownCopies(frame)).toHaveLength(1);
 }, 20_000);
 
 test("two sessions that leave together fade out at their own places", async () => {
-  const frames = await sample(
-    { recent: ["alpha", "beta", "gamma", "delta"] },
-    "Chat beta",
-    "Recent",
-    { recent: ["alpha", "delta"] },
-  );
-  const betaTop = frames[0]!.rows[0]!.top;
-  const leaving = frames.slice(1).filter((frame) => frame.rows.length > 0);
-  expect(leaving.length).toBeGreaterThan(1);
-  for (const frame of leaving) expect(Math.abs(frame.rows[0]!.top - betaTop)).toBeLessThan(1);
-  expect(frames.at(-1)!.rows).toHaveLength(0);
+  for (const title of ["Chat beta", "Chat gamma"]) {
+    const frames = await sample({ recent: ["alpha", "beta", "gamma", "delta"] }, title, "Recent", {
+      recent: ["alpha", "delta"],
+    });
+    const top = frames[0]!.rows[0]!.top;
+    const leaving = frames.slice(1).filter((frame) => frame.rows.length > 0);
+    expect(leaving.length).toBeGreaterThan(1);
+    for (const frame of leaving) expect(Math.abs(frame.rows[0]!.top - top)).toBeLessThan(1);
+    const opacities = leaving.map((frame) => frame.rows[0]!.opacity);
+    for (let index = 1; index < opacities.length; index += 1) {
+      expect(opacities[index]!).toBeLessThanOrEqual(opacities[index - 1]!);
+    }
+    expect(opacities.at(-1)!).toBeLessThan(0.5);
+    expect(frames.at(-1)!.rows).toHaveLength(0);
+  }
 }, 20_000);
 
 test("a session that moves while it fades in shows at full strength during its move", async () => {
@@ -189,8 +208,8 @@ test("a session that moves while it fades in shows at full strength during its m
     { running: ["beta"], recent: ["alpha", "gamma"] },
     { groups: { running: ["alpha", "beta"], recent: ["gamma"] }, after: 60 },
   );
-  // The move starts after 60 ms, about four frames.
-  const moving = frames.slice(8, -1);
+  // The move starts after 60 ms. The frames after 120 ms show the move at any frame rate.
+  const moving = frames.slice(0, -1).filter((frame) => frame.time > 120);
   expect(moving.length).toBeGreaterThan(10);
   for (const frame of moving) {
     const copies = shownCopies(frame);
@@ -370,8 +389,9 @@ test("the rows after a session that leaves move at once and cover its copy", asy
   url.searchParams.set("groups", JSON.stringify({ recent: ["alpha", "beta", "gamma"] }));
   await view.navigate(url.href);
   await view.scrollTo('section[aria-label="Needs you"]', { timeout: 3_000 });
-  const readCover = (script: string): Promise<{ moved: number; covered: boolean }> =>
-    view.evaluate(script);
+  const readCover = (
+    script: string,
+  ): Promise<{ moved: number; covered: boolean; background: string }> => view.evaluate(script);
   const result = await readCover(`(async () => {
     const row = (title) =>
       [...document.querySelectorAll("li")].find(
@@ -381,6 +401,7 @@ test("the rows after a session that leaves move at once and cover its copy", asy
     setSessionGroups({ recent: ["alpha", "gamma"] });
     await new Promise((resolve) => setTimeout(resolve, 60));
     const gamma = row("Chat gamma").getBoundingClientRect();
+    const background = getComputedStyle(row("Chat gamma")).backgroundColor;
     const copyItem = document.querySelector("li[inert]");
     const copy = copyItem.getBoundingClientRect();
     // Hit testing follows the paint order once the copy takes the pointer. The point where the
@@ -389,11 +410,14 @@ test("the rows after a session that leaves move at once and cover its copy", asy
     copyItem.inert = false;
     const y = Math.max(gamma.top, copy.top) + 1;
     const hit = document.elementFromPoint(gamma.left + gamma.width / 2, y);
-    if (hit?.closest("li") === copyItem) return { moved: from - gamma.top, covered: false };
-    return { moved: from - gamma.top, covered: hit?.closest("li") === row("Chat gamma") };
+    const moved = from - gamma.top;
+    if (hit?.closest("li") === copyItem) return { moved, covered: false, background };
+    return { moved, covered: hit?.closest("li") === row("Chat gamma"), background };
   })()`);
   expect(result.moved).toBeGreaterThan(5);
   expect(result.covered).toBe(true);
+  // The moving row paints the sidebar color over the copy.
+  expect(result.background).toBe("rgb(1, 2, 3)");
 }, 20_000);
 
 test("the copy of a session that leaves shows no list marker", async () => {
