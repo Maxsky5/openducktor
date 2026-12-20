@@ -226,6 +226,7 @@ export const ICONS = {
   unlink: "unlink",
   upload: "upload",
   user: "user",
+  "user-check": "user-check",
   "wand-sparkles": "wand-sparkles",
   "wifi-off": "wifi-off",
   workflow: "workflow",

@@ -62,6 +62,8 @@ export type TaskCreateModalAction =
       workspace: RetainedTaskWorkspace;
       /** True when the next workspace offers the chosen workflow and it takes the chosen type. */
       keepsChoice: boolean;
+      /** The step after the switch when the choice stays; omitted to keep the current step. */
+      nextStep?: ComposerStep | undefined;
     }
   | { type: "stepChanged"; step: ComposerStep }
   | { type: "documentErrorCleared" }
@@ -158,7 +160,13 @@ export const taskCreateModalReducer = (
     // Each workspace enables its own workflows. When the next one does not offer the chosen
     // workflow for the chosen type, the user picks the type and the workflow again.
     case "createWorkspaceChanged":
-      if (action.keepsChoice) return { ...state, workspacePick: action.workspace, error: null };
+      if (action.keepsChoice)
+        return {
+          ...state,
+          workspacePick: action.workspace,
+          step: action.nextStep ?? state.step,
+          error: null,
+        };
       return {
         ...state,
         workspacePick: action.workspace,

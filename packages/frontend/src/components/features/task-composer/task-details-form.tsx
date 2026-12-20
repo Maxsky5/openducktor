@@ -21,12 +21,13 @@ import { useGlobalRemoveWorktreeOnClose } from "@openducktor/frontend-core/queri
 import type {
   ComposerState,
   TaskIssueTypeAction,
+  TaskWorkflowSummary,
 } from "@openducktor/frontend-core/tasks/create/task-composer-types";
 
 type TaskDetailsFormProps = {
   issueTypeChoices: Parameters<typeof issueTypeOptions>[0];
   /** The workflow that the user picked for a new task, or undefined when there was no choice. */
-  workflow?: { readonly label: string; readonly fromRepository: boolean } | undefined;
+  workflow?: TaskWorkflowSummary | undefined;
   /** How the form changes the issue type, or null when the type is fixed. */
   issueTypeAction: TaskIssueTypeAction | null;
   disabled: boolean;

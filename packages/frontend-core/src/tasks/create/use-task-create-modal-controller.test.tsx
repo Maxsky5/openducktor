@@ -34,12 +34,25 @@ import {
 } from "./use-task-create-modal-controller.test-harness";
 
 /** A repository that enables the built-in workflow, its default, and a custom review workflow. */
-const twoWorkflowWorkspace = (): WorkspaceWorkflows => {
+const twoWorkflowWorkspace = (repositoryReview = false): WorkspaceWorkflows => {
   const review = createReviewTaskWorkflow();
+  const reviewDescriptor = taskWorkflowDescriptor(review);
   const catalog = compileWorkflowCatalog({
     ...structuredClone(builtinWorkflowCatalogFixture),
     roles: [...structuredClone(builtinWorkflowCatalogFixture.roles), ...reviewTaskRoles],
-    workflows: [structuredClone(builtinWorkflowDescriptor), taskWorkflowDescriptor(review)],
+    workflows: [
+      structuredClone(builtinWorkflowDescriptor),
+      repositoryReview
+        ? {
+            ...reviewDescriptor,
+            origin: {
+              kind: "repository" as const,
+              workspaceId: "workspace-1",
+              authoredWorkflowId: review.reference.id,
+            },
+          }
+        : reviewDescriptor,
+    ],
   });
   return workspaceWorkflows(catalog, {
     ...structuredClone(builtinWorkspaceWorkflowFixture),
@@ -57,8 +70,11 @@ describe("useTaskCreateModalController workflow choice", () => {
       workspace: twoWorkflowWorkspace(),
     });
     try {
-      const choices = harness.getController().workflowChoices.map(({ reference }) => reference.id);
-      expect(choices).toEqual([specPlanBuildWorkflow.reference.id, "review"]);
+      expect(harness.getController().steps).toEqual(["type", "workflow", "details"]);
+      expect(harness.getController().workflowSummary).toEqual({
+        label: specPlanBuildWorkflow.definition.label,
+        fromRepository: false,
+      });
       expect(harness.getController().typeStepChoices.map(({ value }) => value)).toEqual([
         "feature",
         "bug",
@@ -166,11 +182,53 @@ describe("useTaskCreateModalController workflow choice", () => {
     }
   });
 
+  test("goes from the workflow step to the details when a workspace switch leaves one workflow", () => {
+    const harness = renderController({
+      offerWorkflowChoice: true,
+      workspace: twoWorkflowWorkspace(),
+    });
+    try {
+      act(() => harness.getController().selectCreateIssueType("bug"));
+      expect(harness.getController().step).toBe("workflow");
+      act(() => harness.getController().workspacePicker!.select(otherWorkspace.workspaceId));
+      const controller = harness.getController();
+      expect(controller.workspacePicker?.target?.workspaceId).toBe(otherWorkspace.workspaceId);
+      expect(controller.step).toBe("details");
+      expect(controller.steps).toEqual(["type", "details"]);
+      expect(controller.stepBefore).toBe("type");
+      expect(controller.selectedCreateIssueType).toBe("bug");
+    } finally {
+      harness.unmount();
+    }
+  });
+
+  test("names the picked workflow and its repository origin in the details summary", () => {
+    const harness = renderController({
+      offerWorkflowChoice: true,
+      workspace: twoWorkflowWorkspace(true),
+    });
+    try {
+      expect(harness.getController().workflowSummary).toEqual({
+        label: specPlanBuildWorkflow.definition.label,
+        fromRepository: false,
+      });
+      act(() => harness.getController().selectCreateIssueType("bug"));
+      act(() => harness.getController().selectWorkflow("review"));
+      expect(harness.getController().workflowSummary).toEqual({
+        label: createReviewTaskWorkflow().definition.label,
+        fromRepository: true,
+      });
+    } finally {
+      harness.unmount();
+    }
+  });
+
   test("shows no choice for one enabled workflow and still names it in the create input", async () => {
     const createTask = mock(async () => {});
     const harness = renderController({ createTask, offerWorkflowChoice: true });
     try {
-      expect(harness.getController().workflowChoices).toEqual([]);
+      expect(harness.getController().steps).toEqual(["type", "details"]);
+      expect(harness.getController().workflowSummary).toBeUndefined();
       act(() => harness.getController().updateState({ title: "Draft" }));
       await act(async () => {
         await harness.getController().submit();
@@ -189,7 +247,8 @@ describe("useTaskCreateModalController workflow choice", () => {
     const createTask = mock(async (_workspace: TaskCreateWorkspace, _input: TaskCreateInput) => {});
     const harness = renderController({ createTask, workspace: twoWorkflowWorkspace() });
     try {
-      expect(harness.getController().workflowChoices).toEqual([]);
+      expect(harness.getController().steps).toEqual(["type", "details"]);
+      expect(harness.getController().workflowSummary).toBeUndefined();
       expect(harness.getController().taskWorkflow?.reference.id).toBe(
         specPlanBuildWorkflow.reference.id,
       );

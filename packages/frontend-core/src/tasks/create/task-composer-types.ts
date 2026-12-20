@@ -39,6 +39,12 @@ export type TaskIssueTypeAction =
       readonly select: (issueType: IssueType) => void;
     };
 
+/** The picked workflow in the details form: its name, and whether a repository supplies it. */
+export type TaskWorkflowSummary = {
+  readonly label: string;
+  readonly fromRepository: boolean;
+};
+
 export type PriorityOption = {
   value: number;
   label: string;

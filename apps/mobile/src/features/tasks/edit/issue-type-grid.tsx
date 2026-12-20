@@ -2,6 +2,7 @@ import { type WorkflowIssueTypeId as IssueType } from "@openducktor/workflows";
 import type {
   IssueTypeChoice,
   TaskIssueTypeAction,
+  TaskWorkflowSummary,
 } from "@openducktor/frontend-core/tasks/create/task-composer-types";
 import { memo, type ReactElement } from "react";
 import { View } from "react-native";
@@ -10,6 +11,7 @@ import { useAppTheme } from "@/theme/app-theme-context";
 import { withAlpha } from "@/theme/color-alpha";
 import type { AppTheme } from "@/theme/tokens";
 import { ActionMenu } from "@/ui/action-menu";
+import { Badge } from "@/ui/badge";
 import { haptics } from "@/ui/haptics";
 import { Icon, type IconName } from "@/ui/icon";
 import { Text } from "@/ui/text";
@@ -161,15 +163,18 @@ export const IssueTypeGrid = memo(function IssueTypeGrid({
 
 /**
  * The chosen issue type at the top of the details step, as the desktop details form: the icon
- * tile, the name, and Change when the type can change on one row, then the type guidance.
+ * tile, the name, and Change when the type can change on one row, the picked workflow when the
+ * form offers a choice, then the type guidance.
  */
 export function IssueTypeSummary({
   choice,
   action,
+  workflow,
   disabled,
 }: {
   choice: IssueTypeChoice;
   action: TaskIssueTypeAction | null;
+  workflow: TaskWorkflowSummary | undefined;
   disabled: boolean;
 }): ReactElement {
   const label = choice.label;
@@ -214,6 +219,17 @@ export function IssueTypeSummary({
           changeButton
         )}
       </View>
+      {workflow ? (
+        <View style={styles.workflowRow}>
+          <Badge
+            label={workflow.label}
+            tone="primary"
+            icon="workflow"
+            style={styles.workflowBadge}
+          />
+          {workflow.fromRepository ? <Badge label="Repository" /> : null}
+        </View>
+      ) : null}
       <Text variant="footnote" tone="tertiary">
         {guidance}
       </Text>
@@ -261,4 +277,11 @@ const styles = StyleSheet.create((theme) => ({
   },
   summaryHeader: { flexDirection: "row", alignItems: "center", gap: theme.space.md },
   summaryName: { flex: 1 },
+  workflowRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: theme.space.xs,
+  },
+  workflowBadge: { flexShrink: 1 },
 }));

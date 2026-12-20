@@ -1,7 +1,7 @@
 import type { CatalogWorkflow, WorkflowIssueTypeId as IssueType } from "@openducktor/workflows";
+import { workflowOptions } from "@openducktor/frontend-core/tasks/create/workflow-options";
 import * as RadioGroupPrimitive from "@radix-ui/react-radio-group";
 import { type ReactElement, useId } from "react";
-import { isRepositoryWorkflow } from "@openducktor/frontend-core/tasks/presentation/workflow-version-label";
 import { Badge } from "@/components/ui/badge";
 import { OptionCard, OptionCardMark } from "@/components/ui/option-card";
 import { RepositoryWorkflowBadge } from "@/features/workflows/repository-workflow-badge";
@@ -12,12 +12,14 @@ function WorkflowOption({
   workflow,
   track,
   isDefault,
+  isRepository,
   slots,
   onContinue,
 }: {
   workflow: CatalogWorkflow;
   track: WorkflowTrackModel;
   isDefault: boolean;
+  isRepository: boolean;
   /** The station count of the longest track, which sets the pitch of every track. */
   slots: number;
   onContinue: () => void;
@@ -56,7 +58,7 @@ function WorkflowOption({
             Default
           </Badge>
         ) : null}
-        {isRepositoryWorkflow(workflow) ? <RepositoryWorkflowBadge /> : null}
+        {isRepository ? <RepositoryWorkflowBadge /> : null}
       </span>
       <WorkflowTrack track={track} slots={slots} />
       <span id={pathId} className="sr-only">
@@ -85,9 +87,9 @@ export function WorkflowPicker({
   onSelect: (workflowId: string) => void;
   onContinue: () => void;
 }): ReactElement {
-  const options = workflows.map((workflow) => ({
-    workflow,
-    track: workflowTrackModel(workflow, issueType),
+  const options = workflowOptions({ workflows, defaultWorkflowId, issueType }).map((option) => ({
+    ...option,
+    track: workflowTrackModel(option.track),
   }));
   const slots = Math.max(...options.map(({ track }) => track.stations.length));
   return (
@@ -97,12 +99,13 @@ export function WorkflowPicker({
       onValueChange={onSelect}
       className="mt-5 mb-5 flex flex-col gap-2.5"
     >
-      {options.map(({ workflow, track }) => (
+      {options.map(({ workflow, track, isDefault, isRepository }) => (
         <WorkflowOption
           key={workflow.reference.id}
           workflow={workflow}
           track={track}
-          isDefault={workflow.reference.id === defaultWorkflowId}
+          isDefault={isDefault}
+          isRepository={isRepository}
           slots={slots}
           onContinue={onContinue}
         />
