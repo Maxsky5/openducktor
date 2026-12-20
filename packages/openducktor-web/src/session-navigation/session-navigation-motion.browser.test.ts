@@ -17,6 +17,11 @@ const PAGE_STYLES = `
   .flex { display: flex; }
   .flex-col { flex-direction: column; }
   .pb-4 { padding-bottom: 16px; }
+  .isolate { isolation: isolate; }
+  .absolute { position: absolute; }
+  .inset-0 { inset: 0; }
+  .-z-10 { z-index: -10; }
+  .pointer-events-none { pointer-events: none; }
 `;
 
 // CI runners can ask for reduced motion. The page sets the preference of each test.
@@ -359,15 +364,33 @@ test("a focused session that moves out of view leaves the focus at its place and
   expect(result.focused).toBe("Chat row3");
 }, 20_000);
 
-test("the rows after a session that leaves wait until its copy faded out", async () => {
-  const frames = await sample({ recent: ["alpha", "beta", "gamma"] }, "Chat gamma", "Recent", {
-    recent: ["alpha", "gamma"],
-  });
-  const from = frames[0]!.rows[0]!.top;
-  const to = frames.at(-1)!.rows[0]!.top;
-  expect(to).toBeLessThan(from - 10);
-  // The copy fades out in 140 ms. The row stays at its place until then.
-  for (const frame of frames.filter((frame) => frame.time < 120)) {
-    expect(Math.abs(frame.rows[0]!.top - from)).toBeLessThan(0.5);
-  }
+test("the rows after a session that leaves move at once and cover its copy", async () => {
+  const url = new URL(app.url);
+  url.searchParams.set("groups", JSON.stringify({ recent: ["alpha", "beta", "gamma"] }));
+  await view.navigate(url.href);
+  await view.scrollTo('section[aria-label="Needs you"]', { timeout: 3_000 });
+  const readCover = (script: string): Promise<{ moved: number; covered: boolean }> =>
+    view.evaluate(script);
+  const result = await readCover(`(async () => {
+    const row = (title) =>
+      [...document.querySelectorAll("li")].find(
+        (item) => !item.closest("[inert]") && item.querySelector("button")?.getAttribute("aria-label")?.startsWith(title + ","),
+      );
+    const from = row("Chat gamma").getBoundingClientRect().top;
+    setSessionGroups({ recent: ["alpha", "gamma"] });
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    const gamma = row("Chat gamma").getBoundingClientRect();
+    const copyItem = document.querySelector("li[inert]");
+    const copy = copyItem.getBoundingClientRect();
+    // Hit testing follows the paint order once the copy takes the pointer. The point where the
+    // moving row and the copy overlap shows the moving row.
+    for (const element of [copyItem, copyItem.parentElement]) element.style.pointerEvents = "auto";
+    copyItem.inert = false;
+    const y = Math.max(gamma.top, copy.top) + 1;
+    const hit = document.elementFromPoint(gamma.left + gamma.width / 2, y);
+    if (hit?.closest("li") === copyItem) return { moved: from - gamma.top, covered: false };
+    return { moved: from - gamma.top, covered: hit?.closest("li") === row("Chat gamma") };
+  })()`);
+  expect(result.moved).toBeGreaterThan(5);
+  expect(result.covered).toBe(true);
 }, 20_000);

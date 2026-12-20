@@ -17,6 +17,11 @@ const LIFT_KEYFRAMES: Keyframe[] = [
   { zIndex: 10, backgroundColor: "var(--color-sidebar)" },
   { zIndex: 10, backgroundColor: "var(--color-sidebar)" },
 ];
+/** A row that moves over the copy of a row that leaves hides that copy. */
+const COVER_KEYFRAMES: Keyframe[] = [
+  { backgroundColor: "var(--color-sidebar)" },
+  { backgroundColor: "var(--color-sidebar)" },
+];
 
 const ms = (seconds: number): number => seconds * 1000;
 
@@ -191,9 +196,8 @@ export class SessionMotionScope extends Component<ScopeProps> {
       this.copies.delete(id);
     }
     for (const { id, copy, place } of snapshot.leaving) this.fadeOut(id, copy, place, origin);
-    // The rows that close the space of a row that leaves wait until its copy faded out, so the copy
-    // never shows through them.
-    const settle = snapshot.leaving.length > 0 ? ms(SESSION_LIST_MOTION.exit) : 0;
+    // The copies of what leaves show behind the rows, and the rows that move cover them.
+    const covers = this.copies.size > 0;
     elements.forEach((element, index) => {
       if (running.has(element)) return;
       const id = motionIdOf(element);
@@ -227,12 +231,7 @@ export class SessionMotionScope extends Component<ScopeProps> {
         snapshot.groups.get(id) ?? (entryId === null ? undefined : snapshot.groups.get(entryId));
       // A row that changes its group moves at once, above the copies and the other rows.
       const changesGroup = lastGroup !== undefined && lastGroup !== groups.get(id);
-      const timing: KeyframeAnimationOptions = {
-        duration: ms(SESSION_LIST_MOTION.move),
-        delay: changesGroup ? 0 : settle,
-        easing: MOTION_EASE_OUT,
-        fill: "backwards",
-      };
+      const timing = { duration: ms(SESSION_LIST_MOTION.move), easing: MOTION_EASE_OUT };
       const animations = [
         element.animate(
           [{ transform: `translate(${x}px, ${y}px)` }, { transform: "translate(0, 0)" }],
@@ -240,6 +239,7 @@ export class SessionMotionScope extends Component<ScopeProps> {
         ),
       ];
       if (changesGroup) animations.push(element.animate(LIFT_KEYFRAMES, timing));
+      else if (covers) animations.push(element.animate(COVER_KEYFRAMES, timing));
       this.moves.set(element, { animations, left: element.offsetLeft, top: element.offsetTop });
     });
   }
@@ -274,12 +274,13 @@ export class SessionMotionScope extends Component<ScopeProps> {
   override render(): ReactNode {
     const { groups, className, children } = this.props;
     return (
-      <div ref={this.container} className={cn("relative", className)}>
+      // The list isolates its layers, so the copies can show behind its rows.
+      <div ref={this.container} className={cn("relative isolate", className)}>
         {groups.map((group) => (
           <Fragment key={group.id}>{children(group)}</Fragment>
         ))}
-        {/* The copies of what leaves show here, above the list, at their last places. */}
-        <div ref={this.layer} className="pointer-events-none absolute inset-0" />
+        {/* The copies of what leaves show here, behind the rows, at their last places. */}
+        <div ref={this.layer} className="pointer-events-none absolute inset-0 -z-10" />
       </div>
     );
   }

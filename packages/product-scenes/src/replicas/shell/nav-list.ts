@@ -170,8 +170,7 @@ export function sessionList(scene: Scene, root: HTMLElement, hooks: SessionListH
   };
 
   /** Moves each row and header that shows from its place in `before` to its new place. */
-  /** `delay` holds the elements at their places, such as while the copy of an entry fades out. */
-  const slide = (before: Map<HTMLElement, number>, moving?: HTMLElement, delay = 0): void => {
+  const slide = (before: Map<HTMLElement, number>, moving?: HTMLElement): void => {
     for (const [element, y] of places()) {
       const from = before.get(element);
       if (from === undefined) {
@@ -188,7 +187,6 @@ export function sessionList(scene: Scene, root: HTMLElement, hooks: SessionListH
           {
             y: 0,
             duration: MOTION.move,
-            delay,
             ease: EASE.chat,
             clearProps: "transform",
             // A later change takes over the move of an element that still moves.
@@ -270,8 +268,7 @@ export function sessionList(scene: Scene, root: HTMLElement, hooks: SessionListH
       group?.append(item);
       recount(true);
       showBadges(true);
-      // The entries after it move into its place when its copy faded out, as in the app.
-      slide(before, undefined, MOTION.exit);
+      slide(before);
     });
 
   /** The row of the entry `id`, for a click or a tap. */
