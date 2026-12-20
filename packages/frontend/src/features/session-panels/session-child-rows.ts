@@ -9,6 +9,7 @@ import { documentVisibility } from "@/features/session-navigation/document-visib
 import { agentSessionIdentityKey } from "@openducktor/frontend-core/lib/agent-session-identity";
 import type { SubagentMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
 import {
+  isSubagentWaitingForInput,
   listSessionSubagents,
   subagentDisplayName,
   readSubagentDurationMs,
@@ -45,8 +46,8 @@ export const OpenSubagentContext = createContext<((row: NativeRow) => void) | nu
 export const subagentClock = createSubagentClock(documentVisibility);
 export type SessionChildRow = SideChatRow | NativeRow;
 
-function nativeState(status: SubagentMeta["status"], pendingCount: number): NativeRow["state"] {
-  if (pendingCount) return "waiting_for_input";
+function nativeState(status: SubagentMeta["status"], waiting: boolean): NativeRow["state"] {
+  if (waiting) return "waiting_for_input";
   if (status === "error") return "failed";
   return status === "running" || status === "pending" ? "running" : "done";
 }
@@ -57,7 +58,7 @@ function listState(meta: SubagentMeta, pendingCount: number): NativeRow["state"]
     if (!status || status === "delivery_unknown" || status === "unconfirmed") return "unknown";
     if (status === "cancelled") return "cancelled";
   }
-  return nativeState(meta.status, pendingCount);
+  return nativeState(meta.status, isSubagentWaitingForInput(meta, pendingCount));
 }
 
 export function nativeRow(
@@ -114,8 +115,9 @@ export function useLiveNativeRow(row: NativeRow): NativeRow {
     const latest = nativeRow(meta, row.owner);
     return latest.targetKey === row.targetKey ? latest : row;
   }, [messages, row]);
+  if (current.statusLabel) return current;
   const pendingCount = pendingApprovals.length + pendingQuestions.length;
-  return { ...current, pendingCount, state: nativeState(current.status, pendingCount) };
+  return { ...current, pendingCount, state: nativeState(current.status, pendingCount > 0) };
 }
 
 const EMPTY_NATIVE_ROWS: NativeRow[] = [];

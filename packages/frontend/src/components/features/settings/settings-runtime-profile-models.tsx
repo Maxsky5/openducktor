@@ -456,7 +456,7 @@ function ModelChoices({ selection, profile, disabled, onUpdateProfile }: Props) 
             key={group.providerId}
             group={group}
             visible={visible}
-            multiple={providers.length > 1}
+            multiple={providers.length > 1 || catalog.excludedCount > group.excluded.size}
             disabled={disabled}
             onChange={onChange}
           />
