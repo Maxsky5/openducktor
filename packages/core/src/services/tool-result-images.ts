@@ -10,11 +10,19 @@ const MAX_TOOL_RESULT_TOTAL_IMAGE_BYTES = 16 * 1024 * 1024;
 
 const RASTER_IMAGE_MIMES = new Set<string>(LOCAL_IMAGE_MEDIA_TYPES);
 const DATA_URL_PREFIX = /^data:[^,]*,/i;
+const DATA_URI_MIME_PREFIX = /^data:([^;,\s]+);/i;
 const SAVED_BROWSER_SCREENSHOT_MARKER = "Saved to file://";
 const SAVED_BROWSER_SCREENSHOT_PATTERN = /Saved to (file:\/\/\S+?\.png)\./g;
 
 export const isRasterToolImageMime = (mimeType: string): boolean =>
   RASTER_IMAGE_MIMES.has(mimeType.trim().toLowerCase());
+
+/** Extracts the lowercase raster image MIME type from a `data:` URI, or null if not a raster image. */
+export const extractRasterDataUriMime = (uri: string | undefined): string | null => {
+  if (!uri) return null;
+  const mime = DATA_URI_MIME_PREFIX.exec(uri)?.[1]?.trim().toLowerCase();
+  return mime && isRasterToolImageMime(mime) ? mime : null;
+};
 
 /** Extracts `file://…png` URLs named by `odt_browser_*` screenshot output text. */
 export const extractSavedBrowserScreenshotUrls = (text: string | null | undefined): string[] => {

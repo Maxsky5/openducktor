@@ -1,3 +1,4 @@
+import { REMOTE_COMPACT_HISTORY_PAGES_CAPABILITY } from "@openducktor/contracts";
 import {
   type AgentSessionHistoryMessage,
   type AgentSessionScope,
@@ -8,12 +9,13 @@ import {
   type RuntimeWorkingDirectoryRef,
 } from "@openducktor/core";
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useMemo, useState } from "react";
+import { use, useCallback, useMemo, useState } from "react";
+import { useRemoteHostCapability } from "../../connection/use-host-capability";
 import { matchesAgentSessionIdentity } from "../../lib/agent-session-identity";
 import type { RuntimeReadinessState } from "../../lib/runtime-readiness";
 import { useStableAgentSessionScope } from "../../lib/use-stable-agent-session-scope";
 import { useRuntimeDefinitionsContext } from "../../app-state/app-state-contexts";
-import { useAgentOperationsContext } from "../session-contexts";
+import { AgentSessionHistoryPagingContext, useAgentOperationsContext } from "../session-contexts";
 import { useSelectedSessionHistoryLoad } from "../agent-orchestrator/history/use-selected-session-history-load";
 import { toRuntimeWorkingDirectoryRef } from "../agent-orchestrator/support/session-runtime-ref";
 import { resolveSessionRuntimeScope } from "../agent-orchestrator/support/session-runtime-scope";
@@ -43,6 +45,7 @@ import {
   mergeReadonlyRuntimeHistory,
 } from "./readonly-transcript-session";
 import { errorMessageFromUnknown } from "./runtime-transcript-error";
+import { useReadonlyPagedHistory } from "./use-readonly-paged-history";
 
 type UseRuntimeTranscriptSessionHistoryArgs = {
   isOpen: boolean;
@@ -58,6 +61,7 @@ type RuntimeTranscriptSessionHistory = {
   transcriptState: AgentSessionTranscriptState;
   retryHistory: (() => void) | null;
   isRetryingHistory: boolean;
+  loadEarlierHistory: (() => void) | null;
   skillSurfaceError: string | null;
   retrySkills: (() => void) | null;
   isRetryingSkills: boolean;
@@ -67,8 +71,10 @@ type RuntimeTranscriptSessionHistory = {
 
 export function useRuntimeTranscriptQueries(args: UseRuntimeTranscriptSessionHistoryArgs) {
   const { workspaceId, runtimeReadinessState } = args;
-  const { readSessionHistory } = useAgentOperationsContext();
+  const { readSessionHistory, readSessionHistoryPage } = useAgentOperationsContext();
+  const pagingOptions = use(AgentSessionHistoryPagingContext);
   const queryClient = useQueryClient();
+  const usePagedHistory = useRemoteHostCapability(REMOTE_COMPACT_HISTORY_PAGES_CAPABILITY);
   const resolution = useTranscriptTargetResolution(args);
   const { stableTarget, emptyReason, matchingSession } = resolution;
   const targetScope = stableTarget?.sessionScope ?? null;
@@ -110,20 +116,29 @@ export function useRuntimeTranscriptQueries(args: UseRuntimeTranscriptSessionHis
     emptyReason === null && runtimeSessionRef !== null && storedSession === null;
   const historyQuery = useQuery(
     getTranscriptHistoryQueryOptions({
-      shouldLoadHistory,
+      shouldLoadHistory: shouldLoadHistory && !usePagedHistory,
       runtimeReadinessState,
       runtimeSessionRef,
       readSessionHistory,
       queryClient,
     }),
   );
+  const pagedHistoryQuery = useReadonlyPagedHistory({
+    enabled: shouldLoadHistory && runtimeReadinessState === "ready" && usePagedHistory,
+    runtimeSessionRef,
+    readSessionHistoryPage,
+    queryClient,
+    pagingOptions,
+  });
   return {
     resolution,
     scopeResult,
     runtimeSessionRef,
     runtimePolicyError,
     shouldLoadHistory,
+    usePagedHistory,
     historyQuery,
+    pagedHistoryQuery,
   };
 }
 
@@ -131,8 +146,12 @@ export function useRuntimeTranscriptSessionHistory(
   args: UseRuntimeTranscriptSessionHistoryArgs,
 ): RuntimeTranscriptSessionHistory {
   const { runtimeReadinessState } = args;
-  const { loadAgentSessionHistory, replyAgentApproval, answerAgentQuestion } =
-    useAgentOperationsContext();
+  const {
+    loadAgentSessionHistory,
+    loadEarlierAgentSessionHistory,
+    replyAgentApproval,
+    answerAgentQuestion,
+  } = useAgentOperationsContext();
   const { loadRepoRuntimeCatalog } = useRuntimeDefinitionsContext();
   const queryClient = useQueryClient();
   const {
@@ -141,7 +160,9 @@ export function useRuntimeTranscriptSessionHistory(
     runtimeSessionRef,
     runtimePolicyError,
     shouldLoadHistory,
+    usePagedHistory,
     historyQuery,
+    pagedHistoryQuery,
   } = useRuntimeTranscriptQueries(args);
   const { stableTarget, emptyReason, matchingSession, targetRuntimeKind } = resolution;
   const { storedSession } = scopeResult;
@@ -159,7 +180,12 @@ export function useRuntimeTranscriptSessionHistory(
           }),
     [runtimeSessionRef, stableTarget?.runtimeProfileId],
   );
-  const { refetch: refetchHistory } = historyQuery;
+  const loadedHistoryData = usePagedHistory ? pagedHistoryQuery.messages : historyQuery.data;
+  const loadedHistoryError = usePagedHistory ? pagedHistoryQuery.initialError : historyQuery.error;
+  const isFetchingHistory = usePagedHistory
+    ? pagedHistoryQuery.isFetching
+    : historyQuery.isFetching;
+  const refetchHistory = usePagedHistory ? pagedHistoryQuery.refetch : historyQuery.refetch;
   const skillsQuery = useRuntimeCatalogQuery({
     runtimeRef: skillsRuntimeRef({
       emptyReason,
@@ -173,15 +199,24 @@ export function useRuntimeTranscriptSessionHistory(
   const session = useMemo(() => {
     let transcriptSession: AgentChatTranscriptSession | null = null;
     if (matchingSession !== null) {
-      transcriptSession = toAgentChatTranscriptSession(
-        storedSession === null && historyQuery.data
-          ? mergeReadonlyRuntimeHistory(matchingSession, historyQuery.data)
-          : matchingSession,
-      );
-    } else if (shouldLoadHistory && historyQuery.data && stableTarget !== null) {
+      const base =
+        storedSession === null && loadedHistoryData
+          ? mergeReadonlyRuntimeHistory(matchingSession, loadedHistoryData)
+          : matchingSession;
+      transcriptSession = toAgentChatTranscriptSession(base);
+      if (storedSession === null && usePagedHistory && pagedHistoryQuery.historyPagination) {
+        transcriptSession = {
+          ...transcriptSession,
+          historyPagination: pagedHistoryQuery.historyPagination,
+        };
+      }
+    } else if (shouldLoadHistory && loadedHistoryData && stableTarget !== null) {
       transcriptSession = createReadonlyTranscriptSession({
         ...stableTarget,
-        history: historyQuery.data,
+        history: loadedHistoryData,
+        chatMessages: usePagedHistory ? pagedHistoryQuery.chatMessages : undefined,
+        pendingQuestions: usePagedHistory ? pagedHistoryQuery.pendingQuestions : undefined,
+        historyPagination: usePagedHistory ? pagedHistoryQuery.historyPagination : undefined,
       });
     }
     return transcriptSession
@@ -191,12 +226,16 @@ export function useRuntimeTranscriptSessionHistory(
         }
       : null;
   }, [
-    historyQuery.data,
+    loadedHistoryData,
     matchingSession,
+    pagedHistoryQuery.chatMessages,
+    pagedHistoryQuery.historyPagination,
+    pagedHistoryQuery.pendingQuestions,
     storedSession,
     shouldLoadHistory,
     skillSurface.catalog,
     stableTarget,
+    usePagedHistory,
   ]);
   const transcriptState = useMemo(
     () =>
@@ -206,12 +245,12 @@ export function useRuntimeTranscriptSessionHistory(
         session,
         emptyReason,
         runtimePolicyError,
-        historyError: historyQuery.error,
+        historyError: loadedHistoryError,
         runtimeReadinessState,
       }),
     [
       emptyReason,
-      historyQuery.error,
+      loadedHistoryError,
       runtimeReadinessState,
       runtimePolicyError,
       session,
@@ -226,6 +265,19 @@ export function useRuntimeTranscriptSessionHistory(
       void refetchHistory();
     }
   }, [loadAgentSessionHistory, refetchHistory, storedSession]);
+  const loadEarlierHistory = useMemo<(() => void) | null>(() => {
+    if (storedSession !== null) {
+      return () => {
+        void loadEarlierAgentSessionHistory(storedSession);
+      };
+    }
+    return usePagedHistory ? pagedHistoryQuery.loadEarlier : null;
+  }, [
+    loadEarlierAgentSessionHistory,
+    pagedHistoryQuery.loadEarlier,
+    storedSession,
+    usePagedHistory,
+  ]);
   const [isRetryingSkills, setIsRetryingSkills] = useState(false);
   const retrySkills = useCallback(() => {
     if (runtimeRef === null) {
@@ -244,11 +296,12 @@ export function useRuntimeTranscriptSessionHistory(
     interactionSession: matchingSession,
     transcriptState,
     retryHistory:
-      historyQuery.error !== null || storedSession?.historyLoadFailure ? retryHistory : null,
+      loadedHistoryError !== null || storedSession?.historyLoadFailure ? retryHistory : null,
     isRetryingHistory:
-      historyQuery.isFetching ||
+      isFetchingHistory ||
       storedSession?.historyLoadState === "loading" ||
       storedSession?.historyLoadState === "refreshing",
+    loadEarlierHistory,
     skillSurfaceError: skillSurface.error,
     retrySkills: skillSurface.error !== null ? retrySkills : null,
     isRetryingSkills,

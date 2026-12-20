@@ -7,6 +7,7 @@ import type {
   AgentSessionReadModelStateContextValue,
   HostRuntimeStatusContextValue,
 } from "../types/session-slices";
+import type { SessionHistoryPagingOptions } from "./agent-orchestrator/history/session-history-loader";
 import type { AgentMessageQueuesStore } from "./agent-message-queues-store";
 import type { AgentSessionsStore } from "./agent-sessions-store";
 
@@ -18,6 +19,9 @@ export const AgentSessionHistoryLoadContext =
   createContext<AgentSessionHistoryLoadContextValue | null>(null);
 export const AgentSessionReadModelStateContext =
   createContext<AgentSessionReadModelStateContextValue | null>(null);
+export const AgentSessionHistoryPagingContext = createContext<SessionHistoryPagingOptions | null>(
+  null,
+);
 
 const useSessionContext = <T>(context: Context<T | null>, name: string): T => {
   const value = use(context);

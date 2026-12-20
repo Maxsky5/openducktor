@@ -187,10 +187,14 @@ const operations = (
   releaseGeneratedImageBatch: async () => {},
   readSessionTodos: async () => [],
   readSessionHistory: async () => [],
+  readSessionHistoryPage: async () => {
+    throw new Error("Unexpected history page read");
+  },
   readSessionToolPart: async () => {
     throw new Error("Unexpected tool part read");
   },
   loadAgentSessionHistory: async () => null,
+  loadEarlierAgentSessionHistory: async () => null,
   loadAgentSessionContext: async () => {},
   sendAgentMessage: async () => null,
   manageAgentMessageQueue: async () => {},

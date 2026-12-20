@@ -32,6 +32,8 @@ export * from "./services/odt-tools";
 export * from "./services/odt-workflow-tools";
 export * from "./services/odt-tool-history";
 export * from "./services/tool-result-images";
+export * from "./services/tool-error-preview";
+export * from "./services/session-history-questions";
 export * from "./services/renderable-file-diffs";
 export * from "./services/runtime-connections";
 export { compareRuntimeVersion } from "./services/runtime-version";

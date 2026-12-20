@@ -1,18 +1,29 @@
 import "../../test-support/dom-environment";
-import { expect, test } from "bun:test";
-import type { AgentSessionHistoryMessage, HandoffLink } from "@openducktor/contracts";
-import { ClientConnectionProvider } from "../../connection/client-connection-react";
-import { createTestClientConnection } from "../../test-support/test-client-connection";
+import { expect, mock, test } from "bun:test";
+import {
+  REMOTE_COMPACT_HISTORY_PAGES_CAPABILITY,
+  type AgentSessionHistoryMessage,
+  type HandoffLink,
+} from "@openducktor/contracts";
+import type { AgentSessionHistoryPage } from "@openducktor/core";
 import { QueryClient } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
+import { ClientConnectionProvider } from "../../connection/client-connection-react";
 import { createAgentOperationsFixture } from "../../test-support/agent-operations-fixture";
 import { createHostRuntimeStatusContextValue } from "../../test-support/shared-test-fixtures";
+import {
+  createTestClientConnection,
+  createTestHostConnection,
+} from "../../test-support/test-client-connection";
 import { agentSessionHistoryQueryKeys } from "../../queries/agent-session-history";
 import { acceptedLink, chat, target } from "../../test-support/runtime-handoff-fixture";
 import { createSessionMessagesState } from "../agent-orchestrator/support/messages";
 import { AgentOperationsContext, HostRuntimeStatusContext } from "../session-contexts";
-import type { HostRuntimeStatusContextValue } from "../../types/session-slices";
+import type {
+  AgentOperationsContextValue,
+  HostRuntimeStatusContextValue,
+} from "../../types/session-slices";
 import type { AgentChatTranscriptSession } from "./agent-chat-transcript.types";
 import { useRuntimeHandoffTranscript } from "./use-runtime-handoff-transcript";
 import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
@@ -21,16 +32,33 @@ const renderTranscript = ({
   initialSession,
   links,
   readSessionHistory,
+  readSessionHistoryPage,
+  compactHistoryPages = false,
   runtimeStatus = createHostRuntimeStatusContextValue(),
 }: {
   initialSession: AgentChatTranscriptSession;
   links: readonly HandoffLink[];
-  readSessionHistory: () => Promise<AgentSessionHistoryMessage[]>;
+  readSessionHistory: AgentOperationsContextValue["readSessionHistory"];
+  readSessionHistoryPage?: AgentOperationsContextValue["readSessionHistoryPage"];
+  compactHistoryPages?: boolean;
   runtimeStatus?: HostRuntimeStatusContextValue;
 }) => {
-  const operations = createAgentOperationsFixture({ readSessionHistory });
+  const overrides: Partial<AgentOperationsContextValue> = { readSessionHistory };
+  if (readSessionHistoryPage) {
+    overrides.readSessionHistoryPage = readSessionHistoryPage;
+  }
+  const operations = createAgentOperationsFixture(overrides);
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const connection = createTestClientConnection({ queryClient });
+  const connection = createTestClientConnection(
+    compactHistoryPages
+      ? {
+          queryClient,
+          host: createTestHostConnection({
+            hasCapability: (capability) => capability === REMOTE_COMPACT_HISTORY_PAGES_CAPABILITY,
+          }),
+        }
+      : { queryClient },
+  );
   const wrapper = ({ children }: PropsWithChildren) => (
     <ClientConnectionProvider connection={connection}>
       <HostRuntimeStatusContext value={runtimeStatus}>
@@ -179,6 +207,69 @@ test("skips history read and shows removed-profile notice for removed earlier ha
       },
     });
     expect(items[2]?.content).toBe("Active personal reply");
+  } finally {
+    cleanup();
+  }
+});
+
+test("defers earlier handoff reads while active session still has unloaded pages and uses bounded remote pages when supported", async () => {
+  const timestamp = "2026-11-22T09:00:00.000Z";
+  const readSessionHistory = mock(async () => {
+    throw new Error("Expected bounded readSessionHistoryPage on compact-pages remote host");
+  });
+  const readSessionHistoryPage = mock(async (): Promise<AgentSessionHistoryPage> => ({
+    messages: [
+      { messageId: "earlier-tail", role: "assistant", timestamp, text: "Earlier tail", parts: [] },
+    ],
+    hasEarlier: true,
+    nextBeforeMessageId: "earlier-tail",
+    totalMessages: 5000,
+  }));
+  const makeActive = (hasEarlier: boolean): AgentChatTranscriptSession => ({
+    ...target,
+    activityState: null,
+    runtimeStatusMessage: null,
+    pendingQuestions: [],
+    historyPagination: {
+      hasEarlier,
+      nextBeforeMessageId: hasEarlier ? "active" : null,
+      loadingEarlier: false,
+      earlierError: null,
+    },
+    messages: createSessionMessagesState(
+      target.externalSessionId,
+      [{ id: "active", role: "assistant", content: "Active reply", timestamp }],
+      hasEarlier ? 0 : 1,
+    ),
+  });
+  const { result, rerender, cleanup } = renderTranscript({
+    initialSession: makeActive(true),
+    links: [{ ...acceptedLink, partialHistory: false }],
+    readSessionHistory,
+    readSessionHistoryPage,
+    compactHistoryPages: true,
+  });
+  try {
+    expect(result.current?.hasEarlierHandoffSegments).toBe(true);
+    expect(readSessionHistoryPage).not.toHaveBeenCalled();
+
+    rerender(makeActive(false));
+    await waitFor(() => expect(result.current?.messages.items).toHaveLength(3));
+    expect(readSessionHistory).not.toHaveBeenCalled();
+    expect(readSessionHistoryPage).toHaveBeenCalledTimes(1);
+    expect(readSessionHistoryPage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        limit: 2000,
+        maxBytes: 4 * 1024 * 1024,
+        includeSystemPrompt: false,
+      }),
+    );
+    expect(result.current?.messages.items[0]?.content).toBe("Earlier tail");
+    expect(result.current?.messages.items[1]?.meta).toMatchObject({
+      reason: "runtime_handoff",
+      contextNote: "Some earlier context was omitted.",
+    });
+    expect(result.current?.messages.items[2]?.content).toBe("Active reply");
   } finally {
     cleanup();
   }

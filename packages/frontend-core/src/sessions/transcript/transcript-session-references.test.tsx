@@ -123,4 +123,23 @@ describe("transcript session gate", () => {
 
     await waitFor(() => expect(hook.result.current.model.rows).toHaveLength(3));
   });
+
+  test("keeps already-shown rows visible when an earlier page prepends an unready session reference", async () => {
+    const hook = renderGate(model([PLAIN, LINKED]));
+    await waitFor(() => expect(hook.result.current.model.rows).toHaveLength(2));
+
+    const earlier = row(message({ id: "earlier", content: formatSessionLink(LATER) }));
+    hook.rerender({ value: model([earlier, PLAIN, LINKED]) });
+
+    // Already-shown rows must stay visible without flashing a skeleton while `earlier` loads.
+    expect(hook.result.current.waiting).toBe(false);
+    expect(hook.result.current.model.rows.map(({ key }) => key)).toEqual(["plain", "linked"]);
+
+    await waitFor(() => expect(hook.result.current.model.rows).toHaveLength(3));
+    expect(hook.result.current.model.rows.map(({ key }) => key)).toEqual([
+      "earlier",
+      "plain",
+      "linked",
+    ]);
+  });
 });

@@ -197,6 +197,9 @@ export const createOpenCodeAgentEngineTestAdapter = (
     throw new Error("Unexpected auto-resume cancel");
   },
   loadSessionHistory: (input) => adapter.loadSessionHistory(bindPolicyInput(input)),
+  loadSessionHistoryPage: async () => {
+    throw new Error("Unexpected loadSessionHistoryPage");
+  },
   loadSessionToolPart: async () => {
     throw new Error("Unexpected loadSessionToolPart");
   },

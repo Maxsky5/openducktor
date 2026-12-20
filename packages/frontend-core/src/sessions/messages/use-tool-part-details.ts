@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createContext, use, useMemo } from "react";
 import { errorMessage } from "../../lib/errors";
 import {
+  resolveToolPartSession,
   sessionToolPartQueryOptions,
   type ToolPartSession,
 } from "../../queries/agent-session-tool-part";
@@ -48,7 +49,7 @@ export const useToolPartDetails = (meta: ToolMeta, read: boolean): ToolPartDetai
     isLoading,
   } = useQuery({
     ...sessionToolPartQueryOptions(
-      { ...session, ...meta.sourceSession },
+      resolveToolPartSession(session, meta.sourceSession),
       meta,
       readSessionToolPart,
       queryClient,

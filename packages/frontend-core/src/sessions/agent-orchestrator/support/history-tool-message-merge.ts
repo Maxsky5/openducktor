@@ -112,7 +112,71 @@ export const mergeToolMessages = (
     );
   }
 
+  const loadedOmitted = loadedMessage.meta.detailsOmitted;
+  const preserveStrippedCurrentDetails =
+    loadedOmitted !== undefined && loadedMessage.meta.status === currentMessage.meta.status;
+
   const nextMeta = { ...currentMessage.meta, ...loadedMessage.meta };
+  if (preserveStrippedCurrentDetails) {
+    let remainingInputOmitted = loadedOmitted.input === true;
+    let remainingOutputOmitted = loadedOmitted.output === true;
+    if (
+      remainingInputOmitted &&
+      currentMessage.meta.detailsOmitted?.input !== true &&
+      (loadedMessage.meta.toolType === "file_edit" ||
+        loadedMessage.meta.toolType === "computer_use")
+    ) {
+      if (currentMessage.meta.input !== undefined) nextMeta.input = currentMessage.meta.input;
+      if (currentMessage.meta.computerUse !== undefined) {
+        nextMeta.computerUse = currentMessage.meta.computerUse;
+      }
+      remainingInputOmitted = false;
+    }
+    if (remainingOutputOmitted) {
+      const strippedFileDiffs =
+        (loadedMessage.meta.fileDiffs?.every((entry) => entry.diff.length === 0) ?? false) &&
+        (currentMessage.meta.fileDiffs?.some((entry) => entry.diff.length > 0) ?? false);
+      if (strippedFileDiffs && currentMessage.meta.fileDiffs !== undefined) {
+        nextMeta.fileDiffs = currentMessage.meta.fileDiffs;
+      }
+      const strippedFileContent =
+        (loadedMessage.meta.fileContent?.every((entry) => entry.content.length === 0) ?? false) &&
+        (currentMessage.meta.fileContent?.some((entry) => entry.content.length > 0) ?? false);
+      if (strippedFileContent && currentMessage.meta.fileContent !== undefined) {
+        nextMeta.fileContent = currentMessage.meta.fileContent;
+      }
+      const strippedComputerUseImages =
+        loadedMessage.meta.computerUse?.images === undefined &&
+        (loadedMessage.meta.computerUse?.omittedImages?.length ?? 0) > 0 &&
+        (currentMessage.meta.computerUse?.images?.length ?? 0) > 0;
+      if (strippedComputerUseImages && currentMessage.meta.computerUse !== undefined) {
+        nextMeta.computerUse = currentMessage.meta.computerUse;
+      }
+      // Only clear detailsOmitted.output when loaded history omitted output completely or stripped
+      // rich compact payloads, never when loaded history replaced output with a truncated string.
+      const loadedReplacedOutputWithTruncatedText =
+        (loadedMessage.meta.output !== undefined && loadedMessage.meta.output.length > 0) ||
+        (loadedMessage.meta.error !== undefined && loadedMessage.meta.error.length > 0);
+      if (
+        currentMessage.meta.detailsOmitted?.output !== true &&
+        !loadedReplacedOutputWithTruncatedText &&
+        (strippedFileDiffs ||
+          strippedFileContent ||
+          strippedComputerUseImages ||
+          (loadedMessage.meta.output === undefined && currentMessage.meta.output !== undefined))
+      ) {
+        remainingOutputOmitted = false;
+      }
+    }
+    if (!remainingInputOmitted && !remainingOutputOmitted) {
+      delete nextMeta.detailsOmitted;
+    } else {
+      const nextOmitted: NonNullable<typeof nextMeta.detailsOmitted> = {};
+      if (remainingInputOmitted) nextOmitted.input = true;
+      if (remainingOutputOmitted) nextOmitted.output = true;
+      nextMeta.detailsOmitted = nextOmitted;
+    }
+  }
   // History often omits execution timing and rich tool output that live events supplied.
   if (nextMeta.status !== "error") delete nextMeta.error;
   if (nextMeta.status === "error") delete nextMeta.output;

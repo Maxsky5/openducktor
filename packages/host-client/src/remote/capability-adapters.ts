@@ -234,7 +234,7 @@ export const adaptRemoteCommandArgs = ({
   workflowDesigner?: boolean;
 }): HostCommandArgs => {
   const compacted =
-    command === LOAD_HISTORY_COMMAND && compactHistory ? withCompactHistory(args) : args;
+    compactHistory && command === LOAD_HISTORY_COMMAND ? withCompactHistory(args) : args;
   const draftAdapted =
     command === DRAFT_SAVE_COMMAND && !workflowDesigner
       ? withoutDraftBaseline(compacted)

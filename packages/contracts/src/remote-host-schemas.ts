@@ -29,6 +29,11 @@ export const REMOTE_MESSAGE_QUEUE_DISMISS_CAPABILITY = "agent.queue_dismiss.v1";
  * only from such a host, because an older host rejects the unknown input field.
  */
 export const REMOTE_HISTORY_TOOL_DETAILS_CAPABILITY = "history.tool_details.v1";
+/**
+ * The optional capability of a host that serves `agent_runtime_load_session_history_page` for
+ * tail-first byte-budgeted compact transcript pagination.
+ */
+export const REMOTE_COMPACT_HISTORY_PAGES_CAPABILITY = "history.compact_pages.v1";
 /** A client can receive a task list with shared workflow projections. */
 export const REMOTE_COMPACT_TASK_LIST_CAPABILITY = "tasks.shared_workflow.v1";
 /**

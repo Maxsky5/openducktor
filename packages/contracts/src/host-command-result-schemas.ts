@@ -236,6 +236,8 @@ export const HOST_COMMAND_RESULT_SCHEMAS = {
     AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS.loadSessionDiff.responseSchema,
   agent_runtime_load_session_history:
     AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS.loadSessionHistory.responseSchema,
+  agent_runtime_load_session_history_page:
+    AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS.loadSessionHistoryPage.responseSchema,
   agent_runtime_load_session_mcp_servers:
     AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS.loadSessionMcpServers.responseSchema,
   agent_runtime_load_session_todos:

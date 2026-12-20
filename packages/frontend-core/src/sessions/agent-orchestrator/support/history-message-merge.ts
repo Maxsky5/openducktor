@@ -418,7 +418,7 @@ const userMessageTimestampMs = (timestamp: string): number | null => {
   return Number.isNaN(parsed) ? null : parsed;
 };
 
-const confirmsLocalAcceptedUserMessage = (
+export const confirmsLocalAcceptedUserMessage = (
   loadedMessage: AgentChatMessage,
   currentMessage: AgentChatMessage,
 ): number | null => {

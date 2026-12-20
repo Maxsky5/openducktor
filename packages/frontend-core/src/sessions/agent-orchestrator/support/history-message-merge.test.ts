@@ -1927,4 +1927,58 @@ describe("agent-orchestrator/support/history-message-merge", () => {
     const largeReads = countMessageFieldReads(640, 6_400);
     expect(largeReads).toBeLessThan(smallReads * 8);
   });
+
+  test("preserves recovered computer_use screenshots across repeated compact refreshes with short output", () => {
+    const liveRow: AgentChatMessage = {
+      id: "tool:m-1:cua-1",
+      role: "tool",
+      content: "",
+      timestamp: "2026-12-20T08:00:00.000Z",
+      meta: {
+        kind: "tool",
+        partId: "cua-1",
+        callId: "cua-1",
+        tool: "computer_use",
+        toolType: "computer_use",
+        status: "completed",
+        output: "done",
+        computerUse: {
+          action: "Click save",
+          images: [{ mimeType: "image/png", dataBase64: "AAAA" }],
+        },
+      },
+    };
+    const compactRow: AgentChatMessage = {
+      id: "tool:m-1:cua-1",
+      role: "tool",
+      content: "",
+      timestamp: "2026-12-20T08:00:00.000Z",
+      meta: {
+        kind: "tool",
+        partId: "cua-1",
+        callId: "cua-1",
+        tool: "computer_use",
+        toolType: "computer_use",
+        status: "completed",
+        output: "done",
+        detailsOmitted: { output: true },
+        computerUse: {
+          action: "Click save",
+          omittedImages: [{ mimeType: "image/png" }],
+        },
+      },
+    };
+
+    const afterFirstRefresh = mergedMessages([compactRow], [liveRow]);
+    const afterSecondRefresh = mergedMessages([compactRow], afterFirstRefresh);
+    expect(afterSecondRefresh).toHaveLength(1);
+    expect(afterSecondRefresh[0]?.meta).toMatchObject({
+      kind: "tool",
+      detailsOmitted: { output: true },
+      computerUse: {
+        action: "Click save",
+        images: [{ mimeType: "image/png", dataBase64: "AAAA" }],
+      },
+    });
+  });
 });

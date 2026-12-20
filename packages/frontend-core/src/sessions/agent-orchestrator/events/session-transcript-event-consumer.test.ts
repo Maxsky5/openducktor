@@ -769,6 +769,9 @@ describe("agent session transcript event consumer", () => {
             loadWorkflowRole: async (_taskId, roleId) =>
               specPlanBuildWorkflow.roles.find(({ id }) => id === roleId)!,
             adapter: {
+              loadSessionHistoryPage: async () => {
+                throw new Error("Unexpected history page read");
+              },
               loadSessionHistory: async () => [
                 {
                   messageId: "assistant-reads",

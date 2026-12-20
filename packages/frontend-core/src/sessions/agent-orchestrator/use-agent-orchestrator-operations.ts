@@ -1,4 +1,4 @@
-import type { WorkspaceRef } from "@openducktor/contracts";
+import { REMOTE_COMPACT_HISTORY_PAGES_CAPABILITY, type WorkspaceRef } from "@openducktor/contracts";
 import type { AgentEnginePort } from "@openducktor/core";
 import { useCallback, useMemo, useState } from "react";
 import {
@@ -7,7 +7,11 @@ import {
 } from "../agent-message-queues-store";
 import type { AgentSessionsStore } from "../agent-sessions-store";
 import { loadAgentSessionContextFromQuery } from "../../queries/agent-session-context";
-import { sessionHistoryQueryOptions } from "../../queries/agent-session-history";
+import {
+  DEFAULT_REMOTE_HISTORY_PAGING,
+  sessionHistoryPageQueryOptions,
+  sessionHistoryQueryOptions,
+} from "../../queries/agent-session-history";
 import { getSessionHistoryFreshnessTracker } from "../../queries/agent-session-history-freshness-tracker";
 import { updateSessionTodosQueryData } from "../../queries/agent-session-todos";
 import { invalidateRepoTaskQueries } from "../../queries/tasks";
@@ -23,7 +27,12 @@ import type { EnsureSession, UpdateSession } from "./events/session-event-types"
 import { createAgentSessionTranscriptEventConsumer } from "./events/session-transcript-events";
 import { createOrchestratorPublicOperations } from "./handlers/public-operations";
 import { createAgentSessionActions } from "./handlers/session-actions";
-import { createLoadAgentSessionHistory } from "./history/session-history-loader";
+import {
+  createLoadAgentSessionHistory,
+  createLoadEarlierAgentSessionHistory,
+  type SessionHistoryLoaderAdapter,
+  type SessionHistoryPagingOptions,
+} from "./history/session-history-loader";
 import { createSessionHistoryReadGeneration } from "./history/session-history-read-generation";
 import { createWorkflowSessionHistoryPromptPolicy } from "./history/workflow-session-history-policy";
 import { useOrchestratorSessionState } from "./hooks/use-orchestrator-session-state";
@@ -34,6 +43,7 @@ import {
   toContextUsage,
 } from "./session-read-model/agent-session-live-projection";
 import { useClientConnection } from "../../connection/client-connection-react";
+import { hasRemoteHostCapability } from "../../connection/use-host-capability";
 import { createAgentOrchestratorDependencies } from "./support/orchestrator-dependencies";
 import type { AgentOrchestratorDependencies } from "./support/orchestrator-ports";
 import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
@@ -50,6 +60,8 @@ type UseAgentOrchestratorOperationsArgs = {
    * Keep this object stable. An inline object rebuilds session history callbacks on each render.
    */
   dependencies?: AgentOrchestratorDependencies;
+  /** Optional page sizing used on remote hosts that advertise `history.compact_pages.v1`. */
+  historyPaging?: SessionHistoryPagingOptions | undefined;
 };
 
 export type AgentOrchestratorState = {
@@ -69,6 +81,7 @@ export function useAgentOrchestratorOperations({
   sessionStore: store,
   messageQueues: sharedQueues,
   dependencies,
+  historyPaging,
 }: UseAgentOrchestratorOperationsArgs): AgentOrchestratorState {
   const workspaceId = activeWorkspace?.workspaceId ?? null;
   const taskIds = useMemo(() => tasks.map((task) => task.id), [tasks]);
@@ -143,16 +156,27 @@ export function useAgentOrchestratorOperations({
       updateSession,
     ],
   );
+  const resolveHistoryPaging = useCallback((): SessionHistoryPagingOptions | null => {
+    if (!hasRemoteHostCapability(connection.host, REMOTE_COMPACT_HISTORY_PAGES_CAPABILITY)) {
+      return null;
+    }
+    return historyPaging ?? DEFAULT_REMOTE_HISTORY_PAGING;
+  }, [connection.host, historyPaging]);
   const historyReadGeneration = useMemo(() => createSessionHistoryReadGeneration(), []);
   const sessionHistoryLoaders = useMemo(() => {
+    const adapter: SessionHistoryLoaderAdapter = {
+      loadSessionHistory: (input) =>
+        queryClient.fetchQuery(
+          sessionHistoryQueryOptions(input, agentEngine.loadSessionHistory, queryClient),
+        ),
+      loadSessionHistoryPage: (input) =>
+        queryClient.fetchQuery(
+          sessionHistoryPageQueryOptions(input, agentEngine.loadSessionHistoryPage, queryClient),
+        ),
+    };
     const loaderArgs = {
       workspaceId,
-      adapter: {
-        loadSessionHistory: (input: Parameters<AgentEnginePort["loadSessionHistory"]>[0]) =>
-          queryClient.fetchQuery(
-            sessionHistoryQueryOptions(input, agentEngine.loadSessionHistory, queryClient),
-          ),
-      },
+      adapter,
       repoEpochRef,
       currentWorkspaceIdRef,
       readSessionSnapshot: sessionStore.getSessionSnapshot,
@@ -168,10 +192,12 @@ export function useAgentOrchestratorOperations({
         return loadTaskWorkflowRole(queryClient, { workspaceId }, taskId, roleId);
       },
       historyReadGeneration,
+      resolveHistoryPaging,
     };
 
     return {
       loadAgentSessionHistory: createLoadAgentSessionHistory(loaderArgs),
+      loadEarlierAgentSessionHistory: createLoadEarlierAgentSessionHistory(loaderArgs),
     };
   }, [
     agentEngine,
@@ -180,6 +206,7 @@ export function useAgentOrchestratorOperations({
     queryBackedPromptSettings,
     queryClient,
     repoEpochRef,
+    resolveHistoryPaging,
     sessionStore,
     taskRef,
     updateSession,
@@ -254,6 +281,7 @@ export function useAgentOrchestratorOperations({
         sessionActions,
         feedback: connection.feedback,
         loadAgentSessionHistory: sessionHistoryLoaders.loadAgentSessionHistory,
+        loadEarlierAgentSessionHistory: sessionHistoryLoaders.loadEarlierAgentSessionHistory,
         loadAgentSessionContext: async (session) => {
           if (!workspaceId) {
             throw new Error("Cannot load agent session context without an active workspace.");

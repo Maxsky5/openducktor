@@ -23,6 +23,7 @@ import {
 } from "../../ports/runtime-query-error";
 import type { HostCommandHandlerDefinitions } from "../router/host-command-router";
 import type { HostCommandArgs } from "./command-inputs";
+import { sliceSessionHistoryPageResult } from "../../application/runtimes/session-history-paging";
 import {
   findSessionToolPart,
   withToolDetailsOnDemand,
@@ -130,6 +131,45 @@ export const createAgentRuntimeQueryCommandHandlers = (
           );
           return toolDetails === "on_demand" ? withToolDetailsOnDemand(transcript) : transcript;
         }).pipe(withHistoryTurnReads),
+    ),
+    agent_runtime_load_session_history_page: createQueryHandler(
+      AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS.loadSessionHistoryPage,
+      ({ includeSystemPrompt, beforeMessageId, limit, maxBytes, ...input }) => {
+        const queryInput =
+          includeSystemPrompt === false
+            ? (({ systemPromptContext: _ignored, ...rest }) => rest)(input)
+            : input;
+        // Read full history without adapter `limit` so all runtimes support backward pagination.
+        return Effect.gen(function* () {
+          const history = yield* service.loadSessionHistory(queryInput);
+          const transcript = yield* projectSubagents(queryInput, history).pipe(
+            Effect.mapError((cause) =>
+              runtimeQueryError(
+                AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS.loadSessionHistoryPage.command,
+                input,
+                "runtime_unavailable",
+                cause.message,
+                cause,
+              ),
+            ),
+          );
+          const sliced = sliceSessionHistoryPageResult(transcript, {
+            beforeMessageId,
+            limit,
+            maxBytes,
+            includeSystemPrompt,
+          });
+          if (sliced.kind === "page") return sliced.page;
+          return yield* Effect.fail(
+            runtimeQueryError(
+              AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS.loadSessionHistoryPage.command,
+              input,
+              "invalid_input",
+              "The session history changed while loading earlier messages. Reload the session.",
+            ),
+          );
+        }).pipe(withHistoryTurnReads);
+      },
     ),
     agent_runtime_load_session_tool_part: createQueryHandler(
       AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS.loadSessionToolPart,

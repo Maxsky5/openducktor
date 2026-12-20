@@ -219,7 +219,7 @@ const resolveSubagentMessageUpdateTarget = (
         owner,
         (message) =>
           message.meta.externalSessionId === incoming.externalSessionId &&
-          !areDifferentCalls(message.meta, incoming),
+          !areDifferentSubagentCalls(message.meta, incoming),
       )
     : undefined;
   const partScopedRowMatches =
@@ -422,7 +422,7 @@ const matchesLoadedSubagent = (
   if (candidate.id === loadedMessage.id) {
     return false;
   }
-  if (areDifferentCalls(loadedMessage.meta, candidate.meta)) return false;
+  if (areDifferentSubagentCalls(loadedMessage.meta, candidate.meta)) return false;
 
   const loadedSessionId = loadedMessage.meta.externalSessionId;
   if (loadedSessionId) {
@@ -551,7 +551,7 @@ const shouldIgnoreIncomingHistorySubagent = (
   existingMessage: SubagentMessage,
   incomingMessage: SubagentMessage,
 ): boolean => {
-  if (areDifferentCalls(existingMessage.meta, incomingMessage.meta)) return false;
+  if (areDifferentSubagentCalls(existingMessage.meta, incomingMessage.meta)) return false;
   return Boolean(
     existingMessage.meta.externalSessionId &&
     !incomingMessage.meta.externalSessionId &&
@@ -564,7 +564,7 @@ const canMergeHistorySubagentMessage = (
   existingMessage: SubagentMessage,
   incomingMessage: SubagentMessage,
 ): boolean => {
-  if (areDifferentCalls(existingMessage.meta, incomingMessage.meta)) return false;
+  if (areDifferentSubagentCalls(existingMessage.meta, incomingMessage.meta)) return false;
   if (matchesLoadedSubagentMessage(existingMessage, incomingMessage)) {
     return true;
   }
@@ -678,7 +678,7 @@ const pickKey = (existingMeta: SubagentMeta, incomingMeta: SubagentMeta): string
   return existingMeta.correlationKey;
 };
 
-const areDifferentCalls = (
+export const areDifferentSubagentCalls = (
   left: Pick<SubagentMeta, "correlationKey">,
   right: Pick<SubagentMeta, "correlationKey">,
 ): boolean =>

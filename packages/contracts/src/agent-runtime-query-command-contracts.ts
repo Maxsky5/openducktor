@@ -8,6 +8,7 @@ import {
 import {
   agentFileDiffsSchema,
   agentFileStatusesSchema,
+  agentSessionHistoryPageSchema,
   agentSessionHistorySchema,
   agentSessionTodosSchema,
 } from "./agent-engine-schemas";
@@ -120,7 +121,7 @@ export type AgentRuntimeLoadSessionHistoryInput = z.infer<
 const historyCommandFields = {
   ...historyFields,
   /**
-   * `on_demand` cuts long tool details and marks the cut details in `detailsOmitted`. A remote
+   * `on_demand` cuts long tool strings and marks the cut details in `detailsOmitted`. A remote
    * client sends it only to a host with `REMOTE_HISTORY_TOOL_DETAILS_CAPABILITY`.
    */
   toolDetails: z.literal("on_demand").optional(),
@@ -135,6 +136,28 @@ export const agentRuntimeLoadSessionHistoryCommandInputSchema = z.discriminatedU
     z.object({ ...historyCommandFields, ...runtimePolicyBindings[3] }).strict(),
   ],
 );
+const historyPageCommandFields = {
+  ...historyFields,
+  /** When false, omits the synthetic system prompt message. Defaults to true. */
+  includeSystemPrompt: z.boolean().optional(),
+  /** Exclusive cursor: returns messages strictly before this message ID. Omit for the latest page. */
+  beforeMessageId: z.string().trim().min(1).optional(),
+  /** Target UTF-8 JSON byte budget for the returned compacted messages. */
+  maxBytes: z.number().int().positive().optional(),
+};
+/** The wire input of `agent_runtime_load_session_history_page`. */
+export const agentRuntimeLoadSessionHistoryPageCommandInputSchema = z.discriminatedUnion(
+  "runtimeKind",
+  [
+    z.object({ ...historyPageCommandFields, ...runtimePolicyBindings[0] }).strict(),
+    z.object({ ...historyPageCommandFields, ...runtimePolicyBindings[1] }).strict(),
+    z.object({ ...historyPageCommandFields, ...runtimePolicyBindings[2] }).strict(),
+    z.object({ ...historyPageCommandFields, ...runtimePolicyBindings[3] }).strict(),
+  ],
+);
+export type AgentRuntimeLoadSessionHistoryPageInput = z.infer<
+  typeof agentRuntimeLoadSessionHistoryPageCommandInputSchema
+>;
 const toolPartFields = {
   ...policyBoundSessionFields,
   partId: z.string().trim().min(1),
@@ -189,6 +212,11 @@ export const AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS = {
     command: "agent_runtime_load_session_history",
     inputSchema: agentRuntimeLoadSessionHistoryCommandInputSchema,
     responseSchema: agentSessionHistorySchema,
+  },
+  loadSessionHistoryPage: {
+    command: "agent_runtime_load_session_history_page",
+    inputSchema: agentRuntimeLoadSessionHistoryPageCommandInputSchema,
+    responseSchema: agentSessionHistoryPageSchema,
   },
   loadSessionToolPart: {
     command: "agent_runtime_load_session_tool_part",

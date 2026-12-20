@@ -1,8 +1,10 @@
 import type {
   AgentEnginePort,
   AgentSessionHistoryMessage,
+  AgentSessionHistoryPage,
   AgentSessionTodoItem,
   LoadAgentSessionHistoryInput,
+  LoadAgentSessionHistoryPageInput,
   PolicyBoundSessionRef,
 } from "@openducktor/core";
 import type { ClientFeedback } from "../../../platform/client-feedback";
@@ -32,6 +34,7 @@ type CreatePublicOperationsArgs = {
     AgentEnginePort,
     | "loadSessionTodos"
     | "loadSessionHistory"
+    | "loadSessionHistoryPage"
     | "loadSessionToolPart"
     | "describeGeneratedImages"
     | "readGeneratedImage"
@@ -41,6 +44,9 @@ type CreatePublicOperationsArgs = {
   sessionActions: SessionActions;
   feedback: ClientFeedback;
   loadAgentSessionHistory: (session: AgentSessionIdentity) => Promise<AgentSessionState | null>;
+  loadEarlierAgentSessionHistory: (
+    session: AgentSessionIdentity,
+  ) => Promise<AgentSessionState | null>;
   loadAgentSessionContext: (session: AgentSessionContextLoadTarget) => Promise<void>;
 };
 
@@ -64,6 +70,7 @@ export const createOrchestratorPublicOperations = ({
   sessionActions,
   feedback,
   loadAgentSessionHistory,
+  loadEarlierAgentSessionHistory,
   loadAgentSessionContext,
 }: CreatePublicOperationsArgs): AgentOperationsContextValue => ({
   describeGeneratedImages: (input) => agentEngine.describeGeneratedImages(input),
@@ -75,8 +82,12 @@ export const createOrchestratorPublicOperations = ({
   readSessionHistory: (
     session: LoadAgentSessionHistoryInput,
   ): Promise<AgentSessionHistoryMessage[]> => agentEngine.loadSessionHistory(session),
+  readSessionHistoryPage: (
+    session: LoadAgentSessionHistoryPageInput,
+  ): Promise<AgentSessionHistoryPage> => agentEngine.loadSessionHistoryPage(session),
   readSessionToolPart: (input) => agentEngine.loadSessionToolPart(input),
   loadAgentSessionHistory,
+  loadEarlierAgentSessionHistory,
   loadAgentSessionContext,
   sendAgentMessage: sessionActions.sendAgentMessage,
   manageAgentMessageQueue: sessionActions.manageAgentMessageQueue,

@@ -74,22 +74,33 @@ const cachedMessageReferences = (message: AgentChatMessage, workspaceId: string)
 const rowReferences = (row: AgentChatTranscriptRow, workspaceId: string): SessionKey[] =>
   row.kind === "message" ? cachedMessageReferences(row.message, workspaceId) : [];
 
-/** The rows of a model up to `count`, with the turn and user message anchors that they hold. */
-const firstRowsOfModel = <Model extends AgentChatTranscriptModel>(
+/** Slices the rows of a model to `[start, end)`, adjusting turn and user message anchor indexes. */
+const sliceModelRows = <Model extends AgentChatTranscriptModel>(
   model: Model,
-  count: number,
+  start: number,
+  end: number,
 ): Model =>
-  count === model.rows.length
+  start === 0 && end === model.rows.length
     ? model
     : {
         ...model,
-        rows: model.rows.slice(0, count),
+        rows: model.rows.slice(start, end),
         turnAnchors: model.turnAnchors.flatMap((anchor) =>
-          anchor.startRow >= count
+          anchor.endRowExclusive <= start || anchor.startRow >= end
             ? []
-            : [{ ...anchor, endRowExclusive: Math.min(anchor.endRowExclusive, count) }],
+            : [
+                {
+                  ...anchor,
+                  startRow: Math.max(0, anchor.startRow - start),
+                  endRowExclusive: Math.min(end, anchor.endRowExclusive) - start,
+                },
+              ],
         ),
-        userMessageAnchors: model.userMessageAnchors.filter((anchor) => anchor.rowIndex < count),
+        userMessageAnchors: model.userMessageAnchors.flatMap((anchor) =>
+          anchor.rowIndex < start || anchor.rowIndex >= end
+            ? []
+            : [{ ...anchor, rowIndex: anchor.rowIndex - start }],
+        ),
       };
 
 /**
@@ -149,24 +160,41 @@ export const loadMessageSessions = async (
   ]);
 };
 
+type ShownRowRange = { readonly start: number; readonly end: number };
+
 /**
- * The number of rows that show. The first rows show together, so the transcript opens at its
- * final layout. Later rows show in order, and a row that showed stays.
+ * The visible `[start, end)` range of rows. The first rows show together, so the transcript opens
+ * at its final layout. Later appended rows show in order, newly prepended earlier pages wait until
+ * their session references resolve without hiding already-shown rows, and a row that showed stays.
  */
-const shownRowCount = (
+const shownRowRange = (
   rows: readonly AgentChatTranscriptRow[],
   shownRowKeys: ReadonlySet<string> | null,
   isReady: (row: AgentChatTranscriptRow) => boolean,
-): number => {
+): ShownRowRange => {
   if (shownRowKeys === null || shownRowKeys.size === 0) {
-    return rows.every(isReady) ? rows.length : 0;
+    return rows.every(isReady) ? { start: 0, end: rows.length } : { start: 0, end: 0 };
   }
-  let count = 0;
-  for (const row of rows) {
-    if (!shownRowKeys.has(row.key) && !isReady(row)) break;
-    count += 1;
+  const firstShownIndex = rows.findIndex((row) => shownRowKeys.has(row.key));
+  if (firstShownIndex < 0) {
+    return rows.every(isReady) ? { start: 0, end: rows.length } : { start: 0, end: 0 };
   }
-  return count;
+  let prefixReady = true;
+  for (let index = 0; index < firstShownIndex; index += 1) {
+    const row = rows[index];
+    if (row && !isReady(row)) {
+      prefixReady = false;
+      break;
+    }
+  }
+  const start = prefixReady ? 0 : firstShownIndex;
+  let end = firstShownIndex;
+  for (let index = firstShownIndex; index < rows.length; index += 1) {
+    const row = rows[index];
+    if (row && !shownRowKeys.has(row.key) && !isReady(row)) break;
+    end = index + 1;
+  }
+  return { start, end };
 };
 
 type EntryRead = Parameters<typeof lookupOfEntryRead>[0];
@@ -259,14 +287,14 @@ export const useTranscriptSessionGate = <Model extends AgentChatTranscriptModel>
     if (catalogPending && keys.some((key) => key.kind === "task")) return false;
     return keys.every((key) => !pendingIds.has(referenceId(key)));
   };
-  const count = shownRowCount(rows, shownRowKeys, isReady);
-  const gatedModel = useMemo(() => firstRowsOfModel(model, count), [model, count]);
+  const { start, end } = shownRowRange(rows, shownRowKeys, isReady);
+  const gatedModel = useMemo(() => sliceModelRows(model, start, end), [end, model, start]);
   useLayoutEffect(() => {
-    if (count === 0) return;
+    if (gatedModel.rows.length === 0) return;
     const previous = shown.current.loadKey === loadKey ? shown.current.rowKeys : new Set<string>();
     const rowKeys = new Set(previous);
     for (const row of gatedModel.rows) rowKeys.add(row.key);
     shown.current = { loadKey, rowKeys };
-  }, [count, gatedModel, loadKey]);
-  return { model: gatedModel, waiting: rows.length > 0 && count === 0, sessions };
+  }, [gatedModel, loadKey]);
+  return { model: gatedModel, waiting: rows.length > 0 && gatedModel.rows.length === 0, sessions };
 };

@@ -3,11 +3,16 @@ import { QueryClientContext, useQueries, type UseQueryResult } from "@tanstack/r
 import { use, useCallback, useMemo } from "react";
 import { errorMessage } from "../../lib/errors";
 import {
+  resolveToolPartSession,
   sessionToolPartQueryOptions,
   type ToolPartSession,
 } from "../../queries/agent-session-tool-part";
 import { AgentOperationsContext } from "../session-contexts";
-import { type DeferredToolImage, extractToolPartDataUris } from "./tool-images";
+import {
+  type DeferredToolImage,
+  extractComputerUseDataUris,
+  extractToolPartDataUris,
+} from "./tool-images";
 import { ToolPartSessionContext } from "./use-tool-part-details";
 
 export type DeferredToolImageResolution =
@@ -59,7 +64,7 @@ export const useDeferredToolImages = (
     }
     return uniqueCalls.map(({ meta }) => ({
       ...sessionToolPartQueryOptions(
-        { ...session, ...meta.sourceSession },
+        resolveToolPartSession(session, meta.sourceSession),
         meta,
         operations.readSessionToolPart,
         queryClient,
@@ -89,18 +94,27 @@ export const useDeferredToolImages = (
         if (entry && query) resultByCallId.set(entry.callId, query);
       }
 
-      const urisByCallId = new Map<string, ReadonlyMap<number, string>>();
+      const urisBySourceKey = new Map<string, ReadonlyMap<number, string>>();
       for (const source of sources) {
         const query = resultByCallId.get(source.callId);
+        if (query?.isFetching) {
+          resolved[source.id] = { kind: "loading" };
+          continue;
+        }
         if (query?.isError) {
           resolved[source.id] = { kind: "error", message: errorMessage(query.error) };
           continue;
         }
         if (query?.isSuccess) {
-          let uris = urisByCallId.get(source.callId);
+          const sourceKind = source.source ?? "result_content";
+          const cacheKey = `${sourceKind}:${source.callId}`;
+          let uris = urisBySourceKey.get(cacheKey);
           if (!uris) {
-            uris = extractToolPartDataUris(query.data.resultContent);
-            urisByCallId.set(source.callId, uris);
+            uris =
+              sourceKind === "computer_use"
+                ? extractComputerUseDataUris(query.data.computerUse)
+                : extractToolPartDataUris(query.data.resultContent);
+            urisBySourceKey.set(cacheKey, uris);
           }
           const uri = uris.get(source.imageIndex);
           resolved[source.id] = uri

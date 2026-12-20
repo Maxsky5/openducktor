@@ -16,6 +16,7 @@ type AgentChatTranscriptSessionSource = Pick<
   | "messages"
   | "pendingApprovals"
   | "pendingQuestions"
+  | "historyPagination"
 >;
 
 export const toAgentChatTranscriptSession = (
@@ -30,6 +31,9 @@ export const toAgentChatTranscriptSession = (
   };
   if (session.title) {
     transcriptSession.title = session.title;
+  }
+  if (session.historyPagination) {
+    transcriptSession.historyPagination = session.historyPagination;
   }
   return transcriptSession;
 };

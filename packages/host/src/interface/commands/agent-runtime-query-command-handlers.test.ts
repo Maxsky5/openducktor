@@ -338,6 +338,7 @@ describe("session history tool details", () => {
         }),
       ),
     );
+    expect(loadSessionHistory).toHaveBeenCalledTimes(2);
     expect(hostInvokeFailureFromError(error)).toMatchObject({
       kind: "runtime_query",
       runtimeQueryFailure: {
@@ -345,6 +346,103 @@ describe("session history tool details", () => {
         operation: "agent_runtime_load_session_tool_part",
         externalSessionId: "session",
         detail: "The session history no longer has this tool call. Reload the session.",
+      },
+    });
+  });
+
+  test("paginates full runtime history without passing an adapter limit and compacts tool details", async () => {
+    const pagedReads: unknown[] = [];
+    const project = mock((_ref: AgentSessionLiveRef, history: AgentSessionHistoryMessage[]) =>
+      Effect.succeed(history.map((message) => ({ ...message, subagentRuns: [] }))),
+    );
+    const pagedHandlers = createAgentRuntimeQueryCommandHandlers(
+      {
+        ...unexpectedRuntimeQueries,
+        loadSessionHistory: (request) => {
+          pagedReads.push(request);
+          return Effect.succeed([
+            {
+              messageId: "history:system-prompt:opencode:session",
+              role: "system",
+              timestamp: "2026-10-30T07:59:00.000Z",
+              text: "System prompt:\n\nInstructions",
+              parts: [],
+            },
+            {
+              messageId: "m-1",
+              role: "user",
+              timestamp: "2026-10-30T08:00:00.000Z",
+              text: "First",
+              displayParts: [{ kind: "text", text: "First" }],
+              state: "read",
+              parts: [],
+            },
+            {
+              messageId: "m-2",
+              role: "assistant",
+              timestamp: "2026-10-30T08:00:05.000Z",
+              text: "",
+              parts: [{ ...part, messageId: "m-2", input: { command: "bun test" } }],
+            },
+          ]);
+        },
+      },
+      project,
+    );
+
+    const tail = await Effect.runPromise(
+      pagedHandlers.agent_runtime_load_session_history_page({
+        runnerId: TEST_RUNNER_ID,
+        input: { ...ref, limit: 1, includeSystemPrompt: false },
+      }),
+    );
+    expect(pagedReads).toEqual([ref]);
+    expect(project).toHaveBeenCalledTimes(1);
+    expect(tail.hasEarlier).toBe(true);
+    expect(tail.nextBeforeMessageId).toBe("m-2");
+    expect(tail.totalMessages).toBe(2);
+    expect(tail.messages).toHaveLength(1);
+    expect(tail.messages[0]?.subagentRuns).toEqual([]);
+    const tailPart = tail.messages[0]?.parts[0];
+    expect(tailPart?.kind).toBe("tool");
+    if (tailPart?.kind === "tool") {
+      expect(tailPart.output).toBeUndefined();
+      expect(tailPart.detailsOmitted).toEqual({ output: true });
+    }
+
+    const earlier = await Effect.runPromise(
+      pagedHandlers.agent_runtime_load_session_history_page({
+        runnerId: TEST_RUNNER_ID,
+        input: {
+          ...ref,
+          beforeMessageId: tail.nextBeforeMessageId,
+          limit: 5,
+          includeSystemPrompt: false,
+        },
+      }),
+    );
+    expect(earlier.hasEarlier).toBe(false);
+    expect(earlier.messages.map((message) => message.messageId)).toEqual(["m-1"]);
+    expect(pagedReads).toEqual([ref, ref]);
+
+    const cursorError = await Effect.runPromise(
+      Effect.flip(
+        pagedHandlers.agent_runtime_load_session_history_page({
+          runnerId: TEST_RUNNER_ID,
+          input: {
+            ...ref,
+            beforeMessageId: "missing-cursor",
+            limit: 5,
+            includeSystemPrompt: false,
+          },
+        }),
+      ),
+    );
+    expect(hostInvokeFailureFromError(cursorError)).toMatchObject({
+      kind: "runtime_query",
+      runtimeQueryFailure: {
+        code: "invalid_input",
+        operation: "agent_runtime_load_session_history_page",
       },
     });
   });

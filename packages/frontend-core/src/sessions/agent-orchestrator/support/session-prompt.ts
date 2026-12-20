@@ -1,4 +1,7 @@
-import { AGENT_SESSION_SYSTEM_PROMPT_PREFIX } from "@openducktor/core";
+import {
+  AGENT_SESSION_SYSTEM_PROMPT_ID_PREFIX,
+  AGENT_SESSION_SYSTEM_PROMPT_PREFIX,
+} from "@openducktor/core";
 import {
   type PromptSettings,
   type WorkflowRoleId as AgentRole,
@@ -27,11 +30,9 @@ export type LoadSessionPromptContextInput = Pick<SessionPromptInput, "role" | "t
   loadPromptSettings: (workspaceId: string) => Promise<PromptSettings>;
 };
 
-const SYSTEM_PROMPT_MESSAGE_ID_PREFIX = "history:system-prompt:";
-
 export const isSessionSystemPromptMessage = (message: AgentChatMessage): boolean =>
   message.role === "system" &&
-  (message.id.startsWith(SYSTEM_PROMPT_MESSAGE_ID_PREFIX) ||
+  (message.id.startsWith(AGENT_SESSION_SYSTEM_PROMPT_ID_PREFIX) ||
     message.content.startsWith(AGENT_SESSION_SYSTEM_PROMPT_PREFIX));
 
 const buildSessionSystemPrompt = ({ role, task, promptSettings }: SessionPromptInput): string =>

@@ -158,7 +158,11 @@ const createTranscriptProviders = (
       throw new Error("Unexpected tool part read");
     },
     readSessionHistory,
+    readSessionHistoryPage: async () => {
+      throw new Error("Unexpected history page read");
+    },
     loadAgentSessionHistory: async () => null,
+    loadEarlierAgentSessionHistory: async () => null,
     loadAgentSessionContext: async () => undefined,
     sendAgentMessage: async () => null,
     manageAgentMessageQueue: async () => {},
@@ -379,10 +383,14 @@ describe("NativeTranscriptTab", () => {
         },
         readSessionTodos: async () => [],
         readSessionHistory: async () => [],
+        readSessionHistoryPage: async () => {
+          throw new Error("Unexpected history page read");
+        },
         readSessionToolPart: async () => {
           throw new Error("Unexpected tool part read");
         },
         loadAgentSessionHistory: async () => null,
+        loadEarlierAgentSessionHistory: async () => null,
         loadAgentSessionContext: async () => undefined,
         sendAgentMessage: async () => null,
         manageAgentMessageQueue: async () => {},
@@ -576,10 +584,14 @@ describe("NativeTranscriptTab", () => {
       },
       readSessionTodos: async () => [],
       readSessionHistory: async () => [],
+      readSessionHistoryPage: async () => {
+        throw new Error("Unexpected history page read");
+      },
       readSessionToolPart: async () => {
         throw new Error("Unexpected tool part read");
       },
       loadAgentSessionHistory: async () => null,
+      loadEarlierAgentSessionHistory: async () => null,
       loadAgentSessionContext: async () => undefined,
       sendAgentMessage: async () => null,
       manageAgentMessageQueue: async () => {},

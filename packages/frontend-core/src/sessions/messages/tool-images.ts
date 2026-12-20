@@ -1,9 +1,10 @@
 import {
   isOdtBrowserToolName,
+  type AgentComputerUse,
   type AgentNativeFileReference,
   type AgentToolResultContent,
 } from "@openducktor/contracts";
-import { isRasterToolImageMime } from "@openducktor/core";
+import { extractRasterDataUriMime, isRasterToolImageMime } from "@openducktor/core";
 import { basenameForPath, normalizePathForComparison } from "@openducktor/path-support";
 import type { ToolRunRow } from "../transcript/tool-runs";
 import type { ToolMeta } from "./agent-chat-message-card-model.types";
@@ -42,6 +43,8 @@ export type DeferredToolImage = {
   readonly imageIndex: number;
   readonly mediaType: string;
   readonly name: string;
+  /** Where the full tool part stores the image bytes. Defaults to `result_content`. */
+  readonly source?: "result_content" | "computer_use" | undefined;
 };
 
 export type UnavailableToolImage = {
@@ -58,19 +61,14 @@ export type ToolImageSource =
   | UnavailableToolImage;
 
 const EMPTY_TOOL_IMAGES: readonly ToolImageSource[] = [];
-const EMPTY_COMPUTER_USE_IMAGES: readonly DataUriToolImage[] = [];
-const DATA_IMAGE_URI_PREFIX = /^data:(image\/(?:png|jpeg|gif|webp));/i;
-
-const rasterDataUriMime = (uri: string | undefined): string | null => {
-  if (!uri) return null;
-  const match = DATA_IMAGE_URI_PREFIX.exec(uri);
-  return match?.[1]?.toLowerCase() ?? null;
-};
+const EMPTY_COMPUTER_USE_IMAGES: readonly (DataUriToolImage | DeferredToolImage)[] = [];
 
 const readInlineImageDataUri = (file: AgentNativeFileReference): string | null => {
   if (file.unavailableReason) return null;
-  if (file.downloadUri && rasterDataUriMime(file.downloadUri) !== null) return file.downloadUri;
-  if (file.uri && rasterDataUriMime(file.uri) !== null) return file.uri;
+  if (file.downloadUri && extractRasterDataUriMime(file.downloadUri) !== null) {
+    return file.downloadUri;
+  }
+  if (file.uri && extractRasterDataUriMime(file.uri) !== null) return file.uri;
   return null;
 };
 
@@ -78,32 +76,52 @@ const resultContentImageMime = (file: AgentNativeFileReference): string | null =
   if (file.mime && isRasterToolImageMime(file.mime)) {
     return file.mime.trim().toLowerCase();
   }
-  return rasterDataUriMime(file.downloadUri) ?? rasterDataUriMime(file.uri);
+  return extractRasterDataUriMime(file.downloadUri) ?? extractRasterDataUriMime(file.uri);
 };
 
 const fileNameOf = (filePath: string): string => basenameForPath(filePath) || "image";
 
-const computerUseImagesCache = new WeakMap<ToolMeta, readonly DataUriToolImage[]>();
+const computerUseImagesCache = new WeakMap<
+  ToolMeta,
+  readonly (DataUriToolImage | DeferredToolImage)[]
+>();
 
-/** Builds cached inline `DataUriToolImage` entries for a Computer Use tool call. */
-export const computerUseToolImages = (meta: ToolMeta): readonly DataUriToolImage[] => {
+/** Builds cached inline or deferred screenshot entries for a Computer Use tool call. */
+export const computerUseToolImages = (
+  meta: ToolMeta,
+): readonly (DataUriToolImage | DeferredToolImage)[] => {
   const cached = computerUseImagesCache.get(meta);
   if (cached) return cached;
   const screenshots = meta.computerUse?.images;
-  if (!screenshots || screenshots.length === 0) {
-    computerUseImagesCache.set(meta, EMPTY_COMPUTER_USE_IMAGES);
-    return EMPTY_COMPUTER_USE_IMAGES;
+  if (screenshots && screenshots.length > 0) {
+    const images: DataUriToolImage[] = screenshots.map((image, index) => ({
+      kind: "data_uri",
+      id: `cua:${meta.callId}:${index}`,
+      uri: computerUseScreenshotUri(image),
+      mediaType: image.mimeType,
+      name: `Computer Use screenshot ${index + 1}`,
+      unavailableLabel: `Screenshot ${index + 1} is unavailable.`,
+    }));
+    computerUseImagesCache.set(meta, images);
+    return images;
   }
-  const images: DataUriToolImage[] = screenshots.map((image, index) => ({
-    kind: "data_uri",
-    id: `cua:${meta.callId}:${index}`,
-    uri: computerUseScreenshotUri(image),
-    mediaType: image.mimeType,
-    name: `Computer Use screenshot ${index + 1}`,
-    unavailableLabel: `Screenshot ${index + 1} is unavailable.`,
-  }));
-  computerUseImagesCache.set(meta, images);
-  return images;
+  const omitted = meta.computerUse?.omittedImages;
+  if (omitted && omitted.length > 0 && meta.detailsOmitted?.output === true) {
+    const deferred: DeferredToolImage[] = omitted.map((image, index) => ({
+      kind: "deferred_tool_image",
+      id: `cua:${meta.callId}:${index}`,
+      callId: meta.callId,
+      meta,
+      imageIndex: index,
+      mediaType: image.mimeType,
+      name: `Computer Use screenshot ${index + 1}`,
+      source: "computer_use",
+    }));
+    computerUseImagesCache.set(meta, deferred);
+    return deferred;
+  }
+  computerUseImagesCache.set(meta, EMPTY_COMPUTER_USE_IMAGES);
+  return EMPTY_COMPUTER_USE_IMAGES;
 };
 
 type CachedToolCallImages = {
@@ -151,7 +169,10 @@ const computeToolCallImages = (
     }
   }
 
-  if (meta.toolType === "computer_use" && meta.computerUse?.images?.length) {
+  if (
+    meta.toolType === "computer_use" &&
+    (meta.computerUse?.images?.length || meta.computerUse?.omittedImages?.length)
+  ) {
     return computerUseToolImages(meta);
   }
 
@@ -201,11 +222,11 @@ const computeToolCallImages = (
           name: file.name?.trim() || fileNameOf(localPath),
           pending: active,
         });
-        continue;
       }
+      continue;
     }
 
-    if (!file.uri && !file.downloadUri && meta.detailsOmitted?.output === true) {
+    if (!file.downloadUri && meta.detailsOmitted?.output === true) {
       images.push({
         kind: "deferred_tool_image",
         id: `deferred:${meta.callId}:${currentIndex}`,
@@ -261,6 +282,22 @@ export const extractToolPartDataUris = (
       uris.set(imageIndex, inlineUri);
     }
     imageIndex += 1;
+  }
+  return uris;
+};
+
+/** Extracts Computer Use screenshot data URIs keyed by image slot index from a full tool part. */
+export const extractComputerUseDataUris = (
+  computerUse: AgentComputerUse | undefined,
+): ReadonlyMap<number, string> => {
+  const uris = new Map<number, string>();
+  const images = computerUse?.images;
+  if (!images) return uris;
+  for (let index = 0; index < images.length; index += 1) {
+    const image = images[index];
+    if (image) {
+      uris.set(index, computerUseScreenshotUri(image));
+    }
   }
   return uris;
 };
@@ -323,6 +360,7 @@ const isToolImageSourceEqual = (left: ToolImageSource, right: ToolImageSource): 
         left.callId === right.callId &&
         left.imageIndex === right.imageIndex &&
         left.mediaType === right.mediaType &&
+        left.source === right.source &&
         left.meta === right.meta
       );
     case "unavailable":

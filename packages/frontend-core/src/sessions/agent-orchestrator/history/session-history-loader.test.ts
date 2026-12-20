@@ -50,6 +50,10 @@ const sessionTarget = {
 
 const historyReadGeneration = createSessionHistoryReadGeneration();
 
+const unexpectedLoadSessionHistoryPage = async (): Promise<never> => {
+  throw new Error("Unexpected loadSessionHistoryPage");
+};
+
 const createSession = (): AgentSessionState =>
   createAgentSessionFixture({
     runnerId: TEST_RUNNER_ID,
@@ -167,6 +171,7 @@ describe("session history loader", () => {
     const input = {
       workspaceId: "workspace-1",
       adapter: {
+        loadSessionHistoryPage: unexpectedLoadSessionHistoryPage,
         loadSessionHistory: async (): Promise<AgentSessionHistoryMessage[]> => [
           {
             messageId: "image",
@@ -214,6 +219,7 @@ describe("session history loader", () => {
     const input = {
       workspaceId: "workspace-1",
       adapter: {
+        loadSessionHistoryPage: unexpectedLoadSessionHistoryPage,
         loadSessionHistory: async (): Promise<AgentSessionHistoryMessage[]> => [
           {
             messageId: "image",
@@ -261,6 +267,7 @@ describe("session history loader", () => {
     await refreshHistory({
       workspaceId: "workspace-1",
       adapter: {
+        loadSessionHistoryPage: unexpectedLoadSessionHistoryPage,
         loadSessionHistory: async () => {
           harness.updateSession(sessionTarget, (current) => ({
             ...current,
@@ -293,7 +300,7 @@ describe("session history loader", () => {
 
     await loadSessionHistoryIntoStore({
       workspaceId: "workspace-1",
-      adapter: { loadSessionHistory },
+      adapter: { loadSessionHistory, loadSessionHistoryPage: unexpectedLoadSessionHistoryPage },
       readSessionSnapshot: harness.readSessionSnapshot,
       updateSession,
       identity: sessionTarget,
@@ -313,6 +320,7 @@ describe("session history loader", () => {
     await loadSessionHistoryIntoStore({
       workspaceId: "workspace-1",
       adapter: {
+        loadSessionHistoryPage: unexpectedLoadSessionHistoryPage,
         loadSessionHistory: async () => {
           stale = true;
           return [];
@@ -334,6 +342,7 @@ describe("session history loader", () => {
     await loadSessionHistoryIntoStore({
       workspaceId: "workspace-1",
       adapter: {
+        loadSessionHistoryPage: unexpectedLoadSessionHistoryPage,
         loadSessionHistory: async () => {
           throw new Error("history unavailable");
         },
@@ -362,6 +371,7 @@ describe("session history loader", () => {
     await loadSessionHistoryIntoStore({
       workspaceId: "workspace-1",
       adapter: {
+        loadSessionHistoryPage: unexpectedLoadSessionHistoryPage,
         loadSessionHistory: async () => {
           throw new HostInvokeError("history unavailable", {
             kind: "session_history",
@@ -397,7 +407,7 @@ describe("session history loader", () => {
 
     await loadSessionHistoryIntoStore({
       workspaceId: "workspace-1",
-      adapter: { loadSessionHistory },
+      adapter: { loadSessionHistory, loadSessionHistoryPage: unexpectedLoadSessionHistoryPage },
       readSessionSnapshot: harness.readSessionSnapshot,
       updateSession: harness.updateSession,
       identity: sessionTarget,
@@ -442,7 +452,7 @@ describe("session history loader", () => {
 
     await loadSessionHistoryIntoStore({
       workspaceId: "workspace-1",
-      adapter: { loadSessionHistory },
+      adapter: { loadSessionHistory, loadSessionHistoryPage: unexpectedLoadSessionHistoryPage },
       readSessionSnapshot: harness.readSessionSnapshot,
       updateSession: harness.updateSession,
       identity: sessionTarget,
@@ -465,6 +475,7 @@ describe("session history loader", () => {
     const loadAgentSessionHistory = createLoadAgentSessionHistory({
       workspaceId: "workspace-1",
       adapter: {
+        loadSessionHistoryPage: unexpectedLoadSessionHistoryPage,
         loadSessionHistory: async (input) => {
           receivedSystemPrompt = input.systemPromptContext?.systemPrompt;
           return [
@@ -504,6 +515,7 @@ describe("session history loader", () => {
     const loadAgentSessionHistory = createLoadAgentSessionHistory({
       workspaceId: "workspace-1",
       adapter: {
+        loadSessionHistoryPage: unexpectedLoadSessionHistoryPage,
         loadSessionHistory: async () => {
           throw new Error("History must not load for an unknown session.");
         },
@@ -539,7 +551,7 @@ describe("session history loader", () => {
 
     const loadedSession = await loadSessionHistoryIntoStore({
       workspaceId: "workspace-1",
-      adapter: { loadSessionHistory },
+      adapter: { loadSessionHistory, loadSessionHistoryPage: unexpectedLoadSessionHistoryPage },
       readSessionSnapshot: harness.readSessionSnapshot,
       updateSession: harness.updateSession,
       identity: sessionTarget,
@@ -565,7 +577,7 @@ describe("session history loader", () => {
 
     await loadSessionHistoryIntoStore({
       workspaceId: "workspace-1",
-      adapter: { loadSessionHistory },
+      adapter: { loadSessionHistory, loadSessionHistoryPage: unexpectedLoadSessionHistoryPage },
       readSessionSnapshot: harness.readSessionSnapshot,
       updateSession: harness.updateSession,
       identity: sessionTarget,
@@ -604,7 +616,7 @@ describe("session history loader", () => {
 
     await refreshHistory({
       workspaceId: "workspace-1",
-      adapter: { loadSessionHistory },
+      adapter: { loadSessionHistory, loadSessionHistoryPage: unexpectedLoadSessionHistoryPage },
       readSessionSnapshot: harness.readSessionSnapshot,
       updateSession: harness.updateSession,
       identity: sessionTarget,
@@ -637,6 +649,7 @@ describe("session history loader", () => {
     await refreshHistory({
       workspaceId: "workspace-1",
       adapter: {
+        loadSessionHistoryPage: unexpectedLoadSessionHistoryPage,
         loadSessionHistory: async () => {
           throw new Error("history unavailable");
         },
@@ -660,7 +673,10 @@ describe("session history loader", () => {
 
     const loadPromise = refreshHistory({
       workspaceId: "workspace-1",
-      adapter: { loadSessionHistory: async () => historyPromise.promise },
+      adapter: {
+        loadSessionHistory: async () => historyPromise.promise,
+        loadSessionHistoryPage: unexpectedLoadSessionHistoryPage,
+      },
       readSessionSnapshot: harness.readSessionSnapshot,
       updateSession: harness.updateSession,
       identity: sessionTarget,
@@ -695,7 +711,7 @@ describe("session history loader", () => {
     });
     const revalidateAgentSessionHistory = createLoadAgentSessionHistory({
       workspaceId: "workspace-1",
-      adapter: { loadSessionHistory },
+      adapter: { loadSessionHistory, loadSessionHistoryPage: unexpectedLoadSessionHistoryPage },
       repoEpochRef: { current: 0 },
       currentWorkspaceIdRef: { current: "workspace-1" },
       readSessionSnapshot: harness.readSessionSnapshot,
@@ -731,7 +747,10 @@ describe("session history loader", () => {
 
     const revalidationPromise = refreshHistory({
       workspaceId: "workspace-1",
-      adapter: { loadSessionHistory: async () => staleHistoryPromise.promise },
+      adapter: {
+        loadSessionHistory: async () => staleHistoryPromise.promise,
+        loadSessionHistoryPage: unexpectedLoadSessionHistoryPage,
+      },
       readSessionSnapshot: harness.readSessionSnapshot,
       updateSession: harness.updateSession,
       identity: sessionTarget,
@@ -744,6 +763,7 @@ describe("session history loader", () => {
     await refreshHistory({
       workspaceId: "workspace-1",
       adapter: {
+        loadSessionHistoryPage: unexpectedLoadSessionHistoryPage,
         loadSessionHistory: async () => [
           createFinalAssistantHistoryMessage({
             messageId: "missed-1",
@@ -786,7 +806,10 @@ describe("session history loader", () => {
 
     const revalidationPromise = refreshHistory({
       workspaceId: "workspace-1",
-      adapter: { loadSessionHistory: async () => staleHistoryPromise.promise },
+      adapter: {
+        loadSessionHistory: async () => staleHistoryPromise.promise,
+        loadSessionHistoryPage: unexpectedLoadSessionHistoryPage,
+      },
       readSessionSnapshot: harness.readSessionSnapshot,
       updateSession: harness.updateSession,
       identity: sessionTarget,
@@ -795,7 +818,10 @@ describe("session history loader", () => {
     });
     const recoveryPromise = refreshHistory({
       workspaceId: "workspace-1",
-      adapter: { loadSessionHistory: async () => recoveryHistoryPromise.promise },
+      adapter: {
+        loadSessionHistory: async () => recoveryHistoryPromise.promise,
+        loadSessionHistoryPage: unexpectedLoadSessionHistoryPage,
+      },
       readSessionSnapshot: harness.readSessionSnapshot,
       updateSession: harness.updateSession,
       identity: sessionTarget,
@@ -836,6 +862,7 @@ describe("session history loader", () => {
     await refreshHistory({
       workspaceId: "workspace-1",
       adapter: {
+        loadSessionHistoryPage: unexpectedLoadSessionHistoryPage,
         loadSessionHistory: async () => {
           throw new Error("history unavailable");
         },
@@ -861,6 +888,7 @@ describe("session history loader", () => {
     const loadPromise = loadSessionHistoryIntoStore({
       workspaceId: "workspace-1",
       adapter: {
+        loadSessionHistoryPage: unexpectedLoadSessionHistoryPage,
         loadSessionHistory: async () => {
           readStarted.resolve();
           return historyPromise.promise;
@@ -914,6 +942,7 @@ describe("session history loader", () => {
     await loadSessionHistoryIntoStore({
       workspaceId: "workspace-1",
       adapter: {
+        loadSessionHistoryPage: unexpectedLoadSessionHistoryPage,
         loadSessionHistory: async () => [
           {
             messageId: pendingQuestion.requestId,
@@ -966,6 +995,7 @@ describe("session history loader", () => {
     await loadSessionHistoryIntoStore({
       workspaceId: "workspace-1",
       adapter: {
+        loadSessionHistoryPage: unexpectedLoadSessionHistoryPage,
         loadSessionHistory: async () => [
           {
             messageId: "history-1",
@@ -999,6 +1029,7 @@ describe("session history loader", () => {
     const loadPromise = loadSessionHistoryIntoStore({
       workspaceId: "workspace-1",
       adapter: {
+        loadSessionHistoryPage: unexpectedLoadSessionHistoryPage,
         loadSessionHistory: async () => historyPromise,
       },
       readSessionSnapshot: harness.readSessionSnapshot,
@@ -1082,6 +1113,7 @@ describe("session history loader", () => {
     const loadPromise = loadSessionHistoryIntoStore({
       workspaceId: "workspace-1",
       adapter: {
+        loadSessionHistoryPage: unexpectedLoadSessionHistoryPage,
         loadSessionHistory: async () => {
           readStarted.resolve();
           return historyPromise.promise;
@@ -1126,6 +1158,7 @@ describe("session history loader", () => {
     const loadPromise = loadSessionHistoryIntoStore({
       workspaceId: "workspace-1",
       adapter: {
+        loadSessionHistoryPage: unexpectedLoadSessionHistoryPage,
         loadSessionHistory: async () => historyPromise,
       },
       readSessionSnapshot: harness.readSessionSnapshot,
@@ -1196,7 +1229,7 @@ describe("session history loader", () => {
 
     await loadSessionHistoryIntoStore({
       workspaceId: "workspace-1",
-      adapter: { loadSessionHistory },
+      adapter: { loadSessionHistory, loadSessionHistoryPage: unexpectedLoadSessionHistoryPage },
       readSessionSnapshot: harness.readSessionSnapshot,
       updateSession: harness.updateSession,
       identity: sessionTarget,
@@ -1247,7 +1280,7 @@ describe("session history loader", () => {
 
     const loadedSession = await loadSessionHistoryIntoStore({
       workspaceId: "workspace-1",
-      adapter: { loadSessionHistory },
+      adapter: { loadSessionHistory, loadSessionHistoryPage: unexpectedLoadSessionHistoryPage },
       readSessionSnapshot: harness.readSessionSnapshot,
       updateSession,
       identity: sessionTarget,
@@ -1278,6 +1311,7 @@ describe("session history loader", () => {
     await loadSessionHistoryIntoStore({
       workspaceId: "workspace-1",
       adapter: {
+        loadSessionHistoryPage: unexpectedLoadSessionHistoryPage,
         loadSessionHistory: async () => [
           {
             messageId: "history-1",
@@ -1315,6 +1349,7 @@ describe("session history loader", () => {
     await loadSessionHistoryIntoStore({
       workspaceId: "workspace-1",
       adapter: {
+        loadSessionHistoryPage: unexpectedLoadSessionHistoryPage,
         loadSessionHistory: async () => [
           {
             messageId: "history-1",
@@ -1359,6 +1394,7 @@ describe("session history loader", () => {
     await loadSessionHistoryIntoStore({
       workspaceId: "workspace-1",
       adapter: {
+        loadSessionHistoryPage: unexpectedLoadSessionHistoryPage,
         loadSessionHistory: async (input) => {
           historyInput = input;
           return [
@@ -1402,6 +1438,7 @@ describe("session history loader", () => {
     await loadSessionHistoryIntoStore({
       workspaceId: "workspace-1",
       adapter: {
+        loadSessionHistoryPage: unexpectedLoadSessionHistoryPage,
         loadSessionHistory: async () => [
           {
             messageId: "runtime-system-1",

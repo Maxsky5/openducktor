@@ -160,11 +160,20 @@ export const agentToolImageSchema = z
   .strict();
 export type AgentToolImage = z.infer<typeof agentToolImageSchema>;
 
+export const agentOmittedToolImageSchema = z
+  .object({
+    mimeType: z.string().min(1),
+  })
+  .strict();
+export type AgentOmittedToolImage = z.infer<typeof agentOmittedToolImageSchema>;
+
 export const agentComputerUseSchema = z
   .object({
     action: z.string().trim().min(1),
     code: z.string().trim().min(1).optional(),
     images: z.array(agentToolImageSchema).optional(),
+    /** Screenshot metadata when compact history omits raw base64 payloads on demand. */
+    omittedImages: z.array(agentOmittedToolImageSchema).optional(),
   })
   .strict();
 export type AgentComputerUse = z.infer<typeof agentComputerUseSchema>;

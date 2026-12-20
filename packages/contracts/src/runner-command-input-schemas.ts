@@ -151,6 +151,9 @@ export const RUNNER_COMMAND_INPUT_SCHEMAS = {
   agent_runtime_load_session_history: envelopeOf(
     AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS.loadSessionHistory.inputSchema,
   ),
+  agent_runtime_load_session_history_page: envelopeOf(
+    AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS.loadSessionHistoryPage.inputSchema,
+  ),
   agent_runtime_load_session_mcp_servers: envelopeOf(
     AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS.loadSessionMcpServers.inputSchema,
   ),

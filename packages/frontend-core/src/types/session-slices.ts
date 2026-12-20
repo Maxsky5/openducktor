@@ -9,11 +9,13 @@ import type {
 } from "@openducktor/contracts";
 import type {
   AgentModelSelection,
-  AgentSessionScope,
   AgentSessionHistoryMessage,
+  AgentSessionHistoryPage,
+  AgentSessionScope,
   AgentSessionTodoItem,
   AgentUserMessagePart,
   LoadAgentSessionHistoryInput,
+  LoadAgentSessionHistoryPageInput,
   PolicyBoundSessionRef,
 } from "@openducktor/core";
 import type {
@@ -114,9 +116,16 @@ export type AgentOperationsContextValue = {
   readSessionHistory: (
     session: LoadAgentSessionHistoryInput,
   ) => Promise<AgentSessionHistoryMessage[]>;
+  /** Reads one tail or earlier page of compact session history. */
+  readSessionHistoryPage: (
+    session: LoadAgentSessionHistoryPageInput,
+  ) => Promise<AgentSessionHistoryPage>;
   /** Reads the full details of a tool part that compact history cut. */
   readSessionToolPart: import("@openducktor/core").AgentEnginePort["loadSessionToolPart"];
   loadAgentSessionHistory: (session: AgentSessionIdentity) => Promise<AgentSessionState | null>;
+  loadEarlierAgentSessionHistory: (
+    session: AgentSessionIdentity,
+  ) => Promise<AgentSessionState | null>;
   loadAgentSessionContext: (session: AgentSessionContextLoadTarget) => Promise<void>;
   sendAgentMessage: (
     session: AgentSessionIdentity,

@@ -13,6 +13,7 @@ import {
   HOST_CHANNEL_SILENCE_LIMIT_MS,
   HOST_CHANNEL_SUBPROTOCOL,
   REMOTE_BASELINE_CAPABILITIES,
+  REMOTE_COMPACT_HISTORY_PAGES_CAPABILITY,
   REMOTE_COMPACT_TASK_LIST_CAPABILITY,
   REMOTE_CONNECTION_HEADER,
   REMOTE_HISTORY_TOOL_DETAILS_CAPABILITY,
@@ -20,6 +21,8 @@ import {
   REMOTE_PROTOCOL_VERSION,
   REMOTE_WORKFLOW_DESIGNER_CAPABILITY,
   TERMINAL_PROTOCOL_SUBPROTOCOL,
+  type AgentSessionHistoryMessage,
+  type AgentSessionHistoryPage,
   type HostChannelError,
   type HostCommandInputRecord,
   type HostErrorResponse,
@@ -1663,6 +1666,87 @@ test.each([
     expect(remote.readState().capabilities).toEqual(
       compact ? [REMOTE_HISTORY_TOOL_DETAILS_CAPABILITY] : [],
     );
+  } finally {
+    await remote.disconnect();
+  }
+});
+
+test("reads history pages when history.compact_pages.v1 is negotiated while keeping on_demand on full history reads", async () => {
+  const input = {
+    runnerId: RUNNER_ID,
+    workspaceId: "workspace-1",
+    runtimeKind: "opencode",
+    runtimePolicy: { kind: "opencode" },
+    workingDirectory: "/repo",
+    externalSessionId: "session-1",
+  } as const;
+  const sampleMessages: AgentSessionHistoryMessage[] = [
+    {
+      messageId: "m-1",
+      role: "assistant",
+      timestamp: "2026-12-20T08:00:00.000Z",
+      text: "",
+      model: { providerId: "anthropic", modelId: "claude-opus-4-6" },
+      parts: [
+        {
+          kind: "tool",
+          messageId: "m-1",
+          partId: "p-1",
+          callId: "p-1",
+          tool: "edit",
+          toolType: "file_edit",
+          status: "completed",
+          fileDiffs: [{ file: "src/a.ts", type: "modified", additions: 2, deletions: 1, diff: "" }],
+          detailsOmitted: { output: true },
+        },
+      ],
+    },
+  ];
+  const samplePage: AgentSessionHistoryPage = {
+    messages: sampleMessages,
+    hasEarlier: true,
+    nextBeforeMessageId: "m-1",
+    totalMessages: 5,
+  };
+  const f = fixture([
+    REMOTE_HISTORY_TOOL_DETAILS_CAPABILITY,
+    REMOTE_COMPACT_HISTORY_PAGES_CAPABILITY,
+  ]);
+  const calls: Array<{ command: string; args: unknown }> = [];
+  f.setInvoke((command, args) => {
+    calls.push({ command, args });
+    if (command === "agent_runtime_load_session_history_page") {
+      return { result: JSON.parse(JSON.stringify(samplePage)) };
+    }
+    return { result: JSON.parse(JSON.stringify(sampleMessages)) };
+  });
+  const remote = createRemoteHostClient(
+    "https://host.example/remote",
+    helloWith(REMOTE_HISTORY_TOOL_DETAILS_CAPABILITY, REMOTE_COMPACT_HISTORY_PAGES_CAPABILITY),
+    f.transport,
+    async () => {},
+  );
+  try {
+    await remote.connect();
+    await expect(remote.client.agentRuntimeLoadSessionHistory(input)).resolves.toEqual(
+      sampleMessages,
+    );
+    await expect(
+      remote.client.agentRuntimeLoadSessionHistoryPage({ ...input, limit: 60, maxBytes: 393216 }),
+    ).resolves.toEqual(samplePage);
+    expect(calls).toEqual([
+      {
+        command: "agent_runtime_load_session_history",
+        args: { runnerId: RUNNER_ID, input: { ...input, toolDetails: "on_demand" } },
+      },
+      {
+        command: "agent_runtime_load_session_history_page",
+        args: {
+          runnerId: RUNNER_ID,
+          input: { ...input, limit: 60, maxBytes: 393216 },
+        },
+      },
+    ]);
   } finally {
     await remote.disconnect();
   }

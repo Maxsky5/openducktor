@@ -1,7 +1,13 @@
 import type { SessionHistoryFailure } from "@openducktor/contracts";
-import type { AgentEnginePort } from "@openducktor/core";
+import type {
+  AgentEnginePort,
+  AgentSessionHistorySystemPromptContext,
+  LoadAgentSessionHistoryPageInput,
+  PolicyBoundSessionRef,
+} from "@openducktor/core";
 import { HostInvokeError } from "@openducktor/host-client";
 import type { MutableRefObject } from "react";
+import { errorMessage } from "../../../lib/errors";
 import type { AgentSessionIdentity, AgentSessionState } from "../../../types/agent-orchestrator";
 import type { UpdateSession } from "../events/session-event-types";
 import { type ReadSessionSnapshot, requireWorkspaceId } from "../support/session-invariants";
@@ -12,6 +18,10 @@ import {
 } from "../support/session-runtime-policy";
 import { requireBoundSessionAssociation } from "../support/session-runtime-ref";
 import { applyLoadedSessionHistory } from "../support/session-history-chat-messages";
+import {
+  applyLoadedSessionHistoryPage,
+  prependEarlierSessionHistoryPage,
+} from "../support/session-history-page-messages";
 import { hasLoadedSessionHistory } from "../transcript/session-transcript-content";
 import {
   abandonSessionHistoryLoad,
@@ -21,7 +31,19 @@ import {
 import type { SessionHistoryReadGeneration } from "./session-history-read-generation";
 import type { LoadSessionHistorySystemPromptContext } from "./workflow-session-history-policy";
 
-type SessionHistoryLoaderAdapter = Pick<AgentEnginePort, "loadSessionHistory">;
+export type SessionHistoryPagingOptions = {
+  /** Maximum number of runtime messages requested per page. */
+  limit: number;
+  /** Target maximum UTF-8 JSON byte budget per page. */
+  maxBytes: number;
+  /** Set false on clients that omit the system prompt message from history reads. */
+  includeSystemPrompt?: boolean;
+};
+
+export type SessionHistoryLoaderAdapter = Pick<
+  AgentEnginePort,
+  "loadSessionHistory" | "loadSessionHistoryPage"
+>;
 
 type CreateLoadAgentSessionHistoryArgs = {
   workspaceId: string | null;
@@ -34,6 +56,7 @@ type CreateLoadAgentSessionHistoryArgs = {
   loadSettingsSnapshot?: LoadSettingsSnapshotForRuntimePolicy;
   loadWorkflowRole?: LoadWorkflowRoleForRuntimePolicy;
   historyReadGeneration: SessionHistoryReadGeneration;
+  resolveHistoryPaging?: () => SessionHistoryPagingOptions | null;
 };
 
 const SESSION_HISTORY_LOAD_LIMIT = 600;
@@ -49,6 +72,88 @@ type LoadSessionHistoryIntoStoreArgs = {
   loadSystemPromptContext?: LoadSessionHistorySystemPromptContext;
   isStaleRepoOperation: () => boolean;
   historyReadGeneration: SessionHistoryReadGeneration;
+  resolveHistoryPaging?: () => SessionHistoryPagingOptions | null;
+};
+
+type ResolvedHistoryRequestContext = {
+  readonly sessionRef: PolicyBoundSessionRef;
+  readonly systemPromptContext: AgentSessionHistorySystemPromptContext | undefined;
+};
+
+const resolveHistoryRequestContext = async ({
+  workspaceId,
+  identity,
+  readSessionSnapshot,
+  includeSystemPrompt,
+  loadSystemPromptContext,
+  loadSettingsSnapshot,
+  loadWorkflowRole,
+  shouldStop,
+}: {
+  workspaceId: string;
+  identity: AgentSessionIdentity;
+  readSessionSnapshot: ReadSessionSnapshot;
+  includeSystemPrompt: boolean;
+  loadSystemPromptContext: LoadSessionHistorySystemPromptContext | undefined;
+  loadSettingsSnapshot: LoadSettingsSnapshotForRuntimePolicy | undefined;
+  loadWorkflowRole: LoadWorkflowRoleForRuntimePolicy | undefined;
+  shouldStop: () => boolean;
+}): Promise<ResolvedHistoryRequestContext | null> => {
+  const initialSession = readSessionSnapshot(identity);
+  if (!initialSession) return null;
+
+  const systemPromptContext = includeSystemPrompt
+    ? await loadSystemPromptContext?.(initialSession)
+    : undefined;
+  if (shouldStop()) return null;
+
+  const sessionForHistory = readSessionSnapshot(identity);
+  if (!sessionForHistory) return null;
+
+  const sessionRef = await resolveRuntimeSessionContextRef(
+    workspaceId,
+    {
+      identity: sessionForHistory,
+      sessionAssociation: sessionForHistory.sessionAssociation,
+      selectedModel: sessionForHistory.selectedModel,
+    },
+    loadSettingsSnapshot ??
+      (() => {
+        throw new Error("Settings snapshot loader is required to resolve session runtime policy.");
+      }),
+    loadWorkflowRole,
+  );
+  if (shouldStop()) return null;
+
+  return { sessionRef, systemPromptContext };
+};
+
+const buildHistoryPageInput = ({
+  sessionRef,
+  paging,
+  systemPromptContext,
+  beforeMessageId,
+}: {
+  sessionRef: PolicyBoundSessionRef;
+  paging: SessionHistoryPagingOptions;
+  systemPromptContext: AgentSessionHistorySystemPromptContext | undefined;
+  beforeMessageId?: string | undefined;
+}): LoadAgentSessionHistoryPageInput => {
+  const pageInput: LoadAgentSessionHistoryPageInput = {
+    ...sessionRef,
+    limit: paging.limit,
+    maxBytes: paging.maxBytes,
+  };
+  if (beforeMessageId !== undefined) {
+    pageInput.beforeMessageId = beforeMessageId;
+  }
+  if (paging.includeSystemPrompt !== undefined) {
+    pageInput.includeSystemPrompt = paging.includeSystemPrompt;
+  }
+  if (systemPromptContext) {
+    pageInput.systemPromptContext = systemPromptContext;
+  }
+  return pageInput;
 };
 
 export const loadSessionHistoryIntoStore = async ({
@@ -62,6 +167,7 @@ export const loadSessionHistoryIntoStore = async ({
   loadSystemPromptContext,
   isStaleRepoOperation,
   historyReadGeneration,
+  resolveHistoryPaging,
 }: LoadSessionHistoryIntoStoreArgs): Promise<AgentSessionState | null> => {
   if (isStaleRepoOperation()) {
     return null;
@@ -96,50 +202,58 @@ export const loadSessionHistoryIntoStore = async ({
       return finishStaleHistoryLoad();
     }
 
-    const systemPromptContext = await loadSystemPromptContext?.(loadingSession);
+    const paging = resolveHistoryPaging?.() ?? null;
+    const resolved = await resolveHistoryRequestContext({
+      workspaceId,
+      identity,
+      readSessionSnapshot,
+      includeSystemPrompt: paging?.includeSystemPrompt !== false,
+      loadSystemPromptContext,
+      loadSettingsSnapshot,
+      loadWorkflowRole,
+      shouldStop: () => isStaleRepoOperation() || isSupersededRead(),
+    });
     if (isStaleRepoOperation()) {
       return finishStaleHistoryLoad();
     }
     if (isSupersededRead()) {
       return readSessionSnapshot(identity);
     }
+    if (!resolved) {
+      return finishStaleHistoryLoad();
+    }
 
-    const sessionForHistory = readSessionSnapshot(identity);
-    if (!sessionForHistory) {
-      return finishStaleHistoryLoad();
-    }
-    const sessionRef = await resolveRuntimeSessionContextRef(
-      workspaceId,
-      {
-        identity: sessionForHistory,
-        sessionAssociation: sessionForHistory.sessionAssociation,
-        selectedModel: sessionForHistory.selectedModel,
-      },
-      loadSettingsSnapshot ??
-        (() => {
-          throw new Error(
-            "Settings snapshot loader is required to resolve session runtime policy.",
-          );
+    const sessionAtReadStart = readSessionSnapshot(identity);
+    const messagesAtReadStart = sessionAtReadStart?.messages;
+    const questionsAtReadStart = sessionAtReadStart?.pendingQuestions;
+
+    if (paging !== null) {
+      const page = await adapter.loadSessionHistoryPage(
+        buildHistoryPageInput({
+          sessionRef: resolved.sessionRef,
+          paging,
+          systemPromptContext: resolved.systemPromptContext,
         }),
-      loadWorkflowRole,
-    );
-    if (isStaleRepoOperation()) {
-      return finishStaleHistoryLoad();
-    }
-    if (isSupersededRead()) {
+      );
+      if (isStaleRepoOperation()) {
+        return finishStaleHistoryLoad();
+      }
+      if (isSupersededRead()) {
+        return readSessionSnapshot(identity);
+      }
+      updateSession(identity, (current) =>
+        applyLoadedSessionHistoryPage(current, page, messagesAtReadStart, questionsAtReadStart),
+      );
       return readSessionSnapshot(identity);
     }
 
     const historyInput: Parameters<typeof adapter.loadSessionHistory>[0] = {
-      ...sessionRef,
+      ...resolved.sessionRef,
       limit: SESSION_HISTORY_LOAD_LIMIT,
     };
-    if (systemPromptContext) {
-      historyInput.systemPromptContext = systemPromptContext;
+    if (resolved.systemPromptContext) {
+      historyInput.systemPromptContext = resolved.systemPromptContext;
     }
-    const sessionAtReadStart = readSessionSnapshot(identity);
-    const messagesAtReadStart = sessionAtReadStart?.messages;
-    const questionsAtReadStart = sessionAtReadStart?.pendingQuestions;
     const history = await adapter.loadSessionHistory(historyInput);
     if (isStaleRepoOperation()) {
       return finishStaleHistoryLoad();
@@ -169,42 +283,185 @@ export const loadSessionHistoryIntoStore = async ({
   }
 };
 
+export const loadEarlierSessionHistoryIntoStore = async ({
+  workspaceId,
+  adapter,
+  readSessionSnapshot,
+  updateSession,
+  identity,
+  loadSettingsSnapshot,
+  loadWorkflowRole,
+  loadSystemPromptContext,
+  isStaleRepoOperation,
+  resolveHistoryPaging,
+}: Omit<
+  LoadSessionHistoryIntoStoreArgs,
+  "historyReadGeneration"
+>): Promise<AgentSessionState | null> => {
+  if (isStaleRepoOperation()) {
+    return null;
+  }
+
+  const paging = resolveHistoryPaging?.() ?? null;
+  if (!paging) {
+    return readSessionSnapshot(identity);
+  }
+
+  const currentSession = readSessionSnapshot(identity);
+  if (!currentSession) {
+    return null;
+  }
+  requireBoundSessionAssociation(currentSession, "load earlier history");
+
+  let cursor: string | null = null;
+  updateSession(identity, (current) => {
+    const pagination = current.historyPagination;
+    if (
+      !pagination ||
+      !pagination.hasEarlier ||
+      !pagination.nextBeforeMessageId ||
+      pagination.loadingEarlier
+    ) {
+      return current;
+    }
+    cursor = pagination.nextBeforeMessageId;
+    return {
+      ...current,
+      historyPagination: {
+        ...pagination,
+        loadingEarlier: true,
+        earlierError: null,
+      },
+    };
+  });
+  const requestedCursor: string | null = cursor;
+  if (requestedCursor === null) {
+    return readSessionSnapshot(identity);
+  }
+
+  const clearLoadingState = (): null => {
+    updateSession(identity, (current) =>
+      current.historyPagination?.loadingEarlier &&
+      current.historyPagination.nextBeforeMessageId === requestedCursor
+        ? {
+            ...current,
+            historyPagination: { ...current.historyPagination, loadingEarlier: false },
+          }
+        : current,
+    );
+    return null;
+  };
+
+  try {
+    const resolved = await resolveHistoryRequestContext({
+      workspaceId,
+      identity,
+      readSessionSnapshot,
+      includeSystemPrompt: paging.includeSystemPrompt !== false,
+      loadSystemPromptContext,
+      loadSettingsSnapshot,
+      loadWorkflowRole,
+      shouldStop: isStaleRepoOperation,
+    });
+    if (isStaleRepoOperation()) {
+      return clearLoadingState();
+    }
+    if (!resolved) {
+      return null;
+    }
+
+    const page = await adapter.loadSessionHistoryPage(
+      buildHistoryPageInput({
+        sessionRef: resolved.sessionRef,
+        paging,
+        systemPromptContext: resolved.systemPromptContext,
+        beforeMessageId: requestedCursor,
+      }),
+    );
+    if (isStaleRepoOperation()) {
+      return clearLoadingState();
+    }
+
+    updateSession(identity, (current) => {
+      // Discard stale earlier-page replies if a concurrent reload or reset moved the cursor.
+      if (
+        !current.historyPagination?.loadingEarlier ||
+        current.historyPagination.nextBeforeMessageId !== requestedCursor
+      ) {
+        return current;
+      }
+      return prependEarlierSessionHistoryPage(current, page, requestedCursor);
+    });
+    return readSessionSnapshot(identity);
+  } catch (error) {
+    if (isStaleRepoOperation()) {
+      return clearLoadingState();
+    }
+    const message = errorMessage(error);
+    updateSession(identity, (current) =>
+      current.historyPagination &&
+      current.historyPagination.loadingEarlier &&
+      current.historyPagination.nextBeforeMessageId === requestedCursor
+        ? {
+            ...current,
+            historyPagination: {
+              ...current.historyPagination,
+              loadingEarlier: false,
+              earlierError: message,
+            },
+          }
+        : current,
+    );
+    return readSessionSnapshot(identity);
+  }
+};
+
+const createRepoScopedHistoryArgs = (
+  args: Omit<CreateLoadAgentSessionHistoryArgs, "historyReadGeneration">,
+  identity: AgentSessionIdentity,
+): Omit<LoadSessionHistoryIntoStoreArgs, "historyReadGeneration"> => {
+  const activeWorkspaceId = requireWorkspaceId(args.workspaceId);
+  const repoEpochAtStart = args.repoEpochRef.current;
+  const input: Omit<LoadSessionHistoryIntoStoreArgs, "historyReadGeneration"> = {
+    workspaceId: activeWorkspaceId,
+    adapter: args.adapter,
+    readSessionSnapshot: args.readSessionSnapshot,
+    updateSession: args.updateSession,
+    identity,
+    loadSystemPromptContext: args.loadSystemPromptContext,
+    isStaleRepoOperation: () =>
+      args.repoEpochRef.current !== repoEpochAtStart ||
+      args.currentWorkspaceIdRef.current !== activeWorkspaceId,
+  };
+  if (args.loadSettingsSnapshot) input.loadSettingsSnapshot = args.loadSettingsSnapshot;
+  if (args.loadWorkflowRole) input.loadWorkflowRole = args.loadWorkflowRole;
+  if (args.resolveHistoryPaging) input.resolveHistoryPaging = args.resolveHistoryPaging;
+  return input;
+};
+
 export const createLoadAgentSessionHistory =
-  ({
-    workspaceId,
-    adapter,
-    repoEpochRef,
-    currentWorkspaceIdRef,
-    readSessionSnapshot,
-    updateSession,
-    loadSystemPromptContext,
-    loadSettingsSnapshot,
-    loadWorkflowRole,
-    historyReadGeneration,
-  }: CreateLoadAgentSessionHistoryArgs): ((
-    identity: AgentSessionIdentity,
-  ) => Promise<AgentSessionState | null>) =>
+  (
+    args: CreateLoadAgentSessionHistoryArgs,
+  ): ((identity: AgentSessionIdentity) => Promise<AgentSessionState | null>) =>
   async (identity) => {
-    if (!readSessionSnapshot(identity)) {
+    if (!args.readSessionSnapshot(identity)) {
       throw new Error(`Cannot load history for unknown session '${identity.externalSessionId}'.`);
     }
-    const activeWorkspaceId = requireWorkspaceId(workspaceId);
-    const repoEpochAtStart = repoEpochRef.current;
-    const input: LoadSessionHistoryIntoStoreArgs = {
-      workspaceId: activeWorkspaceId,
-      adapter,
-      readSessionSnapshot,
-      updateSession,
-      identity,
-      loadSystemPromptContext,
-      historyReadGeneration,
-      isStaleRepoOperation: () =>
-        repoEpochRef.current !== repoEpochAtStart ||
-        currentWorkspaceIdRef.current !== activeWorkspaceId,
-    };
-    if (loadSettingsSnapshot) input.loadSettingsSnapshot = loadSettingsSnapshot;
-    if (loadWorkflowRole) input.loadWorkflowRole = loadWorkflowRole;
-    return loadSessionHistoryIntoStore(input);
+    return loadSessionHistoryIntoStore({
+      ...createRepoScopedHistoryArgs(args, identity),
+      historyReadGeneration: args.historyReadGeneration,
+    });
+  };
+
+export const createLoadEarlierAgentSessionHistory =
+  (
+    args: Omit<CreateLoadAgentSessionHistoryArgs, "historyReadGeneration">,
+  ): ((identity: AgentSessionIdentity) => Promise<AgentSessionState | null>) =>
+  async (identity) => {
+    if (!args.readSessionSnapshot(identity)) {
+      return null;
+    }
+    return loadEarlierSessionHistoryIntoStore(createRepoScopedHistoryArgs(args, identity));
   };
 
 const sessionHistoryFailureFromError = (cause: unknown): SessionHistoryFailure => {
