@@ -87,6 +87,22 @@ export const openLink = async (
   await target.open(url);
 };
 
+/** Shows the link menu, such as for a right-click. The menu says why a choice cannot run. */
+export const showLinkMenu = (url: string, anchor: LinkMenuAnchor): void => {
+  menu = { url, anchor };
+  notify();
+};
+
+/** Why the link cannot open in a browser tab of OpenDucktor now, or null when it can. */
+export const inAppLinkBlockedReason = (
+  url: string,
+  target: InAppLinkTarget | null,
+): string | null => {
+  if (!isBrowserNavigableUrl(url)) return "This link is not a web page.";
+  if (target === null) return "Open a task or session page to open links in a browser tab.";
+  return target.blockedReason;
+};
+
 /**
  * Opens a clicked link. A modifier click chooses the browser at once. A plain click shows the link
  * menu, or opens the system browser when no page can open browser tabs or the link is not a web
@@ -107,6 +123,5 @@ export const openClickedLink = async (
     await openLink(url, "system", openExternalUrl);
     return;
   }
-  menu = { url, anchor };
-  notify();
+  showLinkMenu(url, anchor);
 };

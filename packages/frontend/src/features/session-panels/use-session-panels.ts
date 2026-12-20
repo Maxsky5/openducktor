@@ -16,6 +16,8 @@ import { useSessionViewActive } from "@openducktor/frontend-core/sessions/naviga
 import { type MountedTerminal, type TerminalCloseDialogModel } from "@/features/terminals";
 import type { TerminalSessionsModel } from "@openducktor/frontend-core/terminals/use-terminals";
 import type { TerminalTab } from "@openducktor/frontend-core/terminals/terminal-presentation-state";
+import { terminalCloseNeedsConfirmation } from "@openducktor/frontend-core/terminals/terminal-tab-presentation";
+import type { ArchiveFileDraft } from "@openducktor/frontend-core/operations/background-operation-store";
 import {
   FILE_TAB_KIND,
   type HostTabKind,
@@ -79,6 +81,11 @@ import {
   useSessionPanelTerminalTabs,
 } from "./use-session-panel-terminal-tabs";
 import {
+  type BulkCloseDialogModel,
+  type BulkCloseScope,
+  useSessionPanelBulkClose,
+} from "./use-session-panel-bulk-close";
+import {
   type PanelMotion,
   type PanelPresence,
   useSessionPanelVisibility,
@@ -130,6 +137,8 @@ export type SessionPanelModel = {
   activeTerminalKey: string | null;
   onSelect: (entryId: string) => void;
   onClose: (entryId: string) => void;
+  /** Closes the other tabs, the tabs to the right, or all tabs of the panel. */
+  onBulkClose: (entryId: string, scope: BulkCloseScope) => void;
   onAddTab: () => void;
   onPick: (kind: PanelTabKind) => void;
   /** Opens a file that the user picked in the New tab search, in place of the New tab. */
@@ -158,6 +167,7 @@ export type SessionPanelsModel = {
   terminalClose: TerminalCloseDialogModel;
   files: SessionPanelFiles;
   fileClose: FileCloseDialogModel;
+  bulkClose: BulkCloseDialogModel;
   platformError: string | null;
 };
 
@@ -233,7 +243,8 @@ const closeHostTab = <Kind extends HostTabKind>(
   kind: Kind,
   panel: PanelId,
   tab: ResolvedHostTab<Kind>,
-): void => actions[kind].close(panel, tab);
+  confirmed: boolean,
+): void => actions[kind].close(panel, tab, confirmed);
 
 const mountKey = (scopeKey: string, tabId: string): string => `${scopeKey}:${tabId}`;
 
@@ -279,6 +290,7 @@ const placeMountedTerminals = (
 type PanelActions = {
   selectTab: (panel: PanelId, entryId: string) => void;
   closeTab: (panel: PanelId, entryId: string) => void;
+  bulkCloseTabs: (panel: PanelId, entryId: string, scope: BulkCloseScope) => void;
   addTab: (panel: PanelId) => void;
   pickKind: (panel: PanelId, kind: PanelTabKind) => void;
   pickFile: (panel: PanelId, file: ChatLinkedFile) => void;
@@ -312,7 +324,8 @@ const usePanelModel = (
   const { focusRequest, contentFocus, browserAddressFocus, blockedReasons } = state;
   const { browserTabView } = state;
   const { terminals, terminalMounts } = state;
-  const { selectTab, closeTab, addTab, pickKind, pickFile, keepFile, hideBottom } = actions;
+  const { selectTab, closeTab, bulkCloseTabs, addTab, pickKind, pickFile, keepFile, hideBottom } =
+    actions;
   const tabIdBase = useId();
   return useMemo(() => {
     const isVisible = presence !== "closed";
@@ -340,6 +353,7 @@ const usePanelModel = (
           : null,
       onSelect: (entryId) => selectTab(panel, entryId),
       onClose: (entryId) => closeTab(panel, entryId),
+      onBulkClose: (entryId, scope) => bulkCloseTabs(panel, entryId, scope),
       onAddTab: () => addTab(panel),
       onPick: (kind) => pickKind(panel, kind),
       onPickFile: (file) => pickFile(panel, file),
@@ -352,6 +366,7 @@ const usePanelModel = (
     blockedReasons,
     browserAddressFocus,
     browserTabView,
+    bulkCloseTabs,
     closeTab,
     contentFocus,
     context,
@@ -669,6 +684,8 @@ export function useSessionPanels({
     pickFile,
     keepFile,
     requestClose: requestFileClose,
+    leavePolicy: fileLeavePolicy,
+    draftOf: fileDraftOf,
   } = useSessionPanelFileTabs({
     layout,
     ownerKey,
@@ -677,10 +694,13 @@ export function useSessionPanels({
     showPanel,
     requestFileFocus: requestContentFocus,
   });
-  const closeTab = useCallback(
-    (panel: PanelId, entryId: string): void => {
-      const tab = latest.current.tabs[panel].find((candidate) => candidate.id === entryId);
-      if (!tab) return;
+  /**
+   * Closes one tab. `batch` marks a tab of a bulk close that the user confirmed: the tab skips its
+   * own question, and a file tab adds its dropped draft to the batch. A file that saves now stays.
+   */
+  const closeTabWith = useCallback(
+    (panel: PanelId, tab: ResolvedPanelTab, batch: ArchiveFileDraft[] | null): void => {
+      const entryId = tab.id;
       if (
         tab.kind === "side_chat" &&
         tab.sideChatId !== null &&
@@ -700,15 +720,47 @@ export function useSessionPanels({
         return;
       }
       if (isResolvedHostTab(tab)) {
-        closeHostTab(hostTabActions, tab.kind, panel, tab);
+        closeHostTab(hostTabActions, tab.kind, panel, tab, batch !== null);
         return;
       }
-      if (tab.kind === "file" && !requestFileClose(panel, tab)) return;
+      if (tab.kind === "file") {
+        if (batch === null) {
+          if (!requestFileClose(panel, tab)) return;
+        } else {
+          const policy = fileLeavePolicy(tab);
+          if (policy === "defer") return;
+          const draft = policy === "confirm" ? fileDraftOf(tab) : null;
+          if (draft) batch.push(draft);
+        }
+      }
       update((current, ctx) => closePanelTab(current, ctx, panel, entryId));
       if (tab.kind === "tool_call") latestToolCallTab.current?.onClose();
     },
-    [children, layoutStore, hostTabActions, requestFileClose, update],
+    [children, layoutStore, hostTabActions, requestFileClose, fileLeavePolicy, fileDraftOf, update],
   );
+  const closeTab = useCallback(
+    (panel: PanelId, entryId: string): void => {
+      const tab = latest.current.tabs[panel].find((candidate) => candidate.id === entryId);
+      if (tab) closeTabWith(panel, tab, null);
+    },
+    [closeTabWith],
+  );
+  const needsCloseQuestion = useCallback(
+    (tab: ResolvedPanelTab): "file" | "terminal" | null => {
+      if (tab.kind === "file") return fileLeavePolicy(tab) === "confirm" ? "file" : null;
+      if (tab.kind !== "terminal") return null;
+      const running = latest.current.terminals.runningCommandTerminalIds;
+      return terminalCloseNeedsConfirmation(tab.terminal, running) ? "terminal" : null;
+    },
+    [fileLeavePolicy],
+  );
+  const { request: bulkCloseTabs, bulkClose } = useSessionPanelBulkClose({
+    ownerKey,
+    latest,
+    update,
+    needsQuestion: needsCloseQuestion,
+    closeConfirmed: closeTabWith,
+  });
   const addTab = useCallback(
     (panel: PanelId): void => {
       pendingBottomOpen.current = null;
@@ -784,6 +836,7 @@ export function useSessionPanels({
   const actions: PanelActions = {
     selectTab,
     closeTab,
+    bulkCloseTabs,
     addTab,
     pickKind,
     pickFile,
@@ -871,10 +924,12 @@ export function useSessionPanels({
       terminalClose,
       files,
       fileClose,
+      bulkClose,
       platformError: terminals.platformError,
     }),
     [
       bottom,
+      bulkClose,
       canMove,
       dropTab,
       fileClose,

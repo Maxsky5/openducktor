@@ -105,7 +105,8 @@ export function useSessionPanelTerminalTabs({
         );
         requestFocus(panel);
       },
-      close: (panel, tab) => void closeTerminalTab(panel, tab.id, tab.terminal, false),
+      close: (panel, tab, confirmed) =>
+        void closeTerminalTab(panel, tab.id, tab.terminal, confirmed),
     }),
     [closeTerminalTab, latest, requestFocus, update],
   );

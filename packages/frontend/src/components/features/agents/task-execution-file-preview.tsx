@@ -51,6 +51,12 @@ import { FileDiscardDialog } from "@/features/file-tabs/file-discard-dialog";
 import type { FileEditorStore } from "./file-preview/file-editor-state";
 import type { TakeFocusOnOpen } from "./task-execution-file-code-view";
 import { isMarkdownFile } from "@openducktor/frontend-core/lib/markdown-file";
+import { FileHeaderActions } from "@/features/file-actions/file-header-actions";
+import {
+  type FileActionTarget,
+  fileActionTarget,
+  fileReadScope,
+} from "@/features/file-actions/file-action-target";
 
 /** The question about unsaved edits before an action of the owner of the view. */
 export type FilePreviewLeave = {
@@ -273,6 +279,7 @@ export const TaskExecutionSelectedFilePreview = memo(function TaskExecutionSelec
         onKeyDown={handlePreviewShortcut}
       >
         <FilePreviewHeader
+          actionTarget={fileActionTarget(runnerId, displayedFile, workspaceSession)}
           relativePath={displayPath}
           htmlMode={htmlView.mode}
           onHtmlModeChange={htmlView.changeMode}
@@ -319,11 +326,12 @@ function useSelectedFileQuery(
   workspaceSession: WorkspaceSessionRefInput | undefined,
   isActive: boolean,
 ) {
-  const fileScope = useMemo((): WorkspaceFileScope | undefined => {
-    // An explicitly opened local file is outside the chat directory.
-    if (selectedFile?.access === "local") return { kind: "local" };
-    return workspaceSession ? { kind: "chat", session: workspaceSession } : undefined;
-  }, [selectedFile?.access, workspaceSession]);
+  // An explicitly opened local file is outside the chat directory.
+  const access = selectedFile?.access;
+  const fileScope = useMemo(
+    (): WorkspaceFileScope | undefined => fileReadScope(access, workspaceSession),
+    [access, workspaceSession],
+  );
   const query = useQuery({
     ...workspaceFilePreviewQueryOptions(
       runnerId,
@@ -596,6 +604,7 @@ const resolveFilePreviewSaveState = ({
 };
 
 function FilePreviewHeader({
+  actionTarget,
   htmlMode,
   onHtmlModeChange,
   relativePath,
@@ -603,6 +612,7 @@ function FilePreviewHeader({
   onSave,
   onClose,
 }: {
+  actionTarget: FileActionTarget;
   htmlMode: "source" | "preview" | null;
   onHtmlModeChange: (mode: "source" | "preview") => void;
   relativePath: string;
@@ -663,6 +673,7 @@ function FilePreviewHeader({
           </ToggleTabsItem>
         </ToggleTabs>
       )}
+      <FileHeaderActions target={actionTarget} />
       {isAvailable && !htmlMode ? (
         <ShortcutButton
           shortcutId="file-save"

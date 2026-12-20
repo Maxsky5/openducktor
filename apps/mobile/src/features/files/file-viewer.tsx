@@ -34,6 +34,7 @@ import { EmptyState, ErrorState, LoadingState } from "@/ui/states";
 import { Callout } from "@/ui/callout";
 import { Text } from "@/ui/text";
 import { CodeLineRow } from "./code-line-row";
+import { FileMenuButton } from "./file-menu";
 import {
   fileContentView,
   HIGHLIGHT_LINE_LIMIT,
@@ -99,7 +100,19 @@ export function FileViewer({
   }
   return (
     <View style={styles.fill}>
-      {showsPath ? <PreviewHeader path={relativePath} onClose={onClose} /> : null}
+      {showsPath ? (
+        <PreviewHeader
+          path={relativePath}
+          menu={
+            <FileMenuButton
+              target={{ runnerId, file: { rootPath, relativePath }, scope }}
+              size={16}
+              color="secondaryLabel"
+            />
+          }
+          onClose={onClose}
+        />
+      ) : null}
       {content && query.error ? (
         // A failed read keeps the last content, so the view tells that it can be out of date.
         <View style={styles.notice}>
@@ -115,12 +128,14 @@ export function FileViewer({
   );
 }
 
-/** The desktop preview header: a code file icon and the path, with a close control. */
+/** The desktop preview header: a code file icon and the path, with the file menu and a close control. */
 function PreviewHeader({
   path,
+  menu,
   onClose,
 }: {
   path: string;
+  menu: ReactElement;
   onClose: (() => void) | undefined;
 }): ReactElement {
   const theme = useAppTheme();
@@ -138,6 +153,7 @@ function PreviewHeader({
       >
         {path}
       </Text>
+      {menu}
       {onClose ? (
         <IconButton
           icon="x"

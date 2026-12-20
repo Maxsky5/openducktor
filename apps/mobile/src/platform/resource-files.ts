@@ -81,6 +81,17 @@ export const createResourceFiles = (connectionKey: number, fileSystem: LocalFile
         appendBase64: (base64) => fileSystem.writeBase64(uri, base64, true),
       };
     },
+    /**
+     * Downloads `url` into a file with this name, in its own folder as `createPartFile`, so the
+     * share sheet shows the name. Resolves with the HTTP status; only a 2xx status writes the file.
+     */
+    async download(url: string, fileName: string): Promise<{ uri: string; status: number }> {
+      next += 1;
+      const part = String(next);
+      fileSystem.createDirectory(fileSystem.cacheUri([...parts, part]));
+      const uri = fileSystem.cacheUri([...parts, part, fileName]);
+      return { uri, status: await fileSystem.download(url, uri) };
+    },
     /** The bytes of a file, for the text of a text artifact. */
     readBytes(uri: string): Promise<Uint8Array> {
       return fileSystem.readBytes(uri);

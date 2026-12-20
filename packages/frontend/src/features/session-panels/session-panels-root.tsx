@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/use-horizontal-sortable-tabs";
 import { TerminalCloseDialog } from "@/features/terminals";
 import { FileDiscardDialog } from "@/features/file-tabs/file-discard-dialog";
+import { BulkCloseDialog } from "./bulk-close-dialog";
 import { useSessionFileTabs } from "@/features/file-tabs/session-file-tabs-context";
 import { cn } from "@/lib/utils";
 import type { PanelId } from "./panel-tab-kinds";
@@ -150,6 +151,10 @@ export function SessionPanelsRoot({
   useEffect(() => {
     if (!showsConfirmation) onCancel();
   }, [showsConfirmation, candidate, onCancel]);
+  const { candidate: bulkCandidate, onCancel: cancelBulkClose } = panels.bulkClose;
+  useEffect(() => {
+    if (!showsConfirmation && bulkCandidate) cancelBulkClose();
+  }, [showsConfirmation, bulkCandidate, cancelBulkClose]);
   const fileClose = panels.fileClose;
   const fileTabs = useSessionFileTabs();
 
@@ -239,6 +244,12 @@ export function SessionPanelsRoot({
           open={fileClose.candidate !== null}
           onKeepEditing={fileClose.onKeepEditing}
           onDiscard={() => fileClose.onDiscard(fileTabs?.onDiscardDrafts)}
+        />
+      )}
+      {showsConfirmation && (
+        <BulkCloseDialog
+          model={panels.bulkClose}
+          onConfirm={() => panels.bulkClose.onConfirm(fileTabs?.onDiscardDrafts)}
         />
       )}
     </SessionPanelMovesContext>

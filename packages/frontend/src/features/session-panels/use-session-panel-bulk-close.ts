@@ -1,0 +1,125 @@
+import type { ArchiveFileDraft } from "@openducktor/frontend-core/operations/background-operation-store";
+import { type RefObject, useCallback, useMemo, useState } from "react";
+import type { PanelId } from "./panel-tab-kinds";
+import {
+  type ResolvedPanelTab,
+  type SessionPanelLayoutUpdate,
+  selectPanelTab,
+} from "./session-panel-layout";
+
+/** The tabs that a bulk close acts on, around the tab of the menu. */
+export type BulkCloseScope = "others" | "to_right" | "all";
+
+/** The one question of a bulk close whose tabs have unsaved edits or running commands. */
+export type BulkCloseDialogModel = {
+  candidate: { files: number; terminals: number } | null;
+  onCancel: () => void;
+  /** Closes the tabs and gives their dropped drafts to `onDiscardDrafts`. */
+  onConfirm: (onDiscardDrafts?: (drafts: readonly ArchiveFileDraft[]) => void) => void;
+};
+
+/**
+ * The tabs of a panel that a bulk close removes, or null when the tab is gone. The New tab does
+ * not count as a tab, and each bulk close also removes it.
+ */
+const bulkCloseTabs = (
+  tabs: readonly ResolvedPanelTab[],
+  entryId: string,
+  scope: BulkCloseScope,
+): ResolvedPanelTab[] | null => {
+  const counted = tabs.filter((tab) => tab.kind !== "new_tab");
+  const index = counted.findIndex((tab) => tab.id === entryId);
+  if (index < 0) return null;
+  let closing = counted;
+  if (scope === "others") closing = counted.filter((tab) => tab.id !== entryId);
+  else if (scope === "to_right") closing = counted.slice(index + 1);
+  return [...closing, ...tabs.filter((tab) => tab.kind === "new_tab")];
+};
+
+type Candidate = {
+  ownerKey: string;
+  panel: PanelId;
+  entryId: string;
+  scope: BulkCloseScope;
+  files: number;
+  terminals: number;
+};
+
+/**
+ * Closes several tabs of a panel. When a tab has unsaved edits or a running command, one question
+ * covers the whole batch, and Cancel closes no tab. Each tab then closes as its own close does,
+ * without its own question.
+ */
+export function useSessionPanelBulkClose({
+  ownerKey,
+  latest,
+  update,
+  needsQuestion,
+  closeConfirmed,
+}: {
+  ownerKey: string | null;
+  latest: RefObject<{
+    ownerKey: string | null;
+    tabs: Record<PanelId, readonly ResolvedPanelTab[]>;
+    selected: Record<PanelId, string | null>;
+  }>;
+  update: SessionPanelLayoutUpdate;
+  /** Tells whether a tab asks before it closes, and why. */
+  needsQuestion: (tab: ResolvedPanelTab) => "file" | "terminal" | null;
+  /** Closes a tab without its question, and adds its dropped draft to `drafts`. */
+  closeConfirmed: (panel: PanelId, tab: ResolvedPanelTab, drafts: ArchiveFileDraft[]) => void;
+}) {
+  const [candidate, setCandidate] = useState<Candidate | null>(null);
+
+  const run = useCallback(
+    (
+      panel: PanelId,
+      entryId: string,
+      scope: BulkCloseScope,
+      onDiscardDrafts?: (drafts: readonly ArchiveFileDraft[]) => void,
+    ): void => {
+      const tabs = bulkCloseTabs(latest.current.tabs[panel], entryId, scope);
+      if (!tabs) return;
+      // The tab that stays takes the selection first, so no closed tab passes it to a neighbor.
+      const selected = latest.current.selected[panel];
+      const keepsSelection = scope === "to_right" && !tabs.some((tab) => tab.id === selected);
+      if (scope !== "all" && !keepsSelection)
+        update((current, context) => selectPanelTab(current, context, panel, entryId));
+      const drafts: ArchiveFileDraft[] = [];
+      for (const tab of tabs) closeConfirmed(panel, tab, drafts);
+      if (drafts.length > 0) onDiscardDrafts?.(drafts);
+    },
+    [closeConfirmed, latest, update],
+  );
+
+  const request = useCallback(
+    (panel: PanelId, entryId: string, scope: BulkCloseScope): void => {
+      const current = latest.current.ownerKey;
+      const tabs = bulkCloseTabs(latest.current.tabs[panel], entryId, scope);
+      if (current === null || !tabs) return;
+      const reasons = tabs.map(needsQuestion);
+      const files = reasons.filter((reason) => reason === "file").length;
+      const terminals = reasons.filter((reason) => reason === "terminal").length;
+      if (files + terminals === 0) run(panel, entryId, scope);
+      else setCandidate({ ownerKey: current, panel, entryId, scope, files, terminals });
+    },
+    [latest, needsQuestion, run],
+  );
+
+  const cancel = useCallback(() => setCandidate(null), []);
+  // A question of another owner does not show after a switch.
+  const visible = candidate?.ownerKey === ownerKey ? candidate : null;
+  const bulkClose = useMemo<BulkCloseDialogModel>(
+    () => ({
+      candidate: visible ? { files: visible.files, terminals: visible.terminals } : null,
+      onCancel: cancel,
+      onConfirm: (onDiscardDrafts) => {
+        if (!visible) return;
+        setCandidate(null);
+        run(visible.panel, visible.entryId, visible.scope, onDiscardDrafts);
+      },
+    }),
+    [cancel, run, visible],
+  );
+  return { request, bulkClose };
+}

@@ -1,4 +1,6 @@
 import {
+  type WorkspaceFileDownload,
+  type WorkspaceFileDownloadInput,
   type WorkspaceFileTree,
   type WorkspaceFileTreeRefreshInput,
   type WorkspaceFileTreeRefreshResult,
@@ -17,6 +19,7 @@ import {
   loadWorkspaceFileEntries,
   workspaceFileValidationError,
 } from "./workspace-file-access";
+import { prepareWorkspaceFileDownload } from "./workspace-file-download";
 import { buildWorkspaceTree } from "./workspace-files-projection";
 import { createWorkspaceTreeRefresh } from "./workspace-tree-refresh";
 import {
@@ -37,6 +40,9 @@ export type WorkspaceFilesService<Extra = never> = {
   readTextFile(
     input: WorkspaceTextFileReadInput,
   ): Effect.Effect<WorkspaceTextFileReadResult, HostValidationErrorAggregate | Extra>;
+  prepareDownload(
+    input: WorkspaceFileDownloadInput,
+  ): Effect.Effect<WorkspaceFileDownload, HostValidationErrorAggregate | Extra>;
   writeTextFile(
     input: WorkspaceTextFileWriteInput,
   ): Effect.Effect<WorkspaceTextFileWriteResult, WorkspaceTextFileWriteError | Extra>;
@@ -115,6 +121,9 @@ export const createWorkspaceFilesService = (
     },
     readTextFile(input) {
       return textFiles.readTextFile(input);
+    },
+    prepareDownload(input) {
+      return prepareWorkspaceFileDownload(filesystem, gitPort, input);
     },
     writeTextFile(input) {
       return textFiles.writeTextFile(input);

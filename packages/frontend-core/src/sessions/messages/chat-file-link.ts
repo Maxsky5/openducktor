@@ -8,6 +8,27 @@ export type ChatLinkedFile = {
   access?: "local";
 };
 
+export type ChatLinkedFilePaths = {
+  fileName: string;
+  /** Null for a file with `access: "local"`, which is outside the working directory. */
+  relativePath: string | null;
+  /** Absolute path in the path style of `rootPath`. */
+  fullPath: string;
+};
+
+/** The name and the paths of a linked file, for the copy and open actions of a file menu. */
+export function chatLinkedFilePaths(file: ChatLinkedFile): ChatLinkedFilePaths {
+  const windows = isWindowsChatPath(file.rootPath);
+  const separator = windows && !file.rootPath.includes("/") ? "\\" : "/";
+  const relative = separator === "/" ? file.relativePath : file.relativePath.replaceAll("/", "\\");
+  const root = file.rootPath.replace(/[/\\]+$/, "");
+  return {
+    fileName: file.relativePath.split("/").at(-1) ?? file.relativePath,
+    relativePath: file.access === "local" ? null : file.relativePath,
+    fullPath: `${root}${separator}${relative}`,
+  };
+}
+
 export type ChatFileLink =
   | { kind: "external" | "fragment" }
   | { kind: "file"; file: ChatLinkedFile }

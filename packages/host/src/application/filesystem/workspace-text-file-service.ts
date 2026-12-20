@@ -1,9 +1,7 @@
 import {
-  type GitReadContext,
   imagePreviewMime,
   mediaPreviewMime,
   type WorkspaceTextFileReadResult,
-  type WorkspaceFileScope,
   type WorkspaceTextFileReadInput,
   type WorkspaceTextFileWriteFailure,
   type WorkspaceTextFileWriteFailureCode,
@@ -24,13 +22,13 @@ import type {
 } from "../../ports/filesystem-port";
 import type { MachineGitPort } from "../../ports/git-port";
 import {
-  canonicalizeContainedWorkspaceFile,
   canonicalizeWorkspaceRoot,
-  loadWorkspaceFilePaths,
+  mapReadAccessFailure,
+  resolveAvailableWorkspaceFile,
   WorkspaceFileAccessError,
   workspaceFileValidationError,
 } from "./workspace-file-access";
-import { requireRelativePath, toWorkspaceRelativeCanonicalGitPath } from "./workspace-files-paths";
+import { requireRelativePath } from "./workspace-files-paths";
 
 export const MAX_WORKSPACE_TEXT_FILE_BYTES = 1024 * 1024;
 const MAX_IMAGE_PREVIEW_BYTES = 10 * 1024 * 1024;
@@ -143,14 +141,6 @@ const mapAccessFailure = (
   input: WorkspaceTextFileWriteInput,
 ): WorkspaceTextFileWriteError => writeFailure(cause.code, cause.message, input, cause);
 
-const mapReadAccessFailure = (cause: WorkspaceFileAccessError): HostValidationErrorAggregate =>
-  new HostValidationError({
-    message: cause.message,
-    field: cause.field,
-    details: cause.details,
-    cause,
-  });
-
 const mapFileOperationFailure = (
   cause: FilesystemFileOperationError,
   input: WorkspaceTextFileWriteInput,
@@ -172,63 +162,6 @@ const unsupportedWrite = (
   message: string,
   input: WorkspaceTextFileWriteInput,
 ): WorkspaceTextFileWriteError => writeFailure("unsupported_file", message, input);
-
-const resolveAvailableWorkspaceFile = (
-  filesystem: FilesystemPort,
-  gitPort: Pick<MachineGitPort, "readCheckout" | "listFiles">,
-  canonicalRoot: string,
-  relativePath: string,
-  scope: WorkspaceFileScope | undefined,
-  readContext?: GitReadContext,
-) =>
-  Effect.gen(function* () {
-    if (scope?.kind === "local")
-      return yield* canonicalizeContainedWorkspaceFile(filesystem, canonicalRoot, relativePath);
-    const listedFilePaths = yield* loadWorkspaceFilePaths(gitPort, canonicalRoot, {
-      relativePath,
-      readContext,
-    });
-    if (!listedFilePaths.includes(relativePath)) {
-      return yield* new WorkspaceFileAccessError({
-        code: "unavailable_file",
-        field: "relativePath",
-        message: `File '${relativePath}' is not available in the workspace file tree.`,
-        details: { rootPath: canonicalRoot, relativePath },
-      });
-    }
-    const canonicalPath = yield* canonicalizeContainedWorkspaceFile(
-      filesystem,
-      canonicalRoot,
-      relativePath,
-    );
-    const canonicalRelativePath = toWorkspaceRelativeCanonicalGitPath(
-      filesystem,
-      canonicalRoot,
-      canonicalPath,
-    );
-    const requestedPath = filesystem.join(canonicalRoot, relativePath);
-    if (filesystem.relative(requestedPath, canonicalPath) === "") {
-      return canonicalPath;
-    }
-    const targetPaths = yield* loadWorkspaceFilePaths(gitPort, canonicalRoot, {
-      relativePath: canonicalRelativePath,
-      options: { caseInsensitive: true },
-      readContext,
-    });
-    const hasCanonicalTarget = targetPaths.some(
-      (targetPath) =>
-        filesystem.relative(filesystem.join(canonicalRoot, targetPath), canonicalPath) === "",
-    );
-    if (!hasCanonicalTarget) {
-      return yield* new WorkspaceFileAccessError({
-        code: "unavailable_file",
-        field: "relativePath",
-        message: `File '${relativePath}' target is not available in the workspace file tree.`,
-        details: { rootPath: canonicalRoot, relativePath },
-      });
-    }
-    return canonicalPath;
-  });
 
 export const createWorkspaceTextFileService = (
   filesystem: FilesystemPort,

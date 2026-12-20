@@ -58,10 +58,12 @@ export const createRunnerLocalToolsTestDouble = (
   overrides: Partial<NodeRunnerLocalTools> = {},
 ): NodeRunnerLocalTools => ({
   openInTools: {
-    canonicalizeDirectory: unexpectedEffectCall("Open In", "canonicalizeDirectory"),
+    canonicalizePath: unexpectedEffectCall("Open In", "canonicalizePath"),
     isDirectory: unexpectedEffectCall("Open In", "isDirectory"),
+    isFile: unexpectedEffectCall("Open In", "isFile"),
     discoverOpenInTools: unexpectedEffectCall("Open In", "discoverOpenInTools"),
     openDirectoryInTool: unexpectedEffectCall("Open In", "openDirectoryInTool"),
+    openFile: unexpectedEffectCall("Open In", "openFile"),
     openExternalUrl: unexpectedEffectCall("Open In", "openExternalUrl"),
   },
   processInspector: {

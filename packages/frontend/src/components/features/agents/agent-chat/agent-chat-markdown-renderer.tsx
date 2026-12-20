@@ -95,6 +95,7 @@ export const AgentChatMarkdownRenderer = memo(function AgentChatMarkdownRenderer
               description: "The Task's Build Worktree is unavailable.",
             });
         },
+        menu: (destination, anchor) => fileLinks?.openMenu(destination, anchor),
       },
     }),
     [fileLinks],

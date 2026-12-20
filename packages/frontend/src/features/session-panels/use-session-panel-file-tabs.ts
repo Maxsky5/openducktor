@@ -3,6 +3,7 @@ import type { ChatLinkedFile } from "@openducktor/frontend-core/sessions/message
 import { type RefObject, useCallback, useEffect, useMemo, useState } from "react";
 import { taskExecutionSelectedFileKey } from "@/components/features/agents/task-execution-file-explorer-model";
 import { useFileTabRegistry } from "@/features/file-tabs/file-tab-registry";
+import type { TaskExecutionFilePreviewLeavePolicy } from "@/components/features/agents/file-preview/file-editor-state";
 import type { PanelId } from "./panel-tab-kinds";
 import {
   closePanelTab,
@@ -57,6 +58,10 @@ type SessionPanelFileTabs = {
    * the close question, and a tab whose file saves now stays open.
    */
   requestClose: (panel: PanelId, tab: FileTabEntry) => boolean;
+  /** How a file tab leaves: `confirm` with unsaved edits, `defer` while its file saves. */
+  leavePolicy: (tab: FileTabEntry) => TaskExecutionFilePreviewLeavePolicy;
+  /** The unsaved draft of a file tab, which a close drops. */
+  draftOf: (tab: FileTabEntry) => ArchiveFileDraft | null;
 };
 
 /**
@@ -128,17 +133,31 @@ export function useSessionPanelFileTabs({
   );
 
   const [closeCandidate, setCloseCandidate] = useState<FileCloseDialogModel["candidate"]>(null);
+  const leavePolicy = useCallback(
+    (tab: FileTabEntry): TaskExecutionFilePreviewLeavePolicy => {
+      const owner = latest.current.ownerKey;
+      if (owner === null) return "allow";
+      return registry.read(owner, taskExecutionSelectedFileKey(tab.file))?.leavePolicy ?? "allow";
+    },
+    [latest, registry],
+  );
+  const draftOf = useCallback(
+    (tab: FileTabEntry): ArchiveFileDraft | null => {
+      const owner = latest.current.ownerKey;
+      if (owner === null) return null;
+      return registry.read(owner, taskExecutionSelectedFileKey(tab.file))?.draft ?? null;
+    },
+    [latest, registry],
+  );
   const requestClose = useCallback(
     (panel: PanelId, tab: FileTabEntry): boolean => {
-      const owner = latest.current.ownerKey;
-      if (owner === null) return true;
-      const policy =
-        registry.read(owner, taskExecutionSelectedFileKey(tab.file))?.leavePolicy ?? "allow";
+      if (latest.current.ownerKey === null) return true;
+      const policy = leavePolicy(tab);
       // A save that runs keeps the tab, as the file view did before tabs.
       if (policy === "confirm") setCloseCandidate({ panel, tab });
       return policy === "allow";
     },
-    [latest, registry],
+    [latest, leavePolicy],
   );
   const fileClose = useMemo<FileCloseDialogModel>(
     () => ({
@@ -154,16 +173,12 @@ export function useSessionPanelFileTabs({
         if (!closeCandidate) return;
         setCloseCandidate(null);
         const { panel, tab } = closeCandidate;
-        const owner = latest.current.ownerKey;
-        const draft =
-          owner === null
-            ? null
-            : registry.read(owner, taskExecutionSelectedFileKey(tab.file))?.draft;
+        const draft = draftOf(tab);
         if (draft) onDiscardDrafts?.([draft]);
         update((current, ctx) => closePanelTab(current, ctx, panel, tab.id));
       },
     }),
-    [closeCandidate, latest, registry, requestFileFocus, update],
+    [closeCandidate, draftOf, requestFileFocus, update],
   );
   // A close question of another owner does not stay open after a switch.
   if (
@@ -188,5 +203,7 @@ export function useSessionPanelFileTabs({
     pickFile,
     keepFile,
     requestClose,
+    leavePolicy,
+    draftOf,
   };
 }

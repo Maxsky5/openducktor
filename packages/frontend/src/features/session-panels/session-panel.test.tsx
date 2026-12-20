@@ -38,6 +38,8 @@ import {
 import type { BrowserTabViewProps } from "./use-session-panel-browser-tabs";
 import type { ResolvedBrowserTab, ResolvedPanelTab } from "./session-panel-layout";
 import { SessionPanelsRoot } from "./session-panels-root";
+import { ShellPlatformContext } from "@/lib/shell-platform";
+import { createUnavailableShellBridge } from "@/lib/shell-bridge";
 
 const terminal: TerminalTab = {
   tabId: "tab:terminal-1",
@@ -536,6 +538,69 @@ describe("SessionPanel", () => {
 
     expect(screen.queryByRole("menuitem", { name: /Move to/ })).toBeNull();
     expect(screen.getByRole("menuitem", { name: "Close tab" })).toBeDefined();
+  });
+
+  test("offers the close group, with each action off when it has no tab to close", async () => {
+    const onBulkClose = mock((_entryId: string, _scope: string) => {});
+    renderWithConnection(
+      <SessionPanel model={createSessionPanelFixture({ onBulkClose })} toolTabs={toolTabs} />,
+    );
+
+    await act(async () => {
+      fireEvent.contextMenu(screen.getByRole("tab", { name: "Files" }));
+    });
+    const menu = within(screen.getByRole("menu"));
+    expect(menu.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
+      "Close tab",
+      "Close other tabs",
+      "Close tabs to the right",
+      "Close all tabs",
+    ]);
+    const disabled = (name: string) =>
+      menu.getByRole("menuitem", { name }).getAttribute("data-disabled") !== null;
+    expect(disabled("Close other tabs")).toBe(false);
+    // Files is the last tab, so no tab is to its right.
+    expect(disabled("Close tabs to the right")).toBe(true);
+    fireEvent.click(menu.getByRole("menuitem", { name: "Close other tabs" }));
+    expect(onBulkClose).toHaveBeenCalledWith("files", "others");
+  });
+
+  test("offers the page of a browser tab to the system browser and the clipboard", async () => {
+    const opened: string[] = [];
+    const tab: ResolvedBrowserTab = {
+      id: "browser:tab-1",
+      kind: "browser",
+      entry: { id: "browser:tab-1", kind: "browser", tabId: browserTabIdFixture(1) },
+      tab: createBrowserTabSummaryFixture({ url: "https://example.com/docs" }),
+    };
+    renderWithConnection(
+      <ShellPlatformContext
+        value={{
+          ...createUnavailableShellBridge(),
+          openExternalUrl: async (url) => void opened.push(url),
+        }}
+      >
+        <SessionPanel model={createSessionPanelFixture({ tabs: [tab], selectedTabId: tab.id })} />
+      </ShellPlatformContext>,
+    );
+
+    const [browserTab] = screen.getAllByRole("tab");
+    if (!browserTab) throw new Error("Expected the browser tab.");
+    await act(async () => {
+      fireEvent.contextMenu(browserTab);
+    });
+    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
+      "Open in system browser",
+      "Copy URL",
+      "Close tab",
+      "Close other tabs",
+      "Close tabs to the right",
+      "Close all tabs",
+    ]);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("menuitem", { name: "Open in system browser" }));
+    });
+    expect(opened).toEqual(["https://example.com/docs"]);
   });
 
   test("shows the effective close assignment only for the selected panel tab", async () => {

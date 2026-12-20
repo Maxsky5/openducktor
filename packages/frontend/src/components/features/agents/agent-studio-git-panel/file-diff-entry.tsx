@@ -16,6 +16,7 @@ import {
   Copy,
   Ellipsis,
   Eye,
+  FileText,
   FolderGit2,
   LoaderCircle,
   type LucideIcon,
@@ -41,9 +42,13 @@ import { PierreDiffViewer } from "@/components/features/agents/pierre-diff-viewe
 import {
   ContextMenu,
   ContextMenuContent,
+  ContextMenuItem,
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
+import { fileActionTarget } from "@/features/file-actions/file-action-target";
+import { CONTEXT_FILE_MENU, FileMenuItems } from "@/features/file-actions/file-menu-items";
+import { useSessionFileTabs } from "@/features/file-tabs/session-file-tabs-context";
 import type { DiffScope, GitChangeIntent } from "@openducktor/frontend-core/git/contracts";
 import { useOnSessionViewHide } from "@openducktor/frontend-core/sessions/navigation/session-view-context";
 import { arraysEqual } from "@/lib/arrays-equal";
@@ -229,12 +234,66 @@ function FileRowMenu({
   discardUnavailable: string | null;
   onViewFile: ((filePath: string) => void) | null;
 }): ReactElement {
-  const { copyToClipboard } = useCopyToClipboard({ successMessage: "Path copied" });
   const menuRef = useShortcutPortalOwner(shortcutOwner, onShortcut);
-  const disabled = rowActions?.disabledReason != null;
+  const fileContext = useSessionFileTabs()?.context;
   const canView = onViewFile !== null && !isDeleted;
+  const leading =
+    canView || rowActions ? (
+      <FileRowGitItems
+        filePath={filePath}
+        canView={canView}
+        rowActions={rowActions}
+        discardUnavailable={discardUnavailable}
+        onViewFile={onViewFile}
+      />
+    ) : null;
+  const runnerId = fileContext?.runnerId;
+  const rootPath = fileContext?.rootPath;
   return (
-    <ContextMenuContent ref={menuRef} className="w-60" data-testid="agent-studio-git-file-menu">
+    <ContextMenuContent ref={menuRef} className="w-64" data-testid="agent-studio-git-file-menu">
+      {runnerId && rootPath ? (
+        <FileMenuItems
+          kit={CONTEXT_FILE_MENU}
+          source={{
+            kind: "file",
+            target: fileActionTarget(
+              runnerId,
+              { rootPath, relativePath: filePath },
+              fileContext.workspaceSession,
+            ),
+            deleted: isDeleted,
+          }}
+          leading={leading}
+          copyRelativeShortcutId="git-copy-path"
+        />
+      ) : (
+        <>
+          {leading}
+          {leading ? <ContextMenuSeparator /> : null}
+          <FilePathCopyItems filePath={filePath} />
+        </>
+      )}
+    </ContextMenuContent>
+  );
+}
+
+/** `View file` and the Git actions of a row, above its file actions. */
+function FileRowGitItems({
+  filePath,
+  canView,
+  rowActions,
+  discardUnavailable,
+  onViewFile,
+}: {
+  filePath: string;
+  canView: boolean;
+  rowActions: GitFileRowActions | null;
+  discardUnavailable: string | null;
+  onViewFile: ((filePath: string) => void) | null;
+}): ReactElement {
+  const disabled = rowActions?.disabledReason != null;
+  return (
+    <>
       {canView ? (
         <ShortcutMenuItem
           shortcutId="git-open-file"
@@ -266,16 +325,32 @@ function FileRowMenu({
           </ShortcutMenuItem>
         </>
       ) : null}
-      {canView || rowActions ? <ContextMenuSeparator /> : null}
+    </>
+  );
+}
+
+/** The copy items of a row whose page gives no file root, so it has no other file action. */
+function FilePathCopyItems({ filePath }: { filePath: string }): ReactElement {
+  const copyName = useCopyToClipboard({ successMessage: "File name copied" });
+  const copyPath = useCopyToClipboard({ successMessage: "Relative path copied" });
+  return (
+    <>
+      <ContextMenuItem
+        className="cursor-pointer"
+        onSelect={() => void copyName.copyToClipboard(filePath.split("/").at(-1) ?? filePath)}
+      >
+        <FileText />
+        Copy file name
+      </ContextMenuItem>
       <ShortcutMenuItem
         shortcutId="git-copy-path"
         className="cursor-pointer"
-        onSelect={() => void copyToClipboard(filePath)}
+        onSelect={() => void copyPath.copyToClipboard(filePath)}
       >
         <Copy />
-        Copy path
+        Copy relative path
       </ShortcutMenuItem>
-    </ContextMenuContent>
+    </>
   );
 }
 
@@ -383,7 +458,7 @@ function FileDiffEntryHeader({
   const { diff } = row;
   const { fileCommentCount, isConflicted, isExpanded, reserveConflictSlot, statusColor } = status;
   const triggerRef = useRef<HTMLDivElement>(null);
-  const { copyToClipboard } = useCopyToClipboard({ successMessage: "Path copied" });
+  const { copyToClipboard } = useCopyToClipboard({ successMessage: "Relative path copied" });
   const shortcutOwner = useLocalShortcuts(triggerRef, [
     {
       id: "git-copy-path" as const,

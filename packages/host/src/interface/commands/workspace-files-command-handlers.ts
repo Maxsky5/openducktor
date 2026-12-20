@@ -1,13 +1,16 @@
 import {
+  workspaceFileDownloadInputSchema,
   workspaceFileTreeRefreshInputSchema,
   workspaceTextFileReadInputSchema,
   type WorkspaceTextFileWriteInput,
   workspaceTextFileWriteInputSchema,
 } from "@openducktor/contracts";
+import { Effect } from "effect";
 import type { WorkspaceFilesService } from "../../application/filesystem/workspace-files-service";
 import { HostValidationError } from "../../effect/host-errors";
 import type { HostCommandHandlerDefinitions } from "../router/host-command-router";
 import {
+  decodeCommandInput,
   commandInputOptionalStringSchema,
   commandInputRecordSchema,
   commandInputStringSchema,
@@ -80,6 +83,12 @@ export const createWorkspaceFilesCommandHandlers = <E>(
     filesystem_list_tree: (args) => workspaceFilesService.listTree(parseListTreeInput(args)),
     filesystem_read_text_file: (args) =>
       workspaceFilesService.readTextFile(parseReadTextFileInput(args)),
+    filesystem_prepare_file_download: (args) =>
+      decodeCommandInput(
+        workspaceFileDownloadInputSchema,
+        args,
+        "filesystem_prepare_file_download",
+      ).pipe(Effect.flatMap((input) => workspaceFilesService.prepareDownload(input))),
     filesystem_write_text_file: (args) =>
       workspaceFilesService.writeTextFile(parseWriteTextFileInput(args)),
   }) satisfies HostCommandHandlerDefinitions;

@@ -2,6 +2,7 @@ import {
   openExternalUrlInputSchema,
   systemListOpenInToolsRequestSchema,
   systemOpenDirectoryInToolRequestSchema,
+  systemOpenFileRequestSchema,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import type { OpenInToolsService } from "../../application/system/open-in-tools-service";
@@ -15,6 +16,10 @@ export const createOpenInToolsCommandHandlers = (service: OpenInToolsService) =>
     system_open_directory_in_tool: (args) =>
       service
         .openDirectoryInTool(systemOpenDirectoryInToolRequestSchema.parse(args))
+        .pipe(Effect.as({ ok: true })),
+    system_open_file: (args) =>
+      service
+        .openFile(parseCommandInput(systemOpenFileRequestSchema, args, "system_open_file"))
         .pipe(Effect.as({ ok: true })),
     open_external_url: (args) => {
       const { url } = parseCommandInput(openExternalUrlInputSchema, args, "open_external_url");

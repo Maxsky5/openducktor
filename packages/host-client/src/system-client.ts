@@ -2,6 +2,8 @@ import {
   type AppPlatform,
   type RunnerId,
   type SystemOpenDirectoryInToolRequest,
+  type SystemOpenFileRequest,
+  systemOpenFileRequestSchema,
   type SystemOpenInToolId,
   type SystemOpenInToolInfo,
   systemListOpenInToolsRequestSchema,
@@ -63,6 +65,11 @@ export class HostSystemClient {
     toolId: SystemOpenInToolId,
   ): Promise<void> {
     return systemOpenDirectoryInTool(this.invokeFn, runnerId, directoryPath, toolId);
+  }
+
+  /** Opens, reveals, or opens with the default app one file of the runner machine. Local shell only. */
+  async systemOpenFile(request: SystemOpenFileRequest): Promise<void> {
+    await this.invokeFn("system_open_file", systemOpenFileRequestSchema.parse(request));
   }
 
   /** Opens a URL in the system browser of the runner machine. Only a local shell may send it. */

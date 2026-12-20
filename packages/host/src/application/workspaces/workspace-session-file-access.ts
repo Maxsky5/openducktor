@@ -95,6 +95,7 @@ export const scopeFilesToChats = (
     refreshTree: (input) =>
       forChat(input, files.refreshTree(input), { refreshId: input.refreshId }),
     readTextFile: (input) => forChat(input, files.readTextFile(input), input.readContext),
+    prepareDownload: (input) => forChat(input, files.prepareDownload(input)),
     writeTextFile: (input) => forChat(input, files.writeTextFile(input)),
   };
 };

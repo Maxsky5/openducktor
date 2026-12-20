@@ -10,6 +10,7 @@ import { MarkdownPreviewModal } from "./markdown-preview-modal";
 import { MarkdownRenderer } from "./markdown-renderer";
 import { MarkdownStreamRenderer } from "./markdown-stream-renderer";
 import { loadMarkdownModules } from "@/test-utils/markdown-modules";
+import { closeLinkMenu, linkMenuRequest } from "@/lib/link-open";
 
 await loadMarkdownModules();
 
@@ -53,7 +54,7 @@ describe("links", () => {
     expect(openExternalUrl).toHaveBeenCalledWith("https://example.com/shot");
   });
 
-  test("opens a web link on middle click, and blocks other buttons and the context menu", () => {
+  test("opens a web link on middle click, and shows the link menu on a right-click", () => {
     const openExternalUrl = mock(async (_url: string) => {});
     const view = renderLink("[Open link](https://example.com/middle)", openExternalUrl);
     const link = view.getByRole("link", { name: "Open link" });
@@ -61,6 +62,8 @@ describe("links", () => {
     const right = new MouseEvent("auxclick", { bubbles: true, button: 2, cancelable: true });
     expect(fireEvent(link, right)).toBe(false);
     expect(fireEvent.contextMenu(link)).toBe(false);
+    expect(linkMenuRequest()?.url).toBe("https://example.com/middle");
+    closeLinkMenu();
     expect(openExternalUrl).not.toHaveBeenCalled();
 
     const middle = new MouseEvent("auxclick", { bubbles: true, button: 1, cancelable: true });
@@ -104,6 +107,24 @@ describe("links", () => {
 
     expect(view.queryByRole("link")).toBeNull();
     expect(view.getByText("the docs")).toBeTruthy();
+  });
+
+  test("opens the menu of a local link on a right-click, without the browser menu", () => {
+    const menu = mock((_destination: string, _anchor: HTMLElement) => {});
+    const local = { handles: (href: string) => href.startsWith("src/"), open: () => {}, menu };
+    const view = render(
+      <MarkdownStreamRenderer
+        markdown="Read [the file](src/a.ts:42)."
+        streaming={false}
+        links={{ local }}
+      />,
+    );
+    const link = view.getByRole("link", { name: "the file" });
+
+    expect(fireEvent.contextMenu(link)).toBe(false);
+    expect(menu).toHaveBeenCalledWith("src/a.ts:42", link);
+    expect(fireEvent.keyDown(link, { key: "F10", shiftKey: true })).toBe(false);
+    expect(menu).toHaveBeenCalledTimes(2);
   });
 
   test("opens a local link with the caller action, never through navigation", () => {

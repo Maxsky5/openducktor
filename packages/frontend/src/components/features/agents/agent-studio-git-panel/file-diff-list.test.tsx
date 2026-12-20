@@ -614,8 +614,28 @@ describe("FileDiffList", () => {
   );
 
   test.each([
-    ["unstaged", "stage", ["View file", "Stage file", "Discard unstaged changes", "Copy path"]],
-    ["staged", "unstage", ["View file", "Unstage file", "Discard staged changes", "Copy path"]],
+    [
+      "unstaged",
+      "stage",
+      [
+        "View file",
+        "Stage file",
+        "Discard unstaged changes",
+        "Copy file name",
+        "Copy relative path",
+      ],
+    ],
+    [
+      "staged",
+      "unstage",
+      [
+        "View file",
+        "Unstage file",
+        "Discard staged changes",
+        "Copy file name",
+        "Copy relative path",
+      ],
+    ],
   ] as const)(
     "opens the %s row menu from its button with the actions of the group",
     async (group, toggleAction, items) => {
@@ -665,7 +685,8 @@ describe("FileDiffList", () => {
       "View file",
       "Stage file",
       "Discard unstaged changes",
-      "Copy path",
+      "Copy file name",
+      "Copy relative path",
     ]);
   });
 
@@ -675,18 +696,24 @@ describe("FileDiffList", () => {
       <FileDiffListHarness file="root.ts" type="deleted" onViewFile={viewFile} />,
     );
     let menu = await openRowMenu("root.ts");
-    expect(menu.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Copy path"]);
-    // A menu without items above Copy path has no separator.
+    expect(menu.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
+      "Copy file name",
+      "Copy relative path",
+    ]);
+    // A menu without items above the copy items has no separator.
     expect(menu.queryByRole("separator")).toBeNull();
     unmount();
 
     render(<FileDiffListHarness file="root.ts" />);
     menu = await openRowMenu("root.ts");
-    expect(menu.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Copy path"]);
+    expect(menu.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
+      "Copy file name",
+      "Copy relative path",
+    ]);
     expect(viewFile).not.toHaveBeenCalled();
   });
 
-  test("offers only View file and Copy path in the menu of a review-only list", async () => {
+  test("offers only View file and the copy items in the menu of a review-only list", async () => {
     const copied: string[] = [];
     const restoreClipboard = replaceNavigatorClipboard(async (value) => {
       copied.push(value);
@@ -702,9 +729,10 @@ describe("FileDiffList", () => {
       const menu = within(await screen.findByTestId("agent-studio-git-file-menu"));
       expect(menu.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
         "View file",
-        "Copy path",
+        "Copy file name",
+        "Copy relative path",
       ]);
-      fireEvent.click(menu.getByRole("menuitem", { name: "Copy path" }));
+      fireEvent.click(menu.getByRole("menuitem", { name: "Copy relative path" }));
 
       await waitFor(() => expect(copied).toEqual(["root.ts"]));
     } finally {

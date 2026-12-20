@@ -34,7 +34,7 @@ flowchart TD
 | Features | `src/features/` | The Sessions list, chats, tasks, workflow, the session screen, composer, the model picker, review, files, terminals, settings, diagnostics |
 | Rich content | `src/rich-content/` | Markdown, code, diffs, images, isolated WebView pages |
 | UI kit and theme | `src/ui/`, `src/theme/` | Components, semantic colors, the type ramp, motion tokens, light, dark, and Midnight themes |
-| Native modules | `modules/` | `openducktor-network` (HTTP and WebSocket), `openducktor-keyboard` (hardware Enter), `openducktor-scroll` (Android scroll redraw and row press), `openducktor-border-ray` (single-view running border ray), `openducktor-local-files` (iOS file/photo picker), `openducktor-sheet-host` (iOS sheet window host) |
+| Native modules | `modules/` | `openducktor-network` (HTTP and WebSocket), `openducktor-keyboard` (hardware Enter), `openducktor-scroll` (Android scroll redraw and row press), `openducktor-border-ray` (single-view running border ray), `openducktor-local-files` (iOS file/photo picker and file downloads), `openducktor-sheet-host` (iOS sheet window host) |
 | Config plugins | `plugins/` | Android network security, Android release signing, Android bundle inputs, iOS release signing |
 
 ### Design system
@@ -180,6 +180,14 @@ Hermes has no `Intl.ListFormat`, `Intl.PluralRules`, `Intl.RelativeTimeFormat`, 
 - The Artifacts work view follows [task artifacts](../../docs/task-artifacts.md#mobile-app).
 - A free artifact goes chunk by chunk into a device file, so its bytes never enter JavaScript memory. Only a text format reads the bytes back to show the text.
 - The device file goes away when its last view closes, or when a new read of a changed artifact replaces it.
+
+### File menu
+
+- The file screen and the file pane of the wide Files layout have a More control. It opens the file menu: Share file, Copy file name, Copy relative path, and Copy full path. The files are on the host, so the menu has no open, reveal, or default app actions.
+- Share file asks the host for a download link, writes the file into a device cache file with the same name, and opens the share sheet. A notice shows until the download ends. A failure shows its reason.
+- `LocalFileSystem.download` gets the file from the media stream route of the host. Android uses expo-file-system. iOS uses `openducktor-local-files`, because the iOS app does not link expo-file-system. The request sends no `Origin` header and no credentials, so the host accepts it as a native client.
+- Share file is off, with its reason, on a host without `filesystem.file_download.v1` and for a file outside the working directory.
+- The demo shows a notice for Share file, because its files are sample data.
 
 ### Demo mode
 

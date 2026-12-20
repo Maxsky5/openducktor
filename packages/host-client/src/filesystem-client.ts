@@ -7,6 +7,9 @@ import {
   filesystemListDirectoryInputSchema,
   filesystemResolvePathInputSchema,
   type RunnerId,
+  type WorkspaceFileDownload,
+  type WorkspaceFileDownloadInput,
+  workspaceFileDownloadInputSchema,
   type WorkspaceFileTree,
   type WorkspaceFileTreeInput,
   workspaceFileTreeInputSchema,
@@ -84,6 +87,16 @@ export class HostFilesystemClient {
     input: WorkspaceTextFileReadInput,
   ): Promise<WorkspaceTextFileReadResult> {
     return filesystemReadTextFile(this.invokeFn, input);
+  }
+
+  /** Authorizes a download. The result has the `streamId` of the media stream route. */
+  async filesystemPrepareFileDownload(
+    input: WorkspaceFileDownloadInput,
+  ): Promise<WorkspaceFileDownload> {
+    return this.invokeFn(
+      "filesystem_prepare_file_download",
+      workspaceFileDownloadInputSchema.parse(input),
+    );
   }
 
   async filesystemWriteTextFile(

@@ -6,7 +6,7 @@ import {
 
 import { useLocalShortcuts } from "@/features/shortcuts/use-local-shortcuts";
 import type { SystemOpenInToolId, SystemOpenInToolInfo } from "@openducktor/contracts";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, FolderOpen, LoaderCircle, RefreshCw } from "lucide-react";
 import {
   type ReactElement,
@@ -24,13 +24,10 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useOnSessionViewHide } from "@openducktor/frontend-core/sessions/navigation/session-view-context";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
-import {
-  openInToolsQueryOptions,
-  refreshOpenInToolsFromQuery,
-} from "@openducktor/frontend-core/queries/system";
 import { settingsSnapshotQueryOptions } from "@openducktor/frontend-core/queries/workspace";
 import { OpenInToolIcon } from "./open-in-tool-metadata";
 import { getDefaultOpenInTool, getOpenInToolLabel } from "./open-in-tool-metadata-model";
+import { OPEN_IN_TOOLS_TEXT, useOpenInTools } from "./use-open-in-tools";
 
 type OpenInMenuProps = {
   contextMode: "repository" | "worktree";
@@ -53,9 +50,11 @@ export function OpenInMenu({
   const [pendingToolId, setPendingToolId] = useState<SystemOpenInToolId | null>(null);
   const settingsQuery = useQuery(settingsSnapshotQueryOptions());
   const preferredToolId = settingsQuery.data?.system.preferredOpenInToolId;
-  const [isRefreshingTools, setIsRefreshingTools] = useState(false);
-  const queryClient = useQueryClient();
-  const toolsQuery = useQuery(openInToolsQueryOptions());
+  const {
+    query: toolsQuery,
+    isRefreshing: isRefreshingTools,
+    refresh: refreshTools,
+  } = useOpenInTools();
   const targetLabel =
     targetLabelOverride ?? (contextMode === "repository" ? "repository root" : "task worktree");
 
@@ -103,20 +102,7 @@ export function OpenInMenu({
   };
 
   const handleRefreshTools = async (): Promise<void> => {
-    if (isRefreshingTools) {
-      return;
-    }
-
-    setIsRefreshingTools(true);
-    try {
-      await refreshOpenInToolsFromQuery(queryClient);
-    } catch (error) {
-      toast.error("Failed to refresh supported apps", {
-        description: errorMessage(error),
-      });
-    } finally {
-      setIsRefreshingTools(false);
-    }
+    if (!isRefreshingTools) await refreshTools();
   };
 
   const shortcutRoot = useRef<HTMLButtonElement>(null);
@@ -182,7 +168,7 @@ export function OpenInMenu({
       return (
         <div className="flex items-center gap-2 p-3 text-sm text-muted-foreground">
           <LoaderCircle className="size-4 animate-spin" />
-          <span>Looking for supported apps…</span>
+          <span>{OPEN_IN_TOOLS_TEXT.loading}</span>
         </div>
       );
     }
@@ -190,7 +176,7 @@ export function OpenInMenu({
     if (toolsQuery.isError) {
       return (
         <div className="space-y-3 p-3" data-testid="agent-studio-git-open-in-error">
-          <p className="text-sm text-foreground">Supported app discovery failed.</p>
+          <p className="text-sm text-foreground">{OPEN_IN_TOOLS_TEXT.failed}</p>
           <p className="text-[11px] text-muted-foreground">{errorMessage(toolsQuery.error)}</p>
           <OpenInRefreshButton
             isRefreshingTools={isRefreshingTools}
@@ -232,7 +218,7 @@ export function OpenInMenu({
               className="space-y-3 p-3 text-sm text-muted-foreground"
               data-testid="agent-studio-git-open-in-empty"
             >
-              <p>No supported Open In tools were found on this platform.</p>
+              <p>{OPEN_IN_TOOLS_TEXT.empty}</p>
               <OpenInRefreshButton
                 isRefreshingTools={isRefreshingTools}
                 label="Refresh"

@@ -1,7 +1,11 @@
 import { access, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
-import type { SystemOpenInToolId, SystemOpenInToolInfo } from "@openducktor/contracts";
+import {
+  SYSTEM_OPEN_IN_TOOL_KINDS,
+  type SystemOpenInToolId,
+  type SystemOpenInToolInfo,
+} from "@openducktor/contracts";
 import { Effect } from "effect";
 import {
   type HostDependencyErrorAggregate,
@@ -18,6 +22,13 @@ import type { SystemCommandPort } from "../../ports/system-command-port";
 import { createSystemCommandRunner } from "../system/system-command-runner";
 import { resolveMacOsAppIconDataUrl } from "./macos-open-in-icons";
 import {
+  bundleNameForApp,
+  buildFileCommand,
+  buildLaunchArgs,
+  buildOpenExternalUrlCommand,
+  candidateApplicationPaths,
+} from "./open-in-launch-commands";
+import {
   COMMAND_OPEN_IN_TOOL_CATALOG,
   type CommandOpenInToolMetadata,
   commandMetadataForTool,
@@ -30,23 +41,19 @@ export type CreateOpenInToolsAdapterInput = {
   platform?: NodeJS.Platform;
   pathExists?: (inputPath: string) => Effect.Effect<boolean, HostPathAccessErrorAggregate>;
   pathIsDirectory?: (inputPath: string) => Effect.Effect<boolean, HostPathAccessErrorAggregate>;
+  pathIsFile?: (inputPath: string) => Effect.Effect<boolean, HostPathAccessErrorAggregate>;
   homeDirectory?: () => string;
   realpathFn?: (
     inputPath: string,
   ) => Effect.Effect<string, HostPathAccessErrorAggregate | HostPathNotFoundErrorAggregate>;
   systemCommands?: Pick<SystemCommandPort, "resolveCommandPath" | "runCommandAllowFailure">;
-  /** Opens a URL through the Windows shell API, which reports a failure. */
-  openUrlOnWindows?: (
-    url: string,
+  /** Opens a URL or a file through the Windows shell API, which reports a failure. */
+  shellOpenOnWindows?: (
+    target: string,
   ) => Effect.Effect<void, HostDependencyErrorAggregate | HostOperationErrorAggregate>;
 };
 
 type RunOpenInCommand = Pick<SystemCommandPort, "runCommandAllowFailure">["runCommandAllowFailure"];
-
-type OpenExternalUrlCommand = {
-  program: string;
-  args: string[];
-};
 
 const defaultPathExists = (inputPath: string) =>
   Effect.tryPromise({
@@ -66,56 +73,23 @@ const defaultPathIsDirectory = (inputPath: string) =>
     Effect.catchTag("HostPathNotFoundError", () => Effect.succeed(false)),
   );
 
-const bundleNameForApp = (appName: string): string =>
-  appName.endsWith(".app") ? appName : `${appName}.app`;
-
-const candidateApplicationPaths = (appName: string, homeDirectory: () => string): string[] => {
-  const bundleName = bundleNameForApp(appName);
-  return [
-    `/Applications/${bundleName}`,
-    `/System/Applications/${bundleName}`,
-    `/System/Applications/Utilities/${bundleName}`,
-    `/System/Library/CoreServices/${bundleName}`,
-    path.posix.join(homeDirectory(), "Applications", bundleName),
-  ];
-};
-
-const buildLaunchArgs = (
-  metadata: MacOpenInToolMetadata,
-  appPath: string,
-  directoryPath: string,
-): string[] => {
-  if (metadata.launchStrategy === "jetbrains") {
-    return ["-na", appPath, "--args", directoryPath];
-  }
-
-  return ["-a", appPath, directoryPath];
-};
-
-const buildOpenExternalUrlCommand = (
-  platform: NodeJS.Platform,
-  url: string,
-): OpenExternalUrlCommand => {
-  switch (platform) {
-    case "darwin":
-      return { program: "open", args: [url] };
-    case "linux":
-      return { program: "xdg-open", args: [url] };
-    default:
-      throw new HostValidationError({
-        message: `Opening external URLs is not supported on ${platform}.`,
-        details: { platform },
-      });
-  }
-};
+const defaultPathIsFile = (inputPath: string) =>
+  Effect.tryPromise({
+    try: () => stat(inputPath),
+    catch: (cause) => toHostPathStatError(cause, "openInTools.pathIsFile", inputPath),
+  }).pipe(
+    Effect.map((metadata) => metadata.isFile()),
+    Effect.catchTag("HostPathNotFoundError", () => Effect.succeed(false)),
+  );
 
 export const createOpenInToolsAdapter = ({
   platform = process.platform,
   pathExists = defaultPathExists,
   pathIsDirectory = defaultPathIsDirectory,
+  pathIsFile = defaultPathIsFile,
   homeDirectory = homedir,
   systemCommands = createSystemCommandRunner({ platform }),
-  openUrlOnWindows,
+  shellOpenOnWindows,
   realpathFn = (inputPath) =>
     Effect.tryPromise({
       try: () => realpath(inputPath),
@@ -179,32 +153,32 @@ export const createOpenInToolsAdapter = ({
       }
       return resolved;
     });
-  const openDirectoryWithCommandTool = (
+  const openWithCommandTool = (
     metadata: CommandOpenInToolMetadata,
     command: string,
     resolvedCommand: string,
-    directoryPath: string,
+    targetPath: string,
+    cwd: string,
   ) =>
     Effect.gen(function* () {
-      const args = metadata.args?.(directoryPath, command) ?? [directoryPath];
+      const args = metadata.args?.(targetPath, command) ?? [targetPath];
+      const details = {
+        platform,
+        toolId: metadata.id,
+        targetPath,
+        command,
+        resolvedCommand,
+        args,
+      };
       const result = yield* systemCommands
-        .runCommandAllowFailure(resolvedCommand, args, {
-          cwd: directoryPath,
-        })
+        .runCommandAllowFailure(resolvedCommand, args, { cwd })
         .pipe(
           Effect.mapError(
             (error) =>
               new HostOperationError({
-                operation: "openInTools.openDirectoryInTool",
-                message: `Failed to open ${directoryPath} in ${metadata.label}: ${error.message}`,
-                details: {
-                  platform,
-                  toolId: metadata.id,
-                  directoryPath,
-                  command,
-                  resolvedCommand,
-                  args,
-                },
+                operation: "openInTools.openInTool",
+                message: `Failed to open ${targetPath} in ${metadata.label}: ${error.message}`,
+                details,
                 cause: error,
               }),
           ),
@@ -212,17 +186,9 @@ export const createOpenInToolsAdapter = ({
       if (!result.ok && metadata.allowNonZeroExit !== true) {
         return yield* Effect.fail(
           new HostOperationError({
-            operation: "openInTools.openDirectoryInTool",
-            message: `Failed to open ${directoryPath} in ${metadata.label}. Command ${command} exited unsuccessfully.`,
-            details: {
-              platform,
-              toolId: metadata.id,
-              directoryPath,
-              command,
-              resolvedCommand,
-              args,
-              stderr: result.stderr,
-            },
+            operation: "openInTools.openInTool",
+            message: `Failed to open ${targetPath} in ${metadata.label}. Command ${command} exited unsuccessfully.`,
+            details: { ...details, stderr: result.stderr },
           }),
         );
       }
@@ -315,12 +281,55 @@ export const createOpenInToolsAdapter = ({
       return yield* buildToolInfo(metadata, appPath);
     });
 
+  /** Opens a directory, or a file in an editor, in a detected tool. */
+  const openInTool = (targetPath: string, toolId: SystemOpenInToolId, cwd: string) =>
+    Effect.gen(function* () {
+      if (platform !== "darwin") {
+        const { metadata, command, resolvedCommand } = yield* resolveCommandToolOrFail(toolId);
+        yield* openWithCommandTool(metadata, command, resolvedCommand, targetPath, cwd);
+        return;
+      }
+
+      const metadata = yield* Effect.try({
+        try: () => macMetadataForTool(toolId),
+        catch: (cause) =>
+          cause instanceof HostValidationError
+            ? cause
+            : toHostOperationError(cause, "openInTools.macMetadataForTool"),
+      });
+      const appPath = yield* resolveApplicationPath(metadata);
+      if (!appPath) {
+        return yield* Effect.fail(
+          new HostValidationError({
+            field: "toolId",
+            message: `${metadata.label} is not installed or is no longer discoverable on this Mac.`,
+            details: { toolId },
+          }),
+        );
+      }
+
+      yield* runRequiredOpenInCommand("open", buildLaunchArgs(metadata, appPath, targetPath)).pipe(
+        Effect.mapError(
+          (error) =>
+            new HostOperationError({
+              operation: "openInTools.openInTool",
+              message: `Failed to open ${targetPath} in ${metadata.label}: ${error.message}`,
+              details: { targetPath, toolId, appPath },
+              cause: error,
+            }),
+        ),
+      );
+    });
+
   return {
-    canonicalizeDirectory(directoryPath) {
-      return realpathFn(directoryPath);
+    canonicalizePath(inputPath) {
+      return realpathFn(inputPath);
     },
     isDirectory(directoryPath) {
       return pathIsDirectory(directoryPath);
+    },
+    isFile(filePath) {
+      return pathIsFile(filePath);
     },
     discoverOpenInTools() {
       return Effect.gen(function* () {
@@ -362,63 +371,84 @@ export const createOpenInToolsAdapter = ({
       });
     },
     openDirectoryInTool(directoryPath, toolId) {
+      return openInTool(directoryPath, toolId, directoryPath);
+    },
+    openFile(filePath, target) {
       return Effect.gen(function* () {
-        if (platform !== "darwin") {
-          const { metadata, command, resolvedCommand } = yield* resolveCommandToolOrFail(toolId);
-          yield* openDirectoryWithCommandTool(metadata, command, resolvedCommand, directoryPath);
-          return;
+        const folder = path.dirname(filePath);
+        if (target.kind === "tool") {
+          const kind = SYSTEM_OPEN_IN_TOOL_KINDS[target.toolId];
+          if (kind === "file_manager")
+            return yield* new HostValidationError({
+              field: "target",
+              message: "Use reveal to show a file in a file manager.",
+            });
+          // A terminal must never get a file path, because it can run the file as a script.
+          return yield* kind === "terminal"
+            ? openInTool(folder, target.toolId, folder)
+            : openInTool(filePath, target.toolId, folder);
         }
-
-        const metadata = yield* Effect.try({
-          try: () => macMetadataForTool(toolId),
+        if (platform === "win32" && target.kind === "default_app") {
+          if (!shellOpenOnWindows)
+            return yield* new HostValidationError({
+              message: "Opening files on Windows needs the native shell opener.",
+            });
+          return yield* shellOpenOnWindows(filePath).pipe(
+            Effect.mapError(
+              (error) =>
+                new HostOperationError({
+                  operation: "openInTools.openFile",
+                  message: `Failed to open ${filePath} with its default app: ${error.message}`,
+                  details: { filePath, platform },
+                  cause: error,
+                }),
+            ),
+          );
+        }
+        const command = yield* Effect.try({
+          try: () => buildFileCommand(platform, filePath, target.kind),
           catch: (cause) =>
             cause instanceof HostValidationError
               ? cause
-              : toHostOperationError(cause, "openInTools.macMetadataForTool"),
+              : toHostOperationError(cause, "openInTools.buildFileCommand"),
         });
-        const appPath = yield* resolveApplicationPath(metadata);
-        if (!appPath) {
-          return yield* Effect.fail(
-            new HostValidationError({
-              field: "toolId",
-              message: `${metadata.label} is not installed or is no longer discoverable on this Mac.`,
-              details: { toolId },
-            }),
+        const action = target.kind === "reveal" ? "reveal" : "open";
+        const result = yield* systemCommands
+          .runCommandAllowFailure(command.program, command.args, { cwd: folder })
+          .pipe(
+            Effect.mapError(
+              (error) =>
+                new HostOperationError({
+                  operation: "openInTools.openFile",
+                  message: `Failed to ${action} ${filePath}: ${error.message}`,
+                  details: { filePath, platform, command: command.program },
+                  cause: error,
+                }),
+            ),
           );
-        }
-
-        yield* runRequiredOpenInCommand(
-          "open",
-          buildLaunchArgs(metadata, appPath, directoryPath),
-        ).pipe(
-          Effect.mapError((cause) =>
-            toHostOperationError(cause, "openInTools.openDirectoryInTool", {
-              directoryPath,
-              toolId,
-              appPath,
-            }),
-          ),
-          Effect.mapError(
-            (error) =>
-              new HostOperationError({
-                operation: "openInTools.openDirectoryInTool",
-                message: `Failed to open ${directoryPath} in ${metadata.label}: ${error.message}`,
-                details: { directoryPath, toolId, appPath },
-                cause: error,
-              }),
-          ),
-        );
+        if (!result.ok && command.allowNonZeroExit !== true)
+          return yield* new HostOperationError({
+            operation: "openInTools.openFile",
+            message: `Failed to ${action} ${filePath}. Command ${command.program} exited unsuccessfully.`,
+            details: {
+              filePath,
+              platform,
+              command: command.program,
+              args: command.args,
+              stderr: result.stderr,
+            },
+          });
       });
     },
     openExternalUrl(url) {
       return Effect.gen(function* () {
         // `explorer.exe` exits with code 1 also after it opens the URL, so it cannot report a failure.
         if (platform === "win32") {
-          if (!openUrlOnWindows)
+          if (!shellOpenOnWindows)
             return yield* new HostValidationError({
               message: "Opening external URLs on Windows needs the native URL opener.",
             });
-          return yield* openUrlOnWindows(url);
+          return yield* shellOpenOnWindows(url);
         }
         const command = yield* Effect.try({
           try: () => buildOpenExternalUrlCommand(platform, url),

@@ -1,3 +1,4 @@
+import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { Directory, File, Paths } from "expo-file-system";
 
 export type LocalFileSystem = {
@@ -12,7 +13,16 @@ export type LocalFileSystem = {
   readBase64(uri: string): Promise<string>;
   writeBytes(uri: string, bytes: Uint8Array): Promise<void>;
   writeBase64(uri: string, base64: string, append: boolean): Promise<void>;
+  /**
+   * Writes the body of a GET of `url` into the file `uri` and resolves with the HTTP status. The
+   * file exists only after a 2xx status. It rejects when no answer comes. It sends no `Origin`
+   * header, so the host treats it as a native client.
+   */
+  download(url: string, uri: string): Promise<number>;
 };
+
+// Expo rejects a status outside 2xx with this text in its message, and gives no status field.
+const EXPO_DOWNLOAD_STATUS = /response has status:? (\d{3})\b/;
 
 export const localFiles: LocalFileSystem = {
   cacheUri: (parts) => Paths.join(Paths.cache, ...parts),
@@ -33,4 +43,15 @@ export const localFiles: LocalFileSystem = {
   writeBytes: async (uri, bytes) => new File(uri).write(bytes),
   writeBase64: async (uri, base64, append) =>
     new File(uri).write(base64, { encoding: "base64", append }),
+  async download(url, uri) {
+    try {
+      await File.downloadFileAsync(url, new File(uri), { idempotent: true });
+    } catch (cause) {
+      const status = EXPO_DOWNLOAD_STATUS.exec(errorMessage(cause))?.[1];
+      if (status === undefined) throw cause;
+      return Number(status);
+    }
+    // Expo resolves only for a 2xx status, and it does not give the exact status.
+    return 200;
+  },
 };

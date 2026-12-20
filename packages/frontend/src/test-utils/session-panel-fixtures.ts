@@ -100,6 +100,7 @@ export const createSessionPanelFixture = (
     activeTerminalKey: null,
     onSelect: () => {},
     onClose: () => {},
+    onBulkClose: () => {},
     onAddTab: () => {},
     onPick: () => {},
     onPickFile: () => {},
@@ -135,6 +136,7 @@ export const createSessionPanelsFixture = (
   terminalClose: { candidate: null, isConfirming: false, onConfirm: () => {}, onCancel: () => {} },
   files: { open: () => {}, openFiles: [], openRootPaths: [] },
   fileClose: { candidate: null, onKeepEditing: () => {}, onDiscard: () => {} },
+  bulkClose: { candidate: null, onCancel: () => {}, onConfirm: () => {} },
   platformError: null,
   ...overrides,
 });

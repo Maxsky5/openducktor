@@ -264,6 +264,8 @@ const createHostClientApi = (invokeWithSchema: InvokeFn): HostClientApi => {
     filesystemListTree: filesystemClient.filesystemListTree.bind(filesystemClient),
     filesystemReadTextFile: filesystemClient.filesystemReadTextFile.bind(filesystemClient),
     filesystemWriteTextFile: filesystemClient.filesystemWriteTextFile.bind(filesystemClient),
+    filesystemPrepareFileDownload:
+      filesystemClient.filesystemPrepareFileDownload.bind(filesystemClient),
     pullRequestReviewContextGet:
       pullRequestReviewClient.pullRequestReviewContextGet.bind(pullRequestReviewClient),
     repoPullRequestsSearch:
@@ -274,6 +276,7 @@ const createHostClientApi = (invokeWithSchema: InvokeFn): HostClientApi => {
     workspaceProcessesList: systemClient.workspaceProcessesList.bind(systemClient),
     workspaceProcessStop: systemClient.workspaceProcessStop.bind(systemClient),
     systemOpenDirectoryInTool: systemClient.systemOpenDirectoryInTool.bind(systemClient),
+    systemOpenFile: systemClient.systemOpenFile.bind(systemClient),
     tasksList: taskClient.tasksList.bind(taskClient),
     tasksListAll: taskClient.tasksListAll.bind(taskClient),
     taskIdsList: taskClient.taskIdsList.bind(taskClient),

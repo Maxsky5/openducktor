@@ -26,6 +26,8 @@ import {
   REMOTE_SIDE_CHAT_TITLES_CAPABILITY,
   MEDIA_PREVIEW_CAPABILITY,
   MEDIA_PREVIEW_PATH,
+  FILE_DOWNLOAD_CAPABILITY,
+  workspaceFileDownloadInputSchema,
   workspaceTextFileReadInputSchema,
   REMOTE_CONNECTION_HEADER,
   REMOTE_MAX_REPLY_BYTES,
@@ -83,6 +85,7 @@ type Connection = {
   clientId: string;
   token: string;
   mediaStreams: boolean;
+  fileDownloads: boolean;
   compactTaskLists: boolean;
   modelFavoriteProfiles: boolean;
   abort: AbortController;
@@ -166,6 +169,7 @@ const HOST_CAPABILITIES: readonly string[] = [
   REMOTE_SIDE_CHATS_CAPABILITY,
   REMOTE_SIDE_CHAT_TITLES_CAPABILITY,
   MEDIA_PREVIEW_CAPABILITY,
+  FILE_DOWNLOAD_CAPABILITY,
 ];
 
 const WORK_COMMANDS = new Set<string>(HOST_COMMAND_NAMES);
@@ -173,6 +177,7 @@ const WORK_COMMANDS = new Set<string>(HOST_COMMAND_NAMES);
 const SHELL_COMMANDS = new Set([
   "open_external_url",
   "system_open_directory_in_tool",
+  "system_open_file",
   "workspace_process_stop",
   "workspace_processes_list",
 ]);
@@ -344,6 +349,7 @@ export const createRemoteWorkInterface = (
           clientId: admitted.success.clientId,
           token: connectionToken,
           mediaStreams: hello.optionalCapabilities.includes(MEDIA_PREVIEW_CAPABILITY),
+          fileDownloads: hello.optionalCapabilities.includes(FILE_DOWNLOAD_CAPABILITY),
           compactTaskLists: hello.optionalCapabilities.includes(
             REMOTE_COMPACT_TASK_LIST_CAPABILITY,
           ),
@@ -380,7 +386,7 @@ export const createRemoteWorkInterface = (
     signal: AbortSignal,
     connectionCapabilities: Pick<
       Connection,
-      "compactTaskLists" | "modelFavoriteProfiles" | "mediaStreams"
+      "compactTaskLists" | "modelFavoriteProfiles" | "mediaStreams" | "fileDownloads"
     >,
   ): Promise<HostChannelReply> => {
     const refused = (code: RemoteFailure["code"], message: string, nextAction: string) => ({
@@ -404,6 +410,21 @@ export const createRemoteWorkInterface = (
           "function_unavailable",
           "Local media files are unavailable remotely.",
           "Open a file in the workspace.",
+        );
+    }
+    if (command === "filesystem_prepare_file_download") {
+      if (!connectionCapabilities.fileDownloads)
+        return refused(
+          "function_unavailable",
+          "This connection did not request file downloads.",
+          "Reconnect with file download support.",
+        );
+      // A stream URL skips the admission headers, so a lease must not cover any host path.
+      if (workspaceFileDownloadInputSchema.safeParse(args).data?.scope?.kind === "local")
+        return refused(
+          "function_unavailable",
+          "Files outside the working directory cannot be downloaded remotely.",
+          "Download a file of the working directory.",
         );
     }
     if (command === "system_list_open_in_tools") {

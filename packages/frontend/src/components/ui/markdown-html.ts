@@ -17,6 +17,8 @@ import {
 export type MarkdownLocalLinks = {
   handles(href: string): boolean;
   open(href: string, anchor: HTMLElement): void;
+  /** Opens the menu of a local link next to it, on a right-click or the menu key. */
+  menu?(href: string, anchor: HTMLElement): void;
   /** Detect unambiguous file paths in inline code. */
   inlineFilePaths?: "posix" | "windows";
   /** Trusted markup for a local link chip. */

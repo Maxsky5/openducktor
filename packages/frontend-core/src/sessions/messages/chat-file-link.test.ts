@@ -4,7 +4,7 @@ import {
   validChatFileDestinations,
   invalidChatFileDestinations,
 } from "../../test-support/chat-file-link-fixtures";
-import { parseChatFileLink, resolveChatFileLink } from "./chat-file-link";
+import { chatLinkedFilePaths, parseChatFileLink, resolveChatFileLink } from "./chat-file-link";
 
 const resolve = (href: string, rootPath: string | null) =>
   resolveChatFileLink(parseChatFileLink(href), rootPath);
@@ -73,3 +73,19 @@ for (const [href, workingDirectory, rootPath, relativePath] of [
     });
   });
 }
+
+test("gives the name and paths of a linked file in the path style of its root", () => {
+  expect(chatLinkedFilePaths({ rootPath: "/repo/task/", relativePath: "src/app.tsx" })).toEqual({
+    fileName: "app.tsx",
+    relativePath: "src/app.tsx",
+    fullPath: "/repo/task/src/app.tsx",
+  });
+  expect(chatLinkedFilePaths({ rootPath: "C:\\repo", relativePath: "src/app.tsx" })).toEqual({
+    fileName: "app.tsx",
+    relativePath: "src/app.tsx",
+    fullPath: "C:\\repo\\src\\app.tsx",
+  });
+  expect(
+    chatLinkedFilePaths({ rootPath: "/tmp", relativePath: "shot.png", access: "local" }),
+  ).toEqual({ fileName: "shot.png", relativePath: null, fullPath: "/tmp/shot.png" });
+});

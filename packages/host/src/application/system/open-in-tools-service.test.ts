@@ -1,7 +1,11 @@
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
-import type { SystemOpenInToolId, SystemOpenInToolInfo } from "@openducktor/contracts";
+import type {
+  SystemOpenFileTarget,
+  SystemOpenInToolId,
+  SystemOpenInToolInfo,
+} from "@openducktor/contracts";
 import { Effect } from "effect";
-import { HostOperationError } from "../../effect/host-errors";
+import { HostOperationError, HostPathNotFoundError } from "../../effect/host-errors";
 import type { OpenInToolsPort } from "../../ports/open-in-tools-port";
 import { createOpenInToolsService as createEffectOpenInToolsService } from "./open-in-tools-service";
 
@@ -10,13 +14,16 @@ const createOpenInToolsService = (...args: Parameters<typeof createEffectOpenInT
 type FakeOpenInToolsPortInput = {
   canonicalPaths?: Record<string, string>;
   directories?: string[];
+  files?: string[];
   discoveredTools?: SystemOpenInToolInfo[][];
 };
 const createFakeOpenInToolsPort = ({
   canonicalPaths = {},
   directories = [],
+  files = [],
   discoveredTools = [],
 }: FakeOpenInToolsPortInput = {}) => {
+  const openedFiles: Array<{ filePath: string; target: SystemOpenFileTarget }> = [];
   const launches: Array<{
     directoryPath: string;
     toolId: SystemOpenInToolId;
@@ -24,7 +31,15 @@ const createFakeOpenInToolsPort = ({
   const externalUrls: string[] = [];
   let discoveryCount = 0;
   const port: OpenInToolsPort = {
-    canonicalizeDirectory(directoryPath) {
+    canonicalizePath(directoryPath) {
+      if (directoryPath.startsWith("/gone/"))
+        return Effect.fail(
+          new HostPathNotFoundError({
+            operation: "test.realpath",
+            path: directoryPath,
+            message: "ENOENT",
+          }),
+        );
       return Effect.tryPromise({
         try: async () => {
           const canonicalPath = canonicalPaths[directoryPath];
@@ -53,6 +68,12 @@ const createFakeOpenInToolsPort = ({
             cause: cause,
           }),
       });
+    },
+    isFile(filePath) {
+      return Effect.succeed(files.includes(filePath));
+    },
+    openFile(filePath, target) {
+      return Effect.sync(() => void openedFiles.push({ filePath, target }));
     },
     discoverOpenInTools() {
       return Effect.tryPromise({
@@ -101,6 +122,7 @@ const createFakeOpenInToolsPort = ({
       return discoveryCount;
     },
     launches,
+    openedFiles,
     externalUrls,
     port,
   };
@@ -171,6 +193,63 @@ describe("createOpenInToolsService", () => {
       ),
     ).rejects.toThrow("Path is not a directory: /file.txt");
     expect(fake.launches).toEqual([]);
+  });
+  test("opens a validated canonical file", async () => {
+    const fake = createFakeOpenInToolsPort({
+      canonicalPaths: { "/repo/a.ts": "/canonical/repo/a.ts" },
+      files: ["/canonical/repo/a.ts"],
+    });
+    const service = createOpenInToolsService(fake.port);
+    await Effect.runPromise(
+      service.openFile({
+        runnerId: TEST_RUNNER_ID,
+        filePath: "/repo/a.ts",
+        target: { kind: "reveal" },
+      }),
+    );
+    expect(fake.openedFiles).toEqual([
+      { filePath: "/canonical/repo/a.ts", target: { kind: "reveal" } },
+    ]);
+  });
+  test("reports a missing file", async () => {
+    const fake = createFakeOpenInToolsPort();
+    const service = createOpenInToolsService(fake.port);
+    await expect(
+      Effect.runPromise(
+        service.openFile({
+          runnerId: TEST_RUNNER_ID,
+          filePath: "/gone/a.ts",
+          target: { kind: "default_app" },
+        }),
+      ),
+    ).rejects.toThrow("The file no longer exists: /gone/a.ts");
+  });
+  test("rejects a directory and a file manager tool before opening", async () => {
+    const fake = createFakeOpenInToolsPort({
+      canonicalPaths: { "/repo": "/canonical/repo", "/repo/a.ts": "/canonical/repo/a.ts" },
+      directories: ["/canonical/repo"],
+      files: ["/canonical/repo/a.ts"],
+    });
+    const service = createOpenInToolsService(fake.port);
+    await expect(
+      Effect.runPromise(
+        service.openFile({
+          runnerId: TEST_RUNNER_ID,
+          filePath: "/repo",
+          target: { kind: "reveal" },
+        }),
+      ),
+    ).rejects.toThrow("Path is not a file: /repo");
+    await expect(
+      Effect.runPromise(
+        service.openFile({
+          runnerId: TEST_RUNNER_ID,
+          filePath: "/repo/a.ts",
+          target: { kind: "tool", toolId: "finder" },
+        }),
+      ),
+    ).rejects.toThrow("Use reveal to show a file in a file manager.");
+    expect(fake.openedFiles).toEqual([]);
   });
   test("opens validated external http URLs", async () => {
     const fake = createFakeOpenInToolsPort();

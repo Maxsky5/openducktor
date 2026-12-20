@@ -8,6 +8,7 @@ import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { useOpenExternalUrl } from "@/lib/open-external-url";
 import {
   closeLinkMenu,
+  inAppLinkBlockedReason,
   inAppLinkTarget,
   type LinkMenuAnchor,
   type LinkOpenChoice,
@@ -18,8 +19,8 @@ import {
 } from "@/lib/link-open";
 
 /**
- * The menu that a plain click on a chat or terminal link opens: the system browser, or a browser
- * tab of the page. Mod+Click and Shift+Mod+Click choose without the menu. Mounted once in the shell.
+ * The menu that a plain click or a right-click on a chat or terminal link opens: the system
+ * browser, or a browser tab of the page. Mod+Click and Shift+Mod+Click choose without the menu. Mounted once in the shell.
  */
 export function LinkOpenMenu(): ReactElement | null {
   const request = useSyncExternalStore(subscribeLinkOpen, linkMenuRequest);
@@ -62,7 +63,7 @@ export function LinkOpenMenu(): ReactElement | null {
             icon={Globe}
             label="OpenDucktor browser"
             keys={["⇧", linkModifierLabel()]}
-            disabledReason={target?.blockedReason ?? null}
+            disabledReason={inAppLinkBlockedReason(request.url, target)}
           />
         </div>
       </PopoverContent>

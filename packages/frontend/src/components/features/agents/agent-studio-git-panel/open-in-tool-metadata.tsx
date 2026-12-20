@@ -1,6 +1,7 @@
 import type { SystemOpenInToolId, SystemOpenInToolInfo } from "@openducktor/contracts";
 import { AppWindowMac, FolderOpen, Terminal } from "lucide-react";
 import type { ReactElement } from "react";
+import { cn } from "@/lib/utils";
 import { getOpenInToolFallbackKind } from "./open-in-tool-metadata-model";
 
 function fallbackIconForTool(toolId: SystemOpenInToolId) {
@@ -17,12 +18,21 @@ function fallbackIconForTool(toolId: SystemOpenInToolId) {
   return AppWindowMac;
 }
 
-function OpenInFallbackIcon({ toolId }: { toolId: SystemOpenInToolId }): ReactElement {
+function OpenInFallbackIcon({
+  toolId,
+  className,
+}: {
+  toolId: SystemOpenInToolId;
+  className: string | undefined;
+}): ReactElement {
   const Icon = fallbackIconForTool(toolId);
 
   return (
     <span
-      className="flex size-6 shrink-0 items-center justify-center rounded-md border border-border bg-muted text-muted-foreground"
+      className={cn(
+        "flex size-6 shrink-0 items-center justify-center rounded-md border border-border bg-muted text-muted-foreground",
+        className,
+      )}
       data-testid={`agent-studio-git-open-in-icon-${toolId}`}
       aria-hidden="true"
     >
@@ -31,18 +41,25 @@ function OpenInFallbackIcon({ toolId }: { toolId: SystemOpenInToolId }): ReactEl
   );
 }
 
-export function OpenInToolIcon({ tool }: { tool: SystemOpenInToolInfo }): ReactElement {
+/** The app icon, or an icon of its kind. `className` can make it smaller, such as in a menu. */
+export function OpenInToolIcon({
+  tool,
+  className,
+}: {
+  tool: SystemOpenInToolInfo;
+  className?: string;
+}): ReactElement {
   if (tool.iconDataUrl) {
     return (
       <img
         src={tool.iconDataUrl}
         alt=""
-        className="size-6 shrink-0 rounded-md"
+        className={cn("size-6 shrink-0 rounded-md", className)}
         data-testid={`agent-studio-git-open-in-icon-${tool.toolId}`}
         aria-hidden="true"
       />
     );
   }
 
-  return <OpenInFallbackIcon toolId={tool.toolId} />;
+  return <OpenInFallbackIcon toolId={tool.toolId} className={className} />;
 }

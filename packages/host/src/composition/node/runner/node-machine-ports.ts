@@ -184,7 +184,7 @@ export const createNodeMachinePorts = (
             input.openInTools ??
             createOpenInToolsAdapter({
               systemCommands,
-              openUrlOnWindows: createWindowsUrlOpener(processNative),
+              shellOpenOnWindows: createWindowsUrlOpener(processNative),
             }),
           runtimeExecutableProbes,
           runtimeHealth,

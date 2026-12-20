@@ -14,6 +14,8 @@ import { useBrowserPanelModel } from "@/features/browser/use-browser-panel-model
 import { inAppLinkTarget } from "@/lib/link-open";
 import { createShellBridgeFixture, withShellPlatform } from "@/test-utils/focused-fixture";
 import { withMockedToast } from "@/test-utils/mock-toast";
+import { editFileTab, startFileTabSave } from "@/test-utils/file-tab-edits";
+import { useFileTabRegistry } from "@/features/file-tabs/file-tab-registry";
 import { createTerminalSessionsFixture } from "@/test-utils/session-panel-fixtures";
 import {
   appendRightPanelEntry,
@@ -459,6 +461,83 @@ describe("useSessionPanels", () => {
     expect(view.result.current.bottom.tabs.map((tab) => tab.id)).toEqual([entryId]);
     expect(view.result.current.bottom.selectedTabId).toBe(entryId);
     expect(view.result.current.bottom.presence).toBe("open");
+  });
+
+  test("closes the other tabs at once when no tab asks, and selects the right-clicked tab", () => {
+    const view = renderPanels(newTaskOwner(), {});
+    expect(view.result.current.right.tabs.map((tab) => tab.id)).toEqual(DEFAULT_RIGHT_IDS);
+
+    act(() => view.result.current.right.onBulkClose("diffs", "to_right"));
+    expect(view.result.current.right.tabs.map((tab) => tab.id)).toEqual(["document", "diffs"]);
+
+    act(() => view.result.current.right.onBulkClose("diffs", "others"));
+    expect(view.result.current.right.tabs.map((tab) => tab.id)).toEqual(["diffs"]);
+    expect(view.result.current.right.selectedTabId).toBe("diffs");
+    expect(view.result.current.bulkClose.candidate).toBeNull();
+  });
+
+  test("asks once before a bulk close stops a command, and Cancel keeps every tab", () => {
+    const closeCalls: [string, boolean][] = [];
+    const view = renderPanels(newTaskOwner(), {
+      tabs: [terminalTab("terminal-1"), terminalTab("terminal-2")],
+      runningCommandTerminalIds: new Set(["terminal-2"]),
+      onClose: async (tab, confirmTerminate) => {
+        closeCalls.push([tab.terminalId ?? "", confirmTerminate]);
+        return { closed: true };
+      },
+    });
+    const [first] = view.result.current.bottom.tabs.map((tab) => tab.id);
+    if (!first) throw new Error("Expected a terminal tab.");
+
+    act(() => view.result.current.bottom.onBulkClose(first, "all"));
+    expect(view.result.current.bulkClose.candidate).toEqual({ files: 0, terminals: 1 });
+    act(() => view.result.current.bulkClose.onCancel());
+    expect(view.result.current.bulkClose.candidate).toBeNull();
+    expect(closeCalls).toEqual([]);
+    expect(view.result.current.bottom.tabs).toHaveLength(2);
+
+    act(() => view.result.current.bottom.onBulkClose(first, "all"));
+    act(() => view.result.current.bulkClose.onConfirm());
+    // The batch question replaces the question of each terminal.
+    expect(closeCalls).toEqual([
+      ["terminal-1", true],
+      ["terminal-2", true],
+    ]);
+    expect(view.result.current.terminalClose.candidate).toBeNull();
+  });
+
+  test("gives the drafts of a confirmed bulk close, and keeps a file that saves now", () => {
+    const owner = newTaskOwner();
+    const ownerKey = sessionPanelOwnerKey(owner);
+    const view = renderPanels(owner, {});
+    const edited = { rootPath: "/repo", relativePath: "edited.ts" };
+    const saving = { rootPath: "/repo", relativePath: "saving.ts" };
+    act(() => view.result.current.files.open(edited, { focus: false }));
+    act(() =>
+      view.result.current.right.onKeepFile(entryIdOf(view.result.current.right.tabs, "file")),
+    );
+    act(() => view.result.current.files.open(saving, { focus: false }));
+    const registry = renderHook(() => useFileTabRegistry(), { wrapper }).result.current;
+    act(() => {
+      editFileTab(registry, ownerKey, edited);
+      startFileTabSave(registry, ownerKey, saving);
+    });
+
+    act(() => view.result.current.right.onBulkClose("document", "others"));
+    expect(view.result.current.bulkClose.candidate).toEqual({ files: 1, terminals: 0 });
+    const discarded: string[] = [];
+    act(() =>
+      view.result.current.bulkClose.onConfirm((drafts) =>
+        discarded.push(...drafts.map((draft) => draft.contents)),
+      ),
+    );
+
+    expect(discarded).toEqual(["edited"]);
+    expect(view.result.current.right.tabs.map((tab) => tab.id)).toEqual([
+      "document",
+      entryIdOf(view.result.current.right.tabs, "file"),
+    ]);
+    expect(view.result.current.right.selectedTabId).toBe("document");
   });
 
   test("hides a panel at once when the user collapses it with its separator", () => {

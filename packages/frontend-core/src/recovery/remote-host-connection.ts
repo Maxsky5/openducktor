@@ -20,6 +20,7 @@ import {
   REMOTE_SIDE_CHATS_CAPABILITY,
   REMOTE_SIDE_CHAT_TITLES_CAPABILITY,
   MEDIA_PREVIEW_CAPABILITY,
+  FILE_DOWNLOAD_CAPABILITY,
   type RemoteClientKind,
 } from "@openducktor/contracts/remote-host";
 import {
@@ -101,6 +102,7 @@ const remoteClientHello = (version: string) => ({
     REMOTE_SIDE_CHATS_CAPABILITY,
     REMOTE_SIDE_CHAT_TITLES_CAPABILITY,
     MEDIA_PREVIEW_CAPABILITY,
+    FILE_DOWNLOAD_CAPABILITY,
   ],
 });
 

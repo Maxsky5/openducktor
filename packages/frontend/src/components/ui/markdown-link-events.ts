@@ -6,7 +6,7 @@
 import type { KeyboardEvent, MouseEvent } from "react";
 import { toast } from "sonner";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
-import { openClickedLink } from "@/lib/link-open";
+import { openClickedLink, showLinkMenu } from "@/lib/link-open";
 import { useOpenExternalUrl } from "@/lib/open-external-url";
 import { revealElement } from "@/lib/reveal-element";
 import { LOCAL_LINK_ATTRIBUTE, type MarkdownLinks } from "./markdown-html";
@@ -69,6 +69,18 @@ export const useMarkdownLinkEvents = (links: MarkdownLinks | undefined): Markdow
     );
   };
 
+  const openLinkMenu = (anchor: HTMLAnchorElement): void => {
+    const destination = anchor.getAttribute(LOCAL_LINK_ATTRIBUTE);
+    if (destination !== null) {
+      localLinks?.menu?.(destination, anchor);
+      return;
+    }
+    const href = anchor.getAttribute("href");
+    if (!href || href.startsWith("#") || callerOpen) return;
+    const { x, y, width, height } = anchor.getBoundingClientRect();
+    showLinkMenu(href, { x, y, width, height });
+  };
+
   return {
     onClick: (event) => {
       const anchor = closestLink(event);
@@ -76,13 +88,17 @@ export const useMarkdownLinkEvents = (links: MarkdownLinks | undefined): Markdow
       event.preventDefault();
       if (event.button === 0) openLink(anchor, event);
     },
-    // Enter opens the link once, also when the key repeats.
+    // Enter opens the link once, also when the key repeats. The menu key and Shift+F10 open its
+    // menu, because macOS browsers send no `contextmenu` event for a key.
     onKeyDown: (event) => {
-      if (event.key !== "Enter") return;
+      const isMenuKey = event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey);
+      if (event.key !== "Enter" && !isMenuKey) return;
       const anchor = closestLink(event);
       if (!anchor) return;
       event.preventDefault();
-      if (!event.repeat) openLink(anchor, event);
+      if (event.repeat) return;
+      if (isMenuKey) openLinkMenu(anchor);
+      else openLink(anchor, event);
     },
     // A middle click opens a web link in the system browser. Other buttons do nothing.
     onAuxClick: (event) => {
@@ -94,8 +110,12 @@ export const useMarkdownLinkEvents = (links: MarkdownLinks | undefined): Markdow
       if (callerOpen) callerOpen(href);
       else void openExternalUrl(href).catch(showOpenFailure);
     },
+    // A right-click on a link opens the menu of the link, never the browser menu.
     onContextMenu: (event) => {
-      if (closestLink(event)) event.preventDefault();
+      const anchor = closestLink(event);
+      if (!anchor) return;
+      event.preventDefault();
+      openLinkMenu(anchor);
     },
   };
 };
