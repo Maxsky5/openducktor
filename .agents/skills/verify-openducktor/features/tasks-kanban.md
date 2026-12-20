@@ -5,9 +5,9 @@ The user creates a task, sees it as a card in a lane, finds it, and opens its de
 ## Sub-features
 
 - Create task dialog: step 1 picks the type (`Feature`, `Bug`, `Task`). A workspace with more than one workflow then shows the step `Workflow` (radio group `Workflows`, default `Spec, Plan, Build`, button `Continue`). The details step sets `Title *`, `Priority *`, `Remove worktree on close`, the description (`Visual` or `Markdown` editor), and labels.
-- Board: eight lane regions, `Backlog lane` to `Done lane`. A new task goes to `Backlog lane` with status `open`.
-- Card: an `article` with the title, type, priority, and task ID, plus `Open details for <title>`, `Copy task ID`, `Start <role>`, and `Open workflow actions menu`.
-- Search and filters: the `Search tasks` box, the `Labels`, `Type`, and `Priority` menus, the `Task card view` choice (`Normal`, `Compact`), and `Refresh Tasks`.
+- Board: one lane region for each status of the workflow, such as `Backlog lane` and `Done lane`. When `kanban.emptyColumnDisplay` is `hidden` (Settings, `Kanban`), empty lanes do not show. A new task goes to `Backlog lane` with status `open`.
+- Card: an `article` with the title, type, priority, and task ID, plus `Open details for <title>`, `Copy task ID`, and `Open workflow actions menu`. Other buttons depend on the task state, for example `Start <role>`, `Open <role> session`, `PR #<n>`, or `Approve Task`.
+- Search and filters: the `Search tasks` box, the `Labels`, `Type`, and `Priority` menus, the `Task card view` choice (`Normal`, `Compact`), and `Refresh Tasks`. The journey `kanban-label-filter` covers the `Labels` menu and `Clear`. No journey covers the search box and the `Type` and `Priority` menus yet. The card view is a global app setting: the `Kanban` section of Settings and the command palette actions `Task cards: Normal` and `Task cards: Compact` change it too.
 - Task details sheet: the workflow, `DESCRIPTION`, `ARTIFACTS`, `Add artifact`, `Edit`, `Start <role>`, and `More`.
 - Live update: a task that another client creates (MCP, a second browser) shows without a reload.
 
@@ -19,47 +19,31 @@ The user creates a task, sees it as a card in a lane, finds it, and opens its de
 
 ## Driving it with odt-verify
 
-Use a seeded workspace with tasks, so the board looks like real use. A new task writes only the data copy of the run. Pick the workspace name `W` from this list:
+Run `$V journey <run> tasks-kanban` (`scripts/journeys/tasks-kanban.sh`). It picks the seeded workspace with the most open tasks; set `W` to the name of another workspace to choose it. It creates a task with a time-stamped title and the label `verify` through the dialog, and checks:
 
-```sh
-$V db <run> "select w.workspace_name, count(t.id) as open_tasks from workspaces w left join tasks t on t.workspace_id = w.workspace_id and t.status != 'closed' where w.closed = 0 group by 1"
-```
+- The card shows in `region "Backlog lane"`. The journey waits for the card in that lane, because the toast `Task created` also shows the title.
+- The task row has status `open`, type `task`, priority `2`, the description, and the label `verify`.
+- The task count of the workspace grows by one.
 
-```sh
-R=<run>; W=<workspace name>; T="Verify greeting $(date +%s)"; E=build/verify-openducktor/$R/evidence
-$V browser $R set viewport 1440 900
-$V browser $R open "$($V url $R)/kanban"
-$V browser $R wait "#openducktor-startup" --state detached
-$V press $R "$W"
-$V browser $R wait "button[aria-label='New task in $W']"
-$V db $R "select count(*) as tasks from tasks t join workspaces w using (workspace_id) where w.workspace_name = '$W'" > $E/01-task-count-before.txt
-$V browser $R screenshot $E/01-board-before.png
-$V press $R "New task in $W"
-$V press $R "Task Standard implementation work item."
-$V browser $R wait --fn "!!document.querySelector('[role=radiogroup][aria-label=Workflows], [contenteditable=true]')"
-if [ "$($V browser $R is visible '[role="radiogroup"][aria-label="Workflows"]')" = true ]; then $V press $R "Continue"; fi
-$V browser $R wait '[contenteditable="true"]'
-$V fill $R "Title *" "$T"
-$V browser $R click '[contenteditable="true"]'
-$V browser $R keyboard type "Print a greeting from a shell script."
-$V browser $R find placeholder "Type a label and press Enter" fill "verify"
-$V browser $R press Enter
-$V browser $R screenshot $E/02-create-form.png
-$V press $R "Create task"
-$V browser $R wait --fn "!document.querySelector('[role=dialog]')"
-$V browser $R wait --text "$T"
-$V browser $R snapshot -i > $E/03-board-after.txt
-$V browser $R screenshot $E/03-board-after.png
-$V db $R "select t.id, t.title, t.description, t.status, t.issue_type, t.priority, l.label from tasks t join workspaces w using (workspace_id) left join task_labels l on l.workspace_id = t.workspace_id and l.task_id = t.id where w.workspace_name = '$W' and t.title = '$T'" > $E/04-task-row.txt
-$V db $R "select count(*) as tasks from tasks t join workspaces w using (workspace_id) where w.workspace_name = '$W'" > $E/05-task-count-after.txt
-```
+Evidence of `tasks-kanban` goes to `evidence/tasks-kanban/`. A new task writes only the data copy of the run. To drive one step by hand, copy its line from the script and run it through `odt-verify`: `press "<name>"` becomes `$V press <run> "<name>"`, `fill_field "<label>" "<text>"` becomes `$V fill <run> "<label>" "<text>"`, and `ab <args>` becomes `$V browser <run> <args>`.
 
-The end state that proves it:
+Run `$V journey <run> task-card-view` (`scripts/journeys/task-card-view.sh`) for the `Task card view` choice. It uses the same seeded workspace and `W`. It sets Compact and then Normal with the board toggle, sets Compact with the `Kanban` section of Settings, and sets Normal with the command palette action `Task cards: Normal`. It checks:
 
-- `03-board-after.txt` has a new `article` inside `region "Backlog lane"`, next to the seeded cards. Its name starts with the title in `$T` and holds `TaskP2`, the task ID, and the label.
-- `04-task-row.txt` has one row with status `open`, issue type `task`, priority `2`, and label `verify`.
-- `05-task-count-after.txt` is one more than `01-task-count-before.txt`.
-- For the details sheet, run `$V press $R "Open details for <title>"` and wait for the heading with the title.
+- Compact: every card has an `Issue type: <type>` button, and the average card height drops by more than 10%.
+- Normal: no card has that button, and the average card height comes back within 2%.
+- `kanban.taskCardView` in `<CONFIG_DIR>/config.json` has the choice after each save, and the board shows Compact after a reload.
+- Settings saves only on `Save settings`.
+
+The journey saves Settings only with `verify-scratch` selected, because `Save settings` also saves the selected repository. It adds `verify-scratch` when it is missing, and it ends on Normal. Evidence goes to `evidence/task-card-view/`.
+
+Run `$V journey <run> kanban-label-filter` (`scripts/journeys/kanban-label-filter.sh`) for the `Labels` menu. It picks the seeded workspace with the most open tasks that have a label; set `W` to choose another. It reads the task IDs of the cards, and takes the label that the most cards have, but not all cards. It leaves out the labels `verify` and `mcp`, which other journeys add. It picks the label in the menu, clears it in the menu, picks it again, and clicks `Clear`. It only reads data. It checks:
+
+- With the label selected, the cards are the cards whose task has the label in `task_labels`, and the menu option of the label is the only checked option.
+- After each clear, the board shows all of the cards from before.
+
+When the cards differ, the journey prints the extra and the missing cards. It selects one label only: for a change to how several selected labels combine, also select two labels by hand.
+
+Evidence goes to `evidence/kanban-label-filter/`. `01-cards.txt` gives the label, all card IDs, and the IDs of the cards with the label.
 
 ## Gotchas
 
@@ -67,10 +51,10 @@ The end state that proves it:
 - The rail buttons have the workspace names. The `New task in <name>` button shows which workspace the board shows.
 - Moving a card to another lane changes the task status. Move only `verify-scratch` tasks, as the skill rules say.
 - The `Visual` editor turns a file name such as `hello.sh` into the link `[hello.sh](http://hello.sh)` in the stored description. Use plain words, or the `Markdown` editor, when the exact text matters.
-- The type buttons come from the default workflow of the workspace. A custom workflow can rename a type or leave out `task`; then read the button names in `snapshot -i`, or pick another workspace.
-- The title gets a time stamp, so the waits and the query find this task and not a task of an earlier try.
-- The `Workflow` step shows only when the workspace can use more than one workflow. A run with one workflow goes from the type to the details. The journey handles both.
-- The description editor mounts after the step text shows. Wait for `[contenteditable="true"]` before you click it. Quote the attribute value: agent-browser does not find `[contenteditable=true]`.
-- `Create task` stays disabled until the title has text.
-- A switch to a real repository can show the toast `task store ready` over `Create task`. `$V press` closes it.
-- The name `Create task` belongs to the dialog heading and to the submit button. `$V press` looks only at buttons.
+- The type buttons come from the default workflow of the workspace. A custom workflow can rename a type or leave out `task`. Then the journey fails at the step `button 'Task Standard implementation work item.' is enabled`; set `W` to another workspace.
+- The `Workflow` step shows only when the workspace can use more than one workflow. The journey handles both cases.
+- agent-browser does not find `[contenteditable=true]`. Quote the attribute value: `[contenteditable="true"]`.
+- The filter menus open in a popover with `role=dialog`. Its values are `role=option` elements, not buttons, so `$V press` cannot click them. Click a value with `$V browser <run> find role option click --name <value> --exact`. A click keeps the menu open; `Escape` closes it. `aria-checked` tells if a value is selected.
+- With a selection, the name of the menu button changes, for example from `Labels` to `Labels: auth`, and the button `Clear` shows.
+- The `Labels` menu lists the labels of the cards on the board only. The board does not show the tasks that closed more than `kanban.doneVisibleDays` days ago.
+- A lane with 30 or more cards renders only the cards near the view. Then a count of the `article` elements is less than the count of the cards in the lane, and `kanban-label-filter` fails with a message that names the counts: set `W` to another workspace.
