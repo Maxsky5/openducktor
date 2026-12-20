@@ -1,5 +1,5 @@
 import type { AgentToolDenial } from "@openducktor/contracts";
-import type { ClaudeSdkMessageProjection } from "./claude-agent-sdk-message-projection";
+import type { ClaudeSdkPermissionDeniedMessageProjection } from "./claude-agent-sdk-message-projection";
 import type { ClaudeToolInput } from "./claude-agent-sdk-types";
 import { readStringProp, readText } from "./claude-agent-sdk-utils";
 
@@ -28,14 +28,9 @@ const withReason = (source: AgentToolDenial["source"], reason?: string): AgentTo
   return denial;
 };
 
-type ClaudePermissionDeniedMessage = Extract<
-  ClaudeSdkMessageProjection,
-  { type: "system"; subtype: "permission_denied" }
->;
-
 /** Maps the `decision_reason_type` of a `permission_denied` message. Other types stay plain. */
 const permissionDeniedDenial = (
-  message: ClaudePermissionDeniedMessage,
+  message: ClaudeSdkPermissionDeniedMessageProjection,
 ): AgentToolDenial | undefined => {
   const reason = readText(message.decision_reason) ?? message.message;
   switch (message.decision_reason_type) {
@@ -57,7 +52,7 @@ const permissionDeniedDenial = (
  * Claude Code changed its input (`auto_mode_reissue_asked`), so that denial offers no Allow.
  */
 export const claudePermissionDeniedRecord = (
-  message: ClaudePermissionDeniedMessage,
+  message: ClaudeSdkPermissionDeniedMessageProjection,
   input: ClaudeToolInput | undefined,
 ): ClaudeToolDenialRecord | undefined => {
   const denial = permissionDeniedDenial(message);

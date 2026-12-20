@@ -18,6 +18,8 @@ export type ClaudeSdkStreamEventMessageProjection = Extract<SDKMessage, { type: 
 export type ClaudeSdkToolProgressMessageProjection = Extract<SDKMessage, { type: "tool_progress" }>;
 export type ClaudeSdkModelRefusalFallbackMessageProjection =
   ClaudeSdkSystemMessage<"model_refusal_fallback">;
+export type ClaudeSdkPermissionDeniedMessageProjection =
+  ClaudeSdkSystemMessage<"permission_denied">;
 export type ClaudeSdkSubagentSystemMessageProjection = ClaudeSdkSystemMessage<
   "task_started" | "task_progress" | "task_updated" | "task_notification"
 >;

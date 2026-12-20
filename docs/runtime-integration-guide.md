@@ -598,11 +598,13 @@ A policy can deny a tool call without a prompt. The adapter then sets `denial` o
 
 | `denial.source` | Runtime signal | Allow |
 |---|---|---|
-| `auto_mode` | Claude `permission_denied` with `decision_reason_type: "classifier"`, or history `toolDenialKind: "automode-blocked"` | Main live session only |
+| `auto_mode` | Claude `permission_denied` with `decision_reason_type: "classifier"`, or history `toolDenialKind: "automode-blocked"` | Main live session only, except `decision_reason_code: "auto_mode_reissue_asked"` |
 | `permission_settings` | Claude `permission_denied` from a rule, mode, or background agent; Claude history `permission-rule`; OpenCode `permission.rejected` with no `permission.asked` | No |
 | `auto_review` | Codex `item/autoApprovalReview/completed` with `status: "denied"` | Threads that accept direct input, except `requestPermissions` |
 | `auto_review_timeout` | Codex review with `status: "timedOut"` | No |
 | `read_only_role` | A host reject for a read-only role, marked by `ApprovalReplyOptions.denialSource` | No |
+
+Claude Code 2.1.352 sends `decision_reason_code: "auto_mode_reissue_asked"` when a hook or Claude Code changed the input of a call after the auto mode review. The retried call gets the same change and auto mode refuses it again, so this denial offers no Allow.
 
 A user reject in an approval prompt never sets `denial`. Claude Agent SDK 0.3.319 sends no live signal for a PreToolUse hook deny or a path-scoped file rule deny, so such a call shows as a plain failed tool until a history load. Do not guess a denial from error text.
 
@@ -640,6 +642,7 @@ The host owns the message queue. A runtime is eligible when its adapter can refu
 - Throw `AgentSessionMessageAcceptanceUnknownError` when the request left the host and no conclusive answer came back. Give it the message ID that the live `user_message` of that message will carry.
 - Copy the `submissionId` of the send input to the accepted message and to its live `user_message` events.
 - Set `turnOutcome` on the `session_idle` event that ends a turn. Leave it empty on an idle status that ends no turn, because only a `completed` outcome sends the next queued message.
+- When a turn completes but the runtime reports actions that did not run, keep `turnOutcome: "completed"` and set `warning` with a `title` and a `message` on the `session_turn_finished` event of that turn. The client shows a warning notice after the reply and offers no Resume. Claude Code 2.1.352 marks such a result `is_error: true`, with only errors that end with `[auto_mode_unchecked]`, so the Claude adapter sets `warning` for it.
 - Map the adapter errors at the runtime boundary with `toAgentSessionSendError`.
 - Never send a slash command as a steer.
 - The host chooses `new_turn` for an idle session or unavailable steering before dispatch. An issued steer cannot become a new-turn retry.

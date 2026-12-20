@@ -249,6 +249,8 @@ Some calls never reach you. Claude Code auto mode, the Codex automatic review, a
 
 For a call that Claude Code auto mode or the Codex automatic review blocked, select <Action>Allow</Action>. The agent gets your consent for that one call and can try it again. The harness checks the new try again, so a rule can still block it. The Allow button stays only while the session runs.
 
+Claude Code auto mode cannot check a call when a hook or Claude Code changed its input. That call shows no <Action>Allow</Action>, because Claude Code blocks it again on each try. To run it, turn off the hook or use another permission mode.
+
 ## Snooze a session [#snooze]
 
 Snooze a session to move it out of your way until later. A snooze does not stop the agent, and it does not archive the session. A running agent continues its work.

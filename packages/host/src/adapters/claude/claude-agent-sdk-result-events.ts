@@ -14,7 +14,7 @@ import {
 import { isClaudeForegroundTurnActive } from "./claude-agent-sdk-activity";
 import { applyClaudeLifecycleEvent } from "./claude-agent-sdk-lifecycle";
 import {
-  claudeResultWarningText,
+  claudeResultWarning,
   failedClaudeResultText,
   isClaudeResultStoppedBySteer,
   isClaudeResultStoppedByUserReject,
@@ -27,7 +27,7 @@ import type { ClaudeToolInput } from "./claude-agent-sdk-types";
 import { claudeReplyDurationMs } from "./claude-agent-sdk-message-timestamp";
 import { disabledToolReason } from "./claude-tool-availability";
 import type {
-  ClaudeSdkMessageProjection,
+  ClaudeSdkPermissionDeniedMessageProjection,
   ClaudeSdkResultMessageProjection,
 } from "./claude-agent-sdk-message-projection";
 import {
@@ -189,9 +189,9 @@ export const handleClaudeResultMessage = ({
     messageIds,
     turnOutcome,
   };
-  const warningText = claudeResultWarningText(message);
-  if (warningText !== null) {
-    turnFinished.warning = { title: "Some actions did not run", message: redact(warningText) };
+  const warning = claudeResultWarning(message);
+  if (warning !== null) {
+    turnFinished.warning = { ...warning, message: redact(warning.message) };
   }
   emit(turnFinished);
   applyClaudeLifecycleEvent({
@@ -262,7 +262,7 @@ export const handleClaudePermissionDeniedMessage = ({
   timestamp,
 }: {
   emit: (event: AgentEvent) => void;
-  message: Extract<ClaudeSdkMessageProjection, { type: "system"; subtype: "permission_denied" }>;
+  message: ClaudeSdkPermissionDeniedMessageProjection;
   session: ClaudeEventSession;
   timestamp: string;
 }): void => {
