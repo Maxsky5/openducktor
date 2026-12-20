@@ -6,7 +6,7 @@ import type {
 import type { FileActionTarget } from "@openducktor/frontend-core/files/file-actions";
 import type { ChatLinkedFile } from "@openducktor/frontend-core/sessions/messages/chat-file-link";
 
-export type { FileActionTarget } from "@openducktor/frontend-core/files/file-actions";
+export type { FileActionTarget };
 
 /**
  * The file of a file menu. A place that shows a file knows it when the menu opens. A chat link

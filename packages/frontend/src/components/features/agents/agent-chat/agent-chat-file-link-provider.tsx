@@ -179,34 +179,40 @@ export function ChatFileLinkProvider({
     [openFile, openMenu, relativePathsAreWindows],
   );
   const menuDestination = linkMenu ? parseChatFileLink(linkMenu.href) : null;
+  let menu: ReactNode = null;
+  if (linkMenu && menuDestination?.kind === "invalid") {
+    menu = (
+      <FloatingFileReasonMenu
+        anchor={linkMenu.anchor}
+        label={`Actions for ${linkMenu.href}`}
+        reason={menuDestination.message}
+        onClose={closeMenu}
+      />
+    );
+  } else if (linkMenu && menuDestination?.kind === "path") {
+    menu = (
+      <FloatingFileMenu
+        anchor={linkMenu.anchor}
+        label={`Actions for ${linkMenu.href}`}
+        source={{
+          kind: "link",
+          resolve: async () => {
+            const target = await resolveLink(
+              linkMenu.href,
+              () => activeIdentity.current === identity,
+            );
+            if (!target) throw new Error("The chat changed. Open the menu again.");
+            return target;
+          },
+        }}
+        onClose={closeMenu}
+      />
+    );
+  }
   return (
     <ChatFileLinkContext value={links}>
       {children}
-      {linkMenu && menuDestination?.kind === "invalid" ? (
-        <FloatingFileReasonMenu
-          anchor={linkMenu.anchor}
-          label={`Actions for ${linkMenu.href}`}
-          reason={menuDestination.message}
-          onClose={closeMenu}
-        />
-      ) : linkMenu && menuDestination?.kind === "path" ? (
-        <FloatingFileMenu
-          anchor={linkMenu.anchor}
-          label={`Actions for ${linkMenu.href}`}
-          source={{
-            kind: "link",
-            resolve: async () => {
-              const target = await resolveLink(
-                linkMenu.href,
-                () => activeIdentity.current === identity,
-              );
-              if (!target) throw new Error("The chat changed. Open the menu again.");
-              return target;
-            },
-          }}
-          onClose={closeMenu}
-        />
-      ) : null}
+      {menu}
     </ChatFileLinkContext>
   );
 }
