@@ -7,7 +7,7 @@ import type { KeyboardEvent, MouseEvent } from "react";
 import { toast } from "sonner";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { isContextMenuKey } from "@/lib/context-menu-key";
-import { openClickedLink, showLinkMenu } from "@/lib/link-open";
+import { openClickedLink, showLinkMenu, type ViewportBox } from "@/lib/link-open";
 import { useOpenExternalUrl } from "@/lib/open-external-url";
 import { revealElement } from "@/lib/reveal-element";
 import { LOCAL_LINK_ATTRIBUTE, type MarkdownLinks } from "./markdown-html";
@@ -70,16 +70,16 @@ export const useMarkdownLinkEvents = (links: MarkdownLinks | undefined): Markdow
     );
   };
 
-  const openLinkMenu = (anchor: HTMLAnchorElement): void => {
+  /** Opens the menu of a link at `at`: the pointer of a right-click, or the link box for a key. */
+  const openLinkMenu = (anchor: HTMLAnchorElement, at: ViewportBox): void => {
     const destination = anchor.getAttribute(LOCAL_LINK_ATTRIBUTE);
     if (destination !== null) {
-      localLinks?.menu?.(destination, anchor);
+      localLinks?.menu?.(destination, anchor, at);
       return;
     }
     const href = anchor.getAttribute("href");
     if (!href || href.startsWith("#") || callerOpen) return;
-    const { x, y, width, height } = anchor.getBoundingClientRect();
-    showLinkMenu(href, { x, y, width, height });
+    showLinkMenu(href, at);
   };
 
   return {
@@ -98,8 +98,10 @@ export const useMarkdownLinkEvents = (links: MarkdownLinks | undefined): Markdow
       if (!anchor) return;
       event.preventDefault();
       if (event.repeat) return;
-      if (isMenuKey) openLinkMenu(anchor);
-      else openLink(anchor, event);
+      if (isMenuKey) {
+        const { x, y, width, height } = anchor.getBoundingClientRect();
+        openLinkMenu(anchor, { x, y, width, height });
+      } else openLink(anchor, event);
     },
     // A middle click opens a web link in the system browser. Other buttons do nothing.
     onAuxClick: (event) => {
@@ -116,7 +118,7 @@ export const useMarkdownLinkEvents = (links: MarkdownLinks | undefined): Markdow
       const anchor = closestLink(event);
       if (!anchor) return;
       event.preventDefault();
-      openLinkMenu(anchor);
+      openLinkMenu(anchor, { x: event.clientX, y: event.clientY, width: 0, height: 0 });
     },
   };
 };

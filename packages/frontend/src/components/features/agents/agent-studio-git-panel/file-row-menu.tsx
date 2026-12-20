@@ -1,6 +1,6 @@
 import type { RefObject, ReactElement } from "react";
 import { basenameForPath } from "@openducktor/path-support";
-import { Copy, Eye, FileText, Undo2 } from "lucide-react";
+import { Copy, Eye, Undo2 } from "lucide-react";
 import { ShortcutMenuItem } from "@/features/shortcuts/shortcut-controls";
 import { useShortcutPortalOwner } from "@/features/shortcuts/shortcut-focus";
 import {
@@ -147,7 +147,7 @@ function FilePathCopyItems({ filePath }: { filePath: string }): ReactElement {
           void copyWithToast(basenameForPath(filePath), { successMessage: "File name copied" })
         }
       >
-        <FileText />
+        <Copy />
         Copy file name
       </ContextMenuItem>
       <ShortcutMenuItem

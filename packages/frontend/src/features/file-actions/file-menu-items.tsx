@@ -4,7 +4,6 @@ import {
   AppWindow,
   Copy,
   Download,
-  FileText,
   FolderSearch,
   LoaderCircle,
   RefreshCw,
@@ -216,7 +215,7 @@ export function FileMenuEntries({
         </>
       ) : null}
       <Item onSelect={() => void menu.copyFileName()}>
-        <FileText />
+        <Copy />
         Copy file name
       </Item>
       {menu.showsRelativePath ? (

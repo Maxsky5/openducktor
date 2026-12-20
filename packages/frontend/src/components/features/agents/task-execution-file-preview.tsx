@@ -1,5 +1,5 @@
 import type { ArchiveFileDraft } from "@openducktor/frontend-core/operations/background-operation-store";
-import { ShortcutScope, ShortcutButton } from "@/features/shortcuts/shortcut-controls";
+import { ShortcutScope } from "@/features/shortcuts/shortcut-controls";
 
 import { useLocalShortcuts } from "@/features/shortcuts/use-local-shortcuts";
 import type {
@@ -12,7 +12,7 @@ import { type FileContents, getFiletypeFromFileName } from "@pierre/diffs";
 import type { EditorFocus } from "@/types/editor-focus";
 import { cn } from "@/lib/utils";
 import { useQuery } from "@tanstack/react-query";
-import { Check, CodeXml, Eye, LoaderCircle, Save, X } from "lucide-react";
+import { Check, CodeXml, Eye, LoaderCircle, X } from "lucide-react";
 import {
   memo,
   type ReactElement,
@@ -622,8 +622,6 @@ function FilePreviewHeader({
 }): ReactElement {
   const isAvailable = saveState !== "unavailable";
   const showsUnsavedIndicator = isAvailable && saveState !== "clean";
-  const isSaving = saveState === "saving";
-  const saveLabel = isSaving ? "Saving file" : "Save file";
   const nameStart = relativePath.lastIndexOf("/") + 1;
   return (
     <div className="flex h-10 shrink-0 items-center gap-2 border-b border-border px-2.5">
@@ -673,24 +671,14 @@ function FilePreviewHeader({
           </ToggleTabsItem>
         </ToggleTabs>
       )}
-      <FileHeaderActions target={actionTarget} />
-      {isAvailable && !htmlMode ? (
-        <ShortcutButton
-          shortcutId="file-save"
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="size-7 shrink-0"
-          aria-label={saveLabel}
-          aria-busy={isSaving || undefined}
-          title={saveLabel}
-          disabled={saveState !== "dirty"}
-          onMouseDown={(event) => event.preventDefault()}
-          onClick={onSave}
-        >
-          <Save />
-        </ShortcutButton>
-      ) : null}
+      <FileHeaderActions
+        target={actionTarget}
+        save={
+          isAvailable && !htmlMode
+            ? { disabled: saveState !== "dirty", isSaving: saveState === "saving", onSave }
+            : null
+        }
+      />
       {onClose ? (
         <Button
           type="button"

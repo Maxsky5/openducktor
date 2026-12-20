@@ -157,9 +157,8 @@ export function ChatFileLinkProvider({
   );
   const [linkMenu, setLinkMenu] = useState<LinkMenu | null>(null);
   const openMenu = useCallback(
-    (href: string, trigger: HTMLElement) => {
-      const { x, y, width, height } = trigger.getBoundingClientRect();
-      setLinkMenu({ identity, href, trigger, anchor: { x, y, width, height } });
+    (href: string, trigger: HTMLElement, anchor: ViewportBox) => {
+      setLinkMenu({ identity, href, trigger, anchor });
     },
     [identity],
   );
