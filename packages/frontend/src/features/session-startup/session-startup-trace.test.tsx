@@ -193,13 +193,13 @@ test("keeps cleanup guidance and exact saved draft inspection without a worktree
         steps: [
           {
             id: "cleanup",
-            label: "Stop unused native fork",
+            label: "Stop unused fork",
             state: "failed",
             details: ["Keep this checkout until Stop succeeds."],
             failure: {
               stage: "cleanup",
               code: "stop_failed",
-              message: "Stop unused native fork failed.",
+              message: "Stop unused fork failed.",
               nextAction: "Stop the native session before removing this checkout.",
             },
             resources: [
@@ -244,7 +244,7 @@ test("keeps cleanup guidance and exact saved draft inspection without a worktree
   try {
     expect(view.queryByRole("list", { name: "Session startup steps" })).toBeNull();
     expect(view.getByText("Keep this checkout until Stop succeeds.")).toBeDefined();
-    expect(view.getByText("Stop unused native fork failed.")).toBeDefined();
+    expect(view.getByText("Stop unused fork failed.")).toBeDefined();
     expect(
       view.getAllByText("Stop the native session before removing this checkout.").length,
     ).toBeGreaterThan(0);

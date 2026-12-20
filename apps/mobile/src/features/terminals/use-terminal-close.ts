@@ -20,7 +20,7 @@ const confirmTerminalTerminate = (confirm: Confirm, label: string): Promise<bool
 
 /**
  * The close action of the Terminals views. It keeps the lost close results by tab, so each row
- * can show "Result unknown" with the host guidance.
+ * can show "Result not confirmed" with the host guidance.
  */
 export const useTerminalClose = (
   model: TerminalSessionsModel,
@@ -52,7 +52,7 @@ export const useTerminalClose = (
       });
       if (outcome.kind === "closed") onClosed?.(tab);
       if (outcome.kind === "unknown") {
-        feedback.show("warning", "The close result is unknown.", { description: outcome.guidance });
+        feedback.show("warning", "Close not confirmed", { description: outcome.guidance });
         model.onRetryDiscovery();
       }
       if (outcome.kind === "failed") {

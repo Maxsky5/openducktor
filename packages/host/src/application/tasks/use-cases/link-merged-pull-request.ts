@@ -116,7 +116,7 @@ export const createTaskLinkMergedPullRequestUseCase = ({
         return yield* Effect.fail(
           new HostValidationError({
             field: "taskId",
-            message: `Task ${taskId} already has a linked pull request.`,
+            message: "This task already has a linked pull request. Unlink it to link another.",
             details: { workspaceId, taskId },
           }),
         );

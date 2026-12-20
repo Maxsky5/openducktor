@@ -103,17 +103,20 @@ describe("conflict assistance", () => {
     const accepted = createAgentMessageSendReceipt();
     expect(describeConflictRequestReceipt(accepted, "Builder")).toEqual({
       kind: "sent",
-      title: "Sent git conflict resolution request to Builder",
+      title: "Conflict request sent to Builder",
     });
     expect(
       describeConflictRequestReceipt({ outcome: "queued", recipient: accepted.recipient }, "agent"),
-    ).toEqual({ kind: "sent", title: "Queued git conflict resolution request for agent" });
+    ).toEqual({ kind: "sent", title: "Conflict request queued for agent" });
     expect(
       describeConflictRequestReceipt(
         { ...accepted, postAcceptanceFailure: "Hook failed." },
         "Builder",
       ),
-    ).toMatchObject({ kind: "host_step_failed", detail: "Hook failed." });
+    ).toMatchObject({
+      kind: "host_step_failed",
+      message: expect.stringContaining("Hook failed."),
+    });
     expect(
       describeConflictRequestReceipt(
         { outcome: "uncertain", recipient: accepted.recipient, submissionId: "s1" },

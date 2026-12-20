@@ -123,7 +123,7 @@ function Footer({
     onRepairSavedSession && canRepairSavedWorkspace(attempt) ? (
       <Button type="button" size="sm" variant="secondary" onClick={onRepairSavedSession}>
         <RefreshCw data-icon="inline-start" />
-        Retry session preparation
+        Retry
       </Button>
     ) : null;
   return (

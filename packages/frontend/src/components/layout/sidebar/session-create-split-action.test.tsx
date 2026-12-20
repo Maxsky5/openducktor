@@ -362,7 +362,7 @@ describe("SessionCreateSplitAction", () => {
       fireEvent.click(screen.getByRole("button", { name: "Review tasks" }));
       fireEvent.click(screen.getByRole("button", { name: "Import selected" }));
 
-      await waitFor(() => expect(success).toHaveBeenCalledWith("1 Task created"));
+      await waitFor(() => expect(success).toHaveBeenCalledWith("1 task created"));
       expect(refreshTaskData).not.toHaveBeenCalled();
       expect(error).not.toHaveBeenCalled();
     } finally {

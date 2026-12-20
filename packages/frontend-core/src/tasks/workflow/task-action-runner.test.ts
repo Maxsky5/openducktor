@@ -98,7 +98,7 @@ describe("createTaskActionRunner", () => {
     const handlers = createHandlers();
     createTaskActionRunner(handlers)(createTaskCardFixture({ id: "T-1" }), "set_spec");
     expect(handlers.showError).toHaveBeenCalledWith(
-      "Workflow action failed",
+      "Could not run task action",
       expect.stringContaining("unavailable"),
     );
   });

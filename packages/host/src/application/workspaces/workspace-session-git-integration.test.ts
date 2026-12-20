@@ -632,9 +632,7 @@ describe("Workspace Session commands with real Git and SQLite", () => {
     const failedSetup = await settingUp;
     expect(Exit.isFailure(failedSetup)).toBe(true);
     if (Exit.isFailure(failedSetup))
-      expect(Cause.pretty(failedSetup.cause)).toContain(
-        'Worktree action "Install" exited with code 1.',
-      );
+      expect(Cause.pretty(failedSetup.cause)).toContain('"Install" stopped with exit code 1.');
     const failedAdoption = await adopting;
     expect(Exit.isFailure(failedAdoption)).toBe(true);
     if (Exit.isFailure(failedAdoption))

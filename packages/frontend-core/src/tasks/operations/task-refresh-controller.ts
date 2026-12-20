@@ -84,7 +84,7 @@ export const createTaskRefreshController = ({
 
         if (!shouldDeduplicateToast) {
           lastTaskRefreshToastRef.current = { workspaceId, description };
-          feedback.show("error", "Failed to refresh tasks", { description });
+          feedback.show("error", "Could not refresh tasks", { description });
         }
       } finally {
         if (token !== null && manualRefreshToken === token) {

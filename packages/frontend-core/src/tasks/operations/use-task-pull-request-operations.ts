@@ -172,7 +172,7 @@ export function useTaskPullRequestOperations({
           await invalidatePullRequestReviewContextQueries(queryClient);
           if (operationsRef.current.get(taskKey(operation)) !== operation) return;
           feedback.show("success", "Pull request linked", {
-            description: `PR #${result.pullRequest.number} for ${taskId}.`,
+            description: `Pull request #${result.pullRequest.number} is linked to ${taskId}.`,
           });
         } else if (result.outcome === "merged") {
           updateOperation(operation, {
@@ -186,17 +186,17 @@ export function useTaskPullRequestOperations({
           });
           if (activeWorkspaceIdRef.current !== scope.workspaceId) {
             feedback.show("warning", "Merged pull request found", {
-              description: `PR #${result.pullRequest.number} for ${taskId}. Switch to ${workspaceLabel(queryClient, scope.workspaceId)} to confirm linking it.`,
+              description: `Pull request #${result.pullRequest.number} for ${taskId} is merged. Switch to ${workspaceLabel(queryClient, scope.workspaceId)} to link it.`,
             });
           }
         } else {
           feedback.show("warning", "No pull request found", {
-            description: `No open pull request found for ${taskId} on ${result.sourceBranch}.`,
+            description: `Branch ${result.sourceBranch} of ${taskId} has no open pull request.`,
           });
         }
       } catch (error) {
         if (operation && operationsRef.current.get(taskKey(operation)) !== operation) return;
-        feedback.show("error", "Failed to detect pull request", {
+        feedback.show("error", "Could not check pull requests", {
           description: `${taskId} (${activeWorkspaceId === null ? "no workspace" : workspaceLabel(queryClient, activeWorkspaceId)}): ${errorMessage(error)}`,
         });
       } finally {
@@ -235,8 +235,8 @@ export function useTaskPullRequestOperations({
         !pendingMergedOperation ||
         pendingMergedOperation.workspaceId !== activeWorkspaceIdRef.current
       ) {
-        feedback.show("error", "Merged pull request state expired", {
-          description: "Re-run pull request detection and try again.",
+        feedback.show("error", "Could not link pull request", {
+          description: "The merged pull request is out of date. Check for pull requests again.",
         });
         return;
       }
@@ -291,7 +291,7 @@ export function useTaskPullRequestOperations({
           refreshTaskData(workspace, taskId),
           invalidatePullRequestReviewContextQueries(queryClient),
         ]).catch((error) =>
-          feedback.show("error", "Could not refresh task metadata", {
+          feedback.show("error", "Could not refresh task", {
             description: `${taskId} · ${workspaceLabel(queryClient, workspaceId)}. ${errorMessage(error)}`,
           }),
         );
@@ -327,7 +327,7 @@ export function useTaskPullRequestOperations({
           },
           successTitle: "Pull request unlinked",
           successDescription: taskId,
-          failureTitle: "Failed to unlink pull request",
+          failureTitle: "Could not unlink pull request",
         });
         await invalidatePullRequestReviewContextQueries(queryClient);
       } catch {

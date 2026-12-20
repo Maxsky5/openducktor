@@ -182,7 +182,7 @@ describe("Git conflict abort", () => {
     view.unmount();
   });
 
-  test("a lost result shows Result unknown, and a second press waits for the first", async () => {
+  test("a lost result shows Result not confirmed, and a second press waits for the first", async () => {
     const pending = Promise.withResolvers<{ output: string }>();
     let calls = 0;
     const refreshes: string[] = [];
@@ -213,7 +213,7 @@ describe("Git conflict abort", () => {
     expect(refreshes).toEqual([]);
     expect(view.result.current.notice).toEqual({
       tone: "warning",
-      title: "Result unknown",
+      title: "Result not confirmed",
       message: "Check the repository state before you abort again.",
     });
     view.unmount();

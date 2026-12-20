@@ -88,8 +88,16 @@ describe("the startup notification copied from the app", () => {
     const rows = startupTraceRows(attempt("Builder", "fieldnotes-k3x9", "running", plan));
     expect(rows.map(({ step }) => step.label)).toEqual(STARTUP_STEPS.map((step) => step.label));
     const trace = await readProduct("apps/mobile/src/features/session-startup/startup-trace.tsx");
-    expect(trace).toContain(`running: "${STARTUP_PHASES.running}"`);
-    expect(trace).toContain(`ready: "${STARTUP_PHASES.ready}"`);
+    // startupTitle names the role of a task start: "Starting Builder session", "Builder session ready".
+    expect(trace).toContain(
+      'const subject = task ? `${attempt.roleLabel ?? "Task"} session` : "Session";',
+    );
+    expect(trace).toContain('return task ? `Starting ${subject}` : "Starting session";');
+    expect(trace).toContain("`${subject} ready`");
+    expect(STARTUP_PHASES).toEqual({
+      running: "Starting Builder session",
+      ready: "Builder session ready",
+    });
     expect(trace).toContain("` · ${attempt.origin.scope.taskId}`");
     expect(
       await readProduct("apps/mobile/src/features/session-startup/startup-attempt-actions.tsx"),

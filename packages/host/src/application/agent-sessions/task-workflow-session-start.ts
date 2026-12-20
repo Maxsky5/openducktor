@@ -235,7 +235,7 @@ export const createStartTaskWorkflowSession =
           }
           const completed = yield* Effect.result(
             startupStep(
-              { id: "workflow", label: "Apply task workflow updates" },
+              { id: "workflow", label: "Update task status" },
               taskSessionStart.complete(prepared, (start) =>
                 writes.applyStartEvent(start).pipe(
                   Effect.map(({ task, publish }) => {

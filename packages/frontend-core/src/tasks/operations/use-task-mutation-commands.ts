@@ -70,11 +70,11 @@ export const createTaskMutationCommands = ({
       run: async () => {
         await hostPort.taskCreate({ workspaceId }, { ...input, title }, assets);
       },
+      successTitle: "Task created",
       // A task in another workspace does not show on the board, so the message names its workspace.
-      successTitle:
-        workspaceId === activeWorkspaceId ? "Task created" : `Task created in ${workspaceName}`,
-      successDescription: title,
-      failureTitle: "Failed to create task",
+      successDescription:
+        workspaceId === activeWorkspaceId ? title : `${title} is in ${workspaceName}.`,
+      failureTitle: "Could not create task",
     });
   };
 
@@ -89,7 +89,7 @@ export const createTaskMutationCommands = ({
       },
       successTitle: "Task updated",
       successDescription: toUpdateSuccessDescription(taskId, patch),
-      failureTitle: "Failed to update task",
+      failureTitle: "Could not update task",
     });
   };
 
@@ -102,7 +102,7 @@ export const createTaskMutationCommands = ({
         await hostPort.taskUpdate(workspace, taskId, { targetBranch });
       },
       successDescription: taskId,
-      failureTitle: "Failed to update task target branch",
+      failureTitle: "Could not change target branch",
     });
   };
 

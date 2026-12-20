@@ -1,7 +1,7 @@
 import type { BackgroundOperationStep } from "@openducktor/contracts";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import {
-  backgroundOperationStatus,
+  backgroundOperationTitle,
   backgroundStepStatus,
   canFinishClosingTask,
 } from "@openducktor/frontend-core/operations/background-operation-presentation";
@@ -124,7 +124,7 @@ function OperationHeader({
         </SwapTransition>
         <View style={toastStyles.heading}>
           <Text variant="headline" accessibilityRole="header" numberOfLines={2}>
-            {attempt.action} · {backgroundOperationStatus[phase]}
+            {backgroundOperationTitle(attempt)}
           </Text>
         </View>
         <ToastControls
@@ -212,7 +212,7 @@ export function BackgroundOperationResults() {
   const steps = progress?.steps ?? [];
   return (
     <InPlaceSheet
-      title={`${showing.action} failed`}
+      title={backgroundOperationTitle(showing)}
       visible={!closing}
       onClose={() => setClosing("dismiss")}
       onDismiss={() => {

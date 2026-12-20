@@ -1348,7 +1348,7 @@ describe("createTaskService task mutations and reset", () => {
           taskActivityGuard,
         }).deleteTask({ workspaceId: "repo", taskId: "task-1" }),
       ),
-    ).rejects.toThrow("Delete cleanup already completed: Stopped 2 live agent sessions.");
+    ).rejects.toThrow("Already done: stopped 2 sessions.");
   });
   test("resets implementation after activity guard and cleans task state", async () => {
     const calls: unknown[] = [];
@@ -1933,7 +1933,7 @@ describe("createTaskService task mutations and reset", () => {
           taskActivityGuard,
         }).resetTask({ workspaceId: "repo", taskId: "task-1" }),
       ),
-    ).rejects.toThrow(/Reset cleanup already completed: Stopped 2 live agent sessions\./);
+    ).rejects.toThrow(/Already done: stopped 2 sessions\./);
   });
   test("reports implementation reset failures after the first store clear as partial progress", async () => {
     const failure = new HostOperationError({
@@ -1987,9 +1987,9 @@ describe("createTaskService task mutations and reset", () => {
     expect(result.artifactChanges).toEqual([]);
     expect(result.changes).toEqual({ taskIds: ["task-1"], removedTaskIds: [] });
     expect(result.failure.message).toContain("clear QA reports failed");
-    expect(result.failure.message).toContain("Stopped 2 live agent sessions,");
+    expect(result.failure.message).toContain("stopped 2 sessions,");
     expect(result.failure.message).not.toContain("records..");
-    expect(result.failure.message).toContain("Cleared the session records of the reset roles.");
+    expect(result.failure.message).toContain("unlinked affected sessions.");
     expect(result.failure).toMatchObject({ cause: failure });
   });
   test("rejects implementation reset when the canonical worktree is on the target branch", async () => {

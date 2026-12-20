@@ -181,7 +181,7 @@ test.each([
       else {
         expect(launch).not.toHaveBeenCalled();
         expect(feedback.shownOf("error")[0]?.options?.description).toContain(
-          outcome === "denied" ? "Host denied" : "Do not repeat the task action",
+          outcome === "denied" ? "Host denied" : "do not run its action again",
         );
       }
     } finally {

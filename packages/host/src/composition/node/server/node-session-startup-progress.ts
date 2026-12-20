@@ -110,14 +110,14 @@ export const createNodeSessionStartupTracker =
               return yield* Effect.fail(
                 new HostOperationError({
                   operation: "session-startup.confirm-stop",
-                  message: `The runtime did not confirm that session ${ref.externalSessionId} stopped. OpenDucktor kept its checkout at ${ref.workingDirectory}. Stop this native session before removing the checkout.`,
+                  message: `The session did not confirm that it stopped, so OpenDucktor kept its folder at ${ref.workingDirectory}. Stop the session before you remove the folder.`,
                   details: { ref },
                 }),
               );
             }
           }),
       );
-      progress.step({ id: "request", label: "Check startup request", state: "running" });
+      progress.step({ id: "request", label: "Check request", state: "running" });
       return yield* work.pipe(
         withStartupProgress(progress),
         Effect.tap((result) =>

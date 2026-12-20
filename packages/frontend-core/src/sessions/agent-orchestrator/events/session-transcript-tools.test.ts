@@ -638,7 +638,7 @@ describe("agent-orchestrator session transcript events", () => {
         message: "Reconnecting OpenDucktor MCP",
         options: {
           description:
-            "OpenDucktor MCP is failed for /tmp/repo/.openducktor/worktrees/task-1. MCP error -32000: Connection closed. OpenDucktor is trying to reconnect.",
+            "OpenDucktor MCP is failed for /tmp/repo/.openducktor/worktrees/task-1. MCP error -32000: Connection closed.",
         },
       },
     ]);

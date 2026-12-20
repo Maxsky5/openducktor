@@ -251,14 +251,14 @@ function TerminalRowExtras({
       {row.outcomeUnknown ? (
         <Callout
           tone="warning"
-          title="Result unknown"
+          title="Result not confirmed"
           message={`${row.detail ?? "The host result of this start was lost."} The list shows the terminal if the host started it.`}
         />
       ) : null}
       {closeUnknownGuidance !== null ? (
         <Callout
           tone="warning"
-          title="Result unknown"
+          title="Result not confirmed"
           message={`The close result was lost. ${closeUnknownGuidance}`}
         />
       ) : null}

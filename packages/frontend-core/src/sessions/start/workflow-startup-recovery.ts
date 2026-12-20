@@ -14,7 +14,7 @@ import type { SessionStartWorkflowResult } from "./session-start-workflow";
 import { WorkflowLaunchFailure } from "./session-start-workflow";
 
 const UNCONFIRMED_INSTRUCTION_DELIVERY_MESSAGE =
-  "Message delivery is unconfirmed. Inspect the session before sending again.";
+  "The message is not confirmed. Check the session before you send it again.";
 
 const settledInstructionForReceipt = (
   receipt: Exclude<AgentMessageSendReceipt, { outcome: "uncertain" }>,
@@ -58,11 +58,7 @@ async function settleInstructionRetry({
     return;
   }
   attempts.setInstruction(id, { state: "not_sent" });
-  attempts.fail(
-    id,
-    failure ?? "The session is prepared. The first instruction has not been sent.",
-    true,
-  );
+  attempts.fail(id, failure ?? "The session is ready, but the first message was not sent.", true);
   onNotSent();
 }
 
@@ -96,7 +92,7 @@ export function installWorkflowStartupRecovery({
     attempts.setRecoveryActions(id, [
       {
         kind: "retry_message",
-        label: "Retry message",
+        label: "Send again",
         run: async () => {
           if (!attempts.beginInstructionRetry(id)) return;
           let receipt: AgentMessageSendReceipt | null = null;
@@ -129,7 +125,7 @@ export function installWorkflowStartupRecovery({
   attempts.setRecoveryActions(id, [
     {
       kind: "repair",
-      label: "Retry session preparation",
+      label: "Retry",
       run: async () => {
         const current = attempts.getAttempt(id);
         if (
@@ -179,7 +175,7 @@ export function installWorkflowStartupRecovery({
           }
           if (outcome.status !== "completed") throw new WorkflowLaunchFailure(outcome);
           if (!outcome.startupProgress?.prepared)
-            throw new Error("Session preparation is unconfirmed. Inspect the saved session.");
+            throw new Error("The session start is not confirmed. Check the session.");
           await attempts.complete(id);
           if (attempts.getAttempt(id)?.status.confirmation !== "current") return;
           if (
@@ -187,10 +183,7 @@ export function installWorkflowStartupRecovery({
             (!current.instruction || !["accepted", "queued"].includes(current.instruction.state))
           ) {
             if (retryInstruction) {
-              attempts.fail(
-                id,
-                "The session is prepared. The first instruction has not been sent.",
-              );
+              attempts.fail(id, "The session is ready, but the first message was not sent.");
               installWorkflowStartupRecovery({
                 queryClient,
                 sessions,
@@ -201,7 +194,7 @@ export function installWorkflowStartupRecovery({
             } else
               attempts.fail(
                 id,
-                "Message delivery is unconfirmed. Inspect the session before sending again.",
+                "The message is not confirmed. Check the session before you send it again.",
                 false,
               );
           }

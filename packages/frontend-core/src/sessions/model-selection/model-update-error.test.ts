@@ -10,19 +10,19 @@ describe("reportModelUpdateError", () => {
     expect(feedback.shown).toEqual([
       {
         kind: "error",
-        message: "Failed to update model",
+        message: "Could not change model",
         options: { description: "The model is not in the catalog." },
       },
     ]);
   });
 
-  test("reports a lost result as Result unknown with the host guidance", () => {
+  test("reports a lost result as Result not confirmed with the host guidance", () => {
     const feedback = createFeedbackFake();
     reportModelUpdateError(
       feedback,
       remoteError("outcome_unknown", "The result of model update was lost.", "Read the session."),
     );
-    expect(feedback.shown[0]?.message).toBe("Result unknown");
+    expect(feedback.shown[0]?.message).toBe("Result not confirmed");
     expect(feedback.shown[0]?.options?.description).toContain("Read the session.");
   });
 });

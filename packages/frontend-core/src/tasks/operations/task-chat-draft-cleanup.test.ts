@@ -80,8 +80,8 @@ describe("createTaskChatDraftCleanup", () => {
     expect(feedback.shown).toEqual([
       {
         kind: "error",
-        message: "Task updated, but message draft cleanup failed",
-        options: { description: "storage remove failed" },
+        message: "Could not clear message drafts",
+        options: { description: "The task change is saved. storage remove failed" },
       },
     ]);
   });
@@ -112,8 +112,8 @@ describe("createTaskChatDraftCleanup", () => {
     expect(feedback.shown).toEqual([
       {
         kind: "error",
-        message: "Task updated, but message draft cleanup failed",
-        options: { description: "session lookup failed" },
+        message: "Could not clear message drafts",
+        options: { description: "The task change is saved. session lookup failed" },
       },
     ]);
   });

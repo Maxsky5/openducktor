@@ -100,7 +100,7 @@ describe("useSessionGrouping", () => {
           client.getQueryData<SettingsSnapshot>(workspaceQueryKeys.settingsSnapshot())?.theme,
         ).toBe("dark");
         expect(feedback.shownOf("error").map((entry) => entry.message)).toEqual(
-          result === "success" ? [] : ["The session grouping was not saved."],
+          result === "success" ? [] : ["Could not save session grouping"],
         );
       } finally {
         await harness.unmount();

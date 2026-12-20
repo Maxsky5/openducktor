@@ -9,7 +9,7 @@ import { createBackgroundOperationStore } from "./background-operation-store";
 test("keeps a lost operation's evidence and accepts only a matching late result", async () => {
   const workspace = { workspaceId: "workspace" };
   const target = { kind: "task", taskId: "task" } as const;
-  const origin = { workspace, target, action: "Delete task" };
+  const origin = { workspace, target, action: "Delete task" as const };
   const subscription = Promise.withResolvers<void>();
   type Listener = Parameters<
     ReturnType<typeof createTestHostConnection>["subscribeBackgroundOperationProgress"]

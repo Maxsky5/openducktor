@@ -47,7 +47,7 @@ export function useSessionGrouping(): SessionGrouping {
       );
     },
     onError: (cause) => {
-      feedback.show("error", "The session grouping was not saved.", {
+      feedback.show("error", "Could not save session grouping", {
         description: errorMessage(cause),
       });
     },

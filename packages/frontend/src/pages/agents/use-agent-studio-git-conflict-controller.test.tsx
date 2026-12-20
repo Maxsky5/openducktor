@@ -433,9 +433,7 @@ describe("useAgentStudioGitConflictController", () => {
       expect(harness.getLatest().gitConflictAction).toBeNull();
       expect(harness.getLatest().isHandlingGitConflict).toBe(false);
       expect(harness.getLatest().activeGitConflict).not.toBeNull();
-      expect(toastSuccessMock).toHaveBeenCalledWith(
-        "Sent git conflict resolution request to Builder",
-      );
+      expect(toastSuccessMock).toHaveBeenCalledWith("Conflict request sent to Builder");
       expect(toastErrorMock).toHaveBeenCalledTimes(0);
     } finally {
       await harness.unmount();
@@ -464,9 +462,7 @@ describe("useAgentStudioGitConflictController", () => {
         await state.askBuilderToResolveGitConflict();
       });
 
-      expect(toastSuccessMock).toHaveBeenCalledWith(
-        "Queued git conflict resolution request for Builder",
-      );
+      expect(toastSuccessMock).toHaveBeenCalledWith("Conflict request queued for Builder");
       expect(toastErrorMock).toHaveBeenCalledTimes(0);
     } finally {
       await harness.unmount();

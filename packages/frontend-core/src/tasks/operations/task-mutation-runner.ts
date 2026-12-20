@@ -3,13 +3,14 @@ import type { WorkspaceRef } from "@openducktor/contracts";
 import { useCallback } from "react";
 import { useClientConnection } from "../../connection/client-connection-react";
 import { errorMessage } from "../../lib/errors";
+import type { BackgroundOperationAction } from "../../operations/background-operation-presentation";
 import { formatTaskAssetFailure, taskAssetFailureFromError } from "./task-asset-failure-recovery";
 import { requireWorkspaceRef } from "./task-operations-model";
 import { refreshTaskWorktreeAfterOperation } from "./task-worktree-settlement";
 
 type RunTaskMutationOptions<Result> =
   | {
-      background: { workspace: WorkspaceRef; taskId: string; action: string };
+      background: { workspace: WorkspaceRef; taskId: string; action: BackgroundOperationAction };
       run: (tracking: BackgroundOperationInvocation) => Promise<Result>;
     }
   | {

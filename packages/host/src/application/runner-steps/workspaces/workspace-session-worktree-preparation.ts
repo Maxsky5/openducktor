@@ -71,7 +71,7 @@ export const rollbackWorkspaceWorktree = (
       steps.phase("settling");
       steps.step({
         id: "cleanup",
-        label: "Clean up new worktree",
+        label: "Remove new worktree",
         state: "running",
         resources: [
           { kind: "worktree", value: workingDirectory, state: "retained" },
@@ -140,7 +140,7 @@ export const rollbackWorkspaceWorktree = (
     yield* updateStartupSteps((steps) =>
       steps.step({
         id: "cleanup",
-        label: "Clean up new worktree",
+        label: "Remove new worktree",
         state: "completed",
         resources: [
           { kind: "worktree", value: workingDirectory, state: "removed" },

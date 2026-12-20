@@ -159,7 +159,7 @@ describe("useAgentChatComposerSubmit", () => {
     expect(draftToSerializedText(harness.getLatest().draftState.draft)).toBe("Fix the build");
     expect(reportError).toHaveBeenCalledWith({
       kind: "failed",
-      title: "Unable to send message",
+      title: "Could not send message",
       message: "The host is not reachable.",
     });
     await harness.unmount();
@@ -186,7 +186,7 @@ describe("useAgentChatComposerSubmit", () => {
     expect(draftToSerializedText(harness.getLatest().draftState.draft)).toBe("Fix the build");
     expect(reportError).toHaveBeenCalledWith({
       kind: "result_unknown",
-      title: "Result unknown",
+      title: "Result not confirmed",
       message:
         "The send result is unknown. Reconnect. Check the transcript before you send it again.",
     });

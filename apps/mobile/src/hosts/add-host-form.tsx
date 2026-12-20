@@ -291,7 +291,7 @@ function TryDemo({
     setOpening(true);
     onTryDemo().catch((cause: unknown) => {
       setOpening(false);
-      feedback.show("error", "The demo did not open", { description: errorMessage(cause) });
+      feedback.show("error", "Could not open demo", { description: errorMessage(cause) });
     });
   };
   return (

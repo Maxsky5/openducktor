@@ -392,7 +392,7 @@ describe("useModelSelectionActions", () => {
       expect(feedback.shownOf("error")).toEqual([
         {
           kind: "error",
-          message: "Failed to update model",
+          message: "Could not change model",
           options: { description: "live update failed" },
         },
       ]);
@@ -497,7 +497,7 @@ describe("useModelSelectionActions", () => {
           expect(feedback.shownOf("error")).toEqual([
             {
               kind: "error",
-              message: "Failed to update model",
+              message: "Could not change model",
               options: { description: failure.message },
             },
           ]);

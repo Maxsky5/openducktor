@@ -89,7 +89,7 @@ export const useTranscriptListJumps = ({
       if (listIndex === undefined) {
         feedback.show(
           "info",
-          direction === "previous" ? "No earlier user message." : "No later user message.",
+          direction === "previous" ? "No earlier user message" : "No later user message",
         );
         return;
       }

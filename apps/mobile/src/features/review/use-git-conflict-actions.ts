@@ -97,7 +97,7 @@ const useTaskBuilderSessions = (
  * Abort and Ask the agent to resolve for the Git Conflict of a work owner. Abort uses the host
  * command. A task follows the desktop flow: it sends the conflict request to the Builder in the
  * conflict directory, or starts a Builder there with the repository default model. A chat sends
- * the request to its own agent. One action runs at a time. A lost result shows as Result unknown
+ * the request to its own agent. One action runs at a time. A lost result shows as Result not confirmed
  * and never runs again by itself.
  */
 export function useGitConflictActions({
@@ -204,7 +204,7 @@ export function useGitConflictActions({
         if (result.kind === "failed") {
           const guidance = unknownOutcomeGuidance(result.error);
           if (guidance !== null) {
-            setNotice({ tone: "warning", title: "Result unknown", message: guidance });
+            setNotice({ tone: "warning", title: "Result not confirmed", message: guidance });
             return;
           }
           const message = errorMessage(result.error);
@@ -233,7 +233,7 @@ export function useGitConflictActions({
         setNotice({ tone: "warning", title: outcome.title, message: outcome.message });
       }
       if (outcome.kind === "uncertain") {
-        setNotice({ tone: "warning", title: "Result unknown", message: outcome.message });
+        setNotice({ tone: "warning", title: "Result not confirmed", message: outcome.message });
       }
     },
     [feedback, owner.recipientLabel],
@@ -296,16 +296,16 @@ export function useGitConflictActions({
         } catch (cause) {
           const guidance = unknownOutcomeGuidance(cause);
           if (guidance !== null) {
-            setNotice({ tone: "warning", title: "Result unknown", message: guidance });
+            setNotice({ tone: "warning", title: "Result not confirmed", message: guidance });
             return;
           }
           const message = errorMessage(cause);
           setNotice({
             tone: "destructive",
-            title: `Failed to contact ${owner.recipientLabel}`,
+            title: `Could not contact ${owner.recipientLabel}`,
             message,
           });
-          feedback.show("error", `Failed to contact ${owner.recipientLabel}`, {
+          feedback.show("error", `Could not contact ${owner.recipientLabel}`, {
             description: message,
           });
         }

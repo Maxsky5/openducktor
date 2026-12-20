@@ -208,10 +208,7 @@ export const finalizeStartup = (ref: AgentSessionLiveRef) =>
   Effect.gen(function* () {
     const progress = yield* CurrentStartupProgress;
     if (progress)
-      yield* startupStep(
-        { id: "handoff", label: "Prepare session handoff" },
-        progress.finalize(ref),
-      );
+      yield* startupStep({ id: "handoff", label: "Connect to session" }, progress.finalize(ref));
   });
 
 /** Completes direct task commands inside their existing host worker. */
@@ -282,7 +279,7 @@ export const startupFailure = (stage: string, message: string) => ({
   stage,
   code: "startup_failed",
   message,
-  nextAction: "Inspect the failed step and the saved session before retrying.",
+  nextAction: "Check the failed step and the session before you try again.",
 });
 
 export const stopStartupSession = <Failure>(
@@ -296,7 +293,7 @@ export const stopStartupSession = <Failure>(
     yield* startupStep(
       {
         id: "stop-session",
-        label: "Stop native session",
+        label: "Stop session",
         details: [ref.externalSessionId, ref.workingDirectory],
       },
       stop.pipe(Effect.andThen(progress.confirmStopped(ref))),
@@ -305,14 +302,14 @@ export const stopStartupSession = <Failure>(
         updateStartup((current) =>
           current.step({
             id: "stop-session",
-            label: "Stop native session",
+            label: "Stop session",
             state: "failed",
             resources: [
               {
                 kind: "worktree",
                 value: ref.workingDirectory,
                 state: "retained",
-                nextAction: `Stop native session ${ref.externalSessionId} before removing its checkout.`,
+                nextAction: "Stop the session before you remove its folder.",
               },
             ],
           }),

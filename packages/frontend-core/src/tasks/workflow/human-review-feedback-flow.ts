@@ -15,7 +15,7 @@ import type {
   HumanReviewFeedbackState,
 } from "./human-review-feedback-types";
 
-export const HUMAN_REVIEW_FEEDBACK_REQUIRED_MESSAGE = "Feedback message is required.";
+export const HUMAN_REVIEW_FEEDBACK_REQUIRED_MESSAGE = "Feedback required";
 
 export type HumanReviewFeedbackStartRequest = {
   taskId: string;
@@ -87,7 +87,9 @@ export const submitHumanReviewFeedback = async ({
 }: SubmitHumanReviewFeedbackInput): Promise<SubmitHumanReviewFeedbackResult> => {
   const trimmedMessage = state.message.trim();
   if (trimmedMessage.length === 0) {
-    feedback.show("error", HUMAN_REVIEW_FEEDBACK_REQUIRED_MESSAGE);
+    feedback.show("error", HUMAN_REVIEW_FEEDBACK_REQUIRED_MESSAGE, {
+      description: "Write your feedback before you send it.",
+    });
     return { outcome: "cancelled" };
   }
 

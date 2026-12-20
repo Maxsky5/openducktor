@@ -34,7 +34,7 @@ function openResolvedEntry(
     (cause: unknown) =>
       report({
         tone: "error",
-        title: target === "parent" ? "The side chat did not open." : "The session did not open.",
+        title: target === "parent" ? "Could not open side chat" : "Could not open session",
         description: errorMessage(cause),
       }),
   );

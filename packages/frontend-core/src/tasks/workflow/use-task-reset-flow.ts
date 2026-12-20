@@ -155,8 +155,8 @@ export function useTaskResetFlow({
     (nextTaskId: string, eventId: string, options?: ResetImplementationOptions): boolean => {
       const nextTask = tasks.find((entry) => entry.id === nextTaskId);
       if (!nextTask || !workspaceIdentity) {
-        feedback.show("error", "Unable to reset implementation", {
-          description: `Task ${nextTaskId} was not found. Refresh tasks and try again.`,
+        feedback.show("error", "Could not reset implementation", {
+          description: `Task ${nextTaskId} is not in the list. Refresh tasks and try again.`,
         });
         return false;
       }

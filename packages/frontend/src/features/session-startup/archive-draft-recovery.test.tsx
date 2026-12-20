@@ -161,7 +161,7 @@ test.each(["success", "partial failure"] as const)(
       view.rerender(app(false));
       expect(view.queryByRole("textbox", { name: "File contents" })).toBeNull();
       if (outcome === "partial failure") {
-        const result = await view.findByRole("dialog", { name: "Archive session failed" });
+        const result = await view.findByRole("dialog", { name: "Could not archive session" });
         const closed = waitForElementToBeRemoved(result);
         fireEvent.click(within(result).getByRole("button", { name: "Done" }));
         await closed;

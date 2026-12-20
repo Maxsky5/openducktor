@@ -172,7 +172,9 @@ test.each(["release", "dispose"] as const)(
       expect(beforeDispatch).toHaveBeenCalledTimes(1);
       store[release](id);
       observation.resolve();
-      expect(await command).toMatchObject({ message: "The session start connection changed." });
+      expect(await command).toMatchObject({
+        message: "The connection changed during the session start.",
+      });
       expect(perform).not.toHaveBeenCalled();
       expect(store.getSnapshot()).toEqual([]);
     } finally {

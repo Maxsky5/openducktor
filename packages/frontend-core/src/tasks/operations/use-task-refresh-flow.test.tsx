@@ -79,7 +79,7 @@ describe("task refresh flow", () => {
     await Promise.all([scheduled, manual]);
 
     expect(errors()).toEqual([
-      { title: "Failed to refresh tasks", description: "task read failed" },
+      { title: "Could not refresh tasks", description: "task read failed" },
     ]);
   });
 
@@ -136,8 +136,8 @@ describe("task refresh flow", () => {
     });
 
     expect(errors()).toEqual([
-      { title: "Failed to refresh tasks", description: "task read failed" },
-      { title: "Failed to refresh tasks", description: "task read failed" },
+      { title: "Could not refresh tasks", description: "task read failed" },
+      { title: "Could not refresh tasks", description: "task read failed" },
     ]);
   });
 
@@ -155,7 +155,7 @@ describe("task refresh flow", () => {
       description: "task read failed",
     });
     expect(errors()).toEqual([
-      { title: "Failed to refresh tasks", description: "task read failed" },
+      { title: "Could not refresh tasks", description: "task read failed" },
     ]);
   });
 

@@ -21,10 +21,8 @@ describe("task cleanup support", () => {
     expect(error).toBeInstanceOf(HostOperationError);
     if (!(error instanceof HostOperationError)) throw error;
     expect(error.operation).toBe("worktree_reset.cleanup");
-    expect(error.message).toContain(
-      "Worktree reset cleanup already removed worktrees: /worktrees/repo/task-1.",
-    );
-    expect(error.message).toContain("Retry the worktree reset to finish cleanup safely.");
+    expect(error.message).toContain("Already removed worktrees: /worktrees/repo/task-1.");
+    expect(error.message).toContain("Reset the worktree again to finish.");
   });
 
   test("keeps legacy implementation worktrees as reset cleanup targets without a canonical worktree", async () => {

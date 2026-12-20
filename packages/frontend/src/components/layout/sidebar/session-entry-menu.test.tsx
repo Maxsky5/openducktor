@@ -437,7 +437,7 @@ test("a failed snooze shows the host reason and keeps the row", async () => {
       expect(view.feedback.shownOf("error")).toEqual([
         {
           kind: "error",
-          message: "Could not snooze the session",
+          message: "Could not snooze session",
           options: { description: "The session is archived." },
         },
       ]),

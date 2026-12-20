@@ -396,13 +396,9 @@ export const createSendAgentMessage = (dependencies: SendAgentMessageDependencie
           reportFailure(errorMessage(error));
         } catch (updateError) {
           console.error(updateError);
-          dependencies.feedback.show(
-            "error",
-            `Message sent to '${externalSessionId}', but the session update failed`,
-            {
-              description: errorMessage(error),
-            },
-          );
+          dependencies.feedback.show("error", "Could not update session", {
+            description: `The message is sent. ${errorMessage(error)}`,
+          });
         }
         return {
           outcome: "accepted",

@@ -28,7 +28,7 @@ export const ISSUE_IMPORT_LABELS = {
   refreshItem: "Refresh item",
   refreshingItem: "Refreshing…",
   linked: "Linked",
-  openSourceFailed: "Failed to open source item",
+  openSourceFailed: "Could not open item",
 } as const;
 
 export const ISSUE_IMPORT_INCOMPLETE_RESULTS_TEXT =
@@ -171,4 +171,4 @@ export const issueImportReviewStatus = (
 };
 
 export const issueImportCreatedMessage = (createdCount: number): string =>
-  `${createdCount} ${createdCount === 1 ? "Task" : "Tasks"} created`;
+  `${createdCount} ${createdCount === 1 ? "task" : "tasks"} created`;

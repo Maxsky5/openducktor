@@ -50,7 +50,7 @@ export const createWorkspaceSessionCommandHandlers = (
             const result = yield* service.fork(input);
             const published = yield* Effect.exit(
               startupStep(
-                { id: "publish", label: "Publish saved session" },
+                { id: "publish", label: "Update session list" },
                 Effect.suspend(() => publishUpdated(input.workspaceId, result.record)),
               ),
             );
@@ -68,7 +68,7 @@ export const createWorkspaceSessionCommandHandlers = (
             .pipe(
               Effect.tap(({ session }) =>
                 startupStep(
-                  { id: "publish", label: "Publish saved session" },
+                  { id: "publish", label: "Update session list" },
                   publishUpdated(input.workspaceId, session),
                 ),
               ),

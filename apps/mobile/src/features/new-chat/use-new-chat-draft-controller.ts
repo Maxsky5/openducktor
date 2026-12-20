@@ -227,7 +227,7 @@ export function useNewChatDraftController({
     } catch (cause) {
       const err = cause instanceof Error ? cause : new Error(String(cause));
       setPreSaveError(err);
-      feedback.show("error", err.message);
+      feedback.show("error", "Could not start session", { description: err.message });
     }
   }, [
     editor.draftRef,

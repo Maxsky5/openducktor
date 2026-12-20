@@ -209,7 +209,7 @@ const runStartAndBind = (
                 ref,
               );
               return yield* startupStep(
-                { id: "bind", label: "Save native session identity" },
+                { id: "bind", label: "Save session ID" },
                 store.bindRuntimeSession({
                   ...ref,
                   ownershipScope,

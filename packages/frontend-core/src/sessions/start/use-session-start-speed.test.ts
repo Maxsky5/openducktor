@@ -166,8 +166,12 @@ describe("useSessionStartSpeed", () => {
       // Switching to a model with no speed levels resets to Standard and notifies.
       await harness.update(createModel([], fresh));
       await harness.waitFor((speed) => speed.effectiveSpeed === "standard");
-      expect(feedback.shownOf("info").map((entry) => entry.message)).toEqual([
-        "Speed was set to Standard because this model does not support the previous level.",
+      expect(feedback.shownOf("info")).toEqual([
+        {
+          kind: "info",
+          message: "Speed set to Standard",
+          options: { description: "This model does not support the previous speed." },
+        },
       ]);
     } finally {
       await harness.unmount();

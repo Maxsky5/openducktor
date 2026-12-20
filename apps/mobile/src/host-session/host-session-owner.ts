@@ -351,7 +351,7 @@ export const createHostSessionOwner = (deps: HostSessionDependencies): HostSessi
   /** The demo could not release all its resources, so the app shows host selection and the cause. */
   const reportDemoReleaseFailure = (failure: Error) => {
     publishIdle();
-    deps.feedback.show("error", "The demo did not close cleanly", {
+    deps.feedback.show("error", "Could not clean up demo", {
       description: `${errorMessage(failure)} Restart the app to clear the remaining temporary files.`,
       duration: Infinity,
     });
@@ -432,7 +432,7 @@ export const createHostSessionOwner = (deps: HostSessionDependencies): HostSessi
     if (!discard) {
       // The tree stayed open during the first save, so this save writes the edits made meanwhile.
       await current.connection.saveDrafts().catch((cause: unknown) =>
-        deps.feedback.show("error", `Some draft changes for ${current.host.label} were not saved`, {
+        deps.feedback.show("error", `Could not save drafts for ${current.host.label}`, {
           description: errorMessage(cause),
         }),
       );
@@ -546,8 +546,8 @@ export const createHostSessionOwner = (deps: HostSessionDependencies): HostSessi
         if (previous) await knownAccess.save(previous);
         throw cause;
       }
-      deps.feedback.show("success", `${known.label} is at a new address`, {
-        description: reached.endpoint,
+      deps.feedback.show("success", "Host address updated", {
+        description: `${known.label} is now at ${reached.endpoint}.`,
       });
       return { kind: "moved", host: moved };
     } catch (cause) {

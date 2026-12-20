@@ -9,7 +9,11 @@ import {
   withSpeed,
 } from "@openducktor/core";
 import { selectableModelPickerCatalog } from "../model-selection/model-picker-model";
-import { blockedSpeedReason } from "../model-selection/model-picker-presentation";
+import {
+  blockedSpeedReason,
+  SPEED_RESET_TO_STANDARD_DESCRIPTION,
+  SPEED_RESET_TO_STANDARD_NOTICE,
+} from "../model-selection/model-picker-presentation";
 import { type SpeedControlModel, useSpeedControl } from "../model-selection/use-speed-control";
 import type { SessionStartModalModel } from "./session-start-modal-model";
 
@@ -102,10 +106,9 @@ export function useSessionStartSpeed(model: SessionStartModalModel): SessionStar
       return;
     }
     notifiedUnsupportedRef.current = noticeKey;
-    feedback.show(
-      "info",
-      "Speed was set to Standard because this model does not support the previous level.",
-    );
+    feedback.show("info", SPEED_RESET_TO_STANDARD_NOTICE, {
+      description: SPEED_RESET_TO_STANDARD_DESCRIPTION,
+    });
   }, [feedback, resolved.unsupportedNoticeKey]);
 
   const control = useSpeedControl({

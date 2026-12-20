@@ -940,9 +940,9 @@ export const useRepoSessionReadModel = ({
       const id = `${completionPrefix}${observation.taskId}`;
       if (observation.failure) {
         shownCompletionIds.add(id);
-        feedback.show("error", `Task ${observation.taskId} completion needs attention`, {
+        feedback.show("error", "Could not complete task", {
           id,
-          description: `${observation.failure.message} ${observation.failure.nextAction}`,
+          description: `Task ${observation.taskId}: ${observation.failure.message} ${observation.failure.nextAction}`,
           duration: Infinity,
         });
       } else {
@@ -974,7 +974,7 @@ export const useRepoSessionReadModel = ({
         return;
       }
       if (envelope.type === "runtime_notice") {
-        feedback.show("warning", envelope.message);
+        feedback.show("warning", "Runtime warning", { description: envelope.message });
         return;
       }
       if (envelope.type === "fault") {

@@ -128,7 +128,7 @@ function RenameChatRead({ params }: { params: ChatSheetParams }): ReactElement {
   const read = useChatRecord(params.workspaceId, params.sessionId);
   const rename = useRenameWorkspaceSession({
     ...params,
-    onRenamed: useRenameSuccess("Session renamed."),
+    onRenamed: useRenameSuccess("Session renamed"),
   });
   // The route owns the focus, so a form that shows after the chat read still gets it.
   const focus = useSheetFieldFocus();
@@ -152,7 +152,7 @@ function RenameSideChatRead({ params }: { params: RenameSideChatParams }): React
   const inventory = useSideChatInventory(params);
   const chat = inventory.sideChats.find((item) => item.id === params.sideChatId);
   const title = useSideChatTitle(chat);
-  const onRenamed = useRenameSuccess("Side chat renamed.");
+  const onRenamed = useRenameSuccess("Side chat renamed");
   const focus = useSheetFieldFocus();
   if (!chat && inventory.supported && !inventory.ready && !inventory.error)
     return <ChatSheetStateScreen title={SIDE_CHAT_TITLE} read={{ status: "loading" }} />;

@@ -169,7 +169,7 @@ test.each([
       connection.startupAttempts.setRecoveryActions(id, [
         {
           kind: kind === "task" ? "retry_message" : "repair",
-          label: kind === "task" ? "Retry message" : "Retry session preparation",
+          label: kind === "task" ? "Send again" : "Retry",
           run: retry,
         },
       ]);
@@ -261,7 +261,7 @@ test.each([
         await act(async () => {
           fireEvent.click(
             notification.getByRole("button", {
-              name: kind === "task" ? "Retry message" : "Retry session preparation",
+              name: kind === "task" ? "Send again" : "Retry",
             }),
           );
         });

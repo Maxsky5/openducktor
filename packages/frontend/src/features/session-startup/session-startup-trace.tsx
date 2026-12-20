@@ -118,7 +118,7 @@ function StartupTraceConfirmationBanner({
         role="status"
         className="rounded-md border border-warning-border bg-warning-surface px-3 py-2 text-xs text-warning-surface-foreground"
       >
-        Startup is not confirmed. Inspect the saved session before starting or sending again.
+        The session start is not confirmed. Check the session before you start or send again.
       </p>
     );
   }
@@ -278,7 +278,7 @@ function StartupInstructionStatus({
   if (instruction?.state === "unknown")
     return (
       <p className={cn("text-xs text-warning-surface-foreground", STARTUP_TEXT_INSET)}>
-        Instruction delivery is unconfirmed. Inspect the session before sending again.
+        The first message is not confirmed. Check the session before you send it again.
         {instruction.submissionId ? (
           <>
             {" "}

@@ -151,7 +151,7 @@ describe("Autopilot first-message recovery", () => {
     const recovery = recoverable();
 
     expect(await retryAutopilotRecovery(recovery, ports)).toBe("workspace_not_selected");
-    expect(recovery.message).toBe("Select the workspace of task-1, then retry the message.");
+    expect(recovery.message).toBe("Select the workspace of task-1, then send the message again.");
     expect(claims).toEqual([]);
     expect(ports.sendMessage).not.toHaveBeenCalled();
   });
@@ -166,7 +166,7 @@ describe("Autopilot first-message recovery", () => {
 
     ports.isWorkspaceSelected.mockImplementation(() => false);
     expect(await retryAutopilotRecovery(recovery, ports)).toBe("workspace_not_selected");
-    expect(recovery.message).toBe("Select the workspace of task-1, then retry the message.");
+    expect(recovery.message).toBe("Select the workspace of task-1, then send the message again.");
     expect(ports.sendMessage).toHaveBeenCalledTimes(1);
 
     ports.isWorkspaceSelected.mockImplementation(() => true);

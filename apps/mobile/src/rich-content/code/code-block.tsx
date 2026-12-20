@@ -76,7 +76,7 @@ export const CodeBlock = memo(function CodeBlock({
     [code, plain, showLineNumbers, streaming],
   );
   const copy = useCallback(() => {
-    void copyText(code, { copied: "Code copied.", failed: "The code was not copied." });
+    void copyText(code, { copied: "Code copied", failed: "Could not copy code" });
   }, [code, copyText]);
   const syntax = lines !== null;
   const compact = variant === "compact";

@@ -25,7 +25,11 @@ import {
   buildRepositoryAgentControls,
   toRepositoryModelPickerOptions,
 } from "./repository-agent-controls";
-import { applyPickedModelDraft, REPOSITORY_SPEED_RESET_NOTICE } from "./repository-agent-selection";
+import {
+  applyPickedModelDraft,
+  REPOSITORY_SPEED_RESET_DESCRIPTION,
+  REPOSITORY_SPEED_RESET_NOTICE,
+} from "./repository-agent-selection";
 import { RepositoryDefaultModelBlock } from "./repository-default-model";
 import { RepositoryModelPickerField } from "./repository-model-picker-field";
 import { RepositoryNamingModelBlock } from "./repository-naming-model";
@@ -380,7 +384,10 @@ function RepositoryRoleDefaultRow({
               agentDefaults: { ...config.agentDefaults, [role]: next },
             }),
             updateConfig: onUpdateSelectedRepoConfig,
-            onSpeedReset: () => toast.info(REPOSITORY_SPEED_RESET_NOTICE),
+            onSpeedReset: () =>
+              toast.info(REPOSITORY_SPEED_RESET_NOTICE, {
+                description: REPOSITORY_SPEED_RESET_DESCRIPTION,
+              }),
           })
         }
       />

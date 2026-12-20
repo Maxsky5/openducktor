@@ -118,7 +118,7 @@ export function useAgentChatComposerSubmit({
         } catch (error) {
           reportError(
             describeComposerFailure(error instanceof Error ? error : new Error(String(error)), {
-              title: "Unable to start side chat",
+              title: "Could not start side chat",
               attachmentNames: (question.attachments ?? []).map((item) => item.name),
             }),
           );
@@ -159,7 +159,7 @@ export function useAgentChatComposerSubmit({
       const reportSendFailure = (error: Error) => {
         reportError(
           describeComposerFailure(error, {
-            title: "Unable to send message",
+            title: "Could not send message",
             attachmentNames: (submittedDraft.attachments ?? []).map(
               (attachment) => attachment.name,
             ),

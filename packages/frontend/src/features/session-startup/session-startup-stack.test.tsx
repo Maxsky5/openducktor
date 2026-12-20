@@ -155,13 +155,13 @@ test("keeps worktree progress and failed cleanup inspectable through updates and
           steps: [
             {
               id: "cleanup",
-              label: "Stop unused native fork",
+              label: "Stop unused fork",
               state: "failed",
               details: ["Keep this checkout until Stop succeeds."],
               failure: {
                 stage: "cleanup",
                 code: "stop_failed",
-                message: "Stop unused native fork failed.",
+                message: "Stop unused fork failed.",
                 nextAction: "Stop the native session before removing this checkout.",
               },
               resources: [
@@ -184,9 +184,7 @@ test("keeps worktree progress and failed cleanup inspectable through updates and
     if (!(cleanupNotice instanceof HTMLElement)) throw new Error("The cleanup notice is missing.");
     const cleanup = within(cleanupNotice);
     expect(cleanup.queryByRole("button", { name: "View progress" })).toBeNull();
-    expect((await cleanup.findByRole("alert")).textContent).toContain(
-      "Stop unused native fork failed.",
-    );
+    expect((await cleanup.findByRole("alert")).textContent).toContain("Stop unused fork failed.");
     fireEvent.click(cleanup.getByRole("button", { name: "Details" }));
     expect(await cleanup.findByText("Keep this checkout until Stop succeeds.")).toBeDefined();
     expect(cleanup.getByText("/repo/retained-checkout")).toBeDefined();
@@ -214,7 +212,7 @@ test("keeps worktree progress and failed cleanup inspectable through updates and
       connection.startupAttempts.setRecoveryActions(firstId, [
         {
           kind: "repair",
-          label: "Retry session preparation",
+          label: "Retry",
           run: async () => {
             throw new Error("Preparation repair was refused. Correct its settings.");
           },
@@ -227,7 +225,7 @@ test("keeps worktree progress and failed cleanup inspectable through updates and
     expect(connection.startupAttempts.getSnapshot()).toHaveLength(2);
     fireEvent.click(first.getByRole("button", { name: "Hide progress" }));
     await first.findByRole("button", { name: "View progress" });
-    fireEvent.click(await first.findByRole("button", { name: "Retry session preparation" }));
+    fireEvent.click(await first.findByRole("button", { name: "Retry" }));
     expect(
       await first.findByText("Preparation repair was refused. Correct its settings."),
     ).toBeDefined();

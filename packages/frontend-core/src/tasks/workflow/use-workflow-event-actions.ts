@@ -32,7 +32,7 @@ export function useWorkflowEventActions(
       feedback.show("info", "Updating task", { id, duration: Infinity });
       void operation()
         .catch((cause) =>
-          feedback.show("error", "Workflow action failed", {
+          feedback.show("error", "Could not update task", {
             description: cause instanceof Error ? cause.message : String(cause),
           }),
         )

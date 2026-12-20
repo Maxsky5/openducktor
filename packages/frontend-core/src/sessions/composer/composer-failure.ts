@@ -33,7 +33,7 @@ const isAttachmentUnavailable = (candidate: Error): candidate is HostInvokeError
   LOCAL_ATTACHMENT_UNAVAILABLE_MESSAGES.includes(candidate.message);
 
 /**
- * Describes a failed send or queue action. A lost result shows "Result unknown" with the host
+ * Describes a failed send or queue action. A lost result shows "Result not confirmed" with the host
  * guidance. The draft stays, and the user decides whether to send again after the transcript
  * shows the current state.
  */
@@ -43,7 +43,7 @@ export const describeComposerFailure = (
     title,
     attachmentNames,
   }: {
-    /** The title of other failures, such as "Unable to send message". */
+    /** The title of other failures, such as "Could not send message". */
     title: string;
     /** The attachments of the draft, so the message can name the one to attach again. */
     attachmentNames: readonly string[];
@@ -53,7 +53,7 @@ export const describeComposerFailure = (
   if (lost) {
     return {
       kind: "result_unknown",
-      title: "Result unknown",
+      title: "Result not confirmed",
       message: `${lost.failure.message} ${lost.failure.nextAction} Check the transcript before you send it again.`,
     };
   }

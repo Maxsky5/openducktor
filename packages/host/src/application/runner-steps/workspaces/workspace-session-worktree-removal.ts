@@ -46,7 +46,8 @@ export const createLocalSessionWorktreeRemoval = ({
               if (current.detached || current.name !== branchName)
                 return yield* new HostValidationError({
                   field: "branchName",
-                  message: "The worktree branch changed. Reopen Archive session to confirm it.",
+                  message:
+                    "The worktree branch changed. Archive the session again to confirm the new branch.",
                 });
               yield* git.removeWorktree(repoPath, worktreePath, true);
               yield* updateBackgroundOperation((progress) =>

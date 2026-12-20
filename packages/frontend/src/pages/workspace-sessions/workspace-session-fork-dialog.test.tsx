@@ -390,11 +390,7 @@ test.each([
       fireEvent.click(harness.view.getByRole("button", { name: "Fork session" }));
       if (operation === "repair")
         fireEvent.click(
-          await harness.view.findByRole(
-            "button",
-            { name: "Retry session preparation" },
-            { timeout: 800 },
-          ),
+          await harness.view.findByRole("button", { name: "Retry" }, { timeout: 800 }),
         );
       await waitFor(() => expect(operation === "repair" ? repair : fork).toHaveBeenCalledTimes(1), {
         timeout: 800,

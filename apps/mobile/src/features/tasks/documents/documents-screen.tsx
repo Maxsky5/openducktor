@@ -182,7 +182,7 @@ function CopyDocumentButton({
   useEffect(() => () => activeCopy.current?.abort(), []);
 
   const copy = (): void => {
-    const notice = { copied: `${title} copied.`, failed: "The document was not copied." };
+    const notice = { copied: `${title} copied`, failed: "Could not copy document" };
     if (document.kind === "ready") {
       void copyText(document.markdown, notice);
       return;

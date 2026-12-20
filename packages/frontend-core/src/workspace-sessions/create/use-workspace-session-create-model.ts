@@ -21,7 +21,11 @@ import {
   findSelectableCatalogForPickerValue,
   type ModelPickerValue,
 } from "../../sessions/model-selection/model-picker-model";
-import { blockedSpeedReason } from "../../sessions/model-selection/model-picker-presentation";
+import {
+  blockedSpeedReason,
+  SPEED_RESET_TO_STANDARD_DESCRIPTION,
+  SPEED_RESET_TO_STANDARD_NOTICE,
+} from "../../sessions/model-selection/model-picker-presentation";
 import { resolveModelSelectionOptions } from "../../sessions/model-selection/model-selection-options";
 import { useModelSelectionActions } from "../../sessions/model-selection/use-model-selection-actions";
 import { useSpeedControl } from "../../sessions/model-selection/use-speed-control";
@@ -137,10 +141,9 @@ export function useWorkspaceSessionCreateModel(
       return;
     }
     notifiedUnsupportedDefaultKey.current = unsupportedDefaultSpeedKey;
-    feedback.show(
-      "info",
-      "Speed was set to Standard because this model does not support the previous level.",
-    );
+    feedback.show("info", SPEED_RESET_TO_STANDARD_NOTICE, {
+      description: SPEED_RESET_TO_STANDARD_DESCRIPTION,
+    });
   }, [feedback, unsupportedDefaultSpeedKey]);
   const selection = draftSelection ?? catalogDefault;
   const runtimeKind = selection?.runtimeKind ?? null;

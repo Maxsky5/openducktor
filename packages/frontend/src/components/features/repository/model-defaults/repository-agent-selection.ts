@@ -6,7 +6,10 @@ import {
   STANDARD_SPEED,
 } from "@openducktor/core";
 import type { ModelPickerValue } from "@openducktor/frontend-core/sessions/model-selection/model-picker-model";
-import { SPEED_RESET_TO_STANDARD_NOTICE } from "@openducktor/frontend-core/sessions/model-selection/model-picker-presentation";
+import {
+  SPEED_RESET_TO_STANDARD_DESCRIPTION,
+  SPEED_RESET_TO_STANDARD_NOTICE,
+} from "@openducktor/frontend-core/sessions/model-selection/model-picker-presentation";
 import type {
   ModelDefaultDraft,
   RepoAgentDefaultDraft,
@@ -14,6 +17,8 @@ import type {
 import { ensureDraftAgentDefault } from "./model-defaults-model";
 
 export const REPOSITORY_SPEED_RESET_NOTICE = SPEED_RESET_TO_STANDARD_NOTICE;
+
+export const REPOSITORY_SPEED_RESET_DESCRIPTION = SPEED_RESET_TO_STANDARD_DESCRIPTION;
 
 export const didResetDefaultSpeed = (
   previous: { speed?: string | undefined } | null | undefined,

@@ -119,8 +119,7 @@ export const createTaskFullResetUseCase = ({
           taskStore.clearAgentSessionsByRoles({ ...taskRef, roles: [...workflowRoles] }),
           () => hasWorkflowSessions && {},
         );
-        if (hasWorkflowSessions)
-          cleanupProgress.completedSteps.push("cleared linked agent sessions");
+        if (hasWorkflowSessions) cleanupProgress.completedSteps.push("removed task session links");
         yield* clearTaskResetDelivery(
           taskStore,
           completionState,

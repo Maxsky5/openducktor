@@ -1,7 +1,7 @@
 import type { BackgroundOperationStep } from "@openducktor/contracts";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import {
-  backgroundOperationStatus,
+  backgroundOperationTitle,
   backgroundStepCounts,
   backgroundStepStatus,
   canFinishClosingTask,
@@ -85,7 +85,7 @@ function BackgroundToast({ attempt }: { attempt: BackgroundAttempt }) {
   useEffect(() => {
     const pending = attempt.phase === "running";
     const steps = attempt.progress?.steps ?? [];
-    const title = `${attempt.action} · ${backgroundOperationStatus[attempt.phase]}`;
+    const title = backgroundOperationTitle(attempt);
     toast(
       <div className="flex min-w-0 items-center gap-2">
         <TraceIcon className="size-5">
@@ -278,7 +278,7 @@ function BackgroundResults({
         }}
       >
         <DialogHeader>
-          <DialogTitle>{showing.action} failed</DialogTitle>
+          <DialogTitle>{backgroundOperationTitle(showing)}</DialogTitle>
           <DialogDescription>{backgroundAttemptOrigin(showing)}</DialogDescription>
         </DialogHeader>
         <div className="space-y-3 text-sm">

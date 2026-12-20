@@ -132,11 +132,11 @@ const replacePastedText = (
 };
 
 /** The title of the notice of a failed session link check, the same on every client. */
-export const SESSION_LINK_CHECK_FAILED_TITLE = "Session links stay as text";
+export const SESSION_LINK_CHECK_FAILED_TITLE = "Could not check session links";
 
 /** The description of the notice of a failed session link check. */
 export const sessionLinkCheckFailedDescription = (cause: unknown): string =>
-  `OpenDucktor could not check them. ${errorMessage(cause)}`;
+  `The links stay as text. ${errorMessage(cause)}`;
 
 /**
  * Turns the session links that a paste or an edit put in a draft into the chips that the host

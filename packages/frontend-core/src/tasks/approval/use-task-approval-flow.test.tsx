@@ -1258,7 +1258,7 @@ describe("useTaskApprovalFlow", () => {
     });
 
     await waitForTaskApprovalModalClosed();
-    expect(toastErrorMock).not.toHaveBeenCalledWith("Approval failed", expect.anything());
+    expect(toastErrorMock).not.toHaveBeenCalledWith("Could not approve task", expect.anything());
 
     await act(async () => {
       await harness.unmount();
@@ -1759,8 +1759,8 @@ describe("useTaskApprovalFlow", () => {
       removeWorktree: true,
     });
     await waitForTaskApprovalModalClosed();
-    expect(toastErrorMock).toHaveBeenCalledWith("Task updated, but message draft cleanup failed", {
-      description: "session lookup failed",
+    expect(toastErrorMock).toHaveBeenCalledWith("Could not clear message drafts", {
+      description: "The task change is saved. session lookup failed",
     });
 
     await act(async () => {
@@ -1824,8 +1824,8 @@ describe("useTaskApprovalFlow", () => {
       expect.any(Object),
     );
     await waitForTaskApprovalModalClosed();
-    expect(toastErrorMock).toHaveBeenCalledWith("Task updated, but message draft cleanup failed", {
-      description: "session lookup failed",
+    expect(toastErrorMock).toHaveBeenCalledWith("Could not clear message drafts", {
+      description: "The task change is saved. session lookup failed",
     });
 
     await act(async () => {
@@ -2105,10 +2105,10 @@ describe("useTaskApprovalFlow", () => {
     expect(onResolveGitConflictMock).toHaveBeenCalledTimes(1);
     expect(latestHarnessValue?.taskGitConflictDialog).toBeNull();
     expect(toastWarningMock).toHaveBeenCalledWith(
-      "Conflict resolution request has no confirmed result",
+      "Conflict request not confirmed",
       expect.objectContaining({
         description:
-          "Delivery of the conflict resolution request is uncertain. Inspect the original session before sending it again.",
+          "The app did not get a confirmation for the request. Check the session before you send it again.",
       }),
     );
 
@@ -2169,7 +2169,7 @@ describe("useTaskApprovalFlow", () => {
     expect(latestHarnessValue?.taskGitConflictDialog?.isHandlingConflict).toBe(false);
     expect(latestHarnessValue?.taskGitConflictDialog?.conflictAction).toBeNull();
     expect(toastErrorMock).toHaveBeenCalledWith(
-      "Failed to contact Builder for git conflict resolution.",
+      "Could not send conflict request to Builder",
       expect.objectContaining({ description: "Builder unavailable" }),
     );
 
@@ -2502,7 +2502,7 @@ describe("useTaskApprovalFlow", () => {
     expect(expectApprovalModal().mode).toBe("pull_request");
     expect(latestHarnessValue?.taskApprovalModal?.errorMessage).toBe("Generation crashed");
     expect(toastErrorMock).toHaveBeenCalledWith(
-      "Approval failed",
+      "Could not approve task",
       expect.objectContaining({ description: "Generation crashed" }),
     );
     expect(taskPullRequestUpsertMock).not.toHaveBeenCalled();
@@ -2559,13 +2559,13 @@ describe("useTaskApprovalFlow", () => {
     expect(latestHarnessValue?.taskApprovalModal?.stage).toBe("complete_direct_merge");
     expect(latestHarnessValue?.taskApprovalModal?.isSubmitting).toBe(false);
     expect(latestHarnessValue?.taskApprovalModal?.errorMessage).toBe(
-      "Publication context is missing. Refresh approval context before choosing Publish and complete.",
+      "The push details are missing. Open the approval again, then choose Publish and complete.",
     );
     expect(toastErrorMock).toHaveBeenCalledWith(
-      "Failed to finish direct merge",
+      "Could not finish merge",
       expect.objectContaining({
         description:
-          "Publication context is missing. Refresh approval context before choosing Publish and complete.",
+          "The push details are missing. Open the approval again, then choose Publish and complete.",
       }),
     );
 
@@ -2623,7 +2623,7 @@ describe("useTaskApprovalFlow", () => {
       "Publication failed. Review the recorded destination.",
     );
     expect(toastErrorMock).toHaveBeenCalledWith(
-      "Failed to finish direct merge",
+      "Could not finish merge",
       expect.objectContaining({
         description: "Publication failed. Review the recorded destination.",
       }),

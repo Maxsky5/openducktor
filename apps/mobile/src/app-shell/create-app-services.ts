@@ -45,7 +45,7 @@ export const createAppServices = (): AppServices => {
           // The system can end the app in the background, so the notice stays until a dismissal. A
           // stable ID keeps one notice for repeated failures.
           onDraftSaveFailure: (cause) =>
-            feedback.feedback.show("error", `Some drafts for ${session.host.label} are not saved`, {
+            feedback.feedback.show("error", `Could not save drafts for ${session.host.label}`, {
               id: `draft-save-${session.sessionKey}`,
               description: errorMessage(cause),
               duration: Infinity,

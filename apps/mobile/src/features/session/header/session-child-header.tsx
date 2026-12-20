@@ -68,12 +68,12 @@ export function SessionChildHeader({
     }
     if (id === "regenerate") {
       void naming.regenerate().then(
-        () => feedback.show("success", "Side chat name regenerated."),
+        () => feedback.show("success", "Side chat renamed"),
         (cause: unknown) => {
           const unknown = isOutcomeUnknown(cause);
           feedback.show(
             unknown ? "warning" : "error",
-            unknown ? RESULT_UNKNOWN_TITLE : "Could not regenerate the side chat name.",
+            unknown ? RESULT_UNKNOWN_TITLE : "Could not rename side chat",
             {
               description: errorMessage(cause),
             },
@@ -88,8 +88,8 @@ export function SessionChildHeader({
     }
     if (id === "copy") {
       void copyText(formatSessionLink(sideChatAddress(sideChat)), {
-        copied: "Session link copied.",
-        failed: "The session link was not copied.",
+        copied: "Session link copied",
+        failed: "Could not copy session link",
       });
       return;
     }

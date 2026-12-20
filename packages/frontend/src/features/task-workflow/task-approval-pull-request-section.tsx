@@ -21,7 +21,7 @@ export function TaskApprovalPullRequestSection({
   const openExternalUrl = useOpenExternalUrl();
   const openExistingPullRequestUrl = (url: string): void => {
     void openExternalUrl(url).catch((error) => {
-      toast.error("Failed to open pull request", { description: errorMessage(error) });
+      toast.error("Could not open pull request", { description: errorMessage(error) });
     });
   };
   const openExistingPullRequest = (event: MouseEvent<HTMLAnchorElement>): void => {

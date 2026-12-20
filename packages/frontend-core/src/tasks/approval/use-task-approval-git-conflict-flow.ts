@@ -157,7 +157,7 @@ export function useTaskApprovalGitConflictFlow({
         // The request is never sent again. An unknown result tells the user to check the session.
         const outcome = describeConflictRequestReceipt(receipt, "Builder");
         if (outcome.kind === "host_step_failed")
-          feedback.show("error", outcome.title, { description: outcome.detail });
+          feedback.show("error", outcome.title, { description: outcome.message });
         else if (outcome.kind === "uncertain")
           feedback.show("warning", outcome.title, { description: outcome.message });
         closeGitConflict();

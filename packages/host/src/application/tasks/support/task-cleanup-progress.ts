@@ -27,7 +27,7 @@ const recordStoppedAgentSessionCount = (
 ): void => {
   if (stoppedSessionCount > 0) {
     progress.completedSteps.push(
-      `Stopped ${stoppedSessionCount} live agent session${stoppedSessionCount === 1 ? "" : "s"}`,
+      `stopped ${stoppedSessionCount} session${stoppedSessionCount === 1 ? "" : "s"}`,
     );
   }
 };
@@ -41,20 +41,24 @@ export const stopTaskSessionsWithProgress = <E, R>(
       { id: "sessions", label: "Stop task sessions" },
       cleanup,
       ({ stoppedSessionCount }) =>
-        stoppedSessionCount > 0 && { details: [`Stopped sessions: ${stoppedSessionCount}`] },
+        stoppedSessionCount > 0 && {
+          details: [
+            `Stopped ${stoppedSessionCount} session${stoppedSessionCount === 1 ? "" : "s"}.`,
+          ],
+        },
     );
     recordStoppedAgentSessionCount(progress, stoppedSessionCount);
   });
 
-const cleanupLabels = {
-  task_close: { label: "Close", retryVerb: "close" },
-  task_delete: { label: "Delete", retryVerb: "delete" },
-  task_reset: { label: "Reset", retryVerb: "reset" },
-  worktree_reset: { label: "Worktree reset", retryVerb: "the worktree reset" },
-  task_worktree_remove: { label: "Remove worktree", retryVerb: "remove worktree" },
+const retryTexts = {
+  task_close: "Close the task again to finish.",
+  task_delete: "Delete the task again to finish.",
+  task_reset: "Reset the task again to finish.",
+  worktree_reset: "Reset the worktree again to finish.",
+  task_worktree_remove: "Remove the worktree again to finish.",
 } as const;
 
-export type TaskCleanupOperation = keyof typeof cleanupLabels;
+export type TaskCleanupOperation = keyof typeof retryTexts;
 
 type TaskCleanupProgressInput = {
   operation: TaskCleanupOperation;
@@ -67,26 +71,21 @@ export const appendTaskCleanupProgress = <E>(
   error: E,
   { operation, removedWorktrees, deletedBranches, completedSteps = [] }: TaskCleanupProgressInput,
 ): E | HostOperationError => {
-  const labels = cleanupLabels[operation];
   const progress: string[] = [];
   if (removedWorktrees.length > 0) {
-    progress.push(
-      `${labels.label} cleanup already removed worktrees: ${removedWorktrees.join(", ")}.`,
-    );
+    progress.push(`Already removed worktrees: ${removedWorktrees.join(", ")}.`);
   }
   if (deletedBranches.length > 0) {
-    progress.push(
-      `${labels.label} cleanup already deleted branches: ${deletedBranches.join(", ")}.`,
-    );
+    progress.push(`Already deleted branches: ${deletedBranches.join(", ")}.`);
   }
   if (completedSteps.length > 0) {
     const completedStepList = completedSteps.map((step) => step.replace(/\.$/, "")).join(", ");
-    progress.push(`${labels.label} cleanup already completed: ${completedStepList}.`);
+    progress.push(`Already done: ${completedStepList}.`);
   }
   if (progress.length === 0) {
     return error;
   }
-  progress.push(`Retry ${labels.retryVerb} to finish cleanup safely.`);
+  progress.push(retryTexts[operation]);
   return new HostOperationError({
     operation: `${operation}.cleanup`,
     message: `${errorMessage(error)}\n${progress.join("\n")}`,
@@ -125,7 +124,7 @@ export const clearTaskResetDelivery = (
       store.setPullRequest({ ...scope, pullRequest: null }),
       () => current.pullRequest !== undefined && {},
     );
-    if (current.pullRequest) progress.completedSteps.push("cleared pull request metadata");
+    if (current.pullRequest) progress.completedSteps.push("cleared the pull request link");
     yield* Effect.uninterruptible(
       Effect.gen(function* () {
         yield* backgroundStep(
@@ -133,7 +132,7 @@ export const clearTaskResetDelivery = (
           store.setDirectMerge({ ...scope, directMerge: null }),
           () => current.directMerge !== undefined && {},
         );
-        if (current.directMerge) progress.completedSteps.push("cleared direct merge metadata");
+        if (current.directMerge) progress.completedSteps.push("cleared the merge record");
         yield* backgroundStep(
           { id: "delivery", label: "Clear merge and push progress" },
           completion.discard(scope),

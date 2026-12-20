@@ -32,16 +32,29 @@ import { StartupSavedSession } from "./startup-saved-session";
 import { StartupAttemptActions } from "./startup-attempt-actions";
 import { StartupInstructionNotice } from "./startup-instruction-notice";
 
-const PHASE_LABELS = {
-  submitting: "Submitting request",
-  waiting: "Waiting",
-  running: "Starting session",
-  // The host settles every launch, also a successful one, before it reports the outcome.
-  settling: "Starting session",
-  ready: "Session ready",
-  failed: "Session start failed",
-  canceled: "Canceled",
-};
+/**
+ * The title of a start: what runs, or how the start ended, as the desktop startup toast. A task start
+ * names its role.
+ */
+function startupTitle(attempt: StartupAttempt): string {
+  const task = attempt.origin.scope.kind === "task";
+  const subject = task ? `${attempt.roleLabel ?? "Task"} session` : "Session";
+  if (attempt.status.confirmation === "unconfirmed") return `${subject} start not confirmed`;
+  switch (attempt.status.phase) {
+    case "waiting":
+      return "Waiting to start";
+    case "ready":
+      return startupHasWarningOrFailure(attempt)
+        ? `${subject} ready with a warning`
+        : `${subject} ready`;
+    case "failed":
+      return task ? `Could not start ${subject}` : "Could not start session";
+    case "canceled":
+      return `${subject} start canceled`;
+    default:
+      return task ? `Starting ${subject}` : "Starting session";
+  }
+}
 
 const PHASE_ICONS = {
   submitting: "loader-circle",
@@ -170,9 +183,7 @@ function StartupTraceHeader({
   const warns = readyWithWarnings || unconfirmed;
   const phaseIcon: IconName = warns ? "triangle-alert" : PHASE_ICONS[phase];
   const phaseTone: ToastTone = warns ? "warning" : PHASE_TONES[phase];
-  let phaseLabel = PHASE_LABELS[phase];
-  if (unconfirmed) phaseLabel = "Session start unconfirmed";
-  else if (readyWithWarnings) phaseLabel = "Session ready with warnings";
+  const phaseLabel = startupTitle(attempt);
   const workspace = attempt.origin.workspaceId.split(/[\\/]/).filter(Boolean).at(-1);
   const scope = attempt.origin.scope.kind === "task" ? ` · ${attempt.origin.scope.taskId}` : "";
   return (
@@ -247,7 +258,7 @@ function startupErrorStyle(attempt: StartupAttempt) {
 /** The reason line. An unknown outcome adds what to do before a new send. */
 function startupErrorText(attempt: StartupAttempt): string | undefined {
   if (attempt.status.confirmation !== "unconfirmed") return attempt.error;
-  return [attempt.error, "Inspect the session before you send again."].filter(Boolean).join(" ");
+  return [attempt.error, "Check the session before you send again."].filter(Boolean).join(" ");
 }
 
 function StartupTraceSummary({
@@ -419,7 +430,7 @@ function startupAnnouncement(
   const state = activeStep ? startupStepDisplayState(activeStep).replace("_", " ") : undefined;
   const stepAnnouncement = activeStep ? ` ${activeStep.label}. ${state}.` : "";
   const failure = attempt.error ? ` ${attempt.error}` : "";
-  return `${attempt.label}. ${PHASE_LABELS[attempt.status.phase]}.${current ? stepAnnouncement : " Waiting for the host to confirm the outcome."}${failure}`;
+  return `${startupTitle(attempt)}.${current ? stepAnnouncement : " Waiting for the host to confirm the result."}${failure}`;
 }
 
 const styles = StyleSheet.create((theme) => ({

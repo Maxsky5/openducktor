@@ -39,7 +39,7 @@ export function SessionSideChatsSheet({
   const now = useMinuteClock();
   const start = () => {
     void chats.start().then(onClose, (cause: unknown) => {
-      feedback.show("error", "The side chat did not start.", { description: errorMessage(cause) });
+      feedback.show("error", "Could not start side chat", { description: errorMessage(cause) });
     });
   };
   return (

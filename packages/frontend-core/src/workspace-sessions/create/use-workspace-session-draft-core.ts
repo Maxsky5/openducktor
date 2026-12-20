@@ -645,10 +645,9 @@ function useDraftActions({
       const { removedReferenceCount } = draftStore.switchWorkspace(draftId, nextWorkspaceId);
       if (removedReferenceCount > 0) {
         const suffix = removedReferenceCount === 1 ? "" : "s";
-        connection.feedback.show(
-          "info",
-          `Removed ${removedReferenceCount} workspace-specific reference${suffix} after switching workspace.`,
-        );
+        connection.feedback.show("info", `${removedReferenceCount} reference${suffix} removed`, {
+          description: "They belong to the previous workspace.",
+        });
       }
       return { switched: true, removedReferenceCount };
     },

@@ -1662,7 +1662,7 @@ describe("useAgentStudioGitActions", () => {
       expect(harness.getLatest().gitConflictCloseNonce).toBe(1);
       expect(harness.getLatest().rebaseError).toBe("Refresh broke after abort");
       expect(toastSuccessMock).toHaveBeenCalledWith("Rebase aborted");
-      expect(toastErrorMock).toHaveBeenCalledWith("Conflict aborted but refresh failed", {
+      expect(toastErrorMock).toHaveBeenCalledWith("Could not refresh after abort", {
         description: "Refresh broke after abort",
       });
     } finally {
@@ -1708,9 +1708,7 @@ describe("useAgentStudioGitActions", () => {
       await harness.waitFor((state) => !state.isHandlingGitConflict);
       expect(harness.getLatest().gitConflictAction).toBeNull();
       expect(harness.getLatest().gitConflict).not.toBeNull();
-      expect(toastSuccessMock).toHaveBeenCalledWith(
-        "Sent git conflict resolution request to Builder",
-      );
+      expect(toastSuccessMock).toHaveBeenCalledWith("Conflict request sent to Builder");
     } finally {
       await harness.unmount();
     }

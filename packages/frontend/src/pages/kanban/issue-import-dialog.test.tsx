@@ -195,7 +195,7 @@ describe("Issue import dialog", () => {
       fireEvent.click(screen.getByRole("button", { name: "Review tasks" }));
       fireEvent.click(screen.getByRole("button", { name: "Import selected" }));
       await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
-      expect(success).toHaveBeenCalledWith("2 Tasks created");
+      expect(success).toHaveBeenCalledWith("2 tasks created");
       view.unmount();
     } finally {
       success.mockRestore();
@@ -245,7 +245,7 @@ describe("Issue import dialog", () => {
       expect(
         importItems.mock.calls[0]?.[0].items.map((item: { sourceId: string }) => item.sourceId),
       ).toEqual(["2"]);
-      expect(success).toHaveBeenCalledWith("1 Task created");
+      expect(success).toHaveBeenCalledWith("1 task created");
       view.unmount();
     } finally {
       success.mockRestore();

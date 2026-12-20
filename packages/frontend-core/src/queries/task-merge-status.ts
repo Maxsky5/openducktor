@@ -68,7 +68,7 @@ export const observeTaskMergeStatusUpdates = (queryClient: QueryClient): (() => 
     })
     .catch((cause: unknown) => {
       if (closed) return;
-      connection.feedback.show("warning", "Merge status does not update live", {
+      connection.feedback.show("warning", "Merge status may be out of date", {
         id: MERGE_STATUS_FEEDBACK_ID,
         description: `${errorMessage(cause)} Reload OpenDucktor to try again.`,
         duration: Number.POSITIVE_INFINITY,

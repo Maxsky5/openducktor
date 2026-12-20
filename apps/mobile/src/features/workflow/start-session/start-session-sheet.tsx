@@ -94,13 +94,13 @@ function StartSessionContent({
       const { launch } = sheetLaunch(task, request);
       if (isPullRequestLaunch(launch)) {
         void flow.onPullRequestGenerate(task.id).catch((cause) =>
-          feedback.show("error", "The pull request session did not start.", {
+          feedback.show("error", "Could not start pull request session", {
             description: errorMessage(cause),
           }),
         );
       } else flow.onLaunch(task.id, launch);
     } catch (cause) {
-      feedback.show("error", "The session could not start", { description: errorMessage(cause) });
+      feedback.show("error", "Could not start session", { description: errorMessage(cause) });
       navigation.close();
     }
   };

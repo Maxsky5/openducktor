@@ -13,7 +13,7 @@ const EMPTY: ReadonlyMap<string, CommandFailure> = new Map();
 
 /**
  * The reply failures of the pending input of one session. A reply with a lost result shows
- * "Result unknown" with the host guidance. Nothing sends it again: the reconnect refetch shows
+ * "Result not confirmed" with the host guidance. Nothing sends it again: the reconnect refetch shows
  * whether the host still waits for the reply, and the user decides.
  */
 export function useReplyFailures(pendingRequestIds: readonly string[]): ReplyFailures {

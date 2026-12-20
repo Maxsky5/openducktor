@@ -91,8 +91,8 @@ describe("useTaskResetOperations", () => {
       expect(setup.feedback.shownOf("error")).toEqual([
         {
           kind: "error",
-          message: "Implementation reset, but metadata refresh failed",
-          options: { description: "workspace-1 · A: metadata unavailable" },
+          message: "Could not refresh task",
+          options: { description: "The reset worked. workspace-1 · A: metadata unavailable" },
         },
       ]);
     } finally {
@@ -122,10 +122,10 @@ describe("useTaskResetOperations", () => {
       expect(setup.feedback.shownOf("error")).toEqual([
         {
           kind: "error",
-          message: "Task reset, but metadata refresh failed",
+          message: "Could not refresh task",
           options: {
             description:
-              "workspace-1 · A: Post-reset metadata refreshes failed: metadata unavailable; task state unavailable",
+              "The reset worked. workspace-1 · A: Post-reset metadata refreshes failed: metadata unavailable; task state unavailable",
           },
         },
       ]);

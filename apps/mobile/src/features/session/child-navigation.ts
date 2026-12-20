@@ -107,7 +107,7 @@ export function useSessionChildren(
     const chat = sideChats.all.find((entry) => entry.sideChat.id === previousId)?.sideChat;
     if (chat && !chat.used) {
       void sideChats.discard(chat).catch((cause: unknown) => {
-        feedback.show("error", "Could not discard the unused side chat.", {
+        feedback.show("error", "Could not discard side chat", {
           description: errorMessage(cause),
         });
       });

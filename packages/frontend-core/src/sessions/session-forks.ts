@@ -115,7 +115,7 @@ export const forkTaskSession = (
         else
           attempts.fail(
             id,
-            "Session preparation is unconfirmed. Inspect the saved session before you try again.",
+            "The session start is not confirmed. Check the session before you try again.",
             false,
           );
         return result;
@@ -191,7 +191,7 @@ export const forkWorkspaceSession = (
         else
           attempts.fail(
             id,
-            "Session preparation is unconfirmed. Inspect the saved session before you try again.",
+            "The session start is not confirmed. Check the session before you try again.",
             false,
           );
         return result;

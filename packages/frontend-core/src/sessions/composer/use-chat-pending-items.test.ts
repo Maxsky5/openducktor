@@ -351,8 +351,10 @@ describe("useChatPendingItems review comments", () => {
       expect(commentDrafts().getState().draftsByOwner[ownerKey]).toEqual([]);
       expect(feedback.shownOf("error")).toContainEqual({
         kind: "error",
-        message: "Message sent, but the comment save failed",
-        options: { description: "These comments are not saved for this session." },
+        message: "Could not save comments",
+        options: {
+          description: "The message is sent. These comments are not saved for this session.",
+        },
       });
     } finally {
       // Teardown disposes the connection, which reports a draft that it cannot save.

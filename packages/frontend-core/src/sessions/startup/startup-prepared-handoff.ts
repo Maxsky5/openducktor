@@ -81,7 +81,7 @@ export async function observeStartupPreparation(
   const owner = ownerFor(queryClient);
   if (!owner.source)
     throw new Error(
-      "Session progress is not connected. Reopen the workspace before starting a session.",
+      "Session progress is not available. Open the workspace again, then start the session.",
     );
   let evidence = owner.repositories.get(scopeKey);
   if (!evidence) {
@@ -117,7 +117,7 @@ export async function observeStartupPreparation(
   }
   if (owner.released || evidence.closed || owner.attempts.get(startupAttemptId) !== attempt)
     throw new Error(
-      "Session preparation is no longer observed. Inspect the saved session before starting it again.",
+      "The app lost track of the session start. Check the session before you start it again.",
     );
   if (!existing) {
     attempt.epoch = evidence.epoch;
@@ -137,7 +137,7 @@ export async function adoptStartupPreparedHandoff(
   const evidence = owner.repositories.get(runnerWorkspaceKey(handoff.ref));
   if (!attempt || !evidence || owner.released)
     throw new Error(
-      "Session preparation is no longer observed. Inspect the saved session before starting it again.",
+      "The app lost track of the session start. Check the session before you start it again.",
     );
   const key = agentSessionRefKey(handoff.ref);
   await new Promise<void>((resolve, reject) => {
@@ -158,7 +158,7 @@ export async function adoptStartupPreparedHandoff(
         owner.listeners.delete(check);
         reject(
           new Error(
-            "Session preparation could not be confirmed. Inspect the saved session before starting it again.",
+            "The session start is not confirmed. Check the session before you start it again.",
           ),
         );
       } else if (isCovered(evidence, handoff)) {
@@ -172,9 +172,7 @@ export async function adoptStartupPreparedHandoff(
           (profileEntry?.removed ?? false) ||
           (runtime && (runtime.state !== "ready" || runtime.runtimeId !== handoff.runtimeId))
         ) {
-          reject(
-            new Error("The session runtime changed during startup. Inspect the saved session."),
-          );
+          reject(new Error("The runtime changed during the session start. Check the session."));
           return;
         }
         owner.receipts.set(key, { handoff, epoch: evidence.epoch });

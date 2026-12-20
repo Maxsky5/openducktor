@@ -55,10 +55,10 @@ export function useTaskWorkflowContinuation(
       try {
         if (!scope || !onLaunch)
           throw new Error(
-            "This client cannot continue the committed task action. Open its workspace and update the client.",
+            "This app cannot start the next session. Update the app, then open the task in its workspace.",
           );
         const [task] = await resolveTaskCards(queryClient, scope, [committed]);
-        if (!task) throw new Error("The host returned no committed task. Reload the task.");
+        if (!task) throw new Error("The host did not return the task. Reload the task.");
         if (!isCurrent())
           throw new Error(
             "The workspace changed. Open the task in its workspace to start its session.",
@@ -66,8 +66,8 @@ export function useTaskWorkflowContinuation(
         const launch = selectTaskWorkflowContinuation(task, continuation);
         if (launch) onLaunch(task.id, launch, task);
       } catch (cause) {
-        feedback.show("error", "Task updated, but its session could not start", {
-          description: `Do not repeat the task action. ${cause instanceof Error ? cause.message : String(cause)}`,
+        feedback.show("error", "Could not start session", {
+          description: `The task is updated, so do not run its action again. ${cause instanceof Error ? cause.message : String(cause)}`,
         });
       }
     },

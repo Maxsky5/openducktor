@@ -52,7 +52,7 @@ export function TerminalRestartButton({
           host.terminalRestart(request),
         );
       } catch (cause) {
-        const failure = toCommandFailure(cause, "The command did not restart.");
+        const failure = toCommandFailure(cause, "Could not restart command");
         feedback.show(failure.kind === "unknown" ? "warning" : "error", failure.title, {
           description: failure.message,
         });

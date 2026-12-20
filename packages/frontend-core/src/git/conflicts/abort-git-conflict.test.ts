@@ -60,6 +60,6 @@ describe("abortGitConflict", () => {
       target,
     );
 
-    expect(result).toEqual({ kind: "failed", title: "Failed to abort rebase", error: failure });
+    expect(result).toEqual({ kind: "failed", title: "Could not abort rebase", error: failure });
   });
 });

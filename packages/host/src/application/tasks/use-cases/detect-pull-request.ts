@@ -38,7 +38,7 @@ export const createTaskPullRequestDetectionUseCase = ({
         return yield* Effect.fail(
           new HostValidationError({
             field: "taskId",
-            message: `Task ${taskId} already has a linked pull request.`,
+            message: "This task already has a linked pull request.",
             details: { workspaceId, taskId },
           }),
         );

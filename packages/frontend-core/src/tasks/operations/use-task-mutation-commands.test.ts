@@ -108,8 +108,9 @@ describe("createTaskMutationCommands", () => {
     expect(received).toHaveLength(1);
     // The board shows the active workspace, so the message names the other workspace.
     const [mutation] = received;
-    expect(mutation && !mutation.background && mutation.successTitle).toBe(
-      "Task created in Other workspace",
+    expect(mutation && !mutation.background && mutation.successTitle).toBe("Task created");
+    expect(mutation && !mutation.background && mutation.successDescription).toBe(
+      "Ship the release is in Other workspace.",
     );
   });
 
@@ -179,7 +180,7 @@ describe("createTaskMutationCommands", () => {
       },
       undefined,
     );
-    expect(outcomes).toEqual(["failure:Failed to create task"]);
+    expect(outcomes).toEqual(["failure:Could not create task"]);
   });
 
   test("forwards staged description assets through create and update", async () => {

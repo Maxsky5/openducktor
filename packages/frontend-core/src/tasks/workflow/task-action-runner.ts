@@ -89,6 +89,6 @@ export const createTaskActionRunner =
         : undefined;
       handlers.onConfirm(task.id, destination.action, destination.eventId, onCommitted);
     } catch (cause) {
-      handlers.showError("Workflow action failed", errorMessage(cause));
+      handlers.showError("Could not run task action", errorMessage(cause));
     }
   };

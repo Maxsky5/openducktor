@@ -5,12 +5,11 @@ import { Text } from "@/ui/text";
 import { useAnnounce } from "@/ui/use-announce";
 
 const INSTRUCTION_TEXT = {
-  submitting: "Submitting the initial instruction.",
+  submitting: "Sending the first message.",
   accepted: null,
-  queued: "The initial instruction is queued.",
-  not_sent: "The initial instruction was not sent.",
-  unknown:
-    "Initial instruction delivery is unconfirmed. Inspect the session before you send again.",
+  queued: "The first message is queued.",
+  not_sent: "The first message was not sent.",
+  unknown: "The first message is not confirmed. Check the session before you send it again.",
 } satisfies Record<StartupInstruction["state"], string | null>;
 
 export function StartupInstructionNotice({

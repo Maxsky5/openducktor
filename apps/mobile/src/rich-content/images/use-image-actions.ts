@@ -35,10 +35,10 @@ export const useImageActions = () => {
       setAction("share");
       try {
         if (!(await shareDeviceFile(uri, alt, mediaType))) {
-          feedback.show("warning", "Sharing is not available on this device.");
+          feedback.show("warning", "Sharing is not available");
         }
       } catch (cause) {
-        feedback.show("error", "The image was not shared.", { description: errorMessage(cause) });
+        feedback.show("error", "Could not share image", { description: errorMessage(cause) });
       }
       setAction(null);
     },
@@ -49,8 +49,8 @@ export const useImageActions = () => {
     async (uri: string): Promise<void> => {
       setAction("copy");
       await copyImage(() => localFiles.readBase64(uri), {
-        copied: "Image copied.",
-        failed: "The image was not copied.",
+        copied: "Image copied",
+        failed: "Could not copy image",
       });
       setAction(null);
     },

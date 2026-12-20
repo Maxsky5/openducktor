@@ -13,6 +13,6 @@ export const showNoSession = (
   task: ResolvedTaskCard,
   role: string,
 ): void =>
-  feedback.show("info", `${task.id} has no ${task.taskWorkflow.role(role).label} session.`, {
-    description: "Start a session from the task workflow actions.",
+  feedback.show("info", `No ${task.taskWorkflow.role(role).label} session`, {
+    description: `Start one from the actions of ${task.id}.`,
   });

@@ -29,10 +29,10 @@ export function useAttachmentPickers({
         const { attachments, rejected } = intakePickedFiles(await pick());
         onAdd(attachments);
         for (const file of rejected) {
-          feedback.show("error", "This file cannot be attached", { description: file.reason });
+          feedback.show("error", "Could not attach file", { description: file.reason });
         }
       } catch (cause) {
-        feedback.show("error", "The picker could not open", { description: errorMessage(cause) });
+        feedback.show("error", "Could not open picker", { description: errorMessage(cause) });
       }
       setPicking(false);
     },

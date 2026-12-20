@@ -79,7 +79,9 @@ function ArchivedChatList({
       mutate(record.id, {
         onSuccess: () => {
           setRestoreState({ pendingId: null, failure: null });
-          feedback.show("success", `${workspaceSessionTitle(record)} is restored.`);
+          feedback.show("success", "Session restored", {
+            description: workspaceSessionTitle(record),
+          });
         },
         onError: (error) =>
           setRestoreState({ pendingId: null, failure: { sessionId: record.id, error } }),

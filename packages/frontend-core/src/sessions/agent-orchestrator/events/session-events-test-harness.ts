@@ -81,7 +81,7 @@ const handleMcpReconnectStarted = (
 ): void => {
   const details = event.errorDetails ? ` ${event.errorDetails}.` : "";
   feedback.show("info", "Reconnecting OpenDucktor MCP", {
-    description: `OpenDucktor MCP is ${event.status} for ${event.workingDirectory}.${details} OpenDucktor is trying to reconnect.`,
+    description: `OpenDucktor MCP is ${event.status} for ${event.workingDirectory}.${details}`,
   });
 };
 

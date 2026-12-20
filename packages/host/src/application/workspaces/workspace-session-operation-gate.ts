@@ -21,7 +21,7 @@ export const createWorkspaceSessionOperationGate = () => {
           progress.phase("waiting");
           progress.step({
             id: "waiting",
-            label: "Wait for the earlier session operation",
+            label: "Wait for earlier session action",
             state: "waiting",
           });
         }
@@ -33,7 +33,7 @@ export const createWorkspaceSessionOperationGate = () => {
             if (waiting && progress) {
               progress.step({
                 id: "waiting",
-                label: "Wait for the earlier session operation",
+                label: "Wait for earlier session action",
                 state: "completed",
               });
               progress.phase("running");

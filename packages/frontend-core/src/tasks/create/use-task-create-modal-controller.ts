@@ -313,7 +313,7 @@ function createTaskSubmit({
       try {
         await descriptionAssetDraft.reconcileSuccessfulSave(referencedAssetIds);
       } catch (reason) {
-        onCleanupFailure(`${errorMessage(reason)} Refresh before continuing.`);
+        onCleanupFailure(`${errorMessage(reason)} Refresh before you continue.`);
       }
       onOpenChange(false);
     } catch (reason) {
@@ -577,9 +577,9 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
 
   const reportIssueTypeEditReverted = useCallback(
     (revertedTaskId: string): void => {
-      feedback.show("info", "Issue type reverted", {
+      feedback.show("info", "Issue type not changed", {
         id: `task-issue-type-reverted:${revertedTaskId}`,
-        description: "Only open tasks can change issue type. Kept the saved type.",
+        description: "Only open tasks can change their issue type.",
       });
     },
     [feedback],
@@ -610,8 +610,8 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
 
   const reportDescriptionAssetDiscardError = useCallback(
     (cause: unknown): void => {
-      feedback.show("error", "Temporary image cleanup failed", {
-        description: `${errorMessage(cause)} Refresh before continuing.`,
+      feedback.show("error", "Could not remove temporary images", {
+        description: `${errorMessage(cause)} Refresh before you continue.`,
       });
     },
     [feedback],
@@ -742,7 +742,7 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
 
   // A toast shows the failure on each section. The footer shows only the error of the open one.
   const reportStagedImageDiscardFailure = (message: string): void => {
-    feedback.show("error", "Could not discard staged images", { description: message });
+    feedback.show("error", "Could not discard images", { description: message });
   };
 
   const { discardCurrentDocumentDraft, requestSectionChange, confirmDiscard } =
@@ -791,7 +791,9 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
     isRecoveryBlocked,
     mode,
     onCleanupFailure: (description) => {
-      feedback.show("error", "Task saved, but temporary image cleanup failed", { description });
+      feedback.show("error", "Could not remove temporary images", {
+        description: `The task is saved. ${description}`,
+      });
     },
     onOpenChange: (nextOpen) => {
       if (!nextOpen && draftKey !== null) retainedDrafts.fields.delete(draftKey);

@@ -53,8 +53,8 @@ export const releaseWorkspaceSessionAgents = (
         return yield* new HostValidationError({
           message:
             family.length > 1
-              ? "This session or a side chat is running. Confirm Stop to archive them together."
-              : "This Workspace Session is running. Confirm Stop before archiving it.",
+              ? "This session or one of its side chats is running. Confirm Stop to archive them together."
+              : "This session is running. Confirm Stop to archive it.",
           field: "confirmStop",
         });
       // An idle session keeps its agent process, so the archive also releases it.

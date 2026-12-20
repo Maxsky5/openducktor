@@ -9,6 +9,7 @@ import { type BackgroundOperationInvocation, HostInvokeError } from "@openduckto
 import { HostChannelRequestError, isHostInvocationRefused } from "@openducktor/host-client/channel";
 import type { HostConnection } from "../connection/host-connection";
 import { errorMessage } from "../lib/errors";
+import type { BackgroundOperationAction } from "./background-operation-presentation";
 
 export type ArchiveFileDraft = {
   fileId: string;
@@ -20,7 +21,7 @@ export type ArchiveFileDraft = {
 type Origin = {
   workspace: WorkspaceRef;
   target: BackgroundOperationTarget;
-  action: string;
+  action: BackgroundOperationAction;
   workspaceLabel?: string;
   targetLabel?: string;
   /** The unsaved file drafts that the user gave up for a chat archive. */
@@ -80,7 +81,7 @@ export const backgroundAttemptOrigin = ({
   `${workspaceLabel ?? workspace.workspaceId} · ${targetLabel ?? (target.kind === "task" ? target.taskId : target.sessionId)}`;
 
 export const BACKGROUND_UNKNOWN_MESSAGE =
-  "The app could not confirm the result. Check the original target before trying again.";
+  "The connection closed before the host replied. Check the result before you try again.";
 
 export const createBackgroundOperationStore = (
   host: HostConnection,
@@ -99,7 +100,7 @@ export const createBackgroundOperationStore = (
     JSON.stringify([workspaceId, sessionId, fileId]);
   const running = new Map<string, string>();
   const admissionError = (workspace: WorkspaceIdentity, target: BackgroundOperationTarget) => {
-    if (disposed) return "The connection has closed.";
+    if (disposed) return "The connection to the host closed.";
     return running.has(targetKey({ workspace, target }))
       ? "An operation is running for this target. Wait for it to finish."
       : null;
@@ -335,7 +336,7 @@ export const createBackgroundOperationStore = (
       let dispatched = false;
       try {
         await subscribeBeforeDispatch();
-        if (disposed) throw new Error("The connection has closed.");
+        if (disposed) throw new Error("The connection to the host closed.");
         const hostEpoch = entry.hostInstanceId ?? host.backgroundOperationHostEpoch?.();
         if (hostEpoch !== undefined) entry.hostInstanceId = hostEpoch;
         dispatched = true;

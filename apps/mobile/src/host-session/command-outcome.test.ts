@@ -10,10 +10,10 @@ const lost = new RemoteConnectionError({
 });
 
 describe("toCommandFailure", () => {
-  test("shows a lost result as Result unknown with the host guidance", () => {
+  test("shows a lost result as Result not confirmed with the host guidance", () => {
     expect(toCommandFailure(lost, "Close failed")).toEqual({
       kind: "unknown",
-      title: "Result unknown",
+      title: "Result not confirmed",
       message:
         "The result of task_close was lost. Read current host state to check the outcome. Do not resend the operation automatically.",
     });
@@ -39,7 +39,7 @@ describe("toCommandFailure", () => {
 
 describe("toFlowFailure", () => {
   test("maps the outcome flag of a frontend-core flow", () => {
-    expect(toFlowFailure("Lost.", true, "Approval failed").title).toBe("Result unknown");
+    expect(toFlowFailure("Lost.", true, "Approval failed").title).toBe("Result not confirmed");
     expect(toFlowFailure("Merge failed.", false, "Approval failed")).toEqual({
       kind: "failed",
       title: "Approval failed",

@@ -376,7 +376,7 @@ const showPullRequestCreatedToast = (
       label: "Open",
       onClick: () => {
         void openExternalUrl(pullRequest.url).catch((error) => {
-          toast.error("Failed to open pull request", {
+          toast.error("Could not open pull request", {
             description: errorMessage(error),
           });
         });

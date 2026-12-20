@@ -259,7 +259,7 @@ function ChangesContent({
           router.push(routes.file(ownerParams, file.path));
           return;
         case "copy-path":
-          void copyText(file.path, { copied: "Path copied", failed: "The path was not copied." });
+          void copyText(file.path, { copied: "Path copied", failed: "Could not copy path" });
       }
     },
     [copyText, ownerParams, router],

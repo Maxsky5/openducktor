@@ -10,7 +10,7 @@ export type AutopilotSkippedOutcome = Extract<AutopilotOutcome, { kind: "skipped
 /** An outcome that the host holds until a client reads it: a failed or skipped action. */
 type AutopilotHeldOutcome = AutopilotFailedOutcome | AutopilotSkippedOutcome;
 
-export const AUTOPILOT_RETRY_MESSAGE_LABEL = "Retry message";
+export const AUTOPILOT_RETRY_MESSAGE_LABEL = "Send again";
 export const AUTOPILOT_FAILURE_TITLE = "Autopilot cannot evaluate task changes.";
 
 const actionLabel = (outcome: AutopilotOutcome): string => outcome.actionLabel;
@@ -45,7 +45,7 @@ export type AutopilotHeldOutcomeRow = {
   outcome: AutopilotHeldOutcome;
   title: string;
   description: string;
-  /** The failed launch has an unsent first message that Retry message can send. */
+  /** The failed launch has an unsent first message that Send again can send. */
   canRetry: boolean;
 };
 

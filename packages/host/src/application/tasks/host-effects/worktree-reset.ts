@@ -156,7 +156,7 @@ export const createWorktreeResetEffect = ({
           );
           if (restored)
             cleanupProgress.completedSteps.push(
-              `Restored canonical worktree ${canonicalTarget.taskWorktreePath} to ${canonicalTarget.restoreReference}.`,
+              `restored the main task worktree to ${canonicalTarget.restoreReference}`,
             );
         }
         yield* backgroundStep(
@@ -168,8 +168,7 @@ export const createWorktreeResetEffect = ({
           () => hasAffectedSessions && {},
         );
         taskStoreWriteCompleted = true;
-        if (hasAffectedSessions)
-          cleanupProgress.completedSteps.push("Cleared the session records of the reset roles.");
+        if (hasAffectedSessions) cleanupProgress.completedSteps.push("unlinked affected sessions");
         yield* backgroundStep(
           { id: "artifacts", label: "Clear review artifacts" },
           storeDependencies.clearWorkflowArtifacts({
@@ -180,8 +179,7 @@ export const createWorktreeResetEffect = ({
         );
         for (const code of resetArtifacts.codes)
           artifactChanges.push(workflowArtifactChange(taskId, code, true));
-        if (hasReviewArtifacts)
-          cleanupProgress.completedSteps.push("Cleared the review artifacts.");
+        if (hasReviewArtifacts) cleanupProgress.completedSteps.push("cleared review artifacts");
         yield* clearTaskResetDelivery(
           storeDependencies,
           completionState,

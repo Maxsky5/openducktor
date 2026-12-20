@@ -290,9 +290,7 @@ export async function launchWorkspaceSessionDraft(
 
     const failureMessage =
       result.failure?.message ??
-      (result.status === "canceled"
-        ? "Workspace session creation was canceled."
-        : "Workspace session creation failed.");
+      (result.status === "canceled" ? "Session start canceled." : "Could not start the session.");
     const latest = startupAttempts.getAttempt(startupAttemptId);
     if (latest && !["failed", "canceled"].includes(latest.status.phase)) {
       startupAttempts.fail(startupAttemptId, failureMessage, true);

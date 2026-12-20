@@ -161,7 +161,7 @@ export function SessionForkProvider({
           },
           (cause: unknown) => {
             if (!submittedAttemptId)
-              feedback.show("error", "Could not fork the session", {
+              feedback.show("error", "Could not fork session", {
                 description: errorMessage(cause),
               });
           },

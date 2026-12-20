@@ -675,7 +675,7 @@ describe("useTaskCreateModalController", () => {
       expect(harness.feedback.shownOf("error")).toEqual([
         {
           kind: "error",
-          message: "Could not discard staged images",
+          message: "Could not discard images",
           options: { description: "The host is offline." },
         },
       ]);
@@ -768,10 +768,10 @@ describe("useTaskCreateModalController", () => {
         expect(feedback.shownOf("info")).toEqual([
           {
             kind: "info",
-            message: "Issue type reverted",
+            message: "Issue type not changed",
             options: {
               id: "task-issue-type-reverted:task-1",
-              description: "Only open tasks can change issue type. Kept the saved type.",
+              description: "Only open tasks can change their issue type.",
             },
           },
         ]);
@@ -810,10 +810,10 @@ describe("useTaskCreateModalController", () => {
       expect(harness.feedback.shownOf("info")).toEqual([
         {
           kind: "info",
-          message: "Issue type reverted",
+          message: "Issue type not changed",
           options: {
             id: "task-issue-type-reverted:task-1",
-            description: "Only open tasks can change issue type. Kept the saved type.",
+            description: "Only open tasks can change their issue type.",
           },
         },
       ]);

@@ -9,10 +9,10 @@ import { Check, Circle, Layers, LoaderCircle } from "lucide-react";
 import type { ReactElement } from "react";
 import "./StartupTrace.css";
 
-/** PHASE_LABELS of startup-trace.tsx for the phases that a start that works shows. */
+/** The titles of startupTitle in startup-trace.tsx for a Builder start that works. */
 export const STARTUP_PHASES = {
-  running: "Starting session",
-  ready: "Session ready",
+  running: "Starting Builder session",
+  ready: "Builder session ready",
 } as const;
 
 /** The states of a step that a start that works shows, as STEP_ICONS of startup-step-row.tsx. */

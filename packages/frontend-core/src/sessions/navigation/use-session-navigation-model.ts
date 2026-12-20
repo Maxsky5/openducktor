@@ -291,8 +291,8 @@ export function useSessionNavigationModel(
           .map((target) => target.taskId);
         void retryAgentSessionListQueries(queryClient, { workspaceId }, taskIds).catch(
           (cause: unknown) => {
-            feedback.show("error", `Task sessions of ${workspaceName} could not load again.`, {
-              description: errorMessage(cause),
+            feedback.show("error", "Could not reload task sessions", {
+              description: `${workspaceName}: ${errorMessage(cause)}`,
             });
           },
         );

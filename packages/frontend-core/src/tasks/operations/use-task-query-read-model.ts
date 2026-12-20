@@ -63,7 +63,7 @@ export function useTaskQueryReadModel({
     }
 
     lastTaskLoadErrorToastRef.current = { workspaceId: activeWorkspaceId, description };
-    feedback.show("error", "Failed to load tasks", { description });
+    feedback.show("error", "Could not load tasks", { description });
   }, [
     activeWorkspaceId,
     feedback,

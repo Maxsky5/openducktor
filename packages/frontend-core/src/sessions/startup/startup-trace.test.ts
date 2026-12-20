@@ -126,7 +126,7 @@ test("projects user-facing steps directly and hides routine internal bookkeeping
         step("prepare", { label: "Start session" }),
         step("publish"),
         step("handoff"),
-        step("instruction", { label: "Submit initial instruction" }),
+        step("instruction", { label: "Send first message" }),
       ]),
     ],
     { instructionRequired: true },
@@ -154,7 +154,7 @@ test("projects structured user-facing steps for non-worktree starts", () => {
         step("checkout", { label: "Use current checkout", details: ["/repo"] }),
         step("save"),
         step("prepare", { label: "Start session", state: "running" }),
-        step("instruction", { label: "Submit initial instruction", state: "pending" }),
+        step("instruction", { label: "Send first message", state: "pending" }),
       ]),
     ],
     {
@@ -166,7 +166,7 @@ test("projects structured user-facing steps for non-worktree starts", () => {
   expect(startupTraceRows(startup).map(({ id, step }) => [id, step.label, step.state])).toEqual([
     ["launch:checkout", "Use current checkout", "completed"],
     ["launch:prepare", "Start session", "running"],
-    ["launch:instruction", "Submit initial instruction", "pending"],
+    ["launch:instruction", "Send first message", "pending"],
   ]);
   expect(startupStepCounts(startup)).toEqual({ completed: 1, total: 3 });
   expect(startupActiveStep(startupTraceRows(startup))?.id).toBe("prepare");

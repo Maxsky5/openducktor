@@ -118,8 +118,8 @@ export function usePendingSendComposer({
             source.complete(submissionId);
             const saveWarning = source.warning(ownerKey);
             if (saveWarning !== null) {
-              feedback.show("error", `Message sent, but the ${copy.itemName} save failed`, {
-                description: copy.warnings[saveWarning],
+              feedback.show("error", `Could not save ${copy.itemName}s`, {
+                description: `The message is sent. ${copy.warnings[saveWarning]}`,
               });
             }
           },

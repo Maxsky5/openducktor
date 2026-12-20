@@ -26,8 +26,7 @@ describe("classifyLink", () => {
   ])("rejects %s with a reason", (href) => {
     expect(classifyLink(href)).toEqual({
       kind: "rejected",
-      reason:
-        "This kind of link does not open on this device. Session, web, email, and file links open.",
+      reason: "The app opens only session, web, email, and file links.",
     });
   });
 

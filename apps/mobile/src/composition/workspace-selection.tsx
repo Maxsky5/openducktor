@@ -91,11 +91,13 @@ export function WorkspaceSelectionProvider({ children }: PropsWithChildren): Rea
     const nextId = selection.workspace?.workspaceId ?? null;
     if (selection.replaced) {
       const previousName = knownNames.current.get(selection.replaced.previousWorkspaceId);
-      const subject = previousName ? `${previousName} is` : "The workspace you used last is";
+      const subject = previousName ?? "Your last workspace";
       const next = selection.workspace
         ? `Showing ${selection.workspace.workspaceName}.`
         : "Open a workspace in the desktop or web app.";
-      feedback.show("info", `${subject} no longer open on the host.`, { description: next });
+      feedback.show("info", "Workspace closed", {
+        description: `${subject} is no longer open on the host. ${next}`,
+      });
     }
     if (nextId === storedId) return;
     if (nextId) storage.setItem(SELECTED_WORKSPACE_KEY, nextId);

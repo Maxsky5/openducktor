@@ -81,7 +81,7 @@ export const createOrchestratorPublicOperations = ({
   sendAgentMessage: sessionActions.sendAgentMessage,
   manageAgentMessageQueue: sessionActions.manageAgentMessageQueue,
   stopAgentSession: (session): Promise<void> =>
-    withErrorFeedback(feedback, "Failed to stop agent session", () =>
+    withErrorFeedback(feedback, "Could not stop session", () =>
       sessionActions.stopAgentSession(session),
     ),
   continueInterruptedTurn: sessionActions.continueInterruptedTurn,

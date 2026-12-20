@@ -14,7 +14,7 @@ export type SessionStop = {
   stop: () => void;
 };
 
-/** Stops the running turn. A lost result shows Result unknown and never stops again on its own. */
+/** Stops the running turn. A lost result shows Result not confirmed and never stops again on its own. */
 export function useSessionStop(): SessionStop {
   const target = useSessionTarget();
   const facts = useSessionFacts();

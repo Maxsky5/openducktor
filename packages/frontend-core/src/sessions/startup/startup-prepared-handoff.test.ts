@@ -245,7 +245,7 @@ test.each(["removed", "omitted", "gap"] as const)(
         ...(change === "gap" && { historyReplayGap: true }),
       });
     await expect(adoptStartupPreparedHandoff(h.client, progress())).rejects.toThrow(
-      "could not be confirmed",
+      "session start is not confirmed",
     );
     expect(hasStartupPreparedHandoff(h.client, ref)).toBe(false);
   },
@@ -257,7 +257,7 @@ test("owner release settles a pending handoff and cannot recreate preparation", 
   const rejected = adopting.catch((cause: unknown) => cause);
   releaseStartupPreparations(h.client);
   expect(await rejected).toMatchObject({
-    message: expect.stringContaining("could not be confirmed"),
+    message: expect.stringContaining("session start is not confirmed"),
   });
   h.send({ type: "session_upsert", sequence: 10, session: live });
   expect(hasStartupPreparedHandoff(h.client, ref)).toBe(false);
@@ -284,10 +284,10 @@ test.each(["attempt", "repository", "owner"] as const)(
     else releaseStartupPreparations(client);
     readiness.resolve(() => {});
     expect(await observation).toMatchObject({
-      message: expect.stringContaining("no longer observed"),
+      message: expect.stringContaining("lost track of the session start"),
     });
     await expect(adoptStartupPreparedHandoff(client, progress())).rejects.toThrow(
-      "no longer observed",
+      "lost track of the session start",
     );
     expect(hasStartupPreparedHandoff(client, ref)).toBe(false);
   },
