@@ -308,7 +308,12 @@ describe("handleClaudeSdkMessage denied tool events", () => {
 
   const denyBash = (
     session: ClaudeEventSession,
-    fields: { decision_reason_type?: string; decision_reason?: string; agent_id?: string },
+    fields: {
+      decision_reason_type?: string;
+      decision_reason_code?: string;
+      decision_reason?: string;
+      agent_id?: string;
+    },
   ): AgentEvent[] => {
     const events: AgentEvent[] = [];
     handleClaudeSdkMessage({
@@ -353,6 +358,22 @@ describe("handleClaudeSdkMessage denied tool events", () => {
     expect(session.toolDenialsByCallId.get("tool-1")).toEqual({
       denial,
       allow: { consent: expect.stringContaining('as one whole string: "git push --force".') },
+    });
+  });
+
+  test("offers no Allow when auto mode could not review a changed call input", () => {
+    const session = createSession();
+    session.toolDenialsByCallId = new Map();
+    session.toolInputsByCallId.set("tool-1", { command: "ls" });
+
+    denyBash(session, {
+      decision_reason_type: "classifier",
+      decision_reason_code: "auto_mode_reissue_asked",
+      decision_reason: "Classifier unavailable",
+    });
+
+    expect(session.toolDenialsByCallId.get("tool-1")).toEqual({
+      denial: { source: "auto_mode", reason: "Classifier unavailable" },
     });
   });
 

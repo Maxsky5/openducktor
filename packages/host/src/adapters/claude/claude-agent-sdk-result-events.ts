@@ -33,6 +33,7 @@ import type {
 import {
   claudeDeniedActionConsent,
   claudePermissionDeniedDenial,
+  isClaudeUnreviewedInputDenial,
   recordClaudeToolDenial,
 } from "./claude-agent-sdk-tool-denials";
 import { isClaudeSubagentTranscriptTarget } from "./claude-agent-sdk-subagent-transcripts";
@@ -259,7 +260,7 @@ const emitClaudePermissionDeniedToolPart = ({
 /**
  * Shows a call that Claude denied without a prompt as a failed tool. A known policy gives it a
  * denial, and only a main-session auto mode denial can be allowed: the SDK cannot send a message
- * to a running subagent.
+ * to a running subagent. A call whose changed input auto mode could not review cannot be allowed.
  */
 export const handleClaudePermissionDeniedMessage = ({
   emit,
@@ -309,7 +310,7 @@ export const handleClaudePermissionDeniedMessage = ({
   });
   if (denial) {
     const consent =
-      denial.source === "auto_mode" && !message.agent_id
+      denial.source === "auto_mode" && !message.agent_id && !isClaudeUnreviewedInputDenial(message)
         ? claudeDeniedActionConsent({ toolName: message.tool_name, input })
         : undefined;
     recordClaudeToolDenial(

@@ -1,4 +1,5 @@
 import type { AgentToolDenial } from "@openducktor/contracts";
+import type { ClaudeSdkMessageProjection } from "./claude-agent-sdk-message-projection";
 import type { ClaudeToolInput } from "./claude-agent-sdk-types";
 import { readStringProp, readText } from "./claude-agent-sdk-utils";
 
@@ -45,6 +46,16 @@ export const claudePermissionDeniedDenial = (input: {
       return undefined;
   }
 };
+
+/**
+ * Reports a `permission_denied` message of Claude Code 2.1.352 for a call that auto mode could not
+ * review, because a hook or Claude Code changed its input after the review. An Allow consent cannot
+ * run it: the retried call gets the same change, and auto mode refuses it again.
+ */
+export const isClaudeUnreviewedInputDenial = (
+  message: Extract<ClaudeSdkMessageProjection, { type: "system"; subtype: "permission_denied" }>,
+): boolean =>
+  "decision_reason_code" in message && message.decision_reason_code === "auto_mode_reissue_asked";
 
 /**
  * The tool result that Claude Code 2.1.319 gives the model for an auto mode denial. Its classifier
