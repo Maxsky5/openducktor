@@ -12,7 +12,8 @@ import { getOpenInToolLabel } from "@/components/features/agents/agent-studio-gi
 import { ShortcutText } from "@/features/shortcuts/shortcut-controls";
 import { useOnSessionViewHide } from "@openducktor/frontend-core/sessions/navigation/session-view-context";
 import type { FileActionTarget } from "./file-action-target";
-import { DROPDOWN_FILE_MENU, FileMenuEntries } from "./file-menu-items";
+import { FileMenuEntries } from "./file-menu-items";
+import { DROPDOWN_FILE_MENU } from "./file-menu-kits";
 import { useFileMenu } from "./use-file-menu";
 
 /** The save action of an editable file view. Its shortcut saves without the menu. */

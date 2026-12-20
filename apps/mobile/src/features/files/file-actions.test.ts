@@ -88,16 +88,25 @@ describe("file menu items", () => {
 });
 
 describe("download to a part file", () => {
-  const response = (status: number, chunks: string[]) => ({
-    status,
-    headers: {},
-    body: (async function* () {
-      for (const chunk of chunks) yield new TextEncoder().encode(chunk);
-    })(),
-  });
-  const partFiles = () => {
+  const response = (status: number, chunks: string[]) => {
+    const stream = { closed: false };
+    return {
+      stream,
+      status,
+      headers: {},
+      body: (async function* () {
+        try {
+          for (const chunk of chunks) yield new TextEncoder().encode(chunk);
+        } finally {
+          stream.closed = true;
+        }
+      })(),
+    };
+  };
+  const partFiles = ({ failOnChunk }: { failOnChunk?: number } = {}) => {
     type Written = { fileName: string; chunks: string[] };
     const written: Written[] = [];
+    const removed: string[] = [];
     const createPartFile = (fileName: string) => {
       const file: Written = { fileName, chunks: [] };
       written.push(file);
@@ -106,11 +115,13 @@ describe("download to a part file", () => {
         appendBase64: async () => {
           throw new Error("A download writes raw bytes.");
         },
-        appendBytes: async (bytes: Uint8Array) =>
-          void file.chunks.push(new TextDecoder().decode(bytes)),
+        appendBytes: async (bytes: Uint8Array) => {
+          if (file.chunks.length === failOnChunk) throw new Error("The disk is full.");
+          file.chunks.push(new TextDecoder().decode(bytes));
+        },
       };
     };
-    return { written, createPartFile };
+    return { written, removed, createPartFile, remove: (uri: string) => void removed.push(uri) };
   };
 
   test("writes each chunk of a 2xx answer, and sends no header", async () => {
@@ -120,7 +131,7 @@ describe("download to a part file", () => {
     const download = downloadToPartFile(async (_method, _url, headers) => {
       requests.push(headers);
       return answer;
-    }, files.createPartFile);
+    }, files);
 
     expect(await download("https://host/media-preview/x", "notes.txt")).toBe(
       "file:///cache/1/notes.txt",
@@ -136,10 +147,22 @@ describe("download to a part file", () => {
   ])("writes no file and fails with the reason of HTTP %d", async (status, reason) => {
     const answer = response(status, ["moved"]);
     const files = partFiles();
-    const download = downloadToPartFile(async () => answer, files.createPartFile);
+    const download = downloadToPartFile(async () => answer, files);
 
     await expect(download("https://host/media-preview/x", "notes.txt")).rejects.toThrow(reason);
     expect(files.written).toEqual([]);
+  });
+
+  test("closes the answer and removes the partial file when a write fails", async () => {
+    const answer = response(200, ["he", "llo", "!"]);
+    const files = partFiles({ failOnChunk: 1 });
+    const download = downloadToPartFile(async () => answer, files);
+
+    await expect(download("https://host/media-preview/x", "notes.txt")).rejects.toThrow(
+      "The disk is full.",
+    );
+    expect(answer.stream.closed).toBe(true);
+    expect(files.removed).toEqual(["file:///cache/1/notes.txt"]);
   });
 });
 

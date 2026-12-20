@@ -8,7 +8,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 import type { ViewportBox } from "@/lib/link-open";
 import type { FileMenuSource } from "./file-action-target";
-import { DROPDOWN_FILE_MENU, FileMenuItems } from "./file-menu-items";
+import { FileMenuItems } from "./file-menu-items";
+import { DROPDOWN_FILE_MENU } from "./file-menu-kits";
 
 type FloatingMenuProps = {
   /** The box that the menu shows next to, such as a link or a row. */

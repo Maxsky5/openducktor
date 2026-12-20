@@ -40,9 +40,14 @@ const useFileMenu = (target: FileActionTarget) => {
         void shareHostFile(target, {
           host,
           endpoint: session.host.endpoint,
-          download: downloadToPartFile(createDeviceRemoteTransport().request, (fileName) =>
-            files.createPartFile(fileName),
-          ),
+          download: async (url, fileName) => {
+            const uri = await downloadToPartFile(createDeviceRemoteTransport().request, files)(
+              url,
+              fileName,
+            );
+            files.replaceSharedCopy(uri);
+            return uri;
+          },
           share: shareDeviceFile,
           feedback,
         });

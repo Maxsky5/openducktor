@@ -9,7 +9,8 @@ import {
   ContextMenuSeparator,
 } from "@/components/ui/context-menu";
 import { fileActionTarget } from "@/features/file-actions/file-action-target";
-import { CONTEXT_FILE_MENU, FileMenuItems } from "@/features/file-actions/file-menu-items";
+import { FileMenuItems } from "@/features/file-actions/file-menu-items";
+import { CONTEXT_FILE_MENU } from "@/features/file-actions/file-menu-kits";
 import { useSessionFileTabs } from "@/features/file-tabs/session-file-tabs-context";
 import { copyWithToast } from "@/lib/use-copy-to-clipboard";
 import {

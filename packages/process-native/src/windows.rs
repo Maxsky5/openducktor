@@ -725,19 +725,14 @@ fn shell_item(path: &str) -> io::Result<ShellItem> {
   Ok(ShellItem(item))
 }
 
-/// Shows a file selected in its folder in File Explorer, as Chromium does. The shell API takes the
-/// path as one string, so no command line quoting applies, and it reports a failure.
+/// Shows a file selected in its folder in File Explorer. The shell API takes the path as one
+/// string, so no command line quoting applies, and it reports a failure. With no selection array,
+/// the API opens the parent folder of the full item ID and selects that item.
 pub(crate) fn reveal_path(path: &str) -> io::Result<()> {
   let _apartment = enter_shell_apartment();
-  let folder = std::path::Path::new(path)
-    .parent()
-    .and_then(std::path::Path::to_str)
-    .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "The file has no parent folder."))?;
-  let folder = shell_item(folder)?;
   let file = shell_item(path)?;
-  let selection = [file.0.cast_const()];
-  // SAFETY: Both lists are valid until the drops below, and the selection holds one item.
-  let result = unsafe { SHOpenFolderAndSelectItems(folder.0, 1, selection.as_ptr(), 0) };
+  // SAFETY: The list is valid until the drop below, and a zero count takes no selection array.
+  let result = unsafe { SHOpenFolderAndSelectItems(file.0, 0, std::ptr::null(), 0) };
   if result < 0 {
     return Err(io::Error::from_raw_os_error(result));
   }

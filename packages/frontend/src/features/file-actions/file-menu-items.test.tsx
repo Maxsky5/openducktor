@@ -24,7 +24,8 @@ import { ShellPlatformContext } from "@/lib/shell-platform";
 import { replaceNavigatorClipboard } from "@/test-utils/mock-clipboard";
 import { QueryProvider } from "@/test-utils/query-provider";
 import type { FileMenuSource } from "./file-action-target";
-import { DROPDOWN_FILE_MENU, FileMenuItems } from "./file-menu-items";
+import { FileMenuItems } from "./file-menu-items";
+import { DROPDOWN_FILE_MENU } from "./file-menu-kits";
 import { fileOpenTools } from "./use-file-menu";
 
 const tools: SystemOpenInToolInfo[] = [

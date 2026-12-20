@@ -41,10 +41,14 @@ export const fileMenuItems = (canDownload: boolean): ActionMenuItem<FileMenuActi
 /**
  * Writes the answer of a stream URL into a device file, through the HTTP transport of the app. The
  * transport never follows a redirect and sends no `Origin`, so the host treats it as a native
- * client. A status outside 2xx writes no file and fails with its reason.
+ * client. A status outside 2xx writes no file and fails with its reason. A failed write keeps no
+ * partial file.
  */
 export const downloadToPartFile =
-  (request: RemoteTransport["request"], createPartFile: (fileName: string) => PartFile) =>
+  (
+    request: RemoteTransport["request"],
+    files: { createPartFile: (fileName: string) => PartFile; remove: (uri: string) => void },
+  ) =>
   async (url: string, fileName: string): Promise<string> => {
     const response = await request("GET", url, {}, new AbortController().signal);
     const chunks = response.body[Symbol.asyncIterator]();
@@ -52,13 +56,21 @@ export const downloadToPartFile =
       await chunks.return?.();
       throw new Error(downloadStatusReason(response.status));
     }
-    const file = createPartFile(fileName);
-    for (let next = await chunks.next(); !next.done; next = await chunks.next()) {
-      // Each chunk appends after the one before, so the writes stay in order.
-      // react-doctor-disable-next-line react-doctor/async-await-in-loop
-      await file.appendBytes(next.value);
+    let file: PartFile | null = null;
+    try {
+      file = files.createPartFile(fileName);
+      for (let next = await chunks.next(); !next.done; next = await chunks.next()) {
+        // Each chunk appends after the one before, so the writes stay in order.
+        // react-doctor-disable-next-line react-doctor/async-await-in-loop
+        await file.appendBytes(next.value);
+      }
+      return file.uri;
+    } catch (cause) {
+      // A failed write, such as on a full disk, closes the answer and drops the partial file.
+      await chunks.return?.();
+      if (file) files.remove(file.uri);
+      throw cause;
     }
-    return file.uri;
   };
 
 export type ShareHostFileDependencies = {

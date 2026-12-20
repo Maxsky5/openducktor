@@ -39,6 +39,21 @@ const createMemoryFileSystem = () => {
   return { fileSystem, files };
 };
 
+describe("resource-files shared copies", () => {
+  test("keeps only the copy of the latest share", () => {
+    const memory = createMemoryFileSystem();
+    const files = createResourceFiles(1, memory.fileSystem);
+    const first = files.createPartFile("report.pdf");
+    const second = files.createPartFile("notes.txt");
+
+    files.replaceSharedCopy(first.uri);
+    files.replaceSharedCopy(second.uri);
+
+    expect(memory.files.has(first.uri)).toBe(false);
+    expect(memory.files.has(second.uri)).toBe(true);
+  });
+});
+
 describe("resource-files retention", () => {
   test("keeps a retained mobile local-image file on disk across workspace refresh replacement until released", async () => {
     const memory = createMemoryFileSystem();
