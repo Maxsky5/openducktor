@@ -90,14 +90,27 @@ const buildFileDiffEditData = (
 const buildFileContentEditData = (
   fileContent: FileContent,
   workingDirectory?: string | null,
-): FileEditData => ({
-  kind: "content",
-  filePath: relativizeDisplayPath(fileContent.file, workingDirectory),
-  content: fileContent.content,
-  changeType: fileContent.type,
-  additions: 0,
-  deletions: 0,
-});
+  detailsOmittedOutput?: boolean,
+): FileEditData => {
+  const filePath = relativizeDisplayPath(fileContent.file, workingDirectory);
+  if (detailsOmittedOutput === true && fileContent.content.length === 0) {
+    return {
+      kind: "path",
+      filePath,
+      changeType: fileContent.type,
+      additions: 0,
+      deletions: 0,
+    };
+  }
+  return {
+    kind: "content",
+    filePath,
+    content: fileContent.content,
+    changeType: fileContent.type,
+    additions: 0,
+    deletions: 0,
+  };
+};
 
 export const extractAllFileEditData = (
   meta: ToolMeta,
@@ -115,7 +128,7 @@ export const extractAllFileEditData = (
 
   if (meta.fileContent && meta.fileContent.length > 0) {
     return meta.fileContent.map((fileContent) =>
-      buildFileContentEditData(fileContent, workingDirectory),
+      buildFileContentEditData(fileContent, workingDirectory, meta.detailsOmitted?.output),
     );
   }
 
@@ -139,6 +152,15 @@ export const extractFileEditData = (
         kind: "write-input",
         filePath: relativizeDisplayPath(filePath, workingDirectory),
         content: write.data.content,
+        additions: 0,
+        deletions: 0,
+      };
+    }
+    if (meta.detailsOmitted?.input === true) {
+      return {
+        kind: "write-input",
+        filePath: relativizeDisplayPath(filePath, workingDirectory),
+        content: "",
         additions: 0,
         deletions: 0,
       };

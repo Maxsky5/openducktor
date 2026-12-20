@@ -20,7 +20,7 @@ import type {
   AgentSessionIdentity,
 } from "@openducktor/frontend-core/types/agent-orchestrator";
 import { branchNamingNotice } from "@openducktor/frontend-core/workspace-sessions/chat/workspace-session-branch-naming";
-import { type ReactElement, useDeferredValue, useMemo } from "react";
+import { type ReactElement, useCallback, useDeferredValue, useMemo } from "react";
 import { useCommandGate, useResuming } from "@/host-session/active-session-context";
 import { useRetryOnReconnect } from "@/host-session/use-retry-on-reconnect";
 import { mergePendingCounts, deriveLiveTranscriptState } from "./session-transcript-state";
@@ -77,7 +77,11 @@ export function LiveSessionTranscript({
   const session = useDeferredValue(liveSession, target.sideChat ? liveSession : null);
   const deferringInitialSession = liveSession !== null && session === null;
   const readModel = useAgentSessionReadModelStateContext();
-  const { loadAgentSessionHistory } = useAgentOperationsContext();
+  const { loadAgentSessionHistory, loadEarlierAgentSessionHistory } = useAgentOperationsContext();
+  const onLoadEarlier = useCallback(() => {
+    if (!gateOpen) return;
+    void loadEarlierAgentSessionHistory(identity);
+  }, [gateOpen, identity, loadEarlierAgentSessionHistory]);
   const fault = readModel.getSessionFault(identity);
   const resuming = useResuming();
   const transcriptState = deriveLiveTranscriptState({
@@ -148,6 +152,7 @@ export function LiveSessionTranscript({
       runtimePresentation={runtimePresentation}
       subagentPendingCountBySessionKey={pendingCountsShown}
       onOpenSubagent={onOpenSubagent}
+      onLoadEarlier={gateOpen ? onLoadEarlier : null}
       latestSignal={latestSignal}
     />
   );
@@ -259,6 +264,7 @@ function HistoryTranscript({ history, latestSignal, onOpenSubagent }: HistoryPro
       runtimePresentation={runtimePresentation}
       subagentPendingCountBySessionKey={NO_COUNTS}
       onOpenSubagent={onOpenSubagent}
+      onLoadEarlier={gateOpen ? history.loadEarlierHistory : null}
       latestSignal={latestSignal}
     />
   );

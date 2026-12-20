@@ -10,6 +10,7 @@ import type {
   LoadAgentFileStatusInput,
   LoadAgentSessionDiffInput,
   LoadAgentSessionHistoryInput,
+  LoadAgentSessionHistoryPageInput,
   LoadAgentSessionTodosInput,
   LoadAgentSessionToolPartInput,
   SearchAgentFilesInput,
@@ -55,6 +56,12 @@ export class HostAgentRuntimeQueryClient {
 
   agentRuntimeLoadSessionHistory(input: LoadAgentSessionHistoryInput) {
     const contract = AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS.loadSessionHistory;
+    const parsed = contract.inputSchema.parse(input);
+    return this.invokeFn(contract.command, { runnerId: parsed.runnerId, input: parsed });
+  }
+
+  agentRuntimeLoadSessionHistoryPage(input: LoadAgentSessionHistoryPageInput) {
+    const contract = AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS.loadSessionHistoryPage;
     const parsed = contract.inputSchema.parse(input);
     return this.invokeFn(contract.command, { runnerId: parsed.runnerId, input: parsed });
   }

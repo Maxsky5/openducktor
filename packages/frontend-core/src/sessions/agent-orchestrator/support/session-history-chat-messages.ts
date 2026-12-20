@@ -130,6 +130,7 @@ const historyPartToChatMessage = (
         kind: "subagent",
         partId: part.partId,
         correlationKey: part.correlationKey,
+        sourceMessageId: message.messageId,
         status: part.status,
       };
       if (part.agent) {
@@ -428,19 +429,14 @@ const convertHistoryToChatMessages = (
   return next;
 };
 
-export const applyLoadedSessionHistory = (
+export const mergeLoadedSessionPendingQuestions = (
   session: AgentSessionState,
-  history: AgentSessionHistoryMessage[],
-  messagesAtReadStart?: AgentSessionState["messages"],
+  rawHistoryQuestions: readonly AgentSessionState["pendingQuestions"][number][],
   questionsAtReadStart?: AgentSessionState["pendingQuestions"],
-): AgentSessionState => {
-  const historyMessages = historyToChatMessages(history, {
-    role: session.sessionAssociation.kind === "workflow" ? session.sessionAssociation.role : null,
-  });
-  const loadedMessages = createSessionMessagesState(session.externalSessionId, historyMessages);
+): AgentSessionState["pendingQuestions"] => {
   const oldQuestionIds = new Set(questionsAtReadStart?.map(pendingInputIdentity));
   const currentQuestionIds = new Set(session.pendingQuestions.map(pendingInputIdentity));
-  const historyQuestions = projectBackgroundQuestions(history).filter((request) => {
+  const historyQuestions = rawHistoryQuestions.filter((request) => {
     const id = pendingInputIdentity(request);
     return !oldQuestionIds.has(id) || currentQuestionIds.has(id);
   });
@@ -459,12 +455,29 @@ export const applyLoadedSessionHistory = (
             );
           }),
         ];
+  return replaceEqualDeep(session.pendingQuestions, pendingQuestions);
+};
+
+export const applyLoadedSessionHistory = (
+  session: AgentSessionState,
+  history: AgentSessionHistoryMessage[],
+  messagesAtReadStart?: AgentSessionState["messages"],
+  questionsAtReadStart?: AgentSessionState["pendingQuestions"],
+): AgentSessionState => {
+  const historyMessages = historyToChatMessages(history, {
+    role: session.sessionAssociation.kind === "workflow" ? session.sessionAssociation.role : null,
+  });
+  const loadedMessages = createSessionMessagesState(session.externalSessionId, historyMessages);
 
   return {
     ...session,
     historyLoadState: "loaded",
     historyLoadFailure: null,
-    pendingQuestions: replaceEqualDeep(session.pendingQuestions, pendingQuestions),
+    pendingQuestions: mergeLoadedSessionPendingQuestions(
+      session,
+      projectBackgroundQuestions(history),
+      questionsAtReadStart,
+    ),
     messages: settleImageGenerationMessages({
       ...session,
       messages: mergeHistoryMessages(

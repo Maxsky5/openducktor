@@ -1,8 +1,14 @@
-import { useIsFocused, useNavigationState, useRoute } from "expo-router/react-navigation";
-import { createContext, use, useLayoutEffect } from "react";
+import {
+  NavigationRouteContext,
+  useIsFocused,
+  useNavigationState,
+  useRoute,
+} from "expo-router/react-navigation";
+import { createContext, use, useLayoutEffect, useSyncExternalStore } from "react";
 import { Platform } from "react-native";
 import { type SharedValue, useAnimatedStyle, useSharedValue } from "react-native-reanimated";
 import type { ScreenStackProps } from "react-native-screens";
+import { getSwipeRevealedRouteKey, subscribeSwipeRevealedRoute } from "./swipe-back-state";
 
 type StackNativeProps = Partial<Omit<ScreenStackProps, "children">>;
 
@@ -35,6 +41,22 @@ export const AttachedBackContext = createContext<{
   belowKey: string;
   dismiss: (topKey: string) => boolean;
 } | null>(null);
+
+/**
+ * True while this screen has navigation focus or is being revealed beneath an interactive Android
+ * swipe-back. Keeps continuous indicators (such as `BorderRay` and spinners) alive during the
+ * swipe instead of freezing until the route pop finishes.
+ */
+export const useIsScreenActive = (): boolean => {
+  const focused = useIsFocused();
+  const routeKey = use(NavigationRouteContext)?.key ?? null;
+  const revealed = useSyncExternalStore(
+    subscribeSwipeRevealedRoute,
+    () => routeKey !== null && getSwipeRevealedRouteKey() === routeKey,
+    () => false,
+  );
+  return focused || revealed;
+};
 
 /**
  * The swipe back of a stack on Android, for its `unstable_nativeProps`. iOS has its own

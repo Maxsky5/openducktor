@@ -3,8 +3,14 @@ import type { ChatSettings } from "@openducktor/contracts";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ComponentProps, ReactElement } from "react";
 import { createChatSettingsFixture } from "@/test-utils/shared-test-fixtures";
+import { createAgentOperationsFixture } from "@openducktor/frontend-core/test-support/agent-operations-fixture";
 import type { FileEditData } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model";
+import type { ToolMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
 import { extractAllFileEditData } from "@openducktor/frontend-core/sessions/messages/file-edit-tool";
+import { ToolPartSessionContext } from "@openducktor/frontend-core/sessions/messages/use-tool-part-details";
+import { AgentOperationsContext } from "@openducktor/frontend-core/sessions/session-contexts";
+import { QueryProvider } from "@/test-utils/query-provider";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 let AgentChatFileEditCard: typeof import("./agent-chat-file-edit-card").AgentChatFileEditCard;
 let AgentChatSettingsProvider: typeof import("./agent-chat-settings-context").AgentChatSettingsProvider;
@@ -332,8 +338,8 @@ describe("AgentChatFileEditCard", () => {
     );
   });
 
-  test("treats empty file content as expandable content", () => {
-    renderFileEditCard(
+  test("treats empty file content and empty Write input as expandable content", () => {
+    const { unmount } = renderFileEditCard(
       buildContentFileEditData({
         content: "",
       }),
@@ -344,6 +350,25 @@ describe("AgentChatFileEditCard", () => {
     expect(screen.queryByTestId("pierre-diff-viewer")).toBeNull();
     expect(preloadedViewerMock).not.toHaveBeenCalled();
     expect(viewerMock).not.toHaveBeenCalled();
+    unmount();
+
+    const writeInput = extractAllFileEditData({
+      kind: "tool",
+      partId: "empty-write-input",
+      callId: "empty-write-input",
+      tool: "Write",
+      toolType: "file_edit",
+      status: "completed",
+      input: { file_path: "src/empty.ts", content: "" },
+    })[0]!;
+    renderFileEditCard(writeInput, false);
+
+    const button = screen.getByRole("button", { name: /empty\.ts/i });
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(button);
+    expect(button.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByText("Write input")).toBeDefined();
+    expect(screen.getByTestId("pierre-file-viewer").getAttribute("data-content")).toBe("");
   });
 
   test("uses full-file content change type for the status badge", () => {
@@ -467,4 +492,206 @@ describe("AgentChatFileEditCard", () => {
       expect(fileViewerMock).not.toHaveBeenCalled();
     },
   );
+
+  test("honors expandFileDiffsByDefault for deferred compact file edits by fetching the full tool part", async () => {
+    const deferredMeta: ToolMeta = {
+      kind: "tool",
+      partId: "part-deferred",
+      callId: "call-deferred",
+      tool: "edit",
+      toolType: "file_edit",
+      status: "completed",
+      fileDiffs: [
+        { file: "/repo/src/example.ts", type: "modified", additions: 1, deletions: 1, diff: "" },
+      ],
+      detailsOmitted: { output: true },
+    };
+    const data = extractAllFileEditData(deferredMeta, "/repo")[0]!;
+    const readSessionToolPart = mock(async () => ({
+      kind: "tool" as const,
+      messageId: "m-1",
+      partId: "part-deferred",
+      callId: "call-deferred",
+      tool: "edit",
+      toolType: "file_edit" as const,
+      status: "completed" as const,
+      fileDiffs: [
+        {
+          file: "/repo/src/example.ts",
+          type: "modified" as const,
+          additions: 1,
+          deletions: 1,
+          diff: "@@ -1 +1 @@\n-old\n+new\n",
+        },
+      ],
+    }));
+
+    render(
+      <QueryProvider>
+        <AgentOperationsContext.Provider
+          value={createAgentOperationsFixture({ readSessionToolPart })}
+        >
+          <ToolPartSessionContext
+            value={{
+              runnerId: TEST_RUNNER_ID,
+              workspaceId: "ws-1",
+              runtimeKind: "opencode",
+              workingDirectory: "/repo",
+              externalSessionId: "session-1",
+              sessionScope: null,
+            }}
+          >
+            <AgentChatSettingsProvider value={buildChatSettings(true)}>
+              <AgentChatFileEditCard
+                data={data}
+                deferredMeta={deferredMeta}
+                workingDirectory="/repo"
+              />
+            </AgentChatSettingsProvider>
+          </ToolPartSessionContext>
+        </AgentOperationsContext.Provider>
+      </QueryProvider>,
+    );
+
+    await waitFor(() => expect(screen.getByTestId("pierre-diff-viewer")).toBeDefined());
+    expect(readSessionToolPart).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("pierre-diff-viewer").getAttribute("data-patch")).toBe(
+      "@@ -1 +1 @@\n-old\n+new\n",
+    );
+  });
+
+  test("shows unavailable notice instead of another file's diff when a deferred tool part lacks the requested file", async () => {
+    const deferredMeta: ToolMeta = {
+      kind: "tool",
+      partId: "part-multi",
+      callId: "call-multi",
+      tool: "apply_patch",
+      toolType: "file_edit",
+      status: "completed",
+      fileDiffs: [
+        { file: "/repo/src/first.ts", type: "modified", additions: 1, deletions: 0, diff: "" },
+        { file: "/repo/src/second.ts", type: "modified", additions: 2, deletions: 1, diff: "" },
+      ],
+      detailsOmitted: { output: true },
+    };
+    const secondCardData = extractAllFileEditData(deferredMeta, "/repo")[1]!;
+    const readSessionToolPart = mock(async () => ({
+      kind: "tool" as const,
+      messageId: "m-1",
+      partId: "part-multi",
+      callId: "call-multi",
+      tool: "apply_patch",
+      toolType: "file_edit" as const,
+      status: "completed" as const,
+      fileDiffs: [
+        {
+          file: "/repo/src/first.ts",
+          type: "modified" as const,
+          additions: 1,
+          deletions: 0,
+          diff: "@@ -1 +1 @@\n-first-old\n+first-new\n",
+        },
+      ],
+    }));
+
+    render(
+      <QueryProvider>
+        <AgentOperationsContext.Provider
+          value={createAgentOperationsFixture({ readSessionToolPart })}
+        >
+          <ToolPartSessionContext
+            value={{
+              runnerId: TEST_RUNNER_ID,
+              workspaceId: "ws-1",
+              runtimeKind: "opencode",
+              workingDirectory: "/repo",
+              externalSessionId: "session-1",
+              sessionScope: null,
+            }}
+          >
+            <AgentChatSettingsProvider value={buildChatSettings(true)}>
+              <AgentChatFileEditCard
+                data={secondCardData}
+                deferredMeta={deferredMeta}
+                workingDirectory="/repo"
+              />
+            </AgentChatSettingsProvider>
+          </ToolPartSessionContext>
+        </AgentOperationsContext.Provider>
+      </QueryProvider>,
+    );
+
+    await waitFor(() => expect(screen.getByText(/File diff unavailable/i)).toBeDefined());
+    expect(screen.queryByTestId("pierre-diff-viewer")).toBeNull();
+  });
+
+  test("keeps a deferred compact file edit collapsed until expanded when expandFileDiffsByDefault is false", async () => {
+    const deferredMeta: ToolMeta = {
+      kind: "tool",
+      partId: "part-collapsed-deferred",
+      callId: "call-collapsed-deferred",
+      tool: "edit",
+      toolType: "file_edit",
+      status: "completed",
+      fileDiffs: [
+        { file: "/repo/src/app.ts", type: "modified", additions: 3, deletions: 1, diff: "" },
+      ],
+      detailsOmitted: { output: true },
+    };
+    const data = extractAllFileEditData(deferredMeta, "/repo")[0]!;
+    const readSessionToolPart = mock(async () => ({
+      kind: "tool" as const,
+      messageId: "m-1",
+      partId: "part-collapsed-deferred",
+      callId: "call-collapsed-deferred",
+      tool: "edit",
+      toolType: "file_edit" as const,
+      status: "completed" as const,
+      fileDiffs: [
+        {
+          file: "/repo/src/app.ts",
+          type: "modified" as const,
+          additions: 3,
+          deletions: 1,
+          diff: "@@ -1 +1 @@\n-old\n+new\n",
+        },
+      ],
+    }));
+
+    render(
+      <QueryProvider>
+        <AgentOperationsContext.Provider
+          value={createAgentOperationsFixture({ readSessionToolPart })}
+        >
+          <ToolPartSessionContext
+            value={{
+              runnerId: TEST_RUNNER_ID,
+              workspaceId: "ws-1",
+              runtimeKind: "opencode",
+              workingDirectory: "/repo",
+              externalSessionId: "session-1",
+              sessionScope: null,
+            }}
+          >
+            <AgentChatSettingsProvider value={buildChatSettings(false)}>
+              <AgentChatFileEditCard
+                data={data}
+                deferredMeta={deferredMeta}
+                workingDirectory="/repo"
+              />
+            </AgentChatSettingsProvider>
+          </ToolPartSessionContext>
+        </AgentOperationsContext.Provider>
+      </QueryProvider>,
+    );
+
+    const button = screen.getByRole("button", { name: /app\.ts/i });
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+    expect(readSessionToolPart).not.toHaveBeenCalled();
+
+    fireEvent.click(button);
+    expect(button.getAttribute("aria-expanded")).toBe("true");
+    await waitFor(() => expect(screen.getByTestId("pierre-diff-viewer")).toBeDefined());
+    expect(readSessionToolPart).toHaveBeenCalledTimes(1);
+  });
 });

@@ -70,6 +70,10 @@ const createHistoryLoadHarness = (initialSession: AgentSessionState) => {
   };
 };
 
+const unexpectedLoadSessionHistoryPage = async (): Promise<never> => {
+  throw new Error("Unexpected loadSessionHistoryPage");
+};
+
 const createPromptPolicy = (
   loadPromptSettings = async (): Promise<PromptSettings> => EMPTY_PROMPT_SETTINGS,
 ) =>
@@ -90,6 +94,7 @@ describe("session history loader scope", () => {
     const loadAgentSessionHistory = createLoadAgentSessionHistory({
       workspaceId: "active-workspace",
       adapter: {
+        loadSessionHistoryPage: unexpectedLoadSessionHistoryPage,
         loadSessionHistory: async (input) => {
           historyWorkspaceId = input.workspaceId;
           return [];
@@ -118,7 +123,7 @@ describe("session history loader scope", () => {
     const loadSessionHistory = mock(async () => []);
     const loadAgentSessionHistory = createLoadAgentSessionHistory({
       workspaceId: "workspace-1",
-      adapter: { loadSessionHistory },
+      adapter: { loadSessionHistory, loadSessionHistoryPage: unexpectedLoadSessionHistoryPage },
       repoEpochRef: { current: 0 },
       currentWorkspaceIdRef: { current: "workspace-1" },
       readSessionSnapshot: harness.readSessionSnapshot,
@@ -143,7 +148,7 @@ describe("session history loader scope", () => {
     const loadSessionHistory = mock(async () => []);
     const loadAgentSessionHistory = createLoadAgentSessionHistory({
       workspaceId: "workspace-1",
-      adapter: { loadSessionHistory },
+      adapter: { loadSessionHistory, loadSessionHistoryPage: unexpectedLoadSessionHistoryPage },
       repoEpochRef: { current: 0 },
       currentWorkspaceIdRef: { current: "workspace-1" },
       readSessionSnapshot: harness.readSessionSnapshot,
@@ -174,7 +179,7 @@ describe("session history loader scope", () => {
     await expect(
       loadSessionHistoryIntoStore({
         workspaceId: "workspace-1",
-        adapter: { loadSessionHistory },
+        adapter: { loadSessionHistory, loadSessionHistoryPage: unexpectedLoadSessionHistoryPage },
         readSessionSnapshot: harness.readSessionSnapshot,
         updateSession: harness.updateSession,
         identity: sessionTarget,
@@ -203,6 +208,7 @@ describe("session history loader scope", () => {
     await loadSessionHistoryIntoStore({
       workspaceId: "workspace-1",
       adapter: {
+        loadSessionHistoryPage: unexpectedLoadSessionHistoryPage,
         loadSessionHistory: async (input) => {
           historyInput = input;
           return [];

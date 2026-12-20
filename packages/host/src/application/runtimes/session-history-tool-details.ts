@@ -1,34 +1,32 @@
 import {
   ODT_HTML_PREVIEW_TOOL_NAME,
-  toClaudeOdtToolAliases,
-  toOpencodeExposedOdtToolIds,
+  type OdtToolName,
   type AgentToolData,
   type AgentToolPart,
   type AgentToolResultContent,
 } from "@openducktor/contracts";
-import type { AgentSessionHistoryMessage } from "@openducktor/core";
+import { readOdtToolName, type AgentSessionHistoryMessage } from "@openducktor/core";
 import type { JSONType } from "zod";
 
 /**
- * The characters that a long tool string keeps in compact history. Row summaries read at most
- * 220 characters, and browser rows find the saved screenshot path near the start of the output.
+ * The characters that a long tool string keeps in `on_demand` compact history. Row summaries read
+ * at most 220 characters, and browser rows find the saved screenshot path near the start of the
+ * output.
  */
 export const TOOL_DETAIL_PREVIEW_LENGTH = 1024;
 
-/** Their rows read the full input, output, and metadata. */
+/** Their rows read the full input, output, and metadata in legacy `on_demand` mode. */
 const WHOLE_TOOL_TYPES = new Set<AgentToolPart["toolType"]>(["question", "todo", "file_edit"]);
 
-/** Their rows parse the output as JSON. The set holds each name as every runtime calls it. */
-const WHOLE_OUTPUT_TOOLS = new Set(
-  [
-    "odt_search_tasks",
-    "odt_create_task",
-    "odt_start_subagent",
-    "odt_update_task",
-    "odt_set_task_artifact",
-    ODT_HTML_PREVIEW_TOOL_NAME,
-  ].flatMap((name) => [...toOpencodeExposedOdtToolIds(name), ...toClaudeOdtToolAliases(name)]),
-);
+/** Their rows parse the output as JSON. */
+const WHOLE_OUTPUT_TOOLS = new Set<OdtToolName>([
+  "odt_search_tasks",
+  "odt_create_task",
+  "odt_start_subagent",
+  "odt_update_task",
+  "odt_set_task_artifact",
+  ODT_HTML_PREVIEW_TOOL_NAME,
+]);
 
 /**
  * Cuts the long strings of finished tool parts and marks the cut details in `detailsOmitted`. A
@@ -98,7 +96,8 @@ const compact = (part: AgentToolPart): AgentToolPart => {
   });
   const outputCut = cuts(() => {
     if (part.metadata) result.metadata = shortenData(part.metadata);
-    if (WHOLE_OUTPUT_TOOLS.has(part.tool.trim())) return;
+    const odtTool = readOdtToolName(part.tool);
+    if (odtTool !== null && WHOLE_OUTPUT_TOOLS.has(odtTool)) return;
     if (part.output !== undefined) result.output = shorten(part.output);
     if (part.resultContent) result.resultContent = part.resultContent.map(shortenContent);
   });

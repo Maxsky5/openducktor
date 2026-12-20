@@ -40,6 +40,7 @@ type UseAgentChatRowWindowResult = {
   selectRowWindowAround: (rowIndex: number) => void;
   expandRowWindowEnd: () => void;
   rereadRowAnchor: () => void;
+  prepareExpandOnPrepend: () => void;
 };
 
 type RowRange = {
@@ -331,12 +332,24 @@ export function useAgentChatRowWindow({
   const shouldTrimBottomAfterPrependRef = useRef(false);
   const shouldTrimTopAfterAppendRef = useRef(false);
   const lastScrollTopRef = useRef(0);
+  const expandOnNextPrependRef = useRef(false);
+
+  const prevEarlierWindowRef = useRef<{
+    sessionKey: string | null;
+    startRow: number;
+    firstRowKey: string | null;
+  }>({
+    sessionKey: displayedSessionKey,
+    startRow: effectiveStartRow,
+    firstRowKey: rows[effectiveStartRow]?.key ?? null,
+  });
 
   useLayoutEffect(() => {
     void displayedSessionKey;
     pendingRowAnchorRef.current = null;
     shouldTrimBottomAfterPrependRef.current = false;
     shouldTrimTopAfterAppendRef.current = false;
+    expandOnNextPrependRef.current = false;
   }, [displayedSessionKey]);
 
   // Keep imperative handlers current after each committed window.
@@ -519,6 +532,47 @@ export function useAgentChatRowWindow({
   const expandRowWindowEnd = useCallback(() => {
     expandAfter({ trimTopAfterAppend: false });
   }, [expandAfter]);
+
+  const prepareExpandOnPrepend = useCallback(() => {
+    expandOnNextPrependRef.current = true;
+  }, []);
+
+  // When earlier history prepends above a window parked at row 0 at the top edge (or after an
+  // explicit Load earlier messages request), mount the newly prepended rows immediately above the
+  // anchored first row so the reader is never stranded at scrollTop = 0 with hidden rows above them.
+  useLayoutEffect(() => {
+    const prev = prevEarlierWindowRef.current;
+    const currentFirstKey = rows[effectiveStartRow]?.key ?? null;
+    prevEarlierWindowRef.current = {
+      sessionKey: displayedSessionKey,
+      startRow: effectiveStartRow,
+      firstRowKey: currentFirstKey,
+    };
+
+    if (
+      prev.sessionKey !== displayedSessionKey ||
+      prev.startRow !== 0 ||
+      effectiveStartRow <= 0 ||
+      resolved.mode.kind !== "anchored" ||
+      prev.firstRowKey === null ||
+      prev.firstRowKey !== currentFirstKey
+    ) {
+      return;
+    }
+    const requestedEarlier = expandOnNextPrependRef.current;
+    expandOnNextPrependRef.current = false;
+    const container = messagesContainerRef.current;
+    if (!container) return;
+    if (container.scrollTop > (requestedEarlier ? CHAT_TURN_REVEAL_EDGE_THRESHOLD_PX : 1)) return;
+    expandBefore();
+  }, [
+    displayedSessionKey,
+    effectiveStartRow,
+    expandBefore,
+    messagesContainerRef,
+    resolved.mode.kind,
+    rows,
+  ]);
 
   // The layout can clamp the scroll position to a smaller scroll range, and browser scroll anchoring
   // can move it. The row position includes both, so the correction does not count them twice.
@@ -744,5 +798,6 @@ export function useAgentChatRowWindow({
     selectRowWindowAround,
     expandRowWindowEnd,
     rereadRowAnchor,
+    prepareExpandOnPrepend,
   };
 }

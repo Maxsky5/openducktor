@@ -176,6 +176,19 @@ export const agentSessionHistoryMessageSchema = z.discriminatedUnion("role", [
 export type AgentSessionHistoryMessage = z.infer<typeof agentSessionHistoryMessageSchema>;
 
 export const agentSessionHistorySchema = z.array(agentSessionHistoryMessageSchema);
+export const agentSessionHistoryPageSchema = z
+  .object({
+    messages: agentSessionHistorySchema,
+    hasEarlier: z.boolean(),
+    /** Exclusive cursor to pass as `beforeMessageId` to load the next earlier page. */
+    nextBeforeMessageId: nonEmptyStringSchema.optional(),
+    /** Total messages in the session history snapshot when this page was read. */
+    totalMessages: z.number().int().nonnegative(),
+    /** Unresolved background questions across the full history, included on tail page reads. */
+    pendingQuestions: z.array(agentSessionPendingQuestionRequestSchema).optional(),
+  })
+  .strict();
+export type AgentSessionHistoryPage = z.infer<typeof agentSessionHistoryPageSchema>;
 export const agentSessionTodosSchema = z.array(agentSessionTodoItemSchema);
 export const agentFileDiffsSchema = z.array(fileDiffSchema);
 export const agentFileStatusesSchema = z.array(fileStatusSchema);

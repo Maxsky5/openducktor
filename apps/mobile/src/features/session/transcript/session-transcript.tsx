@@ -3,6 +3,7 @@ import type {
   AgentChatTranscriptNotice,
 } from "@openducktor/frontend-core/sessions/send/agent-chat.types";
 import type { AgentChatTranscriptSession } from "@openducktor/frontend-core/sessions/transcript/agent-chat-transcript.types";
+import type { SessionHistoryPaginationState } from "@openducktor/frontend-core/types/agent-orchestrator";
 import { useAgentChatTranscriptModel } from "@openducktor/frontend-core/sessions/transcript/use-agent-chat-transcript-model";
 import {
   TranscriptSessionsContext,
@@ -19,6 +20,7 @@ import { useSessionTarget } from "@/features/session/session-target";
 import { KEYBOARD_DISMISS_ON_DRAG } from "@/ui/keyboard-dismiss";
 import type { JumpToLatestSignal } from "./jump-to-latest-signal";
 import { createDisclosureStore, DisclosureStoreProvider } from "./rows/disclosure";
+import { TranscriptEarlierEdge } from "./transcript-earlier-edge";
 import { TranscriptList } from "./transcript-list";
 import { EmptyTranscript, TranscriptNotice, TranscriptStartupTrace } from "./transcript-notice";
 import { mobileTranscriptRows } from "./transcript-row-type";
@@ -46,6 +48,8 @@ export type SessionTranscriptProps = {
   /** Pending approvals and questions of each Subagent session, by session key. */
   subagentPendingCountBySessionKey: Readonly<Record<string, number>>;
   onOpenSubagent: (target: AgentSessionTranscriptTarget) => void;
+  /** Loads the next earlier history page when the transcript was loaded page by page. */
+  onLoadEarlier?: (() => void) | null | undefined;
   /** Increases after the user sends a message. The list then jumps to the latest message. */
   latestSignal: JumpToLatestSignal;
 };
@@ -64,6 +68,7 @@ export const SessionTranscript = memo(function SessionTranscript({
   runtimePresentation,
   subagentPendingCountBySessionKey,
   onOpenSubagent,
+  onLoadEarlier = null,
   latestSignal,
 }: SessionTranscriptProps): ReactElement {
   const { sessionKey, workspace } = useSessionTarget();
@@ -136,11 +141,18 @@ export const SessionTranscript = memo(function SessionTranscript({
               presentToolCall={runtimePresentation.presentToolCall}
               subagentPendingCountBySessionKey={subagentPendingCountBySessionKey}
               onOpenSubagent={onOpenSubagent}
+              historyPagination={body.session.historyPagination ?? null}
+              onLoadEarlier={onLoadEarlier}
               latestSignal={latestSignal}
               revealedAt={revealedAt}
             />
           ) : body.kind === "emptySession" ? (
-            <EmptyTranscriptScroll notice={notice} startupAttemptId={startupAttemptId} />
+            <EmptyTranscriptScroll
+              notice={notice}
+              startupAttemptId={startupAttemptId}
+              historyPagination={transcriptSession?.historyPagination ?? null}
+              onLoadEarlier={onLoadEarlier}
+            />
           ) : (
             <EmptyOrLoadingWithStartup startupAttemptId={startupAttemptId}>
               <TranscriptWithoutRows body={body} />
@@ -191,15 +203,29 @@ function TranscriptEmptyScroll({
 function EmptyTranscriptScroll({
   notice,
   startupAttemptId,
+  historyPagination,
+  onLoadEarlier,
 }: {
   notice: SessionTranscriptProps["notice"];
   startupAttemptId: string | null;
+  historyPagination: SessionHistoryPaginationState | null;
+  onLoadEarlier: (() => void) | null;
 }): ReactElement {
+  const showEarlier =
+    historyPagination !== null &&
+    (historyPagination.hasEarlier ||
+      historyPagination.loadingEarlier ||
+      historyPagination.earlierError !== null);
   return (
     <TranscriptEmptyScroll startupAttemptId={startupAttemptId}>
+      {showEarlier ? (
+        <TranscriptEarlierEdge pagination={historyPagination} onLoadEarlier={onLoadEarlier} />
+      ) : null}
       {notice ? <TranscriptNotice notice={notice} /> : null}
       {/* Work that the notice shows, such as branch naming, brings the first message. */}
-      {notice?.severity === "loading" || startupAttemptId ? null : <EmptyTranscript />}
+      {notice?.severity === "loading" || startupAttemptId || showEarlier ? null : (
+        <EmptyTranscript />
+      )}
     </TranscriptEmptyScroll>
   );
 }

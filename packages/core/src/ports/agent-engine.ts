@@ -262,6 +262,11 @@ export type LoadAgentSessionHistoryInput =
     contextDetail?: "summary" | undefined;
   };
 
+export type LoadAgentSessionHistoryPageInput =
+  import("@openducktor/contracts").AgentRuntimeLoadSessionHistoryPageInput;
+
+export type AgentSessionHistoryPage = import("@openducktor/contracts").AgentSessionHistoryPage;
+
 export type LoadAgentSessionToolPartInput =
   import("@openducktor/contracts").AgentRuntimeLoadSessionToolPartInput;
 
@@ -299,6 +304,14 @@ export type LoadAgentSessionDiffInput =
 export type LoadAgentFileStatusInput = RuntimeWorkingDirectoryRef;
 
 export const AGENT_SESSION_SYSTEM_PROMPT_PREFIX = "System prompt:\n\n";
+export const AGENT_SESSION_SYSTEM_PROMPT_ID_PREFIX = "history:system-prompt:";
+
+/** True when a session history message is the synthetic leading system prompt. */
+export const isSystemPromptHistoryMessage = (message: AgentSessionHistoryMessage): boolean =>
+  message.role === "system" &&
+  message.notice === undefined &&
+  (message.messageId.startsWith(AGENT_SESSION_SYSTEM_PROMPT_ID_PREFIX) ||
+    message.text.startsWith(AGENT_SESSION_SYSTEM_PROMPT_PREFIX));
 
 export type AgentSessionHistoryMessage = ContractsAgentSessionHistoryMessage;
 
@@ -425,6 +438,8 @@ interface AgentSessionToolPartReadPort {
   loadSessionToolPart(
     input: LoadAgentSessionToolPartInput,
   ): Promise<import("@openducktor/contracts").AgentToolPart>;
+  /** Reads a tail-first byte-budgeted page of session history. */
+  loadSessionHistoryPage(input: LoadAgentSessionHistoryPageInput): Promise<AgentSessionHistoryPage>;
 }
 
 /** Runtime-library session controls and pure history reads. Live state uses AgentSessionLivePort. */

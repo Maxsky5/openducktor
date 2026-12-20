@@ -31,10 +31,12 @@ import {
   AgentMessageQueuesContext,
   AgentOperationsContext,
   AgentSessionHistoryLoadContext,
+  AgentSessionHistoryPagingContext,
   AgentSessionReadModelStateContext,
   AgentSessionsContext,
 } from "../../sessions/session-contexts";
 import { useAgentOrchestratorOperations } from "../../sessions/agent-orchestrator/use-agent-orchestrator-operations";
+import type { SessionHistoryPagingOptions } from "../../sessions/agent-orchestrator/history/session-history-loader";
 import { createAgentOrchestratorDependencies } from "../../sessions/agent-orchestrator/support/orchestrator-dependencies";
 import { useClientConnection } from "../../connection/client-connection-react";
 import type { AgentOrchestratorDependencies } from "../../sessions/agent-orchestrator/support/orchestrator-ports";
@@ -53,6 +55,7 @@ const EMPTY_TASKS: TaskCard[] = [];
 export function AgentStudioStateProvider({
   agentEngine,
   keepActiveTranscriptsCurrent = false,
+  historyPaging,
   children,
 }: PropsWithChildren<{
   agentEngine: AgentEnginePort;
@@ -61,6 +64,8 @@ export function AgentStudioStateProvider({
    * client does that loses its live stream while it sleeps (see `useActiveSessionHistoryKeeper`).
    */
   keepActiveTranscriptsCurrent?: boolean;
+  /** Optional page sizing for remote hosts that advertise `history.compact_pages.v1`. */
+  historyPaging?: SessionHistoryPagingOptions | undefined;
 }>): ReactElement {
   const { activeWorkspace, workspaces } = useRequiredContext(
     WorkspaceScopeContext,
@@ -92,6 +97,7 @@ export function AgentStudioStateProvider({
     agentEngine,
     dependencies,
     messageQueues,
+    historyPaging,
   });
   const workspaceId = activeWorkspace?.workspaceId ?? null;
   const selected = useSyncExternalStore(
@@ -124,6 +130,7 @@ export function AgentStudioStateProvider({
         registry,
         messageQueues,
         dependencies,
+        historyPaging,
       }),
     ),
     keepActiveTranscriptsCurrent
@@ -136,18 +143,22 @@ export function AgentStudioStateProvider({
         )
       : null,
     createElement(
-      AgentOperationsContext.Provider,
-      { value: state.operations },
+      AgentSessionHistoryPagingContext.Provider,
+      { value: historyPaging ?? null },
       createElement(
-        AgentSessionHistoryLoadContext.Provider,
-        { value: state.historyLoadActions },
+        AgentOperationsContext.Provider,
+        { value: state.operations },
         createElement(
-          AgentSessionReadModelStateContext.Provider,
-          { value: readModelState },
+          AgentSessionHistoryLoadContext.Provider,
+          { value: state.historyLoadActions },
           createElement(
-            AgentSessionsContext.Provider,
-            { value: sessionStore },
-            createElement(AgentMessageQueuesContext.Provider, { value: messageQueues }, children),
+            AgentSessionReadModelStateContext.Provider,
+            { value: readModelState },
+            createElement(
+              AgentSessionsContext.Provider,
+              { value: sessionStore },
+              createElement(AgentMessageQueuesContext.Provider, { value: messageQueues }, children),
+            ),
           ),
         ),
       ),
@@ -161,6 +172,7 @@ type WorkspaceControllerProps = {
   registry: WorkspaceAgentSessions;
   messageQueues: AgentMessageQueuesStore;
   dependencies: AgentOrchestratorDependencies;
+  historyPaging?: SessionHistoryPagingOptions | undefined;
 };
 
 function WorkspaceSessionController({
@@ -169,6 +181,7 @@ function WorkspaceSessionController({
   registry,
   messageQueues,
   dependencies,
+  historyPaging,
 }: WorkspaceControllerProps): null {
   const { refreshTaskData } = useTaskControlContext();
   const taskQuery = useQuery(repoTaskDataQueryOptions(workspace), dependencies.queryClient);
@@ -187,6 +200,7 @@ function WorkspaceSessionController({
     sessionStore,
     messageQueues,
     dependencies,
+    historyPaging,
   });
   const { refetch } = taskQuery;
   const controller = useMemo(() => {

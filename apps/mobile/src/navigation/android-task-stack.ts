@@ -3,6 +3,7 @@ import { z } from "zod";
 import { isPushedScreen } from "./pushed-screens";
 
 export const TASK_DETAILS_SCREEN = "task/[workspaceId]/[taskId]";
+const SESSION_SCREEN = "session";
 const CHANGES_SCREEN = "work/changes";
 const taskOwnerSchema = z.object({ workspaceId: z.string(), taskId: z.string() });
 
@@ -29,19 +30,38 @@ export function scopeTaskChangesPreload(state: TaskStack): TaskStack {
 const EMPTY_ATTACHED_ROUTE_KEYS: ReadonlySet<string> = new Set();
 const SNAPSHOT_SEPARATOR = "\0";
 
-/** Keep the screens behind Task Details and its pushed work views attached during Back. */
+/**
+ * Keep the screens behind Task Details and pushed detail/work views above Session attached on
+ * Android, so Back does not synchronously re-attach and re-draw a large transcript or task screen.
+ */
 export function getAttachedTaskRouteKeys(
   routes: readonly { key?: string | undefined; name: string }[],
   activeIndex: number,
 ): ReadonlySet<string> {
   let attached: Set<string> | null = null;
   let insideTask = false;
+  let insideSession = false;
   for (let index = 1; index <= activeIndex && index < routes.length; index += 1) {
     const route = routes[index];
     if (!route) continue;
-    if (!isPushedScreen(route.name)) insideTask = false;
+    if (!isPushedScreen(route.name)) {
+      insideTask = false;
+      insideSession = false;
+      continue;
+    }
     if (route.name === TASK_DETAILS_SCREEN) insideTask = true;
-    if (insideTask && route.key) {
+    if (insideTask) {
+      if (route.key) {
+        attached ??= new Set<string>();
+        attached.add(route.key);
+      }
+      continue;
+    }
+    if (route.name === SESSION_SCREEN) {
+      insideSession = true;
+      continue;
+    }
+    if (insideSession && route.key) {
       attached ??= new Set<string>();
       attached.add(route.key);
     }

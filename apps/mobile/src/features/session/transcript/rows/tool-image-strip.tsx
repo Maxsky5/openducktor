@@ -1,7 +1,11 @@
 import type { RunnerId } from "@openducktor/contracts";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
-import type { ToolPartSession } from "@openducktor/frontend-core/queries/agent-session-tool-part";
+import {
+  resolveToolPartSession,
+  sessionToolPartQueryKey,
+  type ToolPartSession,
+} from "@openducktor/frontend-core/queries/agent-session-tool-part";
 import {
   areToolImageSourcesEqual,
   type DeferredToolImage,
@@ -13,7 +17,7 @@ import {
   useDeferredToolImages,
 } from "@openducktor/frontend-core/sessions/messages/use-deferred-tool-images";
 import { useRecyclingState } from "@shopify/flash-list";
-import { useQueries, type UseQueryResult } from "@tanstack/react-query";
+import { useQueries, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import { memo, type ReactElement, useCallback, useLayoutEffect, useMemo, useRef } from "react";
 import { FlatList, type ListRenderItemInfo, View } from "react-native";
@@ -34,7 +38,7 @@ import { Icon } from "@/ui/icon";
 import { Text } from "@/ui/text";
 import { Touchable } from "@/ui/touchable";
 import { useEndlessAnimation } from "@/ui/use-endless-animation";
-import { useTranscriptRows } from "../transcript-rows-context";
+import { useToolPartSession, useTranscriptRows } from "../transcript-rows-context";
 import { useRowVisible } from "../transcript-visibility";
 
 const TILE_IMAGE_HEIGHT = 86;
@@ -67,6 +71,7 @@ type ResolvedTile =
       id: string;
       name: string;
       message: string;
+      retrySource?: DeferredToolImage | undefined;
     }
   | {
       kind: "ready";
@@ -141,7 +146,13 @@ const resolveMobileStripTile = (
         };
       }
       if (resolved?.kind === "error") {
-        return { kind: "error", id: source.id, name: source.name, message: resolved.message };
+        return {
+          kind: "error",
+          id: source.id,
+          name: source.name,
+          message: resolved.message,
+          retrySource: source,
+        };
       }
       return {
         kind: "loading",
@@ -206,6 +217,7 @@ type ToolImageStripViewProps = {
   indented: boolean;
   localQueryById: LocalResourceTileMap;
   deferredById: DeferredToolImageResolutionMap;
+  onRetryDeferred: (source: DeferredToolImage) => void;
 };
 
 type ReadyImageTileProps = {
@@ -248,7 +260,8 @@ export const ToolImageStrip = memo(function ToolImageStrip({
   alwaysVisible = false,
   indented = false,
 }: ToolImageStripProps): ReactElement | null {
-  const { sessionRef, parentSession, visibleRows } = useTranscriptRows();
+  const { sessionRef, visibleRows } = useTranscriptRows();
+  const toolPartSession = useToolPartSession();
   const rowVisible = useRowVisible(visibleRows, rowKey);
   const visible = alwaysVisible || rowVisible;
 
@@ -261,11 +274,6 @@ export const ToolImageStrip = memo(function ToolImageStrip({
     }
     return { localSources: local, deferredSources: deferred };
   }, [images]);
-
-  const toolPartSession = useMemo<ToolPartSession>(
-    () => ({ ...sessionRef, sessionScope: parentSession.sessionScope ?? null }),
-    [parentSession.sessionScope, sessionRef],
-  );
 
   if (images.length === 0) return null;
   // Always keep the query wrapper mounted so appending local/deferred images never resets strip scroll.
@@ -293,6 +301,17 @@ function ToolImageStripWithQueries({
 }: ToolImageStripWithQueriesProps): ReactElement {
   const { host } = useClientConnection();
   const files = useResourceFiles();
+  const queryClient = useQueryClient();
+  const onRetryDeferred = useCallback(
+    (source: DeferredToolImage) => {
+      const queryKey = sessionToolPartQueryKey(
+        resolveToolPartSession(toolPartSession, source.meta.sourceSession),
+        source.meta,
+      );
+      void queryClient.refetchQueries({ queryKey, exact: true });
+    },
+    [queryClient, toolPartSession],
+  );
 
   const localQueryConfigs = useMemo(() => {
     if (localSources.length === 0) return EMPTY_LOCAL_QUERY_CONFIGS;
@@ -342,6 +361,7 @@ function ToolImageStripWithQueries({
       indented={indented}
       localQueryById={localQueryById}
       deferredById={deferredById}
+      onRetryDeferred={onRetryDeferred}
     />
   );
 }
@@ -355,6 +375,7 @@ function ToolImageStripView({
   indented,
   localQueryById,
   deferredById,
+  onRetryDeferred,
 }: ToolImageStripViewProps): ReactElement {
   const { desktop } = useAppTheme();
   const gallery = useOptionalImageGallery();
@@ -411,8 +432,9 @@ function ToolImageStripView({
       }
 
       if (tile.kind === "error") {
-        return (
-          <View accessibilityRole="alert" style={styles.errorTile}>
+        const retrySource = tile.retrySource;
+        const content = (
+          <>
             <View style={styles.errorHeader}>
               <Icon
                 name="triangle-alert"
@@ -423,16 +445,36 @@ function ToolImageStripView({
                 {tile.name}
               </Text>
             </View>
-            <Text numberOfLines={3} style={styles.errorMessage}>
+            <Text numberOfLines={retrySource ? 2 : 3} style={styles.errorMessage}>
               {tile.message}
             </Text>
+            {retrySource ? <Text style={styles.retryAction}>Tap to retry</Text> : null}
+          </>
+        );
+        if (retrySource) {
+          return (
+            <Touchable
+              feedback="scale"
+              onPress={() => onRetryDeferred(retrySource)}
+              accessibilityRole="button"
+              accessibilityLabel={`Retry ${tile.name}`}
+              accessibilityHint="Retries loading this image."
+              style={styles.errorTile}
+            >
+              {content}
+            </Touchable>
+          );
+        }
+        return (
+          <View accessibilityRole="alert" style={styles.errorTile}>
+            {content}
           </View>
         );
       }
 
       return <ReadyImageTile tile={tile} onPress={openTile} />;
     },
-    [desktop.destructiveSurfaceForeground, openTile, visible],
+    [desktop.destructiveSurfaceForeground, onRetryDeferred, openTile, visible],
   );
 
   return (
@@ -559,6 +601,12 @@ const styles = StyleSheet.create((theme) => ({
     ...sansWeight("regular"),
     fontSize: 11,
     lineHeight: 15,
+    color: theme.desktop.destructiveSurfaceForeground,
+  },
+  retryAction: {
+    ...sansWeight("semibold"),
+    fontSize: 11,
+    lineHeight: 14,
     color: theme.desktop.destructiveSurfaceForeground,
   },
 }));

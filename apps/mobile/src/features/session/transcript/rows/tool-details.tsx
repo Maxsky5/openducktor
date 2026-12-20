@@ -2,6 +2,8 @@ import { useRecyclingState } from "@shopify/flash-list";
 import type { AgentNativeFileReference, AgentToolResultContent } from "@openducktor/contracts";
 import {
   FILE_DIFF_UNAVAILABLE_MESSAGE,
+  hasDeferredFileEditDetails,
+  isDeferredFileEditEntry,
   NO_ANSWER_YET_LABEL,
   readQuestionAnswerEntries,
   readQuestionAnswerText,
@@ -27,7 +29,7 @@ import { Icon } from "@/ui/icon";
 import { LoaderSpinner } from "@/ui/loader-spinner";
 import { Text } from "@/ui/text";
 import { Touchable } from "@/ui/touchable";
-import { useTranscriptRows } from "../transcript-rows-context";
+import { useToolPartSession, useTranscriptRows } from "../transcript-rows-context";
 import { FileEditView } from "./file-edit-view";
 import { PreText } from "./row-parts";
 
@@ -52,9 +54,7 @@ export function WithFullToolPart({
 
 /** Gives the calls under it the session that reads their full details. */
 export function ToolPartSessionProvider({ children }: { children: ReactNode }): ReactElement {
-  const { sessionRef, parentSession } = useTranscriptRows();
-  const sessionScope = parentSession.sessionScope ?? null;
-  const session = useMemo(() => ({ ...sessionRef, sessionScope }), [sessionRef, sessionScope]);
+  const session = useToolPartSession();
   return <ToolPartSessionContext value={session}>{children}</ToolPartSessionContext>;
 }
 
@@ -284,14 +284,17 @@ export const ToolFileEdits = memo(function ToolFileEdits({
     [meta, workingDirectory],
   );
   if (edits.length === 0 && !diffUnavailable) return null;
-  return (
+  const deferred = hasDeferredFileEditDetails(meta);
+  const defaultOpen = open ?? expandFileDiffsByDefault;
+  const content = (
     <>
       {edits.map((data) => (
         <FileEditView
           key={data.filePath}
           data={data}
+          deferredMeta={isDeferredFileEditEntry(data, meta) ? meta : null}
           resetKey={`${resetKey}:file:${data.filePath}`}
-          defaultOpen={open ?? expandFileDiffsByDefault}
+          defaultOpen={defaultOpen}
         />
       ))}
       {diffUnavailable ? (
@@ -299,6 +302,7 @@ export const ToolFileEdits = memo(function ToolFileEdits({
       ) : null}
     </>
   );
+  return deferred ? <ToolPartSessionProvider>{content}</ToolPartSessionProvider> : content;
 });
 
 const styles = StyleSheet.create((theme) => ({

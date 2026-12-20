@@ -67,7 +67,7 @@ export type AgentChatMessageMeta =
       endedAtMs?: number;
       /** The details that the host cut. `useToolPartDetails` reads the full part. */
       detailsOmitted?: AgentToolPart["detailsOmitted"];
-      sourceSession?: AgentSessionIdentity;
+      sourceSession?: AgentSessionIdentity & { runtimeProfileId?: RuntimeProfileId | undefined };
       observedStartedAtMs?: number;
       observedEndedAtMs?: number;
       inputReadyAtMs?: number;
@@ -288,6 +288,14 @@ type AgentSessionHistoryLoadState =
   | "failed";
 type AgentSessionRuntimeAvailability = "runtime" | "missing";
 
+/** Pagination state of a session transcript loaded page by page from the host. */
+export type SessionHistoryPaginationState = {
+  hasEarlier: boolean;
+  nextBeforeMessageId: string | null;
+  loadingEarlier: boolean;
+  earlierError: string | null;
+};
+
 export type AgentSessionState = {
   /** The runner that runs the session. */
   runnerId: RunnerId;
@@ -333,6 +341,7 @@ export type AgentSessionState = {
   executionEpisodeId?: string | undefined;
   historyLoadState: AgentSessionHistoryLoadState;
   historyLoadFailure?: SessionHistoryFailure | null;
+  historyPagination?: SessionHistoryPaginationState | undefined;
   messages: AgentSessionMessages;
   contextUsage?: AgentSessionContextUsage | null;
   contextUsageError?: string | null;

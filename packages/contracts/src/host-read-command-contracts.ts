@@ -14,6 +14,7 @@ export const HOST_READ_COMMAND_NAMES = [
   "agent_runtime_load_catalog",
   "agent_runtime_load_session_diff",
   "agent_runtime_load_session_history",
+  "agent_runtime_load_session_history_page",
   "agent_runtime_load_session_mcp_servers",
   "agent_runtime_load_session_todos",
   "agent_runtime_load_session_tool_part",

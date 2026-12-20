@@ -5,6 +5,7 @@ import {
   type ReactElement,
   useEffect,
   useEffectEvent,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -248,6 +249,15 @@ export const withAndroidHeader =
   (base: NativeStackNavigationOptions, drawn: (routeName: string) => boolean = everyScreen) =>
   ({ route }: { route: { name: string } }): NativeStackNavigationOptions =>
     Platform.OS === "android" && drawn(route.name) ? { ...base, header: renderStackHeader } : base;
+
+/**
+ * Memoizes `withAndroidHeader` so hidden tab stacks keep a stable `screenOptions` reference when
+ * Expo Router re-renders mounted layouts during navigation.
+ */
+export const useAndroidHeaderOptions = (
+  base: NativeStackNavigationOptions,
+  drawn: (routeName: string) => boolean = everyScreen,
+) => useMemo(() => withAndroidHeader(base, drawn), [base, drawn]);
 
 const styles = StyleSheet.create((theme) => ({
   // The Material toolbar: 56 high, a 56 wide navigation control, and 16 at the end.

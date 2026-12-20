@@ -203,6 +203,7 @@ type UseAgentChatRenderedTranscriptResult = {
   turnsClipRef: RefObject<HTMLDivElement | null>;
   turnsRef: RefObject<HTMLDivElement | null>;
   renderedTurns: AgentChatRenderedTurn[];
+  windowStart: number;
   /** The sessions that the transcript names, which its session chips read. */
   transcriptSessions: TranscriptSessions;
   view: AgentChatTranscriptView;
@@ -210,6 +211,7 @@ type UseAgentChatRenderedTranscriptResult = {
   isNearTop: boolean;
   scrollToBottom: () => void;
   scrollToTop: () => void;
+  prepareLoadEarlier: () => void;
   toolRunActions: ToolRunActions;
   userMessageAnchors: AgentChatUserMessageAnchor[];
   navigation: AgentChatTranscriptNavigation;
@@ -305,10 +307,12 @@ export function useAgentChatRenderedTranscript({
   const {
     visibleRows,
     visibleTurnAnchors,
+    windowStart,
     isNearBottom,
     isNearTop,
     scrollToBottom,
     scrollToTop,
+    prepareLoadEarlier,
     navigation,
   } = useAgentChatWindow({
     rows: gatedWindowRows,
@@ -394,12 +398,14 @@ export function useAgentChatRenderedTranscript({
     turnsClipRef,
     turnsRef,
     renderedTurns,
+    windowStart,
     transcriptSessions,
     view,
     isNearBottom,
     isNearTop,
     scrollToBottom,
     scrollToTop,
+    prepareLoadEarlier,
     toolRunActions,
     userMessageAnchors,
     navigation,

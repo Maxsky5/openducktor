@@ -33,6 +33,8 @@ import {
   type AgentUserMessagePart,
   classifySystemSlashCommandInvocation,
   goalCommandStartsWork,
+  isSystemPromptHistoryMessage,
+  projectSessionHistoryBackgroundQuestions,
 } from "@openducktor/core";
 import type { HostClient } from "@openducktor/host-client";
 import type { DemoRunScript, DemoRunStep } from "./demo-script";
@@ -894,6 +896,56 @@ export const createDemoSessionEngine = (world: DemoWorld) => {
     agentRuntimeLoadSessionDiff: async (ref) => diffsOf(find(ref)),
     agentRuntimeFileStatus: async () => [],
     agentRuntimeLoadSessionHistory: async (input) => historyOf(find(input)),
+    agentRuntimeLoadSessionHistoryPage: async (input) => {
+      const fullHistory = historyOf(find(input));
+      const includeSystemPrompt = input.includeSystemPrompt !== false;
+      const history = includeSystemPrompt
+        ? fullHistory
+        : fullHistory.filter((message) => !isSystemPromptHistoryMessage(message));
+      let endExclusive = history.length;
+      if (input.beforeMessageId !== undefined) {
+        const cursorIndex = history.findIndex(
+          (message) => message.messageId === input.beforeMessageId,
+        );
+        if (cursorIndex < 0) {
+          throw new Error(
+            "The session history changed while loading earlier messages. Reload the session.",
+          );
+        }
+        endExclusive = cursorIndex;
+      }
+      const limit = Math.max(1, input.limit ?? 500);
+      const maxBytes = input.maxBytes ?? 1_536 * 1024;
+      const reversed: typeof history = [];
+      let usedBytes = 0;
+      const encoder = new TextEncoder();
+      for (let index = endExclusive - 1; index >= 0; index -= 1) {
+        const message = history[index];
+        if (!message) continue;
+        const bytes = encoder.encode(JSON.stringify(message)).byteLength;
+        if (reversed.length > 0 && (reversed.length >= limit || usedBytes + bytes > maxBytes)) {
+          break;
+        }
+        reversed.push(message);
+        usedBytes += bytes;
+        if (reversed.length >= limit) break;
+      }
+      const messages = reversed.toReversed();
+      const startIndex = endExclusive - messages.length;
+      const hasEarlier = startIndex > 0;
+      const page: Awaited<ReturnType<HostClient["agentRuntimeLoadSessionHistoryPage"]>> = {
+        messages,
+        hasEarlier,
+        totalMessages: history.length,
+      };
+      if (hasEarlier && messages[0]) {
+        page.nextBeforeMessageId = messages[0].messageId;
+      }
+      if (input.beforeMessageId === undefined) {
+        page.pendingQuestions = projectSessionHistoryBackgroundQuestions(fullHistory);
+      }
+      return page;
+    },
     agentRuntimeLoadSessionTodos: async (input) => find(input).todos,
     agentRuntimeLoadSessionToolPart: async (input) => {
       const session = find(input);

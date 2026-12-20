@@ -1,7 +1,7 @@
 import { agentSessionIdentityKey } from "@openducktor/frontend-core/lib/agent-session-identity";
-import { Stack } from "expo-router";
 import { type ReactElement, useMemo, useState } from "react";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { StyleSheet } from "react-native-unistyles";
 import { type RawRouteParams, routeParam } from "@/navigation/route-params";
 import { readRouteSessionIdentity } from "@/navigation/session-route-params";
@@ -17,8 +17,6 @@ import {
   TranscriptRowsProvider,
 } from "./transcript-rows-context";
 
-const TITLE = "Tool Call";
-
 /**
  * The tool call route: the details of one call of the session screen under it, as the desktop
  * tool details panel shows them. It is a pushed screen, so a swipe or Back returns to the
@@ -29,7 +27,7 @@ export function ToolCallScreen({ params }: { params: RawRouteParams }): ReactEle
   const session = readRouteSessionIdentity(params);
   const sessionKey = session.ok ? agentSessionIdentityKey(session.identity) : "";
   const messageId = routeParam(params.messageId) ?? "";
-  const title = routeParam(params.title) ?? TITLE;
+  const { bottom } = useSafeAreaInsets();
   const { context, message } = useToolCallSource(sessionKey, messageId);
   const [fullView, setFullView] = useState<TranscriptFullView | null>(null);
   const [disclosures] = useState(createDisclosureStore);
@@ -41,14 +39,15 @@ export function ToolCallScreen({ params }: { params: RawRouteParams }): ReactEle
   const meta = message?.meta?.kind === "tool" ? message.meta : null;
   return (
     <Screen>
-      <Stack.Screen options={{ title }} />
       {screenContext && message && meta ? (
         <DisclosureStoreProvider value={disclosures}>
           <TranscriptRowsProvider value={screenContext}>
-            <SafeAreaView style={styles.fill} edges={["bottom"]}>
+            <View style={[styles.fill, { paddingBottom: bottom }]}>
               <ToolDetailsSheetContent message={message} meta={meta} />
-            </SafeAreaView>
-            <TranscriptFullViewSheet view={fullView} onClose={() => setFullView(null)} />
+            </View>
+            {fullView ? (
+              <TranscriptFullViewSheet view={fullView} onClose={() => setFullView(null)} />
+            ) : null}
           </TranscriptRowsProvider>
         </DisclosureStoreProvider>
       ) : (

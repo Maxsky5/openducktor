@@ -33,8 +33,48 @@ type ConversationMinimapProps = {
   frame: HTMLElement;
 };
 
-/** The tick under the pointer, and the group row under the pointer in the preview card. */
-type MinimapHover = { tick: number; markedMessage: number | null };
+/**
+ * The hovered message under the pointer, and the group row under the pointer in the preview card.
+ * Stored by row key so earlier pages prepending above do not shift the hovered preview.
+ */
+type MinimapHover = { anchorKey: string; markedRowKey: string | null };
+
+const resolveMinimapActiveState = (
+  anchors: readonly AgentChatUserMessageAnchor[],
+  ticks: Parameters<typeof findTickOfMessage>[0],
+  focusKey: string | null,
+  hover: MinimapHover | null,
+  isCardDismissed: boolean,
+) => {
+  const focusIndex =
+    focusKey === null ? -1 : anchors.findIndex((anchor) => anchor.rowKey === focusKey);
+  const focusedMessage = focusIndex < 0 ? null : focusIndex;
+  const focusedTick = focusedMessage === null ? null : findTickOfMessage(ticks, focusedMessage);
+  const hoverMarkedIndex =
+    hover?.markedRowKey != null
+      ? anchors.findIndex((anchor) => anchor.rowKey === hover.markedRowKey)
+      : -1;
+  let hoverMessageIndex = -1;
+  if (hoverMarkedIndex >= 0) {
+    hoverMessageIndex = hoverMarkedIndex;
+  } else if (hover !== null) {
+    hoverMessageIndex = anchors.findIndex((anchor) => anchor.rowKey === hover.anchorKey);
+  }
+  const hoverTick = hoverMessageIndex < 0 ? null : findTickOfMessage(ticks, hoverMessageIndex);
+  const crestTick = hoverTick ?? focusedTick;
+  let markedMessage: number | null = focusedMessage;
+  if (hoverTick !== null) {
+    markedMessage = hoverMarkedIndex < 0 ? null : hoverMarkedIndex;
+  }
+  return {
+    focusedMessage,
+    focusedTick,
+    hoverTick,
+    crestTick,
+    markedMessage,
+    cardTick: isCardDismissed ? null : crestTick,
+  };
+};
 
 /**
  * A rail beside the transcript with one tick per user message. Hover and keyboard focus grow the
@@ -74,15 +114,8 @@ export const ConversationMinimap = memo(function ConversationMinimap({
   const [focusKey, setFocusKey] = useState<string | null>(null);
   const [isCardDismissed, setIsCardDismissed] = useState(false);
 
-  const focusIndex =
-    focusKey === null ? -1 : anchors.findIndex((anchor) => anchor.rowKey === focusKey);
-  const focusedMessage = focusIndex < 0 ? null : focusIndex;
-  const focusedTick = focusedMessage === null ? null : findTickOfMessage(ticks, focusedMessage);
-  // The layout can change while the pointer keeps a tick.
-  const hoverTick = hover && hover.tick < ticks.length ? hover.tick : null;
-  const crestTick = hoverTick ?? focusedTick;
-  const markedMessage = hoverTick === null ? focusedMessage : (hover?.markedMessage ?? null);
-  const cardTick = isCardDismissed ? null : crestTick;
+  const { focusedMessage, focusedTick, hoverTick, crestTick, markedMessage, cardTick } =
+    resolveMinimapActiveState(anchors, ticks, focusKey, hover, isCardDismissed);
   const crestY = useMinimapWave({
     ticksRef,
     spacing,
@@ -125,8 +158,10 @@ export const ConversationMinimap = memo(function ConversationMinimap({
 
   const hoverAt = (clientY: number) => {
     const tick = placeCrest(clientY);
-    if (hover?.tick !== tick) {
-      setHover({ tick, markedMessage: null });
+    const anchorKey = anchors[ticks[tick]?.firstMessage ?? -1]?.rowKey ?? null;
+    if (anchorKey === null) return;
+    if (hover?.anchorKey !== anchorKey) {
+      setHover({ anchorKey, markedRowKey: null });
       setIsCardDismissed(false);
     }
   };
@@ -172,10 +207,9 @@ export const ConversationMinimap = memo(function ConversationMinimap({
   };
 
   const markMessage = (message: number) => {
+    const markedRowKey = anchors[message]?.rowKey ?? null;
     setHover((current) =>
-      current && current.markedMessage !== message
-        ? { ...current, markedMessage: message }
-        : current,
+      current && current.markedRowKey !== markedRowKey ? { ...current, markedRowKey } : current,
     );
   };
 

@@ -688,4 +688,38 @@ describe("demo backend", () => {
     expect(stepIds).toContain("prepare");
     expect(stepIds).toContain("instruction");
   });
+
+  test("paginates demo session history backwards with agentRuntimeLoadSessionHistoryPage", async () => {
+    const demo = openDemo();
+    await observeLive(demo);
+    const { chat, externalSessionId } = await chatOf(demo, "Why do tags drop on sync?");
+    const baseInput = {
+      ...FIELDNOTES_CHECKOUT,
+      runtimeKind: "claude" as const,
+      workingDirectory: chat.executionTarget.workingDirectory,
+      externalSessionId,
+      runtimePolicy: { kind: "claude" as const },
+    };
+    const full = await demo.client.agentRuntimeLoadSessionHistory({ ...baseInput, limit: 200 });
+    expect(full.length).toBeGreaterThan(1);
+
+    const collected: string[] = [];
+    let cursor: string | undefined;
+    while (true) {
+      const pageInput: Parameters<typeof demo.client.agentRuntimeLoadSessionHistoryPage>[0] = {
+        ...baseInput,
+        limit: 1,
+      };
+      if (cursor !== undefined) {
+        pageInput.beforeMessageId = cursor;
+      }
+      const page = await demo.client.agentRuntimeLoadSessionHistoryPage(pageInput);
+      expect(page.totalMessages).toBe(full.length);
+      collected.unshift(...page.messages.map((message) => message.messageId));
+      if (!page.hasEarlier) break;
+      cursor = page.nextBeforeMessageId;
+      expect(cursor).toBeDefined();
+    }
+    expect(collected).toEqual(full.map((message) => message.messageId));
+  });
 });

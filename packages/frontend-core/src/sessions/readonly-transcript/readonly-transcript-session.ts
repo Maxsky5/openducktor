@@ -6,12 +6,21 @@ import { haveSameMessageTimestamp } from "../agent-orchestrator/support/message-
 import { createSessionMessagesState } from "../agent-orchestrator/support/messages";
 import { historyToChatMessages } from "../agent-orchestrator/support/session-history-chat-messages";
 import { projectBackgroundQuestions } from "../agent-orchestrator/support/background-questions";
-import type { AgentChatMessage, AgentSessionState } from "../../types/agent-orchestrator";
+import type {
+  AgentChatMessage,
+  AgentQuestionRequest,
+  AgentSessionState,
+  SessionHistoryPaginationState,
+} from "../../types/agent-orchestrator";
 import type { AgentChatTranscriptSession } from "../transcript/agent-chat-transcript.types";
 import type { AgentSessionTranscriptTarget } from "../transcript/agent-session-transcript-target";
 
 type ReadonlyTranscriptSessionInput = AgentSessionTranscriptTarget & {
   history: AgentSessionHistoryMessage[];
+  /** Pre-converted chat messages (for example when paged history preserves unchanged tail refs). */
+  chatMessages?: AgentChatMessage[] | undefined;
+  pendingQuestions?: AgentQuestionRequest[] | undefined;
+  historyPagination?: SessionHistoryPaginationState | undefined;
 };
 
 const updateHash = (hash: number, value: string): number => {
@@ -45,20 +54,28 @@ export const createReadonlyTranscriptSession = ({
   runtimeKind,
   workingDirectory,
   history,
+  chatMessages,
+  pendingQuestions,
+  historyPagination,
 }: ReadonlyTranscriptSessionInput): AgentChatTranscriptSession => {
-  return {
+  const session: AgentChatTranscriptSession = {
     ...toAgentSessionIdentity({ runnerId, externalSessionId, runtimeKind, workingDirectory }),
     activityState: null,
     runtimeStatusMessage: null,
-    pendingQuestions: projectBackgroundQuestions(history),
+    pendingQuestions: pendingQuestions ?? projectBackgroundQuestions(history),
     messages: createSessionMessagesState(
       externalSessionId,
-      historyToChatMessages(history, {
-        role: null,
-      }),
+      chatMessages ??
+        historyToChatMessages(history, {
+          role: null,
+        }),
       transcriptHistoryVersion(history),
     ),
   };
+  if (historyPagination) {
+    session.historyPagination = historyPagination;
+  }
+  return session;
 };
 
 const areMessagesEquivalent = (left: AgentChatMessage, right: AgentChatMessage): boolean =>

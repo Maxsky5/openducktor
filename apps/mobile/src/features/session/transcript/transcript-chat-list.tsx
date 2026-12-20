@@ -14,7 +14,6 @@ import {
   type ReactNode,
   type Ref,
   type RefObject,
-  use,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -70,12 +69,8 @@ import {
   type TranscriptListKind,
 } from "./transcript-list-items";
 import { type ListPlace, placeOf } from "./transcript-list-slots";
-import { TranscriptNotice, TranscriptStartupTrace } from "./transcript-notice";
-import {
-  TranscriptNoticeContext,
-  TranscriptShownContext,
-  TranscriptStartupContext,
-} from "./transcript-notice-context";
+import { TranscriptTopEdge } from "./transcript-earlier-edge";
+import { TranscriptShownContext } from "./transcript-notice-context";
 import { TranscriptRow } from "./transcript-row";
 import type { RowStateStore } from "./transcript-row-state";
 import { messageRowKind, type PresentToolCall } from "./transcript-row-type";
@@ -114,7 +109,7 @@ const renderItem = ({ item }: ListRenderItemInfo<TranscriptListItem>): ReactElem
     case "bottom_edge":
       return BOTTOM_SPACE;
     case "top_edge":
-      return <TopEdge />;
+      return <TranscriptTopEdge />;
     default:
       return <TranscriptRow item={item} />;
   }
@@ -251,20 +246,6 @@ const glideHome = (values: LayoutAnimationsValues): LayoutAnimation => {
 const GLIDE_HOME = { layout: glideHome };
 const NO_GLIDE = {};
 
-function TopEdge(): ReactElement {
-  const shown = use(TranscriptShownContext);
-  const startupAttemptId = use(TranscriptStartupContext);
-  const notice = use(TranscriptNoticeContext);
-  const showStartup = shown && startupAttemptId !== null;
-  if (!showStartup && !notice) return TOP_SPACE;
-  return (
-    <View>
-      {showStartup ? <TranscriptStartupTrace attemptId={startupAttemptId} /> : null}
-      {notice ? <TranscriptNotice notice={notice} /> : null}
-    </View>
-  );
-}
-
 /**
  * One FlashList of the transcript, of one kind. The `latest` list is inverted: a streamed message
  * grows up from the bottom edge, the keyboard keeps the latest message in view, and earlier rows
@@ -309,6 +290,30 @@ export const TranscriptChatList = memo(function TranscriptChatList({
   useLayoutEffect(() => {
     itemsRef.current = list;
   }, [itemsRef, list]);
+
+  // Keep the non-inverted `first` list anchored on the reader's current visible row (falling back
+  // to the previous first content row) when an earlier page prepends above it.
+  const firstContentKeyRef = useRef<string | null>(null);
+  const visibleContentKeyRef = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (kind !== "first") return;
+    const firstContent = items.find(
+      (item) => item.kind !== "top_edge" && item.kind !== "bottom_edge",
+    );
+    const nextFirstKey = firstContent?.key ?? null;
+    const prevFirstKey = firstContentKeyRef.current;
+    firstContentKeyRef.current = nextFirstKey;
+    if (!shown || prevFirstKey === null || prevFirstKey === nextFirstKey) return;
+    const prevFirstIndex = items.findIndex((item) => item.key === prevFirstKey);
+    if (prevFirstIndex <= 1) return;
+    const anchorKey = visibleContentKeyRef.current ?? prevFirstKey;
+    const anchorIndex = items.findIndex((item) => item.key === anchorKey);
+    void listRef.current?.scrollToIndex({
+      index: anchorIndex >= 0 ? anchorIndex : prevFirstIndex,
+      viewPosition: 0,
+      animated: false,
+    });
+  }, [items, kind, listRef, shown]);
 
   // The rows that open or fold move the cells of this list with a FLIP motion.
   const [foldMotion, setFoldMotion] = useState<FoldMotion | null>(null);
@@ -398,13 +403,19 @@ export const TranscriptChatList = memo(function TranscriptChatList({
       viewableIndices.current = viewableItems.flatMap((token) =>
         token.index === null ? [] : [token.index],
       );
+      if (kind === "first" && shownRef.current) {
+        const firstVisible = viewableItems.find(
+          (token) => token.item.kind !== "top_edge" && token.item.kind !== "bottom_edge",
+        );
+        visibleContentKeyRef.current = firstVisible?.item.key ?? null;
+      }
       if (!shownRef.current) return;
       visibleRows.setVisible(
         rowKeysNearViewport(itemsRef.current?.items ?? [], viewableIndices.current),
       );
       reportTopRow();
     },
-    [itemsRef, reportTopRow, visibleRows],
+    [itemsRef, kind, reportTopRow, visibleRows],
   );
   // A list that shows reports where the reader is. A list that hides goes back to its start, ready
   // for the next jump. The scroll command stops a fling first.
@@ -415,6 +426,7 @@ export const TranscriptChatList = memo(function TranscriptChatList({
     if (!changed || list === null) return;
     const offset = list.getAbsoluteLastScrollOffset();
     if (!shown) {
+      visibleContentKeyRef.current = null;
       if (offset !== 0) list.scrollToOffset({ offset: 0, animated: false });
       return;
     }
@@ -479,7 +491,6 @@ const cellStyles = ThemedStyleSheet.create((theme) => ({
 const styles = StyleSheet.create({
   hidden: { opacity: 0 },
   bottomSpace: { height: BOTTOM_EDGE_HEIGHT },
-  topSpace: { height: 16 },
 });
 const BOTTOM_SPACE = <View style={styles.bottomSpace} />;
 /**
@@ -487,4 +498,3 @@ const BOTTOM_SPACE = <View style={styles.bottomSpace} />;
  * in height, so with the 250-point default a fast fling shows empty space until rows render.
  */
 const DRAW_DISTANCE = 1000;
-const TOP_SPACE = <View style={styles.topSpace} />;

@@ -2,6 +2,7 @@ import type { AgentSkillReference } from "@openducktor/core";
 import type {
   AgentQuestionRequest,
   AgentSessionIdentity,
+  SessionHistoryPaginationState,
   SessionMessagesState,
 } from "../../types/agent-orchestrator";
 import type { AgentSessionActivityState } from "../../types/agent-session-activity";
@@ -17,6 +18,8 @@ export type AgentChatTranscriptSession = AgentSessionIdentity & {
   skillReferences?: readonly AgentSkillReference[];
   /** A handoff transcript can show its earlier segments when the active history read fails. */
   hasEarlierHandoffSegments?: true;
+  /** Pagination state when this transcript was loaded page by page from a remote host. */
+  historyPagination?: SessionHistoryPaginationState | undefined;
 };
 
 type AgentChatTranscriptPresentationBase = {

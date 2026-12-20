@@ -2,6 +2,7 @@ import type { AgentChatTranscriptNotice } from "@openducktor/frontend-core/sessi
 import type { SubagentMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
 import type { AgentChatTranscriptRow } from "@openducktor/frontend-core/sessions/transcript/agent-chat-transcript-model";
 import type { AgentSessionTranscriptTarget } from "@openducktor/frontend-core/sessions/transcript/agent-session-transcript-target";
+import type { SessionHistoryPaginationState } from "@openducktor/frontend-core/types/agent-orchestrator";
 import type { FlashListRef } from "@shopify/flash-list";
 import {
   type ReactElement,
@@ -12,12 +13,13 @@ import {
   useRef,
   useState,
 } from "react";
-import { useRouter } from "expo-router";
+import { useNavigation } from "expo-router/react-navigation";
 import { Platform, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { SentFeedbackScope } from "@/features/feedback/sent-feedback";
 import { useSessionTarget } from "@/features/session/session-target";
-import { routes, SINGLE_SHEET } from "@/navigation/routes";
+import { pushSingletonScreen } from "@/navigation/push-screen";
+import { routes } from "@/navigation/routes";
 import { useListViewport, ViewportProvider } from "@/rich-content/viewport/use-in-viewport";
 import { NativeParagraphKeyContext } from "@/ui/use-native-paragraph-key";
 import { useFontScale } from "@/ui/window-metrics";
@@ -26,6 +28,7 @@ import { TranscriptChatList } from "./transcript-chat-list";
 import { TranscriptLatestButton, TranscriptTopButton } from "./transcript-controls";
 import {
   initialTranscriptFollowState,
+  isPureTranscriptPrepend,
   reduceTranscriptFollow,
   type TranscriptFollowEvent,
   type TranscriptFollowState,
@@ -38,7 +41,13 @@ import type {
   TranscriptListItems,
   TranscriptListKind,
 } from "./transcript-list-items";
-import { TranscriptNoticeContext, TranscriptStartupContext } from "./transcript-notice-context";
+import {
+  TranscriptNoticeContext,
+  TranscriptPaginationContext,
+  TranscriptStartupContext,
+} from "./transcript-notice-context";
+import { useTranscriptAutoPagination, useTranscriptSlotPrep } from "./use-transcript-list-helpers";
+import { mergePrependedHeldRows } from "./transcript-shown-rows";
 import type { PresentToolCall } from "./transcript-row-type";
 import type { TranscriptFullView } from "./transcript-rows-context";
 import {
@@ -71,28 +80,77 @@ export type TranscriptListProps = {
   presentToolCall: PresentToolCall;
   subagentPendingCountBySessionKey: Readonly<Record<string, number>>;
   onOpenSubagent: (target: AgentSessionTranscriptTarget) => void;
+  historyPagination?: SessionHistoryPaginationState | null | undefined;
+  onLoadEarlier?: (() => void) | null | undefined;
   latestSignal: JumpToLatestSignal;
   /** The time when the rows came after a wait, or null. The rows that mount just after reveal. */
   revealedAt: number | null;
 };
 
-/** A list that waits mounts in idle time, so it does not slow the transcript down. */
-const PREPARE_TIMEOUT_MS = 2000;
-
 /**
  * The rows that a list shows. A list shows each change at once only while it is on screen and the
  * reader follows the latest message, or reads the list of the first rows, which adds new rows at
  * its far end. Otherwise its rows do not change: the reader who scrolled up in the `latest` list
- * reads still rows until "New activity", and a list that waits does no work.
+ * reads still rows until "New activity", while earlier pages still prepend cleanly at the top of
+ * the shown list without churning hidden standby lists.
  */
 const useShownRows = (
   rows: readonly AgentChatTranscriptRow[],
   live: boolean,
+  acceptPrepends: boolean,
 ): readonly AgentChatTranscriptRow[] => {
   const [heldRows, setHeldRows] = useState<readonly AgentChatTranscriptRow[] | null>(null);
   if (!live && heldRows === null) setHeldRows(rows);
   if (live && heldRows !== null) setHeldRows(null);
-  return live ? rows : (heldRows ?? rows);
+  const nextHeld =
+    !live && acceptPrepends && heldRows !== null
+      ? mergePrependedHeldRows(heldRows, rows)
+      : heldRows;
+  if (nextHeld !== heldRows) setHeldRows(nextHeld);
+  return live ? rows : (nextHeld ?? rows);
+};
+
+/**
+ * Tracks changes to the live tail separately from earlier-page prepends so loading earlier
+ * history while scrolled up does not trigger a false "New activity" pill.
+ */
+const useTailActivityKey = (
+  rows: readonly AgentChatTranscriptRow[],
+  messagesVersion: number,
+): string => {
+  const [tracked, setTracked] = useState(() => ({
+    rows,
+    messagesVersion,
+    tailRowCount: rows.length,
+    tailVersion: 0,
+  }));
+  if (tracked.rows !== rows || tracked.messagesVersion !== messagesVersion) {
+    const purePrepend = isPureTranscriptPrepend(tracked.rows, rows);
+    const nextTracked = purePrepend
+      ? {
+          rows,
+          messagesVersion,
+          tailRowCount: tracked.tailRowCount,
+          tailVersion: tracked.tailVersion,
+        }
+      : {
+          rows,
+          messagesVersion,
+          tailRowCount: rows.length,
+          tailVersion: tracked.tailVersion + 1,
+        };
+    setTracked(nextTracked);
+    return transcriptContentKey({
+      rowCount: nextTracked.tailRowCount,
+      lastRowKey: rows[rows.length - 1]?.key ?? null,
+      messagesVersion: nextTracked.tailVersion,
+    });
+  }
+  return transcriptContentKey({
+    rowCount: tracked.tailRowCount,
+    lastRowKey: rows[rows.length - 1]?.key ?? null,
+    messagesVersion: tracked.tailVersion,
+  });
 };
 
 /**
@@ -112,6 +170,8 @@ export function TranscriptList({
   presentToolCall,
   subagentPendingCountBySessionKey,
   onOpenSubagent,
+  historyPagination = null,
+  onLoadEarlier = null,
   latestSignal,
   revealedAt,
 }: TranscriptListProps): ReactElement {
@@ -138,7 +198,7 @@ export function TranscriptList({
   const [shownSlot, setShownSlot] = useState<TranscriptListSlot>("latestA");
   /** The list on screen. A jump sets it before the list shows, so the leaving list stops reporting. */
   const shownSlotRef = useRef(shownSlot);
-  const [ready, setReady] = useState<ReadonlySet<TranscriptListSlot>>(() => new Set(["latestA"]));
+  const { ready, prepare, prepareInIdleTime } = useTranscriptSlotPrep();
   const places = useRef<Record<TranscriptListSlot, ListPlace>>({
     latestA: LIST_START,
     latestB: LIST_START,
@@ -146,11 +206,7 @@ export function TranscriptList({
     firstB: LIST_START,
   });
 
-  const contentKey = transcriptContentKey({
-    rowCount: rows.length,
-    lastRowKey: rows[rows.length - 1]?.key ?? null,
-    messagesVersion,
-  });
+  const contentKey = useTailActivityKey(rows, messagesVersion);
   // React runs a reducer component again for each dispatch, even when its state stays the same.
   // Scroll events and streamed changes come many times a second, so the state renders again only
   // when the follow reducer returns a new state.
@@ -171,10 +227,10 @@ export function TranscriptList({
   const live = (slot: TranscriptListSlot): boolean =>
     !ready.has(slot) || (slot === shownSlot && (SLOT_KIND[slot] === "first" || follow.atBottom));
   const slotRows = {
-    latestA: useShownRows(rows, live("latestA")),
-    latestB: useShownRows(rows, live("latestB")),
-    firstA: useShownRows(rows, live("firstA")),
-    firstB: useShownRows(rows, live("firstB")),
+    latestA: useShownRows(rows, live("latestA"), shownSlot === "latestA"),
+    latestB: useShownRows(rows, live("latestB"), shownSlot === "latestB"),
+    firstA: useShownRows(rows, live("firstA"), shownSlot === "firstA"),
+    firstB: useShownRows(rows, live("firstB"), shownSlot === "firstB"),
   };
   // The jumps read the rows of the list on screen, so they do not change with each streamed change.
   const shownRows = useRef(slotRows[shownSlot]);
@@ -189,31 +245,36 @@ export function TranscriptList({
   );
   const [fullView, setFullView] = useState<TranscriptFullView | null>(null);
   const closeFullView = useCallback(() => setFullView(null), []);
-  const router = useRouter();
+  const navigation = useNavigation();
   const { identity, sessionKey } = useSessionTarget();
-  // The details of a call open on a pushed screen, so a swipe returns to the transcript. The route
-  // stays single, so a fast second press does not push a second screen.
+  // The details of a call open on a pushed screen, so a swipe returns to the transcript. Pushing
+  // directly on the stack skips the Expo Router queue and still prevents duplicate pushes.
   const openFullView = useCallback(
     (view: TranscriptFullView) => {
       if (view.kind === "tool") {
-        router.push(routes.toolCall(identity, view.messageId, view.title), SINGLE_SHEET);
+        pushSingletonScreen(
+          navigation,
+          "tool-call",
+          routes.toolCall(identity, view.messageId, view.title).params,
+        );
         return;
       }
       if (view.kind === "html_preview") {
-        router.push(
+        pushSingletonScreen(
+          navigation,
+          "html-preview",
           routes.htmlPreview(identity, {
             partId: view.partId,
             callId: view.callId,
             title: view.title,
             mode: view.mode,
-          }),
-          SINGLE_SHEET,
+          }).params,
         );
         return;
       }
       setFullView(view);
     },
-    [identity, router],
+    [identity, navigation],
   );
   // The sheet sits beside the lists, so it gets its own context with the same session facts.
   const [sheetVisibleRows] = useState(createVisibleRowsStore);
@@ -254,25 +315,6 @@ export function TranscriptList({
     [checkViewport],
   );
 
-  const prepare = useCallback((slot: TranscriptListSlot) => {
-    setReady((current) => (current.has(slot) ? current : new Set([...current, slot])));
-  }, []);
-  const idleCallbacks = useRef(new Map<TranscriptListSlot, number>());
-  const prepareInIdleTime = useCallback(
-    (slot: TranscriptListSlot) => {
-      if (idleCallbacks.current.has(slot)) return;
-      const handle = requestIdleCallback(() => prepare(slot), { timeout: PREPARE_TIMEOUT_MS });
-      idleCallbacks.current.set(slot, handle);
-    },
-    [prepare],
-  );
-  useEffect(() => {
-    const pending = idleCallbacks.current;
-    return () => {
-      for (const handle of pending.values()) cancelIdleCallback(handle);
-    };
-  }, []);
-
   const show = useCallback(
     (kind: TranscriptListKind) => {
       const target = jumpSlot(shownSlotRef.current, kind);
@@ -282,6 +324,12 @@ export function TranscriptList({
     },
     [prepare],
   );
+
+  const { paginationControl, maybeLoadEarlier } = useTranscriptAutoPagination({
+    historyPagination,
+    onLoadEarlier,
+    rowsLength: rows.length,
+  });
 
   const onPlace = useCallback(
     (slot: TranscriptListSlot, place: ListPlace, scrolled: boolean) => {
@@ -302,13 +350,14 @@ export function TranscriptList({
           viewportHeight: place.viewportHeight,
         });
       }
+      maybeLoadEarlier(slot, place, scrolled);
       // Far from the start of the list on screen, warm standby jump lists in idle time.
       if (!isNearListStart(SLOT_KIND[slot], place)) {
         prepareInIdleTime(PARTNER_SLOT[slot]);
         if (SLOT_KIND[slot] === "latest" && scrolled) prepareInIdleTime("firstA");
       }
     },
-    [dispatch, notifyViewport, prepareInIdleTime],
+    [dispatch, maybeLoadEarlier, notifyViewport, prepareInIdleTime],
   );
   const placeHandlers = useMemo(() => {
     const report = (slot: TranscriptListSlot) => (place: ListPlace, scrolled: boolean) =>
@@ -354,36 +403,38 @@ export function TranscriptList({
         <SentFeedbackScope>
           <NativeParagraphKeyContext value={paragraphKey}>
             <TranscriptStartupContext value={startupAttemptId}>
-              <TranscriptNoticeContext value={notice}>
-                {TRANSCRIPT_LIST_SLOTS.map((slot) =>
-                  ready.has(slot) ? (
-                    // Only the latest lists open on screen at their latest row, where the reveal
-                    // starts.
-                    <TranscriptRevealContext
-                      key={slot}
-                      value={SLOT_KIND[slot] === "latest" ? revealedAt : null}
-                    >
-                      <TranscriptChatList
+              <TranscriptPaginationContext value={paginationControl}>
+                <TranscriptNoticeContext value={notice}>
+                  {TRANSCRIPT_LIST_SLOTS.map((slot) =>
+                    ready.has(slot) ? (
+                      // Only the latest lists open on screen at their latest row, where the reveal
+                      // starts.
+                      <TranscriptRevealContext
                         key={slot}
-                        kind={SLOT_KIND[slot]}
-                        rows={slotRows[slot]}
-                        shown={slot === shownSlot}
-                        listRef={refs[slot]}
-                        itemsRef={itemRefs[slot]}
-                        rowState={rowState}
-                        presentToolCall={presentToolCall}
-                        onOpenSubagent={onOpenSubagent}
-                        openFullView={openFullView}
-                        onPlace={placeHandlers[slot]}
-                        onRest={onRest}
-                        onTopRow={onTopRow}
-                        accessibilityActions={TRANSCRIPT_ACTIONS}
-                        onAccessibilityAction={jumps.onAccessibilityAction}
-                      />
-                    </TranscriptRevealContext>
-                  ) : null,
-                )}
-              </TranscriptNoticeContext>
+                        value={SLOT_KIND[slot] === "latest" ? revealedAt : null}
+                      >
+                        <TranscriptChatList
+                          key={slot}
+                          kind={SLOT_KIND[slot]}
+                          rows={slotRows[slot]}
+                          shown={slot === shownSlot}
+                          listRef={refs[slot]}
+                          itemsRef={itemRefs[slot]}
+                          rowState={rowState}
+                          presentToolCall={presentToolCall}
+                          onOpenSubagent={onOpenSubagent}
+                          openFullView={openFullView}
+                          onPlace={placeHandlers[slot]}
+                          onRest={onRest}
+                          onTopRow={onTopRow}
+                          accessibilityActions={TRANSCRIPT_ACTIONS}
+                          onAccessibilityAction={jumps.onAccessibilityAction}
+                        />
+                      </TranscriptRevealContext>
+                    ) : null,
+                  )}
+                </TranscriptNoticeContext>
+              </TranscriptPaginationContext>
             </TranscriptStartupContext>
           </NativeParagraphKeyContext>
           <TranscriptTopButton atTop={follow.atTop} onJumpToTop={jumps.jumpToTop} />

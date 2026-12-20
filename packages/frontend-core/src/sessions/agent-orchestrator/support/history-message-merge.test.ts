@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { extractToolCallImages } from "../../messages/tool-images";
 import { sessionMessagesToArray } from "../../../test-support/session-message-test-helpers";
 import type { AgentChatMessage, SessionMessagesState } from "../../../types/agent-orchestrator";
 import { mergeHistoryMessages } from "./history-message-merge";
@@ -1926,5 +1927,145 @@ describe("agent-orchestrator/support/history-message-merge", () => {
     const smallReads = countMessageFieldReads(160, 1_600);
     const largeReads = countMessageFieldReads(640, 6_400);
     expect(largeReads).toBeLessThan(smallReads * 8);
+  });
+
+  test("preserves recovered computer_use screenshots across repeated compact refreshes with short output", () => {
+    const liveRow: AgentChatMessage = {
+      id: "tool:m-1:cua-1",
+      role: "tool",
+      content: "",
+      timestamp: "2026-12-20T08:00:00.000Z",
+      meta: {
+        kind: "tool",
+        partId: "cua-1",
+        callId: "cua-1",
+        tool: "computer_use",
+        toolType: "computer_use",
+        status: "completed",
+        output: "done",
+        computerUse: {
+          action: "Click save",
+          images: [{ mimeType: "image/png", dataBase64: "AAAA" }],
+        },
+      },
+    };
+    const compactRow: AgentChatMessage = {
+      id: "tool:m-1:cua-1",
+      role: "tool",
+      content: "",
+      timestamp: "2026-12-20T08:00:00.000Z",
+      meta: {
+        kind: "tool",
+        partId: "cua-1",
+        callId: "cua-1",
+        tool: "computer_use",
+        toolType: "computer_use",
+        status: "completed",
+        output: "done",
+        detailsOmitted: { output: true },
+        computerUse: {
+          action: "Click save",
+          omittedImages: [{ mimeType: "image/png" }],
+        },
+      },
+    };
+
+    const afterFirstRefresh = mergedMessages([compactRow], [liveRow]);
+    const afterSecondRefresh = mergedMessages([compactRow], afterFirstRefresh);
+    expect(afterSecondRefresh).toHaveLength(1);
+    expect(afterSecondRefresh[0]?.meta).toMatchObject({
+      kind: "tool",
+      detailsOmitted: { output: true },
+      computerUse: {
+        action: "Click save",
+        images: [{ mimeType: "image/png", dataBase64: "AAAA" }],
+      },
+    });
+  });
+
+  test("preserves live resultContent images and deferred image flags when compact refresh omits text output", () => {
+    const compactSearchRow: AgentChatMessage = {
+      id: "tool:m-1:search-1",
+      role: "tool",
+      content: "",
+      timestamp: "2026-12-20T08:00:00.000Z",
+      meta: {
+        kind: "tool",
+        partId: "search-1",
+        callId: "search-1",
+        tool: "search",
+        toolType: "search",
+        status: "completed",
+        detailsOmitted: { output: true },
+        resultContent: [{ kind: "file", file: { mime: "image/png", name: "shot.png" } }],
+      },
+    };
+    const liveWithInlineImage: AgentChatMessage = {
+      id: "tool:m-1:search-1",
+      role: "tool",
+      content: "",
+      timestamp: "2026-12-20T08:00:00.000Z",
+      meta: {
+        kind: "tool",
+        partId: "search-1",
+        callId: "search-1",
+        tool: "search",
+        toolType: "search",
+        status: "completed",
+        output: "Found 1 screenshot",
+        resultContent: [
+          {
+            kind: "file",
+            file: {
+              mime: "image/png",
+              name: "shot.png",
+              uri: "data:image/png;base64,AAAA",
+            },
+          },
+        ],
+      },
+    };
+
+    const mergedWithLiveImage = mergedMessages([compactSearchRow], [liveWithInlineImage]);
+    expect(mergedWithLiveImage).toHaveLength(1);
+    const liveMeta = mergedWithLiveImage[0]?.meta;
+    expect(liveMeta?.kind).toBe("tool");
+    if (liveMeta?.kind === "tool") {
+      expect(liveMeta.output).toBe("Found 1 screenshot");
+      expect(liveMeta.detailsOmitted).toBeUndefined();
+      expect(extractToolCallImages(liveMeta)).toEqual([
+        {
+          kind: "data_uri",
+          id: "tool-img:search-1:0",
+          uri: "data:image/png;base64,AAAA",
+          mediaType: "image/png",
+          name: "shot.png",
+        },
+      ]);
+    }
+
+    // If the live row lacked resultContent bytes, keep detailsOmitted.output so deferred loading works.
+    const liveTextOnly: AgentChatMessage = {
+      ...liveWithInlineImage,
+      meta: {
+        kind: "tool",
+        partId: "search-1",
+        callId: "search-1",
+        tool: "search",
+        toolType: "search",
+        status: "completed",
+        output: "Found 1 screenshot",
+      },
+    };
+    const mergedTextOnly = mergedMessages([compactSearchRow], [liveTextOnly]);
+    expect(mergedTextOnly).toHaveLength(1);
+    const textOnlyMeta = mergedTextOnly[0]?.meta;
+    expect(textOnlyMeta?.kind).toBe("tool");
+    if (textOnlyMeta?.kind === "tool") {
+      expect(textOnlyMeta.detailsOmitted).toEqual({ output: true });
+      const images = extractToolCallImages(textOnlyMeta);
+      expect(images).toHaveLength(1);
+      expect(images[0]?.kind).toBe("deferred_tool_image");
+    }
   });
 });

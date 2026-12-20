@@ -5,6 +5,7 @@ import { DocumentStateProvider } from "@openducktor/frontend-core/app-state/prov
 import { TasksStateProvider } from "@openducktor/frontend-core/app-state/providers/tasks-state-provider";
 import { WorkspaceActivityProvider } from "@openducktor/frontend-core/app-state/providers/workspace-activity-provider";
 import { useHostClient } from "@openducktor/frontend-core/connection/client-connection-react";
+import { DEFAULT_REMOTE_HISTORY_PAGING } from "@openducktor/frontend-core/queries/agent-session-history";
 import { createAgentRuntimeServices } from "@openducktor/frontend-core/sessions/agent-runtime-services";
 import { SessionReadStateProvider } from "@openducktor/frontend-core/sessions/navigation/session-read-state";
 import { VisibleSessionTargetProvider } from "@openducktor/frontend-core/sessions/navigation/visible-session-target";
@@ -17,6 +18,12 @@ import { appStateVisibility } from "./app-visibility";
 import { SettingsRefreshOwner } from "./settings-refresh";
 import { TaskStreamOwner } from "./task-stream";
 import { WorkspaceSelectionProvider } from "./workspace-selection";
+
+/** Bounded mobile transcript pages keep initial transfer and Hermes memory small on large sessions. */
+const MOBILE_HISTORY_PAGING = {
+  ...DEFAULT_REMOTE_HISTORY_PAGING,
+  includeSystemPrompt: false,
+} as const;
 
 /**
  * Assembles the same frontend-core owners that desktop composes: runtimes, host runtime status,
@@ -52,7 +59,11 @@ export function MobileAppStateProvider({ children }: PropsWithChildren): ReactEl
           <TasksStateProvider>
             <WorkspaceSelectionProvider>
               <WorkspaceActivityProvider>
-                <AgentStudioStateProvider agentEngine={agentEngine} keepActiveTranscriptsCurrent>
+                <AgentStudioStateProvider
+                  agentEngine={agentEngine}
+                  keepActiveTranscriptsCurrent
+                  historyPaging={MOBILE_HISTORY_PAGING}
+                >
                   <TaskStreamOwner />
                   {demo ? null : <SettingsRefreshOwner />}
                   <VisibleSessionTargetProvider>

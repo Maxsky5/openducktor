@@ -6,6 +6,8 @@ import type {
   OdtToolName,
   PullRequest,
 } from "@openducktor/contracts";
+import { extractToolErrorPreviewLine } from "@openducktor/core";
+export { findFailureLine, type FailureLine } from "@openducktor/core";
 import { HIDDEN_ANSWER_LABEL } from "../pending-input/agent-session-question-draft";
 import { buildContentEntries } from "../transcript/agent-chat-content-keys";
 import type { ToolMeta } from "./agent-chat-message-card-model.types";
@@ -45,8 +47,11 @@ export type ToolDetailAvailability = {
 };
 
 export const readToolDetailAvailability = (meta: ToolMeta): ToolDetailAvailability => ({
-  hasInput: hasNonEmptyInput(meta.input),
-  hasOutput: Boolean(meta.resultContent?.length) || hasNonEmptyText(meta.output),
+  hasInput: hasNonEmptyInput(meta.input) || meta.detailsOmitted?.input === true,
+  hasOutput:
+    Boolean(meta.resultContent?.length) ||
+    hasNonEmptyText(meta.output) ||
+    meta.detailsOmitted?.output === true,
   hasError: hasNonEmptyText(meta.error),
 });
 
@@ -180,76 +185,7 @@ export type ToolSummary = { text: string; errorPreview: string | null };
  */
 export const readToolErrorPreview = (meta: ToolMeta): string | null => {
   const error = readToolCallError(meta);
-  return error ? compactText(errorPreviewLine(error.message), 220) : null;
-};
-
-/**
- * Some runtimes give all the output of a failed command as its error, so its first line can be
- * normal output, such as a warning or a progress line. The preview is the first line that names a
- * failure and the place in a file where it is, as compilers print it. Else it is the first line
- * that names a failure or a place, as linters print the place of each finding first. Else it is
- * the first line with text. Code frame lines quote the source, and summary lines only count the
- * failures, so the preview skips them. It reads only the start of a long output.
- */
-const FAILURE_WORD =
-  /\b(?:error|errors|fail|failed|failure|fatal|exception|panic|denied|not found|no such file)\b/i;
-// A place in a file, such as `src/a.ts:12:3` or `src/a.ts(12,3)`.
-const FILE_PLACE = /\S(?::\d+:\d+|\(\d+,\d+\))/;
-// A line of a code frame, such as `  45 │ code`, `> 12 | code`, or a diff line `45 45 │ code`. It
-// tests a line without its leading spaces, so a long run of spaces cannot slow it down.
-const CODE_FRAME_LINE = /^>?\s*\d+(?:\s+\d+)?\s*[│|]/;
-// A count of the failures that the lines before name, such as `Found 2 errors in 1 file.`
-const SUMMARY_LINE = /^\s*found \d+ (?:errors?|warnings?)\b/i;
-// The characters of the rule that some linters draw after the place of a diagnostic.
-const RULE_CHARACTERS = new Set(["━", "─"]);
-
-/** A line without the rule at its end, if it has one of three characters or more. */
-const withoutTrailingRule = (line: string): string => {
-  const trimmed = line.trimEnd();
-  let ruleStart = trimmed.length;
-  while (ruleStart > 0 && RULE_CHARACTERS.has(trimmed.charAt(ruleStart - 1))) ruleStart -= 1;
-  return trimmed.length - ruleStart >= 3 ? trimmed.slice(0, ruleStart).trimEnd() : line;
-};
-const ERROR_PREVIEW_SCAN_LENGTH = 65_536;
-
-/** The line of a failed output that says why it failed, and its place among the lines. */
-export type FailureLine = { text: string; index: number };
-
-/** The line of a failed output that says why it failed, or null when no line names a failure. */
-export const findFailureLine = (text: string): FailureLine | null => {
-  const lines = text.slice(0, ERROR_PREVIEW_SCAN_LENGTH).split("\n");
-  let firstFinding: FailureLine | null = null;
-  for (const [index, rawLine] of lines.entries()) {
-    const line = withoutTrailingRule(rawLine);
-    if (
-      line.trim().length === 0 ||
-      CODE_FRAME_LINE.test(line.trimStart()) ||
-      SUMMARY_LINE.test(line)
-    ) {
-      continue;
-    }
-    const namesFailure = FAILURE_WORD.test(line);
-    const hasPlace = FILE_PLACE.test(line);
-    if (namesFailure && hasPlace) return { text: line, index };
-    if (namesFailure || hasPlace) firstFinding ??= { text: line, index };
-  }
-  return firstFinding;
-};
-
-const errorPreviewLine = (text: string): string =>
-  findFailureLine(text)?.text ?? firstNonEmptyLine(text.slice(0, ERROR_PREVIEW_SCAN_LENGTH));
-
-/** The first line with text. */
-const firstNonEmptyLine = (text: string): string => {
-  let start = 0;
-  while (start < text.length) {
-    const end = text.indexOf("\n", start);
-    const line = text.slice(start, end < 0 ? text.length : end);
-    if (line.trim().length > 0) return line;
-    if (end < 0) break;
-    start = end + 1;
-  }
-  return text;
+  return error ? compactText(extractToolErrorPreviewLine(error.message), 220) : null;
 };
 
 /** The compact summary of a regular Tool Call, with the cancel fallback and the error preview. */
@@ -298,6 +234,16 @@ export const FILE_DIFF_UNAVAILABLE_MESSAGE =
 /** The file edits of a file edit call, and whether the runtime left out the applied changes. */
 export type ToolFileEdits = { edits: FileEditData[]; diffUnavailable: boolean };
 
+/** True when compact history omitted a file edit's diff or content so opening it loads full details. */
+export const hasDeferredFileEditDetails = (meta: ToolMeta): boolean =>
+  meta.toolType === "file_edit" &&
+  (meta.detailsOmitted?.input === true || meta.detailsOmitted?.output === true);
+
+/** True when a single file edit entry needs an on-demand full tool part fetch to show its body. */
+export const isDeferredFileEditEntry = (data: FileEditData, meta: ToolMeta): boolean =>
+  hasDeferredFileEditDetails(meta) &&
+  (data.kind === "path" || (data.kind === "write-input" && data.content.length === 0));
+
 export const readToolFileEdits = (
   meta: ToolMeta,
   workingDirectory?: string | null,
@@ -305,7 +251,10 @@ export const readToolFileEdits = (
   const edits = meta.toolType === "file_edit" ? extractAllFileEditData(meta, workingDirectory) : [];
   return {
     edits,
-    diffUnavailable: meta.status === "completed" && edits.some((data) => data.kind === "path"),
+    diffUnavailable:
+      !hasDeferredFileEditDetails(meta) &&
+      meta.status === "completed" &&
+      edits.some((data) => data.kind === "path"),
   };
 };
 
@@ -314,7 +263,9 @@ export const readToolFileEdits = (
  * edit whose changes did not come yet, shows its input, so the reader sees what the agent tried.
  */
 export const hasFileEditChanges = (meta: ToolMeta, workingDirectory?: string | null): boolean =>
-  readToolFileEdits(meta, workingDirectory).edits.some((edit) => edit.kind !== "path");
+  readToolFileEdits(meta, workingDirectory).edits.some(
+    (edit) => edit.kind !== "path" && !isDeferredFileEditEntry(edit, meta),
+  );
 
 /**
  * The file that a call reads or edits, relative to the working directory, or null for a call on
@@ -487,15 +438,21 @@ export const buildComputerUsePresentation = (meta: ToolMeta): ComputerUsePresent
   const errorText = hasNonEmptyText(meta.error) ? meta.error : "";
   const outputText = hasNonEmptyText(meta.output) ? meta.output : "";
   const screenshots = action?.images ?? [];
+  const screenshotCount =
+    screenshots.length > 0 ? screenshots.length : (action?.omittedImages?.length ?? 0);
   return {
     actionTitle: action?.action ?? DEFAULT_COMPUTER_USE_ACTION_TITLE,
     isFailed: isToolMessageFailure(meta),
     code,
     errorText,
     outputText,
-    hasDetails: code.length > 0 || errorText.length > 0 || outputText.length > 0,
+    hasDetails:
+      code.length > 0 ||
+      errorText.length > 0 ||
+      outputText.length > 0 ||
+      meta.detailsOmitted?.input === true,
     screenshots,
-    screenshotLabel: computerUseScreenshotLabel(screenshots.length),
+    screenshotLabel: computerUseScreenshotLabel(screenshotCount),
   };
 };
 

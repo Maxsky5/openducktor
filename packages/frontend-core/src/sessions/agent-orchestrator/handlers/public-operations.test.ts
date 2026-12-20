@@ -59,6 +59,9 @@ const createAgentEngine = (overrides: Partial<PublicAgentEngine> = {}): PublicAg
   },
   loadSessionTodos: async () => [],
   loadSessionHistory: async () => [],
+  loadSessionHistoryPage: async () => {
+    throw new Error("Unexpected session history page read");
+  },
   loadSessionToolPart: async () => {
     throw new Error("Unexpected tool part read");
   },
@@ -72,6 +75,7 @@ const createPublicOperations = (
     agentEngine: createAgentEngine(),
     sessionActions: createSessionActions(),
     loadAgentSessionHistory: async () => null,
+    loadEarlierAgentSessionHistory: async () => null,
     ...overrides,
     feedback: overrides.feedback ?? createFeedbackFake(),
     loadAgentSessionContext: overrides.loadAgentSessionContext ?? (async () => undefined),

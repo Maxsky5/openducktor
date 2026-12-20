@@ -83,6 +83,7 @@ export const ActionToolCard = ({
         : [],
     );
   const shownSections = showSections(meta);
+  const canExpand = shownSections.length > 0 || meta.detailsOmitted?.input === true;
 
   return (
     <AgentChatImageStripFrame
@@ -108,7 +109,7 @@ export const ActionToolCard = ({
             title={title}
             isFailed={isFailed}
             screenshots={screenshotSummary}
-            chevron={resolveChevronState(shownSections.length > 0, detailsOpen)}
+            chevron={resolveChevronState(canExpand, detailsOpen)}
           />
         );
 
@@ -121,7 +122,7 @@ export const ActionToolCard = ({
                 : "border-border bg-card",
             )}
           >
-            {shownSections.length > 0 ? (
+            {canExpand ? (
               <details
                 className="group"
                 onToggle={(event) => {

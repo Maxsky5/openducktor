@@ -1,14 +1,5 @@
-import {
-  isOdtWorkflowDesignerToolName,
-  ODT_TOOL_NAMES,
-  type OdtToolName,
-  type OdtWorkflowDesignerToolName,
-  parseOdtWorkflowsToolId,
-  type PullRequest,
-  pullRequestSchema,
-  toClaudeOdtToolAliases,
-  toOpencodeOdtToolAliases,
-} from "@openducktor/contracts";
+import { type OdtToolName, type PullRequest, pullRequestSchema } from "@openducktor/contracts";
+import { readOdtToolName, readOdtWorkflowsToolCallName } from "@openducktor/core";
 import { z } from "zod";
 import type { ToolMeta } from "./agent-chat-message-card-model.types";
 import type { DesignerToolIconKind } from "./designer-tool-call";
@@ -16,28 +7,7 @@ import { readInputString } from "./tool-input-utils";
 import { getToolLifecyclePhase } from "./tool-lifecycle";
 import { parseToolOutput } from "./tool-output-utils";
 
-/** Each name that a runtime gives an ODT tool, in lower case, with its canonical name. */
-const ODT_TOOL_BY_ALIAS: ReadonlyMap<string, OdtToolName> = new Map(
-  ODT_TOOL_NAMES.flatMap((name) =>
-    [name, ...toOpencodeOdtToolAliases(name), ...toClaudeOdtToolAliases(name)].map(
-      (alias) => [alias, name] as const,
-    ),
-  ),
-);
-
-/** The ODT tool of a call under its canonical name, or null for another tool. */
-export const readOdtToolName = (tool: string): OdtToolName | null =>
-  ODT_TOOL_BY_ALIAS.get(tool.trim().toLowerCase()) ?? null;
-
-/**
- * The tool of the `openducktor_workflows` server that a call names, in any runtime form, or null
- * for another tool. The canonical name, such as `odt_read_workflow`, also matches, because a
- * runtime adapter can report the tool by it.
- */
-export const readOdtWorkflowsToolCallName = (tool: string): OdtWorkflowDesignerToolName | null => {
-  const name = tool.trim().toLowerCase();
-  return isOdtWorkflowDesignerToolName(name) ? name : parseOdtWorkflowsToolId(name);
-};
+export { readOdtToolName, readOdtWorkflowsToolCallName };
 
 /** The icon of an ODT tool card. Each client draws it with its own icon set. */
 export type OdtToolIconKind = "git-pull-request" | DesignerToolIconKind;

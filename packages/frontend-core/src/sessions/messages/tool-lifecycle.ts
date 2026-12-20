@@ -1,10 +1,6 @@
 import type { AgentToolData } from "@openducktor/contracts";
+import { isCancelledToolErrorText } from "@openducktor/core";
 import type { ToolMeta } from "./agent-chat-message-card-model.types";
-
-// A call that stopped, or that never ran because the user or a policy declined it. Claude gives
-// its own sentence for a declined call.
-const TOOL_CANCELLED_PATTERN =
-  /\b(cancel(?:ed|led)|aborted|stopped|interrupted|terminated|declined)\b|doesn't want to take this action/i;
 
 type AgentToolValue = AgentToolData[string];
 
@@ -65,11 +61,9 @@ export const isToolMessageCancelled = (meta: ToolMeta): boolean => {
   // The first line of the error says why the call stopped. Later lines can quote the input, as the
   // argument errors of OpenCode do. The output of a failed command can hold words such as `stopped`
   // for other reasons, so it counts only for a call without an error.
-  if (hasNonEmptyText(meta.error)) return TOOL_CANCELLED_PATTERN.test(firstLine(meta.error));
-  return hasNonEmptyText(meta.output) && TOOL_CANCELLED_PATTERN.test(firstLine(meta.output));
+  if (hasNonEmptyText(meta.error)) return isCancelledToolErrorText(meta.error);
+  return hasNonEmptyText(meta.output) && isCancelledToolErrorText(meta.output);
 };
-
-const firstLine = (text: string): string => text.trimStart().split("\n", 1)[0] ?? "";
 
 export type ToolLifecyclePhase =
   | "preparing"

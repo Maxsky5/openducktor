@@ -75,6 +75,8 @@ export type AgentChatThreadModel = {
   sessionAuxiliaryError: string | null;
   todoPanelCollapsed: boolean;
   onToggleTodoPanel: () => void;
+  /** Loads the next earlier page of history when this thread is paginated. */
+  onLoadEarlierHistory?: (() => void) | null | undefined;
   messagesContainerRef: RefObject<HTMLDivElement | null>;
   scrollToBottomOnSendRef: MutableRefObject<(() => void) | null>;
 };

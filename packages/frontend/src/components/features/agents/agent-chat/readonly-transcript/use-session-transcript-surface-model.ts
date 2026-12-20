@@ -200,6 +200,7 @@ export function useSessionTranscriptSurfaceModel({
     todos: EMPTY_TODOS,
     pendingQuestions: transcriptInteractions.pendingQuestions,
     approvals: transcriptInteractions.approvals,
+    onLoadEarlierHistory: sessionHistory.loadEarlierHistory,
   });
 
   return model;

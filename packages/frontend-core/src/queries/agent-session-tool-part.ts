@@ -1,4 +1,4 @@
-import type { AgentToolPart } from "@openducktor/contracts";
+import type { AgentToolPart, RuntimeProfileId } from "@openducktor/contracts";
 import { type QueryClient, queryOptions } from "@tanstack/react-query";
 import { normalizeWorkingDirectory } from "../lib/working-directory";
 import type { AgentOperationsContextValue } from "../types/session-slices";
@@ -8,8 +8,44 @@ import {
 } from "./agent-session-history";
 import { loadSettingsSnapshotFromQuery } from "./workspace";
 
+import type { AgentSessionIdentity } from "../types/agent-orchestrator";
+
 /** The session of a transcript whose tool rows can read full tool parts. */
 export type ToolPartSession = RuntimeSessionHistoryRefInput;
+
+/**
+ * Merges a tool row's earlier handoff `sourceSession` onto the active transcript session without
+ * leaking the active session's named `runtimeProfileId` onto a default-profile handoff segment.
+ */
+export const resolveToolPartSession = (
+  session: ToolPartSession,
+  sourceSession?:
+    | (AgentSessionIdentity & { runtimeProfileId?: RuntimeProfileId | undefined })
+    | undefined,
+): ToolPartSession => {
+  if (!sourceSession) return session;
+  const resolved: ToolPartSession = { ...session, ...sourceSession };
+  if (sourceSession.runtimeProfileId === undefined) {
+    delete resolved.runtimeProfileId;
+  }
+  return resolved;
+};
+
+/** Query key of one deferred full tool part read. */
+export const sessionToolPartQueryKey = (
+  session: ToolPartSession,
+  { partId, callId }: { partId: string; callId: string },
+) =>
+  [
+    "agent-session-tool-part",
+    session.runnerId,
+    session.workspaceId,
+    session.runtimeKind,
+    normalizeWorkingDirectory(session.workingDirectory),
+    session.externalSessionId,
+    partId,
+    callId,
+  ] as const;
 
 /** Reads one full tool part of a compact history. The part does not change after it ends. */
 export const sessionToolPartQueryOptions = (
@@ -19,16 +55,7 @@ export const sessionToolPartQueryOptions = (
   queryClient: QueryClient,
 ) =>
   queryOptions<AgentToolPart>({
-    queryKey: [
-      "agent-session-tool-part",
-      session.runnerId,
-      session.workspaceId,
-      session.runtimeKind,
-      normalizeWorkingDirectory(session.workingDirectory),
-      session.externalSessionId,
-      partId,
-      callId,
-    ],
+    queryKey: sessionToolPartQueryKey(session, { partId, callId }),
     queryFn: async () => {
       const ref = await queryClient.ensureQueryData(
         runtimeSessionHistoryRefQueryOptions(session, () =>

@@ -434,6 +434,8 @@ const createHostClientApi = (invokeWithSchema: InvokeFn): HostClientApi => {
       agentRuntimeQueryClient.agentRuntimeLoadSessionDiff.bind(agentRuntimeQueryClient),
     agentRuntimeLoadSessionHistory:
       agentRuntimeQueryClient.agentRuntimeLoadSessionHistory.bind(agentRuntimeQueryClient),
+    agentRuntimeLoadSessionHistoryPage:
+      agentRuntimeQueryClient.agentRuntimeLoadSessionHistoryPage.bind(agentRuntimeQueryClient),
     agentRuntimeLoadSessionTodos:
       agentRuntimeQueryClient.agentRuntimeLoadSessionTodos.bind(agentRuntimeQueryClient),
     agentRuntimeLoadSessionToolPart:

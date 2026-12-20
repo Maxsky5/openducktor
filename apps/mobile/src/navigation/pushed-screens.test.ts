@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { isPushedScreen, isRouteInView } from "./pushed-screens";
+import { canPushSingletonRoute, isPushedScreen, isRouteInView } from "./pushed-screens";
 
 const route = (key: string, name: string) => ({ key, name });
 
@@ -48,5 +48,29 @@ describe("isRouteInView", () => {
 
   test("keeps the top route in view", () => {
     expect(isRouteInView([tabs, session], "session-1")).toBe(true);
+  });
+});
+
+describe("canPushSingletonRoute", () => {
+  test("allows pushing when another route is on top and skips duplicate top pushes", () => {
+    expect(canPushSingletonRoute(undefined, "tool-call")).toBe(true);
+    expect(
+      canPushSingletonRoute(
+        { index: 1, routes: [{ name: "(tabs)" }, { name: "session" }] },
+        "tool-call",
+      ),
+    ).toBe(true);
+    expect(
+      canPushSingletonRoute(
+        { index: 2, routes: [{ name: "(tabs)" }, { name: "session" }, { name: "tool-call" }] },
+        "tool-call",
+      ),
+    ).toBe(false);
+    expect(
+      canPushSingletonRoute(
+        { index: 1, routes: [{ name: "(tabs)" }, { name: "session" }, { name: "tool-call" }] },
+        "tool-call",
+      ),
+    ).toBe(true);
   });
 });

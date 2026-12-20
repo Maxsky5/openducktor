@@ -107,3 +107,31 @@ export const transcriptContentKey = ({
   lastRowKey: string | null;
   messagesVersion: number;
 }): string => `${rowCount}\0${messagesVersion}\0${lastRowKey === null ? "" : `k:${lastRowKey}`}`;
+
+/**
+ * True when `nextRows` differs from `previousRows` only by prepending earlier history rows
+ * (leaving every tail row unchanged by reference), or when both lists have identical row
+ * references. Used so loading earlier pages while scrolled up never raises a false "New activity"
+ * pill.
+ */
+export const isPureTranscriptPrepend = <Row extends { readonly key: string }>(
+  previousRows: readonly Row[],
+  nextRows: readonly Row[],
+): boolean => {
+  if (previousRows === nextRows) return true;
+  if (previousRows.length === 0 || nextRows.length < previousRows.length) return false;
+  const offset = nextRows.length - previousRows.length;
+  // Compare from the tail backward. Allow index 0 of `previousRows` to differ only if earlier
+  // rows prepended and merged into a boundary row when there are subsequent identical tail rows.
+  if (previousRows[previousRows.length - 1] !== nextRows[nextRows.length - 1]) return false;
+  for (let index = previousRows.length - 2; index >= 1; index -= 1) {
+    if (previousRows[index] !== nextRows[offset + index]) return false;
+  }
+  if (offset === 0) {
+    return previousRows[0] === nextRows[0];
+  }
+  if (previousRows.length === 1) {
+    return previousRows[0] === nextRows[offset];
+  }
+  return true;
+};

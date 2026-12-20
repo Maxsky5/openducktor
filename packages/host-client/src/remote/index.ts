@@ -727,7 +727,7 @@ export const createRemoteHostClient = (
           : readWire(resultSchema, payload);
       if (parsed.status === "read") {
         if (parsed.dropped) markNewerHostData();
-        // SAFETY: the compact reader is used only for tasks_list and returns its task cards.
+        // SAFETY: readCompactTaskReply returns TaskCard[], matching the tasks_list result schema.
         return parsed.data as ReturnType<typeof resultSchema.parse>;
       }
       if (parsed.status === "newer") {

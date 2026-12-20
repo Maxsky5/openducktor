@@ -564,7 +564,12 @@ test("loads scoped Claude history before preparation completes and keeps Send lo
             loadSessionHistoryIntoStore({
               workspaceId: workspace.workspaceId,
               identity,
-              adapter: { loadSessionHistory: readHistory },
+              adapter: {
+                loadSessionHistory: readHistory,
+                loadSessionHistoryPage: async () => {
+                  throw new Error("Unexpected history page read");
+                },
+              },
               readSessionSnapshot: store.getSessionSnapshot,
               updateSession: store.updateSession,
               historyReadGeneration,
