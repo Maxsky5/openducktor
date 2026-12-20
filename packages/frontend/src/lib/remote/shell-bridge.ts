@@ -9,7 +9,7 @@ import {
   type RemoteTransport,
 } from "@openducktor/host-client/remote";
 import { browserRemoteAuthorizationStore } from "./authorization-store";
-import { MEDIA_PREVIEW_PATH, type RemoteClientKind } from "@openducktor/contracts";
+import { mediaPreviewUrl, type RemoteClientKind } from "@openducktor/contracts";
 import type { QueryClient } from "@tanstack/react-query";
 import { createDisabledAppUpdateBridge, type ShellBridge } from "../shell-bridge";
 import { browserArtifactPreviewEnvironment } from "../artifact-preview-environment";
@@ -71,7 +71,7 @@ export const createRemoteShellBridge = ({
       window.open(parsed.href, "_blank", "noopener,noreferrer");
     },
     resolveMediaSource: async (streamId) => ({
-      src: new URL(endpoint).href.replace(/\/$/, "") + MEDIA_PREVIEW_PATH + streamId,
+      src: mediaPreviewUrl(endpoint, streamId),
       crossOrigin: "anonymous",
     }),
     resolveTaskAssetSource: async (context, signal) => {

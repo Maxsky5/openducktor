@@ -7,18 +7,20 @@ import { resolvedPathQueryOptions } from "@openducktor/frontend-core/queries/fil
 import { ChatFileLinkContext, type ChatFileLinkOwner } from "./agent-chat-file-link-context";
 import { canonicalPathQueryOptions } from "@openducktor/frontend-core/queries/git";
 import {
-  type ChatLinkedFile,
   isWindowsChatPath,
   parseChatFileLink,
   resolveChatFileLink,
 } from "@openducktor/frontend-core/sessions/messages/chat-file-link";
-import { fileActionTarget } from "@/features/file-actions/file-action-target";
+import {
+  type FileActionTarget,
+  fileActionTarget,
+} from "@/features/file-actions/file-action-target";
 import { useOnSessionViewHide } from "@openducktor/frontend-core/sessions/navigation/session-view-context";
 import {
-  type FileMenuAnchor,
   FloatingFileMenu,
   FloatingFileReasonMenu,
 } from "@/features/file-actions/floating-file-menu";
+import type { ViewportBox } from "@/lib/link-open";
 
 /** The facts that find the files of a link. A change makes each pending request and menu stale. */
 type LinkOwnerIdentity = Pick<
@@ -30,13 +32,11 @@ type LinkOwnerIdentity = Pick<
 };
 
 type LinkMenu = {
-  /** Grows with each open, so a new open places the menu again. */
-  id: number;
   /** The owner of the chat when the menu opened. */
   identity: LinkOwnerIdentity;
   href: string;
   trigger: HTMLElement;
-  anchor: FileMenuAnchor;
+  anchor: ViewportBox;
 };
 
 export function ChatFileLinkProvider({
@@ -71,7 +71,7 @@ export function ChatFileLinkProvider({
    * request is no longer current, and it throws with the reason that the user sees.
    */
   const resolveLink = useCallback(
-    async (href: string, isCurrent: () => boolean): Promise<ChatLinkedFile | null> => {
+    async (href: string, isCurrent: () => boolean): Promise<FileActionTarget | null> => {
       const destination = parseChatFileLink(href);
       if (destination.kind === "invalid") throw new Error(destination.message);
       if (destination.kind !== "path") return null;
@@ -91,7 +91,9 @@ export function ChatFileLinkProvider({
           isWorkspace ? "workspace" : "task",
         );
         if (result.kind === "invalid") throw new Error(result.message);
-        return result.kind === "file" ? result.file : null;
+        return result.kind === "file"
+          ? fileActionTarget(runnerId, result.file, workspaceSession)
+          : null;
       }
       let root = workingDirectory;
       if (isWorkspace) {
@@ -122,9 +124,20 @@ export function ChatFileLinkProvider({
         );
       }
       if (result.kind === "invalid") throw new Error(result.message);
-      return result.kind === "file" ? result.file : null;
+      return result.kind === "file"
+        ? fileActionTarget(runnerId, result.file, workspaceSession)
+        : null;
     },
-    [isWorkspace, queryClient, workspaceId, runnerId, repoPath, taskId, workingDirectory],
+    [
+      isWorkspace,
+      queryClient,
+      workspaceId,
+      runnerId,
+      repoPath,
+      taskId,
+      workingDirectory,
+      workspaceSession,
+    ],
   );
   const openFile = useCallback(
     (href: string, trigger: HTMLElement) => {
@@ -132,8 +145,8 @@ export function ChatFileLinkProvider({
       const request = ++generation.current;
       void (async () => {
         try {
-          const file = await resolveLink(href, () => request === generation.current);
-          if (file) onSelectFile(file, trigger);
+          const target = await resolveLink(href, () => request === generation.current);
+          if (target) onSelectFile(target.file, trigger);
         } catch (error) {
           if (request === generation.current)
             toast.error(`Cannot open file: ${href}`, { description: errorMessage(error) });
@@ -146,13 +159,7 @@ export function ChatFileLinkProvider({
   const openMenu = useCallback(
     (href: string, trigger: HTMLElement) => {
       const { x, y, width, height } = trigger.getBoundingClientRect();
-      setLinkMenu((current) => ({
-        id: (current?.id ?? 0) + 1,
-        identity,
-        href,
-        trigger,
-        anchor: { x, y, width, height },
-      }));
+      setLinkMenu({ identity, href, trigger, anchor: { x, y, width, height } });
     },
     [identity],
   );
@@ -184,21 +191,17 @@ export function ChatFileLinkProvider({
         />
       ) : linkMenu && menuDestination?.kind === "path" ? (
         <FloatingFileMenu
-          // Each open places the menu at its link, also at a second link with the same address.
-          key={linkMenu.id}
           anchor={linkMenu.anchor}
           label={`Actions for ${linkMenu.href}`}
           source={{
             kind: "link",
             resolve: async () => {
-              const file = await resolveLink(
+              const target = await resolveLink(
                 linkMenu.href,
                 () => activeIdentity.current === identity,
               );
-              if (!file) throw new Error("The chat changed. Open the menu again.");
-              // `resolveLink` already failed without a runner, with the reason of a left-click.
-              if (!runnerId) throw new Error("The workspace directory is unavailable.");
-              return fileActionTarget(runnerId, file, workspaceSession);
+              if (!target) throw new Error("The chat changed. Open the menu again.");
+              return target;
             },
           }}
           onClose={closeMenu}

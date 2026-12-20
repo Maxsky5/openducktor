@@ -1,4 +1,5 @@
 import type { RefObject, ReactElement } from "react";
+import { basenameForPath } from "@openducktor/path-support";
 import { Copy, Eye, FileText, Undo2 } from "lucide-react";
 import { ShortcutMenuItem } from "@/features/shortcuts/shortcut-controls";
 import { useShortcutPortalOwner } from "@/features/shortcuts/shortcut-focus";
@@ -10,7 +11,7 @@ import {
 import { fileActionTarget } from "@/features/file-actions/file-action-target";
 import { CONTEXT_FILE_MENU, FileMenuItems } from "@/features/file-actions/file-menu-items";
 import { useSessionFileTabs } from "@/features/file-tabs/session-file-tabs-context";
-import { useCopyToClipboard } from "@/lib/use-copy-to-clipboard";
+import { copyWithToast } from "@/lib/use-copy-to-clipboard";
 import {
   discardFileLabel,
   fileIntent,
@@ -138,13 +139,13 @@ function FileRowGitItems({
 
 /** The copy items of a row whose page gives no file root, so it has no other file action. */
 function FilePathCopyItems({ filePath }: { filePath: string }): ReactElement {
-  const copyName = useCopyToClipboard({ successMessage: "File name copied" });
-  const copyPath = useCopyToClipboard({ successMessage: "Relative path copied" });
   return (
     <>
       <ContextMenuItem
         className="cursor-pointer"
-        onSelect={() => void copyName.copyToClipboard(filePath.split("/").at(-1) ?? filePath)}
+        onSelect={() =>
+          void copyWithToast(basenameForPath(filePath), { successMessage: "File name copied" })
+        }
       >
         <FileText />
         Copy file name
@@ -152,7 +153,7 @@ function FilePathCopyItems({ filePath }: { filePath: string }): ReactElement {
       <ShortcutMenuItem
         shortcutId="git-copy-path"
         className="cursor-pointer"
-        onSelect={() => void copyPath.copyToClipboard(filePath)}
+        onSelect={() => void copyWithToast(filePath, { successMessage: "Relative path copied" })}
       >
         <Copy />
         Copy relative path

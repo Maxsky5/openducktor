@@ -62,11 +62,13 @@ export const createNativeProcessInspector = (load: ProcessNativeLoader): Process
     ),
 });
 
-/** Opens a URL with `ShellExecuteExW`, which reports a failure that `explorer.exe` hides. */
-export const createWindowsUrlOpener =
+/** Opens a URL or a file with `ShellExecuteExW`, which reports a failure that `explorer.exe` hides. */
+export const createWindowsShellOpener =
   (load: ProcessNativeLoader) =>
-  (url: string): Effect.Effect<void, HostDependencyErrorAggregate | HostOperationErrorAggregate> =>
-    callNative(load, "openInTools.openExternalUrl", (module) => module.openUrl(url));
+  (
+    target: string,
+  ): Effect.Effect<void, HostDependencyErrorAggregate | HostOperationErrorAggregate> =>
+    callNative(load, "openInTools.shellOpen", (module) => module.openUrl(target));
 
 /** Shows a file selected in File Explorer with `SHOpenFolderAndSelectItems`, which reports a failure. */
 export const createWindowsFileRevealer =

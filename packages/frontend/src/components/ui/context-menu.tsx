@@ -1,6 +1,7 @@
 import * as ContextMenuPrimitive from "@radix-ui/react-context-menu";
 import { Check, ChevronRight } from "lucide-react";
 import type * as React from "react";
+import { isContextMenuKey } from "@/lib/context-menu-key";
 import { cn } from "@/lib/utils";
 
 function ContextMenu(props: React.ComponentProps<typeof ContextMenuPrimitive.Root>) {
@@ -17,11 +18,7 @@ function ContextMenuTrigger({
       {...props}
       onKeyDown={(event) => {
         onKeyDown?.(event);
-        if (
-          event.defaultPrevented ||
-          !(event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey))
-        )
-          return;
+        if (event.defaultPrevented || !isContextMenuKey(event)) return;
         event.preventDefault();
         const bounds = event.currentTarget.getBoundingClientRect();
         event.currentTarget.dispatchEvent(

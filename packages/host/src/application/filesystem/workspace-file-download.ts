@@ -9,8 +9,7 @@ import type { FilesystemPort } from "../../ports/filesystem-port";
 import type { MachineGitPort } from "../../ports/git-port";
 import {
   canonicalizeWorkspaceRoot,
-  mapReadAccessFailure,
-  resolveAvailableWorkspaceFile,
+  resolveReadableWorkspaceFile,
   workspaceFileValidationError,
 } from "./workspace-file-access";
 import { isContainedPath, requireRelativePath } from "./workspace-files-paths";
@@ -49,16 +48,12 @@ export const prepareWorkspaceFileDownload = (
         message: `The file no longer exists: ${relativePath}`,
         details,
       });
-    const canonicalPath = yield* resolveAvailableWorkspaceFile(
+    const canonicalPath = yield* resolveReadableWorkspaceFile(
       filesystem,
       gitPort,
       canonicalRoot,
       relativePath,
       input.scope,
-    ).pipe(
-      Effect.mapError((cause) =>
-        cause._tag === "WorkspaceFileAccessError" ? mapReadAccessFailure(cause) : cause,
-      ),
     );
     const metadata = yield* filesystem
       .stat(canonicalPath, { mediaRevision: true })

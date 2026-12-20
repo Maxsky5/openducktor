@@ -47,11 +47,11 @@ export type CreateOpenInToolsAdapterInput = {
     inputPath: string,
   ) => Effect.Effect<string, HostPathAccessErrorAggregate | HostPathNotFoundErrorAggregate>;
   systemCommands?: Pick<SystemCommandPort, "resolveCommandPath" | "runCommandAllowFailure">;
-  /** Opens a URL or a file through the Windows shell API, which reports a failure. */
   /** Shows a file selected in File Explorer through the Windows shell API. */
   revealOnWindows?: (
     filePath: string,
   ) => Effect.Effect<void, HostDependencyErrorAggregate | HostOperationErrorAggregate>;
+  /** Opens a URL or a file through the Windows shell API, which reports a failure. */
   shellOpenOnWindows?: (
     target: string,
   ) => Effect.Effect<void, HostDependencyErrorAggregate | HostOperationErrorAggregate>;
@@ -68,23 +68,20 @@ const defaultPathExists = (inputPath: string) =>
     Effect.catchTag("HostPathNotFoundError", () => Effect.succeed(false)),
   );
 
-const defaultPathIsDirectory = (inputPath: string) =>
-  Effect.tryPromise({
-    try: () => stat(inputPath),
-    catch: (cause) => toHostPathStatError(cause, "openInTools.pathIsDirectory", inputPath),
-  }).pipe(
-    Effect.map((metadata) => metadata.isDirectory()),
-    Effect.catchTag("HostPathNotFoundError", () => Effect.succeed(false)),
-  );
+/** Tells whether a path is of one kind. A missing path is of no kind. */
+const statIs =
+  (kind: "directory" | "file", operation: string) =>
+  (inputPath: string): Effect.Effect<boolean, HostPathAccessErrorAggregate> =>
+    Effect.tryPromise({
+      try: () => stat(inputPath),
+      catch: (cause) => toHostPathStatError(cause, operation, inputPath),
+    }).pipe(
+      Effect.map((metadata) => (kind === "file" ? metadata.isFile() : metadata.isDirectory())),
+      Effect.catchTag("HostPathNotFoundError", () => Effect.succeed(false)),
+    );
 
-const defaultPathIsFile = (inputPath: string) =>
-  Effect.tryPromise({
-    try: () => stat(inputPath),
-    catch: (cause) => toHostPathStatError(cause, "openInTools.pathIsFile", inputPath),
-  }).pipe(
-    Effect.map((metadata) => metadata.isFile()),
-    Effect.catchTag("HostPathNotFoundError", () => Effect.succeed(false)),
-  );
+const defaultPathIsDirectory = statIs("directory", "openInTools.pathIsDirectory");
+const defaultPathIsFile = statIs("file", "openInTools.pathIsFile");
 
 export const createOpenInToolsAdapter = ({
   platform = process.platform,
@@ -381,15 +378,10 @@ export const createOpenInToolsAdapter = ({
     openFile(filePath, target) {
       return Effect.gen(function* () {
         const folder = path.dirname(filePath);
+        // The service refuses a file manager tool, which shows a file only through reveal.
         if (target.kind === "tool") {
-          const kind = SYSTEM_OPEN_IN_TOOL_KINDS[target.toolId];
-          if (kind === "file_manager")
-            return yield* new HostValidationError({
-              field: "target",
-              message: "Use reveal to show a file in a file manager.",
-            });
           // A terminal must never get a file path, because it can run the file as a script.
-          return yield* kind === "terminal"
+          return yield* SYSTEM_OPEN_IN_TOOL_KINDS[target.toolId] === "terminal"
             ? openInTool(folder, target.toolId, folder)
             : openInTool(filePath, target.toolId, folder);
         }

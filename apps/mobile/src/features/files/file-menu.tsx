@@ -1,4 +1,8 @@
 import { FILE_DOWNLOAD_CAPABILITY } from "@openducktor/contracts";
+import {
+  type FileActionTarget,
+  OUTSIDE_WORKING_DIRECTORY,
+} from "@openducktor/frontend-core/files/file-actions";
 import { useHostClient } from "@openducktor/frontend-core/connection/client-connection-react";
 import { useHostCapability } from "@openducktor/frontend-core/connection/use-host-capability";
 import { chatLinkedFilePaths } from "@openducktor/frontend-core/sessions/messages/chat-file-link";
@@ -13,10 +17,8 @@ import { shareDeviceFile } from "@/rich-content/images/use-image-actions";
 import { ActionMenu } from "@/ui/action-menu";
 import { IconButton, type IconButtonProps } from "@/ui/icon-button";
 import {
-  type FileActionTarget,
   type FileMenuAction,
   fileMenuItems,
-  OUTSIDE_WORKING_DIRECTORY,
   downloadToPartFile,
   shareHostFile,
 } from "./file-actions";

@@ -143,9 +143,7 @@ const canonicalizeContainedWorkspaceFile = (
   });
 
 /** A read failure of a file request, with the field and details of the access failure. */
-export const mapReadAccessFailure = (
-  cause: WorkspaceFileAccessError,
-): HostValidationErrorAggregate =>
+const mapReadAccessFailure = (cause: WorkspaceFileAccessError): HostValidationErrorAggregate =>
   new HostValidationError({
     message: cause.message,
     field: cause.field,
@@ -213,3 +211,13 @@ export const resolveAvailableWorkspaceFile = (
     }
     return canonicalPath;
   });
+
+/** `resolveAvailableWorkspaceFile` for a read, which reports an access failure as a validation error. */
+export const resolveReadableWorkspaceFile = (
+  ...args: Parameters<typeof resolveAvailableWorkspaceFile>
+) =>
+  resolveAvailableWorkspaceFile(...args).pipe(
+    Effect.mapError((cause) =>
+      cause._tag === "WorkspaceFileAccessError" ? mapReadAccessFailure(cause) : cause,
+    ),
+  );

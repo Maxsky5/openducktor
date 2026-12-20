@@ -1,4 +1,11 @@
-import { type ChatFileScope, MEDIA_PREVIEW_PATH, type RunnerId } from "@openducktor/contracts";
+import { mediaPreviewUrl } from "@openducktor/contracts";
+import {
+  downloadStatusReason,
+  FILE_DOWNLOAD_UPDATE_REASON,
+  type FileActionTarget,
+  MISSING_DOWNLOAD_LINK,
+  REMOTE_LOCAL_DOWNLOAD_REASON,
+} from "@openducktor/frontend-core/files/file-actions";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import type { ClientFeedback } from "@openducktor/frontend-core/platform/client-feedback";
 import {
@@ -9,28 +16,14 @@ import type { ActionMenuItem } from "@/ui/action-menu";
 import type { HostClient } from "@openducktor/host-client";
 import type { RemoteTransport } from "@openducktor/host-client/remote";
 import type { PartFile } from "@/platform/resource-files";
-import { encodeBase64 } from "@/rich-content/isolated-page/terminal-bytes";
 import { formatFileSize } from "./file-tree-model";
 
-/** One host file that the file menu acts on, with the runner and the read scope of its view. */
-export type FileActionTarget = {
-  runnerId: RunnerId;
-  file: ChatLinkedFile;
-  /** The chat that owns the file. A task worktree file has no scope. */
-  scope?: ChatFileScope | undefined;
-};
-
 export type FileMenuAction = "share" | "copy-name" | "copy-relative" | "copy-full";
-
-export const FILE_DOWNLOAD_UPDATE_REASON = "Update OpenDucktor on the host to download files.";
-export const LOCAL_FILE_DOWNLOAD_REASON =
-  "Files outside the working directory cannot be downloaded remotely.";
-export const OUTSIDE_WORKING_DIRECTORY = "The file is outside the working directory.";
 
 /** Why Share file is off for this file, or null when it can run. */
 const shareDisabledReason = (file: ChatLinkedFile, canDownload: boolean): string | null => {
   if (!canDownload) return FILE_DOWNLOAD_UPDATE_REASON;
-  if (file.access === "local") return LOCAL_FILE_DOWNLOAD_REASON;
+  if (file.access === "local") return REMOTE_LOCAL_DOWNLOAD_REASON;
   return null;
 };
 
@@ -61,46 +54,40 @@ export const fileMenuItems = (
   ];
 };
 
-/** The URL of the media stream route of the host, as the desktop remote shell builds it. */
-export const mediaStreamUrl = (endpoint: string, streamId: string): string =>
-  new URL(endpoint).href.replace(/\/$/, "") + MEDIA_PREVIEW_PATH + streamId;
-
 /**
  * Writes the answer of a stream URL into a device file, through the HTTP transport of the app. The
  * transport never follows a redirect and sends no `Origin`, so the host treats it as a native
- * client. A status outside 2xx writes no file.
+ * client. A status outside 2xx writes no file and fails with its reason.
  */
 export const downloadToPartFile =
   (request: RemoteTransport["request"], createPartFile: (fileName: string) => PartFile) =>
-  async (url: string, fileName: string): Promise<{ uri: string; status: number }> => {
+  async (url: string, fileName: string): Promise<string> => {
     const response = await request("GET", url, {}, new AbortController().signal);
     const chunks = response.body[Symbol.asyncIterator]();
     if (response.status < 200 || response.status > 299) {
       await chunks.return?.();
-      return { uri: "", status: response.status };
+      throw new Error(downloadStatusReason(response.status));
     }
     const file = createPartFile(fileName);
-    for (let next = await chunks.next(); !next.done; next = await chunks.next()) {
-      // Each chunk appends after the one before, so the writes stay in order.
-      // react-doctor-disable-next-line react-doctor/async-await-in-loop
-      await file.appendBase64(encodeBase64(next.value));
+    const writer = file.openWriter();
+    try {
+      for (let next = await chunks.next(); !next.done; next = await chunks.next()) {
+        // Each chunk goes after the one before, so the writes stay in order.
+        // react-doctor-disable-next-line react-doctor/async-await-in-loop
+        await writer.write(next.value);
+      }
+    } finally {
+      writer.close();
     }
-    return { uri: file.uri, status: response.status };
+    return file.uri;
   };
-
-/** The reason that the user sees for a download answer outside 2xx. */
-const downloadStatusReason = (status: number): string => {
-  if (status === 404) return "The download link expired. Try again.";
-  if (status === 410) return "The file changed or no longer exists. Try again.";
-  return `The host answered the download with HTTP ${status}. Try again.`;
-};
 
 export type ShareHostFileDependencies = {
   host: Pick<HostClient, "filesystemPrepareFileDownload">;
   /** The address of the connected host. */
   endpoint: string;
-  /** Writes the answer of `url` into a device file named `fileName`, with its HTTP status. */
-  download: (url: string, fileName: string) => Promise<{ uri: string; status: number }>;
+  /** Writes the answer of `url` into a device file named `fileName`, and gives its URI. */
+  download: (url: string, fileName: string) => Promise<string>;
   /** Opens the share sheet. False when the device cannot share files. */
   share: (uri: string, title: string) => Promise<boolean>;
   feedback: ClientFeedback;
@@ -125,18 +112,15 @@ export const shareHostFile = async (
       relativePath: target.file.relativePath,
       scope: target.scope,
     });
-    if (!prepared.streamId) throw new Error("The host did not give a download link. Try again.");
+    if (!prepared.streamId) throw new Error(MISSING_DOWNLOAD_LINK);
     feedback.show("info", `Downloading ${fileName}`, {
       id,
       duration: Infinity,
       description: formatFileSize(prepared.size),
     });
-    const saved = await download(mediaStreamUrl(endpoint, prepared.streamId), fileName);
-    if (saved.status < 200 || saved.status > 299) {
-      throw new Error(downloadStatusReason(saved.status));
-    }
+    const uri = await download(mediaPreviewUrl(endpoint, prepared.streamId), fileName);
     feedback.dismiss(id);
-    if (!(await share(saved.uri, fileName))) {
+    if (!(await share(uri, fileName))) {
       feedback.show("warning", "Sharing is not available on this device.");
     }
   } catch (cause) {

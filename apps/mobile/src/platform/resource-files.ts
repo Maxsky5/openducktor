@@ -8,7 +8,7 @@ import {
   queryOptions,
 } from "@tanstack/react-query";
 import { readDataUri } from "./data-uri";
-import type { LocalFileSystem } from "./local-file-system";
+import type { ByteWriter, LocalFileSystem } from "./local-file-system";
 
 /** A host resource, such as a task image, written to a device cache file for native views. */
 export type ResourceFile = { uri: string; mediaType: string };
@@ -16,8 +16,13 @@ type ResourceBytes = { bytes: Uint8Array; headers: Readonly<Record<string, strin
 export type ResourceRead = (signal: AbortSignal) => Promise<ResourceBytes>;
 /** A resource that the host sends as base64 text, such as a generated image. */
 export type Base64Resource = { base64: string; mediaType: string };
-/** A device file that a read fills in parts, such as a task artifact. */
-export type PartFile = { uri: string; appendBase64: (base64: string) => Promise<void> };
+/** A device file that a read fills in parts, such as a task artifact or a downloaded file. */
+export type PartFile = {
+  uri: string;
+  appendBase64: (base64: string) => Promise<void>;
+  /** Opens the file once for a read that gives raw bytes, so no chunk goes through base64. */
+  openWriter: () => ByteWriter;
+};
 
 const CACHE_ROOT = "openducktor-resources";
 const QUERY_ROOT = "mobile-resource-file";
@@ -79,6 +84,7 @@ export const createResourceFiles = (connectionKey: number, fileSystem: LocalFile
       return {
         uri,
         appendBase64: (base64) => fileSystem.writeBase64(uri, base64, true),
+        openWriter: () => fileSystem.openWriter(uri),
       };
     },
     /** The bytes of a file, for the text of a text artifact. */

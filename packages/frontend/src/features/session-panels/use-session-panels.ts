@@ -16,7 +16,6 @@ import { useSessionViewActive } from "@openducktor/frontend-core/sessions/naviga
 import { type MountedTerminal, type TerminalCloseDialogModel } from "@/features/terminals";
 import type { TerminalSessionsModel } from "@openducktor/frontend-core/terminals/use-terminals";
 import type { TerminalTab } from "@openducktor/frontend-core/terminals/terminal-presentation-state";
-import type { ArchiveFileDraft } from "@openducktor/frontend-core/operations/background-operation-store";
 import {
   FILE_TAB_KIND,
   type HostTabKind,
@@ -80,6 +79,7 @@ import {
   useSessionPanelTerminalTabs,
 } from "./use-session-panel-terminal-tabs";
 import {
+  type BulkCloseBatch,
   type BulkCloseDialogModel,
   type BulkCloseScope,
   useSessionPanelBulkClose,
@@ -698,7 +698,7 @@ export function useSessionPanels({
    * own question, and a file tab adds its dropped draft to the batch. A file that saves now stays.
    */
   const closeTabWith = useCallback(
-    (panel: PanelId, tab: ResolvedPanelTab, batch: ArchiveFileDraft[] | null): void => {
+    (panel: PanelId, tab: ResolvedPanelTab, batch: BulkCloseBatch | null): void => {
       const entryId = tab.id;
       if (
         tab.kind === "side_chat" &&
@@ -729,10 +729,11 @@ export function useSessionPanels({
           const policy = fileLeavePolicy(tab);
           if (policy === "defer") return;
           const draft = policy === "confirm" ? fileDraftOf(tab) : null;
-          if (draft) batch.push(draft);
+          if (draft) batch.drafts.push(draft);
         }
       }
-      update((current, ctx) => closePanelTab(current, ctx, panel, entryId));
+      if (batch) batch.entryIds.push(entryId);
+      else update((current, ctx) => closePanelTab(current, ctx, panel, entryId));
       if (tab.kind === "tool_call") latestToolCallTab.current?.onClose();
     },
     [children, layoutStore, hostTabActions, requestFileClose, fileLeavePolicy, fileDraftOf, update],

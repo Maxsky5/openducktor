@@ -5,6 +5,7 @@ import { terminalCloseNeedsConfirmation } from "@openducktor/frontend-core/termi
 import type { TaskExecutionFilePreviewLeavePolicy } from "@/components/features/agents/file-preview/file-editor-state";
 import type { PanelId } from "./panel-tab-kinds";
 import {
+  closePanelTab,
   type FileTabEntry,
   type ResolvedPanelTab,
   type SessionPanelLayoutUpdate,
@@ -13,6 +14,9 @@ import {
 
 /** The tabs that a bulk close acts on, around the tab of the menu. */
 export type BulkCloseScope = "others" | "to_right" | "all";
+
+/** What the tabs of a bulk close give back: the dropped drafts, and the tabs that the layout drops. */
+export type BulkCloseBatch = { drafts: ArchiveFileDraft[]; entryIds: string[] };
 
 /** The one question of a bulk close whose tabs have unsaved edits or running commands. */
 export type BulkCloseDialogModel = {
@@ -71,8 +75,11 @@ export function useSessionPanelBulkClose({
   update: SessionPanelLayoutUpdate;
   /** How a file tab leaves: `confirm` with unsaved edits. */
   fileLeavePolicy: (tab: FileTabEntry) => TaskExecutionFilePreviewLeavePolicy;
-  /** Closes a tab without its question, and adds its dropped draft to `drafts`. */
-  closeConfirmed: (panel: PanelId, tab: ResolvedPanelTab, drafts: ArchiveFileDraft[]) => void;
+  /**
+   * Closes a tab without its question. It adds the dropped draft and the tab that the layout
+   * drops to `batch`, so one layout update removes all of them.
+   */
+  closeConfirmed: (panel: PanelId, tab: ResolvedPanelTab, batch: BulkCloseBatch) => void;
 }) {
   const [candidate, setCandidate] = useState<Candidate | null>(null);
 
@@ -101,9 +108,16 @@ export function useSessionPanelBulkClose({
       const keepsSelection = scope === "to_right" && !tabs.some((tab) => tab.id === selected);
       if (scope !== "all" && !keepsSelection)
         update((current, context) => selectPanelTab(current, context, panel, entryId));
-      const drafts: ArchiveFileDraft[] = [];
-      for (const tab of tabs) closeConfirmed(panel, tab, drafts);
-      if (drafts.length > 0) onDiscardDrafts?.(drafts);
+      const batch: BulkCloseBatch = { drafts: [], entryIds: [] };
+      for (const tab of tabs) closeConfirmed(panel, tab, batch);
+      if (batch.entryIds.length > 0)
+        update((current, context) =>
+          batch.entryIds.reduce(
+            (layout, closing) => closePanelTab(layout, context, panel, closing),
+            current,
+          ),
+        );
+      if (batch.drafts.length > 0) onDiscardDrafts?.(batch.drafts);
     },
     [closeConfirmed, latest, update],
   );

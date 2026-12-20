@@ -1,4 +1,4 @@
-import type { ChatFileScope } from "@openducktor/contracts";
+import type { WorkspaceFileScope } from "@openducktor/contracts";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { isMarkdownFile } from "@openducktor/frontend-core/lib/markdown-file";
 import { workspaceFilePreviewQueryOptions } from "@openducktor/frontend-core/queries/filesystem";
@@ -59,8 +59,8 @@ export function FileViewer({
   runnerId: string;
   rootPath: string;
   relativePath: string;
-  /** The chat that owns the file, so the host checks that the file is in its directory. */
-  scope: ChatFileScope | undefined;
+  /** The read scope of the file, such as the chat that owns it, so the host checks its directory. */
+  scope: WorkspaceFileScope | undefined;
   /** True when no navigation bar names the file, such as the detail pane of a wide screen. */
   showsPath?: boolean | undefined;
   /** Closes the preview, such as in the detail pane of a wide screen. */

@@ -47,7 +47,7 @@ import {
   createNativeProcessInspector,
   createProcessNativeLoader,
   createWindowsFileRevealer,
-  createWindowsUrlOpener,
+  createWindowsShellOpener,
 } from "../../../adapters/node/native-process-inspector";
 
 /**
@@ -185,7 +185,7 @@ export const createNodeMachinePorts = (
             input.openInTools ??
             createOpenInToolsAdapter({
               systemCommands,
-              shellOpenOnWindows: createWindowsUrlOpener(processNative),
+              shellOpenOnWindows: createWindowsShellOpener(processNative),
               revealOnWindows: createWindowsFileRevealer(processNative),
             }),
           runtimeExecutableProbes,

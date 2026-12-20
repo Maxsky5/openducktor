@@ -11,10 +11,10 @@ export type InAppLinkTarget = {
   open(url: string): Promise<void>;
 };
 
-/** The element or point that the link menu shows next to, in viewport pixels. */
-export type LinkMenuAnchor = { x: number; y: number; width: number; height: number };
+/** The element or point that a menu shows next to, in viewport pixels. */
+export type ViewportBox = { x: number; y: number; width: number; height: number };
 
-export type LinkMenuRequest = { url: string; anchor: LinkMenuAnchor };
+export type LinkMenuRequest = { url: string; anchor: ViewportBox };
 
 export type LinkClick = Pick<MouseEvent, "metaKey" | "ctrlKey" | "shiftKey" | "altKey">;
 
@@ -88,7 +88,7 @@ export const openLink = async (
 };
 
 /** Shows the link menu, such as for a right-click. The menu says why a choice cannot run. */
-export const showLinkMenu = (url: string, anchor: LinkMenuAnchor): void => {
+export const showLinkMenu = (url: string, anchor: ViewportBox): void => {
   menu = { url, anchor };
   notify();
 };
@@ -111,7 +111,7 @@ export const inAppLinkBlockedReason = (
 export const openClickedLink = async (
   url: string,
   click: LinkClick,
-  anchor: LinkMenuAnchor,
+  anchor: ViewportBox,
   openExternalUrl: ExternalUrlOpener,
 ): Promise<void> => {
   const choice = linkOpenChoiceForClick(click);

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  type HostCommandInputRecord,
   MEDIA_PREVIEW_PATH,
   workspaceFileDownloadInputSchema,
   workspaceFileDownloadSchema,
@@ -9,6 +10,7 @@ import {
 } from "@openducktor/contracts";
 import { openMediaFileStream } from "@openducktor/host";
 import { Effect } from "effect";
+import type { z } from "zod";
 import type { HostChannelOptions } from "./host-channel";
 import { nodeReadableStream } from "./node-readable-stream";
 
@@ -57,11 +59,18 @@ export function createMediaPreviews() {
       for (const id of owned.values()) leases.delete(id);
       owned.clear();
     });
-    /** Gives a stream ID to one file revision, and runs `check` again on each stream request. */
-    const lease = (
-      key: string,
-      check: (signal: AbortSignal) => Promise<StreamFile | null>,
+    /**
+     * Gives a stream ID to one file revision. Each stream request runs the command again, parses
+     * its result with `schema`, and `toFile` gives the file only while it keeps that revision.
+     */
+    const lease = <Result>(
+      command: string,
+      input: HostCommandInputRecord,
+      revision: string,
+      schema: z.ZodType<Result>,
+      toFile: (result: Result) => StreamFile | null,
     ): string => {
+      const key = JSON.stringify([command, input, revision]);
       const streamId = owned.get(key) ?? randomUUID();
       owned.delete(key);
       owned.set(key, streamId);
@@ -77,7 +86,10 @@ export function createMediaPreviews() {
         signal: lifetime,
         async read(signal) {
           if (options.refusal()) return null;
-          return check(signal);
+          const current = await options.invoke(command, input, signal);
+          if (!("result" in current)) return null;
+          const file = toFile(schema.parse(current.result));
+          return file?.revision === revision ? file : null;
         },
       });
       return streamId;
@@ -89,15 +101,11 @@ export function createMediaPreviews() {
         const metadata = workspaceFileDownloadSchema.parse(reply.result);
         const input = workspaceFileDownloadInputSchema.parse(args);
         const streamId = lease(
-          JSON.stringify([DOWNLOAD_COMMAND, input, metadata.revision]),
-          async (signal) => {
-            const current = await options.invoke(command, input, signal);
-            if (!("result" in current)) return null;
-            const result = workspaceFileDownloadSchema.parse(current.result);
-            return result.revision === metadata.revision
-              ? { ...result, mime: "application/octet-stream" }
-              : null;
-          },
+          command,
+          input,
+          metadata.revision,
+          workspaceFileDownloadSchema,
+          (file) => ({ ...file, mime: "application/octet-stream" }),
         );
         return { result: { ...metadata, streamId } };
       }
@@ -105,12 +113,13 @@ export function createMediaPreviews() {
       const metadata = workspaceTextFileReadResultSchema.parse(reply.result);
       if (metadata.kind !== "media") return reply;
       const { readContext: _context, ...input } = workspaceTextFileReadInputSchema.parse(args);
-      const streamId = lease(JSON.stringify([input, metadata.revision]), async (signal) => {
-        const current = await options.invoke(command, input, signal);
-        if (!("result" in current)) return null;
-        const result = workspaceTextFileReadResultSchema.parse(current.result);
-        return result.kind === "media" && result.revision === metadata.revision ? result : null;
-      });
+      const streamId = lease(
+        command,
+        input,
+        metadata.revision,
+        workspaceTextFileReadResultSchema,
+        (file) => (file.kind === "media" ? file : null),
+      );
       return { result: { ...metadata, streamId } };
     };
     return invoke;

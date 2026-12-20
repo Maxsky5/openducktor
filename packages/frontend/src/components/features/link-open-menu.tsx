@@ -10,7 +10,7 @@ import {
   closeLinkMenu,
   inAppLinkBlockedReason,
   inAppLinkTarget,
-  type LinkMenuAnchor,
+  type ViewportBox,
   type LinkOpenChoice,
   linkMenuRequest,
   linkModifierLabel,
@@ -72,7 +72,7 @@ export function LinkOpenMenu(): ReactElement | null {
 }
 
 /** A zero-size anchor at the clicked point or element, which the menu follows. */
-function MenuAnchor({ anchor }: { anchor: LinkMenuAnchor }): ReactElement {
+function MenuAnchor({ anchor }: { anchor: ViewportBox }): ReactElement {
   const virtualRef = useMemo(
     () => ({
       current: {

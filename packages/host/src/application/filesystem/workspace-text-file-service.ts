@@ -23,8 +23,8 @@ import type {
 import type { MachineGitPort } from "../../ports/git-port";
 import {
   canonicalizeWorkspaceRoot,
-  mapReadAccessFailure,
   resolveAvailableWorkspaceFile,
+  resolveReadableWorkspaceFile,
   WorkspaceFileAccessError,
   workspaceFileValidationError,
 } from "./workspace-file-access";
@@ -171,17 +171,13 @@ export const createWorkspaceTextFileService = (
     return Effect.gen(function* () {
       const canonicalRoot = yield* canonicalizeWorkspaceRoot(filesystem, input.rootPath);
       const relativePath = yield* requireRelativePath(input.relativePath);
-      const canonicalPath = yield* resolveAvailableWorkspaceFile(
+      const canonicalPath = yield* resolveReadableWorkspaceFile(
         filesystem,
         gitPort,
         canonicalRoot,
         relativePath,
         input.scope,
         input.readContext,
-      ).pipe(
-        Effect.mapError((cause) =>
-          cause._tag === "WorkspaceFileAccessError" ? mapReadAccessFailure(cause) : cause,
-        ),
       );
       const extension = filesystem.extension(relativePath);
       const media = input.mediaPreview && mediaPreviewMime(extension);

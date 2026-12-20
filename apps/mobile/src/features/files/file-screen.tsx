@@ -4,7 +4,7 @@ import type { ReactElement } from "react";
 import { WorkHeaderTitle } from "@/features/work-owner/work-header-title";
 import { WorkOwnerScreen } from "@/features/work-owner/work-owner-screen";
 import { EmptyState, LoadingState } from "@/ui/states";
-import type { FileActionTarget } from "./file-actions";
+import type { FileActionTarget } from "@openducktor/frontend-core/files/file-actions";
 import { FileMenuButton } from "./file-menu";
 import { FileViewer } from "./file-viewer";
 import { fileScopeOf } from "./file-scope";

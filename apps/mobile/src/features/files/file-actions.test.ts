@@ -1,14 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import type { WorkspaceFileDownloadInput } from "@openducktor/contracts";
+import {
+  FILE_DOWNLOAD_UPDATE_REASON,
+  type FileActionTarget,
+  REMOTE_LOCAL_DOWNLOAD_REASON,
+} from "@openducktor/frontend-core/files/file-actions";
 import type { ClientFeedback } from "@openducktor/frontend-core/platform/client-feedback";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import {
   downloadToPartFile,
-  FILE_DOWNLOAD_UPDATE_REASON,
-  type FileActionTarget,
   fileMenuItems,
-  LOCAL_FILE_DOWNLOAD_REASON,
-  mediaStreamUrl,
   type ShareHostFileDependencies,
   shareHostFile,
 } from "./file-actions";
@@ -23,10 +24,10 @@ const taskFile: FileActionTarget = {
 type Shown = { kind: string; message: string; id?: string; description?: string };
 
 const setup = ({
-  status = 200,
+  downloadError,
   streamId = STREAM_ID,
   shareAvailable = true,
-}: { status?: number; streamId?: string | null; shareAvailable?: boolean } = {}) => {
+}: { downloadError?: string; streamId?: string | null; shareAvailable?: boolean } = {}) => {
   const shown: Shown[] = [];
   const dismissed: string[] = [];
   const prepared: WorkspaceFileDownloadInput[] = [];
@@ -58,7 +59,8 @@ const setup = ({
     endpoint: "https://host.example:4310/",
     download: async (url, fileName) => {
       downloads.push({ url, fileName });
-      return { uri: `file:///cache/1/${fileName}`, status };
+      if (downloadError) throw new Error(downloadError);
+      return `file:///cache/1/${fileName}`;
     },
     share: async (uri, title) => {
       shared.push({ uri, title });
@@ -87,7 +89,7 @@ describe("file menu items", () => {
 
   test("turns Share file off and has no relative path for a file outside the working directory", () => {
     const items = fileMenuItems({ rootPath: "/etc", relativePath: "hosts", access: "local" }, true);
-    expect(items[0]).toMatchObject({ disabled: true, detail: LOCAL_FILE_DOWNLOAD_REASON });
+    expect(items[0]).toMatchObject({ disabled: true, detail: REMOTE_LOCAL_DOWNLOAD_REASON });
     expect(items.map((item) => item.title)).toEqual([
       "Share file",
       "Copy file name",
@@ -105,14 +107,23 @@ describe("download to a part file", () => {
     })(),
   });
   const partFiles = () => {
-    const written: { fileName: string; base64: string[] }[] = [];
+    type Written = { fileName: string; chunks: string[]; closed: boolean };
+    const written: Written[] = [];
     const createPartFile = (fileName: string) => {
-      const base64: string[] = [];
-      const file = { fileName, base64 };
+      const file: Written = { fileName, chunks: [], closed: false };
       written.push(file);
       return {
         uri: `file:///cache/1/${fileName}`,
-        appendBase64: async (chunk: string) => void file.base64.push(chunk),
+        appendBase64: async () => {
+          throw new Error("A download writes raw bytes.");
+        },
+        openWriter: () => ({
+          write: async (bytes: Uint8Array) =>
+            void file.chunks.push(new TextDecoder().decode(bytes)),
+          close: () => {
+            file.closed = true;
+          },
+        }),
       };
     };
     return { written, createPartFile };
@@ -127,23 +138,23 @@ describe("download to a part file", () => {
       return answer;
     }, files.createPartFile);
 
-    expect(await download("https://host/media-preview/x", "notes.txt")).toEqual({
-      uri: "file:///cache/1/notes.txt",
-      status: 200,
-    });
+    expect(await download("https://host/media-preview/x", "notes.txt")).toBe(
+      "file:///cache/1/notes.txt",
+    );
     expect(requests).toEqual([{}]);
-    expect(files.written).toEqual([{ fileName: "notes.txt", base64: ["aGU=", "bGxv"] }]);
+    expect(files.written).toEqual([{ fileName: "notes.txt", chunks: ["he", "llo"], closed: true }]);
   });
 
-  test("writes no file for another status, such as an unfollowed redirect", async () => {
-    const answer = response(302, ["moved"]);
+  test.each([
+    [302, "The host answered the download with HTTP 302. Try again."],
+    [404, "The download link expired. Try again."],
+    [410, "The file changed or no longer exists. Try again."],
+  ])("writes no file and fails with the reason of HTTP %d", async (status, reason) => {
+    const answer = response(status, ["moved"]);
     const files = partFiles();
     const download = downloadToPartFile(async () => answer, files.createPartFile);
 
-    expect(await download("https://host/media-preview/x", "notes.txt")).toEqual({
-      uri: "",
-      status: 302,
-    });
+    await expect(download("https://host/media-preview/x", "notes.txt")).rejects.toThrow(reason);
     expect(files.written).toEqual([]);
   });
 });
@@ -176,12 +187,9 @@ describe("share host file", () => {
     expect(run.prepared[0]?.scope).toEqual(scope);
   });
 
-  test.each([
-    [404, "The download link expired. Try again."],
-    [410, "The file changed or no longer exists. Try again."],
-    [500, "The host answered the download with HTTP 500. Try again."],
-  ])("replaces the download notice with the reason of HTTP %d", async (status, reason) => {
-    const run = setup({ status });
+  test("replaces the download notice with the reason of a failed download", async () => {
+    const reason = "The download link expired. Try again.";
+    const run = setup({ downloadError: reason });
     await shareHostFile(taskFile, run.dependencies);
 
     expect(run.shared).toEqual([]);
@@ -211,10 +219,4 @@ describe("share host file", () => {
       message: "Sharing is not available on this device.",
     });
   });
-});
-
-test("media stream URL joins the host address and the stream ID", () => {
-  expect(mediaStreamUrl("http://192.168.1.4:4310", STREAM_ID)).toBe(
-    `http://192.168.1.4:4310/media-preview/${STREAM_ID}`,
-  );
 });

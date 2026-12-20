@@ -158,8 +158,6 @@ function FileTreeRowMenu({
   const { anchorRect } = context;
   return (
     <FloatingFileMenu
-      // A right-click on another row reuses this menu, so a new key places it at that row.
-      key={`${item.path}:${anchorRect.left}:${anchorRect.top}`}
       anchor={{
         x: anchorRect.left,
         y: anchorRect.top,

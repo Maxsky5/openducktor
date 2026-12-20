@@ -133,31 +133,31 @@ export function useSessionPanelFileTabs({
   );
 
   const [closeCandidate, setCloseCandidate] = useState<FileCloseDialogModel["candidate"]>(null);
-  const leavePolicy = useCallback(
-    (tab: FileTabEntry): TaskExecutionFilePreviewLeavePolicy => {
+  /** The view state of the file of a tab, such as its draft, while its view is mounted. */
+  const registryEntry = useCallback(
+    (tab: FileTabEntry) => {
       const owner = latest.current.ownerKey;
-      if (owner === null) return "allow";
-      return registry.read(owner, taskExecutionSelectedFileKey(tab.file))?.leavePolicy ?? "allow";
+      return owner === null ? null : registry.read(owner, taskExecutionSelectedFileKey(tab.file));
     },
     [latest, registry],
   );
+  const leavePolicy = useCallback(
+    (tab: FileTabEntry): TaskExecutionFilePreviewLeavePolicy =>
+      registryEntry(tab)?.leavePolicy ?? "allow",
+    [registryEntry],
+  );
   const draftOf = useCallback(
-    (tab: FileTabEntry): ArchiveFileDraft | null => {
-      const owner = latest.current.ownerKey;
-      if (owner === null) return null;
-      return registry.read(owner, taskExecutionSelectedFileKey(tab.file))?.draft ?? null;
-    },
-    [latest, registry],
+    (tab: FileTabEntry): ArchiveFileDraft | null => registryEntry(tab)?.draft ?? null,
+    [registryEntry],
   );
   const requestClose = useCallback(
     (panel: PanelId, tab: FileTabEntry): boolean => {
-      if (latest.current.ownerKey === null) return true;
       const policy = leavePolicy(tab);
       // A save that runs keeps the tab, as the file view did before tabs.
       if (policy === "confirm") setCloseCandidate({ panel, tab });
       return policy === "allow";
     },
-    [latest, leavePolicy],
+    [leavePolicy],
   );
   const fileClose = useMemo<FileCloseDialogModel>(
     () => ({

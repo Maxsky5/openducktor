@@ -3,16 +3,13 @@ import { Effect } from "effect";
 import {
   HostOperationError,
   HostValidationError,
-  toHostOperationError,
+  type HostValidationErrorAggregate,
 } from "../../effect/host-errors";
 import type { SystemCommandPort } from "../../ports/system-command-port";
 import type { MacOpenInToolMetadata } from "./open-in-tool-catalog";
 
-/** The system commands of an Open In launch. They take paths as separate arguments. */
-export type OpenExternalUrlCommand = {
-  program: string;
-  args: string[];
-};
+/** A system command of an Open In launch. It takes paths as separate arguments. */
+type SystemCommand = { program: string; args: string[] };
 
 export const bundleNameForApp = (appName: string): string =>
   appName.endsWith(".app") ? appName : `${appName}.app`;
@@ -43,32 +40,38 @@ export const buildLaunchArgs = (
   return ["-a", appPath, targetPath];
 };
 
-export type FileCommand = { program: string; args: string[] };
-
 /** The system command that opens a file with its default app or reveals it. Windows uses its shell API. */
 const buildFileCommand = (
   platform: NodeJS.Platform,
   filePath: string,
   kind: "default_app" | "reveal",
-): FileCommand => {
+): Effect.Effect<SystemCommand, HostValidationErrorAggregate> => {
   switch (platform) {
     case "darwin":
-      return { program: "open", args: kind === "reveal" ? ["-R", filePath] : [filePath] };
+      return Effect.succeed({
+        program: "open",
+        args: kind === "reveal" ? ["-R", filePath] : [filePath],
+      });
     case "linux":
       // Linux file managers do not all select a file, so reveal opens the folder of the file.
-      return { program: "xdg-open", args: [kind === "reveal" ? path.dirname(filePath) : filePath] };
-    default:
-      throw new HostValidationError({
-        message: `Opening files is not supported on ${platform}.`,
-        details: { platform },
+      return Effect.succeed({
+        program: "xdg-open",
+        args: [kind === "reveal" ? path.dirname(filePath) : filePath],
       });
+    default:
+      return Effect.fail(
+        new HostValidationError({
+          message: `Opening files is not supported on ${platform}.`,
+          details: { platform },
+        }),
+      );
   }
 };
 
 export const buildOpenExternalUrlCommand = (
   platform: NodeJS.Platform,
   url: string,
-): OpenExternalUrlCommand => {
+): SystemCommand => {
   switch (platform) {
     case "darwin":
       return { program: "open", args: [url] };
@@ -90,13 +93,7 @@ export const runFileCommand = (
   kind: "default_app" | "reveal",
 ) =>
   Effect.gen(function* () {
-    const command = yield* Effect.try({
-      try: () => buildFileCommand(platform, filePath, kind),
-      catch: (cause) =>
-        cause instanceof HostValidationError
-          ? cause
-          : toHostOperationError(cause, "openInTools.buildFileCommand"),
-    });
+    const command = yield* buildFileCommand(platform, filePath, kind);
     const action = kind === "reveal" ? "reveal" : "open";
     const details = { filePath, platform, command: command.program, args: command.args };
     const result = yield* systemCommands

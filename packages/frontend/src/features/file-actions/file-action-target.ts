@@ -3,14 +3,10 @@ import type {
   WorkspaceFileScope,
   WorkspaceSessionRefInput,
 } from "@openducktor/contracts";
+import type { FileActionTarget } from "@openducktor/frontend-core/files/file-actions";
 import type { ChatLinkedFile } from "@openducktor/frontend-core/sessions/messages/chat-file-link";
 
-/** One file that a file action acts on, with the runner and the read scope of the file view. */
-export type FileActionTarget = {
-  runnerId: RunnerId;
-  file: ChatLinkedFile;
-  scope?: WorkspaceFileScope | undefined;
-};
+export type { FileActionTarget } from "@openducktor/frontend-core/files/file-actions";
 
 /**
  * The file of a file menu. A place that shows a file knows it when the menu opens. A chat link

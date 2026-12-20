@@ -7,6 +7,11 @@ import {
 } from "@openducktor/contracts";
 import { useHostClient } from "@openducktor/frontend-core/connection/client-connection-react";
 import { useHostCapability } from "@openducktor/frontend-core/connection/use-host-capability";
+import {
+  FILE_DOWNLOAD_UPDATE_REASON,
+  OUTSIDE_WORKING_DIRECTORY,
+  REMOTE_LOCAL_DOWNLOAD_REASON,
+} from "@openducktor/frontend-core/files/file-actions";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { platformQueryOptions } from "@openducktor/frontend-core/queries/system";
 import { settingsSnapshotQueryOptions } from "@openducktor/frontend-core/queries/workspace";
@@ -16,20 +21,16 @@ import { toast } from "sonner";
 import { getOpenInToolLabel } from "@/components/features/agents/agent-studio-git-panel/open-in-tool-metadata-model";
 import { useOpenInTools } from "@/components/features/agents/agent-studio-git-panel/use-open-in-tools";
 import { useShellPlatform } from "@/lib/shell-platform";
-import { useCopyToClipboard } from "@/lib/use-copy-to-clipboard";
+import { copyWithToast } from "@/lib/use-copy-to-clipboard";
 import type { FileActionTarget, FileMenuSource } from "./file-action-target";
 import { downloadFile } from "./file-download";
 
-const FILE_DOWNLOAD_UPDATE_REASON = "Update OpenDucktor on the host to download files.";
-const REMOTE_LOCAL_DOWNLOAD_REASON =
-  "Files outside the working directory cannot be downloaded remotely.";
-const OUTSIDE_WORKING_DIRECTORY = "The file is outside the working directory.";
-
-const FILE_MANAGER_LABELS = {
-  darwin: "Finder",
-  win32: "File Explorer",
-  linux: "Files",
-} as const satisfies Record<AppPlatform, string>;
+/** The file manager that reveals a file on each host platform. */
+const FILE_MANAGER_TOOLS = {
+  darwin: "finder",
+  win32: "explorer",
+  linux: "xdg-open",
+} as const satisfies Record<AppPlatform, SystemOpenInToolInfo["toolId"]>;
 
 const isEditor = (tool: SystemOpenInToolInfo): boolean =>
   SYSTEM_OPEN_IN_TOOL_KINDS[tool.toolId] === "editor";
@@ -74,20 +75,21 @@ export function useFileMenu(source: FileMenuSource) {
   const opensLocalApps = !remoteConnection;
   const host = useHostClient();
   const tools = useOpenInTools({ enabled: opensLocalApps });
-  const settings = useQuery({ ...settingsSnapshotQueryOptions(), enabled: opensLocalApps });
+  // The header of each file tab holds this hook, so it watches only the one setting that it reads.
+  const preferredToolId = useQuery({
+    ...settingsSnapshotQueryOptions(),
+    enabled: opensLocalApps,
+    select: (settings) => settings.system.preferredOpenInToolId,
+  }).data;
   const platform = useQuery({ ...platformQueryOptions(), enabled: opensLocalApps });
   const canDownloadFromHost = useHostCapability(FILE_DOWNLOAD_CAPABILITY);
-  const copyName = useCopyToClipboard({ successMessage: "File name copied" });
-  const copyRelative = useCopyToClipboard({ successMessage: "Relative path copied" });
-  const copyFull = useCopyToClipboard({ successMessage: "Path copied" });
 
   const deleted = source.kind === "file" && source.deleted === true;
   const knownFile = source.kind === "file" ? source.target.file : null;
-  const { primary, others } = fileOpenTools(
-    tools.query.data ?? [],
-    settings.data?.system.preferredOpenInToolId,
-  );
-  const fileManager = platform.data ? FILE_MANAGER_LABELS[platform.data] : "file manager";
+  const { primary, others } = fileOpenTools(tools.query.data ?? [], preferredToolId);
+  const fileManager = platform.data
+    ? getOpenInToolLabel(FILE_MANAGER_TOOLS[platform.data])
+    : "file manager";
 
   const open = (target: SystemOpenFileTarget, failureTitle: string): Promise<void> =>
     withTarget(source, failureTitle, (file) =>
@@ -124,17 +126,21 @@ export function useFileMenu(source: FileMenuSource) {
       ),
     copyFileName: () =>
       withTarget(source, "Failed to copy file name", async (file) => {
-        await copyName.copyToClipboard(chatLinkedFilePaths(file.file).fileName);
+        await copyWithToast(chatLinkedFilePaths(file.file).fileName, {
+          successMessage: "File name copied",
+        });
       }),
     copyRelativePath: () =>
       withTarget(source, "Failed to copy relative path", async (file) => {
         const { relativePath } = chatLinkedFilePaths(file.file);
         if (relativePath === null) throw new Error(OUTSIDE_WORKING_DIRECTORY);
-        await copyRelative.copyToClipboard(relativePath);
+        await copyWithToast(relativePath, { successMessage: "Relative path copied" });
       }),
     copyFullPath: () =>
       withTarget(source, "Failed to copy path", async (file) => {
-        await copyFull.copyToClipboard(chatLinkedFilePaths(file.file).fullPath);
+        await copyWithToast(chatLinkedFilePaths(file.file).fullPath, {
+          successMessage: "Path copied",
+        });
       }),
   };
 }

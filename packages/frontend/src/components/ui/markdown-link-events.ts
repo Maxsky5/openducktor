@@ -6,6 +6,7 @@
 import type { KeyboardEvent, MouseEvent } from "react";
 import { toast } from "sonner";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
+import { isContextMenuKey } from "@/lib/context-menu-key";
 import { openClickedLink, showLinkMenu } from "@/lib/link-open";
 import { useOpenExternalUrl } from "@/lib/open-external-url";
 import { revealElement } from "@/lib/reveal-element";
@@ -91,7 +92,7 @@ export const useMarkdownLinkEvents = (links: MarkdownLinks | undefined): Markdow
     // Enter opens the link once, also when the key repeats. The menu key and Shift+F10 open its
     // menu, because macOS browsers send no `contextmenu` event for a key.
     onKeyDown: (event) => {
-      const isMenuKey = event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey);
+      const isMenuKey = isContextMenuKey(event);
       if (event.key !== "Enter" && !isMenuKey) return;
       const anchor = closestLink(event);
       if (!anchor) return;

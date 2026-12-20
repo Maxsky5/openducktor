@@ -1,3 +1,5 @@
+import { basenameForPath } from "@openducktor/path-support";
+
 /**
  * Parses and resolves file links in agent Markdown on all clients. A link names a file in the task
  * worktree or workspace directory, or, with `access: "local"`, a host file outside it.
@@ -23,7 +25,7 @@ export function chatLinkedFilePaths(file: ChatLinkedFile): ChatLinkedFilePaths {
   const relative = separator === "/" ? file.relativePath : file.relativePath.replaceAll("/", "\\");
   const root = file.rootPath.replace(/[/\\]+$/, "");
   return {
-    fileName: file.relativePath.split("/").at(-1) ?? file.relativePath,
+    fileName: basenameForPath(file.relativePath),
     relativePath: file.access === "local" ? null : file.relativePath,
     fullPath: `${root}${separator}${relative}`,
   };

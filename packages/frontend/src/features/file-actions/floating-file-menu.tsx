@@ -6,14 +6,13 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import type { ViewportBox } from "@/lib/link-open";
 import type { FileMenuSource } from "./file-action-target";
 import { DROPDOWN_FILE_MENU, FileMenuItems } from "./file-menu-items";
 
-/** The viewport box that a floating menu shows next to, such as a link or a pointer. */
-export type FileMenuAnchor = { x: number; y: number; width: number; height: number };
-
 type FloatingMenuProps = {
-  anchor: FileMenuAnchor;
+  /** The box that the menu shows next to, such as a link or a row. */
+  anchor: ViewportBox;
   /** The accessible name of the menu, such as the file name. */
   label: string;
   onClose: () => void;
@@ -34,7 +33,13 @@ function FloatingMenu({
   children,
 }: FloatingMenuProps & { children: ReactNode }): ReactElement {
   return (
-    <DropdownMenu open modal={false} onOpenChange={(open) => !open && onClose()}>
+    // A new anchor places the menu again, also for a second link with the same address.
+    <DropdownMenu
+      key={`${anchor.x}:${anchor.y}:${anchor.width}:${anchor.height}`}
+      open
+      modal={false}
+      onOpenChange={(open) => !open && onClose()}
+    >
       {/* oxlint-disable-next-line architecture/require-page-occluder -- The empty trigger box draws nothing. It is not an overlay. */}
       {createPortal(
         <DropdownMenuTrigger asChild>
