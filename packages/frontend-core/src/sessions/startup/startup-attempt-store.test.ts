@@ -278,6 +278,40 @@ test("records one absolute success deadline and drops expired feedback after hid
   store.dispose();
 });
 
+test("a closed toast of a pending start hides until the start ends or returns inline", async () => {
+  const { store, id, admit } = harness(undefined, "notification");
+  const command = store.operation(id, async (context) => ({
+    startupProgress: progress(context, 1),
+  }));
+  admit();
+  await command;
+  store.dismiss(id);
+  expect(store.getAttempt(id)).toMatchObject({ presentation: "notification", toastHidden: true });
+  store.returnToInline(id);
+  expect(store.getAttempt(id)?.toastHidden).toBeUndefined();
+  store.continueInBackground(id);
+  store.dismiss(id);
+  store.fail(id, "The runtime did not start.");
+  expect(store.getAttempt(id)?.status.phase).toBe("failed");
+  expect(store.getAttempt(id)?.toastHidden).toBeUndefined();
+  store.dismiss(id);
+  expect(store.getAttempt(id)).toBeNull();
+  store.dispose();
+});
+
+test("a closed toast of a start that failed without confirmation closes for good", async () => {
+  const { store, id, admit } = harness(undefined, "notification");
+  const command = store.operation(id, async (context) => ({
+    startupProgress: progress(context, 1),
+  }));
+  admit();
+  await command;
+  store.fail(id, "The reply was lost.", false);
+  store.dismiss(id);
+  expect(store.getAttempt(id)).toBeNull();
+  store.dispose();
+});
+
 test("client completion waits for one owned adoption and automatic handoff requires current evidence", async () => {
   const prepared = Promise.withResolvers<void>();
   let current = true;

@@ -15,6 +15,7 @@ import {
   canOpenStartupSession,
   startupIsPending,
   startupNavigationTarget,
+  startupPhaseEnded,
 } from "./startup-navigation";
 import { startupHasWarningOrFailure } from "./startup-trace";
 
@@ -46,6 +47,11 @@ export type StartupAttempt = {
   submittedComposer?: AgentChatComposerDraft;
   prepared?: StartupPreparedHandoff;
   presentation: StartupPresentation;
+  /**
+   * The user closed the toast of a pending start. The toast shows again with the outcome, or when
+   * the start leaves its notification.
+   */
+  toastHidden?: boolean;
   navigationTarget?: SessionNavigationTarget;
   recoveryActions?: readonly StartupRecoveryAction[];
   error?: string;
@@ -94,7 +100,13 @@ export const createStartupAttemptStore = (
   const update = (id: string, change: (current: StartupAttempt) => StartupAttempt) => {
     const entry = entries.get(id);
     if (!entry || disposed) return;
-    entry.attempt = change(entry.attempt);
+    const next = change(entry.attempt);
+    if (next.toastHidden && (!startupIsPending(next) || next.presentation !== "notification")) {
+      const { toastHidden: _shown, ...shown } = next;
+      entry.attempt = shown;
+    } else {
+      entry.attempt = next;
+    }
     publish();
   };
   const release = (id: string) => {
@@ -533,9 +545,17 @@ export const createStartupAttemptStore = (
         });
       };
     },
+    /**
+     * Ends a settled start. A pending start keeps running, and its toast hides until it ends. A toast
+     * whose phase ended without confirmation closes for good, as its outcome may never arrive.
+     */
     dismiss(id: string) {
       const attempt = entries.get(id)?.attempt;
-      if (attempt && !startupIsPending(attempt)) release(id);
+      if (!attempt) return;
+      const notification = attempt.presentation === "notification";
+      if (!startupIsPending(attempt) || (notification && startupPhaseEnded(attempt))) release(id);
+      else if (notification && !attempt.toastHidden)
+        update(id, (current) => ({ ...current, toastHidden: true }));
     },
     handoff(id: string): boolean {
       const attempt = entries.get(id)?.attempt;

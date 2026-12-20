@@ -256,3 +256,32 @@ test.each(["expiry", "dismissal"])(
     }
   },
 );
+
+test.each(["succeeded", "unconfirmed"] as const)(
+  "a toast closed while the operation runs shows again when it ends %s",
+  async (outcome) => {
+    const { backgroundOperations } = createTestClientConnection();
+    const workspace = { workspaceId: "workspace" };
+    const target = { kind: "task", taskId: "task" } as const;
+    try {
+      const reply = Promise.withResolvers<void>();
+      const run = backgroundOperations.run(
+        { workspace, target, action: "Close task" },
+        () => reply.promise,
+      );
+      const [running] = backgroundOperations.getSnapshot();
+      backgroundOperations.dismissToast(running?.id ?? "");
+      expect(backgroundOperations.getSnapshot()).toMatchObject([
+        { phase: "running", toastDismissed: true },
+      ]);
+      if (outcome === "succeeded") reply.resolve();
+      else reply.reject(new Error("The reply was lost."));
+      await run.catch(() => {});
+      expect(backgroundOperations.getSnapshot()).toMatchObject([
+        { phase: outcome, toastDismissed: false },
+      ]);
+    } finally {
+      backgroundOperations.dispose();
+    }
+  },
+);

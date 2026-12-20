@@ -18,6 +18,10 @@ export type {
 
 const EMPTY_ATTEMPTS: readonly StartupAttempt[] = [];
 
+/** Whether the start shows as a toast: it runs in the background, and its toast is not closed. */
+export const showsStartupToast = (attempt: StartupAttempt): boolean =>
+  attempt.presentation === "notification" && !attempt.toastHidden;
+
 const isExpiredNotification = (attempt: StartupAttempt, now: number): boolean =>
   attempt.presentation === "notification" &&
   attempt.status.phase === "ready" &&

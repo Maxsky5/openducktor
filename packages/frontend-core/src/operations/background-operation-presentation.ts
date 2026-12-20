@@ -2,6 +2,7 @@ import {
   BACKGROUND_OPERATION_PR_ALREADY_LINKED,
   type BackgroundOperationStep,
 } from "@openducktor/contracts";
+import type { StartupStepCounts } from "../sessions/startup/startup-trace";
 import type { BackgroundAttempt } from "./background-operation-store";
 
 export const backgroundOperationStatus = {
@@ -19,6 +20,14 @@ export const backgroundStepStatus = {
   failed: "Failed",
   not_run: "Did not run",
 } satisfies Record<BackgroundOperationStep["state"], string>;
+
+/** The step count of an operation toast, as `startupStepCounts` for a start. */
+export const backgroundStepCounts = (
+  steps: readonly BackgroundOperationStep[],
+): StartupStepCounts => ({
+  completed: steps.filter((step) => step.state === "completed").length,
+  total: steps.length,
+});
 
 export const canFinishClosingTask = ({ target, progress }: BackgroundAttempt): boolean => {
   if (target.kind !== "task" || progress?.phase !== "failed") return false;

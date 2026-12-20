@@ -35,6 +35,7 @@ export type BackgroundAttempt = Omit<Origin, "archiveDrafts"> & {
   progress?: BackgroundOperationSnapshot;
   message?: string;
   failureDismissed?: boolean;
+  /** The user closed the toast. The toast of a running operation shows again with its result. */
   toastDismissed?: boolean;
   archiveDraftFileIds?: readonly string[];
 };
@@ -357,14 +358,15 @@ export const createBackgroundOperationStore = (
         throw cause;
       }
     },
+    /** Closes the toast. A running operation keeps running, and its toast shows again with the result. */
     dismissToast(id: string) {
       const entry = entries.get(id);
-      if (!entry || entry.attempt.phase === "running") return;
+      if (!entry) return;
       if (entry.attempt.phase === "succeeded") {
         finishSuccessToast(id);
       } else if (entry.attempt.phase === "failed" && entry.attempt.failureDismissed) {
         remove(id);
-      } else {
+      } else if (!entry.attempt.toastDismissed) {
         entry.attempt = { ...entry.attempt, toastDismissed: true };
         publish();
       }
