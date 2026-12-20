@@ -1,8 +1,5 @@
 import { FILE_DOWNLOAD_CAPABILITY } from "@openducktor/contracts";
-import {
-  type FileActionTarget,
-  OUTSIDE_WORKING_DIRECTORY,
-} from "@openducktor/frontend-core/files/file-actions";
+import type { FileActionTarget } from "@openducktor/frontend-core/files/file-actions";
 import { useHostClient } from "@openducktor/frontend-core/connection/client-connection-react";
 import { useHostCapability } from "@openducktor/frontend-core/connection/use-host-capability";
 import { chatLinkedFilePaths } from "@openducktor/frontend-core/sessions/messages/chat-file-link";
@@ -57,11 +54,7 @@ const useFileMenu = (target: FileActionTarget) => {
         });
         return;
       case "copy-relative":
-        if (paths.relativePath === null) {
-          feedback.show("warning", OUTSIDE_WORKING_DIRECTORY);
-          return;
-        }
-        void copyText(paths.relativePath, {
+        void copyText(target.file.relativePath, {
           copied: "Relative path copied",
           failed: "The relative path was not copied.",
         });
@@ -74,7 +67,7 @@ const useFileMenu = (target: FileActionTarget) => {
         return;
     }
   };
-  return { items: fileMenuItems(target.file, canDownload), select };
+  return { items: fileMenuItems(canDownload), select };
 };
 
 /** The More control of a file view, which opens the file menu. */

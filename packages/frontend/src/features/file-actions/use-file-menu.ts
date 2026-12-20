@@ -7,11 +7,7 @@ import {
 } from "@openducktor/contracts";
 import { useHostClient } from "@openducktor/frontend-core/connection/client-connection-react";
 import { useHostCapability } from "@openducktor/frontend-core/connection/use-host-capability";
-import {
-  FILE_DOWNLOAD_UPDATE_REASON,
-  OUTSIDE_WORKING_DIRECTORY,
-  REMOTE_LOCAL_DOWNLOAD_REASON,
-} from "@openducktor/frontend-core/files/file-actions";
+import { FILE_DOWNLOAD_UPDATE_REASON } from "@openducktor/frontend-core/files/file-actions";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { platformQueryOptions } from "@openducktor/frontend-core/queries/system";
 import { settingsSnapshotQueryOptions } from "@openducktor/frontend-core/queries/workspace";
@@ -24,6 +20,10 @@ import { useShellPlatform } from "@/lib/shell-platform";
 import { copyWithToast } from "@/lib/use-copy-to-clipboard";
 import type { FileActionTarget, FileMenuSource } from "./file-action-target";
 import { downloadFile } from "./file-download";
+
+const REMOTE_LOCAL_DOWNLOAD_REASON =
+  "Files outside the working directory cannot be downloaded remotely.";
+const OUTSIDE_WORKING_DIRECTORY = "The file is outside the working directory.";
 
 /** The file manager that reveals a file on each host platform. */
 const FILE_MANAGER_TOOLS = {

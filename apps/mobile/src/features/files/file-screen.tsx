@@ -90,7 +90,7 @@ export function FileScreen(): ReactElement {
               runnerId={target.runnerId}
               rootPath={rootPath}
               relativePath={relativePath}
-              scope={target.scope}
+              scope={fileScopeOf(owner)}
             />
           </>
         );

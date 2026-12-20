@@ -1,7 +1,4 @@
-import { Directory, File, FileMode, Paths } from "expo-file-system";
-
-/** An open device file that takes bytes in order. Close it after the last write. */
-export type ByteWriter = { write(bytes: Uint8Array): Promise<void>; close(): void };
+import { Directory, File, Paths } from "expo-file-system";
 
 export type LocalFileSystem = {
   cacheUri(parts: readonly string[]): string;
@@ -15,8 +12,8 @@ export type LocalFileSystem = {
   readBase64(uri: string): Promise<string>;
   writeBytes(uri: string, bytes: Uint8Array): Promise<void>;
   writeBase64(uri: string, base64: string, append: boolean): Promise<void>;
-  /** Opens an existing file to write it from its start. */
-  openWriter(uri: string): ByteWriter;
+  /** Adds bytes at the end of an existing file. */
+  appendBytes(uri: string, bytes: Uint8Array): Promise<void>;
 };
 
 export const localFiles: LocalFileSystem = {
@@ -38,8 +35,5 @@ export const localFiles: LocalFileSystem = {
   writeBytes: async (uri, bytes) => new File(uri).write(bytes),
   writeBase64: async (uri, base64, append) =>
     new File(uri).write(base64, { encoding: "base64", append }),
-  openWriter(uri) {
-    const handle = new File(uri).open(FileMode.WriteOnly);
-    return { write: (bytes) => handle.writeBytes(bytes), close: () => handle.close() };
-  },
+  appendBytes: async (uri, bytes) => new File(uri).write(bytes, { append: true }),
 };

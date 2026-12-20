@@ -32,14 +32,8 @@ const createMemoryFileSystem = () => {
     writeBase64: async (uri, base64, append) => {
       files.set(uri, append ? `${files.get(uri) ?? ""}${base64}` : base64);
     },
-    openWriter: (uri) => {
-      files.set(uri, "");
-      return {
-        write: async (bytes) => {
-          files.set(uri, `${files.get(uri) ?? ""}${new TextDecoder().decode(bytes)}`);
-        },
-        close: () => {},
-      };
+    appendBytes: async (uri, bytes) => {
+      files.set(uri, `${files.get(uri) ?? ""}${new TextDecoder().decode(bytes)}`);
     },
   };
   return { fileSystem, files };

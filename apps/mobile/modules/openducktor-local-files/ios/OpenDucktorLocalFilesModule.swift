@@ -71,14 +71,22 @@ public final class OpenDucktorLocalFilesModule: Module {
       guard let bytes = Data(base64Encoded: base64) else { throw LocalFileError.invalidBase64 }
       let url = try self.cacheFile(uri)
       if append && self.files.fileExists(atPath: url.path) {
-        let handle = try FileHandle(forWritingTo: url)
-        defer { handle.closeFile() }
-        try handle.seekToEnd()
-        try handle.write(contentsOf: bytes)
+        try self.append(bytes, to: url)
       } else {
         try bytes.write(to: url)
       }
     }.runOnQueue(queue)
+
+    AsyncFunction("appendBytes") { (uri: String, bytes: Data) in
+      try self.append(bytes, to: self.cacheFile(uri))
+    }.runOnQueue(queue)
+  }
+
+  private func append(_ bytes: Data, to url: URL) throws {
+    let handle = try FileHandle(forWritingTo: url)
+    defer { handle.closeFile() }
+    try handle.seekToEnd()
+    try handle.write(contentsOf: bytes)
   }
 
   private func cacheDirectory() throws -> URL {

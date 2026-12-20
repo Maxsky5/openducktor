@@ -3,7 +3,6 @@ import type { WorkspaceFileDownloadInput } from "@openducktor/contracts";
 import {
   FILE_DOWNLOAD_UPDATE_REASON,
   type FileActionTarget,
-  REMOTE_LOCAL_DOWNLOAD_REASON,
 } from "@openducktor/frontend-core/files/file-actions";
 import type { ClientFeedback } from "@openducktor/frontend-core/platform/client-feedback";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
@@ -72,8 +71,8 @@ const setup = ({
 };
 
 describe("file menu items", () => {
-  test("offers Share file and the three copy actions for a working directory file", () => {
-    const items = fileMenuItems(taskFile.file, true);
+  test("offers Share file and the three copy actions", () => {
+    const items = fileMenuItems(true);
     expect(items.map((item) => [item.title, item.disabled ?? false])).toEqual([
       ["Share file", false],
       ["Copy file name", false],
@@ -83,18 +82,8 @@ describe("file menu items", () => {
   });
 
   test("turns Share file off with its reason on a host without file downloads", () => {
-    const [share] = fileMenuItems(taskFile.file, false);
+    const [share] = fileMenuItems(false);
     expect(share).toMatchObject({ disabled: true, detail: FILE_DOWNLOAD_UPDATE_REASON });
-  });
-
-  test("turns Share file off and has no relative path for a file outside the working directory", () => {
-    const items = fileMenuItems({ rootPath: "/etc", relativePath: "hosts", access: "local" }, true);
-    expect(items[0]).toMatchObject({ disabled: true, detail: REMOTE_LOCAL_DOWNLOAD_REASON });
-    expect(items.map((item) => item.title)).toEqual([
-      "Share file",
-      "Copy file name",
-      "Copy full path",
-    ]);
   });
 });
 
@@ -107,23 +96,18 @@ describe("download to a part file", () => {
     })(),
   });
   const partFiles = () => {
-    type Written = { fileName: string; chunks: string[]; closed: boolean };
+    type Written = { fileName: string; chunks: string[] };
     const written: Written[] = [];
     const createPartFile = (fileName: string) => {
-      const file: Written = { fileName, chunks: [], closed: false };
+      const file: Written = { fileName, chunks: [] };
       written.push(file);
       return {
         uri: `file:///cache/1/${fileName}`,
         appendBase64: async () => {
           throw new Error("A download writes raw bytes.");
         },
-        openWriter: () => ({
-          write: async (bytes: Uint8Array) =>
-            void file.chunks.push(new TextDecoder().decode(bytes)),
-          close: () => {
-            file.closed = true;
-          },
-        }),
+        appendBytes: async (bytes: Uint8Array) =>
+          void file.chunks.push(new TextDecoder().decode(bytes)),
       };
     };
     return { written, createPartFile };
@@ -142,7 +126,7 @@ describe("download to a part file", () => {
       "file:///cache/1/notes.txt",
     );
     expect(requests).toEqual([{}]);
-    expect(files.written).toEqual([{ fileName: "notes.txt", chunks: ["he", "llo"], closed: true }]);
+    expect(files.written).toEqual([{ fileName: "notes.txt", chunks: ["he", "llo"] }]);
   });
 
   test.each([

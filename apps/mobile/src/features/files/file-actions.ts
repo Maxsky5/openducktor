@@ -4,14 +4,10 @@ import {
   FILE_DOWNLOAD_UPDATE_REASON,
   type FileActionTarget,
   MISSING_DOWNLOAD_LINK,
-  REMOTE_LOCAL_DOWNLOAD_REASON,
 } from "@openducktor/frontend-core/files/file-actions";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import type { ClientFeedback } from "@openducktor/frontend-core/platform/client-feedback";
-import {
-  type ChatLinkedFile,
-  chatLinkedFilePaths,
-} from "@openducktor/frontend-core/sessions/messages/chat-file-link";
+import { chatLinkedFilePaths } from "@openducktor/frontend-core/sessions/messages/chat-file-link";
 import type { ActionMenuItem } from "@/ui/action-menu";
 import type { HostClient } from "@openducktor/host-client";
 import type { RemoteTransport } from "@openducktor/host-client/remote";
@@ -20,22 +16,13 @@ import { formatFileSize } from "./file-tree-model";
 
 export type FileMenuAction = "share" | "copy-name" | "copy-relative" | "copy-full";
 
-/** Why Share file is off for this file, or null when it can run. */
-const shareDisabledReason = (file: ChatLinkedFile, canDownload: boolean): string | null => {
-  if (!canDownload) return FILE_DOWNLOAD_UPDATE_REASON;
-  if (file.access === "local") return REMOTE_LOCAL_DOWNLOAD_REASON;
-  return null;
-};
-
 /**
  * The file menu of the phone. The host is remote, so the menu has no open, reveal, or default app
- * actions. A disabled Share file shows its reason under its title.
+ * actions. The phone opens only files of the working directory, so each file has a relative path.
+ * A disabled Share file shows its reason under its title.
  */
-export const fileMenuItems = (
-  file: ChatLinkedFile,
-  canDownload: boolean,
-): ActionMenuItem<FileMenuAction>[] => {
-  const reason = shareDisabledReason(file, canDownload);
+export const fileMenuItems = (canDownload: boolean): ActionMenuItem<FileMenuAction>[] => {
+  const reason = canDownload ? null : FILE_DOWNLOAD_UPDATE_REASON;
   return [
     {
       id: "share",
@@ -46,10 +33,7 @@ export const fileMenuItems = (
       detail: reason ?? undefined,
     },
     { id: "copy-name", title: "Copy file name", icon: "copy" },
-    // A file outside the working directory has no relative path, as on the desktop.
-    ...(file.access === "local"
-      ? []
-      : [{ id: "copy-relative" as const, title: "Copy relative path", icon: "copy" as const }]),
+    { id: "copy-relative", title: "Copy relative path", icon: "copy" },
     { id: "copy-full", title: "Copy full path", icon: "copy" },
   ];
 };
@@ -69,15 +53,10 @@ export const downloadToPartFile =
       throw new Error(downloadStatusReason(response.status));
     }
     const file = createPartFile(fileName);
-    const writer = file.openWriter();
-    try {
-      for (let next = await chunks.next(); !next.done; next = await chunks.next()) {
-        // Each chunk goes after the one before, so the writes stay in order.
-        // react-doctor-disable-next-line react-doctor/async-await-in-loop
-        await writer.write(next.value);
-      }
-    } finally {
-      writer.close();
+    for (let next = await chunks.next(); !next.done; next = await chunks.next()) {
+      // Each chunk appends after the one before, so the writes stay in order.
+      // react-doctor-disable-next-line react-doctor/async-await-in-loop
+      await file.appendBytes(next.value);
     }
     return file.uri;
   };
