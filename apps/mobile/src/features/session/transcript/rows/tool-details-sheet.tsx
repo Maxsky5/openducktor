@@ -34,7 +34,14 @@ import {
 import { extractToolCallImages } from "@openducktor/frontend-core/sessions/messages/tool-images";
 import { useToolPartDetails } from "@openducktor/frontend-core/sessions/messages/use-tool-part-details";
 import type { AgentChatMessage } from "@openducktor/frontend-core/types/agent-orchestrator";
-import { type ComponentRef, type ReactElement, type ReactNode, useMemo, useRef } from "react";
+import {
+  type ComponentRef,
+  type ReactElement,
+  type ReactNode,
+  useDeferredValue,
+  useMemo,
+  useRef,
+} from "react";
 import { ScrollView, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { MarkdownView } from "@/rich-content/markdown/markdown-view";
@@ -267,6 +274,8 @@ function OutputBar({ text }: { text: string }): ReactElement {
 
 /** The space under the end of the output that still counts as reading the end. */
 const OUTPUT_END_THRESHOLD = 24;
+/** Large shell outputs mount one frame later so the screen transition starts immediately. */
+const HEAVY_OUTPUT_CHARS = 4000;
 
 /** Command output with the colors and styles that the command wrote. Long output keeps its end. */
 function OutputText({ text }: { text: string }): ReactElement {
@@ -280,35 +289,52 @@ function OutputText({ text }: { text: string }): ReactElement {
       segment,
       key: `run-${place}`,
     }));
-    return { segments, notice: cut.notice };
+    const single = segments.length === 1 ? segments[0]?.segment : undefined;
+    const plainText =
+      single &&
+      !single.fg &&
+      !single.bg &&
+      !single.dim &&
+      !single.bold &&
+      !single.italic &&
+      !single.underline
+        ? single.text
+        : null;
+    return { segments, plainText, notice: cut.notice };
   }, [text]);
   return (
     <>
       {shown.notice ? (
         <Text style={[styles.small, { color: desktop.terminalMuted }]}>{shown.notice}</Text>
       ) : null}
-      <Text selectable style={[styles.outputText, { color: desktop.terminalForeground }]}>
-        {shown.segments.map(({ segment, key }) => {
-          const color = segment.fg ? terminalColorValue(segment.fg) : desktop.terminalForeground;
-          // Each run sets its font and its color, because the shared text gives each run its own
-          // defaults. A nested run has no opacity, so a dim run takes a dimmer color.
-          return (
-            <Text
-              key={key}
-              style={[
-                styles.outputText,
-                { color: segment.dim ? withAlpha(color, 0.6) : color },
-                segment.bg ? { backgroundColor: terminalColorValue(segment.bg) } : null,
-                segment.bold ? styles.outputBold : null,
-                segment.italic ? styles.outputItalic : null,
-                segment.underline ? styles.outputUnderline : null,
-              ]}
-            >
-              {segment.text}
-            </Text>
-          );
-        })}
-      </Text>
+      {shown.plainText !== null ? (
+        <Text selectable style={[styles.outputText, { color: desktop.terminalForeground }]}>
+          {shown.plainText}
+        </Text>
+      ) : (
+        <Text selectable style={[styles.outputText, { color: desktop.terminalForeground }]}>
+          {shown.segments.map(({ segment, key }) => {
+            const color = segment.fg ? terminalColorValue(segment.fg) : desktop.terminalForeground;
+            // Each run sets its font and its color, because the shared text gives each run its own
+            // defaults. A nested run has no opacity, so a dim run takes a dimmer color.
+            return (
+              <Text
+                key={key}
+                style={[
+                  styles.outputText,
+                  { color: segment.dim ? withAlpha(color, 0.6) : color },
+                  segment.bg ? { backgroundColor: terminalColorValue(segment.bg) } : null,
+                  segment.bold ? styles.outputBold : null,
+                  segment.italic ? styles.outputItalic : null,
+                  segment.underline ? styles.outputUnderline : null,
+                ]}
+              >
+                {segment.text}
+              </Text>
+            );
+          })}
+        </Text>
+      )}
     </>
   );
 }
@@ -336,6 +362,7 @@ function CommandOutput({
   const follow = phase === "executing" && supportsRunningCommandOutput;
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const isAtEndRef = useRef(true);
+  const deferredText = useDeferredValue(text, text.length > HEAVY_OUTPUT_CHARS ? "" : text);
   return (
     <ScrollView
       ref={scrollRef}
@@ -376,7 +403,7 @@ function CommandOutput({
           </Text>
         </View>
       ) : null}
-      {text ? <OutputText text={text} /> : null}
+      {deferredText ? <OutputText text={deferredText} /> : null}
       {!text && !message ? (
         <Text style={[styles.description, { color: desktop.terminalMuted }]}>
           {readEmptyShellOutput(phase, supportsRunningCommandOutput)}
@@ -396,6 +423,7 @@ function FileEditDetails({
   timeLabel,
 }: { meta: ToolMeta } & DetailsTiming): ReactElement {
   const error = readToolDetailsError(meta);
+  const showEdits = useDeferredValue(true, false);
   return (
     <ScrollView style={styles.fillHeight} contentContainerStyle={styles.padded}>
       <StatusLine
@@ -406,7 +434,7 @@ function FileEditDetails({
         timeoutMs={null}
       />
       {error ? <DetailsError error={error} /> : null}
-      <ToolFileEdits meta={meta} resetKey={`details:${meta.callId}`} open />
+      {showEdits ? <ToolFileEdits meta={meta} resetKey={`details:${meta.callId}`} open /> : null}
     </ScrollView>
   );
 }

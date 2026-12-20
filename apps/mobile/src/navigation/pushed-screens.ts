@@ -26,3 +26,20 @@ export const isRouteInView = (
     (route, position) => position > index && !route.isPreloaded && isPushedScreen(route.name),
   );
 };
+
+/**
+ * True when pushing `routeName` onto `state` will not duplicate the route already on top of the
+ * stack. Keeps fast double taps from pushing two copies of a singleton screen.
+ */
+export const canPushSingletonRoute = (
+  state:
+    | {
+        index?: number | undefined;
+        routes: readonly { name: string }[];
+      }
+    | undefined,
+  routeName: string,
+): boolean => {
+  const topRoute = state ? state.routes[state.index ?? state.routes.length - 1] : undefined;
+  return topRoute?.name !== routeName;
+};

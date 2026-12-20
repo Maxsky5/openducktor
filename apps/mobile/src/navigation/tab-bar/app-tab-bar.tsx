@@ -1,5 +1,5 @@
 import type { BottomTabBarProps } from "expo-router/js-tabs";
-import { type ReactElement, useCallback, useLayoutEffect, useRef } from "react";
+import { memo, type ReactElement, useCallback, useLayoutEffect, useMemo, useRef } from "react";
 import { useWindowDimensions, View } from "react-native";
 import { useKeyboardContext } from "react-native-keyboard-controller";
 import Animated, { useAnimatedStyle } from "react-native-reanimated";
@@ -26,6 +26,37 @@ import { useCreateFan } from "./use-create-fan";
 
 /** The room above the top edge of the bar for its hairline. */
 const EDGE_ROOM = 1;
+
+const TabBarSurface = memo(function TabBarSurface({
+  width,
+  surfaceHeight,
+  fillColor,
+  borderColor,
+  strokeWidth,
+}: {
+  width: number;
+  surfaceHeight: number;
+  fillColor: string;
+  borderColor: string;
+  strokeWidth: number;
+}): ReactElement {
+  const paths = useMemo(
+    () => ({ fill: tabBarPath(width, surfaceHeight), edge: tabBarEdgePath(width) }),
+    [surfaceHeight, width],
+  );
+  return (
+    <Svg
+      pointerEvents="none"
+      width={width}
+      height={surfaceHeight + EDGE_ROOM}
+      viewBox={`0 ${-EDGE_ROOM} ${width} ${surfaceHeight + EDGE_ROOM}`}
+      style={styles.surface}
+    >
+      <Path d={paths.fill} fill={fillColor} />
+      <Path d={paths.edge} fill="none" stroke={borderColor} strokeWidth={strokeWidth} />
+    </Svg>
+  );
+});
 /**
  * The tabs: a bar on the bottom edge, or a rail on the left edge of a low window, such as a phone
  * in landscape, so the screens keep their height. The tabs layout sets the matching
@@ -78,21 +109,13 @@ function BottomTabBar({ state, descriptors, emitter, navigateToTab }: BottomTabB
         <View style={styles.touchShield} />
         {/* The view box starts one point above the bar, so the hairline of the top edge shows
             in full. */}
-        <Svg
-          pointerEvents="none"
+        <TabBarSurface
           width={width}
-          height={surfaceHeight + EDGE_ROOM}
-          viewBox={`0 ${-EDGE_ROOM} ${width} ${surfaceHeight + EDGE_ROOM}`}
-          style={styles.surface}
-        >
-          <Path d={tabBarPath(width, surfaceHeight)} fill={theme.colors.surface} />
-          <Path
-            d={tabBarEdgePath(width)}
-            fill="none"
-            stroke={theme.colors.border}
-            strokeWidth={theme.hairline}
-          />
-        </Svg>
+          surfaceHeight={surfaceHeight}
+          fillColor={theme.colors.surface}
+          borderColor={theme.colors.border}
+          strokeWidth={theme.hairline}
+        />
         <View accessibilityRole={TAB_ROW_ROLE} style={styles.row}>
           <TabButtons
             state={state}

@@ -13,12 +13,13 @@ import {
   useRef,
   useState,
 } from "react";
-import { useRouter } from "expo-router";
+import { useNavigation } from "expo-router/react-navigation";
 import { Platform, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { SentFeedbackScope } from "@/features/feedback/sent-feedback";
 import { useSessionTarget } from "@/features/session/session-target";
-import { routes, SINGLE_SHEET } from "@/navigation/routes";
+import { pushSingletonScreen } from "@/navigation/push-screen";
+import { routes } from "@/navigation/routes";
 import { useListViewport, ViewportProvider } from "@/rich-content/viewport/use-in-viewport";
 import { NativeParagraphKeyContext } from "@/ui/use-native-paragraph-key";
 import { useFontScale } from "@/ui/window-metrics";
@@ -244,31 +245,36 @@ export function TranscriptList({
   );
   const [fullView, setFullView] = useState<TranscriptFullView | null>(null);
   const closeFullView = useCallback(() => setFullView(null), []);
-  const router = useRouter();
+  const navigation = useNavigation();
   const { identity, sessionKey } = useSessionTarget();
-  // The details of a call open on a pushed screen, so a swipe returns to the transcript. The route
-  // stays single, so a fast second press does not push a second screen.
+  // The details of a call open on a pushed screen, so a swipe returns to the transcript. Pushing
+  // directly on the stack skips the Expo Router queue and still prevents duplicate pushes.
   const openFullView = useCallback(
     (view: TranscriptFullView) => {
       if (view.kind === "tool") {
-        router.push(routes.toolCall(identity, view.messageId, view.title), SINGLE_SHEET);
+        pushSingletonScreen(
+          navigation,
+          "tool-call",
+          routes.toolCall(identity, view.messageId, view.title).params,
+        );
         return;
       }
       if (view.kind === "html_preview") {
-        router.push(
+        pushSingletonScreen(
+          navigation,
+          "html-preview",
           routes.htmlPreview(identity, {
             partId: view.partId,
             callId: view.callId,
             title: view.title,
             mode: view.mode,
-          }),
-          SINGLE_SHEET,
+          }).params,
         );
         return;
       }
       setFullView(view);
     },
-    [identity, router],
+    [identity, navigation],
   );
   // The sheet sits beside the lists, so it gets its own context with the same session facts.
   const [sheetVisibleRows] = useState(createVisibleRowsStore);

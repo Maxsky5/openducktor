@@ -16,6 +16,7 @@ import {
 } from "react";
 import { AccessibilityInfo, Platform } from "react-native";
 import { useReducedMotion } from "react-native-reanimated";
+import { z } from "zod";
 import {
   attachedTaskStackSnapshot,
   parseAttachedTaskStackSnapshot,
@@ -46,6 +47,14 @@ const detailScreenAnimations = Platform.select<NativeStackNavigationOptions>({
   android: { animation: "fade" },
   ios: { animation: "simple_push", animationDuration: 110 },
 });
+
+const routeTitleSchema = z.object({ title: z.string().optional() });
+
+const readRouteTitle = (route: { params?: object | undefined }, fallback: string): string => {
+  const parsed = routeTitleSchema.safeParse(route.params ?? {});
+  const title = parsed.success ? parsed.data.title?.trim() : undefined;
+  return title && title.length > 0 ? title : fallback;
+};
 
 const scopeTaskStack: NonNullable<ComponentProps<typeof Stack>["UNSTABLE_router"]> = (router) => ({
   getStateForAction(state, action, options) {
@@ -108,6 +117,23 @@ export default function AppLayout(): ReactElement {
     Platform.OS === "ios" && detailScreenOptions
       ? { ...detailScreenOptions, animationDuration: 45 }
       : detailScreenOptions;
+  // Tool details and HTML previews keep the live session attached on Android so the native
+  // ease-out slide runs over the already-drawn transcript with zero fragment re-attach pause.
+  const toolOverlayAnimations = Platform.OS === "android" ? undefined : detailScreenOptions;
+  const toolCallOptions = useCallback(
+    ({ route }: { route: { params?: object | undefined } }): NativeStackNavigationOptions => ({
+      ...toolOverlayAnimations,
+      title: readRouteTitle(route, "Tool Call"),
+    }),
+    [toolOverlayAnimations],
+  );
+  const htmlPreviewOptions = useCallback(
+    ({ route }: { route: { params?: object | undefined } }): NativeStackNavigationOptions => ({
+      ...toolOverlayAnimations,
+      title: readRouteTitle(route, "HTML Preview"),
+    }),
+    [toolOverlayAnimations],
+  );
   const baseScreenOptions = useMemo(() => withAndroidHeader(theme, isPushedScreen), [theme]);
   const screenOptions = useCallback(
     (props: {
@@ -156,6 +182,8 @@ export default function AppLayout(): ReactElement {
               name="session"
               options={(props) => ({ ...sessionScreenOptions, ...sessionRouteOptions(props) })}
             />
+            <Stack.Screen name="tool-call" options={toolCallOptions} />
+            <Stack.Screen name="html-preview" options={htmlPreviewOptions} />
             <Stack.Screen name={TASK_DETAILS_SCREEN} options={taskScreenOptions} />
             <Stack.Screen name="work/file" options={detailScreenOptions} />
             <Stack.Screen name="work/documents" options={detailScreenOptions} />

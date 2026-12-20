@@ -2,7 +2,6 @@ import { agentSessionIdentityKey } from "@openducktor/frontend-core/lib/agent-se
 import { useSessionHtmlPreview } from "@openducktor/frontend-core/queries/session-html-previews";
 import type { ToolMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
 import { readHtmlPreviewToolCall } from "@openducktor/frontend-core/sessions/messages/html-preview-tool";
-import { Stack } from "expo-router";
 import { type ReactElement, useState } from "react";
 import { ScrollView, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
@@ -41,7 +40,6 @@ export function HtmlPreviewScreen({ params }: { params: RawRouteParams }): React
   const meta = message?.meta?.kind === "tool" ? message.meta : null;
   return (
     <Screen>
-      <Stack.Screen options={{ title }} />
       {context && meta ? (
         <TranscriptRowsProvider value={context}>
           <ToolPartSessionProvider>

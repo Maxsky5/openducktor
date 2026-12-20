@@ -19,23 +19,26 @@ export const useNativeStackTheme = (
   background: "plain" | "grouped" = "plain",
 ): NativeStackNavigationOptions => {
   const theme = useAppTheme();
-  const color = background === "grouped" ? theme.colors.groupedBackground : theme.colors.background;
-  return {
-    // Composite screens own fixed controls above their scroll views. Keep those below the bar.
-    headerTransparent: false,
-    headerStyle: { backgroundColor: color },
-    headerTintColor: theme.colors.label,
-    headerTitleStyle: { ...sansWeight("semibold"), fontSize: 17, color: theme.colors.label },
-    headerLargeStyle: { backgroundColor: color },
-    headerLargeTitleStyle: { ...sansWeight("bold"), fontSize: 30, color: theme.colors.label },
-    headerShadowVisible: false,
-    headerLargeTitleShadowVisible: false,
-    contentStyle: { backgroundColor: color },
-    headerBackButtonDisplayMode: "minimal",
-    // The Android default push takes 450 ms with a long slow end. This one takes 200 ms and moves
-    // the screen under it aside, as the swipe back does. iOS keeps its own push.
-    animation: Platform.OS === "android" ? "ios_from_right" : "default",
-  };
+  return useMemo(() => {
+    const color =
+      background === "grouped" ? theme.colors.groupedBackground : theme.colors.background;
+    return {
+      // Composite screens own fixed controls above their scroll views. Keep those below the bar.
+      headerTransparent: false,
+      headerStyle: { backgroundColor: color },
+      headerTintColor: theme.colors.label,
+      headerTitleStyle: { ...sansWeight("semibold"), fontSize: 17, color: theme.colors.label },
+      headerLargeStyle: { backgroundColor: color },
+      headerLargeTitleStyle: { ...sansWeight("bold"), fontSize: 30, color: theme.colors.label },
+      headerShadowVisible: false,
+      headerLargeTitleShadowVisible: false,
+      contentStyle: { backgroundColor: color },
+      headerBackButtonDisplayMode: "minimal",
+      // The Android default push takes 450 ms with a long slow end. This one moves the pushed
+      // screen cleanly over the stack, matching the swipe back direction. iOS keeps its own push.
+      animation: Platform.OS === "android" ? "ios_from_right" : "default",
+    };
+  }, [background, theme]);
 };
 
 /**
