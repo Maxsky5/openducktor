@@ -33,6 +33,13 @@ export function ComposerEditorCell({
   );
 }
 
+/**
+ * The text spans of the editor align to the middle of the line, which sets them 1.5 pixels lower
+ * than baseline text. The placeholder text does the same, so an accepted prediction or a first
+ * typed letter stays in place.
+ */
+const EDITOR_TEXT_ALIGNMENT = "align-middle";
+
 /** The offered prediction, or the placeholder of an empty draft. */
 export function ComposerPlaceholder({
   prediction,
@@ -57,7 +64,7 @@ export function ComposerPlaceholder({
   // An empty draft keeps a one-line editor, so the placeholder stays on one line.
   return (
     <div className="pointer-events-none col-start-1 row-start-1 min-w-0 truncate px-3 py-2.5 text-[15px] leading-6 text-muted-foreground">
-      {placeholder}
+      <span className={EDITOR_TEXT_ALIGNMENT}>{placeholder}</span>
     </div>
   );
 }
@@ -78,7 +85,9 @@ function ComposerPrediction({
 }): ReactElement {
   return (
     <div className="pointer-events-none relative z-20 col-start-1 row-start-1 max-h-[220px] overflow-hidden whitespace-pre-wrap break-words px-3 py-2.5 text-[15px] leading-6 text-muted-foreground">
-      <span id={textId}>{text}</span>
+      <span id={textId} className={EDITOR_TEXT_ALIGNMENT}>
+        {text}
+      </span>
       <button
         type="button"
         tabIndex={-1}
