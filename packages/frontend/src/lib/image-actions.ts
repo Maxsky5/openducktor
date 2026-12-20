@@ -1,4 +1,5 @@
 import { basenameForPath } from "@openducktor/path-support";
+import { saveBlob } from "./save-blob";
 
 const EXTENSION_BY_MIME = new Map<string, string>([
   ["image/png", "png"],
@@ -118,13 +119,7 @@ export const downloadCrossOriginMedia = async (src: string, filename: string): P
   if (!response.ok) {
     throw new Error(`Could not fetch media (${response.status}).`);
   }
-  const blob = await response.blob();
-  const objectUrl = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = objectUrl;
-  link.download = filename;
-  link.click();
-  globalThis.setTimeout(() => URL.revokeObjectURL(objectUrl), 0);
+  saveBlob(await response.blob(), filename);
 };
 
 /** Derives a clean filename for downloading a previewed image or video. */

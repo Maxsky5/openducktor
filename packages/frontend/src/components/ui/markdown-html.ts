@@ -3,6 +3,7 @@
  * element as an HTML string, and a hook returns the HTML that replaces it.
  */
 import { parseSessionLink, sessionLinkLabel } from "@openducktor/contracts";
+import type { ViewportBox } from "@/lib/link-open";
 import { findSessionLinks } from "@openducktor/frontend-core/sessions/messages/session-links";
 import type { Components, IslandData } from "@pierre/words/react";
 import { escapeHtml } from "@pierre/words/html";
@@ -18,6 +19,11 @@ import {
 export type MarkdownLocalLinks = {
   handles(href: string): boolean;
   open(href: string, anchor: HTMLElement): void;
+  /**
+   * Opens the menu of a local link at `at`: the pointer of a right-click, or the link box for the
+   * menu key. `anchor` takes the focus back when the menu closes.
+   */
+  menu?(href: string, anchor: HTMLElement, at: ViewportBox): void;
   /** Detect unambiguous file paths in inline code. */
   inlineFilePaths?: "posix" | "windows";
   /** Trusted markup for a local link chip. */

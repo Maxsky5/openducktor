@@ -57,6 +57,7 @@ import {
   localAttachmentPathInputSchema,
   localAttachmentStageInputSchema,
   workspaceFileTreeInputSchema,
+  workspaceFileDownloadInputSchema,
   workspaceFileTreeRefreshInputSchema,
   workspaceTextFileReadInputSchema,
   workspaceTextFileWriteInputSchema,
@@ -86,6 +87,7 @@ import {
   openExternalUrlInputSchema,
   systemListOpenInToolsRequestSchema,
   systemOpenDirectoryInToolRequestSchema,
+  systemOpenFileRequestSchema,
 } from "./system-open-schemas";
 import {
   terminalCloseRequestSchema,
@@ -208,6 +210,7 @@ export const RUNNER_COMMAND_INPUT_SCHEMAS = {
   browser_tabs_list: runnerRefSchema,
   filesystem_list_directory: filesystemListDirectoryInputSchema,
   filesystem_list_tree: workspaceFileTreeInputSchema,
+  filesystem_prepare_file_download: workspaceFileDownloadInputSchema,
   filesystem_read_text_file: workspaceTextFileReadInputSchema,
   filesystem_refresh_tree: workspaceFileTreeRefreshInputSchema,
   filesystem_resolve_path: filesystemResolvePathInputSchema,
@@ -267,6 +270,7 @@ export const RUNNER_COMMAND_INPUT_SCHEMAS = {
   system_get_platform: runnerRefSchema,
   system_list_open_in_tools: systemListOpenInToolsRequestSchema,
   system_open_directory_in_tool: systemOpenDirectoryInToolRequestSchema,
+  system_open_file: systemOpenFileRequestSchema,
   terminal_close: terminalCloseRequestSchema,
   terminal_create: terminalCreateRequestSchema,
   terminal_list: terminalListRequestSchema,

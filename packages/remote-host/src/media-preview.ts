@@ -1,22 +1,30 @@
 import { randomUUID } from "node:crypto";
 import {
+  type HostCommandInputRecord,
   MEDIA_PREVIEW_PATH,
+  workspaceFileDownloadInputSchema,
+  workspaceFileDownloadSchema,
   workspaceTextFileReadInputSchema,
   workspaceTextFileReadResultSchema,
   type WorkspaceTextFileReadResult,
 } from "@openducktor/contracts";
 import { openMediaFileStream } from "@openducktor/host";
 import { Effect } from "effect";
+import type { z } from "zod";
 import type { HostChannelOptions } from "./host-channel";
 import { nodeReadableStream } from "./node-readable-stream";
 
 const MAX_MEDIA_PREVIEWS_PER_CHANNEL = 128;
 
 type Media = Extract<WorkspaceTextFileReadResult, { kind: "media" }>;
+/** A file that a lease streams: a media preview or a download. */
+type StreamFile = Pick<Media, "rootPath" | "relativePath" | "revision" | "size"> & { mime: string };
 type Range = { start: number; end: number };
 
 function byteRange(header: string | null, size: number): Range | null {
   if (header === null) return { start: 0, end: size - 1 };
+  // An empty file has no byte to put in a range.
+  if (size === 0) return null;
   const match = /^bytes=(\d*)-(\d*)$/i.exec(header.trim());
   if (!match || (!match[1] && !match[2])) return null;
   if (!match[1]) {
@@ -29,10 +37,13 @@ function byteRange(header: string | null, size: number): Range | null {
 }
 
 type Lease = {
+  /** `""` marks a native client, which sends neither `Origin` nor `Sec-Fetch-Site`. */
   origin: string;
   signal: AbortSignal;
-  read: (signal: AbortSignal) => Promise<Media | null>;
+  read: (signal: AbortSignal) => Promise<StreamFile | null>;
 };
+
+const DOWNLOAD_COMMAND = "filesystem_prepare_file_download";
 
 /** One registry per listener. Each channel owns its media URLs until it closes. */
 export function createMediaPreviews() {
@@ -48,19 +59,18 @@ export function createMediaPreviews() {
       for (const id of owned.values()) leases.delete(id);
       owned.clear();
     });
-    const invoke: HostChannelOptions["invoke"] = async (command, args, signal) => {
-      const reply = await options.invoke(command, args, signal);
-      if (
-        command !== "filesystem_read_text_file" ||
-        args.mediaPreview !== true ||
-        !("result" in reply) ||
-        lifetime.aborted
-      )
-        return reply;
-      const metadata = workspaceTextFileReadResultSchema.parse(reply.result);
-      if (metadata.kind !== "media") return reply;
-      const { readContext: _context, ...input } = workspaceTextFileReadInputSchema.parse(args);
-      const key = JSON.stringify([input, metadata.revision]);
+    /**
+     * Gives a stream ID to one file revision. Each stream request runs the command again, parses
+     * its result with `schema`, and `toFile` gives the file only while it keeps that revision.
+     */
+    const lease = <Result>(
+      command: string,
+      input: HostCommandInputRecord,
+      revision: string,
+      schema: z.ZodType<Result>,
+      toFile: (result: Result) => StreamFile | null,
+    ): string => {
+      const key = JSON.stringify([command, input, revision]);
       const streamId = owned.get(key) ?? randomUUID();
       owned.delete(key);
       owned.set(key, streamId);
@@ -78,10 +88,38 @@ export function createMediaPreviews() {
           if (options.refusal()) return null;
           const current = await options.invoke(command, input, signal);
           if (!("result" in current)) return null;
-          const result = workspaceTextFileReadResultSchema.parse(current.result);
-          return result.kind === "media" && result.revision === metadata.revision ? result : null;
+          const file = toFile(schema.parse(current.result));
+          return file?.revision === revision ? file : null;
         },
       });
+      return streamId;
+    };
+    const invoke: HostChannelOptions["invoke"] = async (command, args, signal) => {
+      const reply = await options.invoke(command, args, signal);
+      if (!("result" in reply) || lifetime.aborted) return reply;
+      if (command === DOWNLOAD_COMMAND) {
+        const metadata = workspaceFileDownloadSchema.parse(reply.result);
+        const input = workspaceFileDownloadInputSchema.parse(args);
+        const streamId = lease(
+          command,
+          input,
+          metadata.revision,
+          workspaceFileDownloadSchema,
+          (file) => ({ ...file, mime: "application/octet-stream" }),
+        );
+        return { result: { ...metadata, streamId } };
+      }
+      if (command !== "filesystem_read_text_file" || args.mediaPreview !== true) return reply;
+      const metadata = workspaceTextFileReadResultSchema.parse(reply.result);
+      if (metadata.kind !== "media") return reply;
+      const { readContext: _context, ...input } = workspaceTextFileReadInputSchema.parse(args);
+      const streamId = lease(
+        command,
+        input,
+        metadata.revision,
+        workspaceTextFileReadResultSchema,
+        (file) => (file.kind === "media" ? file : null),
+      );
       return { result: { ...metadata, streamId } };
     };
     return invoke;
@@ -90,11 +128,12 @@ export function createMediaPreviews() {
   async function serve(request: Request, path: string): Promise<Response> {
     const lease = leases.get(path.slice(MEDIA_PREVIEW_PATH.length));
     const origin = request.headers.get("origin");
+    const fetchSite = request.headers.get("sec-fetch-site");
     const sameOrigin =
-      !origin &&
-      request.headers.get("sec-fetch-site") === "same-origin" &&
-      lease?.origin === new URL(request.url).origin;
-    if (!lease || lease.signal.aborted || (!sameOrigin && origin !== lease.origin))
+      !origin && fetchSite === "same-origin" && lease?.origin === new URL(request.url).origin;
+    // Browsers always send `Sec-Fetch-Site`, so they cannot use a native client lease.
+    const native = lease?.origin === "" && origin === null && fetchSite === null;
+    if (!lease || lease.signal.aborted || (!sameOrigin && !native && origin !== lease.origin))
       return new Response(null, { status: 404 });
     const headers = new Headers({
       "cache-control": "private, no-store, no-transform",
@@ -118,7 +157,8 @@ export function createMediaPreviews() {
     }
     const { start, end } = range;
     let body: ReadableStream<Uint8Array> | null = null;
-    if (request.method === "GET") {
+    // An empty file has no byte to stream.
+    if (request.method === "GET" && file.size > 0) {
       const opened = await Effect.runPromise(
         Effect.result(openMediaFileStream({ ...file, start, end, signal })),
       );

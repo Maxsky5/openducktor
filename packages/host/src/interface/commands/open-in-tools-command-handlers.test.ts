@@ -39,6 +39,11 @@ const createRecordingService = () => {
           }),
       });
     },
+    openFile(input) {
+      return Effect.sync(() => {
+        calls.push({ method: "openFile", input });
+      });
+    },
     openExternalUrl(input) {
       return Effect.tryPromise({
         try: async () => {
@@ -76,6 +81,13 @@ describe("createOpenInToolsCommandHandlers", () => {
       }),
     ).resolves.toEqual({ ok: true });
     await expect(
+      invokeHostCommand(router, "system_open_file", {
+        runnerId: TEST_RUNNER_ID,
+        filePath: "/repo/a.ts",
+        target: { kind: "reveal" },
+      }),
+    ).resolves.toEqual({ ok: true });
+    await expect(
       invokeHostCommand(router, "open_external_url", {
         runnerId: TEST_RUNNER_ID,
         url: "https://example.com",
@@ -86,6 +98,10 @@ describe("createOpenInToolsCommandHandlers", () => {
       {
         method: "openDirectoryInTool",
         input: { runnerId: TEST_RUNNER_ID, directoryPath: "/repo", toolId: "finder" },
+      },
+      {
+        method: "openFile",
+        input: { runnerId: TEST_RUNNER_ID, filePath: "/repo/a.ts", target: { kind: "reveal" } },
       },
       { method: "openExternalUrl", input: { url: "https://example.com" } },
     ]);

@@ -12,6 +12,8 @@ export type LocalFileSystem = {
   readBase64(uri: string): Promise<string>;
   writeBytes(uri: string, bytes: Uint8Array): Promise<void>;
   writeBase64(uri: string, base64: string, append: boolean): Promise<void>;
+  /** Adds bytes at the end of an existing file. */
+  appendBytes(uri: string, bytes: Uint8Array): Promise<void>;
 };
 
 export const localFiles: LocalFileSystem = {
@@ -33,4 +35,5 @@ export const localFiles: LocalFileSystem = {
   writeBytes: async (uri, bytes) => new File(uri).write(bytes),
   writeBase64: async (uri, base64, append) =>
     new File(uri).write(base64, { encoding: "base64", append }),
+  appendBytes: async (uri, bytes) => new File(uri).write(bytes, { append: true }),
 };

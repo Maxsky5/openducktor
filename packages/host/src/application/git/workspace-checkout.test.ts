@@ -196,6 +196,7 @@ test("Git requests and chat file reads of one refresh share their Git reads", as
           Effect.succeed({ kind: "reset_required" as const, reason: "missing_view" as const }),
         listTree: () => Effect.die(new Error("Unexpected tree list")),
         readTextFile: () => Effect.succeed(text),
+        prepareDownload: () => Effect.die(new Error("Unexpected download")),
         writeTextFile: () => Effect.succeed(text),
       } satisfies WorkspaceFilesService,
       createWorkspaceSessionFileAccess({

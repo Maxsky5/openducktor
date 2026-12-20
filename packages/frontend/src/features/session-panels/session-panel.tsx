@@ -3,7 +3,7 @@ import { isChildPanelKind } from "./panel-tab-kinds";
 import { useHostRuntimeProfiles } from "@openducktor/frontend-core/sessions/session-contexts";
 import { resolveSessionProfileBadge } from "@openducktor/frontend-core/lib/runtime-profile-labels";
 import { SessionChildView } from "./session-child-view";
-import { ShortcutScope, ShortcutMenuItem, ShortcutButton } from "../shortcuts/shortcut-controls";
+import { ShortcutScope, ShortcutButton } from "../shortcuts/shortcut-controls";
 import { hasOpenDialog, subscribeOpenDialogs } from "@/components/ui/open-dialogs";
 import {
   CommandPaletteContext,
@@ -29,13 +29,7 @@ import {
   useCallback,
 } from "react";
 import { Button } from "@/components/ui/button";
-import {
-  ContextMenu,
-  ContextMenuContent,
-  ContextMenuItem,
-  ContextMenuSeparator,
-  ContextMenuTrigger,
-} from "@/components/ui/context-menu";
+import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { tabLinkIds } from "@/components/ui/tab-link-ids";
 import {
   PANEL_TAB_TRIGGER_CLASS_NAME,
@@ -55,6 +49,7 @@ import { cn } from "@/lib/utils";
 import {
   isToolTabKind,
   isViewTabKind,
+  OTHER_PANEL,
   PANEL_NAMES,
   PANEL_TAB_KIND_RULES,
   type PanelId,
@@ -78,6 +73,7 @@ import type { PanelDragData } from "./session-panel-drop";
 import { useSessionPanelMoves } from "./session-panels-root";
 import type { SessionPanelModel } from "./use-session-panels";
 import { SessionTerminalSurface } from "./session-terminal-host";
+import { SessionPanelTabMenuItems } from "./session-panel-tab-menu";
 import { SessionViewShownActivity } from "../session-navigation/session-view-visibility";
 import { useHostClient } from "@openducktor/frontend-core/connection/client-connection-react";
 import { MOTION_EASE_OUT } from "@/components/ui/motion";
@@ -117,8 +113,6 @@ const TAB_TOOLTIP_SIDES = { right: "left", bottom: "top" } satisfies Record<
   PanelId,
   "left" | "top"
 >;
-
-const OTHER_PANEL = { right: "bottom", bottom: "right" } satisfies Record<PanelId, PanelId>;
 
 /** One panel of a session page: a tab strip and the selected tab content. */
 export const SessionPanel = memo(function SessionPanel({
@@ -754,49 +748,6 @@ function PanelTab({
 const keepPreviewFile = (tab: ResolvedPanelTab, model: SessionPanelModel): void => {
   if (tab.kind === "file" && tab.isPreview) model.onKeepFile(tab.id);
 };
-
-function SessionPanelTabMenuItems({
-  tab,
-  panel,
-  isSelected,
-  model,
-}: {
-  tab: ResolvedPanelTab;
-  panel: PanelId;
-  isSelected: boolean;
-  model: SessionPanelModel;
-}): ReactElement {
-  const otherPanel = OTHER_PANEL[panel];
-  const moves = useSessionPanelMoves();
-  const canMoveToOtherPanel = moves.canMove(tab.id, otherPanel);
-  return (
-    <>
-      {tab.kind === "file" && tab.isPreview ? (
-        <>
-          <ContextMenuItem onSelect={() => model.onKeepFile(tab.id)}>Keep open</ContextMenuItem>
-          <ContextMenuSeparator />
-        </>
-      ) : null}
-      {canMoveToOtherPanel ? (
-        <>
-          <ShortcutMenuItem
-            shortcutId={isSelected ? "move-panel-tab" : undefined}
-            onSelect={() => moves.onMove(tab.id, otherPanel)}
-          >
-            Move to {PANEL_NAMES[otherPanel]}
-          </ShortcutMenuItem>
-          <ContextMenuSeparator />
-        </>
-      ) : null}
-      <ShortcutMenuItem
-        shortcutId={isSelected ? "close-panel-tab" : undefined}
-        onSelect={() => model.onClose(tab.id)}
-      >
-        Close tab
-      </ShortcutMenuItem>
-    </>
-  );
-}
 
 const PROMPTS_DESCRIPTION = "waits for your answer";
 

@@ -11,10 +11,10 @@ export type InAppLinkTarget = {
   open(url: string): Promise<void>;
 };
 
-/** The element or point that the link menu shows next to, in viewport pixels. */
-export type LinkMenuAnchor = { x: number; y: number; width: number; height: number };
+/** The element or point that a menu shows next to, in viewport pixels. */
+export type ViewportBox = { x: number; y: number; width: number; height: number };
 
-export type LinkMenuRequest = { url: string; anchor: LinkMenuAnchor };
+export type LinkMenuRequest = { url: string; anchor: ViewportBox };
 
 export type LinkClick = Pick<MouseEvent, "metaKey" | "ctrlKey" | "shiftKey" | "altKey">;
 
@@ -87,6 +87,22 @@ export const openLink = async (
   await target.open(url);
 };
 
+/** Shows the link menu, such as for a right-click. The menu says why a choice cannot run. */
+export const showLinkMenu = (url: string, anchor: ViewportBox): void => {
+  menu = { url, anchor };
+  notify();
+};
+
+/** Why the link cannot open in a browser tab of OpenDucktor now, or null when it can. */
+export const inAppLinkBlockedReason = (
+  url: string,
+  target: InAppLinkTarget | null,
+): string | null => {
+  if (!isBrowserNavigableUrl(url)) return "This link is not a web page.";
+  if (target === null) return "Open a task or session page to open links in a browser tab.";
+  return target.blockedReason;
+};
+
 /**
  * Opens a clicked link. A modifier click chooses the browser at once. A plain click shows the link
  * menu, or opens the system browser when no page can open browser tabs or the link is not a web
@@ -95,7 +111,7 @@ export const openLink = async (
 export const openClickedLink = async (
   url: string,
   click: LinkClick,
-  anchor: LinkMenuAnchor,
+  anchor: ViewportBox,
   openExternalUrl: ExternalUrlOpener,
 ): Promise<void> => {
   const choice = linkOpenChoiceForClick(click);
@@ -107,6 +123,5 @@ export const openClickedLink = async (
     await openLink(url, "system", openExternalUrl);
     return;
   }
-  menu = { url, anchor };
-  notify();
+  showLinkMenu(url, anchor);
 };

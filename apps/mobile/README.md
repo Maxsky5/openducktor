@@ -181,6 +181,15 @@ Hermes has no `Intl.ListFormat`, `Intl.PluralRules`, `Intl.RelativeTimeFormat`, 
 - A free artifact goes chunk by chunk into a device file, so its bytes never enter JavaScript memory. Only a text format reads the bytes back to show the text.
 - The device file goes away when its last view closes, or when a new read of a changed artifact replaces it.
 
+### File menu
+
+- The file screen and the file pane of the wide Files layout have a More control. It opens the file menu: Share file, Copy file name, Copy relative path, and Copy full path. The files are on the host, so the menu has no open, reveal, or default app actions.
+- Share file asks the host for a download link, writes the file into a device cache file with the same name, and opens the share sheet. A notice shows until the download ends. A failure shows its reason.
+- Share file reads the stream through the HTTP transport of the app (`OpenDucktorNetwork`), which never follows a redirect and sends no `Origin` header or credentials, so the host accepts it as a native client. It appends each chunk to a part file of the resource cache.
+- Share file is off, with its reason, on a host without `filesystem.file_download.v1`.
+- The phone opens only files of the working directory, so each file has a relative path.
+- The demo shows a notice for Share file, because its files are sample data.
+
 ### Demo mode
 
 Host selection offers Try demo, and so does the Host tab of a connected host. The demo opens the real screens on the fictional Fieldnotes sample data, with no host, account, or network. From a connected host, the owner closes the host as a host switch does: it saves the drafts first and keeps the saved active host, so Exit demo leads to host selection and the next launch opens that host. [The store review guide](../../docs/mobile-store-review.md) lists what the demo simulates and what needs a real host.

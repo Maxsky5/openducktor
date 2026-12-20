@@ -1,5 +1,5 @@
 import type { ArchiveFileDraft } from "@openducktor/frontend-core/operations/background-operation-store";
-import { ShortcutScope, ShortcutButton } from "@/features/shortcuts/shortcut-controls";
+import { ShortcutScope } from "@/features/shortcuts/shortcut-controls";
 
 import { useLocalShortcuts } from "@/features/shortcuts/use-local-shortcuts";
 import type {
@@ -12,7 +12,7 @@ import { type FileContents, getFiletypeFromFileName } from "@pierre/diffs";
 import type { EditorFocus } from "@/types/editor-focus";
 import { cn } from "@/lib/utils";
 import { useQuery } from "@tanstack/react-query";
-import { Check, CodeXml, Eye, LoaderCircle, Save, X } from "lucide-react";
+import { Check, CodeXml, Eye, LoaderCircle, X } from "lucide-react";
 import {
   memo,
   type ReactElement,
@@ -51,6 +51,12 @@ import { FileDiscardDialog } from "@/features/file-tabs/file-discard-dialog";
 import type { FileEditorStore } from "./file-preview/file-editor-state";
 import type { TakeFocusOnOpen } from "./task-execution-file-code-view";
 import { isMarkdownFile } from "@openducktor/frontend-core/lib/markdown-file";
+import { FileHeaderActions } from "@/features/file-actions/file-header-actions";
+import {
+  type FileActionTarget,
+  fileActionTarget,
+  fileReadScope,
+} from "@/features/file-actions/file-action-target";
 
 /** The question about unsaved edits before an action of the owner of the view. */
 export type FilePreviewLeave = {
@@ -255,13 +261,19 @@ export const TaskExecutionSelectedFilePreview = memo(function TaskExecutionSelec
       disabledReason: saveState === "dirty" ? null : "No editable changes to save.",
     },
   ]);
-  if (!selectedFile) {
+  const { actionTarget, saveFile } = useFileHeaderInputs({
+    runnerId,
+    selectedFile,
+    // While the next file loads, the header keeps the file that the view still shows.
+    shownFile: isSwitchingFiles ? visibleSnapshot?.selectedFile : undefined,
+    workspaceSession,
+    save: editor.save,
+  });
+  if (!actionTarget) {
     return null;
   }
 
-  const displayedFile =
-    isSwitchingFiles && visibleSnapshot ? visibleSnapshot.selectedFile : selectedFile;
-  const displayPath = taskExecutionFileDisplayPath(displayedFile);
+  const displayPath = taskExecutionFileDisplayPath(actionTarget.file);
   return (
     <ShortcutScope owners={[shortcutOwner]}>
       <section
@@ -273,11 +285,12 @@ export const TaskExecutionSelectedFilePreview = memo(function TaskExecutionSelec
         onKeyDown={handlePreviewShortcut}
       >
         <FilePreviewHeader
+          actionTarget={actionTarget}
           relativePath={displayPath}
           htmlMode={htmlView.mode}
           onHtmlModeChange={htmlView.changeMode}
           saveState={saveState}
-          onSave={() => void editor.save()}
+          onSave={saveFile}
           onClose={onClose}
         />
         <FileErrorBanner
@@ -319,11 +332,12 @@ function useSelectedFileQuery(
   workspaceSession: WorkspaceSessionRefInput | undefined,
   isActive: boolean,
 ) {
-  const fileScope = useMemo((): WorkspaceFileScope | undefined => {
-    // An explicitly opened local file is outside the chat directory.
-    if (selectedFile?.access === "local") return { kind: "local" };
-    return workspaceSession ? { kind: "chat", session: workspaceSession } : undefined;
-  }, [selectedFile?.access, workspaceSession]);
+  // An explicitly opened local file is outside the chat directory.
+  const access = selectedFile?.access;
+  const fileScope = useMemo(
+    (): WorkspaceFileScope | undefined => fileReadScope(access, workspaceSession),
+    [access, workspaceSession],
+  );
   const query = useQuery({
     ...workspaceFilePreviewQueryOptions(
       runnerId,
@@ -595,7 +609,35 @@ const resolveFilePreviewSaveState = ({
   return "dirty";
 };
 
+/**
+ * The inputs of the file header actions. The preview renders again on each keystroke, and these
+ * stay the same object, so the header actions do not render with it.
+ */
+function useFileHeaderInputs({
+  runnerId,
+  selectedFile,
+  shownFile,
+  workspaceSession,
+  save,
+}: {
+  runnerId: RunnerId;
+  selectedFile: TaskExecutionSelectedFile | null;
+  shownFile: TaskExecutionSelectedFile | undefined;
+  workspaceSession: WorkspaceSessionRefInput | undefined;
+  save: () => Promise<void>;
+}) {
+  // No selected file shows no view, also while a previous file is still on screen.
+  const file = selectedFile && (shownFile ?? selectedFile);
+  const actionTarget = useMemo(
+    () => (file ? fileActionTarget(runnerId, file, workspaceSession) : null),
+    [file, runnerId, workspaceSession],
+  );
+  const saveFile = useCallback(() => void save(), [save]);
+  return { actionTarget, saveFile };
+}
+
 function FilePreviewHeader({
+  actionTarget,
   htmlMode,
   onHtmlModeChange,
   relativePath,
@@ -603,6 +645,7 @@ function FilePreviewHeader({
   onSave,
   onClose,
 }: {
+  actionTarget: FileActionTarget;
   htmlMode: "source" | "preview" | null;
   onHtmlModeChange: (mode: "source" | "preview") => void;
   relativePath: string;
@@ -612,8 +655,13 @@ function FilePreviewHeader({
 }): ReactElement {
   const isAvailable = saveState !== "unavailable";
   const showsUnsavedIndicator = isAvailable && saveState !== "clean";
-  const isSaving = saveState === "saving";
-  const saveLabel = isSaving ? "Saving file" : "Save file";
+  const save = useMemo(
+    () =>
+      isAvailable && !htmlMode
+        ? { disabled: saveState !== "dirty", isSaving: saveState === "saving", onSave }
+        : null,
+    [htmlMode, isAvailable, onSave, saveState],
+  );
   const nameStart = relativePath.lastIndexOf("/") + 1;
   return (
     <div className="flex h-10 shrink-0 items-center gap-2 border-b border-border px-2.5">
@@ -663,23 +711,7 @@ function FilePreviewHeader({
           </ToggleTabsItem>
         </ToggleTabs>
       )}
-      {isAvailable && !htmlMode ? (
-        <ShortcutButton
-          shortcutId="file-save"
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="size-7 shrink-0"
-          aria-label={saveLabel}
-          aria-busy={isSaving || undefined}
-          title={saveLabel}
-          disabled={saveState !== "dirty"}
-          onMouseDown={(event) => event.preventDefault()}
-          onClick={onSave}
-        >
-          <Save />
-        </ShortcutButton>
-      ) : null}
+      <FileHeaderActions target={actionTarget} save={save} />
       {onClose ? (
         <Button
           type="button"

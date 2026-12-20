@@ -173,6 +173,7 @@ Read [remote protocol versioning](remote-protocol-versioning.md) for the change 
 |---|---|
 | `agent.queue_dismiss.v1` | The host accepts the `dismiss` action in `agent_session_message_queue_manage` for messages with unknown delivery. The client offers Dismiss when the host supports it and asks for confirmation before sending the action. |
 | `filesystem.media_stream.v1` | Read audio and video metadata and play a file through [media streams](#media-streams). |
+| `filesystem.file_download.v1` | The host serves `filesystem_prepare_file_download` and sends the bytes of the file through [media streams](#media-streams). A client without it disables file downloads and tells the user to update the host. |
 | `history.tool_details.v1` | The host reads `toolDetails: "on_demand"` in a session history read and serves `agent_runtime_load_session_tool_part`. See [reply size and compact history](#reply-size-and-compact-history). |
 | `session.html_previews.v1` | The host stores published session HTML previews in a workspace folder and serves `session_html_preview_read`. |
 | `session.side_chats.v1` | With `session.mentions.v1`, the host serves `side_chat_start`, `side_chats_list` and `side_chat_discard_unused`. It publishes `side_chat_record_changed` on the session stream. Set `includeSideChats` on `session_directory_list` to search or resolve side chats. |
@@ -246,7 +247,7 @@ Remote protocol `3` also carries initial terminal command outcomes in terminal s
 Command validation, workflow transitions, approvals, selected-runtime resolution, session ownership, and resource limits stay in host services.
 A lease ID alone cannot access another connection's task stream.
 Resource responses retain the host's access restrictions and private no-store headers.
-Shell functions `open_external_url` and `system_open_directory_in_tool` are unavailable remotely.
+Shell functions `open_external_url`, `system_open_directory_in_tool`, and `system_open_file` are unavailable remotely.
 Remote `system_list_open_in_tools` calls return an empty list so clients do not offer host applications that they cannot launch.
 Launcher shutdown, installation, and updater controls have no remote routes.
 
@@ -391,6 +392,19 @@ The host checks the requesting origin and the channel lifetime. The private web 
 A stream URL contains no file path, host token, or connection ID.
 On each request the runner checks file access again. The embedded runner file adapter checks the revision of the open file before it streams any bytes.
 A closed channel or revoked admission stops the stream and invalidates its URLs.
+
+### File downloads
+
+A client that negotiated `filesystem.file_download.v1` sends `filesystem_prepare_file_download` with `runnerId`, `rootPath`, `relativePath`, and an optional `scope`.
+The runner checks file access with the rules of `filesystem_read_text_file` for the scope. It returns the size and revision of the file and reads no file contents. It has no size limit.
+The host channel adds a `streamId` in the same registry as media leases, with the same channel limit and lifetime. The stream sends `application/octet-stream`. An empty file returns `200` with an empty body.
+The remote host refuses a download with the local file scope, because a stream URL must not cover any host path.
+
+### Native clients
+
+The remote host gives an empty origin to the leases of a channel without an `Origin` header, and to the leases of each connection whose hello has `clientKind: "mobile"`. The mobile app is a native client: its Android socket sends the host origin, but its stream requests send no `Origin`. A lease with an empty origin accepts only a request that sends neither `Origin` nor `Sec-Fetch-Site`. Browsers always send `Sec-Fetch-Site`, so a browser cannot use the lease of a native client.
+
+### Byte ranges
 
 The player can request a single byte range, including an open end or a suffix. The host returns `206` with `Content-Range` for a valid range and `416` for an invalid range. A full read returns `200`.
 The host streams the response with backpressure. The host channel reply size limit applies only to the metadata.

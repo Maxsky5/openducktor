@@ -1,4 +1,9 @@
-import type { SystemOpenInToolId, SystemOpenInToolInfo } from "@openducktor/contracts";
+import {
+  SYSTEM_OPEN_IN_TOOL_KINDS,
+  type SystemOpenInToolId,
+  type SystemOpenInToolInfo,
+  type SystemOpenInToolKind,
+} from "@openducktor/contracts";
 
 export function getDefaultOpenInTool(
   tools: readonly SystemOpenInToolInfo[],
@@ -9,34 +14,35 @@ export function getDefaultOpenInTool(
 
 export type OpenInToolFallbackKind = "finder" | "terminal" | "generic";
 
-type OpenInToolUiMetadata = {
-  label: string;
-  fallbackKind: OpenInToolFallbackKind;
-};
+const FALLBACK_KIND_BY_TOOL_KIND = {
+  file_manager: "finder",
+  terminal: "terminal",
+  editor: "generic",
+} as const satisfies Record<SystemOpenInToolKind, OpenInToolFallbackKind>;
 
-const OPEN_IN_TOOL_METADATA = {
-  finder: { label: "Finder", fallbackKind: "finder" },
-  explorer: { label: "File Explorer", fallbackKind: "finder" },
-  "xdg-open": { label: "Files", fallbackKind: "finder" },
-  terminal: { label: "Terminal", fallbackKind: "terminal" },
-  iterm2: { label: "iTerm2", fallbackKind: "terminal" },
-  ghostty: { label: "Ghostty", fallbackKind: "terminal" },
-  vscode: { label: "VS Code", fallbackKind: "generic" },
-  cursor: { label: "Cursor", fallbackKind: "generic" },
-  zed: { label: "Zed", fallbackKind: "generic" },
-  "intellij-idea": { label: "IntelliJ IDEA", fallbackKind: "generic" },
-  webstorm: { label: "WebStorm", fallbackKind: "generic" },
-  pycharm: { label: "PyCharm", fallbackKind: "generic" },
-  phpstorm: { label: "PhpStorm", fallbackKind: "generic" },
-  rider: { label: "Rider", fallbackKind: "generic" },
-  rustrover: { label: "RustRover", fallbackKind: "generic" },
-  "android-studio": { label: "Android Studio", fallbackKind: "generic" },
-} satisfies Record<SystemOpenInToolId, OpenInToolUiMetadata>;
+const OPEN_IN_TOOL_LABELS = {
+  finder: "Finder",
+  explorer: "File Explorer",
+  "xdg-open": "Files",
+  terminal: "Terminal",
+  iterm2: "iTerm2",
+  ghostty: "Ghostty",
+  vscode: "VS Code",
+  cursor: "Cursor",
+  zed: "Zed",
+  "intellij-idea": "IntelliJ IDEA",
+  webstorm: "WebStorm",
+  pycharm: "PyCharm",
+  phpstorm: "PhpStorm",
+  rider: "Rider",
+  rustrover: "RustRover",
+  "android-studio": "Android Studio",
+} satisfies Record<SystemOpenInToolId, string>;
 
 export function getOpenInToolLabel(toolId: SystemOpenInToolId): string {
-  return OPEN_IN_TOOL_METADATA[toolId].label;
+  return OPEN_IN_TOOL_LABELS[toolId];
 }
 
 export function getOpenInToolFallbackKind(toolId: SystemOpenInToolId): OpenInToolFallbackKind {
-  return OPEN_IN_TOOL_METADATA[toolId].fallbackKind;
+  return FALLBACK_KIND_BY_TOOL_KIND[SYSTEM_OPEN_IN_TOOL_KINDS[toolId]];
 }

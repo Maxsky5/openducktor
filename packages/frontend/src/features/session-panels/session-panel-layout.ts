@@ -169,8 +169,11 @@ export type SessionPanelContext = {
 export type HostTabActions<Kind extends HostTabKind> = {
   /** Opens a new tab in place of the New tab of the panel. */
   pick: (panel: PanelId) => void;
-  /** Closes the host tab. Its entry leaves when the host closes it. */
-  close: (panel: PanelId, tab: ResolvedHostTab<Kind>) => void;
+  /**
+   * Closes the host tab. Its entry leaves when the host closes it. `confirmed` skips the question
+   * of the tab, because the user already answered one for a bulk close.
+   */
+  close: (panel: PanelId, tab: ResolvedHostTab<Kind>, confirmed: boolean) => void;
 };
 
 export type HostTabActionMap = { [Kind in HostTabKind]: HostTabActions<Kind> };

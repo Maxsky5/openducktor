@@ -390,10 +390,12 @@ const createGit = (): MachineGitPort =>
   });
 
 const createOpenInTools = (): OpenInToolsPort => ({
-  canonicalizeDirectory: (directoryPath) => Effect.succeed(directoryPath),
+  canonicalizePath: (directoryPath) => Effect.succeed(directoryPath),
   isDirectory: () => Effect.succeed(true),
+  isFile: () => Effect.succeed(true),
   discoverOpenInTools: () => Effect.succeed([{ toolId: "finder", iconDataUrl: null }]),
   openDirectoryInTool: () => Effect.succeed(undefined),
+  openFile: () => Effect.succeed(undefined),
   openExternalUrl: () => Effect.succeed(undefined),
 });
 

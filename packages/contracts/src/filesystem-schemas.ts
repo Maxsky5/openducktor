@@ -151,6 +151,25 @@ export const workspaceTextFileReadResultSchema = z.discriminatedUnion("kind", [
 ]);
 export type WorkspaceTextFileReadResult = z.infer<typeof workspaceTextFileReadResultSchema>;
 
+/** Checks access to a file for a download. The host reads no contents and has no size limit. */
+export const workspaceFileDownloadInputSchema = z.strictObject({
+  runnerId: runnerIdSchema,
+  rootPath: z.string().min(1),
+  relativePath: z.string().min(1),
+  scope: workspaceFileScopeSchema.optional(),
+});
+export type WorkspaceFileDownloadInput = z.infer<typeof workspaceFileDownloadInputSchema>;
+
+export const workspaceFileDownloadSchema = z.object({
+  rootPath: z.string().min(1),
+  relativePath: z.string().min(1),
+  revision: z.string().min(1),
+  size: z.number().int().nonnegative(),
+  /** The host channel adds the identifier after the runner authorizes the file. */
+  streamId: z.uuid().optional(),
+});
+export type WorkspaceFileDownload = z.infer<typeof workspaceFileDownloadSchema>;
+
 export const workspaceTextFileWriteInputSchema = z
   .object({
     runnerId: runnerIdSchema,

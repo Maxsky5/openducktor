@@ -157,6 +157,19 @@ pub fn open_url(url: String) -> AsyncTask<BlockingTask<()>> {
   })
 }
 
+/// Shows a file selected in its folder in File Explorer and reports a failure.
+#[napi(ts_return_type = "Promise<void>")]
+pub fn reveal_path(path: String) -> AsyncTask<BlockingTask<()>> {
+  blocking("file reveal", move || {
+    #[cfg(windows)]
+    return platform::reveal_path(&path).map_err(|error| format!("Windows could not show the file: {error}"));
+    #[cfg(not(windows))]
+    return Err(format!(
+      "The native file reveal only runs on Windows. Use the system command for {path}."
+    ));
+  })
+}
+
 #[cfg(test)]
 mod tests {
   use super::without_panic;

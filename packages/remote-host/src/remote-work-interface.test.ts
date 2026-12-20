@@ -1,5 +1,6 @@
 import { createFilesystemAdapter } from "../../host/src/adapters/filesystem/filesystem-adapter";
 import { createWorkspaceTextFileService } from "../../host/src/application/filesystem/workspace-text-file-service";
+import { prepareWorkspaceFileDownload } from "../../host/src/application/filesystem/workspace-file-download";
 import { invokeHostCommand } from "../../host/src/test-support/invoke-host-command";
 import { createLocalAttachmentService } from "../../host/src/application/attachments/local-attachment-service";
 import { createLocalAttachmentAdapter } from "@openducktor/host";
@@ -20,6 +21,8 @@ import os from "node:os";
 import {
   MEDIA_PREVIEW_PATH,
   MEDIA_PREVIEW_CAPABILITY,
+  FILE_DOWNLOAD_CAPABILITY,
+  workspaceFileDownloadInputSchema,
   workspaceTextFileReadInputSchema,
   REMOTE_BASELINE_CAPABILITIES,
   REMOTE_COMPACT_TASK_LIST_CAPABILITY,
@@ -74,12 +77,20 @@ const hello: RemoteConnectionRequest = {
 };
 type MutationBarrier = { started(): void; gate: Promise<void> };
 const fixture = async (barrier?: MutationBarrier, cards: TaskCard[] = [], mediaRoot?: string) => {
-  const files = createWorkspaceTextFileService(createFilesystemAdapter(), {
+  const gitPort = {
     readCheckout: (root) => Effect.succeed({ root, commonDirectory: root }),
     listFiles: (root) =>
-      Effect.succeed(root === mediaRoot ? [{ kind: "file", path: "video.webm" }] : []),
+      Effect.succeed(
+        root === mediaRoot
+          ? ["video.webm", "notes.txt", "empty.txt"].map((file) => ({
+              kind: "file" as const,
+              path: file,
+            }))
+          : [],
+      ),
     getCurrentBranch: () => Effect.succeed({ name: "main", detached: false }),
-  });
+  } satisfies Parameters<typeof createWorkspaceTextFileService>[1];
+  const files = createWorkspaceTextFileService(createFilesystemAdapter(), gitPort);
   const terminal = await makeService();
   const notifications = createNotificationStream();
   const eventBus = new BufferedHostEventBus({ report: () => {} });
@@ -89,6 +100,12 @@ const fixture = async (barrier?: MutationBarrier, cards: TaskCard[] = [], mediaR
     handlers: {
       filesystem_read_text_file: (args) =>
         files.readTextFile(workspaceTextFileReadInputSchema.parse(args)),
+      filesystem_prepare_file_download: (args) =>
+        prepareWorkspaceFileDownload(
+          createFilesystemAdapter(),
+          gitPort,
+          workspaceFileDownloadInputSchema.parse(args),
+        ),
       system_get_platform: () => Effect.succeed("linux"),
       system_list_open_in_tools: () => Effect.succeed([{ toolId: "zed" }]),
       tasks_list: () => Effect.succeed(cards),
@@ -162,7 +179,7 @@ const fixture = async (barrier?: MutationBarrier, cards: TaskCard[] = [], mediaR
     const response = await fetch(`${base}/connections`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ ...input, clientKind: "mobile" }),
+      body: JSON.stringify(input),
     });
     const result = await response.json();
     if (result.status === "accepted") remember(result);
@@ -228,6 +245,7 @@ test("streams only authorized file ranges while the remote channel is open", asy
     }
     const { result } = await f.negotiate({
       ...hello,
+      clientKind: "browser",
       optionalCapabilities: [MEDIA_PREVIEW_CAPABILITY],
     });
     const channel = await f.channel(result.connectionId, { origin });
@@ -284,6 +302,84 @@ test("streams only authorized file ranges while the remote channel is open", asy
   } finally {
     await f.close();
     await rm(rootPath, { recursive: true, force: true });
+  }
+});
+
+test("streams downloads to a native client that requested them", async () => {
+  const rootPath = await realpath(await mkdtemp(path.join(os.tmpdir(), "odt-download-")));
+  const f = await fixture(undefined, [], rootPath);
+  try {
+    await writeFile(path.join(rootPath, "notes.txt"), "hello");
+    await writeFile(path.join(rootPath, "empty.txt"), "");
+    const command = "filesystem_prepare_file_download";
+    const args = (relativePath: string) => ({ runnerId: TEST_RUNNER_ID, rootPath, relativePath });
+    const plain = await f.negotiate();
+    const plainChannel = await f.channel(plain.result.connectionId);
+    const refused = await plainChannel.request({
+      method: "invoke",
+      command,
+      args: args("notes.txt"),
+    });
+    expect(JSON.stringify(refused.header)).toContain("did not request file downloads");
+    await plainChannel.close();
+
+    const { result } = await f.negotiate({
+      ...hello,
+      optionalCapabilities: [FILE_DOWNLOAD_CAPABILITY],
+    });
+    // The Android socket of the mobile app sends the host origin, as OkHttp does.
+    const channel = await f.channel(result.connectionId, { origin: "https://machine.test" });
+    const local = await channel.request({
+      method: "invoke",
+      command,
+      args: { ...args("notes.txt"), scope: { kind: "local" } },
+    });
+    expect(JSON.stringify(local.header)).toContain("cannot be downloaded remotely");
+    const reply = await channel.request({ method: "invoke", command, args: args("notes.txt") });
+    const download = JSON.parse(reply.body ?? "");
+    expect(download).toMatchObject({ relativePath: "notes.txt", size: 5 });
+    const url = f.base + MEDIA_PREVIEW_PATH + download.streamId;
+    const response = await fetch(url);
+    expect(response.headers.get("content-type")).toBe("application/octet-stream");
+    expect(await response.text()).toBe("hello");
+    // A browser sends `Sec-Fetch-Site`, so it cannot use the lease of a native client.
+    expect((await fetch(url, { headers: { "sec-fetch-site": "cross-site" } })).status).toBe(404);
+    const empty = JSON.parse(
+      (await channel.request({ method: "invoke", command, args: args("empty.txt") })).body ?? "",
+    );
+    const emptyResponse = await fetch(f.base + MEDIA_PREVIEW_PATH + empty.streamId);
+    expect(emptyResponse.status).toBe(200);
+    expect(await emptyResponse.text()).toBe("");
+    const emptyRange = await fetch(f.base + MEDIA_PREVIEW_PATH + empty.streamId, {
+      headers: { range: "bytes=-10" },
+    });
+    expect(emptyRange.status).toBe(416);
+    expect(emptyRange.headers.get("content-range")).toBe("bytes */0");
+    await writeFile(path.join(rootPath, "notes.txt"), "changed");
+    expect((await fetch(url)).status).toBe(410);
+    await channel.close();
+  } finally {
+    await f.close();
+    await rm(rootPath, { recursive: true, force: true });
+  }
+});
+
+test("refuses to open files of the host machine remotely", async () => {
+  const f = await fixture();
+  try {
+    const { result } = await f.negotiate();
+    const channel = await f.channel(result.connectionId);
+    const reply = await channel.request({
+      method: "invoke",
+      command: "system_open_file",
+      args: { runnerId: TEST_RUNNER_ID, filePath: "/repo/a.ts", target: { kind: "reveal" } },
+    });
+    expect(JSON.stringify(reply.header)).toContain(
+      "Shell function system_open_file is unavailable",
+    );
+    await channel.close();
+  } finally {
+    await f.close();
   }
 });
 

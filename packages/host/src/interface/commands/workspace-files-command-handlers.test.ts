@@ -14,6 +14,7 @@ describe("createWorkspaceFilesCommandHandlers", () => {
       dispose: () => Effect.void,
       listTree: () => Effect.die("Unexpected full read"),
       readTextFile: () => Effect.die("Unexpected text read"),
+      prepareDownload: () => Effect.die("Unexpected download"),
       writeTextFile: () => Effect.die("Unexpected write"),
       refreshTree: (input) => {
         reads += 1;
@@ -55,6 +56,7 @@ describe("createWorkspaceFilesCommandHandlers", () => {
         receivedRootPaths.push(input.rootPath);
         return Effect.succeed({ rootPath: input.rootPath, entries: [] });
       },
+      prepareDownload: () => Effect.die("Unexpected download"),
       readTextFile: (input) => {
         receivedRootPaths.push(input.rootPath);
         return Effect.succeed({
@@ -98,6 +100,7 @@ describe("createWorkspaceFilesCommandHandlers", () => {
       dispose: () => Effect.void,
       refreshTree: () => Effect.die("Unexpected refreshTree"),
       listTree: () => Effect.die("not used"),
+      prepareDownload: () => Effect.die("Unexpected download"),
       readTextFile: (input) => {
         receivedRelativePaths.push(input.relativePath);
         receivedScopes.push(input.scope);
@@ -148,6 +151,7 @@ describe("createWorkspaceFilesCommandHandlers", () => {
       refreshTree: () => Effect.die("Unexpected refreshTree"),
       listTree: () => Effect.die("not used"),
       readTextFile: () => Effect.die("not used"),
+      prepareDownload: () => Effect.die("Unexpected download"),
       writeTextFile: (input) => {
         received.push(input);
         return Effect.succeed({
@@ -195,6 +199,7 @@ describe("createWorkspaceFilesCommandHandlers", () => {
       refreshTree: () => Effect.die("Unexpected refreshTree"),
       listTree: () => Effect.die("not used"),
       readTextFile: () => Effect.die("not used"),
+      prepareDownload: () => Effect.die("Unexpected download"),
       writeTextFile: (input) => {
         received.push(input);
         return Effect.die("invalid input reached the service");

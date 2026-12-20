@@ -34,6 +34,7 @@ export const HOST_READ_COMMAND_NAMES = [
   "custom_agent_role_list",
   "filesystem_list_directory",
   "filesystem_list_tree",
+  "filesystem_prepare_file_download",
   "filesystem_read_text_file",
   "filesystem_resolve_path",
   "git_canonicalize_path",

@@ -31,7 +31,7 @@ const withFiles = (
   children: ReactNode,
   relativePathsAreWindows = false,
 ): ReactElement => (
-  <ChatFileLinkContext value={{ openFile: open, relativePathsAreWindows }}>
+  <ChatFileLinkContext value={{ openFile: open, openMenu: () => {}, relativePathsAreWindows }}>
     {children}
   </ChatFileLinkContext>
 );

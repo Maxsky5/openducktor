@@ -220,6 +220,71 @@ describe("createOpenInToolsAdapter", () => {
       args: ["-a", "/Applications/Visual Studio Code.app", "/repo"],
     });
   });
+  test("opens a file in an editor and a terminal in the folder of the file on macOS", async () => {
+    const { launches, systemCommands } = createSystemCommands({ resolvedCommands: {} });
+    const port = createOpenInToolsAdapter({
+      platform: "darwin",
+      systemCommands,
+      homeDirectory: () => "/Users/dev",
+      pathExists: (inputPath) =>
+        Effect.succeed(
+          inputPath === "/Applications/Zed.app" ||
+            inputPath === "/System/Applications/Utilities/Terminal.app",
+        ),
+    });
+    await Effect.runPromise(port.openFile("/repo/src/a.ts", { kind: "tool", toolId: "zed" }));
+    await Effect.runPromise(
+      port.openFile("/repo/src/run.sh", { kind: "tool", toolId: "terminal" }),
+    );
+    expect(launches).toEqual([
+      { command: "open", args: ["-a", "/Applications/Zed.app", "/repo/src/a.ts"] },
+      {
+        command: "open",
+        args: ["-a", "/System/Applications/Utilities/Terminal.app", "/repo/src"],
+      },
+    ]);
+  });
+  test("opens a file with its default app and reveals it on each platform", async () => {
+    const mac = createSystemCommands({ resolvedCommands: {} });
+    const macPort = createOpenInToolsAdapter({
+      platform: "darwin",
+      systemCommands: mac.systemCommands,
+    });
+    await Effect.runPromise(macPort.openFile("/repo/a b.pdf", { kind: "default_app" }));
+    await Effect.runPromise(macPort.openFile("/repo/a b.pdf", { kind: "reveal" }));
+    expect(mac.launches).toEqual([
+      { command: "open", args: ["/repo/a b.pdf"] },
+      { command: "open", args: ["-R", "/repo/a b.pdf"] },
+    ]);
+
+    const linux = createSystemCommands({ resolvedCommands: {} });
+    const linuxPort = createOpenInToolsAdapter({
+      platform: "linux",
+      systemCommands: linux.systemCommands,
+    });
+    await Effect.runPromise(linuxPort.openFile("/repo/a.pdf", { kind: "default_app" }));
+    await Effect.runPromise(linuxPort.openFile("/repo/a.pdf", { kind: "reveal" }));
+    expect(linux.launches).toEqual([
+      { command: "xdg-open", args: ["/repo/a.pdf"] },
+      { command: "xdg-open", args: ["/repo"] },
+    ]);
+
+    const windows = createSystemCommands({ resolvedCommands: {} });
+    const opened: string[] = [];
+    const revealed: string[] = [];
+    const windowsPort = createOpenInToolsAdapter({
+      platform: "win32",
+      systemCommands: windows.systemCommands,
+      shellOpenOnWindows: (target) => Effect.sync(() => void opened.push(target)),
+      revealOnWindows: (target) => Effect.sync(() => void revealed.push(target)),
+    });
+    await Effect.runPromise(windowsPort.openFile("C:\\My repo\\a b.pdf", { kind: "default_app" }));
+    await Effect.runPromise(windowsPort.openFile("C:\\My repo\\a b.pdf", { kind: "reveal" }));
+    // The shell API gets the path as one string, so a path with spaces needs no quoting.
+    expect(opened).toEqual(["C:\\My repo\\a b.pdf"]);
+    expect(revealed).toEqual(["C:\\My repo\\a b.pdf"]);
+    expect(windows.launches).toEqual([]);
+  });
   test("rejects macOS contract-valid but unsupported selected tools as validation errors", async () => {
     const port = createOpenInToolsAdapter({
       platform: "darwin",
@@ -255,7 +320,7 @@ describe("createOpenInToolsAdapter", () => {
     const port = createOpenInToolsAdapter({
       platform: "win32",
       systemCommands,
-      openUrlOnWindows: (url) => Effect.sync(() => void opened.push(url)),
+      shellOpenOnWindows: (url) => Effect.sync(() => void opened.push(url)),
     });
 
     await Effect.runPromise(port.openExternalUrl("https://example.com"));

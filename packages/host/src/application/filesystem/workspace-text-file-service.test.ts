@@ -17,6 +17,7 @@ import { createFilesystemAdapter } from "../../adapters/filesystem/filesystem-ad
 import { HostOperationError } from "../../effect/host-errors";
 import { FilesystemFileOperationError } from "../../ports/filesystem-port";
 import { WorkspaceFileAccessError } from "./workspace-file-access";
+import { prepareWorkspaceFileDownload } from "./workspace-file-download";
 import {
   createWorkspaceTextFileService,
   MAX_WORKSPACE_TEXT_FILE_BYTES,
@@ -201,6 +202,30 @@ describe("createWorkspaceTextFileService", () => {
         service.writeTextFile({ ...input, contents: "", revision: result.revision }),
       ),
     ).toMatchObject({ code: "unsupported_file" });
+  });
+
+  test("prepares a download of any listed file, empty or large, and reports a missing file", async () => {
+    const rootPath = await createRoot();
+    const gitPort = createGitPort(["empty.txt", "big.bin", "gone.txt"]);
+    const prepare = (relativePath: string) =>
+      Effect.runPromise(
+        prepareWorkspaceFileDownload(createFilesystemAdapter(), gitPort, {
+          runnerId: TEST_RUNNER_ID,
+          rootPath,
+          relativePath,
+        }),
+      );
+    await writeFile(path.join(rootPath, "empty.txt"), "");
+    await writeFile(path.join(rootPath, "big.bin"), "");
+    await truncate(path.join(rootPath, "big.bin"), 2 ** 32 + 1);
+    expect(await prepare("empty.txt")).toMatchObject({ relativePath: "empty.txt", size: 0 });
+    const big = await prepare("big.bin");
+    expect(big).toMatchObject({ size: 2 ** 32 + 1 });
+    expect(big.revision).toBeTruthy();
+    await expect(prepare("gone.txt")).rejects.toThrow("The file no longer exists: gone.txt");
+    // A path that leaves the root fails before any probe, whether its target exists or not.
+    for (const outside of ["../outside.txt", "../../etc/hosts"])
+      await expect(prepare(outside)).rejects.toThrow("is outside the selected workspace root");
   });
 
   test("rejects empty media and reads only metadata for a multi-gigabyte file", async () => {

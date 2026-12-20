@@ -32,9 +32,27 @@ const createMemoryFileSystem = () => {
     writeBase64: async (uri, base64, append) => {
       files.set(uri, append ? `${files.get(uri) ?? ""}${base64}` : base64);
     },
+    appendBytes: async (uri, bytes) => {
+      files.set(uri, `${files.get(uri) ?? ""}${new TextDecoder().decode(bytes)}`);
+    },
   };
   return { fileSystem, files };
 };
+
+describe("resource-files shared copies", () => {
+  test("keeps only the copy of the latest share", () => {
+    const memory = createMemoryFileSystem();
+    const files = createResourceFiles(1, memory.fileSystem);
+    const first = files.createPartFile("report.pdf");
+    const second = files.createPartFile("notes.txt");
+
+    files.replaceSharedCopy(first.uri);
+    files.replaceSharedCopy(second.uri);
+
+    expect(memory.files.has(first.uri)).toBe(false);
+    expect(memory.files.has(second.uri)).toBe(true);
+  });
+});
 
 describe("resource-files retention", () => {
   test("keeps a retained mobile local-image file on disk across workspace refresh replacement until released", async () => {

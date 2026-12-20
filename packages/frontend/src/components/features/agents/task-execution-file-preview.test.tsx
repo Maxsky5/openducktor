@@ -15,7 +15,7 @@ import { HostInvokeError, type HostClient } from "@openducktor/host-client";
 import { File, type CodeViewFileItem, type RenderFileResult } from "@pierre/diffs";
 import type { Editor, EditorType } from "@pierre/diffs/edit";
 import { notifyManager, type QueryClient, useQueryClient } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import {
   createElement,
   type PropsWithChildren,
@@ -120,6 +120,44 @@ const waitForCleanFile = async (): Promise<void> => {
   await waitFor(() =>
     expect(screen.queryAllByRole("status", { name: "Unsaved changes" }).length).toBe(0),
   );
+};
+
+/** Opens the header menu of the file view, which holds `Save file`, when it is closed. */
+const openFileHeaderMenu = () => {
+  if (!screen.queryByRole("menu")) {
+    const trigger = screen.getByRole("button", { name: "More file actions" });
+    fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false });
+  }
+  return within(screen.getByRole("menu"));
+};
+
+/**
+ * Reads the save item of the header menu, or null when the view cannot save. The menu closes
+ * again, because an open menu hides the rest of the page from queries.
+ */
+const readSaveAction = (name: "Save file" | "Saving file" = "Save file") => {
+  const item = openFileHeaderMenu().queryByRole("menuitem", { name: new RegExp(`^${name}`) });
+  const state = item
+    ? {
+        disabled: item.hasAttribute("data-disabled"),
+        busy: item.getAttribute("aria-busy") === "true",
+      }
+    : null;
+  // The trigger toggles the menu closed. An Escape close leaves happy-dom unable to open it again.
+  fireEvent.pointerDown(screen.getByRole("button", { name: "More file actions", hidden: true }), {
+    button: 0,
+    ctrlKey: false,
+  });
+  return state;
+};
+
+/**
+ * Opens the header menu and returns the click of its `Save file` item. Open the menu outside act:
+ * act holds the open state until it ends, so the menu would not render inside it.
+ */
+const saveActionClick = (): (() => void) => {
+  const item = openFileHeaderMenu().getByRole("menuitem", { name: /^Save file/ });
+  return () => fireEvent.click(item);
 };
 
 const dispatchPreviewSaveShortcut = async (modifier: "ctrlKey" | "metaKey" = "ctrlKey") => {
@@ -698,7 +736,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
         selectedFile.relativePath,
       );
       expect(screen.getByText("page.HTM")).toBeTruthy();
-      expect(screen.queryByRole("button", { name: "Save file" })).toBeNull();
+      expect(readSaveAction()).toBeNull();
       expect(document.querySelector("iframe")).toBeNull();
       const item = firstCodeViewItem();
       act(() =>
@@ -710,7 +748,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
       const title = "examples/nested/page.HTM HTML preview";
       const frame = await screen.findByTitle(title);
       fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
-      expect(screen.queryByRole("button", { name: "Save file" })).toBeNull();
+      expect(readSaveAction()).toBeNull();
       expect(writeTextFileMock).not.toHaveBeenCalled();
       fireEvent.click(source);
       expect(screen.queryByRole("group", { name: "Zoom" })).toBeNull();
@@ -776,7 +814,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
         await waitFor(() =>
           expect(player.getAttribute("src")).toBe("https://host.test/media-preview/test-stream"),
         );
-        expect(screen.queryByRole("button", { name: "Save file" })).toBeNull();
+        expect(readSaveAction()).toBeNull();
         fireEvent.error(player);
         expect(screen.getByRole("alert").textContent).toContain("Cannot play");
         expect(player.hasAttribute("src")).toBe(false);
@@ -877,7 +915,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
       expect(image.getAttribute("height")).toBe("600");
       expect(screen.getByText(/800 × 600/)).toBeTruthy();
       expect(screen.queryByLabelText("Code editor")).toBeNull();
-      expect(screen.queryByRole("button", { name: "Save file" })).toBeNull();
+      expect(readSaveAction()).toBeNull();
       expect(readTextFileMock).toHaveBeenCalledWith(localRequest(selectedFile));
       const fit = screen.getByRole("button", { name: "Fit image" });
       expect(fit.getAttribute("aria-pressed")).toBe("true");
@@ -1188,7 +1226,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
 
     await screen.findByText("Binary files cannot be previewed as text.");
     expect(latestCodeViewProps).toBeNull();
-    expect(screen.queryByRole("button", { name: "Save file" })).toBeNull();
+    expect(readSaveAction()).toBeNull();
   });
 
   previewTest("keeps failed reads out of the editor", async () => {
@@ -1201,7 +1239,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
 
     await screen.findByText("Unable to read file 'src/first.ts'.");
     expect(latestCodeViewProps).toBeNull();
-    expect(screen.queryByRole("button", { name: "Save file" })).toBeNull();
+    expect(readSaveAction()).toBeNull();
   });
 
   previewTest("discards a previous draft before an unsupported-file switch", async () => {
@@ -1232,15 +1270,13 @@ describe("TaskExecutionSelectedFilePreview", () => {
     const saveEvent = await dispatchPreviewSaveShortcut();
     expect(saveEvent.defaultPrevented).toBe(true);
     expect(writeTextFileMock).not.toHaveBeenCalled();
-    expect(screen.queryByRole("button", { name: "Save file" })).toBeNull();
+    expect(readSaveAction()).toBeNull();
 
     view.rerender(renderPreview({ selectedFile: firstFile, onClose }));
 
     await screen.findByText("const first = true;");
     await waitForCleanFile();
-    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save file" }).disabled).toBe(
-      true,
-    );
+    expect(readSaveAction()?.disabled).toBe(true);
     await dispatchPreviewSaveShortcut();
     expect(writeTextFileMock).not.toHaveBeenCalled();
   });
@@ -1310,10 +1346,8 @@ describe("TaskExecutionSelectedFilePreview", () => {
         const pendingSave = Promise.withResolvers<WorkspaceTextFileWriteResult>();
         if (saving) {
           writeTextFileMock.mockImplementationOnce(() => pendingSave.promise);
-          await runAsyncUiAction(() =>
-            fireEvent.click(screen.getByRole("button", { name: "Save file" })),
-          );
-          await screen.findByRole("button", { name: "Saving file" });
+          await runAsyncUiAction(saveActionClick());
+          await waitFor(() => expect(readSaveAction("Saving file")).not.toBeNull());
         }
         readTextFileMock.mockImplementationOnce(async () => {
           if (outcome === "failed") throw new Error("Refresh failed.");
@@ -1364,9 +1398,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
           });
           await waitForCleanFile();
         } else {
-          await runAsyncUiAction(() =>
-            fireEvent.click(screen.getByRole("button", { name: "Save file" })),
-          );
+          await runAsyncUiAction(saveActionClick());
         }
         expect(writeTextFileMock.mock.calls[0]?.[0]).toMatchObject({ contents: "local draft" });
       },
@@ -1393,7 +1425,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
 
     await screen.findByText("Binary files cannot be previewed as text.");
     expect(screen.queryByTestId("mock-code-view")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Save file" })).toBeNull();
+    expect(readSaveAction()).toBeNull();
   });
 
   previewTest("shows a clean file's background refresh error", async () => {
@@ -1410,7 +1442,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
 
     await screen.findByText("Refresh failed.");
     expect(screen.queryByTestId("mock-code-view")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Save file" })).toBeNull();
+    expect(readSaveAction()).toBeNull();
   });
 
   previewTest(
@@ -1425,9 +1457,14 @@ describe("TaskExecutionSelectedFilePreview", () => {
       await screen.findByText("const first = true;");
       await waitFor(() => expect(firstCodeViewItem()?.edit).toBe(true));
       const firstItem = firstCodeViewItem();
-      expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save file" }).disabled).toBe(
-        true,
-      );
+      // Download is a header button. The menu comes last before Close, and it holds Save.
+      const header = screen.getByRole("button", { name: "More file actions" }).parentElement;
+      expect(
+        Array.from(header?.querySelectorAll(":scope > button") ?? [], (button) =>
+          button.getAttribute("aria-label"),
+        ),
+      ).toEqual(["Download", "More file actions", "Close file preview"]);
+      expect(readSaveAction()?.disabled).toBe(true);
       expect(screen.queryByRole("status")).toBeNull();
       expect(firstItem?.version).toBe(1);
       expect(firstItem?.file.cacheKey).toBe(
@@ -1448,9 +1485,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
       });
       await waitForDirtyFile();
       expect(screen.getByRole("status", { name: "Unsaved changes" })).toBeTruthy();
-      const saveButton = screen.getByRole("button", { name: "Save file" });
-      expect(fireEvent.mouseDown(saveButton)).toBe(false);
-      await runAsyncUiAction(() => fireEvent.click(saveButton));
+      await runAsyncUiAction(saveActionClick());
 
       await waitFor(() => expect(writeTextFileMock).toHaveBeenCalledTimes(1));
       expect(writeTextFileMock).toHaveBeenCalledWith({
@@ -1532,9 +1567,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
         contents: "const first = false;",
       });
     });
-    await runAsyncUiAction(() =>
-      fireEvent.click(screen.getByRole("button", { name: "Save file" })),
-    );
+    await runAsyncUiAction(saveActionClick());
     await waitForCleanFile();
 
     readTextFileMock.mockImplementationOnce(async () => {
@@ -1611,9 +1644,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
     act(() => {
       latestCodeViewProps?.onItemEditChange?.(item, { ...item?.file, contents: "first draft" });
     });
-    await runAsyncUiAction(() =>
-      fireEvent.click(screen.getByRole("button", { name: "Save file" })),
-    );
+    await runAsyncUiAction(saveActionClick());
     await waitFor(() => expect(writeTextFileMock).toHaveBeenCalledTimes(1));
 
     view.rerender(renderPreview({ selectedFile: secondFile, onClose }));
@@ -1624,11 +1655,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
       await pendingWrite.promise;
     });
 
-    await waitFor(() =>
-      expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save file" }).disabled).toBe(
-        true,
-      ),
-    );
+    await waitFor(() => expect(readSaveAction()?.disabled).toBe(true));
     expect(policies).toEqual(["allow"]);
     expect(screen.getByText("const second = true;")).toBeTruthy();
   });
@@ -1646,17 +1673,15 @@ describe("TaskExecutionSelectedFilePreview", () => {
     act(() => {
       latestCodeViewProps?.onItemEditChange?.(item, { ...item?.file, contents: "draft" });
     });
-    const firstSaveButton = await screen.findByRole("button", { name: "Save file" });
-    await runAsyncUiAction(() => fireEvent.click(firstSaveButton));
+    await waitFor(() => expect(readSaveAction()).not.toBeNull());
+    await runAsyncUiAction(saveActionClick());
 
     await screen.findByRole("alert");
     expect(screen.getByRole("alert").textContent).toContain("Permission denied");
     expect(screen.getByRole("status", { name: "Unsaved changes" })).toBeTruthy();
     expect(firstCodeViewItem()).toMatchObject({ edit: true, version: 1 });
 
-    await runAsyncUiAction(() =>
-      fireEvent.click(screen.getByRole("button", { name: "Save file" })),
-    );
+    await runAsyncUiAction(saveActionClick());
     await waitFor(() => expect(writeTextFileMock).toHaveBeenCalledTimes(2));
     await waitForCleanFile();
     expect(writeTextFileMock.mock.calls[1]?.[0]).toMatchObject({ contents: "draft" });
@@ -1712,9 +1737,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
       view.rerender(content("branch:feature"));
 
       expect(screen.getByRole("status", { name: "Unsaved changes" })).toBeTruthy();
-      expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save file" }).disabled).toBe(
-        true,
-      );
+      expect(readSaveAction()?.disabled).toBe(true);
       expect(screen.getByRole("alert").textContent).toContain("current branch");
       expect((await dispatchPreviewSaveShortcut("metaKey")).defaultPrevented).toBe(true);
       expect(writeTextFileMock).toHaveBeenCalledTimes(0);
@@ -1727,14 +1750,8 @@ describe("TaskExecutionSelectedFilePreview", () => {
       await runAsyncUiAction(() =>
         fireEvent.click(screen.getByRole("button", { name: "Allow overwrite on save" })),
       );
-      await waitFor(() =>
-        expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save file" }).disabled).toBe(
-          false,
-        ),
-      );
-      await runAsyncUiAction(() =>
-        fireEvent.click(screen.getByRole("button", { name: "Save file" })),
-      );
+      await waitFor(() => expect(readSaveAction()?.disabled).toBe(false));
+      await runAsyncUiAction(saveActionClick());
 
       await waitFor(() => expect(writeTextFileMock).toHaveBeenCalledTimes(1));
       expect(writeTextFileMock.mock.calls[0]?.[0]).toMatchObject({
@@ -1760,9 +1777,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
     view.rerender(renderPreview(model, "light", undefined, null, true));
     // The check gives back the branch in most cases, so the draft shows no error while it runs.
     expect(screen.queryByRole("alert")).toBeNull();
-    await runAsyncUiAction(() =>
-      fireEvent.click(screen.getByRole("button", { name: "Save file" })),
-    );
+    await runAsyncUiAction(saveActionClick());
     await waitFor(() => expect(writeTextFileMock).toHaveBeenCalledTimes(1));
     expect(writeTextFileMock.mock.calls[0]?.[0]).toMatchObject({
       contents: "draft",
@@ -1805,9 +1820,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
     view.rerender(renderPreview(model, "light", undefined, "branch:main", true));
 
     expect(screen.queryByRole("alert")).toBeNull();
-    await runAsyncUiAction(() =>
-      fireEvent.click(screen.getByRole("button", { name: "Save file" })),
-    );
+    await runAsyncUiAction(saveActionClick());
     await waitFor(() => expect(writeTextFileMock).toHaveBeenCalledTimes(1));
     expect(writeTextFileMock.mock.calls[0]?.[0]).toMatchObject({
       contents: "draft",
@@ -1826,9 +1839,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
     await waitForDirtyFile();
 
     expect(screen.getByRole("alert").textContent).toContain("Retry the branch read");
-    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save file" }).disabled).toBe(
-      true,
-    );
+    expect(readSaveAction()?.disabled).toBe(true);
   });
 
   previewTest("lets a clean preview start a draft after a branch change", async () => {
@@ -1845,9 +1856,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
 
     await waitForDirtyFile();
     expect(screen.queryByRole("alert")).toBeNull();
-    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save file" }).disabled).toBe(
-      false,
-    );
+    expect(readSaveAction()?.disabled).toBe(false);
   });
 
   previewTest("drops a review result if the branch changes while the file loads", async () => {
@@ -1874,9 +1883,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
     });
 
     expect(screen.queryByRole("dialog", { name: "Review latest file" })).toBeNull();
-    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save file" }).disabled).toBe(
-      true,
-    );
+    expect(readSaveAction()?.disabled).toBe(true);
     expect(writeTextFileMock).toHaveBeenCalledTimes(0);
   });
 
@@ -1899,9 +1906,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
     view.rerender(renderPreview(model, "light", undefined, "other"));
 
     await waitFor(() => expect(review.isConnected).toBe(false));
-    expect(
-      (await screen.findByRole<HTMLButtonElement>("button", { name: "Save file" })).disabled,
-    ).toBe(true);
+    await waitFor(() => expect(readSaveAction()?.disabled).toBe(true));
     expect(writeTextFileMock).toHaveBeenCalledTimes(0);
   });
 
@@ -1925,9 +1930,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
     );
 
     await screen.findByText("Read denied.");
-    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save file" }).disabled).toBe(
-      true,
-    );
+    expect(readSaveAction()?.disabled).toBe(true);
     expect(screen.getByRole("status", { name: "Unsaved changes" })).toBeTruthy();
     expect(writeTextFileMock).toHaveBeenCalledTimes(0);
   });
@@ -1958,9 +1961,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
       latestCodeViewProps?.onItemEditChange?.(item, { ...item?.file, contents: "local draft" });
     });
 
-    await runAsyncUiAction(() =>
-      fireEvent.click(screen.getByRole("button", { name: "Save file" })),
-    );
+    await runAsyncUiAction(saveActionClick());
     await screen.findByText("The file changed after it was loaded.");
     const blockedSaveEvent = await dispatchPreviewSaveShortcut("metaKey");
     expect(blockedSaveEvent.defaultPrevented).toBe(true);
@@ -1977,9 +1978,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
       fireEvent.click(screen.getByRole("button", { name: "Allow overwrite on save" })),
     );
     await waitForDirtyFile();
-    await runAsyncUiAction(() =>
-      fireEvent.click(screen.getByRole("button", { name: "Save file" })),
-    );
+    await runAsyncUiAction(saveActionClick());
     await waitFor(() => expect(writeTextFileMock).toHaveBeenCalledTimes(2));
 
     expect(writeTextFileMock.mock.calls[1]?.[0]).toMatchObject({
@@ -2017,9 +2016,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
       });
     });
 
-    await runAsyncUiAction(() =>
-      fireEvent.click(screen.getByRole("button", { name: "Save file" })),
-    );
+    await runAsyncUiAction(saveActionClick());
     await screen.findByText("The file changed after it was loaded.");
     await runAsyncUiAction(() =>
       fireEvent.click(screen.getByRole("button", { name: "Review latest version" })),
@@ -2082,9 +2079,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
       act(() => {
         latestCodeViewProps?.onItemEditChange?.(item, { ...item?.file, contents: "local draft" });
       });
-      await runAsyncUiAction(() =>
-        fireEvent.click(screen.getByRole("button", { name: "Save file" })),
-      );
+      await runAsyncUiAction(saveActionClick());
       await screen.findByText("The file changed after it was loaded.");
       readTextFileMock.mockImplementationOnce(() => pendingReview.promise);
       await runAsyncUiAction(() =>
@@ -2123,9 +2118,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
     });
 
     await waitForCleanFile();
-    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save file" }).disabled).toBe(
-      true,
-    );
+    expect(readSaveAction()?.disabled).toBe(true);
     expect(writeTextFileMock).not.toHaveBeenCalled();
   });
 
@@ -2140,19 +2133,17 @@ describe("TaskExecutionSelectedFilePreview", () => {
     act(() => {
       latestCodeViewProps?.onItemEditChange?.(item, { ...item?.file, contents: "draft" });
     });
-    const saveButton = await screen.findByRole<HTMLButtonElement>("button", { name: "Save file" });
+    await waitFor(() => expect(readSaveAction()).not.toBeNull());
 
-    fireEvent.click(saveButton);
+    saveActionClick()();
     const pendingSaveEvent = await dispatchPreviewSaveShortcut("metaKey");
 
     await waitFor(() => expect(writeTextFileMock).toHaveBeenCalledTimes(1));
     expect(pendingSaveEvent.defaultPrevented).toBe(true);
-    const pendingSaveButton = await screen.findByRole<HTMLButtonElement>("button", {
-      name: "Saving file",
-    });
+    await waitFor(() =>
+      expect(readSaveAction("Saving file")).toEqual({ disabled: true, busy: true }),
+    );
     expect(screen.getByRole("status", { name: "Unsaved changes" })).toBeTruthy();
-    expect(pendingSaveButton.getAttribute("aria-busy")).toBe("true");
-    expect(pendingSaveButton.disabled).toBe(true);
     await act(async () => {
       pendingWrite.resolve(textFileWriteResult(firstFile, "draft", "revision-2"));
       await pendingWrite.promise;
@@ -2173,7 +2164,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
       act(() => {
         latestCodeViewProps?.onItemEditChange?.(item, { ...item.file, contents: "draft" });
       });
-      await act(async () => fireEvent.click(screen.getByRole("button", { name: "Save file" })));
+      await runAsyncUiAction(saveActionClick());
       expect(writeTextFileMock).toHaveBeenCalledTimes(1);
 
       act(() => {
@@ -2183,12 +2174,10 @@ describe("TaskExecutionSelectedFilePreview", () => {
         });
       });
 
-      const pendingSaveButton = await screen.findByRole<HTMLButtonElement>("button", {
-        name: "Saving file",
-      });
+      await waitFor(() =>
+        expect(readSaveAction("Saving file")).toEqual({ disabled: true, busy: true }),
+      );
       expect(screen.getByRole("status", { name: "Unsaved changes" })).toBeTruthy();
-      expect(pendingSaveButton.getAttribute("aria-busy")).toBe("true");
-      expect(pendingSaveButton.disabled).toBe(true);
       const duplicateSaveEvent = await dispatchPreviewSaveShortcut();
       expect(duplicateSaveEvent.defaultPrevented).toBe(true);
       expect(writeTextFileMock).toHaveBeenCalledTimes(1);
@@ -2208,9 +2197,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
       });
 
       await waitForDirtyFile();
-      expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save file" }).disabled).toBe(
-        false,
-      );
+      expect(readSaveAction()?.disabled).toBe(false);
     },
   );
 
@@ -2225,8 +2212,9 @@ describe("TaskExecutionSelectedFilePreview", () => {
     act(() => {
       latestCodeViewProps?.onItemEditChange?.(item, { ...item?.file, contents: "draft" });
     });
-    fireEvent.click(await screen.findByRole("button", { name: "Save file" }));
-    await screen.findByRole("button", { name: "Saving file" });
+    await waitFor(() => expect(readSaveAction()).not.toBeNull());
+    saveActionClick()();
+    await waitFor(() => expect(readSaveAction("Saving file")).not.toBeNull());
 
     act(() => {
       latestCodeViewProps?.onItemEditChange?.(item, {
@@ -2243,10 +2231,8 @@ describe("TaskExecutionSelectedFilePreview", () => {
 
     expect((await screen.findByRole("alert")).textContent).toContain("Permission denied");
     expect(screen.queryByRole("status", { name: "Unsaved changes" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Saving file" })).toBeNull();
-    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save file" }).disabled).toBe(
-      true,
-    );
+    expect(readSaveAction("Saving file")).toBeNull();
+    expect(readSaveAction()?.disabled).toBe(true);
   });
 
   previewTest("keeps text entered during Save dirty against the returned revision", async () => {
@@ -2260,7 +2246,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
     act(() => {
       latestCodeViewProps?.onItemEditChange?.(item, { ...item.file, contents: "first draft" });
     });
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Save file" })));
+    await runAsyncUiAction(saveActionClick());
     expect(writeTextFileMock).toHaveBeenCalledTimes(1);
 
     act(() => {
@@ -2272,7 +2258,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
     });
 
     expect(screen.getByRole("status", { name: "Unsaved changes" })).toBeTruthy();
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Save file" })));
+    await runAsyncUiAction(saveActionClick());
     expect(writeTextFileMock).toHaveBeenCalledTimes(2);
     await waitForCleanFile();
     expect(writeTextFileMock.mock.calls[1]?.[0]).toMatchObject({
@@ -2301,9 +2287,8 @@ describe("TaskExecutionSelectedFilePreview", () => {
     expect(editor.style.colorScheme).toBe("dark");
     expect(document.activeElement).toBe(editor);
     expect(screen.getByRole("status", { name: "Unsaved changes" })).toBeTruthy();
-    const save = screen.getByRole<HTMLButtonElement>("button", { name: "Save file" });
-    expect(save.disabled).toBe(false);
-    await act(async () => fireEvent.click(save));
+    expect(readSaveAction()?.disabled).toBe(false);
+    await runAsyncUiAction(saveActionClick());
     expect(writeTextFileMock).toHaveBeenCalledWith(
       expect.objectContaining({ contents: "unsaved draft" }),
     );
@@ -2447,7 +2432,9 @@ previewTest("chat selections keep dirty drafts until discard is accepted", async
   );
   try {
     await act(async () => fireEvent.click(view.getByText("first file")));
-    await screen.findByRole("button", { name: "Save file" });
+    // The header menu opens only after the discard question below. In happy-dom, a menu that
+    // opened and closed before the question makes the test hang when the question closes.
+    await screen.findByRole("button", { name: "More file actions" });
     const item = firstCodeViewItem();
     act(() =>
       latestCodeViewProps?.onItemEditChange?.(item, { ...item.file, contents: "keep this draft" }),
@@ -2461,15 +2448,13 @@ previewTest("chat selections keep dirty drafts until discard is accepted", async
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Keep editing" })));
     await waitForDirtyFile();
     expect(readTextFileMock).toHaveBeenCalledTimes(1);
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Save file" })));
+    await runAsyncUiAction(saveActionClick());
     await waitFor(() =>
       expect(writeTextFileMock).toHaveBeenCalledWith(
         expect.objectContaining({ contents: "keep this draft" }),
       ),
     );
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Save file" }).hasAttribute("disabled")).toBe(true),
-    );
+    await waitFor(() => expect(readSaveAction()?.disabled).toBe(true));
     const savedItem = firstCodeViewItem();
     act(() =>
       latestCodeViewProps?.onItemEditChange?.(savedItem, {

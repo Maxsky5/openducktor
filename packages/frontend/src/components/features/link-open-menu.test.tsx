@@ -6,6 +6,7 @@ import {
   linkMenuRequest,
   openClickedLink,
   registerInAppLinkTarget,
+  showLinkMenu,
 } from "@/lib/link-open";
 import { LinkOpenMenu } from "./link-open-menu";
 
@@ -77,5 +78,17 @@ describe("LinkOpenMenu", () => {
     const button = await screen.findByRole("button", { name: /OpenDucktor browser/ });
     expect(button.hasAttribute("disabled")).toBe(true);
     expect(button.textContent).toContain("Close a browser tab to open another one.");
+  });
+
+  test("shows the menu of a right-clicked link without a page, and says why", async () => {
+    render(<LinkOpenMenu />);
+    act(() => showLinkMenu("mailto:team@example.com", { x: 10, y: 10, width: 40, height: 14 }));
+
+    const button = await screen.findByRole("button", { name: /OpenDucktor browser/ });
+    expect(button.hasAttribute("disabled")).toBe(true);
+    expect(button.textContent).toContain("This link is not a web page.");
+    expect(screen.getByRole("button", { name: /System browser/ }).hasAttribute("disabled")).toBe(
+      false,
+    );
   });
 });

@@ -16,8 +16,13 @@ type ResourceBytes = { bytes: Uint8Array; headers: Readonly<Record<string, strin
 export type ResourceRead = (signal: AbortSignal) => Promise<ResourceBytes>;
 /** A resource that the host sends as base64 text, such as a generated image. */
 export type Base64Resource = { base64: string; mediaType: string };
-/** A device file that a read fills in parts, such as a task artifact. */
-export type PartFile = { uri: string; appendBase64: (base64: string) => Promise<void> };
+/** A device file that a read fills in parts, such as a task artifact or a downloaded file. */
+export type PartFile = {
+  uri: string;
+  appendBase64: (base64: string) => Promise<void>;
+  /** Adds raw bytes, such as a chunk of a download, so no chunk goes through base64. */
+  appendBytes: (bytes: Uint8Array) => Promise<void>;
+};
 
 const CACHE_ROOT = "openducktor-resources";
 const QUERY_ROOT = "mobile-resource-file";
@@ -45,6 +50,7 @@ export const createResourceFiles = (connectionKey: number, fileSystem: LocalFile
   const directory = fileSystem.cacheUri(parts);
   let next = 0;
   let directoryReady = false;
+  let sharedCopy: string | null = null;
   const retained = createRetainedResources((uri) => fileSystem.removeFile(uri));
   const nextFile = (mediaType: string) => {
     if (!directoryReady) {
@@ -79,7 +85,16 @@ export const createResourceFiles = (connectionKey: number, fileSystem: LocalFile
       return {
         uri,
         appendBase64: (base64) => fileSystem.writeBase64(uri, base64, true),
+        appendBytes: (bytes) => fileSystem.appendBytes(uri, bytes),
       };
+    },
+    /**
+     * Keeps the copy of the latest Share file action, and removes the copy of the share before it.
+     * The receiving app can read a copy after the share sheet closes, so the copy stays until then.
+     */
+    replaceSharedCopy(uri: string): void {
+      if (sharedCopy !== null && sharedCopy !== uri) fileSystem.removeFile(sharedCopy);
+      sharedCopy = uri;
     },
     /** The bytes of a file, for the text of a text artifact. */
     readBytes(uri: string): Promise<Uint8Array> {
@@ -93,6 +108,7 @@ export const createResourceFiles = (connectionKey: number, fileSystem: LocalFile
     remove: retained.remove,
     dispose(): void {
       directoryReady = false;
+      sharedCopy = null;
       retained.clear();
       fileSystem.removeDirectory(directory);
     },

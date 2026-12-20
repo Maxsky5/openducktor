@@ -4,6 +4,8 @@ import type { ReactElement } from "react";
 import { WorkHeaderTitle } from "@/features/work-owner/work-header-title";
 import { WorkOwnerScreen } from "@/features/work-owner/work-owner-screen";
 import { EmptyState, LoadingState } from "@/ui/states";
+import type { FileActionTarget } from "@openducktor/frontend-core/files/file-actions";
+import { FileMenuButton } from "./file-menu";
 import { FileViewer } from "./file-viewer";
 import { fileScopeOf } from "./file-scope";
 
@@ -65,6 +67,11 @@ export function FileScreen(): ReactElement {
           );
         }
         const relativePath = link.file.relativePath;
+        const target: FileActionTarget = {
+          runnerId: owner.checkout.runnerId,
+          file: link.file,
+          scope: fileScopeOf(owner),
+        };
         return (
           <>
             <Stack.Screen
@@ -76,10 +83,11 @@ export function FileScreen(): ReactElement {
                     subtitle={directoryOf(relativePath)}
                   />
                 ),
+                headerRight: () => <FileMenuButton target={target} />,
               }}
             />
             <FileViewer
-              runnerId={owner.checkout.runnerId}
+              runnerId={target.runnerId}
               rootPath={rootPath}
               relativePath={relativePath}
               scope={fileScopeOf(owner)}

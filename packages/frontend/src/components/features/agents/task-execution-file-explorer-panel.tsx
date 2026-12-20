@@ -1,7 +1,16 @@
 import { ShortcutScope } from "@/features/shortcuts/shortcut-controls";
 import { useLocalShortcuts } from "@/features/shortcuts/use-local-shortcuts";
 import type { WorkspaceFileTreeEntry } from "@openducktor/contracts";
-import type { TreeThemeInput } from "@pierre/trees";
+import type {
+  ContextMenuItem as FileTreeContextMenuItem,
+  ContextMenuOpenContext as FileTreeContextMenuOpenContext,
+  TreeThemeInput,
+} from "@pierre/trees";
+import {
+  type FileActionTarget,
+  fileActionTarget,
+} from "@/features/file-actions/file-action-target";
+import { FloatingFileMenu } from "@/features/file-actions/floating-file-menu";
 import { prepareFileTreeInput, themeToTreeStyles } from "@pierre/trees";
 import { FileTree, useFileTree, useFileTreeSearch } from "@pierre/trees/react";
 import { useQuery } from "@tanstack/react-query";
@@ -126,6 +135,42 @@ const openSelectedTreeFile = (
   clearFileTreeSelection(fileTree, context.entriesByPath);
   context.onOpenFile({ rootPath: context.rootPath, relativePath: entry.path });
 };
+
+/**
+ * The file menu of a file row. A right-click focuses the row, but it does not select or open the
+ * file. A folder row has no menu, so its request closes at once.
+ */
+function FileTreeRowMenu({
+  item,
+  context,
+  target,
+}: {
+  item: FileTreeContextMenuItem;
+  context: FileTreeContextMenuOpenContext;
+  /** The file of the row, or null for a folder row. */
+  target: FileActionTarget | null;
+}): ReactElement | null {
+  const hasMenu = target !== null;
+  useEffect(() => {
+    if (!hasMenu) context.close();
+  }, [context, hasMenu]);
+  if (!target) return null;
+  const { anchorRect } = context;
+  return (
+    <FloatingFileMenu
+      anchor={{
+        x: anchorRect.left,
+        y: anchorRect.top,
+        width: anchorRect.width,
+        height: anchorRect.height,
+      }}
+      source={{ kind: "file", target }}
+      label={`Actions for ${item.name}`}
+      onClose={() => context.close()}
+      contentProps={{ "data-file-tree-context-menu-root": "true" }}
+    />
+  );
+}
 
 function FileExplorerUnavailableState({ message }: { message: string }): ReactElement {
   return (
@@ -357,6 +402,24 @@ export function TaskExecutionFileExplorerPanel({
               style={treeStyle}
               className="min-h-0 flex-1"
               aria-label="Workspace file explorer"
+              renderContextMenu={(item, context) => {
+                const entry = resolveTaskExecutionFileTreeSelectionEntry(item.path, entriesByPath);
+                return (
+                  <FileTreeRowMenu
+                    item={item}
+                    context={context}
+                    target={
+                      runnerId && entry?.kind === "file"
+                        ? fileActionTarget(
+                            runnerId,
+                            { rootPath, relativePath: entry.path },
+                            workspaceSession,
+                          )
+                        : null
+                    }
+                  />
+                );
+              }}
             />
           </div>
         )}

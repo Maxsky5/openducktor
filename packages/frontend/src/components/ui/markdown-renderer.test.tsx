@@ -10,6 +10,7 @@ import { MarkdownPreviewModal } from "./markdown-preview-modal";
 import { MarkdownRenderer } from "./markdown-renderer";
 import { MarkdownStreamRenderer } from "./markdown-stream-renderer";
 import { loadMarkdownModules } from "@/test-utils/markdown-modules";
+import { closeLinkMenu, linkMenuRequest, type ViewportBox } from "@/lib/link-open";
 
 await loadMarkdownModules();
 
@@ -53,14 +54,20 @@ describe("links", () => {
     expect(openExternalUrl).toHaveBeenCalledWith("https://example.com/shot");
   });
 
-  test("opens a web link on middle click, and blocks other buttons and the context menu", () => {
+  test("opens a web link on middle click, and shows the link menu on a right-click", () => {
     const openExternalUrl = mock(async (_url: string) => {});
     const view = renderLink("[Open link](https://example.com/middle)", openExternalUrl);
     const link = view.getByRole("link", { name: "Open link" });
 
     const right = new MouseEvent("auxclick", { bubbles: true, button: 2, cancelable: true });
     expect(fireEvent(link, right)).toBe(false);
-    expect(fireEvent.contextMenu(link)).toBe(false);
+    expect(fireEvent.contextMenu(link, { clientX: 90, clientY: 30 })).toBe(false);
+    // The menu opens at the pointer, not at the start of the link.
+    expect(linkMenuRequest()).toEqual({
+      url: "https://example.com/middle",
+      anchor: { x: 90, y: 30, width: 0, height: 0 },
+    });
+    closeLinkMenu();
     expect(openExternalUrl).not.toHaveBeenCalled();
 
     const middle = new MouseEvent("auxclick", { bubbles: true, button: 1, cancelable: true });
@@ -104,6 +111,32 @@ describe("links", () => {
 
     expect(view.queryByRole("link")).toBeNull();
     expect(view.getByText("the docs")).toBeTruthy();
+  });
+
+  test("opens the menu of a local link at the pointer of a right-click, without the browser menu", () => {
+    const menu = mock((_destination: string, _anchor: HTMLElement, _at: ViewportBox) => {});
+    const local = { handles: (href: string) => href.startsWith("src/"), open: () => {}, menu };
+    const view = render(
+      <MarkdownStreamRenderer
+        markdown="Read [the file](src/a.ts:42)."
+        streaming={false}
+        links={{ local }}
+      />,
+    );
+    const link = view.getByRole("link", { name: "the file" });
+
+    expect(fireEvent.contextMenu(link, { clientX: 140, clientY: 60 })).toBe(false);
+    expect(menu).toHaveBeenLastCalledWith("src/a.ts:42", link, {
+      x: 140,
+      y: 60,
+      width: 0,
+      height: 0,
+    });
+    // The menu key has no pointer, so the menu opens next to the link.
+    const { x, y, width, height } = link.getBoundingClientRect();
+    expect(fireEvent.keyDown(link, { key: "F10", shiftKey: true })).toBe(false);
+    expect(menu).toHaveBeenLastCalledWith("src/a.ts:42", link, { x, y, width, height });
+    expect(menu).toHaveBeenCalledTimes(2);
   });
 
   test("opens a local link with the caller action, never through navigation", () => {

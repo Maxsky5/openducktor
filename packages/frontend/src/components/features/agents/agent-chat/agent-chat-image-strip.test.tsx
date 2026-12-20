@@ -84,7 +84,9 @@ describe("AgentChatImageStrip and transcript image integration", () => {
 
     const view = render(
       <QueryProvider connection={createTestClientConnection({ client: { localImageRead } })}>
-        <ChatFileLinkContext value={{ openFile, relativePathsAreWindows: false }}>
+        <ChatFileLinkContext
+          value={{ openFile, openMenu: () => {}, relativePathsAreWindows: false }}
+        >
           <ToolRunGroup
             item={toolRun}
             runtimePresentation={PRESENTATION}

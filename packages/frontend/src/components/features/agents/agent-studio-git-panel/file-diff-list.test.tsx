@@ -7,11 +7,20 @@ import { gitChangeIntentKey } from "@openducktor/frontend-core/git/model/git-cha
 import { toInlineCommentDraftStorageKey } from "@openducktor/frontend-core/drafts/inline-comment-draft-storage";
 import type { InlineCommentDraft } from "@openducktor/frontend-core/drafts/inline-comment-draft-store";
 import { SessionViewShownContext } from "@openducktor/frontend-core/sessions/navigation/session-view-context";
+import { systemQueryKeys } from "@openducktor/frontend-core/queries/system";
+import { workspaceQueryKeys } from "@openducktor/frontend-core/queries/workspace";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { createSettingsSnapshotFixture } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
+import {
+  type SessionFileTabs,
+  SessionFileTabsContext,
+} from "@/features/file-tabs/session-file-tabs-context";
 import { replaceNavigatorClipboard } from "@/test-utils/mock-clipboard";
 import { FILE_LIST_ROW_HEIGHT } from "./constants";
 import { FileDiffListWithHeader } from "./file-diff-list";
 import {
   COMMENTABLE_PATCH,
+  fileDiffListConnection,
   fileDiffListDrafts,
   installMeasuredRows,
   OWNER_KEY,
@@ -614,8 +623,28 @@ describe("FileDiffList", () => {
   );
 
   test.each([
-    ["unstaged", "stage", ["View file", "Stage file", "Discard unstaged changes", "Copy path"]],
-    ["staged", "unstage", ["View file", "Unstage file", "Discard staged changes", "Copy path"]],
+    [
+      "unstaged",
+      "stage",
+      [
+        "View file",
+        "Stage file",
+        "Discard unstaged changes",
+        "Copy file name",
+        "Copy relative path",
+      ],
+    ],
+    [
+      "staged",
+      "unstage",
+      [
+        "View file",
+        "Unstage file",
+        "Discard staged changes",
+        "Copy file name",
+        "Copy relative path",
+      ],
+    ],
   ] as const)(
     "opens the %s row menu from its button with the actions of the group",
     async (group, toggleAction, items) => {
@@ -665,7 +694,8 @@ describe("FileDiffList", () => {
       "View file",
       "Stage file",
       "Discard unstaged changes",
-      "Copy path",
+      "Copy file name",
+      "Copy relative path",
     ]);
   });
 
@@ -675,18 +705,90 @@ describe("FileDiffList", () => {
       <FileDiffListHarness file="root.ts" type="deleted" onViewFile={viewFile} />,
     );
     let menu = await openRowMenu("root.ts");
-    expect(menu.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Copy path"]);
-    // A menu without items above Copy path has no separator.
+    expect(menu.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
+      "Copy file name",
+      "Copy relative path",
+    ]);
+    // A menu without items above the copy items has no separator.
     expect(menu.queryByRole("separator")).toBeNull();
     unmount();
 
     render(<FileDiffListHarness file="root.ts" />);
     menu = await openRowMenu("root.ts");
-    expect(menu.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Copy path"]);
+    expect(menu.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
+      "Copy file name",
+      "Copy relative path",
+    ]);
     expect(viewFile).not.toHaveBeenCalled();
   });
 
-  test("offers only View file and Copy path in the menu of a review-only list", async () => {
+  test("offers the file actions of a session checkout below the Git items", async () => {
+    const queryClient = fileDiffListConnection().queryClient;
+    queryClient.setQueryData(systemQueryKeys.openInTools(), [{ toolId: "zed", iconDataUrl: null }]);
+    queryClient.setQueryData(systemQueryKeys.platform(), "darwin");
+    queryClient.setQueryData(
+      workspaceQueryKeys.settingsSnapshot(),
+      createSettingsSnapshotFixture(),
+    );
+    const copied: string[] = [];
+    const restoreClipboard = replaceNavigatorClipboard(async (value) => {
+      copied.push(value);
+    });
+    const fileTabs: SessionFileTabs = {
+      context: {
+        runnerId: TEST_RUNNER_ID,
+        rootPath: "/repo",
+        targetBranch: null,
+        unavailableReason: null,
+      },
+      renderView: () => null,
+    };
+    const { actions } = createRowActions("unstaged");
+    const tree = (type: GitFileDiff["type"]) => (
+      <SessionFileTabsContext value={fileTabs}>
+        <FileDiffListHarness
+          file="src/a.ts"
+          type={type}
+          rowActions={actions}
+          onViewFile={() => {}}
+        />
+      </SessionFileTabsContext>
+    );
+    try {
+      const view = render(tree("modified"));
+      let menu = await openRowMenu("src/a.ts");
+      expect(menu.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
+        "View file",
+        "Stage file",
+        "Discard unstaged changes",
+        "Open in Zed",
+        "Open with",
+        "Open with default app",
+        "Reveal in Finder",
+        "Download",
+        "Copy file name",
+        "Copy relative path",
+        "Copy full path",
+      ]);
+      fireEvent.click(menu.getByRole("menuitem", { name: "Copy full path" }));
+      await waitFor(() => expect(copied).toEqual(["/repo/src/a.ts"]));
+
+      // A deleted file has no content on disk, so only its Git and copy items stay.
+      view.rerender(tree("deleted"));
+      menu = await openRowMenu("src/a.ts");
+      expect(menu.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
+        "Stage file",
+        "Discard unstaged changes",
+        "Copy file name",
+        "Copy relative path",
+        "Copy full path",
+      ]);
+    } finally {
+      restoreClipboard();
+    }
+  });
+
+  test("offers only View file and the copy items in the menu of a review-only list", async () => {
     const copied: string[] = [];
     const restoreClipboard = replaceNavigatorClipboard(async (value) => {
       copied.push(value);
@@ -702,9 +804,10 @@ describe("FileDiffList", () => {
       const menu = within(await screen.findByTestId("agent-studio-git-file-menu"));
       expect(menu.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
         "View file",
-        "Copy path",
+        "Copy file name",
+        "Copy relative path",
       ]);
-      fireEvent.click(menu.getByRole("menuitem", { name: "Copy path" }));
+      fireEvent.click(menu.getByRole("menuitem", { name: "Copy relative path" }));
 
       await waitFor(() => expect(copied).toEqual(["root.ts"]));
     } finally {
