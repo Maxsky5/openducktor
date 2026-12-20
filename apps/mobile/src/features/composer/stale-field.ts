@@ -29,28 +29,15 @@ const insertionAt = (text: string, next: string, position: number): string | nul
 };
 
 /**
- * The stale field after an edit, or null. A key after an edit that only adds text, such as a new
- * line, also adds text to the text from before the edit, so only an edit that removes text can
- * tell the two apart.
+ * The stale field after an edit from `native` to `edited`, or null. A key after an edit that only
+ * adds text, such as a new line, also adds text to the text from before the edit, so only an edit
+ * that removes text can tell the two apart.
  */
-export const staleFieldAfterEdit = (edit: {
-  native: string;
-  nativeCaret: number | null;
-  edited: string;
-  draft: AgentChatComposerDraft;
-  caret: ComposerCaret | null;
-}): StaleField | null =>
-  edit.caret &&
-  edit.nativeCaret !== null &&
-  insertionAt(edit.native, edit.edited, edit.nativeCaret) === null
-    ? {
-        draft: edit.draft,
-        native: edit.native,
-        nativeCaret: edit.nativeCaret,
-        caret: edit.caret,
-        echo: false,
-      }
-    : null;
+export const staleFieldAfterEdit = (
+  field: Omit<StaleField, "echo">,
+  edited: string,
+): StaleField | null =>
+  insertionAt(field.native, edited, field.nativeCaret) === null ? { ...field, echo: false } : null;
 
 /**
  * The stale field after the native field sends `text`, with the keys typed at the caret of its
@@ -58,10 +45,9 @@ export const staleFieldAfterEdit = (edit: {
  */
 export const typeIntoStaleField = (
   stale: StaleField,
-  current: AgentChatComposerDraft,
   text: string,
 ): { field: StaleField; typed: string } | null => {
-  const typed = stale.draft === current ? insertionAt(stale.native, text, stale.nativeCaret) : null;
+  const typed = insertionAt(stale.native, text, stale.nativeCaret);
   if (typed === null) return null;
   const { segmentId, offset } = stale.caret;
   const draft = {
@@ -85,9 +71,5 @@ export const typeIntoStaleField = (
 };
 
 /** True for the caret that the native field reports after a key in its stale text. */
-export const isStaleEcho = (
-  stale: StaleField,
-  current: AgentChatComposerDraft,
-  start: number,
-  end: number,
-): boolean => stale.echo && stale.draft === current && start === stale.nativeCaret && end === start;
+export const isStaleEcho = (stale: StaleField, start: number, end: number): boolean =>
+  stale.echo && start === stale.nativeCaret && end === start;

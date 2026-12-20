@@ -156,10 +156,8 @@ describe("useComposerDraftEditor", () => {
     const chip = layoutComposerDraft(draft).spans[1];
     if (!chip) throw new Error("The draft has no chip.");
     const { result } = renderEditor(draft);
-    await act(async () => {
-      result.current.select(chip.start + 2, chip.start + 2);
-      await new Promise<number>((resolve) => requestAnimationFrame(resolve));
-    });
+    act(() => result.current.select(chip.start + 2, chip.start + 2));
+    await nextFrame();
     expect(result.current.selectionRequest).toMatchObject({ position: chip.end });
     expect(result.current.caret).toEqual({ segmentId: "text-8", offset: 0 });
   });
@@ -179,10 +177,8 @@ describe("useComposerDraftEditor", () => {
       attachments: [],
     };
     const { result, commits, showModel } = renderEditor(draft);
-    await act(async () => {
-      result.current.select(5, 5);
-      await new Promise<number>((resolve) => requestAnimationFrame(resolve));
-    });
+    act(() => result.current.select(5, 5));
+    await nextFrame();
     expect(showModel).toHaveBeenCalledWith(target, false);
     expect(commits).toHaveLength(0);
     expect(result.current.caret).toEqual({ segmentId: "after", offset: 0 });
@@ -221,7 +217,7 @@ describe("useComposerDraftEditor", () => {
     act(() => result.current.select(2, 2));
     rerender({ draft });
     expect(result.current.selectionRequest).toBeNull();
-    await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+    await nextFrame();
     expect(result.current.selectionRequest).toEqual({ position: 2 });
   });
 

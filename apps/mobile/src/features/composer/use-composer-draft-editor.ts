@@ -228,10 +228,14 @@ export function useComposerDraftEditor({
   const removal = useRef<{ change: ComposerTextChange; native: string } | null>(null);
   // The text of the field after a chip edit, while the field does not show the draft.
   const staleField = useRef<StaleField | null>(null);
+  const currentStaleField = useCallback(
+    () => (staleField.current?.draft === draftRef.current ? staleField.current : null),
+    [],
+  );
   const changeText = useCallback(
     (text: string): void => {
-      const stale =
-        staleField.current && typeIntoStaleField(staleField.current, draftRef.current, text);
+      const current = currentStaleField();
+      const stale = current && typeIntoStaleField(current, text);
       staleField.current = stale?.field ?? null;
       if (stale) {
         // The render of the draft puts the caret after the keys, also when the render of the
@@ -275,7 +279,7 @@ export function useComposerDraftEditor({
       else request(result.caret);
       convertInsertedLinks(result);
     },
-    [acceptPrediction, commit, convertInsertedLinks, layoutOf, place, request],
+    [acceptPrediction, commit, convertInsertedLinks, currentStaleField, layoutOf, place, request],
   );
 
   /**
@@ -285,8 +289,8 @@ export function useComposerDraftEditor({
    */
   const select = useCallback(
     (start: number, end: number): void => {
-      const stale = staleField.current;
-      if (stale && isStaleEcho(stale, draftRef.current, start, end)) {
+      const stale = currentStaleField();
+      if (stale && isStaleEcho(stale, start, end)) {
         staleField.current = { ...stale, echo: false };
         return;
       }
@@ -307,7 +311,7 @@ export function useComposerDraftEditor({
         request(chip.end);
       });
     },
-    [layoutOf, place, request, sessionMentions],
+    [currentStaleField, layoutOf, place, request, sessionMentions],
   );
 
   /** Applies an edit that adds or removes a chip, then puts the caret where the edit names. */
@@ -315,13 +319,15 @@ export function useComposerDraftEditor({
     (edit: AgentChatComposerDraftEdit): boolean => {
       const result = applyComposerDraftEdit(draftRef.current, edit);
       if (!result) return false;
-      staleField.current = staleFieldAfterEdit({
-        native: layoutOf(draftRef.current).text,
-        nativeCaret: selectionRef.current,
-        edited: layoutOf(result.draft).text,
-        draft: result.draft,
-        caret: result.focusTarget,
-      });
+      const nativeCaret = selectionRef.current;
+      const caret = result.focusTarget;
+      staleField.current =
+        nativeCaret !== null && caret
+          ? staleFieldAfterEdit(
+              { draft: result.draft, native: layoutOf(draftRef.current).text, nativeCaret, caret },
+              layoutOf(result.draft).text,
+            )
+          : null;
       focusAfterEdit.current = result.focusTarget;
       commit(result.draft);
       return true;
