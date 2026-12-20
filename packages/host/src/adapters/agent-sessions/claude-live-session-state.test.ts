@@ -115,6 +115,24 @@ describe("Claude host live-session state", () => {
     expect(state.listSnapshots()[0]?.goal).toBeUndefined();
   });
 
+  test("maps a prompt suggestion to a composer prediction of the root session", () => {
+    const state = createClaudeLiveSessionState();
+    state.applyControlSummary({ runnerId: TEST_RUNNER_ID, workspaceId: "repo" }, summary);
+    const suggestion = {
+      type: "session_prompt_suggestion",
+      externalSessionId: ref.externalSessionId,
+      timestamp: "2026-12-20T10:00:00.000Z",
+      suggestion: "Run the tests",
+    } as const;
+
+    expect(state.applyEvent(session, suggestion)).toEqual([
+      { type: "composer_prediction", ref, text: "Run the tests" },
+    ]);
+    // A released session takes no late suggestion.
+    state.removeSession(ref);
+    expect(state.applyEvent(session, suggestion)).toEqual([]);
+  });
+
   describe("background tasks", () => {
     const childExternalSessionId = "session-1::claude-subagent::child-1";
     const childRef = { ...ref, externalSessionId: childExternalSessionId };

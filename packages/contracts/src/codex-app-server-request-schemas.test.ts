@@ -345,6 +345,25 @@ describe("Codex app-server 0.149 experimental request schemas", () => {
     expect(parseCodexAppServerRequestResult("thread/backgroundTerminals/clean", {})).toEqual({});
   });
 
+  test("parses the thread sample request and reads only its text", () => {
+    const sample = {
+      method: "thread/sample",
+      params: { threadId: "thread-1", expectedTurnId: "turn-1", prompt: "Next?", effort: "low" },
+    };
+    expect(parseCodexAppServerClientRequest(sample)).toEqual(sample);
+    expect(
+      parseCodexAppServerRequestResult("thread/sample", {
+        sourceTurnId: "turn-1",
+        responseId: "response-1",
+        text: null,
+        inputTokens: 10,
+        cachedInputTokens: 8,
+        outputTokens: 0,
+      }),
+    ).toEqual({ text: null });
+    expect(() => parseCodexAppServerRequestResult("thread/sample", {})).toThrow();
+  });
+
   test("rejects invalid u32 pagination limits", () => {
     for (const limit of [-1, 1.5, 4_294_967_296]) {
       const requests = [

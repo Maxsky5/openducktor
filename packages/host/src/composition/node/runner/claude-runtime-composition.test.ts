@@ -107,6 +107,7 @@ const createComposition = (options: {
 }) => {
   const input: Parameters<typeof createClaudeRuntimeComposition>[0] = {
     resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
+    composerPredictionsEnabled: () => false,
     liveSessionLifecycle: createLiveSessionLifecycle(options.calls),
     onBackgroundFailure: () => Effect.void,
     readEnv: () => process.env,

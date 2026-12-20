@@ -614,6 +614,7 @@ describe("createClaudeAgentSdkService", () => {
       {
         claudeExecutablePath: "/usr/local/bin/claude",
         resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
+        composerPredictionsEnabled: () => false,
         now: () => "2026-06-25T20:00:00.000Z",
         launchPolicy: {
           resolve: () => Effect.succeed({}),

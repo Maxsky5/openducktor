@@ -1,4 +1,5 @@
 import { homedir } from "node:os";
+import type { ClientCapabilities } from "@agentclientprotocol/sdk/unstable";
 import { Effect } from "effect";
 import {
   RuntimeExecutableIncompatibleError,
@@ -18,6 +19,7 @@ import {
   stopAntigravityAcp,
 } from "./antigravity-acp-process";
 import {
+  ANTIGRAVITY_CLIENT_CAPABILITIES,
   ANTIGRAVITY_MINIMUM_VERSION,
   checkAntigravityAgentContract,
 } from "./antigravity-native-contract";
@@ -43,8 +45,9 @@ export const verifyAntigravityAcp = (
   acp: AntigravityAcpProcess,
   executablePath: string,
   clientVersion: string,
+  clientCapabilities: ClientCapabilities,
 ): Effect.Effect<boolean, RuntimeExecutableProbeError> =>
-  initializeAntigravityAcp(acp, clientVersion).pipe(
+  initializeAntigravityAcp(acp, clientVersion, clientCapabilities).pipe(
     Effect.mapError((cause) =>
       runtimeExecutableStartError({
         guidance: ANTIGRAVITY_GUIDANCE,
@@ -88,7 +91,13 @@ export const createAntigravityExecutableProbe = ({
           handlers: idleHandlers,
         }),
       ),
-      (acp) => verifyAntigravityAcp(acp, executablePath, clientVersion).pipe(Effect.asVoid),
+      (acp) =>
+        verifyAntigravityAcp(
+          acp,
+          executablePath,
+          clientVersion,
+          ANTIGRAVITY_CLIENT_CAPABILITIES,
+        ).pipe(Effect.asVoid),
       (acp) => stopAntigravityAcp(acp, "Antigravity executable probe").pipe(Effect.orDie),
     ),
 });

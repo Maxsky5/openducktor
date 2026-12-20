@@ -25,6 +25,7 @@ import {
   stopAntigravityAcp,
 } from "./antigravity-acp-process";
 import { verifyAntigravityAcp } from "./antigravity-executable-probe";
+import { antigravityClientCapabilities } from "./antigravity-native-contract";
 
 const CONNECTION_CLOSED = "closed its ACP connection";
 
@@ -36,6 +37,8 @@ export type CreateAntigravityRuntimeStarterInput = {
   /** The shared process belongs to no repository, so it starts in the user home directory. */
   launchDirectory: string;
   readEnv: () => NodeJS.ProcessEnv;
+  /** The composer prediction setting. The process reads it once, when it starts. */
+  composerPredictionsEnabled: () => boolean;
   clientVersion?: string;
   now?: () => Date;
   runtimeId?: () => string;
@@ -52,6 +55,7 @@ export const createAntigravityRuntimeStarter = ({
   runtimeProfileService,
   launchDirectory,
   readEnv,
+  composerPredictionsEnabled,
   clientVersion = readEnv().npm_package_version ?? "0.0.0",
   now = () => new Date(),
   runtimeId = () => randomUUID(),
@@ -169,6 +173,7 @@ export const createAntigravityRuntimeStarter = ({
         started,
         executablePath,
         clientVersion,
+        antigravityClientCapabilities(composerPredictionsEnabled()),
       ).pipe(
         Effect.mapError((cause) =>
           cause instanceof RuntimeExecutableIncompatibleError

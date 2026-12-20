@@ -159,6 +159,7 @@ const liveDeps = testRunnerLiveDeps({
 const bridgeLiveDeps = {
   ...liveDeps,
   autoResume: { ...liveDeps.autoResume, initialize: () => Effect.void },
+  composerPredictions: { ...liveDeps.composerPredictions, initialize: () => Effect.void },
   runtimeHost: {
     ...liveDeps.runtimeHost,
     runtime: { ...liveDeps.runtimeHost.runtime, initialize: () => Effect.void },

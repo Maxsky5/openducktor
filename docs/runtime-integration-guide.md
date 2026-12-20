@@ -744,6 +744,26 @@ The `agent_session_background_task_stop` command calls `stopBackgroundTask` on t
 - Antigravity keeps a prompt open until its commands end, unless the agent marked a command as a daemon. A prompt can still end while a command runs. When that command ends, Antigravity wakes the agent and sends its work as session updates with no open prompt. ACP gives no signal for the end of that work, so the session shows Idle once the last command ended.
 - A failed step fails Stop session with the runtime reason. The tasks that still run stay in the list, so the session does not show Idle.
 
+### Composer predictions
+
+After a completed turn, an empty composer can show the predicted next prompt of the user. The runner owns the rules in `composer-predictions.ts`. Adapters only report raw text.
+
+| Runtime | Source | Setting change |
+|---|---|---|
+| Claude | SDK `promptSuggestions` on each live launch, and the `prompt_suggestion` message after `result` | Applies to queries that start after it |
+| Codex | One ephemeral `thread/sample` after an idle completed turn, CLI 0.165.0 or later | Applies at once |
+| Antigravity | Client capability `session.promptSuggestions` at `initialize`, and `prompt_suggestions_update` | Needs a restart of the runtime |
+| OpenCode | None | None |
+
+- A push runtime sends a `composer_prediction` change with the text, or `null` to withdraw it. The live state takes the change and never publishes it as an envelope.
+- A request runtime implements `predictNextPrompt` on its live adapter. The runner calls it once per completed turn, with the setting on, on the first `session_idle` after that turn. When the turn leaves background work, that is the idle event after the work ends. It runs one request per session at a time, skips a queued request of an older turn, and sends no cancel. The runner stop interrupts a running request before the runtimes stop.
+- A turn can get a prediction only when an accepted live user message with no sender note and no origin started it, the turn completed, the session has no parent, and its goal is not active. Restored history never creates a prediction.
+- The runner trims the text and drops a text with no letter or number, a text that starts with `[OpenDucktor:`, and a copy of a user message of the turn that had attachments.
+- The runner keeps a text only while its turn is still the latest completed turn. A new turn, which a new user message or a new execution episode starts, a Stop, a fork, a turn continuation, a release, the end of the session, and the setting turning off clear the prediction. A reattach keeps it, so a client that opens the session again still shows it.
+- A failed request writes a log line. It shows no error and starts no other request.
+- Claude keeps its own suppressions: the first turn, API errors, plan mode, usage limits, and user opt-outs.
+- The Antigravity adapter ignores `prompt_suggestions_update` during history replay. While a prompt is open, it keeps the latest selection and reports it after the turn ends. It selects the first suggestion that has only text blocks.
+
 ## Import existing runtime sessions
 
 Implement `RuntimeSessionImportPort` to scan existing root conversations in bounded batches. Keep native cursors inside the adapter. Scanning must not read a transcript, send a prompt, or add a session to live state.

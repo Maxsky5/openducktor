@@ -720,6 +720,7 @@ export const handleCodexPendingNotifications = async (
     const activeTurn = context.activeTurnsBySessionId.get(session.threadId);
 
     if (notification.method === "turn/started") {
+      delete session.latestFinishedTurnId;
       // Only its own start, the echo of its message, or its `turn/start` answer names the turn of
       // a request. Other notifications can belong to an earlier turn, such as a late
       // `turn/completed`.
@@ -940,7 +941,10 @@ export const handleCodexPendingNotifications = async (
       const continuesGoal =
         endsSessionTurn &&
         (context.isWaitingForGoalTurn(session) || context.continueGoalAfterTurn(session));
-      if (endsSessionTurn) delete session.firstTurnHistory;
+      if (endsSessionTurn) {
+        delete session.firstTurnHistory;
+        session.latestFinishedTurnId = turnId;
+      }
       const waitsOnBackground =
         endsSessionTurn && !continuesGoal && context.settleIdle(session) === "held";
       const turnMessageIds = endsSessionTurn ? context.takeTurnMessageIds(session) : [];

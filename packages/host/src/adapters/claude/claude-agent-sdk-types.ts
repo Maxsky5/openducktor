@@ -72,6 +72,11 @@ export type CreateClaudeAgentSdkServiceInput = {
   resolveCheckoutPath: ClaudeCheckoutPathResolver;
   /** The tools and workspace access of a workflow role in the task workflow of the session task. */
   resolveWorkflowRolePolicy: WorkflowRolePolicyResolver;
+  /**
+   * The composer prediction setting of the runner. Each live query reads it when it starts, so a
+   * change applies to the queries that start after it.
+   */
+  composerPredictionsEnabled: () => boolean;
   runtimeDistribution: HostRuntimeDistribution;
   readRuntimeVersion?: () => string | null;
   sessionStore?: ClaudeSessionStore;
@@ -120,8 +125,22 @@ export type ClaudeBackgroundTasksEvent = {
 
 export type ClaudeAgentSdkEvent = AgentEvent & { readonly statusUnavailable?: true };
 
-/** An event that the adapter reads from the transcript: a goal change or the task lists. */
-export type ClaudeTranscriptLiveEvent = ClaudeGoalEvent | ClaudeBackgroundTasksEvent;
+/** Claude predicted the next prompt of the user after a turn of the root session. */
+export type ClaudePromptSuggestionEvent = {
+  readonly type: "session_prompt_suggestion";
+  readonly externalSessionId: string;
+  readonly timestamp: string;
+  readonly suggestion: string;
+};
+
+/**
+ * An event that the adapter reads from the transcript or the SDK stream, outside the transcript
+ * events: a goal change, the task lists, or a prompt suggestion.
+ */
+export type ClaudeTranscriptLiveEvent =
+  | ClaudeGoalEvent
+  | ClaudeBackgroundTasksEvent
+  | ClaudePromptSuggestionEvent;
 
 /** An event that the Claude service publishes to the live session adapter. */
 export type ClaudeLiveEvent = ClaudeAgentSdkEvent | ClaudeTranscriptLiveEvent;

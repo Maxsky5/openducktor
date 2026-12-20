@@ -323,6 +323,7 @@ export const createNodeRunnerCore = (
       worktreeBases,
       usageIndex: runtimeSettings.usageIndex,
       autoResume: live.autoResume,
+      composerPredictions: live.composerPredictions,
     }),
     ...createRuntimeOperationHandlers(live),
     ...createRuntimeQueryOperationHandlers(live, runtimeQueryReads),
@@ -335,8 +336,13 @@ export const createNodeRunnerCore = (
     ...sessionFacts.operations,
     "lifecycle.start": () =>
       Effect.gen(function* () {
-        // The rebuild of pending resumes starts when each runtime registers.
-        yield* live.autoResume.initialize();
+        // The two settings reads are independent. The rebuild of pending resumes starts when each
+        // runtime registers. Claude and Antigravity read the prediction setting when they start,
+        // so it loads before them.
+        yield* Effect.all([live.autoResume.initialize(), live.composerPredictions.initialize()], {
+          concurrency: "unbounded",
+          discard: true,
+        });
         // The MCP host bridge has independent readiness. A start failure stays visible in the
         // bridge status and blocks only the work that needs the bridge.
         yield* mcpBridge.start();
@@ -349,8 +355,9 @@ export const createNodeRunnerCore = (
     // policy approves nothing, so a pending request stays for the user.
     "lifecycle.quiesce": stopPhase([
       { label: "workspace file reads", run: workspaceFiles.dispose },
-      // Auto-resume stops before the session commands and runtimes that it uses.
+      // Auto-resume and the composer predictions stop before the runtimes that they use.
       { label: "usage limit auto-resume", run: () => live.autoResume.dispose() },
+      { label: "composer predictions", run: () => live.composerPredictions.dispose() },
       { label: "workflow approval policy", run: () => live.approval.shutdown() },
     ]),
     // The other work. It stops after the server stopped the session launches and the work that

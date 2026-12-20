@@ -94,6 +94,7 @@ export const DEFAULT_CHAT_SETTINGS = {
   hunkSeparators: "line-info",
   showConversationMinimap: true,
   autoResumeAfterUsageLimits: true,
+  composerPredictions: true,
 } as const;
 export const DEFAULT_GENERAL_SETTINGS = {
   openAgentStudioTabOnBackgroundSessionStart: true,
@@ -788,6 +789,8 @@ export const chatSettingsSchema = z.object({
   showConversationMinimap: z.boolean().default(DEFAULT_CHAT_SETTINGS.showConversationMinimap),
   /** The host resumes a session after the reported reset of a usage limit. */
   autoResumeAfterUsageLimits: z.boolean().default(DEFAULT_CHAT_SETTINGS.autoResumeAfterUsageLimits),
+  /** An empty composer shows the predicted next prompt of a supported runtime after a turn. */
+  composerPredictions: z.boolean().default(DEFAULT_CHAT_SETTINGS.composerPredictions),
 });
 export type ChatSettings = z.infer<typeof chatSettingsSchema>;
 export type ChatDiffStyle = z.infer<typeof chatSettingsSchema>["diffStyle"];

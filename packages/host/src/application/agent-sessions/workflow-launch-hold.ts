@@ -2,6 +2,7 @@ import type { AgentSessionLiveRef, AgentSessionLiveSnapshot } from "@openducktor
 import { agentSessionRefKey } from "@openducktor/core";
 import type {
   AgentSessionLiveAdapterChange,
+  AgentSessionLivePublishedChange,
   AgentSessionLiveRegistration,
 } from "../../ports/agent-session-live-adapter-port";
 
@@ -35,8 +36,8 @@ export const createWorkflowLaunchHold = () => {
       for (const [key, held] of holds) if (held.binding === binding) holds.delete(key);
     },
     projectChange: (
-      change: AgentSessionLiveAdapterChange,
-    ): AgentSessionLiveAdapterChange | null => {
+      change: AgentSessionLivePublishedChange,
+    ): AgentSessionLivePublishedChange | null => {
       if (change.type !== "transcript_event") return change;
       const event = change.event;
       const key = agentSessionRefKey(event.sessionRef);

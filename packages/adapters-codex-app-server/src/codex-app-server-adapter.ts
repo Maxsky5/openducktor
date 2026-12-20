@@ -31,6 +31,7 @@ import type {
   AgentGeneratedImageDescribeInput,
   AgentSessionBackgroundTask,
   AgentSessionBackgroundTaskStopInput,
+  AgentSessionLiveRef,
   AgentSessionControlUpdateTitleInput,
 } from "@openducktor/contracts";
 import type {
@@ -132,6 +133,7 @@ import type { CodexThreadInventory, CodexThreadStatusSnapshot } from "./codex-ap
 import { codexTodosFromThreadRead } from "./codex-app-server-transcript";
 import { fileDiffsFromUnifiedDiff } from "./codex-file-diffs";
 import { CodexLocalSessionState } from "./codex-local-session-state";
+import { predictCodexNextPrompt } from "./codex-next-prompt";
 import { CodexMessageAcceptedError } from "./codex-message-accepted-error";
 import { CodexFirstTurnHistory } from "./codex-first-turn-history";
 import { CodexPendingInputState } from "./codex-pending-input-state";
@@ -2976,6 +2978,22 @@ export class CodexAppServerAdapter
         new Error(
           `The Codex session started background commands again after ${BACKGROUND_STOP_ROUNDS} stop rounds: ${codexCommandList(commands)}. The session keeps them. Stop the subagents or the commands that still run, then stop the session again.`,
         ),
+    });
+  }
+
+  /**
+   * Predicts the next prompt of the user after the latest finished turn of an attached root
+   * session, through one ephemeral `thread/sample`. `null`: no prediction, or no finished turn.
+   */
+  async predictNextPrompt(ref: AgentSessionLiveRef): Promise<string | null> {
+    const session = this.requireRegisteredSession(ref, "predict the next prompt of");
+    const expectedTurnId = session.latestFinishedTurnId;
+    if (!expectedTurnId) return null;
+    return predictCodexNextPrompt({
+      client: this.runtimeClients.clientForRuntime(session.runtimeId),
+      threadId: session.threadId,
+      expectedTurnId,
+      runtimeVersion: this.options.readRuntimeVersion?.() ?? null,
     });
   }
 

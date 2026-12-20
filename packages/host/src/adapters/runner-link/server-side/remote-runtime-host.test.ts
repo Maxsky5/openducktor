@@ -152,6 +152,10 @@ describe("runtime lifecycle over the runner link", () => {
         ...base.autoResume,
         initialize: () => Effect.sync(() => void started.push("auto_resume")),
       },
+      composerPredictions: {
+        ...base.composerPredictions,
+        initialize: () => Effect.sync(() => void started.push("composer_predictions")),
+      },
       runtimeHost: {
         ...base.runtimeHost,
         runtime: {
@@ -164,9 +168,16 @@ describe("runtime lifecycle over the runner link", () => {
     links.push(link);
 
     await run(link.runner.invoke("lifecycle.start", {}));
-    // A second host start starts the auto-resume again, but not the runtimes.
+    // A second host start reads the settings again, but does not start the runtimes. The runtimes
+    // read the prediction setting when they start, so it loads first.
     await run(link.runner.invoke("lifecycle.start", {}));
-    expect(started).toEqual(["auto_resume", "runtimes", "auto_resume"]);
+    expect(started).toEqual([
+      "auto_resume",
+      "composer_predictions",
+      "runtimes",
+      "auto_resume",
+      "composer_predictions",
+    ]);
     expect(
       await run(link.relayCommand("runtime_status", { runnerId: link.runner.runnerId })),
     ).toEqual({

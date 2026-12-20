@@ -62,6 +62,7 @@ describe("createClaudeAgentSdkSession", () => {
       const sessionStore = createClaudeAgentSdkSessionStore();
       const serviceInput: CreateClaudeAgentSdkServiceInput = {
         resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
+        composerPredictionsEnabled: () => false,
         claudeExecutablePath: process.execPath,
         launchPolicy: {
           resolve: () => Effect.succeed({}),
@@ -150,6 +151,7 @@ describe("createClaudeAgentSdkSession", () => {
         const sessionStore = createClaudeAgentSdkSessionStore();
         const serviceInput: CreateClaudeAgentSdkServiceInput = {
           resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
+          composerPredictionsEnabled: () => false,
           claudeExecutablePath: process.execPath,
           launchPolicy: {
             resolve: () => Effect.succeed({}),
@@ -260,6 +262,7 @@ describe("createClaudeAgentSdkSession", () => {
       const sessionStore = createClaudeAgentSdkSessionStore();
       const serviceInput: CreateClaudeAgentSdkServiceInput = {
         resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
+        composerPredictionsEnabled: () => false,
         claudeExecutablePath: process.execPath,
         launchPolicy: {
           resolve: () => Effect.succeed({}),
@@ -385,6 +388,7 @@ describe("createClaudeAgentSdkSession", () => {
       const sessionStore = createClaudeAgentSdkSessionStore();
       const serviceInput: CreateClaudeAgentSdkServiceInput = {
         resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
+        composerPredictionsEnabled: () => false,
         claudeExecutablePath: process.execPath,
         launchPolicy: {
           resolve: () => Effect.succeed({}),
@@ -487,6 +491,7 @@ describe("createClaudeAgentSdkSession", () => {
       const sessionStore = createClaudeAgentSdkSessionStore();
       const serviceInput: CreateClaudeAgentSdkServiceInput = {
         resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
+        composerPredictionsEnabled: () => false,
         claudeExecutablePath: process.execPath,
         launchPolicy: {
           resolve: () => Effect.succeed({}),
@@ -588,6 +593,7 @@ describe("createClaudeAgentSdkSession", () => {
       const sessionStore = createClaudeAgentSdkSessionStore();
       const serviceInput: CreateClaudeAgentSdkServiceInput = {
         resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
+        composerPredictionsEnabled: () => false,
         claudeExecutablePath: process.execPath,
         launchPolicy: {
           resolve: () => Effect.succeed({}),
@@ -701,6 +707,7 @@ describe("createClaudeAgentSdkSession", () => {
       const sessionStore = createClaudeAgentSdkSessionStore();
       const serviceInput: CreateClaudeAgentSdkServiceInput = {
         resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
+        composerPredictionsEnabled: () => false,
         claudeExecutablePath: process.execPath,
         launchPolicy: {
           resolve: () => Effect.succeed({}),
@@ -810,6 +817,7 @@ describe("createClaudeAgentSdkSession", () => {
       const sessionStore = createClaudeAgentSdkSessionStore();
       const serviceInput: CreateClaudeAgentSdkServiceInput = {
         resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
+        composerPredictionsEnabled: () => false,
         claudeExecutablePath: process.execPath,
         launchPolicy: {
           resolve: () => Effect.succeed({}),
@@ -939,6 +947,7 @@ describe("createClaudeAgentSdkSession", () => {
       const sessionStore = createClaudeAgentSdkSessionStore();
       const serviceInput: CreateClaudeAgentSdkServiceInput = {
         resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
+        composerPredictionsEnabled: () => false,
         claudeExecutablePath: process.execPath,
         launchPolicy: {
           resolve: () => Effect.succeed({}),
@@ -1045,6 +1054,7 @@ describe("createClaudeAgentSdkSession", () => {
       const sessionStore = createClaudeAgentSdkSessionStore();
       const serviceInput: CreateClaudeAgentSdkServiceInput = {
         resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
+        composerPredictionsEnabled: () => false,
         claudeExecutablePath: process.execPath,
         launchPolicy: {
           resolve: () => Effect.succeed({}),
@@ -1162,6 +1172,7 @@ describe("createClaudeAgentSdkSession", () => {
         const sessionStore = createClaudeAgentSdkSessionStore();
         const serviceInput: CreateClaudeAgentSdkServiceInput = {
           resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
+          composerPredictionsEnabled: () => false,
           claudeExecutablePath: process.execPath,
           launchPolicy: {
             resolve: () => Effect.succeed({}),
@@ -1266,6 +1277,7 @@ describe("createClaudeAgentSdkSession", () => {
       const sessionStore = createClaudeAgentSdkSessionStore();
       const serviceInput: CreateClaudeAgentSdkServiceInput = {
         resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
+        composerPredictionsEnabled: () => false,
         claudeExecutablePath: process.execPath,
         launchPolicy: { resolve: () => Effect.succeed({}) },
         onBackgroundFailure: () => Effect.void,
@@ -1390,6 +1402,7 @@ describe("createClaudeAgentSdkSession for a Workflow designer session", () => {
         runtimeId: "runtime-1",
         serviceInput: {
           resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
+          composerPredictionsEnabled: () => false,
           claudeExecutablePath: process.execPath,
           launchPolicy: { resolve: () => Effect.succeed({}) },
           onBackgroundFailure: () => Effect.void,

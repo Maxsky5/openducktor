@@ -517,7 +517,12 @@ describe("explicit settings ordering", () => {
         timestamp: "2026-10-13T12:01:00Z",
         modelSelection: (modelId) => ({ runtimeKind: "claude", providerId: "provider", modelId }),
         emit: (event) =>
-          changes.push(...state.applyEvent(nativeSession, event).map(toAgentSessionLiveEnvelope)),
+          changes.push(
+            ...state
+              .applyEvent(nativeSession, event)
+              .filter((change) => change.type !== "composer_prediction")
+              .map(toAgentSessionLiveEnvelope),
+          ),
       });
     const publish = async () => {
       const pending = changes.splice(0);

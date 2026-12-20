@@ -1,4 +1,5 @@
 import type {
+  AgentSessionComposerPrediction,
   AgentSessionLiveEnvelope,
   AgentSessionLiveRef,
   AgentSessionLiveSnapshot,
@@ -29,6 +30,10 @@ export const createLiveWorkflowObservations = () => {
   const acknowledgements = new Map<string, SubmissionAcknowledgement>();
   const completions = new Map<string, TaskCompletionObservation>();
   const autoResumes = new Map<string, UsageLimitAutoResume>();
+  const predictions = new Map<
+    string,
+    { ref: AgentSessionLiveRef; prediction: AgentSessionComposerPrediction }
+  >();
   return {
     accept: (envelope: OperationEnvelope) => {
       if (envelope.type === "session_operation_updated") {
@@ -100,8 +105,25 @@ export const createLiveWorkflowObservations = () => {
       if (launch) result.launchFailure = launch;
       if (approval) result.approvalPolicyFailure = approval;
       if (notices && notices.length > 0) result.mcpNotices = notices;
+      const prediction = predictions.get(key)?.prediction;
+      if (prediction) result.composerPrediction = prediction;
       return result;
     },
+    /** Keeps the composer prediction of a session. Returns false when it did not change. */
+    composerPrediction: (
+      ref: AgentSessionLiveRef,
+      prediction: AgentSessionComposerPrediction | null,
+    ): boolean => {
+      const key = agentSessionRefKey(ref);
+      const previous = predictions.get(key)?.prediction;
+      if (previous?.turnId === prediction?.turnId && previous?.text === prediction?.text)
+        return false;
+      if (prediction === null) predictions.delete(key);
+      else predictions.set(key, { ref, prediction });
+      return true;
+    },
+    composerPredictionRefs: (): AgentSessionLiveRef[] =>
+      [...predictions.values()].map(({ ref }) => ref),
     setMcpNotices: (
       ref: AgentSessionLiveRef,
       notices: ReadonlyArray<SessionMcpNotice>,

@@ -494,6 +494,7 @@ describe("use-repo-settings-operations", () => {
       hunkSeparators: "metadata" as const,
       showConversationMinimap: false,
       autoResumeAfterUsageLimits: false,
+      composerPredictions: false,
     };
     const normalizedSnapshot: SettingsSnapshot = {
       ...createSettingsSnapshot(),

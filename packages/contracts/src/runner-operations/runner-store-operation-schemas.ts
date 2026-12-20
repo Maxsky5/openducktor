@@ -99,7 +99,11 @@ export const RUNNER_SETTINGS_OPERATIONS = {
    * runner reads its own runtime machine settings again in the same step.
    */
   "runnerSettings.apply": {
-    input: z.strictObject({ autoResumeAfterUsageLimits: z.boolean() }),
+    input: z.strictObject({
+      autoResumeAfterUsageLimits: z.boolean(),
+      /** No field keeps the value of the runner. */
+      composerPredictions: z.boolean().optional(),
+    }),
     result: voidOperationResultSchema,
   },
   /**

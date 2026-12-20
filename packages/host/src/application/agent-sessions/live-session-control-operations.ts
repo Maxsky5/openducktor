@@ -64,6 +64,7 @@ export const createLiveSessionControlOperations = ({
   engagement,
   lifecycle,
   observations,
+  clearComposerPrediction,
   startedRoots,
   withStartAdmission,
   wrapMcpLaunch,
@@ -77,6 +78,8 @@ export const createLiveSessionControlOperations = ({
   engagement: ReturnType<typeof createRuntimeSessionEngagement>;
   lifecycle: ReturnType<typeof createAgentSessionLiveRuntimeLifecycle>;
   observations: ReturnType<typeof createLiveWorkflowObservations>;
+  /** A stop, a fork, or a release ends the prediction of the last turn. The stream sees new turns. */
+  clearComposerPrediction: (ref: AgentSessionLiveRef) => Effect.Effect<void>;
   startedRoots: ReturnType<typeof createStartedSessionRoots>;
   withStartAdmission: ReturnType<typeof createLiveSessionStartAdmission>;
   wrapMcpLaunch: ReturnType<typeof createLaunchMcpNoticeWrapper>;
@@ -126,10 +129,20 @@ export const createLiveSessionControlOperations = ({
   ),
   sideChatFork: (input) => runControl(input, (adapter) => adapter.sideChatFork(input)),
   forkSession: wrapMcpLaunch((input, runtimeProfileId) =>
-    runResolvedControl(input, runtimeProfileId, (adapter) =>
-      readModelPreferences(input.runtimeKind, adapter.binding.runtimeProfileId).pipe(
-        Effect.flatMap((profile) => requireEnabledModel(input.runtimeKind, profile, input.model)),
-        Effect.andThen(() => adapter.forkSession(input)),
+    clearComposerPrediction({
+      ...input,
+      externalSessionId: input.parentExternalSessionId,
+      workingDirectory: input.sourceWorkingDirectory ?? input.workingDirectory,
+    }).pipe(
+      Effect.andThen(
+        runResolvedControl(input, runtimeProfileId, (adapter) =>
+          readModelPreferences(input.runtimeKind, adapter.binding.runtimeProfileId).pipe(
+            Effect.flatMap((profile) =>
+              requireEnabledModel(input.runtimeKind, profile, input.model),
+            ),
+            Effect.andThen(() => adapter.forkSession(input)),
+          ),
+        ),
       ),
     ),
   ),
@@ -187,11 +200,13 @@ export const createLiveSessionControlOperations = ({
         }),
       ),
       Effect.andThen(releaseWorkflowLaunchHold(input)),
+      Effect.andThen(clearComposerPrediction(input)),
     ),
   stopBackgroundTask: (input) => runControl(input, (adapter) => adapter.stopBackgroundTask(input)),
   releaseSession: (input) =>
     runControl(input, (adapter) => adapter.releaseSession(input)).pipe(
       Effect.andThen(releaseWorkflowLaunchHold(input)),
+      Effect.andThen(clearComposerPrediction(input)),
       Effect.tap(() =>
         Effect.sync(() => {
           startedRoots.releaseSession(input);

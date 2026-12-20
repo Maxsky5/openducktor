@@ -167,6 +167,48 @@ describe("Antigravity live session adapter", () => {
     ]);
   });
 
+  test("reports the prompt suggestion of a turn after its turn end", async () => {
+    const { adapter, changes, fake } = await prepareAdapter();
+    const { externalSessionId } = await startSession(adapter);
+    const ref = {
+      ...antigravityWorkspace1Scope,
+      workingDirectory: "/repo/worktree",
+      externalSessionId,
+    };
+    await Effect.runPromise(
+      adapter.sendUserMessage({
+        ...ref,
+        sessionScope,
+        parts: [{ kind: "text", text: "Fix the bug" }],
+        delivery: "new_turn",
+      }),
+    );
+    const prompt = await fake.waitForPrompts(1);
+    await prompt.client.notify(methods.client.session.update, {
+      sessionId: externalSessionId,
+      update: {
+        sessionUpdate: "prompt_suggestions_update",
+        suggestions: [{ prompt: [{ type: "text", text: "Run the tests" }] }],
+      },
+    });
+    prompt.respond({ stopReason: "end_turn" });
+    await new Promise((resolve) => setImmediate(resolve));
+
+    const turnEnd = changes.findIndex(
+      (change) => change.type === "transcript_event" && change.event.type === "session_idle",
+    );
+    const predictions = changes.flatMap((change, index) =>
+      change.type === "composer_prediction" ? [{ index, change }] : [],
+    );
+    expect(predictions).toHaveLength(1);
+    expect(predictions[0]?.index).toBeGreaterThan(turnEnd);
+    expect(predictions[0]?.change).toEqual({
+      type: "composer_prediction",
+      ref: expect.objectContaining(ref),
+      text: "Run the tests",
+    });
+  });
+
   test("forks a side chat after the last tool and an ordinary session at the reply", async () => {
     const { adapter, fake } = await prepareAdapter();
     const { externalSessionId } = await startSession(adapter);

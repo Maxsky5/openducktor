@@ -292,6 +292,11 @@ export const createCodexLiveSessionAdapterPreparer = ({
             catch: sessionError("codex-live-session.load-diff", input.externalSessionId),
           });
         },
+        predictNextPrompt: ({ ref }) =>
+          Effect.tryPromise({
+            try: () => controller.predictNextPrompt(ref),
+            catch: sessionError("codex-live-session.predict-next-prompt", ref.externalSessionId),
+          }),
         resolvePendingApproval: (input) =>
           Effect.try({
             try: () =>

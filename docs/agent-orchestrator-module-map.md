@@ -199,6 +199,19 @@ The host owns every auto-resume decision. All its state stays in host memory, so
 - `buildInterruptedTurnNotice` maps the usage limit, the entry, the local Resume state, and the time to the notice of both clients. `useUsageLimitAutoResumeCancel` runs Cancel auto-resume for both clients and keeps its state for one stop.
 - A failed auto-resume shows its reason in the resume notice and, as for a failed manual Resume, as the session operation error in the transcript.
 
+## Composer predictions
+
+Files: `packages/host/src/application/agent-sessions/composer-predictions.ts`, `live-workflow-observations.ts`, `packages/frontend-core/src/sessions/composer/composer-prediction.ts`, `agent-chat-composer-policy.ts`, `packages/frontend/src/components/features/agents/agent-chat/agent-chat-composer-editor-keydown.ts`, and `apps/mobile/src/features/composer/composer-prediction.ts`.
+
+The runner owns every prediction rule. The prediction stays in host memory, and the next turn clears it. [The runtime integration guide](runtime-integration-guide.md#composer-predictions) gives the runtime rules.
+
+- `composer-predictions.ts` holds the setting, the turn rules, the text filters, the clears, and the Codex request schedule. Adapters only push raw text in a `composer_prediction` change or answer `predictNextPrompt`.
+- It reads the live stream inside the coordinator through the in-process observer of the live service. Its state changes are synchronous, and each change publishes a `session_upsert` in a later coordinator task.
+- `live-workflow-observations.ts` keeps one prediction for each live session and adds `composerPrediction` to each snapshot. The upsert changes no activity, so it moves no `lastActivityAt` and sends no notification.
+- `chat.composerPredictions` is a host preference. `runnerSettings.apply` pushes each save to the runner, and `lifecycle.start` reads it before the runtimes start. A failed read keeps predictions off.
+- `useComposerPolicy` decides the offer in `ComposerPolicy.prediction` for both clients. `useSessionComposerPrediction` keeps the dismissed or answered turn of each session for one client connection, so the prediction stays hidden across navigation and remounts.
+- Only main session composers pass the prediction: task, workspace, workflow designer, and side chat sessions. The queued-message editor and new chat drafts do not.
+
 ## Background tasks
 
 Files: `packages/core/src/services/agent-session-background.ts`, `background-work-ledger.ts`, `packages/host/src/adapters/claude/claude-agent-sdk-background-task-list.ts`, `claude-live-session-background-tasks.ts`, `packages/adapters-opencode-sdk/src/opencode-background-session.ts`, `opencode-live-session-background.ts`, `packages/adapters-codex-app-server/src/codex-background-terminals.ts`, `packages/frontend-core/src/sessions/background-tasks`, `agent-chat-background-task-bar.tsx`, and `apps/mobile/src/features/composer/background-task-bar.tsx`.
