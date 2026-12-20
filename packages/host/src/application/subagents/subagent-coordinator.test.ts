@@ -772,6 +772,34 @@ test("live and recovered previews mark a cut reply without splitting a character
   expect(after.preview).toBe(prefix + "…");
 });
 
+test("continuing a restored turn delivers its result on the original run", async () => {
+  const h = await fixture();
+  const first = await h.start();
+  if (first.returned !== "started") throw new Error("Missing admission");
+  await h.flush();
+  const ref = h.child(first.subagentId);
+  const restored = createSubagentCoordinator(h.deps);
+  await run(restored.prepareSubagent(ref));
+  const status = () => run(restored.tools.odt_get_subagent(h.caller, first));
+  expect((await status()).status).toBe("unconfirmed");
+  restored.onInputIssued(ref, "continuation");
+  const base = { sessionRef: ref, externalSessionId: ref.externalSessionId, timestamp };
+  restored.observe([
+    transcript({ ...base, type: "assistant_message", messageId: "reply", message: "Ready" }),
+    transcript({ ...base, type: "session_idle", turnOutcome: "completed" }),
+  ]);
+  await h.flush();
+  expect(await status()).toMatchObject({
+    runId: first.runId,
+    status: "succeeded",
+    preview: "Ready",
+  });
+  expect(h.notices).toHaveLength(1);
+  expect(await run(h.deps.turns.listTurns(ref))).toMatchObject([
+    { end: { finalMessageId: "reply" }, delegation: { runId: first.runId, terminal: "succeeded" } },
+  ]);
+});
+
 test("a replay bounds an optional preview without limiting the inline answer", async () => {
   const h = await fixture();
   const wait = h.start({ ...request, mode: "wait" });

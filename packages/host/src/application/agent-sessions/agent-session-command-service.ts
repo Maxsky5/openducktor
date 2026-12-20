@@ -73,7 +73,7 @@ export const createAgentSessionCommandService = ({
   repositoryPolicy: AgentSessionOperationPolicy;
   pauseForStop: (ref: AgentSessionLiveRef) => Effect.Effect<void, HostError>;
   /** Only a new dispatch can resume stopped delegation. Late receipts cannot. */
-  onInputIssued?: (ref: AgentSessionLiveRef) => void;
+  onInputIssued?: (ref: AgentSessionLiveRef, kind: "message" | "continuation") => void;
   prepareSubagent?: (ref: AgentSessionLiveRef) => Effect.Effect<void, HostError>;
   deliveryOwnsSubmission?: (ref: AgentSessionLiveRef, submissionId: string) => boolean;
   turnPreparation: ReturnType<typeof createSessionTurnPreparation>;
@@ -358,7 +358,7 @@ export const createAgentSessionCommandService = ({
                     : undefined,
                   onWorkIssued: () => {
                     options.onSent();
-                    dependencies.onInputIssued?.(ref);
+                    dependencies.onInputIssued?.(ref, "continuation");
                   },
                   onWorkAccepted: options.onAccepted,
                 });
@@ -478,7 +478,7 @@ export const createAgentSessionCommandService = ({
                   : runtime.sendUserMessage(request, guard),
               () => {
                 options?.onSent?.();
-                if (!options?.notice) dependencies.onInputIssued?.(ref);
+                if (!options?.notice) dependencies.onInputIssued?.(ref, "message");
               },
             );
             if (accepted.type === "command_accepted") return accepted;

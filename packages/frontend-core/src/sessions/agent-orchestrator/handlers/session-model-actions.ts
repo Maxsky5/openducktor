@@ -102,10 +102,16 @@ export const createSessionModelActions = ({
 
   const updateAgentSessionModel = async (
     identity: AgentSessionIdentity,
-    selection: AgentModelSelection | null,
+    requested: AgentModelSelection | null,
   ): Promise<void> => {
     const session = requireLoadedSession(readSessionSnapshot, identity);
     const sessionScope = requireBoundSessionAssociation(session, "change model");
+    // The catalog can supply a default agent when the user changes only the model.
+    let selection = requested;
+    if (session.delegated && requested?.profileId !== undefined) {
+      const { profileId: _, ...modelOnly } = requested;
+      selection = modelOnly;
+    }
     const model = toSessionModelSettings(session, selection);
     const input = {
       ...toRuntimeSessionRef(requireWorkspaceId(workspaceId), session),

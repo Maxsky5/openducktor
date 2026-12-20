@@ -7,7 +7,10 @@ import {
   isAcceptedUserMessage,
 } from "@openducktor/contracts";
 import { agentSessionRefKey, agentSessionRefsEqual } from "@openducktor/core";
-import type { TurnRelation } from "../../ports/agent-session-turn-store-port";
+import type {
+  AgentSessionTurnRecord,
+  TurnRelation,
+} from "../../ports/agent-session-turn-store-port";
 import { isReadyForTurn } from "../agent-sessions/session-foreground-readiness";
 import {
   createSessionSendTracker,
@@ -41,6 +44,7 @@ export type Notice = {
   issued: boolean;
 };
 type TurnEnd = Extract<TrackedSend, { state: "ended" }>;
+const turnOutcome = { succeeded: "completed", cancelled: "interrupted", failed: "failed" } as const;
 const outcomeOf = (end: TurnEnd): Outcome => {
   const { completedAt } = end;
   if (end.outcome === "failed")
@@ -78,7 +82,12 @@ export function createSubagentEvents(deps: {
   firstAccepted: (session: Delegation, messageId: string) => void;
   schedule: (parent: Conversation) => void;
   releaseQueue: (ref: AgentSessionLiveRef) => void;
-  relate: (ref: AgentSessionLiveRef, messageId: string, relation: TurnRelation) => void;
+  relate: (
+    ref: AgentSessionLiveRef,
+    messageId: string,
+    relation: TurnRelation,
+    end?: AgentSessionTurnRecord["end"],
+  ) => void;
 }) {
   const { runs } = deps;
   const notices = new Map<string, Notice>();
@@ -100,7 +109,11 @@ export function createSubagentEvents(deps: {
     if (results.length)
       deps.relate(ref, messageId, { resultOf: results.map((run) => runKey(run.view)) });
   };
-  const track = (run: Run, ref: AgentSessionLiveRef, event: AcceptedAgentUserMessage) => {
+  const track = (
+    run: Run,
+    ref: AgentSessionLiveRef,
+    event: Pick<AcceptedAgentUserMessage, "messageId" | "state">,
+  ) => {
     const { runId } = run.view;
     if (!run.tracker) {
       run.tracker = createSessionSendTracker();
@@ -228,8 +241,18 @@ export function createSubagentEvents(deps: {
     if (parent) deps.schedule(parent);
   };
   const finish = (ref: AgentSessionLiveRef, run: Run, outcome: Outcome) => {
-    if (run.lastMessageId)
-      deps.relate(ref, run.lastMessageId, { runId: run.view.runId, terminal: outcome.status });
+    if (run.lastMessageId) {
+      // The runner's turn recorder has no start event for a prompt from before restart.
+      const end: AgentSessionTurnRecord["end"] =
+        run.lastMessageId === run.continuedMessageId && outcome.completedAt
+          ? {
+              completedAt: outcome.completedAt,
+              outcome: turnOutcome[outcome.status],
+              finalMessageId: outcome.status === "succeeded" ? outcome.reply?.messageId : undefined,
+            }
+          : undefined;
+      deps.relate(ref, run.lastMessageId, { runId: run.view.runId, terminal: outcome.status }, end);
+    }
     runs.finish(run, outcome);
   };
   const settleTurn = (ref: AgentSessionLiveRef, run: Run, outcome: Outcome) => {
@@ -407,6 +430,17 @@ export function createSubagentEvents(deps: {
   };
   return {
     observe,
+    continued: (ref: AgentSessionLiveRef) => {
+      const run = runForInput(runs.byRef(ref));
+      if (!run?.historical || !run.lastMessageId) return;
+      // A continuation can finish without another user message.
+      delete run.historical;
+      run.continuedMessageId = run.lastMessageId;
+      const { problem: _, ...view } = run.view;
+      run.view = { ...view, status: "active" };
+      track(run, ref, { messageId: run.lastMessageId, state: "read" });
+      runs.changed(run);
+    },
     receipt: (ref: AgentSessionLiveRef, event: AcceptedAgentUserMessage) =>
       accepted(ref, event, "receipt"),
     forget: (keys: ReadonlySet<string>) => {

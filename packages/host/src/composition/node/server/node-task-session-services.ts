@@ -289,7 +289,7 @@ export const createNodeTaskSessionServices = ({
     repositoryPolicy,
     pauseForStop,
     deliveryOwnsSubmission,
-    onInputIssued: (ref) => subagents().onInputIssued(ref),
+    onInputIssued: (ref, kind) => subagents().onInputIssued(ref, kind),
     prepareSubagent: (ref) => subagents().prepareSubagent(ref),
     readSessionRootRefs,
     turnPreparation,

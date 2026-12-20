@@ -11,6 +11,7 @@ import { Clock, Effect } from "effect";
 import { handoffChatKey } from "../../domain/handoff-chat-key";
 import { toHostOperationError, type HostError } from "../../effect/host-errors";
 import type {
+  AgentSessionTurnRecord,
   AgentSessionTurnStorePort,
   TurnRelation,
 } from "../../ports/agent-session-turn-store-port";
@@ -46,7 +47,7 @@ type Dependencies = Omit<
   Parameters<typeof createSubagentParents>[0] &
   Pick<Parameters<typeof createSubagentHistory>[0], "readHistory" | "owners"> & {
     live: Pick<AgentSessionLiveControlPort, "hasScheduledAutoResume">;
-    turns: Pick<AgentSessionTurnStorePort, "listTurns" | "relateTurn">;
+    turns: Pick<AgentSessionTurnStorePort, "listTurns" | "relateTurn" | "recordTurnEnd">;
     store: SideChatStorePort;
     awaitJournal: () => Effect.Effect<void, HostError>;
     persist: (write: Effect.Effect<void, HostError>) => void;
@@ -72,19 +73,20 @@ export function createSubagentCoordinator(deps: Dependencies) {
     releaseQueue: messages.releaseQueue,
   });
   const history = createSubagentHistory({ ...deps, runs, parents });
-  const relate = (ref: AgentSessionLiveRef, userMessageId: string, relation: TurnRelation) => {
+  const relate = (
+    ref: AgentSessionLiveRef,
+    userMessageId: string,
+    relation: TurnRelation,
+    end?: AgentSessionTurnRecord["end"],
+  ) => {
     const { runtimeKind, externalSessionId, workspaceId } = ref;
+    const turn = { runtimeKind, externalSessionId, workspaceId, userMessageId };
     deps.persist(
-      deps
-        .awaitJournal()
-        .pipe(
-          Effect.andThen(() =>
-            deps.turns.relateTurn(
-              { runtimeKind, externalSessionId, workspaceId, userMessageId },
-              relation,
-            ),
-          ),
-        ),
+      Effect.gen(function* () {
+        yield* deps.awaitJournal();
+        if (end) yield* deps.turns.recordTurnEnd(turn, end);
+        yield* deps.turns.relateTurn(turn, relation);
+      }),
     );
   };
   const stop = createSubagentStop({
@@ -242,7 +244,10 @@ export function createSubagentCoordinator(deps: Dependencies) {
     withDescendants: stop.withDescendants,
     withOwnerCleanup: stop.withOwnerCleanup,
     stopped: stop.stopped,
-    onInputIssued: stop.resumed,
+    onInputIssued: (ref: AgentSessionLiveRef, kind: "message" | "continuation") => {
+      stop.resumed(ref);
+      if (kind === "continuation") events.continued(ref);
+    },
     ownsNotice: events.ownsNotice,
     replyQuestion: answers.replyQuestion,
     project: history.project,

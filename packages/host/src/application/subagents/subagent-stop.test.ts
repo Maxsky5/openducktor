@@ -100,7 +100,7 @@ test("a late first receipt cannot resume a stopped child, a deliberate follow-up
   await h.flush();
   expect(h.host.stopped(child)).toBe(true);
   expect(await h.get(first.subagentId)).toMatchObject({ runId: first.runId, status: "cancelled" });
-  h.host.onInputIssued(child);
+  h.host.onInputIssued(child, "message");
   const next = await run(h.accept({ ...child, submissionId: "fresh" }));
   h.host.observe([transcript({ ...next, sessionRef: child })]);
   await h.flush();

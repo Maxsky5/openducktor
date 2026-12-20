@@ -58,6 +58,7 @@ export type Run = {
   dependencies: Set<Run>;
   /** A read input of the latest native turn. */
   lastMessageId?: string;
+  continuedMessageId?: string;
   tracker?: SessionSendTracker;
   order?: number;
   inline?: "issued" | { endedTurn: string | undefined };
