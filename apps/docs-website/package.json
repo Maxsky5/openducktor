@@ -19,13 +19,13 @@
     "@openducktor/build-tools": "workspace:*",
     "@openducktor/product-scenes": "workspace:*",
     "@openducktor/theme": "workspace:*",
-    "@xyflow/react": "13.0.3",
+    "@xyflow/react": "13.1.0",
     "fumadocs-core": "16.20.5",
     "fumadocs-mdx": "15.6.4",
     "fumadocs-ui": "16.20.5",
     "gsap": "^3.15.0",
-    "lucide-react": "^1.91.0",
-    "next": "16.5.1",
+    "lucide-react": "^1.94.0",
+    "next": "16.5.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
@@ -36,12 +36,12 @@
     "@types/bun": "^1.4.5",
     "@types/mdx": "^2.0.13",
     "@types/node": "^26.6.12",
-    "@types/react": "^19.3.3",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.2.3",
     "lightningcss": "1.33.0",
     "tailwindcss": "^4.3.3",
     "typescript": "^6.0.0",
-    "wrangler": "4.173.1",
+    "wrangler": "4.175.0",
     "zod": "^4.6.7"
   }
 }
