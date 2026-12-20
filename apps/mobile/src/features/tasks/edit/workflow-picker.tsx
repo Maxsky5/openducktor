@@ -182,7 +182,7 @@ const styles = StyleSheet.create((theme) => ({
   },
   radioMarkSelected: {
     borderColor: theme.colors.tint,
-    backgroundColor: theme.colors.tint,
+    backgroundColor: theme.colors.tintFill,
   },
   nameRow: {
     flex: 1,
@@ -200,7 +200,13 @@ const styles = StyleSheet.create((theme) => ({
     height: 1,
     backgroundColor: withAlpha(theme.desktop.mutedForeground, 0.4),
   },
-  station: { flex: 1, minWidth: 0, alignItems: "center", gap: theme.space.xs },
+  station: {
+    flex: 1,
+    minWidth: 0,
+    paddingHorizontal: 2,
+    alignItems: "center",
+    gap: theme.space.xs,
+  },
   stationLabel: { alignSelf: "stretch", textAlign: "center" },
   markSlot: {
     width: 26,
