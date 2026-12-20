@@ -48,9 +48,31 @@ const readClaudeResultTerminalReason = (message: ClaudeResultLike): string | und
 const readClaudeResultStopReason = (message: ClaudeResultLike): string | undefined =>
   message.stop_reason ?? undefined;
 
+/**
+ * Claude Code 2.1.352 marks a finished turn as an error when auto mode could not check some of
+ * its tool calls, also calls of a subagent that went on without them. Each such error ends with
+ * this code. The turn itself completed, so it is a warning.
+ */
+const AUTO_MODE_UNCHECKED_CODE = "[auto_mode_unchecked]";
+
+/** The warning text of a completed result whose only errors are auto mode unchecked calls. */
+export const claudeResultWarningText = (message: ClaudeResultLike): string | null => {
+  if (
+    message.subtype !== "success" ||
+    message.is_error !== true ||
+    readClaudeResultTerminalReason(message) !== "completed"
+  ) {
+    return null;
+  }
+  const errors = readClaudeResultErrors(message);
+  return errors.length > 0 && errors.every((error) => error.endsWith(AUTO_MODE_UNCHECKED_CODE))
+    ? errors.join("\n")
+    : null;
+};
+
 export const isFailedClaudeResult = (message: ClaudeResultLike): boolean => {
   if (message.subtype !== "success" || message.is_error === true) {
-    return true;
+    return claudeResultWarningText(message) === null;
   }
   const terminalReason = readClaudeResultTerminalReason(message);
   return Boolean(

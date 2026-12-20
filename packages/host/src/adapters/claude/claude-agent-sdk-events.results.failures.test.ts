@@ -206,6 +206,87 @@ describe("handleClaudeSdkMessage failed results", () => {
     ]);
   });
 
+  describe("auto mode unchecked calls", () => {
+    const AUTO_MODE_UNCHECKED_ERROR =
+      "Auto mode could not check some actions Claude tried, so they did not run: mcp__semble__search. To run them, try again or use another permission mode. [auto_mode_unchecked]";
+    // The result shape of Claude Code 2.1.352 after auto mode gave no verdict for a call.
+    const finishTurn = (errors: string[]): AgentEvent[] => {
+      const events: AgentEvent[] = [];
+      const session = createSession("running");
+      session.pendingUserTurnCount = 1;
+      session.acceptedUserMessages.push(
+        claudeAcceptedUserMessageFixture({ messageId: "user-message-1" }),
+      );
+      handleClaudeSdkMessage({
+        session,
+        timestamp: "2026-06-25T20:00:00.000Z",
+        modelSelection: (model) => ({
+          providerId: "claude",
+          modelId: model,
+          runtimeKind: "claude",
+        }),
+        emit: (event) => events.push(event),
+        message: claudeSdkMessageFixture({
+          type: "result",
+          user_message_uuid: "user-message-1",
+          subtype: "success",
+          uuid: "4720151b-7b89-48a8-be28-3ca60f84959a",
+          session_id: "session-1",
+          is_error: errors.length > 0,
+          result: "DONE",
+          stop_reason: "end_turn",
+          terminal_reason: "completed",
+          permission_denials:
+            errors.length > 0
+              ? [
+                  {
+                    tool_name: "mcp__semble__search",
+                    tool_use_id: "toolu-1",
+                    tool_input: { query: "autopilot" },
+                    auto_mode_unchecked: "no_verdict",
+                  },
+                ]
+              : [],
+          errors,
+          usage: { input_tokens: 6, output_tokens: 532 },
+        }),
+      });
+      return events;
+    };
+
+    test("completes the turn as a clean result does, with a warning", () => {
+      const warned = finishTurn([AUTO_MODE_UNCHECKED_ERROR]);
+      const clean = finishTurn([]);
+
+      expect(warned).toEqual(
+        clean.map((event) =>
+          event.type === "session_turn_finished"
+            ? {
+                ...event,
+                warning: {
+                  messageId: "claude-result-warning:4720151b-7b89-48a8-be28-3ca60f84959a",
+                  title: "Some actions did not run",
+                  message: AUTO_MODE_UNCHECKED_ERROR,
+                },
+              }
+            : event,
+        ),
+      );
+      expect(clean).toContainEqual(
+        expect.objectContaining({ type: "session_turn_finished", turnOutcome: "completed" }),
+      );
+    });
+
+    test("fails the turn when another error comes with it", () => {
+      const events = finishTurn([AUTO_MODE_UNCHECKED_ERROR, "API Error: overloaded"]);
+
+      expect(events).toContainEqual(expect.objectContaining({ type: "turn_error" }));
+      const finished = events.find((event) => event.type === "session_turn_finished");
+      expect(finished).toEqual(expect.objectContaining({ turnOutcome: "failed" }));
+      expect(finished).not.toHaveProperty("warning");
+    });
+  });
+
   test("reports terminal Claude image errors and settles the session idle", () => {
     const events: AgentEvent[] = [];
     const session = createSession("running");

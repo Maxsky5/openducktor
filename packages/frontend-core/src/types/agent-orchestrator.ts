@@ -131,6 +131,8 @@ export type AgentChatMessageMeta =
   /** A runtime system message that the transcript folds under its title. */
   | { kind: "system"; title: string }
   | { kind: "session_notice"; tone: "warning"; reason: "runtime_policy"; title: string }
+  /** A problem of a turn that finished, such as actions that did not run. */
+  | { kind: "session_notice"; tone: "warning"; reason: "turn_warning"; title: string }
   | {
       kind: "session_notice";
       tone: "cancelled";

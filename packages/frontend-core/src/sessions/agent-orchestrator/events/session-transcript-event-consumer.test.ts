@@ -2,6 +2,7 @@ import { specPlanBuildWorkflow } from "@openducktor/workflows";
 
 import { describe, expect, test } from "bun:test";
 import { agentSessionIdentityKey } from "../../../lib/agent-session-identity";
+import { hasUnfinishedLatestTurn } from "../../../lib/agent-session-interrupted-turn";
 import type { AgentSessionLiveEnvelope, AgentSessionTranscriptEvent } from "@openducktor/contracts";
 import { getAgentSession } from "../../agent-session-collection";
 import { createSettingsSnapshotFixture } from "../../../test-support/shared-test-fixtures";
@@ -337,6 +338,65 @@ describe("agent session transcript event consumer", () => {
         statusUnavailableReason: "Status confirmation lost",
         pendingQuestions: [{ requestId: "background-question", questions: [] }],
       });
+    } finally {
+      consumer.close();
+    }
+  });
+
+  test("shows a turn warning after the final reply and offers no Resume", () => {
+    const liveRef = { ...sessionRef, runtimeKind: "claude" as const };
+    const { consumer, sessionsRef } = createConsumerHarness(
+      0,
+      buildSession({ runtimeKind: "claude", status: "running" }),
+    );
+    const warning = {
+      messageId: "claude-result-warning:result-1",
+      title: "Some actions did not run",
+      message:
+        "Auto mode could not check some actions Claude tried, so they did not run: mcp__semble__search. To run them, try again or use another permission mode. [auto_mode_unchecked]",
+    };
+    try {
+      consumer.handle({
+        type: "user_message",
+        sessionRef: liveRef,
+        externalSessionId: liveRef.externalSessionId,
+        timestamp: "2026-12-19T23:30:00.000Z",
+        messageId: "prompt",
+        state: "read",
+        message: "Test the skill",
+        parts: [{ kind: "text", text: "Test the skill" }],
+      });
+      consumer.handle({
+        type: "assistant_message",
+        sessionRef: liveRef,
+        externalSessionId: liveRef.externalSessionId,
+        timestamp: "2026-12-19T23:41:35.000Z",
+        messageId: "reply",
+        message: "The skill passes every test.",
+      });
+      consumer.handle({
+        type: "session_turn_finished",
+        sessionRef: liveRef,
+        externalSessionId: liveRef.externalSessionId,
+        timestamp: "2026-12-19T23:41:35.100Z",
+        completionId: "result-1",
+        messageIds: ["prompt"],
+        turnOutcome: "completed",
+        warning,
+      });
+      const messages = getSessionMessages(sessionsRef);
+      expect(messages.at(-1)).toMatchObject({
+        id: warning.messageId,
+        role: "system",
+        content: warning.message,
+        meta: {
+          kind: "session_notice",
+          tone: "warning",
+          reason: "turn_warning",
+          title: warning.title,
+        },
+      });
+      expect(hasUnfinishedLatestTurn(messages)).toBe(false);
     } finally {
       consumer.close();
     }

@@ -78,6 +78,17 @@ export const buildSessionErrorNoticeMessage = (
   return buildSessionNoticeMessage(input);
 };
 
+export const buildTurnWarningNoticeMessage = (
+  timestamp: string,
+  warning: { messageId: string; title: string; message: string },
+): AgentChatMessage =>
+  buildSessionNoticeMessage({
+    id: warning.messageId,
+    timestamp,
+    content: warning.message,
+    meta: { kind: "session_notice", tone: "warning", reason: "turn_warning", title: warning.title },
+  });
+
 const buildSessionCompactionNoticeMessage = (
   timestamp: string,
   message: string,

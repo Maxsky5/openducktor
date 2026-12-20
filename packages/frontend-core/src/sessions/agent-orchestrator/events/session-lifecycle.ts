@@ -27,6 +27,7 @@ import {
   buildSessionCompactionStartedNoticeMessage,
   buildSessionErrorNoticeMessage,
   buildSessionInterruptedNoticeMessage,
+  buildTurnWarningNoticeMessage,
   buildUserStoppedNoticeMessage,
   removeRunningSessionCompactionNotices,
   USER_STOPPED_NOTICE,
@@ -464,6 +465,16 @@ export const handleSessionTurnFinished = (
   event: Extract<SessionEvent, { type: "session_turn_finished" }>,
   provenance?: SessionTranscriptEventProvenance,
 ): void => {
+  const { warning } = event;
+  if (warning) {
+    context.store.updateSession(context.session.identity, (current) => ({
+      ...current,
+      messages: upsertSessionMessage(
+        current,
+        buildTurnWarningNoticeMessage(event.timestamp, warning),
+      ),
+    }));
+  }
   if (provenance === "baseline") return;
   const session = context.store.readSession(context.session.identity);
   if (!session || session.pendingSubmissionId !== undefined) return;

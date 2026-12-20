@@ -14,6 +14,7 @@ import {
 import { isClaudeForegroundTurnActive } from "./claude-agent-sdk-activity";
 import { applyClaudeLifecycleEvent } from "./claude-agent-sdk-lifecycle";
 import {
+  claudeResultWarningText,
   failedClaudeResultText,
   isClaudeResultStoppedBySteer,
   isClaudeResultStoppedByUserReject,
@@ -181,14 +182,23 @@ export const handleClaudeResultMessage = ({
   }
   let turnOutcome: AgentTurnOutcome = failed ? "failed" : "completed";
   if (stoppedByUserReject) turnOutcome = "interrupted";
-  emit({
+  const turnFinished: Extract<AgentEvent, { type: "session_turn_finished" }> = {
     type: "session_turn_finished",
     externalSessionId: session.externalSessionId,
     timestamp,
     completionId: message.uuid,
     messageIds,
     turnOutcome,
-  });
+  };
+  const warningText = claudeResultWarningText(message);
+  if (warningText !== null) {
+    turnFinished.warning = {
+      messageId: `claude-result-warning:${message.uuid}`,
+      title: "Some actions did not run",
+      message: session.redact ? session.redact(warningText) : warningText,
+    };
+  }
+  emit(turnFinished);
   applyClaudeLifecycleEvent({
     emit,
     session,
@@ -388,10 +398,7 @@ const emitSuccessfulResultText = ({
   session,
   timestamp,
 }: ClaudeResultEventInput & { completedUserTurnIndex: number }): void => {
-  if (message.subtype !== "success" || message.is_error) {
-    return;
-  }
-  if (isFailedClaudeResult(message)) {
+  if (message.subtype !== "success" || isFailedClaudeResult(message)) {
     return;
   }
   const text = message.result.trim();
