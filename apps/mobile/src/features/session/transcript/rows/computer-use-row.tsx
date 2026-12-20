@@ -1,25 +1,89 @@
 import {
   buildComputerUsePresentation,
-  computerUseScreenshotLabel,
   readToolTiming,
 } from "@openducktor/frontend-core/sessions/messages/agent-chat-tool-presentation";
 import type { ToolMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
-import { computerUseToolImages } from "@openducktor/frontend-core/sessions/messages/tool-images";
+import {
+  computerUseToolImages,
+  type DeferredToolImage,
+} from "@openducktor/frontend-core/sessions/messages/tool-images";
 import { getToolLifecyclePhase } from "@openducktor/frontend-core/sessions/messages/tool-lifecycle";
+import { useDeferredToolImages } from "@openducktor/frontend-core/sessions/messages/use-deferred-tool-images";
 import { memo, type ReactElement, useCallback, useMemo } from "react";
 import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
+import type { ImageGalleryItem } from "@/rich-content/images/gallery-model";
 import { useOptionalImageGallery } from "@/rich-content/images/image-gallery-context";
 import { useAppTheme } from "@/theme/app-theme-context";
 import { sansWeight } from "@/theme/tokens";
 import { Icon } from "@/ui/icon";
 import { Text } from "@/ui/text";
 import { Touchable } from "@/ui/touchable";
+import { useToolPartSession, useTranscriptRows } from "../transcript-rows-context";
+import { useRowVisible } from "../transcript-visibility";
 import { useDisclosure } from "./disclosure";
 import { DisclosureMarker, PreText, ToolTiming } from "./row-parts";
 import { ToolPartLoader, WithFullToolPart } from "./tool-details";
 import { ToolImageStrip } from "./tool-image-strip";
 import { toolActivity } from "./tool-status-presentation";
+
+const buildComputerUseGalleryItems = (
+  stripImages: ReturnType<typeof computerUseToolImages>,
+  deferredById: ReturnType<typeof useDeferredToolImages>,
+): ImageGalleryItem[] => {
+  const items: ImageGalleryItem[] = [];
+  for (const image of stripImages) {
+    if (image.kind === "data_uri") {
+      items.push({
+        id: image.id,
+        uri: image.uri,
+        title: image.name,
+        mediaType: image.mediaType,
+        unavailableLabel: image.unavailableLabel,
+      });
+      continue;
+    }
+    const resolved = deferredById[image.id];
+    if (resolved?.kind === "ready") {
+      items.push({
+        id: image.id,
+        uri: resolved.uri,
+        title: image.name,
+        mediaType: image.mediaType,
+      });
+    }
+  }
+  return items;
+};
+
+const useComputerUseGallery = (meta: ToolMeta, rowKey: string) => {
+  const gallery = useOptionalImageGallery();
+  const { visibleRows } = useTranscriptRows();
+  const toolPartSession = useToolPartSession();
+  const stripImages = computerUseToolImages(meta);
+  const deferredImages = useMemo<readonly DeferredToolImage[]>(
+    () =>
+      stripImages.filter(
+        (image): image is DeferredToolImage => image.kind === "deferred_tool_image",
+      ),
+    [stripImages],
+  );
+  const rowVisible = useRowVisible(visibleRows, deferredImages.length > 0 ? rowKey : null);
+  const deferredById = useDeferredToolImages(
+    deferredImages,
+    rowVisible && deferredImages.length > 0,
+    toolPartSession,
+  );
+  const galleryItems = useMemo(
+    () => buildComputerUseGalleryItems(stripImages, deferredById),
+    [deferredById, stripImages],
+  );
+  const openScreenshots = useCallback(() => {
+    if (!gallery || galleryItems.length === 0) return;
+    gallery.openGallery(galleryItems, 0);
+  }, [gallery, galleryItems]);
+  return { stripImages, galleryReady: galleryItems.length > 0, openScreenshots };
+};
 
 /**
  * The desktop `ComputerUseToolMessage`: a card with the pointer icon, "Computer Use", the
@@ -40,26 +104,11 @@ export const ComputerUseRow = memo(function ComputerUseRow({
 }): ReactElement {
   const theme = useAppTheme();
   const { desktop } = theme;
-  const gallery = useOptionalImageGallery();
   const presentation = useMemo(() => buildComputerUsePresentation(meta), [meta]);
-  const { actionTitle, isFailed, hasDetails, screenshots } = presentation;
+  const { actionTitle, isFailed, hasDetails, screenshotLabel } = presentation;
   const disclosure = useDisclosure(false, rowKey);
   const timing = readToolTiming(meta, messageTimestamp);
-  const screenshotLabel = computerUseScreenshotLabel(screenshots.length);
-  const stripImages = computerUseToolImages(meta);
-  const openScreenshots = useCallback(() => {
-    if (!gallery || stripImages.length === 0) return;
-    gallery.openGallery(
-      stripImages.map((image) => ({
-        id: image.id,
-        uri: image.uri,
-        title: image.name,
-        mediaType: image.mediaType,
-        unavailableLabel: image.unavailableLabel,
-      })),
-      0,
-    );
-  }, [gallery, stripImages]);
+  const { stripImages, galleryReady, openScreenshots } = useComputerUseGallery(meta, rowKey);
   styles.useVariants({ failed: isFailed });
   const summary = (
     <>
@@ -113,12 +162,13 @@ export const ComputerUseRow = memo(function ComputerUseRow({
         <Touchable
           feedback="scale"
           radius={theme.radius.pill}
+          disabled={!galleryReady}
           onPress={openScreenshots}
           hitSlop={8}
           accessibilityRole="button"
           accessibilityLabel={screenshotLabel}
           accessibilityHint="Opens the full-screen image gallery."
-          style={styles.pill}
+          style={[styles.pill, !galleryReady ? styles.pillDisabled : null]}
         >
           <Icon name="image" size={12} colorValue={desktop.foreground} />
           <Text style={styles.pillText}>{screenshotLabel}</Text>
@@ -143,17 +193,40 @@ export const ComputerUseRow = memo(function ComputerUseRow({
 function ComputerUseSections({ meta }: { meta: ToolMeta }): ReactElement {
   const { desktop } = useAppTheme();
   const { code, errorText, outputText } = useMemo(() => buildComputerUsePresentation(meta), [meta]);
+  const inputCut = meta.detailsOmitted?.input === true;
   const outputCut = meta.detailsOmitted?.output === true;
   return (
     <>
-      {code.length > 0 ? <Section label="JavaScript" text={code} /> : null}
-      {errorText.length > 0 ? <Section label="Error" text={errorText} error /> : null}
-      {outputCut ? (
-        <Section label="Output">
-          <ToolPartLoader meta={meta} what="output" color={desktop.foreground} />
-        </Section>
-      ) : outputText.length > 0 ? (
-        <Section label="Output" text={outputText} />
+      {code.length > 0 || inputCut ? (
+        inputCut ? (
+          <Section label="JavaScript">
+            <ToolPartLoader meta={meta} what="input" color={desktop.foreground} />
+          </Section>
+        ) : (
+          <Section label="JavaScript" text={code} />
+        )
+      ) : null}
+      {errorText.length > 0 ? (
+        outputCut ? (
+          <Section label="Error" error>
+            <ToolPartLoader
+              meta={meta}
+              what="output"
+              color={desktop.destructiveSurfaceForeground}
+            />
+          </Section>
+        ) : (
+          <Section label="Error" text={errorText} error />
+        )
+      ) : null}
+      {outputText.length > 0 ? (
+        outputCut ? (
+          <Section label="Output">
+            <ToolPartLoader meta={meta} what="output" color={desktop.foreground} />
+          </Section>
+        ) : (
+          <Section label="Output" text={outputText} />
+        )
       ) : null}
     </>
   );
@@ -240,6 +313,7 @@ const styles = StyleSheet.create((theme) => ({
     borderColor: theme.desktop.border,
     backgroundColor: theme.colors.chipFill,
   },
+  pillDisabled: { opacity: 0.6 },
   pillText: {
     ...sansWeight("medium"),
     fontSize: 11.5,

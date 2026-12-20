@@ -1,4 +1,5 @@
 import type { AgentChatTranscriptNotice } from "@openducktor/frontend-core/sessions/send/agent-chat.types";
+import type { SessionHistoryPaginationState } from "@openducktor/frontend-core/types/agent-orchestrator";
 import { createContext } from "react";
 
 /**
@@ -17,3 +18,11 @@ export const TranscriptStartupContext = createContext<string | null>(null);
  * TopEdge so startup cards never duplicate across mounted slots.
  */
 export const TranscriptShownContext = createContext<boolean>(true);
+
+export type TranscriptPaginationControl = {
+  pagination: SessionHistoryPaginationState;
+  onLoadEarlier: (() => void) | null;
+};
+
+/** Pagination state and loader rendered in TopEdge when the session loads page by page. */
+export const TranscriptPaginationContext = createContext<TranscriptPaginationControl | null>(null);

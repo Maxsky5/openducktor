@@ -135,7 +135,7 @@ export const ToolRunListRow = memo(function ToolRunListRow({
         ))}
       </FoldReveal>
       {stripImages.length > 0 ? (
-        <ToolImageStrip images={stripImages} rowKey={item.runKey} indented />
+        <ToolImageStrip images={stripImages} rowKey={item.key} indented />
       ) : null}
     </View>
   );

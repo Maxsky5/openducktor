@@ -1,8 +1,9 @@
 import type { AgentSessionLiveRef, RuntimeKind } from "@openducktor/contracts";
 import type { AgentModelCatalog } from "@openducktor/core";
+import type { ToolPartSession } from "@openducktor/frontend-core/queries/agent-session-tool-part";
 import type { ParentSessionRuntimeContext } from "@openducktor/frontend-core/sessions/transcript/subagent-session-key";
 import type { SubagentViewTarget } from "../child-navigation";
-import { createContext, use } from "react";
+import { createContext, use, useMemo } from "react";
 import type { HostDocumentKey } from "@/features/tasks/documents/document-rows";
 import type { CodeLanguage } from "@/rich-content/code/highlight";
 import type { DiffRow } from "@/rich-content/diff/diff-row-model";
@@ -73,4 +74,16 @@ export const useTranscriptRows = (): TranscriptRowsContextValue => {
   const value = use(TranscriptRowsContext);
   if (!value) throw new Error("Transcript rows need the session transcript list.");
   return value;
+};
+
+/** The policy-bound session identity used to read deferred tool parts and screenshots. */
+export const useToolPartSession = (): ToolPartSession => {
+  const { sessionRef, parentSession } = useTranscriptRows();
+  const runtimeProfileId = parentSession.runtimeProfileId;
+  const sessionScope = parentSession.sessionScope ?? null;
+  return useMemo<ToolPartSession>(() => {
+    const session: ToolPartSession = { ...sessionRef, sessionScope };
+    if (runtimeProfileId) session.runtimeProfileId = runtimeProfileId;
+    return session;
+  }, [runtimeProfileId, sessionRef, sessionScope]);
 };
