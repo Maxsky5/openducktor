@@ -19,10 +19,12 @@ import {
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import Animated, {
   type AnimatedScreenTransition,
+  Easing,
   type ScreenTransitionConfig,
   startScreenTransition,
   useSharedValue,
   withSpring,
+  withTiming,
 } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import type { GestureProviderProps, ScreenStackProps } from "react-native-screens";
@@ -35,6 +37,12 @@ import {
   InlineSwipeContext,
   useInlineSwipeBack,
 } from "./swipe-back";
+import {
+  clearSwipeRevealedRouteKey,
+  setSwipeRevealedRouteKey,
+  swipeDismissDurationMs,
+  swipeDismissTriggerX,
+} from "./swipe-back-state";
 
 /**
  * A swipe back starts anywhere on the screen once the finger moves this far to the end side. A
@@ -45,7 +53,8 @@ const START_DISTANCE = 16;
 const BACK_FRACTION = 1 / 3;
 /** A release faster than this, in points per second, goes back at any distance. */
 const FLICK_VELOCITY = 500;
-const SETTLE = { duration: 300, dampingRatio: 1, overshootClamping: true } as const;
+const CANCEL_SETTLE = { duration: 180, dampingRatio: 1, overshootClamping: true } as const;
+const DISMISS_EASING = Easing.out(Easing.cubic);
 
 function shouldGoBack(
   end: { canceled: boolean; velocityX: number; translationX: number },
@@ -98,11 +107,22 @@ function IosEdgeSwipe({
     },
     onDeactivate: (end) => {
       const back = shouldGoBack(end, width);
-      offset.set(
-        withSpring(back ? width : 0, { ...SETTLE, velocity: end.velocityX }, (finished) => {
-          if (finished && back && close) scheduleOnRN(close);
-        }),
-      );
+      const x = Math.max(0, end.translationX);
+      const finish = (finished: boolean | undefined) => {
+        "worklet";
+        if (finished && back && close) scheduleOnRN(close);
+      };
+      if (back) {
+        const duration = swipeDismissDurationMs(x, width, end.velocityX);
+        if (duration === 0) {
+          offset.set(width);
+          finish(true);
+        } else {
+          offset.set(withTiming(width, { duration, easing: DISMISS_EASING }, finish));
+        }
+      } else {
+        offset.set(withSpring(0, { ...CANCEL_SETTLE, velocity: end.velocityX }, finish));
+      }
     },
   });
   return <GestureDetector gesture={pan}>{children}</GestureDetector>;
@@ -134,10 +154,10 @@ type TurboModule = {
 const screensModule = (globalThis as { RNScreensTurboModule?: TurboModule }).RNScreensTurboModule;
 const SwipeBackContext = createContext<(() => boolean) | null>(null);
 
-type AttachedScreens = { top: number; below: number; topKey: string };
+type AttachedScreens = { top: number; below: number; topKey: string; belowKey: string };
 type SwipeTarget =
   | { kind: "inline"; pane: InlineSwipe }
-  | { kind: "screen"; tag: number; attachedKey: string | null };
+  | { kind: "screen"; tag: number; attachedKey: string | null; revealedKey: string | null };
 
 export const useSwipeBackRequest = () => use(SwipeBackContext);
 
@@ -209,6 +229,23 @@ function GHWrapper({
   const tracking = useSharedValue<SwipeTarget | null>(null);
   const dismissingTag = useSharedValue<number | null>(null);
   const backRequested = useSharedValue(false);
+  const attachedDismissed = useSharedValue(false);
+  const revealedByStackRef = useRef<string | null>(null);
+
+  const revealRoute = useCallback((key: string) => {
+    revealedByStackRef.current = key;
+    setSwipeRevealedRouteKey(key);
+  }, []);
+
+  const clearRevealedRoute = useCallback((key: string | null) => {
+    const target = key ?? revealedByStackRef.current;
+    if (target === null) return;
+    if (revealedByStackRef.current === target) revealedByStackRef.current = null;
+    clearSwipeRevealedRouteKey(target);
+  }, []);
+
+  // Clear any swipe-revealed screen state owned by this stack if it unmounts mid-gesture.
+  useEffect(() => () => clearRevealedRoute(null), [clearRevealedRoute]);
 
   // Back can commit a swipe while it settles. A dismissal in progress already handles Back.
   const requestBack = useCallback(() => {
@@ -249,7 +286,12 @@ function GHWrapper({
       const below = screenHost(screensRefs?.current[attachedBack.belowKey]?.current);
       attachedScreens.set(
         top && below
-          ? { top: top.__nativeTag, below: below.__nativeTag, topKey: attachedBack.topKey }
+          ? {
+              top: top.__nativeTag,
+              below: below.__nativeTag,
+              topKey: attachedBack.topKey,
+              belowKey: attachedBack.belowKey,
+            }
           : null,
       );
     } else {
@@ -270,10 +312,11 @@ function GHWrapper({
   };
 
   const dismissAttached = useCallback(
-    (key: string) => {
+    (key: string, revealedKey: string | null) => {
       if (!attachedBack?.dismiss(key)) dismissingTag.set(null);
+      clearRevealedRoute(revealedKey);
     },
-    [dismissingTag, attachedBack],
+    [attachedBack, clearRevealedRoute, dismissingTag],
   );
 
   const pan = usePanGesture({
@@ -320,11 +363,14 @@ function GHWrapper({
         goBackGesture: "swipeRight",
         screenDimensions: { x: 0, y: 0, width, height, pageX: 0, pageY: 0 },
       });
+      if (attached) scheduleOnRN(revealRoute, attached.belowKey);
+      attachedDismissed.set(false);
       active.set(true);
       tracking.set({
         kind: "screen",
         tag: transition.topScreenTag,
         attachedKey: attached?.topKey ?? null,
+        revealedKey: attached?.belowKey ?? null,
       });
     },
     onUpdate: (update) => {
@@ -346,38 +392,84 @@ function GHWrapper({
       const back = backRequested.get() || shouldGoBack(end, width);
       if (target.kind === "inline") {
         const { offset, close } = target.pane;
-        offset.set(
-          withSpring(back ? width : 0, { ...SETTLE, velocity: end.velocityX }, (finished) => {
-            if (finished && (back || backRequested.get())) scheduleOnRN(close);
-            backRequested.set(false);
-            active.set(false);
-          }),
-        );
+        const finishInline = (finished: boolean | undefined) => {
+          "worklet";
+          if (finished && (back || backRequested.get())) scheduleOnRN(close);
+          backRequested.set(false);
+          active.set(false);
+        };
+        if (back) {
+          const duration = swipeDismissDurationMs(x, width, end.velocityX);
+          if (duration === 0) {
+            offset.set(width);
+            finishInline(true);
+          } else {
+            offset.set(withTiming(width, { duration, easing: DISMISS_EASING }, finishInline));
+          }
+        } else {
+          offset.set(withSpring(0, { ...CANCEL_SETTLE, velocity: end.velocityX }, finishInline));
+        }
         return;
       }
       const module = screensModule;
-      const { tag: topTag, attachedKey } = target;
+      const { tag: topTag, attachedKey, revealedKey } = target;
       const tag = stackTag.get();
+      const duration = back ? swipeDismissDurationMs(x, width, end.velocityX) : 0;
+      const triggerX =
+        back && attachedKey !== null ? swipeDismissTriggerX(x, width, duration) : width + 1;
+      const triggerAttachedDismiss = () => {
+        "worklet";
+        if (attachedDismissed.get() || attachedKey === null) return;
+        attachedDismissed.set(true);
+        dismissingTag.set(topTag);
+        scheduleOnRN(dismissAttached, attachedKey, revealedKey);
+      };
+      if (back && duration === 0) {
+        event.set(at(width));
+        event.removeListener(tag);
+        if (attachedKey === null) {
+          dismissingTag.set(topTag);
+          module.finishTransition(tag, false);
+        } else {
+          triggerAttachedDismiss();
+        }
+        backRequested.set(false);
+        active.set(false);
+        return;
+      }
       drive.set(x);
-      // The settle callback removes this listener. An unmount cancels the spring in the cleanup
-      // of `useSharedValue`, and the callback runs then too. A listener gets each spring frame
-      // before the end callback; a mapper such as `useAnimatedReaction` runs after it.
+      if (back && attachedKey !== null && x >= triggerX) {
+        triggerAttachedDismiss();
+      }
+      // The settle callback removes this listener. An unmount cancels the animation in the cleanup
+      // of `useSharedValue`, and the callback runs then too. A listener gets each frame before the
+      // end callback; a mapper such as `useAnimatedReaction` runs after it.
       // react-doctor-disable-next-line react-doctor/effect-needs-cleanup -- the settle removes it.
       drive.addListener(tag, (value) => {
         event.set(at(value));
         if (attachedKey === null) module.updateTransition(tag, value / width);
+        else if (value >= triggerX) triggerAttachedDismiss();
       });
-      drive.set(
-        withSpring(back ? width : 0, { ...SETTLE, velocity: end.velocityX }, () => {
-          drive.removeListener(tag);
-          event.removeListener(tag);
-          const canceled = !back && !backRequested.get();
+      const onSettled = () => {
+        "worklet";
+        drive.removeListener(tag);
+        event.removeListener(tag);
+        const canceled = !back && !backRequested.get();
+        if (attachedKey === null) {
           if (!canceled) dismissingTag.set(topTag);
-          if (attachedKey === null) module.finishTransition(tag, canceled);
-          else if (!canceled) scheduleOnRN(dismissAttached, attachedKey);
-          backRequested.set(false);
-          active.set(false);
-        }),
+          module.finishTransition(tag, canceled);
+        } else if (!canceled) {
+          triggerAttachedDismiss();
+        } else {
+          scheduleOnRN(clearRevealedRoute, revealedKey);
+        }
+        backRequested.set(false);
+        active.set(false);
+      };
+      drive.set(
+        back
+          ? withTiming(width, { duration, easing: DISMISS_EASING }, onSettled)
+          : withSpring(0, { ...CANCEL_SETTLE, velocity: end.velocityX }, onSettled),
       );
     },
   });

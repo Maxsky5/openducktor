@@ -1,8 +1,8 @@
 import { requireNativeView } from "expo";
-import { useIsFocused } from "expo-router";
 import { memo, type ReactElement, useMemo } from "react";
 import { type ViewProps } from "react-native";
 import { useReducedMotion } from "react-native-reanimated";
+import { useIsScreenActive } from "@/navigation/swipe-back";
 import { hexColorToArgbInt } from "@/theme/color-alpha";
 
 /** The desktop `BorderRay` defaults: `strokeWidth={2.6}` and `rayLengthRatio={0.12}`, one turn in 3 s. */
@@ -38,7 +38,7 @@ export const BorderRay = memo(function BorderRay({
   strokeWidth?: number | undefined;
 }): ReactElement {
   const reducedMotion = useReducedMotion();
-  const focused = useIsFocused();
+  const active = useIsScreenActive();
   const outset = Math.ceil(strokeWidth / 2 + 1);
   const frameStyle = useMemo(
     () => ({
@@ -60,7 +60,7 @@ export const BorderRay = memo(function BorderRay({
       strokeWidth={strokeWidth}
       outset={outset}
       turnMs={turnMs}
-      running={focused && !reducedMotion}
+      running={active && !reducedMotion}
       style={frameStyle}
     />
   );
