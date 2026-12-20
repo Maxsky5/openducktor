@@ -223,6 +223,9 @@ describe("createWorkspaceTextFileService", () => {
     expect(big).toMatchObject({ size: 2 ** 32 + 1 });
     expect(big.revision).toBeTruthy();
     await expect(prepare("gone.txt")).rejects.toThrow("The file no longer exists: gone.txt");
+    // A path that leaves the root fails before any probe, whether its target exists or not.
+    for (const outside of ["../outside.txt", "../../etc/hosts"])
+      await expect(prepare(outside)).rejects.toThrow("is outside the selected workspace root");
   });
 
   test("rejects empty media and reads only metadata for a multi-gigabyte file", async () => {

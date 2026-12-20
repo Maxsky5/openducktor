@@ -7,6 +7,9 @@ import {
 } from "@openducktor/frontend-core/sessions/messages/chat-file-link";
 import type { ActionMenuItem } from "@/ui/action-menu";
 import type { HostClient } from "@openducktor/host-client";
+import type { RemoteTransport } from "@openducktor/host-client/remote";
+import type { PartFile } from "@/platform/resource-files";
+import { encodeBase64 } from "@/rich-content/isolated-page/terminal-bytes";
 import { formatFileSize } from "./file-tree-model";
 
 /** One host file that the file menu acts on, with the runner and the read scope of its view. */
@@ -50,7 +53,10 @@ export const fileMenuItems = (
       detail: reason ?? undefined,
     },
     { id: "copy-name", title: "Copy file name", icon: "copy" },
-    { id: "copy-relative", title: "Copy relative path", icon: "copy" },
+    // A file outside the working directory has no relative path, as on the desktop.
+    ...(file.access === "local"
+      ? []
+      : [{ id: "copy-relative" as const, title: "Copy relative path", icon: "copy" as const }]),
     { id: "copy-full", title: "Copy full path", icon: "copy" },
   ];
 };
@@ -58,6 +64,29 @@ export const fileMenuItems = (
 /** The URL of the media stream route of the host, as the desktop remote shell builds it. */
 export const mediaStreamUrl = (endpoint: string, streamId: string): string =>
   new URL(endpoint).href.replace(/\/$/, "") + MEDIA_PREVIEW_PATH + streamId;
+
+/**
+ * Writes the answer of a stream URL into a device file, through the HTTP transport of the app. The
+ * transport never follows a redirect and sends no `Origin`, so the host treats it as a native
+ * client. A status outside 2xx writes no file.
+ */
+export const downloadToPartFile =
+  (request: RemoteTransport["request"], createPartFile: (fileName: string) => PartFile) =>
+  async (url: string, fileName: string): Promise<{ uri: string; status: number }> => {
+    const response = await request("GET", url, {}, new AbortController().signal);
+    const chunks = response.body[Symbol.asyncIterator]();
+    if (response.status < 200 || response.status > 299) {
+      await chunks.return?.();
+      return { uri: "", status: response.status };
+    }
+    const file = createPartFile(fileName);
+    for (let next = await chunks.next(); !next.done; next = await chunks.next()) {
+      // Each chunk appends after the one before, so the writes stay in order.
+      // react-doctor-disable-next-line react-doctor/async-await-in-loop
+      await file.appendBase64(encodeBase64(next.value));
+    }
+    return { uri: file.uri, status: response.status };
+  };
 
 /** The reason that the user sees for a download answer outside 2xx. */
 const downloadStatusReason = (status: number): string => {

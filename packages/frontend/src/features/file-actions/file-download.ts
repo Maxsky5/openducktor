@@ -83,6 +83,8 @@ export const downloadFile = async (
       mode: "cors",
       credentials: source.crossOrigin === "use-credentials" ? "include" : "omit",
       cache: "no-store",
+      // The protocol forbids redirects of work requests.
+      redirect: "error",
     });
     if (!response.ok) throw streamFailure(response.status);
     const blob = await readBody(response, (received, total) =>

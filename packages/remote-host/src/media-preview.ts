@@ -21,6 +21,8 @@ type Range = { start: number; end: number };
 
 function byteRange(header: string | null, size: number): Range | null {
   if (header === null) return { start: 0, end: size - 1 };
+  // An empty file has no byte to put in a range.
+  if (size === 0) return null;
   const match = /^bytes=(\d*)-(\d*)$/i.exec(header.trim());
   if (!match || (!match[1] && !match[2])) return null;
   if (!match[1]) {

@@ -332,6 +332,11 @@ test("streams downloads to a native client that requested them", async () => {
     const emptyResponse = await fetch(f.base + MEDIA_PREVIEW_PATH + empty.streamId);
     expect(emptyResponse.status).toBe(200);
     expect(await emptyResponse.text()).toBe("");
+    const emptyRange = await fetch(f.base + MEDIA_PREVIEW_PATH + empty.streamId, {
+      headers: { range: "bytes=-10" },
+    });
+    expect(emptyRange.status).toBe(416);
+    expect(emptyRange.headers.get("content-range")).toBe("bytes */0");
     await writeFile(path.join(rootPath, "notes.txt"), "changed");
     expect((await fetch(url)).status).toBe(410);
     await channel.close();

@@ -13,13 +13,22 @@ import {
   resolveChatFileLink,
 } from "@openducktor/frontend-core/sessions/messages/chat-file-link";
 import { fileActionTarget } from "@/features/file-actions/file-action-target";
+import { useOnSessionViewHide } from "@openducktor/frontend-core/sessions/navigation/session-view-context";
 import {
   type FileMenuAnchor,
   FloatingFileMenu,
   FloatingFileReasonMenu,
 } from "@/features/file-actions/floating-file-menu";
 
-type LinkMenu = { href: string; trigger: HTMLElement; anchor: FileMenuAnchor };
+type LinkMenu = {
+  /** Grows with each open, so a new open places the menu again. */
+  id: number;
+  /** The owner of the chat when the menu opened. */
+  identity: unknown;
+  href: string;
+  trigger: HTMLElement;
+  anchor: FileMenuAnchor;
+};
 
 export function ChatFileLinkProvider({
   owner,
@@ -125,10 +134,23 @@ export function ChatFileLinkProvider({
     [identity, onSelectFile, resolveLink],
   );
   const [linkMenu, setLinkMenu] = useState<LinkMenu | null>(null);
-  const openMenu = useCallback((href: string, trigger: HTMLElement) => {
-    const { x, y, width, height } = trigger.getBoundingClientRect();
-    setLinkMenu({ href, trigger, anchor: { x, y, width, height } });
-  }, []);
+  const openMenu = useCallback(
+    (href: string, trigger: HTMLElement) => {
+      const { x, y, width, height } = trigger.getBoundingClientRect();
+      setLinkMenu((current) => ({
+        id: (current?.id ?? 0) + 1,
+        identity,
+        href,
+        trigger,
+        anchor: { x, y, width, height },
+      }));
+    },
+    [identity],
+  );
+  // The provider stays mounted with its kept view, so a hidden view closes its menu without
+  // moving focus back into it. A menu of another owner closes too.
+  useOnSessionViewHide(() => setLinkMenu(null));
+  if (linkMenu !== null && linkMenu.identity !== identity) setLinkMenu(null);
   const menuTrigger = linkMenu?.trigger ?? null;
   const closeMenu = useCallback(() => {
     setLinkMenu(null);
@@ -151,9 +173,10 @@ export function ChatFileLinkProvider({
           reason={menuDestination.message}
           onClose={closeMenu}
         />
-      ) : linkMenu && runnerId ? (
+      ) : linkMenu && menuDestination?.kind === "path" ? (
         <FloatingFileMenu
-          key={linkMenu.href}
+          // Each open places the menu at its link, also at a second link with the same address.
+          key={linkMenu.id}
           anchor={linkMenu.anchor}
           label={`Actions for ${linkMenu.href}`}
           source={{
@@ -164,6 +187,8 @@ export function ChatFileLinkProvider({
                 () => activeIdentity.current === identity,
               );
               if (!file) throw new Error("The chat changed. Open the menu again.");
+              // `resolveLink` already failed without a runner, with the reason of a left-click.
+              if (!runnerId) throw new Error("The workspace directory is unavailable.");
               return fileActionTarget(runnerId, file, workspaceSession);
             },
           }}

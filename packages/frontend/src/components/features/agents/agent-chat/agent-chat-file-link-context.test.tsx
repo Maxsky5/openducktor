@@ -11,6 +11,7 @@ import { ChatFileLinkProvider } from "./agent-chat-file-link-provider";
 import { toast } from "sonner";
 import type { ChatFileLinkOwner } from "./agent-chat-file-link-context";
 import { AgentChatMarkdownRenderer } from "./agent-chat-markdown-renderer";
+import { SessionViewShownContext } from "@openducktor/frontend-core/sessions/navigation/session-view-context";
 
 setupTestingLibraryFakeTimers();
 
@@ -782,6 +783,48 @@ test("streaming invalid and partial links do not read or report errors before ac
   } finally {
     view.unmount();
     client.clear();
+    error.mockRestore();
+  }
+});
+
+test("the menu of a file link opens without a runner, fails its actions with the reason of a click, and closes when the view hides", async () => {
+  const error = spyOn(toast, "error").mockReturnValue("error");
+  const connection = createTestClientConnection({ client: defaultHost });
+  const tree = (isShown: boolean) => (
+    <ClientConnectionProvider connection={connection}>
+      <SessionViewShownContext value={isShown}>
+        <ChatFileLinkProvider
+          owner={{
+            kind: "workspace",
+            workspaceId: "workspace-1",
+            runnerId: null,
+            repoPath: "/repo",
+            workingDirectory: "/repo",
+            ownerKey: "main",
+            onSelectFile: () => {},
+          }}
+        >
+          <AgentChatMarkdownRenderer markdown="[file](src/app.ts)" />
+        </ChatFileLinkProvider>
+      </SessionViewShownContext>
+    </ClientConnectionProvider>
+  );
+  const view = render(tree(true));
+  try {
+    await act(async () => fireEvent.contextMenu(view.getByRole("link", { name: "file" })));
+    await act(async () => fireEvent.click(view.getByRole("menuitem", { name: "Copy file name" })));
+    expect(error).toHaveBeenCalledWith("Failed to copy file name", {
+      description: "The workspace directory is unavailable.",
+    });
+
+    await act(async () => fireEvent.contextMenu(view.getByRole("link", { name: "file" })));
+    expect(view.queryByRole("menu")).not.toBeNull();
+    await act(async () => view.rerender(tree(false)));
+    await act(async () => view.rerender(tree(true)));
+    expect(view.queryByRole("menu")).toBeNull();
+  } finally {
+    view.unmount();
+    connection.queryClient.clear();
     error.mockRestore();
   }
 });

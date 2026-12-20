@@ -56,6 +56,7 @@ describe("downloadFile", () => {
       scope: { kind: "local" },
     });
     expect(fetchSpy.mock.calls[0]?.[0]).toBe(`http://127.0.0.1:1/media-preview/${STREAM_ID}`);
+    expect(fetchSpy.mock.calls[0]?.[1]).toMatchObject({ redirect: "error" });
     expect(clicked).toEqual(["report.pdf"]);
   });
 

@@ -11,6 +11,11 @@ import { SessionPanel } from "@/features/session-panels";
 import { restoreAfterTestBody } from "@/test-utils/restore-after-test-body";
 import { createSessionPanelFixture } from "@/test-utils/session-panel-fixtures";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
+import type { SystemOpenFileRequest } from "@openducktor/contracts";
+import type { HostClient } from "@openducktor/host-client";
+import { systemQueryKeys } from "@openducktor/frontend-core/queries/system";
+import { workspaceQueryKeys } from "@openducktor/frontend-core/queries/workspace";
+import { createSettingsSnapshotFixture } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 
 const actualThemeProvider = await import("@/components/layout/theme-provider");
 
@@ -56,8 +61,11 @@ const panelTest = (name: string, body: () => Promise<void>): void => {
   });
 };
 
-const renderPanel = (onOpenFile: (file: { relativePath: string }) => void = () => {}) => {
-  const connection = createTestClientConnection();
+const renderPanel = (
+  onOpenFile: (file: { relativePath: string }) => void = () => {},
+  host: Partial<HostClient> = {},
+) => {
+  const connection = createTestClientConnection({ client: host });
   const client = connection.queryClient;
   client.setQueryData(
     workspaceFileTreeQueryOptions(TEST_RUNNER_ID, ROOT_PATH, null).queryKey,
@@ -113,6 +121,14 @@ const treeRowPaths = (): string[] =>
 
 const searchField = (): HTMLElement => screen.getByRole("textbox", { name: "Search files" });
 
+const treeRow = (path: string): Element => {
+  const row = screen
+    .getByLabelText("Workspace file explorer")
+    .shadowRoot?.querySelector(`[role="treeitem"][data-item-path="${path}"]`);
+  if (!row) throw new Error(`Tree row not found: ${path}`);
+  return row;
+};
+
 const clickRow = async (path: string): Promise<void> => {
   const row = screen
     .getByLabelText("Workspace file explorer")
@@ -123,6 +139,49 @@ const clickRow = async (path: string): Promise<void> => {
 };
 
 describe("TaskExecutionFileExplorerPanel", () => {
+  panelTest(
+    "opens the file menu of a file row, runs an Open with app, and has no folder menu",
+    async () => {
+      const opened: string[] = [];
+      const launched: SystemOpenFileRequest[] = [];
+      const { client } = renderPanel((file) => opened.push(file.relativePath), {
+        systemOpenFile: async (request) => void launched.push(request),
+      });
+      client.setQueryData(systemQueryKeys.openInTools(), [
+        { toolId: "zed", iconDataUrl: null },
+        { toolId: "vscode", iconDataUrl: null },
+      ]);
+      client.setQueryData(workspaceQueryKeys.settingsSnapshot(), createSettingsSnapshotFixture());
+      client.setQueryData(systemQueryKeys.platform(), "darwin");
+      await flushTree();
+
+      fireEvent.contextMenu(treeRow("src/"));
+      await flushTree();
+      expect(screen.queryByRole("menu")).toBeNull();
+
+      fireEvent.contextMenu(treeRow("README.md"));
+      await flushTree();
+      expect(screen.getByRole("menu")).toBeDefined();
+      fireEvent.keyDown(screen.getByRole("menuitem", { name: "Open with" }), { key: "ArrowRight" });
+      await flushTree();
+      // The tree closes its menu on a mouse press outside its menu roots, also in a submenu.
+      const app = await screen.findByRole("menuitem", { name: "VS Code" });
+      fireEvent.mouseDown(app);
+      await flushTree();
+      await act(async () => fireEvent.click(app));
+
+      expect(launched).toEqual([
+        {
+          runnerId: TEST_RUNNER_ID,
+          filePath: "/repo/README.md",
+          target: { kind: "tool", toolId: "vscode" },
+        },
+      ]);
+      // The right-click opened no file.
+      expect(opened).toEqual([]);
+    },
+  );
+
   panelTest("keeps open folders when switching to Git and back", async () => {
     renderPanel();
     await flushTree();

@@ -3,6 +3,7 @@ import type { WorkspaceFileDownloadInput } from "@openducktor/contracts";
 import type { ClientFeedback } from "@openducktor/frontend-core/platform/client-feedback";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import {
+  downloadToPartFile,
   FILE_DOWNLOAD_UPDATE_REASON,
   type FileActionTarget,
   fileMenuItems,
@@ -84,12 +85,66 @@ describe("file menu items", () => {
     expect(share).toMatchObject({ disabled: true, detail: FILE_DOWNLOAD_UPDATE_REASON });
   });
 
-  test("turns Share file off for a file outside the working directory", () => {
-    const [share] = fileMenuItems(
-      { rootPath: "/etc", relativePath: "hosts", access: "local" },
-      true,
-    );
-    expect(share).toMatchObject({ disabled: true, detail: LOCAL_FILE_DOWNLOAD_REASON });
+  test("turns Share file off and has no relative path for a file outside the working directory", () => {
+    const items = fileMenuItems({ rootPath: "/etc", relativePath: "hosts", access: "local" }, true);
+    expect(items[0]).toMatchObject({ disabled: true, detail: LOCAL_FILE_DOWNLOAD_REASON });
+    expect(items.map((item) => item.title)).toEqual([
+      "Share file",
+      "Copy file name",
+      "Copy full path",
+    ]);
+  });
+});
+
+describe("download to a part file", () => {
+  const response = (status: number, chunks: string[]) => ({
+    status,
+    headers: {},
+    body: (async function* () {
+      for (const chunk of chunks) yield new TextEncoder().encode(chunk);
+    })(),
+  });
+  const partFiles = () => {
+    const written: { fileName: string; base64: string[] }[] = [];
+    const createPartFile = (fileName: string) => {
+      const base64: string[] = [];
+      const file = { fileName, base64 };
+      written.push(file);
+      return {
+        uri: `file:///cache/1/${fileName}`,
+        appendBase64: async (chunk: string) => void file.base64.push(chunk),
+      };
+    };
+    return { written, createPartFile };
+  };
+
+  test("writes each chunk of a 2xx answer, and sends no header", async () => {
+    const answer = response(200, ["he", "llo"]);
+    const requests: Readonly<Record<string, string>>[] = [];
+    const files = partFiles();
+    const download = downloadToPartFile(async (_method, _url, headers) => {
+      requests.push(headers);
+      return answer;
+    }, files.createPartFile);
+
+    expect(await download("https://host/media-preview/x", "notes.txt")).toEqual({
+      uri: "file:///cache/1/notes.txt",
+      status: 200,
+    });
+    expect(requests).toEqual([{}]);
+    expect(files.written).toEqual([{ fileName: "notes.txt", base64: ["aGU=", "bGxv"] }]);
+  });
+
+  test("writes no file for another status, such as an unfollowed redirect", async () => {
+    const answer = response(302, ["moved"]);
+    const files = partFiles();
+    const download = downloadToPartFile(async () => answer, files.createPartFile);
+
+    expect(await download("https://host/media-preview/x", "notes.txt")).toEqual({
+      uri: "",
+      status: 302,
+    });
+    expect(files.written).toEqual([]);
   });
 });
 

@@ -6,7 +6,7 @@ import { localImageResourceQueryOptions } from "@/rich-content/images/local-imag
 import type { LocalFileSystem } from "./local-file-system";
 import { createResourceFiles, watchResourceFileRemoval } from "./resource-files";
 
-const createMemoryFileSystem = (responses: ReadonlyMap<string, [number, string]> = new Map()) => {
+const createMemoryFileSystem = () => {
   const files = new Map<string, string>();
   const fileSystem: LocalFileSystem = {
     cacheUri: (parts) => `file:///cache/${parts.join("/")}`,
@@ -31,11 +31,6 @@ const createMemoryFileSystem = (responses: ReadonlyMap<string, [number, string]>
     },
     writeBase64: async (uri, base64, append) => {
       files.set(uri, append ? `${files.get(uri) ?? ""}${base64}` : base64);
-    },
-    download: async (url, uri) => {
-      const [status, body] = responses.get(url) ?? [404, ""];
-      if (status >= 200 && status < 300) files.set(uri, body);
-      return status;
     },
   };
   return { fileSystem, files };
@@ -110,35 +105,5 @@ describe("resource-files retention", () => {
       files.dispose();
       connection.queryClient.clear();
     }
-  });
-});
-
-describe("resource-files download", () => {
-  test("keeps the file name in a folder of its own until the connection ends", async () => {
-    const memory = createMemoryFileSystem(new Map([["https://host/a", [200, "PDF"]]]));
-    const files = createResourceFiles(7, memory.fileSystem);
-
-    const first = await files.download("https://host/a", "report.pdf");
-    const second = await files.download("https://host/a", "report.pdf");
-    expect(first).toEqual({
-      uri: "file:///cache/openducktor-resources/7/1/report.pdf",
-      status: 200,
-    });
-    expect(second.uri).toBe("file:///cache/openducktor-resources/7/2/report.pdf");
-    expect(memory.files.get(first.uri)).toBe("PDF");
-
-    files.dispose();
-    expect(memory.files.size).toBe(0);
-  });
-
-  test("gives the status of a failed answer and writes no file", async () => {
-    const memory = createMemoryFileSystem();
-    const files = createResourceFiles(7, memory.fileSystem);
-
-    expect(await files.download("https://host/gone", "report.pdf")).toEqual({
-      uri: "file:///cache/openducktor-resources/7/1/report.pdf",
-      status: 404,
-    });
-    expect(memory.files.size).toBe(0);
   });
 });

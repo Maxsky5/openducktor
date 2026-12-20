@@ -13,7 +13,7 @@ import {
   resolveAvailableWorkspaceFile,
   workspaceFileValidationError,
 } from "./workspace-file-access";
-import { requireRelativePath } from "./workspace-files-paths";
+import { isContainedPath, requireRelativePath } from "./workspace-files-paths";
 
 /**
  * Checks access to a file for a download with the rules of a text read for its scope. It reads no
@@ -28,8 +28,16 @@ export const prepareWorkspaceFileDownload = (
     const canonicalRoot = yield* canonicalizeWorkspaceRoot(filesystem, input.rootPath);
     const relativePath = yield* requireRelativePath(input.relativePath);
     const details = { rootPath: canonicalRoot, relativePath };
+    const requestedPath = filesystem.join(canonicalRoot, relativePath);
+    // A path that leaves the root is never probed, so a download reveals nothing outside it.
+    if (!isContainedPath(filesystem, canonicalRoot, requestedPath))
+      return yield* new HostValidationError({
+        field: "relativePath",
+        message: `File '${relativePath}' is outside the selected workspace root.`,
+        details,
+      });
     const exists = yield* filesystem
-      .exists(filesystem.join(canonicalRoot, relativePath))
+      .exists(requestedPath)
       .pipe(
         Effect.mapError((cause) =>
           workspaceFileValidationError(cause, `Cannot inspect '${relativePath}'.`, details),

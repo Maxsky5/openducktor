@@ -68,7 +68,7 @@ export function FloatingFileMenu({
 }: FloatingMenuProps & { source: FileMenuSource }): ReactElement {
   return (
     <FloatingMenu {...props}>
-      <FileMenuItems kit={DROPDOWN_FILE_MENU} source={source} />
+      <FileMenuItems kit={DROPDOWN_FILE_MENU} source={source} portalProps={props.contentProps} />
     </FloatingMenu>
   );
 }

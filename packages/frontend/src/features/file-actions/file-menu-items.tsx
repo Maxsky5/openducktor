@@ -46,7 +46,9 @@ export type FileMenuKit = {
   Separator: ComponentType;
   Sub: ComponentType<{ children: ReactNode }>;
   SubTrigger: ComponentType<{ children: ReactNode }>;
-  SubContent: ComponentType<{ className?: string; children: ReactNode }>;
+  SubContent: ComponentType<
+    { className?: string; children: ReactNode } & Partial<Record<`data-${string}`, string>>
+  >;
 };
 
 export const CONTEXT_FILE_MENU: FileMenuKit = {
@@ -142,12 +144,15 @@ export function FileMenuItems({
   source,
   leading,
   copyRelativeShortcutId,
+  portalProps,
 }: {
   kit: FileMenuKit;
   source: FileMenuSource;
   leading?: ReactNode;
   /** The shortcut that copies the relative path in this place, such as in the Diffs tab. */
   copyRelativeShortcutId?: ShortcutActionId;
+  /** Attributes of each portaled part of the menu, such as the menu root marker of the file tree. */
+  portalProps?: Record<`data-${string}`, string> | undefined;
 }): ReactElement {
   const menu = useFileMenu(source);
   const { primaryTool } = menu;
@@ -173,7 +178,7 @@ export function FileMenuItems({
               <AppWindow />
               Open with
             </SubTrigger>
-            <SubContent className="max-h-80 overflow-y-auto">
+            <SubContent className="max-h-80 overflow-y-auto" {...portalProps}>
               <OpenWithItems kit={kit} menu={menu} />
             </SubContent>
           </Sub>

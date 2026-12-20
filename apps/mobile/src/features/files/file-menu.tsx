@@ -6,6 +6,7 @@ import type { ReactElement } from "react";
 import { useFeedbackStore } from "@/app-shell/app-services";
 import { useDemoNotice } from "@/features/demo/use-demo-notice";
 import { useActiveSession } from "@/host-session/active-session-context";
+import { createDeviceRemoteTransport } from "@/platform/remote-transport";
 import { useResourceFiles } from "@/platform/resource-files-context";
 import { useClipboardCopy } from "@/platform/use-clipboard-copy";
 import { shareDeviceFile } from "@/rich-content/images/use-image-actions";
@@ -16,6 +17,7 @@ import {
   type FileMenuAction,
   fileMenuItems,
   OUTSIDE_WORKING_DIRECTORY,
+  downloadToPartFile,
   shareHostFile,
 } from "./file-actions";
 
@@ -39,7 +41,9 @@ const useFileMenu = (target: FileActionTarget) => {
         void shareHostFile(target, {
           host,
           endpoint: session.host.endpoint,
-          download: files.download,
+          download: downloadToPartFile(createDeviceRemoteTransport().request, (fileName) =>
+            files.createPartFile(fileName),
+          ),
           share: shareDeviceFile,
           feedback,
         });
