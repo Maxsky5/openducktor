@@ -86,7 +86,7 @@ A save sends only the values that you changed. If another client of the host cha
 | Hosted or remote browser client | All sections except **Remote control**, because only the host computer can share the host. **Updates** shows **Browser runner**. |
 | Mobile app | No Settings dialog. Its **Settings** tab has **Theme** and **Show Thinking Messages** for that device only. |
 
-The mobile app also uses these host settings: reusable prompts, **Steer messages by default**, **Auto-resume after usage limits**, **Expand file diffs by default**, **Done tasks visible for**, **Empty columns**, and **Remove task worktree on close**. Change them from a desktop or browser client.
+The mobile app also uses these host settings: reusable prompts, **Steer messages by default**, **Auto-resume after usage limits**, **Suggest next prompt**, **Expand file diffs by default**, **Done tasks visible for**, **Empty columns**, and **Remove task worktree on close**. Change them from a desktop or browser client.
 
 ## General [#general]
 
@@ -724,6 +724,16 @@ Sets message delivery and transcript display for task sessions and workspace ses
 - The default is on.
 - A save applies at once to every planned resume.
 - For the harnesses that report a reset time, see [What each harness supports](/harnesses/#capabilities).
+- The mobile app also uses this value.
+
+### Suggest next prompt [#chat-suggest-next-prompt]
+
+- After a turn completes, an empty composer shows a predicted next message in place of its placeholder.
+- Press `Tab` or `Right Arrow`, or select the hint, to put the text in the composer. OpenDucktor does not send it. Press `Escape` to hide it for that turn.
+- In the mobile app, type a space in the empty composer or tap **␣ Space**.
+- Claude, Codex 0.165.0 or later, and Antigravity can predict a message. OpenCode cannot.
+- Each prediction uses one more cached model request on your plan. It runs no tools.
+- The default is on. A save applies at once to Codex. Open Claude sessions and the shared Antigravity runtime use a change after they start again.
 - The mobile app also uses this value.
 
 ### Show thinking messages [#chat-show-thinking-messages]

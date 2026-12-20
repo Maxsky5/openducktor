@@ -1,3 +1,4 @@
+import type { ComposerPredictionModel } from "@openducktor/frontend-core/sessions/composer/composer-prediction";
 import type { SessionMentionScope } from "@openducktor/frontend-core/sessions/composer/session-mentions";
 import type { PullRequestPickerSource } from "@openducktor/frontend-core/sessions/composer/pull-request-picker";
 import type { AgentSessionGoalRowModel } from "@openducktor/frontend-core/sessions/goals/use-agent-session-goal-row";
@@ -170,6 +171,8 @@ export type AgentChatComposerModel = {
   scrollToBottomOnSendRef: MutableRefObject<(() => void) | null>;
   /** Reads the messages that the chat shows now. Absent for a composer without a conversation. */
   readConversationMessages?: () => readonly AgentChatMessage[];
+  /** The predicted next prompt of the session. Only main session composers have it. */
+  composerPrediction?: ComposerPredictionModel | null;
 };
 
 export type AgentChatSurfaceModel = {

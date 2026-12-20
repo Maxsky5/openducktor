@@ -9,7 +9,9 @@ import { validateComposerAttachments } from "../../drafts/agent-chat-attachments
 import {
   type AgentChatComposerDraft,
   draftHasSlashCommandSegment,
+  isComposerDraftEmpty,
 } from "../../drafts/agent-chat-composer-draft";
+import type { ComposerPredictionModel } from "./composer-prediction";
 import { draftHasMeaningfulContent } from "../../drafts/agent-chat-composer-message-parts";
 import { blockedSpeedReason } from "../model-selection/model-picker-presentation";
 import type { SpeedControlModel } from "../model-selection/use-speed-control";
@@ -60,6 +62,8 @@ export type ComposerPolicyModel = {
   goalRow?: { readonly status: AgentSessionGoalStatus } | null | undefined;
   /** External reason blocking Send while keeping the composer editable, or null. */
   externalSendBlockedReason?: string | null | undefined;
+  /** The predicted next prompt of the session. Only main session composers pass it. */
+  composerPrediction?: ComposerPredictionModel | null | undefined;
 };
 
 /** Readiness and blocked reason for one submit mode (`default` queue or `steer`). */
@@ -91,6 +95,11 @@ export type ComposerPolicy = {
   deliveryModes: Record<AgentMessageSubmitMode, ComposerDeliveryModeState>;
   /** Why the pending items, such as review comments or annotations, block Send, or null. */
   pendingSendBlockedReason: string | null;
+  /**
+   * The prediction that the composer shows in place of its placeholder, or null. The session is
+   * idle and ready, and the draft and the pending items are empty.
+   */
+  prediction: ComposerPredictionModel | null;
 };
 
 export type ComposerPolicyInput = {
@@ -108,6 +117,7 @@ export type ComposerPolicyInput = {
 
 const deriveComposerPolicy = ({
   model,
+  handoffSelection,
   draft,
   primaryMode,
   settingsReady,
@@ -135,11 +145,14 @@ const deriveComposerPolicy = ({
     ? null
     : "Load session settings before sending. Use Retry settings if the read failed.";
 
-  const sendInputBlocked =
+  // The composer cannot send now, whatever the draft holds. A prediction then shows neither.
+  const inputBlocked =
     model.canSend === false ||
     externalBlockedReason !== null ||
     isSubmitting ||
-    isComposerInputDisabled ||
+    isComposerInputDisabled;
+  const sendInputBlocked =
+    inputBlocked ||
     hasSlashAttachmentConflict ||
     pendingSendBlockedReason !== null ||
     !hasComposerSendContent(draft, model.pendingSendItems);
@@ -177,6 +190,17 @@ const deriveComposerPolicy = ({
       }
     : defaultModeState;
   const placeholder = composerPlaceholderFor(model, primaryMode, settingsReady, steerShortcutLabel);
+  const prediction = model.composerPrediction;
+  const offersPrediction =
+    prediction !== null &&
+    prediction !== undefined &&
+    settingsReady &&
+    !handoffSelection &&
+    !inputBlocked &&
+    !hasOngoingWork(model) &&
+    (model.messageQueue?.queue?.entries.length ?? 0) === 0 &&
+    !hasPendingSendItems(model.pendingSendItems) &&
+    isComposerDraftEmpty(draft);
 
   return {
     isSubmitting,
@@ -200,6 +224,8 @@ const deriveComposerPolicy = ({
       steer: steerModeState,
     },
     pendingSendBlockedReason,
+    // The session model keeps its identity across renders, so memoized editors do not render again.
+    prediction: offersPrediction ? prediction : null,
   };
 };
 
@@ -224,6 +250,7 @@ export function useComposerPolicy({
   );
   const policy = deriveComposerPolicy({
     model,
+    handoffSelection,
     draft,
     primaryMode,
     settingsReady,

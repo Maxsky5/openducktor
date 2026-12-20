@@ -1,6 +1,7 @@
 import {
   type AgentChatComposerDraft,
   createEmptyComposerDraft,
+  isComposerDraftEmpty,
 } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import {
   draftHasMeaningfulContent,
@@ -33,11 +34,6 @@ export type AgentChatComposerPromptRecall = {
     isCaretOnEdgeLine: () => boolean;
   }) => PromptRecallStep;
 };
-
-/** True only when the composer has no text (including whitespace), no chips, and no attachments. */
-export const isComposerDraftEmpty = (draft: AgentChatComposerDraft): boolean =>
-  (draft.attachments?.length ?? 0) === 0 &&
-  draft.segments.every((segment) => segment.kind === "text" && segment.text.length === 0);
 
 /** Maps one loaded conversation message to a recallable composer draft, or null when not recallable. */
 export const mapUserMessageToRecallDraft = (

@@ -61,6 +61,7 @@ import { usePendingSendContext } from "@/features/agent-chat-composer/use-pendin
 import type { ChatCitationOwner } from "@openducktor/frontend-core/citations/chat-citation-storage";
 import type { AgentSessionIdentity } from "@openducktor/frontend-core/types/agent-orchestrator";
 import { documentVisibility } from "@/features/session-navigation/document-visibility";
+import { useSessionComposerPrediction } from "@openducktor/frontend-core/sessions/composer/composer-prediction";
 
 export type AgentStudioChatSessionActionsContext = {
   isStarting: boolean;
@@ -526,6 +527,7 @@ export function useAgentStudioChatModel({
   const taskClosed = selectedSession.selectedTask?.status === TASK_CLOSED_STATE;
   const { sessionMentionScope } = sessionActions;
 
+  const composerPrediction = useSessionComposerPrediction(selectedSessionState.loadedSession);
   const composerConfig = useMemo<AgentChatComposerConfig>(() => {
     const readOnlyState = resolveComposerReadOnlyState({
       historicalRuntimeReason,
@@ -593,9 +595,11 @@ export function useAgentStudioChatModel({
       variantOptions: modelSelection.variantOptions,
       onSelectAgent: modelSelection.onSelectAgent,
       onSelectVariant: modelSelection.onSelectVariant,
+      composerPrediction,
     };
     return config;
   }, [
+    composerPrediction,
     chatContextUsage,
     composerDraftScope,
     historicalRuntimeReason,

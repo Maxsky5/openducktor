@@ -440,3 +440,137 @@ describe("useComposerPolicy", () => {
     });
   });
 });
+
+describe("useComposerPolicy prediction", () => {
+  const emptyDraft = (): AgentChatComposerDraft => ({
+    segments: [createTextSegment("", "text-1")],
+    attachments: [],
+  });
+  const prediction = () => {
+    const dismissed: string[] = [];
+    return {
+      dismissed,
+      model: {
+        text: "Run the tests",
+        suppress: () => void dismissed.push("turn-1"),
+      },
+    };
+  };
+
+  test("offers the prediction of an idle session with an empty draft", async () => {
+    const { model: composerPrediction, dismissed } = prediction();
+    const policy = await resolve({ model: model({ composerPrediction }), draft: emptyDraft() });
+
+    expect(policy.prediction?.text).toBe("Run the tests");
+    policy.prediction?.suppress();
+    expect(dismissed).toEqual(["turn-1"]);
+  });
+
+  test.each<
+    [string, Partial<Parameters<typeof useComposerPolicy>[0]> & { model: ComposerPolicyModel }]
+  >([
+    [
+      "a draft with a space",
+      { model: model({ composerPrediction: prediction().model }), draft: textDraft(" ") },
+    ],
+    [
+      "a draft with a file",
+      {
+        model: model({ composerPrediction: prediction().model }),
+        draft: {
+          segments: [createTextSegment("", "text-1")],
+          attachments: [
+            createComposerAttachment(
+              { name: "a.png", kind: "image", path: "/tmp/a.png" },
+              "file-1",
+            ),
+          ],
+        },
+      },
+    ],
+    [
+      "pending review comments",
+      {
+        model: model({
+          composerPrediction: prediction().model,
+          pendingSendItems: [
+            { key: "review_comments", count: 1, accessibleLabel: "1 pending review comment" },
+          ],
+        }),
+      },
+    ],
+    [
+      "a running session",
+      { model: model({ composerPrediction: prediction().model, isSessionWorking: true }) },
+    ],
+    [
+      "a pending question",
+      { model: model({ composerPrediction: prediction().model, isWaitingInput: true }) },
+    ],
+    [
+      "a read-only session",
+      { model: model({ composerPrediction: prediction().model, isReadOnly: true }) },
+    ],
+    [
+      "a send that starts",
+      { model: model({ composerPrediction: prediction().model, isStarting: true }) },
+    ],
+    [
+      "settings that did not load",
+      { model: model({ composerPrediction: prediction().model }), settingsReady: false },
+    ],
+    [
+      "a pending handoff",
+      {
+        model: model({ composerPrediction: prediction().model }),
+        handoffSelection: {
+          descriptor: {
+            id: "claude-model",
+            modelId: "claude-model",
+            modelName: "Claude model",
+            providerId: "claude",
+            providerName: "Claude",
+            variants: [],
+          },
+          supportsAttachments: true,
+        },
+      },
+    ],
+    [
+      "a queued message",
+      {
+        model: model({
+          composerPrediction: prediction().model,
+          messageQueue: {
+            queue: {
+              target: {
+                runnerId: "runner-1",
+                workspaceId: "workspace-1",
+                runtimeKind: "codex",
+                workingDirectory: "/repo",
+                externalSessionId: "session-1",
+                sessionScope: { kind: "repository", workspaceId: "workspace-1" },
+              },
+              revision: 1,
+              entries: [
+                {
+                  submissionId: "submission-1",
+                  parts: [{ kind: "text", text: "Next" }],
+                  queuedAt: "2026-12-20T10:00:00.000Z",
+                  state: "queued",
+                },
+              ],
+              pause: null,
+            },
+            onAction: async () => {},
+            onSaveEdit: async () => {},
+          },
+        }),
+      },
+    ],
+  ])("offers no prediction with %s", async (_label, input) => {
+    const policy = await resolve({ draft: emptyDraft(), ...input });
+
+    expect(policy.prediction).toBeNull();
+  });
+});

@@ -278,6 +278,7 @@ type WorkspaceSessionComposerInput = {
   stopSession: AgentOperationsContextValue["stopAgentSession"];
   pullRequestSource: AgentChatComposerConfig["pullRequestSource"];
   sessionMentionScope: AgentChatComposerConfig["sessionMentionScope"];
+  composerPrediction: AgentChatComposerConfig["composerPrediction"];
 };
 
 /**
@@ -303,6 +304,7 @@ export function useWorkspaceSessionComposer({
   stopSession,
   pullRequestSource,
   sessionMentionScope,
+  composerPrediction,
 }: WorkspaceSessionComposerInput): AgentChatComposerConfig {
   const { sessionKey, isWorking, foregroundTurnActive, canStopSession } = state;
   const isWaitingInput = isAgentSessionBlockedOnInput(state);
@@ -352,6 +354,7 @@ export function useWorkspaceSessionComposer({
       contextUsage,
       pullRequestSource,
       sessionMentionScope,
+      composerPrediction: archived ? null : composerPrediction,
       ...buildComposerCatalogFields(
         {
           selection,
@@ -375,6 +378,7 @@ export function useWorkspaceSessionComposer({
       canStopSession,
       citationOwnerKey,
       commentOwnerKey,
+      composerPrediction,
       contextUsage,
       delivery,
       draftPersistence,

@@ -10,7 +10,9 @@ import {
   type ChatHunkSeparators,
   type ChatLineOverflow,
   type ChatSettings,
+  REMOTE_COMPOSER_PREDICTIONS_CAPABILITY,
 } from "@openducktor/contracts";
+import { useHostCapability } from "@openducktor/frontend-core/connection/use-host-capability";
 import type { ReactElement } from "react";
 import { isApplePlatform } from "@/lib/device-platform";
 import { SettingsSwitchRow } from "./settings-switch-row";
@@ -64,6 +66,8 @@ export function SettingsChatSection({
   disabled,
   onUpdateChat,
 }: SettingsChatSectionProps): ReactElement {
+  // An older host refuses the setting in a settings save, so the row shows only on a host that has it.
+  const composerPredictionsAvailable = useHostCapability(REMOTE_COMPOSER_PREDICTIONS_CAPABILITY);
   return (
     <div className="grid gap-4 p-4">
       <div className="flex flex-col gap-2">
@@ -83,6 +87,19 @@ export function SettingsChatSection({
           onUpdateChat((current) => ({ ...current, steerMessagesByDefault: checked }))
         }
       />
+
+      {composerPredictionsAvailable ? (
+        <SettingsSwitchRow
+          title="Suggest next prompt"
+          description="After a turn completes, an empty composer shows a predicted next message. Press Tab to use it. Only Claude, Codex, and Antigravity give predictions. Each prediction uses one more cached model request of your plan, and it runs no tools. Restart open Claude sessions and the Antigravity runtime to apply a change to them."
+          checked={chat.composerPredictions}
+          disabled={disabled}
+          ariaLabel="Suggest next prompt"
+          onCheckedChange={(checked) =>
+            onUpdateChat((current) => ({ ...current, composerPredictions: checked }))
+          }
+        />
+      ) : null}
 
       <SettingsSwitchRow
         title="Auto-resume after usage limits"

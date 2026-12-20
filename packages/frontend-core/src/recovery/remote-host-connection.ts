@@ -15,6 +15,7 @@ import {
   REMOTE_WORKFLOW_DESIGNER_CAPABILITY,
   REMOTE_SHARED_REPO_FILES_CAPABILITY,
   REMOTE_SESSION_MCP_CAPABILITY,
+  REMOTE_COMPOSER_PREDICTIONS_CAPABILITY,
   REMOTE_SESSION_DIRECTORY_CONTEXT_CAPABILITY,
   REMOTE_SESSION_MENTIONS_CAPABILITY,
   REMOTE_SUBAGENTS_CAPABILITY,
@@ -87,7 +88,8 @@ const remoteClientHello = (version: string) => ({
   supportedProtocolVersions: [REMOTE_PROTOCOL_VERSION],
   requiredCapabilities: [...REMOTE_BASELINE_CAPABILITIES],
   // Without compact history, the client reads full history, as an older host rejects the request.
-  // Without shared files, the client hides team sharing.
+  // Without shared files, the client hides team sharing. Without composer predictions, it hides
+  // their setting.
   optionalCapabilities: [
     REMOTE_HISTORY_TOOL_DETAILS_CAPABILITY,
     REMOTE_COMPACT_TASK_LIST_CAPABILITY,
@@ -99,6 +101,7 @@ const remoteClientHello = (version: string) => ({
     REMOTE_MODEL_FAVORITE_PROFILES_CAPABILITY,
     REMOTE_SHARED_REPO_FILES_CAPABILITY,
     REMOTE_SESSION_MCP_CAPABILITY,
+    REMOTE_COMPOSER_PREDICTIONS_CAPABILITY,
     REMOTE_MESSAGE_QUEUE_DISMISS_CAPABILITY,
     REMOTE_SESSION_DIRECTORY_CONTEXT_CAPABILITY,
     REMOTE_SESSION_MENTIONS_CAPABILITY,

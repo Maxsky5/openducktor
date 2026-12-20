@@ -81,6 +81,7 @@ import {
   hasComposerSendContent,
   useComposerPolicy,
 } from "@openducktor/frontend-core/sessions/composer/agent-chat-composer-policy";
+import type { ComposerPredictionModel } from "@openducktor/frontend-core/sessions/composer/composer-prediction";
 import { useAgentChatComposerSubmit } from "@openducktor/frontend-core/sessions/composer/use-agent-chat-composer-submit";
 import type { ComposerFailure } from "@openducktor/frontend-core/sessions/composer/composer-failure";
 import { steerShortcutLabel } from "@/lib/steer-shortcut";
@@ -179,6 +180,7 @@ export function AgentChatComposer({
     sendDisabled,
     sendBlockedReason,
     pendingSendBlockedReason,
+    prediction,
   } = policy;
   // A send clears the draft at once, so the user can write the next message while it runs.
   const attachmentAccept = composerFileInputAccept(policy, handoffSelection !== undefined);
@@ -386,6 +388,7 @@ export function AgentChatComposer({
       onRemoveAttachment={handleRemoveAttachment}
       onSend={handleEditorSend}
       promptRecall={promptRecall}
+      prediction={prediction}
       submitAction={submitComposerAction}
     />
   );
@@ -416,6 +419,7 @@ type AgentChatComposerFormViewProps = {
   onRemoveAttachment: (attachmentId: string) => void;
   onSend: (mode: AgentMessageSubmitMode) => Promise<void>;
   promptRecall: AgentChatComposerPromptRecall | undefined;
+  prediction: ComposerPredictionModel | null;
   submitAction: () => void;
 };
 
@@ -665,6 +669,7 @@ function AgentChatComposerFormView({
   onRemoveAttachment,
   onSend,
   promptRecall,
+  prediction,
   submitAction,
 }: AgentChatComposerFormViewProps): ReactElement {
   const {
@@ -836,6 +841,7 @@ function AgentChatComposerFormView({
             primaryMode={primaryMode}
             catalog={editorCatalog}
             promptRecall={promptRecall}
+            prediction={prediction}
           />
 
           <SendNotice reason={sendBlockedReason} />

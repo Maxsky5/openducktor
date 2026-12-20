@@ -310,6 +310,8 @@ export type AgentSessionState = {
   deniedActions?: readonly import("@openducktor/contracts").AgentSessionDeniedAction[] | undefined;
   /** Non-blocking notices when saved MCP overrides could not apply on resume or fork. Live only. */
   mcpNotices?: readonly import("@openducktor/contracts").SessionMcpNotice[] | undefined;
+  /** The predicted next prompt after the last completed turn. Live only, from the snapshot. */
+  composerPrediction?: import("@openducktor/contracts").AgentSessionComposerPrediction | undefined;
   /** The running background tasks of this session tree, oldest first. Live only. */
   backgroundTasks?: import("@openducktor/contracts").AgentSessionLiveSnapshot["backgroundTasks"];
   /** A background task ended, but its result has not reached the agent yet. Live only. */
