@@ -329,3 +329,32 @@ test("a new session of a task with a snoozed session fades in, and the snoozed r
   expect(opacities.at(-1)!).toBe(1);
   for (const frame of frames.slice(1)) expect(frame.rows).toHaveLength(1);
 }, 20_000);
+
+test("a focused session that moves out of view leaves the focus at its place and no scroll", async () => {
+  const rows = Array.from({ length: 30 }, (_, index) => `row${index}`);
+  const url = new URL(app.url);
+  url.searchParams.set("groups", JSON.stringify({ recent: rows }));
+  url.searchParams.set("height", "500");
+  await view.navigate(url.href);
+  await view.scrollTo('section[aria-label="Needs you"]', { timeout: 3_000 });
+  const readMove = (script: string): Promise<{ before: number; after: number; focused: string }> =>
+    view.evaluate(script);
+  const result = await readMove(`(async () => {
+    const list = document.getElementById("fixture");
+    const button = (title) =>
+      [...list.querySelectorAll("li button")].find((item) =>
+        item.getAttribute("aria-label")?.startsWith(title + ","),
+      );
+    button("Chat row2").focus();
+    const before = list.scrollTop;
+    setSessionGroups({ recent: ${JSON.stringify(rows)}.filter((id) => id !== "row2"), snoozed: ["row2"] });
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    return {
+      before,
+      after: list.scrollTop,
+      focused: document.activeElement?.getAttribute("aria-label")?.split(",")[0],
+    };
+  })()`);
+  expect(result.after).toBe(result.before);
+  expect(result.focused).toBe("Chat row3");
+}, 20_000);

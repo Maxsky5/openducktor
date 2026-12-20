@@ -60,5 +60,8 @@ function Fixture() {
 
 const container = document.getElementById("fixture");
 if (!container) throw new Error("The browser test mount is missing.");
+// With `height`, the list scrolls inside the mount, as in the sidebar.
+const height = new URLSearchParams(location.search).get("height");
+if (height) Object.assign(container.style, { height: `${height}px`, overflowY: "auto" });
 const root = createRoot(container);
 flushSync(() => root.render(<Fixture />));

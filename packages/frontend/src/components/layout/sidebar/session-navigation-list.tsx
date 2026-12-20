@@ -93,7 +93,9 @@ export function SessionNavigationList({
   const focusGroupOf = useCallback((key: string) => {
     const group = groups.current.find(({ entries }) => entries.some((entry) => entry.key === key));
     if (group)
-      list.current?.querySelector<HTMLElement>(`[data-session-group="${group.id}"]`)?.focus();
+      list.current
+        ?.querySelector<HTMLElement>(`[data-session-group="${group.id}"]`)
+        ?.focus({ preventScroll: true });
   }, []);
   return (
     <SessionPreviewProvider onRowHidden={focusGroupOf}>
