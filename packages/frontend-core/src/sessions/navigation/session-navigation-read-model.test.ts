@@ -1347,3 +1347,82 @@ describe("Snoozed group", () => {
     expect(model.groups[0]?.entries).toMatchObject([{ chat: null, snooze: null }]);
   });
 });
+
+describe("Row identity", () => {
+  const rowOf = (model: ReturnType<typeof buildSessionNavigationModel>) =>
+    model.groups.flatMap((group) =>
+      group.entries.map((entry) => ({ group: group.id, listKey: entry.listKey })),
+    );
+
+  test("a task row keeps the key of its task when the task starts a new session", () => {
+    const task = createTaskCardFixture({ id: "task-1", status: "in_progress" });
+    const spec = record("spec", { role: "spec", startedAt: "2026-09-29T08:00:00.000Z" });
+    const before = buildSessionNavigationModel(
+      [sources({ tasks: [task], sessionsByTask: { "task-1": ready([spec]) } })],
+      "task",
+    );
+    const after = buildSessionNavigationModel(
+      [
+        sources({
+          tasks: [task],
+          sessionsByTask: { "task-1": ready([spec, record("build")]) },
+          live: liveReady([[key("build"), facts({ activityState: "running" })]]),
+        }),
+      ],
+      "task",
+    );
+
+    expect(rowOf(before)).toEqual([{ group: "recent", listKey: "task:alpha:task-1" }]);
+    expect(rowOf(after)).toEqual([{ group: "running", listKey: "task:alpha:task-1" }]);
+  });
+
+  test("a blocked task without a session keeps its row when its first session starts", () => {
+    const task = createTaskCardFixture({ id: "task-1", status: "blocked" });
+    const before = buildSessionNavigationModel(
+      [sources({ tasks: [task], sessionsByTask: { "task-1": ready([]) } })],
+      "task",
+    );
+    const after = buildSessionNavigationModel(
+      [
+        sources({
+          tasks: [task],
+          sessionsByTask: { "task-1": ready([record("build")]) },
+          live: liveReady([[key("build"), facts({ activityState: "running" })]]),
+        }),
+      ],
+      "task",
+    );
+
+    expect(before.groups[0]?.entries[0]?.key).toBe("task:alpha:task-1");
+    expect(rowOf(after)).toEqual([{ group: "running", listKey: "task:alpha:task-1" }]);
+  });
+
+  test("a session row keeps the key of its first session after a runtime handoff", () => {
+    const first = record("first");
+    const active = record("active", { runtimeKind: "claude" });
+    first.handoff = {
+      links: [
+        {
+          runnerId: TEST_RUNNER_ID,
+          from: handoffNativeSessionOf(first),
+          to: handoffNativeSessionOf(active),
+          firstMessageId: "m1",
+          partialHistory: false,
+        },
+      ],
+    };
+    const model = buildSessionNavigationModel(
+      [
+        sources({
+          tasks: [createTaskCardFixture({ id: "one" })],
+          sessionsByTask: { one: ready([first, active]) },
+        }),
+      ],
+      "none",
+    );
+
+    expect(rowOf(model)).toEqual([
+      { group: "recent", listKey: `task_session:alpha:${agentSessionIdentityKey(first)}` },
+    ]);
+  });
+});

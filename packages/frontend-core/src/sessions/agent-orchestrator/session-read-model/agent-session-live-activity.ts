@@ -85,7 +85,9 @@ const projectActivity = (
       pendingQuestions:
         event.type === "session_error"
           ? current.pendingQuestions.filter((request) => request.blocking === false)
-          : [],
+          : current.pendingQuestions.length === 0
+            ? current.pendingQuestions
+            : [],
       runningTurnModel: undefined,
       foregroundTurnActive: current.foregroundTurnActive === undefined ? undefined : false,
     };

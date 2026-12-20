@@ -10,7 +10,7 @@ import {
   setSystemTime,
   test,
 } from "bun:test";
-import * as cssPresence from "@/components/ui/css-presence";
+import * as presence from "./session-navigation-presence";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { SessionNavigationEntry } from "@openducktor/frontend-core/sessions/navigation/session-navigation-read-model";
 import { SessionNavigationList as FoldableList } from "./session-navigation-list";
@@ -106,18 +106,19 @@ describe("SessionNavigationList", () => {
         {listElement}
       </SessionNavigationTestProvider>
     );
-    const presence = spyOn(cssPresence, "useCssPresence");
+    const groupHeaders = spyOn(presence, "SessionGroupHeaderMotion");
     const view = render(list(entries[0]!.key));
     try {
-      const before = presence.mock.calls.length;
+      const before = groupHeaders.mock.calls.length;
+      expect(before).toBeGreaterThan(0);
       view.rerender(list(entries[1]!.key));
       const current = view.container.querySelectorAll('[aria-current="true"]');
       expect(current).toHaveLength(1);
       expect(current[0]?.getAttribute("aria-label")).toContain("second");
-      expect(presence.mock.calls.length - before).toBe(0);
+      expect(groupHeaders.mock.calls.length - before).toBe(0);
     } finally {
       view.unmount();
-      presence.mockRestore();
+      groupHeaders.mockRestore();
     }
   });
 

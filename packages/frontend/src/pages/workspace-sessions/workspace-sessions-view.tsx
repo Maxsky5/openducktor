@@ -6,9 +6,10 @@ import type { ArchiveFileDraft } from "@openducktor/frontend-core/operations/bac
 import { workspaceSessionTitle } from "@openducktor/frontend-core/sessions/agent-orchestrator/session-read-model/workspace-session-records";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import { dropChatArchiveDrafts } from "@/components/features/agents/file-preview/use-retained-archive-file-draft";
-import type { BrowserTabOwner, WorkspaceSession } from "@openducktor/contracts";
+import type { AgentChatRef, BrowserTabOwner, WorkspaceSession } from "@openducktor/contracts";
 import { useBrowserPanelModel } from "@/features/browser";
 import {
+  memo,
   type ReactElement,
   type ReactNode,
   useCallback,
@@ -73,7 +74,7 @@ import {
 import type { SessionMcpControlProps } from "@/components/features/agents/session-mcp/session-mcp-control";
 import { useSavedDraftMcpOverrides } from "@openducktor/frontend-core/session-mcp/use-saved-draft-mcp-overrides";
 import { useSelectedSessionContextUsage } from "@openducktor/frontend-core/sessions/composer/context-usage/use-selected-session-context-usage";
-import { useAgentSession } from "@openducktor/frontend-core/sessions/session-store-hooks";
+import { useAgentSessionField } from "@openducktor/frontend-core/sessions/session-store-hooks";
 import type { AgentSessionContextUsage } from "@openducktor/frontend-core/types/agent-orchestrator";
 import { useWorkspaceSessionStartupPending } from "@openducktor/frontend-core/sessions/startup/use-startup-attempts";
 import { toast } from "sonner";
@@ -132,15 +133,20 @@ function useWorkspaceChatPanels(
   );
   const browser = useBrowserPanelModel(browserOwner);
   const toolDetails = usePageToolDetails(selectedId);
+  const childParent = useMemo<AgentChatRef | null>(
+    () =>
+      selectedId === null
+        ? null
+        : { kind: "workspace_session", workspaceId: workspace.workspaceId, sessionId: selectedId },
+    [selectedId, workspace.workspaceId],
+  );
+  const childIdentity = useMemo(
+    () => (selected ? workspaceSessionIdentity(selected) : null),
+    [selected],
+  );
   const childTabs = useSessionChildTabs(
-    selected
-      ? {
-          kind: "workspace_session",
-          workspaceId: workspace.workspaceId,
-          sessionId: selected.id,
-        }
-      : null,
-    selected ? workspaceSessionIdentity(selected) : null,
+    childParent,
+    childIdentity,
     selected?.archivedAt != null,
     selected?.handoff?.links,
   );
@@ -158,7 +164,7 @@ function useWorkspaceChatPanels(
 
 // The page joins the navigation, draft, archive, and panel state of each Workspace Session.
 // react-doctor-disable-next-line react-doctor/no-high-complexity-react-function
-export function WorkspaceSessions({
+export const WorkspaceSessions = memo(function WorkspaceSessions({
   workspace,
   sessions,
   recordsError,
@@ -323,6 +329,43 @@ export function WorkspaceSessions({
   const handleCreate = useCallback(() => {
     openNewWorkspaceSession(workspace.workspaceId);
   }, [openNewWorkspaceSession, workspace.workspaceId]);
+  // The content below is memoized, so these props keep their identity while nothing changes.
+  const { bottomToggle, rightToggle } = panels;
+  const viewControls = useMemo(
+    () => <SessionViewControls bottom={bottomToggle} right={rightToggle} />,
+    [bottomToggle, rightToggle],
+  );
+  const dismissMissing = useCallback(
+    () => updateNavigation({ sessionId: null }),
+    [updateNavigation],
+  );
+  const hasSessions = effectiveSessions.length > 0;
+  const selection = useMemo(
+    () => ({
+      missingSessionId,
+      onDismissMissing: dismissMissing,
+      hasSessions,
+      onCreate: handleCreate,
+    }),
+    [dismissMissing, handleCreate, hasSessions, missingSessionId],
+  );
+  const archiveSelected = useCallback(
+    (onCloseAutoFocus: (event: Event) => void) => {
+      if (!selected) return;
+      archiveCloseAutoFocusRef.current = onCloseAutoFocus;
+      setArchiveTarget(selected);
+    },
+    [selected, setArchiveTarget],
+  );
+  const header = useMemo(
+    () => ({
+      onArchive: archiveSelected,
+      isArchiving: archive.isPending,
+      chromeReveal: headerChromeReveal,
+      startupTitleFallback,
+    }),
+    [archive.isPending, archiveSelected, headerChromeReveal, startupTitleFallback],
+  );
   if (navigationPersistenceError)
     return (
       <SessionNavigationError
@@ -358,25 +401,9 @@ export function WorkspaceSessions({
                 selected={selected}
                 isActive={isActive}
                 panels={panels}
-                viewControls={
-                  <SessionViewControls bottom={panels.bottomToggle} right={panels.rightToggle} />
-                }
-                selection={{
-                  missingSessionId,
-                  onDismissMissing: () => updateNavigation({ sessionId: null }),
-                  hasSessions: effectiveSessions.length > 0,
-                  onCreate: handleCreate,
-                }}
-                header={{
-                  onArchive: (onCloseAutoFocus) => {
-                    if (!selected) return;
-                    archiveCloseAutoFocusRef.current = onCloseAutoFocus;
-                    setArchiveTarget(selected);
-                  },
-                  isArchiving: archive.isPending,
-                  chromeReveal: headerChromeReveal,
-                  startupTitleFallback,
-                }}
+                viewControls={viewControls}
+                selection={selection}
+                header={header}
               />
             </SessionChildTabsProvider>
           </PageToolDetailsProvider>
@@ -412,7 +439,7 @@ export function WorkspaceSessions({
       )}
     </div>
   );
-}
+});
 
 /** A failed chat-list refresh shows beside the chats, which stay usable. */
 function WorkspaceSessionRecordsRefreshNotice({
@@ -449,7 +476,7 @@ type WorkspaceSessionActiveHeader = {
   startupTitleFallback: string | null;
 };
 
-function WorkspaceSessionActiveContent({
+const WorkspaceSessionActiveContent = memo(function WorkspaceSessionActiveContent({
   workspace,
   selected,
   isActive,
@@ -524,7 +551,7 @@ function WorkspaceSessionActiveContent({
       )}
     </>
   );
-}
+});
 
 const resolveWorkspaceSessionContextUsage = (
   resolvedContextUsage: ReturnType<typeof useSelectedSessionContextUsage>,
@@ -567,8 +594,11 @@ function WorkspaceSessionDetails({
   record: WorkspaceSession;
   panels: SessionPanelsModel;
 }): ReactElement {
-  const identity = workspaceSessionIdentity(record);
-  const session = useAgentSession(identity);
+  const identity = useMemo(() => workspaceSessionIdentity(record), [record]);
+  // Field reads: streamed text and other session changes do not render the details again.
+  const sessionSelectedModel = useAgentSessionField(identity, "selectedModel");
+  const sessionContextUsage = useAgentSessionField(identity, "contextUsage");
+  const mcpNotices = useAgentSessionField(identity, "mcpNotices");
   const isStartupPending = useWorkspaceSessionStartupPending(workspace.workspaceId, record.id);
   const reportSaveError = useCallback((message: string) => {
     toast.error("Could not update MCP servers", { description: message });
@@ -596,39 +626,47 @@ function WorkspaceSessionDetails({
     runtimeProfileId: record.runtimeProfileId,
     workingDirectory,
   });
-  const selectedModel = session?.selectedModel ?? record.selectedModel;
+  const selectedModel = sessionSelectedModel ?? record.selectedModel;
   const selectedModelEntry = findCatalogModelEntry(catalog, selectedModel);
   const resolvedContextUsage = useSelectedSessionContextUsage({
-    contextUsage: session?.contextUsage,
+    contextUsage: sessionContextUsage,
     catalog,
     selectedModelEntry,
   });
-  const contextUsage = resolveWorkspaceSessionContextUsage(
-    resolvedContextUsage,
-    session?.contextUsage,
+  const usage = resolveWorkspaceSessionContextUsage(resolvedContextUsage, sessionContextUsage);
+  const totalTokens = usage?.totalTokens;
+  const contextWindow = usage?.contextWindow;
+  const outputLimit = usage?.outputLimit;
+  const contextUsage = useMemo(
+    () => (totalTokens === undefined ? null : { totalTokens, contextWindow, outputLimit }),
+    [contextWindow, outputLimit, totalTokens],
   );
   const handleOpenDiffs = useCallback(() => {
     openSessionDiffsPanel(panels);
   }, [panels]);
-  const mcp: SessionMcpControlProps =
-    identity !== null
-      ? {
-          mode: "readonly",
-          session: { workspaceId: workspace.workspaceId, ...identity },
-          mcpNotices: session?.mcpNotices,
-        }
-      : {
-          mode: "editable",
-          workspace: checkout,
-          runtimeKind: record.runtimeKind,
-          runtimeProfileId: record.runtimeProfileId,
-          target: { workingDirectory: record.executionTarget.workingDirectory },
-          overrides: draftMcp.overrides,
-          onChangeOverrides: (next) => {
-            void draftMcp.saveDraftMcpServers(next).catch(() => undefined);
+  const readonlyMcp = useMemo<SessionMcpControlProps | null>(
+    () =>
+      identity === null
+        ? null
+        : {
+            mode: "readonly",
+            session: { workspaceId: workspace.workspaceId, ...identity },
+            mcpNotices,
           },
-          disabled: isStartupPending || record.archivedAt !== null,
-        };
+    [identity, mcpNotices, workspace.workspaceId],
+  );
+  const mcp: SessionMcpControlProps = readonlyMcp ?? {
+    mode: "editable",
+    workspace: checkout,
+    runtimeKind: record.runtimeKind,
+    runtimeProfileId: record.runtimeProfileId,
+    target: { workingDirectory: record.executionTarget.workingDirectory },
+    overrides: draftMcp.overrides,
+    onChangeOverrides: (next) => {
+      void draftMcp.saveDraftMcpServers(next).catch(() => undefined);
+    },
+    disabled: isStartupPending || record.archivedAt !== null,
+  };
 
   return (
     <SessionDetailsOverlay
@@ -740,8 +778,11 @@ function useWorkspaceSessionArchive({
   ) {
     setArchiveScope({ workspaceId: workspace.workspaceId, target: null });
   }
-  const setArchiveTarget = (target: WorkspaceSession | null) =>
-    setArchiveScope({ workspaceId: workspace.workspaceId, target });
+  const { workspaceId } = workspace;
+  const setArchiveTarget = useCallback(
+    (target: WorkspaceSession | null) => setArchiveScope({ workspaceId, target }),
+    [workspaceId],
+  );
   const archive = useArchiveWorkspaceSession(
     workspace.workspaceId,
     archiveTarget?.id ?? selectedId,

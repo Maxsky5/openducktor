@@ -34,11 +34,15 @@ export function pop(element: Element, scale = 1.2): gsap.core.Tween {
   );
 }
 
-export function fadeIn(element: Element, duration = 0.3): gsap.core.Tween {
+export function fadeIn(
+  element: Element,
+  duration = 0.3,
+  ease: string = EASE.gentle,
+): gsap.core.Tween {
   return gsap.fromTo(
     element,
     { autoAlpha: 0 },
-    { autoAlpha: 1, duration, ease: EASE.gentle, clearProps: "opacity,visibility" },
+    { autoAlpha: 1, duration, ease, clearProps: "opacity,visibility" },
   );
 }
 

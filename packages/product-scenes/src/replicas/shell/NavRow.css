@@ -6,6 +6,14 @@
       padding: calc(2 * var(--u)) 0;
       list-style: none;
     }
+    /* A row that moves to another group passes above the rows that it crosses, as the lift
+       (`LIFT_KEYFRAMES`) of session-navigation-presence.tsx. */
+    .nav-item[data-nav-moving],
+    .sbc-item[data-nav-moving] {
+      position: relative;
+      z-index: 1;
+      background: var(--sidebar);
+    }
     /* The theme sets the edge width, the shadow, and the fills of a row, as
        session-navigation-styles.ts. A dark row at rest has no edge and no fill, and the viewed row
        takes the tint of its state. */

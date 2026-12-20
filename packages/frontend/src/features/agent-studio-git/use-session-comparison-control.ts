@@ -42,14 +42,29 @@ export function useSessionComparisonControl(input: {
     },
     [applyTarget],
   );
-  return {
-    targetBranchEditable: input.editable,
-    targetBranchOptions: options,
-    targetBranchSelectionValue: selectionValue,
-    targetBranchHelpText: input.helpText,
-    targetBranchesPending: branches.isPending && input.editable,
-    targetBranchesError: branches.isError ? errorMessage(branches.error) : null,
-    retryTargetBranches: retryBranches,
-    onUpdateTargetBranch: input.editable ? onUpdateTargetBranch : undefined,
-  };
+  const { editable, helpText } = input;
+  const pending = branches.isPending && editable;
+  const error = branches.isError ? errorMessage(branches.error) : null;
+  return useMemo(
+    () => ({
+      targetBranchEditable: editable,
+      targetBranchOptions: options,
+      targetBranchSelectionValue: selectionValue,
+      targetBranchHelpText: helpText,
+      targetBranchesPending: pending,
+      targetBranchesError: error,
+      retryTargetBranches: retryBranches,
+      onUpdateTargetBranch: editable ? onUpdateTargetBranch : undefined,
+    }),
+    [
+      editable,
+      error,
+      helpText,
+      onUpdateTargetBranch,
+      options,
+      pending,
+      retryBranches,
+      selectionValue,
+    ],
+  );
 }

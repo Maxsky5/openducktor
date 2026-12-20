@@ -7,7 +7,8 @@ import { createAgentSessionFixture } from "../test-support/shared-test-fixtures"
 import { createAgentSessionsStore } from "./agent-sessions-store";
 import type { AgentSessionReadModelLoadState } from "../types/agent-session-read-model";
 import { AgentSessionReadModelStateContext, AgentSessionsContext } from "./session-contexts";
-import { useAgentSessionSummaries } from "./session-store-hooks";
+import { useAgentSessionSelector, useAgentSessionSummaries } from "./session-store-hooks";
+import type { AgentSessionState } from "../types/agent-orchestrator";
 
 const READY: AgentSessionReadModelLoadState = { kind: "ready", workspaceId: "workspace-1" };
 
@@ -115,4 +116,31 @@ test("keeps a running summary without its Background style while the live state 
   loadState = READY;
   rerender();
   expect(result.current).toMatchObject([{ activityState: "running", waitingOnBackground: true }]);
+});
+
+test("renders a session selector only when its selected value changes", () => {
+  const store = createAgentSessionsStore("/repo");
+  const chat = createAgentSessionFixture({ externalSessionId: "chat", status: "idle" });
+  store.replaceSession(chat);
+  const wrapper = createWrapper(store, () => READY);
+  const selectStatus = (session: AgentSessionState | null) => ({ status: session?.status ?? null });
+  const sameStatus = (left: { status: string | null }, right: { status: string | null }) =>
+    left.status === right.status;
+  let renders = 0;
+  const { result } = renderHook(
+    () => {
+      renders += 1;
+      return useAgentSessionSelector(chat, selectStatus, sameStatus);
+    },
+    { wrapper },
+  );
+  const selected = result.current;
+
+  act(() => store.replaceSession({ ...chat, title: "Renamed" }));
+  expect(renders).toBe(1);
+  expect(result.current).toBe(selected);
+
+  act(() => store.replaceSession({ ...chat, title: "Renamed", status: "running" }));
+  expect(renders).toBe(2);
+  expect(result.current).toEqual({ status: "running" });
 });

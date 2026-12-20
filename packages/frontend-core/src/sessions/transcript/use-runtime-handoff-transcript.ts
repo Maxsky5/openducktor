@@ -26,7 +26,11 @@ import {
 import { createReadonlyTranscriptSession } from "../readonly-transcript/readonly-transcript-session";
 import { buildSessionErrorNoticeMessage } from "../agent-orchestrator/support/session-notice-messages";
 import { createSessionMessagesState } from "../agent-orchestrator/support/messages";
-import type { AgentChatMessage, RuntimeHandoffDirection } from "../../types/agent-orchestrator";
+import type {
+  AgentChatMessage,
+  AgentSessionIdentity,
+  RuntimeHandoffDirection,
+} from "../../types/agent-orchestrator";
 import type { AgentChatTranscriptSession } from "./agent-chat-transcript.types";
 
 const NO_LINKS: readonly HandoffLink[] = [];
@@ -49,13 +53,16 @@ const skippedRemovedSegmentRefQueryOptions = (segmentKey: string) =>
   });
 
 /** Adds the earlier native segments to the live projection of the active member. */
-export const useRuntimeHandoffTranscript = ({
+/** The parts of a session that the handoff transcript reads. */
+type HandoffTranscriptSource = AgentSessionIdentity & Pick<AgentChatTranscriptSession, "messages">;
+
+export const useRuntimeHandoffTranscript = <Session extends HandoffTranscriptSource>({
   session,
   workspaceId,
   scope,
   links,
 }: {
-  session: AgentChatTranscriptSession | null;
+  session: Session | null;
   workspaceId: string | null;
   scope: AgentSessionScope | null;
   links: readonly HandoffLink[] | undefined;
@@ -230,7 +237,7 @@ export const useRuntimeHandoffTranscript = ({
       earlierSegments.version + activeMessages.version,
     );
   }, [activeMessages, earlierSegments]);
-  return useMemo<AgentChatTranscriptSession | null>(
+  return useMemo<(Session & { hasEarlierHandoffSegments?: true }) | null>(
     () =>
       session && messages ? { ...session, hasEarlierHandoffSegments: true, messages } : session,
     [messages, session],

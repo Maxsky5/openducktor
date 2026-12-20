@@ -577,6 +577,10 @@ const taskEntries = (
           context: { kind: "task", task, sessions: read.data },
         },
       );
+      // A runtime handoff gives the chain a new session, and its row stays the same row.
+      if (first !== record) {
+        entry.listKey = `task_session:${workspace.workspaceId}:${agentSessionIdentityKey(first)}`;
+      }
       if (grouping === "none") {
         entries.push(entry);
         continue;
@@ -590,8 +594,18 @@ const taskEntries = (
       candidates.push(entry);
     }
     // A task awaiting input has no idle row for its past sessions.
-    for (const row of taskRows(candidates))
-      if (!needsInput || row.status.kind === "running") entries.push(row);
+    for (const row of taskRows(candidates)) {
+      if (needsInput && row.status.kind !== "running") continue;
+      // The row of a task keeps the key of the task when the task starts a new session, or when a
+      // blocked task without a session starts its first one, so the row moves to its new group.
+      row.listKey = sessionNavigationTargetKey({
+        kind: "task",
+        workspaceId: workspace.workspaceId,
+        taskId: task.id,
+        role: null,
+      });
+      entries.push(row);
+    }
   }
   return entries;
 };

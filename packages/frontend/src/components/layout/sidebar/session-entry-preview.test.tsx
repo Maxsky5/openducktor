@@ -211,6 +211,22 @@ const openPreview = async (row: HTMLElement) => {
 };
 
 describe("Sidebar session previews", () => {
+  test("a press on a row opens its session without its preview", () => {
+    const { row } = mountSidebar([session()], fixtureEntry());
+    fireEvent.pointerDown(row);
+    fireEvent.focus(row);
+    fireEvent.pointerUp(row);
+    expect(screen.queryByRole("dialog", { name: "Ship sign in" })).toBeNull();
+  });
+
+  test("keyboard focus opens the preview after a press that ends outside the row", async () => {
+    const { row } = mountSidebar([session()], fixtureEntry());
+    fireEvent.pointerDown(row);
+    fireEvent.pointerLeave(row);
+    fireEvent.pointerUp(document.body);
+    expect(await openPreview(row)).toBeTruthy();
+  });
+
   test("loads the history of a session that the pointer or the focus rests on, not of one it crosses", () => {
     jest.useFakeTimers();
     try {

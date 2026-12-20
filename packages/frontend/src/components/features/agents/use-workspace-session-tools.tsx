@@ -109,36 +109,71 @@ export function useWorkspaceSessionTools({
     refreshDiffData: refresh,
     applyLocalChanges,
   });
-  const fileModel = {
-    ...workspaceFileModel({
-      runnerId: checkout.runnerId,
+  const { runnerId: checkoutRunnerId, workspaceId: checkoutWorkspaceId } = checkout;
+  // The panel tabs render these views, so they keep their identity while their inputs do.
+  const fileModel = useMemo(
+    () => ({
+      ...workspaceFileModel({
+        runnerId: checkoutRunnerId,
+        workingDirectory,
+        workspaceSession,
+        resolvedTarget: markerTarget,
+        branchReady,
+        isFilesActive,
+        onOpenFile: onSelectFile,
+      }),
+      branchKey,
+    }),
+    [
+      branchKey,
+      branchReady,
+      checkoutRunnerId,
+      isFilesActive,
+      markerTarget,
+      onSelectFile,
       workingDirectory,
       workspaceSession,
-      resolvedTarget: markerTarget,
-      branchReady,
-      isFilesActive,
-      onOpenFile: onSelectFile,
-    }),
-    branchKey,
-  };
-  const diffsContent = (
-    <WorkspaceSessionGitTools
-      key={JSON.stringify([checkout.runnerId, checkout.workspaceId, workingDirectory])}
-      commentOwner={commentOwner}
-      actions={actions}
-      diffData={diffData}
-      contextMode={contextMode}
-      repositoryBranchControl={repositoryBranchControl}
-      branchReady={branchReady}
-      resolvedTarget={markerTarget}
-      control={control}
-      unavailableReason={unavailableReason}
-      workingDirectory={workingDirectory}
-      manualRefresh={manualRefresh}
-      onSelectFile={onSelectFile}
-    />
+    ],
   );
-  const filesContent = <TaskExecutionFileExplorerPanel model={fileModel} />;
+  const diffsContent = useMemo(
+    () => (
+      <WorkspaceSessionGitTools
+        key={JSON.stringify([checkoutRunnerId, checkoutWorkspaceId, workingDirectory])}
+        commentOwner={commentOwner}
+        actions={actions}
+        diffData={diffData}
+        contextMode={contextMode}
+        repositoryBranchControl={repositoryBranchControl}
+        branchReady={branchReady}
+        resolvedTarget={markerTarget}
+        control={control}
+        unavailableReason={unavailableReason}
+        workingDirectory={workingDirectory}
+        manualRefresh={manualRefresh}
+        onSelectFile={onSelectFile}
+      />
+    ),
+    [
+      actions,
+      branchReady,
+      checkoutRunnerId,
+      checkoutWorkspaceId,
+      commentOwner,
+      contextMode,
+      control,
+      diffData,
+      manualRefresh,
+      markerTarget,
+      onSelectFile,
+      repositoryBranchControl,
+      unavailableReason,
+      workingDirectory,
+    ],
+  );
+  const filesContent = useMemo(
+    () => <TaskExecutionFileExplorerPanel model={fileModel} />,
+    [fileModel],
+  );
   const { runnerId, rootPath, targetBranch, unavailableReason: fileUnavailableReason } = fileModel;
   const fileContext = useMemo<SessionFileContext>(
     () => ({

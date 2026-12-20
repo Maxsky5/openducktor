@@ -198,29 +198,44 @@ export const useChatComposerSlashCommands = ({
   }
   const runtimeRef =
     promptInputRuntime.state === "available" ? promptInputRuntime.runtimeRef : null;
-  const retrySlashCommands =
-    runtimeSupportsSlashCommands && runtimeRef !== null
-      ? () => {
-          void retryRuntimeCatalog({
-            queryClient,
-            runtimeRef,
-            loadRuntimeCatalog,
-          });
-        }
-      : null;
+  const retrySlashCommands = useMemo(
+    () =>
+      runtimeSupportsSlashCommands && runtimeRef !== null
+        ? () => {
+            void retryRuntimeCatalog({
+              queryClient,
+              runtimeRef,
+              loadRuntimeCatalog,
+            });
+          }
+        : null,
+    [loadRuntimeCatalog, queryClient, runtimeRef, runtimeSupportsSlashCommands],
+  );
+  const supportsSlashCommands =
+    sideAvailable ||
+    runtimeSupportsSlashCommands ||
+    reusablePrompts.length > 0 ||
+    goalCommand !== null;
 
-  return {
-    supportsSlashCommands:
-      sideAvailable ||
-      runtimeSupportsSlashCommands ||
-      reusablePrompts.length > 0 ||
-      goalCommand !== null,
-    slashCommandCatalog,
-    slashCommands,
-    slashCommandsError,
-    isSlashCommandsLoading,
-    retrySlashCommands,
-  } satisfies {
+  // A chat composer reads these values, so they keep their identity while they hold.
+  return useMemo(
+    () => ({
+      supportsSlashCommands,
+      slashCommandCatalog,
+      slashCommands,
+      slashCommandsError,
+      isSlashCommandsLoading,
+      retrySlashCommands,
+    }),
+    [
+      isSlashCommandsLoading,
+      retrySlashCommands,
+      slashCommandCatalog,
+      slashCommands,
+      slashCommandsError,
+      supportsSlashCommands,
+    ],
+  ) satisfies {
     supportsSlashCommands: boolean;
     slashCommandCatalog: AgentSlashCommandCatalog;
     slashCommands: AgentSlashCommandCatalog["commands"];

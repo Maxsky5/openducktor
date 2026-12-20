@@ -6,9 +6,9 @@ import {
   useEffect,
   useId,
   useLayoutEffect,
-  useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type ReactElement,
   type ReactNode,
 } from "react";
@@ -20,13 +20,14 @@ import {
   readSessionEntryIdentity,
   type SessionNavigationEntry,
 } from "@openducktor/frontend-core/sessions/navigation/session-navigation-read-model";
-import { useSessionPresent } from "./session-navigation-presence-context";
 import { SessionPreviewContent } from "./session-preview-content";
 import { SessionEntryMenu } from "./session-entry-menu";
 import { SessionHistoryPreloadContext } from "@openducktor/frontend-core/sessions/agent-orchestrator/history/session-history-preload-context";
 
 type PreviewController = {
-  activeKey: string | null;
+  isOpen: (key: string) => boolean;
+  /** Calls the listener when the open preview changes. Returns the removal. */
+  subscribe: (listener: () => void) => () => void;
   open: (key: string, fromKeyboard?: boolean) => void;
   close: (key: string) => void;
   pin: (key: string) => void;
@@ -44,6 +45,64 @@ const PRELOAD_DELAY_MS = 80;
 
 const PreviewContext = createContext<PreviewController | null>(null);
 
+const createPreviewController = (onRowHidden: (key: string) => void): PreviewController => {
+  let activeKey: string | null = null;
+  let pinnedKey: string | null = null;
+  const listeners = new Set<() => void>();
+  const setActiveKey = (next: string | null): void => {
+    if (next === activeKey) return;
+    activeKey = next;
+    for (const listener of listeners) listener();
+  };
+  const rows = new Map<string, () => void>();
+  let pendingFocus: string | null = null;
+  return {
+    isOpen: (key) => activeKey === key,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    open(key, fromKeyboard = false) {
+      if (pinnedKey !== null && pinnedKey !== key && !fromKeyboard) return;
+      if (pinnedKey !== key) pinnedKey = null;
+      setActiveKey(key);
+    },
+    close(key) {
+      if (pinnedKey === key) pinnedKey = null;
+      if (activeKey === key) setActiveKey(null);
+    },
+    pin(key) {
+      pinnedKey = key;
+    },
+    registerRow(key, focus) {
+      rows.set(key, focus);
+      if (pendingFocus === key) {
+        pendingFocus = null;
+        focus();
+      }
+      return () => {
+        if (rows.get(key) === focus) rows.delete(key);
+      };
+    },
+    focusRow(key) {
+      const focus = rows.get(key);
+      if (focus) {
+        focus();
+        return;
+      }
+      pendingFocus = key;
+      // The layout effects of one commit run in one task, so the wait ends after it.
+      queueMicrotask(() => {
+        if (pendingFocus !== key) return;
+        pendingFocus = null;
+        onRowHidden(key);
+      });
+    },
+  };
+};
+
 /** Only one rich preview mounts at a time. An answer stays open until explicitly dismissed. */
 export function SessionPreviewProvider({
   children,
@@ -57,51 +116,9 @@ export function SessionPreviewProvider({
   useLayoutEffect(() => {
     rowHidden.current = onRowHidden;
   });
-  const [activeKey, setActiveKey] = useState<string | null>(null);
-  const pinnedKey = useRef<string | null>(null);
-  const open = useCallback((key: string, fromKeyboard = false) => {
-    if (pinnedKey.current !== null && pinnedKey.current !== key && !fromKeyboard) return;
-    if (pinnedKey.current !== key) pinnedKey.current = null;
-    setActiveKey(key);
-  }, []);
-  const close = useCallback((key: string) => {
-    if (pinnedKey.current === key) pinnedKey.current = null;
-    setActiveKey((current) => (current === key ? null : current));
-  }, []);
-  const pin = useCallback((key: string) => {
-    pinnedKey.current = key;
-  }, []);
-  const rows = useRef(new Map<string, () => void>());
-  const pendingFocus = useRef<string | null>(null);
-  const registerRow = useCallback((key: string, focus: () => void) => {
-    rows.current.set(key, focus);
-    if (pendingFocus.current === key) {
-      pendingFocus.current = null;
-      focus();
-    }
-    return () => {
-      if (rows.current.get(key) === focus) rows.current.delete(key);
-    };
-  }, []);
-  const focusRow = useCallback((key: string) => {
-    const focus = rows.current.get(key);
-    if (focus) {
-      focus();
-      return;
-    }
-    pendingFocus.current = key;
-    // The layout effects of one commit run in one task, so the wait ends after it.
-    queueMicrotask(() => {
-      if (pendingFocus.current !== key) return;
-      pendingFocus.current = null;
-      rowHidden.current?.(key);
-    });
-  }, []);
-  const value = useMemo(
-    () => ({ activeKey, open, close, pin, registerRow, focusRow }),
-    [activeKey, open, close, pin, registerRow, focusRow],
-  );
-  return <PreviewContext value={value}>{children}</PreviewContext>;
+  // A store, so a preview that opens or closes renders only its own row.
+  const [controller] = useState(() => createPreviewController((key) => rowHidden.current?.(key)));
+  return <PreviewContext value={controller}>{children}</PreviewContext>;
 }
 
 /** Focuses the row of an entry, also after the row moved to another group. */
@@ -124,19 +141,21 @@ export function SessionEntryPreview({
   onOpen: (entry: SessionNavigationEntry, target?: SessionNavigationTarget) => void;
   children: ReactElement;
 }): ReactElement {
+  const controller = useRequiredContext(PreviewContext, "SessionEntryPreview");
   const {
-    activeKey,
     open: openPreview,
     close: closePreview,
     pin: pinPreview,
     registerRow,
     focusRow,
-  } = useRequiredContext(PreviewContext, "SessionEntryPreview");
+  } = controller;
+  const previewOpen = useSyncExternalStore(controller.subscribe, () =>
+    controller.isOpen(entry.key),
+  );
   const preload = use(SessionHistoryPreloadContext);
-  const isPresent = useSessionPresent();
   const [menuOpen, setMenuOpen] = useState(false);
   const setUnread = useSetSessionUnread();
-  const open = isPresent && !menuOpen && activeKey === entry.key;
+  const open = !menuOpen && previewOpen;
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const preloadTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const clearPreload = useCallback(() => {
@@ -154,6 +173,7 @@ export function SessionEntryPreview({
   const interacting = useRef(false);
   const keyboard = useRef(false);
   const suppressFocus = useRef(false);
+  const pressed = useRef(false);
   const titleId = useId();
   const clearTimer = useCallback(() => {
     if (timer.current !== null) clearTimeout(timer.current);
@@ -172,9 +192,6 @@ export function SessionEntryPreview({
     },
     [clearPreload, clearTimer, closePreview, entry.key],
   );
-  useEffect(() => {
-    if (!isPresent) close();
-  }, [close, isPresent]);
   const scheduleClose = () => {
     clearTimer();
     // Gives the pointer time to cross the gap between the row and its portal.
@@ -196,7 +213,6 @@ export function SessionEntryPreview({
     focusRow(entry.key);
   };
   useLayoutEffect(() => {
-    if (!isPresent) return;
     const unregister = registerRow(entry.key, () => {
       suppressFocus.current = true;
       anchor.current?.focus();
@@ -207,7 +223,7 @@ export function SessionEntryPreview({
       // A focused row that leaves hands the focus to its row in another group, if one mounts.
       if (row?.contains(document.activeElement)) focusRow(entry.key);
     };
-  }, [entry.key, focusRow, isPresent, registerRow]);
+  }, [entry.key, focusRow, registerRow]);
   return (
     <ContextMenu
       onOpenChange={(next) => {
@@ -229,7 +245,7 @@ export function SessionEntryPreview({
           aria-expanded={open}
           aria-controls={open ? `${titleId}-preview` : undefined}
           onPointerEnter={(event) => {
-            if (event.pointerType === "touch" || !isPresent || menuOpen) return;
+            if (event.pointerType === "touch" || menuOpen) return;
             clearPreload();
             preloadTimer.current = setTimeout(preloadEntry, PRELOAD_DELAY_MS);
             clearTimer();
@@ -239,15 +255,27 @@ export function SessionEntryPreview({
             }, 180);
           }}
           onPointerLeave={() => {
+            // A press that leaves the row can end outside it, where the row gets no pointerup.
+            pressed.current = false;
             clearPreload();
             scheduleClose();
+          }}
+          onPointerDown={() => {
+            pressed.current = true;
+          }}
+          onPointerUp={() => {
+            pressed.current = false;
+          }}
+          onPointerCancel={() => {
+            pressed.current = false;
           }}
           onFocus={() => {
             if (suppressFocus.current) {
               suppressFocus.current = false;
               return;
             }
-            if (isPresent && !menuOpen) {
+            // A press focuses the row to open its session. Hover opens the preview of a pointer.
+            if (!menuOpen && !pressed.current) {
               openPreview(entry.key, true);
               clearPreload();
               preloadTimer.current = setTimeout(preloadEntry, PRELOAD_DELAY_MS);
@@ -291,7 +319,7 @@ export function SessionEntryPreview({
           }}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
-            if (keyboard.current && isPresent) {
+            if (keyboard.current) {
               suppressFocus.current = true;
               anchor.current?.focus();
             }

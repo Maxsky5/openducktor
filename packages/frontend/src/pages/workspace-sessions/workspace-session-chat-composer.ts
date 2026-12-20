@@ -247,7 +247,17 @@ export function useNewDraftComposerModel({
 }
 
 type WorkspaceSessionComposerInput = {
-  state: ReturnType<typeof projectWorkspaceSessionChatState>;
+  state: Pick<
+    ReturnType<typeof projectWorkspaceSessionChatState>,
+    | "sessionKey"
+    | "isWorking"
+    | "foregroundTurnActive"
+    | "canStopSession"
+    | "isReadOnly"
+    | "readOnlyReason"
+    | "pendingApprovals"
+    | "pendingQuestions"
+  >;
   identity: AgentSessionIdentity | null;
   isStartupPending: boolean;
   archived?: boolean;
@@ -261,9 +271,8 @@ type WorkspaceSessionComposerInput = {
   backgroundTasks: AgentChatComposerConfig["backgroundTasks"];
   pendingSend: ReturnType<typeof usePendingSendContext>;
   draftPersistence: ReturnType<typeof createWorkspaceSessionChatDraftPersistence>;
-  picker: Omit<ReturnType<typeof useWorkspaceSessionModelPicker>, "modelPicker"> & {
-    modelPicker: AgentChatComposerConfig["modelPicker"];
-  };
+  picker: Omit<ReturnType<typeof useWorkspaceSessionModelPicker>, "modelPicker">;
+  modelPicker: AgentChatComposerConfig["modelPicker"];
   promptInput: SessionPromptInput;
   contextUsage: ReturnType<typeof useSelectedSessionContextUsage>;
   stopSession: AgentOperationsContextValue["stopAgentSession"];
@@ -271,7 +280,11 @@ type WorkspaceSessionComposerInput = {
   sessionMentionScope: AgentChatComposerConfig["sessionMentionScope"];
 };
 
-export function buildWorkspaceSessionComposer({
+/**
+ * The composer of a workspace chat. It changes only with the values that the composer shows, so
+ * a streamed message does not render the composer again.
+ */
+export function useWorkspaceSessionComposer({
   state,
   identity,
   isStartupPending,
@@ -284,38 +297,119 @@ export function buildWorkspaceSessionComposer({
   pendingSend,
   draftPersistence,
   picker,
+  modelPicker,
   promptInput,
   contextUsage,
   stopSession,
   pullRequestSource,
   sessionMentionScope,
 }: WorkspaceSessionComposerInput): AgentChatComposerConfig {
-  return {
-    ...delivery,
-    messageQueue: archived || identity === null ? null : delivery.messageQueue,
-    goalRow,
-    goalRowScope,
-    backgroundTasks,
-    displayedSessionKey: state.sessionKey,
-    selectedSession: identity,
-    isSessionWorking: state.isWorking,
-    foregroundTurnActive: state.foregroundTurnActive,
-    isWaitingInput: isAgentSessionBlockedOnInput(state),
-    waitingInputPlaceholder: getAgentSessionWaitingInputPlaceholder(state),
-    canStopSession: state.canStopSession,
-    stopAgentSession: stopSession,
-    isResumingSession: actions.isResumingSession,
-    isReadOnly: isStartupPending || state.isReadOnly,
-    readOnlyReason: isStartupPending ? "Starting session..." : state.readOnlyReason,
-    draftScope: { key: draftPersistence.targetKey, persistence: draftPersistence },
-    onSend: pendingSend.onSend,
-    pendingSendItems: pendingSend.pendingSendItems,
-    citationOwnerKey: pendingSend.citationOwnerKey,
-    commentOwnerKey: pendingSend.commentOwnerKey,
-    isStarting: isStartupPending || (identity === null && actions.isStarting),
-    contextUsage,
-    pullRequestSource,
-    sessionMentionScope,
-    ...buildComposerCatalogFields(picker, promptInput),
-  };
+  const { sessionKey, isWorking, foregroundTurnActive, canStopSession } = state;
+  const isWaitingInput = isAgentSessionBlockedOnInput(state);
+  const waitingInputPlaceholder = getAgentSessionWaitingInputPlaceholder(state);
+  const isReadOnly = isStartupPending || state.isReadOnly;
+  const readOnlyReason = isStartupPending ? "Starting session..." : state.readOnlyReason;
+  const isStarting = isStartupPending || (identity === null && actions.isStarting);
+  const { isResumingSession } = actions;
+  const { onSend, pendingSendItems, citationOwnerKey, commentOwnerKey } = pendingSend;
+  const {
+    selection,
+    speed,
+    selectedModelEntry,
+    isLoading,
+    supportsProfiles,
+    agentProfileOptions,
+    variantOptions,
+    handleSelectAgentProfile,
+    handleSelectVariant,
+  } = picker;
+  const { support, slashCommands, skills, subagents, refreshCatalogIfStale, searchFiles } =
+    promptInput;
+  return useMemo(
+    () => ({
+      ...delivery,
+      messageQueue: archived || identity === null ? null : delivery.messageQueue,
+      goalRow,
+      goalRowScope,
+      backgroundTasks,
+      displayedSessionKey: sessionKey,
+      selectedSession: identity,
+      isSessionWorking: isWorking,
+      foregroundTurnActive,
+      isWaitingInput,
+      waitingInputPlaceholder,
+      canStopSession,
+      stopAgentSession: stopSession,
+      isResumingSession,
+      isReadOnly,
+      readOnlyReason,
+      draftScope: { key: draftPersistence.targetKey, persistence: draftPersistence },
+      onSend,
+      pendingSendItems,
+      citationOwnerKey,
+      commentOwnerKey,
+      isStarting,
+      contextUsage,
+      pullRequestSource,
+      sessionMentionScope,
+      ...buildComposerCatalogFields(
+        {
+          selection,
+          speed,
+          selectedModelEntry,
+          isLoading,
+          supportsProfiles,
+          agentProfileOptions,
+          variantOptions,
+          handleSelectAgentProfile,
+          handleSelectVariant,
+          modelPicker,
+        },
+        { support, slashCommands, skills, subagents, refreshCatalogIfStale, searchFiles },
+      ),
+    }),
+    [
+      agentProfileOptions,
+      archived,
+      backgroundTasks,
+      canStopSession,
+      citationOwnerKey,
+      commentOwnerKey,
+      contextUsage,
+      delivery,
+      draftPersistence,
+      foregroundTurnActive,
+      goalRow,
+      goalRowScope,
+      handleSelectAgentProfile,
+      handleSelectVariant,
+      identity,
+      isLoading,
+      isReadOnly,
+      isResumingSession,
+      isStarting,
+      isWaitingInput,
+      isWorking,
+      modelPicker,
+      onSend,
+      pendingSendItems,
+      pullRequestSource,
+      readOnlyReason,
+      refreshCatalogIfStale,
+      searchFiles,
+      selectedModelEntry,
+      selection,
+      sessionKey,
+      sessionMentionScope,
+      skills,
+      slashCommands,
+      speed,
+      stopSession,
+      subagents,
+      support,
+      supportsProfiles,
+      variantOptions,
+      waitingInputPlaceholder,
+    ],
+  );
 }

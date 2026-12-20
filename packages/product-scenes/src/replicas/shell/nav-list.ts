@@ -1,11 +1,15 @@
 // The session list of Sidebar.tsx and SidebarCollapsed.tsx, and the badges of the workspace
 // rail. The read model of the product regroups a session when it changes: a session that needs
 // you goes to Needs you, a running one goes to Running, and the others go to Recent. The scenes
-// change the entries, and the list and the rail follow them. An entry that changes its group
-// enters its new group in 200 ms and leaves its old place in 150 ms on --motion-ease-out, as
-// `.session-presence` of session-navigation.css moves it.
+// change the entries, and the list and the rail follow them. As session-navigation-presence.tsx
+// in packages/frontend, an entry that changes its group moves to its new place above the other
+// rows, and the other rows and the group headers slide to their new places. A new entry fades in
+// when its space is open, and an entry that leaves fades out and takes no space.
 import { all, must } from "../../motion/dom";
-import { fadeIn, growIn, pop, shrinkOut } from "../../motion/effects";
+import { SESSION_LIST_MOTION as MOTION } from "@openducktor/theme/session-list-motion";
+import { fadeIn, pop } from "../../motion/effects";
+import { gsap } from "../../motion/gsap";
+import { offsetIn } from "../../motion/offset";
 import { EASE } from "../../motion/tokens";
 import type { Scene } from "../../motion/scene";
 import { WORKSPACES } from "../../sample/workspace";
@@ -24,8 +28,8 @@ import {
   railBadges,
 } from "./nav";
 
-/** Seconds of `.session-presence` in session-navigation.css: an entry enters and leaves. */
-const PRESENCE = { enter: 0.2, exit: 0.15 } as const;
+/** The state of an entry while it moves to another group. The replica CSS lifts it. */
+const MOVING = "data-nav-moving";
 
 const part = (item: HTMLElement, hook: string): HTMLElement | null => {
   const found = item.querySelector(`[data-${hook}]`);
@@ -157,23 +161,76 @@ export function sessionList(scene: Scene, root: HTMLElement, hooks: SessionListH
     showBadges(false);
   };
 
+  /** The rows and headers that show, at their places in the stage. */
+  const places = (): Map<HTMLElement, number> => {
+    const shown = all(root, "[data-nav-entry], [data-nav-head]").filter(
+      (element) => element.offsetParent !== null,
+    );
+    return new Map(shown.map((element) => [element, offsetIn(element, scene.stage).y]));
+  };
+
+  /** Moves each row and header that shows from its place in `before` to its new place. */
+  const slide = (before: Map<HTMLElement, number>, moving?: HTMLElement): void => {
+    for (const [element, y] of places()) {
+      const from = before.get(element);
+      if (from === undefined) {
+        if (element.hasAttribute("data-nav-head")) scene.run(enter(element, 0));
+        continue;
+      }
+      const offset = from - y + Number(gsap.getProperty(element, "y"));
+      if (Math.abs(offset) < 0.5) continue;
+      if (element === moving) element.toggleAttribute(MOVING, true);
+      scene.run(
+        gsap.fromTo(
+          element,
+          { y: offset },
+          {
+            y: 0,
+            duration: MOTION.move,
+            ease: EASE.chat,
+            clearProps: "transform",
+            // A later change takes over the move of an element that still moves.
+            overwrite: "auto",
+            onComplete: () => element.removeAttribute(MOVING),
+          },
+        ),
+      );
+    }
+  };
+
+  /** Fades in an element whose space is open, on --motion-ease-out as the app. */
+  const enter = (element: HTMLElement, delay: number): gsap.core.Tween =>
+    fadeIn(element, MOTION.enter, EASE.chat).delay(delay);
+
   /**
-   * A copy of a shown entry takes its place and closes, so the entry can leave its group. Only the
-   * entry keeps the selection, so the copy shows no check.
+   * A copy of a shown entry stays at its place without space and fades out, so the entry can
+   * leave its group. Only the entry keeps the selection, so the copy shows no check.
    */
-  const closeCopy = (item: HTMLElement): void => {
+  const fadeCopy = (item: HTMLElement): void => {
     const copy = item.cloneNode(true);
     if (!(copy instanceof HTMLElement)) throw new Error("The session entry clone failed.");
     copy.removeAttribute("data-nav-entry");
     must(copy, "[data-nav-row]").removeAttribute("data-selected");
+    gsap.set(copy, {
+      position: "absolute",
+      top: item.offsetTop,
+      left: item.offsetLeft,
+      width: item.offsetWidth,
+    });
     item.replaceWith(copy);
-    scene.run(shrinkOut(copy, PRESENCE.exit, EASE.chat));
+    scene.run(
+      gsap.to(copy, {
+        autoAlpha: 0,
+        duration: MOTION.exit,
+        ease: EASE.chat,
+        onComplete: () => copy.remove(),
+      }),
+    );
   };
 
   /**
-   * Changes the entry `id` at `at`, and shows it if it hides. When its group changes, the old place
-   * closes while the entry grows in at the top of its new group, and its selection check fades in
-   * with it.
+   * Changes the entry `id` at `at`, and shows it if it hides. When its group changes, it moves
+   * from its old place to the top of its new group. A hidden entry fades in at its new place.
    */
   const update = (id: string, at: number, patch: NavPatch = {}): void =>
     scene.at(at, () => {
@@ -181,21 +238,18 @@ export function sessionList(scene: Scene, root: HTMLElement, hooks: SessionListH
       entries.set(id, entry);
       const item = element(id);
       const group = list(navGroup(entry));
-      const stays = !item.hidden && item.parentElement === group;
+      const shown = !item.hidden;
+      const stays = shown && item.parentElement === group;
       const animate = !hooks.instant;
-      if (animate && !item.hidden && !stays) closeCopy(item);
+      const before = animate ? places() : null;
       item.hidden = false;
       show(item, entry);
-      if (!stays) {
-        group.prepend(item);
-        if (animate) {
-          scene.run(growIn(item, PRESENCE.enter, EASE.chat));
-          const check = part(item, "nav-check");
-          if (check && entry.selected) scene.run(fadeIn(check, PRESENCE.enter));
-        }
-      }
+      if (!stays) group.prepend(item);
       recount(animate);
       showBadges(animate);
+      if (!before) return;
+      if (!shown) scene.run(enter(item, MOTION.enterDelay));
+      slide(before, shown && !stays ? item : undefined);
     });
 
   /**
@@ -208,11 +262,13 @@ export function sessionList(scene: Scene, root: HTMLElement, hooks: SessionListH
       if (item.hidden) return;
       entries.set(id, { ...known(id), later: true });
       const group = item.parentElement;
-      closeCopy(item);
+      const before = places();
+      fadeCopy(item);
       item.hidden = true;
       group?.append(item);
       recount(true);
       showBadges(true);
+      slide(before);
     });
 
   /** The row of the entry `id`, for a click or a tap. */

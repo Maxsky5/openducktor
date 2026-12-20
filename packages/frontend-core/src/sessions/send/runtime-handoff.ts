@@ -93,35 +93,37 @@ const useHandoffState = (
     return ownKey;
   };
   const key = useSyncExternalStore(store.subscribe, readKey, readKey);
-  const read = () => (key ? (store.getState().get(key) ?? EMPTY) : EMPTY);
-  const state = useSyncExternalStore(store.subscribe, read, read);
-  const set = (changes: Partial<HandoffUIState>) => {
-    if (!key) return;
-    store.setState(
-      (current) => new Map(current).set(key, { ...current.get(key), ...changes }),
-      true,
-    );
-  };
-  const select = (selection: HandoffSelection | undefined) => {
-    if (read().attempt) return false;
-    set({ selection, reply: undefined, hideSettled: true });
-    return true;
-  };
-  return {
-    state,
-    hostEpoch,
-    set,
-    read,
-    choose: (model: ModelPickerValue, descriptor: HandoffSelection["descriptor"]) =>
-      select({
-        model,
-        descriptor,
-        supportsAttachments:
-          RUNTIME_DESCRIPTORS_BY_KIND[model.runtimeKind].capabilities.promptInput
-            .supportsAttachments,
-      }),
-    clear: () => select(undefined),
-  };
+  // The commands change only with the key, so the controls that take them keep their props.
+  const commands = useMemo(() => {
+    const read = () => (key ? (store.getState().get(key) ?? EMPTY) : EMPTY);
+    const set = (changes: Partial<HandoffUIState>) => {
+      if (!key) return;
+      store.setState(
+        (current) => new Map(current).set(key, { ...current.get(key), ...changes }),
+        true,
+      );
+    };
+    const select = (selection: HandoffSelection | undefined) => {
+      if (read().attempt) return false;
+      set({ selection, reply: undefined, hideSettled: true });
+      return true;
+    };
+    return {
+      read,
+      set,
+      choose: (model: ModelPickerValue, descriptor: HandoffSelection["descriptor"]) =>
+        select({
+          model,
+          descriptor,
+          supportsAttachments:
+            RUNTIME_DESCRIPTORS_BY_KIND[model.runtimeKind].capabilities.promptInput
+              .supportsAttachments,
+        }),
+      clear: () => select(undefined),
+    };
+  }, [store, key]);
+  const state = useSyncExternalStore(store.subscribe, commands.read, commands.read);
+  return { state, hostEpoch, ...commands };
 };
 
 export const useHandoffSelection = (
@@ -390,38 +392,66 @@ export const useRuntimeHandoff = (
     snapshot.reply?.response?.ref ?? observed?.ref ?? source,
     sourceProfileId,
   );
-  const delivery = createHandoffDelivery({ client, sessions, chat, identity, read, set });
-  const releaseLocalDraft = () => {
+  const delivery = useMemo(
+    () => createHandoffDelivery({ client, sessions, chat, identity, read, set }),
+    [client, sessions, chat, identity, read, set],
+  );
+  const releaseLocalDraft = useCallback(() => {
     const { reply } = read();
     set({
       attempt: undefined,
       selection: undefined,
       reply: reply?.error === undefined ? reply : { ...reply, error: undefined },
     });
-  };
-  return {
-    send: (parts: AgentSessionUserMessagePart[]) => {
+  }, [read, set]);
+  const send = useCallback(
+    (parts: AgentSessionUserMessagePart[]) => {
       const destination = read().selection?.model;
       return destination ? delivery.send(destination, parts) : Promise.resolve(false);
     },
-    enabled: chat !== null && identity !== null,
-    workspaceId: chat?.workspaceId ?? null,
-    identity,
-    selection: state.selection,
-    blocked,
-    waitingForLocalDraft,
-    releaseLocalDraft,
-    acceptedLink: latest?.handoff?.acceptedLink,
-    acceptedModel: latest?.handoff?.destination,
-    committedLink: committed ? latest?.handoff?.acceptedLink : undefined,
-    notice: notice
-      ? {
-          ...notice,
-          check: blocked && !pending ? delivery.check : null,
-          cancel: !blocked ? clear : null,
-        }
-      : null,
-  };
+    [delivery, read],
+  );
+  const enabled = chat !== null && identity !== null;
+  const workspaceId = chat?.workspaceId ?? null;
+  const { selection } = state;
+  const acceptedLink = latest?.handoff?.acceptedLink;
+  const acceptedModel = latest?.handoff?.destination;
+  const committedLink = committed ? acceptedLink : undefined;
+  const check = blocked && !pending ? delivery.check : null;
+  const cancel = !blocked ? clear : null;
+  // Chats pass this to memoized composer models, so it changes only with its values.
+  return useMemo(
+    () => ({
+      send,
+      enabled,
+      workspaceId,
+      identity,
+      selection,
+      blocked,
+      waitingForLocalDraft,
+      releaseLocalDraft,
+      acceptedLink,
+      acceptedModel,
+      committedLink,
+      notice: notice ? { ...notice, check, cancel } : null,
+    }),
+    [
+      send,
+      enabled,
+      workspaceId,
+      identity,
+      selection,
+      blocked,
+      waitingForLocalDraft,
+      releaseLocalDraft,
+      acceptedLink,
+      acceptedModel,
+      committedLink,
+      notice,
+      check,
+      cancel,
+    ],
+  );
 };
 
 export function handoffLinksWithAcceptance(

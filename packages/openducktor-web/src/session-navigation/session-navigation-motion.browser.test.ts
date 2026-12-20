@@ -1,0 +1,281 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { createTestWebView, serveFixturePage } from "../browser-fixture-page.test-support";
+
+type RowFrame = { top: number; opacity: number; shown: boolean; zIndex: string };
+type Frame = { rows: RowFrame[]; groupTop: number | null; time: number };
+type Groups = Partial<Record<"needs_you" | "running" | "recent", string[]>>;
+
+let view: Bun.WebView;
+let app: Bun.Server<unknown>;
+
+// The page has no Tailwind build. These rules give the list the layout that the motion needs.
+const PAGE_STYLES = `
+  body { margin: 0; width: 280px; font: 13px/20px sans-serif; }
+  ul { margin: 0; padding: 0; list-style: none; }
+  button { display: block; width: 100%; padding: 4px; text-align: left; }
+  .relative { position: relative; }
+  .flex { display: flex; }
+  .flex-col { flex-direction: column; }
+  .pb-4 { padding-bottom: 16px; }
+`;
+
+// CI runners can ask for reduced motion. The page sets the preference of each test.
+const MOTION_PREFERENCE = `
+  window.reduceMotion = false;
+  const matchSystemMedia = window.matchMedia.bind(window);
+  window.matchMedia = (query) =>
+    query.includes('prefers-reduced-motion')
+      ? { media: query, matches: query.includes('reduce') === window.reduceMotion,
+          addEventListener() {}, removeEventListener() {} }
+      : matchSystemMedia(query);
+`;
+
+// Each frame of a change: the copies of one session, and the top of one group.
+const SAMPLER = `
+  window.sample = async (title, group, change, delayed, milliseconds) => {
+    const frame = () => ({
+      rows: [...document.querySelectorAll('li')]
+        .filter((row) => row.querySelector('button')?.getAttribute('aria-label')?.includes(title))
+        .map((row) => {
+          const style = getComputedStyle(row);
+          return {
+            top: row.getBoundingClientRect().top,
+            opacity: Number(style.opacity),
+            shown: style.visibility !== 'hidden' && !row.closest('[inert]'),
+            zIndex: style.zIndex,
+          };
+        }),
+      groupTop: document.querySelector('section[aria-label="' + group + '"]')?.getBoundingClientRect().top ?? null,
+    });
+    const start = performance.now();
+    const at = () => ({ ...frame(), time: performance.now() - start });
+    const frames = [at()];
+    setSessionGroups(change);
+    if (delayed) setTimeout(() => setSessionGroups(delayed.groups), delayed.after);
+    while (performance.now() - start < milliseconds) {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      frames.push(at());
+    }
+    return frames;
+  };
+`;
+
+// The test measures the motion, so the browser starts before it.
+beforeAll(async () => {
+  app = await serveFixturePage(
+    new URL(
+      "../../../frontend/src/components/layout/sidebar/session-navigation-motion.fixture.tsx",
+      import.meta.url,
+    ),
+    `<style>${PAGE_STYLES}</style><script>${MOTION_PREFERENCE}${SAMPLER}</script>`,
+  );
+  view = createTestWebView();
+}, 30_000);
+
+afterAll(() => {
+  view.close();
+  void app.stop();
+});
+
+/** Opens the list with `groups`, as the initial read, then records the frames of `change`. */
+const sample = async (
+  groups: Groups,
+  title: string,
+  group: string,
+  change: Groups,
+  delayed?: { groups: Groups; after: number },
+  prepare?: string,
+): Promise<Frame[]> => {
+  const url = new URL(app.url);
+  url.searchParams.set("groups", JSON.stringify(groups));
+  await view.navigate(url.href);
+  // The fixture sets `setSessionGroups` when it renders the list.
+  await view.scrollTo('section[aria-label="Needs you"]', { timeout: 3_000 });
+  if (prepare) await view.evaluate(prepare);
+  return view.evaluate(
+    `sample(${JSON.stringify(title)}, ${JSON.stringify(group)}, ${JSON.stringify(change)}, ${JSON.stringify(delayed ?? null)}, 700)`,
+  );
+};
+
+const shownCopies = (frame: Frame): RowFrame[] => frame.rows.filter((row) => row.shown);
+
+test("a session that changes its group moves above the others and never hides", async () => {
+  const frames = await sample(
+    { running: ["alpha", "beta"], recent: ["gamma", "delta", "epsilon"] },
+    "Chat delta",
+    "Recent",
+    { running: ["delta", "alpha", "beta"], recent: ["gamma", "epsilon"] },
+  );
+  const from = frames[0]!.rows[0]!.top;
+  const tops = frames.map((frame) => {
+    const copies = shownCopies(frame);
+    // One copy shows in each frame, at full strength.
+    expect(copies).toHaveLength(1);
+    expect(copies[0]!.opacity).toBeGreaterThan(0.95);
+    return copies[0]!.top;
+  });
+  const to = tops.at(-1)!;
+  expect(to).toBeLessThan(from);
+  // The row passes through its way up, and it never goes back.
+  expect(tops.filter((top) => top < from - 1 && top > to + 1).length).toBeGreaterThanOrEqual(3);
+  for (let index = 1; index < tops.length; index += 1) {
+    expect(tops[index]!).toBeLessThanOrEqual(tops[index - 1]! + 0.5);
+  }
+  // It is above the rows that it crosses while it moves, and it lands at its place in the list.
+  expect(frames.slice(2, 6).every((frame) => shownCopies(frame)[0]!.zIndex === "10")).toBe(true);
+  expect(shownCopies(frames.at(-1)!)[0]!.zIndex).toBe("auto");
+  expect(frames.at(-1)!.rows).toHaveLength(1);
+}, 20_000);
+
+test("a session that changes its group back during its move turns around and stays visible", async () => {
+  const frames = await sample(
+    { running: ["alpha"], recent: ["beta", "gamma"] },
+    "Chat alpha",
+    "Recent",
+    { recent: ["alpha", "beta", "gamma"] },
+    { groups: { running: ["alpha"], recent: ["beta", "gamma"] }, after: 120 },
+  );
+  for (const frame of frames) {
+    const copies = shownCopies(frame);
+    expect(copies).toHaveLength(1);
+    expect(copies[0]!.opacity).toBeGreaterThan(0.95);
+  }
+  const tops = frames.map((frame) => shownCopies(frame)[0]!.top);
+  expect(Math.max(...tops)).toBeGreaterThan(tops[0]! + 5);
+  expect(tops.at(-1)!).toBeCloseTo(tops[0]!, 0);
+  expect(frames.at(-1)!.rows).toHaveLength(1);
+}, 20_000);
+
+test("a group that leaves fades out at its place while its last session moves away", async () => {
+  const frames = await sample(
+    { running: ["alpha", "beta"], recent: ["gamma"] },
+    "Chat gamma",
+    "Recent",
+    { needs_you: ["gamma"], running: ["alpha", "beta"] },
+  );
+  const groupTop = frames[0]!.groupTop!;
+  const leaving = frames.filter((frame) => frame.groupTop !== null);
+  expect(leaving.length).toBeGreaterThan(1);
+  for (const frame of leaving) expect(Math.abs(frame.groupTop! - groupTop)).toBeLessThan(1);
+  expect(frames.at(-1)!.groupTop).toBeNull();
+  for (const frame of frames) expect(shownCopies(frame)).toHaveLength(1);
+}, 20_000);
+
+test("two sessions that leave together fade out at their own places", async () => {
+  const frames = await sample(
+    { recent: ["alpha", "beta", "gamma", "delta"] },
+    "Chat beta",
+    "Recent",
+    { recent: ["alpha", "delta"] },
+  );
+  const betaTop = frames[0]!.rows[0]!.top;
+  const leaving = frames.slice(1).filter((frame) => frame.rows.length > 0);
+  expect(leaving.length).toBeGreaterThan(1);
+  for (const frame of leaving) expect(Math.abs(frame.rows[0]!.top - betaTop)).toBeLessThan(1);
+  expect(frames.at(-1)!.rows).toHaveLength(0);
+}, 20_000);
+
+test("a session that moves while it fades in shows at full strength during its move", async () => {
+  const frames = await sample(
+    { running: ["beta"], recent: ["gamma"] },
+    "Chat alpha",
+    "Recent",
+    { running: ["beta"], recent: ["alpha", "gamma"] },
+    { groups: { running: ["alpha", "beta"], recent: ["gamma"] }, after: 60 },
+  );
+  // The move starts after 60 ms, about four frames.
+  const moving = frames.slice(8, -1);
+  expect(moving.length).toBeGreaterThan(10);
+  for (const frame of moving) {
+    const copies = shownCopies(frame);
+    expect(copies).toHaveLength(1);
+    expect(copies[0]!.opacity).toBeGreaterThan(0.95);
+  }
+}, 20_000);
+
+test("a new session fades in after the initial read", async () => {
+  const frames = await sample({ recent: ["beta"] }, "Chat alpha", "Recent", {
+    recent: ["alpha", "beta"],
+  });
+  const opacities = frames.slice(1).map((frame) => frame.rows[0]!.opacity);
+  expect(opacities[0]!).toBeLessThan(0.05);
+  expect(opacities.at(-1)!).toBe(1);
+  for (let index = 1; index < opacities.length; index += 1) {
+    expect(opacities[index]!).toBeGreaterThanOrEqual(opacities[index - 1]!);
+  }
+}, 20_000);
+
+test("a session that comes back while it fades out shows again at its place", async () => {
+  const frames = await sample(
+    { recent: ["alpha", "beta"] },
+    "Chat alpha",
+    "Recent",
+    { recent: ["beta"] },
+    { groups: { recent: ["alpha", "beta"] }, after: 60 },
+  );
+  const top = frames[0]!.rows[0]!.top;
+  for (const frame of frames) {
+    expect(shownCopies(frame).length).toBeLessThanOrEqual(1);
+    for (const row of frame.rows) expect(Math.abs(row.top - top)).toBeLessThan(1);
+  }
+  const last = frames.at(-1)!;
+  expect(last.rows).toHaveLength(1);
+  expect(shownCopies(last)[0]!.opacity).toBe(1);
+}, 20_000);
+
+test("a session that goes to a collapsed group fades out at its place", async () => {
+  const frames = await sample(
+    { needs_you: ["alpha"], recent: ["beta"] },
+    "Chat beta",
+    "Recent",
+    { needs_you: ["alpha", "beta"] },
+    undefined,
+    // The collapse moves the rows first. The change comes after that move.
+    `(document.querySelector('section[aria-label="Needs you"] button').click(),
+      new Promise((resolve) => setTimeout(resolve, 500)))`,
+  );
+  const top = frames[0]!.rows[0]!.top;
+  const leaving = frames.slice(1).filter((frame) => frame.rows.length > 0);
+  expect(leaving.length).toBeGreaterThan(1);
+  for (const frame of leaving) {
+    expect(shownCopies(frame)).toHaveLength(0);
+    expect(Math.abs(frame.rows[0]!.top - top)).toBeLessThan(1);
+  }
+  expect(frames.at(-1)!.rows).toHaveLength(0);
+}, 20_000);
+
+test("a change that keeps the place of a moving session does not restart its move", async () => {
+  const groups = { running: ["delta", "alpha", "beta"], recent: ["gamma", "epsilon"] };
+  const frames = await sample(
+    { running: ["alpha", "beta"], recent: ["gamma", "delta", "epsilon"] },
+    "Chat delta",
+    "Recent",
+    groups,
+    { groups, after: 100 },
+  );
+  const to = frames.at(-1)!.rows[0]!.top;
+  const landed = frames.find((frame) => Math.abs(frame.rows[0]!.top - to) < 0.005)!;
+  // The move lasts 320 ms. A restart at 100 ms would end it after 420 ms.
+  expect(landed.time).toBeLessThan(370);
+  const tops = frames.map((frame) => frame.rows[0]!.top);
+  for (let index = 1; index < tops.length; index += 1) {
+    expect(tops[index]!).toBeLessThanOrEqual(tops[index - 1]! + 0.5);
+  }
+}, 20_000);
+
+test("with reduced motion, a session shows at its new place at once", async () => {
+  const frames = await sample(
+    { running: ["alpha"], recent: ["beta"] },
+    "Chat alpha",
+    "Recent",
+    { recent: ["alpha", "beta"] },
+    undefined,
+    "window.reduceMotion = true",
+  );
+  const to = frames.at(-1)!.rows[0]!.top;
+  for (const frame of frames.slice(1)) {
+    expect(frame.rows).toHaveLength(1);
+    expect(frame.rows[0]!.top).toBe(to);
+    expect(frame.rows[0]!.opacity).toBe(1);
+  }
+}, 20_000);

@@ -100,6 +100,14 @@ if (testRoot === frontendRoot) {
     setStandardsMode(globalThis.window.document);
   }
 
+  // The Web Animations spec marks the finished promise of a canceled animation as handled.
+  // happy-dom does not, so a test reports an AbortError that a browser does not report.
+  const cancelAnimation = Animation.prototype.cancel;
+  Animation.prototype.cancel = function cancel(this: Animation): void {
+    this.finished.catch(() => {});
+    cancelAnimation.call(this);
+  };
+
   // happy-dom has no FontFaceSet. Tests load no web fonts, so every font load ends at once.
   if (!("fonts" in document)) {
     Object.defineProperty(document, "fonts", {
@@ -116,6 +124,13 @@ if (testRoot === frontendRoot) {
     configurable: true,
     value: true,
     writable: true,
+  });
+  // Testing Library turns this flag off while it waits and sets it back after. Its own reset runs
+  // in one file only, because Bun loads the library once for all the files of a run. A test that
+  // leaves the flag off would make React report each act() of the next files, so each test starts
+  // with it on.
+  beforeEach((): void => {
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   });
 
   const libraryPath = frontendRequire.resolve("@testing-library/react");

@@ -1,7 +1,7 @@
 import { useMinuteClockLabel } from "@openducktor/frontend-core/lib/relative-time";
 import { SessionPositionHint } from "@/features/shortcuts/position-hint";
 import { CircleAlert } from "lucide-react";
-import { memo, useId, type ReactElement } from "react";
+import { memo, type ReactElement, useId, useMemo } from "react";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -27,8 +27,13 @@ import {
   SessionSelectionIndicator,
   SessionSourceIssues,
 } from "./session-navigation-parts";
-import { CssPresenceList } from "@/components/ui/css-presence";
-import { SessionPresence } from "./session-navigation-presence";
+import {
+  SessionGroupHeaderMotion,
+  SessionGroupPresence,
+  SessionRowPresence,
+  SessionRowPresenceList,
+} from "./session-navigation-presence";
+import { SessionMotionScope } from "./session-motion-scope";
 import { useSessionEntrySelection } from "./session-navigation-selection";
 import {
   SESSION_GROUP_COUNT_CLASSES,
@@ -53,25 +58,21 @@ export function SessionNavigationRail({
   onRetry,
 }: SessionNavigationRailProps): ReactElement {
   // The rail leaves out Snoozed. A snoozed session that needs you shows in Needs you.
-  const visibleGroups = visibleSessionNavigationGroups(model.groups).filter(
-    (group) => group.id !== "snoozed",
+  const visibleGroups = useMemo(
+    () => visibleSessionNavigationGroups(model.groups).filter((group) => group.id !== "snoozed"),
+    [model.groups],
   );
   const issueText = model.issues.map(sessionSourceIssueText).join("\n");
   return (
     <SessionPreviewProvider>
       <div className="flex w-full flex-col items-center gap-3">
-        <div className="flex w-full flex-col">
-          <CssPresenceList isLoading={model.isLoading}>
-            {visibleGroups.map((group) => (
-              <SessionRailGroup
-                key={group.id}
-                group={group}
-                isLoading={model.isLoading}
-                onOpen={onOpen}
-              />
-            ))}
-          </CssPresenceList>
-        </div>
+        <SessionMotionScope
+          groups={visibleGroups}
+          isLoading={model.isLoading}
+          className="flex w-full flex-col"
+        >
+          {(group) => <SessionRailGroup group={group} onOpen={onOpen} />}
+        </SessionMotionScope>
         {model.isLoading ? (
           <Spinner
             role="status"
@@ -169,42 +170,51 @@ const SessionRailIcon = memo(function SessionRailIcon({
   );
 });
 
+/** One rail icon and its presence. A list render skips each icon whose entry did not change. */
+const SessionRailItem = memo(function SessionRailItem({
+  entry,
+  onOpen,
+}: {
+  entry: SessionNavigationEntry;
+  onOpen: (entry: SessionNavigationEntry, target?: SessionNavigationTarget) => void;
+}): ReactElement {
+  return (
+    <SessionRowPresence entry={entry}>
+      <div className="flex justify-center px-1 pb-1.5 pt-1">
+        <SessionRailEntry entry={entry} onOpen={onOpen} />
+      </div>
+    </SessionRowPresence>
+  );
+});
+
 function SessionRailGroup({
   group,
-  isLoading,
   onOpen,
 }: {
   group: SessionNavigationGroup;
-  isLoading: boolean;
   onOpen: (entry: SessionNavigationEntry, target?: SessionNavigationTarget) => void;
 }): ReactElement {
   const label = SESSION_GROUP_LABELS[group.id];
   return (
-    <SessionPresence as="section" label={label} className="w-full">
+    <SessionGroupPresence groupId={group.id} label={label} className="w-full">
       <div className="flex w-full flex-col items-center gap-1 pb-4">
-        <p className="flex w-full flex-wrap items-center justify-center gap-1 text-center text-[10px] font-medium leading-tight text-sidebar-foreground">
-          <span>{label}</span>
-          <span
-            className={cn(
-              "rounded-full px-1.5 text-[10px] font-semibold tabular-nums",
-              SESSION_GROUP_COUNT_CLASSES[group.id],
-            )}
-          >
-            {group.entries.length}
-          </span>
-        </p>
-        <ul className="w-full">
-          <CssPresenceList isLoading={isLoading}>
-            {group.entries.map((entry) => (
-              <SessionPresence as="li" key={entry.listKey ?? entry.key}>
-                <div className="flex justify-center px-1 pb-1.5 pt-1">
-                  <SessionRailEntry entry={entry} onOpen={onOpen} />
-                </div>
-              </SessionPresence>
-            ))}
-          </CssPresenceList>
-        </ul>
+        <SessionGroupHeaderMotion groupId={group.id} className="w-full">
+          <p className="flex w-full flex-wrap items-center justify-center gap-1 text-center text-[10px] font-medium leading-tight text-sidebar-foreground">
+            <span>{label}</span>
+            <span
+              className={cn(
+                "rounded-full px-1.5 text-[10px] font-semibold tabular-nums",
+                SESSION_GROUP_COUNT_CLASSES[group.id],
+              )}
+            >
+              {group.entries.length}
+            </span>
+          </p>
+        </SessionGroupHeaderMotion>
+        <SessionRowPresenceList group={group} className="w-full">
+          {(entry) => <SessionRailItem entry={entry} onOpen={onOpen} />}
+        </SessionRowPresenceList>
       </div>
-    </SessionPresence>
+    </SessionGroupPresence>
   );
 }
