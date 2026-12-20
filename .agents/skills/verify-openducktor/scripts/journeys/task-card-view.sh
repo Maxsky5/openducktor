@@ -38,8 +38,9 @@ open_board "$W"
 wait_for "the Task card view choice loads" --fn "!!document.querySelector($(js_string "$HEADER_VIEW [role=radio][aria-checked=true]"))"
 if [[ $(checked_view) != Normal ]]; then
   choose_view "$HEADER_VIEW" Normal
-  wait_for_board Normal
 fi
+# The header shows the choice before the tasks load, so wait for the cards before the measure.
+wait_for_board Normal
 IFS='|' read -r cards_before _ height_before <<<"$(card_state)"
 info "normal cards: $cards_before, average height ${height_before}px"
 ab screenshot "$E/50-board-normal-before.png" >/dev/null

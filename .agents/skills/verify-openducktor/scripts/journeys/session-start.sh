@@ -26,8 +26,7 @@ ab keyboard type "Read the letters E N O D backwards and reply with that word in
 ab screenshot "$E/30-new-session.png" >/dev/null
 press "Send message"
 wait_for "the session page opens" --url "**/sessions?*session=*"
-ab wait --timeout 180000 --fn "(document.querySelector('main')?.innerText || '').includes('DONE')" >/dev/null ||
-  fail "Timed out at step: the agent replies DONE within 180 s. Look at the page: odt-verify browser $RUN screenshot <file>"
+wait_for "the agent replies DONE within 180 s" --timeout 180000 --fn "(document.querySelector('main')?.innerText || '').includes('DONE')"
 ab screenshot "$E/31-reply.png" >/dev/null
 ab get url >"$E/32-session-url.txt"
 session_id=$(sed -n 's/.*session=\([^&]*\).*/\1/p' "$E/32-session-url.txt")

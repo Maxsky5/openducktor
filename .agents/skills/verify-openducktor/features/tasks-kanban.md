@@ -25,7 +25,7 @@ Run `$V journey <run> tasks-kanban` (`scripts/journeys/tasks-kanban.sh`). It pic
 - The task row has status `open`, type `task`, priority `2`, the description, and the label `verify`.
 - The task count of the workspace grows by one.
 
-Evidence of `tasks-kanban` goes to `evidence/tasks-kanban/`. A new task writes only the data copy of the run. To drive one step by hand, copy its `$V press`, `$V fill`, or `ab` line from the script and run it with `$V browser <run>` in place of `ab`.
+Evidence of `tasks-kanban` goes to `evidence/tasks-kanban/`. A new task writes only the data copy of the run. To drive one step by hand, copy its line from the script and run it through `odt-verify`: `press "<name>"` becomes `$V press <run> "<name>"`, `fill_field "<label>" "<text>"` becomes `$V fill <run> "<label>" "<text>"`, and `ab <args>` becomes `$V browser <run> <args>`.
 
 Run `$V journey <run> task-card-view` (`scripts/journeys/task-card-view.sh`) for the `Task card view` choice. It uses the same seeded workspace and `W`. It sets Compact and then Normal with the board toggle, sets Compact with the `Kanban` section of Settings, and sets Normal with the command palette action `Task cards: Normal`. It checks:
 

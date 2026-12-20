@@ -114,7 +114,12 @@ count_tasks() { db_value "select count(*) from tasks t join workspaces w using (
 before=$(count_tasks)
 open_board "$W"
 press "New task in $W"                     # waits for the button, the still page, and no toast
+press "Task Standard implementation work item."
+# A workspace with more than one workflow asks for one first. Keep the default.
+wait_for "the workflow or the details step shows" --fn "!!document.querySelector('[role=radiogroup][aria-label=Workflows], [contenteditable=true]')"
+[[ $(ab eval "!!document.querySelector('[role=radiogroup][aria-label=Workflows]')") != true ]] || press "Continue"
 fill_field "Title *" "Verify $(date +%s)"
+press "Create task"
 wait_for "the dialog closes" --fn "!document.querySelector('[role=dialog]')"
 ab screenshot "$E/01-after.png" >/dev/null
 expect_equal "tasks of '$W'" "$((before + 1))" "$(count_tasks)"
