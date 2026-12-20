@@ -12,7 +12,7 @@ An agent works on a task in a session. Each role of a task, such as the Spec age
   id="session-question"
   alt="The session page of the task Sort notes inside a notebook: the sidebar with the Spec session in Needs you, the workflow rail at the top, the transcript with a card of three questions, the composer, and the Artifacts tab on the right."
   parts={[
-    { at: "sidebar", title: "Sidebar", text: "Your sessions, in Needs you, Running, and Recent. A session that waits for you shows in Needs you." },
+    { at: "sidebar", title: "Sidebar", text: "Your sessions, in Needs you, Running, and Recent. A session that waits for you shows in Needs you. Snoozed sessions show in Snoozed." },
     { at: "workflow-rail", title: "Workflow rail", text: "The roles of the task, in order. A check marks a finished role. Select a role to open its session." },
     { at: "next-step", title: "Next step", text: "The button that starts the next step of the task, for example Start Spec." },
     { at: "transcript", title: "Transcript", text: "The agent works here. You see its messages, its commands, its file edits, and its questions." },
@@ -248,6 +248,55 @@ To get fewer requests, set the [permissions of each harness](/harnesses/#permiss
 Some calls never reach you. Claude Code auto mode, the Codex automatic review, a deny rule, or a read-only role can block a call at once. The transcript then shows the call with its source and reason, for example **Blocked by auto mode**. The Codex automatic review also shows its risk level.
 
 For a call that Claude Code auto mode or the Codex automatic review blocked, select <Action>Allow</Action>. The agent gets your consent for that one call and can try it again. The harness checks the new try again, so a rule can still block it. The Allow button stays only while the session runs.
+
+## Snooze a session [#snooze]
+
+Snooze a session to move it out of your way until later. A snooze does not stop the agent, and it does not archive the session. A running agent continues its work.
+
+<Steps>
+<Step>In the sidebar, point to the row of a task session or a workspace session, then select the alarm clock in place of its time. You can also right-click the row and select <Action>Snooze session</Action>.</Step>
+<Step>Select when the session returns.</Step>
+</Steps>
+
+| Choice | When the session returns |
+|---|---|
+| <Action>1 hour</Action>, <Action>3 hours</Action> | After this time. |
+| <Action>This evening</Action> | Today at 6:00 PM. It shows only before 6:00 PM. |
+| <Action>Tomorrow</Action> | Tomorrow at 9:00 AM. |
+| <Action>Next week</Action> | Next Monday at 9:00 AM. It does not show on a Sunday, because it is the same time as **Tomorrow**. |
+| <Action>Indefinitely</Action> | Only when you wake it or when the session needs you. |
+| <Action>Custom…</Action> | At the date and time that you set. Select <Action>Snooze</Action> to confirm. The time must be in the future. |
+
+The menu shows the wake time beside each timed choice. All times use the clock and the time zone of your device.
+
+### Find a snoozed session [#snoozed-group]
+
+The session moves to the **Snoozed** group at the bottom of the sidebar. The group shows only when it has a session, and it starts folded. Select its header to show its sessions. The sessions that wake first show first.
+
+- Each row shows an alarm clock and the time until the session wakes, for example **3h**. A session snoozed **Indefinitely** shows no time.
+- A running session keeps its running dot in **Snoozed**.
+- Point to the row to see the wake time in the preview.
+- The collapsed sidebar does not show **Snoozed**.
+- The session shortcuts skip snoozed sessions: the jump to a numbered session, and the move to the next or previous session.
+- You can open a snoozed session from the sidebar or the [command palette](/command-palette/). Opening it does not end the snooze.
+
+### Wake a session [#wake]
+
+A snooze ends when one of these events occurs:
+
+- The wake time arrives. OpenDucktor can send a [**Snooze ended** notification](/notifications/#events).
+- The agent asks a question or asks for a permission, also in a subagent or a side chat of the session.
+- The task of the session moves to **Blocked**.
+- The session fails.
+- You archive the session.
+- You send a message to the session or to one of its side chats. A message that Autopilot or another session sends does not end the snooze.
+- You point to the row and select the crossed-out alarm clock, or you right-click the row and select <Action>Wake session</Action>.
+
+When the snooze ends, the session goes back to its usual group. A snoozed session that needs you moves to **Needs you** at once.
+
+You cannot snooze a session while it is in **Needs you**. Its menu shows **Snooze session** as unavailable, with the reason.
+
+The host keeps the snoozes. The desktop app, the browser runner, and the mobile app of the same host show the same snoozed sessions.
 
 ## Review the work [#inspect-work]
 

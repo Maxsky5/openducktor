@@ -51,6 +51,22 @@ describe("SessionNavigationRail", () => {
     expect(within(groups[1]!).getAllByRole("button")).toHaveLength(1);
   });
 
+  test("leaves out Snoozed", () => {
+    renderRail(
+      navigationModel({
+        recent: [taskSessionEntry("done")],
+        snoozed: [workspaceSessionEntry("sleeping", { snooze: { snoozedAt: NOW, wakeAt: null } })],
+      }),
+    );
+
+    expect(screen.getAllByRole("region").map((group) => group.getAttribute("aria-label"))).toEqual([
+      "Needs you",
+      "Running",
+      "Recent",
+    ]);
+    expect(screen.queryByRole("button", { name: /Chat sleeping/ })).toBeNull();
+  });
+
   test("uses role, chat, and task icons instead of workspace avatars", () => {
     renderRail(
       navigationModel({

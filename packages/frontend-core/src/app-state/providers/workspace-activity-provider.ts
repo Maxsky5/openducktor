@@ -1,5 +1,6 @@
 import { observeSideChatDelivery } from "../../sessions/side-chat-start";
 import { refreshSideChatInventory, updateSideChat } from "../../queries/side-chats";
+import { refreshSessionSnoozes, updateSessionSnooze } from "../../queries/session-snoozes";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   createElement,
@@ -45,12 +46,16 @@ export function WorkspaceActivityProvider({ children }: PropsWithChildren): Reac
           try {
             const stop = await host.observeAgentSessionLive(input, (envelope) => {
               if (envelope.type === "snapshot" && envelope.isConnectionSnapshot) {
-                if (attached || envelope.historyReplayGap)
+                if (attached || envelope.historyReplayGap) {
                   void refreshSideChatInventory(queryClient, envelope.workspaceId);
+                  void refreshSessionSnoozes(queryClient, envelope.workspaceId);
+                }
                 attached = true;
               }
               if (envelope.type === "side_chat_record_changed")
                 updateSideChat(queryClient, envelope);
+              if (envelope.type === "session_snooze_changed")
+                updateSessionSnooze(queryClient, envelope);
               observeSideChatDelivery(connection, envelope);
               history.recordEvent(envelope);
               updateLists(envelope);
@@ -60,6 +65,7 @@ export function WorkspaceActivityProvider({ children }: PropsWithChildren): Reac
             return () => {
               // No stream covers a closed workspace. Read its inventory again when it opens.
               void refreshSideChatInventory(queryClient, input.workspaceId, "none");
+              void refreshSessionSnoozes(queryClient, input.workspaceId, "none");
               history.close();
               git.dispose();
               stop();

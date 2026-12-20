@@ -16,7 +16,7 @@ import {
   useAgentSessionsContext,
 } from "@openducktor/frontend-core/sessions/session-contexts";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
-import { sideChatParentKey } from "@openducktor/frontend-core/sessions/side-chat-model";
+import { agentChatKey } from "@openducktor/frontend-core/lib/agent-session-identity";
 import type { AgentSessionState } from "@openducktor/frontend-core/types/agent-orchestrator";
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useFocusEffect, useRouter } from "expo-router";
@@ -338,7 +338,7 @@ function SessionTargetResolver({
       : (taskHandoff?.chat ?? null);
   return (
     <SessionInteractionProvider
-      key={parent ? sideChatParentKey(parent) : target.sessionKey}
+      key={parent ? agentChatKey(parent) : target.sessionKey}
       target={target}
       focusPendingInput={route.focusPendingInput}
       startupAttemptId={route.startupAttemptId}

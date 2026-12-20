@@ -122,6 +122,23 @@ describe("HostClient", () => {
     ]);
   });
 
+  test("sends snooze commands with their conversation and reads the snooze list", async () => {
+    const chat = { ...workspace, kind: "workspace_session", sessionId: "chat" } as const;
+    const snooze = { chat, snoozedAt: 1, wakeAt: null };
+    const { client, calls } = createClient((command) =>
+      command === "session_snoozes_list" ? [snooze] : null,
+    );
+    await expect(client.sessionSnoozeSet({ chat, wakeAt: -1 })).rejects.toThrow();
+    expect(await client.sessionSnoozeSet({ chat, wakeAt: 5 })).toBeUndefined();
+    expect(await client.sessionSnoozeWake({ chat })).toBeUndefined();
+    expect(await client.sessionSnoozesList(workspace)).toEqual([snooze]);
+    expect(calls).toEqual([
+      { command: "session_snooze_set", args: { chat, wakeAt: 5 } },
+      { command: "session_snooze_wake", args: { chat } },
+      { command: "session_snoozes_list", args: workspace },
+    ]);
+  });
+
   test.each(["set", "cancel_sign_in", "pat", "commit"] as const)(
     "projects session-derived %s requests to the strict host contract",
     async (action) => {

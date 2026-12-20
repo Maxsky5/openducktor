@@ -4,6 +4,7 @@ import {
   type SessionNavigationEntry,
   type SessionNavigationGroupId,
 } from "@openducktor/frontend-core/sessions/navigation/session-navigation-read-model";
+import { visibleSessionNavigationGroups } from "@openducktor/frontend-core/sessions/navigation/session-navigation-entry-labels";
 import {
   ChevronDown,
   Columns3,
@@ -77,7 +78,13 @@ const GROUPS = {
   needs_you: [SESSIONS.wordCountQuestion],
   running: [SESSIONS.shortcutBuild, SESSIONS.focusQa],
   recent: [SESSIONS.titlesSpec],
+  snoozed: [],
 } as const satisfies Record<SessionNavigationGroupId, readonly SessionNavigationEntry[]>;
+
+/** The groups that the sidebar shows, as `visibleSessionNavigationGroups` picks them. */
+const VISIBLE_GROUPS = visibleSessionNavigationGroups(
+  SESSION_NAVIGATION_GROUP_ORDER.map((id) => ({ id, entries: [...GROUPS[id]] })),
+);
 
 /** The workspace rail. The markup of `WorkspaceRail`, without its drag and drop. */
 function TourWorkspaceRail(): ReactElement {
@@ -165,8 +172,7 @@ function TourSidebar({ modifier }: { modifier: string }): ReactElement {
         <SessionGroupingToggle grouping="none" onChange={noop} disabled={false} />
       </div>
       <div className="min-h-0 flex-1 overflow-hidden px-3 pb-3">
-        {SESSION_NAVIGATION_GROUP_ORDER.map((groupId) => {
-          const entries = GROUPS[groupId];
+        {VISIBLE_GROUPS.map(({ id: groupId, entries }) => {
           return (
             <section key={groupId} className="flex flex-col gap-1 pb-4">
               <span className={SESSION_GROUP_HEADER_CLASS_NAME}>

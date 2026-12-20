@@ -128,6 +128,10 @@ const createLifecycle = async (
       initialize: () => Effect.void,
       dispose: () => Effect.sync(() => order.push("server_notifications")),
     },
+    sessionSnoozes: {
+      initialize: () => Effect.void,
+      dispose: () => Effect.sync(() => void order.push("session_snoozes")),
+    },
     autopilot,
     sessionLaunches: { shutdown: () => Effect.sync(() => void order.push("session_launches")) },
     workspaceProviderSetup: { shutdown: () => Effect.void },
@@ -147,6 +151,8 @@ const STOP_ORDER = [
   "autopilot",
   // The runner stops the work that gives results to the server in one phase.
   "runner_quiesce",
+  // The snoozes stop before the notifications that their timed wakes send.
+  "session_snoozes",
   "server_notifications",
   // The session launches stop before the runtimes that they use.
   "session_launches",

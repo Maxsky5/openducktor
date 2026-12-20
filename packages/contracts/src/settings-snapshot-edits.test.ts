@@ -17,6 +17,27 @@ import {
 const RUNNER_ID = "00000000-0000-4000-8000-000000000001";
 
 describe("settings snapshot edits", () => {
+  test("saves the Snooze ended setting into a config from before it", () => {
+    const current = globalConfigSchema.parse({ version: 4 });
+    const { snoozeEnded: _missing, ...older } = current.notifications;
+    const before = settingsSnapshotSchema.parse({ theme: "light", notifications: older });
+    const after = structuredClone(before);
+    after.notifications.snoozeEnded = { enabled: false, target: "os", sound: "none" };
+
+    const edits = diffSettingsSnapshot(before, after);
+
+    expect(edits.global?.notifications).toEqual({
+      snoozeEnded: { type: "set", value: { enabled: false, target: "os", sound: "none" } },
+    });
+    expect(
+      applyGlobalSettingsPatch(
+        { ...current, notifications: older },
+        globalSettingsPatchSchema.parse(edits.global),
+        "request",
+      ).notifications.snoozeEnded,
+    ).toEqual({ enabled: false, target: "os", sound: "none" });
+  });
+
   test("round-trips a change of every editable field through diff and apply", () => {
     const before = settingsSnapshotSchema.parse({
       theme: "light",

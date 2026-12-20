@@ -1,11 +1,13 @@
 import type { WorkspaceRecord } from "@openducktor/contracts";
 import { sessionSourceIssueText } from "@openducktor/frontend-core/sessions/navigation/session-navigation-entry-labels";
 import {
+  SESSION_NAVIGATION_GROUPS_FOLDED_AT_START,
   type SessionNavigationEntry,
   type SessionNavigationGroupId,
   type SessionNavigationSourceIssue,
   scopeSessionNavigationModel,
 } from "@openducktor/frontend-core/sessions/navigation/session-navigation-read-model";
+import { useSessionSnooze } from "@openducktor/frontend-core/sessions/navigation/use-session-snooze";
 import { workspaceCatalogQueryOptions } from "@openducktor/frontend-core/queries/workspace";
 import { useTerminalTransport } from "@openducktor/frontend-core/terminals/use-terminal-transport";
 import type { FlashListProps } from "@shopify/flash-list";
@@ -51,6 +53,7 @@ import { EmptyState, ErrorState } from "@/ui/states";
 import { Callout } from "@/ui/callout";
 import { Text } from "@/ui/text";
 import { type PullRefresh, usePullRefresh } from "@/ui/use-pull-refresh";
+import { type CustomSnoozeTarget, CustomSnoozeSheet } from "./custom-snooze-sheet";
 import { SessionCommandsContext } from "./session-commands";
 import { SessionGroupHeader } from "./session-group-header";
 import { SessionListSkeleton } from "./session-list-skeleton";
@@ -72,7 +75,6 @@ import {
 
 const keyOf = (item: SessionListItem): string => item.key;
 const typeOf = (item: SessionListItem): string => item.type;
-const NO_COLLAPSED: ReadonlySet<SessionNavigationGroupId> = new Set();
 
 function SessionsList(props: Omit<FlashListProps<SessionListItem>, "onLoad">): ReactElement {
   const [loadedKey, setLoadedKey] = useState<number | null>(null);
@@ -263,9 +265,9 @@ function SessionCommandsProvider({ children }: PropsWithChildren): ReactElement 
 }
 
 /**
- * The first screen: the session list of the desktop sidebar. Needs you, Running, and Recent hold
- * the task sessions and chats of the selected workspace or of every open workspace. A group folds
- * with a tap on its header.
+ * The first screen: the session list of the desktop sidebar. Needs you, Running, Recent, and
+ * Snoozed hold the task sessions and chats of the selected workspace or of every open workspace.
+ * A group folds with a tap on its header.
  */
 export function SessionsScreen(): ReactElement {
   const router = useRouter();
@@ -273,7 +275,7 @@ export function SessionsScreen(): ReactElement {
   const { workspaces, selectedWorkspace, error, refreshWorkspaces } = useMobileWorkspaces();
   const [scope, setScope] = useState<SessionScope>("all");
   const [query, setQuery] = useState("");
-  const [collapsed, setCollapsed] = useState(NO_COLLAPSED);
+  const [collapsed, setCollapsed] = useState(SESSION_NAVIGATION_GROUPS_FOLDED_AT_START);
   // The model renders at background priority, so the screen state reads the workspace list that
   // built it, not the current one.
   const {
@@ -306,7 +308,15 @@ export function SessionsScreen(): ReactElement {
     const next = buildSessionListItems(model, { collapsed, query });
     return connected ? next : next.filter((item) => item.type !== "issue");
   }, [collapsed, connected, model, query]);
-  const runAction = useSessionActions();
+  const snooze = useSessionSnooze();
+  const [customSnooze, setCustomSnooze] = useState<CustomSnoozeTarget | null>(null);
+  const openCustomSnooze = useCallback((entry: SessionNavigationEntry) => {
+    if (entry.chat) {
+      setCustomSnooze({ chat: entry.chat, title: entry.title });
+    }
+  }, []);
+  const closeCustomSnooze = useCallback(() => setCustomSnooze(null), []);
+  const runAction = useSessionActions({ onCustomSnooze: openCustomSnooze });
   const swipeGroup = useSwipeRowGroup();
   const { openChat, pendingRecordId, failure, clearFailure } = useOpenWorkspaceChat();
 
@@ -366,6 +376,7 @@ export function SessionsScreen(): ReactElement {
               ? rowState.failure.failure
               : null
           }
+          snoozeSupported={snooze.supported}
           swipeGroup={swipeGroup}
           onOpen={open}
           onAction={runAction}
@@ -373,7 +384,16 @@ export function SessionsScreen(): ReactElement {
         />
       );
     },
-    [clearFailure, open, retrySource, rowState, runAction, swipeGroup, toggleGroup],
+    [
+      clearFailure,
+      open,
+      retrySource,
+      rowState,
+      runAction,
+      snooze.supported,
+      swipeGroup,
+      toggleGroup,
+    ],
   );
 
   const grouped = grouping.grouping === "task";
@@ -499,6 +519,7 @@ export function SessionsScreen(): ReactElement {
           />
         )}
       </View>
+      <CustomSnoozeSheet target={customSnooze} onClose={closeCustomSnooze} />
     </Screen>
   );
 }

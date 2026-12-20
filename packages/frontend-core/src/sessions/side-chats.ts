@@ -13,7 +13,8 @@ import type { AgentChatComposerDraft } from "../drafts/agent-chat-composer-draft
 import { useSideChatInventory } from "../queries/side-chats";
 import { AgentMessageQueuesContext } from "./session-contexts";
 import { WorkspaceActivityContext } from "../workspace-activity/workspace-activity-context";
-import { sideChatIdentity, sideChatParentKey, sideChatRow } from "./side-chat-model";
+import { sideChatIdentity, sideChatRow } from "./side-chat-model";
+import { agentChatKey } from "../lib/agent-session-identity";
 import { sideChatStarts, startSideChat } from "./side-chat-start";
 
 export { useSideChatInventory } from "../queries/side-chats";
@@ -46,13 +47,13 @@ export function useSideChats({ parent, identity, hasMessages, readOnly, onOpen }
       : undefined;
   const live = useSyncExternalStore(activity?.subscribe ?? noSubscription, readLive, readLive);
   const queues = use(AgentMessageQueuesContext);
-  const key = parent && sideChatParentKey(parent);
+  const key = parent && agentChatKey(parent);
   const starts = sideChatStarts(connection);
   const read = () => key !== null && starts.getState().has(key);
   const starting = useSyncExternalStore(starts.subscribe, read, read);
   const { all, workspaceSideChatIds } = useMemo(() => {
     const all = sideChats
-      .filter((chat) => sideChatParentKey(chat.parent) === key)
+      .filter((chat) => agentChatKey(chat.parent) === key)
       .map((chat) => sideChatRow(chat, live))
       .sort((a, b) => b.lastActivityAt - a.lastActivityAt);
     return {

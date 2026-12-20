@@ -120,6 +120,13 @@
       "when": 1797102790044,
       "tag": "0016_side_chats",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "6",
+      "when": 1797464166432,
+      "tag": "0017_session_snoozes",
+      "breakpoints": true
     }
   ]
 }

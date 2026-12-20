@@ -1,8 +1,18 @@
-import { expect, mock, test } from "bun:test";
-import type { WorkspaceSession, WorkspaceSessionArchiveInput } from "@openducktor/contracts";
+import { expect, mock, setSystemTime, test } from "bun:test";
+import {
+  REMOTE_SESSION_SNOOZE_CAPABILITY,
+  type SessionSnoozeSet,
+  type SessionSnoozeWake,
+  type WorkspaceSession,
+  type WorkspaceSessionArchiveInput,
+} from "@openducktor/contracts";
 import type { HostClient } from "@openducktor/host-client";
 import { QueryClient, useQuery } from "@tanstack/react-query";
-import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
+import {
+  createTestClientConnection,
+  createTestHostConnection,
+} from "@openducktor/frontend-core/test-support/test-client-connection";
+import { createFeedbackFake } from "@openducktor/frontend-core/test-support/feedback-fake";
 import { act, fireEvent, render, waitFor, within } from "@testing-library/react";
 import { Link, MemoryRouter, useLocation } from "react-router";
 import { WorkspacePreviewTransitionGuardProvider } from "@/components/layout/workspace-preview-transition-guard";
@@ -14,12 +24,14 @@ import {
   workspaceSessionQueryKeys,
 } from "@openducktor/frontend-core/queries/workspace-sessions";
 import type { SessionNavigationEntry } from "@openducktor/frontend-core/sessions/navigation/session-navigation-read-model";
+import { formatSessionWakeTime } from "@openducktor/frontend-core/sessions/navigation/session-snooze";
 import { replaceNavigatorClipboard } from "@/test-utils/mock-clipboard";
 import { SessionNavigationList } from "./session-navigation-list.test-view";
 import { SessionNavigationRail } from "./session-navigation-rail";
 import { SessionSelectionProvider } from "./session-selection-scope";
 import { SessionNavigationTestProvider } from "./session-navigation.test-provider";
 import {
+  blockedTaskEntry,
   betaWorkspace,
   navigationModel,
   NOW,
@@ -83,9 +95,19 @@ const renderMenu = (
   entries: SessionNavigationEntry[],
   selected: SessionNavigationEntry | null = null,
   hostClient: Partial<HostClient> = {},
+  { snoozeSupported = true }: { snoozeSupported?: boolean } = {},
 ) => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
-  const connection = createTestClientConnection({ client: hostClient, queryClient: client });
+  const feedback = createFeedbackFake();
+  const connection = createTestClientConnection({
+    host: createTestHostConnection({
+      client: hostClient,
+      hasCapability: (capability) =>
+        snoozeSupported || capability !== REMOTE_SESSION_SNOOZE_CAPABILITY,
+    }),
+    queryClient: client,
+    feedback,
+  });
   client.setQueryData(
     workspaceSessionQueryKeys.list("beta", false),
     entries.flatMap((entry) => (entry.context.kind === "workspace" ? [entry.context.session] : [])),
@@ -106,7 +128,7 @@ const renderMenu = (
       </WorkspacePreviewTransitionGuardProvider>
     </MemoryRouter>,
   );
-  return { ...view, client, onOpen };
+  return { ...view, client, onOpen, feedback };
 };
 const openMenu = async (view: ReturnType<typeof renderMenu>, title: string) => {
   fireEvent.contextMenu(view.getByRole("button", { name: new RegExp(title) }), {
@@ -324,3 +346,250 @@ test.each(
     }
   },
 );
+
+// A Wednesday morning on the device clock, so every snooze choice shows.
+const SNOOZE_NOW = new Date(2026, 8, 30, 10, 0).getTime();
+const TOMORROW_MORNING = new Date(2026, 9, 1, 9, 0).getTime();
+
+/** Runs a test body on the fixed device clock of the snooze choices. */
+const atSnoozeTime = async (body: () => Promise<void>) => {
+  setSystemTime(SNOOZE_NOW);
+  try {
+    await body();
+  } finally {
+    setSystemTime();
+  }
+};
+
+const openSnoozeChoices = async (view: ReturnType<typeof renderMenu>, title: string) => {
+  const menu = await openMenu(view, title);
+  fireEvent.click(menu.getByRole("menuitem", { name: "Snooze session" }));
+  await waitFor(() => expect(view.getAllByRole("menu")).toHaveLength(2));
+  const choices = view.getAllByRole("menu")[1];
+  if (!choices) throw new Error("Expected the snooze choices.");
+  return within(choices);
+};
+
+const draftEntry = (): SessionNavigationEntry => ({
+  ...chatEntry("draft"),
+  key: "workspace_session_draft:draft-1",
+  target: { kind: "workspace_session_draft", workspaceId: "beta", draftId: "draft-1" },
+  title: "Draft chat",
+  chat: null,
+  context: {
+    kind: "workspace_draft",
+    draftId: "draft-1",
+    lifecycle: "untouched",
+    isStarting: false,
+    startupAttemptId: null,
+  },
+});
+
+test.each([
+  ["Tomorrow", TOMORROW_MORNING],
+  ["Indefinitely", null],
+] as const)("Snooze session %s sends its wake time to the host", async (choice, wakeAt) =>
+  atSnoozeTime(async () => {
+    const entry = chatEntry("snooze");
+    const snoozeSet = mock(async (_input: SessionSnoozeSet) => undefined);
+    const view = renderMenu("list", [entry], entry, { sessionSnoozeSet: snoozeSet });
+    try {
+      const choices = await openSnoozeChoices(view, entry.title);
+      const items = choices.getAllByRole("menuitem");
+      const at = (hours: number) =>
+        formatSessionWakeTime(SNOOZE_NOW + hours * 3_600_000, SNOOZE_NOW);
+      const morning = (day: number) =>
+        formatSessionWakeTime(new Date(2026, 9, day, 9, 0).getTime(), SNOOZE_NOW);
+      expect(items.map((item) => item.textContent)).toEqual([
+        `1 hour${at(1)}`,
+        `3 hours${at(3)}`,
+        `This evening${at(8)}`,
+        `Tomorrow${morning(1)}`,
+        `Next week${morning(5)}`,
+        "Indefinitely",
+        "Custom…",
+      ]);
+      fireEvent.click(choices.getByRole("menuitem", { name: new RegExp(`^${choice}`) }));
+      await waitFor(() => expect(snoozeSet).toHaveBeenCalledWith({ chat: entry.chat, wakeAt }));
+      expect(view.queryByRole("menu")).toBeNull();
+      expect(view.feedback.shown).toEqual([]);
+      // The row moves only when the host event arrives, and opening a row never wakes it.
+      expect(view.getByRole("button", { name: /Chat snooze/ }).getAttribute("aria-current")).toBe(
+        "true",
+      );
+    } finally {
+      view.unmount();
+      view.client.clear();
+    }
+  }),
+);
+
+test("a failed snooze shows the host reason and keeps the row", async () => {
+  const entry = chatEntry("fails");
+  const snoozeSet = mock(async (_input: SessionSnoozeSet) => {
+    throw new Error("The session is archived.");
+  });
+  const view = renderMenu("list", [entry], null, { sessionSnoozeSet: snoozeSet });
+  try {
+    const choices = await openSnoozeChoices(view, entry.title);
+    fireEvent.click(choices.getByRole("menuitem", { name: /^1 hour/ }));
+    await waitFor(() =>
+      expect(view.feedback.shownOf("error")).toEqual([
+        {
+          kind: "error",
+          message: "Could not snooze the session",
+          options: { description: "The session is archived." },
+        },
+      ]),
+    );
+    expect(view.getByRole("button", { name: /Chat fails/ })).toBeTruthy();
+  } finally {
+    view.unmount();
+    view.client.clear();
+  }
+});
+
+test("a session that needs you shows Snooze session as unavailable with its reason", async () => {
+  const entry = taskSessionEntry("question", { workspace: betaWorkspace, attention: ["question"] });
+  const view = renderMenu("list", [entry]);
+  try {
+    const menu = await openMenu(view, entry.title);
+    const item = menu.getByRole("menuitem", { name: "Snooze session" });
+    expect(item.getAttribute("aria-disabled")).toBe("true");
+    expect(item.getAttribute("aria-haspopup")).toBeNull();
+    const reason = menu.getByText("Not available while the session needs you");
+    expect(item.getAttribute("aria-describedby")).toBe(reason.id);
+  } finally {
+    view.unmount();
+    view.client.clear();
+  }
+});
+
+test("a snoozed session offers Wake session, which wakes it on the host", async () => {
+  const entry = workspaceSessionEntry("sleeping", {
+    workspace: betaWorkspace,
+    snooze: { snoozedAt: NOW - 60_000, wakeAt: NOW + 3_600_000 },
+  });
+  const wake = mock(async (_input: SessionSnoozeWake) => undefined);
+  const view = renderMenu("list", [entry], null, { sessionSnoozeWake: wake });
+  try {
+    const menu = await openMenu(view, entry.title);
+    expect(menu.queryByRole("menuitem", { name: "Snooze session" })).toBeNull();
+    const item = menu.getByRole("menuitem", { name: "Wake session" });
+    // The item states when the session would wake on its own.
+    const wakeTime = view.container.ownerDocument.getElementById(
+      item.getAttribute("aria-describedby") ?? "",
+    );
+    expect(wakeTime?.textContent).toBe(
+      `Snoozed until ${formatSessionWakeTime(NOW + 3_600_000, Date.now())}`,
+    );
+    fireEvent.click(item);
+    await waitFor(() => expect(wake).toHaveBeenCalledWith({ chat: entry.chat }));
+  } finally {
+    view.unmount();
+    view.client.clear();
+  }
+});
+
+test.each([
+  ["a host without session snoozes", () => chatEntry("old-host"), false],
+  ["a draft", draftEntry, true],
+  ["a blocked task without a saved session", () => blockedTaskEntry("blocked"), true],
+] as const)("the menu of %s has no snooze action", async (_name, makeEntry, snoozeSupported) => {
+  const entry = makeEntry();
+  const view = renderMenu("list", [entry], null, {}, { snoozeSupported });
+  try {
+    const menu = await openMenu(view, entry.title);
+    expect(menu.queryByRole("menuitem", { name: /Snooze session|Wake session/ })).toBeNull();
+  } finally {
+    view.unmount();
+    view.client.clear();
+  }
+});
+
+test("the snooze button of a row offers the same choices as its menu", async () => {
+  const entry = chatEntry("hovered");
+  const snoozeSet = mock(async (_input: SessionSnoozeSet) => undefined);
+  const view = renderMenu("list", [entry], null, { sessionSnoozeSet: snoozeSet });
+  try {
+    fireEvent.pointerDown(view.getByRole("button", { name: "Snooze session" }), {
+      button: 0,
+      ctrlKey: false,
+    });
+    const menu = within(await view.findByRole("menu"));
+    fireEvent.click(menu.getByRole("menuitem", { name: "Indefinitely" }));
+    await waitFor(() => expect(snoozeSet).toHaveBeenCalledWith({ chat: entry.chat, wakeAt: null }));
+  } finally {
+    view.unmount();
+    view.client.clear();
+  }
+});
+
+test("the snooze button of a snoozed row wakes it, and a row that needs you has none", async () => {
+  const sleeping = workspaceSessionEntry("sleeping", {
+    workspace: betaWorkspace,
+    snooze: { snoozedAt: NOW, wakeAt: null },
+  });
+  const asking = taskSessionEntry("asking", { workspace: betaWorkspace, attention: ["question"] });
+  const wake = mock(async (_input: SessionSnoozeWake) => undefined);
+  const view = renderMenu("list", [sleeping, asking], null, { sessionSnoozeWake: wake });
+  try {
+    expect(view.queryAllByRole("button", { name: "Snooze session" })).toHaveLength(0);
+    fireEvent.click(view.getByRole("button", { name: "Wake session" }));
+    await waitFor(() => expect(wake).toHaveBeenCalledWith({ chat: sleeping.chat }));
+  } finally {
+    view.unmount();
+    view.client.clear();
+  }
+});
+
+test("Custom keeps its values and shows the reason until the host accepts a future time", async () =>
+  atSnoozeTime(async () => {
+    const entry = chatEntry("custom");
+    const snoozeSet = mock(async (_input: SessionSnoozeSet) => undefined);
+    snoozeSet.mockImplementationOnce(async () => {
+      throw new Error("The session is archived.");
+    });
+    const view = renderMenu("list", [entry], null, { sessionSnoozeSet: snoozeSet });
+    try {
+      const choices = await openSnoozeChoices(view, entry.title);
+      fireEvent.click(choices.getByRole("menuitem", { name: "Custom…" }));
+      const dialog = within(await view.findByRole("dialog", { name: "Snooze session" }));
+      const date = dialog.getByLabelText<HTMLInputElement>("Date");
+      const time = dialog.getByLabelText<HTMLInputElement>("Time");
+      expect([date.value, time.value]).toEqual(["2026-10-01", "09:00"]);
+      // The dialog names the session and states when it wakes, in the slot of the reason.
+      expect(dialog.getByText(entry.title)).toBeTruthy();
+      expect(date.getAttribute("aria-describedby")).toBeTruthy();
+      const status = view.container.ownerDocument.getElementById(
+        date.getAttribute("aria-describedby") ?? "",
+      );
+      expect(status?.textContent).toMatch(/^Wakes .+, or earlier when it needs you\.$/);
+
+      fireEvent.change(date, { target: { value: "2026-09-29" } });
+      fireEvent.click(dialog.getByRole("button", { name: "Snooze" }));
+      expect((await dialog.findByRole("alert")).textContent).toBe("Pick a time in the future.");
+      expect(snoozeSet).not.toHaveBeenCalled();
+      expect(date.value).toBe("2026-09-29");
+
+      fireEvent.change(date, { target: { value: "2027-03-01" } });
+      fireEvent.change(time, { target: { value: "14:30" } });
+      fireEvent.click(dialog.getByRole("button", { name: "Snooze" }));
+      await waitFor(() =>
+        expect(dialog.getByRole("alert").textContent).toBe("The session is archived."),
+      );
+      expect([date.value, time.value]).toEqual(["2027-03-01", "14:30"]);
+      expect(view.getByRole("dialog", { name: "Snooze session" })).toBeTruthy();
+
+      fireEvent.click(dialog.getByRole("button", { name: "Snooze" }));
+      await waitFor(() => expect(view.queryByRole("dialog") === null).toBe(true));
+      const wakeAt = new Date(2027, 2, 1, 14, 30).getTime();
+      expect(snoozeSet.mock.calls.map(([input]) => input.wakeAt)).toEqual([wakeAt, wakeAt]);
+      expect(snoozeSet.mock.calls.every(([input]) => Bun.deepEquals(input.chat, entry.chat))).toBe(
+        true,
+      );
+    } finally {
+      view.unmount();
+      view.client.clear();
+    }
+  }));

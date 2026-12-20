@@ -26,13 +26,17 @@ export const buildNotificationCopy = (occurrence: NotificationOccurrence): Notif
       "Workflow notification is missing its committed presentation. Reconnect to an updated host.",
     );
   const workflowCopy = occurrence.copy;
+  const snoozeEnded = occurrence.kind === "session.snooze_ended";
   const label = toPlainNotificationText(
     workflowCopy?.title ??
-      (occurrence.kind === "task.auto_close_blocked"
-        ? NOTIFICATION_KIND_LABELS["task.auto_close_blocked"]
+      (occurrence.kind === "task.auto_close_blocked" || occurrence.kind === "session.snooze_ended"
+        ? NOTIFICATION_KIND_LABELS[occurrence.kind]
         : (occurrence.sessionLabel ?? occurrence.role ?? "Agent")),
   );
-  const taskTitle = toPlainNotificationText(occurrence.task?.title ?? "");
+  // A snoozed chat has no task, so its title is the session label.
+  const taskTitle = toPlainNotificationText(
+    occurrence.task?.title ?? (snoozeEnded ? (occurrence.sessionLabel ?? "") : ""),
+  );
   const body =
     workflowCopy?.body ??
     (occurrence.kind === "agent.session_started" ? "Session started." : occurrence.status);

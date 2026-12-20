@@ -5,6 +5,7 @@ import {
 } from "@openducktor/frontend-core/sessions/navigation/session-entry-presentation";
 import { SESSION_LINK_COPIED_MESSAGE } from "@openducktor/frontend-core/workspace-sessions/workspace-session-menu";
 import type { SessionNavigationEntry } from "@openducktor/frontend-core/sessions/navigation/session-navigation-read-model";
+import { useSessionSnooze } from "@openducktor/frontend-core/sessions/navigation/use-session-snooze";
 import { useSetSessionUnread } from "@openducktor/frontend-core/sessions/navigation/session-read-state";
 import type { DraftDiscardPolicy } from "@openducktor/frontend-core/workspace-sessions/create/use-workspace-session-draft-core";
 import { useRouter } from "expo-router";
@@ -12,7 +13,11 @@ import { useCallback } from "react";
 import { useDiscardWorkspaceDraft } from "@/features/new-chat/use-open-workspace-chat";
 import { routes } from "@/navigation/routes";
 import { useClipboardCopy } from "@/platform/use-clipboard-copy";
-import type { SessionMenuAction } from "./session-list-model";
+import {
+  isSessionSnoozeMenuAction,
+  type SessionMenuAction,
+  snoozeActionWakeAt,
+} from "./session-list-model";
 
 export type RunSessionAction = (
   entry: SessionNavigationEntry,
@@ -20,8 +25,17 @@ export type RunSessionAction = (
   unread: boolean,
 ) => void;
 
-/** Runs a session menu action. Rename and archive open their sheets; the sheets send the commands. */
-export const useSessionActions = (): RunSessionAction => {
+/**
+ * Runs a session menu action. Rename, archive, and a custom snooze open their sheets; the sheets
+ * send the commands. Snooze and wake report a failure through the client feedback, and the row
+ * stays in its group.
+ */
+export const useSessionActions = ({
+  onCustomSnooze,
+}: {
+  onCustomSnooze: (entry: SessionNavigationEntry) => void;
+}): RunSessionAction => {
+  const snooze = useSessionSnooze();
   const router = useRouter();
   const { copyText } = useClipboardCopy();
   const setUnread = useSetSessionUnread();
@@ -36,7 +50,15 @@ export const useSessionActions = (): RunSessionAction => {
     (entry, action, unread) => {
       const { workspaceId } = entry.workspace;
       const location = sessionEntryLocation(entry);
+      if (isSessionSnoozeMenuAction(action)) {
+        if (action === "snooze:custom") onCustomSnooze(entry);
+        else if (entry.chat) void snooze.snooze(entry.chat, snoozeActionWakeAt(action));
+        return;
+      }
       switch (action) {
+        case "wake":
+          if (entry.chat) void snooze.wake(entry.chat);
+          return;
         case "toggle_read":
           setUnread(entry, !unread);
           return;
@@ -77,6 +99,6 @@ export const useSessionActions = (): RunSessionAction => {
         }
       }
     },
-    [copy, discardDraft, router, setUnread],
+    [copy, discardDraft, onCustomSnooze, router, setUnread, snooze],
   );
 };

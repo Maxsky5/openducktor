@@ -1,4 +1,5 @@
 import { sideChatSchema, sideChatStartResultSchema } from "./side-chat-schemas";
+import { sessionSnoozeSchema } from "./session-snooze-schemas";
 import { z } from "zod";
 import { runnersListResultSchema } from "./runner-id-schemas";
 import { AGENT_ASSET_COMMAND_CONTRACTS } from "./agent-asset-schemas";
@@ -351,6 +352,9 @@ export const HOST_COMMAND_RESULT_SCHEMAS = {
   session_directory_list: sessionDirectoryListResultSchema,
   session_html_preview_read: sessionHtmlPreviewReadResultSchema,
   session_mcp_options: SESSION_MCP_COMMAND_CONTRACTS.options.responseSchema,
+  session_snooze_set: voidResultSchema,
+  session_snooze_wake: voidResultSchema,
+  session_snoozes_list: z.array(sessionSnoozeSchema),
   set_theme: voidResultSchema,
   side_chat_discard_unused: voidResultSchema,
   side_chat_start: sideChatStartResultSchema,

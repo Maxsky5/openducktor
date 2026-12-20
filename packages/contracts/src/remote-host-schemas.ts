@@ -3,6 +3,11 @@ import { z } from "zod";
 export const MEDIA_PREVIEW_CAPABILITY = "filesystem.media_stream.v1";
 export const REMOTE_SIDE_CHATS_CAPABILITY = "session.side_chats.v1";
 export const REMOTE_SIDE_CHAT_TITLES_CAPABILITY = "session.side_chat_titles.v1";
+/**
+ * The host keeps session snoozes, serves `session_snoozes_list`, `session_snooze_set`, and
+ * `session_snooze_wake`, publishes `session_snooze_changed`, and reads `notifications.snoozeEnded`.
+ */
+export const REMOTE_SESSION_SNOOZE_CAPABILITY = "session.snooze.v1";
 
 export const REMOTE_PROTOCOL_VERSION = 24;
 export const REMOTE_BASELINE_CAPABILITIES = [

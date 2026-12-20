@@ -62,12 +62,22 @@ Each event has a rule. Turn on its **Enabled** switch, then choose its **Deliver
 | **Session error** | A session fails. | **Both** |
 | **Session started** | A main session starts. | **In-app** |
 | **Session idle** | The agent finishes its turn and waits for you. | Off (**Both** when you turn it on) |
+| **Snooze ended** | The wake time of a [snoozed session](/coding-sessions/#snooze) arrives. | **Both** |
 | **Spec Ready**, **Ready for Dev**, **In Progress**, **AI Review**, **Human Review** | A task moves to this lane of [Spec, Plan, Build](/tasks-and-workflows/spec-plan-build/#lanes). Each workflow declares its own lane events. | **Both** |
 | **Task Blocked** | The Builder [blocks a task](/tasks-and-workflows/spec-plan-build/#blocked-work). | **Both**, **Open** sound |
 | **Task Closed** | A task moves to **Done**. | **In-app** |
 | **Task not closed** | The pull request of a task merged, but OpenDucktor could not close the task. See [Approve a task](/git-and-pull-requests/#approve-a-task). | **Both** |
 
 Keep **Permission request** and **Question** on, because the agent waits until you reply.
+
+**Snooze ended** shows only for a session with a wake time. It does not show in these cases:
+
+- You select <Action>Wake session</Action>, or you send a message to the session.
+- The session wakes early because it needs you. The event that wakes it, such as **Question**, sends its own notification.
+- You snoozed the session with <Action>Indefinitely</Action>.
+- You archive the session before its wake time.
+
+An older host does not have snoozes, so the settings do not show **Snooze ended**.
 
 A rule with no sound in the table uses **Use global sound**. It plays the **Default sound**, which is **Success** at 30% volume until you change it.
 

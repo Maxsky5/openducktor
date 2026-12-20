@@ -8,7 +8,7 @@ OpenDucktor stores shared workspace data and settings in `<config-root>/database
 |---|---|
 | `database.sqlite` | Workspace registration, settings and lifecycle; the registered runners; task data with the workflow, version, and runner of each task; session records and handoffs with their runner; agent session turns and pending message queues; custom workflows, their drafts and published versions; workflow roles; the workflows that each workspace enables; custom roles; prompt overrides and appends; runtime policies; Git defaults; Autopilot policy; host identity; remote-access settings. |
 | `runner.sqlite` | The runner ID; the checkout of each workspace with its folder, worktree folder override, shared-files trust, and pending removal worktree; task branch claims; runtime profiles. Only the runner opens it. The server reads and changes its data through the runner. |
-| `config.json` | Theme, appearance, chat, Kanban, general UI, notifications, reusable prompts, model favorites, preferred Open In tool, active workspace, order, recent workspaces, and Agent Studio state. |
+| `config.json` | Theme, appearance, chat, Kanban, general UI, notifications with `notifications.snoozeEnded`, reusable prompts, model favorites, preferred Open In tool, active workspace, order, recent workspaces, and Agent Studio state. |
 | `usage-index.sqlite` | A disposable cache of the native runtime history and the last downloaded API rates for the Usage page. Deleting it costs one rebuild. See [Usage](usage.md#index). |
 | Existing external files | Asset bytes and owner markers, worktrees, browser permissions and saved tabs, MCP discovery, logs, Electron profiles, and keychain secrets. |
 | Files of a registered checkout | The shared settings in `.openducktor.json` and the shared workflows in `.openducktor/workflows`. The team edits them through Git. See [Shared repository files](#shared-repository-files). |
@@ -71,6 +71,18 @@ Migration `0016_side_chats` links each child to a parent in the same workspace. 
 The host saves the first accepted child message ID and the task chat title in the link. Workspace chats keep their existing title fields. For a context copy, the link stores the source boundary and digest until the first send. The accepted message replaces the boundary with a receipt for its hidden prefix. Native history stays in the runtime.
 
 A parent archive or restore changes its children in the same transaction. A task role reset, task deletion or workspace removal clears the affected links with their owners.
+
+### Session snoozes
+
+Migration `0017_session_snoozes` adds the `session_snoozes` table. Each row snoozes one conversation of the session list until `wake_at_ms`. A NULL `wake_at_ms` snoozes it until the session needs the user.
+
+- The primary key is `workspace_id` and `chat_key`. `chat_key` is the `handoffChatKey` of the conversation. A read decodes the conversation from it, as `side_chats` does. A task conversation keeps its first handoff member in the key, so a runtime handoff keeps the snooze.
+- Exactly one owner column is set: `workspace_session_id` for a chat, or `task_id` for a task conversation. A chat delete, a task delete, or a workspace removal deletes the row through `ON DELETE CASCADE`.
+- A new snooze of a conversation replaces its row.
+- Before the host serves commands, it deletes each row whose wake time passed. It sends no event and no notification for them.
+- The host deletes a row at its wake time, when the session needs the user, and when the conversation leaves the session list. It does not change the task, the saved session records, or the runtime.
+
+`notifications.snoozeEnded` in `config.json` holds the **Snooze ended** setting. It is not a key of `notifications.kinds`, because an older client rejects an unknown key there. When the field is missing, a read adds the default: enabled, with in-app and OS delivery and the global sound.
 
 ### Shared repository files
 

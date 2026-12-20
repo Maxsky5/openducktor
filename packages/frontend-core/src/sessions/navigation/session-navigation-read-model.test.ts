@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import type { AgentSessionRecord, SideChat, WorkspaceSession } from "@openducktor/contracts";
+import type {
+  AgentChatRef,
+  AgentSessionRecord,
+  SessionSnooze,
+  SideChat,
+  WorkspaceSession,
+} from "@openducktor/contracts";
 import type {
   WorkspaceSessionFault,
   WorkspaceSessionLiveFacts,
@@ -9,6 +15,7 @@ import { agentSessionIdentityKey, handoffNativeSessionOf } from "../../lib/agent
 import { createTaskCardFixture } from "../../test-support/shared-test-fixtures";
 import {
   buildSessionNavigationModel,
+  isSessionGroupFolded,
   scopeSessionNavigationModel,
   type SessionNavigationEntry,
   type SessionNavigationRead,
@@ -103,24 +110,55 @@ const sources = ({
   chats = [],
   live = liveReady(),
   owner = workspace(),
+  snoozes,
 }: {
   tasks?: TaskCard[];
   sessionsByTask?: Record<string, SessionNavigationRead<AgentSessionRecord[]>>;
   chats?: WorkspaceSession[];
   live?: WorkspaceSessionLiveState;
   owner?: SessionNavigationWorkspace;
-}): SessionNavigationWorkspaceSources => ({
-  workspace: owner,
-  tasks: ready(tasks),
-  taskSessions: new Map(Object.entries(sessionsByTask)),
-  workspaceSessions: ready(chats),
-  live,
+  snoozes?: SessionSnooze[];
+}): SessionNavigationWorkspaceSources => {
+  const input: SessionNavigationWorkspaceSources = {
+    workspace: owner,
+    tasks: ready(tasks),
+    taskSessions: new Map(Object.entries(sessionsByTask)),
+    workspaceSessions: ready(chats),
+    live,
+  };
+  if (snoozes) input.snoozes = ready(snoozes);
+  return input;
+};
+
+const chatRef = (sessionId: string): AgentChatRef => ({
+  kind: "workspace_session",
+  workspaceId: "alpha",
+  sessionId,
+});
+
+const taskChatRef = (first: AgentSessionRecord, taskId = "task-1"): AgentChatRef => ({
+  kind: "task_session",
+  workspaceId: "alpha",
+  taskId,
+  role: first.role,
+  first: handoffNativeSessionOf(first),
+});
+
+const snooze = (chat: AgentChatRef, wakeAt: number | null, snoozedAt = 1): SessionSnooze => ({
+  chat,
+  snoozedAt,
+  wakeAt,
 });
 
 const groupKeys = (entries: readonly SessionNavigationEntry[]) => entries.map((entry) => entry.key);
 
+/** The group keys of a model. Snoozed shows only when a case has a snoozed entry. */
 const groupsOf = (model: ReturnType<typeof buildSessionNavigationModel>) =>
-  Object.fromEntries(model.groups.map((group) => [group.id, groupKeys(group.entries)]));
+  Object.fromEntries(
+    model.groups
+      .filter((group) => group.id !== "snoozed" || group.entries.length > 0)
+      .map((group) => [group.id, groupKeys(group.entries)]),
+  );
 
 describe("Task grouping", () => {
   test.each([
@@ -389,6 +427,13 @@ describe("Task grouping", () => {
   });
 });
 
+test("Snoozed starts folded and the other groups start open, until the user toggles them", () => {
+  expect(isSessionGroupFolded("snoozed", false)).toBe(true);
+  expect(isSessionGroupFolded("snoozed", true)).toBe(false);
+  expect(isSessionGroupFolded("recent", false)).toBe(false);
+  expect(isSessionGroupFolded("recent", true)).toBe(true);
+});
+
 describe("scopeSessionNavigationModel", () => {
   test("keeps the entries of one workspace in their groups, order, and objects", () => {
     const beta = workspace("beta");
@@ -522,7 +567,7 @@ describe("buildSessionNavigationModel", () => {
       ]),
     });
     const before = buildSessionNavigationModel([input], "none");
-    expect(before.groups.map((group) => group.entries.length)).toEqual([1, 1, 2]);
+    expect(before.groups.map((group) => group.entries.length)).toEqual([1, 1, 2, 0]);
 
     const closed = buildSessionNavigationModel(
       [{ ...input, tasks: ready([createTaskCardFixture({ ...task, status: "closed" })]) }],
@@ -569,7 +614,12 @@ describe("buildSessionNavigationModel", () => {
       "none",
     );
 
-    expect(model.groups.map((group) => group.id)).toEqual(["needs_you", "running", "recent"]);
+    expect(model.groups.map((group) => group.id)).toEqual([
+      "needs_you",
+      "running",
+      "recent",
+      "snoozed",
+    ]);
     expect(groupsOf(model)).toEqual({
       needs_you: [`task_session:alpha:${key("asking")}`, "workspace_session:alpha:permission"],
       running: [`task_session:alpha:${key("working")}`, "workspace_session:alpha:running"],
@@ -1167,5 +1217,133 @@ test("a task side chat draws attention to the active parent after a handoff on i
     needs_you: [`task_session:alpha:${agentSessionIdentityKey(active)}`],
     running: [],
     recent: [],
+  });
+});
+
+describe("Snoozed group", () => {
+  test("orders snoozed rows by wake time, then indefinite snoozes by latest snooze", () => {
+    const chats = ["later", "sooner", "open-old", "open-new", "awake"].map((id) => chat(id));
+    const model = buildSessionNavigationModel([
+      sources({
+        chats,
+        live: liveReady([[key("native-later"), facts({ activityState: "running" })]]),
+        snoozes: [
+          snooze(chatRef("open-old"), null, 10),
+          snooze(chatRef("later"), 2_000),
+          snooze(chatRef("open-new"), null, 20),
+          snooze(chatRef("sooner"), 1_000),
+        ],
+      }),
+    ]);
+
+    expect(groupsOf(model)).toEqual({
+      needs_you: [],
+      running: [],
+      recent: ["workspace_session:alpha:awake"],
+      snoozed: [
+        "workspace_session:alpha:sooner",
+        "workspace_session:alpha:later",
+        "workspace_session:alpha:open-new",
+        "workspace_session:alpha:open-old",
+      ],
+    });
+    // A snoozed agent keeps working; only its group changes.
+    const later = model.groups[3]?.entries[1];
+    expect(later).toMatchObject({ status: { kind: "running" }, snooze: { wakeAt: 2_000 } });
+    expect(later?.chat).toEqual(chatRef("later"));
+  });
+
+  test("shows a snoozed row that needs you in Needs you", () => {
+    const model = buildSessionNavigationModel([
+      sources({
+        chats: [chat("asking")],
+        live: liveReady([
+          [
+            key("native-asking"),
+            facts({ activityState: "waiting_input", pendingPermission: true }),
+          ],
+        ]),
+        snoozes: [snooze(chatRef("asking"), 5_000)],
+      }),
+    ]);
+
+    expect(groupsOf(model)).toEqual({
+      needs_you: ["workspace_session:alpha:asking"],
+      running: [],
+      recent: [],
+    });
+  });
+
+  test("keeps a snooze through a runtime handoff of a task conversation", () => {
+    const task = createTaskCardFixture({ id: "task-1", status: "in_progress" });
+    const first = record("first", {
+      handoff: {
+        links: [
+          {
+            runnerId: TEST_RUNNER_ID,
+            from: handoffNativeSessionOf(record("first")),
+            to: handoffNativeSessionOf(record("second")),
+            firstMessageId: "message-1",
+            partialHistory: false,
+          },
+        ],
+      },
+    });
+    const model = buildSessionNavigationModel([
+      sources({
+        tasks: [task],
+        sessionsByTask: {
+          "task-1": ready([first, record("second", { startedAt: "2026-09-30T09:00:00.000Z" })]),
+        },
+        snoozes: [snooze(taskChatRef(first), 9_000)],
+      }),
+    ]);
+
+    expect(groupsOf(model)).toMatchObject({
+      recent: [],
+      snoozed: [`task_session:alpha:${key("second")}`],
+    });
+  });
+
+  test.each([
+    {
+      name: "the snoozed task row has no replacement by an older session",
+      newerStartedAt: null,
+      recent: [],
+    },
+    {
+      name: "a session that started after the snoozed row shows the task",
+      newerStartedAt: "2026-09-30T10:00:00.000Z",
+      recent: ["newer"],
+    },
+  ])("grouped by task: $name", ({ newerStartedAt, recent }) => {
+    const task = createTaskCardFixture({ id: "task-1", status: "in_progress" });
+    const snoozed = record("snoozed", { startedAt: "2026-09-30T09:00:00.000Z" });
+    const records = [record("older", { role: "planner" }), snoozed];
+    if (newerStartedAt) records.push(record("newer", { role: "qa", startedAt: newerStartedAt }));
+    const input = sources({
+      tasks: [task],
+      sessionsByTask: { "task-1": ready(records) },
+      snoozes: [snooze(taskChatRef(snoozed), 9_000)],
+    });
+
+    expect(groupsOf(buildSessionNavigationModel([input], "task"))).toMatchObject({
+      recent: recent.map((id) => `task_session:alpha:${key(id)}`),
+      snoozed: [`task_session:alpha:${key("snoozed")}`],
+    });
+    // Without grouping, each session row snoozes on its own.
+    expect(groupsOf(buildSessionNavigationModel([input], "none"))).toMatchObject({
+      recent: [...recent, "older"].map((id) => `task_session:alpha:${key(id)}`),
+      snoozed: [`task_session:alpha:${key("snoozed")}`],
+    });
+  });
+
+  test("offers no snooze for drafts and blocked tasks without a session", () => {
+    const task = createTaskCardFixture({ id: "task-1", status: "blocked" });
+    const model = buildSessionNavigationModel([
+      sources({ tasks: [task], sessionsByTask: { "task-1": ready([]) } }),
+    ]);
+
+    expect(model.groups[0]?.entries).toMatchObject([{ chat: null, snooze: null }]);
   });
 });

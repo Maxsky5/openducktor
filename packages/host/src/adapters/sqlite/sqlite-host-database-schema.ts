@@ -142,6 +142,31 @@ export const sideChats = sqliteTable(
   ],
 );
 
+/** One snoozed conversation. `chat_key` is `handoffChatKey` of the conversation. */
+export const sessionSnoozes = sqliteTable(
+  "session_snoozes",
+  {
+    workspaceId: text("workspace_id").notNull(),
+    chatKey: text("chat_key").notNull(),
+    workspaceSessionId: text("workspace_session_id"),
+    taskId: text("task_id"),
+    snoozedAt: integer("snoozed_at_ms").notNull(),
+    wakeAt: integer("wake_at_ms"),
+  },
+  (table) => [
+    primaryKey({ columns: [table.workspaceId, table.chatKey] }),
+    foreignKey({
+      columns: [table.workspaceId, table.workspaceSessionId],
+      foreignColumns: [workspaceSessions.workspaceId, workspaceSessions.id],
+    }).onDelete("cascade"),
+    taskForeignKey(table),
+    check(
+      "chk_session_snoozes_owner",
+      sql`(${column(table.workspaceSessionId)} is null) != (${column(table.taskId)} is null)`,
+    ),
+  ],
+);
+
 export const runtimeHandoffs = sqliteTable(
   "runtime_handoffs",
   {
@@ -370,6 +395,7 @@ export const hostDatabaseSchema = {
   taskSessions,
   runtimeHandoffs,
   sideChats,
+  sessionSnoozes,
   taskPullRequests,
   taskDirectMerges,
   taskIssueLinks,

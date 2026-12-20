@@ -30,7 +30,7 @@ const occurrence: NotificationOccurrence = {
 
 const createHarness = (target: "in_app" | "os" | "both", enabled = true) => {
   const settings = createSpecPlanBuildNotificationSettings();
-  settings.kinds[occurrence.kind] = { enabled, target, sound: "inherit" };
+  settings.kinds["agent.permission_requested"] = { enabled, target, sound: "inherit" };
   const inApp = mock(async () => {});
   const os = mock(async () => ({ status: "shown" as const }));
   const sound = mock(async () => {});
@@ -129,6 +129,41 @@ describe("notification policy", () => {
     expect(harness.os).not.toHaveBeenCalled();
     expect(harness.sound).not.toHaveBeenCalled();
   });
+
+  test.each([
+    [true, 1],
+    [false, 0],
+  ])(
+    "reads the Snooze ended setting of a snooze occurrence (enabled %p)",
+    async (enabled, count) => {
+      const harness = createHarness("both");
+      harness.settings.snoozeEnded = { enabled, target: "in_app", sound: "none" };
+      const snoozeEnded: NotificationOccurrence = {
+        ...occurrence,
+        occurrenceId: "session.snooze_ended:workspace-1:chat:1",
+        kind: "session.snooze_ended",
+        navigationTarget: {
+          type: "agent_session",
+          workspaceId: "workspace-1",
+          session: {
+            runnerId: TEST_RUNNER_ID,
+            externalSessionId: "session-1",
+            runtimeKind: "codex",
+            workingDirectory: "/repo/worktree",
+          },
+        },
+      };
+
+      const result = await harness.policy.dispatch(
+        snoozeEnded,
+        { phase: "local" },
+        harness.settings,
+      );
+
+      expect(result.externalPlan).toBeNull();
+      expect(harness.inApp).toHaveBeenCalledTimes(count);
+    },
+  );
 
   test("suppresses OS and sound while focused but keeps in-app delivery", async () => {
     const harness = createHarness("both");

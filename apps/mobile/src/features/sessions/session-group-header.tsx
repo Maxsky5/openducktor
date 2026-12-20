@@ -30,6 +30,12 @@ const GROUP_STYLE = {
     countBackground: "muted",
     countColor: "sidebarForeground",
   },
+  snoozed: {
+    icon: "alarm-clock",
+    iconColor: "sidebarMutedForeground",
+    countBackground: "muted",
+    countColor: "sidebarForeground",
+  },
 } as const satisfies Record<
   SessionNavigationGroupId,
   {

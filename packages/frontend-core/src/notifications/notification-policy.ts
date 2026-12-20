@@ -1,11 +1,13 @@
 import { normalizeSessionErrorMessage } from "@openducktor/core";
 import {
   notificationOccurrenceSchema,
+  notificationKindSettingOf,
   notificationSettingsSchema,
   type NotificationDeliveryPermission,
   type NotificationDeliveryResult,
   type NotificationOccurrence,
   type NotificationSettings,
+  type NotificationTarget,
 } from "@openducktor/contracts";
 import { buildNotificationCopy } from "./notification-copy";
 import { resolveNotificationCue } from "./notification-cue";
@@ -86,7 +88,7 @@ export const createNotificationPolicy = ({
     const occurrence = notificationOccurrenceSchema.parse(rawOccurrence);
     const selectedSettings = notificationSettingsSchema.removeDefault().parse(settings);
     onSettingsRecovered();
-    const kindSettings = selectedSettings.kinds[occurrence.kind];
+    const kindSettings = notificationKindSettingOf(selectedSettings, occurrence.kind);
     if (!kindSettings) {
       throw new Error(
         `Notification settings have no ${occurrence.kind} setting. Report this settings error.`,
@@ -175,10 +177,8 @@ const errorMessage = (cause: unknown): string => {
   return message.slice(0, 500);
 };
 
-const targetIncludesInApp = (
-  target: NotificationSettings["kinds"][NotificationOccurrence["kind"]]["target"],
-): boolean => target === "in_app" || target === "both";
+const targetIncludesInApp = (target: NotificationTarget): boolean =>
+  target === "in_app" || target === "both";
 
-const targetIncludesOs = (
-  target: NotificationSettings["kinds"][NotificationOccurrence["kind"]]["target"],
-): boolean => target === "os" || target === "both";
+const targetIncludesOs = (target: NotificationTarget): boolean =>
+  target === "os" || target === "both";

@@ -19,11 +19,14 @@ import type { TaskService } from "../tasks/task-service";
 import type { AgentSessionLiveStateService } from "../agent-sessions/agent-session-live-state-service.types";
 import type { WorkspaceSessionStorePort } from "../../ports/workspace-session-store-port";
 import { displayTitle } from "../../domain/workspace-sessions/workspace-session-title";
+import { handoffChatKey } from "../../domain/handoff-chat-key";
+import type { SnoozeEnded } from "../agent-sessions/session-snooze-service";
 export type WorkspaceNotificationInput =
   | { type: "task"; event: ExternalTaskSyncEvent }
   | { type: "live"; envelope: AgentSessionLiveEnvelope; provenance: "baseline" | "live" }
   | { type: "association"; session: WorkspaceSession }
-  | { type: "auto_close_blocked"; failure: TaskAutoCloseFailure };
+  | { type: "auto_close_blocked"; failure: TaskAutoCloseFailure }
+  | ({ type: "snooze_ended" } & SnoozeEnded);
 
 /** The workspace of a notification observer: its ID and the name that notifications show. */
 export type NotificationWorkspace = Pick<ServerCatalogRepo, "workspaceId" | "workspaceName">;
@@ -249,11 +252,40 @@ export const createWorkspaceNotificationObserver = ({
         navigationTarget: { type: "kanban_task", workspaceId, taskId },
       };
     };
+    /** **Snooze ended** names the task, or the chat title as the session label. */
+    const snoozeEndedOccurrence = ({ chat, wakeAt, session }: SnoozeEnded) => {
+      const { workspaceId, workspaceName } = state.record;
+      const occurrence: NotificationOccurrence = {
+        occurrenceId: `session.snooze_ended:${workspaceId}:${handoffChatKey(chat)}:${wakeAt}`,
+        kind: "session.snooze_ended",
+        workspaceId,
+        repositoryLabel: workspaceName,
+        status: `Back in the session list of ${workspaceName}.`,
+        navigationTarget:
+          chat.kind === "task_session"
+            ? { type: "agent_session", workspaceId, taskId: chat.taskId, session }
+            : { type: "agent_session", workspaceId, session },
+      };
+      if (chat.kind === "task_session") {
+        const title = state.tasks.get(chat.taskId)?.title;
+        occurrence.task = title ? { id: chat.taskId, title } : { id: chat.taskId };
+        occurrence.role = chat.role;
+        return occurrence;
+      }
+      const record = [...state.workspaceOwners.values()].find(({ id }) => id === chat.sessionId);
+      if (record) occurrence.sessionLabel = displayTitle(record);
+      return occurrence;
+    };
     const process = (input: WorkspaceNotificationInput) =>
       Effect.gen(function* () {
         if (!state.active) return;
         if (input.type === "auto_close_blocked") {
           yield* publish([autoCloseBlockedOccurrence(input.failure)]);
+          return;
+        }
+        if (input.type === "snooze_ended") {
+          // The occurrence has its own copy, so it skips the role title of a task session.
+          yield* select(snoozeEndedOccurrence(input));
           return;
         }
         if (input.type === "association") {

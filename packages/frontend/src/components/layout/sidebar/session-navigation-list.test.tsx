@@ -11,8 +11,9 @@ import {
   test,
 } from "bun:test";
 import * as cssPresence from "@/components/ui/css-presence";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { SessionNavigationEntry } from "@openducktor/frontend-core/sessions/navigation/session-navigation-read-model";
+import { SessionNavigationList as FoldableList } from "./session-navigation-list";
 import { SessionNavigationList } from "./session-navigation-list.test-view";
 import {
   alphaWorkspace,
@@ -46,6 +47,53 @@ describe("SessionNavigationList", () => {
   // Rows read the minute clock, so the sample times are relative to a fixed system time.
   beforeEach(() => setSystemTime(new Date(NOW)));
   afterEach(() => setSystemTime());
+  test("a focused row that moves to another group keeps the focus", () => {
+    const entry = workspaceSessionEntry("moving");
+    const snoozed = { ...entry, snooze: { snoozedAt: NOW, wakeAt: NOW + 3_600_000 } };
+    const list = (model: ReturnType<typeof navigationModel>) => (
+      <SessionNavigationTestProvider selection={{ entryKey: null, visibleKey: null }}>
+        <SessionNavigationList model={model} onOpen={() => {}} onRetry={() => {}} />
+      </SessionNavigationTestProvider>
+    );
+    const view = render(list(navigationModel({ recent: [entry] })));
+    try {
+      act(() => view.getByRole("button", { name: /^Chat moving/ }).focus());
+      view.rerender(list(navigationModel({ snoozed: [snoozed] })));
+      const moved = within(view.getByRole("region", { name: "Snoozed" })).getByRole("button", {
+        name: /^Chat moving/,
+      });
+      expect(document.activeElement).toBe(moved);
+    } finally {
+      view.unmount();
+    }
+  });
+
+  test("a focused row that moves into a folded group gives the focus to the group header", async () => {
+    const entry = workspaceSessionEntry("folded");
+    const snoozed = { ...entry, snooze: { snoozedAt: NOW, wakeAt: null } };
+    const list = (model: ReturnType<typeof navigationModel>) => (
+      <SessionNavigationTestProvider selection={{ entryKey: null, visibleKey: null }}>
+        <FoldableList
+          model={model}
+          collapsedGroups={new Set(["snoozed"])}
+          onToggleGroup={() => {}}
+          onOpen={() => {}}
+          onRetry={() => {}}
+        />
+      </SessionNavigationTestProvider>
+    );
+    const view = render(list(navigationModel({ recent: [entry] })));
+    try {
+      act(() => view.getByRole("button", { name: /^Chat folded/ }).focus());
+      view.rerender(list(navigationModel({ snoozed: [snoozed] })));
+      const header = view.container.querySelector('[data-session-group="snoozed"]');
+      await waitFor(() => expect(document.activeElement).toBe(header));
+      expect(header?.getAttribute("aria-expanded")).toBe("false");
+    } finally {
+      view.unmount();
+    }
+  });
+
   test("a new selection marks the rows without rendering the groups again", () => {
     const entries = [workspaceSessionEntry("first"), workspaceSessionEntry("second")];
     const model = navigationModel({ recent: entries });
@@ -89,6 +137,52 @@ describe("SessionNavigationList", () => {
     ]);
     expect(within(sections[1]!).getByLabelText("0 sessions").textContent).toBe("0");
     expect(within(sections[2]!).getByLabelText("2 sessions").textContent).toBe("2");
+  });
+
+  test("shows Snoozed last, and each snoozed row keeps its content with a marker and the time left", async () => {
+    const running = taskSessionEntry("busy", {
+      status: { kind: "running" },
+      snooze: { snoozedAt: NOW - 60_000, wakeAt: NOW + 3 * 3_600_000 },
+    });
+    const untilNeeded = workspaceSessionEntry("quiet", {
+      snooze: { snoozedAt: NOW - 60_000, wakeAt: null },
+    });
+    renderList(
+      navigationModel({
+        recent: [workspaceSessionEntry("idle")],
+        snoozed: [running, untilNeeded],
+      }),
+    );
+
+    const sections = screen.getAllByRole("region");
+    expect(sections.map((section) => section.getAttribute("aria-label"))).toEqual([
+      "Needs you",
+      "Running",
+      "Recent",
+      "Snoozed",
+    ]);
+    const snoozed = sections[3]!;
+    expect(within(snoozed).getByLabelText("2 sessions").textContent).toBe("2");
+    const runningRow = within(snoozed).getByRole("button", { name: /Task busy/ });
+    expect(within(runningRow).getByRole("img", { name: "Session running" })).toBeTruthy();
+    expect(runningRow.querySelector(".lucide-alarm-clock")).toBeTruthy();
+    expect(runningRow.textContent).toContain("3h");
+    expect(runningRow.getAttribute("aria-label")).toContain("Snoozed until");
+    const quietRow = within(snoozed).getByRole("button", { name: /Chat quiet/ });
+    expect(quietRow.querySelector(".lucide-alarm-clock")).toBeTruthy();
+    expect(quietRow.textContent).not.toContain("28m");
+    expect(quietRow.getAttribute("aria-label")).toContain("Snoozed indefinitely");
+    const idleRow = screen.getByRole("button", { name: /Chat idle/ });
+    expect(idleRow.querySelector(".lucide-alarm-clock")).toBeNull();
+
+    fireEvent.focus(quietRow);
+    const preview = await screen.findByRole("dialog", { name: untilNeeded.title });
+    expect(within(preview).getByText("Snoozed indefinitely")).toBeTruthy();
+
+    const header = within(snoozed).getByRole("button", { name: /^Snoozed/ });
+    fireEvent.click(header);
+    expect(header.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByRole("button", { name: /Chat quiet/ })).toBeNull();
   });
 
   test("shows workspace names above titles with role icons, saved runtimes, and attention reasons", () => {

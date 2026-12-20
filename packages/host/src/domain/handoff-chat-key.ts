@@ -1,4 +1,4 @@
-import type { AgentChatRef } from "@openducktor/contracts";
+import { agentChatRefSchema, type AgentChatRef } from "@openducktor/contracts";
 
 /** Stable across profile, repository path and active native session changes. */
 export const handoffChatKey = (chat: AgentChatRef) =>
@@ -17,3 +17,7 @@ export const handoffChatKey = (chat: AgentChatRef) =>
           },
         },
   );
+
+/** The conversation of a key that `handoffChatKey` built. Throws on a key with another shape. */
+export const parseHandoffChatKey = (key: string): AgentChatRef =>
+  agentChatRefSchema.parse(JSON.parse(key));
