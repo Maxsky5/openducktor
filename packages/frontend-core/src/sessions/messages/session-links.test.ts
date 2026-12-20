@@ -69,6 +69,13 @@ describe("findBareSessionLinks", () => {
     expect(matches).toHaveLength(1);
     expect(matches[0] && text.slice(matches[0].start, matches[0].end)).toBe(link);
   });
+
+  test.each([`not \` ${link}`, `not \`\` ${link}`, `not \`see ${link}\``])(
+    "skip bare link inside padded or paired backticks %j",
+    (text) => {
+      expect(findBareSessionLinks(text)).toEqual([]);
+    },
+  );
 });
 
 describe("findSessionLinks", () => {
@@ -104,6 +111,8 @@ describe("findSessionLinks", () => {
       `>\t\`${link}\``,
       `Typo \` here.\n\nSee \`${link}\` and \`other\`.`,
       `Use \\\` for code, see ${link}, \`${link}\`, or \\\\\`${link}\`.`,
+      `See \\\`foo\\\` and ${link}.`,
+      `See \`foo\` ${link}.`,
       `Run $review on ${link} then $build for $5 or $10.`,
       `| Link |\n| --- |\n| a \\| \`${link}\` and ${link} |`,
       `Check [docs: https://example.com] and ${link}`,
@@ -119,6 +128,8 @@ describe("findSessionLinks", () => {
       link,
       `\`${link}\``,
       `\`${link}\``,
+      link,
+      link,
       link,
       `\`${link}\``,
       link,
@@ -182,6 +193,25 @@ describe("findSessionLinks", () => {
     }
   });
 
+  test("preserve preceding block context and interior BOMs during incremental streaming scans", () => {
+    const cases: Array<[string, string]> = [
+      [`intro ${link}\n\n${link}\nx\n2. x\n| - |\n      \`${link}\``, `\n    \`${link}\``],
+      [`${link}\n\n\uFEFF\`\`\`\n\n`, link],
+    ];
+    for (const [index, [prefix, suffix]] of cases.entries()) {
+      findSessionLinks(prefix);
+      const full = `${prefix}${suffix}`;
+      const incremental = findSessionLinks(full);
+      const guard = `Uncached ${index}:\n\n`;
+      const fresh = findSessionLinks(`${guard}${full}`).map((match) => ({
+        ...match,
+        start: match.start - guard.length,
+        end: match.end - guard.length,
+      }));
+      expect(incremental).toEqual(fresh);
+    }
+  });
+
   test("skip links in fenced code, indented code, math, raw HTML, non-standalone code spans, escaped backticks, and unclosed backticks", () => {
     const text = [
       `\`see ${link}\``,
@@ -191,6 +221,7 @@ describe("findSessionLinks", () => {
       `\`[the chat](${link})\``,
       `\`\n${link}\n\``,
       `\\\`${link}\\\``,
+      `\\\`see ${link}\\\``,
       `\`\`\`\n${link}\n\`${link}\`\n\`\`\``,
       `Example:\n\n    \`${link}\``,
       `- - -\n\n    \`${link}\``,
@@ -217,9 +248,12 @@ describe("findSessionLinks", () => {
     expect(matches[0] && text.slice(matches[0].start, matches[0].end)).toBe(link);
   });
 
-  test("skip unclosed single-backtick streaming link at the end of a paragraph", () => {
-    expect(findSessionLinks(`streaming \`${link}`)).toEqual([]);
-  });
+  test.each([`streaming \`${link}`, `streaming \` ${link}`, `streaming \`\` ${link}`])(
+    "skip unclosed streaming backtick span %j at the end of a paragraph",
+    (text) => {
+      expect(findSessionLinks(text)).toEqual([]);
+    },
+  );
 
   test.each([
     "http://localhost:57317/sessions?workspace=openducktor&kind=workspace&session=31b5d072-a824-4a43-aef2-3f8dbf122933",

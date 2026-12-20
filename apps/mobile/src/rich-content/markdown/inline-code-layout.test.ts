@@ -65,10 +65,10 @@ describe("inline code backgrounds", () => {
 
   test("turns standalone single-line inline-code session links into chips and keeps multiline, escaped, mixed, or linked code", () => {
     const source = paragraph(
-      `Check \`${session}\`, \`see ${session}\`, \`\n${session}\n\`, \\\`${session}\\\`, [\`${session}\`](https://example.com), and [\\\`${session}\\\`](https://example.com).`,
+      `Check \`${session}\`, \`see ${session}\`, \`\n${session}\n\`, \\\`${session}\\\`, \\\`see ${session}\\\`, [\`${session}\`](https://example.com), and [\\\`${session}\\\`](https://example.com).`,
     );
     expect(source.text).toBe(
-      `Check \ufffc, see ${session}, ${session}, \`${session}\`, ${session}, and \`${session}\`.`,
+      `Check \ufffc, see ${session}, ${session}, \`${session}\`, \`see ${session}\`, ${session}, and \`${session}\`.`,
     );
     expect(source.runs.filter((run) => run.chip)).toEqual([
       expect.objectContaining({

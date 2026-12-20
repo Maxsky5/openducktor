@@ -81,9 +81,37 @@ const BARE_URL_PATTERN = /[a-zA-Z][a-zA-Z\d+.-]{0,31}:\/\/[^\s<>()[\]`"']+/g;
 const TRAILING_PUNCTUATION = /[.,;:!?]+$/;
 const BARE_URL_PREFIX = /[\w:+./`-]/;
 
+/**
+ * True when `start` sits directly after an unmatched opening backtick run and horizontal space
+ * (such as a streaming padded code span) or inside a literal backtick pair (such as an escaped
+ * `\`see url\`` example that remains in an mdast text node).
+ */
+const insideBacktickContext = (text: string, start: number): boolean => {
+  let beforeSpace = start - 1;
+  while (beforeSpace >= 0 && (text[beforeSpace] === " " || text[beforeSpace] === "\t")) {
+    beforeSpace -= 1;
+  }
+  if (beforeSpace >= 0 && text[beforeSpace] === "`") return true;
+
+  let index = 0;
+  while (index < start) {
+    const open = text.indexOf("`", index);
+    if (open < 0 || open >= start) return false;
+    let runEnd = open + 1;
+    while (runEnd < text.length && text[runEnd] === "`") runEnd += 1;
+    const run = text.slice(open, runEnd);
+    const close = text.indexOf(run, runEnd);
+    if (close < 0) return false;
+    if (start >= runEnd && start < close) return true;
+    index = close + run.length;
+  }
+  return false;
+};
+
 /** Finds standalone bare session URLs in plain text that has already been parsed from Markdown. */
 export const findBareSessionLinks = (text: string): SessionLinkMatch[] => {
   if (!mayHoldSessionLink(text)) return [];
+  const hasBacktick = text.includes("`");
   const matches: SessionLinkMatch[] = [];
   for (const match of text.matchAll(BARE_URL_PATTERN)) {
     const raw = match[0];
@@ -91,6 +119,7 @@ export const findBareSessionLinks = (text: string): SessionLinkMatch[] => {
     const start = match.index;
     const previous = start > 0 ? text[start - 1] : undefined;
     if (previous !== undefined && BARE_URL_PREFIX.test(previous)) continue;
+    if (hasBacktick && insideBacktickContext(text, start)) continue;
     const href = raw.replace(TRAILING_PUNCTUATION, "");
     const address = parseSessionLink(href);
     if (address === null) continue;
@@ -133,8 +162,8 @@ const readDefinitions = (root: Root): Map<string, string> => {
 
 const parseSliceBlocks = (fullText: string, baseOffset: number): ParsedBlock[] => {
   const slice = baseOffset === 0 ? fullText : fullText.slice(baseOffset);
-  // Micromark drops a leading UTF-8 BOM before tokenizing, shifting every offset left by 1.
-  const offsetShift = baseOffset + (slice.charCodeAt(0) === 0xfeff ? 1 : 0);
+  // Micromark drops a leading UTF-8 BOM at document start, shifting every offset left by 1.
+  const offsetShift = baseOffset === 0 && fullText.charCodeAt(0) === 0xfeff ? 1 : baseOffset;
   const root = fromMarkdown(slice, SESSION_LINK_MARKDOWN_PARSE_OPTIONS);
   let definitions: Map<string, string> | null = null;
   const blocks: ParsedBlock[] = [];
@@ -227,17 +256,29 @@ const parseSliceBlocks = (fullText: string, baseOffset: number): ParsedBlock[] =
 
 const BLANK_LINE = /(?:\r\n|\n|\r(?!\n))[ \t]*[\r\n]/;
 
-/** The first block index of a cached prefix that appended text can still change. */
+/**
+ * The first block index of a cached prefix that appended text can still change. A cut stays
+ * independent of earlier blocks only after a blank line, not after a list, and not on an
+ * interior BOM that `fromMarkdown` would strip as a document-start BOM.
+ */
 const reusableTailIndex = (previous: CachedScan, text: string): number => {
   const { blocks } = previous;
-  const lastIndex = blocks.length - 1;
-  if (lastIndex <= 0 || text.includes("]:")) return 0;
-  const before = blocks[lastIndex - 1];
-  const last = blocks[lastIndex];
-  if (before === undefined || last === undefined) return 0;
-  if (before.type === "list") return lastIndex - 1;
-  const gap = previous.text.slice(before.end, last.start);
-  return BLANK_LINE.test(gap) ? lastIndex : lastIndex - 1;
+  let index = blocks.length - 1;
+  if (index <= 0 || text.includes("]:")) return 0;
+  while (index > 0) {
+    const before = blocks[index - 1]!;
+    const current = blocks[index]!;
+    const gap = previous.text.slice(before.end, current.start);
+    if (
+      before.type !== "list" &&
+      BLANK_LINE.test(gap) &&
+      text.charCodeAt(current.start) !== 0xfeff
+    ) {
+      return index;
+    }
+    index -= 1;
+  }
+  return 0;
 };
 
 const MAX_CACHED_SCANS = 8;
