@@ -13,6 +13,7 @@ import {
 import type { CreateClaudeAgentSdkServiceInput } from "./claude-agent-sdk-types";
 import type { ClaudeSdkHelpers } from "./claude-sdk-helper-client";
 import { verifyClaudeTranscriptScope } from "./claude-transcript-scope";
+import { scopeMetadataSchema } from "./claude-transcript-directory";
 import type { ClaudeProtocolObject } from "./claude-agent-sdk-ingress-schemas";
 import {
   claudeSubagentAgentId,
@@ -69,12 +70,6 @@ const missingTranscript = (): AgentRuntimeQueryError =>
   new AgentRuntimeQueryError("request_failed", CLAUDE_TRANSCRIPT_MISSING_MESSAGE);
 
 const fileErrorSchema = z.object({ code: z.string() });
-const scopeMetadataSchema = z.object({
-  type: z.string().optional(),
-  sessionId: z.string().optional(),
-  cwd: z.string().optional(),
-  relocatedCwd: z.string().optional(),
-});
 const isMissingFile = (cause: unknown): boolean => {
   const parsed = fileErrorSchema.safeParse(cause);
   return parsed.success && parsed.data.code === "ENOENT";
@@ -156,17 +151,21 @@ export const findClaudeRootTranscript = async (
 };
 
 /**
- * Lists the session IDs that have a root transcript in the Claude folder. One scan serves the
- * metadata reads of many sessions.
+ * Lists the root transcripts in the Claude folder by session ID. One scan serves the metadata
+ * reads of many sessions.
  */
-export const listClaudeSessionTranscriptIds = async (
+export const listClaudeSessionTranscripts = async (
   environment: NodeJS.ProcessEnv,
-): Promise<Set<string>> =>
-  new Set(
-    (await findRootTranscripts(environment, (filename) => filename.endsWith(".jsonl"))).map(
-      (path) => basename(path, ".jsonl"),
-    ),
-  );
+): Promise<Map<string, string[]>> => {
+  const transcripts = new Map<string, string[]>();
+  for (const path of await findRootTranscripts(environment, (filename) =>
+    filename.endsWith(".jsonl"),
+  )) {
+    const sessionId = basename(path, ".jsonl");
+    transcripts.set(sessionId, [...(transcripts.get(sessionId) ?? []), path]);
+  }
+  return transcripts;
+};
 
 const resolveTranscriptPaths = (
   input: LoadAgentSessionHistoryInput,
