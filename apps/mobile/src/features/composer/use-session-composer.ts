@@ -352,7 +352,7 @@ export function useSessionComposer({ onSent }: { onSent: () => void }) {
     draft: draftState.draft,
     commitDraft: draftState.commitDraft,
     sessionMentions,
-    prediction: policy.prediction?.text ?? null,
+    prediction: policy.prediction,
   });
   const submit = useAgentChatComposerSubmit({
     model: {

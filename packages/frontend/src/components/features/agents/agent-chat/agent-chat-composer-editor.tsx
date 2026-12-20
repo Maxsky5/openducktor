@@ -693,6 +693,67 @@ function useComposerEditorDom(
   }, [editorRef, onEditorInput]);
 }
 
+type ComposerEditorHandlers = ReturnType<typeof useAgentChatComposerEditor>;
+
+/**
+ * The click and key handlers of the editor host. A chip action, such as opening a session or
+ * removing an excerpt or a model chip, runs before the editor handlers.
+ */
+function useComposerChipEvents({
+  disabled,
+  openSegment,
+  chipHover,
+  removeChip,
+  handleEditorClick,
+  handleEditorKeyDown,
+}: {
+  disabled: boolean;
+  openSegment: ComposerSessionMentionSource["openSegment"];
+  chipHover: ReturnType<typeof useComposerChipHover>;
+  removeChip: ComposerEditorHandlers["removeChip"];
+  handleEditorClick: ComposerEditorHandlers["handleEditorClick"];
+  handleEditorKeyDown: ComposerEditorHandlers["handleEditorKeyDown"];
+}) {
+  const removeFromEditor = (editor: HTMLDivElement, segmentId: string) => {
+    chipHover.hide();
+    editor.focus({ preventScroll: true });
+    removeChip(segmentId);
+  };
+  const onClick = (event: React.MouseEvent<HTMLDivElement>) => {
+    const openSegmentId = readSessionMentionOpenId(event.target);
+    if (openSegmentId) {
+      event.preventDefault();
+      event.stopPropagation();
+      openSegment(openSegmentId);
+      return;
+    }
+    const removeId = readTerminalExcerptRemoveId(event.target);
+    if (!disabled && removeId) {
+      event.preventDefault();
+      event.stopPropagation();
+      removeFromEditor(event.currentTarget, removeId);
+      return;
+    }
+    handleEditorClick(event);
+  };
+  const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    const deleting = event.key === "Backspace" || event.key === "Delete";
+    const mentionId = event.target instanceof HTMLElement && event.target.dataset.modelMention;
+    if (mentionId) {
+      if (!disabled && deleting && !event.nativeEvent.isComposing) {
+        event.preventDefault();
+        removeFromEditor(event.currentTarget, mentionId);
+      } else if (event.key === "Escape") {
+        event.currentTarget.focus({ preventScroll: true });
+      }
+      return;
+    }
+    if (deleting || event.key === "Escape") chipHover.hide();
+    handleEditorKeyDown(event);
+  };
+  return { onClick, onKeyDown };
+}
+
 function ComposerEditorBody({
   sessionSource,
   field,
@@ -825,11 +886,14 @@ function ComposerEditorBody({
   // catalog when the cached entry is stale; a fresh entry is reused.
   useCatalogMenuOpenEffect([showSlashMenu, showSkillMenu, showReferenceMenu], onCatalogMenuOpen);
 
-  const removeFromEditor = (editor: HTMLDivElement, segmentId: string) => {
-    chipHover.hide();
-    editor.focus({ preventScroll: true });
-    removeChip(segmentId);
-  };
+  const chipEvents = useComposerChipEvents({
+    disabled,
+    openSegment: sessionSource.openSegment,
+    chipHover,
+    removeChip,
+    handleEditorClick,
+    handleEditorKeyDown,
+  });
 
   const activePopup = resolveActiveComposerPopup({
     isReferenceMenuVisible,
@@ -947,40 +1011,9 @@ function ComposerEditorBody({
             chipHover.chipTooltip.show(event.target);
             handleEditorFocus(event);
           }}
-          onClick={(event) => {
-            const openSegmentId = readSessionMentionOpenId(event.target);
-            if (openSegmentId) {
-              event.preventDefault();
-              event.stopPropagation();
-              sessionSource.openSegment(openSegmentId);
-              return;
-            }
-            const removeId = readTerminalExcerptRemoveId(event.target);
-            if (!disabled && removeId) {
-              event.preventDefault();
-              event.stopPropagation();
-              removeFromEditor(event.currentTarget, removeId);
-              return;
-            }
-            handleEditorClick(event);
-          }}
+          onClick={chipEvents.onClick}
           onKeyUp={handleEditorKeyUp}
-          onKeyDown={(event) => {
-            const deleting = event.key === "Backspace" || event.key === "Delete";
-            const mentionId =
-              event.target instanceof HTMLElement && event.target.dataset.modelMention;
-            if (mentionId) {
-              if (!disabled && deleting && !event.nativeEvent.isComposing) {
-                event.preventDefault();
-                removeFromEditor(event.currentTarget, mentionId);
-              } else if (event.key === "Escape") {
-                event.currentTarget.focus({ preventScroll: true });
-              }
-              return;
-            }
-            if (deleting || event.key === "Escape") chipHover.hide();
-            handleEditorKeyDown(event);
-          }}
+          onKeyDown={chipEvents.onKeyDown}
           onMouseOver={chipHover.onMouseOver}
           onMouseOut={chipHover.onMouseOut}
           onBlur={(event) => {
@@ -997,14 +1030,26 @@ function ComposerEditorBody({
           }}
         />
       </ComposerEditorCell>
-      {draftSegments.some(
-        (segment) =>
-          segment.kind === "model_mention" && sessionSource.chipDisplays[segment.id]?.unavailable,
-      ) ? (
-        <p role="status" className="px-3 pb-2 text-xs text-warning-muted">
-          {MODEL_UNAVAILABLE_GUIDANCE}
-        </p>
-      ) : null}
+      <ModelUnavailableNotice segments={draftSegments} chipDisplays={sessionSource.chipDisplays} />
     </div>
+  );
+}
+
+/** Tells how to fix a draft that names a model that is no longer available. */
+function ModelUnavailableNotice({
+  segments,
+  chipDisplays,
+}: {
+  segments: AgentChatComposerSegments;
+  chipDisplays: ComposerSessionChips["chipDisplays"];
+}): ReactElement | null {
+  const unavailable = segments.some(
+    (segment) => segment.kind === "model_mention" && chipDisplays[segment.id]?.unavailable,
+  );
+  if (!unavailable) return null;
+  return (
+    <p role="status" className="px-3 pb-2 text-xs text-warning-muted">
+      {MODEL_UNAVAILABLE_GUIDANCE}
+    </p>
   );
 }

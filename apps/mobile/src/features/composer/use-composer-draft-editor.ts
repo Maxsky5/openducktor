@@ -1,5 +1,6 @@
 import { mayHoldSessionLink } from "@openducktor/contracts";
 import type { SessionChipDisplays } from "@openducktor/frontend-core/sessions/session-directory-presentation";
+import type { ComposerPredictionModel } from "@openducktor/frontend-core/sessions/composer/composer-prediction";
 import {
   acceptedPredictionDraft,
   type AgentChatComposerAttachment,
@@ -64,7 +65,7 @@ export function useComposerDraftEditor({
    * The predicted next prompt that the empty composer offers, or null. A space typed into the
    * empty draft inserts it.
    */
-  prediction?: string | null;
+  prediction?: Pick<ComposerPredictionModel, "text"> | null;
 }) {
   // A session chip shows the current name of its session, so a rename shows in the draft too. The
   // draft keeps the title that it holds; only the layout of the input uses the displays.
@@ -204,9 +205,9 @@ export function useComposerDraftEditor({
    */
   const acceptPrediction = useCallback(
     (options?: { focus?: true }): boolean => {
-      const text = predictionRef.current;
-      if (text === null) return false;
-      const next = acceptedPredictionDraft(draftRef.current, text);
+      const offered = predictionRef.current;
+      if (offered === null) return false;
+      const next = acceptedPredictionDraft(draftRef.current, offered.text);
       if (!next) return false;
       commit(next);
       const position = layoutOf(next).text.length;

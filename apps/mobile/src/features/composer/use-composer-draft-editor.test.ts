@@ -327,7 +327,8 @@ describe("useComposerDraftEditor", () => {
 });
 
 describe("useComposerDraftEditor prediction", () => {
-  const renderWithPrediction = (initial: AgentChatComposerDraft, prediction: string | null) => {
+  const renderWithPrediction = (initial: AgentChatComposerDraft, text: string | null) => {
+    const prediction = text === null ? null : { text };
     const commits: AgentChatComposerDraft[] = [];
     const hook = renderHook(
       ({ draft }: { draft: AgentChatComposerDraft }) =>
