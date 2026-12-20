@@ -224,6 +224,10 @@ describe("demo backend", () => {
     const idle = envelopes.findLast((envelope) => envelope.type === "session_upsert");
     if (idle?.type !== "session_upsert") throw new Error("No live update.");
     expect(idle.session.activity).toBe("idle");
+    // As a host does, the completed run predicts the next prompt, and the next message clears it.
+    expect(idle.session.composerPrediction?.text).toBe(
+      "Review the diff of docs/agent-notes.md and open a pull request",
+    );
     expect(ref.runtimeKind).toBe("claude");
     const history = await demo.client.agentRuntimeLoadSessionHistory({
       ...ref,
@@ -240,6 +244,22 @@ describe("demo backend", () => {
       ref.workingDirectory,
     );
     expect(status.fileDiffs.map((diff) => diff.file)).toContain("docs/agent-notes.md");
+    const published = envelopes.length;
+    await demo.client.agentSessionMessageSubmit({
+      ...ref,
+      sessionScope: { kind: "repository", workspaceId: "fieldnotes" },
+      submissionId: "22222222-2222-4222-8222-222222222222",
+      mode: "default",
+      parts: [{ kind: "text", text: "Explain the sync code" }],
+    });
+    await demo.advance(1_000);
+    const running = envelopes
+      .slice(published)
+      .find(
+        (envelope) => envelope.type === "session_upsert" && envelope.session.activity === "running",
+      );
+    if (running?.type !== "session_upsert") throw new Error("The next run did not start.");
+    expect(running.session.composerPrediction).toBeUndefined();
   });
 
   test("answers the sample question and finishes the run", async () => {

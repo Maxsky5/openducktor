@@ -15,7 +15,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { Platform, Text, TextInput, type TextLayoutEvent, View } from "react-native";
+import { Platform, Pressable, Text, TextInput, type TextLayoutEvent, View } from "react-native";
 import Animated, {
   type SharedValue,
   useAnimatedScrollHandler,
@@ -43,10 +43,15 @@ import {
 } from "./composer-text";
 import type { ComposerSelectionRequest } from "./use-composer-draft-editor";
 
+/** A key hint after the placeholder, as the desktop Tab hint. A tap on its pill runs `onPress`. */
+export type PlaceholderKey = { label: string; accessibilityLabel: string; onPress: () => void };
+
 export type ComposerTextFieldProps = {
   layout: ComposerLayout;
   editable: boolean;
   placeholder: string;
+  /** A key hint that the empty field draws after its placeholder, or null. */
+  placeholderKey?: PlaceholderKey | null | undefined;
   accessibilityLabel: string;
   /** What a screen reader reads after the label: the placeholder when omitted, nothing for null. */
   accessibilityHint?: string | null | undefined;
@@ -82,6 +87,11 @@ const MARGIN_START_FONT_SIZE = 8;
 /** Half the cap height of Space Grotesk, in em. */
 const LABEL_MIDDLE_ABOVE_BASELINE = 4.5 / 12;
 const PILL_FONT_SIZE = 12;
+/** The key pill of a placeholder hint, as the desktop `Kbd`: 20 high, an en space after the text. */
+const KEY_HEIGHT = 20;
+const KEY_MARGIN_START = "\u2002";
+/** A small top slop, so a tap on the line above the pill still only focuses the field. */
+const KEY_HIT_SLOP = { top: 4, bottom: 8, left: 8, right: 8 };
 
 /**
  * The editable draft as one native multiline input, as the desktop editor: text and chips flow on
@@ -92,6 +102,7 @@ export function ComposerTextField({
   layout,
   editable,
   placeholder,
+  placeholderKey = null,
   accessibilityLabel,
   accessibilityHint,
   minHeight = 44,
@@ -116,19 +127,20 @@ export function ComposerTextField({
   const hasChips = layout.spans.some((span) => span.kind === "chip" && span.text.length > 0);
   const empty = layout.text.length === 0;
   // A low window bounds the field, so a long placeholder must not set its minimum height.
-  const placeholderHeight = usePlaceholderHeight(empty && !compact);
-  // An empty field is at least as tall as its placeholder (see `PlaceholderCopy`).
-  const fieldMinHeight =
-    placeholderHeight.value === null
-      ? minHeight
-      : Math.min(
-          maxHeight,
-          Math.max(minHeight, placeholderHeight.value + 2 * INPUT_PADDING_VERTICAL),
-        );
+  const placeholderHeight = usePlaceholderHeight(empty && !compact, layout.text);
+  const keyHint = empty ? placeholderKey : null;
+  const keyHeight = useKeyHintHeight(placeholder, keyHint !== null && !compact);
+  // An empty field is at least as tall as its placeholder (see `PlaceholderCopy`), and as its
+  // key hint, which can wrap to one more line.
+  const fieldMinHeight = fieldMinHeightOf(
+    { minHeight, maxHeight },
+    Math.max(placeholderHeight.value ?? 0, keyHeight.value ?? 0),
+  );
 
   // A chip edit or a replaced draft changes the text, so the caret goes where the edit names.
   useEffect(() => {
     if (!selectionRequest) return;
+    if (selectionRequest.focus) focusWithKeyboard(input.current);
     const { position } = selectionRequest;
     selection.current = { start: position, end: position };
     // Android preserves the distance from the end when it replaces the attributed text.
@@ -145,7 +157,10 @@ export function ComposerTextField({
       <View style={styles.textArea}>
         {hasChips ? <ChipPills layout={layout} scrollY={scrollY} /> : null}
         {placeholderHeight.measure ? (
-          <PlaceholderCopy placeholder={placeholder} onHeight={placeholderHeight.set} />
+          <PlaceholderCopy
+            placeholder={placeholder}
+            onHeight={(height) => placeholderHeight.set({ text: placeholder, height })}
+          />
         ) : null}
         <AnimatedTextInput
           ref={input}
@@ -159,7 +174,8 @@ export function ComposerTextField({
           textBreakStrategy="simple"
           autoCorrect
           placeholder={placeholder}
-          placeholderTextColor={theme.desktop.mutedForeground}
+          // The key hint draws the placeholder with its pill, so the input keeps it only for size.
+          placeholderTextColor={keyHint ? "transparent" : theme.desktop.mutedForeground}
           selectionColor={theme.colors.selection}
           selectionHandleColor={theme.colors.tint}
           cursorColor={theme.colors.tint}
@@ -186,6 +202,9 @@ export function ComposerTextField({
         >
           {hasChips ? <DraftText spans={layout.spans} visible /> : null}
         </AnimatedTextInput>
+        {keyHint ? (
+          <PlaceholderKeyHint placeholder={placeholder} hint={keyHint} onHeight={keyHeight.set} />
+        ) : null}
       </View>
       {layout.spans.some(
         (span) => span.kind === "chip" && span.chip === "model" && span.unavailable,
@@ -206,11 +225,36 @@ export function ComposerTextField({
 /**
  * The empty field's measured placeholder height, or null. Native inputs can keep a one-line
  * allocation after clearing a draft or changing text size, which clips a multiline placeholder.
+ * An accepted prediction replaces the text during a native text change, and Android then keeps
+ * the height of that change. The draft is the measured placeholder then, so it keeps its height.
  */
-const usePlaceholderHeight = (empty: boolean) => {
-  const [height, setHeight] = useState<number | null>(null);
-  return { measure: empty, value: empty ? height : null, set: setHeight };
+const usePlaceholderHeight = (measure: boolean, text: string) => {
+  const [measured, setMeasured] = useState<{ text: string; height: number } | null>(null);
+  const keepsHeight =
+    measured !== null && (measure || (measured.text.length > 0 && text === measured.text));
+  return { measure, value: keepsHeight ? measured.height : null, set: setMeasured };
 };
+
+/** The measured height of the key hint of this placeholder while it counts, or null. */
+const useKeyHintHeight = (placeholder: string, counts: boolean) => {
+  const [measured, setMeasured] = useState<{ text: string; height: number } | null>(null);
+  return {
+    value: counts && measured?.text === placeholder ? measured.height : null,
+    set: (height: number) => setMeasured({ text: placeholder, height }),
+  };
+};
+
+/** The least height of the field: its own minimum, or its content and padding up to its maximum. */
+const fieldMinHeightOf = (
+  bounds: { minHeight: number; maxHeight: number },
+  contentHeight: number,
+): number =>
+  contentHeight === 0
+    ? bounds.minHeight
+    : Math.min(
+        bounds.maxHeight,
+        Math.max(bounds.minHeight, contentHeight + 2 * INPUT_PADDING_VERTICAL),
+      );
 
 /** A copy of the placeholder that draws nothing and reports the height of its lines. */
 function PlaceholderCopy({
@@ -232,6 +276,79 @@ function PlaceholderCopy({
     >
       {placeholder}
     </Text>
+  );
+}
+
+/**
+ * The placeholder with a key pill after its last word, as the desktop prediction with its Tab
+ * hint. The text lets touches through to the input, so a tap or a long press there works as on
+ * an empty field. Only the pill takes a tap. It sits under the key label, at the end of the last
+ * line of the text, as `ChipPill` does for a chip.
+ */
+function PlaceholderKeyHint({
+  placeholder,
+  hint,
+  onHeight,
+}: {
+  placeholder: string;
+  hint: PlaceholderKey;
+  onHeight: (height: number) => void;
+}): ReactElement {
+  const fontScale = useFontScale();
+  const [line, setLine] = useState<TextLayoutLine | null>(null);
+  const [width, setWidth] = useState<number | null>(null);
+  const height = KEY_HEIGHT * fontScale;
+  const keyLabel = (
+    <Text style={styles.keyLabel}>
+      {CHIP_PAD}
+      {hint.label}
+      {CHIP_PAD}
+    </Text>
+  );
+  return (
+    <View style={styles.keyLayer} pointerEvents="box-none">
+      {line && width !== null ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={hint.accessibilityLabel}
+          hitSlop={KEY_HIT_SLOP}
+          onPress={hint.onPress}
+          style={[
+            styles.key,
+            {
+              left: line.x + line.width - width,
+              top: pillTop(line, height, fontScale, PILL_FONT_SIZE),
+              width,
+              height,
+            },
+          ]}
+        />
+      ) : null}
+      <View
+        style={styles.keyLayer}
+        pointerEvents="none"
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+      >
+        <Text
+          style={[styles.text, styles.copy, styles.copyWidth, styles.keyText]}
+          textBreakStrategy="simple"
+          onLayout={(event) => onHeight(event.nativeEvent.layout.height)}
+          onTextLayout={(event) => setLine(event.nativeEvent.lines.at(-1) ?? null)}
+        >
+          {placeholder}
+          {KEY_MARGIN_START}
+          {keyLabel}
+        </Text>
+        <Text
+          style={[styles.text, styles.copy]}
+          numberOfLines={1}
+          onTextLayout={(event) => setWidth(event.nativeEvent.lines[0]?.width ?? null)}
+        >
+          {keyLabel}
+        </Text>
+      </View>
+    </View>
   );
 }
 
@@ -345,6 +462,19 @@ function ComposerReferenceIcon({
   return icon ? <Icon name={icon} size={size} colorValue={color} /> : null;
 }
 
+/** The top of a pill that centers on a label of `fontSize` on the given line of the input text. */
+const pillTop = (
+  line: TextLayoutLine,
+  height: number,
+  fontScale: number,
+  fontSize: number,
+): number =>
+  INPUT_PADDING_VERTICAL +
+  line.y +
+  line.ascender -
+  fontSize * LABEL_MIDDLE_ABOVE_BASELINE * fontScale -
+  height / 2;
+
 type PillPlace = { line: TextLayoutLine | null; width: number | null };
 
 const ChipPill = memo(function ChipPill({
@@ -393,14 +523,7 @@ const ChipPill = memo(function ChipPill({
             model ? styles.modelIcon : styles.pill,
             {
               left: line.x + line.width - width,
-              top:
-                INPUT_PADDING_VERTICAL +
-                line.y +
-                line.ascender -
-                (model ? MODEL_MENTION_SIZE : PILL_FONT_SIZE) *
-                  LABEL_MIDDLE_ABOVE_BASELINE *
-                  fontScale -
-                height / 2,
+              top: pillTop(line, height, fontScale, model ? MODEL_MENTION_SIZE : PILL_FONT_SIZE),
               width,
               height,
             },
@@ -453,6 +576,16 @@ const styles = StyleSheet.create((theme) => ({
     opacity: 0,
   },
   copyWidth: { right: 0 },
+  keyLayer: { ...StyleSheet.absoluteFillObject, overflow: "hidden" },
+  keyText: { opacity: 1, color: theme.desktop.mutedForeground },
+  keyLabel: { ...sansWeight("medium"), fontSize: PILL_FONT_SIZE },
+  key: {
+    position: "absolute",
+    borderWidth: 1,
+    borderRadius: theme.radius.xs,
+    borderColor: theme.desktop.border,
+    backgroundColor: theme.desktop.muted,
+  },
   pill: {
     position: "absolute",
     flexDirection: "row",

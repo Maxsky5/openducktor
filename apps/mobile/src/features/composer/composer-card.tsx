@@ -20,7 +20,7 @@ import type { AttachmentPickers } from "./composer-attachments";
 import type { ComposerCardState } from "./composer-presentation";
 import type { ComposerSuggestion, readComposerTrigger } from "./composer-segments";
 import { ComposerSuggestionList, MIN_SUGGESTION_HEIGHT } from "./composer-suggestion-list";
-import { ComposerTextField } from "./composer-text-field";
+import { ComposerTextField, type PlaceholderKey } from "./composer-text-field";
 import type { useAttachmentPickers } from "./use-attachment-pickers";
 import type { useComposerDraftEditor } from "./use-composer-draft-editor";
 import type { useComposerSuggestions } from "./use-composer-suggestions";
@@ -114,6 +114,7 @@ export function ComposerCard({
   onFocusChange,
   editor,
   placeholder,
+  placeholderKey,
   accessibilityHint,
   sendBlockedReason,
   controls,
@@ -137,6 +138,7 @@ export function ComposerCard({
     "layout" | "selectionRequest" | "changeText" | "select"
   >;
   placeholder: string;
+  placeholderKey?: PlaceholderKey | null;
   accessibilityHint: string | null;
   sendBlockedReason?: string | null;
   controls: ReactNode;
@@ -173,6 +175,7 @@ export function ComposerCard({
             layout={editor.layout}
             editable={editable}
             placeholder={placeholder}
+            placeholderKey={placeholderKey}
             accessibilityLabel="Message"
             accessibilityHint={accessibilityHint}
             maxHeight={INPUT_MAX_HEIGHT}

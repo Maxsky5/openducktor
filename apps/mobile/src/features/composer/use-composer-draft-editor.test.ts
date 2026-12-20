@@ -325,3 +325,54 @@ describe("useComposerDraftEditor", () => {
     expect(segmentTexts(commits.at(-1))).toEqual(["See ", "session_mention", " now"]);
   });
 });
+
+describe("useComposerDraftEditor prediction", () => {
+  const renderWithPrediction = (initial: AgentChatComposerDraft, prediction: string | null) => {
+    const commits: AgentChatComposerDraft[] = [];
+    const hook = renderHook(
+      ({ draft }: { draft: AgentChatComposerDraft }) =>
+        useComposerDraftEditor({
+          draft,
+          fontScale: 1,
+          commitDraft: (next) => commits.push(next),
+          prediction,
+        }),
+      { initialProps: { draft: initial } },
+    );
+    return { ...hook, commits };
+  };
+
+  test("a space in the empty draft inserts the prediction with the caret at its end", () => {
+    const { result, commits } = renderWithPrediction(createEmptyComposerDraft(), "Run the tests");
+    act(() => result.current.changeText(" "));
+
+    expect(segmentTexts(commits.at(-1))).toEqual(["Run the tests"]);
+    expect(result.current.selectionRequest).toEqual({ position: "Run the tests".length });
+  });
+
+  test("a space types a space when the composer offers no prediction", () => {
+    const { result, commits } = renderWithPrediction(createEmptyComposerDraft(), null);
+    act(() => result.current.changeText(" "));
+
+    expect(segmentTexts(commits.at(-1))).toEqual([" "]);
+  });
+
+  test("the hint accept focuses the field and leaves a typed draft as it is", () => {
+    const empty = renderWithPrediction(createEmptyComposerDraft(), "Run the tests");
+    act(() => {
+      empty.result.current.acceptPrediction({ focus: true });
+    });
+    expect(empty.result.current.selectionRequest).toEqual({
+      position: "Run the tests".length,
+      focus: true,
+    });
+
+    const typed = renderWithPrediction(draftWith("Fix", "text-1"), "Run the tests");
+    let accepted = true;
+    act(() => {
+      accepted = typed.result.current.acceptPrediction();
+    });
+    expect(accepted).toBe(false);
+    expect(typed.commits).toEqual([]);
+  });
+});

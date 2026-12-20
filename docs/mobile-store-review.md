@@ -34,7 +34,7 @@ The table lists each area of the app and how the demo covers it.
 | Host selection | Try demo, theme menu | Add a host by address, code, or QR scan |
 | Sessions list | Groups, search, scope, Needs you count, archived chats | None |
 | Session screen | Transcript, thinking, tool calls with diffs, todos, subagent session, model picker, message options, context usage, `/goal` and `/compact` | Real model answers |
-| Prompts | Scripted answers within about 15 seconds, queue, stop | Real agent work |
+| Prompts | Scripted answers within about 15 seconds, queue, stop, a scripted next-prompt suggestion | Real agent work and real suggestions |
 | Questions and permissions | Answer, allow, and reject | None |
 | New session | Current checkout, new worktree with setup steps, existing worktree, model, custom role | None |
 | Chat actions | Rename, fork, archive, restore | None |

@@ -42,7 +42,9 @@ import { useSessionFacts } from "@/features/session/use-session-facts";
 import { useSessionRuntimeInfo } from "@/features/session/use-session-runtime-info";
 import { useSessionSelector } from "@/features/session/use-session-selector";
 import type { ComposerFailure } from "@openducktor/frontend-core/sessions/composer/composer-failure";
+import { useSessionComposerPrediction } from "@openducktor/frontend-core/sessions/composer/composer-prediction";
 import { COMPOSER_LARGE_TYPE_THRESHOLD, composerFieldText } from "./composer-presentation";
+import { predictionFieldText } from "./composer-prediction";
 import { useComposerDraftEditor } from "./use-composer-draft-editor";
 import { useSessionMentions } from "./use-session-mentions";
 import { sessionAddressOfTarget } from "@/features/session/session-visible-target";
@@ -68,6 +70,19 @@ const selectComposerFacts = (session: AgentSessionState | null): ComposerSession
     waitingInputPlaceholder: getAgentSessionWaitingInputPlaceholder(session),
   };
 };
+
+/**
+ * A pending request, an archived chat, or a settings read shows in the placeholder. An offered
+ * prediction takes its place.
+ */
+const readFieldText = (
+  policy: ReturnType<typeof useComposerPolicy>,
+  model: Parameters<typeof composerFieldText>[1],
+  firstHintOnly: boolean,
+) =>
+  policy.prediction
+    ? predictionFieldText(policy.prediction.text)
+    : composerFieldText(policy, model, firstHintOnly);
 
 const EMPTY_MESSAGES: readonly AgentChatMessage[] = [];
 const noop = (): void => {};
@@ -151,6 +166,7 @@ export function useSessionComposer({ onSent }: { onSent: () => void }) {
   const facts = useSessionFacts();
   const composerFacts = useSessionSelector(target.identity, selectComposerFacts);
   const runtimeInfo = useSessionRuntimeInfo();
+  const composerPrediction = useSessionComposerPrediction(target.identity);
   const settings = useAgentStudioChatSettings({ workspaceName: target.workspace.workspaceName });
   const { identity, owner } = target;
   const archived = owner.kind === "chat" && owner.record.archivedAt !== null;
@@ -313,6 +329,7 @@ export function useSessionComposer({ onSent }: { onSent: () => void }) {
     waitingInputPlaceholder: composerFacts.waitingInputPlaceholder,
     messageQueue: delivery.messageQueue,
     goalRow,
+    composerPrediction,
   };
   const policy = useComposerPolicy({
     model: policyModel,
@@ -323,7 +340,7 @@ export function useSessionComposer({ onSent }: { onSent: () => void }) {
     steerShortcutLabel: null,
   });
   const fontScale = useFontScale();
-  const fieldText = composerFieldText(
+  const fieldText = readFieldText(
     policy,
     policyModel,
     useCompactHeight() && fontScale > COMPOSER_LARGE_TYPE_THRESHOLD,
@@ -335,6 +352,7 @@ export function useSessionComposer({ onSent }: { onSent: () => void }) {
     draft: draftState.draft,
     commitDraft: draftState.commitDraft,
     sessionMentions,
+    prediction: policy.prediction?.text ?? null,
   });
   const submit = useAgentChatComposerSubmit({
     model: {
@@ -345,6 +363,7 @@ export function useSessionComposer({ onSent }: { onSent: () => void }) {
       steerBlockedReason: delivery.steerBlockedReason,
       runningTurnModel: delivery.runningTurnModel,
       handoff: delivery.handoff,
+      composerPrediction,
     },
     draftState,
     draftRef: editor.draftRef,
