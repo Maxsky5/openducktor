@@ -3,7 +3,12 @@ import { SESSION_LIST_MOTION } from "@openducktor/theme/session-list-motion";
 import type { SessionNavigationGroup } from "@openducktor/frontend-core/sessions/navigation/session-navigation-read-model";
 import { MOTION_EASE_OUT } from "@/components/ui/motion";
 import { cn } from "@/lib/utils";
-import { GROUP_ATTRIBUTE, MOTION_ATTRIBUTE, sessionMotionKey } from "./session-motion-attributes";
+import {
+  ENTRY_ATTRIBUTE,
+  GROUP_ATTRIBUTE,
+  MOTION_ATTRIBUTE,
+  sessionMotionKey,
+} from "./session-motion-attributes";
 
 type SessionGroupId = SessionNavigationGroup["id"];
 
@@ -16,6 +21,14 @@ const LIFT_KEYFRAMES: Keyframe[] = [
 const ms = (seconds: number): number => seconds * 1000;
 
 const motionIdOf = (element: Element): string => element.getAttribute(MOTION_ATTRIBUTE) ?? "";
+/** The session of a row, or null for a header. */
+const entryIdOf = (element: Element): string | null => element.getAttribute(ENTRY_ATTRIBUTE);
+
+/** Reports whether an element shows after the commit, as itself or as the row of its session. */
+const staysIn = (shown: ReadonlyMap<string, unknown>, element: Element): boolean => {
+  const entryId = entryIdOf(element);
+  return shown.has(motionIdOf(element)) || (entryId !== null && shown.has(entryId));
+};
 
 type ScopeProps = {
   /** The groups that the list shows, in their order. Keep the array while they do not change. */
@@ -36,7 +49,7 @@ type Snapshot = {
   leaving: { id: string; copy: HTMLElement; place: DOMRect }[];
 };
 
-/** The motion ids that the groups show, with the group of each. */
+/** The motion ids and session ids that the groups show, with the group of each. */
 const shownIds = (
   shownGroups: readonly SessionNavigationGroup[],
   collapsedGroups: ReadonlySet<string> | undefined,
@@ -45,7 +58,10 @@ const shownIds = (
   for (const group of shownGroups) {
     ids.set(`header:${group.id}`, group.id);
     if (collapsedGroups?.has(group.id)) continue;
-    for (const entry of group.entries) ids.set(`row:${sessionMotionKey(entry)}`, group.id);
+    for (const entry of group.entries) {
+      ids.set(`row:${sessionMotionKey(entry)}`, group.id);
+      ids.set(`entry:${entry.key}`, group.id);
+    }
   }
   return ids;
 };
@@ -61,7 +77,7 @@ const inertCopy = (element: HTMLElement, keep: ReadonlyMap<string, unknown>): HT
   // SAFETY: the clone of an HTMLElement is an HTMLElement of the same type.
   const copy = element.cloneNode(true) as HTMLElement;
   for (const node of copy.querySelectorAll(`[${MOTION_ATTRIBUTE}]`)) {
-    if (keep.has(motionIdOf(node))) node.remove();
+    if (staysIn(keep, node)) node.remove();
   }
   for (const node of [copy, ...copy.querySelectorAll(`[id],[${MOTION_ATTRIBUTE}]`)]) {
     node.removeAttribute("id");
@@ -126,7 +142,9 @@ export class SessionMotionScope extends Component<ScopeProps> {
       const id = motionIdOf(element);
       const place = element.getBoundingClientRect();
       places.set(id, place);
-      if (!next.has(id) && !copied.has(element)) {
+      const entryId = entryIdOf(element);
+      if (entryId !== null) places.set(entryId, place);
+      if (!staysIn(next, element) && !copied.has(element)) {
         leaving.push({ id, copy: inertCopy(element, next), place });
       }
     }
@@ -177,7 +195,11 @@ export class SessionMotionScope extends Component<ScopeProps> {
       if (running.has(element)) return;
       const id = motionIdOf(element);
       const back = returning.get(id);
-      const from = snapshot.places.get(id) ?? back?.place;
+      const entryId = entryIdOf(element);
+      const from =
+        snapshot.places.get(id) ??
+        (entryId === null ? undefined : snapshot.places.get(entryId)) ??
+        back?.place;
       if (!from) {
         // A new row fades in when the rows after it have made most of its space.
         element.animate([{ opacity: 0 }, { opacity: 1 }], {
@@ -205,7 +227,8 @@ export class SessionMotionScope extends Component<ScopeProps> {
           timing,
         ),
       ];
-      const lastGroup = snapshot.groups.get(id);
+      const lastGroup =
+        snapshot.groups.get(id) ?? (entryId === null ? undefined : snapshot.groups.get(entryId));
       if (lastGroup !== undefined && lastGroup !== groups.get(id)) {
         animations.push(element.animate(LIFT_KEYFRAMES, timing));
       }

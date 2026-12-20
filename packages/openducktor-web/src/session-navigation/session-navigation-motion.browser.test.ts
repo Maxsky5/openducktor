@@ -3,7 +3,7 @@ import { createTestWebView, serveFixturePage } from "../browser-fixture-page.tes
 
 type RowFrame = { top: number; opacity: number; shown: boolean; zIndex: string };
 type Frame = { rows: RowFrame[]; groupTop: number | null; time: number };
-type Groups = Partial<Record<"needs_you" | "running" | "recent", string[]>>;
+type Groups = Partial<Record<"needs_you" | "running" | "recent" | "snoozed", string[]>>;
 
 let view: Bun.WebView;
 let app: Bun.Server<unknown>;
@@ -278,4 +278,54 @@ test("with reduced motion, a session shows at its new place at once", async () =
     expect(frame.rows[0]!.top).toBe(to);
     expect(frame.rows[0]!.opacity).toBe(1);
   }
+}, 20_000);
+
+/** Each frame shows one copy of the session at full strength, which moves the whole way. */
+const expectOneMove = (frames: Frame[]) => {
+  const tops = frames.map((frame) => {
+    const copies = shownCopies(frame);
+    expect(copies).toHaveLength(1);
+    expect(copies[0]!.opacity).toBeGreaterThan(0.95);
+    return copies[0]!.top;
+  });
+  const from = tops[0]!;
+  const to = tops.at(-1)!;
+  expect(Math.abs(to - from)).toBeGreaterThan(20);
+  const between = tops.filter(
+    (top) => top > Math.min(from, to) + 1 && top < Math.max(from, to) - 1,
+  );
+  expect(between.length).toBeGreaterThanOrEqual(3);
+  expect(frames.at(-1)!.rows).toHaveLength(1);
+};
+
+test("the row of a task moves to Snoozed when its session snoozes", async () => {
+  const frames = await sample(
+    { recent: ["alpha@task-1", "beta"], snoozed: ["gamma"] },
+    "Chat alpha",
+    "Snoozed",
+    { recent: ["beta"], snoozed: ["alpha", "gamma"] },
+  );
+  expectOneMove(frames);
+}, 20_000);
+
+test("a snoozed session that wakes moves back to the row of its task", async () => {
+  const frames = await sample(
+    { recent: ["beta"], snoozed: ["alpha", "gamma"] },
+    "Chat alpha",
+    "Snoozed",
+    { running: ["alpha@task-1"], recent: ["beta"], snoozed: ["gamma"] },
+  );
+  expectOneMove(frames);
+}, 20_000);
+
+test("a new session of a task with a snoozed session fades in, and the snoozed row stays", async () => {
+  const frames = await sample({ recent: ["beta"], snoozed: ["alpha"] }, "Chat delta", "Snoozed", {
+    running: ["delta@task-1"],
+    recent: ["beta"],
+    snoozed: ["alpha"],
+  });
+  const opacities = frames.slice(1).map((frame) => frame.rows[0]!.opacity);
+  expect(opacities[0]!).toBeLessThan(0.05);
+  expect(opacities.at(-1)!).toBe(1);
+  for (const frame of frames.slice(1)) expect(frame.rows).toHaveLength(1);
 }, 20_000);

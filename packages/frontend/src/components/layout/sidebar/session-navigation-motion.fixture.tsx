@@ -1,6 +1,7 @@
 // The session list in a real browser, for session-navigation-motion.browser.test.ts. The `groups`
 // query parameter holds the sessions of the initial read, as JSON. The test then changes the
-// sessions of each group with `window.setSessionGroups`.
+// sessions of each group with `window.setSessionGroups`. `alpha@task-1` is the session `alpha` in
+// the row of the task `task-1`, which keeps the key of the task.
 import { useState } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
@@ -20,13 +21,23 @@ declare global {
   }
 }
 
-const entryIn = (group: SessionNavigationGroupId, id: string): SessionNavigationEntry =>
-  workspaceSessionEntry(id, {
+const entryIn = (group: SessionNavigationGroupId, spec: string): SessionNavigationEntry => {
+  const [id = spec, taskId] = spec.split("@");
+  const entry = workspaceSessionEntry(id, {
     attention: group === "needs_you" ? ["question"] : [],
     status: group === "running" ? { kind: "running" } : { kind: "settled", failed: false },
+    snooze: group === "snoozed" ? { snoozedAt: 0, wakeAt: null } : null,
   });
+  if (taskId) entry.listKey = `task:alpha:${taskId}`;
+  return entry;
+};
 
-const GROUP_IDS: readonly SessionNavigationGroupId[] = ["needs_you", "running", "recent"];
+const GROUP_IDS: readonly SessionNavigationGroupId[] = [
+  "needs_you",
+  "running",
+  "recent",
+  "snoozed",
+];
 
 const modelOf = (groups: SessionGroups) =>
   navigationModel(

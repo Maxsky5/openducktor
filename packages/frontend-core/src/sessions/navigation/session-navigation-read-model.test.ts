@@ -1397,6 +1397,29 @@ describe("Row identity", () => {
     expect(rowOf(after)).toEqual([{ group: "running", listKey: "task:alpha:task-1" }]);
   });
 
+  test("only the row of a task keeps its key, and a snoozed session keeps its own", () => {
+    const task = createTaskCardFixture({ id: "task-1", status: "in_progress" });
+    // The snoozed session is the newest, and the running one is the row of the task.
+    const spec = record("spec", { role: "spec", startedAt: "2026-10-01T08:00:00.000Z" });
+    const build = record("build");
+    const model = buildSessionNavigationModel(
+      [
+        sources({
+          tasks: [task],
+          sessionsByTask: { "task-1": ready([spec, build]) },
+          live: liveReady([[key("build"), facts({ activityState: "running" })]]),
+          snoozes: [snooze(taskChatRef(spec), null)],
+        }),
+      ],
+      "task",
+    );
+
+    expect(rowOf(model)).toEqual([
+      { group: "running", listKey: "task:alpha:task-1" },
+      { group: "snoozed", listKey: undefined },
+    ]);
+  });
+
   test("a session row keeps the key of its first session after a runtime handoff", () => {
     const first = record("first");
     const active = record("active", { runtimeKind: "claude" });

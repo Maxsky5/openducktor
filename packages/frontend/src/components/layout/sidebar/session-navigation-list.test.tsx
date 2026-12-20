@@ -87,7 +87,8 @@ describe("SessionNavigationList", () => {
       act(() => view.getByRole("button", { name: /^Chat folded/ }).focus());
       view.rerender(list(navigationModel({ snoozed: [snoozed] })));
       const header = view.container.querySelector('[data-session-group="snoozed"]');
-      await waitFor(() => expect(document.activeElement).toBe(header));
+      // A boolean, so a failed check does not print the whole document while the focus moves.
+      await waitFor(() => expect(document.activeElement === header).toBe(true));
       expect(header?.getAttribute("aria-expanded")).toBe("false");
     } finally {
       view.unmount();

@@ -1,7 +1,15 @@
 import { useMinuteClockLabel } from "@openducktor/frontend-core/lib/relative-time";
 import { SessionPositionHint } from "@/features/shortcuts/position-hint";
 import { AlarmClock, ChevronDown } from "lucide-react";
-import { memo, type ReactElement, useCallback, useId, useLayoutEffect, useMemo, useRef } from "react";
+import {
+  memo,
+  type ReactElement,
+  useCallback,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+} from "react";
 import { Badge } from "@/components/ui/badge";
 import { Spinner } from "@/components/ui/spinner";
 import { statusBadgeClassName, toneBadgeClassName } from "@/lib/task-status-presentation";

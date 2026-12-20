@@ -13,12 +13,18 @@ export const sessionMotionKey = (entry: SessionNavigationEntry): string =>
 
 /** Names an element that moves: `row:<key>` or `header:<group>`. */
 export const MOTION_ATTRIBUTE = "data-session-motion";
+/**
+ * Names the session of a row: `entry:<key>`. A row that has no last place under its own name, such
+ * as a task row that becomes a snoozed row, moves from the last place of its session.
+ */
+export const ENTRY_ATTRIBUTE = "data-session-motion-entry";
 /** Names the section of a group. */
 export const GROUP_ATTRIBUTE = "data-session-motion-group";
 
 /** The attributes of a row that moves. */
 export const rowMotionProps = (entry: SessionNavigationEntry) => ({
   [MOTION_ATTRIBUTE]: `row:${sessionMotionKey(entry)}`,
+  [ENTRY_ATTRIBUTE]: `entry:${entry.key}`,
 });
 /** The attributes of the header of a group, which moves. */
 export const headerMotionProps = (groupId: SessionGroupId) => ({

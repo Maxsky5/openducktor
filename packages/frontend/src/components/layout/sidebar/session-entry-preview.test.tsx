@@ -224,10 +224,12 @@ describe("Sidebar session previews", () => {
     fireEvent.pointerDown(row);
     fireEvent.pointerLeave(row);
     fireEvent.pointerUp(document.body);
+    // The close that the pointer scheduled runs before the keyboard comes back to the row.
+    await act(() => Bun.sleep(300));
     expect(await openPreview(row)).toBeTruthy();
   });
 
-  test("loads the history of a session that the pointer or the focus rests on, not of one it crosses", () => {
+  test("loads the history of a session that the pointer or the focus rests on, not of one it crosses", async () => {
     jest.useFakeTimers();
     try {
       const preload = mock((_identity: AgentSessionIdentity) => {});
@@ -259,6 +261,8 @@ describe("Sidebar session previews", () => {
       fireEvent.blur(row, { relatedTarget: document.body });
       act(() => jest.advanceTimersByTime(80));
       expect(preload).toHaveBeenCalledTimes(2);
+      // The preview that the focus opened places itself after this frame.
+      await act(async () => {});
     } finally {
       jest.useRealTimers();
     }
