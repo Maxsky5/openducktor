@@ -145,7 +145,7 @@ A missing legacy workspace database represents an empty store. Unregistered dire
 
 The import gives the embedded runner to each task that has a session or a folder at `<effective worktree base>/<taskId>`, as migration `0015_runner_split` does. The import reads the worktree bases before its write transaction. An unreadable, corrupt, invalid, or unsupported existing source stops the import.
 
-Migration preserves the data and migration history from `main`. Earlier schemas from this development branch are not supported upgrade sources.
+Migration preserves the data and migration history from `main`. The host also recognizes two preview histories that end with the same SQL at an earlier position. Runtime handoffs moved from `0005` to `0008`. Subagents moved from `0017` to `0018`. The host checks the original date, SQL hash and preceding history before it applies the intervening migrations and updates the recorded date. It does not run the same SQL twice.
 
 Task-session start times retain their exact instant as integer milliseconds. Their public form becomes canonical UTC ISO 8601. A date that cannot convert without loss stops the import and identifies the record to correct.
 
