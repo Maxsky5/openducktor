@@ -225,15 +225,16 @@ export function createSubagentCoordinator(deps: Dependencies) {
       source: AgentSessionLiveRef,
       target: AgentSessionLiveRef,
     ) =>
-      history
-        .forRef(source)
-        .pipe(
-          Effect.flatMap((session) =>
-            session
-              ? Effect.sync(() => rebind(chat, target))
-              : Effect.fail(invalidSubagent("The subagent owner changed. Reopen this session.")),
-          ),
+      history.forRef(source).pipe(
+        Effect.flatMap((session) =>
+          session
+            ? Effect.sync(() => {
+                rebind(chat, target);
+                stop.resumed(target);
+              })
+            : Effect.fail(invalidSubagent("The subagent owner changed. Reopen this session.")),
         ),
+      ),
     rebind,
     tools,
     queues,

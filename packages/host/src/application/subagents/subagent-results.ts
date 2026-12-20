@@ -113,6 +113,10 @@ export function launchReply(
   const reply = { ...input };
   reply.run = { ...reply.run, promptPreview: undefined, preview: undefined };
   if (inlineAnswer || fits(reply)) return Effect.succeed(reply);
+  if (reply.returned !== "completed" && reply.run.questions.length) {
+    reply.run.questions = [];
+    if (fits(reply)) return Effect.succeed(reply);
+  }
   const { deliveryProblem, problem } = reply.run;
   if (deliveryProblem) {
     reply.run.deliveryProblem = compactDeliveryProblem;

@@ -140,7 +140,10 @@ test("a question too large for a wait still reaches the parent once by reference
     { requestId: "q", questions: [{ header: "Test", question, options: [] }] },
   ];
   h.upsert(child);
-  await expect(wait).rejects.toThrow("odt_get_subagent");
+  await expect(wait).resolves.toMatchObject({
+    returned: "input",
+    run: { status: "waiting", waitingFor: ["question"], questions: [] },
+  });
   await h.flush();
   const status = await h.get(h.host.listRuns(h.scope)[0]!.run.subagentId);
   expect(status.questions[0]?.questions[0]?.question).toBe(question);

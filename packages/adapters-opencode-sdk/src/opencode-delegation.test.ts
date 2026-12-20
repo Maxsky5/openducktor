@@ -19,7 +19,7 @@ test.each([true, false])(
   async (readOnly) => {
     const directory = "/repo/worktree";
     const native = [
-      { action: "*", resource: "*", effect: "allow" },
+      { action: "read", resource: "*", effect: "allow" },
       { action: "read", resource: "local/**", effect: "deny" },
     ] as const;
     const detail = session({
@@ -28,6 +28,11 @@ test.each([true, false])(
     });
     const client = nativeClient(({ method, url, body }) => {
       if (url.pathname === "/api/location") return Response.json({ ...location, directory });
+      if (url.pathname === "/api/mcp")
+        return Response.json({
+          location: { directory },
+          data: [{ name: "other", status: { status: "connected" } }],
+        });
       if (method === "PATCH") {
         Object.assign(detail, body);
         return noContent();
@@ -63,7 +68,10 @@ test.each([true, false])(
         policySessionId: detail.id,
         ...(create && {
           creationSettings: {
-            defaults: [{ permission: "read", pattern: "ask/**", action: "ask" as const }],
+            defaults: [
+              { permission: "read", pattern: "ask/**", action: "ask" as const },
+              { permission: "external_directory", pattern: "/sibling/**", action: "ask" as const },
+            ],
             role: [],
           },
         }),
@@ -80,13 +88,17 @@ test.each([true, false])(
     expect(effect("read", "src/index")).toBe("allow");
     expect(effect("read", "ask/key")).toBe("ask");
     expect(effect("read", "local/key")).toBe("deny");
+    expect(effect("external_directory", "/sibling/file")).toBe("ask");
+    expect(effect("external_directory", "/other/file")).toBeUndefined();
+    expect(effect("external_directory", "*")).toBe("deny");
     expect(forkNativePermissions(detail, { ...ref, workingDirectory: directory })).toEqual(native);
     expect(effect("read", "../private/key")).toBe("allow");
     expect(effect("openducktor_odt_get_subagent")).toBe("allow");
     for (const action of ["shell", "edit"])
-      expect(effect(action)).toBe(readOnly ? "deny" : "allow");
+      expect(effect(action)).toBe(readOnly ? "deny" : undefined);
+    expect(effect("other_tool", "any resource")).toBe("deny");
     for (const action of [
-      "other_tool",
+      "late_tool",
       "openducktor_odt_create_task",
       "subagent",
       "openducktor_workflows_odt_publish_workflow",

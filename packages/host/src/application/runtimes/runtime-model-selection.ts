@@ -5,6 +5,7 @@ import {
   type RuntimeProfileId,
   type RuntimeKind,
   type AgentSessionModelSettings,
+  RUNTIME_DESCRIPTORS_BY_KIND,
   resolveRuntimeProfileId,
 } from "@openducktor/contracts";
 import {
@@ -120,12 +121,12 @@ export function requireEnabledModel(
   selection: AgentSessionModelSettings | undefined | null,
 ) {
   if (!profile.disabledModels?.length) return Effect.void;
-  // Claude accepts only a model ID. A different provider would bypass its saved exclusions.
-  if (runtimeKind === "claude" && selection && selection.providerId !== "claude")
+  // Only OpenCode sends the provider to the runtime. An alias would bypass saved exclusions.
+  if (runtimeKind !== "opencode" && selection && selection.providerId !== runtimeKind)
     return Effect.fail(
       new HostValidationError({
         field: "model",
-        message: `Select an enabled Claude model from profile “${profile.name}”. The selected provider is unavailable.`,
+        message: `Select an enabled ${RUNTIME_DESCRIPTORS_BY_KIND[runtimeKind].label} model from profile “${profile.name}”. The selected provider is unavailable.`,
       }),
     );
   if (!selection || isModelDisabled(profile.disabledModels, selection))

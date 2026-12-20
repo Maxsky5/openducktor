@@ -33,15 +33,15 @@ export const resolveOpencodeSessionPolicy = (
   }
   if (sessionScope.subagent) {
     const { rolePolicy, mcpTools } = sessionScope.subagent.binding;
-    const deny = (permission: string): OpencodePermissionRule => ({
+    const deny = (permission: string, pattern = "*"): OpencodePermissionRule => ({
       permission,
-      pattern: "*",
+      pattern,
       action: "deny",
     });
-    // OpenCode uses the last matching rule. Keep other directory MCP servers out of
-    // this session, then enable only the exact OpenDucktor identities it inherited.
+    // OpenCode V2 checks MCP calls against the single-character resource "*".
+    // Cover late server activations without denying native external_directory paths.
     const permission = [
-      deny("*_*"),
+      deny("*_*", "?"),
       ...buildRoleScopedPermissionRules({
         rolePolicy: { ...rolePolicy, tools: mcpTools },
         runtimeDescriptor,

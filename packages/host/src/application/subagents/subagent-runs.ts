@@ -340,7 +340,7 @@ export function createSubagentRuns(deps: {
         returned: returned === "completed" ? "uncertain" : returned,
         run: statusOf(run),
       });
-      if (returned === "input") {
+      if (reply.returned === "input" && reply.run.questions.length) {
         for (const question of run.questions.values()) question.notified = true;
       }
       return reply;

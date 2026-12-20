@@ -2630,7 +2630,7 @@ test.each(["codex", "claude"] as const)(
   "%s checks committed choices for new work and keeps the bound model usable",
   async (runtimeKind) => {
     const calls: string[] = [];
-    const providerId = runtimeKind === "claude" ? "claude" : "openai";
+    const providerId: string = runtimeKind;
     const runtimeProfileId = `${runtimeKind}-work`;
     let disabled = true;
     const service = createAgentSessionLiveStateService({
@@ -2688,12 +2688,7 @@ test.each(["codex", "claude"] as const)(
       service.updateSessionModel({ ...ref, model: { ...ref.model, modelId: "next" } }),
     );
     await rejectNewWork(start.model, /disabled.*-work.*Settings/);
-    if (runtimeKind === "claude") {
-      await rejectNewWork(
-        { ...start.model, providerId: "stale" },
-        /enabled Claude model.*claude-work/,
-      );
-    }
+    await rejectNewWork({ ...start.model, providerId: "stale" }, /provider is unavailable/);
     disabled = false;
     await Effect.runPromise(service.updateSessionModel(ref));
     expect(calls).toEqual(["resume", "next", "review"]);

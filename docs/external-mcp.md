@@ -219,7 +219,8 @@ This example requests a separate review. Use the actual provider and model IDs o
 - The child shares the checkout. Ask for file changes only when the assignment requires them.
 - The default `mode` is `async`. Only `mode: "wait"` accepts `timeoutMs`, an integer from 1 to 30,000. The default wait is 30 seconds, including startup. Input, uncertainty, or timeout ends the wait early. The child can continue.
 - If the reply is lost, repeat the same request ID, title, prompt, and model. This reads the original launch. Use a new ID for new work. A retry or status read never acknowledges a result.
-- A replay or a wait without a successful answer can omit previews and long error details to fit the 4,096-byte limit. If the required fields exceed that limit, the tool gives the status, `subagentId`, and `runId` in an error. Use `odt_get_subagent` with these IDs to inspect the run.
+- A replay or a wait without a successful answer can omit previews, long question text and error details to fit the 4,096-byte limit. If `pendingInput` shows a question you can answer but `questions` is empty, read the full request with `odt_get_subagent`. A wait sends the question reference separately in this case.
+- If the required fields exceed the limit, the tool gives the status, `subagentId`, and `runId` in an error. Use `odt_get_subagent` with these IDs to inspect the run.
 - Once the run has a `session` link, use `odt_read_session` to inspect it. For revisions, send the same child a follow-up with `odt_send_session_message`. Only the direct parent can do this. The text stays literal. A steer joins the active run. A new turn starts another run.
 - Use `odt_stop_subagent` only to cancel work. Completed children need no cleanup.
 - The user sees the child's question. Do not ask it again. Answer only a current, ordinary question when the task or the user already gives the answer. Leave decisions, private input, and approvals to the user. A message cannot answer a request.

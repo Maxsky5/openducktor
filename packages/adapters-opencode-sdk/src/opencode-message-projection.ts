@@ -3,6 +3,7 @@ import type {
   OpenCodeClient,
   SessionInboxInfo,
   SessionInboxUser,
+  SessionInfo,
   SessionMessageInfo,
   SessionMessageAssistant,
   SessionMessageSynthetic,
@@ -71,6 +72,14 @@ export const modelSelection = (model: ModelRef): AgentTranscriptModelSelection =
   if (model.variant) selection.variant = model.variant;
   return selection;
 };
+
+export function selectedModel(detail: SessionInfo) {
+  if (!detail.model) return;
+  const selection = modelSelection(detail.model);
+  if (detail.agent) selection.profileId = detail.agent;
+  return selection;
+}
+
 export const iso = (epoch: number): string => new Date(epoch).toISOString();
 
 type AssistantTokens = NonNullable<Extract<SessionMessageInfo, { type: "assistant" }>["tokens"]>;
