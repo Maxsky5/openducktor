@@ -279,8 +279,9 @@ export class SessionMotionScope extends Component<ScopeProps> {
         {groups.map((group) => (
           <Fragment key={group.id}>{children(group)}</Fragment>
         ))}
-        {/* The copies of what leaves show here, behind the rows, at their last places. */}
-        <div ref={this.layer} className="pointer-events-none absolute inset-0 -z-10" />
+        {/* The copies of what leaves show here, behind the rows, at their last places. A copied row
+        is an li outside its list, so the layer removes its list marker. */}
+        <div ref={this.layer} className="pointer-events-none absolute inset-0 -z-10 list-none" />
       </div>
     );
   }

@@ -22,6 +22,7 @@ const PAGE_STYLES = `
   .inset-0 { inset: 0; }
   .-z-10 { z-index: -10; }
   .pointer-events-none { pointer-events: none; }
+  .list-none { list-style: none; }
 `;
 
 // CI runners can ask for reduced motion. The page sets the preference of each test.
@@ -393,4 +394,17 @@ test("the rows after a session that leaves move at once and cover its copy", asy
   })()`);
   expect(result.moved).toBeGreaterThan(5);
   expect(result.covered).toBe(true);
+}, 20_000);
+
+test("the copy of a session that leaves shows no list marker", async () => {
+  const url = new URL(app.url);
+  url.searchParams.set("groups", JSON.stringify({ recent: ["alpha", "beta", "gamma"] }));
+  await view.navigate(url.href);
+  await view.scrollTo('section[aria-label="Needs you"]', { timeout: 3_000 });
+  const marker = await view.evaluate(`(async () => {
+    setSessionGroups({ recent: ["alpha", "gamma"] });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    return getComputedStyle(document.querySelector("li[inert]")).listStyleType;
+  })()`);
+  expect(marker).toBe("none");
 }, 20_000);
