@@ -150,6 +150,23 @@ export const insertionAt = (text: string, next: string, position: number): strin
   return next.slice(position, position + length);
 };
 
+/** The draft with `text` typed at a caret in one of its text runs. */
+export const insertAtCaret = (
+  draft: AgentChatComposerDraft,
+  caret: ComposerCaret,
+  text: string,
+): AgentChatComposerDraft => ({
+  ...draft,
+  segments: draft.segments.map((segment) =>
+    segment.kind === "text" && segment.id === caret.segmentId
+      ? {
+          ...segment,
+          text: segment.text.slice(0, caret.offset) + text + segment.text.slice(caret.offset),
+        }
+      : segment,
+  ),
+});
+
 export type ComposerTextChange = {
   draft: AgentChatComposerDraft;
   /** The text of the input for the new draft. It differs from the typed text after a chip edit. */

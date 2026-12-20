@@ -17,6 +17,7 @@ import {
   type ComposerCaret,
   caretInLayout,
   chipAtPosition,
+  insertAtCaret,
   insertionAt,
   layoutComposerDraft,
   type ComposerTextChange,
@@ -223,12 +224,14 @@ export function useComposerDraftEditor({
   const removal = useRef<{ change: ComposerTextChange; native: string } | null>(null);
   // The native field drops a text update that is older than its last key. A key right after a
   // chip edit then edits the text from before the edit, and the field keeps that text and its
-  // caret until it takes the draft again.
+  // caret until it takes the draft again. `echo` is true after such a key, until the field reports
+  // its caret in that text.
   const staleField = useRef<{
     draft: AgentChatComposerDraft;
     native: string;
     nativeCaret: number;
     caret: ComposerCaret;
+    echo: boolean;
   } | null>(null);
   const changeText = useCallback(
     (text: string): void => {
@@ -239,28 +242,33 @@ export function useComposerDraftEditor({
           ? insertionAt(stale.native, text, stale.nativeCaret)
           : null;
       if (stale && typed !== null) {
-        // Type the keys at the caret of the draft, as if the field showed it.
-        const current = layoutOf(stale.draft);
-        const at = positionInLayout(current, stale.caret);
-        const result = applyComposerTextChange(
-          stale.draft,
-          current.text.slice(0, at) + typed + current.text.slice(at),
-          displaysRef.current,
-        );
-        commit(result.draft);
-        request(result.caret);
-        const caret = caretInLayout(layoutOf(result.draft), result.caret);
-        if (caret) {
-          staleField.current = {
-            draft: result.draft,
-            native: text,
-            nativeCaret: stale.nativeCaret + typed.length,
-            caret,
-          };
-        }
-        convertInsertedLinks(result);
+        // Type the keys at the caret of the draft, as if the field showed it. The render of the
+        // draft puts the caret after them, also when the render of the edit has not run yet.
+        const next = insertAtCaret(stale.draft, stale.caret, typed);
+        const caret = {
+          segmentId: stale.caret.segmentId,
+          offset: stale.caret.offset + typed.length,
+        };
+        const layout = layoutOf(next);
+        focusAfterEdit.current = caret;
+        commit(next);
+        staleField.current = {
+          draft: next,
+          native: text,
+          nativeCaret: stale.nativeCaret + typed.length,
+          caret,
+          echo: true,
+        };
+        convertInsertedLinks({
+          draft: next,
+          text: layout.text,
+          caret: positionInLayout(layout, caret),
+          inserted: typed,
+        });
         return;
       }
+      // This edit places the caret, so a render of an earlier edit must not move it.
+      focusAfterEdit.current = null;
       const pending = removal.current;
       if (pending?.change.draft === draftRef.current) {
         const { text: corrected, caret } = pending.change;
@@ -297,8 +305,14 @@ export function useComposerDraftEditor({
   const select = useCallback(
     (start: number, end: number): void => {
       const stale = staleField.current;
-      if (stale?.draft === draftRef.current && start === stale.nativeCaret && end === start) {
+      if (
+        stale?.echo &&
+        stale.draft === draftRef.current &&
+        start === stale.nativeCaret &&
+        end === start
+      ) {
         // The caret of the text from before a chip edit, not of the draft.
+        staleField.current = { ...stale, echo: false };
         return;
       }
       staleField.current = null;
@@ -327,14 +341,14 @@ export function useComposerDraftEditor({
       const result = applyComposerDraftEdit(draftRef.current, edit);
       if (!result) return false;
       const nativeCaret = selectionRef.current;
+      const native = layoutOf(draftRef.current).text;
+      // A key after an edit that only adds text, such as a new line, also adds text to the text
+      // from before the edit, so only an edit that removes text can tell the two apart.
       staleField.current =
-        result.focusTarget && nativeCaret !== null
-          ? {
-              draft: result.draft,
-              native: layoutOf(draftRef.current).text,
-              nativeCaret,
-              caret: result.focusTarget,
-            }
+        result.focusTarget &&
+        nativeCaret !== null &&
+        insertionAt(native, layoutOf(result.draft).text, nativeCaret) === null
+          ? { draft: result.draft, native, nativeCaret, caret: result.focusTarget, echo: false }
           : null;
       focusAfterEdit.current = result.focusTarget;
       commit(result.draft);
