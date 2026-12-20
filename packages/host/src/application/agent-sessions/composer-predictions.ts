@@ -42,6 +42,8 @@ type SessionTurns = {
   ref: AgentSessionLiveRef;
   /** A turn runs. */
   running: boolean;
+  /** The running turn has its first message, which decides it. A later steer changes nothing. */
+  opened: boolean;
   /** A user message without a sender note started the running turn. */
   eligible: boolean;
   /** The text of the user message of the turn when it had attachments. */
@@ -141,6 +143,7 @@ export const createComposerPredictions = ({
       turns = {
         ref,
         running: false,
+        opened: false,
         eligible: false,
         attachmentMessage: null,
         turnId: null,
@@ -156,6 +159,7 @@ export const createComposerPredictions = ({
 
   const startTurn = (turns: SessionTurns) => {
     turns.running = true;
+    turns.opened = false;
     turns.eligible = false;
     turns.attachmentMessage = null;
     turns.turnId = null;
@@ -214,7 +218,9 @@ export const createComposerPredictions = ({
     if (event.type === "session_finished") return forget(ref);
     if (isAcceptedUserMessage(event)) {
       const turns = turnsOf(ref);
-      startTurn(turns);
+      if (!turns.running) startTurn(turns);
+      if (turns.opened) return;
+      turns.opened = true;
       turns.eligible = event.origin === undefined && readMessageSender(event.message) === null;
       turns.attachmentMessage = event.parts.some((part) => part.kind === "attachment")
         ? event.message

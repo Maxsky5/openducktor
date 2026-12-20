@@ -232,6 +232,38 @@ describe("composer predictions", () => {
     expect(harness.current()).toBeNull();
   });
 
+  test.each<[string, AgentSessionLiveEnvelope[], string | null]>([
+    [
+      "a human turn that a tool message steers",
+      [
+        userMessage("Fix the bug"),
+        userMessage(
+          formatMessageContextText({
+            sender: { kind: "tools" },
+            body: [{ kind: "text", text: "A child session finished" }],
+          }),
+        ),
+        completed,
+      ],
+      "Run the tests",
+    ],
+    [
+      "an automation turn that a human message steers",
+      [
+        userMessage("Nightly run", { origin: { kind: "automation", name: "Nightly" } }),
+        userMessage("Also check the logs"),
+        completed,
+      ],
+      null,
+    ],
+  ])("lets the first message of %s decide the turn", async (_label, envelopes, expected) => {
+    const harness = await enabledHarness();
+    harness.observe(...envelopes);
+    harness.push("Run the tests");
+
+    expect(harness.current()).toBe(expected);
+  });
+
   test.each([
     ["Review this image", null],
     ["Review the other image", "Review the other image"],
