@@ -191,6 +191,9 @@ export class SessionMotionScope extends Component<ScopeProps> {
       this.copies.delete(id);
     }
     for (const { id, copy, place } of snapshot.leaving) this.fadeOut(id, copy, place, origin);
+    // The rows that close the space of a row that leaves wait until its copy faded out, so the copy
+    // never shows through them.
+    const settle = snapshot.leaving.length > 0 ? ms(SESSION_LIST_MOTION.exit) : 0;
     elements.forEach((element, index) => {
       if (running.has(element)) return;
       const id = motionIdOf(element);
@@ -220,18 +223,23 @@ export class SessionMotionScope extends Component<ScopeProps> {
       const x = from.left - place.left;
       const y = from.top - place.top;
       if (Math.abs(x) < 0.5 && Math.abs(y) < 0.5) return;
-      const timing = { duration: ms(SESSION_LIST_MOTION.move), easing: MOTION_EASE_OUT };
+      const lastGroup =
+        snapshot.groups.get(id) ?? (entryId === null ? undefined : snapshot.groups.get(entryId));
+      // A row that changes its group moves at once, above the copies and the other rows.
+      const changesGroup = lastGroup !== undefined && lastGroup !== groups.get(id);
+      const timing: KeyframeAnimationOptions = {
+        duration: ms(SESSION_LIST_MOTION.move),
+        delay: changesGroup ? 0 : settle,
+        easing: MOTION_EASE_OUT,
+        fill: "backwards",
+      };
       const animations = [
         element.animate(
           [{ transform: `translate(${x}px, ${y}px)` }, { transform: "translate(0, 0)" }],
           timing,
         ),
       ];
-      const lastGroup =
-        snapshot.groups.get(id) ?? (entryId === null ? undefined : snapshot.groups.get(entryId));
-      if (lastGroup !== undefined && lastGroup !== groups.get(id)) {
-        animations.push(element.animate(LIFT_KEYFRAMES, timing));
-      }
+      if (changesGroup) animations.push(element.animate(LIFT_KEYFRAMES, timing));
       this.moves.set(element, { animations, left: element.offsetLeft, top: element.offsetTop });
     });
   }

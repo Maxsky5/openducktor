@@ -10,6 +10,6 @@ export const SESSION_LIST_MOTION = {
   enter: 0.22,
   /** A row that comes back while it leaves shows again. */
   reshow: 0.1,
-  /** A row or a group that leaves fades out before the rows after it reach its place. */
+  /** A row or a group that leaves fades out. The rows after it then move into its place. */
   exit: 0.14,
 } as const;

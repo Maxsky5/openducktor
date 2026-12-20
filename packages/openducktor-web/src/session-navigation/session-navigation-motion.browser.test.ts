@@ -358,3 +358,16 @@ test("a focused session that moves out of view leaves the focus at its place and
   expect(result.after).toBe(result.before);
   expect(result.focused).toBe("Chat row3");
 }, 20_000);
+
+test("the rows after a session that leaves wait until its copy faded out", async () => {
+  const frames = await sample({ recent: ["alpha", "beta", "gamma"] }, "Chat gamma", "Recent", {
+    recent: ["alpha", "gamma"],
+  });
+  const from = frames[0]!.rows[0]!.top;
+  const to = frames.at(-1)!.rows[0]!.top;
+  expect(to).toBeLessThan(from - 10);
+  // The copy fades out in 140 ms. The row stays at its place until then.
+  for (const frame of frames.filter((frame) => frame.time < 120)) {
+    expect(Math.abs(frame.rows[0]!.top - from)).toBeLessThan(0.5);
+  }
+}, 20_000);
