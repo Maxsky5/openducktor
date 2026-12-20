@@ -301,6 +301,24 @@ test("a closed toast of a pending start hides until the start ends or returns in
   store.dispose();
 });
 
+test("a hidden toast shows again when its start fails without confirmation", async () => {
+  const { store, id, admit } = harness(undefined, "notification");
+  const command = store.operation(id, async (context) => ({
+    startupProgress: progress(context, 1),
+  }));
+  admit();
+  await command;
+  store.dismiss(id);
+  expect(store.getAttempt(id)?.toastHidden).toBe(true);
+  store.fail(id, "The reply was lost.", false);
+  expect(store.getAttempt(id)?.status).toMatchObject({
+    phase: "failed",
+    confirmation: "unconfirmed",
+  });
+  expect(store.getAttempt(id)?.toastHidden).toBeUndefined();
+  store.dispose();
+});
+
 test("a closed toast of a start that failed without confirmation closes for good", async () => {
   const { store, id, admit } = harness(undefined, "notification");
   const command = store.operation(id, async (context) => ({

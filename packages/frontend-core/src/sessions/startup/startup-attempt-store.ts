@@ -101,7 +101,8 @@ export const createStartupAttemptStore = (
     const entry = entries.get(id);
     if (!entry || disposed) return;
     const next = change(entry.attempt);
-    if (next.toastHidden && (!startupIsPending(next) || next.presentation !== "notification")) {
+    // A hidden toast shows its outcome when the start ends, also an outcome without confirmation.
+    if (next.toastHidden && (startupPhaseEnded(next) || next.presentation !== "notification")) {
       const { toastHidden: _shown, ...shown } = next;
       entry.attempt = shown;
     } else {
