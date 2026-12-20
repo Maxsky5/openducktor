@@ -523,6 +523,14 @@ export const codexAppServerRequestParamsSchemas = {
     threadId: nullableString,
     timeoutSecs: codexUint64Schema.nullable().optional(),
   }),
+  /** One model response on an ephemeral fork of an idle root thread. Codex changes no history. */
+  "thread/sample": z.strictObject({
+    threadId: z.string(),
+    /** The latest turn of the thread. It must be finished. */
+    expectedTurnId: z.string(),
+    prompt: z.string(),
+    effort: codexAppServerReasoningEffortSchema.nullish(),
+  }),
   "turn/settings/update": z.strictObject({
     threadId: z.string(),
     turnId: z.string(),
@@ -673,6 +681,10 @@ export const codexAppServerClientRequestSchema = z.discriminatedUnion("method", 
   z.strictObject({
     method: z.literal("mcpServer/oauth/login"),
     params: codexAppServerRequestParamsSchemas["mcpServer/oauth/login"],
+  }),
+  z.strictObject({
+    method: z.literal("thread/sample"),
+    params: codexAppServerRequestParamsSchemas["thread/sample"],
   }),
   z.strictObject({
     method: z.literal("turn/settings/update"),

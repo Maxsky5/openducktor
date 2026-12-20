@@ -38,6 +38,7 @@ import {
   useLayoutEffect,
 } from "react";
 import { badgeVariants } from "@/components/ui/badge-variants";
+import type { ComposerPredictionModel } from "@openducktor/frontend-core/sessions/composer/composer-prediction";
 import { cn } from "@/lib/utils";
 import {
   type AgentChatComposerDraft,
@@ -53,6 +54,7 @@ import {
   resolveAgentChatComposerReferenceMenuVisibility,
 } from "./agent-chat-composer-menu-state";
 import { ComposerChipTooltip, useComposerChipTooltip } from "./agent-chat-composer-chip-tooltip";
+import { ComposerEditorCell, ComposerPlaceholder } from "./agent-chat-composer-placeholder";
 import { AgentChatComposerReferenceMenu } from "./agent-chat-composer-reference-menu";
 import {
   readEditableTextContent,
@@ -508,6 +510,8 @@ type AgentChatComposerEditorProps = {
   onSend: ((mode: AgentMessageSubmitMode) => void) | null;
   catalog: AgentChatComposerEditorCatalog;
   promptRecall?: AgentChatComposerPromptRecall | undefined;
+  /** The predicted next prompt that shows in place of the placeholder. Only session composers have it. */
+  prediction?: ComposerPredictionModel | null | undefined;
 };
 
 const retryWhenErrored = (error: string | null, retry: (() => void) | null): (() => void) | null =>
@@ -689,6 +693,67 @@ function useComposerEditorDom(
   }, [editorRef, onEditorInput]);
 }
 
+type ComposerEditorHandlers = ReturnType<typeof useAgentChatComposerEditor>;
+
+/**
+ * The click and key handlers of the editor host. A chip action, such as opening a session or
+ * removing an excerpt or a model chip, runs before the editor handlers.
+ */
+function useComposerChipEvents({
+  disabled,
+  openSegment,
+  chipHover,
+  removeChip,
+  handleEditorClick,
+  handleEditorKeyDown,
+}: {
+  disabled: boolean;
+  openSegment: ComposerSessionMentionSource["openSegment"];
+  chipHover: ReturnType<typeof useComposerChipHover>;
+  removeChip: ComposerEditorHandlers["removeChip"];
+  handleEditorClick: ComposerEditorHandlers["handleEditorClick"];
+  handleEditorKeyDown: ComposerEditorHandlers["handleEditorKeyDown"];
+}) {
+  const removeFromEditor = (editor: HTMLDivElement, segmentId: string) => {
+    chipHover.hide();
+    editor.focus({ preventScroll: true });
+    removeChip(segmentId);
+  };
+  const onClick = (event: React.MouseEvent<HTMLDivElement>) => {
+    const openSegmentId = readSessionMentionOpenId(event.target);
+    if (openSegmentId) {
+      event.preventDefault();
+      event.stopPropagation();
+      openSegment(openSegmentId);
+      return;
+    }
+    const removeId = readTerminalExcerptRemoveId(event.target);
+    if (!disabled && removeId) {
+      event.preventDefault();
+      event.stopPropagation();
+      removeFromEditor(event.currentTarget, removeId);
+      return;
+    }
+    handleEditorClick(event);
+  };
+  const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    const deleting = event.key === "Backspace" || event.key === "Delete";
+    const mentionId = event.target instanceof HTMLElement && event.target.dataset.modelMention;
+    if (mentionId) {
+      if (!disabled && deleting && !event.nativeEvent.isComposing) {
+        event.preventDefault();
+        removeFromEditor(event.currentTarget, mentionId);
+      } else if (event.key === "Escape") {
+        event.currentTarget.focus({ preventScroll: true });
+      }
+      return;
+    }
+    if (deleting || event.key === "Escape") chipHover.hide();
+    handleEditorKeyDown(event);
+  };
+  return { onClick, onKeyDown };
+}
+
 function ComposerEditorBody({
   sessionSource,
   field,
@@ -705,6 +770,7 @@ function ComposerEditorBody({
   onSend,
   catalog,
   promptRecall,
+  prediction = null,
 }: AgentChatComposerEditorProps & {
   sessionSource: ComposerSessionMentionSource;
 }): ReactElement {
@@ -733,6 +799,7 @@ function ComposerEditorBody({
   const slashListboxId = useId();
   const skillListboxId = useId();
   const pullRequestListboxId = useId();
+  const predictionTextId = useId();
   const chipHover = useComposerChipHover(draft);
   const draftSegments = draft.segments;
 
@@ -772,6 +839,7 @@ function ComposerEditorBody({
     handleEditorClick,
     handleEditorKeyUp,
     handleEditorKeyDown,
+    acceptPrediction,
   } = useAgentChatComposerEditor({
     draft,
     onDraftChange,
@@ -794,6 +862,7 @@ function ComposerEditorBody({
     sessionMentionScope: catalog.sessionMentionScope,
     resolvePastedText: sessionSource.resolvePastedText,
     promptRecall,
+    prediction,
   });
   const pullRequestFocus = usePullRequestMenuFocus(editorRef, {
     close: closePullRequestMenu,
@@ -817,11 +886,14 @@ function ComposerEditorBody({
   // catalog when the cached entry is stale; a fresh entry is reused.
   useCatalogMenuOpenEffect([showSlashMenu, showSkillMenu, showReferenceMenu], onCatalogMenuOpen);
 
-  const removeFromEditor = (editor: HTMLDivElement, segmentId: string) => {
-    chipHover.hide();
-    editor.focus({ preventScroll: true });
-    removeChip(segmentId);
-  };
+  const chipEvents = useComposerChipEvents({
+    disabled,
+    openSegment: sessionSource.openSegment,
+    chipHover,
+    removeChip,
+    handleEditorClick,
+    handleEditorKeyDown,
+  });
 
   const activePopup = resolveActiveComposerPopup({
     isReferenceMenuVisible,
@@ -897,95 +969,87 @@ function ComposerEditorBody({
           onSelectSkill={selectSkillReference}
         />
       ) : null}
-      {!draftHasMeaningfulContent(draft) ? (
-        // An empty draft keeps a one-line editor, so the placeholder stays on one line.
-        <div className="pointer-events-none absolute inset-x-3 top-2.5 truncate text-[15px] leading-6 text-muted-foreground">
-          {placeholder}
-        </div>
-      ) : null}
-      {/* The editing host holds only draft content, so text typed after a select-all stays in the draft. */}
-      <div
-        ref={editorRef}
-        data-composer-editor
-        title={title}
-        data-composer-content-root
-        role="combobox"
-        aria-label="Message composer"
-        {...field}
-        aria-expanded={activePopup !== null}
-        aria-controls={activePopup?.listboxId}
-        aria-autocomplete="list"
-        aria-activedescendant={activePopup?.activeOptionId}
-        tabIndex={disabled ? -1 : 0}
-        contentEditable={!disabled}
-        suppressContentEditableWarning
-        spellCheck={false}
-        className={cn(
-          "relative z-10 min-h-11 max-h-[220px] overflow-y-auto whitespace-pre-wrap break-words px-3 py-2.5 text-[15px] leading-6 outline-none",
-          !draftHasMeaningfulContent(draft) &&
-            "selection:bg-transparent [&_*::selection]:bg-transparent",
-          disabled ? "cursor-not-allowed opacity-60" : "cursor-text",
-        )}
-        aria-disabled={disabled}
-        onBeforeInput={handleEditorBeforeInput}
-        onPaste={handleEditorPaste}
-        onInput={(event) => handleEditorInput(event.currentTarget)}
-        onFocus={(event) => {
-          chipHover.chipTooltip.show(event.target);
-          handleEditorFocus(event);
-        }}
-        onClick={(event) => {
-          const openSegmentId = readSessionMentionOpenId(event.target);
-          if (openSegmentId) {
-            event.preventDefault();
-            event.stopPropagation();
-            sessionSource.openSegment(openSegmentId);
-            return;
-          }
-          const removeId = readTerminalExcerptRemoveId(event.target);
-          if (!disabled && removeId) {
-            event.preventDefault();
-            event.stopPropagation();
-            removeFromEditor(event.currentTarget, removeId);
-            return;
-          }
-          handleEditorClick(event);
-        }}
-        onKeyUp={handleEditorKeyUp}
-        onKeyDown={(event) => {
-          const deleting = event.key === "Backspace" || event.key === "Delete";
-          const mentionId =
-            event.target instanceof HTMLElement && event.target.dataset.modelMention;
-          if (mentionId) {
-            if (!disabled && deleting && !event.nativeEvent.isComposing) {
-              event.preventDefault();
-              removeFromEditor(event.currentTarget, mentionId);
-            } else if (event.key === "Escape") {
-              event.currentTarget.focus({ preventScroll: true });
-            }
-            return;
-          }
-          if (deleting || event.key === "Escape") chipHover.hide();
-          handleEditorKeyDown(event);
-        }}
-        onMouseOver={chipHover.onMouseOver}
-        onMouseOut={chipHover.onMouseOut}
-        onBlur={(event) => {
-          chipHover.hide();
-          pullRequestFocus.onEditorBlur(event);
-        }}
-        onMouseDownCapture={(event) => {
-          handleComposerMouseDownCapture(event, disabled, focusTextSegmentAt, focusLastTextSegment);
-        }}
-      />
-      {draftSegments.some(
-        (segment) =>
-          segment.kind === "model_mention" && sessionSource.chipDisplays[segment.id]?.unavailable,
-      ) ? (
-        <p role="status" className="px-3 pb-2 text-xs text-warning-muted">
-          {MODEL_UNAVAILABLE_GUIDANCE}
-        </p>
-      ) : null}
+      <ComposerEditorCell disabled={disabled} onPressBelowEditor={focusLastTextSegment}>
+        <ComposerPlaceholder
+          prediction={prediction}
+          predictionTextId={predictionTextId}
+          placeholder={draftHasMeaningfulContent(draft) ? null : placeholder}
+          onAcceptPrediction={() => {
+            editorRef.current?.focus();
+            acceptPrediction();
+          }}
+        />
+        {/* The editing host holds only draft content, so text typed after a select-all stays in the draft. */}
+        <div
+          ref={editorRef}
+          data-composer-editor
+          title={title}
+          data-composer-content-root
+          role="combobox"
+          aria-label="Message composer"
+          {...field}
+          aria-expanded={activePopup !== null}
+          aria-controls={activePopup?.listboxId}
+          aria-autocomplete="list"
+          aria-activedescendant={activePopup?.activeOptionId}
+          aria-describedby={prediction ? predictionTextId : field?.["aria-describedby"]}
+          tabIndex={disabled ? -1 : 0}
+          contentEditable={!disabled}
+          suppressContentEditableWarning
+          spellCheck={false}
+          className={cn(
+            "relative z-10 col-start-1 row-start-1 self-start min-h-11 max-h-[220px] overflow-y-auto whitespace-pre-wrap break-words px-3 py-2.5 text-[15px] leading-6 outline-none",
+            !draftHasMeaningfulContent(draft) &&
+              "selection:bg-transparent [&_*::selection]:bg-transparent",
+            disabled ? "cursor-not-allowed opacity-60" : "cursor-text",
+          )}
+          aria-disabled={disabled}
+          onBeforeInput={handleEditorBeforeInput}
+          onPaste={handleEditorPaste}
+          onInput={(event) => handleEditorInput(event.currentTarget)}
+          onFocus={(event) => {
+            chipHover.chipTooltip.show(event.target);
+            handleEditorFocus(event);
+          }}
+          onClick={chipEvents.onClick}
+          onKeyUp={handleEditorKeyUp}
+          onKeyDown={chipEvents.onKeyDown}
+          onMouseOver={chipHover.onMouseOver}
+          onMouseOut={chipHover.onMouseOut}
+          onBlur={(event) => {
+            chipHover.hide();
+            pullRequestFocus.onEditorBlur(event);
+          }}
+          onMouseDownCapture={(event) => {
+            handleComposerMouseDownCapture(
+              event,
+              disabled,
+              focusTextSegmentAt,
+              focusLastTextSegment,
+            );
+          }}
+        />
+      </ComposerEditorCell>
+      <ModelUnavailableNotice segments={draftSegments} chipDisplays={sessionSource.chipDisplays} />
     </div>
+  );
+}
+
+/** Tells how to fix a draft that names a model that is no longer available. */
+function ModelUnavailableNotice({
+  segments,
+  chipDisplays,
+}: {
+  segments: AgentChatComposerSegments;
+  chipDisplays: ComposerSessionChips["chipDisplays"];
+}): ReactElement | null {
+  const unavailable = segments.some(
+    (segment) => segment.kind === "model_mention" && chipDisplays[segment.id]?.unavailable,
+  );
+  if (!unavailable) return null;
+  return (
+    <p role="status" className="px-3 pb-2 text-xs text-warning-muted">
+      {MODEL_UNAVAILABLE_GUIDANCE}
+    </p>
   );
 }

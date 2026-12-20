@@ -22,6 +22,7 @@ export const createRunnerSettingsOperationHandlers = ({
   worktreeBases,
   usageIndex,
   autoResume,
+  composerPredictions,
 }: {
   runnerSettings: Pick<RunnerSettingsPort, "readValues">;
   /** Saves the runner part of a reviewed settings save: profiles, machine settings, checkouts. */
@@ -30,6 +31,7 @@ export const createRunnerSettingsOperationHandlers = ({
   worktreeBases: Pick<WorktreeBasesPort, "managedBase">;
   usageIndex: Pick<UsageIndexPort, "setEnabledRuntimes">;
   autoResume: Pick<NodeRunnerSessionAutomation["autoResume"], "setEnabled">;
+  composerPredictions: Pick<NodeRunnerSessionAutomation["composerPredictions"], "setEnabled">;
 }): OperationHandlers<typeof RUNNER_SETTINGS_OPERATIONS> => ({
   "runnerSettings.readValues": () =>
     runnerSettings.readValues().pipe(
@@ -46,7 +48,7 @@ export const createRunnerSettingsOperationHandlers = ({
       })),
     ),
   "runnerSettings.commitReviewed": (input) => commit.commitReviewed(input),
-  "runnerSettings.apply": ({ autoResumeAfterUsageLimits }) =>
+  "runnerSettings.apply": ({ autoResumeAfterUsageLimits, composerPredictions: predictions }) =>
     Effect.gen(function* () {
       // The runner keeps the runtime machine settings, so it reads the enabled runtimes itself.
       const { runtimes } = yield* runnerSettings.readValues();
@@ -57,5 +59,6 @@ export const createRunnerSettingsOperationHandlers = ({
         }),
       );
       yield* autoResume.setEnabled(autoResumeAfterUsageLimits);
+      if (predictions !== undefined) yield* composerPredictions.setEnabled(predictions);
     }),
 });

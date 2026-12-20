@@ -21,6 +21,11 @@ export const testRunnerLiveDeps = (
     cancel: unserved("autoResume.cancel"),
     dispose: unserved("autoResume dispose"),
   },
+  composerPredictions: {
+    initialize: unserved("composer predictions start"),
+    setEnabled: unserved("composerPredictions.setEnabled"),
+    dispose: unserved("composer predictions dispose"),
+  },
   runtimeRegistry: {
     status: unserved("runtime.status"),
     requireReady: unserved("runtime.requireReady"),

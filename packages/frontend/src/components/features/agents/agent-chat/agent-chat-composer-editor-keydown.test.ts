@@ -14,7 +14,10 @@ import {
 import { handleComposerEditorKeyDown } from "./agent-chat-composer-editor-keydown";
 import * as caretLineModule from "./agent-chat-composer-caret-line";
 import type { AgentChatComposerPromptRecall } from "./agent-chat-prompt-recall";
-import type { PullRequestMenuKeyboard } from "./agent-chat-composer-editor-keydown";
+import type {
+  ComposerPredictionKeyboard,
+  PullRequestMenuKeyboard,
+} from "./agent-chat-composer-editor-keydown";
 import { isApplePlatform } from "@/lib/device-platform";
 import { buildFileSearchResult } from "./agent-chat-test-fixtures";
 import type {
@@ -62,6 +65,7 @@ type KeyDownTestSetupOverrides = {
   isComposerContentFullySelected?: boolean;
   applyEditResult?: boolean;
   promptRecall?: AgentChatComposerPromptRecall;
+  prediction?: ComposerPredictionKeyboard;
 };
 
 const slashCommand: AgentSlashCommand = {
@@ -218,6 +222,9 @@ const createKeyDownTestSetup = (overrides: KeyDownTestSetupOverrides = {}) => {
       if (overrides.promptRecall) {
         args.promptRecall = overrides.promptRecall;
       }
+      if (overrides.prediction) {
+        args.prediction = overrides.prediction;
+      }
       return handleComposerEditorKeyDown(args);
     },
   };
@@ -227,6 +234,52 @@ const steerModifier = (): Pick<KeyDownTestSetupOverrides, "metaKey" | "ctrlKey">
   isApplePlatform() ? { metaKey: true } : { ctrlKey: true };
 
 describe("agent-chat-composer-editor-keydown", () => {
+  describe("composer prediction", () => {
+    const createPrediction = () => ({ accept: mock(() => {}), dismiss: mock(() => {}) });
+    const emptyDraft = createDraft("");
+
+    test.each([
+      { name: "Shift+Tab", key: "Tab", shiftKey: true },
+      { name: "Alt+Right Arrow", key: "ArrowRight", altKey: true },
+      { name: "Ctrl+Tab", key: "Tab", ctrlKey: true },
+      { name: "Meta+Right Arrow", key: "ArrowRight", metaKey: true },
+      { name: "IME composition", key: "Tab", isComposing: true },
+      { name: "a disabled composer", key: "Tab", disabled: true },
+    ])("$name keeps its normal action", (overrides) => {
+      const prediction = createPrediction();
+      const { name: _name, ...keyOverrides } = overrides;
+      const setup = createKeyDownTestSetup({
+        ...keyOverrides,
+        sourceDraft: emptyDraft,
+        prediction,
+      });
+      setup.handled();
+      expect(prediction.accept).not.toHaveBeenCalled();
+      expect(setup.event.preventDefault).not.toHaveBeenCalled();
+    });
+
+    test("an open menu keeps Tab and Escape", () => {
+      const prediction = createPrediction();
+      const slashMenuState = { query: "", textSegmentId: "segment-1", rangeStart: 0, rangeEnd: 1 };
+      for (const key of ["Tab", "Escape"]) {
+        createKeyDownTestSetup({
+          key,
+          sourceDraft: emptyDraft,
+          prediction,
+          slashMenuState,
+        }).handled();
+      }
+      expect(prediction.accept).not.toHaveBeenCalled();
+      expect(prediction.dismiss).not.toHaveBeenCalled();
+    });
+
+    test("Tab moves focus normally without an offered prediction", () => {
+      const setup = createKeyDownTestSetup({ key: "Tab", sourceDraft: emptyDraft });
+      expect(setup.handled()).toBe(false);
+      expect(setup.event.preventDefault).not.toHaveBeenCalled();
+    });
+  });
+
   describe("pull request picker", () => {
     const item = {
       number: 42,

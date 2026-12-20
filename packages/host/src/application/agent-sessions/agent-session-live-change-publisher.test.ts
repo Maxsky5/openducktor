@@ -42,6 +42,7 @@ const createPublisherHarness = (write: SessionMessageQueueStorePort["write"]) =>
     workflowLaunchHold: createWorkflowLaunchHold(),
     executionEpisodes: createAgentSessionExecutionEpisodes(),
     projectSnapshot: (snapshot) => snapshot,
+    acceptComposerPrediction: () => {},
     batchPublications: inQueueBatch(queueFeed),
     // The server publishes each change of the runner with its message queues.
     publishEnvelopeResult: (envelope) =>
@@ -334,6 +335,7 @@ describe("live change publication and queue pauses", () => {
         workflowLaunchHold: createWorkflowLaunchHold(),
         executionEpisodes: createAgentSessionExecutionEpisodes(),
         projectSnapshot: (snapshot) => snapshot,
+        acceptComposerPrediction: () => {},
         batchPublications: inQueueBatch(queueFeed),
         publishEnvelopeResult: (envelope) =>
           queueFeed

@@ -24,6 +24,19 @@ export const ANTIGRAVITY_CLIENT_CAPABILITIES: ClientCapabilities = {
 };
 
 /**
+ * The client capabilities of a shared runtime. With composer predictions on, the client also takes
+ * `prompt_suggestions_update` with `text` and `resource_link` blocks. The process reads them once
+ * at `initialize`, so a later setting change needs a runtime restart.
+ */
+export const antigravityClientCapabilities = (composerPredictions: boolean): ClientCapabilities =>
+  composerPredictions
+    ? {
+        ...ANTIGRAVITY_CLIENT_CAPABILITIES,
+        session: { ...ANTIGRAVITY_CLIENT_CAPABILITIES.session, promptSuggestions: {} },
+      }
+    : ANTIGRAVITY_CLIENT_CAPABILITIES;
+
+/**
  * Checks the `initialize` result. OpenDucktor needs ACP v1, the version, `session/load`, `session/list`,
  * `session/close`, and the system prompt extension that applies the role instructions.
  * Returns the reason when the runtime cannot serve OpenDucktor, or `null` when it can.

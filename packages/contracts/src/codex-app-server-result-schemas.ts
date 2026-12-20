@@ -247,6 +247,8 @@ export type CodexAppServerRequestResultMap = {
   "skills/list": CodexAppServerSkillsListResponse;
   "mcpServerStatus/list": CodexAppServerMcpServerStatusListResponse;
   "mcpServer/oauth/login": CodexAppServerMcpServerOauthLoginResponse;
+  /** Null when the response attempted a tool call or had no text. */
+  "thread/sample": { text: string | null };
   "turn/settings/update": { status: "applied" | "targetUnavailable" };
   "turn/start": CodexAppServerTurnStartResult;
   "turn/steer": CodexAppServerTurnSteerResult;
@@ -292,6 +294,7 @@ const codexAppServerRequestResultSchemas: CodexAppServerRequestResultSchemaMap =
   "skills/list": codexAppServerSkillsListResponseSchema,
   "mcpServerStatus/list": codexAppServerMcpServerStatusListResponseSchema,
   "mcpServer/oauth/login": codexAppServerMcpServerOauthLoginResponseSchema,
+  "thread/sample": z.object({ text: z.string().nullable() }),
   "turn/settings/update": z.object({ status: z.enum(["applied", "targetUnavailable"]) }),
   "turn/start": codexAppServerTurnStartResultSchema,
   "turn/steer": codexAppServerTurnSteerResultSchema,

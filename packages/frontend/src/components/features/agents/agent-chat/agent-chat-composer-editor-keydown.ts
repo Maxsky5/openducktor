@@ -55,6 +55,14 @@ export type PullRequestMenuKeyboard = {
   dismiss: () => void;
 };
 
+/** The keys of a prediction that the empty composer offers. */
+export type ComposerPredictionKeyboard = {
+  /** Puts the prediction in the draft. It does nothing when the draft is not empty. */
+  accept: () => void;
+  /** Hides the prediction until a newer turn completes. */
+  dismiss: () => void;
+};
+
 type HandleComposerEditorKeyDownArgs = {
   event: ComposerKeyboardEvent;
   root: HTMLDivElement;
@@ -90,6 +98,8 @@ type HandleComposerEditorKeyDownArgs = {
   selectReference: (item: ReferenceMenuItem) => void;
   applyEditResult: (result: ReturnType<typeof applyComposerDraftEdit>) => boolean;
   promptRecall?: AgentChatComposerPromptRecall | undefined;
+  /** The offered prediction, or null when the composer offers none. */
+  prediction?: ComposerPredictionKeyboard | null | undefined;
 };
 
 const isSelectAllShortcut = (event: ComposerKeyboardEvent): boolean => {
@@ -552,42 +562,39 @@ const removeSelectedTextRange = ({
   return true;
 };
 
+/** Tab and Right Arrow accept an offered prediction, and Escape dismisses it. */
+const handlePredictionKeyDown = (
+  event: ComposerKeyboardEvent,
+  prediction: ComposerPredictionKeyboard | null | undefined,
+): boolean => {
+  if (!prediction) return false;
+  if (event.key === "Tab" || event.key === "ArrowRight") {
+    event.preventDefault();
+    prediction.accept();
+    return true;
+  }
+  if (event.key === "Escape") {
+    event.preventDefault();
+    prediction.dismiss();
+    return true;
+  }
+  return false;
+};
+
 const handlePromptRecallKeyDown = ({
   event,
   root,
   sourceDraft,
-  disabled,
-  referenceMenuState,
-  slashMenuState,
-  skillMenuState,
-  pullRequestMenuState,
   promptRecall,
   applyEditResult,
 }: {
   event: ComposerKeyboardEvent;
   root: HTMLDivElement;
   sourceDraft: AgentChatComposerDraft;
-  disabled: boolean;
-  referenceMenuState: ReferenceMenuState | null;
-  slashMenuState: SlashMenuState | null;
-  skillMenuState: SkillMenuState | null;
-  pullRequestMenuState: PullRequestMenuState | null;
   promptRecall: AgentChatComposerPromptRecall | undefined;
   applyEditResult: (result: ReturnType<typeof applyComposerDraftEdit>) => boolean;
 }): boolean => {
-  if (
-    !promptRecall ||
-    disabled ||
-    referenceMenuState !== null ||
-    slashMenuState !== null ||
-    skillMenuState !== null ||
-    pullRequestMenuState !== null ||
-    event.shiftKey ||
-    event.altKey ||
-    event.ctrlKey ||
-    event.metaKey ||
-    (event.key !== "ArrowUp" && event.key !== "ArrowDown")
-  ) {
+  if (!promptRecall || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) {
     return false;
   }
 
@@ -649,6 +656,7 @@ export const handleComposerEditorKeyDown = ({
   selectReference,
   applyEditResult,
   promptRecall,
+  prediction,
 }: HandleComposerEditorKeyDownArgs): boolean => {
   // An input method editor owns keys while it composes text, including Enter.
   if (event.nativeEvent.isComposing) {
@@ -748,19 +756,22 @@ export const handleComposerEditorKeyDown = ({
     return true;
   }
 
+  // A prediction and prompt recall take only a key with no modifier, while no menu is open, so
+  // keys such as Shift+Tab keep their normal action.
+  const takesPlainKey =
+    !disabled &&
+    referenceMenuState === null &&
+    slashMenuState === null &&
+    skillMenuState === null &&
+    pullRequestMenu.state === null &&
+    !event.shiftKey &&
+    !event.altKey &&
+    !event.ctrlKey &&
+    !event.metaKey;
   if (
-    handlePromptRecallKeyDown({
-      event,
-      root,
-      sourceDraft,
-      disabled,
-      referenceMenuState,
-      slashMenuState,
-      skillMenuState,
-      pullRequestMenuState: pullRequestMenu.state,
-      promptRecall,
-      applyEditResult,
-    })
+    takesPlainKey &&
+    (handlePredictionKeyDown(event, prediction) ||
+      handlePromptRecallKeyDown({ event, root, sourceDraft, promptRecall, applyEditResult }))
   ) {
     return true;
   }

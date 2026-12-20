@@ -223,6 +223,9 @@ export const createClaudeLiveSessionState = () => {
     ) {
       return [];
     }
+    if (event.type === "session_prompt_suggestion") {
+      return [{ type: "composer_prediction", ref, text: event.suggestion }];
+    }
     if (event.type === "session_background_tasks_updated") {
       const sessions = new Map(
         event.sessions.map((tasks) => [liveSessionRefKey(eventRef(session, tasks)), tasks]),

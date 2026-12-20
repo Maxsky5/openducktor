@@ -132,6 +132,7 @@ export const createRunnerRuntimeComposition = ({
     resolveMcpBridgeConnection: (workspaceId) =>
       resolveClaudeMcpBridgeConnection(resolveBridge(), workspaceId),
     resolveWorkflowRolePolicy,
+    composerPredictionsEnabled: liveState.composerPredictions.enabled,
   });
   const codexStarterInput: Parameters<typeof createCodexRuntimeStarter>[0] = {
     toolDiscovery,
@@ -190,6 +191,7 @@ export const createRunnerRuntimeComposition = ({
     workflowsReadiness,
     attachmentStageDirectory: machine.localAttachments.stageDirectory(),
     clientVersion,
+    composerPredictionsEnabled: liveState.composerPredictions.enabled,
     directoriesMatch,
     launchDirectory,
     liveSessionLifecycle: liveState,

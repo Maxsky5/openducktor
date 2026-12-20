@@ -66,6 +66,8 @@ export const createAntigravityLiveSessionProjection = ({
         }
         for (const event of change.events) changes.push({ type: "transcript_event", event });
         changes.push(...settling);
+        if (change.composerPrediction)
+          changes.push({ type: "composer_prediction", ...change.composerPrediction });
         if (change.slashCommands) {
           const { ref, catalog } = change.slashCommands;
           const key = liveSessionRefKey(ref);

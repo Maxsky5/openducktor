@@ -174,7 +174,7 @@ export const promptRun = (context: DemoRunContext, prompt: string): DemoRunScrip
       kind: "text",
       text: `About "${line}": the notebook code keeps notes in \`src/notes/notebook.ts\`, and the app shell in \`src/app.tsx\` renders them. No file needs a change to answer this.`,
     });
-    return { steps };
+    return { steps, nextPrompt: "Show me how the app shell renders archived notes" };
   }
   const path = "docs/agent-notes.md";
   steps.push(
@@ -209,6 +209,7 @@ export const promptRun = (context: DemoRunContext, prompt: string): DemoRunScrip
   );
   return {
     steps,
+    nextPrompt: `Review the diff of ${path} and open a pull request`,
     rejectedText: `I did not change any files for "${line}", because you rejected the edit. Tell me what to change, and I will try again.`,
   };
 };

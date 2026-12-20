@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { Effect } from "effect";
 import {
   methods,
   type CreateElicitationRequest,
@@ -60,12 +59,12 @@ import { AntigravitySessionModel } from "./antigravity-session-model";
 import {
   changesAntigravitySnapshot,
   isAntigravityTurnContent,
-  toAntigravityContextUsage,
   toAntigravitySlashCommandCatalog,
 } from "./antigravity-session-updates";
 import type { AntigravityTranscript } from "./antigravity-transcript";
 import { type AntigravitySendInput, AntigravityTurns } from "./antigravity-turn";
-import { HostValidationError } from "../../effect/host-errors";
+import { AntigravityContextUse } from "./antigravity-context-use";
+import { AntigravityPromptSuggestion } from "./antigravity-prompt-suggestion";
 
 /** The identity and setup values of a session that the runtime opens. */
 export type AntigravityLiveSessionInput = {
@@ -103,13 +102,13 @@ export class AntigravityLiveSession {
   private title: string;
   /** The last command list of the session. The setup publish sends it. */
   private latestSlashCommands: SlashCommandCatalog | null = null;
-  private usage: AgentSessionContextUsage | null = null;
-  private readonly firstUsage = Promise.withResolvers<AgentSessionContextUsage>();
+  private readonly usage = new AntigravityContextUse();
   private readonly pending = new AntigravityPendingRequests(() => this.publishInBackground([]));
   private readonly turns: AntigravityTurns;
   private readonly background = new AntigravityBackgroundCommands();
   /** True while the stop message of a goal clear runs, so the goal no longer shows as active. */
   private goalClearing = false;
+  private readonly suggestion = new AntigravityPromptSuggestion();
 
   constructor(
     input: AntigravityLiveSessionInput,
@@ -150,23 +149,11 @@ export class AntigravityLiveSession {
   }
 
   get contextUsage(): AgentSessionContextUsage | null {
-    return this.usage;
+    return this.usage.current;
   }
 
   waitForHandoffContext() {
-    return Effect.promise(async () => this.usage ?? this.firstUsage.promise).pipe(
-      Effect.timeoutOrElse({
-        duration: "5 seconds",
-        orElse: () =>
-          Effect.fail(
-            new HostValidationError({
-              field: "handoff",
-              message:
-                "Antigravity did not report its context limit. Retry the handoff or choose another model.",
-            }),
-          ),
-      }),
-    );
+    return this.usage.waitForHandoff();
   }
 
   snapshot(): AgentSessionLiveSnapshot {
@@ -183,7 +170,7 @@ export class AntigravityLiveSession {
       startedAt: this.startedAt,
       pendingApprovals,
       pendingQuestions,
-      contextUsage: this.usage,
+      contextUsage: this.usage.current,
     };
     if (this.sessionScope.kind === "repository")
       snapshot.repositoryScope = toClientRepositoryScope(this.sessionScope);
@@ -268,6 +255,13 @@ export class AntigravityLiveSession {
    * what changed. Both keep the last command list for the setup publish.
    */
   applyUpdate(update: SessionUpdate): void {
+    if (update.sessionUpdate === "prompt_suggestions_update") {
+      // Suggestions are not history, so a replay gives none.
+      if (this.loading) return;
+      this.suggestion.hold(update);
+      if (!this.turns.running) this.suggestion.publish(this.publisher, this.ref);
+      return;
+    }
     if (this.loading) {
       this.transcript.applyUpdate(update, "replay");
       this.applyState(update);
@@ -294,8 +288,7 @@ export class AntigravityLiveSession {
   private applyState(update: SessionUpdate): boolean {
     switch (update.sessionUpdate) {
       case "usage_update":
-        this.usage = toAntigravityContextUsage(update, this.model.selection);
-        this.firstUsage.resolve(this.usage);
+        this.usage.apply(update, this.model.selection);
         return false;
       case "session_info_update":
         // A Workspace Session keeps the title that OpenDucktor saved.
@@ -319,6 +312,8 @@ export class AntigravityLiveSession {
       snapshots: [this.snapshot()],
       removedRefs: [],
       events: toTranscriptEvents(this.ref, events),
+      // A held suggestion follows the events of the turn end, in the same change.
+      ...this.suggestion.take(this.ref, this.turns.running),
       ...options,
       ...(withSlashCommands &&
         this.latestSlashCommands && {

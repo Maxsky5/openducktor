@@ -2078,6 +2078,7 @@ describe("createWorkspaceSettingsService", () => {
       hunkSeparators: "simple" as const,
       showConversationMinimap: false,
       autoResumeAfterUsageLimits: true,
+      composerPredictions: false,
     };
     const explicitAppearanceSettings = {
       horizontalScrollbarVisibility: "show" as const,

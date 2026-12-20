@@ -37,6 +37,8 @@ export type DemoRunScript = {
   rejectedText?: string;
   /** The role outcome. It applies only when the run ends normally. */
   onComplete?: () => void;
+  /** The predicted next prompt that the composer offers after the run completes. */
+  nextPrompt?: string;
 };
 
 /** The first line of a prompt, which the final answer repeats. */

@@ -37,6 +37,7 @@ import { useStableAgentSessionIdentity } from "@openducktor/frontend-core/lib/us
 import { useRuntimeAvailabilityContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
 import { useAgentOperations, useAgentSessionReadModelState } from "@/state/app-state-provider";
 import { useAgentSession } from "@openducktor/frontend-core/sessions/session-store-hooks";
+import { useSessionComposerPrediction } from "@openducktor/frontend-core/sessions/composer/composer-prediction";
 import { useSelectedSessionContextLoad } from "@openducktor/frontend-core/sessions/agent-orchestrator/history/use-selected-session-context-load";
 import { useSelectedSessionHistoryLoad } from "@openducktor/frontend-core/sessions/agent-orchestrator/history/use-selected-session-history-load";
 import { useSessionRuntimeData } from "@openducktor/frontend-core/sessions/agent-orchestrator/hooks/use-session-runtime-data";
@@ -140,6 +141,7 @@ function useWorkspaceSessionChatSurface({
   );
   const identity = useStableAgentSessionIdentity(workspaceSessionIdentity(record));
   const session = useAgentSession(identity);
+  const composerPrediction = useSessionComposerPrediction(identity);
   useWorkspaceSessionToolRefresh(session, onToolRefresh);
   const chatDrafts = useClientConnection().drafts.chat;
   const sessionMentionScope = useSessionMentionScope(
@@ -391,6 +393,7 @@ function useWorkspaceSessionChatSurface({
     stopSession: operations.stopAgentSession,
     pullRequestSource,
     sessionMentionScope,
+    composerPrediction,
   });
   const surface = useAgentChatSurfaceModel({
     transcript,

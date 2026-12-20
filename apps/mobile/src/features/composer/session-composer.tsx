@@ -46,6 +46,7 @@ import { MessageQueuePanel, QueuePauseNotice } from "./message-queue-panel";
 import { PendingCommentsWarning } from "./pending-comments-notice";
 import { PendingFeedbackChips } from "@/features/feedback/pending-feedback-chips";
 import { toInlineCommentDraftOwnerKey } from "@openducktor/frontend-core/drafts/inline-comment-draft-store";
+import { predictionKeyHint } from "./composer-prediction";
 import { useComposerInteractions } from "./use-composer-interactions";
 import { type SessionComposerModel, useSessionComposer } from "./use-session-composer";
 import { type SessionStop, useSessionStop } from "./use-session-stop";
@@ -141,6 +142,12 @@ function SessionComposerView({
   const sendPrimary = useCallback(() => send(primaryMode), [primaryMode, send]);
 
   const { pullRequestSource } = composer;
+  const prediction = policy.prediction;
+  const { acceptPrediction } = editor;
+  const predictionKey = useMemo(
+    () => (prediction ? predictionKeyHint(() => void acceptPrediction({ focus: true })) : null),
+    [acceptPrediction, prediction],
+  );
   const interactions = useComposerInteractions({
     pullRequestSource,
     draft,
@@ -154,6 +161,7 @@ function SessionComposerView({
     sendDisabled: policy.sendDisabled,
     onSend: sendPrimary,
     sessionMentions: composer.sessionMentions,
+    prediction,
   });
 
   const steerContext = useMemo<QueuedMessageSteerContext>(
@@ -232,6 +240,7 @@ function SessionComposerView({
           onFocusChange={interactions.onFocusChange}
           editor={editor}
           placeholder={composer.isWaitingInput ? "Waiting" : composer.fieldText.placeholder}
+          placeholderKey={predictionKey}
           accessibilityHint={composer.fieldText.hint}
           sendBlockedReason={policy.sendBlockedReason}
           controls={

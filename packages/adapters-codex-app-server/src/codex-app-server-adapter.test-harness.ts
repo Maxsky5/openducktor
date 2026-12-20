@@ -464,6 +464,8 @@ export class RecordingTransport implements CodexJsonRpcTransport {
   /** The failure of `configRequirements/read`, like a JSON-RPC error answer of Codex. */
   configRequirementsError: Error | null = null;
   beforeConfigReadAnswer: (() => Promise<void>) | null = null;
+  /** The answer of `thread/sample`, or its failure, like a JSON-RPC error answer of Codex. */
+  sampleAnswer: (() => Promise<{ text: string | null }>) | null = null;
   /** The failure of the next `thread/approveGuardianDeniedAction` requests. */
   approveGuardianError: Error | null = null;
   private turnStartCount = 0;
@@ -552,6 +554,9 @@ export class RecordingTransport implements CodexJsonRpcTransport {
           ? { ...result, thread: codexThreadFixture({ id: threadId, status: { type: "idle" } }) }
           : result;
       }
+      case "thread/sample":
+        if (!this.sampleAnswer) throw new Error("Unexpected thread/sample.");
+        return this.sampleAnswer();
       case "turn/settings/update":
         if (this.turnSettingsError) throw this.turnSettingsError;
         return { status: this.turnSettingsStatus };

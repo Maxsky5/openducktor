@@ -220,6 +220,7 @@ type ControllerHarnessOptions = {
   continueInterruptedTurnError?: Error;
   pauseGoalForStopError?: Error;
   stopBackgroundTaskError?: Error;
+  nextPrompt?: string | null | Error;
 };
 
 type CodexGoalControlCall = Parameters<CodexSessionController["controlGoal"]>[0];
@@ -248,6 +249,7 @@ const createControllerHarness = ({
   continueInterruptedTurnError,
   pauseGoalForStopError,
   stopBackgroundTaskError,
+  nextPrompt = null,
 }: ControllerHarnessOptions = {}) => {
   let options: CodexAppServerAdapterOptions | null = null;
   let snapshots = initialSnapshots;
@@ -280,6 +282,7 @@ const createControllerHarness = ({
   const goalInputs = { controls: goalControls, pausesForStop: goalPausesForStop };
   const backgroundTaskStops: Array<Parameters<CodexSessionController["stopBackgroundTask"]>[0]> =
     [];
+  const nextPromptReads: SessionRef[] = [];
   const controlSummary = {
     externalSessionId: "thread-1",
     runtimeKind: "codex" as const,
@@ -519,6 +522,11 @@ const createControllerHarness = ({
             return rest;
           });
         },
+        predictNextPrompt: async (ref: SessionRef) => {
+          nextPromptReads.push(ref);
+          if (nextPrompt instanceof Error) throw nextPrompt;
+          return nextPrompt;
+        },
         releaseSession: async (input: Parameters<CodexAppServerAdapter["releaseSession"]>[0]) => {
           snapshots = snapshots.filter(
             (snapshot) => snapshot.ref.externalSessionId !== input.externalSessionId,
@@ -538,6 +546,7 @@ const createControllerHarness = ({
     controlInputs,
     goalInputs,
     backgroundTaskStops,
+    nextPromptReads,
     sendOptions,
     modelBindings,
     approvalReplies,
@@ -1249,6 +1258,46 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
     expect(failure.message).toBe(
       "Codex did not stop the background command 'bun run dev'. The command still runs.",
     );
+  });
+
+  test("predicts the next prompt through the controller and reports a Codex failure", async () => {
+    const prepare = (harness: ReturnType<typeof createControllerHarness>) =>
+      Effect.runPromise(
+        createCodexLiveSessionAdapterPreparer({
+          readRuntimeVersion: () => "0.171.0",
+          readEnv: () => ({}),
+          resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
+          directoriesMatch,
+          resolveMcpServerConfig,
+          prepareImageGenerations: async () => {
+            throw new Error("Unexpected image preparation");
+          },
+          liveSessionLifecycle: createLifecycle([]),
+          codexAppServer,
+          onBackgroundFailure: noBackgroundFailure,
+          resolveRuntimePolicy,
+          createController: harness.createController,
+        })(runtime).pipe(
+          Effect.map(({ adapter }) => {
+            if (!adapter.predictNextPrompt) throw new Error("The Codex adapter predicts nothing.");
+            return adapter.predictNextPrompt;
+          }),
+        ),
+      );
+
+    const harness = createControllerHarness({ nextPrompt: "Run the tests" });
+    const predict = await prepare(harness);
+    expect(await Effect.runPromise(predict({ ref }))).toBe("Run the tests");
+    expect(harness.nextPromptReads).toEqual([ref]);
+
+    const failing = await prepare(
+      createControllerHarness({ nextPrompt: new Error("sample source must be idle") }),
+    );
+    const failure = await Effect.runPromise(Effect.flip(failing({ ref })));
+    expect(failure).toMatchObject({
+      _tag: "HostOperationError",
+      message: "sample source must be idle",
+    });
   });
 
   test("retains acceptance when the live projection cannot publish", async () => {

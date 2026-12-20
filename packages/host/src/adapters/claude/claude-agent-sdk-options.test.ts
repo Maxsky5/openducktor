@@ -125,6 +125,7 @@ const createServiceInput = (events?: {
 }): CreateClaudeAgentSdkServiceInput => ({
   claudeExecutablePath: process.execPath,
   resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
+  composerPredictionsEnabled: () => false,
   launchPolicy: {
     resolve: () => Effect.succeed({}),
   },
@@ -643,6 +644,14 @@ describe("buildClaudeAgentSdkBaseOptions", () => {
     } finally {
       resolve.mockRestore();
     }
+  });
+
+  test("leaves prompt suggestions off for helper queries", () => {
+    const options = buildClaudeAgentSdkBaseOptions({
+      claudeExecutablePath: process.execPath,
+      cwd: process.cwd(),
+    });
+    expect(options.promptSuggestions).toBeUndefined();
   });
 
   test("names OpenDucktor as the Claude Code entrypoint instead of an inherited value", () => {
@@ -1364,6 +1373,49 @@ describe("buildClaudeAgentSdkOptions", () => {
 
     expect(options.model).toBe("claude-sonnet-4-6-20260601");
     expect(options.effort).toBe("xhigh");
+  });
+
+  const promptSuggestionLaunches = [
+    ["fresh", {}, {}],
+    ["resume", { sessionOptions: { resume: "session-1" }, claudePolicy: null }, {}],
+    ["continue", { sessionOptions: { resume: "session-1" }, resumeInterruptedTurn: true }, {}],
+    ["fork", { sessionOptions: { resume: "session-0", forkSession: true } }, {}],
+    [
+      "relaunch that keeps native settings",
+      { sessionOptions: { resume: "session-1" }, preserveNativeSettings: true },
+      {},
+    ],
+  ] as const;
+  test.each(
+    promptSuggestionLaunches.flatMap(([launch, request]) =>
+      [true, false].map((enabled) => [launch, enabled, request] as const),
+    ),
+  )("sets promptSuggestions on a %s launch from the setting (%p)", async (_, enabled, request) => {
+    const session = createSession();
+    try {
+      const { options } = await buildClaudeAgentSdkOptions({
+        input: session.input,
+        session,
+        sessionOptions: {},
+        ...request,
+        serviceInput: { ...createServiceInput(), composerPredictionsEnabled: () => enabled },
+        now: () => "2026-06-25T20:00:00.000Z",
+        randomId: () => "id",
+        emit: () => {},
+        resolvedDependencies: {
+          claudeExecutablePath: process.execPath,
+          mcpBridgeConnection: {
+            workspaceId: "workspace-1",
+            hostUrl: "http://127.0.0.1:1",
+            hostToken: "test-token",
+          },
+          mcpCommand: [process.execPath],
+        },
+      });
+      expect(options.promptSuggestions).toBe(enabled);
+    } finally {
+      session.abortController.abort();
+    }
   });
 
   test.each([

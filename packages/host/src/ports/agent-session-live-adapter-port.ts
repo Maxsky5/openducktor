@@ -121,7 +121,29 @@ export type AgentSessionLiveAdapterChange = { readonly provenance?: "baseline" |
       /** The current status of `ref` could not be read, so its last snapshot can be stale. */
       readonly statusUnavailable?: true;
     }
+  | {
+      /**
+       * The runtime predicted the next prompt of the user after the last turn of a root session.
+       * `null` withdraws the prediction. The live state applies the prediction rules and never
+       * publishes this change as an envelope.
+       */
+      readonly type: "composer_prediction";
+      readonly ref: AgentSessionLiveRef;
+      readonly text: string | null;
+    }
 );
+
+/** A predicted next prompt of a runtime. The live state takes it and never publishes it. */
+export type AgentSessionComposerPredictionChange = Extract<
+  AgentSessionLiveAdapterChange,
+  { type: "composer_prediction" }
+>;
+
+/** A change that the live state publishes to clients as an envelope. */
+export type AgentSessionLivePublishedChange = Exclude<
+  AgentSessionLiveAdapterChange,
+  AgentSessionComposerPredictionChange
+>;
 
 export type AgentSessionLiveAdapterMutation<Success> = {
   readonly value: Success;
@@ -233,6 +255,14 @@ type AgentSessionLiveAdapterBase = {
   >;
   /** Clears only this runtime and returns the public sessions that disappeared. */
   readonly releaseRuntime: () => Effect.Effect<ReadonlyArray<AgentSessionLiveRef>, HostError>;
+  /**
+   * Asks the runtime for the next prompt of the user after the last completed turn of an idle root
+   * session. It changes no history and runs no tools. `null` means no prediction. Only a runtime
+   * that predicts on request has it; a push runtime sends `composer_prediction` changes instead.
+   */
+  readonly predictNextPrompt?: (input: {
+    readonly ref: AgentSessionLiveRef;
+  }) => Effect.Effect<string | null, HostError>;
 };
 
 export type AgentSessionControlContinueInterruptedTurnInput = Omit<

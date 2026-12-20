@@ -68,6 +68,8 @@ export type NodeRunnerLiveInputs = {
     intent: AgentSessionResumeIntent,
   ) => Effect.Effect<AgentSessionControlSummary, HostError>;
   readonly readAutoResumeEnabled: () => Effect.Effect<boolean, HostError>;
+  /** Reads the saved setting of the composer predictions. */
+  readonly readComposerPredictionsEnabled: () => Effect.Effect<boolean, HostError>;
   /** The workspace checkouts of the open workspaces. */
   readonly listOpenWorkspaceScopes: () => Effect.Effect<RunnerWorkspaceRef[], HostError>;
   /** The saved receipt of a handoff user message, which the live state reads before it publishes. */
@@ -180,6 +182,10 @@ export const createRunnerLiveInputs = (
     resumeSession: (intent) => request("session.resume", { intent }),
     readAutoResumeEnabled: () =>
       request("settings.autoResumeRead", {}).pipe(Effect.map(({ enabled }) => enabled)),
+    readComposerPredictionsEnabled: () =>
+      request("settings.configRead", { workspaceIds: [] }).pipe(
+        Effect.map((config) => config.chat.composerPredictions),
+      ),
     // The server lists the open workspaces, and the runner keeps those that have a checkout here.
     listOpenWorkspaceScopes: () =>
       Effect.all(

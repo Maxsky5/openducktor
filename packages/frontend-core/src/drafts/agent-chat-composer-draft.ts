@@ -350,6 +350,23 @@ export const createEmptyComposerDraft = (): AgentChatComposerDraft => ({
   attachments: [],
 });
 
+/** True when the draft holds nothing: no text, no whitespace, no chip, and no file. */
+export const isComposerDraftEmpty = (draft: AgentChatComposerDraft): boolean =>
+  (draft.attachments ?? []).length === 0 &&
+  draft.segments.every((segment) => segment.kind === "text" && segment.text.length === 0);
+
+/**
+ * The draft that accepting a composer prediction gives, or null when the draft already holds
+ * content. A late accept never joins the prediction to text that the user typed.
+ */
+export const acceptedPredictionDraft = (
+  draft: AgentChatComposerDraft,
+  prediction: string,
+): AgentChatComposerDraft | null =>
+  isComposerDraftEmpty(draft)
+    ? { segments: [createTextSegment(prediction)], attachments: [] }
+    : null;
+
 export const findTextSegment = (
   draft: AgentChatComposerDraft,
   segmentId: string,

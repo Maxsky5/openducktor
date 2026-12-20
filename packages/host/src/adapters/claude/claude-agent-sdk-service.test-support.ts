@@ -26,6 +26,7 @@ export const createClaudeServiceFixture = (
   const serviceInput: Parameters<typeof createClaudeAgentSdkService>[0] = {
     claudeExecutablePath: process.execPath,
     resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
+    composerPredictionsEnabled: () => false,
     fileSearch: { dispose: () => {}, prewarm: () => {}, release: () => {}, search: async () => [] },
     now: () => "2026-06-25T20:00:00.000Z",
     launchPolicy: {

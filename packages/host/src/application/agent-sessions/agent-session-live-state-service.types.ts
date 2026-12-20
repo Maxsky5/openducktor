@@ -102,6 +102,7 @@ export type AgentSessionLiveControlPort = Omit<
   | "registerRuntimeAdapter"
   | "releaseRuntime"
   | "createRuntimeRegistration"
+  | "composerPredictions"
 > & {
   readonly startSession: (
     input: Parameters<AgentSessionLiveStateService["startSession"]>[0] &
@@ -128,6 +129,21 @@ export type AgentSessionLiveMcpLaunchOptions = AgentSessionMcpStartOptions & {
 
 export type AgentSessionLiveStateService = {
   readonly sessionActivations: ReturnType<typeof createStartedSessionRoots>["activations"];
+  /**
+   * The composer prediction setting of the runner. It stays off until the runner reads the saved
+   * setting or the server pushes it. Turning it off clears every prediction.
+   */
+  readonly composerPredictions: {
+    readonly enabled: () => boolean;
+    /**
+     * Applies the saved setting, and runs later prediction work with the services of the caller.
+     * A failed read keeps predictions off and fails with the read error.
+     */
+    readonly initialize: <E>(readEnabled: Effect.Effect<boolean, E>) => Effect.Effect<void, E>;
+    readonly setEnabled: (enabled: boolean) => Effect.Effect<void>;
+    /** Interrupts the running prediction requests and publications. */
+    readonly dispose: () => Effect.Effect<void>;
+  };
   readonly finalizeStartupPreparation: (
     ref: AgentSessionLiveRef,
     expectedRuntimeId?: string,

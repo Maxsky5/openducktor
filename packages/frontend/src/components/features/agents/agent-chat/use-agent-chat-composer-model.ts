@@ -94,6 +94,7 @@ export type AgentChatComposerConfig = {
   variantOptions: ComboboxOption[];
   onSelectAgent: (agent: string) => void;
   onSelectVariant: (variant: string) => void;
+  composerPrediction?: AgentChatComposerModel["composerPrediction"];
 };
 
 type UseAgentChatComposerModelArgs = {
@@ -208,6 +209,9 @@ export function useAgentChatComposerModel({
     }
     if (readConversationMessages) {
       model.readConversationMessages = readConversationMessages;
+    }
+    if (composer.composerPrediction) {
+      model.composerPrediction = composer.composerPrediction;
     }
     return model;
   }, [

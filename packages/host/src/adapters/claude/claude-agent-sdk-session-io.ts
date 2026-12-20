@@ -21,6 +21,7 @@ import {
 import { isClaudeContinuationAdmission } from "./claude-agent-sdk-continuation-admission";
 import { withClaudeNativeProcessDiagnostic } from "./claude-agent-sdk-native-process";
 import { handleClaudeSdkMessage } from "./claude-agent-sdk-events";
+import { emitClaudePromptSuggestion } from "./claude-agent-sdk-prompt-suggestions";
 import { publishClaudeBackgroundTasks } from "./claude-agent-sdk-background-task-list";
 import { applyClaudeLifecycleEvent } from "./claude-agent-sdk-lifecycle";
 import { readClaudeSdkMessageTimestamp } from "./claude-agent-sdk-message-timestamp";
@@ -178,12 +179,11 @@ export const consumeClaudeSession = (input: {
           continuationAdmitted = true;
           onContinuationAdmission();
         }
-        if (applyClaudeUserMessageSignal({ emit: emitEvent, message, session, timestamp }))
-          continue;
+        const frame = { message, session, timestamp };
+        if (applyClaudeUserMessageSignal({ ...frame, emit: emitEvent })) continue;
+        if (emitClaudePromptSuggestion({ ...frame, emit: emitLive })) continue;
         handleClaudeSdkMessage({
-          session,
-          message,
-          timestamp,
+          ...frame,
           emit: emitEvent,
           modelSelection,
           parsedUserToolResult: peerWake?.parsed,

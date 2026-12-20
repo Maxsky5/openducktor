@@ -1,7 +1,10 @@
 import type { AgentSessionLiveEnvelope, AgentSessionLiveSnapshot } from "@openducktor/contracts";
 import { Effect } from "effect";
 import type { HostError } from "../../effect/host-errors";
-import type { AgentSessionLiveAdapterChange } from "../../ports/agent-session-live-adapter-port";
+import type {
+  AgentSessionComposerPredictionChange,
+  AgentSessionLiveAdapterChange,
+} from "../../ports/agent-session-live-adapter-port";
 import type { createAgentSessionExecutionEpisodes } from "./agent-session-execution-episodes";
 import { toAgentSessionLiveEnvelope } from "./agent-session-live-envelope";
 import type { CreateAgentSessionLiveStateServiceInput } from "./agent-session-live-state-service.types";
@@ -16,6 +19,8 @@ type LiveChangePublisherDependencies = {
     provenance?: "baseline" | "live",
   ) => Effect.Effect<HostError | null, HostError>;
   readonly batchPublications: CreateAgentSessionLiveStateServiceInput["batchPublications"];
+  /** Takes the composer predictions of the runtimes. They never reach clients as envelopes. */
+  readonly acceptComposerPrediction: (change: AgentSessionComposerPredictionChange) => void;
 };
 
 /**
@@ -29,6 +34,7 @@ export const createLiveChangePublisher =
     projectSnapshot,
     publishEnvelopeResult,
     batchPublications,
+    acceptComposerPrediction,
   }: LiveChangePublisherDependencies) =>
   (changes: ReadonlyArray<AgentSessionLiveAdapterChange>): Effect.Effect<void, HostError> =>
     batchPublications(
@@ -39,6 +45,10 @@ export const createLiveChangePublisher =
           if (change.type === "session_removed") workflowLaunchHold.release(change.ref);
         }
         for (const change of changes) {
+          if (change.type === "composer_prediction") {
+            acceptComposerPrediction(change);
+            continue;
+          }
           const projected = workflowLaunchHold.projectChange(change);
           if (!projected) continue;
           // A baseline upsert carries its provenance, so the notifications of the server seed it

@@ -30,6 +30,7 @@ export type AntigravityRuntimeComposition = {
 export const createAntigravityRuntimeComposition = ({
   attachmentStageDirectory,
   clientVersion,
+  composerPredictionsEnabled,
   directoriesMatch,
   launchDirectory,
   liveSessionLifecycle,
@@ -43,6 +44,8 @@ export const createAntigravityRuntimeComposition = ({
 }: {
   attachmentStageDirectory: string;
   clientVersion: string | undefined;
+  /** The composer prediction setting, read when each shared process starts. */
+  composerPredictionsEnabled: () => boolean;
   directoriesMatch: CodexDirectoryMatcher;
   launchDirectory: string;
   liveSessionLifecycle: RuntimeLiveSessionLifecyclePort;
@@ -84,6 +87,7 @@ export const createAntigravityRuntimeComposition = ({
       workflowsReadiness,
     }),
     readEnv,
+    composerPredictionsEnabled,
     runtimeProfileService,
     toolDiscovery,
   };

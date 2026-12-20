@@ -55,6 +55,7 @@ const openRunner = async (
     () => ({
       ...liveDeps,
       autoResume: { ...liveDeps.autoResume, dispose: () => Effect.void },
+      composerPredictions: { ...liveDeps.composerPredictions, dispose: () => Effect.void },
       approval: { ...liveDeps.approval, shutdown: () => Effect.void },
       stopRuntimes: () => Effect.void,
     }),
@@ -78,6 +79,7 @@ describe("runner stop phases", () => {
     expect(logs.filter((line) => line.startsWith("Stopping "))).toEqual([
       "Stopping workspace file reads...",
       "Stopping usage limit auto-resume...",
+      "Stopping composer predictions...",
       "Stopping workflow approval policy...",
       "Stopping worktree preparations...",
       "Stopping image workers...",

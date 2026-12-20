@@ -14,6 +14,7 @@ import {
 } from "../send/agent-chat-steering";
 import type { AgentChatSend } from "../send/agent-chat.types";
 import { type ComposerFailure, describeComposerFailure } from "./composer-failure";
+import type { ComposerPredictionModel } from "./composer-prediction";
 import type { useAgentChatComposerDraftState } from "./use-agent-chat-composer-draft-state";
 
 /** The chat state that one submit reads when it starts. */
@@ -26,6 +27,8 @@ export type ComposerSubmitModel = {
   steerBlockedReason: string | null;
   runningTurnModel: AgentModelCatalog["models"][number] | null;
   handoff?: AgentChatSend["handoff"];
+  /** A send answers the prediction of the last turn, so it never shows again for that turn. */
+  composerPrediction?: Pick<ComposerPredictionModel, "suppress"> | null | undefined;
 };
 
 type DraftState = Pick<
@@ -144,6 +147,7 @@ export function useAgentChatComposerSubmit({
         return;
       }
       sendingDraftRef.current = submittedDraft;
+      modelRef.current.composerPrediction?.suppress();
       const submittedSnapshot = createSubmittedDraftSnapshot(submittedDraft);
       if (!isHandoff) {
         clearSubmittedDraft(submittedSnapshot);

@@ -1,6 +1,6 @@
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { RUNTIME_DESCRIPTORS_BY_KIND } from "@openducktor/contracts";
@@ -32,6 +32,11 @@ process.stdin.on("data", (chunk) => {
     if (request.method === "initialize" && mode === "auth") {
       send({ id: request.id, error: { code: -32000, message: "Authentication required" } });
     } else if (request.method === "initialize") {
+      if (process.env.FAKE_AGY_CAPABILITIES_FILE)
+        require("node:fs").writeFileSync(
+          process.env.FAKE_AGY_CAPABILITIES_FILE,
+          JSON.stringify(request.params.clientCapabilities),
+        );
       send({ id: request.id, result: {
         protocolVersion: mode === "v2" ? 2 : 1,
         agentCapabilities: {
@@ -74,7 +79,10 @@ const toolDiscovery: ToolDiscoveryPort = {
     }),
 };
 
-const createStarter = (initialize: "v1" | "v2" | "auth") => {
+const createStarter = (
+  initialize: "v1" | "v2" | "auth",
+  { composerPredictions = false, capabilitiesFile = "" } = {},
+) => {
   const released: string[] = [];
   const registered: AgentSessionLiveAdapterPort[] = [];
   const liveSessionLifecycle: RuntimeLiveSessionLifecyclePort = {
@@ -89,7 +97,11 @@ const createStarter = (initialize: "v1" | "v2" | "auth") => {
         Effect.map(mutation, ({ value }) => value),
       ),
   };
-  const readEnv = () => ({ ...process.env, FAKE_AGY_INITIALIZE: initialize });
+  const readEnv = () => ({
+    ...process.env,
+    FAKE_AGY_INITIALIZE: initialize,
+    FAKE_AGY_CAPABILITIES_FILE: capabilitiesFile,
+  });
   const starter = createAntigravityRuntimeStarter({
     toolDiscovery,
     liveSessionLifecycle,
@@ -124,6 +136,7 @@ const createStarter = (initialize: "v1" | "v2" | "auth") => {
     }),
     launchDirectory: fixtureDirectory,
     readEnv,
+    composerPredictionsEnabled: () => composerPredictions,
     runtimeId: () => "runtime-1",
   });
   const exits: string[] = [];
@@ -197,6 +210,27 @@ describeOnPosix("createAntigravityRuntimeStarter", () => {
     ]);
     expect(released).toEqual(["runtime-1"]);
   });
+
+  test.each([
+    { composerPredictions: true, promptSuggestions: {} },
+    { composerPredictions: false, promptSuggestions: undefined },
+  ])(
+    "advertises prompt suggestions only with composer predictions on ($composerPredictions)",
+    async ({ composerPredictions, promptSuggestions }) => {
+      const capabilitiesFile = join(fixtureDirectory, `capabilities-${composerPredictions}.json`);
+      const { start, runCleanups } = createStarter("v1", { composerPredictions, capabilitiesFile });
+      try {
+        const handle = await Effect.runPromise(start);
+        await Effect.runPromise(handle.stop());
+      } finally {
+        await runCleanups();
+      }
+
+      const capabilities = JSON.parse(readFileSync(capabilitiesFile, "utf8"));
+      expect(capabilities.session.cursors).toEqual({});
+      expect(capabilities.session.promptSuggestions).toEqual(promptSuggestions);
+    },
+  );
 
   test("refuses a runtime that answers with another ACP version", async () => {
     const { start, runCleanups } = createStarter("v2");

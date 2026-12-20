@@ -78,6 +78,7 @@ export type CodexSessionController = Pick<
   | "updateSessionTitle"
   | "stopSession"
   | "stopBackgroundTask"
+  | "predictNextPrompt"
   | "releaseSession"
 > &
   Partial<Pick<CodexAppServerAdapter, "loadHandoffContextWindow">>;

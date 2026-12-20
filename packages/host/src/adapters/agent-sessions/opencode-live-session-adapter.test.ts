@@ -283,9 +283,11 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
         message: "Child workflow instructions failed. Reopen this workflow.",
       });
       expect(
-        changes.map((change) =>
-          agentSessionLiveEnvelopeSchema.parse(toAgentSessionLiveEnvelope(change)),
-        ),
+        changes
+          .filter((change) => change.type !== "composer_prediction")
+          .map((change) =>
+            agentSessionLiveEnvelopeSchema.parse(toAgentSessionLiveEnvelope(change)),
+          ),
       ).toEqual([
         {
           type: "fault",
@@ -370,9 +372,11 @@ describe("createOpenCodeLiveSessionAdapterPreparer", () => {
         )?.activity,
       ).toBe("running");
       expect(
-        changes.map((change) =>
-          agentSessionLiveEnvelopeSchema.parse(toAgentSessionLiveEnvelope(change)),
-        ),
+        changes
+          .filter((change) => change.type !== "composer_prediction")
+          .map((change) =>
+            agentSessionLiveEnvelopeSchema.parse(toAgentSessionLiveEnvelope(change)),
+          ),
       ).toEqual([
         {
           type: "transcript_event",

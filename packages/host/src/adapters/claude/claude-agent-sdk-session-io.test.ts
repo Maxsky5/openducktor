@@ -58,6 +58,41 @@ describe("consumeClaudeSession continuation", () => {
   });
 });
 
+describe("consumeClaudeSession prompt suggestions", () => {
+  test("publishes the prompt suggestion of the root session as a live event, not a transcript event", async () => {
+    const events: AgentEvent[] = [];
+    const live: unknown[] = [];
+    const session = createClaudeSession({
+      query: claudeQueryWithMessages([
+        {
+          type: "prompt_suggestion",
+          suggestion: "Run the tests",
+          uuid: "5a0b6f3e-6c1d-4c2e-8a51-1f2e3d4c5b6a",
+          session_id: "session-1",
+        },
+      ]),
+    });
+    const sessionStore = createClaudeAgentSdkSessionStore();
+    sessionStore.set(session);
+    await consumeClaudeSession({
+      emitLive: (_session, event) => live.push(event),
+      session,
+      now: () => "2026-12-20T10:00:00.000Z",
+      emit: (_session, event) => events.push(event),
+      onBackgroundFailure: ignoreClaudeBackgroundFailure,
+      sessionStore,
+    });
+
+    expect(live).toContainEqual({
+      type: "session_prompt_suggestion",
+      externalSessionId: session.externalSessionId,
+      timestamp: "2026-12-20T10:00:00.000Z",
+      suggestion: "Run the tests",
+    });
+    expect(events.filter((event) => event.type !== "session_finished")).toEqual([]);
+  });
+});
+
 describe("sendClaudeUserMessage", () => {
   test("keeps the native human prompt start through tools, steering, and later fork receipts", async () => {
     const humanId = "3b087ade-60ba-4824-a8ab-c8d012129136";

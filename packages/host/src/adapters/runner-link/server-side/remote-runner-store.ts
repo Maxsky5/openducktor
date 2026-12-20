@@ -97,6 +97,7 @@ export const createRemoteRunnerSettings = (runner: RunnerPort) => {
     ): Effect.Effect<void, HostOperationErrorAggregate> =>
       runnerCaller(runner, [])("runnerSettings.apply", {
         autoResumeAfterUsageLimits: config.chat.autoResumeAfterUsageLimits,
+        composerPredictions: config.chat.composerPredictions,
       }).pipe(Effect.asVoid),
   };
 };

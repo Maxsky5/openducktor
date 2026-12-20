@@ -2758,3 +2758,107 @@ test("rejects conflicting explicit runtimeProfileId for a persisted or started s
   expect(mismatch._tag).toBe("HostValidationError");
   expect(mismatch.message).toContain("different runtime profile");
 });
+
+test("publishes a pushed composer prediction without a notification, keeps it on a reattach, and clears it on the next turn", async () => {
+  const envelopes: AgentSessionLiveEnvelope[] = [];
+  const occurrences: string[] = [];
+  const projector = createSessionOccurrenceProjector({
+    resolveAssociation: () => ({
+      kind: "workflow",
+      workspaceId: "repo",
+      taskId: "task-1",
+      role: "build",
+    }),
+  });
+  const service = createAgentSessionLiveStateService({
+    processStartAdmission: createInMemoryProcessStartAdmission(),
+    runtimeAdmission: passThroughAdmission,
+    adapterRegistry: createLiveSessionAdapterRegistry(),
+    batchPublications: unbatchedPublications,
+    readModelPreferences: (_, id) => Effect.succeed({ name: id }),
+    faultLog: () => Effect.void,
+    publish: (envelope) => {
+      envelopes.push(envelope);
+      occurrences.push(...notify(projector, envelope));
+    },
+  });
+  const current = liveSnapshot("predicted", "claude");
+  const binding = service.createRuntimeRegistration({
+    runtimeId: "claude-runtime",
+    runtimeKind: "claude",
+    runtimeProfileId: "claude",
+  });
+  await Effect.runPromise(
+    service.registerRuntimeAdapter({
+      ...titleControlAdapter(() => Effect.die(new Error("unexpected title update"))),
+      ...fakeAdapter({
+        runtimeId: "claude-runtime",
+        runtimeKind: "claude",
+        snapshots: () => [current],
+      }),
+      supportsSessionControl: true,
+      sideChatFork: () => Effect.die(new Error("Unexpected side chat fork.")),
+      binding,
+      resumeSession: () =>
+        Effect.succeed({
+          runnerId: current.ref.runnerId,
+          externalSessionId: current.ref.externalSessionId,
+          runtimeKind: current.ref.runtimeKind,
+          workingDirectory: current.ref.workingDirectory,
+          startedAt: current.startedAt,
+          status: "idle" as const,
+        }),
+    }),
+  );
+  await Effect.runPromise(service.composerPredictions.setEnabled(true));
+  const base = {
+    externalSessionId: current.ref.externalSessionId,
+    timestamp: "2026-07-16T10:01:00.000Z",
+    sessionRef: current.ref,
+  };
+  const userMessage = (messageId: string): AgentSessionTranscriptEvent => ({
+    ...base,
+    type: "user_message",
+    messageId,
+    message: "Fix the bug",
+    parts: [{ kind: "text", text: "Fix the bug" }],
+    state: "read",
+  });
+  const publish = (changes: AgentSessionLiveAdapterMutation<void>["changes"]) =>
+    Effect.runPromise(binding.runMutation(Effect.succeed({ value: undefined, changes })));
+  const predictionOf = async () => {
+    // The owner publishes its snapshot in a later coordinator task.
+    await Effect.runPromise(service.read(current.ref));
+    const upserts = envelopes.filter((envelope) => envelope.type === "session_upsert");
+    const last = upserts.at(-1);
+    return last?.type === "session_upsert" ? last.session.composerPrediction : "no upsert";
+  };
+
+  await publish([
+    { type: "transcript_event", event: userMessage("message-1") },
+    {
+      type: "transcript_event",
+      event: { ...base, type: "session_idle", turnOutcome: "completed" },
+    },
+  ]);
+  const notified = occurrences.length;
+  await publish([{ type: "composer_prediction", ref: current.ref, text: " Run the tests " }]);
+
+  expect(await predictionOf()).toMatchObject({ text: "Run the tests" });
+  expect(occurrences.length).toBe(notified);
+  // A client that opens the session again reattaches it, which keeps the prediction.
+  await Effect.runPromise(
+    service.resumeSession({
+      ...current.ref,
+      sessionScope: { kind: "repository", workspaceId: current.ref.workspaceId },
+      resumeMode: "reattach",
+    }),
+  );
+  await expect(Effect.runPromise(service.read(current.ref))).resolves.toMatchObject({
+    session: { composerPrediction: { text: "Run the tests" } },
+  });
+
+  await publish([{ type: "transcript_event", event: userMessage("message-2") }]);
+
+  expect(await predictionOf()).toBeUndefined();
+});

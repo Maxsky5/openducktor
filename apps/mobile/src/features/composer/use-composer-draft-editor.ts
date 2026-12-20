@@ -1,6 +1,8 @@
 import { mayHoldSessionLink } from "@openducktor/contracts";
 import type { SessionChipDisplays } from "@openducktor/frontend-core/sessions/session-directory-presentation";
+import type { ComposerPredictionModel } from "@openducktor/frontend-core/sessions/composer/composer-prediction";
 import {
+  acceptedPredictionDraft,
   type AgentChatComposerAttachment,
   type AgentChatComposerDraft,
   type AgentChatComposerDraftEdit,
@@ -34,9 +36,10 @@ export type { ComposerCaret } from "./composer-text";
 
 /**
  * A caret that the input must take, after an edit that changed its text. Each request is a new
- * object, so a request for the same position moves the caret again.
+ * object, so a request for the same position moves the caret again. `focus` also focuses the
+ * input first, for an edit that a control outside the input started.
  */
-export type ComposerSelectionRequest = { position: number };
+export type ComposerSelectionRequest = { position: number; focus?: true };
 
 /**
  * Edits a composer draft through one native input. The input shows the draft text with each chip
@@ -48,6 +51,7 @@ export function useComposerDraftEditor({
   commitDraft,
   sessionMentions = null,
   fontScale,
+  prediction = null,
 }: {
   draft: AgentChatComposerDraft;
   fontScale: number;
@@ -57,6 +61,11 @@ export function useComposerDraftEditor({
    * The mobile input has no paste event, so each inserted text goes through the conversion.
    */
   sessionMentions?: ComposerEditorSessionMentions | null;
+  /**
+   * The predicted next prompt that the empty composer offers, or null. A space typed into the
+   * empty draft inserts it.
+   */
+  prediction?: Pick<ComposerPredictionModel, "text"> | null;
 }) {
   // A session chip shows the current name of its session, so a rename shows in the draft too. The
   // draft keeps the title that it holds; only the layout of the input uses the displays.
@@ -68,6 +77,7 @@ export function useComposerDraftEditor({
     [],
   );
   const draftRef = useRef(draft);
+  const predictionRef = useRef(prediction);
   // The last draft that this editor wrote. Any other draft came from outside the field.
   const committedRef = useRef(draft);
   const focusAfterEdit = useRef<ComposerCaret | null>(null);
@@ -134,6 +144,9 @@ export function useComposerDraftEditor({
       setSelection(null);
     }
   }, [displays, draft, layout, place, request]);
+  useLayoutEffect(() => {
+    predictionRef.current = prediction;
+  }, [prediction]);
 
   /** Records the focus of the field, so a draft from outside keeps it. */
   const noteFocus = useCallback((focused: boolean): void => {
@@ -186,6 +199,25 @@ export function useComposerDraftEditor({
     [commit, layoutOf, request, sessionMentions],
   );
 
+  /**
+   * Inserts the prediction with the caret at its end. A draft that already holds content stays
+   * as it is. `focus` focuses the input too, for the hint control outside the input.
+   */
+  const acceptPrediction = useCallback(
+    (options?: { focus?: true }): boolean => {
+      const offered = predictionRef.current;
+      if (offered === null) return false;
+      const next = acceptedPredictionDraft(draftRef.current, offered.text);
+      if (!next) return false;
+      commit(next);
+      const position = layoutOf(next).text.length;
+      place(position);
+      setSelectionRequest(options?.focus ? { position, focus: true } : { position });
+      return true;
+    },
+    [commit, layoutOf, place],
+  );
+
   // Until the native field replaces a deleted pill, key repeat can keep shortening its label.
   const removal = useRef<{ change: ComposerTextChange; native: string } | null>(null);
   const changeText = useCallback(
@@ -203,6 +235,8 @@ export function useComposerDraftEditor({
           return;
         }
       }
+      // A single space typed into an empty draft accepts the prediction. Other text edits as usual.
+      if (text === " " && acceptPrediction()) return;
       const result = applyComposerTextChange(draftRef.current, text, displaysRef.current);
       removal.current =
         !result.inserted && result.text.length < text.length
@@ -213,7 +247,7 @@ export function useComposerDraftEditor({
       else request(result.caret);
       convertInsertedLinks(result);
     },
-    [commit, convertInsertedLinks, place, request],
+    [acceptPrediction, commit, convertInsertedLinks, place, request],
   );
 
   /**
@@ -282,6 +316,7 @@ export function useComposerDraftEditor({
     selectionRequest,
     noteFocus,
     changeText,
+    acceptPrediction,
     applyStructuralEdit,
     addAttachments,
     removeAttachment,

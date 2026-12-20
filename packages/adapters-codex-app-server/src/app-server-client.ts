@@ -106,6 +106,9 @@ export const createCodexAppServerClient = (
     async threadFork(params: CodexThreadForkParams) {
       return requestCodex(transport, { method: "thread/fork", params });
     },
+    async threadSample(params) {
+      return requestCodex(transport, { method: "thread/sample", params });
+    },
     async turnSettingsUpdate(params) {
       return requestCodex(transport, { method: "turn/settings/update", params });
     },

@@ -1,14 +1,29 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import type { ChatSettings } from "@openducktor/contracts";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { REMOTE_COMPOSER_PREDICTIONS_CAPABILITY } from "@openducktor/contracts";
+import type { ClientConnection } from "@openducktor/frontend-core/connection/client-connection";
+import {
+  createTestClientConnection,
+  createTestHostConnection,
+} from "@openducktor/frontend-core/test-support/test-client-connection";
 import { createChatSettingsFixture } from "@/test-utils/shared-test-fixtures";
+import { QueryProvider } from "@/test-utils/query-provider";
 import { SettingsChatSection } from "./settings-chat-section";
 
 const createChatSettings = (overrides: Partial<ChatSettings> = {}): ChatSettings =>
   createChatSettingsFixture(overrides);
 
-const renderSettingsChatSection = (chat: ChatSettings, disabled = false): void => {
-  render(<SettingsChatSection chat={chat} disabled={disabled} onUpdateChat={() => chat} />);
+const renderSettingsChatSection = (
+  chat: ChatSettings,
+  disabled = false,
+  connection?: ClientConnection,
+): void => {
+  render(
+    <QueryProvider {...(connection && { connection })}>
+      <SettingsChatSection chat={chat} disabled={disabled} onUpdateChat={() => chat} />
+    </QueryProvider>,
+  );
 };
 
 const renderSettingsChatSectionWithUpdates = (chat: ChatSettings) => {
@@ -17,7 +32,11 @@ const renderSettingsChatSectionWithUpdates = (chat: ChatSettings) => {
     latestChat = updater(latestChat);
   });
 
-  render(<SettingsChatSection chat={chat} disabled={false} onUpdateChat={onUpdateChat} />);
+  render(
+    <QueryProvider>
+      <SettingsChatSection chat={chat} disabled={false} onUpdateChat={onUpdateChat} />
+    </QueryProvider>,
+  );
 
   return {
     onUpdateChat,
@@ -65,6 +84,24 @@ describe("settings chat section", () => {
     expectSwitchChecked("Auto-resume after usage limits", true);
     fireEvent.click(screen.getByRole("switch", { name: "Auto-resume after usage limits" }));
     expect(getLatestChat()).toEqual({ ...chat, autoResumeAfterUsageLimits: false });
+  });
+  test("turns next prompt suggestions off in the draft", () => {
+    const chat = createChatSettings();
+    const { getLatestChat } = renderSettingsChatSectionWithUpdates(chat);
+    expectSwitchChecked("Suggest next prompt", true);
+    fireEvent.click(screen.getByRole("switch", { name: "Suggest next prompt" }));
+    expect(getLatestChat()).toEqual({ ...chat, composerPredictions: false });
+  });
+  test("hides next prompt suggestions on a host without the capability", () => {
+    const connection = createTestClientConnection({
+      host: {
+        ...createTestHostConnection(),
+        hasCapability: (capability) => capability !== REMOTE_COMPOSER_PREDICTIONS_CAPABILITY,
+      },
+    });
+    renderSettingsChatSection(createChatSettings(), false, connection);
+    expect(screen.queryByRole("switch", { name: "Suggest next prompt" })).toBeNull();
+    expect(screen.getByRole("switch", { name: "Auto-resume after usage limits" })).toBeDefined();
   });
   test("renders chat settings with thinking messages hidden by default", () => {
     const chatSettings = createChatSettings();
@@ -168,7 +205,7 @@ describe("settings chat section", () => {
     renderSettingsChatSection(chatSettings, true);
 
     const switches = screen.getAllByRole("switch");
-    expect(switches).toHaveLength(7);
+    expect(switches).toHaveLength(8);
     expect(switches.every((control) => control.hasAttribute("disabled"))).toBe(true);
   });
 

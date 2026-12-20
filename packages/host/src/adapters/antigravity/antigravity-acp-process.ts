@@ -1,6 +1,7 @@
 import { type ChildProcessByStdio, spawn } from "node:child_process";
 import {
   type ClientApp,
+  type ClientCapabilities,
   type ClientConnection,
   type CreateElicitationRequest,
   type CreateElicitationResponse,
@@ -30,10 +31,7 @@ import {
 } from "../../infrastructure/process/process-tree";
 import type { Readable, Writable } from "node:stream";
 import { createRuntimeLaunch } from "../../infrastructure/process/runtime-launch";
-import {
-  ANTIGRAVITY_CLIENT_CAPABILITIES,
-  describeAntigravityRequestError,
-} from "./antigravity-native-contract";
+import { describeAntigravityRequestError } from "./antigravity-native-contract";
 
 type AntigravityChildProcess = ChildProcessByStdio<Writable, Readable, Readable>;
 
@@ -164,6 +162,7 @@ const INITIALIZE_TIMEOUT_MS = 15_000;
 export const initializeAntigravityAcp = (
   acp: AntigravityAcpProcess,
   clientVersion: string,
+  clientCapabilities: ClientCapabilities,
 ): Effect.Effect<InitializeResponse, HostOperationErrorAggregate> =>
   Effect.tryPromise({
     try: async (): Promise<InitializeResponse> => {
@@ -183,7 +182,7 @@ export const initializeAntigravityAcp = (
         return await Promise.race([
           acp.connection.agent.request(methods.agent.initialize, {
             protocolVersion: PROTOCOL_VERSION,
-            clientCapabilities: ANTIGRAVITY_CLIENT_CAPABILITIES,
+            clientCapabilities,
             clientInfo: { name: "openducktor", title: "OpenDucktor", version: clientVersion },
           }),
           timeout,

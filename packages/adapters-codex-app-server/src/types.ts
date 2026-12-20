@@ -189,6 +189,8 @@ export type CodexSessionState = {
    */
   canAcceptDirectInput?: boolean | null;
   firstTurnHistory?: CodexFirstTurnHistory;
+  /** The latest turn of the thread, after Codex reported its end. A new turn clears it. */
+  latestFinishedTurnId?: string;
   liveStatus?: {
     classification: AgentSessionActivity;
   };
@@ -247,6 +249,10 @@ export type CodexAppServerClient = {
   threadBackgroundTerminalsClean(
     params: CodexAppServerThreadBackgroundTerminalsCleanParams,
   ): Promise<CodexAppServerThreadSetNameResult>;
+  /** One model response on an ephemeral fork of an idle root thread. */
+  threadSample(
+    params: CodexAppServerRequestParamsMap["thread/sample"],
+  ): Promise<CodexAppServerClientRequestMap["thread/sample"]["result"]>;
   turnSettingsUpdate(
     params: CodexAppServerRequestParamsMap["turn/settings/update"],
   ): Promise<CodexAppServerClientRequestMap["turn/settings/update"]["result"]>;

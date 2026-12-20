@@ -191,6 +191,7 @@ Read [remote protocol versioning](remote-protocol-versioning.md) for the change 
 | `model.favorite_profiles.v1` | The host accepts and stores optional `runtimeProfileId` fields on `workspace_update_agent_model_favorites` entries. A client without it reads only default-profile favorites and updates only default-profile favorites while the host keeps named-profile favorites intact. A newer client strips default profile IDs and refuses named profile favorites when connected to a host without this capability. |
 | `repository.shared_files.v1` | The host reads and writes the shared files of a checkout: `workspace_get_shared_repo_settings`, `workspace_save_shared_repo_settings`, `workspace_set_shared_repo_settings_trust`, `workflow_repository_save`, `workflow_repository_versions`, and `workflow_repository_remove`. A client hides the repository controls on a host without it. |
 | `session.mcp_servers.v1` | The host serves `session_mcp_options`, `agent_runtime_load_session_mcp_servers`, and `workspace_session_set_draft_mcp_servers`, accepts optional `mcpServerOverrides` on session launch and fork commands, accepts optional `workingDirectory` on `agent_assets_mcp_connections`, and publishes optional `mcpNotices` on live session snapshots. Clients require both `agent.assets.v1` and `session.mcp_servers.v1` to show per-session MCP controls. |
+| `session.composer_predictions.v1` | The host accepts the `chat.composerPredictions` setting and publishes the optional `composerPrediction` field on live session snapshots. A client without it hides the setting. A client that reads no prediction shows its normal placeholder. |
 
 Discovery returns `shell`, `appVersion`, `hostInstanceId`, `hostId`, `accessPolicy: "pairing"`, and supported protocol versions with capability names.
 `hostInstanceId` identifies the live host run; it is not a durable trust identity.
@@ -210,7 +211,7 @@ Negotiation sends this client hello:
   "clientKind": "mobile",
   "pairingCode": "123456",
   "requiredCapabilities": ["host.work.v1", "host.channel.v1", "agent.live.v1", "terminal.v3", "work.resources.v1"],
-  "optionalCapabilities": ["agent.queue_dismiss.v1", "history.tool_details.v1", "session.html_previews.v1", "agent.assets.v1", "git.pull_request_search.v1", "runtime.profiles.v1", "repository.shared_files.v1", "session.mcp_servers.v1", "session.directory_context.v1", "session.mentions.v1", "session.side_chats.v1", "session.side_chat_titles.v1", "session.snooze.v1"]
+  "optionalCapabilities": ["agent.queue_dismiss.v1", "history.tool_details.v1", "session.html_previews.v1", "agent.assets.v1", "git.pull_request_search.v1", "runtime.profiles.v1", "repository.shared_files.v1", "session.mcp_servers.v1", "session.directory_context.v1", "session.mentions.v1", "session.side_chats.v1", "session.side_chat_titles.v1", "session.snooze.v1", "session.composer_predictions.v1"]
 }
 ```
 

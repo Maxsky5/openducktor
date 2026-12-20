@@ -10,6 +10,7 @@ import {
   createEmptyComposerDraft,
   createFileReferenceSegment,
   createTextSegment,
+  isComposerDraftEmpty,
 } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import { draftToSerializedText } from "@openducktor/frontend-core/drafts/agent-chat-composer-message-parts";
 import { promoteTypedGoalCommand } from "@openducktor/frontend-core/sessions/goals/goal-send-rules";
@@ -18,11 +19,7 @@ import { renderHook } from "@testing-library/react";
 import { formatBrowserAnnotationsMessage } from "@/features/browser-annotations/browser-annotation-message";
 import { buildAnnotation } from "@/features/browser-annotations/browser-annotation-test-support";
 import { buildFileSearchResult } from "./agent-chat-test-fixtures";
-import {
-  isComposerDraftEmpty,
-  mapUserMessageToRecallDraft,
-  stepPromptRecall,
-} from "./agent-chat-prompt-recall";
+import { mapUserMessageToRecallDraft, stepPromptRecall } from "./agent-chat-prompt-recall";
 import { useAgentChatComposerPromptRecall } from "./use-agent-chat-prompt-recall";
 
 const userMessage = (

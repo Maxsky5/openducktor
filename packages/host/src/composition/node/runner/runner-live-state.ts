@@ -119,8 +119,20 @@ export const createRunnerLiveState = ({
         return yield* adapter.queries.readUsageLimitRecovery(ref);
       }),
   });
+  const composerPredictions = {
+    ...agentSessionLiveStateService.composerPredictions,
+    initialize: () =>
+      agentSessionLiveStateService.composerPredictions
+        .initialize(inputs.readComposerPredictionsEnabled())
+        .pipe(
+          Effect.catch((cause) =>
+            onBackgroundFailure(toHostOperationError(cause, "composer-predictions.read-setting")),
+          ),
+        ),
+  };
   return {
     liveSessionAdapterRegistry,
+    composerPredictions,
     live: agentSessionLiveStateService,
     resolveSessionProfileId,
     approval,

@@ -197,6 +197,7 @@ describe("createWorkspaceSettingsCommandHandlers", () => {
               hunkSeparators: "metadata",
               showConversationMinimap: true,
               autoResumeAfterUsageLimits: true,
+              composerPredictions: true,
             },
             reusablePrompts: [],
             kanban: { doneVisibleDays: 1, emptyColumnDisplay: "show", taskCardView: "normal" },

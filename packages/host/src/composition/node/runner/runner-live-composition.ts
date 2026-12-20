@@ -84,6 +84,7 @@ export const createNodeRunnerLive =
       resolveSessionProfileId: liveState.resolveSessionProfileId,
       approval: liveState.approval,
       autoResume: liveState.autoResume,
+      composerPredictions: liveState.composerPredictions,
       queryAdapters: liveState.queryAdapters,
       stopRuntimes: () => createStopRuntimesStep(runtimes.registry, runner.lifecycleLogger).run(),
       runtimeRegistry: runtimes.registry,

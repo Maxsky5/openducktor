@@ -67,6 +67,7 @@ const expectedDefaultChatSettings = {
   hunkSeparators: "line-info",
   showConversationMinimap: true,
   autoResumeAfterUsageLimits: true,
+  composerPredictions: true,
 } as const;
 
 /** The policy of a resolution that the test expects to succeed. */
@@ -1042,6 +1043,7 @@ describe("config-schemas", () => {
       hunkSeparators: "metadata",
       showConversationMinimap: false,
       autoResumeAfterUsageLimits: true,
+      composerPredictions: true,
     });
     expect(parsedGlobalConfig.chat).toEqual({
       steerMessagesByDefault: true,
@@ -1056,7 +1058,15 @@ describe("config-schemas", () => {
       hunkSeparators: "simple",
       showConversationMinimap: true,
       autoResumeAfterUsageLimits: true,
+      composerPredictions: true,
     });
+  });
+
+  test("reads the composer prediction setting, on by default", () => {
+    expect(chatSettingsSchema.parse({}).composerPredictions).toBe(true);
+    expect(chatSettingsSchema.parse({ composerPredictions: false }).composerPredictions).toBe(
+      false,
+    );
   });
 
   test("accepts every supported chat diff display value", () => {

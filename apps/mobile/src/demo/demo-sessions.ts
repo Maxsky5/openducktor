@@ -5,6 +5,7 @@ import {
   type AgentQueuedMessage,
   type AgentSessionActivity,
   type AgentSessionControlSummary,
+  type AgentSessionComposerPrediction,
   type AgentSessionGoal,
   type AgentSessionHistoryMessage,
   type AgentSessionLiveEnvelope,
@@ -94,6 +95,8 @@ export type DemoSession = {
   goal?: AgentSessionGoal;
   /** The run that Stop cut off, and its first step that did not finish, for a continuation. */
   interrupted?: { script: DemoRunScript; index: number; rejected: boolean };
+  /** The predicted next prompt after the last completed run. The next run clears it. */
+  composerPrediction?: AgentSessionComposerPrediction;
 };
 
 export const runtimeIdOf = (runtimeKind: RuntimeKind): string => `demo-${runtimeKind}-1`;
@@ -188,6 +191,7 @@ export const createDemoSessionEngine = (world: DemoWorld) => {
       model: { ...session.model },
     };
     if (session.goal) snapshot.goal = { ...session.goal };
+    if (session.composerPrediction) snapshot.composerPrediction = { ...session.composerPrediction };
     // Only a chat names its workspace. A task session belongs to its task records.
     if (session.owner.kind === "chat")
       snapshot.repositoryScope = {
@@ -441,6 +445,15 @@ export const createDemoSessionEngine = (world: DemoWorld) => {
     }
     transcript(session, { type: "session_idle", turnOutcome: failure ? "failed" : "completed" });
     session.run = null;
+    // As the host does, only a completed run of a root session without an active goal predicts.
+    if (
+      !failure &&
+      !run.rejected &&
+      run.script.nextPrompt &&
+      session.owner.kind !== "subagent" &&
+      session.goal?.status !== "active"
+    )
+      session.composerPrediction = { turnId: run.messageId, text: run.script.nextPrompt };
     session.activity = "idle";
     // A rejected edit or a failed outcome leaves the goal unmet until the next message.
     if (session.goal?.status === "active")
@@ -480,6 +493,7 @@ export const createDemoSessionEngine = (world: DemoWorld) => {
     session.run = run;
     session.activity = "running";
     delete session.interrupted;
+    delete session.composerPrediction;
     if (session.goal?.status === "waiting_for_message") session.goal.status = "active";
     upsert(session);
     transcript(session, { type: "session_status", status: { type: "busy", message: null } });

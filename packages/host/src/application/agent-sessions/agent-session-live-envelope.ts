@@ -7,7 +7,7 @@ import {
   HostValidationError,
   type HostValidationErrorAggregate,
 } from "../../effect/host-errors";
-import type { AgentSessionLiveAdapterChange } from "../../ports/agent-session-live-adapter-port";
+import type { AgentSessionLivePublishedChange } from "../../ports/agent-session-live-adapter-port";
 import type { AgentSessionPersistencePort } from "../../ports/agent-session-persistence-port";
 
 export type AgentSessionLiveEnvelopePublisher = (envelope: AgentSessionLiveEnvelope) => void;
@@ -101,7 +101,7 @@ type AgentSessionLiveFaultLogPayload = {
 };
 
 export const toAgentSessionLiveEnvelope = (
-  change: AgentSessionLiveAdapterChange,
+  change: AgentSessionLivePublishedChange,
 ): AgentSessionLiveEnvelope => {
   switch (change.type) {
     case "session_upsert":

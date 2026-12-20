@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { appendWorkflowEditorContext } from "@openducktor/contracts";
 import {
   type AgentChatComposerDraft,
+  acceptedPredictionDraft,
   appendTextToDraft,
   applyComposerDraftEdit,
   createComposerAttachment,
@@ -9,6 +10,7 @@ import {
   createPullRequestReferenceSegment,
   createSlashCommandSegment,
   createSubagentReferenceSegment,
+  createEmptyComposerDraft,
   createTextSegment,
   normalizeComposerDraft,
   readFileTriggerMatchForDraft,
@@ -601,5 +603,22 @@ describe("userMessagePartsToComposerDraft", () => {
     ]);
 
     expect(draftToSerializedText(draft)).toBe("Add a QA state");
+  });
+});
+
+describe("acceptedPredictionDraft", () => {
+  test("fills only a draft with no text, whitespace, chip, or file", () => {
+    expect(acceptedPredictionDraft(createEmptyComposerDraft(), "Run the tests")?.segments).toEqual([
+      expect.objectContaining({ kind: "text", text: "Run the tests" }),
+    ]);
+    const filled: AgentChatComposerDraft[] = [
+      { segments: [createTextSegment("Fix")], attachments: [] },
+      { segments: [createTextSegment(" ")], attachments: [] },
+      {
+        segments: [createTextSegment("")],
+        attachments: [createComposerAttachment({ name: "a.png", kind: "image", path: "/a.png" })],
+      },
+    ];
+    for (const draft of filled) expect(acceptedPredictionDraft(draft, "Run the tests")).toBeNull();
   });
 });

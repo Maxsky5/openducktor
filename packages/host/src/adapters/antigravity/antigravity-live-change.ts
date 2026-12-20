@@ -18,6 +18,11 @@ export type AntigravityLiveChange = {
     readonly ref: AgentSessionLiveRef;
     readonly catalog: SlashCommandCatalog;
   };
+  /** The latest prompt suggestion of a session. `null` withdraws it. It follows the events. */
+  readonly composerPrediction?: {
+    readonly ref: AgentSessionLiveRef;
+    readonly text: string | null;
+  };
   readonly provenance?: "baseline";
   readonly admittedRoot?: AgentSessionAuthorizedRoot;
 };

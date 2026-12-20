@@ -1,9 +1,11 @@
 import type { AgentModelAttachmentSupport } from "@openducktor/core";
 import type { AgentChatComposerDraft } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
+import type { ComposerPredictionModel } from "@openducktor/frontend-core/sessions/composer/composer-prediction";
 import type { useSessionPromptInput } from "@openducktor/frontend-core/sessions/composer/prompt-input/use-session-prompt-input";
 import { useCallback, useMemo } from "react";
 import { resolveAttachmentPickers } from "./composer-attachments";
 import type { PullRequestPickerSource } from "@openducktor/frontend-core/sessions/composer/pull-request-picker";
+import type { HardwareNavigationEvent } from "../../../modules/openducktor-keyboard";
 import { resolveHardwareEnter, suggestionRowsForEnter } from "./hardware-enter";
 import { useAttachmentPickers } from "./use-attachment-pickers";
 import type { useComposerDraftEditor } from "./use-composer-draft-editor";
@@ -32,6 +34,7 @@ export function useComposerInteractions({
   onSend,
   pullRequestSource,
   sessionMentions,
+  prediction = null,
 }: {
   draft: AgentChatComposerDraft;
   editor: ComposerEditor;
@@ -46,8 +49,13 @@ export function useComposerInteractions({
   /** Where `#` finds pull requests, or null for a composer without a workspace. */
   pullRequestSource: PullRequestPickerSource | null;
   sessionMentions: SessionMentions;
+  /**
+   * The prediction that the empty composer offers, or null. While no suggestion list shows,
+   * hardware Tab accepts it and Escape dismisses it.
+   */
+  prediction?: ComposerPredictionModel | null;
 }) {
-  const { applyStructuralEdit, addAttachments } = editor;
+  const { applyStructuralEdit, addAttachments, acceptPrediction } = editor;
 
   // The prompt input builds `support` on each render, so the trigger reads its flags.
   const { supportsFileSearch, supportsSubagentReferences, supportsSkillReferences } =
@@ -119,6 +127,22 @@ export function useComposerInteractions({
     [onSend, pickActive, sendDisabled, suggestions, trigger],
   );
 
+  const pickingNavigation = picking.onHardwareNavigation;
+  // A prediction shows only in an empty draft, so no suggestion list is open with it. Tab accepts
+  // it, Escape dismisses it, and the arrow keys do nothing.
+  const onHardwareNavigation = useCallback(
+    (event: HardwareNavigationEvent) => {
+      if (!prediction) {
+        pickingNavigation(event);
+        return;
+      }
+      const { key } = event.nativeEvent;
+      if (key === "tab") acceptPrediction();
+      else if (key === "escape") prediction.suppress();
+    },
+    [acceptPrediction, pickingNavigation, prediction],
+  );
+
   return {
     focused,
     onFocusChange,
@@ -129,7 +153,7 @@ export function useComposerInteractions({
     attachmentPickers,
     onHardwareEnter,
     activeSuggestionIndex: picking.activeSuggestionIndex,
-    navigationKeys: picking.navigationKeys,
-    onHardwareNavigation: picking.onHardwareNavigation,
+    navigationKeys: prediction ? ("all" as const) : picking.navigationKeys,
+    onHardwareNavigation,
   };
 }

@@ -9,6 +9,7 @@ describe("runner settings operations", () => {
   test("applies the saved settings with the runtime machine settings of the runner store", async () => {
     const usageRuntimes: (readonly RuntimeKind[])[] = [];
     const autoResume: boolean[] = [];
+    const predictions: boolean[] = [];
     const handlers = createRunnerSettingsOperationHandlers({
       runnerSettings: {
         readValues: () =>
@@ -33,17 +34,21 @@ describe("runner settings operations", () => {
       autoResume: {
         setEnabled: (enabled) => Effect.sync(() => void autoResume.push(enabled)),
       },
+      composerPredictions: {
+        setEnabled: (enabled) => Effect.sync(() => void predictions.push(enabled)),
+      },
     });
 
-    await Effect.runPromise(
-      handlers["runnerSettings.apply"](
-        { autoResumeAfterUsageLimits: true },
-        new AbortController().signal,
-        undefined,
-      ),
-    );
+    const apply = (input: { autoResumeAfterUsageLimits: boolean; composerPredictions?: boolean }) =>
+      Effect.runPromise(
+        handlers["runnerSettings.apply"](input, new AbortController().signal, undefined),
+      );
+    await apply({ autoResumeAfterUsageLimits: true, composerPredictions: false });
+    // An older server sends no prediction setting, so the runner keeps its value.
+    await apply({ autoResumeAfterUsageLimits: true });
 
-    expect(usageRuntimes).toEqual([["codex"]]);
-    expect(autoResume).toEqual([true]);
+    expect(usageRuntimes).toEqual([["codex"], ["codex"]]);
+    expect(autoResume).toEqual([true, true]);
+    expect(predictions).toEqual([false]);
   });
 });

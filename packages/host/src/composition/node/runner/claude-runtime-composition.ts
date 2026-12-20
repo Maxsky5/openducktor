@@ -41,6 +41,8 @@ export type CreateClaudeRuntimeCompositionInput = {
   readRuntimeVersion?: (profileId?: RuntimeProfileId) => string | null;
   resolveMcpBridgeConnection: ClaudeMcpBridgeConnectionResolver;
   resolveWorkflowRolePolicy: WorkflowRolePolicyResolver;
+  /** The composer prediction setting of the runner. */
+  composerPredictionsEnabled: () => boolean;
   runtimeExecutableProbe: RuntimeExecutableProbePort;
   runtimeDistribution: HostRuntimeDistribution;
   runtimeProfileService: Pick<RuntimeProfileService, "resolveLaunchSettings">;
@@ -62,6 +64,7 @@ export const createClaudeRuntimeComposition = ({
   readRuntimeVersion,
   resolveMcpBridgeConnection,
   resolveWorkflowRolePolicy,
+  composerPredictionsEnabled,
   runtimeExecutableProbe,
   runtimeDistribution,
   runtimeProfileService,
@@ -109,6 +112,7 @@ export const createClaudeRuntimeComposition = ({
         ),
       resolveMcpBridgeConnection,
       resolveWorkflowRolePolicy,
+      composerPredictionsEnabled,
       runtimeDistribution,
       sessionStore,
       toolDiscovery,

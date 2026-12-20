@@ -151,6 +151,14 @@ export const agentSessionDeniedActionSchema = z
   .strict();
 export type AgentSessionDeniedAction = z.infer<typeof agentSessionDeniedActionSchema>;
 
+export const agentSessionComposerPredictionSchema = z.strictObject({
+  /** An opaque host key of the completed turn that produced the prediction. */
+  turnId: nonEmptyStringSchema,
+  /** Trimmed plain text. */
+  text: nonEmptyStringSchema,
+});
+export type AgentSessionComposerPrediction = z.infer<typeof agentSessionComposerPredictionSchema>;
+
 export const agentSessionLiveSnapshotSchema = z
   .object({
     ref: agentSessionLiveRefSchema,
@@ -197,6 +205,11 @@ export const agentSessionLiveSnapshotSchema = z
     backgroundResultPending: z.literal(true).optional(),
     /** Non-blocking notices when saved per-session MCP overrides could not apply on resume or fork. */
     mcpNotices: z.array(sessionMcpNoticeSchema).min(1).optional(),
+    /**
+     * The predicted next prompt of the user after the last completed turn. The host keeps it in
+     * memory only, and the next turn clears it. No field: no prediction.
+     */
+    composerPrediction: agentSessionComposerPredictionSchema.optional(),
   })
   .strict();
 export type AgentSessionLiveSnapshot = z.infer<typeof agentSessionLiveSnapshotSchema>;

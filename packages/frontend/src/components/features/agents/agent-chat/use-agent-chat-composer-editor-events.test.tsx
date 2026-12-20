@@ -121,6 +121,7 @@ const createEventsTestSetup = (overrides: EventsTestSetupOverrides = {}) => {
   const selectReference = mock(() => {});
 
   const args: EventsHookArgs = {
+    prediction: null,
     disabled: overrides.disabled ?? false,
     onDraftChange,
     onEditorInput,

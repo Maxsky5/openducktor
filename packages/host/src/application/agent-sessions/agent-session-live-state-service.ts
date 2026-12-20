@@ -4,9 +4,11 @@ import {
   createLiveObservationPublications,
 } from "./live-observation-publications";
 import { createStartedSessionRoots } from "./started-session-roots";
+import { createComposerPredictions } from "./composer-predictions";
 import { createWorkflowLaunchHold } from "./workflow-launch-hold";
 import {
   type AgentSessionLiveEnvelope,
+  type AgentSessionLiveReadInput,
   type AgentSessionLiveReadResult,
   type AgentSessionLiveSnapshot,
   agentSessionContextUsageSchema,
@@ -114,6 +116,7 @@ export const createAgentSessionLiveStateService = ({
           acknowledgement: { ref: sessionRef, submissionId, messageId, kind: "message" },
         });
       }
+      composerPredictions.observe(envelope);
       observeWorkflowInput?.(envelope);
       publish(
         isAgentSessionLiveStateEnvelope(envelope) || envelope.type === "transcript_event"
@@ -142,6 +145,7 @@ export const createAgentSessionLiveStateService = ({
     projectSnapshot,
     publishEnvelopeResult,
     batchPublications,
+    acceptComposerPrediction: (change) => composerPredictions.accept(change),
   });
   const listSnapshots = (scope: RunnerWorkspaceRef) =>
     Effect.gen(function* () {
@@ -232,16 +236,21 @@ export const createAgentSessionLiveStateService = ({
       startedRoots.releaseRuntime(binding);
     },
   });
+  /** The live adapter of a session, or null when no runtime holds it. */
+  const resolveLiveAdapter = (
+    input: AgentSessionLiveReadInput,
+  ): Effect.Effect<AgentSessionLiveAdapterPort | null, HostError> =>
+    resolveProfileId(input).pipe(
+      Effect.flatMap((runtimeProfileId) =>
+        adapterRegistry.resolveForScope({ ...input, runtimeProfileId }),
+      ),
+      Effect.map((value): AgentSessionLiveAdapterPort | null => value),
+      Effect.catchTag("HostResourceError", () => Effect.succeed(null)),
+    );
   const readSession: AgentSessionLiveStateService["read"] = (input) =>
     Effect.gen(function* () {
-      const runtimeProfileId = yield* resolveProfileId(input);
-      const adapter = yield* adapterRegistry.resolveForScope({ ...input, runtimeProfileId }).pipe(
-        Effect.map((value): AgentSessionLiveAdapterPort | null => value),
-        Effect.catchTag("HostResourceError", () => Effect.succeed(null)),
-      );
-      if (!adapter) {
-        return { type: "missing", ref: input } satisfies AgentSessionLiveReadResult;
-      }
+      const adapter = yield* resolveLiveAdapter(input);
+      if (!adapter) return { type: "missing", ref: input } satisfies AgentSessionLiveReadResult;
       const result = yield* adapter.readSnapshot(input);
       const parsed = yield* parseAdapterOutput(
         agentSessionLiveReadResultSchema,
@@ -260,6 +269,15 @@ export const createAgentSessionLiveStateService = ({
         ),
       };
     });
+  // Published changes reach the owner through closures, which run only after construction.
+  const composerPredictions = createComposerPredictions({
+    coordinator,
+    observations,
+    readSession,
+    publishChanges,
+    resolveAdapter: resolveLiveAdapter,
+    faultLog,
+  });
   const runResolvedControl: ResolvedLiveSessionControlRunner = (
     scope,
     runtimeProfileId,
@@ -309,6 +327,7 @@ export const createAgentSessionLiveStateService = ({
     engagement,
     lifecycle,
     observations,
+    clearComposerPrediction: composerPredictions.clear,
     startedRoots,
     withStartAdmission,
     wrapMcpLaunch,
@@ -318,6 +337,12 @@ export const createAgentSessionLiveStateService = ({
     releaseWorkflowLaunchHold: (ref) => service.holdWorkflowLaunch(ref, false),
   });
   const service: AgentSessionLiveStateService = {
+    composerPredictions: {
+      enabled: composerPredictions.enabled,
+      initialize: composerPredictions.initialize,
+      setEnabled: composerPredictions.setEnabled,
+      dispose: composerPredictions.dispose,
+    },
     finalizeStartupPreparation: createStartupPreparationFinalizer({
       adapterRegistry,
       coordinator,

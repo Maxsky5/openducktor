@@ -26,8 +26,10 @@ import {
   type AgentChatComposerSegment,
   applyComposerDraftEdit,
   createTextSegment,
+  acceptedPredictionDraft,
   normalizeComposerDraft,
 } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
+import type { ComposerPredictionModel } from "@openducktor/frontend-core/sessions/composer/composer-prediction";
 import type { SessionMentionScope } from "@openducktor/frontend-core/sessions/composer/session-mentions";
 import type { PullRequestMenuKeyboard } from "./agent-chat-composer-editor-keydown";
 import { closeComposerAutocompleteMenus } from "./agent-chat-composer-menu-state";
@@ -66,6 +68,8 @@ type UseAgentChatComposerEditorArgs = {
   sessionMentionScope: SessionMentionScope | null;
   resolvePastedText: ((text: string) => Promise<AgentChatComposerSegment[] | null>) | null;
   promptRecall?: AgentChatComposerPromptRecall | undefined;
+  /** The prediction that the empty composer offers, or null. */
+  prediction?: ComposerPredictionModel | null | undefined;
 };
 
 type UseAgentChatComposerEditorResult = {
@@ -102,6 +106,8 @@ type UseAgentChatComposerEditorResult = {
   handleEditorClick: (event: ReactMouseEvent<HTMLDivElement>) => void;
   handleEditorKeyUp: (event: ReactKeyboardEvent<HTMLDivElement>) => void;
   handleEditorKeyDown: (event: ReactKeyboardEvent<HTMLDivElement>) => void;
+  /** Puts the offered prediction in an empty draft, with the caret at its end. */
+  acceptPrediction: () => void;
 };
 
 export const useAgentChatComposerEditor = ({
@@ -126,6 +132,7 @@ export const useAgentChatComposerEditor = ({
   sessionMentionScope,
   resolvePastedText,
   promptRecall,
+  prediction = null,
 }: UseAgentChatComposerEditorArgs): UseAgentChatComposerEditorResult => {
   const latestDraftRef = useRef(draft);
 
@@ -289,6 +296,23 @@ export const useAgentChatComposerEditor = ({
     return true;
   }, [applyEditResult, closePullRequestMenu, closeReferenceMenu, closeSkillMenu, closeSlashMenu]);
 
+  const predictionText = prediction?.text ?? null;
+  const acceptPrediction = useCallback(() => {
+    if (predictionText === null) return;
+    // A key or a click can come after the user typed, so the prediction never joins other content.
+    const draft = acceptedPredictionDraft(latestDraftRef.current, predictionText);
+    const segment = draft?.segments[0];
+    if (draft && segment)
+      applyEditResult({
+        draft,
+        focusTarget: { segmentId: segment.id, offset: predictionText.length },
+      });
+  }, [applyEditResult, predictionText]);
+  const predictionKeyboard = useMemo(
+    () => (prediction ? { accept: acceptPrediction, dismiss: prediction.suppress } : null),
+    [acceptPrediction, prediction],
+  );
+
   const selectSlashCommand = useCallback(
     (command: AgentSlashCommand) => {
       if (!slashMenuState) {
@@ -429,6 +453,7 @@ export const useAgentChatComposerEditor = ({
     selectReference,
     resolvePastedText,
     promptRecall,
+    prediction: predictionKeyboard,
   });
 
   const focusLastTextSegment = useCallback(() => {
@@ -492,5 +517,6 @@ export const useAgentChatComposerEditor = ({
     handleEditorClick,
     handleEditorKeyUp,
     handleEditorKeyDown,
+    acceptPrediction,
   };
 };

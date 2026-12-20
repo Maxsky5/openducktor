@@ -21,6 +21,7 @@ import {
   type applyComposerDraftEdit,
 } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import {
+  type ComposerPredictionKeyboard,
   handleComposerEditorKeyDown,
   type PullRequestMenuKeyboard,
 } from "./agent-chat-composer-editor-keydown";
@@ -190,6 +191,7 @@ type UseAgentChatComposerEditorEventsArgs = {
   /** Turns the session links of pasted text into chips, or null when the composer offers no sessions. */
   resolvePastedText: ((text: string) => Promise<AgentChatComposerSegment[] | null>) | null;
   promptRecall?: AgentChatComposerPromptRecall | undefined;
+  prediction: ComposerPredictionKeyboard | null;
 };
 
 export const useAgentChatComposerEditorEvents = ({
@@ -227,6 +229,7 @@ export const useAgentChatComposerEditorEvents = ({
   selectReference,
   resolvePastedText,
   promptRecall,
+  prediction,
 }: UseAgentChatComposerEditorEventsArgs) => {
   const handleEditorInput = useCallback(
     (root: HTMLDivElement) => {
@@ -543,9 +546,11 @@ export const useAgentChatComposerEditorEvents = ({
         selectReference,
         applyEditResult,
         promptRecall,
+        prediction,
       });
     },
     [
+      prediction,
       activeReferenceIndex,
       activeSlashIndex,
       activeSkillIndex,
