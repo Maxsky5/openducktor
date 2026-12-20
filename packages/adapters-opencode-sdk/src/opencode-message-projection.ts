@@ -64,7 +64,7 @@ type SessionHistoryCompactionNotice = Extract<
   { reason: "session_compacted" }
 >;
 
-export const modelSelection = (model: ModelRef): AgentTranscriptModelSelection => {
+const modelSelection = (model: ModelRef): AgentTranscriptModelSelection => {
   const selection: AgentTranscriptModelSelection = {
     providerId: model.providerID,
     modelId: model.id,
