@@ -76,6 +76,7 @@ export class TerminalSessionOutput {
   private sequence = 0;
   private readonly attachments = new Map<string, TerminalAttachment>();
   private paused = false;
+  // oxlint-disable-next-line no-unused-private-class-members -- read inside Effect.gen({ self: this }) generators
   private producerPaused = false;
   private overflowed = false;
   private failureFrame: Extract<TerminalServerMessage, { type: "protocol_error" }> | null = null;

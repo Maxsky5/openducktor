@@ -57,9 +57,9 @@
     "@types/node": "^26.6.12",
     "eslint-plugin-react-hooks": "7.1.1",
     "husky": "^9.1.7",
-    "knip": "^6.56.0",
-    "oxfmt": "^0.82.0",
-    "oxlint": "^1.97.0",
+    "knip": "^6.56.2",
+    "oxfmt": "^0.83.0",
+    "oxlint": "^1.98.0",
     "typescript": "7.0.2",
     "yaml": "^2.9.1",
     "zod": "^4.6.7"

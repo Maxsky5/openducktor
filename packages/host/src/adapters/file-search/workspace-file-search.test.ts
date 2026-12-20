@@ -27,6 +27,7 @@ const score: Score = {
   distancePenalty: 0,
   currentFilePenalty: 0,
   comboMatchBoost: 0,
+  pathAlignmentBonus: 0,
   exactMatch: false,
   matchType: "fuzzy",
 };
