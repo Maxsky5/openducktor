@@ -261,13 +261,19 @@ export const TaskExecutionSelectedFilePreview = memo(function TaskExecutionSelec
       disabledReason: saveState === "dirty" ? null : "No editable changes to save.",
     },
   ]);
-  if (!selectedFile) {
+  const { actionTarget, saveFile } = useFileHeaderInputs({
+    runnerId,
+    selectedFile,
+    // While the next file loads, the header keeps the file that the view still shows.
+    shownFile: isSwitchingFiles ? visibleSnapshot?.selectedFile : undefined,
+    workspaceSession,
+    save: editor.save,
+  });
+  if (!actionTarget) {
     return null;
   }
 
-  const displayedFile =
-    isSwitchingFiles && visibleSnapshot ? visibleSnapshot.selectedFile : selectedFile;
-  const displayPath = taskExecutionFileDisplayPath(displayedFile);
+  const displayPath = taskExecutionFileDisplayPath(actionTarget.file);
   return (
     <ShortcutScope owners={[shortcutOwner]}>
       <section
@@ -279,12 +285,12 @@ export const TaskExecutionSelectedFilePreview = memo(function TaskExecutionSelec
         onKeyDown={handlePreviewShortcut}
       >
         <FilePreviewHeader
-          actionTarget={fileActionTarget(runnerId, displayedFile, workspaceSession)}
+          actionTarget={actionTarget}
           relativePath={displayPath}
           htmlMode={htmlView.mode}
           onHtmlModeChange={htmlView.changeMode}
           saveState={saveState}
-          onSave={() => void editor.save()}
+          onSave={saveFile}
           onClose={onClose}
         />
         <FileErrorBanner
@@ -603,6 +609,33 @@ const resolveFilePreviewSaveState = ({
   return "dirty";
 };
 
+/**
+ * The inputs of the file header actions. The preview renders again on each keystroke, and these
+ * stay the same object, so the header actions do not render with it.
+ */
+function useFileHeaderInputs({
+  runnerId,
+  selectedFile,
+  shownFile,
+  workspaceSession,
+  save,
+}: {
+  runnerId: RunnerId;
+  selectedFile: TaskExecutionSelectedFile | null;
+  shownFile: TaskExecutionSelectedFile | undefined;
+  workspaceSession: WorkspaceSessionRefInput | undefined;
+  save: () => Promise<void>;
+}) {
+  // No selected file shows no view, also while a previous file is still on screen.
+  const file = selectedFile && (shownFile ?? selectedFile);
+  const actionTarget = useMemo(
+    () => (file ? fileActionTarget(runnerId, file, workspaceSession) : null),
+    [file, runnerId, workspaceSession],
+  );
+  const saveFile = useCallback(() => void save(), [save]);
+  return { actionTarget, saveFile };
+}
+
 function FilePreviewHeader({
   actionTarget,
   htmlMode,
@@ -622,6 +655,13 @@ function FilePreviewHeader({
 }): ReactElement {
   const isAvailable = saveState !== "unavailable";
   const showsUnsavedIndicator = isAvailable && saveState !== "clean";
+  const save = useMemo(
+    () =>
+      isAvailable && !htmlMode
+        ? { disabled: saveState !== "dirty", isSaving: saveState === "saving", onSave }
+        : null,
+    [htmlMode, isAvailable, onSave, saveState],
+  );
   const nameStart = relativePath.lastIndexOf("/") + 1;
   return (
     <div className="flex h-10 shrink-0 items-center gap-2 border-b border-border px-2.5">
@@ -671,14 +711,7 @@ function FilePreviewHeader({
           </ToggleTabsItem>
         </ToggleTabs>
       )}
-      <FileHeaderActions
-        target={actionTarget}
-        save={
-          isAvailable && !htmlMode
-            ? { disabled: saveState !== "dirty", isSaving: saveState === "saving", onSave }
-            : null
-        }
-      />
+      <FileHeaderActions target={actionTarget} save={save} />
       {onClose ? (
         <Button
           type="button"

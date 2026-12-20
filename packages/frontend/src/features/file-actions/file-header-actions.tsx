@@ -1,5 +1,5 @@
 import { Download, EllipsisVertical, Save } from "lucide-react";
-import { type ReactElement, useState } from "react";
+import { memo, type ReactElement, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -29,7 +29,7 @@ const HEADER_BUTTON = "size-7 shrink-0";
  * `Open in <app>`, `Download`, and the file menu of the header of a file view. The menu is the
  * last control, and it holds `Save file` of an editable file.
  */
-export function FileHeaderActions({
+export const FileHeaderActions = memo(function FileHeaderActions({
   target,
   save,
 }: {
@@ -111,4 +111,4 @@ export function FileHeaderActions({
       </DropdownMenu>
     </>
   );
-}
+});
