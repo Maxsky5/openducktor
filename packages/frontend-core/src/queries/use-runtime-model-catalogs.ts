@@ -290,6 +290,15 @@ export function useRuntimeModelCatalogQuery({
   );
 }
 
+type CatalogRead = Pick<
+  UseQueryResult<CachedRuntimeCatalog, Error>,
+  "data" | "error" | "isFetching"
+>;
+
+// A combined result keeps its identity until a read changes, so the model pickers keep their props.
+const catalogReads = (results: UseQueryResult<CachedRuntimeCatalog, Error>[]): CatalogRead[] =>
+  results.map(({ data, error, isFetching }) => ({ data, error, isFetching }));
+
 export function useRuntimeModelCatalogs(args: UseRuntimeModelCatalogsArgs) {
   const {
     checkout,
@@ -365,6 +374,7 @@ export function useRuntimeModelCatalogs(args: UseRuntimeModelCatalogsArgs) {
           hasCheckout && isTargetEnabled(target) && readinessByTarget[index]?.state === "ready",
       };
     }),
+    combine: catalogReads,
   });
 
   const resources = useMemo<RuntimeModelCatalogQueryResource[]>(

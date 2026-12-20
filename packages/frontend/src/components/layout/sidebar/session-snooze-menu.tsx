@@ -18,6 +18,7 @@ import {
   ContextMenuSubTrigger,
 } from "@/components/ui/context-menu";
 import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
+import { useSetSessionRowAside } from "./session-entry-preview";
 
 /**
  * Snooze session or Wake session, in the group of the triage actions of the row. A row that needs
@@ -32,6 +33,8 @@ export function SessionSnoozeMenuItem({
   onSnoozeCustom: (chat: AgentChatRef) => void;
 }): ReactElement | null {
   const snooze = useSessionSnooze();
+  // The row leaves with a snooze or a wake, so the focus stays at its place.
+  const setAside = useSetSessionRowAside();
   // The item keeps its action as its name; the reason or the wake time describes it.
   const labelId = useId();
   const detailId = useId();
@@ -48,7 +51,10 @@ export function SessionSnoozeMenuItem({
         className="cursor-pointer items-start"
         aria-labelledby={labelId}
         aria-describedby={detailId}
-        onSelect={() => void snooze.wake(chat)}
+        onSelect={() => {
+          setAside(entry.key);
+          void snooze.wake(chat);
+        }}
       >
         <AlarmClockOff aria-hidden="true" className="mt-0.5" />
         <span className="flex min-w-0 flex-col">
@@ -89,8 +95,14 @@ export function SessionSnoozeMenuItem({
         <SessionSnoozeChoices
           menu="context"
           now={now}
-          onSnooze={(wakeAt) => void snooze.snooze(chat, wakeAt)}
-          onCustom={() => onSnoozeCustom(chat)}
+          onSnooze={(wakeAt) => {
+            setAside(entry.key);
+            void snooze.snooze(chat, wakeAt);
+          }}
+          onCustom={() => {
+            setAside(entry.key);
+            onSnoozeCustom(chat);
+          }}
         />
       </ContextMenuSubContent>
     </ContextMenuSub>

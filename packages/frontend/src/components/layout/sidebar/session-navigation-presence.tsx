@@ -1,43 +1,86 @@
-import { useIsPresent } from "motion/react";
-import type { ReactElement, ReactNode } from "react";
-import { useCssPresence } from "@/components/ui/css-presence";
-import { cn } from "@/lib/utils";
-import { SessionPresentContext, useSessionPresent } from "./session-navigation-presence-context";
+import { Fragment, type ReactElement, type ReactNode } from "react";
+import type {
+  SessionNavigationEntry,
+  SessionNavigationGroup,
+} from "@openducktor/frontend-core/sessions/navigation/session-navigation-read-model";
+import {
+  groupMotionProps,
+  headerMotionProps,
+  rowMotionProps,
+  sessionMotionKey,
+} from "./session-motion-attributes";
 
-/**
- * A session row or group that grows in and shrinks out of the session list with the
- * `css-presence` styles. An exiting row is hidden from assistive technology.
- */
-export function SessionPresence({
-  as: Tag,
-  children,
+// These elements carry the names that `SessionMotionScope` reads. The scope plays their motion.
+
+/** The rows of one group, in its list, keyed by their motion key. */
+export function SessionRowPresenceList({
+  group,
+  id,
   className,
-  label,
+  children,
 }: {
-  as: "li" | "section";
-  children: ReactNode;
+  group: SessionNavigationGroup;
+  id?: string;
   className?: string;
-  label?: string;
+  /** Renders the `SessionRowPresence` of an entry. */
+  children: (entry: SessionNavigationEntry) => ReactElement;
 }): ReactElement {
-  const { presenceProps } = useCssPresence();
   return (
-    <Tag
-      {...presenceProps}
-      className={cn("css-presence session-presence", className)}
-      aria-label={label}
-    >
-      <SessionPresentScope>{children}</SessionPresentScope>
-    </Tag>
+    <ul id={id} className={className}>
+      {group.entries.map((entry) => (
+        <Fragment key={sessionMotionKey(entry)}>{children(entry)}</Fragment>
+      ))}
+    </ul>
   );
 }
 
-/** Tells descendants that their row leaves, so they stop effects such as previews. */
-function SessionPresentScope({ children }: { children: ReactNode }): ReactElement {
-  const isPresent = useIsPresent();
-  const ancestorPresent = useSessionPresent();
+/** A session row. It has a position, so it can pass above the rows that it crosses. */
+export function SessionRowPresence({
+  entry,
+  children,
+}: {
+  entry: SessionNavigationEntry;
+  children: ReactNode;
+}): ReactElement {
   return (
-    <SessionPresentContext.Provider value={ancestorPresent && isPresent}>
+    <li {...rowMotionProps(entry)} className="relative">
       {children}
-    </SessionPresentContext.Provider>
+    </li>
+  );
+}
+
+/** The section of a session group. */
+export function SessionGroupPresence({
+  groupId,
+  label,
+  className,
+  children,
+}: {
+  groupId: SessionNavigationGroup["id"];
+  label: string;
+  className?: string;
+  children: ReactNode;
+}): ReactElement {
+  return (
+    <section {...groupMotionProps(groupId)} aria-label={label} className={className}>
+      {children}
+    </section>
+  );
+}
+
+/** The header of a session group. It moves to its new place when the list changes. */
+export function SessionGroupHeaderMotion({
+  groupId,
+  className,
+  children,
+}: {
+  groupId: SessionNavigationGroup["id"];
+  className?: string;
+  children: ReactNode;
+}): ReactElement {
+  return (
+    <div {...headerMotionProps(groupId)} className={className}>
+      {children}
+    </div>
   );
 }

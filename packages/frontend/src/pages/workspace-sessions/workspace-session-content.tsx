@@ -1,5 +1,8 @@
 import { isChildPanelKind } from "@/features/session-panels/panel-tab-kinds";
-import { ChildSurfaceContext } from "@/features/session-panels/session-child-tabs";
+import {
+  type ChildSurface,
+  ChildSurfaceContext,
+} from "@/features/session-panels/session-child-tabs";
 import type { WorkspaceSession } from "@openducktor/contracts";
 import type { ArchiveFileDraft } from "@openducktor/frontend-core/operations/background-operation-store";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
@@ -78,6 +81,9 @@ type WorkspaceSessionContentProps = {
 };
 
 /** The chat of a session, its right and bottom panels, and the file tabs of the panels. */
+/** The branch control of the Git tab. A constant keeps the tab view from rendering again. */
+const REPOSITORY_BRANCH_CONTROL = <RepositoryBranchSwitcher layout="inline" />;
+
 export function WorkspaceSessionContent({
   workspace,
   record,
@@ -110,14 +116,17 @@ export function WorkspaceSessionContent({
     chatActions.workspace.workspaceId === workspace.workspaceId
       ? chatActions
       : null;
-  const onResolveGitConflict: ResolveGitConflict = (conflict, assertCurrent = () => {}) =>
-    requestWorkspaceGitConflictAssistance({
-      workspace,
-      record,
-      actions: assistance,
-      conflict,
-      assertCurrent,
-    });
+  const onResolveGitConflict = useCallback<ResolveGitConflict>(
+    (conflict, assertCurrent = () => {}) =>
+      requestWorkspaceGitConflictAssistance({
+        workspace,
+        record,
+        actions: assistance,
+        conflict,
+        assertCurrent,
+      }),
+    [assistance, record, workspace],
+  );
   const sessionGit = useWorkspaceSessionGit({
     workspace,
     record,
@@ -162,20 +171,33 @@ export function WorkspaceSessionContent({
     () => ({ workspaceId: workspace.workspaceId, sessionId: record.id }),
     [workspace.workspaceId, record.id],
   );
-  const mainContent = (
-    <div className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden">
-      <WorkspaceSessionChatPane
-        key={selectedKey}
-        workspace={workspace}
-        record={record}
-        isActive={isActive}
-        onToolRefresh={onToolRefresh}
-        onSelectFile={onSelectLinkedFile}
-        workingDirectory={workingDirectory}
-        branchKey={branchKey}
-        onActionsReady={onActionsReady}
-      />
-    </div>
+  const mainContent = useMemo(
+    () => (
+      <div className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden">
+        <WorkspaceSessionChatPane
+          key={selectedKey}
+          workspace={workspace}
+          record={record}
+          isActive={isActive}
+          onToolRefresh={onToolRefresh}
+          onSelectFile={onSelectLinkedFile}
+          workingDirectory={workingDirectory}
+          branchKey={branchKey}
+          onActionsReady={onActionsReady}
+        />
+      </div>
+    ),
+    [
+      branchKey,
+      isActive,
+      onActionsReady,
+      onSelectLinkedFile,
+      onToolRefresh,
+      record,
+      selectedKey,
+      workingDirectory,
+      workspace,
+    ],
   );
   const {
     diffsContent,
@@ -192,16 +214,16 @@ export function WorkspaceSessionContent({
     checkout,
     workspaceSession,
     contextMode: record.executionTarget.kind === "local_repo_root" ? "repository" : "worktree",
-    repositoryBranchControl: <RepositoryBranchSwitcher layout="inline" />,
+    repositoryBranchControl: REPOSITORY_BRANCH_CONTROL,
     git: sessionGit,
     applyTarget: sessionGit.applyTarget,
     isFilesActive: rightPanel.activeKind === "files",
     onSelectFile: onOpenToolFile,
   });
-  const toolTabs: ToolTabViews = {
-    diffs: { content: diffsContent },
-    files: { content: filesContent },
-  };
+  const toolTabs = useMemo<ToolTabViews>(
+    () => ({ diffs: { content: diffsContent }, files: { content: filesContent } }),
+    [diffsContent, filesContent],
+  );
   useLayoutEffect(() => {
     refreshRef.current = refreshTools;
     return () => {
@@ -225,25 +247,27 @@ export function WorkspaceSessionContent({
     }),
     [backgroundOperations, fileContext, refreshAfterChange, sessionGit, workspaceSession],
   );
+  const childSurface = useMemo<ChildSurface>(
+    () => ({
+      openFile: onSelectLinkedFile,
+      renderChat: (row) =>
+        row.sideChat.kind === "workspace_session" && (
+          <WorkspaceSessionChatPane
+            key={row.sideChat.id}
+            workspace={workspace}
+            record={row.sideChat.record}
+            workingDirectory={workingDirectory}
+            branchKey={branchKey}
+            isActive={isActive}
+            onToolRefresh={onToolRefresh}
+            onSelectFile={onSelectLinkedFile}
+          />
+        ),
+    }),
+    [branchKey, isActive, onSelectLinkedFile, onToolRefresh, workingDirectory, workspace],
+  );
   return (
-    <ChildSurfaceContext
-      value={{
-        openFile: onSelectLinkedFile,
-        renderChat: (row) =>
-          row.sideChat.kind === "workspace_session" && (
-            <WorkspaceSessionChatPane
-              key={row.sideChat.id}
-              workspace={workspace}
-              record={row.sideChat.record}
-              workingDirectory={workingDirectory}
-              branchKey={branchKey}
-              isActive={isActive}
-              onToolRefresh={onToolRefresh}
-              onSelectFile={onSelectLinkedFile}
-            />
-          ),
-      }}
-    >
+    <ChildSurfaceContext value={childSurface}>
       <SessionFileTabsContext value={fileTabs}>
         <SessionPanelsRoot panels={panels} isActive={isActive}>
           <BottomPanelSplit

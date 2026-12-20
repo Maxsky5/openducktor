@@ -4,6 +4,7 @@ import type {
   RuntimeWorkingDirectoryRef,
 } from "@openducktor/core";
 import { useQueryClient } from "@tanstack/react-query";
+import { useMemo } from "react";
 import {
   retryRuntimeCatalog,
   resolveRuntimeCatalogSurface,
@@ -54,16 +55,20 @@ export const useChatComposerCatalogSurface = <Catalog>({
   // from two runtime instances.
   const runtimeRef =
     promptInputRuntime.state === "available" ? promptInputRuntime.runtimeRef : null;
-  const retry =
-    supports && runtimeRef !== null
-      ? () => {
-          void retryRuntimeCatalog({
-            queryClient,
-            runtimeRef,
-            loadRuntimeCatalog,
-          });
-        }
-      : null;
+  const retry = useMemo(
+    () =>
+      supports && runtimeRef !== null
+        ? () => {
+            void retryRuntimeCatalog({
+              queryClient,
+              runtimeRef,
+              loadRuntimeCatalog,
+            });
+          }
+        : null,
+    [loadRuntimeCatalog, queryClient, runtimeRef, supports],
+  );
 
-  return { catalog, error, isLoading, retry };
+  // A chat composer reads these values, so they keep their identity while they hold.
+  return useMemo(() => ({ catalog, error, isLoading, retry }), [catalog, error, isLoading, retry]);
 };

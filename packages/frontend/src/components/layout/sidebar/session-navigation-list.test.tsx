@@ -10,7 +10,7 @@ import {
   setSystemTime,
   test,
 } from "bun:test";
-import * as cssPresence from "@/components/ui/css-presence";
+import * as presence from "./session-navigation-presence";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { SessionNavigationEntry } from "@openducktor/frontend-core/sessions/navigation/session-navigation-read-model";
 import { SessionNavigationList as FoldableList } from "./session-navigation-list";
@@ -87,7 +87,8 @@ describe("SessionNavigationList", () => {
       act(() => view.getByRole("button", { name: /^Chat folded/ }).focus());
       view.rerender(list(navigationModel({ snoozed: [snoozed] })));
       const header = view.container.querySelector('[data-session-group="snoozed"]');
-      await waitFor(() => expect(document.activeElement).toBe(header));
+      // A boolean, so a failed check does not print the whole document while the focus moves.
+      await waitFor(() => expect(document.activeElement === header).toBe(true));
       expect(header?.getAttribute("aria-expanded")).toBe("false");
     } finally {
       view.unmount();
@@ -106,18 +107,19 @@ describe("SessionNavigationList", () => {
         {listElement}
       </SessionNavigationTestProvider>
     );
-    const presence = spyOn(cssPresence, "useCssPresence");
+    const groupHeaders = spyOn(presence, "SessionGroupHeaderMotion");
     const view = render(list(entries[0]!.key));
     try {
-      const before = presence.mock.calls.length;
+      const before = groupHeaders.mock.calls.length;
+      expect(before).toBeGreaterThan(0);
       view.rerender(list(entries[1]!.key));
       const current = view.container.querySelectorAll('[aria-current="true"]');
       expect(current).toHaveLength(1);
       expect(current[0]?.getAttribute("aria-label")).toContain("second");
-      expect(presence.mock.calls.length - before).toBe(0);
+      expect(groupHeaders.mock.calls.length - before).toBe(0);
     } finally {
       view.unmount();
-      presence.mockRestore();
+      groupHeaders.mockRestore();
     }
   });
 

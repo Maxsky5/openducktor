@@ -1,5 +1,5 @@
 import type { AgentMessageQueueSnapshot, AgentSessionLiveRef } from "@openducktor/contracts";
-import { useMemo, useSyncExternalStore } from "react";
+import { useMemo, useRef, useSyncExternalStore } from "react";
 import type { AgentSessionVisiblePendingInput } from "./agent-session-visible-pending-input";
 import {
   type AgentActivitySessionsSnapshot,
@@ -51,6 +51,30 @@ export const useAgentSession = (
     () => sessionStore.getSessionSnapshot(identity),
     () => sessionStore.getSessionSnapshot(identity),
   );
+};
+
+/**
+ * A value that `select` derives from one session. The reader renders again only when `isEqual`
+ * finds a change, so a reader of a few parts of a session skips its other changes, such as
+ * streamed text.
+ */
+export const useAgentSessionSelector = <Selected>(
+  identity: AgentSessionIdentity | null,
+  select: (session: AgentSessionState | null) => Selected,
+  isEqual: (previous: Selected, next: Selected) => boolean,
+): Selected => {
+  const sessionStore = useAgentSessionsContext();
+  const last = useRef<{ session: AgentSessionState | null; selected: Selected } | null>(null);
+  const read = (): Selected => {
+    const session = sessionStore.getSessionSnapshot(identity);
+    const previous = last.current;
+    if (previous?.session === session) return previous.selected;
+    const next = select(session);
+    const selected = previous && isEqual(previous.selected, next) ? previous.selected : next;
+    last.current = { session, selected };
+    return selected;
+  };
+  return useSyncExternalStore(sessionStore.subscribe, read, read);
 };
 
 /**

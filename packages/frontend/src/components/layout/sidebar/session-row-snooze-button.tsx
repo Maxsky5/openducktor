@@ -12,7 +12,11 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
-import { useCloseSessionPreview, useFocusSessionRow } from "./session-entry-preview";
+import {
+  useCloseSessionPreview,
+  useFocusSessionRow,
+  useSetSessionRowAside,
+} from "./session-entry-preview";
 import { useSessionMenu } from "./session-menu-provider";
 import { SessionSnoozeChoices } from "./session-snooze-menu";
 
@@ -35,6 +39,7 @@ export function SessionRowSnoozeButton({
   const snooze = useSessionSnooze();
   const { requestSnoozeCustom } = useSessionMenu();
   const focusRow = useFocusSessionRow();
+  const setAside = useSetSessionRowAside();
   const closePreview = useCloseSessionPreview();
   // The choices read the clock when the menu opens.
   const [now, setNow] = useState(Date.now);
@@ -55,7 +60,8 @@ export function SessionRowSnoozeButton({
       onClick={
         wake
           ? () => {
-              // The button leaves with the row, so the focus goes to the row, also after it moved.
+              // The button leaves with the row. The focus stays at the place of the row.
+              setAside(entry.key);
               focusRow(entry.key);
               void snooze.wake(chat);
             }
@@ -98,9 +104,13 @@ export function SessionRowSnoozeButton({
           <SessionSnoozeChoices
             menu="dropdown"
             now={now}
-            onSnooze={(wakeAt) => void snooze.snooze(chat, wakeAt)}
+            onSnooze={(wakeAt) => {
+              setAside(entry.key);
+              void snooze.snooze(chat, wakeAt);
+            }}
             onCustom={() => {
               openingDialog.current = true;
+              setAside(entry.key);
               requestSnoozeCustom({
                 chat,
                 title: entry.title,

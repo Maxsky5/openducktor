@@ -55,6 +55,7 @@ export default {
       entry: [
         "src/**/*.test.{ts,tsx}",
         "src/features/browser/browser-tab-content.fixture.tsx",
+        "src/components/layout/sidebar/session-navigation-motion.fixture.tsx",
         "src/fonts/faces.css",
       ],
       project: ["src/**/*.{ts,tsx,css}"],

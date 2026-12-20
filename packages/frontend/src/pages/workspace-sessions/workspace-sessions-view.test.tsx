@@ -51,6 +51,7 @@ import {
   createTestHostConnection,
 } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { createAgentSessionsStore } from "@openducktor/frontend-core/sessions/agent-sessions-store";
+import type { AgentSessionState } from "@openducktor/frontend-core/types/agent-orchestrator";
 import { useAgentSession } from "@openducktor/frontend-core/sessions/session-store-hooks";
 import { workspaceSessionIdentity } from "@openducktor/frontend-core/sessions/agent-orchestrator/session-read-model/workspace-session-records";
 import { useRuntimeModelCatalogQuery } from "@openducktor/frontend-core/queries/use-runtime-model-catalogs";
@@ -516,6 +517,8 @@ function renderSessions(
     viaSessionsPage?: boolean;
     strictMode?: boolean;
     subscribeProgress?: HostConnection["subscribeBackgroundOperationProgress"];
+    /** Fields of the stored session of `runningId`. */
+    session?: Partial<AgentSessionState>;
   } = {},
 ) {
   const workspace = options.workspaces?.find((entry) => entry.workspaceId === workspaceId) ?? {
@@ -534,6 +537,7 @@ function renderSessions(
         status: "running",
         pendingApprovals: [],
         pendingQuestions: [],
+        ...options.session,
       }),
     );
   }
@@ -1276,6 +1280,25 @@ test("each chat keeps its own right panel state and selected tab", async () => {
     await waitFor(() =>
       expect(view.getByRole("tab", { name: "Files" }).getAttribute("aria-selected")).toBe("true"),
     );
+  } finally {
+    view.unmount();
+  }
+}, 5_000);
+
+test("the session details show the token count when the context window is unknown", async () => {
+  const hostClient: Partial<HostClient> = {
+    workspaceSessionListActive: async () => [sessionRecord("First")],
+    workspaceGetSettingsSnapshot: () => new Promise(() => {}),
+  };
+  const view = await act(async () =>
+    renderSessions(hostClient, "First", "/chats?session=First", undefined, null, null, {
+      session: { contextUsage: { totalTokens: 1200 } },
+    }),
+  );
+  try {
+    const details = await view.findByRole("button", { name: "Session details" });
+    await act(async () => fireEvent.click(details));
+    expect(await view.findByLabelText(/^Session context: .* tokens$/)).toBeTruthy();
   } finally {
     view.unmount();
   }

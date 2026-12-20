@@ -7,7 +7,7 @@ import {
 import { sessionForkDisabledReason } from "@openducktor/frontend-core/sessions/session-fork-availability";
 import { useWorkspaceSessionFork } from "./use-workspace-session-fork";
 import {
-  buildWorkspaceSessionComposer,
+  useWorkspaceSessionComposer,
   useWorkspaceSessionChatDelivery,
 } from "./workspace-session-chat-composer";
 import { buildWorkspaceInterruptedTurnResume } from "./workspace-session-interrupted-turn";
@@ -79,17 +79,19 @@ type WorkspaceSessionChatProps = {
 
 function useWorkspaceChatHandoff(workspace: ActiveWorkspace, savedRecord: WorkspaceSession) {
   const savedIdentity = useStableAgentSessionIdentity(workspaceSessionIdentity(savedRecord));
-  const handoff = useRuntimeHandoff(
-    savedRecord.archivedAt === null
-      ? {
-          kind: "workspace_session",
-          workspaceId: workspace.workspaceId,
-          sessionId: savedRecord.id,
-        }
-      : null,
-    savedIdentity,
-    savedRecord.runtimeProfileId,
+  const archived = savedRecord.archivedAt !== null;
+  const chat = useMemo(
+    () =>
+      archived
+        ? null
+        : {
+            kind: "workspace_session" as const,
+            workspaceId: workspace.workspaceId,
+            sessionId: savedRecord.id,
+          },
+    [archived, workspace.workspaceId, savedRecord.id],
   );
+  const handoff = useRuntimeHandoff(chat, savedIdentity, savedRecord.runtimeProfileId);
   const { acceptedLink, acceptedModel } = handoff;
   const record = useMemo(
     () => projectAcceptedWorkspaceChat(savedRecord, acceptedLink, acceptedModel),
@@ -355,6 +357,26 @@ function useWorkspaceSessionChatSurface({
       waitsForMergePublication: false,
     }),
   });
+  const composer = useWorkspaceSessionComposer({
+    state: chatState,
+    identity,
+    archived: record.archivedAt !== null,
+    isStartupPending,
+    actions,
+    delivery: messageDelivery,
+    goalRow,
+    goalRowScope,
+    backgroundTasks,
+    pendingSend: pendingSendContext,
+    draftPersistence,
+    picker,
+    modelPicker: handoffModelPicker,
+    promptInput,
+    contextUsage,
+    stopSession: operations.stopAgentSession,
+    pullRequestSource,
+    sessionMentionScope,
+  });
   const surface = useAgentChatSurfaceModel({
     transcript,
     chatSettings,
@@ -398,25 +420,7 @@ function useWorkspaceSessionChatSurface({
       session,
       actions,
     }),
-    composer: buildWorkspaceSessionComposer({
-      state: chatState,
-      identity,
-      archived: record.archivedAt !== null,
-      isStartupPending,
-      actions,
-      delivery: messageDelivery,
-      goalRow,
-      goalRowScope,
-      backgroundTasks,
-      pendingSend: pendingSendContext,
-      draftPersistence,
-      picker: { ...picker, modelPicker: handoffModelPicker },
-      promptInput,
-      contextUsage,
-      stopSession: operations.stopAgentSession,
-      pullRequestSource,
-      sessionMentionScope,
-    }),
+    composer,
   });
   const pendingSubmittedComposer =
     pendingFirstMessage && !hasRenderedUserMessage(surface.thread.transcript.session)

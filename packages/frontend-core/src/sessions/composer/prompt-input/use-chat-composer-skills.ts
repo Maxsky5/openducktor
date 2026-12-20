@@ -4,6 +4,7 @@ import type {
   RuntimeWorkingDirectoryRef,
 } from "@openducktor/core";
 import type { ChatComposerPromptInputRuntime } from "./chat-composer-prompt-input-runtime";
+import { useMemo } from "react";
 import { useChatComposerCatalogSurface } from "./use-chat-composer-catalog-surface";
 
 const EMPTY_SKILL_CATALOG: AgentSkillCatalog = { skills: [] };
@@ -27,13 +28,16 @@ export const useChatComposerSkills = ({
     emptyCatalog: EMPTY_SKILL_CATALOG,
   });
 
-  return {
-    skillCatalog: catalog,
-    skills: catalog.skills,
-    skillsError: error,
-    isSkillsLoading: isLoading,
-    retrySkills: retry,
-  } satisfies {
+  return useMemo(
+    () => ({
+      skillCatalog: catalog,
+      skills: catalog.skills,
+      skillsError: error,
+      isSkillsLoading: isLoading,
+      retrySkills: retry,
+    }),
+    [catalog, error, isLoading, retry],
+  ) satisfies {
     skillCatalog: AgentSkillCatalog;
     skills: AgentSkillCatalog["skills"];
     skillsError: string | null;

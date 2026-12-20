@@ -10,7 +10,7 @@ import {
   resolveSavedModelAlias,
   STANDARD_SPEED,
 } from "@openducktor/core";
-import { useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { errorMessage } from "../../lib/errors";
 
 export type SpeedControlModel = {
@@ -25,6 +25,9 @@ export type SpeedControlModel = {
   error: string | null;
   onChange: (choice: string) => void;
 };
+
+/** A model without speed levels. One value keeps the control stable. */
+const NO_SPEED_LEVELS: AgentSpeedLevel[] = [];
 
 type SpeedChange = { key: string; choice: string; pending: boolean; error: string | null };
 
@@ -45,37 +48,43 @@ export function useSpeedControl({
   onSelect: (speed: string) => Promise<void> | void;
 }): SpeedControlModel | null {
   const [change, setChange] = useState<SpeedChange | null>(null);
-  if (
-    !runtimeKind ||
-    RUNTIME_DESCRIPTORS_BY_KIND[runtimeKind].capabilities.speed.support === "none"
-  )
-    return null;
+  const supported =
+    runtimeKind !== null &&
+    RUNTIME_DESCRIPTORS_BY_KIND[runtimeKind].capabilities.speed.support !== "none";
   const current = change?.key === key ? change : null;
   const model =
     catalog && selection
       ? findCatalogModel(catalog, resolveSavedModelAlias(catalog, selection))
       : null;
   const availability = catalog?.speedAvailability;
-  return {
-    key,
-    choice: current?.pending ? current.choice : (selection?.speed ?? STANDARD_SPEED),
-    levels: model?.speedLevels ?? [],
-    blockedReason: availability?.status === "blocked" ? availability.reason.message : undefined,
-    pending: current?.pending ?? false,
-    disabled,
-    error: current?.error ?? null,
-    onChange: (choice) => {
-      const next: SpeedChange = { key, choice, pending: true, error: null };
-      setChange(next);
+  const choice = current?.pending ? current.choice : (selection?.speed ?? STANDARD_SPEED);
+  const levels = model?.speedLevels ?? NO_SPEED_LEVELS;
+  const blockedReason =
+    availability?.status === "blocked" ? availability.reason.message : undefined;
+  const pending = current?.pending ?? false;
+  const error = current?.error ?? null;
+  const onChange = useCallback(
+    (next: string) => {
+      const requested: SpeedChange = { key, choice: next, pending: true, error: null };
+      setChange(requested);
       void Promise.resolve()
-        .then(() => onSelect(choice))
+        .then(() => onSelect(next))
         .then(
-          () => setChange((value) => (value === next ? null : value)),
+          () => setChange((value) => (value === requested ? null : value)),
           (cause: unknown) =>
             setChange((value) =>
-              value === next ? { ...next, pending: false, error: errorMessage(cause) } : value,
+              value === requested
+                ? { ...requested, pending: false, error: errorMessage(cause) }
+                : value,
             ),
         );
     },
-  };
+    [key, onSelect],
+  );
+  // The composer reads this control, so it keeps its identity while its values hold.
+  const control = useMemo(
+    () => ({ key, choice, levels, blockedReason, pending, disabled, error, onChange }),
+    [blockedReason, choice, disabled, error, key, levels, onChange, pending],
+  );
+  return supported ? control : null;
 }

@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { memo, type ReactElement, useMemo, useState } from "react";
+import { memo, type ReactElement, useCallback, useMemo, useState } from "react";
 import { useLocation, useNavigationType, useSearchParams } from "react-router";
 import { Button } from "@/components/ui/button";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
@@ -95,6 +95,8 @@ function WorkspaceSessionsPageContent({
       workspace,
     ],
   );
+  const { refetch } = records;
+  const retryRecords = useCallback(() => void refetch(), [refetch]);
   const [lastReady, setLastReady] = useState(current);
   if (current !== null && current !== lastReady) setLastReady(current);
   const shown = current ?? lastReady;
@@ -119,7 +121,7 @@ function WorkspaceSessionsPageContent({
             {...shown}
             isActive={isActive && isShownVisible}
             setSearchParams={setSearchParams}
-            retryRecords={() => void records.refetch()}
+            retryRecords={retryRecords}
           />
         ) : null}
       </div>

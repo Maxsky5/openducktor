@@ -61,10 +61,14 @@ export function useSessionPromptInput({
       },
     };
   }, [identity, runtimeProfileId, runtimeReadinessState, checkout, runtimeKind, workingDirectory]);
-  const support = resolveRuntimePromptInputSupport({
-    runtimeDefinitions: runtime.allRuntimeDefinitions,
-    runtimeKind,
-  });
+  const support = useMemo(
+    () =>
+      resolveRuntimePromptInputSupport({
+        runtimeDefinitions: runtime.allRuntimeDefinitions,
+        runtimeKind,
+      }),
+    [runtime.allRuntimeDefinitions, runtimeKind],
+  );
   const goals = useRuntimeGoalAvailability(runtimeKind, runtimeProfileId);
   const slashCommands = useChatComposerSlashCommands({
     promptInputRuntime,
@@ -103,7 +107,19 @@ export function useSessionPromptInput({
     loadRuntimeCatalog: runtime.loadRepoRuntimeCatalog,
   });
 
-  return { support, goals, slashCommands, skills, subagents, searchFiles, refreshCatalogIfStale };
+  // A chat composer reads these values, so they keep their identity while they hold.
+  return useMemo(
+    () => ({
+      support,
+      goals,
+      slashCommands,
+      skills,
+      subagents,
+      searchFiles,
+      refreshCatalogIfStale,
+    }),
+    [goals, refreshCatalogIfStale, searchFiles, skills, slashCommands, subagents, support],
+  );
 }
 
 export type SessionPromptInput = ReturnType<typeof useSessionPromptInput>;

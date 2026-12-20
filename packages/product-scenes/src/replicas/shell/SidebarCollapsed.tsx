@@ -48,7 +48,7 @@ export function SidebarCollapsed({ nav, page }: SidebarCollapsedProps): ReactEle
       <div className="sbc-sessions">
         {groups.map(({ group, label, entries, count, hidden }) => (
           <div className="sbc-group" hidden={hidden} data-nav-group={group} key={group}>
-            <p className="sbc-label">
+            <p className="sbc-label" data-nav-head="">
               <span>{label}</span>
               <b className="nav-count" data-nav-count={group}>
                 {count}

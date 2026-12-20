@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { SessionNavigationList as View } from "./session-navigation-list";
+
 export function SessionNavigationList(
   props: Omit<Parameters<typeof View>[0], "collapsedGroups" | "onToggleGroup">,
 ) {

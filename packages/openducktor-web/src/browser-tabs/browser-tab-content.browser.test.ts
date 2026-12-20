@@ -1,19 +1,12 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { fileURLToPath } from "node:url";
+import { createTestWebView, serveFixturePage } from "../browser-fixture-page.test-support";
 import { browserPreviewFrameScript } from "./browser-preview-frame-script";
 
 let view: Bun.WebView;
 
-/*
- * The first browser start on a fresh GitHub Linux runner took 1 to 14 seconds, and a second start
- * on the same runner took under 1 second. The test measures the tab, so the browser starts before
- * it.
- */
+// The test measures the tab, so the browser starts before it.
 beforeAll(async () => {
-  view = new Bun.WebView({
-    backend: process.platform === "darwin" ? "webkit" : { type: "chrome", url: false },
-    console: globalThis.console,
-  });
+  view = createTestWebView();
   await view.navigate("about:blank");
 }, 30_000);
 
@@ -23,21 +16,6 @@ afterAll(() => {
 
 // The case bundles its React entry point.
 test("a web runner tab opens, takes keyboard focus and keeps its iframe when hidden", async () => {
-  const { outputs } = await Bun.build({
-    entrypoints: [
-      fileURLToPath(
-        new URL(
-          "../../../frontend/src/features/browser/browser-tab-content.fixture.tsx",
-          import.meta.url,
-        ),
-      ),
-    ],
-    target: "browser",
-    define: { "process.env.NODE_ENV": '"production"' },
-  });
-  const [script] = outputs;
-  if (!script) throw new Error("The browser test bundle has no entry point.");
-
   const previewRequest = Promise.withResolvers<string>();
   using preview = Bun.serve({
     hostname: "127.0.0.1",
@@ -49,18 +27,12 @@ test("a web runner tab opens, takes keyboard focus and keeps its iframe when hid
       });
     },
   });
-  using app = Bun.serve({
-    hostname: "127.0.0.1",
-    port: 0,
-    routes: {
-      "/": new Response(
-        '<!doctype html><title>Browser tab test</title><main id="fixture"></main><script type="module" src="/fixture.js"></script>',
-        { headers: { "content-type": "text/html" } },
-      ),
-      "/fixture.js": new Response(script, { headers: { "content-type": "text/javascript" } }),
-      "/favicon.ico": new Response(null, { status: 204 }),
-    },
-  });
+  using app = await serveFixturePage(
+    new URL(
+      "../../../frontend/src/features/browser/browser-tab-content.fixture.tsx",
+      import.meta.url,
+    ),
+  );
   const url = new URL(app.url);
   url.searchParams.set("preview", preview.url.origin);
   await view.navigate(url.href);

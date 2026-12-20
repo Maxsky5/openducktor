@@ -1155,6 +1155,11 @@ describe("AppShell session navigation", () => {
       ],
     });
 
+    // The rail adds the shortcuts of its sessions when they load. A boolean, so a failed check
+    // does not print the page.
+    await waitFor(() =>
+      expect(screen.queryByRole("status", { name: "Loading sessions" }) === null).toBe(true),
+    );
     expect(screen.queryByRole("button", { name: "2 workspaces are not listed" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Show sessions of all workspaces" }));
     // The sessions of all workspaces load and register palette commands, which the registry

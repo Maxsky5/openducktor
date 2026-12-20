@@ -90,4 +90,12 @@ describe("background question projection", () => {
       pendingQuestions: [blocking],
     });
   });
+
+  test("keeps the same list when no question closes", () => {
+    const pendingQuestions = [question("background"), { ...question("blocking"), blocking: true }];
+
+    expect(closeBackgroundQuestions({ pendingQuestions }, []).pendingQuestions).toBe(
+      pendingQuestions,
+    );
+  });
 });

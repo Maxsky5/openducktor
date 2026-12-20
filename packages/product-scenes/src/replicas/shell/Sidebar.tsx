@@ -120,7 +120,7 @@ export function Sidebar({ nav, keys, version, page }: SidebarProps): ReactElemen
               data-omitted={flag(omitted.includes(group))}
               key={group}
             >
-              <span className="sb-group-head">
+              <span className="sb-group-head" data-nav-head="">
                 <Icon className="sb-group-icon" />
                 <span>{label}</span>
                 <b className="nav-count" data-nav-count={group}>

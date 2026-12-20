@@ -6,9 +6,9 @@ import {
   useEffect,
   useId,
   useLayoutEffect,
-  useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type ReactElement,
   type ReactNode,
 } from "react";
@@ -20,29 +20,161 @@ import {
   readSessionEntryIdentity,
   type SessionNavigationEntry,
 } from "@openducktor/frontend-core/sessions/navigation/session-navigation-read-model";
-import { useSessionPresent } from "./session-navigation-presence-context";
 import { SessionPreviewContent } from "./session-preview-content";
 import { SessionEntryMenu } from "./session-entry-menu";
 import { SessionHistoryPreloadContext } from "@openducktor/frontend-core/sessions/agent-orchestrator/history/session-history-preload-context";
 
 type PreviewController = {
-  activeKey: string | null;
+  isOpen: (key: string) => boolean;
+  /** Calls the listener when the open preview changes. Returns the removal. */
+  subscribe: (listener: () => void) => () => void;
   open: (key: string, fromKeyboard?: boolean) => void;
   close: (key: string) => void;
   pin: (key: string) => void;
-  /** Adds the focus of the row on screen for an entry. Returns the removal. */
-  registerRow: (key: string, focus: () => void) => () => void;
+  /** Adds the row on screen for an entry. Returns the removal. */
+  registerRow: (key: string, row: RowHandle) => () => void;
+  /** Marks a row that the user sets aside, such as with a snooze, so the focus keeps its place. */
+  setAside: (key: string) => void;
+  /** Records the place of a row that leaves, when it has the focus or the user set it aside. */
+  leaveRow: (key: string, element: HTMLElement) => void;
   /**
    * Focuses the row on screen for an entry. A row that moves to another group, such as after a
-   * snooze, mounts its new row in the same commit, so the focus waits for that commit only.
+   * snooze, mounts its new row in the same commit, so the focus waits for that commit only. A row
+   * that moved out of view leaves the focus at its last place. The sidebar never scrolls for it.
    */
   focusRow: (key: string) => void;
+};
+
+type RowHandle = { focus: () => void; element: () => HTMLElement | null };
+
+/** The rows beside a row that left, and the header of its group. */
+type RowPlace = { keys: string[]; header: HTMLElement | null };
+
+/** Names the element of a row, with the key of its entry. */
+const ROW_ATTRIBUTE = "data-session-row";
+
+const placeOf = (element: HTMLElement): RowPlace => {
+  const item = element.closest("li");
+  const keys: string[] = [];
+  for (const sibling of [item?.nextElementSibling, item?.previousElementSibling]) {
+    const key = sibling?.querySelector(`[${ROW_ATTRIBUTE}]`)?.getAttribute(ROW_ATTRIBUTE);
+    if (key) keys.push(key);
+  }
+  return {
+    keys,
+    header: element.closest("section")?.querySelector<HTMLElement>("[data-session-group]") ?? null,
+  };
+};
+
+/**
+ * Reports whether an element shows in its scroll container at the end of its move, so a focus on
+ * it scrolls nothing. An element outside a scroll container shows.
+ */
+const isInView = (element: HTMLElement): boolean => {
+  const box = element.getBoundingClientRect();
+  const moving = element.closest<HTMLElement>("[data-session-motion]");
+  const transform = moving ? getComputedStyle(moving).transform : "none";
+  const shift = transform && transform !== "none" ? new DOMMatrixReadOnly(transform).m42 : 0;
+  for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+    const { overflowY } = getComputedStyle(parent);
+    if (overflowY !== "auto" && overflowY !== "scroll") continue;
+    const view = parent.getBoundingClientRect();
+    return box.top - shift >= view.top && box.bottom - shift <= view.bottom;
+  }
+  return true;
 };
 
 /** The pointer rests on an entry this long before its session history loads. */
 const PRELOAD_DELAY_MS = 80;
 
 const PreviewContext = createContext<PreviewController | null>(null);
+
+const createPreviewController = (onRowHidden: (key: string) => void): PreviewController => {
+  let activeKey: string | null = null;
+  let pinnedKey: string | null = null;
+  const listeners = new Set<() => void>();
+  const setActiveKey = (next: string | null): void => {
+    if (next === activeKey) return;
+    activeKey = next;
+    for (const listener of listeners) listener();
+  };
+  const rows = new Map<string, RowHandle>();
+  const aside = new Set<string>();
+  const places = new Map<string, RowPlace>();
+  let pendingFocus: string | null = null;
+  const focusIfInView = (row: RowHandle | undefined): boolean => {
+    const element = row?.element();
+    if (!row || !element || !isInView(element)) return false;
+    row.focus();
+    return true;
+  };
+  const focusPlace = (place: RowPlace | undefined): boolean => {
+    if (!place) return false;
+    for (const key of place.keys) if (focusIfInView(rows.get(key))) return true;
+    const { header } = place;
+    if (!header?.isConnected || !isInView(header)) return false;
+    header.focus({ preventScroll: true });
+    return true;
+  };
+  return {
+    isOpen: (key) => activeKey === key,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    open(key, fromKeyboard = false) {
+      if (pinnedKey !== null && pinnedKey !== key && !fromKeyboard) return;
+      if (pinnedKey !== key) pinnedKey = null;
+      setActiveKey(key);
+    },
+    close(key) {
+      if (pinnedKey === key) pinnedKey = null;
+      if (activeKey === key) setActiveKey(null);
+    },
+    pin(key) {
+      pinnedKey = key;
+    },
+    registerRow(key, row) {
+      rows.set(key, row);
+      // The row that moved mounts in the commit that moved it, so it takes the focus at once.
+      if (pendingFocus === key && focusIfInView(row)) pendingFocus = null;
+      return () => {
+        if (rows.get(key) === row) rows.delete(key);
+      };
+    },
+    setAside(key) {
+      aside.add(key);
+    },
+    leaveRow(key, element) {
+      if (aside.has(key) || element.contains(document.activeElement)) {
+        places.set(key, placeOf(element));
+      }
+    },
+    focusRow(key) {
+      const place = places.get(key);
+      places.delete(key);
+      aside.delete(key);
+      const row = rows.get(key);
+      // A row that did not leave keeps the focus where it is.
+      if (row && !place) {
+        row.focus();
+        return;
+      }
+      pendingFocus = key;
+      // The layout effects of one commit run in one task, so the wait ends after it.
+      queueMicrotask(() => {
+        if (pendingFocus !== key) return;
+        pendingFocus = null;
+        const moved = rows.get(key);
+        if (focusIfInView(moved) || focusPlace(place)) return;
+        if (moved) moved.focus();
+        else onRowHidden(key);
+      });
+    },
+  };
+};
 
 /** Only one rich preview mounts at a time. An answer stays open until explicitly dismissed. */
 export function SessionPreviewProvider({
@@ -57,56 +189,18 @@ export function SessionPreviewProvider({
   useLayoutEffect(() => {
     rowHidden.current = onRowHidden;
   });
-  const [activeKey, setActiveKey] = useState<string | null>(null);
-  const pinnedKey = useRef<string | null>(null);
-  const open = useCallback((key: string, fromKeyboard = false) => {
-    if (pinnedKey.current !== null && pinnedKey.current !== key && !fromKeyboard) return;
-    if (pinnedKey.current !== key) pinnedKey.current = null;
-    setActiveKey(key);
-  }, []);
-  const close = useCallback((key: string) => {
-    if (pinnedKey.current === key) pinnedKey.current = null;
-    setActiveKey((current) => (current === key ? null : current));
-  }, []);
-  const pin = useCallback((key: string) => {
-    pinnedKey.current = key;
-  }, []);
-  const rows = useRef(new Map<string, () => void>());
-  const pendingFocus = useRef<string | null>(null);
-  const registerRow = useCallback((key: string, focus: () => void) => {
-    rows.current.set(key, focus);
-    if (pendingFocus.current === key) {
-      pendingFocus.current = null;
-      focus();
-    }
-    return () => {
-      if (rows.current.get(key) === focus) rows.current.delete(key);
-    };
-  }, []);
-  const focusRow = useCallback((key: string) => {
-    const focus = rows.current.get(key);
-    if (focus) {
-      focus();
-      return;
-    }
-    pendingFocus.current = key;
-    // The layout effects of one commit run in one task, so the wait ends after it.
-    queueMicrotask(() => {
-      if (pendingFocus.current !== key) return;
-      pendingFocus.current = null;
-      rowHidden.current?.(key);
-    });
-  }, []);
-  const value = useMemo(
-    () => ({ activeKey, open, close, pin, registerRow, focusRow }),
-    [activeKey, open, close, pin, registerRow, focusRow],
-  );
-  return <PreviewContext value={value}>{children}</PreviewContext>;
+  // A store, so a preview that opens or closes renders only its own row.
+  const [controller] = useState(() => createPreviewController((key) => rowHidden.current?.(key)));
+  return <PreviewContext value={controller}>{children}</PreviewContext>;
 }
 
 /** Focuses the row of an entry, also after the row moved to another group. */
 export const useFocusSessionRow = (): ((key: string) => void) =>
   useRequiredContext(PreviewContext, "useFocusSessionRow").focusRow;
+
+/** Keeps the focus at the place of a row that the user sets aside, such as with a snooze. */
+export const useSetSessionRowAside = (): ((key: string) => void) =>
+  useRequiredContext(PreviewContext, "useSetSessionRowAside").setAside;
 
 /** Closes the preview of an entry, so a control beside the row does not share its space. */
 export const useCloseSessionPreview = (): ((key: string) => void) =>
@@ -124,19 +218,22 @@ export function SessionEntryPreview({
   onOpen: (entry: SessionNavigationEntry, target?: SessionNavigationTarget) => void;
   children: ReactElement;
 }): ReactElement {
+  const controller = useRequiredContext(PreviewContext, "SessionEntryPreview");
   const {
-    activeKey,
     open: openPreview,
     close: closePreview,
     pin: pinPreview,
     registerRow,
+    leaveRow,
     focusRow,
-  } = useRequiredContext(PreviewContext, "SessionEntryPreview");
+  } = controller;
+  const previewOpen = useSyncExternalStore(controller.subscribe, () =>
+    controller.isOpen(entry.key),
+  );
   const preload = use(SessionHistoryPreloadContext);
-  const isPresent = useSessionPresent();
   const [menuOpen, setMenuOpen] = useState(false);
   const setUnread = useSetSessionUnread();
-  const open = isPresent && !menuOpen && activeKey === entry.key;
+  const open = !menuOpen && previewOpen;
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const preloadTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const clearPreload = useCallback(() => {
@@ -154,6 +251,7 @@ export function SessionEntryPreview({
   const interacting = useRef(false);
   const keyboard = useRef(false);
   const suppressFocus = useRef(false);
+  const pressed = useRef(false);
   const titleId = useId();
   const clearTimer = useCallback(() => {
     if (timer.current !== null) clearTimeout(timer.current);
@@ -172,9 +270,6 @@ export function SessionEntryPreview({
     },
     [clearPreload, clearTimer, closePreview, entry.key],
   );
-  useEffect(() => {
-    if (!isPresent) close();
-  }, [close, isPresent]);
   const scheduleClose = () => {
     clearTimer();
     // Gives the pointer time to cross the gap between the row and its portal.
@@ -196,18 +291,23 @@ export function SessionEntryPreview({
     focusRow(entry.key);
   };
   useLayoutEffect(() => {
-    if (!isPresent) return;
-    const unregister = registerRow(entry.key, () => {
-      suppressFocus.current = true;
-      anchor.current?.focus();
+    const unregister = registerRow(entry.key, {
+      focus: () => {
+        suppressFocus.current = true;
+        anchor.current?.focus({ preventScroll: true });
+      },
+      element: () => anchor.current,
     });
     const row = anchor.current;
     return () => {
       unregister();
-      // A focused row that leaves hands the focus to its row in another group, if one mounts.
-      if (row?.contains(document.activeElement)) focusRow(entry.key);
+      if (!row) return;
+      const focused = row.contains(document.activeElement);
+      leaveRow(entry.key, row);
+      // A focused row that leaves hands the focus to its row in another group, or to its place.
+      if (focused) focusRow(entry.key);
     };
-  }, [entry.key, focusRow, isPresent, registerRow]);
+  }, [entry.key, focusRow, leaveRow, registerRow]);
   return (
     <ContextMenu
       onOpenChange={(next) => {
@@ -225,11 +325,12 @@ export function SessionEntryPreview({
         <PopoverAnchor
           asChild
           ref={anchor}
+          data-session-row={entry.key}
           aria-haspopup="dialog"
           aria-expanded={open}
           aria-controls={open ? `${titleId}-preview` : undefined}
           onPointerEnter={(event) => {
-            if (event.pointerType === "touch" || !isPresent || menuOpen) return;
+            if (event.pointerType === "touch" || menuOpen) return;
             clearPreload();
             preloadTimer.current = setTimeout(preloadEntry, PRELOAD_DELAY_MS);
             clearTimer();
@@ -239,15 +340,27 @@ export function SessionEntryPreview({
             }, 180);
           }}
           onPointerLeave={() => {
+            // A press that leaves the row can end outside it, where the row gets no pointerup.
+            pressed.current = false;
             clearPreload();
             scheduleClose();
+          }}
+          onPointerDown={() => {
+            pressed.current = true;
+          }}
+          onPointerUp={() => {
+            pressed.current = false;
+          }}
+          onPointerCancel={() => {
+            pressed.current = false;
           }}
           onFocus={() => {
             if (suppressFocus.current) {
               suppressFocus.current = false;
               return;
             }
-            if (isPresent && !menuOpen) {
+            // A press focuses the row to open its session. Hover opens the preview of a pointer.
+            if (!menuOpen && !pressed.current) {
               openPreview(entry.key, true);
               clearPreload();
               preloadTimer.current = setTimeout(preloadEntry, PRELOAD_DELAY_MS);
@@ -291,7 +404,7 @@ export function SessionEntryPreview({
           }}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
-            if (keyboard.current && isPresent) {
+            if (keyboard.current) {
               suppressFocus.current = true;
               anchor.current?.focus();
             }

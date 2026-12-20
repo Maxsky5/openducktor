@@ -1,7 +1,15 @@
 import { useMinuteClockLabel } from "@openducktor/frontend-core/lib/relative-time";
 import { SessionPositionHint } from "@/features/shortcuts/position-hint";
 import { AlarmClock, ChevronDown } from "lucide-react";
-import { memo, type ReactElement, useCallback, useId, useLayoutEffect, useRef } from "react";
+import {
+  memo,
+  type ReactElement,
+  useCallback,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+} from "react";
 import { Badge } from "@/components/ui/badge";
 import { Spinner } from "@/components/ui/spinner";
 import { statusBadgeClassName, toneBadgeClassName } from "@/lib/task-status-presentation";
@@ -33,8 +41,13 @@ import {
   SessionSelectionIndicator,
   SessionSourceIssues,
 } from "./session-navigation-parts";
-import { CssPresenceList } from "@/components/ui/css-presence";
-import { SessionPresence } from "./session-navigation-presence";
+import {
+  SessionGroupHeaderMotion,
+  SessionGroupPresence,
+  SessionRowPresence,
+  SessionRowPresenceList,
+} from "./session-navigation-presence";
+import { SessionMotionScope } from "./session-motion-scope";
 import { useSessionEntrySelection } from "./session-navigation-selection";
 import {
   SESSION_GROUP_COUNT_CLASSES,
@@ -70,7 +83,7 @@ export function SessionNavigationList({
   onRetry,
   footer = null,
 }: SessionNavigationListProps): ReactElement {
-  const visibleGroups = visibleSessionNavigationGroups(model.groups);
+  const visibleGroups = useMemo(() => visibleSessionNavigationGroups(model.groups), [model.groups]);
   const list = useRef<HTMLDivElement>(null);
   const groups = useRef(model.groups);
   useLayoutEffect(() => {
@@ -80,7 +93,9 @@ export function SessionNavigationList({
   const focusGroupOf = useCallback((key: string) => {
     const group = groups.current.find(({ entries }) => entries.some((entry) => entry.key === key));
     if (group)
-      list.current?.querySelector<HTMLElement>(`[data-session-group="${group.id}"]`)?.focus();
+      list.current
+        ?.querySelector<HTMLElement>(`[data-session-group="${group.id}"]`)
+        ?.focus({ preventScroll: true });
   }, []);
   return (
     <SessionPreviewProvider onRowHidden={focusGroupOf}>
@@ -88,20 +103,21 @@ export function SessionNavigationList({
         {model.issues.length > 0 ? (
           <p className="px-1 text-xs text-warning-muted">Session list is incomplete.</p>
         ) : null}
-        <div className="flex flex-col">
-          <CssPresenceList isLoading={model.isLoading}>
-            {visibleGroups.map((group) => (
-              <SessionGroupSection
-                key={group.id}
-                group={group}
-                collapsed={collapsedGroups.has(group.id)}
-                onToggle={() => onToggleGroup(group.id)}
-                isLoading={model.isLoading}
-                onOpen={onOpen}
-              />
-            ))}
-          </CssPresenceList>
-        </div>
+        <SessionMotionScope
+          groups={visibleGroups}
+          isLoading={model.isLoading}
+          collapsedGroups={collapsedGroups}
+          className="flex flex-col"
+        >
+          {(group) => (
+            <SessionGroupSection
+              group={group}
+              collapsed={collapsedGroups.has(group.id)}
+              onToggle={() => onToggleGroup(group.id)}
+              onOpen={onOpen}
+            />
+          )}
+        </SessionMotionScope>
         {model.isLoading ? (
           <p
             className="flex items-center gap-2 px-1 text-xs text-sidebar-muted-foreground"
@@ -307,11 +323,11 @@ const SessionListItem = memo(function SessionListItem({
   onOpen: (entry: SessionNavigationEntry, target?: SessionNavigationTarget) => void;
 }): ReactElement {
   return (
-    <SessionPresence as="li">
+    <SessionRowPresence entry={entry}>
       <div className="py-0.5">
         <SessionListRow entry={entry} onOpen={onOpen} />
       </div>
-    </SessionPresence>
+    </SessionRowPresence>
   );
 });
 
@@ -388,44 +404,40 @@ function SessionGroupSection({
   group,
   collapsed,
   onToggle,
-  isLoading,
   onOpen,
 }: {
   group: SessionNavigationGroup;
   collapsed: boolean;
   onToggle: () => void;
-  isLoading: boolean;
   onOpen: (entry: SessionNavigationEntry, target?: SessionNavigationTarget) => void;
 }): ReactElement {
   const listId = `${useId()}-session-group`;
   const label = SESSION_GROUP_LABELS[group.id];
   return (
-    <SessionPresence as="section" label={label}>
+    <SessionGroupPresence groupId={group.id} label={label}>
       <div className="flex flex-col gap-1 pb-4">
-        <button
-          type="button"
-          data-session-group={group.id}
-          aria-expanded={!collapsed}
-          aria-controls={listId}
-          onClick={onToggle}
-          className={SESSION_GROUP_HEADER_CLASS_NAME}
-        >
-          <SessionGroupHeaderContent
-            groupId={group.id}
-            count={group.entries.length}
-            collapsed={collapsed}
-          />
-        </button>
+        <SessionGroupHeaderMotion groupId={group.id}>
+          <button
+            type="button"
+            data-session-group={group.id}
+            aria-expanded={!collapsed}
+            aria-controls={listId}
+            onClick={onToggle}
+            className={SESSION_GROUP_HEADER_CLASS_NAME}
+          >
+            <SessionGroupHeaderContent
+              groupId={group.id}
+              count={group.entries.length}
+              collapsed={collapsed}
+            />
+          </button>
+        </SessionGroupHeaderMotion>
         {collapsed ? null : (
-          <ul id={listId}>
-            <CssPresenceList isLoading={isLoading}>
-              {group.entries.map((entry) => (
-                <SessionListItem key={entry.listKey ?? entry.key} entry={entry} onOpen={onOpen} />
-              ))}
-            </CssPresenceList>
-          </ul>
+          <SessionRowPresenceList group={group} id={listId}>
+            {(entry) => <SessionListItem entry={entry} onOpen={onOpen} />}
+          </SessionRowPresenceList>
         )}
       </div>
-    </SessionPresence>
+    </SessionGroupPresence>
   );
 }

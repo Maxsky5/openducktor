@@ -1,7 +1,9 @@
-import { useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useHandoffModelSelection } from "@openducktor/frontend-core/sessions/send/runtime-handoff";
 import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import type { AgentChatComposerModel } from "./agent-chat.types";
+
+const EDITABLE_SELECTION = { kind: "editable" } as const;
 
 export const useHandoffModelPicker = (
   picker: AgentChatComposerModel["modelPicker"],
@@ -11,7 +13,7 @@ export const useHandoffModelPicker = (
 ): AgentChatComposerModel["modelPicker"] => {
   const [open, setOpen] = useState(false);
   const identity = handoff?.enabled ? handoff.identity : null;
-  const modelSelection = useHandoffModelSelection({
+  const { handoffSelection, runtimes, selectValue } = useHandoffModelSelection({
     checkout,
     identity,
     runtimeProfileId: picker.value?.runtimeProfileId,
@@ -19,16 +21,24 @@ export const useHandoffModelPicker = (
     sourceRuntimes: picker.runtimes,
     onSelectCurrentRuntime: picker.onValueChange,
   });
-  if (!identity || handoff?.blocked) return picker;
-  return {
-    ...picker,
-    value: modelSelection.handoffSelection?.model ?? picker.value,
-    selectionPolicy: { kind: "editable" },
-    runtimes: modelSelection.runtimes,
-    onOpenChange: (next) => {
+  const pickerOnOpenChange = picker.onOpenChange;
+  const onOpenChange = useCallback(
+    (next: boolean) => {
       setOpen(next);
-      picker.onOpenChange?.(next);
+      pickerOnOpenChange?.(next);
     },
-    onValueChange: modelSelection.selectValue,
-  };
+    [pickerOnOpenChange],
+  );
+  const handoffPicker = useMemo(
+    () => ({
+      ...picker,
+      value: handoffSelection?.model ?? picker.value,
+      selectionPolicy: EDITABLE_SELECTION,
+      runtimes,
+      onOpenChange,
+      onValueChange: selectValue,
+    }),
+    [handoffSelection, onOpenChange, picker, runtimes, selectValue],
+  );
+  return !identity || handoff?.blocked ? picker : handoffPicker;
 };
