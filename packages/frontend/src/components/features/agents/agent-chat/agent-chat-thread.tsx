@@ -1,5 +1,7 @@
+import { AgentChatEarlierMessagesBar } from "./agent-chat-earlier-messages-bar";
 import { AgentChatForkActionsContext } from "./agent-chat-fork-context";
 import type { ToolPartSession } from "@openducktor/frontend-core/queries/agent-session-tool-part";
+import { AgentOperationsContext } from "@openducktor/frontend-core/sessions/session-contexts";
 import { ToolPartSessionContext } from "@openducktor/frontend-core/sessions/messages/use-tool-part-details";
 import { AgentChatImageSessionContext } from "./agent-chat-image-session-context";
 import type { AgentSessionLiveRef, AgentSessionScope } from "@openducktor/contracts";
@@ -60,7 +62,10 @@ import {
   useAgentChatRenderedTranscript,
 } from "./use-agent-chat-rendered-transcript";
 import type { AgentChatTranscriptNavigation } from "./use-agent-chat-transcript-navigation";
-import type { AgentChatMessage } from "@openducktor/frontend-core/types/agent-orchestrator";
+import type {
+  AgentChatMessage,
+  SessionHistoryPaginationState,
+} from "@openducktor/frontend-core/types/agent-orchestrator";
 import {
   ChatCitationNavigatorContext,
   useTranscriptCitations,
@@ -68,6 +73,61 @@ import {
 import { ChatCitationOwnerContext } from "@/features/chat-citations/chat-citation-owner";
 import { CitationSurface } from "@/features/chat-citations/citation-surface";
 import { ArtifactCitationsContext } from "@/features/chat-citations/artifact-citations";
+
+const useEarlierHistoryHandler = ({
+  onLoadEarlierHistory,
+  session,
+  prepareLoadEarlier,
+}: {
+  onLoadEarlierHistory: AgentChatThreadModel["onLoadEarlierHistory"];
+  session: AgentChatThreadModel["transcript"]["session"];
+  prepareLoadEarlier: () => void;
+}): (() => void) | null => {
+  const operations = use(AgentOperationsContext);
+  const loadEarlier = operations?.loadEarlierAgentSessionHistory;
+  return useMemo<(() => void) | null>(() => {
+    let loader: (() => void) | null = null;
+    if (onLoadEarlierHistory !== undefined) {
+      loader = onLoadEarlierHistory;
+    } else if (session && loadEarlier) {
+      loader = () => {
+        void loadEarlier(session);
+      };
+    }
+    if (!loader) return null;
+    return () => {
+      prepareLoadEarlier();
+      loader();
+    };
+  }, [loadEarlier, onLoadEarlierHistory, prepareLoadEarlier, session]);
+};
+
+const resolveThreadMeta = (model: AgentChatThreadModel, visitKey: number | string) => {
+  const { session } = model.transcript;
+  const sessionKey = JSON.stringify([
+    model.transcript.workspaceId,
+    session ? agentSessionIdentityKey(session) : null,
+  ]);
+  const hasVisibleTodo = getActionableSessionTodo(getVisibleSessionTodos(model.todos)) !== null;
+  const hasWaitingInput =
+    model.pendingQuestionRequests.length > 0 || model.pendingApprovalRequests.length > 0;
+  const runtimeStatusMessage =
+    model.isSessionWorking && session ? session.runtimeStatusMessage : null;
+  return {
+    sessionKey,
+    collapseResetKey: JSON.stringify([sessionKey, visitKey]),
+    runtimeStatusMessage,
+    transcriptEmptyState: session === null ? model.emptyState : null,
+    hasBottomStack: resolveHasBottomStack({
+      hasSession: Boolean(session),
+      hasWaitingInput,
+      hasVisibleTodo,
+      sessionAuxiliaryError: model.sessionAuxiliaryError,
+      runtimeStatusMessage,
+      hasInterruptedTurnResume: model.interruptedTurnResume !== undefined,
+    }),
+  };
+};
 
 export function AgentChatThread({
   model,
@@ -80,7 +140,6 @@ export function AgentChatThread({
     transcript,
     runtimePresentation,
     isInteractionEnabled,
-    emptyState,
     modelCatalog,
     isStarting,
     isSending,
@@ -105,13 +164,16 @@ export function AgentChatThread({
     messagesContainerRef,
     scrollToBottomOnSendRef,
     topContent,
+    onLoadEarlierHistory,
   } = model;
   const { session, target: transcriptTarget } = transcript;
-  const sessionKey = JSON.stringify([
-    transcript.workspaceId,
-    session ? agentSessionIdentityKey(session) : null,
-  ]);
-  const collapseResetKey = JSON.stringify([sessionKey, visitKey]);
+  const {
+    sessionKey,
+    collapseResetKey,
+    runtimeStatusMessage,
+    transcriptEmptyState,
+    hasBottomStack,
+  } = resolveThreadMeta(model, visitKey);
   const { imageSessionRef, toolPartSession, toolDetails, ownToolDetails, toolCallSourceContext } =
     useTranscriptToolCalls({ transcript, sessionKey, runtimePresentation });
   const [toolRunFolds] = useState(createToolRunFoldStore);
@@ -120,12 +182,14 @@ export function AgentChatThread({
     turnsClipRef,
     turnsRef,
     renderedTurns,
+    windowStart,
     transcriptSessions,
     view: transcriptView,
     isNearBottom,
     isNearTop,
     scrollToBottom,
     scrollToTop,
+    prepareLoadEarlier,
     toolRunActions,
     userMessageAnchors,
     navigation,
@@ -135,6 +199,11 @@ export function AgentChatThread({
     messagesContainerRef,
     scrollToBottomOnSendRef,
     toolRunFolds,
+  });
+  const handleLoadEarlierHistory = useEarlierHistoryHandler({
+    onLoadEarlierHistory,
+    session,
+    prepareLoadEarlier,
   });
 
   const citationOwnerKey = use(ChatCitationOwnerContext);
@@ -148,19 +217,6 @@ export function AgentChatThread({
     },
     sessionKey,
   );
-
-  const hasVisibleTodo = getActionableSessionTodo(getVisibleSessionTodos(todos)) !== null;
-  const hasWaitingInput = pendingQuestionRequests.length > 0 || pendingApprovalRequests.length > 0;
-  const runtimeStatusMessage = isSessionWorking && session ? session.runtimeStatusMessage : null;
-  const transcriptEmptyState = session === null ? emptyState : null;
-  const hasBottomStack = resolveHasBottomStack({
-    hasSession: Boolean(session),
-    hasWaitingInput,
-    hasVisibleTodo,
-    sessionAuxiliaryError,
-    runtimeStatusMessage,
-    hasInterruptedTurnResume: interruptedTurnResume !== undefined,
-  });
 
   return (
     <AgentChatForkActionsContext value={model.forkActions ?? null}>
@@ -183,6 +239,9 @@ export function AgentChatThread({
                           <TranscriptSessionsContext value={transcriptSessions}>
                             <AgentChatTranscript
                               topContent={topContent}
+                              windowStart={windowStart}
+                              historyPagination={session?.historyPagination ?? null}
+                              onLoadEarlierHistory={handleLoadEarlierHistory}
                               emptyState={transcriptEmptyState}
                               modelCatalog={modelCatalog}
                               isStarting={isStarting}
@@ -375,6 +434,9 @@ const useTranscriptToolCalls = ({
 
 type AgentChatTranscriptProps = {
   topContent?: AgentChatThreadModel["topContent"];
+  windowStart: number;
+  historyPagination: SessionHistoryPaginationState | null;
+  onLoadEarlierHistory: (() => void) | null;
   emptyState: AgentChatThreadModel["emptyState"];
   modelCatalog: AgentChatThreadModel["modelCatalog"];
   isStarting: boolean;
@@ -490,8 +552,48 @@ type AgentChatBottomStackProps = {
   onToggleTodoPanel: () => void;
 };
 
+function AgentChatTranscriptHeader({
+  topContent,
+  windowStart,
+  historyPagination,
+  onLoadEarlierHistory,
+  view,
+  emptyState,
+  emptyStateDisabled,
+}: {
+  topContent: AgentChatThreadModel["topContent"];
+  windowStart: number;
+  historyPagination: SessionHistoryPaginationState | null;
+  onLoadEarlierHistory: (() => void) | null;
+  view: AgentChatTranscriptView;
+  emptyState: AgentChatThreadModel["emptyState"];
+  emptyStateDisabled: boolean;
+}): ReactElement {
+  return (
+    <>
+      {topContent}
+      {view.kind === "content" && windowStart === 0 && historyPagination ? (
+        <AgentChatEarlierMessagesBar
+          pagination={historyPagination}
+          onLoadEarlier={onLoadEarlierHistory}
+        />
+      ) : null}
+      {view.kind === "content" && view.notice ? (
+        <AgentChatTranscriptNotice notice={view.notice} />
+      ) : null}
+      {view.kind === "skeleton" ? <AgentChatTranscriptSkeleton label={view.label} /> : null}
+      {view.kind === "content" && !view.notice && emptyState ? (
+        <AgentChatTranscriptEmptyState emptyState={emptyState} disabled={emptyStateDisabled} />
+      ) : null}
+    </>
+  );
+}
+
 const AgentChatTranscript = memo(function AgentChatTranscript({
   topContent,
+  windowStart,
+  historyPagination,
+  onLoadEarlierHistory,
   emptyState,
   modelCatalog,
   isStarting,
@@ -529,17 +631,15 @@ const AgentChatTranscript = memo(function AgentChatTranscript({
           ref={messagesContentRef}
           className={view.kind === "skeleton" ? "flex h-full flex-col" : undefined}
         >
-          {topContent}
-          {view.kind === "content" && view.notice ? (
-            <AgentChatTranscriptNotice notice={view.notice} />
-          ) : null}
-          {view.kind === "skeleton" ? <AgentChatTranscriptSkeleton label={view.label} /> : null}
-          {view.kind === "content" && !view.notice && emptyState ? (
-            <AgentChatTranscriptEmptyState
-              emptyState={emptyState}
-              disabled={!isInteractionEnabled || isStarting || isSending}
-            />
-          ) : null}
+          <AgentChatTranscriptHeader
+            topContent={topContent}
+            windowStart={windowStart}
+            historyPagination={historyPagination}
+            onLoadEarlierHistory={onLoadEarlierHistory}
+            view={view}
+            emptyState={emptyState}
+            emptyStateDisabled={!isInteractionEnabled || isStarting || isSending}
+          />
 
           <div ref={turnsClipRef}>
             <div ref={turnsRef}>

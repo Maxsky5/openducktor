@@ -52,6 +52,7 @@ type UseAgentChatThreadModelArgs = {
   interruptedTurnResume?: AgentChatInterruptedTurnResumeModel | undefined;
   subagentPendingApprovalCountBySessionKey: Record<string, number> | undefined;
   subagentPendingQuestionCountBySessionKey: Record<string, number> | undefined;
+  onLoadEarlierHistory?: (() => void) | null | undefined;
   messagesContainerRef: RefObject<HTMLDivElement | null>;
   scrollToBottomOnSendRef: MutableRefObject<(() => void) | null>;
 };
@@ -74,6 +75,7 @@ export function useAgentChatThreadModel({
   interruptedTurnResume,
   subagentPendingApprovalCountBySessionKey,
   subagentPendingQuestionCountBySessionKey,
+  onLoadEarlierHistory,
   messagesContainerRef,
   scrollToBottomOnSendRef,
 }: UseAgentChatThreadModelArgs): AgentChatThreadModel {
@@ -127,6 +129,7 @@ export function useAgentChatThreadModel({
       sessionAuxiliaryError,
       todoPanelCollapsed: activeTodoPanelCollapsed,
       onToggleTodoPanel: handleToggleTodoPanel,
+      onLoadEarlierHistory,
       messagesContainerRef,
       scrollToBottomOnSendRef,
     }),
@@ -143,6 +146,7 @@ export function useAgentChatThreadModel({
       isSessionWorking,
       messagesContainerRef,
       modelCatalog,
+      onLoadEarlierHistory,
       pendingApprovalRequests,
       pendingQuestionRequests,
       pendingQuestions,

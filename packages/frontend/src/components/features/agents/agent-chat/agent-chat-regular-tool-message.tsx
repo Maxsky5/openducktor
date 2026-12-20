@@ -3,6 +3,7 @@ import { type ReactElement, useMemo } from "react";
 import {
   FILE_DIFF_UNAVAILABLE_MESSAGE,
   hasExpandableToolDetails,
+  isDeferredFileEditEntry,
   readToolDetailAvailability,
   readToolFileEdits,
 } from "@openducktor/frontend-core/sessions/messages/agent-chat-tool-presentation";
@@ -89,7 +90,12 @@ export const RegularToolMessage = ({
       <QuestionToolAnswers meta={meta} />
 
       {fileEditData.map((data) => (
-        <AgentChatFileEditCard key={data.filePath} data={data} />
+        <AgentChatFileEditCard
+          key={data.filePath}
+          data={data}
+          deferredMeta={isDeferredFileEditEntry(data, meta) ? meta : undefined}
+          workingDirectory={sessionWorkingDirectory}
+        />
       ))}
       {fileDiffUnavailable ? (
         <p className="text-xs text-muted-foreground">{FILE_DIFF_UNAVAILABLE_MESSAGE}</p>

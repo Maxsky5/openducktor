@@ -54,6 +54,7 @@ type UseAgentChatSurfaceModelArgs = {
   composer?: AgentChatComposerConfig;
   subagentPendingApprovalCountBySessionKey?: Record<string, number>;
   subagentPendingQuestionCountBySessionKey?: Record<string, number>;
+  onLoadEarlierHistory?: (() => void) | null | undefined;
 };
 
 export function useAgentChatSurfaceModel({
@@ -74,6 +75,7 @@ export function useAgentChatSurfaceModel({
   composer,
   subagentPendingApprovalCountBySessionKey,
   subagentPendingQuestionCountBySessionKey,
+  onLoadEarlierHistory,
 }: UseAgentChatSurfaceModelArgs): AgentChatSurfaceModel {
   const isSessionWorking = isAgentSessionActivityWorking(transcript.session?.activityState);
   const { messagesContainerRef, composerFormRef, composerEditorRef, resizeComposerEditor } =
@@ -129,6 +131,7 @@ export function useAgentChatSurfaceModel({
     interruptedTurnResume,
     subagentPendingApprovalCountBySessionKey,
     subagentPendingQuestionCountBySessionKey,
+    onLoadEarlierHistory,
     messagesContainerRef,
     scrollToBottomOnSendRef,
   });

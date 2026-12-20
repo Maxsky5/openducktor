@@ -40,6 +40,7 @@ type UseAgentChatWindowResult = {
   isNearTop: boolean;
   scrollToBottom: () => void;
   scrollToTop: () => void;
+  prepareLoadEarlier: () => void;
   navigation: AgentChatTranscriptNavigation;
 };
 
@@ -74,6 +75,7 @@ export function useAgentChatWindow({
     selectRowWindowAround,
     expandRowWindowEnd,
     rereadRowAnchor,
+    prepareExpandOnPrepend,
   } = useAgentChatRowWindow({
     rows,
     turnAnchors,
@@ -163,6 +165,12 @@ export function useAgentChatWindow({
     slideController,
   });
 
+  // Unpin short transcripts and arm prepend expansion before loading earlier pages.
+  const prepareLoadEarlier = useCallback(() => {
+    unpin();
+    prepareExpandOnPrepend();
+  }, [prepareExpandOnPrepend, unpin]);
+
   // Scroll anchoring does not apply at scroll offset zero, so the first rows mount at the top.
   const scrollToTop = useCallback(() => {
     unpin();
@@ -203,6 +211,7 @@ export function useAgentChatWindow({
     isNearTop: isNearTop && windowStart === 0,
     scrollToBottom,
     scrollToTop,
+    prepareLoadEarlier,
     navigation,
   };
 }

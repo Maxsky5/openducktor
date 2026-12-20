@@ -101,11 +101,17 @@ const ToolCallDetailsBody = ({
   const timing = { messageTimestamp: message.timestamp, timeLabel: readMessageTimeLabel(message) };
   const sessionFolder = state.source?.workingDirectory ?? null;
   const renderDetails = (shownMeta: ToolMeta): ReactNode => {
+    let resolvedTitle = title;
+    if (isShell) {
+      resolvedTitle = readShellCommandName(readShellCommandCall(shownMeta).shownCommand);
+    } else if (presentation) {
+      resolvedTitle = readToolDetailsHeading(shownMeta, presentation).title;
+    }
     if (isShell) {
       return (
         <ShellCommandDetails
           meta={shownMeta}
-          title={title}
+          title={resolvedTitle}
           sessionFolder={sessionFolder}
           showsRunningOutput={
             state.source?.runtimePresentation.supportsRunningCommandOutput ?? false
@@ -119,7 +125,7 @@ const ToolCallDetailsBody = ({
       return (
         <FileEditDetails
           meta={shownMeta}
-          title={title}
+          title={resolvedTitle}
           workingDirectory={sessionFolder}
           closeAction={closeAction}
           {...timing}
@@ -133,7 +139,7 @@ const ToolCallDetailsBody = ({
         <SessionToolDetails
           meta={shownMeta}
           line={sessionLine}
-          title={title}
+          title={resolvedTitle}
           workingDirectory={sessionFolder}
           closeAction={closeAction}
           {...timing}
@@ -147,7 +153,7 @@ const ToolCallDetailsBody = ({
         <QuestionToolDetails
           meta={shownMeta}
           questions={questions}
-          title={title}
+          title={resolvedTitle}
           workingDirectory={sessionFolder}
           closeAction={closeAction}
           {...timing}
@@ -159,7 +165,7 @@ const ToolCallDetailsBody = ({
     return (
       <ToolCallDetails
         meta={shownMeta}
-        title={title}
+        title={resolvedTitle}
         icon={toolIcon(shownMeta, iconKind)}
         note={note}
         runnerId={state.source?.runnerId ?? state.source?.toolPartSession?.runnerId ?? null}
