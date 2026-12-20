@@ -88,6 +88,11 @@ const renderGate = (initial: AgentChatTranscriptModel) => {
 describe("transcript session gate", () => {
   test("reads the sessions that a message shows as chips, not the text of a tool result", () => {
     expect(messageSessionReferences(LINKED_MESSAGE, "ws-1")).toEqual([CHAT]);
+    const inlineCode = message({
+      id: "inline-code",
+      content: `Check \`${formatSessionLink(CHAT)}\`.\n\n\`\`\`\n${formatSessionLink(LATER)}\n\`\`\``,
+    });
+    expect(messageSessionReferences(inlineCode, "ws-1")).toEqual([CHAT]);
     const sent = sendCall("listed", "chat:c-2", `Listed ${formatSessionLink(LATER)}`);
     expect(messageSessionReferences(sent, "ws-1")).toEqual([
       { kind: "workspace", workspaceSessionId: "c-2", workspaceId: "ws-1" },

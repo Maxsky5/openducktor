@@ -2,7 +2,6 @@ import {
   type AgentMessageSender,
   type AgentSessionUserMessagePart,
   findPullRequestReferences,
-  findSessionLinks,
   formatTerminalExcerptSource,
   isGoalSlashCommand,
   type MessageContextBodyPart,
@@ -30,6 +29,7 @@ import type { SentChatCitation } from "../../citations/chat-citation-block";
 import type { SentReviewComment } from "../../drafts/review-comment-message";
 import { withoutTextRange } from "./message-text-range";
 import { readSentMessageBlocks } from "./sent-message-blocks";
+import { findSessionLinks } from "./session-links";
 
 const USER_MESSAGE_REFERENCE_KINDS = [
   "file_reference",

@@ -56,9 +56,36 @@ describe("inline code backgrounds", () => {
   });
 
   test("uses a text link when a view cannot show session chips", () => {
-    const source = paragraph(`[Review](${session}) \`config\``, { chips: false });
-    expect(source.text).toBe("Review config");
+    const source = paragraph(`[Review](${session}) \`${session}\` \`config\``, { chips: false });
+    expect(source.text).toBe(`Review ${session} config`);
     expect(source.runs[0]?.format.link).toBe(session);
+    expect(source.runs[2]?.format.link).toBe(session);
+    expect(isInlineCode(source.runs[2]?.format)).toBe(false);
+  });
+
+  test("turns standalone single-line inline-code session links into chips and keeps multiline, escaped, mixed, or linked code", () => {
+    const source = paragraph(
+      `Check \`${session}\`, \`see ${session}\`, \`\n${session}\n\`, \\\`${session}\\\`, [\`${session}\`](https://example.com), and [\\\`${session}\\\`](https://example.com).`,
+    );
+    expect(source.text).toBe(
+      `Check \ufffc, see ${session}, ${session}, \`${session}\`, ${session}, and \`${session}\`.`,
+    );
+    expect(source.runs.filter((run) => run.chip)).toEqual([
+      expect.objectContaining({
+        text: "\ufffc",
+        chip: {
+          address: { workspaceId: "demo", kind: "workspace", workspaceSessionId: "review" },
+          title: null,
+        },
+      }),
+    ]);
+    expect(source.runs.filter((run) => isInlineCode(run.format)).map((run) => run.text)).toEqual([
+      `see ${session}`,
+      session,
+    ]);
+    expect(
+      source.runs.filter((run) => run.format.link === "https://example.com").map((run) => run.text),
+    ).toEqual([session, `\`${session}\``]);
   });
 
   test("rounds only the outside ends of wrapped code and resumes after it", () => {
