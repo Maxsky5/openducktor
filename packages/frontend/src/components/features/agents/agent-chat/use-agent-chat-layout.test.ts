@@ -152,6 +152,22 @@ describe("use-agent-chat-layout helpers", () => {
     expect(styleState.height).toBe("120px");
   });
 
+  test("resizeComposerEditorElement keeps the fraction of a pixel of its rendered lines", () => {
+    // Middle-aligned text lines make the content 45.48 pixels high, as its placeholder or
+    // prediction. The integer scrollHeight rounds it to 45, which shrinks the composer on accept.
+    const style = { height: `${COMPOSER_EDITOR_MIN_HEIGHT_PX}px`, overflowY: "hidden" };
+    const editor: EditorResizeTarget = {
+      getBoundingClientRect: () => ({ height: 45.48 }),
+      scrollHeight: 45,
+      style,
+      textContent: "Can you review the current changes?",
+    };
+
+    resizeComposerEditorElement(editor, undefined, COMPOSER_EDITOR_MIN_HEIGHT_PX);
+
+    expect(style).toEqual({ height: "45.48px", overflowY: "hidden" });
+  });
+
   test("resizeComposerTextareaElement shrinks when content height decreases", () => {
     const styleState: ResizeStyleState = {
       height: "120px",

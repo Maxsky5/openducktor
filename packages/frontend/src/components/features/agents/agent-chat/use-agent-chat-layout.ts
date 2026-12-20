@@ -16,10 +16,13 @@ const readInlineHeightPx = (styleHeight: string): number | null => {
   return null;
 };
 
-export const computeComposerEditorLayout = (scrollHeight: number): ComposerEditorLayout => {
+export const computeComposerEditorLayout = (
+  contentHeight: number,
+  scrollHeight = contentHeight,
+): ComposerEditorLayout => {
   const heightPx = Math.min(
     COMPOSER_EDITOR_MAX_HEIGHT_PX,
-    Math.max(COMPOSER_EDITOR_MIN_HEIGHT_PX, scrollHeight),
+    Math.max(COMPOSER_EDITOR_MIN_HEIGHT_PX, contentHeight),
   );
   return {
     heightPx,
@@ -48,10 +51,23 @@ const readComposerEditorHeight = (
   return editor.getBoundingClientRect().height;
 };
 
+/**
+ * The content height of an editor with `height: auto`. The text spans of the editor align to the
+ * middle of the line, which makes each line a fraction of a pixel taller than its line height. The
+ * rendered height keeps that fraction, as the placeholder and the prediction do, so a typed or
+ * accepted draft keeps the composer height. The integer `scrollHeight` rounds it away.
+ */
+const readRenderedContentHeight = (editor: ComposerResizableElement): number =>
+  editor.getBoundingClientRect().height;
+
+/** A textarea with `height: auto` takes the height of its rows, so it reads its scroll height. */
+const readScrollContentHeight = (editor: ComposerResizableElement): number => editor.scrollHeight;
+
 export const resizeComposerEditorElement = (
   editor: ComposerResizableElement,
   serializedDraftText?: string,
   previousHeightPx?: number,
+  readContentHeight: (editor: ComposerResizableElement) => number = readRenderedContentHeight,
 ): void => {
   const resolvedSerializedDraftText = serializedDraftText ?? editor.textContent ?? "";
   const currentHeight = readComposerEditorHeight(editor, previousHeightPx);
@@ -69,7 +85,7 @@ export const resizeComposerEditorElement = (
 
   const previousInlineHeight = editor.style.height;
   editor.style.height = "auto";
-  const layout = computeComposerEditorLayout(editor.scrollHeight);
+  const layout = computeComposerEditorLayout(readContentHeight(editor), editor.scrollHeight);
   editor.style.height = previousInlineHeight;
   const didHeightChange = Math.abs(currentHeight - layout.heightPx) > 0.5;
   if (didHeightChange) {
@@ -89,6 +105,7 @@ export const resizeComposerTextareaElement = (
     editor,
     serializedDraftText ?? editor.value ?? editor.textContent ?? "",
     previousHeightPx,
+    readScrollContentHeight,
   );
 
 type UseAgentChatLayoutInput = {
