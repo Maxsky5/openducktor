@@ -2,22 +2,30 @@
 # sidebar. Proves that its transcript loads from the saved working directory. Opening a session
 # attaches its runtime thread to the run, so the journey picks a workspace whose newest session has
 # been idle for an hour and does not use Codex: a Codex thread takes one writer, which would lock out
-# the user and parallel runs.
-if [[ -z ${W:-} ]]; then
-  W=$(db_value "select w.workspace_name from workspace_sessions s join workspaces w on w.workspace_id = s.workspace_id
-    where w.closed = 0 and s.archived_at_ms is null and w.workspace_id != $(sql_string "$WORKSPACE_NAME")
-      and s.runtime_kind != 'codex' and s.last_activity_at_ms < (strftime('%s', 'now') - 3600) * 1000
-      and s.last_activity_at_ms = (select max(s2.last_activity_at_ms) from workspace_sessions s2
-        where s2.workspace_id = s.workspace_id and s2.archived_at_ms is null)
-    order by s.last_activity_at_ms desc limit 1")
-  [[ -n $W ]] || fail "No seeded workspace has a newest workspace session that was idle for an hour and does not use Codex. Set W to a workspace name."
-  info "workspace: $W (set W to choose another)"
+# the user and parallel runs. A W that the user set gets the same checks.
+requested=${W:-} filter=''
+[[ -z $requested ]] || filter="and w.workspace_name = $(sql_string "$requested")"
+activity='coalesce(s.last_activity_at_ms, s.created_at_ms)'
+W=$(db_value "select w.workspace_name from workspace_sessions s join workspaces w on w.workspace_id = s.workspace_id
+  where w.closed = 0 and s.archived_at_ms is null and w.workspace_id != $(sql_string "$WORKSPACE_NAME") $filter
+    and s.runtime_kind != 'codex' and $activity < (strftime('%s', 'now') - 3600) * 1000
+    and $activity = (select max(coalesce(s2.last_activity_at_ms, s2.created_at_ms)) from workspace_sessions s2
+      where s2.workspace_id = s.workspace_id and s2.archived_at_ms is null)
+  order by $activity desc limit 1")
+if [[ -z $W && -n $requested ]]; then
+  fail "The newest workspace session of '$requested' is not idle for an hour, or uses Codex. Set W to another workspace."
 fi
+[[ -n $W ]] || fail "No seeded workspace has a newest workspace session that was idle for an hour and does not use Codex. Set W to a workspace name."
+info "workspace: $W (set W to choose another)"
 open_board "$W"
 ab snapshot -i >"$E/20-sidebar.txt"
-session=$(sed -n '/region "Recent"/,$p' "$E/20-sidebar.txt" | sed -n 's/.*button "\([^"]*, Workspace session, [^"]*\)".*/\1/p' | sed -n 1p)
-[[ -n $session ]] || fail "The Recent group of the sidebar shows no workspace session. Read $E/20-sidebar.txt."
+session=$(sed -n '/region "Recent"/,$p' "$E/20-sidebar.txt" | grep -F ", Workspace session, $W, " | sed -n 's/.*button "\([^"]*\)".*/\1/p' | sed -n 1p)
+[[ -n $session ]] || fail "The Recent group of the sidebar shows no workspace session of '$W'. Read $E/20-sidebar.txt."
 info "session: $session"
+# Recent leaves out a running session and a session that needs the user, so its first session can be
+# an older one than the newest. Each session of the workspace is older than the newest, so only the
+# runtime needs a check here.
+[[ $session != *", Codex runtime"* ]] || fail "The first workspace session of '$W' in Recent uses Codex. Set W to another workspace."
 press "$session"
 wait_for "the session page opens" --url "**/sessions?*session=*"
 wait_for "the transcript or an unavailable-transcript error shows" --fn "document.querySelectorAll('main article').length >= 2 || document.body.innerText.includes('session is unavailable')"

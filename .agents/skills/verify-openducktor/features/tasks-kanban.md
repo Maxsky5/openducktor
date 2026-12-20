@@ -57,4 +57,4 @@ Evidence goes to `evidence/kanban-label-filter/`. `01-cards.txt` gives the label
 - The filter menus open in a popover with `role=dialog`. Its values are `role=option` elements, not buttons, so `$V press` cannot click them. Click a value with `$V browser <run> find role option click --name <value> --exact`. A click keeps the menu open; `Escape` closes it. `aria-checked` tells if a value is selected.
 - With a selection, the name of the menu button changes, for example from `Labels` to `Labels: auth`, and the button `Clear` shows.
 - The `Labels` menu lists the labels of the cards on the board only. The board does not show the tasks that closed more than `kanban.doneVisibleDays` days ago.
-- A lane with 30 or more cards renders only the cards near the view. Then a count of the `article` elements is less than the count of the cards in the lane.
+- A lane with 30 or more cards renders only the cards near the view. Then a count of the `article` elements is less than the count of the cards in the lane, and `kanban-label-filter` fails with a message that names the counts: set `W` to another workspace.

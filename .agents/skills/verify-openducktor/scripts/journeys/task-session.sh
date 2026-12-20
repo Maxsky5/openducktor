@@ -3,7 +3,8 @@
 # runtime thread to the run, so the journey takes a session that was idle for an hour and does not use
 # Codex: a Codex thread takes one writer, which would lock out the user and parallel runs.
 # The task must have a unique title for its details button, the built-in workflow, whose build step
-# is `Builder`, and a branch with changes against its target for the count of `Branch changes`.
+# is `Builder`, and a branch with changes against its target for the count of `Branch changes`. The
+# checked session is the newest Builder session of the task, because the `Builder` step opens it.
 pick_task() {
   local workspace task directory target title filter=''
   [[ -z ${W:-} ]] || filter="and w.workspace_name = $(sql_string "$W")"
@@ -18,6 +19,8 @@ pick_task() {
     join workspaces w on w.workspace_id = t.workspace_id
     where w.closed = 0 and t.status != 'closed' and s.role = 'build' and s.runtime_kind != 'codex' $filter
       and t.workflow_id = 'openducktor-spec-plan-build'
+      and s.started_at_ms = (select max(s2.started_at_ms) from task_sessions s2
+        where s2.workspace_id = s.workspace_id and s2.task_id = s.task_id and s2.role = 'build')
       and s.last_activity_at_ms < (strftime('%s', 'now') - 3600) * 1000
       and (select count(*) from tasks t2 where t2.workspace_id = t.workspace_id and t2.title = t.title and t2.status != 'closed') = 1
     order by s.last_activity_at_ms desc")

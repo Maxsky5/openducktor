@@ -62,6 +62,11 @@ close_menu() {
 
 open_board "$W"
 wait_for "the board of '$W' shows its cards" --fn "document.querySelectorAll('article[data-kanban-task-id]').length > 0"
+# A lane with 30 or more cards renders only the cards near the view, so the card IDs would miss some.
+rendered=$(eval_text "(() => { let shown = 0, total = 0; for (const lane of document.querySelectorAll('section[data-kanban-lane-id]')) { shown += lane.querySelectorAll('article[data-kanban-task-id]').length; const badge = [...lane.querySelectorAll('header *')].find((e) => /^\\d+ tasks?$/.test(e.textContent.trim())); total += Number(badge?.textContent.trim().split(' ')[0] ?? 0); } return shown + ' of ' + total; })()") ||
+  fail "Could not count the cards."
+[[ ${rendered% of *} == "${rendered#* of }" ]] ||
+  fail "The board of '$W' renders $rendered cards: a lane with 30 or more cards renders only the cards near the view. Set W to another workspace."
 before=$(card_ids)
 cards=$(printf '%s\n' $before | wc -l | tr -d ' ')
 # The label that the most cards have, but not every card, so the filter must hide some cards. The
