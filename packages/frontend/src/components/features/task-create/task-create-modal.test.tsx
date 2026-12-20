@@ -68,7 +68,6 @@ const controllerMock: ReturnType<
       icon,
     }),
   ),
-  workflowChoices: [],
   workflowSummary: undefined,
   defaultWorkflowId: specPlanBuildWorkflow.reference.id,
   workflowsForType: [],
@@ -224,7 +223,6 @@ describe("TaskCreateModal", () => {
       selectedCreateIssueType: null,
       activeDocumentSection: null,
       isEditingDocument: false,
-      workflowChoices: [specPlanBuildWorkflow, review],
       steps: ["type", "workflow", "details"] as const,
     };
     controllerForTest = typeStep;
@@ -326,7 +324,6 @@ describe("TaskCreateModal", () => {
       activeDocumentSection: null,
       isEditingDocument: false,
       taskWorkflow: specPlanBuildWorkflow,
-      workflowChoices: [specPlanBuildWorkflow, createReviewTaskWorkflow()],
       workflowSummary: {
         label: specPlanBuildWorkflow.definition.label,
         fromRepository: true,

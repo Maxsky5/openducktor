@@ -704,11 +704,22 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
         selectedId === null
           ? next?.newTaskWorkflow
           : next?.newTaskWorkflows.find(({ reference }) => reference.id === selectedId);
+      const keepsChoice =
+        nextWorkflow?.definition.issueTypes.some(({ id }) => id === composer.issueType) === true;
+      const nextOfferedChoices =
+        offerWorkflowChoice && next !== undefined && next.newTaskWorkflows.length > 1
+          ? next.newTaskWorkflows
+          : [];
       dispatch({
         type: "createWorkspaceChanged",
         workspace: { workspaceId: pickedId, workspaceName },
-        keepsChoice:
-          nextWorkflow?.definition.issueTypes.some(({ id }) => id === composer.issueType) === true,
+        keepsChoice,
+        nextStep:
+          keepsChoice &&
+          step === "workflow" &&
+          !newTaskSteps(nextOfferedChoices, selectedCreateIssueType).includes("workflow")
+            ? "details"
+            : undefined,
       });
     },
     onDescriptionChange: (description) =>
@@ -881,7 +892,6 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
     /** The types of the first step: those of every offered workflow, or of the task workflow. */
     typeStepChoices:
       offeredChoices.length > 0 ? issueTypeChoicesOf(offeredChoices) : resolvedIssueTypeChoices,
-    workflowChoices: offeredChoices,
     /** The picked workflow for the details form, or undefined without a workflow choice. */
     workflowSummary,
     /** The default workflow of the workspace, as the board shows it. */

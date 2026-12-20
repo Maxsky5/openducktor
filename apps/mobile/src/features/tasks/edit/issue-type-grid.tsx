@@ -179,9 +179,6 @@ export function IssueTypeSummary({
 }): ReactElement {
   const label = choice.label;
   const guidance = choice.guidance ?? choice.description;
-  const workflowLabel = workflow
-    ? `Workflow ${workflow.label}${workflow.fromRepository ? ", Repository" : ""}. `
-    : "";
   const changeButton = action ? (
     <ToolbarButton
       label="Change"
@@ -195,7 +192,7 @@ export function IssueTypeSummary({
     <View
       style={styles.summary}
       accessible={action === null}
-      accessibilityLabel={`Issue type ${label}. ${workflowLabel}${guidance}`}
+      accessibilityLabel={`Issue type ${label}. ${guidance}`}
     >
       <View style={styles.summaryHeader}>
         <IssueTypeIconTile issueType={choice.icon} />
