@@ -43,6 +43,22 @@ describe("feedback store", () => {
     ]);
   });
 
+  test("opens and folds the full text of a message, and folds a replaced message", () => {
+    const { store, feedback, toggleExpanded } = createFeedbackStore();
+    feedback.show("error", "Save failed", { id: "save", description: "A long reason." });
+    feedback.show("info", "Other", { id: "other" });
+    toggleExpanded("save");
+    toggleExpanded("other");
+    expect(store.getState().expanded).toEqual(["save", "other"]);
+    toggleExpanded("other");
+    expect(store.getState().expanded).toEqual(["save"]);
+    feedback.show("error", "Save failed again", { id: "save" });
+    expect(store.getState().expanded).toEqual([]);
+    toggleExpanded("other");
+    feedback.dismiss("other");
+    expect(store.getState().expanded).toEqual([]);
+  });
+
   test("keeps the newest three messages and supports persistent messages", () => {
     const { store, feedback, dismiss } = createFeedbackStore();
     for (const message of ["one", "two", "three", "four"]) feedback.show("success", message);

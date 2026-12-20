@@ -7,6 +7,7 @@ import {
 import type { ReactElement } from "react";
 import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
+import { toastStyles } from "@/feedback/toast-styles";
 import { Button, type ButtonProps } from "@/ui/button";
 import { useOpenStartupSession } from "./use-open-startup-session";
 
@@ -29,8 +30,10 @@ export function StartupAttemptActions(props: StartupAttemptActionsProps): ReactE
     props.attempt.navigationTarget?.kind === "workspace_session_draft";
   const showOpenButton = saved || openableDraft;
   if (actions.length === 0 && !showOpenButton) return null;
+  // A toast puts its small buttons in one row under its text, as a message toast.
+  const toast = props.attempt.presentation === "notification";
   return (
-    <View style={styles.footer}>
+    <View style={toast ? toastStyles.actions : styles.footer}>
       {actions.length > 0 ? (
         <View style={styles.actions}>
           {actions.map((action) => (
@@ -38,7 +41,7 @@ export function StartupAttemptActions(props: StartupAttemptActionsProps): ReactE
               key={action.label}
               variant="outline"
               size="sm"
-              style={styles.action}
+              style={toast ? undefined : styles.action}
               {...action}
             />
           ))}
@@ -49,10 +52,11 @@ export function StartupAttemptActions(props: StartupAttemptActionsProps): ReactE
           label={openableDraft ? "Open draft" : "Open session"}
           icon="arrow-up-right"
           variant="filled"
-          size="md"
+          size={toast ? "sm" : "md"}
           onPress={() => openSession(props.attempt.id)}
           disabled={!canOpenStartupAttempt(props.attempt)}
-          fill
+          fill={!toast}
+          style={toast ? toastStyles.flatAction : undefined}
         />
       ) : null}
     </View>

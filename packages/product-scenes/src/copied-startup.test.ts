@@ -90,7 +90,7 @@ describe("the startup notification copied from the app", () => {
     const trace = await readProduct("apps/mobile/src/features/session-startup/startup-trace.tsx");
     expect(trace).toContain(`running: "${STARTUP_PHASES.running}"`);
     expect(trace).toContain(`ready: "${STARTUP_PHASES.ready}"`);
-    expect(trace).toContain("` · ${attempt.origin.scope.taskId} · ${attempt.origin.scope.role}`");
+    expect(trace).toContain("` · ${attempt.origin.scope.taskId}`");
     expect(
       await readProduct("apps/mobile/src/features/session-startup/startup-attempt-actions.tsx"),
     ).toContain(`label: "${CONTINUE_IN_BACKGROUND}"`);

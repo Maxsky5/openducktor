@@ -1,10 +1,11 @@
 @layer replica {
   :where(.stage) {
     /* StartupTrace in the start sheet: 16 points of padding, and the header, the steps, and the
-       actions 8 points apart. The green of `theme.colors.green` is green 500, and green 400 in
-       the dark theme. */
+       actions 8 points apart. The icons take the desktop tokens of ToastStatusIcon: the info
+       accent for running work, the brighter muted info blue in the dark theme, and the success
+       icon color. */
     .mob-startup {
-      --m-green: var(--green-500);
+      --m-running: var(--info-accent);
       display: grid;
       grid-template-columns: minmax(0, 1fr);
       align-content: start;
@@ -12,19 +13,23 @@
       padding: calc(16 * var(--u));
     }
     :where([data-theme="dark"]) & .mob-startup {
-      --m-green: var(--green-400);
+      --m-running: var(--info-muted);
     }
-    /* The header: the icon of the phase in a 32 point circle and the heading, 12 points apart. */
+    /* The header: the 16 point icon of the phase in a 20 point column and the phase, 8 points
+       apart, on one 20 point line. */
     .mob-startup-head {
       display: flex;
       align-items: flex-start;
-      gap: calc(12 * var(--u));
+      gap: calc(8 * var(--u));
     }
     /* SwapTransition keeps the old and the new content in one place while they swap. */
     .mob-startup-phase,
     .mob-startup-title,
     .mob-startup-icon {
       display: grid;
+    }
+    .mob-startup-phase,
+    .mob-startup-icon {
       flex: 0 0 auto;
     }
     .mob-startup-phase > *,
@@ -32,28 +37,22 @@
     .mob-startup-icon > * {
       grid-area: 1 / 1;
     }
-    /* The circle of the phase: the color of the phase at 12 percent, under its icon. */
     .mob-startup-phase-icon {
       display: flex;
       align-items: center;
       justify-content: center;
-      width: calc(32 * var(--u));
-      height: calc(32 * var(--u));
-      border-radius: 50%;
-      background: color-mix(in oklab, var(--m-tint) 12%, transparent);
-      color: var(--m-tint);
+      width: calc(20 * var(--u));
+      height: calc(20 * var(--u));
+      color: var(--m-running);
     }
     .mob-startup-phase-icon[data-phase-icon="ready"] {
-      background: color-mix(in oklab, var(--m-green) 12%, transparent);
-      color: var(--m-green);
-    }
-    .mob-startup-heading {
-      display: grid;
-      flex: 1;
-      gap: calc(2 * var(--u));
-      min-width: 0;
+      color: var(--success-icon);
     }
     /* The phase in headline text: 15 point semibold on 20 point lines. */
+    .mob-startup-title {
+      flex: 1;
+      min-width: 0;
+    }
     .mob-startup-title b {
       color: var(--foreground);
       font-size: calc(15 * var(--u));
@@ -61,10 +60,13 @@
       line-height: calc(20 * var(--u));
       letter-spacing: calc(-0.1 * var(--u));
     }
-    /* The origin in caption1 text and the secondary label color. */
+    /* ToastSubtitle: the origin in caption1 text and the tertiary label color, in the text column,
+       2 points under the title line. */
     .mob-startup-origin {
       overflow: hidden;
-      color: var(--m-secondary);
+      margin-top: calc(-6 * var(--u));
+      padding-left: calc(28 * var(--u));
+      color: var(--muted-foreground);
       font-size: calc(12 * var(--u));
       font-weight: 500;
       line-height: calc(16 * var(--u));
@@ -80,29 +82,32 @@
     }
     .mob-startup-steps {
       display: grid;
-      padding-bottom: calc(4 * var(--u));
     }
-    /* StartupStepRow: a 48 point row with the 32 point icon column and the label, 12 points
-       apart. A line joins the icon of a step to the icon of the next step, 8 points from each. */
+    /* StartupStepRow: a 36 point row with the 20 point icon column and the label, 8 points apart.
+       A line joins the icon of a step to the icon of the next step, 2 points from each. The last
+       row ends 9 points under its label. */
     .mob-startup-step {
       position: relative;
       display: flex;
       align-items: center;
-      gap: calc(12 * var(--u));
-      min-height: calc(48 * var(--u));
+      gap: calc(8 * var(--u));
+      min-height: calc(36 * var(--u));
+    }
+    .mob-startup-step:last-child {
+      margin-bottom: calc(-9 * var(--u));
     }
     .mob-startup-step:not(:last-child)::before {
       position: absolute;
-      top: calc(32 * var(--u));
-      bottom: calc(-16 * var(--u));
-      left: calc(15.5 * var(--u));
+      top: calc(28 * var(--u));
+      bottom: calc(-8 * var(--u));
+      left: calc(9.5 * var(--u));
       width: calc(1 * var(--u));
       background: var(--border);
       content: "";
     }
     .mob-startup-icon {
       justify-items: center;
-      width: calc(32 * var(--u));
+      width: calc(20 * var(--u));
     }
     .mob-startup-glyph {
       display: flex;
@@ -111,24 +116,31 @@
       color: var(--muted-foreground);
     }
     .mob-startup-glyph[data-icon="running"] {
-      color: var(--m-tint);
+      color: var(--m-running);
     }
     .mob-startup-glyph[data-icon="completed"] {
-      color: var(--m-green);
+      color: var(--success-icon);
     }
     .mob-startup-step:not([data-state="pending"]) [data-icon="pending"],
     .mob-startup-step:not([data-state="running"]) [data-icon="running"],
     .mob-startup-step:not([data-state="completed"]) [data-icon="completed"] {
       visibility: hidden;
     }
-    /* The step in subhead text of the medium weight. */
+    /* The step in subhead text. A pending step takes the tertiary label color, and only the
+       running step is medium. */
     .mob-startup-label {
       flex: 1;
       min-width: 0;
       color: var(--foreground);
       font-size: calc(13 * var(--u));
-      font-weight: 500;
+      font-weight: 400;
       line-height: calc(18 * var(--u));
+    }
+    .mob-startup-step[data-state="pending"] .mob-startup-label {
+      color: var(--muted-foreground);
+    }
+    .mob-startup-step[data-state="running"] .mob-startup-label {
+      font-weight: 500;
     }
     /* StartupAttemptActions: a hairline, then the outlined small buttons at the 48 point touch
        target, 8 points apart. */

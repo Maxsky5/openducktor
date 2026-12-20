@@ -25,8 +25,8 @@ export const STARTUP_STEPS = [
   { id: "session", label: "Start session" },
 ] as const satisfies readonly StartupTraceStep[];
 
-/** The origin of the start under its phase: the workspace, the task, and the role. */
-export const STARTUP_ORIGIN = `${WORKSPACE} · ${taskId("k3x9")} · build`;
+/** The origin of the start under its phase: the workspace and the task. */
+export const STARTUP_ORIGIN = `${WORKSPACE} · ${taskId("k3x9")}`;
 
 /** The effort levels of the model, in the order of the track. */
 export const EFFORTS = ["low", "medium", "high", "xhigh"] as const;

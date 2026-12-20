@@ -1,8 +1,8 @@
 // The startup progress of a session start that sets up a worktree, as StartupTrace of
 // startup-trace.tsx and StartupStepRow of startup-step-row.tsx in
 // apps/mobile/src/features/session-startup show it in the start sheet: the header with the icon
-// of the phase, the phase, and the origin of the start, the steps along a guide line, and Continue
-// in background under a hairline. The steps are the rows of startupTraceRows in
+// of the phase and the phase, the origin of the start under it, the steps along a guide line, and
+// Continue in background under a hairline. The steps are the rows of startupTraceRows in
 // packages/frontend-core: the setup steps of the worktree, then the session start.
 // start-progress.ts changes `data-phase` of the trace and `data-state` of each step.
 import { Check, Circle, Layers, LoaderCircle } from "lucide-react";
@@ -45,7 +45,7 @@ export function StartupTrace({
   origin,
   steps,
 }: {
-  /** The workspace, the task, and the role, as `fieldnotes · fieldnotes-k3x9 · build`. */
+  /** The workspace and the task, as `fieldnotes · fieldnotes-k3x9`. */
   origin: string;
   steps: readonly StartupTraceStep[];
 }): ReactElement {
@@ -60,14 +60,12 @@ export function StartupTrace({
             <Check />
           </span>
         </span>
-        <span className="mob-startup-heading">
-          <span className="mob-startup-title">
-            <b data-phase-title="running">{STARTUP_PHASES.running}</b>
-            <b data-phase-title="ready">{STARTUP_PHASES.ready}</b>
-          </span>
-          <span className="mob-startup-origin">{origin}</span>
+        <span className="mob-startup-title">
+          <b data-phase-title="running">{STARTUP_PHASES.running}</b>
+          <b data-phase-title="ready">{STARTUP_PHASES.ready}</b>
         </span>
       </div>
+      <span className="mob-startup-origin">{origin}</span>
       <div className="mob-startup-steps">
         {steps.map((step) => (
           <div

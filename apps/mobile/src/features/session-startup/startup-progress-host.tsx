@@ -1,10 +1,18 @@
-import { useBackgroundAttempts } from "@openducktor/frontend-core/operations/use-background-attempts";
+import type { BackgroundAttempt } from "@openducktor/frontend-core/operations/background-operation-store";
+import {
+  showsOperationToast,
+  useBackgroundAttempts,
+} from "@openducktor/frontend-core/operations/use-background-attempts";
 import {
   BackgroundOperationCard,
   BackgroundOperationResults,
 } from "./background-operation-feedback";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
-import { useStartupAttempts } from "@openducktor/frontend-core/sessions/startup/use-startup-attempts";
+import {
+  showsStartupToast,
+  type StartupAttempt,
+  useStartupAttempts,
+} from "@openducktor/frontend-core/sessions/startup/use-startup-attempts";
 import {
   type PropsWithChildren,
   type ReactElement,
@@ -26,6 +34,7 @@ import Animated, {
   useSharedValue,
   withTiming,
 } from "react-native-reanimated";
+import { GestureDetector } from "react-native-gesture-handler";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { FullWindowOverlay } from "react-native-screens";
 import { StyleSheet } from "react-native-unistyles";
@@ -33,7 +42,13 @@ import { useStore } from "zustand";
 import { useFeedbackStore } from "@/app-shell/app-services";
 import { appStateVisibility } from "@/composition/app-visibility";
 import { startupCoveredBy, toastWindowOf } from "@/feedback/feedback-store";
-import { useStartupPresentationActions } from "./startup-presentation-context";
+import { toastStyles } from "@/feedback/toast-styles";
+import { useStackOverflow } from "@/feedback/use-stack-overflow";
+import { useSwipeToDismiss } from "@/feedback/use-swipe-to-dismiss";
+import {
+  useStartupPresentation,
+  useStartupPresentationActions,
+} from "./startup-presentation-context";
 import { StartupTrace } from "./startup-trace";
 import { useAppTheme } from "@/theme/app-theme-context";
 import { motion } from "@/theme/tokens";
@@ -57,11 +72,9 @@ const CARD_RESIZE = {
 /** Startup feedback has its own retention and count, while it shares native window placement. */
 export function StartupProgressHost(): ReactElement | null {
   const feedback = useFeedbackStore();
-  const attempts = useStartupAttempts();
-  const operations = useBackgroundAttempts();
-  const startupVisible =
-    operations.some((attempt) => !attempt.toastDismissed) ||
-    attempts.some((attempt) => attempt.presentation === "notification");
+  const visible = useStartupAttempts().filter(showsStartupToast);
+  const operations = useBackgroundAttempts().filter(showsOperationToast);
+  const startupVisible = visible.length > 0 || operations.length > 0;
   useEffect(() => {
     feedback.setStartupVisible(startupVisible);
     return () => feedback.setStartupVisible(false);
@@ -71,23 +84,28 @@ export function StartupProgressHost(): ReactElement | null {
     <>
       {Platform.OS === "ios" ? (
         <FullWindowOverlay unstable_accessibilityContainerViewIsModal={false}>
-          <StartupStack />
+          <StartupStack visible={visible} operations={operations} />
         </FullWindowOverlay>
       ) : inRoot ? (
-        <StartupStack />
+        <StartupStack visible={visible} operations={operations} />
       ) : null}
       <BackgroundOperationResults />
     </>
   );
 }
 
-function StartupStack(): ReactElement | null {
+function StartupStack({
+  visible,
+  operations,
+}: {
+  visible: readonly StartupAttempt[];
+  operations: readonly BackgroundAttempt[];
+}): ReactElement | null {
   // Keep the viewport open while the last native card finishes its exit. The layout callbacks keep
   // the sizes with no render, and the stack holds them only when it empties.
   const measured = useRef({ viewport: 0, content: 0 });
   const [heldSize, setHeldSize] = useState<{ viewport: number; content: number } | null>(null);
-  const attempts = useStartupAttempts();
-  const { startupAttempts } = useClientConnection();
+  const { startupAttempts, backgroundOperations } = useClientConnection();
   const hidden = useSyncExternalStore(
     appStateVisibility.subscribe,
     appStateVisibility.isHidden,
@@ -102,16 +120,16 @@ function StartupStack(): ReactElement | null {
   useEffect(() => {
     if (!hidden) startupAttempts.expireSuccess();
   }, [hidden, startupAttempts]);
-  const visible = attempts.filter((attempt) => attempt.presentation === "notification");
-  const operations = useBackgroundAttempts().filter((attempt) => !attempt.toastDismissed);
   const empty = visible.length === 0 && operations.length === 0;
   useLayoutEffect(() => {
     setHeldSize(empty ? { ...measured.current } : null);
   }, [empty]);
-  if (hidden || covered) return null;
   const top = insets.top + 70 + toastStackHeight + (toastStackHeight > 0 ? theme.space.sm : 0);
-  const bottom = insets.bottom + 80;
+  // The stack sits above the tab bar and clears its create button.
+  const bottom = insets.bottom + 96;
   const maxHeight = Math.max(0, height - top - bottom);
+  const { overflows, onContentSizeChange } = useStackOverflow(maxHeight);
+  if (hidden || covered) return null;
   return (
     <LayoutAnimationConfig skipExiting>
       <View
@@ -126,13 +144,22 @@ function StartupStack(): ReactElement | null {
         ]}
       >
         <ScrollView
-          style={[styles.stack, heldSize && { height: heldSize.viewport }]}
-          contentContainerStyle={[styles.content, heldSize && { minHeight: heldSize.content }]}
+          style={[
+            toastStyles.stack,
+            styles.stack,
+            heldSize && { height: heldSize.viewport },
+            overflows ? null : toastStyles.stackFits,
+          ]}
+          contentContainerStyle={[
+            toastStyles.stackContent,
+            heldSize && { minHeight: heldSize.content },
+          ]}
           onLayout={(event) => {
             if (heldSize === null) measured.current.viewport = event.nativeEvent.layout.height;
           }}
-          onContentSizeChange={(_width, contentHeight) => {
-            if (heldSize === null) measured.current.content = contentHeight;
+          onContentSizeChange={(width, size) => {
+            onContentSizeChange(width, size);
+            if (heldSize === null) measured.current.content = size;
           }}
           nestedScrollEnabled
           bounces={false}
@@ -143,7 +170,12 @@ function StartupStack(): ReactElement | null {
           {/* Keep native output pages attached while the user's manual starts update card heights. */}
           {/* react-doctor-disable-next-line react-doctor/rn-no-scrollview-mapped-list */}
           {visible.map((attempt) => (
-            <ProgressCard key={attempt.id} attemptId={attempt.id}>
+            <ProgressCard
+              key={attempt.id}
+              attemptId={attempt.id}
+              onDismiss={() => startupAttempts.dismiss(attempt.id)}
+              stackScrolls={overflows}
+            >
               <StartupTrace
                 attemptId={attempt.id}
                 presentation="notification"
@@ -152,7 +184,12 @@ function StartupStack(): ReactElement | null {
             </ProgressCard>
           ))}
           {operations.map((attempt) => (
-            <ProgressCard key={attempt.id} attemptId={attempt.id}>
+            <ProgressCard
+              key={attempt.id}
+              attemptId={attempt.id}
+              onDismiss={() => backgroundOperations.dismissToast(attempt.id)}
+              stackScrolls={overflows}
+            >
               <BackgroundOperationCard attempt={attempt} />
             </ProgressCard>
           ))}
@@ -162,11 +199,26 @@ function StartupStack(): ReactElement | null {
   );
 }
 
+/**
+ * A startup or operation toast. A swipe to a side or down does what its close button does. While
+ * the stack or the open steps scroll, only a swipe to a side moves it.
+ */
 function ProgressCard({
   attemptId,
+  onDismiss,
+  stackScrolls,
   children,
-}: PropsWithChildren<{ attemptId: string }>): ReactElement {
+}: PropsWithChildren<{
+  attemptId: string;
+  onDismiss: () => void;
+  stackScrolls: boolean;
+}>): ReactElement {
   const { notificationPresented } = useStartupPresentationActions();
+  const stepsOpen = useStartupPresentation().expanded[attemptId]?.has("progress") === true;
+  const { pan, swipeStyle } = useSwipeToDismiss(onDismiss, {
+    edge: "bottom",
+    sideways: stackScrolls || stepsOpen,
+  });
   const reducedMotion = useReducedMotion();
   const [firstPresentation] = useState(() => !notificationPresented.has(attemptId));
   useEffect(() => {
@@ -183,38 +235,28 @@ function ProgressCard({
   });
   const entering = reducedMotion ? CARD_ENTERING_REDUCED : CARD_ENTERING;
   return (
-    <Animated.View
-      {...(firstPresentation ? { entering } : {})}
-      exiting={CARD_EXITING}
-      style={styles.card}
-    >
-      <Animated.View style={[styles.resize, resizeStyle]}>
-        <View
-          onLayout={(event) => {
-            const next = event.nativeEvent.layout.height;
-            height.set(hasHeight.current ? withTiming(next, CARD_RESIZE) : next);
-            hasHeight.current = true;
-          }}
-        >
-          {children}
-        </View>
-      </Animated.View>
+    <Animated.View {...(firstPresentation ? { entering } : {})} exiting={CARD_EXITING}>
+      <GestureDetector gesture={pan}>
+        <Animated.View style={[toastStyles.card, swipeStyle]}>
+          <Animated.View style={[styles.resize, resizeStyle]}>
+            <View
+              onLayout={(event) => {
+                const next = event.nativeEvent.layout.height;
+                height.set(hasHeight.current ? withTiming(next, CARD_RESIZE) : next);
+                hasHeight.current = true;
+              }}
+            >
+              {children}
+            </View>
+          </Animated.View>
+        </Animated.View>
+      </GestureDetector>
     </Animated.View>
   );
 }
 
-const styles = StyleSheet.create((theme) => ({
-  host: { position: "absolute", left: theme.space.md, right: theme.space.md, alignItems: "center" },
-  stack: { width: "100%", maxWidth: 520, flexGrow: 0, flexShrink: 1 },
-  content: { gap: theme.space.sm },
+const styles = StyleSheet.create({
+  host: { position: "absolute", left: 0, right: 0, alignItems: "center" },
+  stack: { flexShrink: 1 },
   resize: { overflow: "hidden" },
-  card: {
-    overflow: "hidden",
-    borderRadius: theme.radius.xl,
-    borderCurve: "continuous",
-    borderWidth: 1,
-    borderColor: theme.desktop.border,
-    backgroundColor: theme.desktop.raised,
-    boxShadow: theme.shadows.overlay,
-  },
-}));
+});

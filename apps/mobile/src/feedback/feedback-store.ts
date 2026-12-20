@@ -17,6 +17,8 @@ export type FeedbackMessage = {
 
 export type FeedbackState = {
   messages: FeedbackMessage[];
+  /** The messages whose full text the reader opened. An open toast stays until a dismissal. */
+  expanded: readonly string[];
   /**
    * The open windows above the root view that can show the toasts, oldest first. On Android, a
    * React Native `Modal` is its own window and covers the root view.
@@ -51,6 +53,7 @@ const MAX_VISIBLE = 3;
 export const createFeedbackStore = () => {
   const store = createStore<FeedbackState>(() => ({
     messages: [],
+    expanded: [],
     windows: [],
     menus: 0,
     toastStackHeight: 0,
@@ -67,10 +70,20 @@ export const createFeedbackStore = () => {
       if (!messages.some((entry) => entry.id === id)) presented.delete(id);
     }
   };
-  const setMessages = (messages: FeedbackMessage[]) => {
+  const setMessages = (messages: FeedbackMessage[], folded?: string) => {
     keepPresented(messages);
-    store.setState({ messages });
+    store.setState(({ expanded }) => ({
+      messages,
+      expanded: expanded.filter((id) => id !== folded && messages.some((entry) => entry.id === id)),
+    }));
   };
+  /** Opens or folds the full text of message `id`. */
+  const toggleExpanded = (id: string) =>
+    store.setState(({ expanded }) => ({
+      expanded: expanded.includes(id)
+        ? expanded.filter((entry) => entry !== id)
+        : [...expanded, id],
+    }));
   const dismiss = (id: string) =>
     setMessages(store.getState().messages.filter((entry) => entry.id !== id));
   const feedback: ClientFeedback = {
@@ -89,8 +102,10 @@ export const createFeedbackStore = () => {
         ...(options?.action !== undefined && { action: options.action }),
       };
       const { messages } = store.getState();
+      // A new message with the same ID shows folded.
       setMessages(
         [...messages.filter((existing) => existing.id !== id), entry].slice(-MAX_VISIBLE),
+        id,
       );
     },
     dismiss,
@@ -143,6 +158,7 @@ export const createFeedbackStore = () => {
     store,
     feedback,
     dismiss,
+    toggleExpanded,
     openWindow,
     openMenu,
     coverStartup,
