@@ -2,6 +2,7 @@ import { type WorkflowIssueTypeId as IssueType } from "@openducktor/workflows";
 import type {
   IssueTypeChoice,
   TaskIssueTypeAction,
+  TaskWorkflowSummary,
 } from "@openducktor/frontend-core/tasks/create/task-composer-types";
 import { memo, type ReactElement } from "react";
 import { View } from "react-native";
@@ -168,20 +169,18 @@ export const IssueTypeGrid = memo(function IssueTypeGrid({
 export function IssueTypeSummary({
   choice,
   action,
-  workflowName,
-  workflowFromRepository,
+  workflow,
   disabled,
 }: {
   choice: IssueTypeChoice;
   action: TaskIssueTypeAction | null;
-  workflowName: string | undefined;
-  workflowFromRepository: boolean;
+  workflow: TaskWorkflowSummary | undefined;
   disabled: boolean;
 }): ReactElement {
   const label = choice.label;
   const guidance = choice.guidance ?? choice.description;
-  const workflowLabel = workflowName
-    ? `Workflow ${workflowName}${workflowFromRepository ? ", Repository" : ""}. `
+  const workflowLabel = workflow
+    ? `Workflow ${workflow.label}${workflow.fromRepository ? ", Repository" : ""}. `
     : "";
   const changeButton = action ? (
     <ToolbarButton
@@ -223,21 +222,15 @@ export function IssueTypeSummary({
           changeButton
         )}
       </View>
-      {workflowName ? (
+      {workflow ? (
         <View style={styles.workflowRow}>
-          <View style={styles.workflowChip}>
-            <Icon name="workflow" size={12} color="tint" />
-            <Text
-              variant="caption1"
-              tone="tint"
-              weight="medium"
-              numberOfLines={1}
-              style={styles.workflowLabel}
-            >
-              {workflowName}
-            </Text>
-          </View>
-          {workflowFromRepository ? <Badge label="Repository" /> : null}
+          <Badge
+            label={workflow.label}
+            tone="primary"
+            icon="workflow"
+            style={styles.workflowBadge}
+          />
+          {workflow.fromRepository ? <Badge label="Repository" /> : null}
         </View>
       ) : null}
       <Text variant="footnote" tone="tertiary">
@@ -293,17 +286,5 @@ const styles = StyleSheet.create((theme) => ({
     alignItems: "center",
     gap: theme.space.xs,
   },
-  workflowChip: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    minHeight: 22,
-    flexShrink: 1,
-    paddingHorizontal: 8,
-    borderRadius: theme.radius.pill,
-    borderWidth: 1,
-    borderColor: theme.colors.tintBorder,
-    backgroundColor: theme.colors.tintSoft,
-  },
-  workflowLabel: { flexShrink: 1 },
+  workflowBadge: { flexShrink: 1 },
 }));

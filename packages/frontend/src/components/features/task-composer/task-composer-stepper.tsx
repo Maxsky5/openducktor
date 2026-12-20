@@ -1,14 +1,23 @@
 import type { ReactElement } from "react";
 import { Stepper, type StepperStep } from "@/components/ui/stepper";
+import { COMPOSER_STEP_TITLES } from "@openducktor/frontend-core/tasks/create/task-composer-options";
 import type { ComposerStep } from "@openducktor/frontend-core/tasks/create/task-composer-types";
 
 /** The title and help of each step of the task form. */
 const STEP_DISPLAY = {
-  type: { title: "Issue type", shortTitle: "Type", description: "Choose the task category" },
-  workflow: { title: "Workflow", shortTitle: "Workflow", description: "Choose how the task runs" },
+  type: {
+    title: "Issue type",
+    shortTitle: COMPOSER_STEP_TITLES.type,
+    description: "Choose the task category",
+  },
+  workflow: {
+    title: "Workflow",
+    shortTitle: COMPOSER_STEP_TITLES.workflow,
+    description: "Choose how the task runs",
+  },
   details: {
     title: "Task details",
-    shortTitle: "Details",
+    shortTitle: COMPOSER_STEP_TITLES.details,
     description: "Add a title and description",
   },
 } satisfies Record<ComposerStep, Omit<StepperStep<ComposerStep>, "id">>;

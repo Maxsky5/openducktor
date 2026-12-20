@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { WorkflowDocument } from "@openducktor/contracts";
+import { workflowTrack } from "@openducktor/frontend-core/tasks/create/workflow-track";
 import {
   BUILTIN_ROLES,
   createTaskWorkflow,
@@ -7,15 +8,20 @@ import {
   newWorkflowDocument,
   promptTemplatesOfDocument,
   specPlanBuildWorkflow,
+  type TaskWorkflow,
+  type WorkflowIssueTypeId as IssueType,
 } from "@openducktor/workflows";
 import { workflowTrackModel } from "./workflow-track-model";
 
 const labels = (track: ReturnType<typeof workflowTrackModel>) =>
   track.stations.map(({ label }) => label);
 
+const trackOf = (workflow: TaskWorkflow, issueType: IssueType) =>
+  workflowTrackModel(workflowTrack(workflow, issueType));
+
 describe("workflowTrackModel", () => {
   test("goes from the first column through each step and the approval to the last column", () => {
-    const track = workflowTrackModel(specPlanBuildWorkflow, "bug");
+    const track = trackOf(specPlanBuildWorkflow, "bug");
     expect(labels(track)).toEqual([
       "Backlog",
       "Spec",
@@ -71,7 +77,7 @@ describe("workflowTrackModel", () => {
         },
       };
     });
-    expect(labels(workflowTrackModel(workflow, "task"))).toEqual([
+    expect(labels(trackOf(workflow, "task"))).toEqual([
       "Backlog",
       "Triage",
       "Fixing",
@@ -83,7 +89,7 @@ describe("workflowTrackModel", () => {
   test("goes straight from the first column to the last one without a transition", () => {
     expect(
       labels(
-        workflowTrackModel(
+        trackOf(
           stepless((document) => document),
           "task",
         ),

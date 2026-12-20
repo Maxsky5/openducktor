@@ -1,7 +1,8 @@
+import { workflowOptions } from "@openducktor/frontend-core/tasks/create/workflow-options";
 import type { WorkflowTrackStation } from "@openducktor/frontend-core/tasks/create/workflow-track";
 import type { CatalogWorkflow, WorkflowIssueTypeId as IssueType } from "@openducktor/workflows";
 import { memo, type ReactElement, useMemo } from "react";
-import { View } from "react-native";
+import { View, type ViewStyle } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { useAppTheme } from "@/theme/app-theme-context";
 import { withAlpha } from "@/theme/color-alpha";
@@ -11,51 +12,69 @@ import { haptics } from "@/ui/haptics";
 import { Icon } from "@/ui/icon";
 import { Text } from "@/ui/text";
 import { Touchable } from "@/ui/touchable";
-import { workflowOptions } from "./workflow-picker-model";
+
+/** One station mark: an extra style and the glyph that it shows. */
+type StationMarkModel = {
+  readonly style?: ViewStyle;
+  readonly content: ReactElement;
+};
 
 /** The mark of one station of the track: a column dot, an agent ring, a user square, or the end check. */
-function StationMark({ station }: { station: WorkflowTrackStation }): ReactElement {
-  const theme = useAppTheme();
+function StationMark({
+  station,
+  foreground,
+  muted,
+}: {
+  station: WorkflowTrackStation;
+  foreground: string;
+  muted: string;
+}): ReactElement {
+  const mark = stationMark(station, foreground, muted);
+  return <View style={[styles.markSlot, mark.style]}>{mark.content}</View>;
+}
+
+/** The style and glyph of one station mark, centered in its slot by `StationMark`. */
+function stationMark(
+  station: WorkflowTrackStation,
+  foreground: string,
+  muted: string,
+): StationMarkModel {
   switch (station.kind) {
     case "column":
-      return (
-        <View style={styles.markSlot}>
-          <View style={styles.columnDot} />
-        </View>
-      );
+      return { content: <View style={styles.columnDot} /> };
     case "agent":
-      return (
-        <View style={[styles.markSlot, styles.agentMark]}>
-          <RoleIcon
-            hint={station.roleIcon ?? undefined}
-            size={13}
-            color={theme.desktop.foreground}
-          />
-        </View>
-      );
+      return {
+        style: styles.agentMark,
+        content: <RoleIcon hint={station.roleIcon ?? undefined} size={13} color={foreground} />,
+      };
     case "person":
-      return (
-        <View style={[styles.markSlot, styles.personMark]}>
-          <Icon name="user" size={13} colorValue={theme.desktop.foreground} />
-        </View>
-      );
+      return {
+        style: styles.personMark,
+        content: <Icon name="user" size={13} colorValue={foreground} />,
+      };
     case "approval":
-      return (
-        <View style={[styles.markSlot, styles.personMark]}>
-          <Icon name="user-check" size={13} colorValue={theme.desktop.foreground} />
-        </View>
-      );
+      return {
+        style: styles.personMark,
+        content: <Icon name="user-check" size={13} colorValue={foreground} />,
+      };
     case "end":
-      return (
-        <View style={[styles.markSlot, styles.endMark]}>
-          <Icon name="check" size={14} colorValue={theme.desktop.mutedForeground} />
-        </View>
-      );
+      return {
+        style: styles.endMark,
+        content: <Icon name="check" size={14} colorValue={muted} />,
+      };
   }
 }
 
 /** The path of a new task through a workflow, as the desktop workflow track. */
-function TrackPreview({ stations }: { stations: readonly WorkflowTrackStation[] }): ReactElement {
+function TrackPreview({
+  stations,
+  foreground,
+  muted,
+}: {
+  stations: readonly WorkflowTrackStation[];
+  foreground: string;
+  muted: string;
+}): ReactElement {
   const inset = `${50 / stations.length}%`;
   return (
     <View
@@ -67,7 +86,7 @@ function TrackPreview({ stations }: { stations: readonly WorkflowTrackStation[] 
       <View style={[styles.trackLine, { left: inset, right: inset }]} />
       {stations.map((station) => (
         <View key={station.key} style={styles.station}>
-          <StationMark station={station} />
+          <StationMark station={station} foreground={foreground} muted={muted} />
           <Text
             variant="caption2"
             tone="tertiary"
@@ -107,33 +126,34 @@ export const WorkflowPicker = memo(function WorkflowPicker({
 }): ReactElement {
   const theme = useAppTheme();
   const options = useMemo(
-    () => workflowOptions({ workflows, defaultWorkflowId, issueType }),
+    () =>
+      workflowOptions({ workflows, defaultWorkflowId, issueType }).map((option) => {
+        const badges = `${option.isDefault ? ", Default" : ""}${option.isRepository ? ", Repository" : ""}`;
+        return {
+          ...option,
+          accessibilityLabel: `${option.workflow.definition.label}${badges}. ${option.track.text}`,
+        };
+      }),
     [defaultWorkflowId, issueType, workflows],
   );
   return (
     <View style={styles.list} accessibilityRole="radiogroup" accessibilityLabel="Workflows">
       {options.map((option) => {
-        const selected = option.id === selectedWorkflowId;
-        const badges = [
-          option.isDefault ? "Default" : null,
-          option.isRepository ? "Repository" : null,
-        ]
-          .filter((label) => label !== null)
-          .join(", ");
-        const accessibilityLabel = `${option.label}${badges ? `, ${badges}` : ""}. ${option.pathText}`;
+        const workflowId = option.workflow.reference.id;
+        const selected = workflowId === selectedWorkflowId;
         return (
           <Touchable
-            key={option.id}
+            key={workflowId}
             feedback="scale"
             onPress={() => {
               haptics.selection();
-              onSelect(option.id);
+              onSelect(workflowId);
               onContinue();
             }}
             disabled={disabled}
             radius={theme.radius.xl}
             accessibilityRole="radio"
-            accessibilityLabel={accessibilityLabel}
+            accessibilityLabel={option.accessibilityLabel}
             accessibilityState={{ checked: selected }}
             style={[styles.card, selected && styles.cardSelected]}
           >
@@ -143,13 +163,17 @@ export const WorkflowPicker = memo(function WorkflowPicker({
               </View>
               <View style={styles.nameRow}>
                 <Text variant="headline" style={styles.name}>
-                  {option.label}
+                  {option.workflow.definition.label}
                 </Text>
                 {option.isDefault ? <Badge label="Default" /> : null}
                 {option.isRepository ? <Badge label="Repository" /> : null}
               </View>
             </View>
-            <TrackPreview stations={option.stations} />
+            <TrackPreview
+              stations={option.track.stations}
+              foreground={theme.desktop.foreground}
+              muted={theme.desktop.mutedForeground}
+            />
           </Touchable>
         );
       })}

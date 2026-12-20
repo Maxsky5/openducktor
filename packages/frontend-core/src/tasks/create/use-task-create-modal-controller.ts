@@ -56,6 +56,7 @@ import {
   type TaskDescriptionImageFile,
   useTaskDescriptionAssetOperations,
 } from "../operations/use-task-description-asset-operations";
+import { isRepositoryWorkflow } from "../presentation/workflow-version-label";
 import { toComposerState, toPrioritySelectOptions } from "./task-composer-options";
 import type {
   ComposerMode,
@@ -63,6 +64,7 @@ import type {
   ComposerStep,
   EditTaskSection,
   TaskIssueTypeAction,
+  TaskWorkflowSummary,
 } from "./task-composer-types";
 import {
   diffTaskUpdatePatch,
@@ -838,7 +840,20 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
     workflowError: workflowRead.error ?? workflowRead.selectionError,
     error: footerError,
   });
-  const workflowsForType = workflowsForIssueType(offeredChoices, selectedCreateIssueType);
+  const workflowsForType = useMemo(
+    () => workflowsForIssueType(offeredChoices, selectedCreateIssueType),
+    [offeredChoices, selectedCreateIssueType],
+  );
+  const workflowSummary = useMemo<TaskWorkflowSummary | undefined>(
+    () =>
+      offeredChoices.length > 0 && taskWorkflow
+        ? {
+            label: taskWorkflow.definition.label,
+            fromRepository: isRepositoryWorkflow(taskWorkflow),
+          }
+        : undefined,
+    [offeredChoices, taskWorkflow],
+  );
   const steps = newTaskSteps(offeredChoices, selectedCreateIssueType);
   const { before: stepBefore, after: stepAfter } = adjacentSteps(
     steps,
@@ -867,6 +882,8 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
     typeStepChoices:
       offeredChoices.length > 0 ? issueTypeChoicesOf(offeredChoices) : resolvedIssueTypeChoices,
     workflowChoices: offeredChoices,
+    /** The picked workflow for the details form, or undefined without a workflow choice. */
+    workflowSummary,
     /** The default workflow of the workspace, as the board shows it. */
     defaultWorkflowId: workflowRead.defaultWorkflow?.reference.id,
     /** The offered workflows that take the picked type. Empty before a type or without a choice. */

@@ -1,4 +1,5 @@
 import type { TaskWorkflow } from "@openducktor/workflows";
+import { COMPOSER_STEP_TITLES } from "@openducktor/frontend-core/tasks/create/task-composer-options";
 import type {
   ComposerStep,
   EditTaskSection,
@@ -14,12 +15,6 @@ import { haptics } from "@/ui/haptics";
 import { Icon, type IconName } from "@/ui/icon";
 import { Text } from "@/ui/text";
 import { Touchable } from "@/ui/touchable";
-
-const STEP_TITLES = {
-  type: "Type",
-  workflow: "Workflow",
-  details: "Details",
-} satisfies Record<ComposerStep, string>;
 
 type StepColors = {
   card: { background: string; border: string };
@@ -50,7 +45,7 @@ export function ComposerStepper({
   return (
     <View style={styles.stepper} accessibilityRole="list" accessibilityLabel="Task creation stages">
       {steps.map((id, index) => {
-        const title = STEP_TITLES[id];
+        const title = COMPOSER_STEP_TITLES[id];
         const active = index === activeIndex;
         const complete = index < activeIndex;
         let card: StepColors["card"] = { background: d.card, border: d.border };

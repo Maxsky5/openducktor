@@ -1,7 +1,7 @@
 import { specPlanBuildWorkflow, type CatalogWorkflow } from "@openducktor/workflows";
 import { createReviewTaskWorkflow } from "@openducktor/workflows/test-support";
 import { describe, expect, test } from "bun:test";
-import { workflowOptions } from "./workflow-picker-model";
+import { workflowOptions } from "./workflow-options";
 
 describe("workflowOptions", () => {
   test("marks the default and repository workflows and shows the path of a new task", () => {
@@ -17,9 +17,9 @@ describe("workflowOptions", () => {
     });
 
     expect(
-      options.map(({ id, label, isDefault, isRepository }) => ({
-        id,
-        label,
+      options.map(({ workflow, isDefault, isRepository }) => ({
+        id: workflow.reference.id,
+        label: workflow.definition.label,
         isDefault,
         isRepository,
       })),
@@ -37,13 +37,13 @@ describe("workflowOptions", () => {
         isRepository: false,
       },
     ]);
-    expect(options[0]?.pathText).toBe(
+    expect(options[0]?.track.text).toBe(
       "Backlog, then Spec (optional), then Planner (optional), then Builder, then QA, then You approve, then Done",
     );
-    expect(options[1]?.pathText).toBe(
+    expect(options[1]?.track.text).toBe(
       "Backlog, then Writer, then Editor, then You approve, then Done",
     );
-    expect(options[0]?.stations.map(({ kind }) => kind)).toEqual([
+    expect(options[0]?.track.stations.map(({ kind }) => kind)).toEqual([
       "column",
       "agent",
       "agent",

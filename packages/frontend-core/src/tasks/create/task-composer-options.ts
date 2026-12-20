@@ -5,7 +5,19 @@ import type {
 } from "@openducktor/workflows";
 import type { SelectOption } from "../../lib/select-option";
 import { PRIORITY_LABELS, PRIORITY_LEVELS } from "../board/kanban-task-badge-model";
-import type { ComposerState, IssueTypeChoice, PriorityOption } from "./task-composer-types";
+import type {
+  ComposerState,
+  ComposerStep,
+  IssueTypeChoice,
+  PriorityOption,
+} from "./task-composer-types";
+
+/** The short title of each step of the task form, as the steppers show it. */
+export const COMPOSER_STEP_TITLES = {
+  type: "Type",
+  workflow: "Workflow",
+  details: "Details",
+} satisfies Record<ComposerStep, string>;
 
 /** The issue type that a new task or an import proposes. */
 export const defaultIssueType = (workflow: TaskWorkflow | undefined): IssueType | undefined =>

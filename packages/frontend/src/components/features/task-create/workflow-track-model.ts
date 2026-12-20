@@ -1,8 +1,7 @@
-import {
-  type WorkflowTrackStation,
-  workflowTrack,
+import type {
+  WorkflowTrack,
+  WorkflowTrackStation,
 } from "@openducktor/frontend-core/tasks/create/workflow-track";
-import type { TaskWorkflow, WorkflowIssueTypeId as IssueType } from "@openducktor/workflows";
 import { Check, type LucideIcon, User, UserCheck } from "lucide-react";
 import { roleIconForHint } from "@/lib/agent-role-presentation";
 
@@ -16,7 +15,7 @@ export type Station = {
   readonly optional: boolean;
 };
 
-/** The track of a new task of a type in a workflow, built once for its card. */
+/** The track of a new task, with the Lucide icon of each station. */
 export type WorkflowTrackModel = {
   readonly stations: readonly Station[];
   /** The track in words, for a screen reader: "Backlog, then Builder, then QA, then Done". */
@@ -40,19 +39,13 @@ const stationIcon = (station: WorkflowTrackStation): StationIcon => {
   }
 };
 
-/** The track of a new task of a type in a workflow, with the Lucide icon of each station. */
-export const workflowTrackModel = (
-  workflow: TaskWorkflow,
-  issueType: IssueType,
-): WorkflowTrackModel => {
-  const track = workflowTrack(workflow, issueType);
-  return {
-    text: track.text,
-    stations: track.stations.map((station) => ({
-      key: station.key,
-      ...stationIcon(station),
-      label: station.label,
-      optional: station.optional,
-    })),
-  };
-};
+/** The track of a new task, with the Lucide icon of each station. */
+export const workflowTrackModel = (track: WorkflowTrack): WorkflowTrackModel => ({
+  text: track.text,
+  stations: track.stations.map((station) => ({
+    key: station.key,
+    ...stationIcon(station),
+    label: station.label,
+    optional: station.optional,
+  })),
+});

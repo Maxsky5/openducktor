@@ -1,5 +1,5 @@
 import { memo, type ReactElement } from "react";
-import { View } from "react-native";
+import { type StyleProp, View, type ViewStyle } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { useAppTheme } from "@/theme/app-theme-context";
 import { themeStyleCache } from "@/theme/theme-style-cache";
@@ -16,6 +16,8 @@ export type BadgeProps = {
   dot?: boolean | undefined;
   /** A screen reader name when the visible label is short, such as "P1". */
   accessibilityLabel?: string | undefined;
+  /** Extra layout, such as a shrink in a wrapping row. */
+  style?: StyleProp<ViewStyle> | undefined;
 };
 
 /** The plain styles of a tone. Lists render many badges, so a badge calls no style function. */
@@ -40,17 +42,18 @@ export const Badge = memo(function Badge({
   icon,
   dot = false,
   accessibilityLabel,
+  style,
 }: BadgeProps): ReactElement {
   const toned = toneStyles(useAppTheme(), tone);
   return (
     <View
       accessible
       accessibilityLabel={accessibilityLabel ?? label}
-      style={[styles.badge, toned.box]}
+      style={[styles.badge, toned.box, style]}
     >
       {icon ? <Icon name={icon} size={12} colorStyle={toned.text} /> : null}
       {dot ? <View style={[styles.dot, toned.dot]} /> : null}
-      <Text variant="caption2" numberOfLines={1} style={toned.text}>
+      <Text variant="caption2" numberOfLines={1} style={[styles.label, toned.text]}>
         {label}
       </Text>
     </View>
@@ -128,5 +131,6 @@ const styles = StyleSheet.create((theme) => ({
     borderColor: theme.colors.fill,
   }),
   dot: { width: 6, height: 6, borderRadius: 3 },
+  label: { flexShrink: 1 },
   status: { flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 1 },
 }));

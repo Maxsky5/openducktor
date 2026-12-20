@@ -69,6 +69,7 @@ const controllerMock: ReturnType<
     }),
   ),
   workflowChoices: [],
+  workflowSummary: undefined,
   defaultWorkflowId: specPlanBuildWorkflow.reference.id,
   workflowsForType: [],
   selectWorkflow: (_workflowId: string) => {},
@@ -317,10 +318,6 @@ describe("TaskCreateModal", () => {
   });
 
   test("marks a picked repository workflow in the type and workflow of the details", async () => {
-    const repositoryWorkflow = {
-      ...specPlanBuildWorkflow,
-      origin: { kind: "repository" as const, workspaceId: "alpha", authoredWorkflowId: "flow" },
-    };
     controllerForTest = {
       ...controllerMock,
       mode: "create",
@@ -328,8 +325,12 @@ describe("TaskCreateModal", () => {
       editSection: "details",
       activeDocumentSection: null,
       isEditingDocument: false,
-      taskWorkflow: repositoryWorkflow,
-      workflowChoices: [specPlanBuildWorkflow, repositoryWorkflow],
+      taskWorkflow: specPlanBuildWorkflow,
+      workflowChoices: [specPlanBuildWorkflow, createReviewTaskWorkflow()],
+      workflowSummary: {
+        label: specPlanBuildWorkflow.definition.label,
+        fromRepository: true,
+      },
     };
     const shown: unknown[] = [];
     testSpies.push(

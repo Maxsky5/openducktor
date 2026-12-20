@@ -26,16 +26,16 @@ export const labelSuggestions = (
 };
 
 /**
- * The desktop save rules of the task editor. A task save needs a title and waits out the type
- * and workflow steps and a destination error. A document save needs edited text.
+ * The desktop save rules of the task editor. A task save needs a title, waits while a new task
+ * still chooses its type or workflow, and waits out a destination error. A document save needs
+ * edited text.
  */
 export const taskEditorSaveDisabled = ({
   busy,
   locked,
   documentSection,
   title,
-  typeStep,
-  workflowStep,
+  beforeDetails,
   destinationError,
   documentDirty,
   documentDraft,
@@ -46,15 +46,13 @@ export const taskEditorSaveDisabled = ({
   /** True when the Spec Document or the Implementation Plan is open. */
   documentSection: boolean;
   title: string;
-  /** True while a new task still shows its type step. */
-  typeStep: boolean;
-  /** True while a new task still shows its workflow step. */
-  workflowStep: boolean;
+  /** True while a new task still chooses its type or workflow. */
+  beforeDetails: boolean;
   destinationError: boolean;
   documentDirty: boolean;
   documentDraft: string;
 }): boolean => {
   if (busy || locked) return true;
   if (documentSection) return !documentDirty || documentDraft.trim().length === 0;
-  return title.trim().length === 0 || typeStep || workflowStep || destinationError;
+  return title.trim().length === 0 || beforeDetails || destinationError;
 };

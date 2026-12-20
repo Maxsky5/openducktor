@@ -16,8 +16,8 @@ import {
   removeWorktreeOnCloseChoiceKey,
   removeWorktreeOnCloseChoices,
 } from "@openducktor/frontend-core/tasks/create/task-composer-options";
+import type { TaskWorkflowSummary } from "@openducktor/frontend-core/tasks/create/task-composer-types";
 import { taskDescriptionImageError } from "@openducktor/frontend-core/tasks/operations/use-task-description-asset-operations";
-import { isRepositoryWorkflow } from "@openducktor/frontend-core/tasks/presentation/workflow-version-label";
 import { usePreventRemove, useNavigation } from "expo-router";
 import {
   memo,
@@ -202,7 +202,7 @@ const useEditorClose = (
 
 /** The footer action of the open section: create or save the task, or save the open document. */
 const primaryActionLabel = (controller: EditorController): string | null => {
-  if (controller.isTypeStepVisible || controller.isWorkflowStepVisible) return null;
+  if (controller.mode === "create" && controller.step !== "details") return null;
   if (controller.activeDocumentSection) {
     const artifact = controller.taskWorkflow?.definition.artifacts.find(
       ({ id }) => id === controller.activeDocumentSection,
@@ -294,11 +294,11 @@ export function TaskEditorSheet({
           <View style={styles.content}>
             {mode === "create" ? (
               <>
-                <CreateIntro
+                <ComposerStepper
                   steps={controller.steps}
-                  step={controller.step}
+                  step={step}
                   disabled={isFormDisabled}
-                  setStep={controller.setStep}
+                  onStepChange={controller.setStep}
                 />
                 {/* The field stays usable while the workflow of the workspace fails to load. */}
                 {controller.workspacePicker ? (
@@ -344,8 +344,7 @@ function EditorSaveButton({
     locked: controller.isSaveOrRecoveryLocked,
     documentSection: !isTaskSection,
     title: controller.state.title,
-    typeStep: controller.mode === "create" && controller.isTypeStepVisible,
-    workflowStep: controller.mode === "create" && controller.isWorkflowStepVisible,
+    beforeDetails: controller.mode === "create" && controller.step !== "details",
     destinationError: controller.destinationError !== null,
     documentDirty: controller.isActiveDocumentDirty,
     documentDraft: controller.activeDraft,
@@ -390,21 +389,6 @@ const taskImageContext = (workspace: WorkspaceRecord, task: TaskCard | null) =>
       }
     : null;
 
-/** The type, workflow, and details steps of New Task. */
-const CreateIntro = memo(function CreateIntro({
-  steps,
-  step,
-  disabled,
-  setStep,
-}: {
-  steps: EditorController["steps"];
-  step: EditorController["step"];
-  disabled: boolean;
-  setStep: EditorController["setStep"];
-}): ReactElement {
-  return <ComposerStepper steps={steps} step={step} disabled={disabled} onStepChange={setStep} />;
-});
-
 /** The text under the title of Edit Task, then its sections. */
 function EditIntro({
   controller,
@@ -441,8 +425,9 @@ function EditorContent({
   imageContext: ReturnType<typeof taskImageContext>;
   images: ReturnType<typeof useDescriptionImages>;
 }): ReactElement | null {
-  const { activeDocumentSection, activeDocument } = controller;
+  const { activeDocumentSection, activeDocument, setStep } = controller;
   const issueType = controller.selectedCreateIssueType;
+  const continueToDetails = useCallback(() => setStep("details"), [setStep]);
   if (controller.isTypeStepVisible || issueType === null) {
     return (
       <IssueTypeGrid
@@ -462,7 +447,7 @@ function EditorContent({
         selectedWorkflowId={controller.taskWorkflow?.reference.id}
         disabled={controller.isFormDisabled}
         onSelect={controller.selectWorkflow}
-        onContinue={() => controller.setStep("details")}
+        onContinue={continueToDetails}
       />
     );
   }
@@ -544,19 +529,13 @@ function TaskFields({
     [updateState],
   );
   const changeLabels = useCallback((labels: string[]) => updateState({ labels }), [updateState]);
-  const workflowName =
-    controller.workflowChoices.length > 0 ? controller.taskWorkflow?.definition.label : undefined;
-  const workflowFromRepository =
-    controller.workflowChoices.length > 0 &&
-    controller.taskWorkflow !== undefined &&
-    isRepositoryWorkflow(controller.taskWorkflow);
+  const workflow = controller.workflowSummary;
   return (
     <>
       <IssueTypeField
         issueType={state.issueType}
         choices={controller.issueTypeChoices}
-        workflowName={workflowName}
-        workflowFromRepository={workflowFromRepository}
+        workflow={workflow}
         disabled={isFormDisabled}
         action={controller.issueTypeAction}
       />
@@ -593,15 +572,13 @@ const MemoLabelsField = memo(LabelsField);
 const IssueTypeField = memo(function IssueTypeField({
   issueType,
   choices,
-  workflowName,
-  workflowFromRepository,
+  workflow,
   disabled,
   action,
 }: {
   issueType: EditorController["state"]["issueType"];
   choices: EditorController["issueTypeChoices"];
-  workflowName: string | undefined;
-  workflowFromRepository: boolean;
+  workflow: TaskWorkflowSummary | undefined;
   disabled: boolean;
   action: EditorController["issueTypeAction"];
 }): ReactElement {
@@ -613,14 +590,8 @@ const IssueTypeField = memo(function IssueTypeField({
       </Text>
     );
   return (
-    <FormField label={workflowName ? "Type and workflow" : "Issue Type"} required>
-      <IssueTypeSummary
-        choice={choice}
-        workflowName={workflowName}
-        workflowFromRepository={workflowFromRepository}
-        disabled={disabled}
-        action={action}
-      />
+    <FormField label={workflow ? "Type and workflow" : "Issue Type"} required>
+      <IssueTypeSummary choice={choice} workflow={workflow} disabled={disabled} action={action} />
     </FormField>
   );
 });
