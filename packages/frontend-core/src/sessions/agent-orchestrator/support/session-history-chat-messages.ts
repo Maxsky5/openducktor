@@ -130,6 +130,7 @@ const historyPartToChatMessage = (
         kind: "subagent",
         partId: part.partId,
         correlationKey: part.correlationKey,
+        sourceMessageId: message.messageId,
         status: part.status,
       };
       if (part.agent) {

@@ -303,7 +303,9 @@ const mergeSubagentMeta = (
   }
   const externalSessionId = incomingMeta.externalSessionId ?? existingMeta?.externalSessionId;
   const executionMode = incomingMeta.executionMode ?? existingMeta?.executionMode;
-  const sourceMessageId = incomingMeta.sourceMessageId ?? existingMeta?.sourceMessageId;
+  const sourceMessageId = isRestart
+    ? (incomingMeta.sourceMessageId ?? existingMeta?.sourceMessageId)
+    : (existingMeta?.sourceMessageId ?? incomingMeta.sourceMessageId);
 
   const meta: SubagentMeta = {
     kind: "subagent",
@@ -576,7 +578,7 @@ const canMergeHistorySubagentMessage = (
   );
 };
 
-const mergeHistorySubagentMessages = (
+export const mergeHistorySubagentMessages = (
   existingMessage: SubagentMessage,
   incomingMessage: SubagentMessage,
 ): SubagentMessage => {

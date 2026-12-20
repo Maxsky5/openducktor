@@ -1,4 +1,5 @@
 import type { AgentSessionHistoryPage } from "@openducktor/core";
+import { replaceEqualDeep } from "@tanstack/react-query";
 import type {
   AgentChatMessage,
   AgentSessionState,
@@ -15,11 +16,11 @@ import {
 } from "./session-history-chat-messages";
 import { isSessionSystemPromptMessage } from "./session-prompt";
 import {
-  areDifferentSubagentCalls,
   buildSubagentMessageIndex,
   findCurrentSubagentMessagesForLoadedHistory,
   isSubagentMessage,
-  mergeSubagentMessages,
+  mergeHistorySubagentMessages,
+  type SubagentMessage,
 } from "./subagent-messages";
 
 const leadingSystemPromptCount = (items: readonly AgentChatMessage[]): number => {
@@ -39,24 +40,19 @@ type TailOverlap =
 
 const matchesLoadedPageItem = ({
   item,
-  pageMessageIds,
-  loadedSubagentCorrelationKeys,
-  loadedSubagentKeysBySessionId,
+  sourceIds,
   loadedUserMessages,
   loadedToolMessages,
 }: {
   item: AgentChatMessage;
-  pageMessageIds: ReadonlySet<string>;
-  loadedSubagentCorrelationKeys: ReadonlySet<string>;
-  loadedSubagentKeysBySessionId: ReadonlyMap<string, readonly string[]>;
+  sourceIds: ReadonlySet<string>;
   loadedUserMessages: readonly AgentChatMessage[];
   loadedToolMessages: readonly AgentChatMessage[];
 }): boolean => {
-  if (pageMessageIds.has(sessionMessageSourceId(item))) {
+  if (sourceIds.has(sessionMessageSourceId(item))) {
     return true;
   }
-  if (item.meta?.kind === "user") {
-    if (item.meta.state !== "read") return true;
+  if (item.meta?.kind === "user" && item.meta.state === "read") {
     return loadedUserMessages.some(
       (loaded) => confirmsLocalAcceptedUserMessage(loaded, item) !== null,
     );
@@ -64,24 +60,42 @@ const matchesLoadedPageItem = ({
   if (item.meta?.kind === "tool") {
     return loadedToolMessages.some((loaded) => matchesLoadedTool(loaded, item));
   }
-  if (isSubagentMessage(item)) {
-    if (loadedSubagentCorrelationKeys.has(item.meta.correlationKey)) return true;
-    const loadedKeysForSession =
-      item.meta.externalSessionId !== undefined
-        ? loadedSubagentKeysBySessionId.get(item.meta.externalSessionId)
-        : undefined;
-    return (
-      loadedKeysForSession?.some(
-        (loadedKey) => !areDifferentSubagentCalls({ correlationKey: loadedKey }, item.meta),
-      ) ?? false
-    );
-  }
   return false;
+};
+
+const pageBoundarySourceIds = (
+  page: AgentSessionHistoryPage,
+  loadedChatMessages: readonly AgentChatMessage[],
+): ReadonlySet<string> => {
+  const boundaryIds = new Set<string>();
+  const firstPageMessage = page.messages[0];
+  if (!firstPageMessage) return boundaryIds;
+  if (loadedChatMessages.length === 0) {
+    for (const message of page.messages) boundaryIds.add(message.messageId);
+    return boundaryIds;
+  }
+  const firstLoadedChatMessage = loadedChatMessages[0];
+  const firstRenderedSourceId = firstLoadedChatMessage
+    ? sessionMessageSourceId(firstLoadedChatMessage)
+    : null;
+  if (
+    firstRenderedSourceId !== null &&
+    page.messages.some((message) => message.messageId === firstRenderedSourceId)
+  ) {
+    for (const message of page.messages) {
+      boundaryIds.add(message.messageId);
+      if (message.messageId === firstRenderedSourceId) break;
+    }
+    return boundaryIds;
+  }
+  boundaryIds.add(firstPageMessage.messageId);
+  return boundaryIds;
 };
 
 /**
  * Finds where a refreshed latest page overlaps `currentItems`.
- * Returns `none` when no existing non-system row matches the refreshed tail page.
+ * Retaining an earlier prefix requires contiguous coverage of the page start boundary, not merely
+ * matching a later row or a cross-message subagent lifecycle record.
  */
 const findTailOverlap = (
   currentItems: readonly AgentChatMessage[],
@@ -89,49 +103,51 @@ const findTailOverlap = (
   loadedChatMessages: readonly AgentChatMessage[],
 ): TailOverlap => {
   const systemPrefixEnd = leadingSystemPromptCount(currentItems);
-  if (currentItems.length <= systemPrefixEnd || page.messages.length === 0) {
+  const firstNonSystemItem = currentItems[systemPrefixEnd];
+  if (!firstNonSystemItem || page.messages.length === 0) {
     return { kind: "none" };
   }
 
   const pageMessageIds = new Set(page.messages.map((message) => message.messageId));
-  const loadedSubagentCorrelationKeys = new Set<string>();
-  const loadedSubagentKeysBySessionId = new Map<string, string[]>();
+  const boundarySourceIds = pageBoundarySourceIds(page, loadedChatMessages);
   const loadedUserMessages: AgentChatMessage[] = [];
   const loadedToolMessages: AgentChatMessage[] = [];
+  const boundaryUserMessages: AgentChatMessage[] = [];
+  const boundaryToolMessages: AgentChatMessage[] = [];
   for (const message of loadedChatMessages) {
+    const inBoundary = boundarySourceIds.has(sessionMessageSourceId(message));
     if (message.role === "user" && message.meta?.kind === "user") {
       loadedUserMessages.push(message);
+      if (inBoundary) boundaryUserMessages.push(message);
     } else if (message.meta?.kind === "tool") {
       loadedToolMessages.push(message);
-    } else if (isSubagentMessage(message)) {
-      loadedSubagentCorrelationKeys.add(message.meta.correlationKey);
-      if (message.meta.externalSessionId) {
-        const existing = loadedSubagentKeysBySessionId.get(message.meta.externalSessionId);
-        if (existing) existing.push(message.meta.correlationKey);
-        else
-          loadedSubagentKeysBySessionId.set(message.meta.externalSessionId, [
-            message.meta.correlationKey,
-          ]);
-      }
+      if (inBoundary) boundaryToolMessages.push(message);
     }
   }
 
-  for (let index = systemPrefixEnd; index < currentItems.length; index += 1) {
+  if (
+    matchesLoadedPageItem({
+      item: firstNonSystemItem,
+      sourceIds: pageMessageIds,
+      loadedUserMessages,
+      loadedToolMessages,
+    })
+  ) {
+    return { kind: "at_start" };
+  }
+
+  for (let index = systemPrefixEnd + 1; index < currentItems.length; index += 1) {
     const item = currentItems[index];
     if (!item) continue;
     if (
       matchesLoadedPageItem({
         item,
-        pageMessageIds,
-        loadedSubagentCorrelationKeys,
-        loadedSubagentKeysBySessionId,
-        loadedUserMessages,
-        loadedToolMessages,
+        sourceIds: boundarySourceIds,
+        loadedUserMessages: boundaryUserMessages,
+        loadedToolMessages: boundaryToolMessages,
       })
     ) {
-      return index > systemPrefixEnd
-        ? { kind: "after_prefix", prefixEnd: index }
-        : { kind: "at_start" };
+      return { kind: "after_prefix", prefixEnd: index };
     }
   }
   return { kind: "none" };
@@ -253,7 +269,42 @@ export const applyLoadedSessionHistoryPage = (
     const tailItems = earlierHasSystemPrompt
       ? mergedTail.items.filter((message) => !isSessionSystemPromptMessage(message))
       : mergedTail.items;
-    const combined = [...earlierPrefix, ...tailItems];
+    const nextEarlierPrefix = [...earlierPrefix];
+    const earlierSubagentIndex = buildSubagentMessageIndex(nextEarlierPrefix);
+    const earlierIndexById = new Map<string, number>();
+    for (let index = 0; index < nextEarlierPrefix.length; index += 1) {
+      const item = nextEarlierPrefix[index];
+      if (item && !earlierIndexById.has(item.id)) {
+        earlierIndexById.set(item.id, index);
+      }
+    }
+    const absorbedEarlierIds = new Set<string>();
+    const reconciledTailItems: AgentChatMessage[] = [];
+    for (const item of tailItems) {
+      if (isSubagentMessage(item)) {
+        const sameIdIndex = earlierIndexById.get(item.id);
+        const sameIdMessage =
+          sameIdIndex !== undefined ? nextEarlierPrefix[sameIdIndex] : undefined;
+        const matches = findCurrentSubagentMessagesForLoadedHistory({
+          subagentIndex: earlierSubagentIndex,
+          loadedMessage: item,
+          sameIdCurrentMessage: sameIdMessage,
+          absorbedCurrentMessageIds: absorbedEarlierIds,
+        });
+        const primary = matches[0];
+        const primaryIndex = primary ? earlierIndexById.get(primary.id) : undefined;
+        if (primary && primaryIndex !== undefined && isSubagentMessage(primary)) {
+          nextEarlierPrefix[primaryIndex] = replaceEqualDeep(
+            primary,
+            mergeHistorySubagentMessages(primary, item),
+          );
+          absorbedEarlierIds.add(primary.id);
+          continue;
+        }
+      }
+      reconciledTailItems.push(item);
+    }
+    const combined = [...nextEarlierPrefix, ...reconciledTailItems];
     const unchanged =
       combined.length === session.messages.items.length &&
       combined.every((message, index) => message === session.messages.items[index]);
@@ -355,33 +406,55 @@ export const prependEarlierSessionHistoryPage = (
         absorbedCurrentMessageIds: absorbedCurrentIds,
       });
       if (matches.length > 0) {
-        const primary = matches[0];
-        const primaryIndex = primary ? existingIndexById.get(primary.id) : undefined;
-        if (primary && primaryIndex !== undefined && isSubagentMessage(primary)) {
-          // Keep the newer terminal state while filling in earlier start timing / prompt details.
-          const merged = mergeSubagentMessages(primary, message);
-          updatedCurrentItems[primaryIndex] = merged;
-          absorbedCurrentIds.add(primary.id);
-          updatedExistingSubagent = true;
+        const isSameSourceOverlap =
+          sameIdMessage !== undefined &&
+          isSubagentMessage(sameIdMessage) &&
+          sessionMessageSourceId(message) === sessionMessageSourceId(sameIdMessage);
+        if (isSameSourceOverlap && sameIdIndex !== undefined) {
+          const merged = replaceEqualDeep(
+            sameIdMessage,
+            mergeHistorySubagentMessages(message, sameIdMessage),
+          );
+          if (merged !== sameIdMessage) {
+            updatedCurrentItems[sameIdIndex] = merged;
+            updatedExistingSubagent = true;
+          }
           continue;
         }
+        if (matches.length > 1) {
+          matches.sort(
+            (left, right) =>
+              (existingIndexById.get(left.id) ?? 0) - (existingIndexById.get(right.id) ?? 0),
+          );
+        }
+        let merged: SubagentMessage = message;
+        for (const match of matches) {
+          if (!isSubagentMessage(match)) continue;
+          absorbedCurrentIds.add(match.id);
+          merged = mergeHistorySubagentMessages(merged, match);
+        }
+        uniqueEarlier.push(merged);
+        continue;
       }
     }
     if (existingIndexById.has(message.id)) continue;
     uniqueEarlier.push(message);
   }
 
-  if (uniqueEarlier.length === 0 && !updatedExistingSubagent) {
+  if (uniqueEarlier.length === 0 && absorbedCurrentIds.size === 0 && !updatedExistingSubagent) {
     return {
       ...session,
       historyPagination,
     };
   }
 
+  const remainingCurrent = updatedCurrentItems
+    .slice(systemPrefixEnd)
+    .filter((item) => !absorbedCurrentIds.has(item.id));
   const nextItems = [
     ...updatedCurrentItems.slice(0, systemPrefixEnd),
     ...uniqueEarlier,
-    ...updatedCurrentItems.slice(systemPrefixEnd),
+    ...remainingCurrent,
   ];
   const nextMessages = settleImageGenerationMessages({
     ...session,

@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { AgentSessionHistoryMessage, AgentSessionHistoryPage } from "@openducktor/core";
 import { createAgentSessionFixture } from "../../../test-support/shared-test-fixtures";
 import { createSessionMessagesState } from "./messages";
+import { historyToChatMessages } from "./session-history-chat-messages";
 import {
   applyLoadedSessionHistoryPage,
   prependEarlierSessionHistoryPage,
@@ -686,5 +687,260 @@ describe("session-history-page-messages", () => {
       totalMessages: 50,
     });
     expect(movedCursor.historyPagination?.earlierError).toBeNull();
+  });
+
+  test("does not retain old pagination when a disjoint reconnect tail only shares a subagent completion", () => {
+    const cached = applyLoadedSessionHistoryPage(baseSession(), {
+      messages: [
+        makeHistoryMessage("m-1", 1, "Prompt"),
+        {
+          messageId: "m-2",
+          role: "assistant",
+          timestamp: "2026-12-20T08:02:00.000Z",
+          text: "",
+          parts: [
+            {
+              kind: "subagent",
+              messageId: "m-2",
+              partId: "sub-start",
+              correlationKey: "call:sub-1",
+              externalSessionId: "sub-1",
+              status: "running",
+              startedAtMs: 1000,
+            },
+          ],
+        },
+        {
+          messageId: "m-3",
+          role: "assistant",
+          timestamp: "2026-12-20T08:03:00.000Z",
+          text: "Old assistant",
+          parts: [],
+        },
+      ],
+      hasEarlier: false,
+      totalMessages: 3,
+    });
+    expect(cached.historyPagination?.hasEarlier).toBe(false);
+
+    // Server gained two missed messages (m-4, m-5), then m-6 completed sub-1 and m-7 replied.
+    const reconnected = applyLoadedSessionHistoryPage(cached, {
+      messages: [
+        {
+          messageId: "m-6",
+          role: "assistant",
+          timestamp: "2026-12-20T08:06:00.000Z",
+          text: "",
+          parts: [
+            {
+              kind: "subagent",
+              messageId: "m-6",
+              partId: "sub-end",
+              correlationKey: "call:sub-1",
+              externalSessionId: "sub-1",
+              status: "completed",
+              endedAtMs: 2000,
+            },
+          ],
+        },
+        {
+          messageId: "m-7",
+          role: "assistant",
+          timestamp: "2026-12-20T08:07:00.000Z",
+          text: "New assistant",
+          parts: [],
+        },
+      ],
+      hasEarlier: true,
+      nextBeforeMessageId: "m-6",
+      totalMessages: 7,
+    });
+
+    expect(reconnected.messages.items.map((item) => item.id)).toEqual([
+      "subagent:call:sub-1",
+      "m-7",
+    ]);
+    expect(reconnected.historyPagination).toEqual({
+      hasEarlier: true,
+      nextBeforeMessageId: "m-6",
+      loadingEarlier: false,
+      earlierError: null,
+    });
+  });
+
+  test("reconciles subagent completion into earlier prefix without duplicating when tail overlaps contiguously", () => {
+    const cached = applyLoadedSessionHistoryPage(baseSession(), {
+      messages: [
+        makeHistoryMessage("m-1", 1, "Prompt"),
+        {
+          messageId: "m-2",
+          role: "assistant",
+          timestamp: "2026-12-20T08:02:00.000Z",
+          text: "",
+          parts: [
+            {
+              kind: "subagent",
+              messageId: "m-2",
+              partId: "sub-start",
+              correlationKey: "call:sub-1",
+              externalSessionId: "sub-1",
+              status: "running",
+              description: "Audit runtimes",
+              startedAtMs: 1000,
+            },
+          ],
+        },
+        {
+          messageId: "m-3",
+          role: "assistant",
+          timestamp: "2026-12-20T08:03:00.000Z",
+          text: "Intervening reply",
+          parts: [],
+        },
+      ],
+      hasEarlier: false,
+      totalMessages: 3,
+    });
+
+    const refreshed = applyLoadedSessionHistoryPage(cached, {
+      messages: [
+        {
+          messageId: "m-3",
+          role: "assistant",
+          timestamp: "2026-12-20T08:03:00.000Z",
+          text: "Intervening reply",
+          parts: [],
+        },
+        {
+          messageId: "m-4",
+          role: "assistant",
+          timestamp: "2026-12-20T08:04:00.000Z",
+          text: "",
+          parts: [
+            {
+              kind: "subagent",
+              messageId: "m-4",
+              partId: "sub-end",
+              correlationKey: "session:sub-1",
+              externalSessionId: "sub-1",
+              status: "completed",
+              endedAtMs: 2000,
+            },
+          ],
+        },
+      ],
+      hasEarlier: true,
+      nextBeforeMessageId: "m-3",
+      totalMessages: 4,
+    });
+
+    expect(refreshed.messages.items.map((item) => item.id)).toEqual([
+      "m-1",
+      "subagent:call:sub-1",
+      "m-3",
+    ]);
+    expect(refreshed.historyPagination?.hasEarlier).toBe(false);
+    const card = refreshed.messages.items[1];
+    expect(card?.meta?.kind).toBe("subagent");
+    if (card?.meta?.kind === "subagent") {
+      expect(card.meta.status).toBe("completed");
+      expect(card.meta.startedAtMs).toBe(1000);
+      expect(card.meta.endedAtMs).toBe(2000);
+    }
+  });
+
+  test("moves cross-page merged subagent to its earlier history position matching unpaged order", () => {
+    const fullHistory: AgentSessionHistoryMessage[] = [
+      makeHistoryMessage("u-1", 1, "First prompt"),
+      {
+        messageId: "m-1",
+        role: "assistant",
+        timestamp: "2026-12-20T08:02:00.000Z",
+        text: "",
+        parts: [
+          {
+            kind: "subagent",
+            messageId: "m-1",
+            partId: "sub-start",
+            correlationKey: "call:sub-1",
+            externalSessionId: "sub-1",
+            status: "running",
+            description: "Inspect files",
+            startedAtMs: 1000,
+          },
+        ],
+      },
+      {
+        messageId: "m-2",
+        role: "assistant",
+        timestamp: "2026-12-20T08:03:00.000Z",
+        text: "First reply",
+        parts: [],
+      },
+      makeHistoryMessage("u-2", 4, "Second prompt"),
+      {
+        messageId: "m-3",
+        role: "assistant",
+        timestamp: "2026-12-20T08:05:00.000Z",
+        text: "",
+        parts: [
+          {
+            kind: "subagent",
+            messageId: "m-3",
+            partId: "sub-end",
+            correlationKey: "session:sub-1",
+            externalSessionId: "sub-1",
+            status: "completed",
+            endedAtMs: 2000,
+          },
+        ],
+      },
+    ];
+
+    const unpaged = historyToChatMessages(fullHistory, { role: null });
+    const afterTail = applyLoadedSessionHistoryPage(baseSession(), {
+      messages: fullHistory.slice(2),
+      hasEarlier: true,
+      nextBeforeMessageId: "m-2",
+      totalMessages: fullHistory.length,
+    });
+    const afterPrepend = prependEarlierSessionHistoryPage(
+      afterTail,
+      {
+        messages: fullHistory.slice(0, 2),
+        hasEarlier: false,
+        totalMessages: fullHistory.length,
+      },
+      "m-2",
+    );
+
+    expect(afterPrepend.messages.items.map((item) => item.id)).toEqual(
+      unpaged.map((item) => item.id),
+    );
+    const mergedCard = afterPrepend.messages.items[1];
+    expect(mergedCard?.meta?.kind).toBe("subagent");
+    if (mergedCard?.meta?.kind === "subagent") {
+      expect(mergedCard.meta.status).toBe("completed");
+      expect(mergedCard.meta.startedAtMs).toBe(1000);
+      expect(mergedCard.meta.endedAtMs).toBe(2000);
+      expect(mergedCard.meta.description).toBe("Inspect files");
+    }
+
+    // An overlapping page that repeats a subagent already at its own source position keeps order.
+    const overlappingPrepend = prependEarlierSessionHistoryPage(
+      afterTail,
+      {
+        messages: [makeHistoryMessage("u-0", 0, "Zero"), fullHistory[2]!, fullHistory[4]!],
+        hasEarlier: false,
+        totalMessages: fullHistory.length + 1,
+      },
+      "m-2",
+    );
+    expect(overlappingPrepend.messages.items.map((item) => item.id)).toEqual([
+      "u-0",
+      "m-2",
+      "u-2",
+      "subagent:session:sub-1",
+    ]);
   });
 });

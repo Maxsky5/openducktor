@@ -1,6 +1,32 @@
+import { extractRasterDataUriMime, isRasterToolImageMime } from "@openducktor/core";
 import type { AgentChatMessage } from "../../../types/agent-orchestrator";
 import { toToolMessageId } from "./chat-message-ids";
 import { applyPreferredMessageTimestamp } from "./message-timestamp";
+
+type ToolMessageMeta = Extract<NonNullable<AgentChatMessage["meta"]>, { kind: "tool" }>;
+
+const hasDeferredResultContentImages = (resultContent: ToolMessageMeta["resultContent"]): boolean =>
+  resultContent?.some(
+    (item) =>
+      item.kind === "file" &&
+      !item.file.unavailableReason &&
+      !item.file.uri &&
+      !item.file.downloadUri &&
+      item.file.mime !== undefined &&
+      isRasterToolImageMime(item.file.mime),
+  ) ?? false;
+
+const hasInlineResultContentImages = (resultContent: ToolMessageMeta["resultContent"]): boolean =>
+  resultContent?.some(
+    (item) =>
+      item.kind === "file" &&
+      !item.file.unavailableReason &&
+      (item.file.uri !== undefined || item.file.downloadUri !== undefined) &&
+      (item.file.mime !== undefined
+        ? isRasterToolImageMime(item.file.mime)
+        : extractRasterDataUriMime(item.file.downloadUri) !== null ||
+          extractRasterDataUriMime(item.file.uri) !== null),
+  ) ?? false;
 
 type ScopedPartId = {
   messageId: string;
@@ -152,17 +178,37 @@ export const mergeToolMessages = (
       if (strippedComputerUseImages && currentMessage.meta.computerUse !== undefined) {
         nextMeta.computerUse = currentMessage.meta.computerUse;
       }
+      const strippedResultContentImages =
+        hasDeferredResultContentImages(loadedMessage.meta.resultContent) &&
+        !hasDeferredResultContentImages(currentMessage.meta.resultContent) &&
+        hasInlineResultContentImages(currentMessage.meta.resultContent);
+      if (strippedResultContentImages && currentMessage.meta.resultContent !== undefined) {
+        nextMeta.resultContent = currentMessage.meta.resultContent;
+      }
       // Only clear detailsOmitted.output when loaded history omitted output completely or stripped
-      // rich compact payloads, never when loaded history replaced output with a truncated string.
+      // rich compact payloads, never when loaded history replaced output with a truncated string
+      // or left deferred image placeholders un-restored.
       const loadedReplacedOutputWithTruncatedText =
         (loadedMessage.meta.output !== undefined && loadedMessage.meta.output.length > 0) ||
         (loadedMessage.meta.error !== undefined && loadedMessage.meta.error.length > 0);
+      const stillHasOmittedOutputFields =
+        hasDeferredResultContentImages(nextMeta.resultContent) ||
+        (nextMeta.computerUse?.images === undefined &&
+          (nextMeta.computerUse?.omittedImages?.length ?? 0) > 0) ||
+        (!strippedFileDiffs &&
+          (nextMeta.fileDiffs?.some((entry) => entry.diff.length === 0) ?? false) &&
+          currentMessage.meta.fileDiffs === undefined) ||
+        (!strippedFileContent &&
+          (nextMeta.fileContent?.some((entry) => entry.content.length === 0) ?? false) &&
+          currentMessage.meta.fileContent === undefined);
       if (
         currentMessage.meta.detailsOmitted?.output !== true &&
         !loadedReplacedOutputWithTruncatedText &&
+        !stillHasOmittedOutputFields &&
         (strippedFileDiffs ||
           strippedFileContent ||
           strippedComputerUseImages ||
+          strippedResultContentImages ||
           (loadedMessage.meta.output === undefined && currentMessage.meta.output !== undefined))
       ) {
         remainingOutputOmitted = false;
