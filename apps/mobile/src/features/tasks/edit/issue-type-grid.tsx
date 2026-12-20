@@ -10,6 +10,7 @@ import { useAppTheme } from "@/theme/app-theme-context";
 import { withAlpha } from "@/theme/color-alpha";
 import type { AppTheme } from "@/theme/tokens";
 import { ActionMenu } from "@/ui/action-menu";
+import { Badge } from "@/ui/badge";
 import { haptics } from "@/ui/haptics";
 import { Icon, type IconName } from "@/ui/icon";
 import { Text } from "@/ui/text";
@@ -161,19 +162,27 @@ export const IssueTypeGrid = memo(function IssueTypeGrid({
 
 /**
  * The chosen issue type at the top of the details step, as the desktop details form: the icon
- * tile, the name, and Change when the type can change on one row, then the type guidance.
+ * tile, the name, and Change when the type can change on one row, the picked workflow when the
+ * form offers a choice, then the type guidance.
  */
 export function IssueTypeSummary({
   choice,
   action,
+  workflowName,
+  workflowFromRepository,
   disabled,
 }: {
   choice: IssueTypeChoice;
   action: TaskIssueTypeAction | null;
+  workflowName: string | undefined;
+  workflowFromRepository: boolean;
   disabled: boolean;
 }): ReactElement {
   const label = choice.label;
   const guidance = choice.guidance ?? choice.description;
+  const workflowLabel = workflowName
+    ? `Workflow ${workflowName}${workflowFromRepository ? ", Repository" : ""}. `
+    : "";
   const changeButton = action ? (
     <ToolbarButton
       label="Change"
@@ -187,7 +196,7 @@ export function IssueTypeSummary({
     <View
       style={styles.summary}
       accessible={action === null}
-      accessibilityLabel={`Issue type ${label}. ${guidance}`}
+      accessibilityLabel={`Issue type ${label}. ${workflowLabel}${guidance}`}
     >
       <View style={styles.summaryHeader}>
         <IssueTypeIconTile issueType={choice.icon} />
@@ -214,6 +223,23 @@ export function IssueTypeSummary({
           changeButton
         )}
       </View>
+      {workflowName ? (
+        <View style={styles.workflowRow}>
+          <View style={styles.workflowChip}>
+            <Icon name="workflow" size={12} color="tint" />
+            <Text
+              variant="caption1"
+              tone="tint"
+              weight="medium"
+              numberOfLines={1}
+              style={styles.workflowLabel}
+            >
+              {workflowName}
+            </Text>
+          </View>
+          {workflowFromRepository ? <Badge label="Repository" /> : null}
+        </View>
+      ) : null}
       <Text variant="footnote" tone="tertiary">
         {guidance}
       </Text>
@@ -261,4 +287,23 @@ const styles = StyleSheet.create((theme) => ({
   },
   summaryHeader: { flexDirection: "row", alignItems: "center", gap: theme.space.md },
   summaryName: { flex: 1 },
+  workflowRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: theme.space.xs,
+  },
+  workflowChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    minHeight: 22,
+    flexShrink: 1,
+    paddingHorizontal: 8,
+    borderRadius: theme.radius.pill,
+    borderWidth: 1,
+    borderColor: theme.colors.tintBorder,
+    backgroundColor: theme.colors.tintSoft,
+  },
+  workflowLabel: { flexShrink: 1 },
 }));

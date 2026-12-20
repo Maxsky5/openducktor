@@ -15,10 +15,11 @@ import { Icon, type IconName } from "@/ui/icon";
 import { Text } from "@/ui/text";
 import { Touchable } from "@/ui/touchable";
 
-const COMPOSER_STEPS = [
-  { id: "type", title: "Type" },
-  { id: "details", title: "Details" },
-] as const satisfies readonly { id: ComposerStep; title: string }[];
+const STEP_TITLES = {
+  type: "Type",
+  workflow: "Workflow",
+  details: "Details",
+} satisfies Record<ComposerStep, string>;
 
 type StepColors = {
   card: { background: string; border: string };
@@ -28,23 +29,28 @@ type StepColors = {
 /**
  * The New Task stages as the desktop stepper on a narrow screen: a numbered card per stage, sky
  * for the current stage and green with a check for a finished one. A finished stage opens
- * again; a later stage does not.
+ * again; a later stage does not. Three stages stack the badge above the title, so each title
+ * keeps its width on a phone.
  */
 export function ComposerStepper({
+  steps,
   step,
   disabled,
   onStepChange,
 }: {
+  steps: readonly ComposerStep[];
   step: ComposerStep;
   disabled: boolean;
   onStepChange: (step: ComposerStep) => void;
 }): ReactElement {
   const theme = useAppTheme();
   const d = theme.desktop;
-  const activeIndex = COMPOSER_STEPS.findIndex((item) => item.id === step);
+  const activeIndex = steps.indexOf(step);
+  const stacked = steps.length > 2;
   return (
     <View style={styles.stepper} accessibilityRole="list" accessibilityLabel="Task creation stages">
-      {COMPOSER_STEPS.map((item, index) => {
+      {steps.map((id, index) => {
+        const title = STEP_TITLES[id];
         const active = index === activeIndex;
         const complete = index < activeIndex;
         let card: StepColors["card"] = { background: d.card, border: d.border };
@@ -70,7 +76,7 @@ export function ComposerStepper({
         }
         const state = active ? "current" : complete ? "done" : "next";
         return (
-          <Fragment key={item.id}>
+          <Fragment key={id}>
             {index > 0 ? (
               <Icon
                 name="chevron-right"
@@ -82,15 +88,19 @@ export function ComposerStepper({
             ) : null}
             <Touchable
               feedback="scale"
-              onPress={() => onStepChange(item.id)}
+              onPress={() => onStepChange(id)}
               disabled={disabled || !complete}
               dimWhenDisabled={false}
               radius={theme.radius.lg}
               containerStyle={styles.stepSlot}
               accessibilityRole="button"
-              accessibilityLabel={`Stage ${index + 1}, ${item.title}, ${state}`}
+              accessibilityLabel={`Stage ${index + 1}, ${title}, ${state}`}
               accessibilityState={{ selected: active }}
-              style={[styles.step, { backgroundColor: card.background, borderColor: card.border }]}
+              style={[
+                styles.step,
+                stacked && styles.stackedStep,
+                { backgroundColor: card.background, borderColor: card.border },
+              ]}
             >
               <View
                 style={[
@@ -106,8 +116,8 @@ export function ComposerStepper({
                   </Text>
                 )}
               </View>
-              <Text variant="callout" weight="semibold">
-                {item.title}
+              <Text variant="callout" weight="semibold" style={styles.stepTitle}>
+                {title}
               </Text>
             </Touchable>
           </Fragment>
@@ -251,6 +261,13 @@ const styles = StyleSheet.create((theme) => ({
     paddingVertical: theme.space.sm,
     borderWidth: 1,
   },
+  // Three stages share the width of the form, so each badge sits above its title.
+  stackedStep: {
+    flexDirection: "column",
+    gap: theme.space.xs,
+    paddingHorizontal: theme.space.xs,
+  },
+  stepTitle: { flexShrink: 1, textAlign: "center" },
   badge: {
     width: 28,
     height: 28,

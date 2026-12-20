@@ -210,6 +210,7 @@ export const LUCIDE_GLYPHS = {
   unlink: "\u{e19c}",
   upload: "\u{e19e}",
   user: "\u{e19f}",
+  "user-check": "\u{e1a0}",
   "wand-sparkles": "\u{e357}",
   "wifi-off": "\u{e1af}",
   workflow: "\u{e425}",
