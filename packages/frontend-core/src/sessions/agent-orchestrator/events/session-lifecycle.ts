@@ -471,7 +471,7 @@ export const handleSessionTurnFinished = (
       ...current,
       messages: upsertSessionMessage(
         current,
-        buildTurnWarningNoticeMessage(event.timestamp, warning),
+        buildTurnWarningNoticeMessage(event.timestamp, event.completionId, warning),
       ),
     }));
   }

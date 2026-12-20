@@ -71,8 +71,11 @@ export const claudeResultWarningText = (message: ClaudeResultLike): string | nul
 };
 
 export const isFailedClaudeResult = (message: ClaudeResultLike): boolean => {
+  if (claudeResultWarningText(message) !== null) {
+    return false;
+  }
   if (message.subtype !== "success" || message.is_error === true) {
-    return claudeResultWarningText(message) === null;
+    return true;
   }
   const terminalReason = readClaudeResultTerminalReason(message);
   return Boolean(

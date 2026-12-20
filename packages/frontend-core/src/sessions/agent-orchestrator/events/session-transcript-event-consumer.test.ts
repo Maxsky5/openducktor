@@ -350,7 +350,6 @@ describe("agent session transcript event consumer", () => {
       buildSession({ runtimeKind: "claude", status: "running" }),
     );
     const warning = {
-      messageId: "claude-result-warning:result-1",
       title: "Some actions did not run",
       message:
         "Auto mode could not check some actions Claude tried, so they did not run: mcp__semble__search. To run them, try again or use another permission mode. [auto_mode_unchecked]",
@@ -386,7 +385,7 @@ describe("agent session transcript event consumer", () => {
       });
       const messages = getSessionMessages(sessionsRef);
       expect(messages.at(-1)).toMatchObject({
-        id: warning.messageId,
+        id: "turn-warning:result-1",
         role: "system",
         content: warning.message,
         meta: {

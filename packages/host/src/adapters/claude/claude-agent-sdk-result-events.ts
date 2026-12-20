@@ -31,9 +31,7 @@ import type {
   ClaudeSdkResultMessageProjection,
 } from "./claude-agent-sdk-message-projection";
 import {
-  claudeDeniedActionConsent,
-  claudePermissionDeniedDenial,
-  isClaudeUnreviewedInputDenial,
+  claudePermissionDeniedRecord,
   recordClaudeToolDenial,
 } from "./claude-agent-sdk-tool-denials";
 import { isClaudeSubagentTranscriptTarget } from "./claude-agent-sdk-subagent-transcripts";
@@ -163,12 +161,12 @@ export const handleClaudeResultMessage = ({
   for (const messageId of messageIds) session.nativeCommandStates.set(messageId, "result");
   session.foregroundMessageIds?.clear();
   const consumedMessageCount = messageIds.filter((messageId) => acceptedIds.has(messageId)).length;
+  const redact = session.redact ?? ((text: string) => text);
   if (failed) {
     clearClaudeManualCompaction(session);
     clearClaudeTurnCompletionForFailedTurn(session, completedUserTurnIndex);
     const lastError =
       session.lastError?.turnIndex === completedUserTurnIndex ? session.lastError : undefined;
-    const redact = session.redact ?? ((text: string) => text);
     const rawTurnErrorMessage = failedClaudeResultText(message);
     const turnError: Extract<AgentEvent, { type: "turn_error" }> = {
       type: "turn_error",
@@ -193,11 +191,7 @@ export const handleClaudeResultMessage = ({
   };
   const warningText = claudeResultWarningText(message);
   if (warningText !== null) {
-    turnFinished.warning = {
-      messageId: `claude-result-warning:${message.uuid}`,
-      title: "Some actions did not run",
-      message: session.redact ? session.redact(warningText) : warningText,
-    };
+    turnFinished.warning = { title: "Some actions did not run", message: redact(warningText) };
   }
   emit(turnFinished);
   applyClaudeLifecycleEvent({
@@ -258,9 +252,8 @@ const emitClaudePermissionDeniedToolPart = ({
 };
 
 /**
- * Shows a call that Claude denied without a prompt as a failed tool. A known policy gives it a
- * denial, and only a main-session auto mode denial can be allowed: the SDK cannot send a message
- * to a running subagent. A call whose changed input auto mode could not review cannot be allowed.
+ * Shows a call that Claude denied without a prompt as a failed tool, and records the denial that a
+ * known policy gives it.
  */
 export const handleClaudePermissionDeniedMessage = ({
   emit,
@@ -303,22 +296,8 @@ export const handleClaudePermissionDeniedMessage = ({
   if (message.decision_reason) {
     permissionMetadata.decisionReason = message.decision_reason;
   }
-  const denial = claudePermissionDeniedDenial({
-    decisionReasonType: message.decision_reason_type,
-    decisionReason: message.decision_reason,
-    message: message.message,
-  });
-  if (denial) {
-    const consent =
-      denial.source === "auto_mode" && !message.agent_id && !isClaudeUnreviewedInputDenial(message)
-        ? claudeDeniedActionConsent({ toolName: message.tool_name, input })
-        : undefined;
-    recordClaudeToolDenial(
-      session,
-      message.tool_use_id,
-      consent === undefined ? { denial } : { denial, allow: { consent } },
-    );
-  }
+  const record = claudePermissionDeniedRecord(message, input);
+  if (record) recordClaudeToolDenial(session, message.tool_use_id, record);
   emitClaudePermissionDeniedToolPart({ emit, session: permissionSession, timestamp, permission });
 };
 

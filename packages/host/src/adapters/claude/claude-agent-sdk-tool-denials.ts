@@ -4,8 +4,8 @@ import type { ClaudeToolInput } from "./claude-agent-sdk-types";
 import { readStringProp, readText } from "./claude-agent-sdk-utils";
 
 /**
- * A denial that a policy gave without asking the user. `allow` exists only for a main-session
- * auto mode denial, which the user can allow with a consent message.
+ * A denial that a policy gave without asking the user. `allow` exists only for a denial that the
+ * user can allow with a consent message; `claudePermissionDeniedRecord` decides which.
  */
 export type ClaudeToolDenialRecord = {
   readonly denial: AgentToolDenial;
@@ -28,14 +28,17 @@ const withReason = (source: AgentToolDenial["source"], reason?: string): AgentTo
   return denial;
 };
 
+type ClaudePermissionDeniedMessage = Extract<
+  ClaudeSdkMessageProjection,
+  { type: "system"; subtype: "permission_denied" }
+>;
+
 /** Maps the `decision_reason_type` of a `permission_denied` message. Other types stay plain. */
-export const claudePermissionDeniedDenial = (input: {
-  readonly decisionReasonType: string | undefined;
-  readonly decisionReason: string | undefined;
-  readonly message: string;
-}): AgentToolDenial | undefined => {
-  const reason = readText(input.decisionReason) ?? input.message;
-  switch (input.decisionReasonType) {
+const permissionDeniedDenial = (
+  message: ClaudePermissionDeniedMessage,
+): AgentToolDenial | undefined => {
+  const reason = readText(message.decision_reason) ?? message.message;
+  switch (message.decision_reason_type) {
     case "classifier":
       return withReason("auto_mode", reason);
     case "rule":
@@ -48,14 +51,29 @@ export const claudePermissionDeniedDenial = (input: {
 };
 
 /**
- * Reports a `permission_denied` message of Claude Code 2.1.352 for a call that auto mode could not
- * review, because a hook or Claude Code changed its input after the review. An Allow consent cannot
- * run it: the retried call gets the same change, and auto mode refuses it again.
+ * The denial record of a `permission_denied` message, or none for a denial of another kind. Only a
+ * main-session auto mode denial offers Allow: the SDK cannot send a message to a running subagent.
+ * Claude Code 2.1.352 also refuses again a call that auto mode could not review because a hook or
+ * Claude Code changed its input (`auto_mode_reissue_asked`), so that denial offers no Allow.
  */
-export const isClaudeUnreviewedInputDenial = (
-  message: Extract<ClaudeSdkMessageProjection, { type: "system"; subtype: "permission_denied" }>,
-): boolean =>
-  "decision_reason_code" in message && message.decision_reason_code === "auto_mode_reissue_asked";
+export const claudePermissionDeniedRecord = (
+  message: ClaudePermissionDeniedMessage,
+  input: ClaudeToolInput | undefined,
+): ClaudeToolDenialRecord | undefined => {
+  const denial = permissionDeniedDenial(message);
+  if (!denial) return undefined;
+  const allowable =
+    denial.source === "auto_mode" &&
+    !message.agent_id &&
+    !(
+      "decision_reason_code" in message &&
+      message.decision_reason_code === "auto_mode_reissue_asked"
+    );
+  const consent = allowable
+    ? claudeDeniedActionConsent({ toolName: message.tool_name, input })
+    : undefined;
+  return consent === undefined ? { denial } : { denial, allow: { consent } };
+};
 
 /**
  * The tool result that Claude Code 2.1.319 gives the model for an auto mode denial. Its classifier

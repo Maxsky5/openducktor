@@ -871,7 +871,6 @@ describe("handleClaudeSdkMessage result events", () => {
             ? {
                 ...event,
                 warning: {
-                  messageId: "claude-result-warning:4720151b-7b89-48a8-be28-3ca60f84959a",
                   title: "Some actions did not run",
                   message: AUTO_MODE_UNCHECKED_ERROR,
                 },
