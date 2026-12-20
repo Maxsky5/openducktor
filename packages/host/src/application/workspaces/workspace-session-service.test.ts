@@ -1555,7 +1555,7 @@ describe("host-owned Workspace Session lifecycle", () => {
     const error = await Effect.runPromise(Effect.flip(h.service.create(worktreeInput())));
     expect(error).toMatchObject({ operation: "workspaceSession.worktreeActions" });
     // The last output in the message depends on the shell of the machine.
-    expect(error.message).toStartWith('Worktree action "Setup" exited with code 1.');
+    expect(error.message).toStartWith('"Setup" stopped with exit code 1.');
     expect(h.calls).toEqual(["worktree", "copy", "actions", "remove-worktree", "delete-branch"]);
     expect(h.paths.size).toBe(0);
     expect(h.branches.size).toBe(0);
@@ -2404,7 +2404,7 @@ describe("host-owned Workspace Session lifecycle", () => {
       Effect.runPromise(h.service.archive({ ...ref, confirmStop: true, removeWorktree: false }));
 
     await expect(archive()).rejects.toThrow(
-      "Could not close the browser tabs of this session: The engine did not close the page.",
+      "Could not close the browser tabs of this session. The engine did not close the page.",
     );
     expect((await Effect.runPromise(h.service.get(ref))).archivedAt).toBeNull();
 
@@ -3091,7 +3091,7 @@ describe("host-owned Workspace Session lifecycle", () => {
         resources: [{ value: session.executionTarget.workingDirectory, state: "removed" }],
       },
       { label: "Delete local branch", state: "completed" },
-      { label: "Move to Archived sessions", state: "completed" },
+      { label: "Move to archived sessions", state: "completed" },
     ]);
     expect(archived.executionTarget).toMatchObject({
       kind: "local_worktree",
@@ -3285,7 +3285,7 @@ describe("host-owned Workspace Session lifecycle", () => {
     h.state.failActions = true;
     h.state.failCleanup = true;
     await expect(Effect.runPromise(h.service.restore(ref))).rejects.toThrow(
-      /Worktree action "Setup" exited with code 1\.[\s\S]*worktree removal failed/,
+      /"Setup" stopped with exit code 1\.[\s\S]*worktree removal failed/,
     );
     expect(await Effect.runPromise(h.service.get(ref))).toEqual(archived);
   });

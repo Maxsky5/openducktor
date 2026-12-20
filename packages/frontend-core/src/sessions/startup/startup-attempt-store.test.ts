@@ -172,7 +172,9 @@ test.each(["release", "dispose"] as const)(
       expect(beforeDispatch).toHaveBeenCalledTimes(1);
       store[release](id);
       observation.resolve();
-      expect(await command).toMatchObject({ message: "The session start connection changed." });
+      expect(await command).toMatchObject({
+        message: "The connection changed during the session start.",
+      });
       expect(perform).not.toHaveBeenCalled();
       expect(store.getSnapshot()).toEqual([]);
     } finally {
@@ -274,6 +276,58 @@ test("records one absolute success deadline and drops expired feedback after hid
   store.expireSuccess(deadline - 1);
   expect(store.getAttempt(id)).not.toBeNull();
   store.expireSuccess(deadline + 20_000);
+  expect(store.getAttempt(id)).toBeNull();
+  store.dispose();
+});
+
+test("a closed toast of a pending start hides until the start ends or returns inline", async () => {
+  const { store, id, admit } = harness(undefined, "notification");
+  const command = store.operation(id, async (context) => ({
+    startupProgress: progress(context, 1),
+  }));
+  admit();
+  await command;
+  store.dismiss(id);
+  expect(store.getAttempt(id)).toMatchObject({ presentation: "notification", toastHidden: true });
+  store.returnToInline(id);
+  expect(store.getAttempt(id)?.toastHidden).toBeUndefined();
+  store.continueInBackground(id);
+  store.dismiss(id);
+  store.fail(id, "The runtime did not start.");
+  expect(store.getAttempt(id)?.status.phase).toBe("failed");
+  expect(store.getAttempt(id)?.toastHidden).toBeUndefined();
+  store.dismiss(id);
+  expect(store.getAttempt(id)).toBeNull();
+  store.dispose();
+});
+
+test("a hidden toast shows again when its start fails without confirmation", async () => {
+  const { store, id, admit } = harness(undefined, "notification");
+  const command = store.operation(id, async (context) => ({
+    startupProgress: progress(context, 1),
+  }));
+  admit();
+  await command;
+  store.dismiss(id);
+  expect(store.getAttempt(id)?.toastHidden).toBe(true);
+  store.fail(id, "The reply was lost.", false);
+  expect(store.getAttempt(id)?.status).toMatchObject({
+    phase: "failed",
+    confirmation: "unconfirmed",
+  });
+  expect(store.getAttempt(id)?.toastHidden).toBeUndefined();
+  store.dispose();
+});
+
+test("a closed toast of a start that failed without confirmation closes for good", async () => {
+  const { store, id, admit } = harness(undefined, "notification");
+  const command = store.operation(id, async (context) => ({
+    startupProgress: progress(context, 1),
+  }));
+  admit();
+  await command;
+  store.fail(id, "The reply was lost.", false);
+  store.dismiss(id);
   expect(store.getAttempt(id)).toBeNull();
   store.dispose();
 });

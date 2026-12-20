@@ -22,7 +22,7 @@ export const operationFailure = (stage: string, cause: unknown): WorkflowFailure
   stage,
   code: "background_operation_failed",
   message: errorMessage(cause),
-  nextAction: "Check what changed before trying again.",
+  nextAction: "Check what changed before you try again.",
 });
 
 export const createBackgroundOperationProgress = (

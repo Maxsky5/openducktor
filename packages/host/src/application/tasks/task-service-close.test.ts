@@ -788,9 +788,7 @@ describe("TaskService.closeTask", () => {
         removeWorktree: true,
       }),
     ).catch((error: Error) => error);
-    expect(String(failure)).toContain(
-      "Close cleanup already removed worktrees: /worktrees/repo/task-1.",
-    );
+    expect(String(failure)).toContain("Already removed worktrees: /worktrees/repo/task-1.");
     // The worktree is gone, so the error names the branch that a retry may not find.
     expect(String(failure)).toContain("Delete them with git branch -D odt/task-1.");
     expect(calls).not.toContain("transition:task-1:closed");
@@ -1136,7 +1134,7 @@ describe("TaskService.closeTask", () => {
           removeWorktree: true,
         }),
       ),
-    ).rejects.toThrow(/Stopped 2 live agent sessions\./);
+    ).rejects.toThrow(/stopped 2 sessions\./);
     expect(calls).toContain("terminals:workspace-1:task-1");
   });
 

@@ -41,7 +41,7 @@ function ForkControl({
       feedback="opacity"
       disabled={pending}
       onPress={() => {
-        if (blocked) feedback.show("info", blocked);
+        if (blocked) feedback.show("info", "Fork not available", { description: blocked });
         else fork.onFork(point);
       }}
       hitSlop={12}

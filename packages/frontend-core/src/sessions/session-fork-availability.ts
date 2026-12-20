@@ -21,9 +21,9 @@ export function sessionForkDisabledReason({
   waitsForMergePublication: boolean;
 }): string | null {
   if (runtimeReadiness.state !== "ready")
-    return runtimeReadiness.message ?? "Start the runtime before forking this reply.";
+    return runtimeReadiness.message ?? "Start the runtime before you fork this reply.";
   if (waitsForMergePublication) return "Publish or close the local merge before you fork a reply.";
-  if (readOnly) return readOnlyReason ?? "Reopen this session before forking a reply.";
+  if (readOnly) return readOnlyReason ?? "Reopen this session before you fork a reply.";
   if (error) return error;
-  return interactionEnabled ? null : "Load this session before forking a reply.";
+  return interactionEnabled ? null : "Load this session before you fork a reply.";
 }

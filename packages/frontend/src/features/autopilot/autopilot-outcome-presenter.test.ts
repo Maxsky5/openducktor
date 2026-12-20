@@ -203,7 +203,7 @@ describe("Autopilot outcome presenter", () => {
     expect(sends).toEqual([[identity, instruction]]);
   });
 
-  test("Retry message shows Result unknown when the send result is lost", async () => {
+  test("Retry message shows Result not confirmed when the send result is lost", async () => {
     const { ports } = createPorts();
     ports.sendMessage.mockImplementationOnce(async (recipient) => ({
       outcome: "uncertain",
@@ -221,7 +221,7 @@ describe("Autopilot outcome presenter", () => {
     await flush();
 
     expect(warning).toHaveBeenCalledTimes(1);
-    expect(warning.mock.calls[0]?.[0]).toBe("Result unknown");
+    expect(warning.mock.calls[0]?.[0]).toBe("Result not confirmed");
     expect(error).toHaveBeenCalledTimes(1);
     expect(ports.sendMessage).toHaveBeenCalledTimes(1);
   });
@@ -292,8 +292,8 @@ describe("Autopilot outcome presenter", () => {
     expect(claims).toEqual([]);
     expect(sends).toEqual([]);
     expect(error.mock.calls[1]?.[1]).toMatchObject({
-      description: "Select the workspace of task-1, then retry the message.",
-      action: { label: "Retry message" },
+      description: "Select the workspace of task-1, then send the message again.",
+      action: { label: "Send again" },
     });
   });
 

@@ -21,9 +21,9 @@ export function useSessionSnooze() {
       supported,
       set,
       snooze: (chat: AgentChatRef, wakeAt: number | null): Promise<void> =>
-        set(chat, wakeAt).catch(report("Could not snooze the session")),
+        set(chat, wakeAt).catch(report("Could not snooze session")),
       wake: (chat: AgentChatRef): Promise<void> =>
-        host.client.sessionSnoozeWake({ chat }).catch(report("Could not wake the session")),
+        host.client.sessionSnoozeWake({ chat }).catch(report("Could not wake session")),
     };
   }, [feedback, host, supported]);
 }

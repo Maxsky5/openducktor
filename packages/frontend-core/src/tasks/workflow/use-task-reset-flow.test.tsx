@@ -257,9 +257,9 @@ describe("useTaskResetFlow", () => {
       expect(feedback.shownOf("error")).toEqual([
         {
           kind: "error",
-          message: "Unable to reset implementation",
+          message: "Could not reset implementation",
           options: {
-            description: "Task missing-task was not found. Refresh tasks and try again.",
+            description: "Task missing-task is not in the list. Refresh tasks and try again.",
           },
         },
       ]);

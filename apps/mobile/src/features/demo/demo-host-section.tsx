@@ -38,7 +38,9 @@ export function DemoHostSection(): ReactElement {
       await (action === "reset" ? owner.resetDemo() : owner.exitDemo());
     } catch (cause) {
       setBusy(null);
-      feedback.show("error", `The demo did not ${action}`, { description: errorMessage(cause) });
+      feedback.show("error", action === "reset" ? "Could not reset demo" : "Could not exit demo", {
+        description: errorMessage(cause),
+      });
     }
   };
   return (

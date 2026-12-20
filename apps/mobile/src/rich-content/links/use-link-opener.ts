@@ -30,7 +30,7 @@ export const useLinkOpener = (
       switch (target.kind) {
         case "session":
           if (sessionLinks === null) {
-            feedback.show("warning", "This view cannot open session links.", {
+            feedback.show("warning", "Could not open session link", {
               description: "Open the session from the Sessions list.",
             });
             return;
@@ -43,12 +43,12 @@ export const useLinkOpener = (
             return;
           }
           Linking.openURL(target.url).catch((cause) =>
-            feedback.show("error", "The link did not open.", { description: errorMessage(cause) }),
+            feedback.show("error", "Could not open link", { description: errorMessage(cause) }),
           );
           return;
         case "file":
           if (onFileLinkPress === undefined) {
-            feedback.show("warning", "This view cannot open file links.", {
+            feedback.show("warning", "Could not open file link", {
               description: `Open ${target.path} from the task files.`,
             });
             return;
@@ -56,7 +56,7 @@ export const useLinkOpener = (
           onFileLinkPress(target.path);
           return;
         case "rejected":
-          feedback.show("warning", "The link did not open.", { description: target.reason });
+          feedback.show("warning", "Could not open link", { description: target.reason });
           return;
       }
     },

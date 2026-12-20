@@ -20,7 +20,11 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AgentChatComposerModel } from "@/components/features/agents/agent-chat/agent-chat.types";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
-import { blockedSpeedReason } from "@openducktor/frontend-core/sessions/model-selection/model-picker-presentation";
+import {
+  blockedSpeedReason,
+  SPEED_RESET_TO_STANDARD_DESCRIPTION,
+  SPEED_RESET_TO_STANDARD_NOTICE,
+} from "@openducktor/frontend-core/sessions/model-selection/model-picker-presentation";
 import {
   buildModelPickerSelectionPolicy,
   buildModelPickerValue,
@@ -484,10 +488,9 @@ export function useAgentStudioChatComposer({
       return;
     }
     notifiedUnsupportedDefaultKey.current = unsupportedDefaultSpeedKey;
-    feedback.show(
-      "info",
-      "Speed was set to Standard because this model does not support the previous level.",
-    );
+    feedback.show("info", SPEED_RESET_TO_STANDARD_NOTICE, {
+      description: SPEED_RESET_TO_STANDARD_DESCRIPTION,
+    });
   }, [feedback, unsupportedDefaultSpeedKey]);
 
   const searchFiles = useMemo(

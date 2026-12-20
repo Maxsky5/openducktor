@@ -365,7 +365,7 @@ describe("remove the worktree of a closed task", () => {
     );
     expect(failure.message).toContain("stopping services\nport 3000 is busy\nExit code 3.");
     expect(failure.message).toContain(`OpenDucktor kept the worktree ${worktreePath}.`);
-    expect(failure.message).not.toContain("cleanup already completed");
+    expect(failure.message).not.toContain("Already done");
     expect(calls).toEqual(["stop-terminals", `script:docker compose down@${worktreePath}`]);
   });
 

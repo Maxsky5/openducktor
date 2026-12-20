@@ -85,7 +85,7 @@ export function installStartupSessionRepair(
   attempts.setRecoveryActions(id, [
     {
       kind: "repair",
-      label: "Retry session preparation",
+      label: "Retry",
       run: async () => {
         const current = attempts.getAttempt(id);
         if (
@@ -106,7 +106,7 @@ export function installStartupSessionRepair(
               sessionId: target.record.id,
             });
             if (!result.startupProgress?.prepared)
-              throw new Error("Session preparation is unconfirmed. Inspect the saved session.");
+              throw new Error("The session start is not confirmed. Check the session.");
           } else {
             const scope = current.origin.scope;
             if (scope.kind !== "task") return;
@@ -139,7 +139,7 @@ export function installStartupSessionRepair(
               },
             );
             if (!result.startupProgress?.prepared)
-              throw new Error("Session preparation is unconfirmed. Inspect the saved session.");
+              throw new Error("The session start is not confirmed. Check the session.");
           }
           await attempts.complete(id, { preparedOnly: target.kind === "workspace" });
         } catch (cause) {

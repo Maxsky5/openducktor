@@ -22,17 +22,17 @@ test("names the first reason that blocks a fork", () => {
       runtimeReadiness: { state: "checking", message: null },
       readOnly: true,
     }),
-  ).toBe("Start the runtime before forking this reply.");
+  ).toBe("Start the runtime before you fork this reply.");
   expect(
     sessionForkDisabledReason({ ...base, waitsForMergePublication: true, readOnly: true }),
   ).toBe("Publish or close the local merge before you fork a reply.");
   expect(sessionForkDisabledReason({ ...base, readOnly: true })).toBe(
-    "Reopen this session before forking a reply.",
+    "Reopen this session before you fork a reply.",
   );
   expect(sessionForkDisabledReason({ ...base, error: "The host is offline." })).toBe(
     "The host is offline.",
   );
   expect(sessionForkDisabledReason({ ...base, interactionEnabled: false })).toBe(
-    "Load this session before forking a reply.",
+    "Load this session before you fork a reply.",
   );
 });

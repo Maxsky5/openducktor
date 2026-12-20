@@ -3,11 +3,11 @@ import type { ClientFeedback } from "@openducktor/frontend-core/platform/client-
 
 /** The messages of one copy action. */
 export type CopyNotice = {
-  /** The success message, such as "Code copied." */
+  /** The success message, such as "Code copied". */
   copied: string;
   /** A second line of the success message, such as the copied path. */
   detail?: string | undefined;
-  /** The failure message, such as "The code was not copied." */
+  /** The failure message, such as "Could not copy code". */
   failed: string;
 };
 

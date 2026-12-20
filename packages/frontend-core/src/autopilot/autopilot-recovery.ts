@@ -83,7 +83,7 @@ export const retryAutopilotRecovery = async (
   const { outcome } = recovery;
   // Each attempt sends, and the send path works only in the selected workspace.
   if (!ports.isWorkspaceSelected(outcome.workspaceId)) {
-    recovery.message = `Select the workspace of ${outcome.task.id}, then retry the message.`;
+    recovery.message = `Select the workspace of ${outcome.task.id}, then send the message again.`;
     return "workspace_not_selected";
   }
   recovery.pending = true;

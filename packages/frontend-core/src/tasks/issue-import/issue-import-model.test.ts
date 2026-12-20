@@ -162,7 +162,7 @@ describe("issue import text", () => {
       }),
     ).toEqual({ kind: "failed", text: "The source item changed." });
     expect(issueImportReviewStatus(sourceIssue("1"), undefined)).toBeNull();
-    expect(issueImportCreatedMessage(1)).toBe("1 Task created");
-    expect(issueImportCreatedMessage(3)).toBe("3 Tasks created");
+    expect(issueImportCreatedMessage(1)).toBe("1 task created");
+    expect(issueImportCreatedMessage(3)).toBe("3 tasks created");
   });
 });

@@ -1,6 +1,12 @@
 import type { CSSProperties, ReactElement } from "react";
-import { useBackgroundAttempts } from "@openducktor/frontend-core/operations/use-background-attempts";
-import { useStartupAttempts } from "@openducktor/frontend-core/sessions/startup/use-startup-attempts";
+import {
+  showsOperationToast,
+  useBackgroundAttempts,
+} from "@openducktor/frontend-core/operations/use-background-attempts";
+import {
+  showsStartupToast,
+  useStartupAttempts,
+} from "@openducktor/frontend-core/sessions/startup/use-startup-attempts";
 import { Toaster } from "@/components/ui/sonner";
 import { useToasterBottomInset } from "@/components/ui/toaster-inset";
 
@@ -32,9 +38,7 @@ const startupToasterStyle = (bottomOffset: number): CSSProperties => {
 export function AppToaster(): ReactElement {
   const attempts = useStartupAttempts();
   const operations = useBackgroundAttempts();
-  const progressVisible =
-    attempts.some((attempt) => attempt.presentation === "notification") ||
-    operations.some((attempt) => !attempt.toastDismissed);
+  const progressVisible = attempts.some(showsStartupToast) || operations.some(showsOperationToast);
   const bottomOffset = EDGE_OFFSET + useToasterBottomInset();
   const offset = {
     top: EDGE_OFFSET,

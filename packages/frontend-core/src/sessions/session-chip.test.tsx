@@ -39,8 +39,8 @@ test.each([
   {
     entries: [],
     failure: "Host offline",
-    direct: { tone: "error", title: "The session did not open.", description: "Host offline" },
-    linked: { tone: "error", title: "The side chat did not open.", description: "Host offline" },
+    direct: { tone: "error", title: "Could not open session", description: "Host offline" },
+    linked: { tone: "error", title: "Could not open side chat", description: "Host offline" },
   },
 ])(
   "opens a session and its side chat or reports the reason %#",

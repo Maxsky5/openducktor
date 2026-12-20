@@ -6,7 +6,7 @@ import type { ClientFeedback } from "../../platform/client-feedback";
 export const reportModelUpdateError = (feedback: ClientFeedback, cause: unknown): void => {
   feedback.show(
     "error",
-    isOutcomeUnknown(cause) ? RESULT_UNKNOWN_TITLE : "Failed to update model",
+    isOutcomeUnknown(cause) ? RESULT_UNKNOWN_TITLE : "Could not change model",
     {
       description: errorMessage(cause),
     },

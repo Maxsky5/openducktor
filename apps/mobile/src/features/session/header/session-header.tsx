@@ -89,9 +89,9 @@ const useSessionMenu = (
   const copyTaskId = useCallback(() => {
     if (!taskId) return;
     void copyText(taskId, {
-      copied: "Task ID copied.",
+      copied: "Task ID copied",
       detail: taskId,
-      failed: "The task ID was not copied.",
+      failed: "Could not copy task ID",
     });
   }, [copyText, taskId]);
   // An active chat has the desktop chat header actions: Rename, Copy working directory, and
@@ -101,9 +101,9 @@ const useSessionMenu = (
   const { workingDirectory } = identity;
   const copyWorkingDirectory = useCallback(() => {
     void copyText(workingDirectory, {
-      copied: "Working directory copied.",
+      copied: "Working directory copied",
       detail: workingDirectory,
-      failed: "The working directory was not copied.",
+      failed: "Could not copy working directory",
     });
   }, [copyText, workingDirectory]);
   // Native subagents have no session link.
@@ -114,8 +114,8 @@ const useSessionMenu = (
   const copySessionLink = useCallback(() => {
     if (!sessionLink) return;
     void copyText(sessionLink, {
-      copied: `${SESSION_LINK_COPIED_MESSAGE}.`,
-      failed: "The session link was not copied.",
+      copied: SESSION_LINK_COPIED_MESSAGE,
+      failed: "Could not copy session link",
     });
   }, [copyText, sessionLink]);
   const items = useMemo(() => {

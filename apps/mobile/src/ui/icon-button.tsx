@@ -1,4 +1,5 @@
 import type { ReactElement } from "react";
+import type { AccessibilityState } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { useCommandBlocked } from "@/host-session/active-session-context";
 import { radius, type ThemeColorName, touchSlop } from "@/theme/tokens";
@@ -21,6 +22,8 @@ export type IconButtonProps = {
    */
   variant?: "plain" | "filled" | "tinted" | "outline" | "primary" | undefined;
   selected?: boolean | undefined;
+  /** For a control that opens or folds content. */
+  expanded?: boolean | undefined;
   size?: number | undefined;
   testID?: string | undefined;
 };
@@ -61,11 +64,15 @@ export function IconButton({
   color,
   variant = "plain",
   selected,
+  expanded,
   size = 22,
   testID,
 }: IconButtonProps): ReactElement {
   const blocked = useCommandBlocked(command, accessibilityLabel);
   const inactive = disabled || blocked;
+  const accessibilityState: AccessibilityState = { disabled: inactive };
+  if (selected !== undefined) accessibilityState.selected = selected;
+  if (expanded !== undefined) accessibilityState.expanded = expanded;
   return (
     <Touchable
       testID={testID}
@@ -77,9 +84,7 @@ export function IconButton({
       hitSlop={variant === "plain" ? 4 : touchSlop(VARIANT_SIZE[variant])}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
-      accessibilityState={
-        selected === undefined ? { disabled: inactive } : { disabled: inactive, selected }
-      }
+      accessibilityState={accessibilityState}
       style={[styles.button, styles[variant]]}
     >
       <Icon

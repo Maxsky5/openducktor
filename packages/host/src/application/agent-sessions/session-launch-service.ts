@@ -310,7 +310,7 @@ export const createSessionLaunchService = <Request, Result extends SessionLaunch
           progress?.phase("waiting");
           progress?.step({
             id: "waiting",
-            label: "Wait for the earlier session operation",
+            label: "Wait for earlier session action",
             state: "waiting",
           });
         }
@@ -325,7 +325,7 @@ export const createSessionLaunchService = <Request, Result extends SessionLaunch
                   if (progress?.snapshot().steps.some((step) => step.id === "waiting"))
                     progress.step({
                       id: "waiting",
-                      label: "Wait for the earlier session operation",
+                      label: "Wait for earlier session action",
                       state: "completed",
                     });
                 }).pipe(Effect.andThen(deps.run(contextFor(attempt)))),

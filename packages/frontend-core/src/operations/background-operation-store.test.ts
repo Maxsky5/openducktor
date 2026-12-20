@@ -9,7 +9,7 @@ import { createBackgroundOperationStore } from "./background-operation-store";
 test("keeps a lost operation's evidence and accepts only a matching late result", async () => {
   const workspace = { workspaceId: "workspace" };
   const target = { kind: "task", taskId: "task" } as const;
-  const origin = { workspace, target, action: "Delete task" };
+  const origin = { workspace, target, action: "Delete task" as const };
   const subscription = Promise.withResolvers<void>();
   type Listener = Parameters<
     ReturnType<typeof createTestHostConnection>["subscribeBackgroundOperationProgress"]
@@ -253,6 +253,35 @@ test.each(["expiry", "dismissal"])(
     } finally {
       store.dispose();
       jest.useRealTimers();
+    }
+  },
+);
+
+test.each(["succeeded", "unconfirmed"] as const)(
+  "a toast closed while the operation runs shows again when it ends %s",
+  async (outcome) => {
+    const { backgroundOperations } = createTestClientConnection();
+    const workspace = { workspaceId: "workspace" };
+    const target = { kind: "task", taskId: "task" } as const;
+    try {
+      const reply = Promise.withResolvers<void>();
+      const run = backgroundOperations.run(
+        { workspace, target, action: "Close task" },
+        () => reply.promise,
+      );
+      const [running] = backgroundOperations.getSnapshot();
+      backgroundOperations.dismissToast(running?.id ?? "");
+      expect(backgroundOperations.getSnapshot()).toMatchObject([
+        { phase: "running", toastDismissed: true },
+      ]);
+      if (outcome === "succeeded") reply.resolve();
+      else reply.reject(new Error("The reply was lost."));
+      await run.catch(() => {});
+      expect(backgroundOperations.getSnapshot()).toMatchObject([
+        { phase: outcome, toastDismissed: false },
+      ]);
+    } finally {
+      backgroundOperations.dispose();
     }
   },
 );

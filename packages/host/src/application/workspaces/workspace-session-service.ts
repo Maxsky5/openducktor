@@ -348,13 +348,13 @@ export const createWorkspaceSessionService = (
                       { id: "branches", label: "Delete local branch" },
                     ]
                   : []),
-                { id: "chat-archive", label: "Move to Archived sessions" },
+                { id: "chat-archive", label: "Move to archived sessions" },
               );
               if (family.some(dependencies.hasUnresolvedHandoff))
                 return yield* new HostValidationError({
                   field: "handoff",
                   message:
-                    "Use Check delivery to settle the runtime handoff, then retry Archive session.",
+                    "A runtime switch in this session is not confirmed. Use Check delivery in the session, then archive it again.",
                 });
               let target = session.executionTarget;
               let worktreePath = target.workingDirectory;
@@ -394,7 +394,7 @@ export const createWorkspaceSessionService = (
                   return yield* new HostValidationError({
                     field: "worktreeConfirmation",
                     message:
-                      "The worktree or branch changed. Reopen Archive session and confirm the current branch.",
+                      "The worktree or branch changed. Archive the session again to confirm the current branch.",
                   });
                 }
                 target = { ...target, branchName: preview.branchName };
@@ -460,14 +460,14 @@ export const createWorkspaceSessionService = (
                       : target;
                   const archivedAt = yield* Clock.currentTimeMillis;
                   const archived = yield* backgroundStep(
-                    { id: "chat-archive", label: "Move to Archived sessions" },
+                    { id: "chat-archive", label: "Move to archived sessions" },
                     store.archive({ ...ref, executionTarget, archivedAt }).pipe(
                       Effect.mapError(
                         (cause) =>
                           new HostOperationError({
                             operation: "workspaceSession.archive.persist",
                             message:
-                              "Could not save the archived session. Retry archiving to finish the operation.",
+                              "Could not save the archived session. Archive it again to finish.",
                             cause,
                           }),
                       ),

@@ -371,7 +371,7 @@ function renderHandoffApp({
             { id: "prepare", label: "Start session", state: "running", details: [] },
             {
               id: "instruction",
-              label: "Submit initial instruction",
+              label: "Send first message",
               state: "pending",
               details: [],
             },
@@ -409,7 +409,7 @@ function renderHandoffApp({
             { id: "prepare", label: "Start session", state: "completed", details: [] },
             {
               id: "instruction",
-              label: "Submit initial instruction",
+              label: "Send first message",
               state: "completed",
               details: [],
             },

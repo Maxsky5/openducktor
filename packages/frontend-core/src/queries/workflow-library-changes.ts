@@ -169,7 +169,7 @@ const listenToWorkflowLibraryChanges = (
     })
     .catch((cause: unknown) => {
       if (closed) return;
-      connection.feedback.show("warning", "Workflow changes do not update live", {
+      connection.feedback.show("warning", "Workflows may be out of date", {
         id: WORKFLOW_LIBRARY_FEEDBACK_ID,
         description: `${errorMessage(cause)} Reload OpenDucktor to try again.`,
         duration: Number.POSITIVE_INFINITY,

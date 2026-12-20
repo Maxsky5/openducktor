@@ -5,7 +5,7 @@ import { useFeedbackStore } from "@/app-shell/app-services";
 const DEMO_NOTICE_TITLE = "Not available in the demo";
 
 /** The reason of a web link in the demo. Demo links name fictional pages. */
-export const DEMO_LINK_NOTICE = "This link is part of the demo sample data and opens no web page.";
+export const DEMO_LINK_NOTICE = "Demo links open no web page.";
 
 /**
  * Shows that a control needs a real host. The notice names the reason and the next action, and

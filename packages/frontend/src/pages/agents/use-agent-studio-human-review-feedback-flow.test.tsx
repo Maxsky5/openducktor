@@ -157,7 +157,9 @@ describe("useAgentStudioHumanReviewFeedbackFlow", () => {
       await updateFeedbackMessage(harness, "   ");
       await confirmFeedbackModal(harness);
 
-      expect(toastErrorMock).toHaveBeenCalledWith("Feedback message is required.", undefined);
+      expect(toastErrorMock).toHaveBeenCalledWith("Feedback required", {
+        description: "Write your feedback before you send it.",
+      });
       expect(startSessionRequest).toHaveBeenCalledTimes(0);
       expect(harness.getLatest().humanReviewFeedbackModal?.open).toBe(true);
 
@@ -265,7 +267,7 @@ describe("useAgentStudioHumanReviewFeedbackFlow", () => {
       await harness.waitFor(() => toastErrorMock.mock.calls.length > 0);
 
       expect(startSessionRequest).toHaveBeenCalledTimes(1);
-      expect(toastErrorMock).toHaveBeenCalledWith("Failed to submit feedback.", {
+      expect(toastErrorMock).toHaveBeenCalledWith("Could not send feedback", {
         description: "start failed",
       });
       expect(harness.getLatest().humanReviewFeedbackModal?.open).toBe(true);

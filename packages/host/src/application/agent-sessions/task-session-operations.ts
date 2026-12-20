@@ -130,7 +130,7 @@ export const createTaskSessionOperations = (deps: TaskSessionOperationDependenci
             taskId: scope.taskId,
           });
           yield* startupStep(
-            { id: "workflow", label: "Apply task workflow updates" },
+            { id: "workflow", label: "Update task status" },
             deps.taskSessionStart.complete(
               {
                 workspaceId: scope.workspaceId,

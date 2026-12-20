@@ -1192,7 +1192,7 @@ describe("KanbanPage session start modal flow", () => {
 
     expect(startAgentSessionMock).not.toHaveBeenCalled();
     expect(updateAgentSessionModelMock).not.toHaveBeenCalled();
-    expect(toastErrorMock).toHaveBeenCalledWith("Failed to start the session.", {
+    expect(toastErrorMock).toHaveBeenCalledWith("Could not start session", {
       description:
         "Starting a build build_implementation_start session for TASK-123 requires a source session.",
     });
@@ -1252,7 +1252,7 @@ describe("KanbanPage session start modal flow", () => {
             state: "saved",
             target: { kind: "task", record: { externalSessionId: "session-1" } },
           },
-          recoveryActions: [{ kind: "retry_message", label: "Retry message" }],
+          recoveryActions: [{ kind: "retry_message", label: "Send again" }],
           error: expect.stringContaining("config unavailable"),
         },
       ]);
@@ -1713,8 +1713,8 @@ describe("KanbanPage session start modal flow", () => {
         await Promise.resolve();
       });
 
-      expect(toastErrorMock).toHaveBeenCalledWith("Unable to reset implementation", {
-        description: "Task MISSING-1 was not found. Refresh tasks and try again.",
+      expect(toastErrorMock).toHaveBeenCalledWith("Could not reset implementation", {
+        description: "Task MISSING-1 is not in the list. Refresh tasks and try again.",
       });
       expect(renderer.getResetImplementationModalModel()).toBeNull();
 

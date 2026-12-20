@@ -148,7 +148,7 @@ describe("useHideResolvedComments", () => {
     expect(feedback.shownOf("error")).toEqual([
       {
         kind: "error",
-        message: "Failed to save comment filters",
+        message: "Could not save comment filters",
         options: { description: "Failed to persist CI comment filters." },
       },
     ]);

@@ -336,7 +336,7 @@ const forkAndSave = (
               record.mcpServerOverrides = resolvedMcp.effectiveOverrides;
             }
             return yield* startupStep(
-              { id: "save", label: "Save forked workspace session" },
+              { id: "save", label: "Save forked session" },
               deps.store
                 .create({
                   workspaceId: input.workspaceId,
@@ -370,7 +370,7 @@ const forkAndSave = (
           progress.ownership({ state: "unknown" });
           progress.step({
             id: "cleanup",
-            label: "Stop unused native fork",
+            label: "Stop unused fork",
             state: "running",
             details: [child.externalSessionId],
           });
@@ -384,17 +384,15 @@ const forkAndSave = (
           yield* updateStartup((progress) =>
             progress.step({
               id: "cleanup",
-              label: "Stop unused native fork",
+              label: "Stop unused fork",
               state: "failed",
-              details: [
-                "The native fork did not confirm Stop. Keep its checkout until Stop succeeds.",
-              ],
+              details: ["The unused fork did not stop. Keep its folder until it stops."],
               resources: [
                 {
                   kind: "worktree",
                   value: input.target.workingDirectory,
                   state: "retained",
-                  nextAction: `Stop native session ${child.externalSessionId} before removing this checkout.`,
+                  nextAction: "Stop the fork before you remove its folder.",
                 },
               ],
             }),
@@ -408,7 +406,7 @@ const forkAndSave = (
           yield* updateStartup((progress) =>
             progress.step({
               id: "cleanup",
-              label: "Stop unused native fork",
+              label: "Stop unused fork",
               state: "completed",
               details: ["The unused fork was stopped and released. Native history can remain."],
             }),

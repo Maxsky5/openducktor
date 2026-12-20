@@ -49,7 +49,7 @@ type TaskWorktreeRollbackInput = TaskWorktreeSetup & {
 
 const cleanupStep = (worktreePath: string, branch: string) => ({
   id: "cleanup",
-  label: "Clean up new worktree",
+  label: "Remove new worktree",
   resources: [
     { kind: "worktree" as const, value: worktreePath, state: "retained" as const },
     { kind: "branch" as const, value: branch, state: "retained" as const },
@@ -81,7 +81,7 @@ export const rollbackTaskWorktree = (
       yield* updateStartupSteps((steps) =>
         steps.step({
           id: "cleanup",
-          label: "Clean up new worktree",
+          label: "Remove new worktree",
           state: "completed",
           resources: [
             { kind: "worktree", value: worktreePath, state: "removed" },

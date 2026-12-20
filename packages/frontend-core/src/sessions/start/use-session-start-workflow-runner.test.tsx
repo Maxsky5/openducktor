@@ -262,7 +262,7 @@ test.each([
         expect(settled?.status.confirmation).toBe("unconfirmed");
         expect(settled?.recoveryActions ?? []).toEqual([]);
         expect(settled?.instruction?.state).toBe("not_sent");
-        expect(settled?.error).toContain("Inspect the saved session");
+        expect(settled?.error).toContain("Check the session");
         return;
       }
       expect(connection.startupAttempts.getAttempt(id)?.status.phase).toBe("failed");
@@ -281,9 +281,9 @@ test.each([
         expect(settled?.status.confirmation).toBe("unconfirmed");
         expect(settled?.status.phase).not.toBe("ready");
         expect(settled?.error).toContain(
-          outcome === "queued" ? "The instruction was queued" : "The message was accepted",
+          outcome === "queued" ? "The message is queued" : "The message was sent",
         );
-        expect(settled?.error).toContain("Inspect the saved session");
+        expect(settled?.error).toContain("Check the session");
       } else expect(settled?.status.phase).toBe("ready");
       if (outcome === "acknowledged")
         expect(settled?.error).toContain("The transcript update failed after acceptance.");

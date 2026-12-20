@@ -8,10 +8,10 @@ import { remoteError } from "@openducktor/host-client/remote";
 import { AgentMessageSendError } from "../../lib/agent-message-send-error";
 import { describeComposerFailure } from "./composer-failure";
 
-const options = { title: "Unable to send message", attachmentNames: ["photo.jpg"] };
+const options = { title: "Could not send message", attachmentNames: ["photo.jpg"] };
 
 describe("describeComposerFailure", () => {
-  test("shows Result unknown with the host guidance for a lost result", () => {
+  test("shows Result not confirmed with the host guidance for a lost result", () => {
     const lost = remoteError(
       "outcome_unknown",
       "The result of agentSessionSubmit was lost.",
@@ -22,7 +22,7 @@ describe("describeComposerFailure", () => {
       describeComposerFailure(new AgentMessageSendError(lost, "attention-1"), options),
     ).toEqual({
       kind: "result_unknown",
-      title: "Result unknown",
+      title: "Result not confirmed",
       message:
         "The result of agentSessionSubmit was lost. Read current host state to check the outcome. Do not resend the operation automatically. Check the transcript before you send it again.",
     });
@@ -58,7 +58,7 @@ describe("describeComposerFailure", () => {
   test("keeps other failures with their own message", () => {
     expect(describeComposerFailure(new Error("The runtime is busy."), options)).toEqual({
       kind: "failed",
-      title: "Unable to send message",
+      title: "Could not send message",
       message: "The runtime is busy.",
     });
   });

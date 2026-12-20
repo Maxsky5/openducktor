@@ -301,7 +301,7 @@ describe("task session preparation in a new worktree", () => {
     expect(result._tag).toBe("Failure");
     if (result._tag === "Failure") {
       // The last output in the message depends on the shell of the machine.
-      expect(result.failure.message).toStartWith('Worktree action "Install" exited with code 1.');
+      expect(result.failure.message).toStartWith('"Install" stopped with exit code 1.');
     }
     expect(calls).toContainEqual({
       type: "removeWorktree",

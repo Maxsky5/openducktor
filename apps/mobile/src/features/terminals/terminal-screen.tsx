@@ -123,7 +123,7 @@ function TerminalContent({
         <TerminalNoticeStrip
           tone="warning"
           edge="top"
-          title="Result unknown."
+          title="Result not confirmed"
           message={`The close result was lost. ${closeNotice.visible}`}
           onDismiss={closeNotice.dismiss}
         />

@@ -23,7 +23,7 @@ export function TryDemoSection({ hostLabel }: { hostLabel: string }): ReactEleme
     } catch (cause) {
       if (!(cause instanceof DraftSaveBeforeSwitchError)) {
         setOpening(false);
-        feedback.show("error", "The demo did not open", { description: errorMessage(cause) });
+        feedback.show("error", "Could not open demo", { description: errorMessage(cause) });
       } else if (await confirmDraftLoss(cause)) await enter(true);
       else setOpening(false);
     }

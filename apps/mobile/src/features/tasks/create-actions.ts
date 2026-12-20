@@ -24,6 +24,13 @@ export type CreateAction = {
 
 const NO_WORKSPACE = "Open a workspace on the host first.";
 
+/** The title of the notice of a blocked action. The blocked reason is its text. */
+const BLOCKED_TITLES = {
+  task: "New task not available",
+  chat: "New session not available",
+  import: "Import not available",
+} satisfies Record<CreateActionId, string>;
+
 const workspaceActions = (
   creationBlockedReason: string | null,
   importLabel: string,
@@ -77,7 +84,9 @@ export const useRunCreateAction = (workspaceId: string | null, onClose: () => vo
   return (action: CreateAction): void => {
     if (action.blockedReason !== null || workspaceId === null) {
       haptics.error();
-      feedback.show("info", action.blockedReason ?? NO_WORKSPACE);
+      feedback.show("info", BLOCKED_TITLES[action.id], {
+        description: action.blockedReason ?? NO_WORKSPACE,
+      });
       return;
     }
     haptics.selection();

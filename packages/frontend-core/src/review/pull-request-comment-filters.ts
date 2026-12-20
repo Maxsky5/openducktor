@@ -126,7 +126,7 @@ export function useHideResolvedComments(): HideResolvedCommentsChoice {
         persistTaskExecutionCiCommentFilters(storage, nextFilters);
         setFilters(nextFilters);
       } catch (error) {
-        feedback.show("error", "Failed to save comment filters", {
+        feedback.show("error", "Could not save comment filters", {
           description: errorMessage(error),
         });
       }

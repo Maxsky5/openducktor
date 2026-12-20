@@ -61,7 +61,7 @@ export const STEPS: readonly StartupStep[] = [
   },
   { id: "checkout", label: "Create workspace worktree", details: true },
   { id: "prepare", label: "Start session", details: false },
-  { id: "instruction", label: "Submit initial instruction", details: "completed" },
+  { id: "instruction", label: "Send first message", details: "completed" },
 ];
 
 /**

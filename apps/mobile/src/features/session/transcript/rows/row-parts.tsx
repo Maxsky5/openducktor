@@ -87,8 +87,8 @@ const useCopyText = (text: string, what: string): (() => void) => {
   const { copyText } = useClipboardCopy();
   return useCallback(() => {
     void copyText(text, {
-      copied: `${what} copied.`,
-      failed: `The ${what.toLowerCase()} was not copied.`,
+      copied: `${what} copied`,
+      failed: `Could not copy ${what.toLowerCase()}`,
     });
   }, [copyText, text, what]);
 };

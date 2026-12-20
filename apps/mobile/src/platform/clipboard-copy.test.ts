@@ -13,7 +13,7 @@ const recordedFeedback = () => {
   return { feedback, shown };
 };
 
-const notice = { copied: "Path copied.", detail: "/repo/src", failed: "The path was not copied." };
+const notice = { copied: "Path copied", detail: "/repo/src", failed: "Could not copy path" };
 
 describe("systemConfirmsCopy", () => {
   test("is true from Android 13, API level 33, on", () => {
@@ -49,7 +49,7 @@ describe("copyWithNotice", () => {
     });
 
     expect(copied).toBe(true);
-    expect(shown).toEqual([{ kind: "success", message: "Path copied.", description: "/repo/src" }]);
+    expect(shown).toEqual([{ kind: "success", message: "Path copied", description: "/repo/src" }]);
   });
 
   test("shows nothing after a copy that the system confirms", async () => {
@@ -77,7 +77,7 @@ describe("copyWithNotice", () => {
     expect(shown).toEqual([
       {
         kind: "error",
-        message: "The path was not copied.",
+        message: "Could not copy path",
         description: "The clipboard is not available.",
       },
     ]);

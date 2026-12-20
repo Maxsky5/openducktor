@@ -92,7 +92,7 @@ export function useHumanReviewFeedback({
       });
       if (result.outcome !== "cancelled") setState(null);
     } catch (cause) {
-      feedback.show("error", "Failed to submit feedback.", { description: errorMessage(cause) });
+      feedback.show("error", "Could not send feedback", { description: errorMessage(cause) });
     } finally {
       setIsSubmitting(false);
     }

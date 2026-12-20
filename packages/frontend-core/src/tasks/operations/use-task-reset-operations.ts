@@ -65,15 +65,9 @@ export function useTaskResetOperations({
           agentSessionReadPort,
         );
       } catch (error) {
-        feedback.show(
-          "error",
-          eventId
-            ? "Implementation reset, but metadata refresh failed"
-            : "Task reset, but metadata refresh failed",
-          {
-            description: `${workspaceLabel(queryClient, scope.workspaceId)} · ${taskId}: ${errorMessage(error)}`,
-          },
-        );
+        feedback.show("error", "Could not refresh task", {
+          description: `The reset worked. ${workspaceLabel(queryClient, scope.workspaceId)} · ${taskId}: ${errorMessage(error)}`,
+        });
       }
       return committed;
     },

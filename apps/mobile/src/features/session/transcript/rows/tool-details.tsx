@@ -198,17 +198,17 @@ function DownloadAttachment({
     try {
       const saved = await writeDataUri(files, downloadUri);
       if (!saved) {
-        feedback.show("error", "The attachment cannot be read.", {
-          description: "Its data URI is not valid.",
+        feedback.show("error", "Could not read attachment", {
+          description: "The attachment data is not valid.",
         });
         setBusy(false);
         return;
       }
       if (!(await shareDeviceFile(saved.uri, name, saved.mediaType))) {
-        feedback.show("warning", "Sharing is not available on this device.");
+        feedback.show("warning", "Sharing is not available");
       }
     } catch (cause) {
-      feedback.show("error", "The attachment was not saved.", {
+      feedback.show("error", "Could not save attachment", {
         description: errorMessage(cause),
       });
     }

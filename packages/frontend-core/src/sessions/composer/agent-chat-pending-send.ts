@@ -53,8 +53,8 @@ export async function sendWithPendingItems(
           try {
             items.complete(submissionId);
           } catch (error) {
-            feedback.show("error", `Message sent, but ${items.itemName} cleanup failed`, {
-              description: String(error),
+            feedback.show("error", `Could not clear sent ${items.itemName}s`, {
+              description: `The message is sent. ${String(error)}`,
             });
           }
         }
@@ -69,8 +69,8 @@ export async function sendWithPendingItems(
     return result;
   } catch (error) {
     if (accepted) {
-      feedback.show("error", `Message sent, but ${items.itemName} cleanup failed`, {
-        description: String(error),
+      feedback.show("error", `Could not clear sent ${items.itemName}s`, {
+        description: `The message is sent. ${String(error)}`,
       });
       return true;
     }

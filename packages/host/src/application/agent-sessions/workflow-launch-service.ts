@@ -52,7 +52,7 @@ export const createWorkflowLaunchService = (
         }
       }
       const workspace = yield* startupStep(
-        { id: "request", label: "Check startup request" },
+        { id: "request", label: "Check request" },
         resolveLaunchWorkspace(deps, request),
       );
       const { repoPath } = workspace;
@@ -93,7 +93,7 @@ export const createWorkflowLaunchService = (
       let publish: Effect.Effect<void, TaskServiceError> | null = null;
       const instructionPlan =
         parts !== undefined
-          ? [{ id: "instruction", label: "Submit initial instruction", state: "pending" as const }]
+          ? [{ id: "instruction", label: "Send first message", state: "pending" as const }]
           : [];
       if (decision.startMode === "fresh") {
         yield* updateStartup((startup) =>
@@ -218,7 +218,7 @@ export const createWorkflowLaunchService = (
           });
       }
       if (publish) {
-        yield* startupStep({ id: "publish", label: "Publish saved session" }, publish);
+        yield* startupStep({ id: "publish", label: "Update session list" }, publish);
         const agentSessions = yield* deps.tasks.agentSessionsList({
           rootsOnly: true,
           workspaceId: request.workspaceId,

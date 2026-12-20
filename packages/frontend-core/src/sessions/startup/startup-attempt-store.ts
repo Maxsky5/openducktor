@@ -15,6 +15,7 @@ import {
   canOpenStartupSession,
   startupIsPending,
   startupNavigationTarget,
+  startupPhaseEnded,
 } from "./startup-navigation";
 import { startupHasWarningOrFailure } from "./startup-trace";
 
@@ -46,6 +47,11 @@ export type StartupAttempt = {
   submittedComposer?: AgentChatComposerDraft;
   prepared?: StartupPreparedHandoff;
   presentation: StartupPresentation;
+  /**
+   * The user closed the toast of a pending start. The toast shows again with the outcome, or when
+   * the start leaves its notification.
+   */
+  toastHidden?: boolean;
   navigationTarget?: SessionNavigationTarget;
   recoveryActions?: readonly StartupRecoveryAction[];
   error?: string;
@@ -94,7 +100,14 @@ export const createStartupAttemptStore = (
   const update = (id: string, change: (current: StartupAttempt) => StartupAttempt) => {
     const entry = entries.get(id);
     if (!entry || disposed) return;
-    entry.attempt = change(entry.attempt);
+    const next = change(entry.attempt);
+    // A hidden toast shows its outcome when the start ends, also an outcome without confirmation.
+    if (next.toastHidden && (startupPhaseEnded(next) || next.presentation !== "notification")) {
+      const { toastHidden: _shown, ...shown } = next;
+      entry.attempt = shown;
+    } else {
+      entry.attempt = next;
+    }
     publish();
   };
   const release = (id: string) => {
@@ -223,7 +236,7 @@ export const createStartupAttemptStore = (
           update(current.attempt.id, (attempt) => ({
             ...attempt,
             status: { ...attempt.status, confirmation: "unconfirmed" },
-            error: "Session preparation is no longer confirmed. Inspect the saved session.",
+            error: "The session start is not confirmed. Check the session before you try again.",
           }));
           return;
         }
@@ -238,7 +251,7 @@ export const createStartupAttemptStore = (
     }
   };
   const ensureSubscribed = (): Promise<void> => {
-    if (disposed) return Promise.reject(new Error("The startup connection has been released."));
+    if (disposed) return Promise.reject(new Error("The session start was closed."));
     subscription ??= host
       .subscribeStartupProgress((event) => {
         if ("__openducktorConnectionControl" in event) {
@@ -301,7 +314,7 @@ export const createStartupAttemptStore = (
       instructionRequired?: boolean;
       submittedComposer?: AgentChatComposerDraft;
     }): string {
-      if (disposed) throw new Error("The startup connection has been released.");
+      if (disposed) throw new Error("The session start was closed.");
       const id = crypto.randomUUID();
       const baseAttempt: StartupAttempt = {
         id,
@@ -357,11 +370,11 @@ export const createStartupAttemptStore = (
       try {
         await ensureSubscribed();
         if (entries.get(id) !== entry || disposed)
-          throw new Error("The session start connection changed.");
+          throw new Error("The connection changed during the session start.");
         if (beforeDispatch) {
           await beforeDispatch();
           if (entries.get(id) !== entry || disposed)
-            throw new Error("The session start connection changed.");
+            throw new Error("The connection changed during the session start.");
         }
         dispatched = true;
         const result = await perform(context);
@@ -421,18 +434,15 @@ export const createStartupAttemptStore = (
           !preparation.isCurrent(id, attempt.prepared)
         ) {
           const { recoveryActions: _actions, ...retained } = attempt;
-          let message = "Session preparation is no longer confirmed.";
+          let message = "The session start is not confirmed.";
           if (attempt.instruction?.state === "accepted")
-            message = "The message was accepted, but session preparation is no longer confirmed.";
+            message = "The message was sent, but the session start is not confirmed.";
           else if (attempt.instruction?.state === "queued")
-            message = "The instruction was queued, but session preparation is no longer confirmed.";
+            message = "The message is queued, but the session start is not confirmed.";
           return {
             ...retained,
             status: { ...attempt.status, phase: "running", confirmation: "unconfirmed" },
-            error: [
-              `${message} Inspect the saved session before starting or sending again.`,
-              entry.warning,
-            ]
+            error: [`${message} Check the session before you start or send again.`, entry.warning]
               .filter(Boolean)
               .join(" "),
           };
@@ -533,9 +543,17 @@ export const createStartupAttemptStore = (
         });
       };
     },
+    /**
+     * Ends a settled start. A pending start keeps running, and its toast hides until it ends. A toast
+     * whose phase ended without confirmation closes for good, as its outcome may never arrive.
+     */
     dismiss(id: string) {
       const attempt = entries.get(id)?.attempt;
-      if (attempt && !startupIsPending(attempt)) release(id);
+      if (!attempt) return;
+      const notification = attempt.presentation === "notification";
+      if (!startupIsPending(attempt) || (notification && startupPhaseEnded(attempt))) release(id);
+      else if (notification && !attempt.toastHidden)
+        update(id, (current) => ({ ...current, toastHidden: true }));
     },
     handoff(id: string): boolean {
       const attempt = entries.get(id)?.attempt;

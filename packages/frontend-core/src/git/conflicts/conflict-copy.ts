@@ -18,9 +18,9 @@ const COPY_BY_OPERATION = {
     operationLabel: "rebase",
     abortLabel: "Abort rebase",
     abortedToastTitle: "Rebase aborted",
-    abortFailureTitle: "Failed to abort rebase",
-    builderSuccessTitle: "Sent git conflict resolution request to Builder",
-    builderFailureMessage: "Failed to contact Builder for git conflict resolution.",
+    abortFailureTitle: "Could not abort rebase",
+    builderSuccessTitle: "Conflict request sent to Builder",
+    builderFailureMessage: "Could not send conflict request to Builder",
   },
   pull_rebase: {
     title: "Pull with rebase conflict detected",
@@ -28,9 +28,9 @@ const COPY_BY_OPERATION = {
     operationLabel: "pull with rebase",
     abortLabel: "Abort rebase",
     abortedToastTitle: "Rebase aborted",
-    abortFailureTitle: "Failed to abort rebase",
-    builderSuccessTitle: "Sent git conflict resolution request to Builder",
-    builderFailureMessage: "Failed to contact Builder for git conflict resolution.",
+    abortFailureTitle: "Could not abort rebase",
+    builderSuccessTitle: "Conflict request sent to Builder",
+    builderFailureMessage: "Could not send conflict request to Builder",
   },
   direct_merge_merge_commit: {
     title: "Direct merge conflict detected",
@@ -38,9 +38,9 @@ const COPY_BY_OPERATION = {
     operationLabel: "direct merge with a merge commit",
     abortLabel: "Abort merge",
     abortedToastTitle: "Merge aborted",
-    abortFailureTitle: "Failed to abort merge",
-    builderSuccessTitle: "Sent git conflict resolution request to Builder",
-    builderFailureMessage: "Failed to contact Builder for git conflict resolution.",
+    abortFailureTitle: "Could not abort merge",
+    builderSuccessTitle: "Conflict request sent to Builder",
+    builderFailureMessage: "Could not send conflict request to Builder",
   },
   direct_merge_squash: {
     title: "Direct squash merge conflict detected",
@@ -48,9 +48,9 @@ const COPY_BY_OPERATION = {
     operationLabel: "direct squash merge",
     abortLabel: "Abort merge",
     abortedToastTitle: "Merge aborted",
-    abortFailureTitle: "Failed to abort merge",
-    builderSuccessTitle: "Sent git conflict resolution request to Builder",
-    builderFailureMessage: "Failed to contact Builder for git conflict resolution.",
+    abortFailureTitle: "Could not abort merge",
+    builderSuccessTitle: "Conflict request sent to Builder",
+    builderFailureMessage: "Could not send conflict request to Builder",
   },
   direct_merge_rebase: {
     title: "Direct rebase merge conflict detected",
@@ -58,9 +58,9 @@ const COPY_BY_OPERATION = {
     operationLabel: "direct merge with rebase",
     abortLabel: "Abort rebase",
     abortedToastTitle: "Rebase aborted",
-    abortFailureTitle: "Failed to abort rebase",
-    builderSuccessTitle: "Sent git conflict resolution request to Builder",
-    builderFailureMessage: "Failed to contact Builder for git conflict resolution.",
+    abortFailureTitle: "Could not abort rebase",
+    builderSuccessTitle: "Conflict request sent to Builder",
+    builderFailureMessage: "Could not send conflict request to Builder",
   },
 } satisfies Record<GitConflictOperation, GitConflictCopy>;
 
@@ -72,9 +72,9 @@ export const getGitConflictCopy = (operation: GitConflictOperation | null): GitC
         operationLabel: "unidentified Git operation",
         abortLabel: "Abort unavailable",
         abortedToastTitle: "Git operation aborted",
-        abortFailureTitle: "Failed to abort Git operation",
-        builderSuccessTitle: "Sent git conflict resolution request to Builder",
-        builderFailureMessage: "Failed to contact Builder for git conflict resolution.",
+        abortFailureTitle: "Could not abort Git operation",
+        builderSuccessTitle: "Conflict request sent to Builder",
+        builderFailureMessage: "Could not send conflict request to Builder",
       }
     : COPY_BY_OPERATION[operation];
 
@@ -83,10 +83,10 @@ export const getGitConflictTitle = (conflict: GitConflict): string =>
 
 /** Why Abort cannot run: Git did not report the operation or the directory of the conflict. */
 export const CONFLICT_ABORT_UNAVAILABLE_MESSAGE =
-  "The Git operation or its folder is unknown. Check the repository with git status before trying to abort it.";
+  "The Git operation or its folder is unknown. Check the repository with git status before you abort it.";
 
 /** The title of a failed Git refresh after a successful abort. */
-export const CONFLICT_ABORT_REFRESH_FAILED_TITLE = "Conflict aborted but refresh failed";
+export const CONFLICT_ABORT_REFRESH_FAILED_TITLE = "Could not refresh after abort";
 
 /** Why an agent cannot receive a conflict whose operation Git did not report. */
 export const UNIDENTIFIED_GIT_CONFLICT_ASK_BLOCKED_REASON =

@@ -241,7 +241,7 @@ test("startup keeps a new task checkout when native Stop is acknowledged but rem
     }),
   );
   expect(result.status).toBe("failed");
-  expect(result.failure?.message).toContain("did not confirm that session session-1 stopped");
+  expect(result.failure?.message).toContain("The session did not confirm that it stopped");
   expect(result.startupProgress?.steps).toContainEqual(
     expect.objectContaining({
       id: "stop-session",
@@ -251,7 +251,7 @@ test("startup keeps a new task checkout when native Stop is acknowledged but rem
           kind: "worktree",
           value: "/worktrees/task",
           state: "retained",
-          nextAction: "Stop native session session-1 before removing its checkout.",
+          nextAction: "Stop the session before you remove its folder.",
         },
       ],
     }),

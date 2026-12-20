@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, jest, test } from "bun:test";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import type { StartupOperationSnapshot } from "@openducktor/contracts";
 import { act, fireEvent, render, waitFor, within } from "@testing-library/react";
@@ -47,12 +47,20 @@ describe("startup notification exit", () => {
         .getByText("workspace · task-0")
         .closest("[data-sonner-toast]");
       if (!(firstNotice instanceof HTMLElement)) throw new Error("The startup notice is missing.");
-      const first = within(firstNotice);
-      expect(first.queryByRole("button", { name: "Close toast" })).toBeNull();
+      // A pending start keeps running after its toast closes, and its outcome shows again.
+      fireEvent.click(within(firstNotice).getByRole("button", { name: "Close toast" }));
+      expect(connection.startupAttempts.getAttempt(firstId)?.toastHidden).toBe(true);
+      // Sonner removes a closed toast after its exit, before the same toast ID can show again.
+      await act(async () => jest.advanceTimersByTime(250));
+      expect(notifications.queryByText("workspace · task-0")).toBeNull();
       act(() => {
         connection.startupAttempts.fail(firstId, "Runtime refused the start. Check its settings.");
       });
-      fireEvent.click(await first.findByRole("button", { name: "Close toast" }));
+      const failedNotice = (await notifications.findByText("workspace · task-0")).closest(
+        "[data-sonner-toast]",
+      );
+      if (!(failedNotice instanceof HTMLElement)) throw new Error("The failed notice is missing.");
+      fireEvent.click(within(failedNotice).getByRole("button", { name: "Close toast" }));
       expect(connection.startupAttempts.getAttempt(firstId)).toBeNull();
       expect(connection.startupAttempts.getSnapshot()).toHaveLength(5);
       await waitFor(() =>
@@ -133,7 +141,6 @@ test("keeps worktree progress and failed cleanup inspectable through updates and
     expect(first.getByRole("button", { name: "Hide progress" })).toBeDefined();
     expect(first.queryByText("Created the task branch in a new checkout.")).toBeNull();
     expect(notifications.getAllByRole("list", { name: "Session startup steps" })).toHaveLength(1);
-    expect(first.queryByRole("button", { name: "Close toast" })).toBeNull();
 
     await act(async () => {
       await connection.startupAttempts.operation(cleanupId, async (context) => {
@@ -148,13 +155,13 @@ test("keeps worktree progress and failed cleanup inspectable through updates and
           steps: [
             {
               id: "cleanup",
-              label: "Stop unused native fork",
+              label: "Stop unused fork",
               state: "failed",
               details: ["Keep this checkout until Stop succeeds."],
               failure: {
                 stage: "cleanup",
                 code: "stop_failed",
-                message: "Stop unused native fork failed.",
+                message: "Stop unused fork failed.",
                 nextAction: "Stop the native session before removing this checkout.",
               },
               resources: [
@@ -177,9 +184,7 @@ test("keeps worktree progress and failed cleanup inspectable through updates and
     if (!(cleanupNotice instanceof HTMLElement)) throw new Error("The cleanup notice is missing.");
     const cleanup = within(cleanupNotice);
     expect(cleanup.queryByRole("button", { name: "View progress" })).toBeNull();
-    expect((await cleanup.findByRole("alert")).textContent).toContain(
-      "Stop unused native fork failed.",
-    );
+    expect((await cleanup.findByRole("alert")).textContent).toContain("Stop unused fork failed.");
     fireEvent.click(cleanup.getByRole("button", { name: "Details" }));
     expect(await cleanup.findByText("Keep this checkout until Stop succeeds.")).toBeDefined();
     expect(cleanup.getByText("/repo/retained-checkout")).toBeDefined();
@@ -207,7 +212,7 @@ test("keeps worktree progress and failed cleanup inspectable through updates and
       connection.startupAttempts.setRecoveryActions(firstId, [
         {
           kind: "repair",
-          label: "Retry session preparation",
+          label: "Retry",
           run: async () => {
             throw new Error("Preparation repair was refused. Correct its settings.");
           },
@@ -220,7 +225,7 @@ test("keeps worktree progress and failed cleanup inspectable through updates and
     expect(connection.startupAttempts.getSnapshot()).toHaveLength(2);
     fireEvent.click(first.getByRole("button", { name: "Hide progress" }));
     await first.findByRole("button", { name: "View progress" });
-    fireEvent.click(await first.findByRole("button", { name: "Retry session preparation" }));
+    fireEvent.click(await first.findByRole("button", { name: "Retry" }));
     expect(
       await first.findByText("Preparation repair was refused. Correct its settings."),
     ).toBeDefined();

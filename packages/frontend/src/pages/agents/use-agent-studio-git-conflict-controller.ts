@@ -319,10 +319,10 @@ export function useAgentStudioGitConflictController({
       const outcome = describeConflictRequestReceipt(receipt, conflictRecipientLabel);
       if (outcome.kind === "host_step_failed") {
         setRebaseError(outcome.message);
-        toast.error(outcome.title, { description: outcome.detail });
+        toast.error(outcome.title, { description: outcome.message });
       } else if (outcome.kind === "uncertain") {
         setRebaseError(outcome.message);
-        toast.error(outcome.title);
+        toast.error(outcome.title, { description: outcome.message });
       } else {
         toast.success(outcome.title);
       }

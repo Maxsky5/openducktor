@@ -318,13 +318,7 @@ test("repair opens the retained fork once without another fork request", async (
     fireEvent.click(harness.view.getByRole("button", { name: "Fork reply" }));
     await waitFor(() => expect(harness.forkCalls).toHaveLength(1), { timeout: 800 });
     await harness.finish();
-    fireEvent.click(
-      await harness.view.findByRole(
-        "button",
-        { name: "Retry session preparation" },
-        { timeout: 800 },
-      ),
-    );
+    fireEvent.click(await harness.view.findByRole("button", { name: "Retry" }, { timeout: 800 }));
     await waitFor(
       () => expect(harness.locations.filter((href) => href === CHILD_HREF)).toHaveLength(1),
       { timeout: 800 },
@@ -351,11 +345,7 @@ test.each(["fork", "repair"] as const)(
       if (operation === "repair") {
         await harness.finish();
         fireEvent.click(
-          await harness.view.findByRole(
-            "button",
-            { name: "Retry session preparation" },
-            { timeout: 800 },
-          ),
+          await harness.view.findByRole("button", { name: "Retry" }, { timeout: 800 }),
         );
       }
       await waitFor(

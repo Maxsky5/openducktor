@@ -58,7 +58,7 @@ export function startupTitle(attempt: StartupAttempt): string {
       return `${subject} ready`;
     }
     case "failed":
-      return `${subject} failed to start`;
+      return scope.kind === "task" ? `Could not start ${subject}` : "Could not start session";
     case "canceled":
       return `${subject} start canceled`;
     default:
@@ -75,7 +75,7 @@ export function startupOrigin(attempt: StartupAttempt): string {
 }
 
 export const STARTUP_UNCONFIRMED_MESSAGE =
-  "Startup is not confirmed. Inspect the session before you try again.";
+  "The session start is not confirmed. Check the session before you try again.";
 
 export function startupProgressToggleLabel(
   expanded: boolean,

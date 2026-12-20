@@ -403,7 +403,7 @@ describe("useDesktopTaskSessionStartFlow", () => {
       });
 
       expect(harness.getLatest().sessionStartModal).toBeNull();
-      expect(toastError).toHaveBeenCalledWith("Invalid task target branch", {
+      expect(toastError).toHaveBeenCalledWith("Could not start session", {
         description:
           "Invalid openducktor.targetBranch metadata: missing field `branch`. Fix the saved task metadata or choose a valid target branch again.",
       });
@@ -950,7 +950,7 @@ describe("useDesktopTaskSessionStartFlow", () => {
           );
           expect(harness.getLatest().humanReviewFeedbackModal?.isSubmitting).toBe(false);
           expect(tasksList).not.toHaveBeenCalled();
-          expect(toastErrorMock).toHaveBeenCalledWith("Failed to submit feedback.", {
+          expect(toastErrorMock).toHaveBeenCalledWith("Could not send feedback", {
             description: "The host denied this review.",
           });
         } else {
@@ -1377,7 +1377,7 @@ describe("useDesktopTaskSessionStartFlow", () => {
             session: sessionIdentity("builder-session-archived"),
           }),
         );
-        expect(toastErrorSpy).toHaveBeenCalledWith("Failed to open the session.", {
+        expect(toastErrorSpy).toHaveBeenCalledWith("Could not open session", {
           description:
             failure === "missing-workspace"
               ? "Select the task's workspace, then open the session again."

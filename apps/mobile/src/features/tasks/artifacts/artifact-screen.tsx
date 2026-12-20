@@ -234,10 +234,10 @@ const useShareArtifact = (artifact: FreeTaskArtifact) => {
       setSharing(true);
       try {
         if (!(await shareDeviceFile(uri, artifact.name, artifact.mediaType))) {
-          feedback.show("warning", "Sharing is not available on this device.");
+          feedback.show("warning", "Sharing is not available");
         }
       } catch (cause) {
-        feedback.show("error", "The artifact was not shared.", {
+        feedback.show("error", "Could not share artifact", {
           description: errorMessage(cause),
         });
       }

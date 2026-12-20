@@ -2,7 +2,7 @@ import { type HostUnreachableError, isHostUnreachableError } from "@openducktor/
 import { RemoteConnectionError, RemoteReplyTooLargeError } from "@openducktor/host-client/remote";
 
 /** The title of an item whose command result the connection lost. */
-export const RESULT_UNKNOWN_TITLE = "Result unknown";
+export const RESULT_UNKNOWN_TITLE = "Result not confirmed";
 
 /**
  * True when the connection lost the result of a command. The host may have run it, so the client

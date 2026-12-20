@@ -108,7 +108,7 @@ Uncommitted changes block Direct Merge and Pull Request. When merge detection re
 
 ## Background task actions
 
-Delete Task, Reset Task, Reset Implementation, Close Task, Remove Worktree, and Link Merged Pull Request close their confirmation after final consent. The progress toast identifies the original workspace and task. Other tasks stay available.
+Delete Task, Reset Task, Reset Implementation, Close Task, Remove Worktree, and Link Merged Pull Request close their confirmation after final consent. The progress toast identifies the original workspace and task. Other tasks stay available. The user can close the progress toast while the operation runs. The operation continues, and its toast shows again with the result.
 
 The toast omits cleanup steps that made no changes. For example, Reset Task shows a pull request link removal only if the task had a link.
 

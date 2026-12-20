@@ -64,7 +64,7 @@ export function useSessionStartWorkflowRunner({
           existing.origin.scope.taskId !== input.request.taskId ||
           existing.origin.scope.role !== input.request.role)
       )
-        throw new Error("The session start no longer belongs to this workspace and task.");
+        throw new Error("This session start belongs to another workspace or task.");
       const role = input.task?.taskWorkflow.roles.find(({ id }) => id === input.request.role);
       const id =
         existing?.id ??
@@ -114,7 +114,7 @@ export function useSessionStartWorkflowRunner({
             } else if (outcome.status === "completed") {
               startupAttempts.fail(
                 id,
-                "Session preparation is unconfirmed. Inspect the saved session before you try again.",
+                "The session start is not confirmed. Check the session before you try again.",
                 false,
               );
             }

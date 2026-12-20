@@ -170,7 +170,7 @@ export function useTerminalChatBridge({
       : null;
 
   const notifyAppended = useCallback(() => {
-    feedback.show("success", "Added to chat.");
+    feedback.show("success", "Added to chat");
   }, [feedback]);
 
   const target = useGuardedTerminalChatTarget({

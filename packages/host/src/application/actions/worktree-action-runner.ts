@@ -185,11 +185,12 @@ export const createWorktreeActionRunner = (
                   };
                   if (!succeeded) {
                     let reason: string;
-                    if (result.type === "failed") reason = result.message;
+                    if (result.type === "failed")
+                      reason = `stopped because its terminal failed. ${result.message}`;
                     else if (result.type === "closed")
-                      reason = "stopped because its terminal closed before the command ended.";
+                      reason = "stopped because its terminal closed.";
                     else
-                      reason = `exited with code ${result.exitCode ?? "unknown"}${result.signal ? ` and signal ${result.signal}` : ""}.`;
+                      reason = `stopped with exit code ${result.exitCode ?? "unknown"}${result.signal ? ` and signal ${result.signal}` : ""}.`;
                     outcome.failure = startupFailure(
                       step.id,
                       actionMessage(action.name, reason, result.outputTail),
@@ -210,7 +211,7 @@ export const createWorktreeActionRunner = (
                       state: "running",
                       details: action.waitBeforeAgentStart
                         ? []
-                        : ["Started. Continues in its terminal after the session is ready."],
+                        : ["Started. It keeps running in its terminal."],
                       action: {
                         ...step.action,
                         terminal: started.response.ref,
@@ -225,7 +226,7 @@ export const createWorktreeActionRunner = (
           (cause) =>
             new WorktreeActionStartError({
               actionName: action.name,
-              message: `Worktree action "${action.name}" could not start. ${cause.message}`,
+              message: `Could not start "${action.name}". ${cause.message}`,
               cause,
             }),
         ),
@@ -246,7 +247,7 @@ export const createWorktreeActionRunner = (
               actionName: action.name,
               outputTail: [],
               cause,
-              message: `${actionMessage(action.name, TIMEOUT_SUMMARY, [])} OpenDucktor could not read its last output: ${cause.message}`,
+              message: `${actionMessage(action.name, TIMEOUT_SUMMARY, [])} Could not read its last output: ${cause.message}`,
             }),
         }),
         Effect.flatMap(Effect.fail),
@@ -329,11 +330,11 @@ const worktreeActionStep = (
 });
 
 const actionMessage = (actionName: string, summary: string, outputTail: readonly string[]) =>
-  `Worktree action "${actionName}" ${summary}${
+  `"${actionName}" ${summary}${
     outputTail.length > 0 ? `\nLast output:\n${outputTail.join("\n")}` : ""
   }`;
 
-const TIMEOUT_SUMMARY = `did not finish within ${WAIT_LIMIT_MINUTES} minutes. Startup is stopping its terminal before cleanup.`;
+const TIMEOUT_SUMMARY = `did not finish in ${WAIT_LIMIT_MINUTES} minutes. OpenDucktor is stopping it.`;
 
 const requireSuccess = (
   actionName: string,
@@ -353,7 +354,7 @@ const requireSuccess = (
           message: actionMessage(
             actionName,
             result.signal === null
-              ? `exited with code ${result.exitCode ?? "unknown"}.`
+              ? `stopped with exit code ${result.exitCode ?? "unknown"}.`
               : `stopped with signal ${result.signal}.`,
             outputTail,
           ),
@@ -364,11 +365,7 @@ const requireSuccess = (
         new WorktreeActionTerminalClosedError({
           actionName,
           outputTail,
-          message: actionMessage(
-            actionName,
-            "stopped because its terminal closed before the command ended.",
-            outputTail,
-          ),
+          message: actionMessage(actionName, "stopped because its terminal closed.", outputTail),
         }),
       );
     case "failed":

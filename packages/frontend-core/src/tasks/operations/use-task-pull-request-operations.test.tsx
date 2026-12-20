@@ -377,7 +377,7 @@ describe("useTaskPullRequestOperations", () => {
         {
           level: "success",
           title: "Pull request linked",
-          description: "PR #17 for task-1.",
+          description: "Pull request #17 is linked to task-1.",
         },
       ]);
     } finally {
@@ -502,7 +502,7 @@ describe("useTaskPullRequestOperations", () => {
         {
           level: "warning",
           title: "No pull request found",
-          description: "No open pull request found for task-1 on feature/task-1.",
+          description: "Branch feature/task-1 of task-1 has no open pull request.",
         },
       ]);
     } finally {
@@ -527,7 +527,7 @@ describe("useTaskPullRequestOperations", () => {
       expect(testHarness.notification.events).toEqual([
         {
           level: "error",
-          title: "Failed to detect pull request",
+          title: "Could not check pull requests",
           description: "task-1 (workspace-1): GitHub is unavailable",
         },
       ]);
@@ -562,7 +562,7 @@ describe("useTaskPullRequestOperations", () => {
         {
           level: "warning",
           title: "Merged pull request found",
-          description: "PR #17 for task-1. Switch to workspace-1 to confirm linking it.",
+          description: "Pull request #17 for task-1 is merged. Switch to workspace-1 to link it.",
         },
       ]);
       await testHarness.harness.update({ activeRepoPath: "/repo" });
@@ -794,7 +794,7 @@ describe("useTaskPullRequestOperations", () => {
     try {
       await testHarness.harness.run(() => testHarness.getLatest().unlinkPullRequest("task-1"));
 
-      expect(mutationFailureTitle.current).toBe("Failed to unlink pull request");
+      expect(mutationFailureTitle.current).toBe("Could not unlink pull request");
       expect(testHarness.getLatest().unlinkingPullRequestTaskIds).toEqual(new Set());
     } finally {
       await testHarness.harness.unmount();

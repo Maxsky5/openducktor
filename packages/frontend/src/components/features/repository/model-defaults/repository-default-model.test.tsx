@@ -11,7 +11,10 @@ import { fireEvent, screen, within } from "@testing-library/react";
 import { act, useReducer } from "react";
 import { toast } from "sonner";
 import type { WorkspaceModelDefaultsDraft } from "@/types/state-slices";
-import { REPOSITORY_SPEED_RESET_NOTICE } from "./repository-agent-selection";
+import {
+  REPOSITORY_SPEED_RESET_DESCRIPTION,
+  REPOSITORY_SPEED_RESET_NOTICE,
+} from "./repository-agent-selection";
 import { RepositoryDefaultModelBlock } from "./repository-default-model";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
@@ -315,7 +318,9 @@ describe("RepositoryDefaultModelBlock", () => {
         fireEvent.click(screen.getByRole("button", { name: "Select GPT-5 Plain model" }));
       });
 
-      expect(infoSpy).toHaveBeenCalledWith(REPOSITORY_SPEED_RESET_NOTICE);
+      expect(infoSpy).toHaveBeenCalledWith(REPOSITORY_SPEED_RESET_NOTICE, {
+        description: REPOSITORY_SPEED_RESET_DESCRIPTION,
+      });
     } finally {
       infoSpy.mockRestore();
     }

@@ -98,7 +98,7 @@ export async function submitDirectMergeApproval({
   if (directMergeResult.resolved.status === TASK_CLOSED_STATE) {
     return {
       outcome: "task_closed",
-      successDescription: canonicalTargetBranch(approvalContext.targetBranch),
+      successDescription: `Merged into ${canonicalTargetBranch(approvalContext.targetBranch)}.`,
       committed: directMergeResult.task,
     };
   }
@@ -111,15 +111,13 @@ export async function submitDirectMergeApproval({
   );
   if (nextApprovalContext.outcome !== "ready") {
     throw new Error(
-      "Local direct merge completed, but the builder worktree disappeared before completion could resume.",
+      "The local merge is done, but the Builder worktree is missing. Refresh the task.",
     );
   }
 
   const resumedApprovalContext = nextApprovalContext.approvalContext;
   if (!resumedApprovalContext.directMerge) {
-    throw new Error(
-      "Local direct merge completed, but the task did not enter a resumable completion state.",
-    );
+    throw new Error("The local merge is done, but the task cannot finish. Refresh the task.");
   }
 
   return {
@@ -149,7 +147,7 @@ export async function completeDirectMergeApproval({
       if (publishTarget) {
         if (!approvalContext.directMerge || !approvalContext.publicationPreview)
           throw new Error(
-            "Publication context is missing. Refresh approval context before choosing Publish and complete.",
+            "The push details are missing. Open the approval again, then choose Publish and complete.",
           );
         publicationConsent = {
           expectedMerge: approvalContext.directMerge,
@@ -166,7 +164,7 @@ export async function completeDirectMergeApproval({
   });
 
   return {
-    successDescription: canonicalTargetBranch(publishTarget ?? approvalContext.targetBranch),
+    successDescription: `Merged into ${canonicalTargetBranch(publishTarget ?? approvalContext.targetBranch)}.`,
     committed,
   };
 }

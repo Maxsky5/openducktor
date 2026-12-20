@@ -1643,7 +1643,7 @@ describe("Archive commands", () => {
       });
       expect(requests).toHaveLength(0);
       await act(async () => fireEvent.click(firstSubmit));
-      const failure = await view.findByRole("dialog", { name: "Archive session failed" });
+      const failure = await view.findByRole("dialog", { name: "Could not archive session" });
       expect(within(failure).getByText("Stop failed: runtime disconnected")).toBeTruthy();
       expect(view.getByRole("heading", { name: "First", level: 2, hidden: true })).toBeTruthy();
       await act(async () => fireEvent.click(within(failure).getByRole("button", { name: "Done" })));
@@ -1768,7 +1768,7 @@ describe("Archive commands", () => {
         );
         await result;
       });
-      const result = within(await view.findByRole("dialog", { name: "Archive session failed" }));
+      const result = within(await view.findByRole("dialog", { name: "Could not archive session" }));
       expect(result.getByText("Removed /worktrees/chat")).toBeTruthy();
       await act(async () =>
         fireEvent.click(result.getByRole("button", { name: "Copy retained draft" })),

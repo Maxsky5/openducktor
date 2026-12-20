@@ -277,7 +277,7 @@ export function useTaskSessionStartFlow({
         postStartAction: launchSessionCommand(launch),
       };
       void startSessionIntent(request, task).catch((cause) =>
-        feedback.show("error", "Failed to start session", {
+        feedback.show("error", "Could not start session", {
           description: cause instanceof Error ? cause.message : String(cause),
         }),
       );
@@ -331,7 +331,7 @@ export function useTaskSessionStartFlow({
             { workspaceId: activeWorkspaceId },
           );
         } catch (error) {
-          feedback.show("error", "Failed to open the session.", {
+          feedback.show("error", "Could not open session", {
             description: error instanceof Error ? error.message : "Unknown error",
           });
         }
@@ -344,8 +344,8 @@ export function useTaskSessionStartFlow({
       if (sessionToOpen) {
         const task = tasks.find((task) => task.id === taskId);
         if (!task) {
-          feedback.show("error", "Failed to open the session.", {
-            description: "Task workflow is unavailable. Reload the task.",
+          feedback.show("error", "Could not open session", {
+            description: "The task workflow is not available. Reload the task.",
           });
           return;
         }

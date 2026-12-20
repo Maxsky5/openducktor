@@ -153,7 +153,7 @@ describe("host session owner demo", () => {
     expect(owner.getState().status).toBe("no_host");
     expect(feedback.messages).toContainEqual({
       kind: "error",
-      message: "The demo did not close cleanly",
+      message: "Could not clean up demo",
     });
     expect(feedback.messages.some((message) => message.message === "Demo reset")).toBe(false);
   });

@@ -6,7 +6,10 @@ import { Check, LoaderCircle, OctagonAlert } from "lucide-react";
 import { type ReactElement, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
-import { useStartupAttempts } from "@openducktor/frontend-core/sessions/startup/use-startup-attempts";
+import {
+  showsStartupToast,
+  useStartupAttempts,
+} from "@openducktor/frontend-core/sessions/startup/use-startup-attempts";
 import {
   startupFailureRows,
   startupStepCounts,
@@ -56,7 +59,7 @@ export function StartupNotifications({
       window.removeEventListener("focus", checkExpiry);
     };
   }, [startupAttempts]);
-  const notifications = attempts.filter((attempt) => attempt.presentation === "notification");
+  const notifications = attempts.filter(showsStartupToast);
   return (
     <>
       <BackgroundOperationNotifications finishClosingTask={finishClosingTask} />
@@ -133,8 +136,6 @@ function StartupNotice({ attempt }: { attempt: StartupAttempt }): null {
       {
         id: toastId,
         duration: Infinity,
-        dismissible: !pending,
-        closeButton: !pending,
         icon: null,
         onDismiss: () => connection.startupAttempts.dismiss(attempt.id),
         classNames: notificationClassNames,

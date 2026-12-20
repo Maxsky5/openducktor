@@ -1,7 +1,8 @@
 import type { BackgroundOperationStep } from "@openducktor/contracts";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import {
-  backgroundOperationStatus,
+  backgroundOperationTitle,
+  backgroundStepCounts,
   backgroundStepStatus,
   canFinishClosingTask,
 } from "@openducktor/frontend-core/operations/background-operation-presentation";
@@ -10,7 +11,10 @@ import {
   type BackgroundAttempt,
   type BackgroundOperationStore,
 } from "@openducktor/frontend-core/operations/background-operation-store";
-import { useBackgroundAttempts } from "@openducktor/frontend-core/operations/use-background-attempts";
+import {
+  showsOperationToast,
+  useBackgroundAttempts,
+} from "@openducktor/frontend-core/operations/use-background-attempts";
 import {
   Check,
   Circle,
@@ -57,11 +61,9 @@ export function BackgroundOperationNotifications({
   const attempts = useBackgroundAttempts();
   return (
     <>
-      {attempts
-        .filter((attempt) => !attempt.toastDismissed)
-        .map((attempt) => (
-          <BackgroundToast key={attempt.id} attempt={attempt} />
-        ))}
+      {attempts.filter(showsOperationToast).map((attempt) => (
+        <BackgroundToast key={attempt.id} attempt={attempt} />
+      ))}
       <BackgroundResults
         finishClosingTask={finishClosingTask}
         next={attempts.find((attempt) => attempt.phase === "failed" && !attempt.failureDismissed)}
@@ -83,7 +85,7 @@ function BackgroundToast({ attempt }: { attempt: BackgroundAttempt }) {
   useEffect(() => {
     const pending = attempt.phase === "running";
     const steps = attempt.progress?.steps ?? [];
-    const title = `${attempt.action} · ${backgroundOperationStatus[attempt.phase]}`;
+    const title = backgroundOperationTitle(attempt);
     toast(
       <div className="flex min-w-0 items-center gap-2">
         <TraceIcon className="size-5">
@@ -91,18 +93,12 @@ function BackgroundToast({ attempt }: { attempt: BackgroundAttempt }) {
         </TraceIcon>
         <span className="min-w-0 flex-1 break-words">{title}</span>
         {pending && steps.length > 0 ? (
-          <StartupStepCounter
-            className="shrink-0"
-            completed={steps.filter((step) => step.state === "completed").length}
-            total={steps.length}
-          />
+          <StartupStepCounter className="shrink-0" {...backgroundStepCounts(steps)} />
         ) : null}
       </div>,
       {
         id,
         duration: Infinity,
-        dismissible: !pending,
-        closeButton: !pending,
         className: "background-operation-toast",
         classNames: notificationClassNames,
         icon: null,
@@ -282,7 +278,7 @@ function BackgroundResults({
         }}
       >
         <DialogHeader>
-          <DialogTitle>{showing.action} failed</DialogTitle>
+          <DialogTitle>{backgroundOperationTitle(showing)}</DialogTitle>
           <DialogDescription>{backgroundAttemptOrigin(showing)}</DialogDescription>
         </DialogHeader>
         <div className="space-y-3 text-sm">

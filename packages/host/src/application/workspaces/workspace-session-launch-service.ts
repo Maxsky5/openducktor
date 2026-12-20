@@ -81,7 +81,7 @@ export type WorkspaceSessionLaunchDependencies = WorkspaceSessionStartDependenci
 const MAX_SAVED_DRAFT_SESSION_ENTRIES = 500;
 const SESSION_TAIL_STEPS = [
   { id: "prepare", label: "Start session", state: "pending" as const },
-  { id: "instruction", label: "Submit initial instruction", state: "pending" as const },
+  { id: "instruction", label: "Send first message", state: "pending" as const },
 ] as const;
 
 /** Creates a deferred workspace session, starts its runtime, and delivers its first message. */
@@ -272,7 +272,7 @@ export const createWorkspaceSessionLaunchService = (deps: WorkspaceSessionLaunch
               session.mcpServerOverrides = mcpServerOverrides;
             }
             return yield* startupStep(
-              { id: "save", label: "Save workspace session" },
+              { id: "save", label: "Save session" },
               deps.store
                 .create({
                   workspaceId: request.workspaceId,

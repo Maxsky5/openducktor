@@ -91,7 +91,7 @@ export const useArchiveWorkspaceSession = (workspaceId: string, sessionId: strin
       const target = { kind: "chat", sessionId: input.sessionId } as const;
       const clearedDirectories = new Set<string>();
       const reportRefreshFailure = (cause: unknown) => {
-        feedback.show("error", "Could not refresh chat cleanup details", {
+        feedback.show("error", "Could not refresh after archive", {
           description: errorMessage(cause),
         });
       };

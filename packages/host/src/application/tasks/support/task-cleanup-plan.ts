@@ -217,7 +217,7 @@ export const runTaskCleanup = (
                 ? Effect.void
                 : addBackgroundStepDetail(
                     "worktrees",
-                    `Git removed the worktree at ${gitRemovedPath}. Filesystem cleanup did not finish.`,
+                    `Git removed the worktree at ${gitRemovedPath}, but some of its files remain.`,
                   ),
             ),
           ),

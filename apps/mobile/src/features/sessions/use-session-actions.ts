@@ -42,7 +42,7 @@ export const useSessionActions = ({
   const discardDraft = useDiscardWorkspaceDraft();
   const copy = useCallback(
     (value: string, copied: string) => {
-      void copyText(value, { copied, failed: "The text was not copied." });
+      void copyText(value, { copied, failed: "Could not copy text" });
     },
     [copyText],
   );
@@ -84,17 +84,17 @@ export const useSessionActions = ({
           return;
         case "copy_working_directory":
           if (location.workingDirectory) {
-            copy(location.workingDirectory, "Working directory copied.");
+            copy(location.workingDirectory, "Working directory copied");
           }
           return;
         case "copy_external_session_id":
           if (location.externalSessionId) {
-            copy(location.externalSessionId, "External session ID copied.");
+            copy(location.externalSessionId, "External session ID copied");
           }
           return;
         case "copy_session_link": {
           const address = sessionEntryAddress(entry);
-          if (address) copy(formatSessionLink(address), `${SESSION_LINK_COPIED_MESSAGE}.`);
+          if (address) copy(formatSessionLink(address), SESSION_LINK_COPIED_MESSAGE);
           return;
         }
       }

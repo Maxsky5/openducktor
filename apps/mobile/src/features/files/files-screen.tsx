@@ -432,8 +432,8 @@ function WorkingDirectory({ rootPath }: { rootPath: string }): ReactElement {
   const { copyText } = useClipboardCopy();
   const copy = useCallback(() => {
     void copyText(rootPath, {
-      copied: "Working directory copied.",
-      failed: "The working directory was not copied.",
+      copied: "Working directory copied",
+      failed: "Could not copy working directory",
     });
   }, [copyText, rootPath]);
   return (

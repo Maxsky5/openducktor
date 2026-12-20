@@ -111,7 +111,7 @@ describe("useTaskSessionStartFlow", () => {
       expect(feedback.shownOf("error")).toEqual([
         {
           kind: "error",
-          message: "Failed to open the session.",
+          message: "Could not open session",
           options: { description: "Select the task's workspace, then open the session again." },
         },
       ]);

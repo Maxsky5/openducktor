@@ -105,13 +105,13 @@ const useTerminalLinkOpener = (): ((url: string) => void) => {
   return useCallback(
     (url: string) => {
       if (demo) {
-        demoNotice("Demo terminals run no servers, so their links open no web page.");
+        demoNotice("Links in demo terminals open no web page.");
         return;
       }
       const href = checkHttpUrl(url);
       if (href === null) {
-        feedback.show("warning", "The link did not open.", {
-          description: "Only web links from terminal output open on this device.",
+        feedback.show("warning", "Could not open link", {
+          description: "Only web links open from a terminal.",
         });
         return;
       }
@@ -123,7 +123,7 @@ const useTerminalLinkOpener = (): ((url: string) => void) => {
       }).then((confirmed) => {
         if (!confirmed) return;
         Linking.openURL(href).catch((cause) =>
-          feedback.show("error", "The link did not open.", { description: errorMessage(cause) }),
+          feedback.show("error", "Could not open link", { description: errorMessage(cause) }),
         );
       });
     },
@@ -136,11 +136,11 @@ const useTerminalClipboardPaste = (post: (message: TerminalPageInbound) => void)
   const pasteText = useCallback(
     (text: string) => {
       if (text.length === 0) {
-        feedback.show("info", "The clipboard has no text to paste.");
+        feedback.show("info", "No text to paste");
         return;
       }
       if (text.length > MAX_TERMINAL_PAGE_TEXT_LENGTH) {
-        feedback.show("warning", "The clipboard text is too long to paste.", {
+        feedback.show("warning", "Text is too long to paste", {
           description: "Paste at most 4 MiB of text at once.",
         });
         return;
@@ -151,7 +151,7 @@ const useTerminalClipboardPaste = (post: (message: TerminalPageInbound) => void)
   );
   const paste = useCallback(() => {
     Clipboard.getStringAsync().then(pasteText, (cause) =>
-      feedback.show("error", "Could not read the clipboard.", {
+      feedback.show("error", "Could not read clipboard", {
         description: errorMessage(cause),
       }),
     );
@@ -195,7 +195,7 @@ export const TerminalView = memo(function TerminalView({
   const { copyText } = useClipboardCopy();
   const copy = useCallback(
     (text: string) => {
-      void copyText(text, { copied: "Copied the terminal text.", failed: "Could not copy." });
+      void copyText(text, { copied: "Terminal text copied", failed: "Could not copy text" });
     },
     [copyText],
   );

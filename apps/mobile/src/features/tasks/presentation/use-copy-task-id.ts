@@ -6,7 +6,11 @@ export const useCopyTaskId = (): ((taskId: string) => void) => {
   const { copyText } = useClipboardCopy();
   return useCallback(
     (taskId: string) => {
-      void copyText(taskId, { copied: `Copied ${taskId}`, failed: "The task ID was not copied." });
+      void copyText(taskId, {
+        copied: "Task ID copied",
+        detail: taskId,
+        failed: "Could not copy task ID",
+      });
     },
     [copyText],
   );

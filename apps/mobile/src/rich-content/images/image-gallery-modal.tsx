@@ -145,8 +145,8 @@ function useGalleryFileActions(activeItem: ImageGalleryItem | null) {
         const saved = await writeDataUri(files, item.uri);
         if (!saved) {
           if (mountedRef.current) {
-            feedback.show("error", "The image cannot be read.", {
-              description: "Its data URI is not valid.",
+            feedback.show("error", "Could not read image", {
+              description: "The image data is not valid.",
             });
           }
           return null;
@@ -164,7 +164,7 @@ function useGalleryFileActions(activeItem: ImageGalleryItem | null) {
         return saved;
       } catch (cause) {
         if (mountedRef.current) {
-          feedback.show("error", "The image could not be prepared.", {
+          feedback.show("error", "Could not load image", {
             description: errorMessage(cause),
           });
         }

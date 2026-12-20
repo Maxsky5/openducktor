@@ -217,7 +217,7 @@ export function useTaskApprovalFlow({
             const mergeStatus = findTaskMergeStatus(snapshot, taskId);
             if (mergeStatus?.result.kind === "merged") effectiveMode = "close_task";
           } else if (isApprovalRequestCurrent(requestVersion, requestWorkspace)) {
-            feedback.show("error", "Failed to load the merge status", { description: error });
+            feedback.show("error", "Could not load merge status", { description: error });
           }
         }
         if (!isApprovalRequestCurrent(requestVersion, requestWorkspace)) {
@@ -425,7 +425,7 @@ export function useTaskApprovalFlow({
           errorMessage: description,
           errorOutcomeUnknown: isOutcomeUnknown(error),
         });
-        feedback.show("error", "Approval failed", {
+        feedback.show("error", "Could not approve task", {
           description,
         });
       }
@@ -460,8 +460,8 @@ export function useTaskApprovalFlow({
 
     const resetAction = openTask ? availableWorktreeResetAction(openTask) : null;
     if (resetAction === null) {
-      feedback.show("error", "Unable to reset the worktree", {
-        description: `Task ${state.taskId} offers no action that resets its worktree. Close the task instead.`,
+      feedback.show("error", "Could not reset worktree", {
+        description: `Task ${state.taskId} has no action that resets its worktree. Close the task instead.`,
       });
       return;
     }
@@ -509,7 +509,7 @@ export function useTaskApprovalFlow({
           errorMessage: description,
           errorOutcomeUnknown: isOutcomeUnknown(error),
         });
-        feedback.show("error", "Failed to finish direct merge", {
+        feedback.show("error", "Could not finish merge", {
           description,
         });
       }

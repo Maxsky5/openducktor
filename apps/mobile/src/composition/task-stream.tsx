@@ -16,12 +16,11 @@ export function TaskStreamOwner(): null {
     activeWorkspaceId: selectedWorkspace?.workspaceId ?? null,
     createController,
     events: {
-      onDegraded: (description) =>
-        feedback.show("error", "Task updates are delayed", { description }),
+      onDegraded: (description) => feedback.show("error", "Task updates delayed", { description }),
       onWorkspaceFailures: (description) =>
-        feedback.show("error", "Workspaces did not refresh", { description }),
+        feedback.show("error", "Could not refresh workspaces", { description }),
       onUnavailable: (cause) =>
-        feedback.show("error", "Task updates are unavailable", {
+        feedback.show("error", "Could not get task updates", {
           description: `${errorMessage(cause)} Pull to refresh to see the latest tasks.`,
         }),
     },

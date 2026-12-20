@@ -22,7 +22,7 @@ export const PULL_REQUEST_STATE_LABELS = {
   closed_unmerged: "Closed",
 } as const satisfies Record<GitPullRequestState, string>;
 
-export const PULL_REQUEST_OPEN_FAILED_TITLE = "Failed to open pull request";
+export const PULL_REQUEST_OPEN_FAILED_TITLE = "Could not open pull request";
 
 export const TASK_PULL_REQUEST_ACTION_LABELS = {
   detect: "Detect PR",

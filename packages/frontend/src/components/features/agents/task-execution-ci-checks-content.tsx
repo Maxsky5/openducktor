@@ -24,7 +24,7 @@ export function TaskExecutionCiLoaded({
   const openExternalUrl = useOpenExternalUrl();
   const openPullRequestUrl = (url: string): void => {
     void openExternalUrl(url).catch((error) => {
-      toast.error("Failed to open pull request", {
+      toast.error("Could not open pull request", {
         description: errorMessage(error),
       });
     });

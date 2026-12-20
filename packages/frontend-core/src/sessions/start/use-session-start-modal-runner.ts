@@ -20,7 +20,6 @@ import { useRuntimeGoalAvailability } from "../goals/use-runtime-goal-availabili
 import { findRuntimeDefinition } from "../../lib/agent-runtime";
 import { errorMessage } from "../../lib/errors";
 import {
-  INVALID_TASK_TARGET_BRANCH_LABEL,
   targetBranchFromSelection,
   taskTargetBranchValidationError,
 } from "../../lib/target-branch";
@@ -228,7 +227,7 @@ export function useSessionStartModalRunner({
 
   const handleRetryRuntimeDefinitions = useCallback((): void => {
     void retryRuntimeDefinitions().catch((error) => {
-      feedback.show("error", "Failed to refresh runtime definitions.", {
+      feedback.show("error", "Could not refresh runtimes", {
         description: errorMessage(error),
       });
     });
@@ -236,7 +235,7 @@ export function useSessionStartModalRunner({
 
   const handleRetryRuntimeSettings = useCallback((): void => {
     void retryRuntimeSettings().catch((error) => {
-      feedback.show("error", "Failed to refresh runtime settings.", {
+      feedback.show("error", "Could not refresh runtime settings", {
         description: errorMessage(error),
       });
     });
@@ -328,7 +327,7 @@ export function useSessionStartModalRunner({
           request.taskWorkflow,
         )
       ) {
-        feedback.show("error", INVALID_TASK_TARGET_BRANCH_LABEL, {
+        feedback.show("error", "Could not start session", {
           description: targetBranchValidationError,
         });
         return Promise.resolve(undefined);
@@ -462,7 +461,7 @@ export function useSessionStartModalRunner({
             else startupAttempts.fail(attempt.id, errorMessage(error), false);
           }
         } else if (!isSessionStartFailureFeedbackHandled(error)) {
-          feedback.show("error", "Failed to start the session.", {
+          feedback.show("error", "Could not start session", {
             description: errorMessage(error),
           });
         }

@@ -163,7 +163,7 @@ describe("agent-orchestrator-public-operations", () => {
     expect(feedback.shownOf("error")).toEqual([
       {
         kind: "error",
-        message: "Failed to stop agent session",
+        message: "Could not stop session",
         options: { description: "stop failed" },
       },
     ]);

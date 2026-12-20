@@ -21,7 +21,10 @@ import { useClientConnection } from "../../connection/client-connection-react";
 import { agentSessionIdentityKey } from "../../lib/agent-session-identity";
 import type { AgentSessionIdentity } from "../../types/agent-orchestrator";
 import type { ModelPickerValue } from "./model-picker-model";
-import { SPEED_RESET_TO_STANDARD_NOTICE } from "./model-picker-presentation";
+import {
+  SPEED_RESET_TO_STANDARD_DESCRIPTION,
+  SPEED_RESET_TO_STANDARD_NOTICE,
+} from "./model-picker-presentation";
 import { reportModelUpdateError } from "./model-update-error";
 
 type SelectionChange = (
@@ -196,7 +199,9 @@ export const useModelSelectionActions = ({
           catalog: targetCatalog,
           onAccepted: speedResetToStandard
             ? () => {
-                feedback.show("info", SPEED_RESET_TO_STANDARD_NOTICE);
+                feedback.show("info", SPEED_RESET_TO_STANDARD_NOTICE, {
+                  description: SPEED_RESET_TO_STANDARD_DESCRIPTION,
+                });
               }
             : undefined,
         };

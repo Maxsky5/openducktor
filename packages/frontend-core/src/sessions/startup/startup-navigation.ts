@@ -45,12 +45,14 @@ export function matchesStartupScope(attempt: StartupAttempt, scope: StartupScope
   return false;
 }
 
+/** Whether the start reached a final phase, also when the host has not confirmed it. */
+export function startupPhaseEnded(attempt: StartupAttempt): boolean {
+  return ["ready", "failed", "canceled"].includes(attempt.status.phase);
+}
+
 export function startupIsPending(attempt: StartupAttempt | null | undefined): boolean {
   if (!attempt) return false;
-  return (
-    attempt.status.confirmation === "unconfirmed" ||
-    !["ready", "failed", "canceled"].includes(attempt.status.phase)
-  );
+  return attempt.status.confirmation === "unconfirmed" || !startupPhaseEnded(attempt);
 }
 
 export function startupNavigationTarget(

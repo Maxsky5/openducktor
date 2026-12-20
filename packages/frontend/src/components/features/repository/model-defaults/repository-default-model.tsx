@@ -9,7 +9,11 @@ import type { RuntimeModelCatalogQueryResource } from "@openducktor/frontend-cor
 import type { WorkspaceModelDefaultsDraft, WorkspaceModelDefaultsView } from "@/types/state-slices";
 import type { RepoAgentDefaultField } from "./model-defaults-model";
 import { RepositoryModelBlock } from "./repository-model-block";
-import { applyPickedModelDraft, REPOSITORY_SPEED_RESET_NOTICE } from "./repository-agent-selection";
+import {
+  applyPickedModelDraft,
+  REPOSITORY_SPEED_RESET_DESCRIPTION,
+  REPOSITORY_SPEED_RESET_NOTICE,
+} from "./repository-agent-selection";
 
 const DEFAULT_MODEL = { name: "defaultModel" } as const;
 
@@ -81,7 +85,10 @@ export function RepositoryDefaultModelBlock({
           value,
           applyNext: (config, next) => ({ ...config, defaultModel: next }),
           updateConfig: onUpdateSelectedRepoConfig,
-          onSpeedReset: () => toast.info(REPOSITORY_SPEED_RESET_NOTICE),
+          onSpeedReset: () =>
+            toast.info(REPOSITORY_SPEED_RESET_NOTICE, {
+              description: REPOSITORY_SPEED_RESET_DESCRIPTION,
+            }),
         })
       }
       onUpdateField={onUpdateSelectedRepoDefaultModel}

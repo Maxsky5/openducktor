@@ -140,7 +140,7 @@ export const buildTaskConflictPrompt = ({
 /** What the user learns after a conflict request reached the agent. */
 export type ConflictRequestOutcome =
   | { kind: "sent"; title: string }
-  | { kind: "host_step_failed"; title: string; message: string; detail: string }
+  | { kind: "host_step_failed"; title: string; message: string }
   | { kind: "uncertain"; title: string; message: string };
 
 /** The result of an accepted, queued, or uncertain conflict request. */
@@ -154,17 +154,16 @@ export const describeConflictRequestReceipt = (
   ) {
     return {
       kind: "host_step_failed",
-      title: `Message accepted by ${recipientLabel}; host step failed`,
-      message: `The agent accepted the message, but a later host step failed: ${receipt.postAcceptanceFailure}`,
-      detail: receipt.postAcceptanceFailure,
+      title: "Could not finish conflict request",
+      message: `${recipientLabel} got the request, but a later host step failed: ${receipt.postAcceptanceFailure}`,
     };
   }
   if (receipt.outcome === "uncertain") {
     return {
       kind: "uncertain",
-      title: "Conflict resolution request has no confirmed result",
+      title: "Conflict request not confirmed",
       message:
-        "Delivery of the conflict resolution request is uncertain. Inspect the original session before sending it again.",
+        "The app did not get a confirmation for the request. Check the session before you send it again.",
     };
   }
   const queued =
@@ -175,7 +174,7 @@ export const describeConflictRequestReceipt = (
   return {
     kind: "sent",
     title: queued
-      ? `Queued git conflict resolution request for ${recipientLabel}`
-      : `Sent git conflict resolution request to ${recipientLabel}`,
+      ? `Conflict request queued for ${recipientLabel}`
+      : `Conflict request sent to ${recipientLabel}`,
   };
 };

@@ -8,14 +8,13 @@ import { terminalCommandSucceeded } from "@openducktor/frontend-core/terminals/t
 import type { ReactElement } from "react";
 import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
-import type { ThemeColorName } from "@/theme/tokens";
-import { Icon, type IconName } from "@/ui/icon";
-import { LoaderSpinner } from "@/ui/loader-spinner";
-import { SwapTransition } from "@/ui/swap-transition";
+import { TOAST_STATUS_COLUMN, toastStyles } from "@/feedback/toast-styles";
+import { Icon } from "@/ui/icon";
 import { Text } from "@/ui/text";
 import { Touchable } from "@/ui/touchable";
 import { terminalCommandResultLabel } from "../terminals/terminal-command-result-label";
 import { StartupTerminalOutput } from "./startup-terminal-output";
+import { StepStatusIcon } from "./step-status";
 
 const STEP_LABELS = {
   pending: "Pending",
@@ -26,31 +25,10 @@ const STEP_LABELS = {
   failed: "Failed",
   not_run: "Did not run",
 } satisfies Record<StartupStepDisplayState, string>;
-const STEP_ICONS = {
-  pending: "circle",
-  waiting: "clock",
-  running: "loader-circle",
-  completed: "check",
-  warning: "triangle-alert",
-  failed: "circle-alert",
-  not_run: "x",
-} satisfies Record<StartupStepDisplayState, IconName>;
-const STEP_COLORS = {
-  pending: "tertiaryLabel",
-  waiting: "tint",
-  running: "tint",
-  completed: "green",
-  warning: "amber",
-  failed: "red",
-  not_run: "tertiaryLabel",
-} satisfies Record<StartupStepDisplayState, ThemeColorName>;
-/** The width of the status icon column. Step icons center in it under the header icon. */
-export const STATUS_COLUMN = 32;
-
 function StepOutcomeNote({ step }: { step: StartupStep }): ReactElement | null {
   if (step.failure) {
     return (
-      <Text variant="footnote" tone="red" selectable>
+      <Text variant="footnote" selectable style={toastStyles.errorText}>
         {step.failure.message}
         {step.failure.nextAction ? ` ${step.failure.nextAction}` : ""}
       </Text>
@@ -58,7 +36,7 @@ function StepOutcomeNote({ step }: { step: StartupStep }): ReactElement | null {
   }
   if (step.warning) {
     return (
-      <Text variant="footnote" tone="amber" selectable>
+      <Text variant="footnote" selectable style={toastStyles.warningText}>
         {step.warning}
       </Text>
     );
@@ -81,6 +59,8 @@ export function StartupStepRow({
 }): ReactElement {
   const hasDetails = startupStepHasDetails(step);
   const displayState = startupStepDisplayState(step);
+  // A step that has not run takes the muted color. Only the running step is medium, as on desktop.
+  const quiet = displayState === "pending" || displayState === "not_run";
   return (
     <View style={styles.step}>
       {last ? null : <View pointerEvents="none" style={styles.line} />}
@@ -92,20 +72,21 @@ export function StartupStepRow({
         accessibilityRole={hasDetails ? "button" : "text"}
         accessibilityState={hasDetails ? { expanded } : undefined}
         accessibilityLabel={`${step.label}. ${STEP_LABELS[displayState]}`}
-        style={styles.stepHeading}
+        style={[styles.stepHeading, last && !expanded ? styles.lastHeading : null]}
       >
-        <SwapTransition swapKey={displayState} style={styles.statusIcon}>
-          {displayState === "running" ? (
-            <LoaderSpinner size={16} colorStyle={styles.activeIcon} />
-          ) : (
-            <Icon name={STEP_ICONS[displayState]} size={16} color={STEP_COLORS[displayState]} />
-          )}
-        </SwapTransition>
-        <Text variant="subhead" weight="medium" style={styles.stepName}>
+        <StepStatusIcon state={displayState} />
+        <Text
+          variant="subhead"
+          weight={displayState === "running" ? "medium" : "regular"}
+          tone={quiet ? "tertiary" : "label"}
+          style={styles.stepName}
+        >
           {step.label}
         </Text>
         {hasDetails ? (
-          <Icon name={expanded ? "chevron-up" : "chevron-down"} size={16} color="secondaryLabel" />
+          <View style={toastStyles.endControl}>
+            <Icon name={expanded ? "chevron-up" : "chevron-down"} size={16} color="tertiaryLabel" />
+          </View>
         ) : null}
       </Touchable>
       <View style={styles.stepBody}>
@@ -126,19 +107,24 @@ export function StartupStepDetails({
   return (
     <View style={styles.details}>
       {step.details.map((detail) => (
-        <Text key={detail} variant="footnote" tone="secondary" selectable>
+        <Text key={detail} variant="footnote" tone="tertiary" selectable>
           {detail}
         </Text>
       ))}
       {step.resources?.map((resource) => (
-        <Text key={`${resource.kind}:${resource.value}`} variant="monoSmall" selectable>
+        <Text
+          key={`${resource.kind}:${resource.value}`}
+          variant="monoSmall"
+          tone="tertiary"
+          selectable
+        >
           {resource.kind}: {resource.value} · {resource.state}
           {resource.nextAction ? `\n${resource.nextAction}` : ""}
         </Text>
       ))}
       {step.action ? (
         <>
-          <Text variant="monoSmall" selectable>
+          <Text variant="monoSmall" tone="tertiary" selectable>
             {step.action.command}
           </Text>
           {step.action.terminal ? (
@@ -148,11 +134,12 @@ export function StartupStepDetails({
             <>
               <Text
                 variant="footnote"
-                tone={terminalCommandSucceeded(step.action.result) ? "secondary" : "red"}
+                tone="tertiary"
+                style={terminalCommandSucceeded(step.action.result) ? null : toastStyles.errorText}
               >
                 {terminalCommandResultLabel(step.action.result)}
               </Text>
-              <Text variant="monoSmall" selectable>
+              <Text variant="monoSmall" tone="tertiary" selectable>
                 {step.action.result.outputTail.join("\n")}
               </Text>
             </>
@@ -163,25 +150,29 @@ export function StartupStepDetails({
   );
 }
 
+/** A compact step row, as the desktop trace. The whole row width opens the details of a step. */
+const STEP_ROW_HEIGHT = 36;
+
 const styles = StyleSheet.create((theme) => ({
-  activeIcon: { color: theme.colors.tint },
   step: { minWidth: 0 },
   line: {
     position: "absolute",
-    left: STATUS_COLUMN / 2 - 0.5,
-    top: theme.touchTarget / 2 + 8,
-    bottom: -theme.touchTarget / 2 + 8,
+    left: TOAST_STATUS_COLUMN / 2 - 0.5,
+    // The line leaves room around the 16-point icons, so it never touches a ring.
+    top: STEP_ROW_HEIGHT / 2 + 10,
+    bottom: -STEP_ROW_HEIGHT / 2 + 10,
     width: 1,
     backgroundColor: theme.desktop.border,
   },
-  stepBody: { paddingLeft: STATUS_COLUMN + theme.space.md, gap: theme.space.xs },
+  stepBody: { paddingLeft: TOAST_STATUS_COLUMN + theme.space.sm, gap: theme.space.xs },
   stepHeading: {
     flexDirection: "row",
     alignItems: "center",
-    gap: theme.space.md,
-    minHeight: theme.touchTarget,
+    gap: theme.space.sm,
+    minHeight: STEP_ROW_HEIGHT,
   },
-  statusIcon: { width: STATUS_COLUMN, alignItems: "center" },
   stepName: { flex: 1, minWidth: 0 },
+  // The last row ends at its label, so the card padding under it matches the padding above.
+  lastHeading: { marginBottom: -(STEP_ROW_HEIGHT - theme.type.subhead.lineHeight) / 2 },
   details: { gap: theme.space.xs, paddingBottom: theme.space.sm },
 }));

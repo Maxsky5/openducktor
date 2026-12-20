@@ -44,7 +44,7 @@ export type HeldOutcomes = {
 /**
  * The failed and skipped Autopilot outcomes that the host holds for a task, and the Autopilot
  * failure of the host. Outcome and failure run events and a reconnect after missed events read
- * them again. Retry message claims the recovery on the host
+ * them again. Send again claims the recovery on the host
  * once, then sends the unsent first message through the session send path.
  */
 export function useHeldOutcomes(workspaceId: string, taskId: string): HeldOutcomes {
@@ -81,7 +81,7 @@ export function useHeldOutcomes(workspaceId: string, taskId: string): HeldOutcom
         },
         (cause: unknown) => {
           if (!disposed) {
-            feedback.show("error", "Autopilot updates are unavailable.", {
+            feedback.show("error", "Could not get Autopilot updates", {
               description: `${errorMessage(cause)} Close the task and open it again.`,
             });
           }

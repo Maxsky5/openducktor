@@ -28,10 +28,10 @@ export const classifyLink = (href: string): LinkTarget => {
   const destination = href.trim();
   if (destination.length === 0) return rejected("The link has no destination.");
   if (CONTROL_CHARACTERS.test(destination)) {
-    return rejected("The link contains control characters, so it does not open.");
+    return rejected("The link contains characters that are not valid.");
   }
   if (destination.startsWith("#")) {
-    return rejected("The link points to a place in this text. Scroll to find it.");
+    return rejected("The link goes to a part of this text. Scroll to find it.");
   }
   // OpenDucktor session links open in the app; HTTP session URLs stay web links.
   const session = parseSessionLink(destination);
@@ -48,9 +48,7 @@ export const classifyLink = (href: string): LinkTarget => {
     if (file.kind === "path") return { kind: "file", path: file.path };
     if (file.kind === "invalid") return rejected(file.message);
   }
-  return rejected(
-    "This kind of link does not open on this device. Session, web, email, and file links open.",
-  );
+  return rejected("The app opens only session, web, email, and file links.");
 };
 
 const webLink = (destination: string): LinkTarget => {

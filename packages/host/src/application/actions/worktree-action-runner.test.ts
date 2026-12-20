@@ -202,8 +202,7 @@ describe("createWorktreeActionRunner", () => {
       exitCode: 1,
       signal: null,
       outputTail: ["$ bun install", "error: lockfile"],
-      message:
-        'Worktree action "install" exited with code 1.\nLast output:\n$ bun install\nerror: lockfile',
+      message: '"install" stopped with exit code 1.\nLast output:\n$ bun install\nerror: lockfile',
     });
     expect(terminals.calls.some((call) => call.startsWith("start:later"))).toBe(false);
   });
@@ -219,7 +218,7 @@ describe("createWorktreeActionRunner", () => {
     expect(failure).toMatchObject({
       _tag: "WorktreeActionExitError",
       signal: "2",
-      message: 'Worktree action "install" stopped with signal 2.',
+      message: '"install" stopped with signal 2.',
     });
   });
 
@@ -234,8 +233,7 @@ describe("createWorktreeActionRunner", () => {
     expect(failure).toMatchObject({
       _tag: "WorktreeActionTerminalClosedError",
       outputTail: ["$ bun install"],
-      message:
-        'Worktree action "install" stopped because its terminal closed before the command ended.\nLast output:\n$ bun install',
+      message: '"install" stopped because its terminal closed.\nLast output:\n$ bun install',
     });
   });
 
@@ -257,7 +255,7 @@ describe("createWorktreeActionRunner", () => {
       reason: "node-pty process-tree termination failed.",
       outputTail: ["$ bun install", "linking"],
       message:
-        'Worktree action "install" stopped because its terminal failed. node-pty process-tree termination failed.\nLast output:\n$ bun install\nlinking',
+        '"install" stopped because its terminal failed. node-pty process-tree termination failed.\nLast output:\n$ bun install\nlinking',
     });
   });
 
@@ -273,7 +271,7 @@ describe("createWorktreeActionRunner", () => {
     expect(failure).toMatchObject({
       _tag: "WorktreeActionStartError",
       actionName: "second",
-      message: 'Worktree action "second" could not start. The terminal limit has been reached.',
+      message: 'Could not start "second". The terminal limit has been reached.',
       cause: { _tag: "TerminalServiceError", code: "context_terminal_limit" },
     });
   });
@@ -323,7 +321,7 @@ describe("createWorktreeActionRunner", () => {
       _tag: "WorktreeActionTimeoutError",
       outputTail: ["still installing"],
       message:
-        'Worktree action "install" did not finish within 5 minutes. Startup is stopping its terminal before cleanup.\nLast output:\nstill installing',
+        '"install" did not finish in 5 minutes. OpenDucktor is stopping it.\nLast output:\nstill installing',
     });
     await Effect.runPromise(stopTerminals(terminals, run));
     expect(closeCalls(terminals)).toEqual(["close:terminal-install:true"]);
@@ -339,7 +337,7 @@ describe("createWorktreeActionRunner", () => {
       outputTail: [],
       cause: { _tag: "TerminalServiceError", message: "Terminal is gone." },
       message:
-        'Worktree action "install" did not finish within 5 minutes. Startup is stopping its terminal before cleanup. OpenDucktor could not read its last output: Terminal is gone.',
+        '"install" did not finish in 5 minutes. OpenDucktor is stopping it. Could not read its last output: Terminal is gone.',
     });
   });
 

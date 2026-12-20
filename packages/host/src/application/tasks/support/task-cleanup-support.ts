@@ -11,6 +11,9 @@ import type { TaskTerminalCleanupPort } from "../task-service";
 import { type TaskCleanupProgressState } from "./task-cleanup-progress";
 import type { TaskSessionRecords } from "./task-cleanup-roles";
 
+const terminalCount = ({ length }: readonly string[]) =>
+  `${length} terminal${length === 1 ? "" : "s"}`;
+
 export const runTaskRuntimeCleanup = ({
   progress,
   workspaceId,
@@ -28,12 +31,13 @@ export const runTaskRuntimeCleanup = ({
       terminalService
         .acquireTaskCleanup({ workspaceId, taskIds })
         .pipe(Effect.tapError(reportPartialTerminalCleanup)),
-      ({ closedTerminalIds }) => closedTerminalIds.length > 0 && { details: closedTerminalIds },
+      ({ closedTerminalIds }) =>
+        closedTerminalIds.length > 0 && {
+          details: [`Closed ${terminalCount(closedTerminalIds)}.`],
+        },
     );
     if (terminalResult.closedTerminalIds.length > 0)
-      progress.completedSteps.push(
-        `terminated task terminals: ${terminalResult.closedTerminalIds.join(", ")}`,
-      );
+      progress.completedSteps.push(`closed ${terminalCount(terminalResult.closedTerminalIds)}`);
   });
 
 /** Reads the agent sessions of each task, in task order. */

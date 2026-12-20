@@ -328,7 +328,7 @@ test("submits deferred workspace_session_launch and hands off on host save", asy
                 { id: "prepare", label: "Start session", state: "completed", details: [] },
                 {
                   id: "instruction",
-                  label: "Submit initial instruction",
+                  label: "Send first message",
                   state: "completed",
                   details: [],
                 },

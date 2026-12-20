@@ -33,7 +33,7 @@ export const prepareWorktreeAliasRemoval: MachineWorktreeFilePort["prepareWorktr
     if (resolved !== canonicalWorktreePath) {
       return yield* new HostValidationError({
         field: "workingDirectory",
-        message: `Worktree alias ${aliasPath} changed. Reopen Archive session before removing it.`,
+        message: `Worktree alias ${aliasPath} changed. Archive the session again to confirm it.`,
       });
     }
     return {
@@ -50,7 +50,7 @@ export const prepareWorktreeAliasRemoval: MachineWorktreeFilePort["prepareWorktr
         if (currentTarget !== linkTarget) {
           return yield* new HostValidationError({
             field: "workingDirectory",
-            message: `Worktree alias ${aliasPath} changed during removal. Inspect the alias before retrying archive.`,
+            message: `Worktree alias ${aliasPath} changed during removal. Check it, then archive the session again.`,
           });
         }
         const worktreeExists = yield* Effect.tryPromise({

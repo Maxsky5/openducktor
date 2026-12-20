@@ -96,7 +96,9 @@ export function useDiffCommentFlow({
     }
     // A new read moved or changed the selected lines, so their code is unknown.
     dispatch({ type: "selection_cleared" });
-    feedback.show("error", "The diff changed. Select the lines again.");
+    feedback.show("error", "Could not add comment", {
+      description: "The diff changed. Select the lines again.",
+    });
   }, [feedback, rowsOf, selection]);
   const editComment = useCallback((comment: InlineCommentDraft) => {
     dispatch({ type: "composer_opened", composer: { mode: "edit", comment } });

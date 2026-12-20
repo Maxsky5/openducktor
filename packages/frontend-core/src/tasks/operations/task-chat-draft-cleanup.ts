@@ -45,8 +45,8 @@ export const createTaskChatDraftCleanup = ({
   feedback: ClientFeedback;
 }): TaskChatDraftCleanup => {
   const reportFailure = (cause: unknown): void => {
-    feedback.show("error", "Task updated, but message draft cleanup failed", {
-      description: errorMessage(cause),
+    feedback.show("error", "Could not clear message drafts", {
+      description: `The task change is saved. ${errorMessage(cause)}`,
     });
   };
 

@@ -28,8 +28,10 @@ import {
 } from "./model-picker-model";
 import type { SpeedControlModel } from "./use-speed-control";
 
-export const SPEED_RESET_TO_STANDARD_NOTICE =
-  "Speed was set to Standard because this model does not support the previous level.";
+export const SPEED_RESET_TO_STANDARD_NOTICE = "Speed set to Standard";
+
+export const SPEED_RESET_TO_STANDARD_DESCRIPTION =
+  "This model does not support the previous speed.";
 
 export type ModelSpeedTone = "standard" | "fast" | "ultrafast";
 
