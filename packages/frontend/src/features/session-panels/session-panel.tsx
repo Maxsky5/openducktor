@@ -3,7 +3,7 @@ import { isChildPanelKind } from "./panel-tab-kinds";
 import { useHostRuntimeProfiles } from "@openducktor/frontend-core/sessions/session-contexts";
 import { resolveSessionProfileBadge } from "@openducktor/frontend-core/lib/runtime-profile-labels";
 import { SessionChildView } from "./session-child-view";
-import { ShortcutScope, ShortcutMenuItem, ShortcutButton } from "../shortcuts/shortcut-controls";
+import { ShortcutScope, ShortcutButton } from "../shortcuts/shortcut-controls";
 import { hasOpenDialog, subscribeOpenDialogs } from "@/components/ui/open-dialogs";
 import {
   CommandPaletteContext,
@@ -13,14 +13,7 @@ import { useSessionViewActive } from "@openducktor/frontend-core/sessions/naviga
 import { useDndContext, useDroppable } from "@dnd-kit/core";
 import { horizontalListSortingStrategy, SortableContext, useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { Copy, ExternalLink, Loader2, type LucideIcon, Pin, Plus, X } from "lucide-react";
-import { isBrowserNavigableUrl } from "@openducktor/contracts";
-import { toast } from "sonner";
-import { errorMessage } from "@openducktor/frontend-core/lib/errors";
-import { fileActionTarget } from "@/features/file-actions/file-action-target";
-import { CONTEXT_FILE_MENU, FileMenuItems } from "@/features/file-actions/file-menu-items";
-import { useOpenExternalUrl } from "@/lib/open-external-url";
-import { useCopyToClipboard } from "@/lib/use-copy-to-clipboard";
+import { Loader2, type LucideIcon, Plus, X } from "lucide-react";
 import {
   Fragment,
   memo,
@@ -36,13 +29,7 @@ import {
   useCallback,
 } from "react";
 import { Button } from "@/components/ui/button";
-import {
-  ContextMenu,
-  ContextMenuContent,
-  ContextMenuItem,
-  ContextMenuSeparator,
-  ContextMenuTrigger,
-} from "@/components/ui/context-menu";
+import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { tabLinkIds } from "@/components/ui/tab-link-ids";
 import {
   PANEL_TAB_TRIGGER_CLASS_NAME,
@@ -62,6 +49,7 @@ import { cn } from "@/lib/utils";
 import {
   isToolTabKind,
   isViewTabKind,
+  OTHER_PANEL,
   PANEL_NAMES,
   PANEL_TAB_KIND_RULES,
   type PanelId,
@@ -85,6 +73,7 @@ import type { PanelDragData } from "./session-panel-drop";
 import { useSessionPanelMoves } from "./session-panels-root";
 import type { SessionPanelModel } from "./use-session-panels";
 import { SessionTerminalSurface } from "./session-terminal-host";
+import { SessionPanelTabMenuItems } from "./session-panel-tab-menu";
 import { SessionViewShownActivity } from "../session-navigation/session-view-visibility";
 import { useHostClient } from "@openducktor/frontend-core/connection/client-connection-react";
 import { MOTION_EASE_OUT } from "@/components/ui/motion";
@@ -124,8 +113,6 @@ const TAB_TOOLTIP_SIDES = { right: "left", bottom: "top" } satisfies Record<
   PanelId,
   "left" | "top"
 >;
-
-const OTHER_PANEL = { right: "bottom", bottom: "right" } satisfies Record<PanelId, PanelId>;
 
 /** One panel of a session page: a tab strip and the selected tab content. */
 export const SessionPanel = memo(function SessionPanel({
@@ -761,142 +748,6 @@ function PanelTab({
 const keepPreviewFile = (tab: ResolvedPanelTab, model: SessionPanelModel): void => {
   if (tab.kind === "file" && tab.isPreview) model.onKeepFile(tab.id);
 };
-
-function SessionPanelTabMenuItems({
-  tab,
-  panel,
-  isSelected,
-  model,
-}: {
-  tab: ResolvedPanelTab;
-  panel: PanelId;
-  isSelected: boolean;
-  model: SessionPanelModel;
-}): ReactElement {
-  const otherPanel = OTHER_PANEL[panel];
-  const moves = useSessionPanelMoves();
-  const canMoveToOtherPanel = moves.canMove(tab.id, otherPanel);
-  // The New tab does not count as a tab for the close actions.
-  const tabIds = model.tabs.filter((candidate) => candidate.kind !== "new_tab").map(({ id }) => id);
-  const index = tabIds.indexOf(tab.id);
-  // The New tab keeps its menu without the bulk close actions.
-  const isNewTab = tab.kind === "new_tab";
-  return (
-    <>
-      <SessionPanelTabKindItems tab={tab} model={model} />
-      {canMoveToOtherPanel ? (
-        <>
-          <ShortcutMenuItem
-            shortcutId={isSelected ? "move-panel-tab" : undefined}
-            onSelect={() => moves.onMove(tab.id, otherPanel)}
-          >
-            Move to {PANEL_NAMES[otherPanel]}
-          </ShortcutMenuItem>
-          <ContextMenuSeparator />
-        </>
-      ) : null}
-      <ShortcutMenuItem
-        shortcutId={isSelected ? "close-panel-tab" : undefined}
-        onSelect={() => model.onClose(tab.id)}
-      >
-        Close tab
-      </ShortcutMenuItem>
-      {isNewTab ? null : (
-        <>
-          <ContextMenuItem
-            disabled={tabIds.length <= 1}
-            onSelect={() => model.onBulkClose(tab.id, "others")}
-          >
-            Close other tabs
-          </ContextMenuItem>
-          <ContextMenuItem
-            disabled={index === tabIds.length - 1}
-            onSelect={() => model.onBulkClose(tab.id, "to_right")}
-          >
-            Close tabs to the right
-          </ContextMenuItem>
-          <ContextMenuItem onSelect={() => model.onBulkClose(tab.id, "all")}>
-            Close all tabs
-          </ContextMenuItem>
-        </>
-      )}
-    </>
-  );
-}
-
-/** The first group of a tab menu: the items of the tab kind, then a separator. */
-function SessionPanelTabKindItems({
-  tab,
-  model,
-}: {
-  tab: ResolvedPanelTab;
-  model: SessionPanelModel;
-}): ReactElement | null {
-  const fileTabs = useSessionFileTabs();
-  if (tab.kind === "browser") return <BrowserTabMenuItems url={tab.tab?.url ?? null} />;
-  if (tab.kind !== "file") return null;
-  const runnerId = fileTabs?.context.runnerId ?? null;
-  const keepOpen = tab.isPreview ? (
-    <ContextMenuItem onSelect={() => model.onKeepFile(tab.id)}>
-      <Pin />
-      Keep open
-    </ContextMenuItem>
-  ) : null;
-  if (!runnerId) {
-    return keepOpen ? (
-      <>
-        {keepOpen}
-        <ContextMenuSeparator />
-      </>
-    ) : null;
-  }
-  return (
-    <>
-      <FileMenuItems
-        kit={CONTEXT_FILE_MENU}
-        source={{
-          kind: "file",
-          target: fileActionTarget(runnerId, tab.file, fileTabs?.context.workspaceSession),
-        }}
-        leading={keepOpen}
-      />
-      <ContextMenuSeparator />
-    </>
-  );
-}
-
-/** `Open in system browser` and `Copy URL` for the current page of a browser tab. */
-function BrowserTabMenuItems({ url }: { url: string | null }): ReactElement {
-  const openExternalUrl = useOpenExternalUrl();
-  const { copyToClipboard } = useCopyToClipboard({ successMessage: "URL copied" });
-  const pageUrl = url !== null && isBrowserNavigableUrl(url) ? url : null;
-  return (
-    <>
-      <ContextMenuItem
-        disabled={pageUrl === null}
-        onSelect={() => {
-          if (pageUrl === null) return;
-          void openExternalUrl(pageUrl).catch((cause: unknown) =>
-            toast.error("Could not open the page", { description: errorMessage(cause) }),
-          );
-        }}
-      >
-        <ExternalLink />
-        Open in system browser
-      </ContextMenuItem>
-      <ContextMenuItem
-        disabled={pageUrl === null}
-        onSelect={() => {
-          if (pageUrl !== null) void copyToClipboard(pageUrl);
-        }}
-      >
-        <Copy />
-        Copy URL
-      </ContextMenuItem>
-      <ContextMenuSeparator />
-    </>
-  );
-}
 
 const PROMPTS_DESCRIPTION = "waits for your answer";
 

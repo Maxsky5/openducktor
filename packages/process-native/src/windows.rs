@@ -45,8 +45,10 @@ use windows_sys::Win32::System::Threading::{
   PROCESS_DUP_HANDLE, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
   PROCESS_VM_READ, QueryFullProcessImageNameW, TerminateProcess, WaitForSingleObject,
 };
+use windows_sys::Win32::UI::Shell::Common::ITEMIDLIST;
 use windows_sys::Win32::UI::Shell::{
-  CommandLineToArgvW, SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, ShellExecuteExW,
+  CommandLineToArgvW, ILFree, SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, SHOpenFolderAndSelectItems,
+  SHParseDisplayName, ShellExecuteExW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
@@ -664,12 +666,19 @@ impl Drop for ComApartment {
   }
 }
 
-/// Opens a URL with its default handler. Unlike `explorer.exe`, `ShellExecuteExW` reports failure.
-pub(crate) fn open_url(url: &str) -> io::Result<()> {
-  // Shell extensions can use COM. A thread that already has another apartment keeps it.
+/// Enters the COM apartment that shell calls need. A thread that already has another apartment
+/// keeps it, and gets no apartment to leave.
+fn enter_shell_apartment() -> Option<ComApartment> {
   let flags = (COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE).cast_unsigned();
   // SAFETY: The reserved pointer is null.
-  let _apartment = (unsafe { CoInitializeEx(std::ptr::null(), flags) } >= 0).then_some(ComApartment);
+  (unsafe { CoInitializeEx(std::ptr::null(), flags) } >= 0).then_some(ComApartment)
+}
+
+/// Opens a URL or a file with its default handler. Unlike `explorer.exe`, `ShellExecuteExW` reports
+/// failure.
+pub(crate) fn open_url(url: &str) -> io::Result<()> {
+  // Shell extensions can use COM.
+  let _apartment = enter_shell_apartment();
   let verb = wide("open");
   let file = wide(url);
   // SAFETY: All-zero bytes are a valid value of this plain C struct.
@@ -682,6 +691,55 @@ pub(crate) fn open_url(url: &str) -> io::Result<()> {
   // SAFETY: `info` holds its size, and its strings are NUL-terminated and outlive the call.
   if unsafe { ShellExecuteExW(&raw mut info) } == 0 {
     return Err(io::Error::last_os_error());
+  }
+  Ok(())
+}
+
+/// An item ID list that the shell allocated. Dropping it frees the list.
+struct ShellItem(*mut ITEMIDLIST);
+
+impl Drop for ShellItem {
+  fn drop(&mut self) {
+    // SAFETY: `SHParseDisplayName` allocated the list, and it is freed once.
+    unsafe { ILFree(self.0) };
+  }
+}
+
+fn shell_item(path: &str) -> io::Result<ShellItem> {
+  let name = wide(path);
+  let mut item: *mut ITEMIDLIST = std::ptr::null_mut();
+  // SAFETY: The name is NUL-terminated, the bind context and attribute pointers are null, and
+  // `item` receives the list.
+  let result = unsafe {
+    SHParseDisplayName(
+      name.as_ptr(),
+      std::ptr::null_mut(),
+      &raw mut item,
+      0,
+      std::ptr::null_mut(),
+    )
+  };
+  if result < 0 {
+    return Err(io::Error::from_raw_os_error(result));
+  }
+  Ok(ShellItem(item))
+}
+
+/// Shows a file selected in its folder in File Explorer, as Chromium does. The shell API takes the
+/// path as one string, so no command line quoting applies, and it reports a failure.
+pub(crate) fn reveal_path(path: &str) -> io::Result<()> {
+  let _apartment = enter_shell_apartment();
+  let folder = std::path::Path::new(path)
+    .parent()
+    .and_then(std::path::Path::to_str)
+    .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "The file has no parent folder."))?;
+  let folder = shell_item(folder)?;
+  let file = shell_item(path)?;
+  let selection = [file.0.cast_const()];
+  // SAFETY: Both lists are valid until the drops below, and the selection holds one item.
+  let result = unsafe { SHOpenFolderAndSelectItems(folder.0, 1, selection.as_ptr(), 0) };
+  if result < 0 {
+    return Err(io::Error::from_raw_os_error(result));
   }
   Ok(())
 }

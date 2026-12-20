@@ -1,5 +1,11 @@
 import path from "node:path";
-import { HostValidationError } from "../../effect/host-errors";
+import { Effect } from "effect";
+import {
+  HostOperationError,
+  HostValidationError,
+  toHostOperationError,
+} from "../../effect/host-errors";
+import type { SystemCommandPort } from "../../ports/system-command-port";
 import type { MacOpenInToolMetadata } from "./open-in-tool-catalog";
 
 /** The system commands of an Open In launch. They take paths as separate arguments. */
@@ -37,10 +43,10 @@ export const buildLaunchArgs = (
   return ["-a", appPath, targetPath];
 };
 
-export type FileCommand = { program: string; args: string[]; allowNonZeroExit?: boolean };
+export type FileCommand = { program: string; args: string[] };
 
-/** The system command that opens a file with its default app or reveals it, except on Windows. */
-export const buildFileCommand = (
+/** The system command that opens a file with its default app or reveals it. Windows uses its shell API. */
+const buildFileCommand = (
   platform: NodeJS.Platform,
   filePath: string,
   kind: "default_app" | "reveal",
@@ -51,9 +57,6 @@ export const buildFileCommand = (
     case "linux":
       // Linux file managers do not all select a file, so reveal opens the folder of the file.
       return { program: "xdg-open", args: [kind === "reveal" ? path.dirname(filePath) : filePath] };
-    case "win32":
-      // `explorer.exe` exits with code 1 also after it shows the file, so it cannot report a failure.
-      return { program: "explorer.exe", args: ["/select,", filePath], allowNonZeroExit: true };
     default:
       throw new HostValidationError({
         message: `Opening files is not supported on ${platform}.`,
@@ -78,3 +81,41 @@ export const buildOpenExternalUrlCommand = (
       });
   }
 };
+
+/** Opens a file with its default app or reveals it with the system command of the platform. */
+export const runFileCommand = (
+  systemCommands: Pick<SystemCommandPort, "runCommandAllowFailure">,
+  platform: NodeJS.Platform,
+  filePath: string,
+  kind: "default_app" | "reveal",
+) =>
+  Effect.gen(function* () {
+    const command = yield* Effect.try({
+      try: () => buildFileCommand(platform, filePath, kind),
+      catch: (cause) =>
+        cause instanceof HostValidationError
+          ? cause
+          : toHostOperationError(cause, "openInTools.buildFileCommand"),
+    });
+    const action = kind === "reveal" ? "reveal" : "open";
+    const details = { filePath, platform, command: command.program, args: command.args };
+    const result = yield* systemCommands
+      .runCommandAllowFailure(command.program, command.args, { cwd: path.dirname(filePath) })
+      .pipe(
+        Effect.mapError(
+          (error) =>
+            new HostOperationError({
+              operation: "openInTools.openFile",
+              message: `Failed to ${action} ${filePath}: ${error.message}`,
+              details,
+              cause: error,
+            }),
+        ),
+      );
+    if (!result.ok)
+      return yield* new HostOperationError({
+        operation: "openInTools.openFile",
+        message: `Failed to ${action} ${filePath}. Command ${command.program} exited unsuccessfully.`,
+        details: { ...details, stderr: result.stderr },
+      });
+  });

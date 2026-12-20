@@ -23,10 +23,10 @@ import { createSystemCommandRunner } from "../system/system-command-runner";
 import { resolveMacOsAppIconDataUrl } from "./macos-open-in-icons";
 import {
   bundleNameForApp,
-  buildFileCommand,
   buildLaunchArgs,
   buildOpenExternalUrlCommand,
   candidateApplicationPaths,
+  runFileCommand,
 } from "./open-in-launch-commands";
 import {
   COMMAND_OPEN_IN_TOOL_CATALOG,
@@ -48,6 +48,10 @@ export type CreateOpenInToolsAdapterInput = {
   ) => Effect.Effect<string, HostPathAccessErrorAggregate | HostPathNotFoundErrorAggregate>;
   systemCommands?: Pick<SystemCommandPort, "resolveCommandPath" | "runCommandAllowFailure">;
   /** Opens a URL or a file through the Windows shell API, which reports a failure. */
+  /** Shows a file selected in File Explorer through the Windows shell API. */
+  revealOnWindows?: (
+    filePath: string,
+  ) => Effect.Effect<void, HostDependencyErrorAggregate | HostOperationErrorAggregate>;
   shellOpenOnWindows?: (
     target: string,
   ) => Effect.Effect<void, HostDependencyErrorAggregate | HostOperationErrorAggregate>;
@@ -90,6 +94,7 @@ export const createOpenInToolsAdapter = ({
   homeDirectory = homedir,
   systemCommands = createSystemCommandRunner({ platform }),
   shellOpenOnWindows,
+  revealOnWindows,
   realpathFn = (inputPath) =>
     Effect.tryPromise({
       try: () => realpath(inputPath),
@@ -388,56 +393,29 @@ export const createOpenInToolsAdapter = ({
             ? openInTool(folder, target.toolId, folder)
             : openInTool(filePath, target.toolId, folder);
         }
-        if (platform === "win32" && target.kind === "default_app") {
-          if (!shellOpenOnWindows)
+        // The Windows shell API takes the path as one string and reports a failure.
+        if (platform === "win32") {
+          const run = target.kind === "reveal" ? revealOnWindows : shellOpenOnWindows;
+          if (!run)
             return yield* new HostValidationError({
-              message: "Opening files on Windows needs the native shell opener.",
+              message: "Opening files on Windows needs the native shell module.",
             });
-          return yield* shellOpenOnWindows(filePath).pipe(
+          return yield* run(filePath).pipe(
             Effect.mapError(
               (error) =>
                 new HostOperationError({
                   operation: "openInTools.openFile",
-                  message: `Failed to open ${filePath} with its default app: ${error.message}`,
+                  message:
+                    target.kind === "reveal"
+                      ? `Failed to reveal ${filePath}: ${error.message}`
+                      : `Failed to open ${filePath} with its default app: ${error.message}`,
                   details: { filePath, platform },
                   cause: error,
                 }),
             ),
           );
         }
-        const command = yield* Effect.try({
-          try: () => buildFileCommand(platform, filePath, target.kind),
-          catch: (cause) =>
-            cause instanceof HostValidationError
-              ? cause
-              : toHostOperationError(cause, "openInTools.buildFileCommand"),
-        });
-        const action = target.kind === "reveal" ? "reveal" : "open";
-        const result = yield* systemCommands
-          .runCommandAllowFailure(command.program, command.args, { cwd: folder })
-          .pipe(
-            Effect.mapError(
-              (error) =>
-                new HostOperationError({
-                  operation: "openInTools.openFile",
-                  message: `Failed to ${action} ${filePath}: ${error.message}`,
-                  details: { filePath, platform, command: command.program },
-                  cause: error,
-                }),
-            ),
-          );
-        if (!result.ok && command.allowNonZeroExit !== true)
-          return yield* new HostOperationError({
-            operation: "openInTools.openFile",
-            message: `Failed to ${action} ${filePath}. Command ${command.program} exited unsuccessfully.`,
-            details: {
-              filePath,
-              platform,
-              command: command.program,
-              args: command.args,
-              stderr: result.stderr,
-            },
-          });
+        return yield* runFileCommand(systemCommands, platform, filePath, target.kind);
       });
     },
     openExternalUrl(url) {

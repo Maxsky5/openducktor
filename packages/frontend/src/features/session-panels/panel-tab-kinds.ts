@@ -173,6 +173,9 @@ export const isHostTabKind = (value: string): value is HostTabKind =>
 export const isViewTabKind = (value: string): value is ViewTabKind =>
   VIEW_TAB_KINDS.some((kind) => kind === value);
 
+/** The panel that a tab can move to from each panel. */
+export const OTHER_PANEL = { right: "bottom", bottom: "right" } satisfies Record<PanelId, PanelId>;
+
 export const PANEL_NAMES = {
   right: "right panel",
   bottom: "bottom panel",

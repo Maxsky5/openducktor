@@ -20,11 +20,20 @@ import {
   FloatingFileReasonMenu,
 } from "@/features/file-actions/floating-file-menu";
 
+/** The facts that find the files of a link. A change makes each pending request and menu stale. */
+type LinkOwnerIdentity = Pick<
+  ChatFileLinkOwner,
+  "workspaceId" | "runnerId" | "repoPath" | "ownerKey"
+> & {
+  taskId: string | null;
+  workingDirectory: string | null;
+};
+
 type LinkMenu = {
   /** Grows with each open, so a new open places the menu again. */
   id: number;
   /** The owner of the chat when the menu opened. */
-  identity: unknown;
+  identity: LinkOwnerIdentity;
   href: string;
   trigger: HTMLElement;
   anchor: FileMenuAnchor;
@@ -44,11 +53,11 @@ export function ChatFileLinkProvider({
   const workspaceSession = owner.workspaceSession;
   const isWorkspace = owner.kind === "workspace";
   const generation = useRef(0);
-  const identity = useMemo(
+  const identity = useMemo<LinkOwnerIdentity>(
     () => ({ workspaceId, runnerId, repoPath, taskId, workingDirectory, ownerKey }),
     [workspaceId, runnerId, repoPath, taskId, workingDirectory, ownerKey],
   );
-  const activeIdentity = useRef<typeof identity | null>(null);
+  const activeIdentity = useRef<LinkOwnerIdentity | null>(null);
   useLayoutEffect(() => {
     activeIdentity.current = identity;
     generation.current += 1;

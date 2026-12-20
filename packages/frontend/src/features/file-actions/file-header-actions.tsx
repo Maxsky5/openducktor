@@ -10,13 +10,12 @@ import { OpenInToolIcon } from "@/components/features/agents/agent-studio-git-pa
 import { getOpenInToolLabel } from "@/components/features/agents/agent-studio-git-panel/open-in-tool-metadata-model";
 import { useOnSessionViewHide } from "@openducktor/frontend-core/sessions/navigation/session-view-context";
 import type { FileActionTarget } from "./file-action-target";
-import { DROPDOWN_FILE_MENU, FileMenuItems } from "./file-menu-items";
+import { DROPDOWN_FILE_MENU, FileMenuEntries } from "./file-menu-items";
 import { useFileMenu } from "./use-file-menu";
 
 /** `Open in <app>` and the file menu of the header of a file view. */
 export function FileHeaderActions({ target }: { target: FileActionTarget }): ReactElement {
-  const source = { kind: "file", target } as const;
-  const menu = useFileMenu(source);
+  const menu = useFileMenu({ kind: "file", target });
   const [isMenuOpen, setMenuOpen] = useState(false);
   // The view stays mounted with its kept session view, so a switch closes the menu.
   useOnSessionViewHide(() => setMenuOpen(false));
@@ -54,7 +53,7 @@ export function FileHeaderActions({ target }: { target: FileActionTarget }): Rea
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-64">
-          <FileMenuItems kit={DROPDOWN_FILE_MENU} source={source} />
+          <FileMenuEntries kit={DROPDOWN_FILE_MENU} menu={menu} />
         </DropdownMenuContent>
       </DropdownMenu>
     </>

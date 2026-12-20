@@ -269,19 +269,21 @@ describe("createOpenInToolsAdapter", () => {
       { command: "xdg-open", args: ["/repo"] },
     ]);
 
-    const windows = createSystemCommands({ resolvedCommands: {}, runOk: false });
+    const windows = createSystemCommands({ resolvedCommands: {} });
     const opened: string[] = [];
+    const revealed: string[] = [];
     const windowsPort = createOpenInToolsAdapter({
       platform: "win32",
       systemCommands: windows.systemCommands,
       shellOpenOnWindows: (target) => Effect.sync(() => void opened.push(target)),
+      revealOnWindows: (target) => Effect.sync(() => void revealed.push(target)),
     });
-    await Effect.runPromise(windowsPort.openFile("C:\\repo\\a.pdf", { kind: "default_app" }));
-    await Effect.runPromise(windowsPort.openFile("C:\\repo\\a.pdf", { kind: "reveal" }));
-    expect(opened).toEqual(["C:\\repo\\a.pdf"]);
-    expect(windows.launches).toEqual([
-      { command: "explorer.exe", args: ["/select,", "C:\\repo\\a.pdf"] },
-    ]);
+    await Effect.runPromise(windowsPort.openFile("C:\\My repo\\a b.pdf", { kind: "default_app" }));
+    await Effect.runPromise(windowsPort.openFile("C:\\My repo\\a b.pdf", { kind: "reveal" }));
+    // The shell API gets the path as one string, so a path with spaces needs no quoting.
+    expect(opened).toEqual(["C:\\My repo\\a b.pdf"]);
+    expect(revealed).toEqual(["C:\\My repo\\a b.pdf"]);
+    expect(windows.launches).toEqual([]);
   });
   test("rejects macOS contract-valid but unsupported selected tools as validation errors", async () => {
     const port = createOpenInToolsAdapter({

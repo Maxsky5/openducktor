@@ -16,7 +16,6 @@ import { useSessionViewActive } from "@openducktor/frontend-core/sessions/naviga
 import { type MountedTerminal, type TerminalCloseDialogModel } from "@/features/terminals";
 import type { TerminalSessionsModel } from "@openducktor/frontend-core/terminals/use-terminals";
 import type { TerminalTab } from "@openducktor/frontend-core/terminals/terminal-presentation-state";
-import { terminalCloseNeedsConfirmation } from "@openducktor/frontend-core/terminals/terminal-tab-presentation";
 import type { ArchiveFileDraft } from "@openducktor/frontend-core/operations/background-operation-store";
 import {
   FILE_TAB_KIND,
@@ -745,20 +744,11 @@ export function useSessionPanels({
     },
     [closeTabWith],
   );
-  const needsCloseQuestion = useCallback(
-    (tab: ResolvedPanelTab): "file" | "terminal" | null => {
-      if (tab.kind === "file") return fileLeavePolicy(tab) === "confirm" ? "file" : null;
-      if (tab.kind !== "terminal") return null;
-      const running = latest.current.terminals.runningCommandTerminalIds;
-      return terminalCloseNeedsConfirmation(tab.terminal, running) ? "terminal" : null;
-    },
-    [fileLeavePolicy],
-  );
   const { request: bulkCloseTabs, bulkClose } = useSessionPanelBulkClose({
     ownerKey,
     latest,
     update,
-    needsQuestion: needsCloseQuestion,
+    fileLeavePolicy,
     closeConfirmed: closeTabWith,
   });
   const addTab = useCallback(

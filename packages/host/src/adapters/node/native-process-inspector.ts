@@ -67,3 +67,9 @@ export const createWindowsUrlOpener =
   (load: ProcessNativeLoader) =>
   (url: string): Effect.Effect<void, HostDependencyErrorAggregate | HostOperationErrorAggregate> =>
     callNative(load, "openInTools.openExternalUrl", (module) => module.openUrl(url));
+
+/** Shows a file selected in File Explorer with `SHOpenFolderAndSelectItems`, which reports a failure. */
+export const createWindowsFileRevealer =
+  (load: ProcessNativeLoader) =>
+  (path: string): Effect.Effect<void, HostDependencyErrorAggregate | HostOperationErrorAggregate> =>
+    callNative(load, "openInTools.revealFile", (module) => module.revealPath(path));

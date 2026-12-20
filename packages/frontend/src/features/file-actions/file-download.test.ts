@@ -60,6 +60,35 @@ describe("downloadFile", () => {
     expect(clicked).toEqual(["report.pdf"]);
   });
 
+  test("keeps every byte of a file larger than one Blob part, in order", async () => {
+    const size = 9 * 1024 * 1024;
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (let offset = 0; offset < size; offset += 1024 * 1024) {
+          controller.enqueue(new Uint8Array(1024 * 1024).fill(offset / (1024 * 1024)));
+        }
+        controller.close();
+      },
+    });
+    stubFetch(new Response(body));
+    const saved: Blob[] = [];
+    const createUrl = spyOn(URL, "createObjectURL").mockImplementation((blob) => {
+      if (blob instanceof Blob) saved.push(blob);
+      return "blob:download";
+    });
+    const click = spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    restores.push(
+      () => createUrl.mockRestore(),
+      () => click.mockRestore(),
+    );
+
+    await downloadFile(target, dependencies);
+
+    const bytes = new Uint8Array(await (saved[0] ?? new Blob()).arrayBuffer());
+    expect(bytes.byteLength).toBe(size);
+    expect([bytes[0], bytes[4 * 1024 * 1024], bytes[size - 1]]).toEqual([0, 4, 8]);
+  });
+
   test("tells the user to try again when the link expired, and offers Retry", async () => {
     stubFetch(new Response(null, { status: 404 }));
     const error = spyOn(toast, "error").mockImplementation(() => "toast-id");

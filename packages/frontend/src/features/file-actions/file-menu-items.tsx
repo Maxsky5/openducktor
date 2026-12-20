@@ -140,21 +140,30 @@ function OpenWithItems({ kit, menu }: { kit: FileMenuKit; menu: FileMenuModel })
  * such as `Keep open` or the Git actions, and shows first.
  */
 export function FileMenuItems({
-  kit,
   source,
-  leading,
-  copyRelativeShortcutId,
-  portalProps,
-}: {
+  ...props
+}: FileMenuEntriesProps & { source: FileMenuSource }): ReactElement {
+  const menu = useFileMenu(source);
+  return <FileMenuEntries {...props} menu={menu} />;
+}
+
+type FileMenuEntriesProps = {
   kit: FileMenuKit;
-  source: FileMenuSource;
   leading?: ReactNode;
   /** The shortcut that copies the relative path in this place, such as in the Diffs tab. */
   copyRelativeShortcutId?: ShortcutActionId;
   /** Attributes of each portaled part of the menu, such as the menu root marker of the file tree. */
   portalProps?: Record<`data-${string}`, string> | undefined;
-}): ReactElement {
-  const menu = useFileMenu(source);
+};
+
+/** The items of a file menu whose model the caller already has, such as the file header. */
+export function FileMenuEntries({
+  kit,
+  menu,
+  leading,
+  copyRelativeShortcutId,
+  portalProps,
+}: FileMenuEntriesProps & { menu: FileMenuModel }): ReactElement {
   const { primaryTool } = menu;
   const { Item, Separator, Sub, SubTrigger, SubContent } = kit;
   return (

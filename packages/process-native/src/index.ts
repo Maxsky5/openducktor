@@ -76,8 +76,10 @@ export type ProcessNativeModule = {
   /** Reads what the standard input of each instance reads from. */
   readStandardInputs(targets: NativeProcessTarget[]): Promise<NativeStandardInput[]>;
   stopMode(): "instance" | "pid";
-  /** Opens a URL with `ShellExecuteExW`. It fails on other systems. */
+  /** Opens a URL or a file with `ShellExecuteExW`. It fails on other systems. */
   openUrl(url: string): Promise<void>;
+  /** Shows a file selected in File Explorer with `SHOpenFolderAndSelectItems`. Windows only. */
+  revealPath(path: string): Promise<void>;
   /**
    * Sends each pointer event at a hidden part of a page view to the views below it. It takes the
    * `getNativeWindowHandle()` buffer of an Electron window and all its page views. It fails on

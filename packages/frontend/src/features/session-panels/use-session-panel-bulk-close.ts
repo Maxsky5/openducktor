@@ -1,7 +1,11 @@
 import type { ArchiveFileDraft } from "@openducktor/frontend-core/operations/background-operation-store";
 import { type RefObject, useCallback, useMemo, useState } from "react";
+import type { TerminalSessionsModel } from "@openducktor/frontend-core/terminals/use-terminals";
+import { terminalCloseNeedsConfirmation } from "@openducktor/frontend-core/terminals/terminal-tab-presentation";
+import type { TaskExecutionFilePreviewLeavePolicy } from "@/components/features/agents/file-preview/file-editor-state";
 import type { PanelId } from "./panel-tab-kinds";
 import {
+  type FileTabEntry,
   type ResolvedPanelTab,
   type SessionPanelLayoutUpdate,
   selectPanelTab,
@@ -54,7 +58,7 @@ export function useSessionPanelBulkClose({
   ownerKey,
   latest,
   update,
-  needsQuestion,
+  fileLeavePolicy,
   closeConfirmed,
 }: {
   ownerKey: string | null;
@@ -62,14 +66,26 @@ export function useSessionPanelBulkClose({
     ownerKey: string | null;
     tabs: Record<PanelId, readonly ResolvedPanelTab[]>;
     selected: Record<PanelId, string | null>;
+    terminals: Pick<TerminalSessionsModel, "runningCommandTerminalIds">;
   }>;
   update: SessionPanelLayoutUpdate;
-  /** Tells whether a tab asks before it closes, and why. */
-  needsQuestion: (tab: ResolvedPanelTab) => "file" | "terminal" | null;
+  /** How a file tab leaves: `confirm` with unsaved edits. */
+  fileLeavePolicy: (tab: FileTabEntry) => TaskExecutionFilePreviewLeavePolicy;
   /** Closes a tab without its question, and adds its dropped draft to `drafts`. */
   closeConfirmed: (panel: PanelId, tab: ResolvedPanelTab, drafts: ArchiveFileDraft[]) => void;
 }) {
   const [candidate, setCandidate] = useState<Candidate | null>(null);
+
+  /** Why a tab asks before it closes: unsaved edits or a running command. */
+  const needsQuestion = useCallback(
+    (tab: ResolvedPanelTab): "file" | "terminal" | null => {
+      if (tab.kind === "file") return fileLeavePolicy(tab) === "confirm" ? "file" : null;
+      if (tab.kind !== "terminal") return null;
+      const running = latest.current.terminals.runningCommandTerminalIds;
+      return terminalCloseNeedsConfirmation(tab.terminal, running) ? "terminal" : null;
+    },
+    [fileLeavePolicy, latest],
+  );
 
   const run = useCallback(
     (

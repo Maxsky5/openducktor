@@ -8,6 +8,7 @@ import type { ShellPlatform } from "@/lib/shell-bridge";
 import type { FileActionTarget } from "./file-action-target";
 
 const PROGRESS_INTERVAL_MS = 250;
+const BLOB_PART_BYTES = 8 * 1024 * 1024;
 // The browser or the Save dialog reads the Blob after the click, so the URL stays valid a while.
 const BLOB_URL_LIFETIME_MS = 60_000;
 
@@ -22,7 +23,11 @@ const streamFailure = (status: number): Error => {
   return new Error(`The host answered the download with HTTP ${status}. Try again.`);
 };
 
-/** Reads the response body, and reports the received bytes at most a few times per second. */
+/**
+ * Reads the response body, and reports the received bytes at most a few times per second. Each
+ * few MiB move into Blob storage, which Chromium can keep on disk, so a large file never stays in
+ * JavaScript memory.
+ */
 const readBody = async (
   response: Response,
   onProgress: (received: number, total: number | null) => void,
@@ -31,21 +36,30 @@ const readBody = async (
   const total = Number.isFinite(length) && length > 0 ? length : null;
   if (!response.body) return response.blob();
   const reader = response.body.getReader();
-  const chunks: Uint8Array<ArrayBuffer>[] = [];
+  const parts: Blob[] = [];
+  let pending: Uint8Array<ArrayBuffer>[] = [];
+  let pendingBytes = 0;
   let received = 0;
   let reportedAt = 0;
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
-    chunks.push(value);
+    pending.push(value);
+    pendingBytes += value.byteLength;
     received += value.byteLength;
+    if (pendingBytes >= BLOB_PART_BYTES) {
+      parts.push(new Blob(pending));
+      pending = [];
+      pendingBytes = 0;
+    }
     const now = performance.now();
     if (now - reportedAt >= PROGRESS_INTERVAL_MS) {
       reportedAt = now;
       onProgress(received, total);
     }
   }
-  return new Blob(chunks);
+  parts.push(new Blob(pending));
+  return new Blob(parts);
 };
 
 /** Gives a Blob to the browser download, which opens the Save dialog in the desktop app. */
