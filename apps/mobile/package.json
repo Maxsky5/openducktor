@@ -28,7 +28,7 @@
     "@openducktor/theme": "workspace:*",
     "@openducktor/workflows": "workspace:*",
     "@pierre/words": "0.3.0",
-    "@react-native-community/datetimepicker": "9.2.1",
+    "@react-native-community/datetimepicker": "9.3.1",
     "@react-native/normalize-colors": "0.89.1",
     "@shopify/flash-list": "2.3.3",
     "@tanstack/react-query": "^5.108.7",
@@ -87,7 +87,7 @@
     "@xterm/xterm": "^6.0.0",
     "babel-preset-expo": "~58.0.17",
     "bun-types": "^1.4.5",
-    "lucide-static": "1.93.0",
+    "lucide-static": "1.94.0",
     "react-dom": "19.3.1"
   },
   "expo": {
