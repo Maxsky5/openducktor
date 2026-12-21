@@ -1,3 +1,4 @@
+import type { CodexSubagentProfile } from "./codex-subagent-profile";
 import type { CodexLiveItemUpdates } from "./codex-live-item-updates";
 import type { CodexAppServerRateLimitSnapshot } from "@openducktor/contracts";
 import { codexTurnUsageLimit, isCodexUsageLimitTurn } from "./codex-usage-limit";
@@ -85,7 +86,7 @@ export type CodexExpectedEcho = {
 };
 
 export type CodexStreamingContext = {
-  subagentRole?: string;
+  subagentProfile?: CodexSubagentProfile;
   liveItemUpdates: CodexLiveItemUpdates;
   activeTurnsBySessionId: Map<string, ActiveCodexTurn>;
   syntheticUserMessageEchoesByThreadId: Map<string, CodexUserMessageEcho[]>;
@@ -566,7 +567,7 @@ const emitCompletedItem = (
     threadId: session.threadId,
     timestamp,
   };
-  if (context.subagentRole) mappingContext.subagentRole = context.subagentRole;
+  if (context.subagentProfile) mappingContext.subagentProfile = context.subagentProfile;
   if (turnId) {
     mappingContext.turnId = turnId;
   }

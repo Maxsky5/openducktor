@@ -7,6 +7,7 @@ import {
   FolderTree,
   Globe,
   ListChecks,
+  ListTree,
   type LucideIcon,
   SquareTerminal,
 } from "lucide-react";
@@ -15,7 +16,7 @@ export type PanelId = "right" | "bottom";
 export type SessionOwnerKind = "task" | "chat";
 
 /** Tool kinds in default tab order. A tool tab shows a view of the task or chat. */
-export const TOOL_TAB_KINDS = ["document", "diffs", "files", "ci_checks"] as const;
+export const TOOL_TAB_KINDS = ["document", "diffs", "files", "ci_checks", "subagents"] as const;
 export type ToolTabKind = (typeof TOOL_TAB_KINDS)[number];
 
 /** Kinds whose tabs the host owns. Each entry of these kinds shows one host tab. */
@@ -102,6 +103,16 @@ export const PANEL_TAB_KIND_RULES = {
     openByDefault: true,
     keepMounted: false,
   },
+  subagents: {
+    label: "Subagents",
+    description: "Browse the subagents of this session and their subagents.",
+    icon: ListTree,
+    cardinality: "unique",
+    panels: ["right", "bottom"],
+    owners: ["task", "chat"],
+    openByDefault: false,
+    keepMounted: false,
+  },
   terminal: {
     label: "Terminal",
     description: "Run commands in a new shell.",
@@ -147,7 +158,7 @@ export const PANEL_TAB_KIND_RULES = {
     description: "Inspect the subagent transcript.",
     icon: Bot,
     cardinality: "many",
-    panels: ["right"],
+    panels: ["right", "bottom"],
     owners: ["task", "chat"],
     openByDefault: false,
     keepMounted: false,

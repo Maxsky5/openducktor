@@ -3,6 +3,7 @@ import { isChildPanelKind } from "./panel-tab-kinds";
 import { useHostRuntimeProfiles } from "@openducktor/frontend-core/sessions/session-contexts";
 import { resolveSessionProfileBadge } from "@openducktor/frontend-core/lib/runtime-profile-labels";
 import { SessionChildView } from "./session-child-view";
+import { SessionSubagentsTab } from "./session-subagents-tab";
 import { ShortcutScope, ShortcutButton } from "../shortcuts/shortcut-controls";
 import { hasOpenDialog, subscribeOpenDialogs } from "@/components/ui/open-dialogs";
 import {
@@ -211,7 +212,7 @@ export const SessionPanel = memo(function SessionPanel({
             },
           },
           ...model.launcher.flatMap((entry) =>
-            entry.kind === "side_chat"
+            entry.kind === "side_chat" || entry.kind === "subagents"
               ? []
               : [
                   {
@@ -332,6 +333,13 @@ function PanelTabContent({
     return (
       <TabsContent value={tab.id} {...ids} className={className}>
         <SessionChildView tab={tab} />
+      </TabsContent>
+    );
+  }
+  if (tab.kind === "subagents") {
+    return (
+      <TabsContent value={tab.id} {...ids} className={className}>
+        <SessionSubagentsTab panel={model.panel} />
       </TabsContent>
     );
   }

@@ -2,17 +2,21 @@ import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-f
 import { describe, expect, test } from "bun:test";
 import { agentSessionIdentityKey } from "@openducktor/frontend-core/lib/agent-session-identity";
 import type { SubagentMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
+import { subagentCardDetail } from "@openducktor/frontend-core/sessions/session-view/subagent-activity";
 import {
-  listSessionSubagents,
-  subagentCardDetail,
-} from "@openducktor/frontend-core/sessions/session-view/subagent-activity";
+  buildSubagentTree,
+  type SubagentTreeRow,
+} from "@openducktor/frontend-core/sessions/session-view/subagent-tree";
 import type { AgentChatMessage } from "@openducktor/frontend-core/types/agent-orchestrator";
 import {
-  buildSubagentRows,
   describeSubagent,
   subagentCardLabel,
+  subagentIndentLevel,
+  subagentRootStatus,
+  subagentRowLabel,
   subagentsMenuDetail,
   subagentsSummaryLabel,
+  subagentTreeRow,
 } from "./subagent-rows";
 
 const parent = {
@@ -77,7 +81,39 @@ describe("subagentCardLabel", () => {
   });
 });
 
-describe("buildSubagentRows", () => {
+/**
+ * The tree of the root messages. `live` holds the Subagent messages of a child session by its
+ * external ID, and `pending` the pending input of a session by its identity key.
+ */
+const buildTree = (
+  rootMessages: readonly AgentChatMessage[],
+  {
+    pending = {},
+    live = {},
+  }: {
+    pending?: Readonly<Record<string, number>>;
+    live?: Readonly<Record<string, readonly AgentChatMessage[]>>;
+  } = {},
+) =>
+  buildSubagentTree({
+    rootParent: parent,
+    rootMessages,
+    readsEnabled: false,
+    read: () => ({ messages: undefined, error: null }),
+    live: (session) => live[session.externalSessionId] ?? null,
+    pendingCount: (target) => pending[agentSessionIdentityKey(target)] ?? 0,
+    projectManaged: (messages) => messages,
+    handoffSessions: () => [],
+    retry: () => () => {},
+  });
+
+const subagentItems = (rows: readonly SubagentTreeRow[]) =>
+  rows.flatMap((row) => (row.kind === "subagent" ? [row] : []));
+
+const treeRows = (...args: Parameters<typeof buildTree>) =>
+  subagentItems(buildTree(...args).rows).map(subagentTreeRow);
+
+describe("subagentTreeRow", () => {
   const review = (
     runId: string,
     outcome: { status: "succeeded"; preview: string } | { status: "cancelled" },
@@ -109,39 +145,37 @@ describe("buildSubagentRows", () => {
     });
 
   test("does not repeat a cancelled run's status as its summary", () => {
-    const message = review("run1", { status: "cancelled" });
-    const [row] = buildSubagentRows(listSessionSubagents([message]), parent, {});
-    expect(row).toMatchObject({ statusLabel: "Cancelled", summary: null });
+    const [row] = treeRows([review("run1", { status: "cancelled" })]);
+    expect(row).toMatchObject({ statusLabel: "Cancelled", summary: null, active: false });
   });
 
   test("shows the latest reply under the assigned title in one row for all runs", () => {
-    const rows = buildSubagentRows(
-      listSessionSubagents([
-        review("run1", { status: "succeeded", preview: "First" }),
-        review("run2", { status: "succeeded", preview: "Last" }),
-      ]),
-      parent,
-      {},
-    );
+    const rows = treeRows([
+      review("run1", { status: "succeeded", preview: "First" }),
+      review("run2", { status: "succeeded", preview: "Last" }),
+    ]);
     expect(rows).toMatchObject([
       {
-        name: "Check the policy",
+        title: "Check the policy",
         summary: "Last",
         session: { subagentId: "one" },
-        runtime: { runtimeKind: "claude" },
+        runtime: { runtimeKind: "claude", runtimeProfileId: "team" },
       },
     ]);
   });
-  test("opens a Subagent with a session and shows the pending input of that session", () => {
-    const rows = buildSubagentRows(listSessionSubagents(messages()), parent, { [childKey]: 1 });
+
+  test("titles a row by its task and opens a Subagent with the pending input of its session", () => {
+    const rows = treeRows(messages(), { pending: { [childKey]: 1 } });
     expect(rows[0]).toMatchObject({
-      key: "explore",
+      key: expect.stringContaining("explore"),
+      title: "Map the code",
       name: "explore",
       statusLabel: "Waiting for input",
       tone: "warning",
       pendingInputCount: 1,
       active: true,
-      summary: "Map the code",
+      summary: null,
+      depth: 0,
       session: {
         runnerId: TEST_RUNNER_ID,
         externalSessionId: "child-1",
@@ -150,13 +184,18 @@ describe("buildSubagentRows", () => {
       },
     });
     expect(rows[1]).toMatchObject({
-      name: "Subagent",
+      title: "Subagent",
       statusLabel: "Completed",
       tone: "success",
       durationMs: 2_500,
       active: false,
       session: null,
     });
+  });
+
+  test("shows the prompt under the agent name when the Subagent has no task", () => {
+    const [row] = treeRows([subagent("ask", { agent: "explore", prompt: "Find the bug" })]);
+    expect(row).toMatchObject({ title: "explore", summary: "Find the bug" });
   });
 
   test("a subagent from an earlier runtime keeps its profile, pending count and request scope", () => {
@@ -168,11 +207,8 @@ describe("buildSubagentRows", () => {
     };
     const message = subagent("prior", { externalSessionId: "child-1", sourceSession: source });
     const sourceKey = agentSessionIdentityKey({ ...source, externalSessionId: "child-1" });
-    const rows = buildSubagentRows(listSessionSubagents([message]), parent, {
-      [childKey]: 1,
-      [sourceKey]: 3,
-    });
-    expect(rows[0]).toMatchObject({
+    const [row] = treeRows([message], { pending: { [childKey]: 1, [sourceKey]: 3 } });
+    expect(row).toMatchObject({
       pendingInputCount: 3,
       runtime: source,
       session: { ...source, externalSessionId: "child-1" },
@@ -188,8 +224,8 @@ describe("buildSubagentRows", () => {
       endedAtMs: 3_300,
       error: "Could not read the file.",
     });
-    const rows = buildSubagentRows(listSessionSubagents([message]), parent, { [childKey]: 1 });
-    expect(rows[0]).toMatchObject({
+    const [row] = treeRows([message], { pending: { [childKey]: 1 } });
+    expect(row).toMatchObject({
       statusLabel: "Failed",
       mode: "background",
       tone: "destructive",
@@ -199,12 +235,77 @@ describe("buildSubagentRows", () => {
     });
   });
 
-  test("says how many Subagents wait for input", () => {
-    const rows = buildSubagentRows(listSessionSubagents(messages()), parent, { [childKey]: 2 });
-    expect(subagentsSummaryLabel(rows)).toBe("Subagents, 2, 1 active, 1 waiting for input");
-    const idle = buildSubagentRows(listSessionSubagents(messages()).slice(1), parent, {});
-    expect(subagentsSummaryLabel(idle)).toBe("Subagents, 1");
-    expect(subagentsMenuDetail(rows)).toBe("2 · 1 waiting for input · 1 active");
-    expect(subagentsMenuDetail(idle)).toBe("1");
+  test("lists the Subagents of a Subagent under it, one level deeper", () => {
+    const rows = treeRows(messages(), {
+      live: {
+        "child-1": [
+          subagent("nested", {
+            agent: "explore",
+            description: "Read the tests",
+            externalSessionId: "child-2",
+          }),
+        ],
+      },
+    });
+    expect(rows.map(({ title, depth }) => [title, depth])).toEqual([
+      ["Map the code", 0],
+      ["Read the tests", 1],
+      ["Subagent", 0],
+    ]);
+  });
+});
+
+describe("subagentIndentLevel", () => {
+  test("indents up to three levels", () => {
+    expect([0, 1, 2, 3, 4, 9].map(subagentIndentLevel)).toEqual([0, 1, 2, 3, 3, 3]);
+  });
+});
+
+describe("subagentRowLabel", () => {
+  test("reads the name, level, status, task, runtime, pending input and duration", () => {
+    const [row] = treeRows(
+      [
+        subagent("explore", {
+          agent: "explore",
+          externalSessionId: "child-1",
+          prompt: "Map the code",
+        }),
+      ],
+      { pending: { [childKey]: 2 } },
+    );
+    expect(subagentRowLabel(row!, "OpenCode runtime", "4s")).toBe(
+      "explore, level 1, Waiting for input, Map the code, OpenCode runtime, 2 pending, 4s",
+    );
+  });
+});
+
+describe("Subagent counts", () => {
+  test("say how many Subagents of the tree run and wait for input", () => {
+    const tree = buildTree(messages(), {
+      pending: { [childKey]: 2 },
+      live: { "child-1": [subagent("nested", { externalSessionId: "child-2" })] },
+    });
+    expect(subagentsSummaryLabel(tree.counts)).toBe("Subagents, 3, 2 active, 1 waiting for input");
+    expect(subagentsMenuDetail(tree.counts)).toBe("3 · 1 waiting for input · 2 active");
+    const idle = buildTree(messages().slice(1));
+    expect(subagentsSummaryLabel(idle.counts)).toBe("Subagents, 1");
+    expect(subagentsMenuDetail(idle.counts)).toBe("1");
+  });
+});
+
+describe("subagentRootStatus", () => {
+  test("follows the history load of the session, with its reason and retry", () => {
+    const retry = () => {};
+    expect(subagentRootStatus("loading", undefined, retry)).toEqual({ kind: "loading" });
+    expect(subagentRootStatus("loaded", undefined, retry)).toEqual({ kind: "ready" });
+    expect(subagentRootStatus(undefined, undefined, retry)).toEqual({ kind: "ready" });
+    expect(subagentRootStatus("failed", "Host offline", retry)).toEqual({
+      kind: "failed",
+      reason: "Host offline",
+      retry,
+    });
+    expect(subagentRootStatus("failed", undefined, retry)).toMatchObject({
+      reason: "Could not load the session history.",
+    });
   });
 });

@@ -15,6 +15,7 @@ export const createAgentOperationsFixture = (
   readSessionTodos: unexpectedOperation("readSessionTodos"),
   readSessionHistory: unexpectedOperation("readSessionHistory"),
   readSessionHistoryPage: unexpectedOperation("readSessionHistoryPage"),
+  readSessionSubagentHistory: unexpectedOperation("readSessionSubagentHistory"),
   readSessionToolPart: unexpectedOperation("readSessionToolPart"),
   loadAgentSessionHistory: unexpectedOperation("loadAgentSessionHistory"),
   loadEarlierAgentSessionHistory: unexpectedOperation("loadEarlierAgentSessionHistory"),

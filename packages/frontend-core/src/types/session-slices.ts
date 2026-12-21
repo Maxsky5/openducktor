@@ -120,6 +120,10 @@ export type AgentOperationsContextValue = {
   readSessionHistoryPage: (
     session: LoadAgentSessionHistoryPageInput,
   ) => Promise<AgentSessionHistoryPage>;
+  /** Reads only the messages of a session history that hold subagent parts or runs. */
+  readSessionSubagentHistory: (
+    session: LoadAgentSessionHistoryInput,
+  ) => Promise<AgentSessionHistoryMessage[]>;
   /** Reads the full details of a tool part that compact history cut. */
   readSessionToolPart: import("@openducktor/core").AgentEnginePort["loadSessionToolPart"];
   loadAgentSessionHistory: (session: AgentSessionIdentity) => Promise<AgentSessionState | null>;

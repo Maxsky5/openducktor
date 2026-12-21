@@ -40,6 +40,12 @@ export const REMOTE_HISTORY_TOOL_DETAILS_CAPABILITY = "history.tool_details.v1";
  * tail-first byte-budgeted compact transcript pagination.
  */
 export const REMOTE_COMPACT_HISTORY_PAGES_CAPABILITY = "history.compact_pages.v1";
+/**
+ * The optional capability of a host that reads `content: "subagents"` in a session history read. A
+ * remote client asks for subagent-only history only from such a host, because an older host
+ * rejects the unknown input field.
+ */
+export const REMOTE_HISTORY_SUBAGENTS_CAPABILITY = "history.subagents.v1";
 /** A client can receive a task list with shared workflow projections. */
 export const REMOTE_COMPACT_TASK_LIST_CAPABILITY = "tasks.shared_workflow.v1";
 /**

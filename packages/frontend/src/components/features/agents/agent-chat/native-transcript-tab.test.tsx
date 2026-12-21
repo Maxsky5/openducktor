@@ -158,6 +158,7 @@ const createTranscriptProviders = (
       throw new Error("Unexpected tool part read");
     },
     readSessionHistory,
+    readSessionSubagentHistory: async () => [],
     readSessionHistoryPage: async () => {
       throw new Error("Unexpected history page read");
     },
@@ -383,6 +384,7 @@ describe("NativeTranscriptTab", () => {
         },
         readSessionTodos: async () => [],
         readSessionHistory: async () => [],
+        readSessionSubagentHistory: async () => [],
         readSessionHistoryPage: async () => {
           throw new Error("Unexpected history page read");
         },
@@ -584,6 +586,7 @@ describe("NativeTranscriptTab", () => {
       },
       readSessionTodos: async () => [],
       readSessionHistory: async () => [],
+      readSessionSubagentHistory: async () => [],
       readSessionHistoryPage: async () => {
         throw new Error("Unexpected history page read");
       },

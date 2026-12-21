@@ -237,7 +237,7 @@ import type {
   CodexThreadResumeResult,
   CodexThreadForkParams,
 } from "./types";
-import { readCodexSubagentRole } from "./codex-subagent-role";
+import { readCodexSubagentProfile } from "./codex-subagent-profile";
 import {
   cleanCodexBackgroundTerminals,
   stopCodexBackgroundTerminal,
@@ -418,8 +418,8 @@ export class CodexAppServerAdapter
         startContinuationTurn: (threadId) =>
           startCodexContinuationTurn(this.turnLifecycleContext(), threadId),
       },
-      readSubagentRole: (runtimeId, childThreadId, scope) =>
-        readCodexSubagentRole(
+      readSubagentProfile: (runtimeId, childThreadId, scope) =>
+        readCodexSubagentProfile(
           this.runtimeClients.clientForRuntime(runtimeId),
           childThreadId,
           scope,

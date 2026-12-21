@@ -40,8 +40,8 @@ import { type IconName } from "@/ui/icon";
 import { IconButton } from "@/ui/icon-button";
 import { useRepoTask } from "@/features/work-owner/use-repo-task";
 import { useSessionSelector } from "../use-session-selector";
-import { SessionSubagentsSheet, useSessionSubagentRows } from "../panels/session-subagents-sheet";
-import { type SubagentRow, subagentsMenuDetail } from "../panels/subagent-rows";
+import { SessionSubagentsSheet, useSessionSubagentTree } from "../panels/session-subagents-sheet";
+import { subagentsMenuDetail } from "../panels/subagent-rows";
 import { type SessionTarget, useSessionTarget } from "../session-target";
 import { sessionAddressOfTarget } from "../session-visible-target";
 import { useSessionFacts } from "../use-session-facts";
@@ -65,7 +65,6 @@ const SIDE_CHATS_ID = "side-chats";
 const SUBAGENTS_ID = "subagents";
 const MCP_SERVERS_ID = "mcp-servers";
 const PULL_REQUEST_MERGE_ID = "pull-request-merge";
-const NO_SUBAGENTS: readonly SubagentRow[] = Object.freeze([]);
 
 /**
  * The session menu: the task details and Copy Task ID of a task session, the pull request of the
@@ -76,7 +75,8 @@ const NO_SUBAGENTS: readonly SubagentRow[] = Object.freeze([]);
 const useSessionMenu = (
   target: SessionTarget,
   pullRequest: PullRequest | null,
-  subagents: readonly SubagentRow[],
+  /** The detail of the Subagents item, or null when the session lists no Subagents. */
+  subagentsDetail: string | null,
   sheets: {
     openSideChats: (() => void) | null;
     openSubagents: () => void;
@@ -172,13 +172,8 @@ const useSessionMenu = (
     }
     if (openSideChats)
       menu.push({ id: SIDE_CHATS_ID, title: "Side chats", icon: "messages-square" });
-    if (subagents.length > 0) {
-      menu.push({
-        id: SUBAGENTS_ID,
-        title: "Subagents",
-        icon: "cpu",
-        detail: subagentsMenuDetail(subagents),
-      });
+    if (subagentsDetail !== null) {
+      menu.push({ id: SUBAGENTS_ID, title: "Subagents", icon: "cpu", detail: subagentsDetail });
     }
     if (chatId) {
       menu.push({ id: ARCHIVE_CHAT_ID, title: "Archive Session", icon: "archive", command: true });
@@ -192,7 +187,7 @@ const useSessionMenu = (
     pullRequest,
     pullRequestMerge,
     sessionLink,
-    subagents,
+    subagentsDetail,
     taskId,
   ]);
   const select = useCallback(
@@ -350,7 +345,9 @@ const useTaskSessionMenus = ({
 function useSessionHeaderMenu(target: SessionTarget, pullRequest: PullRequest | null) {
   const { identity, workspace, readOnly, owner } = target;
   // A Subagent session only shows its own activity, so it lists no Subagents.
-  const subagentRows = useSessionSubagentRows(identity);
+  const subagentTree = useSessionSubagentTree(!readOnly);
+  const subagentsDetail =
+    subagentTree.counts.total > 0 ? subagentsMenuDetail(subagentTree.counts) : null;
   const [subagentsOpen, setSubagentsOpen] = useState(false);
   const openSubagents = useCallback(() => setSubagentsOpen(true), []);
   const closeSubagents = useCallback(() => setSubagentsOpen(false), []);
@@ -378,7 +375,7 @@ function useSessionHeaderMenu(target: SessionTarget, pullRequest: PullRequest | 
     openSideChats: sideChats ? openSideChats : null,
     pullRequestMerge,
   };
-  const menu = useSessionMenu(target, pullRequest, readOnly ? NO_SUBAGENTS : subagentRows, sheets);
+  const menu = useSessionMenu(target, pullRequest, subagentsDetail, sheets);
   const panels = (
     <>
       {sideChats?.starting ? (
@@ -394,7 +391,7 @@ function useSessionHeaderMenu(target: SessionTarget, pullRequest: PullRequest | 
       {mergeSheet}
       {readOnly ? null : (
         <SessionSubagentsSheet
-          rows={subagentRows}
+          tree={subagentTree}
           visible={subagentsOpen}
           onClose={closeSubagents}
         />

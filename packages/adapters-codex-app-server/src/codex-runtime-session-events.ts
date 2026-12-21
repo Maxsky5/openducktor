@@ -61,7 +61,7 @@ import type { CodexRuntimeNotification } from "./codex-runtime-event-schema";
 import type { CodexSessionEventBus } from "./codex-session-event-bus";
 import { codexSessionRef } from "./codex-session-ref";
 import { CodexSubagentLifecycleProjector } from "./codex-subagent-lifecycle-projector";
-import type { CodexSubagentScope } from "./codex-subagent-role";
+import type { CodexSubagentProfile, CodexSubagentScope } from "./codex-subagent-profile";
 import {
   type CodexSubagentLinkState,
   type CodexSubagentRoute,
@@ -97,11 +97,11 @@ type CodexRuntimeSessionEventsDepsBase = {
   pendingInput: CodexPendingInputState;
   asyncQuestions: CodexAsyncQuestionState;
   subagents: CodexSubagentLinkState;
-  readSubagentRole(
+  readSubagentProfile(
     runtimeId: string,
     childThreadId: string,
     scope: CodexSubagentScope,
-  ): Promise<string | undefined>;
+  ): Promise<CodexSubagentProfile>;
   deniedActions: CodexDeniedActionsAdapterDeps;
   updateThreadStatus(runtimeId: string, threadId: string, status: CodexThreadStatusSnapshot): void;
 };
@@ -219,9 +219,9 @@ export class CodexRuntimeSessionEvents {
   private readonly eventMapperPipeline: ReturnType<typeof createCodexEventMapperPipeline>;
   private readonly runtimeEventSubscriptions: CodexRuntimeEventSubscriptions;
   private readonly subagentLifecycle: CodexSubagentLifecycleProjector;
-  private readonly subagentRoleReads = new WeakMap<
+  private readonly subagentProfileReads = new WeakMap<
     CodexSessionState,
-    Map<string, Promise<string | undefined>>
+    Map<string, Promise<CodexSubagentProfile>>
   >();
   private readonly contextUsage: CodexContextUsageTracker;
   private readonly goalState = new CodexGoalState();
@@ -1394,24 +1394,24 @@ export class CodexRuntimeSessionEvents {
     }
   }
 
-  private loadDiscoveredSubagentRole(
+  private loadDiscoveredSubagentProfile(
     owner: CodexRuntimeStreamEventSessionOwner,
     event: Extract<CodexRuntimeStreamEvent, { kind: "notification" }>,
-  ): Promise<string | undefined> | undefined {
+  ): Promise<CodexSubagentProfile> | undefined {
     if (event.message.method !== "item/completed") return;
     const item = event.message.params.item;
     if (item.type !== "subAgentActivity" || item.kind !== "started") return;
     const reads =
-      this.subagentRoleReads.get(owner.retainedSession) ??
-      new Map<string, Promise<string | undefined>>();
+      this.subagentProfileReads.get(owner.retainedSession) ??
+      new Map<string, Promise<CodexSubagentProfile>>();
     const existing = reads.get(item.agentThreadId);
     if (existing) return existing;
-    const read = this.deps.readSubagentRole(event.runtimeId, item.agentThreadId, {
+    const read = this.deps.readSubagentProfile(event.runtimeId, item.agentThreadId, {
       parentThreadId: owner.targetSession.threadId,
       workingDirectory: owner.targetSession.workingDirectory,
     });
     reads.set(item.agentThreadId, read);
-    this.subagentRoleReads.set(owner.retainedSession, reads);
+    this.subagentProfileReads.set(owner.retainedSession, reads);
     return read;
   }
 
@@ -1432,8 +1432,8 @@ export class CodexRuntimeSessionEvents {
         return;
       }
       const generation = this.runtimeEventGenerationByRuntimeId.get(event.runtimeId);
-      const subagentRead = this.loadDiscoveredSubagentRole(owner, event);
-      const subagentRole = subagentRead ? await subagentRead : undefined;
+      const subagentRead = this.loadDiscoveredSubagentProfile(owner, event);
+      const subagentProfile = subagentRead ? await subagentRead : undefined;
       if (
         this.runtimeEventGenerationByRuntimeId.get(event.runtimeId) !== generation ||
         this.deps.sessions.get(owner.retainedSession.threadId) !== owner.retainedSession
@@ -1452,7 +1452,7 @@ export class CodexRuntimeSessionEvents {
       )
         return;
       const context = this.streamingContext(owner.targetSession);
-      if (subagentRole) context.subagentRole = subagentRole;
+      if (subagentProfile) context.subagentProfile = subagentProfile;
       await handleCodexPendingNotifications(
         context,
         owner.targetSession,

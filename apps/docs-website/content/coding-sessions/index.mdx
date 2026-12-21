@@ -121,6 +121,16 @@ Hold the pointer over the card or focus it with the keyboard to open **Subagent 
 - Open an **OpenDucktor subagent** from its card or the subagent list. Read the prompt and replies, send follow-ups, and answer requests in that session. Each new turn has its own card. A steer updates the current run.
 - Open a **Native subagent** to inspect the transcript that the harness supplies. Use the parent to answer requests.
 
+### Find the subagents of a session [#subagents]
+
+The session details show the subagents of the session. Waiting and running subagents come first, then the newest. The list shows 5 subagents. Select **Show 20 more** to see more. Select **Open Subagents tab** to see all the subagents in a panel tab.
+
+The **Subagents** tab shows the subagents of the session, and the subagents of each subagent below it. Open it from **Open Subagents tab** or from the **New tab** menu of the right or bottom panel. Each row shows the state, the runtime, the task, the pending requests, and the run time. The footer counts the subagents by state. Select a row to open the subagent in the same panel. Use the arrow keys to move between rows and Enter to open one.
+
+Subagent tabs can show in the right panel and in the bottom panel. Drag a subagent tab or use **Move to** to move it. A side chat that you start yourself stays in the right panel.
+
+A subagent shows a run time when its harness gives its start time. Older Codex sessions do not give it, so their subagents show no run time.
+
 In the OpenDucktor subagent session, select **Run details** to inspect each prompt and outcome. On mobile, use the checklist button. If the prompt contains a model reference, select **Show original** to see the exact instructions from the parent. Select **Show formatted** to see the model names again. Check what the subagent needs before you stop it or resend a result.
 
 Only you can give private answers or approve an action. The parent can answer an ordinary question if the task or your instructions already give the answer. Select a request in **Needs you** to open the session that needs input.

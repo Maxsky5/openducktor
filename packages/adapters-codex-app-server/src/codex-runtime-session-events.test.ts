@@ -58,7 +58,7 @@ const createRuntimeEvents = (
     sessionEvents: new CodexSessionEventBus(),
     pendingInput: new CodexPendingInputState(),
     subagents: new CodexSubagentLinkState(),
-    readSubagentRole: async () => undefined,
+    readSubagentProfile: async () => ({}),
     updateThreadStatus: () => undefined,
     ...rest,
   };

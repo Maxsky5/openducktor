@@ -21,7 +21,11 @@ import {
   resolveCodexForkBoundary,
 } from "./codex-fork-boundary";
 import { projectCodexCanonicalEventsToHistory } from "./codex-history-projector";
-import { readCodexSubagentRole, type CodexSubagentScope } from "./codex-subagent-role";
+import {
+  type CodexSubagentProfile,
+  type CodexSubagentScope,
+  readCodexSubagentProfile,
+} from "./codex-subagent-profile";
 import type {
   CodexImageGenerationItem,
   CodexImageGenerationPreparer,
@@ -117,7 +121,7 @@ export const loadCodexSessionHistory = async ({
       }),
     );
   }
-  const subagentRoles = await loadSubagentRoles(
+  const subagentProfiles = await loadSubagentProfiles(
     client,
     input,
     response,
@@ -132,7 +136,7 @@ export const loadCodexSessionHistory = async ({
     historyOwnership,
     preparedImages,
     readRunningTurnModel,
-    subagentRoles,
+    subagentProfiles,
   });
 };
 
@@ -174,13 +178,13 @@ const loadHistoryOwnership = async (
   return { forkBoundary, inheritedThreadIdsByTurnId };
 };
 
-const loadSubagentRoles = async (
+const loadSubagentProfiles = async (
   client: CodexAppServerClient,
   input: LoadAgentSessionHistoryInput,
   response: CodexThreadHistoryReadResponse,
   inheritedThreadIdsByTurnId: ReadonlyMap<string, string>,
   directoriesMatch: CodexAppServerAdapterOptions["directoriesMatch"],
-): Promise<Map<string, string | undefined>> => {
+): Promise<Map<string, CodexSubagentProfile>> => {
   const parentsByChild = new Map<string, string>();
   for (const { item, turn } of codexTurnItemsFromThreadRead(response)) {
     if (item.type !== "subAgentActivity" || item.kind !== "started") continue;
@@ -194,8 +198,13 @@ const loadSubagentRoles = async (
       if (parentThreadId === input.externalSessionId) {
         scope.workingDirectory = input.workingDirectory;
       }
-      const role = await readCodexSubagentRole(client, childThreadId, scope, directoriesMatch);
-      return [childThreadId, role] as const;
+      const profile = await readCodexSubagentProfile(
+        client,
+        childThreadId,
+        scope,
+        directoriesMatch,
+      );
+      return [childThreadId, profile] as const;
     }),
   );
   return new Map(entries);
@@ -237,7 +246,7 @@ const toHistory = ({
   historyOwnership,
   preparedImages,
   readRunningTurnModel,
-  subagentRoles,
+  subagentProfiles,
 }: {
   input: LoadAgentSessionHistoryInput;
   session: CodexSessionState | undefined;
@@ -246,7 +255,7 @@ const toHistory = ({
   historyOwnership: CodexHistoryOwnership;
   preparedImages: ReadonlyMap<CodexImageGenerationItem, AgentImageGenerationPart> | undefined;
   readRunningTurnModel: CodexSessionHistoryInput["readRunningTurnModel"];
-  subagentRoles: ReadonlyMap<string, string | undefined>;
+  subagentProfiles: ReadonlyMap<string, CodexSubagentProfile>;
 }): AgentSessionHistoryMessage[] => {
   const { forkBoundary, inheritedThreadIdsByTurnId } = historyOwnership;
   const eventMapperPipeline = createCodexEventMapperPipeline();
@@ -296,8 +305,8 @@ const toHistory = ({
         mappingContext.timestamp = timestamp;
       }
       if (item.type === "subAgentActivity") {
-        const role = subagentRoles.get(item.agentThreadId);
-        if (role) mappingContext.subagentRole = role;
+        const profile = subagentProfiles.get(item.agentThreadId);
+        if (profile) mappingContext.subagentProfile = profile;
       }
       const canonicalEvents = eventMapperPipeline.runThreadItem(threadItemInput, mappingContext);
       let history: AgentSessionHistoryMessage[];

@@ -187,6 +187,7 @@ const operations = (
   releaseGeneratedImageBatch: async () => {},
   readSessionTodos: async () => [],
   readSessionHistory: async () => [],
+  readSessionSubagentHistory: async () => [],
   readSessionHistoryPage: async () => {
     throw new Error("Unexpected history page read");
   },

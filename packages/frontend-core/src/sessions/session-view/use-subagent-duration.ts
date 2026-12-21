@@ -41,7 +41,7 @@ export function useSubagentDuration(
   visible = true,
 ): string | null {
   return useSubagentRowDuration(
-    meta.status === "running" ? meta.startedAtMs : undefined,
+    meta.status === "running" || meta.status === "pending" ? meta.startedAtMs : undefined,
     readSubagentDurationMs(meta),
     clock,
     visible,

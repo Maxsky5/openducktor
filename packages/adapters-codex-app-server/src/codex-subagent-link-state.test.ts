@@ -447,32 +447,161 @@ describe("CodexSubagentLinkState", () => {
     expect(staleRestart).toMatchObject({ status: "error", error: "Finished", endedAtMs: 200 });
   });
 
-  test("preserves the newest running start and terminal end timestamps", () => {
+  test("keeps the first start of a run until an explicit restart", () => {
     const subagents = new CodexSubagentLinkState();
-    const update = (status: "running" | "completed", startedAtMs?: number, endedAtMs?: number) => {
-      const link = {
-        runtimeId: "runtime-1",
-        parentThreadId: "parent-thread",
-        childThreadId: "child-thread",
-        itemId: "spawn-1",
-        status,
-      };
-
-      if (startedAtMs !== undefined) {
-        link.startedAtMs = startedAtMs;
-      }
-
-      if (endedAtMs !== undefined) {
-        link.endedAtMs = endedAtMs;
-      }
-
-      return subagents.upsertLink(link);
+    const child = {
+      runtimeId: "runtime-1",
+      parentThreadId: "parent-thread",
+      childThreadId: "child-thread",
     };
+    const snapshot = (classification: "active" | "idle", updatedAtMs: number) =>
+      subagents.recordThread(
+        {
+          id: "child-thread",
+          cwd: "/repo",
+          startedAt: "1970-01-01T00:00:00.100Z",
+          updatedAtMs,
+          title: "Child thread",
+          parentThreadId: "parent-thread",
+          status: { classification },
+          agentNickname: null,
+          agentRole: null,
+          subAgentSource: null,
+        },
+        "runtime-1",
+      );
 
-    update("running", 200);
-    expect(update("running", 100)).toMatchObject({ startedAtMs: 200 });
-    update("completed", undefined, 300);
-    expect(update("completed", undefined, 150)).toMatchObject({ endedAtMs: 300 });
+    subagents.upsertLink({ ...child, itemId: "spawn", status: "running", startedAtMs: 100 });
+    const firstWait = subagents.upsertLink({
+      ...child,
+      itemId: "wait-1",
+      status: "running",
+      startedAtMs: 300,
+    });
+    snapshot("active", 350);
+    const secondWait = subagents.upsertLink({
+      ...child,
+      itemId: "wait-2",
+      status: "completed",
+      startedAtMs: 400,
+      endedAtMs: 500,
+    });
+    const lateEnd = subagents.upsertLink({
+      ...child,
+      itemId: "wait-1",
+      status: "completed",
+      startedAtMs: 300,
+      endedAtMs: 320,
+    });
+    const restarted = subagents.upsertLink({
+      ...child,
+      itemId: "resume",
+      status: "running",
+      allowStatusRestart: true,
+      startedAtMs: 600,
+    });
+    snapshot("active", 650);
+
+    expect(firstWait).toMatchObject({ status: "running", startedAtMs: 100 });
+    expect(secondWait).toMatchObject({ status: "completed", startedAtMs: 100, endedAtMs: 500 });
+    expect(lateEnd).toMatchObject({ startedAtMs: 100, endedAtMs: 500 });
+    expect(restarted).toMatchObject({ status: "running", startedAtMs: 600 });
+    expect(restarted).not.toHaveProperty("endedAtMs");
+    expect(
+      subagents.upsertLink({ ...child, itemId: "wait-3", status: "running", startedAtMs: 700 }),
+    ).toMatchObject({ startedAtMs: 600 });
+  });
+
+  test.each([
+    {
+      name: "the spawn prompt before the task name and the thread name",
+      names: {
+        spawnPrompt: "  Review\n the adapter ",
+        taskName: "review_code",
+        threadName: "Thread",
+      },
+      expected: { description: "Review the adapter" },
+    },
+    {
+      name: "the task name before the thread name",
+      names: { taskName: "review_code", threadName: "Thread" },
+      expected: { description: "review_code" },
+    },
+    {
+      name: "the thread name",
+      names: { threadName: "Thread" },
+      expected: { description: "Thread" },
+    },
+    {
+      name: "the nickname with the role",
+      names: { agentNickname: "Raman", agentRole: "explorer" },
+      expected: { agent: "Raman (explorer)" },
+    },
+    { name: "the nickname", names: { agentNickname: "Raman" }, expected: { agent: "Raman" } },
+    { name: "the role", names: { agentRole: "explorer" }, expected: { agent: "explorer" } },
+  ])("names a subagent from $name", ({ names, expected }) => {
+    const part = new CodexSubagentLinkState().upsertLink({
+      parentThreadId: "parent-thread",
+      childThreadId: "child-thread",
+      itemId: "spawn",
+      status: "running",
+      names,
+    });
+
+    expect(part.description).toBe(expected.description);
+    expect(part.agent).toBe(expected.agent);
+  });
+
+  test("cuts a long description and keeps the name sources across later updates", () => {
+    const subagents = new CodexSubagentLinkState();
+    const child = { parentThreadId: "parent-thread", childThreadId: "child-thread" };
+    subagents.upsertLink({
+      ...child,
+      itemId: "started",
+      status: "running",
+      names: { spawnPrompt: "x".repeat(200), agentNickname: "Raman", agentRole: "explorer" },
+    });
+    const later = subagents.upsertLink({
+      ...child,
+      itemId: "completed",
+      status: "completed",
+      names: { taskName: "review_code", agentRole: "explorer" },
+    });
+
+    expect(later.description).toBe(`${"x".repeat(137)}...`);
+    expect(later.agent).toBe("Raman (explorer)");
+  });
+
+  test("names a snapshot child from its agent path and profile, never its title", () => {
+    const subagents = new CodexSubagentLinkState();
+    const snapshot = {
+      id: "child-thread",
+      cwd: "/repo",
+      startedAt: "1970-01-01T00:00:00.100Z",
+      updatedAtMs: 200,
+      title: "A preview of the child thread",
+      parentThreadId: "parent-thread",
+      status: { classification: "active" as const },
+      agentNickname: null,
+      agentRole: null,
+      subAgentSource: {
+        parentThreadId: "parent-thread",
+        depth: 1,
+        agentPath: "/root/review_code",
+        agentNickname: "Dalton",
+        agentRole: "explorer",
+      },
+    };
+    subagents.recordThread(snapshot);
+    const roleOnly = subagents.upsertLink({
+      parentThreadId: "parent-thread",
+      childThreadId: "child-thread",
+      itemId: "completed",
+      status: "completed",
+      names: { agentRole: "explorer" },
+    });
+
+    expect(roleOnly).toMatchObject({ description: "review_code", agent: "Dalton (explorer)" });
   });
 
   test("fails only active provisional spawns in the requested parent runtime", () => {

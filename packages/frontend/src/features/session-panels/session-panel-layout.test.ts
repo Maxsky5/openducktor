@@ -18,6 +18,8 @@ import {
   findPanelTab,
   findTerminalEntry,
   movePanelTab,
+  openChildPanelTab,
+  openChildPanelTabIn,
   type PanelTabEntry,
   pickPanelTabKind,
   reconcileSessionPanelLayout,
@@ -27,9 +29,12 @@ import {
   type SessionPanelLayout,
   selectedPanelTabId,
   selectPanelTab,
+  showSubagentsPanelTab,
   showViewPanelTab,
   shownPanelTabs,
+  sideChatEntry,
 } from "./session-panel-layout";
+import type { SideChatRow } from "@openducktor/frontend-core/sessions/side-chats";
 
 const readyTab = (terminalId: string, tabId = `tab:${terminalId}`): TerminalTab => {
   const summary: TerminalSummary = {
@@ -598,5 +603,83 @@ describe("browser tabs in the session panel layout", () => {
     expect(ids(layout, "right", withoutBrowser)).toEqual(DEFAULT_RIGHT_IDS);
     expect(ids(layout, "bottom", withoutBrowser)).toEqual([]);
     expect(reconcileSessionPanelLayout(layout, withoutBrowser)).toBe(layout);
+  });
+});
+
+describe("subagent tabs in the session panel layout", () => {
+  const subagentEntry = (id: string) => ({
+    kind: "subagent" as const,
+    id,
+    parentKey: "parent",
+    // SAFETY: The layout rules read only the kind, ID, and parent key of a subagent entry.
+    row: {} as Extract<PanelTabEntry, { kind: "subagent" }>["row"],
+  });
+  const childContext = (rows: readonly SideChatRow[]) =>
+    context({
+      children: { parentKey: "parent", inventory: null, rows, startBlockedReason: null },
+    });
+  const sideChatRow = (id: string, subagent: boolean) =>
+    // SAFETY: The placement rules read only the ID and the subagent ID of a side chat row.
+    ({ sideChat: subagent ? { id, subagentId: id } : { id } }) as SideChatRow;
+
+  test("opens a subagent in the given panel and moves its open tab there", () => {
+    const ctx = childContext([]);
+    const entry = subagentEntry("subagent:one");
+    const inBottom = openChildPanelTabIn(reconciled(ctx), "task", "build", entry, "bottom");
+    expect(ids(inBottom, "bottom", ctx)).toEqual(["subagent:one"]);
+    expect(selectedPanelTabId(inBottom, "bottom", ctx)).toBe("subagent:one");
+
+    const moved = openChildPanelTabIn(inBottom, "task", "build", entry, "right");
+    expect(ids(moved, "bottom", ctx)).toEqual([]);
+    expect(ids(moved, "right", ctx).at(-1)).toBe("subagent:one");
+    expect(selectedPanelTabId(moved, "right", ctx)).toBe("subagent:one");
+  });
+
+  test("selects an open subagent tab in its panel when the place is not given", () => {
+    const ctx = childContext([]);
+    const entry = subagentEntry("subagent:one");
+    const inBottom = openChildPanelTabIn(reconciled(ctx), "task", "build", entry, "bottom");
+    const opened = openChildPanelTab(inBottom, "task", "build", entry);
+    expect(ids(opened, "right", ctx)).not.toContain("subagent:one");
+    expect(selectedPanelTabId(opened, "bottom", ctx)).toBe("subagent:one");
+  });
+
+  test("lets a subagent side chat move to the bottom panel, but not a user side chat", () => {
+    const ctx = childContext([sideChatRow("managed", true), sideChatRow("user", false)]);
+    let layout = reconciled(ctx);
+    for (const id of ["managed", "user"]) {
+      layout = openChildPanelTab(layout, "task", "build", sideChatEntry(id));
+    }
+    expect(canMovePanelTab(layout, ctx, "side_chat:managed", "bottom")).toBe(true);
+    expect(canMovePanelTab(layout, ctx, "side_chat:user", "bottom")).toBe(false);
+    const moved = movePanelTab(layout, ctx, "side_chat:managed", "bottom", null);
+    expect(reconcileSessionPanelLayout(moved, ctx).panels.bottom).toContainEqual(
+      sideChatEntry("managed"),
+    );
+  });
+
+  test("keeps a side chat in the bottom panel until its row is known", () => {
+    const entry = sideChatEntry("managed");
+    const layout: SessionPanelLayout = {
+      ...emptySessionPanelLayout(),
+      panels: { right: [], bottom: [entry] },
+    };
+    expect(reconcileSessionPanelLayout(layout, childContext([])).panels.bottom).toEqual([entry]);
+    const user = childContext([sideChatRow("managed", false)]);
+    expect(reconcileSessionPanelLayout(layout, user).panels.bottom).toEqual([]);
+  });
+
+  test("opens one Subagents tab in the right panel, and selects it where it is", () => {
+    const ctx = childContext([]);
+    const first = showSubagentsPanelTab(reconciled(ctx), "task", "build");
+    expect(first.panel).toBe("right");
+    expect(selectedPanelTabId(first.layout, "right", ctx)).toBe("subagents");
+
+    const moved = movePanelTab(first.layout, ctx, "subagents", "bottom", null);
+    const again = showSubagentsPanelTab(moved, "task", "build");
+    expect(again.panel).toBe("bottom");
+    expect(ids(again.layout, "right", ctx)).not.toContain("subagents");
+    expect(selectedPanelTabId(again.layout, "bottom", ctx)).toBe("subagents");
+    expect(canMovePanelTab(again.layout, ctx, "subagents", "right")).toBe(true);
   });
 });

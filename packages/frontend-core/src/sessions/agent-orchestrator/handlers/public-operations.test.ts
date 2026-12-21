@@ -65,6 +65,9 @@ const createAgentEngine = (overrides: Partial<PublicAgentEngine> = {}): PublicAg
   loadSessionToolPart: async () => {
     throw new Error("Unexpected tool part read");
   },
+  loadSessionSubagentHistory: async () => {
+    throw new Error("Unexpected subagent history read");
+  },
   ...overrides,
 });
 

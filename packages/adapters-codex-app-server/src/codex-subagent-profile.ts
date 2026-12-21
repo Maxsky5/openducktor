@@ -7,12 +7,19 @@ export type CodexSubagentScope = {
   workingDirectory?: string;
 };
 
-export const readCodexSubagentRole = async (
+/** The name fields of a child thread that Codex gives in `thread/read`. */
+export type CodexSubagentProfile = {
+  name?: string;
+  agentNickname?: string;
+  agentRole?: string;
+};
+
+export const readCodexSubagentProfile = async (
   client: CodexAppServerClient,
   childThreadId: string,
   scope: CodexSubagentScope,
   directoriesMatch: CodexAppServerAdapterOptions["directoriesMatch"],
-): Promise<string | undefined> => {
+): Promise<CodexSubagentProfile> => {
   const { thread } = await client.threadRead({ threadId: childThreadId, includeTurns: false });
   const source = codexSubAgentSourceMetadata(thread.source);
   if (
@@ -27,5 +34,12 @@ export const readCodexSubagentRole = async (
       `Codex subagent metadata for '${childThreadId}' does not match its parent and working directory. Reload the matching session.`,
     );
   }
-  return thread.agentRole ?? source?.agentRole ?? undefined;
+  const profile: CodexSubagentProfile = {};
+  const name = thread.name;
+  const agentNickname = thread.agentNickname ?? source?.agentNickname;
+  const agentRole = thread.agentRole ?? source?.agentRole;
+  if (name) profile.name = name;
+  if (agentNickname) profile.agentNickname = agentNickname;
+  if (agentRole) profile.agentRole = agentRole;
+  return profile;
 };

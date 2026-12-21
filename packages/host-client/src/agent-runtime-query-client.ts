@@ -60,6 +60,13 @@ export class HostAgentRuntimeQueryClient {
     return this.invokeFn(contract.command, { runnerId: parsed.runnerId, input: parsed });
   }
 
+  /** The host must serve `REMOTE_HISTORY_SUBAGENTS_CAPABILITY`. A local host always does. */
+  agentRuntimeLoadSessionSubagentHistory(input: LoadAgentSessionHistoryInput) {
+    const contract = AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS.loadSessionHistory;
+    const parsed = contract.inputSchema.parse({ ...input, content: "subagents" });
+    return this.invokeFn(contract.command, { runnerId: parsed.runnerId, input: parsed });
+  }
+
   agentRuntimeLoadSessionHistoryPage(input: LoadAgentSessionHistoryPageInput) {
     const contract = AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS.loadSessionHistoryPage;
     const parsed = contract.inputSchema.parse(input);

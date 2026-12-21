@@ -1,4 +1,5 @@
 import { SessionChildRows } from "@/features/session-panels/session-child-list";
+import { SessionSubagentDetails } from "@/features/session-panels/session-subagent-details";
 import type { NativeRow, SessionChildRow } from "@/features/session-panels/session-child-rows";
 import { useChildTabs } from "@/features/session-panels/session-child-tabs";
 import {
@@ -568,6 +569,8 @@ function SessionDetailsInspectorIcon({ className }: { className?: string }): Rea
  * consolidating workspace Git branch/diff stats, role, subagents, live MCP servers,
  * and context window usage.
  */
+const NO_SUBAGENTS: readonly NativeRow[] = [];
+
 export function SessionDetailsOverlay({
   roleLabel,
   roleKindLabel,
@@ -660,11 +663,17 @@ export function SessionDetailsOverlay({
             onOpenDiffs={handleOpenDiffs}
           />
 
-          <SessionChildRows
-            inDetails
-            title="Subagents"
-            rows={subagents ?? tabs?.nativeRows ?? []}
+          <SessionSubagentDetails
+            rows={subagents ?? tabs?.nativeRows ?? NO_SUBAGENTS}
             onOpen={onOpen}
+            onOpenTab={
+              tabs
+                ? () => {
+                    setOpen(false);
+                    tabs.openSubagentsTab();
+                  }
+                : undefined
+            }
           />
           {!child && tabs && (
             <SessionChildRows

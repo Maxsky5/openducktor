@@ -10,6 +10,7 @@ import type {
   AgentStreamPart,
   AgentUserMessageDisplayPart,
 } from "@openducktor/core";
+import type { CodexSubagentProfile } from "./codex-subagent-profile";
 import type { NormalizedCodexToolInvocation } from "./codex-tool-normalizer";
 
 type CodexCanonicalSource = "live" | "thread_read";
@@ -116,7 +117,7 @@ export type CodexMappingContext = {
   threadId: string;
   turnId?: string;
   timestamp?: string;
-  subagentRole?: string;
+  subagentProfile?: CodexSubagentProfile;
   /** The usage limit of a turn that failed on it, from the latest account usage snapshot. */
   usageLimit?: AgentSessionUsageLimit;
 };
