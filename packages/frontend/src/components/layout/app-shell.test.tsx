@@ -1162,12 +1162,7 @@ describe("AppShell session navigation", () => {
     );
     expect(screen.queryByRole("button", { name: "2 workspaces are not listed" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Show sessions of all workspaces" }));
-    // The sessions of all workspaces load and register palette commands, which the registry
-    // publishes in a microtask. Waiting inside act keeps that update in the test scope.
-    const notListed = await act(() =>
-      screen.findByRole("button", { name: "2 workspaces are not listed" }),
-    );
-    fireEvent.click(notListed);
+    fireEvent.click(await screen.findByRole("button", { name: "2 workspaces are not listed" }));
 
     const details = await screen.findByRole("dialog");
     expect(details.textContent).toContain("Not listed because they are closed: Archive.");

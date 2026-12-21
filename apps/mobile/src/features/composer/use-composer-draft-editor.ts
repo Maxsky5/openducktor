@@ -22,6 +22,12 @@ import {
   positionInLayout,
 } from "./composer-text";
 import { convertPastedSessionLinks } from "@openducktor/frontend-core/drafts/session-link-paste";
+import {
+  isStaleEcho,
+  type StaleField,
+  staleFieldAfterEdit,
+  typeIntoStaleField,
+} from "./stale-field";
 import type { SessionMentions } from "./use-session-mentions";
 
 const NO_DISPLAYS: SessionChipDisplays = {};
@@ -220,8 +226,34 @@ export function useComposerDraftEditor({
 
   // Until the native field replaces a deleted pill, key repeat can keep shortening its label.
   const removal = useRef<{ change: ComposerTextChange; native: string } | null>(null);
+  // The text of the field after a chip edit, while the field does not show the draft.
+  const staleField = useRef<StaleField | null>(null);
+  const currentStaleField = useCallback(
+    () => (staleField.current?.draft === draftRef.current ? staleField.current : null),
+    [],
+  );
   const changeText = useCallback(
     (text: string): void => {
+      const current = currentStaleField();
+      const stale = current && typeIntoStaleField(current, text);
+      staleField.current = stale?.field ?? null;
+      if (stale) {
+        // The render of the draft puts the caret after the keys, also when the render of the
+        // edit has not run yet.
+        const { draft: next, caret } = stale.field;
+        const layout = layoutOf(next);
+        focusAfterEdit.current = caret;
+        commit(next);
+        convertInsertedLinks({
+          draft: next,
+          text: layout.text,
+          caret: positionInLayout(layout, caret),
+          inserted: stale.typed,
+        });
+        return;
+      }
+      // This edit places the caret, so a render of an earlier edit must not move it.
+      focusAfterEdit.current = null;
       const pending = removal.current;
       if (pending?.change.draft === draftRef.current) {
         const { text: corrected, caret } = pending.change;
@@ -247,7 +279,7 @@ export function useComposerDraftEditor({
       else request(result.caret);
       convertInsertedLinks(result);
     },
-    [acceptPrediction, commit, convertInsertedLinks, place, request],
+    [acceptPrediction, commit, convertInsertedLinks, currentStaleField, layoutOf, place, request],
   );
 
   /**
@@ -257,6 +289,12 @@ export function useComposerDraftEditor({
    */
   const select = useCallback(
     (start: number, end: number): void => {
+      const stale = currentStaleField();
+      if (stale && isStaleEcho(stale, start, end)) {
+        staleField.current = { ...stale, echo: false };
+        return;
+      }
+      staleField.current = null;
       place(end);
       if (start !== end) return;
       if (snapFrameRef.current !== null) cancelAnimationFrame(snapFrameRef.current);
@@ -273,7 +311,7 @@ export function useComposerDraftEditor({
         request(chip.end);
       });
     },
-    [layoutOf, place, request, sessionMentions],
+    [currentStaleField, layoutOf, place, request, sessionMentions],
   );
 
   /** Applies an edit that adds or removes a chip, then puts the caret where the edit names. */
@@ -281,11 +319,20 @@ export function useComposerDraftEditor({
     (edit: AgentChatComposerDraftEdit): boolean => {
       const result = applyComposerDraftEdit(draftRef.current, edit);
       if (!result) return false;
+      const nativeCaret = selectionRef.current;
+      const caret = result.focusTarget;
+      staleField.current =
+        nativeCaret !== null && caret
+          ? staleFieldAfterEdit(
+              { draft: result.draft, native: layoutOf(draftRef.current).text, nativeCaret, caret },
+              layoutOf(result.draft).text,
+            )
+          : null;
       focusAfterEdit.current = result.focusTarget;
       commit(result.draft);
       return true;
     },
-    [commit],
+    [commit, layoutOf],
   );
 
   const addAttachments = useCallback(

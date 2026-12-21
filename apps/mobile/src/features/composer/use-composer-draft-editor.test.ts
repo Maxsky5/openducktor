@@ -56,6 +56,31 @@ const renderEditor = (
   return { ...hook, commits, showModel };
 };
 
+const lyra = {
+  runtimeKind: "claude",
+  runtimeProfileId: "claude",
+  providerId: "claude",
+  modelId: "lyra-3",
+} as const;
+
+type Editor = ReturnType<typeof renderEditor>["result"];
+
+/** Focuses the field with the caret at `caret` and picks Lyra for the query `@lyra` before it. */
+const pickLyra = (result: Editor, caret: number, textSegmentId: string) => {
+  result.current.noteFocus(true);
+  result.current.select(caret, caret);
+  result.current.applyStructuralEdit({
+    type: "insert_model_mention",
+    textSegmentId,
+    rangeStart: caret - 5,
+    rangeEnd: caret,
+    target: lyra,
+  });
+};
+
+const nextFrame = () =>
+  act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+
 const segmentTexts = (draft: AgentChatComposerDraft | undefined) =>
   draft?.segments.map((segment) => (segment.kind === "text" ? segment.text : segment.kind));
 
@@ -131,10 +156,8 @@ describe("useComposerDraftEditor", () => {
     const chip = layoutComposerDraft(draft).spans[1];
     if (!chip) throw new Error("The draft has no chip.");
     const { result } = renderEditor(draft);
-    await act(async () => {
-      result.current.select(chip.start + 2, chip.start + 2);
-      await new Promise<number>((resolve) => requestAnimationFrame(resolve));
-    });
+    act(() => result.current.select(chip.start + 2, chip.start + 2));
+    await nextFrame();
     expect(result.current.selectionRequest).toMatchObject({ position: chip.end });
     expect(result.current.caret).toEqual({ segmentId: "text-8", offset: 0 });
   });
@@ -154,10 +177,8 @@ describe("useComposerDraftEditor", () => {
       attachments: [],
     };
     const { result, commits, showModel } = renderEditor(draft);
-    await act(async () => {
-      result.current.select(5, 5);
-      await new Promise<number>((resolve) => requestAnimationFrame(resolve));
-    });
+    act(() => result.current.select(5, 5));
+    await nextFrame();
     expect(showModel).toHaveBeenCalledWith(target, false);
     expect(commits).toHaveLength(0);
     expect(result.current.caret).toEqual({ segmentId: "after", offset: 0 });
@@ -196,7 +217,7 @@ describe("useComposerDraftEditor", () => {
     act(() => result.current.select(2, 2));
     rerender({ draft });
     expect(result.current.selectionRequest).toBeNull();
-    await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+    await nextFrame();
     expect(result.current.selectionRequest).toEqual({ position: 2 });
   });
 
@@ -234,6 +255,102 @@ describe("useComposerDraftEditor", () => {
       " to check now",
     ]);
     expect(showModel).not.toHaveBeenCalled();
+  });
+
+  test("keeps a picked model when keys edit the text from before the pick", async () => {
+    const { result, rerender, showModel } = renderEditor(draftWith("Ask @lyra", "query"));
+    act(() => pickLyra(result, 9, "query"));
+    rerender({ draft: result.current.draftRef.current });
+    // The native field drops the text of the pick, so each key edits the text from before it.
+    for (const native of ["Ask @lyrat", "Ask @lyrate", "Ask @lyrates", "Ask @lyratest"]) {
+      act(() => {
+        result.current.changeText(native);
+        result.current.select(native.length, native.length);
+      });
+      rerender({ draft: result.current.draftRef.current });
+    }
+    await nextFrame();
+
+    const draft = result.current.draftRef.current;
+    expect(segmentTexts(draft)).toEqual(["Ask ", "model_mention", "test"]);
+    expect(draft.segments[1]).toMatchObject({ kind: "model_mention", target: lyra });
+    expect(result.current.selectionRequest).toEqual({
+      position: result.current.layout.text.length,
+    });
+    expect(showModel).not.toHaveBeenCalled();
+
+    // The field shows the draft again, so the next key edits that text.
+    const { text } = result.current.layout;
+    act(() => {
+      result.current.select(text.length, text.length);
+      result.current.changeText(`${text}!`);
+    });
+    expect(segmentTexts(result.current.draftRef.current)).toEqual([
+      "Ask ",
+      "model_mention",
+      "test!",
+    ]);
+  });
+
+  test("keeps the caret after a key that comes before the pick renders", () => {
+    const { result, rerender } = renderEditor(draftWith("Ask @lyra", "query"));
+    act(() => {
+      pickLyra(result, 9, "query");
+      result.current.changeText("Ask @lyrat");
+      result.current.select(10, 10);
+    });
+    rerender({ draft: result.current.draftRef.current });
+    const { text } = result.current.layout;
+    expect(result.current.selectionRequest).toEqual({ position: text.length });
+
+    act(() => result.current.changeText(`${text}e`));
+    expect(segmentTexts(result.current.draftRef.current)).toEqual(["Ask ", "model_mention", "te"]);
+  });
+
+  test("types the keys in order after a model picked before other text", () => {
+    const { result, rerender } = renderEditor(draftWith("Ask @lyra now", "query"));
+    act(() => pickLyra(result, 9, "query"));
+    rerender({ draft: result.current.draftRef.current });
+    for (const native of ["Ask @lyra  now", "Ask @lyra t now", "Ask @lyra to now"]) {
+      const caret = native.length - " now".length;
+      act(() => {
+        result.current.changeText(native);
+        result.current.select(caret, caret);
+      });
+      rerender({ draft: result.current.draftRef.current });
+    }
+    expect(segmentTexts(result.current.draftRef.current)).toEqual([
+      "Ask ",
+      "model_mention",
+      " to now",
+    ]);
+  });
+
+  test("types one key after a new line that the field shows", () => {
+    const { result, rerender } = renderEditor(draftWith("@unknown", "query"));
+    act(() => {
+      result.current.noteFocus(true);
+      result.current.select(8, 8);
+      result.current.applyStructuralEdit({
+        type: "insert_newline",
+        segmentId: "query",
+        caretOffset: 8,
+      });
+    });
+    rerender({ draft: result.current.draftRef.current });
+    // iOS reports no caret after the text of the edit.
+    act(() => result.current.changeText("@unknown\na"));
+    expect(segmentTexts(result.current.draftRef.current)).toEqual(["@unknown\na"]);
+  });
+
+  test("shows a picked model on a tap at the caret from before the pick", async () => {
+    const { result, rerender, showModel } = renderEditor(draftWith("Ask @lyra", "query"));
+    act(() => pickLyra(result, 9, "query"));
+    rerender({ draft: result.current.draftRef.current });
+    // iOS reports no caret after the text of the pick, so this caret comes from a tap.
+    act(() => result.current.select(9, 9));
+    await nextFrame();
+    expect(showModel).toHaveBeenCalledWith(lyra, false);
   });
 
   test("puts the caret after a chip that a suggestion inserted", () => {
