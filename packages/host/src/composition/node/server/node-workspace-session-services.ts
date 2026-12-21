@@ -2,6 +2,11 @@ import { Effect } from "effect";
 import { createWorkspaceSessionImportService } from "../../../application/workspaces/workspace-session-import-service";
 import { createWorkspaceSessionService } from "../../../application/workspaces/workspace-session-service";
 import { createWorkspaceSessionLaunchService } from "../../../application/workspaces/workspace-session-launch-service";
+import {
+  createWorkspaceSessionPullRequestSync,
+  type WorkspaceSessionPullRequestSyncDependencies,
+} from "../../../application/workspaces/workspace-session-pull-request-sync";
+import type { NotificationService } from "../../../application/notifications/notification-service";
 import type { NodeServerCoreInput } from "./create-node-server-core";
 import { createWorkspaceSessionCommandHandlers } from "../../../interface/commands/workspace-session-command-handlers";
 import { createWorkspaceSessionImportCommandHandlers } from "../../../interface/commands/workspace-session-import-command-handlers";
@@ -29,11 +34,17 @@ type Input = Omit<
       >;
     resolveParts: Parameters<typeof createWorkspaceSessionLaunchService>[0]["resolveParts"];
     runtime: Parameters<typeof createWorkspaceSessionLaunchService>[0]["runtime"];
+    settingsConfig: WorkspaceSessionPullRequestSyncDependencies["settingsConfig"];
+    notifications: Pick<
+      NotificationService,
+      "acceptSessionAutoArchived" | "acceptSessionAutoArchiveBlocked"
+    >;
   };
 
 export const createNodeWorkspaceSessionServices = ({
   eventBus,
   commands,
+  notifications,
   ...dependencies
 }: Input) => {
   const workspaceSessionService = createWorkspaceSessionService({
@@ -46,6 +57,14 @@ export const createNodeWorkspaceSessionServices = ({
       resumeSession: commands.resumeSession,
       forkSession: commands.prepareSessionCreation.forkSession,
     },
+  });
+  const sessionPullRequests = createWorkspaceSessionPullRequestSync({
+    store: dependencies.store,
+    settingsConfig: dependencies.settingsConfig,
+    publishUpdated: dependencies.publishUpdated,
+    sessions: workspaceSessionService,
+    notifyArchived: notifications.acceptSessionAutoArchived,
+    notifyArchiveBlocked: notifications.acceptSessionAutoArchiveBlocked,
   });
   const workspaceSessionImports = createWorkspaceSessionImportService(dependencies);
   const workspaceSessionLaunchService = createWorkspaceSessionLaunchService({
@@ -86,6 +105,7 @@ export const createNodeWorkspaceSessionServices = ({
       ...createWorkspaceSessionLaunchCommandHandlers(workspaceSessionLaunchService),
     },
     workspaceSessionService,
+    sessionPullRequests,
     workspaceSessionImports,
     workspaceSessionLaunchService,
     unsubscribeImportCatalogs,

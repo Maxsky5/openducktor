@@ -1,4 +1,8 @@
-import type { NotificationOccurrence } from "@openducktor/contracts";
+import {
+  type NotificationOccurrence,
+  sessionNotificationKindSchema,
+  type SessionNotificationKind,
+} from "@openducktor/contracts";
 import { NOTIFICATION_KIND_LABELS } from "./catalogue";
 
 export type NotificationCopy = {
@@ -20,22 +24,27 @@ const toPlainNotificationText = (text: string): string =>
     .replace(/\s+/g, " ")
     .trim();
 
+const isSessionNotificationKind = (
+  kind: NotificationOccurrence["kind"],
+): kind is SessionNotificationKind => sessionNotificationKindSchema.safeParse(kind).success;
+
 export const buildNotificationCopy = (occurrence: NotificationOccurrence): NotificationCopy => {
   if (occurrence.kind.startsWith("workflow.") && (!occurrence.workflow || !occurrence.copy))
     throw new Error(
       "Workflow notification is missing its committed presentation. Reconnect to an updated host.",
     );
   const workflowCopy = occurrence.copy;
-  const snoozeEnded = occurrence.kind === "session.snooze_ended";
+  const { kind } = occurrence;
+  const sessionKind = isSessionNotificationKind(kind);
   const label = toPlainNotificationText(
     workflowCopy?.title ??
-      (occurrence.kind === "task.auto_close_blocked" || occurrence.kind === "session.snooze_ended"
-        ? NOTIFICATION_KIND_LABELS[occurrence.kind]
+      (kind === "task.auto_close_blocked" || isSessionNotificationKind(kind)
+        ? NOTIFICATION_KIND_LABELS[kind]
         : (occurrence.sessionLabel ?? occurrence.role ?? "Agent")),
   );
-  // A snoozed chat has no task, so its title is the session label.
+  // A session notification of a chat has no task, so its title is the session label.
   const taskTitle = toPlainNotificationText(
-    occurrence.task?.title ?? (snoozeEnded ? (occurrence.sessionLabel ?? "") : ""),
+    occurrence.task?.title ?? (sessionKind ? (occurrence.sessionLabel ?? "") : ""),
   );
   const body =
     workflowCopy?.body ??

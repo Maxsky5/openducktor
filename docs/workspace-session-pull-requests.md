@@ -1,0 +1,73 @@
+# Workspace Session pull requests
+
+The pull request sync of each workspace links pull requests to Workspace Sessions from their branch. It runs every five minutes and on a manual sync. It runs in the same pass as the [task pull request sync](task-workflow-actions.md), after the task step.
+
+## Pass
+
+`openWorkspacePullRequestPass` in `packages/host/src/application/pull-requests/workspace-pull-request-pass.ts` reads the settings and resolves the Git provider once for each pass. A provider that is not configured or is disabled skips the pass.
+
+The pass reads the open pull requests of the repository at most once, at the first use. `PullRequestProviderPort.listOpen` reads all pages and leaves out each pull request whose source branch is not in the repository of the workspace, such as a fork. Tasks and sessions use the same list, so the pass sends no provider request for each session or task.
+
+A provider read for one pull request happens only when a linked open pull request is not in the list, because it merged or closed. Sessions with the same link share that read.
+
+A failed provider read stops the sync of the workspace. Existing links stay.
+
+## Sessions that the pass checks
+
+`packages/host/src/application/workspaces/workspace-session-pull-request-sync.ts` checks each active session that has a native session and works in a worktree with a branch. A draft and a repository-root session take no part.
+
+- The branch of a session is the `branchName` of its record.
+- A session on its effective target branch gets no new link. A session without an effective target is checked.
+- A session without its own target reads the default target of the repository. When that read fails, the session gets no new link.
+
+## Link rules
+
+| Link of the session | Result |
+|---|---|
+| None | Links the one open or draft pull request of the branch |
+| Open or draft | Refreshes from the list, else from one read |
+| Closed without a merge | Stays until a new open pull request of the branch replaces it |
+| Merged | Never changes |
+| Of another provider, or a read returns another URL | Never refreshes. A new match replaces it, unless it is merged |
+
+- When more than one open pull request uses the branch, the pass links none for that branch.
+- Sessions on the same branch link the same pull request.
+- Each saved change publishes `openducktor://workspace-session-updated`.
+
+## Merge action
+
+The effective merge action of a session is its `pullRequestMergeAction`, else the global `git.sessionPullRequestMergeAction`. The global value defaults to `keep`.
+
+| Action | Result when the link is merged |
+|---|---|
+| `keep` | Nothing changes |
+| `archive` | Archives the session and keeps its worktree and branch |
+| `archive_and_remove_worktree` | Archives the session and removes its worktree and local branch |
+
+`WorkspaceSessionService.archiveOnMergedPullRequest` applies the action in the operation gate of the session. It reuses the steps of a manual archive and returns one of these outcomes:
+
+- `archived`: the session moved to Archived sessions.
+- `waiting` with `busy`: an agent turn, a question, a permission request, a side chat, or a subagent has work. The pass never stops an agent.
+- `waiting` with `uncommitted_changes`: the removal action found uncommitted changes in the worktree.
+- `skipped`: another pass archived the session first.
+
+With `archive_and_remove_worktree`, a missing worktree archives the session. When another saved session or an open task needs the worktree, the archive keeps the worktree and branch. A wait sends no notification, and each later pass checks again.
+
+## Restore
+
+A restore never lets the pass archive a session again for a pull request that merged before the restore. Before the restore, an open or draft link reads its current state from the provider. When the link is then merged, the restore writes `pullRequestMergeAction: "keep"`. A failed read fails the restore with an error that tells the user to check Git provider access.
+
+## Notifications
+
+| Kind | Settings field | When | Default |
+|---|---|---|---|
+| `session.auto_archived` | `notifications.sessionAutoArchived` | The pass archived a session | In-app |
+| `session.auto_archive_blocked` | `notifications.sessionAutoArchiveBlocked` | The archive or the worktree removal failed | Both |
+
+**Session archived** opens the session in Archived sessions through the `archived_workspace_session` target. **Session not archived** names the session and the reason.
+
+The pass keeps the failed sessions of each workspace in memory. Only a session that did not fail in the last pass sends **Session not archived**. A host restart clears the memory, so a repeated failure notifies once more.
+
+## Clients
+
+Clients check `session.pull_requests.v1` before they show the per-session choice and the setting rows. See [Remote host protocol](remote-host-protocol.md).

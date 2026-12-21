@@ -21,12 +21,20 @@ import type { WorkspaceSessionStorePort } from "../../ports/workspace-session-st
 import { displayTitle } from "../../domain/workspace-sessions/workspace-session-title";
 import { handoffChatKey } from "../../domain/handoff-chat-key";
 import type { SnoozeEnded } from "../agent-sessions/session-snooze-service";
+import {
+  type SessionAutoArchiveFailure,
+  sessionAutoArchiveBlockedOccurrence,
+  sessionAutoArchivedOccurrence,
+} from "./session-archive-occurrences";
+
 export type WorkspaceNotificationInput =
   | { type: "task"; event: ExternalTaskSyncEvent }
   | { type: "live"; envelope: AgentSessionLiveEnvelope; provenance: "baseline" | "live" }
   | { type: "association"; session: WorkspaceSession }
   | { type: "auto_close_blocked"; failure: TaskAutoCloseFailure }
-  | ({ type: "snooze_ended" } & SnoozeEnded);
+  | ({ type: "snooze_ended" } & SnoozeEnded)
+  | { type: "session_auto_archived"; session: WorkspaceSession }
+  | ({ type: "session_auto_archive_blocked" } & SessionAutoArchiveFailure);
 
 /** The workspace of a notification observer: its ID and the name that notifications show. */
 export type NotificationWorkspace = Pick<ServerCatalogRepo, "workspaceId" | "workspaceName">;
@@ -143,6 +151,7 @@ export const createWorkspaceNotificationObserver = ({
         case "notification_settings":
         case "agent_studio_task":
         case "kanban_task":
+        case "archived_workspace_session":
           return occurrence;
       }
 
@@ -279,6 +288,15 @@ export const createWorkspaceNotificationObserver = ({
     const process = (input: WorkspaceNotificationInput) =>
       Effect.gen(function* () {
         if (!state.active) return;
+        if (input.type === "session_auto_archived") {
+          yield* select(sessionAutoArchivedOccurrence(state.record, input.session));
+          return;
+        }
+        if (input.type === "session_auto_archive_blocked") {
+          const occurrence = sessionAutoArchiveBlockedOccurrence(state.record, input);
+          if (occurrence) yield* select(occurrence);
+          return;
+        }
         if (input.type === "auto_close_blocked") {
           yield* publish([autoCloseBlockedOccurrence(input.failure)]);
           return;

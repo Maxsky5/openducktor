@@ -1,3 +1,4 @@
+import { unconfiguredGitProviderResolver } from "../../test-support/pull-request-sync-test-doubles";
 import { workspaceLaunchModels } from "./test-support/workspace-launch-models";
 import { invokeHostCommand } from "../../test-support/invoke-host-command";
 import { createLocalSessionWorktreeRemoval } from "../runner-steps/workspaces/workspace-session-worktree-removal";
@@ -237,6 +238,7 @@ describe("Workspace Session commands with real Git and SQLite", () => {
     const store = createSqliteWorkspaceSessionStore(database);
     const dependencies: WorkspaceSessionServiceDependencies = {
       ...workspaceLaunchModels(),
+      gitProviderResolver: unconfiguredGitProviderResolver,
       sessionMcp: passthroughSessionMcpService(),
       taskOwnership: database.taskOwnership,
       checkoutSettings: {

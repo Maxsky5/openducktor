@@ -283,6 +283,7 @@ describe("createEventPublishingTaskService", () => {
       });
       const stream = createTaskEventStream({ reporter: { report: () => {} } });
       const taskSyncService = createTaskSyncService({
+        syncSessionPullRequests: () => Effect.void,
         taskService: base,
         mergeDetection: noMergeDetection,
         taskEventStream: stream,

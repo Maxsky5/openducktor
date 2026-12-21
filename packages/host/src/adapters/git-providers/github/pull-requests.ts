@@ -27,6 +27,7 @@ import {
   isEditablePullRequest,
   parseGithubPullListResponse,
   parseGithubPullResponse,
+  parseGithubSameRepositoryPullList,
   type ResolvedPullRequest,
 } from "./pull-request-model";
 
@@ -74,6 +75,26 @@ export const createGithubPullRequestProviderPort = ({
         );
         return yield* Effect.try({
           try: () => selectLatestMergedPullRequest(pullRequests),
+          catch: toPullRequestValidationError,
+        });
+      }),
+    listOpen: (input) =>
+      Effect.gen(function* () {
+        const repository = yield* repositoryPort.getRepository(input.repoConfig);
+        const payload = yield* runGithubApi(githubCli, input.repoConfig.repoPath, repository.host, [
+          "api",
+          "--paginate",
+          "--slurp",
+          "--method",
+          "GET",
+          `repos/${repository.owner}/${repository.name}/pulls`,
+          "-f",
+          "state=open",
+          "-f",
+          "per_page=100",
+        ]);
+        return yield* Effect.try({
+          try: () => parseGithubSameRepositoryPullList(payload),
           catch: toPullRequestValidationError,
         });
       }),

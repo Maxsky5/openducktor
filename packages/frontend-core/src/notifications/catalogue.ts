@@ -15,6 +15,8 @@ export const NOTIFICATION_KIND_LABELS = {
   "agent.session_idle": "Session idle",
   "task.auto_close_blocked": "Task not closed",
   "session.snooze_ended": "Snooze ended",
+  "session.auto_archived": "Session archived",
+  "session.auto_archive_blocked": "Session not archived",
 } satisfies Record<AgentNotificationKind | TaskNotificationKind | SessionNotificationKind, string>;
 
 export const NOTIFICATION_KIND_DESCRIPTIONS = {
@@ -26,4 +28,7 @@ export const NOTIFICATION_KIND_DESCRIPTIONS = {
   "task.auto_close_blocked":
     "The pull request of a task merged, but the pull request sync could not close the task.",
   "session.snooze_ended": "A snoozed session wakes at its set time.",
+  "session.auto_archived": "OpenDucktor archived a session because its pull request merged.",
+  "session.auto_archive_blocked":
+    "The pull request of a session merged, but the archive or the worktree removal failed.",
 } satisfies Record<AgentNotificationKind | TaskNotificationKind | SessionNotificationKind, string>;

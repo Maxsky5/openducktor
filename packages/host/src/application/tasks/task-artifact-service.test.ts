@@ -50,6 +50,7 @@ const setup = async () => {
   ) => {
     const stream = createTaskEventStream({ reporter: { report: () => {} } });
     const sync = createTaskSyncService({
+      syncSessionPullRequests: () => Effect.void,
       taskService,
       mergeDetection: noMergeDetection,
       taskEventStream: {

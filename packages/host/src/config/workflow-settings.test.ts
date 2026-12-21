@@ -137,6 +137,31 @@ describe("applyTaskWorkflowSettings", () => {
     });
   });
 
+  test("adds the session archive notification defaults that a saved config lacks", () => {
+    const saved = config();
+    const {
+      sessionAutoArchived: _archived,
+      sessionAutoArchiveBlocked: _blocked,
+      ...older
+    } = saved.notifications;
+    const read = applyTaskWorkflowSettings(
+      { ...saved, notifications: notificationSettingsSchema.parse(older) },
+      reviewWorkflows,
+      save,
+    );
+
+    expect(read.notifications.sessionAutoArchived).toEqual({
+      enabled: true,
+      target: "in_app",
+      sound: "inherit",
+    });
+    expect(read.notifications.sessionAutoArchiveBlocked).toEqual({
+      enabled: true,
+      target: "both",
+      sound: "inherit",
+    });
+  });
+
   test("adds the Snooze ended default that a saved config lacks and keeps a saved setting", () => {
     const saved = config();
     const { snoozeEnded: _removed, ...older } = saved.notifications;

@@ -20,6 +20,7 @@ import {
 } from "./notification-navigation-logic";
 
 import { reportStaleNotificationTarget } from "./notification-target-error";
+import type { ArchivedSessionRouteState } from "./archived-session-route-state";
 
 export function NotificationNavigationRegistrar(): null {
   const { openSettings } = useSettingsModal();
@@ -81,6 +82,16 @@ export function NotificationNavigationRegistrar(): null {
         loadWorkspaceSessions: (workspaceId) =>
           queryClient.fetchQuery(workspaceSessionListQueryOptions(workspaceId)),
         navigate,
+        // The workspace dialogs read this state and open Archived sessions on the session.
+        openArchivedSession: (workspaceId, sessionId) => {
+          const workspace = workspaces.find((entry) => entry.workspaceId === workspaceId);
+          if (!workspace) return;
+          const { workspaceName, checkout } = workspace;
+          const state: ArchivedSessionRouteState = {
+            archivedSession: { workspace: { workspaceId, workspaceName, checkout }, sessionId },
+          };
+          void navigate(`${location.pathname}${location.search}`, { state });
+        },
         reportStale: reportStaleNotificationTarget,
         openSettings: () =>
           openSettings({ deepLink: { kind: "global", section: "notifications" } }),

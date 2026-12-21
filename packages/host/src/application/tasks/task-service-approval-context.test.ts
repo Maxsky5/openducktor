@@ -198,7 +198,11 @@ describe("createTaskService approval context", () => {
           return Effect.sync(() => {
             return {
               ...createDefaultGlobalConfig(),
-              git: { defaultMergeMethod: "squash", removeWorktreeOnClose: true },
+              git: {
+                defaultMergeMethod: "squash",
+                removeWorktreeOnClose: true,
+                sessionPullRequestMergeAction: "keep",
+              },
             };
           });
         },

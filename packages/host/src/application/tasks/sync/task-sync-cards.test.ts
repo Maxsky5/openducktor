@@ -60,6 +60,7 @@ describe("committed task cards", () => {
           }),
       };
       const sync = createTaskSyncService({
+        syncSessionPullRequests: () => Effect.void,
         taskService: base,
         mergeDetection: noMergeDetection,
         taskEventStream: stream,
@@ -185,6 +186,7 @@ describe("committed task cards", () => {
       const events: ExternalTaskSyncEvent[] = [];
       const readCards = mock(base.listTasks);
       const sync = createTaskSyncService({
+        syncSessionPullRequests: () => Effect.void,
         taskService: { ...base, listTasks: readCards },
         settingsConfig: { readGlobalConfig: () => Effect.succeed(createDefaultGlobalConfig()) },
         workspaceSettingsService: {

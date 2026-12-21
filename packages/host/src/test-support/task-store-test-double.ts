@@ -123,6 +123,8 @@ export const createTaskStoreTestDouble = (overrides: TaskStoreTestOverrides): Ta
         ),
       ),
     listPullRequestSyncCandidates: unexpectedTaskStoreCall("listPullRequestSyncCandidates"),
+    // A store without tasks that the pull request sync can link.
+    listPullRequestLinkCandidates: () => Effect.succeed([]),
     listDirectMergeTaskIds: unexpectedTaskStoreCall("listDirectMergeTaskIds"),
     listTaskIds: unexpectedTaskStoreCall("listTaskIds"),
     listTasks: unexpectedTaskStoreCall("listTasks"),

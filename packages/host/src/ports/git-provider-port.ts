@@ -84,6 +84,13 @@ export type PullRequestProviderPort = {
   findLatestMergedForSourceBranch(
     input: PullRequestBranchInput,
   ): Effect.Effect<ProviderPullRequest | undefined, HostError | GitProviderRepositoryError>;
+  /**
+   * Lists every open and draft pull request of the repository, from all pages. It leaves out each
+   * pull request whose source branch is not in this repository, such as a fork.
+   */
+  listOpen(
+    input: PullRequestProviderInput,
+  ): Effect.Effect<ProviderPullRequest[], HostError | GitProviderRepositoryError>;
   getByNumber(
     input: GetPullRequestByNumberInput,
   ): Effect.Effect<ProviderPullRequest, HostError | GitProviderRepositoryError>;

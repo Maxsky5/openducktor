@@ -326,6 +326,66 @@ test("a merged task that the pull request sync cannot close notifies and opens t
   }
 });
 
+test("a session archive after a merge notifies Session archived or Session not archived", async () => {
+  const h = harness();
+  try {
+    await Effect.runPromise(h.service.initialize());
+    await flush();
+    const session: WorkspaceSession = {
+      id: "chat",
+      runnerId: TEST_RUNNER_ID,
+      runtimeKind: "opencode",
+      externalSessionId: "external-chat",
+      executionTarget: {
+        kind: "local_worktree",
+        workingDirectory: "/worktrees/chat",
+        branchName: "odt/chat",
+        worktreeState: "present",
+      },
+      roleSnapshot: null,
+      selectedModel: null,
+      generatedTitle: null,
+      manualTitle: "Fix login",
+      targetBranch: null,
+      createdAt: 1,
+      updatedAt: 1,
+      archivedAt: 5,
+    };
+    h.service.acceptSessionAutoArchived({ workspaceId: "alpha" }, session);
+    h.service.acceptSessionAutoArchiveBlocked(
+      { workspaceId: "alpha" },
+      {
+        session: { ...session, archivedAt: null },
+        message: "The branch is protected.",
+        failedAt: "2026-12-21T10:00:00.000Z",
+      },
+    );
+    await flush();
+
+    expect(occurrences(h.frames).map((frame) => frame.selected.occurrence)).toMatchObject([
+      {
+        kind: "session.auto_archived",
+        sessionLabel: "Fix login",
+        navigationTarget: {
+          type: "archived_workspace_session",
+          workspaceId: "alpha",
+          sessionId: "chat",
+        },
+      },
+      {
+        kind: "session.auto_archive_blocked",
+        sessionLabel: "Fix login",
+        status:
+          "Its pull request merged, but the session was not archived. The branch is protected.",
+        navigationTarget: { type: "agent_session", workspaceId: "alpha" },
+      },
+    ]);
+    expect(h.failures).toEqual([]);
+  } finally {
+    await Effect.runPromise(h.service.dispose());
+  }
+});
+
 test("a timed snooze wake notifies with the session to open and its owner", async () => {
   const h = harness();
   try {

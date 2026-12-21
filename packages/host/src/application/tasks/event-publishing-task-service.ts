@@ -321,6 +321,7 @@ export const createEventPublishingTaskService = ({
           ),
         ),
     repoPullRequestSyncDetailed: (input) => taskService.repoPullRequestSyncDetailed(input),
+    openPullRequestPass: (input) => taskService.openPullRequestPass(input),
   };
 };
 

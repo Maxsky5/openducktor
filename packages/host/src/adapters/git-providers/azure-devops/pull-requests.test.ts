@@ -87,6 +87,39 @@ const repositoryPort: GitProviderRepositoryPort<AzureDevOpsRepository> = {
 };
 
 describe("Azure DevOps pull request adapter", () => {
+  test("lists the active pull requests and leaves out pull requests from forks", async () => {
+    const requests: string[] = [];
+    const active = (number: number) => ({ ...pullRequestResponse(number), status: "active" });
+    const client = createAzureDevOpsRestClient({
+      connection,
+      fetchImplementation: mock(async (input: string | URL | Request) => {
+        const url = String(input);
+        requests.push(url);
+        if (!url.includes("/pullrequests")) return new Response(JSON.stringify(resolvedRepository));
+        return new Response(
+          JSON.stringify({
+            value: [
+              active(1),
+              { ...active(2), forkSource: { repository: { id: "fork-1" } } },
+              active(3),
+            ],
+          }),
+        );
+      }) as unknown as typeof fetch,
+    });
+    const port = createAzureDevOpsPullRequestPort({ client, repositoryPort });
+
+    const open = await Effect.runPromise(port.listOpen({ repoConfig }));
+
+    expect(open.map(({ record }) => [record.number, record.state])).toEqual([
+      [1, "open"],
+      [3, "open"],
+    ]);
+    const list = new URL(requests.find((url) => url.includes("/pullrequests"))!);
+    expect(list.searchParams.get("searchCriteria.status")).toBe("active");
+    expect(list.searchParams.has("searchCriteria.sourceRefName")).toBe(false);
+  });
+
   test("rejects a legacy link before it sends an Azure DevOps request", async () => {
     const requests: string[] = [];
     const client = createAzureDevOpsRestClient({

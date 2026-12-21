@@ -94,6 +94,37 @@ describe("Workspace Session archive refresh", () => {
     },
   );
 
+  test("marks the session that a Session archived notification opens", async () => {
+    const connection = createTestClientConnection();
+    connection.queryClient.setQueryData(workspaceSessionQueryKeys.list("repo", true), [
+      archivedRecord(1),
+      archivedRecord(2),
+    ]);
+    const view = render(
+      <ClientConnectionProvider connection={connection}>
+        <WorkspaceSessionHistoryDialog
+          workspace={{
+            workspaceId: "repo",
+            workspaceName: "Workspace",
+            checkout: testWorkspaceRecordCheckout("/repo"),
+          }}
+          initialSessionId="session-2"
+          onClose={() => {}}
+        />
+      </ClientConnectionProvider>,
+    );
+    try {
+      const marked = view.getByRole("button", { name: "Restore Chat 2" }).closest("[data-marked]");
+      expect(marked).not.toBeNull();
+      expect(
+        view.getByRole("button", { name: "Restore Chat 1" }).closest("[data-marked]"),
+      ).toBeNull();
+    } finally {
+      view.unmount();
+      await connection.dispose();
+    }
+  });
+
   // This full render flow loads 100 archive rows and waits for two restores and list refreshes.
   test("refills the bounded archive after each restore without invalidating other lists", async () => {
     const client = createClientQueryClient();

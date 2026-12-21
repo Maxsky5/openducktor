@@ -117,6 +117,27 @@ describe("notification contracts", () => {
     );
   });
 
+  test("reads the session archive rules from their own fields", () => {
+    const settings = createDefaultNotificationSettings();
+
+    expect(notificationKindSettingOf(settings, "session.auto_archived")).toEqual({
+      enabled: true,
+      target: "in_app",
+      sound: "inherit",
+    });
+    expect(notificationKindSettingOf(settings, "session.auto_archive_blocked")).toEqual({
+      enabled: true,
+      target: "both",
+      sound: "inherit",
+    });
+    const {
+      sessionAutoArchived: _archived,
+      sessionAutoArchiveBlocked: _blocked,
+      ...older
+    } = settings;
+    expect(notificationSettingsSchema.parse(older)).toEqual(older);
+  });
+
   test("accepts a Snooze ended occurrence", () => {
     const occurrence = {
       occurrenceId: "session.snooze_ended:repo:chat:1",

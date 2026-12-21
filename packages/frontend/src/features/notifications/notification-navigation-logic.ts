@@ -52,6 +52,8 @@ type NotificationNavigationDependencies = {
   loadTaskSessions: (workspace: WorkspaceRef, taskId: string) => Promise<AgentSessionRecord[]>;
   loadWorkspaceSessions: (workspaceId: string) => Promise<WorkspaceSession[]>;
   navigate: (href: string, options?: { state?: unknown }) => void;
+  /** Opens Archived sessions of the selected workspace on one session. */
+  openArchivedSession: (workspaceId: string, sessionId: string) => void;
   reportStale: (message: string) => void;
   openSettings(): void;
   beforeNavigate?: (selectWorkspace: () => Promise<void>) => Promise<boolean>;
@@ -87,6 +89,12 @@ export const navigateToNotificationTarget = async (
       else dependencies.navigate(href);
     }
   };
+
+  if (target.type === "archived_workspace_session") {
+    await open();
+    dependencies.openArchivedSession(workspace.workspaceId, target.sessionId);
+    return;
+  }
 
   const taskId = "taskId" in target ? target.taskId : undefined;
   if (!taskId) {
@@ -166,7 +174,10 @@ export const navigateToNotificationTarget = async (
 
 /** The Sessions content that a target opens, or null when the target opens another page. */
 const notificationTargetContentKind = (
-  target: Exclude<NotificationNavigationTarget, { type: "notification_settings" }>,
+  target: Exclude<
+    NotificationNavigationTarget,
+    { type: "notification_settings" | "archived_workspace_session" }
+  >,
 ): SessionsPageKind | null => {
   if (target.type === "kanban_task") return null;
   if (target.type === "agent_studio_task") return "task";
@@ -186,6 +197,8 @@ export const notificationTargetReplacesContent = (
   visibleKind: SessionsPageKind | null,
 ): boolean => {
   if (target.type === "notification_settings" || visibleKind === null) return false;
+  // Archived sessions opens a dialog over the current content.
+  if (target.type === "archived_workspace_session") return targetWorkspaceId !== activeWorkspaceId;
   return (
     targetWorkspaceId !== activeWorkspaceId || notificationTargetContentKind(target) !== visibleKind
   );

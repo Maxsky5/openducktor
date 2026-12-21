@@ -134,6 +134,13 @@
       "when": 1797770782271,
       "tag": "0018_subagents",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "6",
+      "when": 1797887758636,
+      "tag": "0019_session_pull_requests",
+      "breakpoints": true
     }
   ]
 }

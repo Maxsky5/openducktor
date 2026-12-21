@@ -1,3 +1,4 @@
+import { workspacePullRequestPassFixture } from "../../test-support/pull-request-sync-test-doubles";
 import { testWorkspaceWorkflows } from "../../test-support/task-workflows";
 import { BUILTIN_TASK_ASSIGNMENT } from "./task-workflows";
 import { specPlanBuildReference } from "@openducktor/workflows/test-support";
@@ -56,6 +57,7 @@ const createServices = (
     ...overrides,
   });
   const sync = createTaskSyncService({
+    syncSessionPullRequests: () => Effect.void,
     taskService: base,
     mergeDetection: noMergeDetection,
     taskEventStream: {
@@ -196,12 +198,14 @@ test.each([false, true])(
         }),
       );
       const { service, sync, events, failures } = createServices(harness, {
+        openPullRequestPass: () =>
+          Effect.succeed({ ran: true, pass: workspacePullRequestPassFixture() }),
         repoPullRequestSyncDetailed: () =>
           transition(store, {
             workspaceId,
             taskId: task.id,
             status: "ready_for_dev",
-          }).pipe(Effect.as({ ran: true, changedTaskIds: [task.id], autoCloseFailures: [] })),
+          }).pipe(Effect.as({ changedTaskIds: [task.id], autoCloseFailures: [] })),
         // The test event ID names the target status.
         applyTaskEvent: ({ eventId, ...scope }) =>
           Effect.gen(function* () {
@@ -401,9 +405,11 @@ test("captures transitions made by pull request synchronization", async () => {
       }),
     );
     const { sync, events, failures } = createServices(harness, {
+      openPullRequestPass: () =>
+        Effect.succeed({ ran: true, pass: workspacePullRequestPassFixture() }),
       repoPullRequestSyncDetailed: () =>
         transition(store, { workspaceId, taskId: task.id, status: "closed" }).pipe(
-          Effect.as({ ran: true, changedTaskIds: [task.id], autoCloseFailures: [] }),
+          Effect.as({ changedTaskIds: [task.id], autoCloseFailures: [] }),
         ),
     });
     await Effect.runPromise(sync.syncRepoPullRequests(workspaceId));

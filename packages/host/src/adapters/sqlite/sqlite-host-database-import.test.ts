@@ -392,6 +392,7 @@ describe("atomic host database import", () => {
     expect((await run(left.readConfig()))?.git).toEqual({
       defaultMergeMethod: "squash",
       removeWorktreeOnClose: false,
+      sessionPullRequestMergeAction: "keep",
     });
     expect((await run(right.readConfig()))?.hostId).toBe(root.config.hostId);
     expect(await readFile(root.configPath, "utf8")).toBe(root.originalConfig);

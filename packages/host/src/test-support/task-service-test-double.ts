@@ -42,6 +42,7 @@ const createTaskServiceDefaults = () =>
     listTaskIds: unexpectedTaskServiceCall("listTaskIds"),
     repoPullRequestSync: unexpectedTaskServiceCall("repoPullRequestSync"),
     repoPullRequestSyncDetailed: unexpectedTaskServiceCall("repoPullRequestSyncDetailed"),
+    openPullRequestPass: unexpectedTaskServiceCall("openPullRequestPass"),
     resetTask: unexpectedTaskServiceCall("resetTask"),
     applyTaskEvent: unexpectedTaskServiceCall("applyTaskEvent"),
     applyStartEvent: unexpectedTaskServiceCall("applyStartEvent"),

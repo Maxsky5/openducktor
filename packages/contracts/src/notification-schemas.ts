@@ -21,7 +21,11 @@ export const TASK_NOTIFICATION_KIND_VALUES = ["task.auto_close_blocked"] as cons
  * Notifications of a session that no agent sent. They have their own settings field, not a key of
  * `kinds`, because an older client rejects an unknown key of `kinds`.
  */
-export const SESSION_NOTIFICATION_KIND_VALUES = ["session.snooze_ended"] as const;
+export const SESSION_NOTIFICATION_KIND_VALUES = [
+  "session.snooze_ended",
+  "session.auto_archived",
+  "session.auto_archive_blocked",
+] as const;
 
 export const NOTIFICATION_CUE_VALUES = [
   "chime",
@@ -117,6 +121,23 @@ export const DEFAULT_SNOOZE_ENDED_NOTIFICATION_SETTING = {
   sound: "inherit",
 } satisfies NotificationKindSetting;
 
+/** The **Session archived** default. A config from before it has no `sessionAutoArchived` field. */
+export const DEFAULT_SESSION_AUTO_ARCHIVED_NOTIFICATION_SETTING = {
+  enabled: true,
+  target: "in_app",
+  sound: "inherit",
+} satisfies NotificationKindSetting;
+
+/**
+ * The **Session not archived** default. A config from before it has no
+ * `sessionAutoArchiveBlocked` field.
+ */
+export const DEFAULT_SESSION_AUTO_ARCHIVE_BLOCKED_NOTIFICATION_SETTING = {
+  enabled: true,
+  target: "both",
+  sound: "inherit",
+} satisfies NotificationKindSetting;
+
 /** The host adds the workflow kinds of the workflow and rejects other workflow kinds. */
 const notificationKindSettingsSchema = z
   .record(notificationKindSchema, notificationKindSettingSchema)
@@ -136,6 +157,10 @@ export const notificationSettingsSchema = z
     kinds: notificationKindSettingsSchema,
     /** The **Snooze ended** setting. A host without session snoozes has no field. */
     snoozeEnded: notificationKindSettingSchema.optional(),
+    /** The **Session archived** setting. A host without session pull requests has no field. */
+    sessionAutoArchived: notificationKindSettingSchema.optional(),
+    /** The **Session not archived** setting. A host without session pull requests has no field. */
+    sessionAutoArchiveBlocked: notificationKindSettingSchema.optional(),
   })
   .default(() => createDefaultNotificationSettings());
 export type NotificationSettings = z.infer<typeof notificationSettingsSchema>;
@@ -155,6 +180,8 @@ export function createDefaultNotificationSettings(
       ...workflowKinds,
     }),
     snoozeEnded: { ...DEFAULT_SNOOZE_ENDED_NOTIFICATION_SETTING },
+    sessionAutoArchived: { ...DEFAULT_SESSION_AUTO_ARCHIVED_NOTIFICATION_SETTING },
+    sessionAutoArchiveBlocked: { ...DEFAULT_SESSION_AUTO_ARCHIVE_BLOCKED_NOTIFICATION_SETTING },
   };
 }
 
@@ -164,6 +191,8 @@ export function notificationKindSettingOf(
   kind: NotificationOccurrenceKind,
 ): NotificationKindSetting | undefined {
   if (kind === "session.snooze_ended") return settings.snoozeEnded;
+  if (kind === "session.auto_archived") return settings.sessionAutoArchived;
+  if (kind === "session.auto_archive_blocked") return settings.sessionAutoArchiveBlocked;
   return settings.kinds[kind];
 }
 
@@ -217,6 +246,12 @@ export const notificationNavigationTargetSchema = z.discriminatedUnion("type", [
   z.strictObject({
     type: z.literal("kanban_task"),
     ...notificationTaskTargetFields,
+  }),
+  /** Opens Archived sessions of the workspace on this session. */
+  z.strictObject({
+    type: z.literal("archived_workspace_session"),
+    ...notificationRepoTargetFields,
+    sessionId: withMaxUtf16Length(z.string().trim().min(1), 128),
   }),
 ]);
 export type NotificationNavigationTarget = z.infer<typeof notificationNavigationTargetSchema>;

@@ -29,6 +29,7 @@ import type {
 } from "../task-mutation-operation";
 import type { RepoPullRequestSyncResult, TaskService, TaskServiceError } from "../task-service";
 import { workspaceSyncSkip } from "./pull-request-sync-target";
+import type { WorkspacePullRequestPass } from "../../pull-requests/workspace-pull-request-pass";
 import type { TaskMergeDetectionService } from "../merge-detection/task-merge-detection-service";
 import { syncedMergedTaskFailure } from "../support/close-synced-merged-task";
 import {
@@ -99,10 +100,17 @@ export type CreateTaskSyncServiceInput = Omit<
     | ((workspace: WorkspaceRef, failure: TaskAutoCloseFailure) => void)
     | undefined;
   mergeDetection: Pick<TaskMergeDetectionService, "runPass" | "recordAutoCloseFailures">;
+  /** Links, refreshes, and archives the Workspace Sessions of the pass, after the tasks. */
+  syncSessionPullRequests: (
+    pass: WorkspacePullRequestPass,
+  ) => Effect.Effect<void, TaskServiceError>;
   observeStatusChanges?: CommittedTaskStatusChangeObserver | undefined;
   publicationReporter: TaskEventPublicationReporter;
   taskEventStream: TaskEventStreamPort;
-  taskService: Pick<TaskService, "listTasks" | "repoPullRequestSyncDetailed">;
+  taskService: Pick<
+    TaskService,
+    "listTasks" | "repoPullRequestSyncDetailed" | "openPullRequestPass"
+  >;
   settingsConfig: Pick<SettingsConfigPort, "readGlobalConfig">;
   workspaceSettingsService: Pick<
     WorkspaceSettingsService,
@@ -114,6 +122,7 @@ export const createTaskSyncService = ({
   acceptNotificationInput,
   notifyAutoCloseBlocked,
   observeStatusChanges,
+  syncSessionPullRequests,
   intervalMs,
   logger,
   mergeDetection,
@@ -287,56 +296,78 @@ export const createTaskSyncService = ({
   const syncRepoPullRequests = (
     expectedWorkspaceId: string,
   ): Effect.Effect<RepoPullRequestSyncResult, TaskServiceError> =>
-    runStatusMutation(
-      { workspaceId: expectedWorkspaceId },
-      "repo-pull-request-sync",
-      Effect.gen(function* () {
-        const catalog = yield* workspaceSettingsService.getWorkspaceCatalog();
-        const skip = workspaceSyncSkip(catalog, expectedWorkspaceId);
-        if (skip) return skip;
-        return yield* taskService.repoPullRequestSyncDetailed({ workspaceId: expectedWorkspaceId });
-      }),
-      ({ result: syncResult, statusChanges }) =>
+    Effect.gen(function* () {
+      const workspace = { workspaceId: expectedWorkspaceId };
+      let pass: WorkspacePullRequestPass | undefined;
+      const result = yield* runStatusMutation(
+        workspace,
+        "repo-pull-request-sync",
         Effect.gen(function* () {
-          if (syncResult._tag === "Success") {
-            const changes = { taskIds: syncResult.success.changedTaskIds, removedTaskIds: [] };
-            if (changes.taskIds.length > 0) {
-              yield* publishTasksUpdated(
-                { workspaceId: expectedWorkspaceId },
-                changes,
-                "repo-pull-request-sync",
-                statusChanges,
-              );
-            }
-            if (!syncResult.success.ran) return syncResult.success;
-            const { autoCloseFailures } = syncResult.success;
-            const workspace = { workspaceId: expectedWorkspaceId };
-            const blocked = yield* mergeDetection.recordAutoCloseFailures(
-              workspace,
-              autoCloseFailures.map(({ taskId, failure }) => ({
-                taskId,
-                message: failure.message,
-              })),
-            );
-            for (const failure of blocked) notifyAutoCloseBlocked?.(workspace, failure);
-            const failure = syncedMergedTaskFailure(autoCloseFailures);
-            if (failure) return yield* Effect.fail(failure);
-            return syncResult.success;
+          const catalog = yield* workspaceSettingsService.getWorkspaceCatalog();
+          const skip = workspaceSyncSkip(catalog, expectedWorkspaceId);
+          if (skip) return skip;
+          const opening = yield* taskService.openPullRequestPass(workspace);
+          if (!opening.ran) {
+            const { reason, message } = opening;
+            const skipped: RepoPullRequestSyncResult = {
+              ran: false,
+              changedTaskIds: [],
+              reason,
+              message,
+            };
+            return skipped;
           }
-          if (syncResult.failure instanceof TaskMutationProgressFailure) {
-            yield* publishTasksUpdated(
-              { workspaceId: expectedWorkspaceId },
-              syncResult.failure.changes,
-              syncResult.failure.operation,
-              statusChanges,
-              syncResult.failure.failure,
-              syncResult.failure.artifactChanges,
-            );
-            return yield* Effect.fail(syncResult.failure.failure);
-          }
-          return yield* Effect.fail(syncResult.failure);
+          pass = opening.pass;
+          const tasks = yield* taskService.repoPullRequestSyncDetailed({
+            workspaceId: expectedWorkspaceId,
+            pass,
+          });
+          const synced: RepoPullRequestSyncResult = { ran: true, ...tasks };
+          return synced;
         }),
-    );
+        ({ result: syncResult, statusChanges }) =>
+          Effect.gen(function* () {
+            if (syncResult._tag === "Success") {
+              const changes = { taskIds: syncResult.success.changedTaskIds, removedTaskIds: [] };
+              if (changes.taskIds.length > 0) {
+                yield* publishTasksUpdated(
+                  workspace,
+                  changes,
+                  "repo-pull-request-sync",
+                  statusChanges,
+                );
+              }
+              return syncResult.success;
+            }
+            if (syncResult.failure instanceof TaskMutationProgressFailure) {
+              yield* publishTasksUpdated(
+                workspace,
+                syncResult.failure.changes,
+                syncResult.failure.operation,
+                statusChanges,
+                syncResult.failure.failure,
+                syncResult.failure.artifactChanges,
+              );
+              return yield* Effect.fail(syncResult.failure.failure);
+            }
+            return yield* Effect.fail(syncResult.failure);
+          }),
+      );
+      if (!result.ran || !pass) return result;
+      // An archive can take long, so the session step runs outside the task gate. It runs also
+      // when a merged task could not close.
+      const sessions = yield* Effect.result(syncSessionPullRequests(pass));
+      const { autoCloseFailures } = result;
+      const blocked = yield* mergeDetection.recordAutoCloseFailures(
+        workspace,
+        autoCloseFailures.map(({ taskId, failure }) => ({ taskId, message: failure.message })),
+      );
+      for (const failure of blocked) notifyAutoCloseBlocked?.(workspace, failure);
+      if (sessions._tag === "Failure") return yield* Effect.fail(sessions.failure);
+      const failure = syncedMergedTaskFailure(autoCloseFailures);
+      if (failure) return yield* Effect.fail(failure);
+      return result;
+    });
   return {
     runMutation,
     runStatusMutation,

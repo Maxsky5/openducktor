@@ -1,6 +1,8 @@
 import {
   AGENT_NOTIFICATION_KIND_VALUES,
   DEFAULT_SNOOZE_ENDED_NOTIFICATION_SETTING,
+  DEFAULT_SESSION_AUTO_ARCHIVED_NOTIFICATION_SETTING,
+  DEFAULT_SESSION_AUTO_ARCHIVE_BLOCKED_NOTIFICATION_SETTING,
   DEFAULT_TASK_NOTIFICATION_KIND_SETTINGS,
   ROLE_INSTRUCTIONS_PROMPT_ID,
   TASK_NOTIFICATION_KIND_VALUES,
@@ -11,6 +13,7 @@ import {
   type AgentRoleDefinition,
   type AutopilotRule,
   type NotificationKindSetting,
+  type NotificationSettings,
   type SharedMapSettingName,
 } from "@openducktor/contracts";
 import {
@@ -179,6 +182,36 @@ const requireKnownPrompts = (keys: Iterable<string>, host: HostOwners, field: st
  * latest versions. Settings cover every workflow of the host, because the tasks of one workspace
  * can follow different workflows. A key without an owner fails, so the user fixes the setting.
  */
+/**
+ * Adds the default of each rule that the saved notification settings lack: a task kind, a workflow
+ * kind, and each rule with its own field. A config from before a rule has no setting for it.
+ */
+const withNotificationDefaults = (
+  notifications: NotificationSettings,
+  workflowDefaults: Record<string, NotificationKindSetting>,
+): NotificationSettings => ({
+  ...notifications,
+  kinds: {
+    ...DEFAULT_TASK_NOTIFICATION_KIND_SETTINGS,
+    ...workflowDefaults,
+    ...notifications.kinds,
+  },
+  snoozeEnded: notifications.snoozeEnded ?? { ...DEFAULT_SNOOZE_ENDED_NOTIFICATION_SETTING },
+  sessionAutoArchived: notifications.sessionAutoArchived ?? {
+    ...DEFAULT_SESSION_AUTO_ARCHIVED_NOTIFICATION_SETTING,
+  },
+  sessionAutoArchiveBlocked: notifications.sessionAutoArchiveBlocked ?? {
+    ...DEFAULT_SESSION_AUTO_ARCHIVE_BLOCKED_NOTIFICATION_SETTING,
+  },
+});
+
+/** The saved notification settings with the default of each rule that they lack. */
+export const applyNotificationDefaults = (
+  notifications: NotificationSettings,
+  source: WorkflowSettingsSource,
+): NotificationSettings =>
+  withNotificationDefaults(notifications, hostOwners(source, "read").notificationDefaults);
+
 export const applyGlobalTaskWorkflowSettings = <Settings extends GlobalSettings>(
   config: Settings,
   source: WorkflowSettingsSource,
@@ -285,17 +318,7 @@ export const applyGlobalTaskWorkflowSettings = <Settings extends GlobalSettings>
   );
   return {
     ...config,
-    notifications: {
-      ...config.notifications,
-      kinds: {
-        ...DEFAULT_TASK_NOTIFICATION_KIND_SETTINGS,
-        ...host.notificationDefaults,
-        ...config.notifications.kinds,
-      },
-      snoozeEnded: config.notifications.snoozeEnded ?? {
-        ...DEFAULT_SNOOZE_ENDED_NOTIFICATION_SETTING,
-      },
-    },
+    notifications: withNotificationDefaults(config.notifications, host.notificationDefaults),
     autopilot: {
       ...config.autopilot,
       rules: [...latestRules, ...olderRules],

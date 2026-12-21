@@ -44,6 +44,7 @@ test("opens test notification settings without workspace or task reads", async (
       activeWorkspaceId: null,
       workspaces: [],
       openSettings,
+      openArchivedSession: () => {},
       loadTasks,
       selectWorkspace,
       loadWorkspaceSessions: async () => [],
@@ -90,6 +91,7 @@ describe("notification navigation", () => {
           stale.push(message);
         },
         openSettings: () => {},
+        openArchivedSession: () => {},
       },
     );
     expect(stale).toEqual([]);
@@ -152,6 +154,7 @@ describe("notification navigation", () => {
         navigate,
         reportStale,
         openSettings: () => {},
+        openArchivedSession: () => {},
       },
     );
 
@@ -190,6 +193,7 @@ describe("notification navigation", () => {
         navigate,
         reportStale: mock(() => {}),
         openSettings: () => {},
+        openArchivedSession: () => {},
       },
     );
 
@@ -257,6 +261,39 @@ test("asks about unsaved edits only when a target replaces the Sessions content"
   expect(notificationTargetReplacesContent(chatTarget, "beta", "alpha", null)).toBe(false);
 });
 
+test("opens Archived sessions of the target workspace on the archived session", async () => {
+  const navigate = mock(() => {});
+  const selectWorkspace = mock(async () => {});
+  const openArchivedSession = mock(() => {});
+  await navigateToNotificationTarget(
+    { type: "archived_workspace_session", workspaceId: "beta", sessionId: "session-1" },
+    {
+      activeWorkspaceId: "alpha",
+      workspaces: [{ workspaceId: "alpha" }, { workspaceId: "beta" }],
+      selectWorkspace,
+      loadTasks: async () => [],
+      loadWorkspaceSessions: async () => [],
+      loadTaskSessions: async () => [],
+      navigate,
+      openSettings: () => {},
+      openArchivedSession,
+      reportStale: () => {
+        throw new Error("unexpected stale target");
+      },
+    },
+  );
+  expect(selectWorkspace).toHaveBeenCalledWith("beta");
+  expect(openArchivedSession).toHaveBeenCalledWith("beta", "session-1");
+  expect(navigate).not.toHaveBeenCalled();
+  const archived = {
+    type: "archived_workspace_session" as const,
+    workspaceId: "alpha",
+    sessionId: "session-1",
+  };
+  expect(notificationTargetReplacesContent(archived, "alpha", "alpha", "workspace")).toBe(false);
+  expect(notificationTargetReplacesContent(archived, "alpha", "beta", "workspace")).toBe(true);
+});
+
 test("rejects a matching native ID from a different runtime or worktree", () => {
   expect(matchesNotificationSession({ ...session, runtimeKind: "opencode" }, target)).toBe(false);
   expect(matchesNotificationSession({ ...session, workingDirectory: "/other" }, target)).toBe(
@@ -275,6 +312,7 @@ test("passes the exact session identity through transient navigation state", asy
     loadTaskSessions: async () => [{ ...session, runtimeKind: "opencode" }, session],
     navigate,
     openSettings: () => {},
+    openArchivedSession: () => {},
     reportStale: () => {
       throw new Error("unexpected stale target");
     },
@@ -312,6 +350,7 @@ test.each(["missing", "failed"])(
         navigate,
         reportStale,
         openSettings: () => {},
+        openArchivedSession: () => {},
       },
       reportFailure,
     );
@@ -341,6 +380,7 @@ test("a deleted chat notification cannot clear a dirty preview", async () => {
       navigate: () => {},
       reportStale,
       openSettings: () => {},
+      openArchivedSession: () => {},
     },
   );
   expect(reportStale).toHaveBeenCalledWith("The exact Workspace Session is no longer available.");
@@ -371,6 +411,7 @@ test.each(["workspace", "tasks", "sessions"])(
           navigate,
           reportStale: () => {},
           openSettings: () => {},
+          openArchivedSession: () => {},
         },
         reportFailure,
       ),

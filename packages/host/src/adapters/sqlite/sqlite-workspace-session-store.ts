@@ -5,8 +5,6 @@ import { clearWorkspaceSessionMessageQueues } from "./sqlite-session-message-que
 import { listRuntimeSessionOwners } from "./sqlite-runtime-session-owners";
 import {
   type WorkspaceSession,
-  type WorkspaceSessionActivity,
-  workspaceSessionActivitySchema,
   workspaceSessionSchema,
   workspaceSessionRenameInputSchema,
 } from "@openducktor/contracts";
@@ -45,19 +43,11 @@ import {
 } from "./sqlite-workspace-session-reads";
 import { normalizeSessionMcpServerOverrides } from "./sqlite-session-model-columns";
 import { assertRuntimeOwnershipScope } from "./sqlite-runtime-ownership-scope";
-
-const parseActivity = (value: WorkspaceSessionActivity) =>
-  Effect.try({
-    try: () => workspaceSessionActivitySchema.parse(value),
-    catch: (cause) =>
-      new HostValidationError({ message: "Invalid Workspace Session activity.", cause }),
-  });
-
-const withActivityTimestamps = (current: WorkspaceSession, occurredAt: number) => ({
-  ...current,
-  updatedAt: Math.max(current.updatedAt, occurredAt),
-  lastActivityAt: Math.max(current.lastActivityAt ?? current.createdAt, occurredAt),
-});
+import {
+  parseActivity,
+  withActivityTimestamps,
+  withPullRequestMergeAction,
+} from "./sqlite-workspace-session-record-changes";
 
 const claimScope = (
   session: HostDatabaseSession,
@@ -431,11 +421,25 @@ export const createSqliteWorkspaceSessionStore = ({
         executionTarget: input.executionTarget ?? current.executionTarget,
       })),
     restore: (input) =>
-      update(input, "workspaceSessionStore.restore", (current) => ({
+      update(input, "workspaceSessionStore.restore", (current) => {
+        const restored = {
+          ...current,
+          archivedAt: null,
+          executionTarget: input.executionTarget ?? current.executionTarget,
+        };
+        return input.pullRequestMergeAction === undefined
+          ? restored
+          : withPullRequestMergeAction(restored, input.pullRequestMergeAction);
+      }),
+    setPullRequest: (input) =>
+      update(input, "workspaceSessionStore.setPullRequest", (current) => ({
         ...current,
-        archivedAt: null,
-        executionTarget: input.executionTarget ?? current.executionTarget,
+        pullRequest: input.pullRequest,
       })),
+    setPullRequestMergeAction: (input) =>
+      update(input, "workspaceSessionStore.setPullRequestMergeAction", (current) =>
+        withPullRequestMergeAction(current, input.pullRequestMergeAction),
+      ),
     setTargetBranch: (input) =>
       update(input, "workspaceSessionStore.setTargetBranch", (current) => ({
         ...current,

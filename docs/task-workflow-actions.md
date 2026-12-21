@@ -244,6 +244,10 @@ Manual sync keeps its chosen targets when you change pages or workspaces. The pr
 
 Pull request sync records the merged pull request. A merged pull request closes the task in any state that is not `closed`, with no workflow event. Before it closes the task, it stops task terminals and live task sessions and releases the task sessions. It removes the task worktree and local source branch when the task value or the global setting asks for it. If cleanup fails, the task keeps its current status and the host reports the error.
 
+Pull request sync also links a task to a pull request when the task has none, or has one that closed without a merge. The task must be open, have no recorded direct merge, and have a task worktree on a named branch that is not its target branch. The sync links the one open or draft pull request whose source branch has that name in the repository of the workspace. A pull request from a fork never matches. When more than one open pull request uses the branch, the sync links none. A new link keeps the task status. When the linked pull request merges, a later sync closes the task as above. Detect PR keeps its behavior.
+
+The sync reads the open pull requests of the repository once for each workspace. Tasks and Workspace Sessions share that read. [Workspace Session pull requests](workspace-session-pull-requests.md) gives the rules of the sessions.
+
 ## UI rules
 
 A task can have more than one action. The UI can choose one primary action and put the rest in a menu. Display order is a UI rule. The backend list remains the authority.

@@ -109,6 +109,24 @@ export const createAzureDevOpsPullRequestPort = ({
           .at(-1);
       });
     },
+    listOpen(input) {
+      return Effect.gen(function* () {
+        const repository = yield* resolve(input.repoConfig);
+        const values = yield* client.readOffsetPages(input.repoConfig, repository, {
+          operation: "list pull requests",
+          path: `git/repositories/${encodeURIComponent(repository.repositoryId)}/pullrequests`,
+          query: { "searchCriteria.status": "active", $top: 100 },
+        });
+        return yield* Effect.try({
+          try: () =>
+            values
+              // A pull request from a fork has `forkSource`, and its branch is in another repository.
+              .filter((value) => requireRecord(value, "pullRequest").forkSource === undefined)
+              .map((value) => parseAzurePullRequest(value, repository)),
+          catch: asValidationError,
+        });
+      });
+    },
     getByNumber,
     refresh(input) {
       return Effect.gen(function* () {

@@ -68,6 +68,7 @@ describe("Workspace Session notifications", () => {
           throw new Error(message);
         },
         openSettings: () => {},
+        openArchivedSession: () => {},
       },
     );
     await loaded.promise;

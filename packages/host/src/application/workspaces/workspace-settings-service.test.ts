@@ -159,7 +159,11 @@ const globalConfig = (overrides: Partial<GlobalConfig> = {}): GlobalConfig => ({
   version: 4,
   system: {},
   theme: "light",
-  git: { defaultMergeMethod: "merge_commit", removeWorktreeOnClose: true },
+  git: {
+    defaultMergeMethod: "merge_commit",
+    removeWorktreeOnClose: true,
+    sessionPullRequestMergeAction: "keep",
+  },
   general: { openAgentStudioTabOnBackgroundSessionStart: true },
   appearance: DEFAULT_APPEARANCE_SETTINGS,
   chat: DEFAULT_CHAT_SETTINGS,
@@ -478,7 +482,11 @@ describe("createWorkspaceSettingsService", () => {
       ),
     );
     const saved = await Effect.runPromise(service.getSettingsSnapshot());
-    expect(saved.git).toEqual({ defaultMergeMethod: "squash", removeWorktreeOnClose: false });
+    expect(saved.git).toEqual({
+      defaultMergeMethod: "squash",
+      removeWorktreeOnClose: false,
+      sessionPullRequestMergeAction: "keep",
+    });
     expect(saved.customAgentRoles).toEqual([
       { id: "reviewer", name: "Code reviewer", systemPrompt: "Another host's prompt" },
     ]);

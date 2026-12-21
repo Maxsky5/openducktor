@@ -112,6 +112,7 @@ const readHostSettingsInput = (session: HostDatabaseSession) =>
       git: {
         defaultMergeMethod: host.defaultMergeMethod,
         removeWorktreeOnClose: host.removeWorktreeOnClose,
+        sessionPullRequestMergeAction: host.sessionPullRequestMergeAction,
       },
       customAgentRoles: row.roles,
       globalPromptOverrides: row.prompts,

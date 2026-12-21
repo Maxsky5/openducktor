@@ -1,5 +1,6 @@
 import {
   AGENT_NOTIFICATION_KIND_VALUES,
+  REMOTE_SESSION_PULL_REQUESTS_CAPABILITY,
   REMOTE_SESSION_SNOOZE_CAPABILITY,
   TASK_NOTIFICATION_KIND_VALUES,
   notificationCueSchema,
@@ -70,6 +71,27 @@ const SNOOZE_ENDED_NOTIFICATION_KIND: NotificationKindEntry = {
   read: (settings) => settings.snoozeEnded,
   write: (settings, snoozeEnded) => ({ ...settings, snoozeEnded }),
 };
+
+/**
+ * **Session archived** and **Session not archived** have their own settings fields, which only a
+ * host with session pull requests has.
+ */
+const SESSION_PULL_REQUEST_NOTIFICATION_KINDS: NotificationKindEntry[] = [
+  {
+    key: "session.auto_archived",
+    label: NOTIFICATION_KIND_LABELS["session.auto_archived"],
+    description: NOTIFICATION_KIND_DESCRIPTIONS["session.auto_archived"],
+    read: (settings) => settings.sessionAutoArchived,
+    write: (settings, sessionAutoArchived) => ({ ...settings, sessionAutoArchived }),
+  },
+  {
+    key: "session.auto_archive_blocked",
+    label: NOTIFICATION_KIND_LABELS["session.auto_archive_blocked"],
+    description: NOTIFICATION_KIND_DESCRIPTIONS["session.auto_archive_blocked"],
+    read: (settings) => settings.sessionAutoArchiveBlocked,
+    write: (settings, sessionAutoArchiveBlocked) => ({ ...settings, sessionAutoArchiveBlocked }),
+  },
+];
 
 const AGENT_NOTIFICATION_KINDS_WITH_SNOOZE = [
   ...AGENT_NOTIFICATION_KINDS,
@@ -299,6 +321,33 @@ const TASK_NOTIFICATION_KINDS = TASK_NOTIFICATION_KIND_VALUES.map((id) =>
   kindEntry(id, NOTIFICATION_KIND_LABELS[id], NOTIFICATION_KIND_DESCRIPTIONS[id]),
 );
 
+const PULL_REQUEST_NOTIFICATION_KINDS_WITH_SESSIONS = [
+  ...TASK_NOTIFICATION_KINDS,
+  ...SESSION_PULL_REQUEST_NOTIFICATION_KINDS,
+];
+
+/**
+ * The rule lists that the host can save. An older host rejects an unknown settings field on save,
+ * so a rule with its own field shows only with its capability and its field.
+ */
+function useHostNotificationKinds(notifications: NotificationSettings) {
+  const supportsSnooze = useHostCapability(REMOTE_SESSION_SNOOZE_CAPABILITY);
+  const supportsSessionPullRequests = useHostCapability(REMOTE_SESSION_PULL_REQUESTS_CAPABILITY);
+  const showsSessionPullRequests =
+    supportsSessionPullRequests &&
+    notifications.sessionAutoArchived !== undefined &&
+    notifications.sessionAutoArchiveBlocked !== undefined;
+  return {
+    agentKinds:
+      supportsSnooze && notifications.snoozeEnded
+        ? AGENT_NOTIFICATION_KINDS_WITH_SNOOZE
+        : AGENT_NOTIFICATION_KINDS,
+    pullRequestKinds: showsSessionPullRequests
+      ? PULL_REQUEST_NOTIFICATION_KINDS_WITH_SESSIONS
+      : TASK_NOTIFICATION_KINDS,
+  };
+}
+
 export function SettingsNotificationsSection({
   notifications,
   disabled,
@@ -313,13 +362,7 @@ export function SettingsNotificationsSection({
       ) ?? [],
     [workflowNotifications],
   );
-  // An older host rejects the unknown `snoozeEnded` field on save, so only a host with session
-  // snoozes shows Snooze ended.
-  const supportsSnooze = useHostCapability(REMOTE_SESSION_SNOOZE_CAPABILITY);
-  const agentKinds =
-    supportsSnooze && notifications.snoozeEnded
-      ? AGENT_NOTIFICATION_KINDS_WITH_SNOOZE
-      : AGENT_NOTIFICATION_KINDS;
+  const { agentKinds, pullRequestKinds } = useHostNotificationKinds(notifications);
   const notificationRuntime = useNotificationContext();
   const {
     capability,
@@ -506,7 +549,7 @@ export function SettingsNotificationsSection({
       />
       <NotificationKindGroup
         title="Pull request sync"
-        kinds={TASK_NOTIFICATION_KINDS}
+        kinds={pullRequestKinds}
         settings={notifications}
         disabled={disabled}
         onUpdate={onUpdateNotifications}

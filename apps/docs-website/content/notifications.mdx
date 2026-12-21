@@ -62,6 +62,8 @@ Each event has a rule. Turn on its **Enabled** switch, then choose its **Deliver
 | **Session error** | A session fails. | **Both** |
 | **Session started** | A main session starts. | **In-app** |
 | **Session idle** | The agent finishes its turn and waits for you. | Off (**Both** when you turn it on) |
+| **Session archived** | OpenDucktor archived a [workspace session](/workspace-sessions/#merged-pull-request) because its pull request merged. **Open** shows the session in **Archived sessions**. | **In-app** |
+| **Session not archived** | The pull request of a workspace session merged, but the archive or the worktree removal failed. It names the session and the reason. | **Both** |
 | **Snooze ended** | The wake time of a [snoozed session](/coding-sessions/#snooze) arrives. | **Both** |
 | **Spec Ready**, **Ready for Dev**, **In Progress**, **AI Review**, **Human Review** | A task moves to this lane of [Spec, Plan, Build](/tasks-and-workflows/spec-plan-build/#lanes). Each workflow declares its own lane events. | **Both** |
 | **Task Blocked** | The Builder [blocks a task](/tasks-and-workflows/spec-plan-build/#blocked-work). | **Both**, **Open** sound |
@@ -78,6 +80,8 @@ Keep **Permission request** and **Question** on, because the agent waits until y
 - You archive the session before its wake time.
 
 An older host does not have snoozes, so the settings do not show **Snooze ended**.
+
+**Session not archived** shows when a failure first happens. While the same failure repeats, it does not show again. After OpenDucktor restarts, a repeated failure shows once more. An older host does not link pull requests to workspace sessions, so the settings do not show **Session archived** and **Session not archived**.
 
 A rule with no sound in the table uses **Use global sound**. It plays the **Default sound**, which is **Success** at 30% volume until you change it.
 

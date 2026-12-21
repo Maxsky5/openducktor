@@ -1,6 +1,7 @@
 import { Effect } from "effect";
 import {
   applyGlobalTaskWorkflowSettings,
+  applyNotificationDefaults,
   applyTaskWorkflowSettings,
   requireKnownActiveRole,
   savedWorkflowSettingKeys,
@@ -65,6 +66,16 @@ export const withTaskWorkflowSettings = (
         return yield* validate(() => applyGlobalTaskWorkflowSettings(config, source, "read"));
       }),
     readRepoConfig: (workspaceId) => readRepoValidated(settingsConfig.readRepoConfig(workspaceId)),
+    // The saved preferences lack the defaults that a read adds, so the result gets them too.
+    updatePreferences: (change) =>
+      Effect.gen(function* () {
+        const preferences = yield* settingsConfig.updatePreferences(change);
+        const source = yield* readSource();
+        return {
+          ...preferences,
+          notifications: applyNotificationDefaults(preferences.notifications, source),
+        };
+      }),
     updateWorkspacePreferences: (workspaceId, edit) =>
       readSource().pipe(
         Effect.flatMap((source) =>

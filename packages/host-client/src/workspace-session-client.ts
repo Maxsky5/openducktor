@@ -15,6 +15,7 @@ import {
   type WorkspaceSessionRefInput,
   type WorkspaceSessionSetDraftMcpServersInput,
   type WorkspaceSessionSetTargetBranchInput,
+  type WorkspaceSessionSetPullRequestMergeActionInput,
   type WorkspaceSessionForkInput,
   type WorkspaceSessionForkResult,
   type WorkspaceSessionWorktreesListResult,
@@ -90,6 +91,13 @@ export class HostWorkspaceSessionClient {
     input: WorkspaceSessionSetTargetBranchInput,
   ): Promise<WorkspaceSession> {
     return this.invoke("workspace_session_set_target_branch", input);
+  }
+
+  /** Needs the `session.pull_requests.v1` capability on a remote host. */
+  workspaceSessionSetPullRequestMergeAction(
+    input: WorkspaceSessionSetPullRequestMergeActionInput,
+  ): Promise<WorkspaceSession> {
+    return this.invoke("workspace_session_set_pull_request_merge_action", input);
   }
 
   workspaceSessionRename(

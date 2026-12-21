@@ -712,6 +712,16 @@ export const createDemoLaunches = ({
     },
     workspaceSessionSetTargetBranch: async ({ workspaceId, sessionId, targetBranch }) =>
       saveChat(findChat(workspaceId, sessionId), { targetBranch }),
+    workspaceSessionSetPullRequestMergeAction: async ({
+      workspaceId,
+      sessionId,
+      pullRequestMergeAction,
+    }) => {
+      const chat = findChat(workspaceId, sessionId);
+      const { pullRequestMergeAction: _previous, ...record } = chat.owner.record;
+      chat.owner.record = record;
+      return saveChat(chat, pullRequestMergeAction === null ? {} : { pullRequestMergeAction });
+    },
     workspaceSessionSetDraftModel: async ({ workspaceId, sessionId, selectedModel }) =>
       saveChat(findChat(workspaceId, sessionId), { selectedModel }),
     workspaceSessionArchivePreview: async ({ workspaceId, sessionId }) => {

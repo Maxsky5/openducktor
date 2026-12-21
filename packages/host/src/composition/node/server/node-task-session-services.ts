@@ -175,6 +175,7 @@ export const createNodeTaskSessionServices = ({
     });
   const baseTaskService = createTaskServiceWithMutationProgress({
     ...taskServiceInput,
+    taskMergeGit: mergeGit,
     runnerId,
     taskBranchClaims,
     worktreeOwners: createTaskWorktreeOwnerReader({

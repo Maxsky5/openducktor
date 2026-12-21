@@ -113,6 +113,7 @@ beforeEach(async () => {
   service = createEventPublishingTaskService({
     taskService: base,
     taskSyncService: createTaskSyncService({
+      syncSessionPullRequests: () => Effect.void,
       taskService: base,
       mergeDetection: noMergeDetection,
       taskEventStream: createTaskEventStream({ reporter: { report: () => {} } }),

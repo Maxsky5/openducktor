@@ -65,6 +65,7 @@ prepare_copy() {
     update tasks set remove_worktree_on_close = null;" &&
     sqlite3 -bail "$copy/runner.sqlite" "update checkouts set worktree_base_path = $(sql_string "$seed/worktrees/")
       || workspace_id where worktree_base_path is null;" &&
+    keep_merged_sessions "$copy/database.sqlite" &&
     node -e '
       const fs = require("node:fs");
       const file = process.argv[1];
@@ -72,6 +73,15 @@ prepare_copy() {
       config.chat = { ...config.chat, autoResumeAfterUsageLimits: false };
       fs.writeFileSync(file, `${JSON.stringify(config, null, 2)}\n`);
     ' "$copy/config.json"
+}
+
+# A seed from before migration 0019 has no merge action columns, and the host adds them as Keep.
+keep_merged_sessions() {
+  local database=$1
+  [[ -z $(sqlite3 -bail "$database" "select 1 from pragma_table_info('host_settings')
+    where name = 'session_pull_request_merge_action'") ]] && return 0
+  sqlite3 -bail "$database" "update host_settings set session_pull_request_merge_action = 'keep';
+    update workspace_sessions set pull_request_merge_action = null;"
 }
 
 seed_fail() {

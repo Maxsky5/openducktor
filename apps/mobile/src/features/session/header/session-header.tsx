@@ -3,7 +3,17 @@ import { SessionSideChatsSheet } from "../panels/session-side-chats-sheet";
 import { SessionNoticeRow } from "../session-notice-row";
 import { useTaskActions } from "@/features/workflow/use-task-actions";
 import { type ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
-import { formatSessionLink, type PullRequest, type SessionMcpNotice } from "@openducktor/contracts";
+import {
+  formatSessionLink,
+  type PullRequest,
+  type SessionMcpNotice,
+  type WorkspaceSession,
+} from "@openducktor/contracts";
+import {
+  SESSION_PULL_REQUEST_MERGE_ACTION_LABEL,
+  useSessionPullRequestMergeAction,
+} from "@openducktor/frontend-core/sessions/pull-requests/session-pull-request-merge-action";
+import { SessionPullRequestMergeSheet } from "./session-pull-request-merge-sheet";
 import { useSessionMcpCapability } from "@openducktor/frontend-core/session-mcp/session-mcp-capabilities";
 import type { AgentSessionState } from "@openducktor/frontend-core/types/agent-orchestrator";
 import { SESSION_LINK_COPIED_MESSAGE } from "@openducktor/frontend-core/workspace-sessions/workspace-session-menu";
@@ -54,6 +64,7 @@ const PULL_REQUEST_ID = "pull-request";
 const SIDE_CHATS_ID = "side-chats";
 const SUBAGENTS_ID = "subagents";
 const MCP_SERVERS_ID = "mcp-servers";
+const PULL_REQUEST_MERGE_ID = "pull-request-merge";
 const NO_SUBAGENTS: readonly SubagentRow[] = Object.freeze([]);
 
 /**
@@ -70,9 +81,11 @@ const useSessionMenu = (
     openSideChats: (() => void) | null;
     openSubagents: () => void;
     mcp: { notices: number; open: () => void } | null;
+    /** The merge choice of a chat with a branch, with the label of its current value. */
+    pullRequestMerge: { label: string; open: () => void } | null;
   },
 ) => {
-  const { openSideChats, openSubagents, mcp } = sheets;
+  const { openSideChats, openSubagents, mcp, pullRequestMerge } = sheets;
   const router = useRouter();
   const { copyText } = useClipboardCopy();
   const openLink = useLinkOpener(undefined);
@@ -133,6 +146,14 @@ const useSessionMenu = (
         icon: pullRequestPaint(pullRequest).icon,
       });
     }
+    if (pullRequestMerge) {
+      menu.push({
+        id: PULL_REQUEST_MERGE_ID,
+        title: SESSION_PULL_REQUEST_MERGE_ACTION_LABEL,
+        detail: pullRequestMerge.label,
+        icon: "git-merge",
+      });
+    }
     if (chatId) {
       menu.push({ id: RENAME_CHAT_ID, title: "Rename", icon: "pencil", command: true });
       menu.push({ id: COPY_DIRECTORY_ID, title: "Copy Working Directory", icon: "copy" });
@@ -163,7 +184,17 @@ const useSessionMenu = (
       menu.push({ id: ARCHIVE_CHAT_ID, title: "Archive Session", icon: "archive", command: true });
     }
     return menu;
-  }, [chatId, links, mcp, openSideChats, pullRequest, sessionLink, subagents, taskId]);
+  }, [
+    chatId,
+    links,
+    mcp,
+    openSideChats,
+    pullRequest,
+    pullRequestMerge,
+    sessionLink,
+    subagents,
+    taskId,
+  ]);
   const select = useCallback(
     (id: string) => {
       if (id === TASK_DETAILS_ID) {
@@ -198,6 +229,10 @@ const useSessionMenu = (
         openLink(pullRequest.url);
         return;
       }
+      if (id === PULL_REQUEST_MERGE_ID) {
+        pullRequestMerge?.open();
+        return;
+      }
       if (chatId && id === RENAME_CHAT_ID) {
         router.push(routes.renameChat(workspaceId, chatId));
         return;
@@ -221,6 +256,7 @@ const useSessionMenu = (
       openSubagents,
       openTask,
       pullRequest,
+      pullRequestMerge,
       router,
       workspaceId,
     ],
@@ -312,7 +348,7 @@ const useTaskSessionMenus = ({
 };
 
 function useSessionHeaderMenu(target: SessionTarget, pullRequest: PullRequest | null) {
-  const { identity, workspace, readOnly } = target;
+  const { identity, workspace, readOnly, owner } = target;
   // A Subagent session only shows its own activity, so it lists no Subagents.
   const subagentRows = useSessionSubagentRows(identity);
   const [subagentsOpen, setSubagentsOpen] = useState(false);
@@ -334,7 +370,14 @@ function useSessionHeaderMenu(target: SessionTarget, pullRequest: PullRequest | 
   const sideChats = scope && !isChildChat(scope) && scope.supported && !readOnly ? scope : null;
   const [sideChatsOpen, setSideChatsOpen] = useState(false);
   const openSideChats = () => setSideChatsOpen(true);
-  const sheets = { openSubagents, mcp, openSideChats: sideChats ? openSideChats : null };
+  const chat = owner.kind === "chat" && !readOnly ? owner.record : null;
+  const { pullRequestMerge, mergeSheet } = useChatPullRequestMergeMenu(workspace.workspaceId, chat);
+  const sheets = {
+    openSubagents,
+    mcp,
+    openSideChats: sideChats ? openSideChats : null,
+    pullRequestMerge,
+  };
   const menu = useSessionMenu(target, pullRequest, readOnly ? NO_SUBAGENTS : subagentRows, sheets);
   const panels = (
     <>
@@ -348,6 +391,7 @@ function useSessionHeaderMenu(target: SessionTarget, pullRequest: PullRequest | 
           onClose={() => setSideChatsOpen(false)}
         />
       ) : null}
+      {mergeSheet}
       {readOnly ? null : (
         <SessionSubagentsSheet
           rows={subagentRows}
@@ -393,7 +437,10 @@ export function SessionHeader({
     selectedModel: facts.selectedModel,
     modelCatalog,
   });
-  const { menu, panels } = useSessionHeaderMenu(target, task?.pullRequest ?? null);
+  // A chat shows the pull request that the pull request sync linked from its branch.
+  const pullRequest =
+    owner.kind === "chat" ? (owner.record.pullRequest ?? null) : (task?.pullRequest ?? null);
+  const { menu, panels } = useSessionHeaderMenu(target, pullRequest);
   // A Subagent session only shows its own activity, so it has no task menus.
   const workflowTaskId = readOnly ? null : taskId;
   const { historyItems, openHistorySession, quickItems, runQuickAction, confirmations } =
@@ -482,6 +529,23 @@ export function SessionHeader({
       ) : null}
     </>
   );
+}
+
+/** The merge choice of a chat, or null for no chat and for a chat without the choice. */
+/** The merge choice item of the menu of a chat with a branch, and the sheet that it opens. */
+function useChatPullRequestMergeMenu(workspaceId: string, chat: WorkspaceSession | null) {
+  const choice = useSessionPullRequestMergeAction(workspaceId, chat);
+  const [open, setOpen] = useState(false);
+  if (!choice.supported) return { pullRequestMerge: null, mergeSheet: null };
+  return {
+    pullRequestMerge: {
+      label: choice.choices.find((entry) => entry.value === choice.value)?.label ?? "",
+      open: () => setOpen(true),
+    },
+    mergeSheet: (
+      <SessionPullRequestMergeSheet visible={open} choice={choice} onClose={() => setOpen(false)} />
+    ),
+  };
 }
 
 /** The MCP notices of a session, for its menu item. */

@@ -3,6 +3,7 @@ import type {
   AgentSessionIdentity,
   AgentSessionRecord,
   DirectMergeRecord,
+  GitTargetBranch,
   PullRequest,
   RepoStoreHealth,
   TaskAgentSessions,
@@ -57,6 +58,11 @@ type PullRequestSyncCandidate = {
   status: string;
   /** Null follows the global setting. */
   removeWorktreeOnClose: boolean | null;
+};
+type PullRequestLinkCandidate = {
+  id: string;
+  targetBranch: GitTargetBranch | null;
+  pullRequest: PullRequest | null;
 };
 export type TaskMergeCandidate = Pick<
   TaskRecord,
@@ -244,6 +250,13 @@ type PullRequestRepository = {
   listPullRequestSyncCandidates(input: {
     workspaceId: string;
   }): Effect.Effect<PullRequestSyncCandidate[], TaskStoreError>;
+  /**
+   * Reads the open tasks without a recorded direct merge whose pull request is missing or closed
+   * without a merge. The pull request sync links them to the pull request of their branch.
+   */
+  listPullRequestLinkCandidates(input: {
+    workspaceId: string;
+  }): Effect.Effect<PullRequestLinkCandidate[], TaskStoreError>;
   setPullRequest(input: {
     workspaceId: string;
     taskId: string;

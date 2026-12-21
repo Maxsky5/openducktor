@@ -135,6 +135,30 @@ describe("notification copy", () => {
     });
   });
 
+  test.each([
+    ["session.auto_archived", "Session archived"],
+    ["session.auto_archive_blocked", "Session not archived"],
+  ] as const)("names the chat of a %s notification", (kind, label) => {
+    const occurrence: NotificationOccurrence = {
+      occurrenceId: `${kind}:workspace-1:chat-1:1700000000000`,
+      kind,
+      workspaceId: "workspace-1",
+      repositoryLabel: "Repo",
+      sessionLabel: "Fix the cache",
+      status: "Its pull request merged.",
+      navigationTarget: {
+        type: "archived_workspace_session",
+        workspaceId: "workspace-1",
+        sessionId: "chat-1",
+      },
+    };
+
+    expect(buildNotificationCopy(occurrence)).toEqual({
+      title: `${label} - Fix the cache`,
+      body: "Its pull request merged.",
+    });
+  });
+
   test("removes Markdown marks from native notification text", () => {
     const occurrence: NotificationOccurrence = {
       occurrenceId: "agent.session_idle:/repo:task-1:cycle-1",

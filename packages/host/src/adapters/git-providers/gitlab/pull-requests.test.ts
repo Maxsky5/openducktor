@@ -74,6 +74,21 @@ const portFor = (routes: Record<string, FakeGitlabResponse>) => {
 };
 
 describe("GitLab pull request adapter", () => {
+  test("lists the open merge requests of the project and leaves out merge requests from forks", async () => {
+    const { port, requests } = portFor({
+      [`GET ${MR_PATH}`]: {
+        json: [mergeRequest(5), mergeRequest(6, { source_project_id: 99 }), mergeRequest(7)],
+      },
+    });
+
+    const open = await Effect.runPromise(port.listOpen({ repoConfig }));
+
+    expect(open.map(({ record }) => record.number)).toEqual([5, 7]);
+    const listRequest = requests.find((request) => request.path === MR_PATH);
+    expect(listRequest?.query.get("state")).toBe("opened");
+    expect(listRequest?.query.has("source_branch")).toBe(false);
+  });
+
   test("finds the open merge request of a branch and ignores merge requests from forks", async () => {
     const { port, requests } = portFor({
       [`GET ${MR_PATH}`]: {

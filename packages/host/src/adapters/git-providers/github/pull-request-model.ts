@@ -29,6 +29,8 @@ const nonBlankStringSchema = z
 
 const githubPullBranchRefSchema = z.object({
   ref: nonBlankStringSchema,
+  /** The repository of the branch. A deleted fork has none. */
+  repo: z.object({ id: z.number().int() }).nullable().optional(),
 });
 
 const githubPullResponseSchema = z.object({
@@ -110,7 +112,19 @@ const normalizeGithubPullRequest = (response: GithubPullResponse): ResolvedPullR
   };
 };
 
-export const parseGithubPullListResponse = (payload: string): ResolvedPullRequest[] => {
+export const parseGithubPullListResponse = (payload: string): ResolvedPullRequest[] =>
+  parseGithubPullList(payload).map(normalizeGithubPullRequest);
+
+/** The pull requests of the list whose source branch is in the base repository: no forks. */
+export const parseGithubSameRepositoryPullList = (payload: string): ResolvedPullRequest[] =>
+  parseGithubPullList(payload)
+    .filter((response) => {
+      const headRepositoryId = response.head.repo?.id;
+      return headRepositoryId !== undefined && headRepositoryId === response.base.repo?.id;
+    })
+    .map(normalizeGithubPullRequest);
+
+const parseGithubPullList = (payload: string): GithubPullResponse[] => {
   let parsed: JSONType;
   try {
     parsed = parseJson(payload);
@@ -129,9 +143,7 @@ export const parseGithubPullListResponse = (payload: string): ResolvedPullReques
     });
   }
   const flattened = responses.every((entry) => Array.isArray(entry)) ? responses.flat() : responses;
-  return flattened.map((entry) => {
-    return normalizeGithubPullRequest(parseGithubPullPayload(entry));
-  });
+  return flattened.map(parseGithubPullPayload);
 };
 
 export const parseGithubPullResponse = (payload: string): ResolvedPullRequest => {

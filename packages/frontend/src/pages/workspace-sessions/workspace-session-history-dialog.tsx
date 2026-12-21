@@ -49,6 +49,8 @@ import { WorkspaceSessionRemovedWorktreeTarget } from "./workspace-session-remov
 
 type HistoryDialogProps = {
   initialSideChatId?: string | null | undefined;
+  /** The archived session that the dialog shows first and marks. */
+  initialSessionId?: string | undefined;
   workspace: Pick<WorkspaceRecord, "workspaceId" | "workspaceName" | "checkout">;
   onClose: () => void;
   onCloseAutoFocus?: ((event: Event) => void) | undefined;
@@ -57,6 +59,7 @@ type HistoryDialogProps = {
 export function WorkspaceSessionHistoryDialog({
   workspace,
   initialSideChatId,
+  initialSessionId,
   onClose,
   onCloseAutoFocus,
 }: HistoryDialogProps) {
@@ -87,6 +90,7 @@ export function WorkspaceSessionHistoryDialog({
     <ArchivedSessionsDialog
       checkout={checkout}
       initialSideChatId={initialSideChatId}
+      initialSessionId={initialSessionId}
       onClose={onClose}
       onCloseAutoFocus={onCloseAutoFocus}
     />
@@ -153,6 +157,7 @@ function useArchivedSessionList(checkout: RunnerWorkspaceRef) {
 function ArchivedSessionsDialog({
   checkout,
   initialSideChatId,
+  initialSessionId,
   onClose,
   onCloseAutoFocus,
 }: Omit<HistoryDialogProps, "workspace"> & { checkout: RunnerWorkspaceRef }) {
@@ -204,6 +209,7 @@ function ArchivedSessionsDialog({
           ) : (
             <ArchivedSessionList
               workspaceId={workspaceId}
+              markedSessionId={initialSessionId}
               list={list}
               byParent={inventory.byParent}
               onOpen={setSelectedId}
@@ -217,11 +223,13 @@ function ArchivedSessionsDialog({
 
 function ArchivedSessionList({
   workspaceId,
+  markedSessionId,
   list,
   byParent,
   onOpen,
 }: {
   workspaceId: string;
+  markedSessionId?: string | undefined;
   list: ReturnType<typeof useArchivedSessionList>;
   byParent: ReadonlyMap<string, SideChatRow[]>;
   onOpen: (id: string) => void;
@@ -249,7 +257,12 @@ function ArchivedSessionList({
       <div className="flex max-h-96 flex-col gap-2 overflow-y-auto p-1">
         <ArchivedListProblems archived={archived} branches={branches} restore={restore} />
         {filteredSessions?.map((record) => (
-          <div key={record.id} className="rounded-lg border border-border">
+          <div
+            key={record.id}
+            ref={record.id === markedSessionId ? scrollIntoViewOnce : undefined}
+            data-marked={record.id === markedSessionId || undefined}
+            className="rounded-lg border border-border data-[marked]:border-primary"
+          >
             <ArchivedSessionRow
               workspaceId={workspaceId}
               record={record}
@@ -279,6 +292,11 @@ function ArchivedSessionList({
     </>
   );
 }
+
+/** Shows the marked session when the list first renders it. */
+const scrollIntoViewOnce = (element: HTMLDivElement | null) => {
+  element?.scrollIntoView?.({ block: "nearest" });
+};
 
 type ArchivedSession = NonNullable<ReturnType<typeof filterWorkspaceSessions>>[number];
 type RemovedWorktreeTargetProps = ComponentProps<typeof WorkspaceSessionRemovedWorktreeTarget>;

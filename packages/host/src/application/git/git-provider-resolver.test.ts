@@ -30,6 +30,7 @@ const healthPort = (): GitProviderHealthPort => ({
 });
 const pullRequestPort: PullRequestProviderPort = {
   providerId: "github",
+  listOpen: () => unexpectedPortCall(),
   findOpenForSourceBranch: () => unexpectedPortCall(),
   findLatestMergedForSourceBranch: () => unexpectedPortCall(),
   getByNumber: () => unexpectedPortCall(),

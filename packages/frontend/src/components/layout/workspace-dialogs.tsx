@@ -5,11 +5,12 @@ import {
   type ReactElement,
   Suspense,
   useCallback,
+  useEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
-import { useNavigate } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 import {
   type WorkspaceDialogRequest,
   WorkspaceDialogsContext,
@@ -18,6 +19,7 @@ import { useWorkspacePreviewTransitionGuard } from "@/components/layout/workspac
 import { returnFocusOnClose } from "@/components/ui/open-dialogs";
 import { buildSessionNavigationHref } from "@/features/session-navigation/sessions-route";
 import type { ActiveWorkspace } from "@/types/state-slices";
+import { archivedSessionRouteStateSchema } from "@/features/notifications/archived-session-route-state";
 
 const WorkspaceSessionHistoryDialog = lazy(() =>
   import("@/pages/workspace-sessions/workspace-session-history-dialog").then((module) => ({
@@ -62,6 +64,16 @@ export function WorkspaceDialogsProvider({ children }: PropsWithChildren): React
     });
   };
   const value = useMemo(() => ({ openWorkspaceDialog }), [openWorkspaceDialog]);
+  const location = useLocation();
+  // A **Session archived** notification opens Archived sessions on its session.
+  useEffect(() => {
+    const state = archivedSessionRouteStateSchema.safeParse(location.state);
+    if (!state.success) return;
+    const { workspace, sessionId } = state.data.archivedSession;
+    void navigate(`${location.pathname}${location.search}`, { replace: true, state: null });
+    returnFocusRef.current = null;
+    setDialog({ kind: "archived_chats", workspace, sessionId });
+  }, [location.pathname, location.search, location.state, navigate]);
 
   return (
     <WorkspaceDialogsContext value={value}>
@@ -92,8 +104,9 @@ function WorkspaceDialogs({
     <Suspense fallback={null}>
       {dialog?.kind === "archived_chats" ? (
         <WorkspaceSessionHistoryDialog
-          key={dialog.sideChatId ?? dialog.workspace.workspaceId}
+          key={dialog.sideChatId ?? dialog.sessionId ?? dialog.workspace.workspaceId}
           {...(dialog.sideChatId && { initialSideChatId: dialog.sideChatId })}
+          {...(dialog.sessionId && { initialSessionId: dialog.sessionId })}
           workspace={dialog.workspace}
           onClose={onClose}
           onCloseAutoFocus={onCloseAutoFocus}

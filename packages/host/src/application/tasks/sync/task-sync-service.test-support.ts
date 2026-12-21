@@ -12,6 +12,7 @@ import { Effect } from "effect";
 import { createTaskEventStream } from "../../../events/task-event-stream";
 import { createTaskSyncService } from "./task-sync-service";
 import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
+import { workspacePullRequestPassFixture } from "../../../test-support/pull-request-sync-test-doubles";
 
 type TaskSyncServiceTestInput = Omit<
   Parameters<typeof createTaskSyncService>[0],
@@ -22,11 +23,16 @@ type TaskSyncServiceTestInput = Omit<
   | "taskService"
   | "settingsConfig"
   | "workspaceSettingsService"
+  | "syncSessionPullRequests"
 > &
   Partial<
     Pick<
       Parameters<typeof createTaskSyncService>[0],
-      "mergeDetection" | "onBackgroundFailure" | "publicationReporter" | "settingsConfig"
+      | "mergeDetection"
+      | "onBackgroundFailure"
+      | "publicationReporter"
+      | "settingsConfig"
+      | "syncSessionPullRequests"
     >
   > & {
     workspaceSettingsService: Pick<
@@ -40,8 +46,16 @@ type TaskSyncServiceTestInput = Omit<
         >
       >;
     eventBus: { publish(event: ExternalTaskSyncEvent): void };
-    taskService: Omit<Parameters<typeof createTaskSyncService>[0]["taskService"], "listTasks"> &
-      Partial<Pick<Parameters<typeof createTaskSyncService>[0]["taskService"], "listTasks">>;
+    taskService: Omit<
+      Parameters<typeof createTaskSyncService>[0]["taskService"],
+      "listTasks" | "openPullRequestPass"
+    > &
+      Partial<
+        Pick<
+          Parameters<typeof createTaskSyncService>[0]["taskService"],
+          "listTasks" | "openPullRequestPass"
+        >
+      >;
   };
 
 /** A merge detection pass that finds no candidates. */
@@ -70,6 +84,7 @@ export const syncWorkspace = (repoPath = "/repo", workspaceId = "repo"): Workspa
 export const createTaskSyncServiceForTest = (input: TaskSyncServiceTestInput) => {
   const stream = createTaskEventStream({ reporter: { report: () => {} } });
   return createTaskSyncService({
+    syncSessionPullRequests: () => Effect.void,
     ...input,
     settingsConfig: input.settingsConfig ?? {
       readGlobalConfig: () => Effect.succeed(createDefaultGlobalConfig()),
@@ -89,6 +104,8 @@ export const createTaskSyncServiceForTest = (input: TaskSyncServiceTestInput) =>
     },
     taskService: {
       listTasks: () => Effect.succeed([task(), task({ id: "task-2", title: "Task 2" })]),
+      openPullRequestPass: () =>
+        Effect.succeed({ ran: true, pass: workspacePullRequestPassFixture() }),
       ...input.taskService,
     },
     mergeDetection: input.mergeDetection ?? noMergeDetection,

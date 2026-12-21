@@ -11,14 +11,9 @@ import {
   type AutopilotService,
 } from "../../../application/autopilot/autopilot-service";
 import { createNamingService } from "../../../application/naming/naming-service";
-import {
-  createSessionSnoozeService,
-  type SessionSnoozeService,
-} from "../../../application/agent-sessions/session-snooze-service";
-import {
-  openWorkspaceIdsOf,
-  openWorkspacesInEffectiveOrder,
-} from "../../../application/workspaces/workspace-catalog-model";
+import type { SessionSnoozeService } from "../../../application/agent-sessions/session-snooze-service";
+import { openWorkspacesInEffectiveOrder } from "../../../application/workspaces/workspace-catalog-model";
+import { createNodeSessionSnoozes } from "./node-session-snoozes";
 import type { NotificationStream } from "../../../application/notifications/notification-stream";
 import { createHostRuntimeSettingsService } from "../../../application/runtimes/host-runtime-service";
 import type { TaskAssetReadService } from "../../../application/task-assets/task-asset-read-service";
@@ -35,6 +30,7 @@ import {
   toHostOperationError,
   type HostOperationErrorAggregate,
 } from "../../../effect/host-errors";
+import { createDeferredWorkspaceSessionPullRequestSync } from "../../../application/workspaces/workspace-session-pull-request-sync";
 import type { HostEventBusPort } from "../../../events/host-event-bus";
 import type { TaskEventStreamPort } from "../../../events/task-event-stream";
 import {
@@ -46,7 +42,6 @@ import type { RunnerLinkPort } from "../../../ports/runner-port";
 import type { TaskStorePort } from "../../../ports/task-repository-ports";
 import type { HostLifecycleLogger } from "../../host-lifecycle";
 import { createHostRuntimeDefinitionsService } from "../shared/create-host-runtime-definitions-service";
-import { createLiveSessionPublisher } from "../shared/runtime-lifecycle-publisher";
 import {
   createLiveSessionFaultLogger,
   defaultLifecycleLogger,
@@ -150,6 +145,7 @@ const buildNodeServerCore = (
   // Autopilot and the snoozes need the task services, so the settings and task hooks reach them
   // late.
   let autopilot: AutopilotService | undefined;
+  const sessionPullRequests = createDeferredWorkspaceSessionPullRequestSync();
   let sessionSnoozes: SessionSnoozeService | undefined;
   const { settingsConfig, ...notificationComposition } = createNodeNotificationServices(
     withTaskWorkflowSettings(ports.settingsConfig, readWorkflowSettings),
@@ -272,6 +268,7 @@ const buildNodeServerCore = (
         sessionSnoozes?.acceptTask(event);
       },
       notifyAutoCloseBlocked: notificationComposition.acceptAutoCloseBlocked,
+      syncSessionPullRequests: sessionPullRequests.sync,
       observeStatusChanges: (change) => autopilot?.observe(change),
       lifecycleLogger,
       onBackgroundFailure,
@@ -351,24 +348,16 @@ const buildNodeServerCore = (
     live: runnerPorts.live,
     workspaceSessions: workspaceSessions.store,
   });
-  sessionSnoozes = createSessionSnoozeService({
+  sessionSnoozes = createNodeSessionSnoozes({
     store: assets.sessionSnoozes,
     tasks: taskService,
     workspaceSessions: workspaceSessions.store,
     sideChats: assets.sideChats,
     live: runnerPorts.live,
     runnerId,
-    listOpenWorkspaceIds: () =>
-      settingsConfig.readWorkspaceCatalogSnapshot().pipe(Effect.map(openWorkspaceIdsOf)),
-    publish: createLiveSessionPublisher(eventBus),
-    notifySnoozeEnded: notificationService.acceptSnoozeEnded,
-    // Own scopes, so a snooze report never replaces or clears a notification observer report.
-    reportHealth: (workspaceId, kind, message) =>
-      notificationService.stream.publishHealth({
-        scope: `${workspaceId}:snooze-${kind}`,
-        source: "session",
-        message,
-      }),
+    settingsConfig,
+    eventBus,
+    notifications: notificationService,
   });
   autopilot = createAutopilotService({
     publish: (payload) => eventBus?.publish({ channel: "openducktor://run-event", payload }),
@@ -409,7 +398,11 @@ const buildNodeServerCore = (
     eventBus,
     claudeSessionMetadata,
     sessionMcp,
+    gitProviderResolver: gitProviders.resolver,
+    settingsConfig,
+    notifications: notificationService,
   });
+  sessionPullRequests.attach(workspaceChats.sessionPullRequests);
   const launchControls = createNodeSessionLaunchControls(
     agentSessionCommandService,
     [taskSessions.workflowLaunchService, workspaceChats.workspaceSessionLaunchService],

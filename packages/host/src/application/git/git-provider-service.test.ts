@@ -51,6 +51,7 @@ describe("GitProviderService", () => {
       pullRequests: () =>
         Effect.succeed({
           providerId: "github",
+          listOpen: () => Effect.die("Unexpected listOpen call"),
           findOpenForSourceBranch: () => Effect.die("Unexpected findOpenForSourceBranch call"),
           findLatestMergedForSourceBranch: () =>
             Effect.die("Unexpected findLatestMergedForSourceBranch call"),

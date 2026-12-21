@@ -148,6 +148,8 @@ The agent does not read the tab. To fix a comment, tell the Builder what to chan
 
 OpenDucktor reads the pull requests of each open workspace when it starts, then every 5 minutes. When it finds a merged pull request, OpenDucktor stops the task terminals and sessions, runs the cleanup, and moves the task to <Status of="closed" />. It asks for no confirmation. A pull request closed without a merge does not close the task.
 
+The same sync links a task without a pull request to the open pull request of its task branch. It does the same for a task whose pull request closed without a merge. A pull request from a fork never matches. The link does not change the task status. [Workspace sessions](/workspace-sessions/#pull-requests) get the same links.
+
 To read the pull requests now, run <Action>Sync pull requests</Action> from the [command palette](/command-palette/#git-actions). If a task cannot close, for example because its worktree has uncommitted files, the task card shows the reason and a <Action>Close Task</Action> action.
 
 ## Cleanup [#cleanup-choices]

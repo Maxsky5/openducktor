@@ -12,6 +12,12 @@ export const REMOTE_SIDE_CHAT_TITLES_CAPABILITY = "session.side_chat_titles.v1";
  * `session_snooze_wake`, publishes `session_snooze_changed`, and reads `notifications.snoozeEnded`.
  */
 export const REMOTE_SESSION_SNOOZE_CAPABILITY = "session.snooze.v1";
+/**
+ * The host links pull requests to Workspace Sessions from their branch, serves
+ * `workspace_session_set_pull_request_merge_action`, and reads `git.sessionPullRequestMergeAction`,
+ * `notifications.sessionAutoArchived`, and `notifications.sessionAutoArchiveBlocked`.
+ */
+export const REMOTE_SESSION_PULL_REQUESTS_CAPABILITY = "session.pull_requests.v1";
 
 export const REMOTE_PROTOCOL_VERSION = 24;
 export const REMOTE_BASELINE_CAPABILITIES = [

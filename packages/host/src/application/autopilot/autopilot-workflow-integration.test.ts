@@ -489,6 +489,7 @@ const createWorkflowHarness = async ({
   });
   let autopilot: AutopilotService;
   const taskSyncService = createTaskSyncService({
+    syncSessionPullRequests: () => Effect.void,
     taskService,
     settingsConfig: {
       readGlobalConfig: () => publicationGate.pipe(Effect.as(config)),

@@ -231,6 +231,7 @@ const createAutopilotHarness = async ({
       .pipe(Effect.mapError((error) => toHostOperationError(error, "test.settings")));
   await Effect.runPromise(writeSavedConfig(saved));
   const sync = createTaskSyncService({
+    syncSessionPullRequests: () => Effect.void,
     taskService: base,
     settingsConfig: { readGlobalConfig: () => settingsConfig.readGlobalConfig() },
     mergeDetection: noMergeDetection,

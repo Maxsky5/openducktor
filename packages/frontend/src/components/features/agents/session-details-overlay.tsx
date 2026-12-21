@@ -31,7 +31,7 @@ import {
   GitBranch,
   Hash,
 } from "lucide-react";
-import { type ReactElement, useCallback, useState } from "react";
+import { type ReactElement, type ReactNode, useCallback, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { PopoverContent } from "@/components/ui/popover-content";
 import { Popover } from "@/components/ui/popover-root";
@@ -64,6 +64,8 @@ export type SessionDetailsOverlayProps = {
   readonly externalSessionId?: string | null | undefined;
   readonly contextUsage?: SessionDetailsContextUsage | null | undefined;
   readonly mcp?: SessionMcpControlProps | null | undefined;
+  /** The choice of what happens when the pull request of the session merges. */
+  readonly pullRequestMergeChoice?: ReactNode;
   readonly className?: string | undefined;
 };
 
@@ -574,6 +576,7 @@ export function SessionDetailsOverlay({
   externalSessionId,
   contextUsage,
   mcp,
+  pullRequestMergeChoice,
   className,
 }: SessionDetailsOverlayProps): ReactElement {
   const tabs = useChildTabs();
@@ -650,6 +653,8 @@ export function SessionDetailsOverlay({
             externalSessionId={externalSessionId}
             onOpenDiffs={handleOpenDiffs}
           />
+
+          {pullRequestMergeChoice}
 
           <SessionChildRows
             inDetails

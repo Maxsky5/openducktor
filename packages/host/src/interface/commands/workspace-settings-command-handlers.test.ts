@@ -27,7 +27,11 @@ describe("createWorkspaceSettingsCommandHandlers", () => {
   test("validates sidebar grouping before dispatch and returns the saved mode", async () => {
     const snapshot = settingsSnapshotSchema.parse({
       theme: "light",
-      git: { defaultMergeMethod: "merge_commit", removeWorktreeOnClose: true },
+      git: {
+        defaultMergeMethod: "merge_commit",
+        removeWorktreeOnClose: true,
+        sessionPullRequestMergeAction: "keep",
+      },
       appearance: { sidebarSessionGrouping: "none" },
       workspaces: {},
       globalPromptOverrides: {},
@@ -181,7 +185,11 @@ describe("createWorkspaceSettingsCommandHandlers", () => {
             system: {},
             customAgentRoles: [],
             theme: "light",
-            git: { defaultMergeMethod: "merge_commit", removeWorktreeOnClose: true },
+            git: {
+              defaultMergeMethod: "merge_commit",
+              removeWorktreeOnClose: true,
+              sessionPullRequestMergeAction: "keep",
+            },
             general: { openAgentStudioTabOnBackgroundSessionStart: true },
             appearance: { horizontalScrollbarVisibility: "system", sidebarSessionGrouping: "task" },
             chat: {

@@ -1,6 +1,5 @@
 import type { AgentSessionLiveRef, WorkspaceSession } from "@openducktor/contracts";
 import { Effect } from "effect";
-import { HostValidationError } from "../../effect/host-errors";
 import type {
   WorkspaceSessionStorePort,
   WorkspaceSessionStoreRef,
@@ -9,7 +8,10 @@ import type { AgentSessionLiveStateService } from "../agent-sessions/agent-sessi
 import { hasSessionWork } from "../agent-sessions/session-foreground-readiness";
 import { backgroundStep } from "../operation-progress/background-operation-progress";
 
-/** Check every live member before stopping any agent in the family. */
+/**
+ * Check every live member before stopping any agent in the family. Without `confirmStop`, a family
+ * with work is `busy` and keeps its agents.
+ */
 export const releaseWorkspaceSessionAgents = (
   {
     store,
@@ -49,14 +51,7 @@ export const releaseWorkspaceSessionAgents = (
       const running =
         liveSessions.some((member) => member.running) ||
         refs.some((ref) => subagents?.hasWork(ref));
-      if (running && !confirmStop)
-        return yield* new HostValidationError({
-          message:
-            family.length > 1
-              ? "This session or one of its side chats is running. Confirm Stop to archive them together."
-              : "This session is running. Confirm Stop to archive it.",
-          field: "confirmStop",
-        });
+      if (running && !confirmStop) return "busy" as const;
       // An idle session keeps its agent process, so the archive also releases it.
       const release = backgroundStep(
         running
@@ -73,4 +68,5 @@ export const releaseWorkspaceSessionAgents = (
       );
       yield* subagents ? subagents.withOwnerCleanup(refs, release) : release;
     }
+    return "released" as const;
   });

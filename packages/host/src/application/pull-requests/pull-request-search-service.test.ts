@@ -55,6 +55,7 @@ const makeService = ({
   };
   const pullRequestPort: PullRequestProviderPort = {
     providerId: "github",
+    listOpen: unexpected,
     findOpenForSourceBranch: unexpected,
     findLatestMergedForSourceBranch: unexpected,
     getByNumber: unexpected,

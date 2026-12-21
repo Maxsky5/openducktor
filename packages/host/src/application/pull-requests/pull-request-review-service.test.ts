@@ -142,6 +142,7 @@ const makeProvider = (
     pullRequests: () =>
       Effect.succeed<PullRequestProviderPort>({
         providerId,
+        listOpen: () => unexpectedProviderOperation(),
         findOpenForSourceBranch: () => unexpectedProviderOperation(),
         findLatestMergedForSourceBranch: () => unexpectedProviderOperation(),
         getByNumber: () => unexpectedProviderOperation(),

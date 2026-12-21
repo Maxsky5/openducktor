@@ -107,6 +107,10 @@ import { createTaskEventUseCase } from "./use-cases/apply-task-event";
 import { createTaskQueryUseCases } from "./use-cases/query-tasks";
 import { createTaskFullResetUseCase } from "./use-cases/reset-task";
 import { createTaskPullRequestSyncUseCases } from "./use-cases/sync-pull-requests";
+import type {
+  WorkspacePullRequestPass,
+  WorkspacePullRequestPassOpening,
+} from "../pull-requests/workspace-pull-request-pass";
 
 export type TaskServiceError =
   | GitProviderRepositoryError
@@ -215,9 +219,14 @@ export type TaskService = {
   repoPullRequestSync(
     input: RepoPullRequestSyncRequest,
   ): Effect.Effect<RepoPullRequestSyncResponse, TaskServiceError>;
-  repoPullRequestSyncDetailed(
+  /** Reads the settings and the Git provider of one pull request sync of a workspace. */
+  openPullRequestPass(
     input: RepoPathInput,
-  ): Effect.Effect<RepoPullRequestSyncResult, RepoPullRequestSyncDetailedError>;
+  ): Effect.Effect<WorkspacePullRequestPassOpening, TaskServiceError>;
+  /** Refreshes the linked pull requests of the tasks and links tasks to open pull requests. */
+  repoPullRequestSyncDetailed(
+    input: RepoPathInput & { pass: WorkspacePullRequestPass },
+  ): Effect.Effect<TaskPullRequestSyncResult, RepoPullRequestSyncDetailedError>;
 };
 type TaskDeleteResult = {
   ok: boolean;
@@ -274,8 +283,13 @@ export type TaskServiceWithMutationProgress = Omit<
 };
 /** A merged task that the pull request sync could not close. */
 export type AutoCloseFailure = { taskId: string; failure: TaskServiceError };
+/** The task step of one pull request sync. */
+export type TaskPullRequestSyncResult = {
+  changedTaskIds: string[];
+  autoCloseFailures: AutoCloseFailure[];
+};
 export type RepoPullRequestSyncResult =
-  | { ran: true; changedTaskIds: string[]; autoCloseFailures: AutoCloseFailure[] }
+  | ({ ran: true } & TaskPullRequestSyncResult)
   | { ran: false; changedTaskIds: []; reason: RepoPullRequestSyncSkipReason; message: string };
 type RepoPullRequestSyncDetailedError = TaskServiceError | TaskMutationProgressFailure;
 export type {
@@ -356,6 +370,7 @@ const createTaskServiceImplementation = (
     getTaskWorktreeOwners: (input) => mapTaskServiceErrors(service.getTaskWorktreeOwners(input)),
     removeTaskWorktree: (input) => mapTaskServiceErrors(service.removeTaskWorktree(input)),
     repoPullRequestSync: (input) => mapTaskServiceErrors(service.repoPullRequestSync(input)),
+    openPullRequestPass: (input) => mapTaskServiceErrors(service.openPullRequestPass(input)),
     repoPullRequestSyncDetailed: (input) =>
       mapTaskMutationProgressErrors(service.repoPullRequestSyncDetailed(input)),
     resetTask: (input) => mapTaskMutationProgressErrors(service.resetTask(input)),
