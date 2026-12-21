@@ -360,15 +360,17 @@ const styles = StyleSheet.create((theme) => ({
     borderRightWidth: 1,
     borderColor: theme.desktop.input,
     backgroundColor: theme.desktop.raised,
-    overflow: "hidden",
   },
   firstCell: {
+    // Only the rounded cells clip. A clip on each cell makes the scroll drop frames on Android.
+    overflow: "hidden",
     borderTopWidth: 1,
     borderTopLeftRadius: theme.radius.xl,
     borderTopRightRadius: theme.radius.xl,
     borderCurve: "continuous",
   },
   lastCell: {
+    overflow: "hidden",
     borderBottomWidth: 1,
     borderBottomLeftRadius: theme.radius.xl,
     borderBottomRightRadius: theme.radius.xl,
