@@ -239,6 +239,7 @@ describe("Workspace Session commands with real Git and SQLite", () => {
     const dependencies: WorkspaceSessionServiceDependencies = {
       ...workspaceLaunchModels(),
       gitProviderResolver: unconfiguredGitProviderResolver,
+      hasQueuedMessages: () => false,
       sessionMcp: passthroughSessionMcpService(),
       taskOwnership: database.taskOwnership,
       checkoutSettings: {

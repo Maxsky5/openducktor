@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { RUNNER_BRANCH_INCLUDED_CAPABILITY } from "@openducktor/contracts/runner-link";
 import { Effect } from "effect";
 import { HostOperationError, HostValidationError } from "../../../effect/host-errors";
 import type { RunnerCoreLink } from "../../../test-support/runner-core-link";
@@ -13,10 +14,10 @@ afterEach(() => {
   for (const link of links.splice(0)) link.close();
 });
 
-const remoteGit = async (overrides: Partial<MachineGitPort>) => {
+const remoteGit = async (overrides: Partial<MachineGitPort>, capabilities: string[] = []) => {
   const link = await openRunnerCoreLink({ git: createGitPortTestDouble(overrides) });
   links.push(link);
-  return createRemoteGitPort(link.runner);
+  return createRemoteGitPort(link.runner, new Set(capabilities));
 };
 
 const mergeRequest = (callbacks: Pick<GitMergeBranchRequest, "onWorkIssued" | "onApplied">) => ({
@@ -40,6 +41,16 @@ describe("remote Git port", () => {
       { name: "main", isCurrent: true, isRemote: false, worktreePath: "/repo" },
       { name: "origin/main", isCurrent: false, isRemote: true },
     ]);
+  });
+
+  test("checks a branch on the runner, and reports false for a runner without the check", async () => {
+    const check = async (capabilities: string[]) => {
+      const git = await remoteGit({ isBranchIncluded: () => Effect.succeed(true) }, capabilities);
+      return Effect.runPromise(git.isBranchIncluded("/repo", "feature", "a".repeat(40)));
+    };
+
+    expect(await check([RUNNER_BRANCH_INCLUDED_CAPABILITY])).toBe(true);
+    expect(await check([])).toBe(false);
   });
 
   test("keeps the class and fields of a typed runner error", async () => {

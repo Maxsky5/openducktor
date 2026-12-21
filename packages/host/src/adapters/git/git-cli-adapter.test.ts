@@ -508,6 +508,20 @@ describe("createGitCliAdapter", () => {
       "merge-base --is-ancestor --end-of-options feature/unmerged main",
     ]);
   });
+  test("finds no lost commit for a branch that does not exist", async () => {
+    const calls: string[] = [];
+    const git = createGitCliAdapter({
+      runner: (_workingDirectory, args) => {
+        calls.push(args.join(" "));
+        return Effect.succeed({ ok: false, stdout: "", stderr: "" });
+      },
+    });
+
+    expect(
+      await Effect.runPromise(git.isBranchIncluded("/repo", "feature/gone", "a".repeat(40))),
+    ).toBe(true);
+    expect(calls).toEqual(["rev-parse --verify --quiet refs/heads/feature/gone"]);
+  });
   test("suggests the oldest branch commit message for squash merges", async () => {
     const git = createGitCliAdapter({
       runner: createRunner({

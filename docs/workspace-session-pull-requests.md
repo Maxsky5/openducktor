@@ -47,7 +47,7 @@ The effective merge action of a session is its `pullRequestMergeAction`, else th
 `WorkspaceSessionService.archiveOnMergedPullRequest` applies the action in the operation gate of the session. It reuses the steps of a manual archive and returns one of these outcomes:
 
 - `archived`: the session moved to Archived sessions.
-- `waiting` with `busy`: an agent turn, a question, a permission request, a side chat, or a subagent has work. The pass never stops an agent. This check comes first, so a working session costs no Git call in each pass.
+- `waiting` with `busy`: an agent turn, a question, a permission request, a side chat, or a subagent has work, or messages wait in the queue of the session or a side chat. An archive deletes queued messages, so they also keep the session when the agent is stopped. The pass never stops an agent. This check comes first, so a working session costs no Git call in each pass.
 - `waiting` with `uncommitted_changes`: the removal action found uncommitted changes in the worktree.
 - `skipped`: another pass archived the session first, or the choice changed after the pass read it. The archive reads the choice of the session again in the gate, and the pass gives it the global choice of that moment.
 
@@ -62,7 +62,7 @@ No user confirms this removal, so it runs only when no commit is lost. `workspac
 3. The merged pull request has every commit of the local branch. Otherwise the archive keeps the worktree and branch.
 4. No other saved session or open task needs the worktree. Otherwise the archive keeps the worktree and branch.
 
-The provider gives the last commit of the pull request in `ProviderPullRequest.headOid`. The refresh that sees the merge already has it. A later pass reads it once for each host run, because it does not change after a merge. The runner compares it with the local branch in `sessionWorktree.isBranchIncluded`. A local branch with fewer commits than the pull request passes the check. The check fails when the provider sends no commit, when Git never fetched the commit, when the link is of another provider, and when the runner does not have `session.branch_included.v1`.
+The provider gives the last commit of the pull request in `ProviderPullRequest.headOid`. The refresh that sees the merge already has it. A later pass reads it once for each host run, because it does not change after a merge. The runner compares it with the local branch in `git.isBranchIncluded`. A local branch with fewer commits than the pull request passes the check. The check fails when the provider sends no commit, when Git never fetched the commit, when the link is of another provider, and when the runner does not have `git.branch_included.v1`.
 
 ## Restore
 

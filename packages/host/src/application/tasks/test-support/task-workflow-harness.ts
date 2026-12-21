@@ -724,6 +724,7 @@ const createDirectMergeGitPort = ({
         return ancestorResults[`${workingDir}|${ancestor}|${descendant}`] ?? true;
       });
     },
+    isBranchIncluded: () => Effect.succeed(true),
     suggestedSquashCommitMessage() {
       return Effect.die(new Error("unexpected suggested squash commit message"));
     },
@@ -858,7 +859,7 @@ const githubPullResponsePayload = (entry: {
     updated_at: entry.updatedAt ?? "2026-05-10T10:00:00.000Z",
     merged_at: entry.mergedAt ?? null,
     closed_at: null,
-    head: { ref: entry.head ?? "odt/task-1" },
+    head: { ref: entry.head ?? "odt/task-1", sha: "c".repeat(40) },
     base: { ref: entry.base ?? "main" },
   });
 const createPullRequestDetectSystemCommands = ({

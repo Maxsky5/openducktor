@@ -1,3 +1,4 @@
+import { hasQueuedMessages } from "./queued-messages";
 import {
   resolveRuntimeProfileId,
   type AgentChatRef,
@@ -13,7 +14,6 @@ import {
 } from "@openducktor/contracts";
 import {
   agentSessionRefKey,
-  agentSessionRefsEqual,
   type WorkflowRolePolicy,
   type WorkflowRolePolicyScope,
 } from "@openducktor/core";
@@ -90,9 +90,7 @@ export function createSideChatCommands(deps: SideChatCommandDependencies) {
   const starting = new Set<string>();
 
   const queued = (target: AgentSessionLiveRef) =>
-    deps.delivery
-      .listQueues(target)
-      .some((q) => q.entries.length && agentSessionRefsEqual(q.target, target));
+    hasQueuedMessages(deps.delivery.listQueues, target);
 
   const launchUnderParentLock = (input: SideChatStart, id: string) =>
     Effect.gen(function* () {

@@ -2,7 +2,6 @@ import {
   type SessionPullRequestMergeAction,
   type WorkspaceSessionArchiveInput,
   type WorkspaceSessionRefInput,
-  workspaceSessionWorktreeBranch,
 } from "@openducktor/contracts";
 import { Clock, Effect } from "effect";
 import type { WorkspaceSessionStoreRef } from "../../ports/workspace-session-store-port";
@@ -223,9 +222,10 @@ export const createWorkspaceSessionArchive = (
     );
 
   /**
-   * Applies an archive merge action. It never stops an agent: a session with work, or with
-   * uncommitted changes before a worktree removal, waits for a later pass. When the choice
-   * changed after the pass read it, the session stays, and the next pass applies the new choice.
+   * Applies an archive merge action. It never stops an agent: a session with work or queued
+   * messages, or with uncommitted changes before a worktree removal, waits for a later pass. When
+   * the choice changed after the pass read it, the session stays, and the next pass applies the new
+   * choice.
    */
   const archiveOnMergedPullRequest = (input: MergedPullRequestArchiveInput) =>
     operationGate.run(
@@ -238,24 +238,22 @@ export const createWorkspaceSessionArchive = (
         // A busy session waits for many passes, so this check runs before the worktree checks.
         const family = yield* readFamily(ref);
         const agents = yield* readWorkspaceSessionAgents(dependencies, family, session);
-        if (agents.running) return { outcome: "waiting", reason: "busy" } as const;
+        // An archive deletes the queued messages, and no user confirms this one.
+        if (agents.running || agents.refs.some(dependencies.hasQueuedMessages))
+          return { outcome: "waiting", reason: "busy" } as const;
         const plan =
           action === "archive_and_remove_worktree"
             ? yield* planMergedWorktreeRemoval(dependencies, ref, session, input.mergedHeadOid)
-            : "keep";
-        if (plan === "wait") return { outcome: "waiting", reason: "uncommitted_changes" } as const;
+            : ({ kind: "keep" } as const);
+        if (plan.kind === "wait")
+          return { outcome: "waiting", reason: "uncommitted_changes" } as const;
         const archiveInput: WorkspaceSessionArchiveInput = {
           workspaceId: input.workspaceId,
           sessionId: input.sessionId,
           confirmStop: false,
-          removeWorktree: plan === "remove",
+          removeWorktree: plan.kind === "remove",
         };
-        const branchName = workspaceSessionWorktreeBranch(session);
-        if (plan === "remove" && branchName !== null)
-          archiveInput.worktreeConfirmation = {
-            workingDirectory: session.executionTarget.workingDirectory,
-            branchName,
-          };
+        if (plan.kind === "remove") archiveInput.worktreeConfirmation = plan.worktreeConfirmation;
         const result = yield* archiveInGate(archiveInput);
         if (result.kind === "busy") return { outcome: "waiting", reason: "busy" } as const;
         return { outcome: "archived", session: result.session } as const;

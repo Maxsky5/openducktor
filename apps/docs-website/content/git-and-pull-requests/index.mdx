@@ -157,7 +157,7 @@ To read the pull requests now, run <Action>Sync pull requests</Action> from the 
 When a task closes, OpenDucktor can remove the task worktree and the local task branch. The way the task closes decides:
 
 - **Direct merge** and **Close task**: the **Remove worktree and branch** switch of the dialog decides. Cleanup removes the task worktree, the session worktrees, and their local branches.
-- A merged pull request: the **Remove worktree on close** field of the task decides. **Default** follows [Remove task worktree on close](/settings-reference/#git-remove-task-worktree-on-close). Cleanup removes the task worktree and the task branch. Uncommitted files stop the close.
+- A merged pull request: the **Remove worktree on close** field of the task decides. **Default** follows [Remove task worktree on close](/settings-reference/#git-remove-task-worktree-on-close). Cleanup removes the task worktree and the task branch. Uncommitted files stop the close. When the branch has commits that the pull request does not have, the task closes and OpenDucktor keeps the worktree and branch.
 
 Cleanup keeps the task, its artifacts, its session history, and its pull request link. To remove a kept worktree later, open the closed task and select <Action>Remove Worktree</Action> in its actions menu.
 

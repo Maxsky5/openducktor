@@ -712,14 +712,15 @@ describe("automatic task pull request links", () => {
         gitRepoPath: "/repo",
         taskWorktrees: [
           { taskId: "linked", worktreePath: "/w/linked" },
-          { taskId: "closed", worktreePath: "/w/closed" },
+          // The runner joins this path with `\\`, and Git prints it with `/`.
+          { taskId: "closed", worktreePath: "C:\\w\\closed" },
           { taskId: "on-target", worktreePath: "/w/on-target" },
           { taskId: "ambiguous", worktreePath: "/w/ambiguous" },
           { taskId: "detached", worktreePath: "/w/detached" },
         ],
         branchTips: [
           tip("odt/linked", "/w/linked"),
-          tip("odt/closed", "/w/closed"),
+          tip("odt/closed", "C:/w/closed"),
           tip("main", "/w/on-target"),
           tip("odt/ambiguous", "/w/ambiguous"),
           tip("odt/unused", null),

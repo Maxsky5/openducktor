@@ -1,5 +1,6 @@
 import { Effect } from "effect";
-import { LOCAL_BRANCH_REF_PREFIX, localBranchName } from "../../../domain/task/task-branch-policy";
+import { normalizePathForComparison } from "../../../domain/path-comparison";
+import { localBranchName } from "../../../domain/task/task-branch-policy";
 import {
   findBranchPullRequest,
   type WorkspacePullRequestPass,
@@ -32,19 +33,17 @@ export const createTaskPullRequestLinks =
         taskIds: candidates.map((task) => task.id),
       });
       const candidatesById = new Map(candidates.map((task) => [task.id, task]));
+      // Git prints a worktree path with `/` on Windows, so both sides need the same form. A
+      // detached worktree has no branch tip.
+      const branchByWorktree = new Map<string, string>();
+      for (const { ref, worktreePath } of branchTips)
+        if (worktreePath !== null)
+          branchByWorktree.set(normalizePathForComparison(worktreePath), localBranchName(ref));
       for (const { taskId, worktreePath } of taskWorktrees) {
         const task = candidatesById.get(taskId);
-        // A detached worktree has no branch tip.
-        const tip = branchTips.find(
-          ({ ref, worktreePath: checkout }) =>
-            checkout === worktreePath && ref.startsWith(LOCAL_BRANCH_REF_PREFIX),
-        );
-        if (!task || !tip) continue;
-        const match = yield* findBranchPullRequest(
-          pass,
-          localBranchName(tip.ref),
-          task.targetBranch,
-        );
+        const branch = branchByWorktree.get(normalizePathForComparison(worktreePath));
+        if (!task || branch === undefined) continue;
+        const match = yield* findBranchPullRequest(pass, branch, task.targetBranch);
         if (!match) continue;
         yield* taskStore.setPullRequest({
           workspaceId: pass.workspaceId,

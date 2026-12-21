@@ -144,7 +144,7 @@ OpenDucktor can archive the session when its pull request merges. Open the sessi
 - **Archive session**: archives the session and keeps its worktree and branch.
 - **Archive session and remove worktree**: archives the session and removes its worktree and local branch. OpenDucktor keeps both when the branch has commits that the pull request does not have, when the worktree is on another branch, or when another workspace session or an open task uses the worktree.
 
-OpenDucktor does not archive a session while its agent works or waits for you. With **Archive session and remove worktree**, it also waits while the branch has uncommitted changes. It checks again at each pull request sync. When it archives a session, it shows the **Session archived** notification. When the archive fails, it shows **Session not archived** with the reason.
+OpenDucktor does not archive a session while its agent works or waits for you, or while messages wait in its queue. With **Archive session and remove worktree**, it also waits while the branch has uncommitted changes. It checks again at each pull request sync. When it archives a session, it shows the **Session archived** notification. When the archive fails, it shows **Session not archived** with the reason.
 
 When you restore a session whose pull request merged, OpenDucktor sets its choice to **Keep session**, so the session stays.
 

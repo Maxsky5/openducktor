@@ -5,6 +5,7 @@ import {
   combineOptionalOutput,
   combineOutput,
   type GitCommandRunner,
+  referenceExists,
   requireNonEmptyEffect,
   runGit,
   runGitAllowFailure,
@@ -15,6 +16,19 @@ const gitOperationError = (message: string, operation: string): HostOperationErr
   new HostOperationError({ message, operation });
 const gitValidationError = (message: string, field: string): HostValidationError =>
   new HostValidationError({ message, field });
+export const isBranchIncluded = (
+  runner: GitCommandRunner,
+  repoPath: string,
+  branch: string,
+  commitOid: string,
+) =>
+  Effect.gen(function* () {
+    const branchRef = `refs/heads/${branch}`;
+    if (!(yield* referenceExists(runner, repoPath, branchRef))) return true;
+    // A provider can name a commit that this clone never fetched.
+    if (!(yield* referenceExists(runner, repoPath, `${commitOid}^{commit}`))) return false;
+    return yield* isAncestor(runner, repoPath, branchRef, commitOid);
+  });
 export const isAncestor = (
   runner: GitCommandRunner,
   workingDirectory: string,

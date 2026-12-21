@@ -38,6 +38,8 @@ export const closeSyncedMergedTask = (
     taskId: string;
     sourceBranch: string;
     targetBranch: string;
+    /** The last commit of the merged pull request, or null when it is unknown. */
+    mergedHeadOid: string | null;
     /** Read before the sync recorded the merge. */
     cleanup: MergedCloseCleanup;
   },
@@ -57,6 +59,7 @@ export const closeSyncedMergedTask = (
         taskId,
         input.sourceBranch,
         input.targetBranch,
+        input.mergedHeadOid,
         input.cleanup,
         workspaceId,
       ),

@@ -1053,6 +1053,7 @@ describe("Workspace Session persistence through the shared command module", () =
     const workspace = createWorkspaceSessionService({
       ...workspaceLaunchModels(),
       gitProviderResolver: unconfiguredGitProviderResolver,
+      hasQueuedMessages: () => false,
       sessionMcp: passthroughSessionMcpService(),
       taskOwnership: database.taskOwnership,
       claudeSessionMetadata: createClaudeSessionMetadataTestDouble(),

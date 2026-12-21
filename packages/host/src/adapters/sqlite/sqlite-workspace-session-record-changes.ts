@@ -7,7 +7,8 @@ import {
 import { Effect } from "effect";
 import { HostValidationError } from "../../effect/host-errors";
 
-/** The record changes of the Workspace Session store that have rules of their own. */
+// The record changes of the Workspace Session store that have rules of their own.
+
 export const parseActivity = (value: WorkspaceSessionActivity) =>
   Effect.try({
     try: () => workspaceSessionActivitySchema.parse(value),

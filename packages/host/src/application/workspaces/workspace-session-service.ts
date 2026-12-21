@@ -66,6 +66,8 @@ export type WorkspaceSessionServiceDependencies = WorkspaceSessionTargetDependen
       "hasWork" | "withOwnerCleanup"
     >;
     hasUnresolvedHandoff: (ref: WorkspaceSessionStoreRef) => boolean;
+    /** Tells if messages of a native session wait in its queue. */
+    hasQueuedMessages: (ref: AgentSessionLiveRef) => boolean;
     sessionTitleGate: ReturnType<typeof createWorkspaceSessionOperationGate>;
     isTitleSyncPending: (ref: AgentSessionLiveRef) => boolean;
     store: WorkspaceSessionStorePort;

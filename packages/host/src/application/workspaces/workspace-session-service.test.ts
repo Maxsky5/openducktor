@@ -389,6 +389,7 @@ describe("host-owned Workspace Session lifecycle", () => {
     const dependencies = withRunnerSteps(terminalPty, {
       ...workspaceLaunchModels(),
       gitProviderResolver: unconfiguredGitProviderResolver,
+      hasQueuedMessages: () => false,
       sessionMcp: options?.sessionMcp ?? passthroughSessionMcpService(),
       claudeSessionMetadata: createClaudeSessionMetadataTestDouble(),
       runtimeAdmission: { admit: (_kind, work) => work },
@@ -3044,7 +3045,7 @@ describe("host-owned Workspace Session lifecycle", () => {
     const { session } = await Effect.runPromise(h.service.create(worktreeInput()));
     const ref = { workspaceId: "fairnest", sessionId: session.id };
     await Effect.runPromise(h.service.start(ref));
-    h.dependencies.sessionWorktrees.isBranchIncluded = () => Effect.succeed(true);
+    h.dependencies.git.isBranchIncluded = () => Effect.succeed(true);
     const archive = (action: "archive" | "archive_and_remove_worktree") =>
       Effect.runPromise(
         h.service.archiveOnMergedPullRequest({
@@ -3057,6 +3058,12 @@ describe("host-owned Workspace Session lifecycle", () => {
 
     h.state.observation = "running";
     expect(await archive("archive")).toEqual({ outcome: "waiting", reason: "busy" });
+    h.state.observation = "idle";
+    h.dependencies.hasQueuedMessages = () => true;
+    // An archive deletes the queued messages, so they also keep the session.
+    expect(await archive("archive")).toEqual({ outcome: "waiting", reason: "busy" });
+    h.dependencies.hasQueuedMessages = () => false;
+    h.state.observation = "running";
     // The busy check comes first, so a working session costs no Git call in each pass.
     h.state.changed = true;
     const getStatus = h.dependencies.git.getStatus;

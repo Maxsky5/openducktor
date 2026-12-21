@@ -1,3 +1,5 @@
+import { RUNNER_BRANCH_INCLUDED_CAPABILITY } from "@openducktor/contracts/runner-link";
+import { Effect } from "effect";
 import type { RemoteFetchService } from "../../../application/git/remote-fetch-service";
 import { GIT_PORT_ERRORS, type GitPort } from "../../../ports/git-port";
 import type { RunnerPort } from "../../../ports/runner-port";
@@ -12,7 +14,10 @@ export const createRemoteFetch = (runner: RunnerPort): RemoteFetchService => ({
  * The Git port of the server. Each method calls the `git.*` operation of the runner, so Git runs
  * on the machine of the checkout. Callbacks become operation events.
  */
-export const createRemoteGitPort = (runner: RunnerPort): GitPort => {
+export const createRemoteGitPort = (
+  runner: RunnerPort,
+  capabilities: ReadonlySet<string>,
+): GitPort => {
   const call = runnerCaller(runner, GIT_PORT_ERRORS);
   return {
     readPublicationTarget: ({ repoPath, sourceRef, remote, targetRef }) =>
@@ -26,6 +31,11 @@ export const createRemoteGitPort = (runner: RunnerPort): GitPort => {
     listWorktrees: (repoPath) => call("git.listWorktrees", { repoPath }),
     referenceExists: (workingDir, reference) =>
       call("git.referenceExists", { workingDir, reference }),
+    // Without the check, the caller keeps the branch.
+    isBranchIncluded: (repoPath, branch, commitOid) =>
+      capabilities.has(RUNNER_BRANCH_INCLUDED_CAPABILITY)
+        ? call("git.isBranchIncluded", { repoPath, branch, commitOid })
+        : Effect.succeed(false),
     listRemotes: (workingDir) => call("git.listRemotes", { workingDir }),
     listRemoteEndpoints: (workingDir) => call("git.listRemoteEndpoints", { workingDir }),
     listBranches: (workingDir) => call("git.listBranches", { workingDir }),

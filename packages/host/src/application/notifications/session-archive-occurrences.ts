@@ -1,10 +1,7 @@
 import type { NotificationOccurrence, WorkspaceSession } from "@openducktor/contracts";
 import { displayTitle } from "../../domain/workspace-sessions/workspace-session-title";
 import type { SessionAutoArchiveFailure } from "../workspaces/workspace-session-pull-request-sync";
-import type { ServerCatalogRepo } from "../../ports/settings-config-port";
-
-/** The workspace of a notification observer: its ID and the name that notifications show. */
-export type NotificationWorkspace = Pick<ServerCatalogRepo, "workspaceId" | "workspaceName">;
+import type { NotificationWorkspace } from "./workspace-notification-observer";
 
 /** The longest status that a notification occurrence keeps. */
 const STATUS_LIMIT = 240;

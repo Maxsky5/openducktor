@@ -107,16 +107,24 @@ const cleanUp = ({
   taskActivityGuard,
   worktreeOwners = noWorktreeOwners,
   coordinator = createTaskSessionLifecycleCoordinator(createWorktreeGates()),
+  mergedHeadOid = "merged-head",
+  includedHead = "merged-head",
 }: {
   calls: unknown[];
   taskStore?: TaskStorePort;
   taskActivityGuard?: TaskActivityGuardPort;
   worktreeOwners?: TaskWorktreeOwnerReader;
   coordinator?: TaskSessionLifecycleCoordinator;
+  mergedHeadOid?: string | null;
+  /** The commit that has every commit of the task branch. */
+  includedHead?: string;
 }) =>
   Effect.scoped(
     cleanupMergedTaskState(
       {
+        gitPort: {
+          isBranchIncluded: (_repo, _branch, commit) => Effect.succeed(commit === includedHead),
+        },
         settingsConfig: createBuildSettingsConfig(),
         taskActivityGuard,
         taskSessionLifecycleCoordinator: coordinator,
@@ -129,6 +137,7 @@ const cleanUp = ({
       "task-1",
       "odt/task-1",
       "main",
+      mergedHeadOid,
       {
         removeWorktree: true,
         cleanupTarget: taskWorktree,
@@ -358,6 +367,18 @@ describe("task worktree cleanup", () => {
     expect(calls.slice(3)).toEqual(
       expect.arrayContaining([{ type: "worktreeRead" }, { type: "releaseTerminalCleanup" }]),
     );
+  });
+
+  test.each([
+    ["has a commit that the pull request does not have", { includedHead: "local-commit" }],
+    ["cannot be checked, because the merged commit is unknown", { mergedHeadOid: null }],
+  ])("stops the task but keeps its worktree and branch when the branch %s", async (_case, head) => {
+    const calls: unknown[] = [];
+
+    await Effect.runPromise(cleanUp({ calls, ...head }));
+
+    expect(calls).toContainEqual(expect.objectContaining({ type: "acquireTerminalCleanup" }));
+    expect(calls).not.toContainEqual(expect.objectContaining({ method: "removeMergedCloseState" }));
   });
 
   test("requires the activity guard before it removes the worktree of a task with sessions", async () => {

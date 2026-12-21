@@ -1,3 +1,4 @@
+import type { GitPort } from "../../../ports/git-port";
 import { backgroundStep } from "../../operation-progress/background-operation-progress";
 import { requireShared, type RepoSettingsRead } from "../../workspaces/shared-repo-settings-reads";
 import { CLEANUP_COMMAND_SETTINGS } from "../../workspaces/shared-setting-needs";
@@ -55,6 +56,7 @@ export const findMergedCloseTarget = (
     });
   });
 type MergedTaskCleanupServices = {
+  gitPort: Pick<GitPort, "isBranchIncluded">;
   settingsConfig: SettingsConfigPort;
   taskActivityGuard?: TaskActivityGuardPort | undefined;
   taskSessionLifecycleCoordinator: TaskSessionLifecycleCoordinator;
@@ -176,8 +178,9 @@ export const readMergedCloseCleanup = (
 /**
  * The cleanup of a pull request sync that closes a merged task. No user confirms it, so it follows
  * the task value, else the global setting. It removes only the task worktree that has the source
- * branch checked out, and that branch. A dirty worktree fails the close. A confirmed merge close
- * uses `cleanupConfirmedMergeClose` instead.
+ * branch checked out, and that branch. It keeps both when the branch has a commit that the merged
+ * pull request does not have. A dirty worktree fails the close. A confirmed merge close uses
+ * `cleanupConfirmedMergeClose` instead.
  */
 export const cleanupMergedTaskState = (
   dependencies: MergedTaskCleanupServices,
@@ -186,6 +189,8 @@ export const cleanupMergedTaskState = (
   taskId: string,
   sourceBranch: string,
   targetBranch: string,
+  /** The last commit of the merged pull request, or null when it is unknown. */
+  mergedHeadOid: string | null,
   cleanup: MergedCloseCleanup,
   workspaceId: string,
 ) =>
@@ -217,6 +222,11 @@ export const cleanupMergedTaskState = (
       terminalService: dependencies.terminalService,
     });
     yield* releaseMergedTaskSessions(dependencies, taskStore, taskId, workspaceId);
+    // The agents are stopped, so the branch gets no new commit after this check.
+    const losesNoCommit =
+      mergedHeadOid !== null &&
+      (yield* dependencies.gitPort.isBranchIncluded(repoPath, sourceBranch, mergedHeadOid));
+    if (!losesNoCommit) return;
     yield* dependencies.taskCleanup.removeMergedCloseState({
       workspaceId,
       repoPath,

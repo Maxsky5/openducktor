@@ -231,6 +231,16 @@ export type MachineGitPort = {
   hasGitEntry(directory: string): Effect.Effect<boolean, GitPortError>;
   getTrackedUpstreamReference(workingDir: string): Effect.Effect<string | null, GitPortError>;
   referenceExists(workingDir: string, reference: string): Effect.Effect<boolean, GitPortError>;
+  /**
+   * True when the commit has every commit of the local branch, so a delete of the branch loses
+   * nothing. A branch that does not exist loses nothing either. False when Git does not know the
+   * commit, or the runner cannot check it.
+   */
+  isBranchIncluded(
+    repoPath: string,
+    branch: string,
+    commitOid: string,
+  ): Effect.Effect<boolean, GitPortError>;
   listRemotes(workingDir: string): Effect.Effect<GitRemote[], GitPortError>;
   /** The names of the configured remotes, in one Git call. */
   listRemoteNames(workingDir: string): Effect.Effect<string[], GitPortError>;
@@ -453,6 +463,7 @@ export type GitPort = Pick<
   | "canonicalizePath"
   | "getCurrentBranch"
   | "getStatus"
+  | "isBranchIncluded"
   | "isGitRepository"
   | "isRegisteredWorktree"
   | "listBranches"

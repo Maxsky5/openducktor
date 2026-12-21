@@ -11,6 +11,7 @@ import {
   type AutopilotService,
 } from "../../../application/autopilot/autopilot-service";
 import { createNamingService } from "../../../application/naming/naming-service";
+import { hasQueuedMessages } from "../../../application/agent-sessions/queued-messages";
 import type { SessionSnoozeService } from "../../../application/agent-sessions/session-snooze-service";
 import { openWorkspacesInEffectiveOrder } from "../../../application/workspaces/workspace-catalog-model";
 import { createNodeSessionSnoozes } from "./node-session-snoozes";
@@ -397,6 +398,7 @@ const buildNodeServerCore = (
     claudeSessionMetadata,
     sessionMcp,
     gitProviderResolver: gitProviders.resolver,
+    hasQueuedMessages: (ref) => hasQueuedMessages(messageDelivery.listQueues, ref),
     settingsConfig,
     notifications: notificationService,
   });

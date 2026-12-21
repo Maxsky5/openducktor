@@ -315,14 +315,6 @@ const sessionWorktreeRemovalSchema = z.strictObject({
 });
 export type SessionWorktreeRemoval = z.infer<typeof sessionWorktreeRemovalSchema>;
 
-const sessionBranchInclusionSchema = z.strictObject({
-  repoPath: z.string(),
-  branchName: z.string().min(1),
-  /** The full object ID of the commit. */
-  commitOid: z.string().regex(/^[0-9a-f]{40,64}$/i),
-});
-export type SessionBranchInclusion = z.infer<typeof sessionBranchInclusionSchema>;
-
 /** The Workspace Session worktree operations of a runner. */
 export const SESSION_WORKTREE_OPERATIONS = {
   /**
@@ -333,10 +325,5 @@ export const SESSION_WORKTREE_OPERATIONS = {
     input: sessionWorktreeRemovalSchema,
     result: voidOperationResultSchema,
     event: z.array(backgroundOperationStepSchema),
-  },
-  /** Tells if a commit has every commit of a local branch. False when Git does not know the commit. */
-  "sessionWorktree.isBranchIncluded": {
-    input: sessionBranchInclusionSchema,
-    result: z.boolean(),
   },
 } satisfies Record<string, RunnerLinkOperationSchema>;

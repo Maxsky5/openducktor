@@ -534,6 +534,7 @@ export const createPersistenceHarness = async (
       ...machine,
       ...workspaceLaunchModels(),
       gitProviderResolver: unconfiguredGitProviderResolver,
+      hasQueuedMessages: () => false,
       checkoutReads: runner.checkoutReads,
       worktreeStart: runner.worktreeStart,
       sessionWorktrees: runner.sessionWorktrees,

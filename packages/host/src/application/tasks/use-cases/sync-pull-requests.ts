@@ -110,6 +110,7 @@ export const createTaskPullRequestSyncUseCases = ({
                   taskId: task.id,
                   sourceBranch: updated.sourceBranch,
                   targetBranch: updated.targetBranch,
+                  mergedHeadOid: updated.headOid ?? null,
                   removeWorktreeOnClose: task.removeWorktreeOnClose,
                   pullRequest: updated.record,
                   repoSettings,
