@@ -31,7 +31,7 @@
   },
   "devDependencies": {
     "@expo-google-fonts/space-grotesk": "0.4.1",
-    "@playwright/test": "^1.66.0",
+    "@playwright/test": "^1.66.1",
     "@tailwindcss/postcss": "^4.3.3",
     "@types/bun": "^1.4.5",
     "@types/mdx": "^2.0.13",
@@ -40,8 +40,8 @@
     "@types/react-dom": "^19.2.3",
     "lightningcss": "1.33.0",
     "tailwindcss": "^4.3.3",
-    "typescript": "^6.0.0",
-    "wrangler": "4.175.0",
+    "typescript": "^7.1.2",
+    "wrangler": "4.176.0",
     "zod": "^4.6.7"
   }
 }

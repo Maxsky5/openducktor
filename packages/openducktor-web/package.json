@@ -40,7 +40,7 @@
     "@azure/msal-node-extensions": "^5.6.4",
     "@ff-labs/fff-node": "0.12.1",
     "node-pty": "1.2.0-beta.19",
-    "playwright-core": "1.66.0"
+    "playwright-core": "1.66.1"
   },
   "devDependencies": {
     "@happy-dom/global-registrator": "^21.0.4",
@@ -67,7 +67,7 @@
     "react-dom": "^19.3.1",
     "undici": "^8.14.1",
     "vite": "^8.4.4",
-    "wrangler": "4.175.0",
+    "wrangler": "4.176.0",
     "ws": "8.23.3",
     "zod": "^4.6.7"
   },
