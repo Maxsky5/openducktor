@@ -54,6 +54,33 @@ export const createWorkspaceSessionPullRequestSync = ({
   // The sessions of each workspace whose archive failed in the last pass. Only a new failure
   // notifies. The map lasts while the host runs, like the failures of a merged task.
   const lastFailures = new Map<string, ReadonlySet<string>>();
+  // The last commit of each merged pull request whose session wants its worktree removed. It never
+  // changes after the merge, so a waiting session reads it once.
+  const mergedHeads = new Map<string, string | null>();
+  const readGlobalAction = settingsConfig
+    .readGlobalConfig()
+    .pipe(Effect.map(({ git }) => git.sessionPullRequestMergeAction));
+
+  /** The last commit of a merged link. Null for a link of another provider or repository. */
+  const readMergedHead = (
+    pass: WorkspacePullRequestPass,
+    linked: PullRequest,
+    read: ProviderPullRequest | undefined,
+  ) =>
+    Effect.gen(function* () {
+      const known = mergedHeads.get(linked.url);
+      if (known !== undefined) return known;
+      if (linked.providerId !== pass.providerId) return null;
+      const current =
+        read ??
+        (yield* pass.pullRequests.refresh({
+          repoConfig: pass.repoConfig,
+          linkedPullRequest: linked,
+        }));
+      const head = current.record.url === linked.url ? (current.headOid ?? null) : null;
+      mergedHeads.set(linked.url, head);
+      return head;
+    });
 
   const sync = (
     pass: WorkspacePullRequestPass,
@@ -95,7 +122,7 @@ export const createWorkspaceSessionPullRequestSync = ({
           .setPullRequest({ ...workspace, sessionId: session.id, pullRequest })
           .pipe(Effect.tap((saved) => publishUpdated(pass.workspaceId, saved)));
 
-      const merged: WorkspaceSession[] = [];
+      const merged: { session: WorkspaceSession; linked: PullRequest }[] = [];
       for (const session of candidates) {
         let linked = session.pullRequest;
         // A link of another provider, or of another repository with the same number, is foreign.
@@ -134,22 +161,28 @@ export const createWorkspaceSessionPullRequestSync = ({
             }
           }
         }
-        if (linked?.state === "merged") merged.push(session);
+        if (linked?.state === "merged") merged.push({ session, linked });
       }
 
       const failures = new Set<string>();
       if (merged.length > 0) {
-        const globalAction = (yield* settingsConfig.readGlobalConfig()).git
-          .sessionPullRequestMergeAction;
-        for (const session of merged) {
+        const globalAction = yield* readGlobalAction;
+        for (const { session, linked } of merged) {
           const action = session.pullRequestMergeAction ?? globalAction;
           if (action === "keep") continue;
+          const mergedHeadOid =
+            action === "archive_and_remove_worktree"
+              ? yield* readMergedHead(pass, linked, reads.get(linked.url))
+              : null;
           // One session that cannot archive does not stop the other sessions.
           const result = yield* Effect.result(
             sessions.archiveOnMergedPullRequest({
               ...workspace,
               sessionId: session.id,
-              removeWorktree: action === "archive_and_remove_worktree",
+              action,
+              // An earlier archive of this pass can take long, so the choice can be new.
+              globalAction: yield* readGlobalAction,
+              mergedHeadOid,
             }),
           );
           if (result._tag === "Failure") {
@@ -163,7 +196,8 @@ export const createWorkspaceSessionPullRequestSync = ({
             });
             continue;
           }
-          // `waiting` checks again in a later pass. `skipped`: another pass archived the session.
+          // `waiting` checks again in a later pass. `skipped`: another pass archived the session, or
+          // the user changed its choice.
           if (result.success.outcome !== "archived") continue;
           yield* publishUpdated(pass.workspaceId, result.success.session);
           notifyArchived(workspace, result.success.session);

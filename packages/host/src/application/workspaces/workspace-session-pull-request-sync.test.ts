@@ -13,6 +13,7 @@ import {
   workspacePullRequestPassFixture,
 } from "../../test-support/pull-request-sync-test-doubles";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
+import type { WorkspaceSessionService } from "./workspace-session-service";
 import { createWorkspaceSessionPullRequestSync } from "./workspace-session-pull-request-sync";
 
 const pullRequest = (
@@ -67,6 +68,8 @@ type ArchiveResult =
   | { outcome: "waiting"; reason: "busy" | "uncommitted_changes" }
   | { outcome: "skipped" };
 
+type ArchiveInput = Parameters<WorkspaceSessionService["archiveOnMergedPullRequest"]>[0];
+
 const createHarness = ({
   sessions,
   listed = [],
@@ -78,14 +81,13 @@ const createHarness = ({
   listed?: ProviderPullRequest[];
   reads?: Record<string, ProviderPullRequest>;
   globalAction?: SessionPullRequestMergeAction;
-  archive?: (
-    record: WorkspaceSession,
-    removeWorktree: boolean,
-  ) => Effect.Effect<ArchiveResult, HostValidationError>;
+  archive?: (record: WorkspaceSession) => Effect.Effect<ArchiveResult, HostValidationError>;
 }) => {
   const records = new Map(sessions.map((record) => [record.id, record]));
   const published: WorkspaceSession[] = [];
-  const archives: { sessionId: string; removeWorktree: boolean }[] = [];
+  const archives: Pick<ArchiveInput, "sessionId" | "action" | "mergedHeadOid">[] = [];
+  const globalActions: SessionPullRequestMergeAction[] = [];
+  const settings = { globalAction };
   const archived: string[] = [];
   const blocked: { sessionId: string; message: string }[] = [];
   const counts = { listOpen: 0, refresh: 0 };
@@ -113,17 +115,18 @@ const createHarness = ({
     },
     settingsConfig: {
       readGlobalConfig: () =>
-        Effect.succeed({
+        Effect.sync(() => ({
           ...config,
-          git: { ...config.git, sessionPullRequestMergeAction: globalAction },
-        }),
+          git: { ...config.git, sessionPullRequestMergeAction: settings.globalAction },
+        })),
     },
     publishUpdated: (_workspaceId, record) => Effect.sync(() => void published.push(record)),
     sessions: {
-      archiveOnMergedPullRequest: ({ sessionId, removeWorktree }) => {
-        archives.push({ sessionId, removeWorktree });
+      archiveOnMergedPullRequest: ({ sessionId, action, globalAction: current, mergedHeadOid }) => {
+        archives.push({ sessionId, action, mergedHeadOid });
+        globalActions.push(current);
         const record = records.get(sessionId)!;
-        return archive({ ...record, archivedAt: 2 }, removeWorktree).pipe(
+        return archive({ ...record, archivedAt: 2 }).pipe(
           Effect.tap((result) =>
             Effect.sync(() => {
               if (result.outcome === "archived") records.set(sessionId, result.session);
@@ -137,7 +140,17 @@ const createHarness = ({
       blocked.push({ sessionId: failure.session.id, message: failure.message }),
   });
   const run = () => Effect.runPromise(sync.sync(workspacePullRequestPassFixture(pullRequests)));
-  return { run, records, published, archives, archived, blocked, counts };
+  return {
+    run,
+    records,
+    published,
+    archives,
+    globalActions,
+    settings,
+    archived,
+    blocked,
+    counts,
+  };
 };
 
 describe("workspace session pull request sync", () => {
@@ -268,13 +281,23 @@ describe("workspace session pull request sync", () => {
         session("open", { pullRequest: pullRequest(4) }),
       ],
       listed: [open("odt/open", pullRequest(4))],
+      reads: {
+        [pullRequest(3).url]: {
+          ...open("odt/remove", pullRequest(3, "merged")),
+          headOid: "merged-head",
+        },
+      },
     });
 
     await harness.run();
 
     expect(harness.archives).toEqual([
-      { sessionId: "default", removeWorktree: false },
-      { sessionId: "remove", removeWorktree: true },
+      { sessionId: "default", action: "archive", mergedHeadOid: null },
+      {
+        sessionId: "remove",
+        action: "archive_and_remove_worktree",
+        mergedHeadOid: "merged-head",
+      },
     ]);
     expect(harness.archived).toEqual(["default", "remove"]);
     expect(harness.published.map((record) => [record.id, record.archivedAt])).toEqual([
@@ -317,5 +340,60 @@ describe("workspace session pull request sync", () => {
     expect(harness.blocked).toEqual([{ sessionId: "failing", message: "Branch is protected." }]);
     expect(harness.archived).toEqual(["failing"]);
     expect(harness.archives.filter(({ sessionId }) => sessionId === "waiting")).toHaveLength(3);
+  });
+
+  test("reads the merged commit once for a waiting session, and never for another provider", async () => {
+    const removal = { pullRequestMergeAction: "archive_and_remove_worktree" as const };
+    const justMerged = pullRequest(1);
+    const harness = createHarness({
+      sessions: [
+        session("just-merged", { ...removal, pullRequest: justMerged }),
+        session("other-provider", {
+          ...removal,
+          pullRequest: { ...pullRequest(2, "merged"), providerId: "gitlab" },
+        }),
+      ],
+      reads: {
+        [justMerged.url]: {
+          ...open("odt/just-merged", pullRequest(1, "merged")),
+          headOid: "merged-head",
+        },
+      },
+      archive: () => Effect.succeed({ outcome: "waiting", reason: "busy" }),
+    });
+
+    await harness.run();
+    await harness.run();
+
+    expect(
+      harness.archives.map(({ sessionId, mergedHeadOid }) => [sessionId, mergedHeadOid]),
+    ).toEqual([
+      ["just-merged", "merged-head"],
+      ["other-provider", null],
+      ["just-merged", "merged-head"],
+      ["other-provider", null],
+    ]);
+    // The refresh that saw the merge also gave the commit.
+    expect(harness.counts.refresh).toBe(1);
+  });
+
+  test("gives each archive the global choice of that moment", async () => {
+    const harness = createHarness({
+      globalAction: "archive",
+      sessions: [
+        session("first", { pullRequest: pullRequest(1, "merged") }),
+        session("second", { pullRequest: pullRequest(2, "merged") }),
+      ],
+      // The user selects Keep session while the first archive runs.
+      archive: (record) =>
+        Effect.sync(() => {
+          harness.settings.globalAction = "keep";
+          return { outcome: "archived", session: record };
+        }),
+    });
+
+    await harness.run();
+
+    expect(harness.globalActions).toEqual(["archive", "keep"]);
   });
 });

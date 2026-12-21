@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { BackgroundOperationSnapshot } from "@openducktor/contracts";
+import { RUNNER_BRANCH_INCLUDED_CAPABILITY } from "@openducktor/contracts/runner-link";
 import { Effect } from "effect";
 import {
   createBackgroundOperationProgress,
@@ -60,7 +61,7 @@ const removeOnRunner = async (git: Parameters<typeof createGitPortTestDouble>[0]
   ]);
   const exit = await Effect.runPromise(
     Effect.exit(
-      createRemoteSessionWorktreeRemoval(link.runner)
+      createRemoteSessionWorktreeRemoval(link.runner, new Set())
         .removeSessionWorktree(removal)
         .pipe(Effect.provideService(CurrentBackgroundOperation, progress)),
     ),
@@ -97,5 +98,26 @@ describe("remote session worktree removal", () => {
       state: "failed",
       failure: { message: "Branch is locked" },
     });
+  });
+
+  test("checks a branch on the runner, and reports false for a runner without the check", async () => {
+    const link = await openRunnerCoreLink({
+      git: createGitPortTestDouble({
+        referenceExists: () => Effect.succeed(true),
+        isAncestor: () => Effect.succeed(true),
+      }),
+    });
+    links.push(link);
+    const check = (capabilities: string[]) =>
+      Effect.runPromise(
+        createRemoteSessionWorktreeRemoval(link.runner, new Set(capabilities)).isBranchIncluded({
+          repoPath: "/repo",
+          branchName: "chat",
+          commitOid: "a".repeat(40),
+        }),
+      );
+
+    expect(await check([RUNNER_BRANCH_INCLUDED_CAPABILITY])).toBe(true);
+    expect(await check([])).toBe(false);
   });
 });

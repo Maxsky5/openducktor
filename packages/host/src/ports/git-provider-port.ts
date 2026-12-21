@@ -52,6 +52,11 @@ export type ProviderPullRequest = {
   record: PullRequest;
   sourceBranch: string;
   targetBranch: string;
+  /**
+   * The last commit of the source branch in the pull request. It stays the same after a merge.
+   * Absent when the provider does not send it.
+   */
+  headOid?: string;
 };
 
 export type PullRequestBranchInput = PullRequestProviderInput & {

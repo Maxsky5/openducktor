@@ -1,6 +1,7 @@
-import {
-  type WorkspaceSessionArchiveInput,
-  type WorkspaceSessionRefInput,
+import type {
+  SessionPullRequestMergeAction,
+  WorkspaceSessionArchiveInput,
+  WorkspaceSessionRefInput,
 } from "@openducktor/contracts";
 import { Clock, Effect } from "effect";
 import { HostOperationError, HostValidationError } from "../../effect/host-errors";
@@ -11,6 +12,7 @@ import {
 import { closeOwnerBrowserTabs } from "../browser/browser-owner-cleanup";
 import { requireShared } from "./shared-repo-settings-reads";
 import { DEFAULT_TARGET_SETTINGS } from "./shared-setting-needs";
+import { planMergedWorktreeRemoval } from "./workspace-session-merged-worktree";
 import { releaseWorkspaceSessionAgents } from "./workspace-session-archive-agents";
 import { createWorkspaceSessionRecordReader } from "./workspace-session-record-reader";
 import type { WorkspaceSessionServiceDependencies } from "./workspace-session-service";
@@ -19,7 +21,16 @@ import {
   readWorkspaceSessionArchivePreview,
   removeWorkspaceSessionWorktree,
 } from "./workspace-session-worktree-lifecycle";
-import { hasWorktreeOwners, requireNoWorktreeOwners } from "./workspace-session-worktree-owners";
+import { requireNoWorktreeOwners } from "./workspace-session-worktree-owners";
+
+type MergedPullRequestArchiveInput = WorkspaceSessionRefInput & {
+  /** The choice that the pass applies. */
+  action: Exclude<SessionPullRequestMergeAction, "keep">;
+  /** The global choice at the time of the call, for a session without its own choice. */
+  globalAction: SessionPullRequestMergeAction;
+  /** The last commit of the merged pull request, or null when it is unknown. */
+  mergedHeadOid: string | null;
+};
 
 /** The manual archive of a Workspace Session and the archive after its pull request merged. */
 export const createWorkspaceSessionArchive = (
@@ -202,46 +213,31 @@ export const createWorkspaceSessionArchive = (
 
   /**
    * Applies an archive merge action. It never stops an agent: a session with work, or with
-   * uncommitted changes before a worktree removal, waits for a later pass.
+   * uncommitted changes before a worktree removal, waits for a later pass. A choice that changed
+   * after the pass read it also waits, so the user can still keep the session.
    */
-  const archiveOnMergedPullRequest = (
-    input: WorkspaceSessionRefInput & { removeWorktree: boolean },
-  ) =>
+  const archiveOnMergedPullRequest = (input: MergedPullRequestArchiveInput) =>
     operationGate.run(
       input,
       Effect.gen(function* () {
         const { ref, session } = yield* recordFor(input);
-        if (session.archivedAt !== null) return { outcome: "skipped" } as const;
-        let removal: Pick<WorkspaceSessionArchiveInput, "removeWorktree" | "worktreeConfirmation"> =
-          { removeWorktree: false };
-        const target = session.executionTarget;
-        if (input.removeWorktree && target.kind === "local_worktree") {
-          const config = yield* requireShared(
-            yield* settings.readRepoSettings(input.workspaceId),
-            DEFAULT_TARGET_SETTINGS,
-          );
-          const preview = yield* readWorkspaceSessionArchivePreview(
-            dependencies,
-            { ...config, repoPath: ref.repoPath },
-            target,
-          );
-          if (preview.worktreeExists && preview.hasUncommittedChanges)
-            return { outcome: "waiting", reason: "uncommitted_changes" } as const;
-          // Another owner keeps the worktree and branch, and the archive still happens.
-          if (
-            preview.worktreeExists &&
-            preview.branchName &&
-            !(yield* hasWorktreeOwners(dependencies, ref, session))
-          )
-            removal = {
-              removeWorktree: true,
-              worktreeConfirmation: {
-                workingDirectory: target.workingDirectory,
-                branchName: preview.branchName,
-              },
-            };
-        }
-        const result = yield* archiveInGate({ ...input, confirmStop: false, ...removal });
+        const action = session.pullRequestMergeAction ?? input.globalAction;
+        if (session.archivedAt !== null || action !== input.action)
+          return { outcome: "skipped" } as const;
+        const plan =
+          action === "archive_and_remove_worktree"
+            ? yield* planMergedWorktreeRemoval(dependencies, ref, session, input.mergedHeadOid)
+            : ({ kind: "keep" } as const);
+        if (plan.kind === "wait")
+          return { outcome: "waiting", reason: "uncommitted_changes" } as const;
+        const archiveInput: WorkspaceSessionArchiveInput = {
+          workspaceId: input.workspaceId,
+          sessionId: input.sessionId,
+          confirmStop: false,
+          removeWorktree: plan.kind === "remove",
+        };
+        if (plan.kind === "remove") archiveInput.worktreeConfirmation = plan.worktreeConfirmation;
+        const result = yield* archiveInGate(archiveInput);
         if (result.kind === "busy") return { outcome: "waiting", reason: "busy" } as const;
         return { outcome: "archived", session: result.session } as const;
       }),

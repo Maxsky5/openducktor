@@ -3044,23 +3044,63 @@ describe("host-owned Workspace Session lifecycle", () => {
     const { session } = await Effect.runPromise(h.service.create(worktreeInput()));
     const ref = { workspaceId: "fairnest", sessionId: session.id };
     await Effect.runPromise(h.service.start(ref));
-    const archive = (removeWorktree: boolean) =>
-      Effect.runPromise(h.service.archiveOnMergedPullRequest({ ...ref, removeWorktree }));
+    h.dependencies.sessionWorktrees.isBranchIncluded = () => Effect.succeed(true);
+    const archive = (action: "archive" | "archive_and_remove_worktree") =>
+      Effect.runPromise(
+        h.service.archiveOnMergedPullRequest({
+          ...ref,
+          action,
+          globalAction: action,
+          mergedHeadOid: "a".repeat(40),
+        }),
+      );
 
     h.state.observation = "running";
-    expect(await archive(false)).toEqual({ outcome: "waiting", reason: "busy" });
+    expect(await archive("archive")).toEqual({ outcome: "waiting", reason: "busy" });
     expect(h.calls).not.toContain("stop");
     h.state.observation = "idle";
     h.state.changed = true;
-    expect(await archive(true)).toEqual({ outcome: "waiting", reason: "uncommitted_changes" });
+    expect(await archive("archive_and_remove_worktree")).toEqual({
+      outcome: "waiting",
+      reason: "uncommitted_changes",
+    });
     expect((await Effect.runPromise(h.service.get(ref))).archivedAt).toBeNull();
 
     h.state.changed = false;
-    const archived = await archive(true);
+    const archived = await archive("archive_and_remove_worktree");
     expect(archived.outcome).toBe("archived");
     expect(h.calls).toContain("remove-worktree");
-    expect(await archive(true)).toEqual({ outcome: "skipped" });
+    expect(await archive("archive_and_remove_worktree")).toEqual({ outcome: "skipped" });
   });
+
+  test.each([
+    { changed: "its own choice", own: "keep", globalAction: "archive_and_remove_worktree" },
+    { changed: "the global choice", own: null, globalAction: "keep" },
+    { changed: "the removal", own: "archive", globalAction: "archive_and_remove_worktree" },
+  ] as const)(
+    "an archive after a merge skips a session after the user changes $changed",
+    async ({ own, globalAction }) => {
+      const h = setup();
+      const { session } = await Effect.runPromise(h.service.create(worktreeInput()));
+      const ref = { workspaceId: "fairnest", sessionId: session.id };
+      await Effect.runPromise(
+        h.service.setPullRequestMergeAction({ ...ref, pullRequestMergeAction: own }),
+      );
+
+      const result = await Effect.runPromise(
+        h.service.archiveOnMergedPullRequest({
+          ...ref,
+          action: "archive_and_remove_worktree",
+          globalAction,
+          mergedHeadOid: "a".repeat(40),
+        }),
+      );
+
+      expect(result).toEqual({ outcome: "skipped" });
+      expect((await Effect.runPromise(h.service.get(ref))).archivedAt).toBeNull();
+      expect(h.calls).not.toContain("remove-worktree");
+    },
+  );
 
   test("restore keeps a session whose pull request merged before the restore", async () => {
     const h = setup();
@@ -3085,7 +3125,12 @@ describe("host-owned Workspace Session lifecycle", () => {
     );
     h.state.observation = "idle";
     await Effect.runPromise(
-      h.service.archiveOnMergedPullRequest({ ...ref, removeWorktree: false }),
+      h.service.archiveOnMergedPullRequest({
+        ...ref,
+        action: "archive",
+        globalAction: "keep",
+        mergedHeadOid: null,
+      }),
     );
 
     const restored = await Effect.runPromise(h.service.restore(ref));

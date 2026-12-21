@@ -1,3 +1,4 @@
+import { RUNNER_BRANCH_INCLUDED_CAPABILITY } from "@openducktor/contracts/runner-link";
 import { Effect } from "effect";
 import {
   applyRelayedBackgroundSteps,
@@ -14,9 +15,14 @@ import { runnerCaller } from "../link-caller";
  */
 export const createRemoteSessionWorktreeRemoval = (
   runner: RunnerPort,
+  capabilities: ReadonlySet<string>,
 ): SessionWorktreeRemovalPort => {
   const call = runnerCaller(runner, HOST_ERRORS);
   return {
+    isBranchIncluded: (input) =>
+      capabilities.has(RUNNER_BRANCH_INCLUDED_CAPABILITY)
+        ? call("sessionWorktree.isBranchIncluded", input)
+        : Effect.succeed(false),
     removeSessionWorktree: (removal) =>
       Effect.gen(function* () {
         const progress = yield* CurrentBackgroundOperation;

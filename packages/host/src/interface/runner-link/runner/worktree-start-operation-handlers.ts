@@ -144,6 +144,7 @@ export const createWorktreeStartOperationHandlers = ({
   "worktreeStart.restoreWorkspace": (input, _signal, emit) =>
     runPreparation(emit, starts.restoreWorkspace(input)),
   "worktreeStart.rollbackRestoredWorkspace": (input) => starts.rollbackRestoredWorkspace(input),
+  "sessionWorktree.isBranchIncluded": (input) => sessionWorktrees.isBranchIncluded(input),
   "sessionWorktree.remove": (removal, _signal, emit) =>
     emit === undefined
       ? sessionWorktrees.removeSessionWorktree(removal)

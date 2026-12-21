@@ -360,6 +360,8 @@ The runner sends its session facts as a journal. Each fact goes in a `journal_fr
 
 The runner advertises `filesystem.media_stream.v1` for [media streams](#media-streams). The server checks this capability before it forwards a read with `mediaPreview: true`.
 
+The runner advertises `session.branch_included.v1` for `sessionWorktree.isBranchIncluded`. Without it, the server keeps the worktree of a session that it archives after a merge.
+
 The runner advertises `live.side_chats.v1` for `live.sideChatFork` and active fork targets. The server sends these requests only after it accepts the capability.
 
 The server advertises `session.subagents.v1` to clients only when the runner supports `live.subagents.v1`. With this capability, the runner can verify a parent or handoff source, enforce a delegated activation, and return its permission binding. Only the server can identify an automatic notice. Without this capability, the server omits the subagent tools from workflow prompts, launch policies, and `session.policyRead` replies.

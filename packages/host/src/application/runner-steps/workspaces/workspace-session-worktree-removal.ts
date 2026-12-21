@@ -10,8 +10,8 @@ import {
 } from "../../operation-progress/background-operation-progress";
 
 /**
- * The removal of a Workspace Session worktree over the machine ports of the checkout. The runner
- * answers `sessionWorktree.remove` with it.
+ * The check and the removal of a Workspace Session worktree over the machine ports of the checkout.
+ * The runner answers the `sessionWorktree.*` operations with it.
  */
 export const createLocalSessionWorktreeRemoval = ({
   git,
@@ -21,12 +21,19 @@ export const createLocalSessionWorktreeRemoval = ({
     MachineGitPort,
     | "deleteLocalBranch"
     | "getCurrentBranch"
+    | "isAncestor"
     | "isRegisteredWorktree"
     | "referenceExists"
     | "removeWorktree"
   >;
   worktreeFiles: Pick<MachineWorktreeFilePort, "prepareWorktreeAliasRemoval">;
 }): SessionWorktreeRemovalPort => ({
+  isBranchIncluded: ({ repoPath, branchName, commitOid }) =>
+    Effect.gen(function* () {
+      // The provider can name a commit that this clone never fetched.
+      if (!(yield* git.referenceExists(repoPath, `${commitOid}^{commit}`))) return false;
+      return yield* git.isAncestor(repoPath, `refs/heads/${branchName}`, commitOid);
+    }),
   removeSessionWorktree: (removal) =>
     Effect.gen(function* () {
       const { repoPath, workingDirectory, worktreePath, branchName } = removal;

@@ -167,11 +167,13 @@ export const gitlabPullRequest = (
   if (state === "merged" && mergeRequest.merged_at) record.mergedAt = mergeRequest.merged_at;
   if (state === "closed_unmerged" && mergeRequest.closed_at)
     record.closedAt = mergeRequest.closed_at;
-  return {
+  const pullRequest: ProviderPullRequest = {
     record,
     sourceBranch: mergeRequest.source_branch,
     targetBranch: mergeRequest.target_branch,
   };
+  if (mergeRequest.sha) pullRequest.headOid = mergeRequest.sha;
+  return pullRequest;
 };
 
 /** OpenDucktor pushes the task branch to the configured project, so a fork merge request never gets it. */

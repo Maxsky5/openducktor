@@ -52,6 +52,16 @@ describe("Azure DevOps pull request models", () => {
     expect(parsed.targetBranch).toBe("main");
   });
 
+  test("reads the last commit of the source branch", () => {
+    const merged = {
+      ...response("completed"),
+      lastMergeSourceCommit: { commitId: "abc123", url: "https://example.invalid" },
+    };
+
+    expect(parseAzurePullRequest(merged, repository).headOid).toBe("abc123");
+    expect("headOid" in parseAzurePullRequest(response("completed"), repository)).toBe(false);
+  });
+
   test("keeps open pull request timestamps stable across reads", () => {
     const first = parseAzurePullRequest(response("active"), repository, "2026-09-19T12:00:00Z");
     const second = parseAzurePullRequest(response("active"), repository, "2026-09-19T13:00:00Z");

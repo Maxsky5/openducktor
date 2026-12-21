@@ -23,9 +23,9 @@ export const SESSION_PULL_REQUEST_MERGE_ACTION_LABELS = {
 } satisfies Record<SessionPullRequestMergeAction, string>;
 
 export const SESSION_PULL_REQUEST_MERGE_ACTION_DESCRIPTIONS = {
-  keep: "Nothing changes. The badge shows the merged state.",
-  archive: "Archives the session and keeps its worktree and branch.",
-  archive_and_remove_worktree: "Archives the session and removes its worktree and local branch.",
+  keep: "The session stays as it is.",
+  archive: "Keeps the worktree and branch.",
+  archive_and_remove_worktree: "Keeps a branch with unmerged commits.",
 } satisfies Record<SessionPullRequestMergeAction, string>;
 
 export const SESSION_PULL_REQUEST_MERGE_ACTIONS = sessionPullRequestMergeActionSchema.options;

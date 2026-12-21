@@ -29,6 +29,7 @@ const nonBlankStringSchema = z
 
 const githubPullBranchRefSchema = z.object({
   ref: nonBlankStringSchema,
+  sha: nonBlankStringSchema.optional(),
   /** The repository of the branch. A deleted fork has none. */
   repo: z.object({ id: z.number().int() }).nullable().optional(),
 });
@@ -52,6 +53,7 @@ export type ResolvedPullRequest = {
   record: PullRequest;
   sourceBranch: string;
   targetBranch: string;
+  headOid?: string;
 };
 
 const parseGithubPullPayload = (value: JSONType): GithubPullResponse => {
@@ -105,11 +107,13 @@ const normalizeGithubPullRequest = (response: GithubPullResponse): ResolvedPullR
   if (closedAt !== undefined) {
     recordInput.closedAt = closedAt;
   }
-  return {
+  const pullRequest: ResolvedPullRequest = {
     record: pullRequestSchema.parse(recordInput),
     sourceBranch: response.head.ref,
     targetBranch: response.base.ref,
   };
+  if (response.head.sha !== undefined) pullRequest.headOid = response.head.sha;
+  return pullRequest;
 };
 
 export const parseGithubPullListResponse = (payload: string): ResolvedPullRequest[] =>

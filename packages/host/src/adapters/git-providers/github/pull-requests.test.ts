@@ -665,6 +665,13 @@ describe("GitHub pull request search", () => {
     ).rejects.toThrow(message);
   });
 
+  test("reads the last commit of the source branch", () => {
+    const merged = { ...githubPullResponse, head: { ref: "odt/task-42", sha: "abc123" } };
+
+    expect(parseGithubPullResponse(JSON.stringify(merged)).headOid).toBe("abc123");
+    expect("headOid" in parseGithubPullResponse(JSON.stringify(githubPullResponse))).toBe(false);
+  });
+
   describe("GitHub open pull request list", () => {
     test("reads every page and leaves out pull requests from forks", async () => {
       const calls: string[][] = [];
