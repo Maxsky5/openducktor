@@ -72,9 +72,11 @@ const subagentMessage = (id: string) =>
 const renderTree = ({
   read,
   readsSupported = true,
+  treeRoot = root,
 }: {
   read: (input: LoadAgentSessionHistoryInput) => Promise<AgentSessionHistoryMessage[]>;
   readsSupported?: boolean;
+  treeRoot?: SubagentTreeRoot;
 }) => {
   const client = {
     subagentsList: async () => [],
@@ -102,8 +104,16 @@ const renderTree = ({
       </AgentOperationsContext>
     </ClientConnectionProvider>
   );
-  const view = renderHook(() => useSubagentTree(root), { wrapper });
-  return { view, store, calls };
+  const statuses: string[] = [];
+  const view = renderHook(
+    () => {
+      const tree = useSubagentTree(treeRoot);
+      if (statuses.at(-1) !== tree.status.kind) statuses.push(tree.status.kind);
+      return tree;
+    },
+    { wrapper },
+  );
+  return { view, store, calls, statuses };
 };
 
 test("runs at most four subagent reads at a time, upper levels first", async () => {
@@ -193,6 +203,71 @@ test("keeps the same tree while other sessions or text change", async () => {
       }));
     });
     expect(view.result.current).toBe(tree);
+  } finally {
+    view.unmount();
+  }
+});
+
+/** A root whose chat moved from Claude to Codex. Its earlier session is `earlier`. */
+const handedOffRoot: SubagentTreeRoot = {
+  ...root,
+  links: [
+    {
+      runnerId: TEST_RUNNER_ID,
+      from: { externalSessionId: "earlier", runtimeKind: "claude", workingDirectory: "/repo" },
+      to: { externalSessionId: "root", runtimeKind: "codex", workingDirectory: "/repo" },
+      firstMessageId: "first",
+      partialHistory: false,
+    },
+  ],
+};
+
+test("loads on a cold open without an empty state first", async () => {
+  const { view, statuses } = renderTree({ read: async () => [] });
+  try {
+    await waitFor(() => expect(statuses).toEqual(["loading", "ready"]));
+    expect(view.result.current.rows).toEqual([]);
+  } finally {
+    view.unmount();
+  }
+});
+
+test("fails with a retry when an earlier handoff session of an empty root cannot load", async () => {
+  let failing = true;
+  const { view, calls } = renderTree({
+    treeRoot: handedOffRoot,
+    read: async ({ externalSessionId }) => {
+      if (externalSessionId === "earlier" && failing) throw new Error("Claude is offline.");
+      return externalSessionId === "earlier" ? historyOf("old") : [];
+    },
+  });
+  try {
+    await waitFor(() => expect(view.result.current.status.kind).toBe("failed"));
+    const status = view.result.current.status;
+    expect(status.kind === "failed" && status.reason).toBe("Claude is offline.");
+    failing = false;
+    act(() => {
+      if (status.kind === "failed") status.retry();
+    });
+    await waitFor(() => expect(view.result.current.counts.total).toBe(1));
+    expect(calls.filter((id) => id === "earlier")).toHaveLength(2);
+  } finally {
+    view.unmount();
+  }
+});
+
+test("keeps loading while an earlier handoff session of an empty root still loads", async () => {
+  const earlier = Promise.withResolvers<AgentSessionHistoryMessage[]>();
+  const { view, calls } = renderTree({
+    treeRoot: handedOffRoot,
+    read: async ({ externalSessionId }) => (externalSessionId === "earlier" ? earlier.promise : []),
+  });
+  try {
+    await waitFor(() => expect(calls).toContain("root"));
+    await waitFor(() => expect(calls).toContain("earlier"));
+    expect(view.result.current.status.kind).toBe("loading");
+    await act(async () => earlier.resolve([]));
+    await waitFor(() => expect(view.result.current.status.kind).toBe("ready"));
   } finally {
     view.unmount();
   }

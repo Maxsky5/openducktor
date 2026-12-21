@@ -30,6 +30,7 @@ import { useAnnounce } from "@/ui/use-announce";
 import { useChildNavigation } from "../child-navigation";
 import { ChildRunDetailsSheet } from "../panels/child-run-details-sheet";
 import { SessionSubagentsSheet, useSessionSubagents } from "../panels/session-subagents-sheet";
+import { subagentsMenuItemDetail } from "../panels/subagent-rows";
 import { useSessionTarget } from "../session-target";
 import { type SideChatAction, sideChatMenuItems } from "./session-header-menus";
 
@@ -62,7 +63,12 @@ export function SessionChildHeader({
   // Only a side chat has a menu with Subagents. The tree loads only while the menu or the sheet
   // shows.
   const subagents = useSessionSubagents(sideChat !== undefined, menuOpen || showSubagents);
-  const items = sideChatMenuItems(sideChat, parentReadOnly, naming, subagents.directCount > 0);
+  const items = sideChatMenuItems(
+    sideChat,
+    parentReadOnly,
+    naming,
+    subagentsMenuItemDetail(subagents),
+  );
   const select = (id: SideChatAction) => {
     if (!sideChat) return;
     if (id === "rename") {

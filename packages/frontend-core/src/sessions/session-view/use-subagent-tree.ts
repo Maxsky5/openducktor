@@ -240,7 +240,7 @@ export function useSubagentTree(root: SubagentTreeRoot | null): SubagentTree {
   const last = useRef<{
     level: SubagentTreeLevel;
     root: SubagentTreeRoot;
-    rootRead: QueryState<readonly AgentChatMessage[]> | undefined;
+    rootReads: readonly RootRead[];
     readsEnabled: boolean;
     snapshot: TreeSnapshot;
   } | null>(null);
@@ -302,26 +302,32 @@ export function useSubagentTree(root: SubagentTreeRoot | null): SubagentTree {
       },
       caches.memo,
     );
-    const rootRead = readsEnabled ? readState(root.parent) : undefined;
+    // The root and its earlier handoff sessions decide the status of a tree without rows.
+    const rootReads: RootRead[] = readsEnabled
+      ? [...rootSegments, root.parent].map((session) => ({ session, state: readState(session) }))
+      : [];
     const previous = last.current;
     if (
       previous &&
       previous.level === level &&
       previous.root === root &&
-      previous.rootRead === rootRead &&
+      sameItems(
+        previous.rootReads.map((read) => read.state),
+        rootReads.map((read) => read.state),
+      ) &&
       previous.readsEnabled === readsEnabled &&
       sameItems([...previous.snapshot.live], [...live])
     ) {
       return previous.snapshot;
     }
-    const tree = toSubagentTree(level, root, rootRead, () => refetch(root.parent));
+    const tree = toSubagentTree(level, root, rootReads, refetch);
     if (!readsEnabled) tree.notice = UPDATE_NOTICE;
     const snapshot: TreeSnapshot = {
       tree,
       reads: previous?.level === level ? previous.snapshot.reads : subagentTreeReadOrder(level),
       live,
     };
-    last.current = { level, root, rootRead, readsEnabled, snapshot };
+    last.current = { level, root, rootReads, readsEnabled, snapshot };
     return snapshot;
   };
   const current = useSyncExternalStore(store.subscribe, readTree, readTree);
@@ -379,31 +385,40 @@ const LOADING_TREE: SubagentTree = {
   counts: emptyTreeCounts(),
 };
 
+type RootRead = {
+  session: AgentSessionTranscriptTarget;
+  state: QueryState<readonly AgentChatMessage[]> | undefined;
+};
+
 /**
- * The status of a tree. Without known rows, the tree loads while the root history or the root
- * read runs, and fails when one of them failed.
+ * The status of a tree. Without known rows, the tree fails when the root history or a read of the
+ * root or of its earlier handoff sessions failed. It loads while one of them has no answer yet,
+ * also before its query exists.
  */
 const toSubagentTree = (
   built: SubagentTreeLevel,
   root: SubagentTreeRoot,
-  rootRead: QueryState<readonly AgentChatMessage[]> | undefined,
-  retryRootRead: () => void,
+  rootReads: readonly RootRead[],
+  retry: (session: AgentSessionTranscriptTarget) => void,
 ): SubagentTree => {
   const tree = { notice: null, rows: built.rows, counts: built.counts };
   if (built.counts.total > 0) return { ...tree, status: { kind: "ready" } };
   if (root.status.kind === "failed") return { ...tree, rows: NO_ROWS, status: root.status };
-  if (rootRead?.status === "error") {
+  const failed = rootReads.filter((read) => read.state?.status === "error");
+  if (failed.length > 0) {
     return {
       ...tree,
       rows: NO_ROWS,
       status: {
         kind: "failed",
-        reason: rootRead.error?.message ?? "Could not load the subagents.",
-        retry: retryRootRead,
+        reason: failed[0]!.state?.error?.message ?? "Could not load the subagents.",
+        retry: () => {
+          for (const read of failed) retry(read.session);
+        },
       },
     };
   }
   const loading =
-    root.status.kind === "loading" || (rootRead !== undefined && rootRead.data === undefined);
+    root.status.kind === "loading" || rootReads.some((read) => read.state?.data === undefined);
   return { ...tree, rows: NO_ROWS, status: loading ? { kind: "loading" } : { kind: "ready" } };
 };
