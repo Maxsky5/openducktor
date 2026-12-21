@@ -5,6 +5,7 @@ import {
   workspaceSessionWorktreeBranch,
 } from "@openducktor/contracts";
 import { Clock, Effect } from "effect";
+import type { WorkspaceSessionStoreRef } from "../../ports/workspace-session-store-port";
 import { HostOperationError, HostValidationError } from "../../effect/host-errors";
 import {
   backgroundStep,
@@ -43,14 +44,20 @@ export const createWorkspaceSessionArchive = (
   const { store, settings, operationGate } = dependencies;
   const { recordFor } = createWorkspaceSessionRecordReader(dependencies);
 
+  /** A session and its side chats, the session first. */
+  const readFamily = <Ref extends WorkspaceSessionStoreRef>(ref: Ref) =>
+    store
+      .listSideChatIds(ref)
+      .pipe(Effect.map((ids) => [ref, ...ids.map((sessionId) => ({ ...ref, sessionId }))]));
+
   /** Archives a session. The caller holds its operation gate. */
   const archiveInGate = (input: WorkspaceSessionArchiveInput) =>
     Effect.scoped(
       Effect.gen(function* () {
         const { ref, session } = yield* recordFor(input);
         if (session.archivedAt !== null) return { kind: "archived" as const, session };
-        const childIds = yield* store.listSideChatIds(ref);
-        const family = [ref, ...childIds.map((sessionId) => ({ ...ref, sessionId }))];
+        const family = yield* readFamily(ref);
+        const children = family.slice(1);
         const archive = Effect.gen(function* () {
           yield* planBackgroundSteps(
             { id: "terminals", label: "Stop session terminals" },
@@ -189,8 +196,8 @@ export const createWorkspaceSessionArchive = (
             }),
           );
         });
-        return yield* childIds.reduceRight(
-          (operation, sessionId) => operationGate.run({ ...ref, sessionId }, operation),
+        return yield* children.reduceRight(
+          (operation, child) => operationGate.run(child, operation),
           archive,
         );
       }),
@@ -217,8 +224,8 @@ export const createWorkspaceSessionArchive = (
 
   /**
    * Applies an archive merge action. It never stops an agent: a session with work, or with
-   * uncommitted changes before a worktree removal, waits for a later pass. A choice that changed
-   * after the pass read it also waits, so the user can still keep the session.
+   * uncommitted changes before a worktree removal, waits for a later pass. When the choice
+   * changed after the pass read it, the session stays, and the next pass applies the new choice.
    */
   const archiveOnMergedPullRequest = (input: MergedPullRequestArchiveInput) =>
     operationGate.run(
@@ -229,8 +236,7 @@ export const createWorkspaceSessionArchive = (
         if (session.archivedAt !== null || action !== input.action)
           return { outcome: "skipped" } as const;
         // A busy session waits for many passes, so this check runs before the worktree checks.
-        const childIds = yield* store.listSideChatIds(ref);
-        const family = [ref, ...childIds.map((sessionId) => ({ ...ref, sessionId }))];
+        const family = yield* readFamily(ref);
         const agents = yield* readWorkspaceSessionAgents(dependencies, family, session);
         if (agents.running) return { outcome: "waiting", reason: "busy" } as const;
         const plan =

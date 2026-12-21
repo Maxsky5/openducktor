@@ -1,8 +1,8 @@
-import { DEFAULT_GLOBAL_GIT_CONFIG } from "@openducktor/contracts";
 import { invokeHostCommand } from "../../test-support/invoke-host-command";
 import { createHostRuntimeServiceTestDouble } from "../../test-support/host-runtime-service-test-double";
 import { createWorkspaceSettingsServiceTestDouble } from "../../test-support/service-test-doubles";
 import {
+  DEFAULT_GLOBAL_GIT_CONFIG,
   DEFAULT_AGENT_RUNTIMES,
   settingsSnapshotSchema,
   type SidebarSessionGrouping,

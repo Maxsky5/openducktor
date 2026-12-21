@@ -128,25 +128,27 @@ export const parseGithubSameRepositoryPullRows = (rows: string): ProviderPullReq
   rows
     .split("\n")
     .filter((row) => row.trim() !== "")
-    .map((row) => parseGithubPullPayload(parseGithubJson(row, "list")))
+    .map((row) => parseGithubPullPayload(parseGithubJson(row, "pull request list")))
     .filter(({ head, base }) => head.repo != null && head.repo.id === base.repo?.id)
     .map(normalizeGithubPullRequest);
 
-/** Parses one GitHub response. */
-const parseGithubJson = (payload: string, kind: "list" | "detail"): JSONType => {
+const parseGithubJson = (
+  payload: string,
+  subject: "pull request" | "pull request list",
+): JSONType => {
   try {
     return parseJson(payload);
   } catch (cause) {
     throw new HostValidationError({
       field: "payload",
-      message: `Failed to parse GitHub pull request ${kind === "list" ? "list " : ""}response: ${errorMessage(cause)}`,
+      message: `Failed to parse GitHub ${subject} response: ${errorMessage(cause)}`,
       cause,
     });
   }
 };
 
 const parseGithubPullList = (payload: string): GithubPullResponse[] => {
-  const parsed = parseGithubJson(payload, "list");
+  const parsed = parseGithubJson(payload, "pull request list");
   const responses = Array.isArray(parsed) ? parsed : undefined;
   if (!responses) {
     throw new HostValidationError({
@@ -158,9 +160,8 @@ const parseGithubPullList = (payload: string): GithubPullResponse[] => {
   return flattened.map(parseGithubPullPayload);
 };
 
-export const parseGithubPullResponse = (payload: string): ProviderPullRequest => {
-  return normalizeGithubPullRequest(parseGithubPullPayload(parseGithubJson(payload, "detail")));
-};
+export const parseGithubPullResponse = (payload: string): ProviderPullRequest =>
+  normalizeGithubPullRequest(parseGithubPullPayload(parseGithubJson(payload, "pull request")));
 
 export const isEditablePullRequest = (pullRequest: PullRequest | undefined): boolean =>
   pullRequest?.providerId === GITHUB_PROVIDER_ID &&

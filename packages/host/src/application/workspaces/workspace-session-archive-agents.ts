@@ -58,8 +58,11 @@ export const releaseWorkspaceSessionAgents = (
 ) =>
   Effect.gen(function* () {
     const { subagents, live } = dependencies;
-    const agents = yield* readWorkspaceSessionAgents(dependencies, family, session);
-    const { refs, liveSessions, running } = agents;
+    const { refs, liveSessions, running } = yield* readWorkspaceSessionAgents(
+      dependencies,
+      family,
+      session,
+    );
     if (running && !confirmStop) return "busy" as const;
     if (refs.length) {
       // An idle session keeps its agent process, so the archive also releases it.

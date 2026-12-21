@@ -84,17 +84,6 @@ export const openWorkspacePullRequestPass = (
       ),
     );
     const providerId = provider.getDescriptor().id;
-    const linkedReads = new Map<string, ProviderPullRequest | null>();
-    const refreshLinked: WorkspacePullRequestPass["refreshLinked"] = (linked) =>
-      Effect.gen(function* () {
-        if (linked.providerId !== providerId) return null;
-        const known = linkedReads.get(linked.url);
-        if (known !== undefined) return known;
-        const read = yield* pullRequests.refresh({ repoConfig, linkedPullRequest: linked });
-        const own = read.record.url === linked.url ? read : null;
-        linkedReads.set(linked.url, own);
-        return own;
-      });
     const pass: WorkspacePullRequestPass = {
       workspaceId,
       repoSettings,
@@ -103,7 +92,7 @@ export const openWorkspacePullRequestPass = (
       pullRequests,
       openPullRequests,
       defaultTarget,
-      refreshLinked,
+      refreshLinked: createLinkedPullRequestReader(pullRequests, providerId, repoConfig),
     };
     return { ran: true, pass } satisfies WorkspacePullRequestPassOpening;
   });
@@ -123,23 +112,37 @@ export const findBranchPullRequest = (
     return (yield* pass.openPullRequests).forBranch(branch);
   });
 
+const createLinkedPullRequestReader = (
+  pullRequests: PullRequestProviderPort,
+  providerId: GitProviderId,
+  repoConfig: GitProviderWorkspace,
+): WorkspacePullRequestPass["refreshLinked"] => {
+  const reads = new Map<string, ProviderPullRequest | null>();
+  return (linked) =>
+    Effect.gen(function* () {
+      if (linked.providerId !== providerId) return null;
+      const known = reads.get(linked.url);
+      if (known !== undefined) return known;
+      const read = yield* pullRequests.refresh({ repoConfig, linkedPullRequest: linked });
+      const own = read.record.url === linked.url ? read : null;
+      reads.set(linked.url, own);
+      return own;
+    });
+};
+
 const indexOpenPullRequests = (
   pullRequests: readonly ProviderPullRequest[],
 ): OpenPullRequestIndex => {
-  const byBranch = new Map<string, ProviderPullRequest[]>();
+  // Null marks a branch with more than one open pull request.
+  const byBranch = new Map<string, ProviderPullRequest | null>();
   const byUrl = new Map<string, ProviderPullRequest>();
   for (const pullRequest of pullRequests) {
-    byBranch.set(pullRequest.sourceBranch, [
-      ...(byBranch.get(pullRequest.sourceBranch) ?? []),
-      pullRequest,
-    ]);
+    const { sourceBranch } = pullRequest;
+    byBranch.set(sourceBranch, byBranch.has(sourceBranch) ? null : pullRequest);
     byUrl.set(pullRequest.record.url, pullRequest);
   }
   return {
-    forBranch: (branch) => {
-      const matches = byBranch.get(branch);
-      return matches?.length === 1 ? matches[0] : undefined;
-    },
+    forBranch: (branch) => byBranch.get(branch) ?? undefined,
     byUrl: (url) => byUrl.get(url),
   };
 };

@@ -1,5 +1,7 @@
 import { type WorkspaceSession, workspaceSessionWorktreeBranch } from "@openducktor/contracts";
 import { Effect } from "effect";
+import type { HostError } from "../../effect/host-errors";
+import type { TaskStoreError } from "../../ports/task-repository-ports";
 import type { WorkspaceSessionStoreRef } from "../../ports/workspace-session-store-port";
 import { requireShared } from "./shared-repo-settings-reads";
 import { DEFAULT_TARGET_SETTINGS } from "./shared-setting-needs";
@@ -19,14 +21,14 @@ export const planMergedWorktreeRemoval = (
   session: WorkspaceSession,
   /** The last commit of the merged pull request, or null when it is unknown. */
   mergedHeadOid: string | null,
-) =>
+): Effect.Effect<"remove" | "keep" | "wait", HostError | TaskStoreError> =>
   Effect.gen(function* () {
     const target = session.executionTarget;
     const branchName = workspaceSessionWorktreeBranch(session);
-    if (target.kind !== "local_worktree" || branchName === null) return "keep" as const;
-    if (!(yield* dependencies.filesystem.exists(target.workingDirectory))) return "keep" as const;
+    if (target.kind !== "local_worktree" || branchName === null) return "keep";
+    if (!(yield* dependencies.filesystem.exists(target.workingDirectory))) return "keep";
     const current = yield* dependencies.git.getCurrentBranch(target.workingDirectory);
-    if (current.detached || current.name !== branchName) return "keep" as const;
+    if (current.detached || current.name !== branchName) return "keep";
     const config = yield* requireShared(
       yield* dependencies.settings.readRepoSettings(ref.workspaceId),
       DEFAULT_TARGET_SETTINGS,
@@ -36,14 +38,12 @@ export const planMergedWorktreeRemoval = (
       { ...config, repoPath: ref.repoPath },
       target,
     );
-    if (preview.hasUncommittedChanges) return "wait" as const;
-    if (mergedHeadOid === null) return "keep" as const;
+    if (preview.hasUncommittedChanges) return "wait";
+    if (mergedHeadOid === null) return "keep";
     const included = yield* dependencies.sessionWorktrees.isBranchIncluded({
       repoPath: ref.repoPath,
       branchName,
       commitOid: mergedHeadOid,
     });
-    return included && !(yield* hasWorktreeOwners(dependencies, ref, session))
-      ? ("remove" as const)
-      : ("keep" as const);
+    return included && !(yield* hasWorktreeOwners(dependencies, ref, session)) ? "remove" : "keep";
   });

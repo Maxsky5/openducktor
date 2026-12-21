@@ -1,4 +1,3 @@
-import { DEFAULT_GLOBAL_GIT_CONFIG } from "@openducktor/contracts";
 import { createRepositoryFilesAdapter } from "../../adapters/filesystem/repository-files-adapter";
 import type { ReadWorkflowSettingsSource } from "./task-workflow-settings";
 import { builtinWorkflowSettingsOwners } from "../../test-support/task-workflows";
@@ -14,6 +13,7 @@ import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promi
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
+  DEFAULT_GLOBAL_GIT_CONFIG,
   DEFAULT_APPEARANCE_SETTINGS,
   DEFAULT_CHAT_SETTINGS,
   DEFAULT_ANTIGRAVITY_RUNTIME_POLICY,

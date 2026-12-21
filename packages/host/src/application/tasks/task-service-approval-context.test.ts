@@ -1,10 +1,9 @@
-import { DEFAULT_GLOBAL_GIT_CONFIG } from "@openducktor/contracts";
 import {
   createExistingPathsFilesystemTestDouble,
   createWorkspaceSettingsServiceTestDouble,
 } from "../../test-support/service-test-doubles";
 import { blockSharedSettings } from "../../test-support/repo-settings-test-doubles";
-import { SHARED_SETTING_NAMES } from "@openducktor/contracts";
+import { DEFAULT_GLOBAL_GIT_CONFIG, SHARED_SETTING_NAMES } from "@openducktor/contracts";
 import { localRepoSettingsRead } from "../workspaces/shared-repo-settings-reads";
 import { builtinTaskWorkflows, reviewTaskWorkflows } from "../../test-support/task-workflows";
 import { Effect } from "effect";

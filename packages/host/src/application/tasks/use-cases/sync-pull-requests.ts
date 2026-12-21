@@ -56,9 +56,7 @@ export const createTaskPullRequestSyncUseCases = ({
       function* () {
         const { workspaceId, repoSettings, repoConfig, pullRequests, providerId } = pass;
 
-        const tasks = yield* taskStore.listPullRequestSyncCandidates({
-          workspaceId,
-        });
+        const tasks = yield* taskStore.listPullRequestSyncCandidates({ workspaceId });
         const closureFailures: AutoCloseFailure[] = [];
         for (const task of tasks) {
           const pullRequest = task.pullRequest;
