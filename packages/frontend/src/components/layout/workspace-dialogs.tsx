@@ -10,7 +10,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { useLocation, useNavigate } from "react-router";
+import { useNavigate } from "react-router";
 import {
   type WorkspaceDialogRequest,
   WorkspaceDialogsContext,
@@ -19,7 +19,7 @@ import { useWorkspacePreviewTransitionGuard } from "@/components/layout/workspac
 import { returnFocusOnClose } from "@/components/ui/open-dialogs";
 import { buildSessionNavigationHref } from "@/features/session-navigation/sessions-route";
 import type { ActiveWorkspace } from "@/types/state-slices";
-import { archivedSessionRouteStateSchema } from "@/features/notifications/archived-session-route-state";
+import { useArchivedSessionRequests } from "@/features/notifications/archived-session-request";
 
 const WorkspaceSessionHistoryDialog = lazy(() =>
   import("@/pages/workspace-sessions/workspace-session-history-dialog").then((module) => ({
@@ -64,16 +64,15 @@ export function WorkspaceDialogsProvider({ children }: PropsWithChildren): React
     });
   };
   const value = useMemo(() => ({ openWorkspaceDialog }), [openWorkspaceDialog]);
-  const location = useLocation();
   // A **Session archived** notification opens Archived sessions on its session.
+  const { request: archivedSessionRequest, clear: clearArchivedSessionRequest } =
+    useArchivedSessionRequests();
   useEffect(() => {
-    const state = archivedSessionRouteStateSchema.safeParse(location.state);
-    if (!state.success) return;
-    const { workspace, sessionId } = state.data.archivedSession;
-    void navigate(`${location.pathname}${location.search}`, { replace: true, state: null });
+    if (!archivedSessionRequest) return;
+    clearArchivedSessionRequest();
     returnFocusRef.current = null;
-    setDialog({ kind: "archived_chats", workspace, sessionId });
-  }, [location.pathname, location.search, location.state, navigate]);
+    setDialog({ kind: "archived_chats", ...archivedSessionRequest });
+  }, [archivedSessionRequest, clearArchivedSessionRequest]);
 
   return (
     <WorkspaceDialogsContext value={value}>

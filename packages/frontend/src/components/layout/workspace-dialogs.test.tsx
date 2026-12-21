@@ -7,12 +7,24 @@ import { render, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { WorkspaceDialogsProvider } from "@/components/layout/workspace-dialogs";
 import { WorkspacePreviewTransitionGuardProvider } from "@/components/layout/workspace-preview-transition-guard";
-import type { ArchivedSessionRouteState } from "@/features/notifications/archived-session-route-state";
+import {
+  type ArchivedSessionRequest,
+  ArchivedSessionRequestsProvider,
+  useArchivedSessionRequests,
+} from "@/features/notifications/archived-session-request";
+import { useEffect } from "react";
 import { QueryProvider } from "@/test-utils/query-provider";
 // The provider loads the dialog lazily. A loaded module lets that load end on the fake clock.
 import "@/pages/workspace-sessions/workspace-session-history-dialog";
 
 setupTestingLibraryFakeTimers();
+
+/** Sends one request, as the notification navigator does. */
+function OpenArchivedSession({ request }: { request: ArchivedSessionRequest }): null {
+  const { open } = useArchivedSessionRequests();
+  useEffect(() => open(request), [open, request]);
+  return null;
+}
 
 describe("WorkspaceDialogsProvider", () => {
   test("opens Archived sessions on the session of a Session archived notification", async () => {
@@ -34,21 +46,23 @@ describe("WorkspaceDialogsProvider", () => {
         archivedAt: 2,
       },
     ]);
-    const state: ArchivedSessionRouteState = {
-      archivedSession: {
-        workspace: {
-          workspaceId: "repo",
-          workspaceName: "Repo",
-          checkout: testWorkspaceRecordCheckout("/repo"),
-        },
-        sessionId: "chat-1",
+    const request: ArchivedSessionRequest = {
+      workspace: {
+        workspaceId: "repo",
+        workspaceName: "Repo",
+        checkout: testWorkspaceRecordCheckout("/repo"),
       },
+      sessionId: "chat-1",
     };
     const view = render(
-      <MemoryRouter initialEntries={[{ pathname: "/sessions", state }]}>
+      <MemoryRouter initialEntries={["/sessions"]}>
         <QueryProvider connection={connection}>
           <WorkspacePreviewTransitionGuardProvider>
-            <WorkspaceDialogsProvider>{null}</WorkspaceDialogsProvider>
+            <ArchivedSessionRequestsProvider>
+              <WorkspaceDialogsProvider>
+                <OpenArchivedSession request={request} />
+              </WorkspaceDialogsProvider>
+            </ArchivedSessionRequestsProvider>
           </WorkspacePreviewTransitionGuardProvider>
         </QueryProvider>
       </MemoryRouter>,

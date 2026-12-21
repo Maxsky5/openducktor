@@ -178,11 +178,6 @@ const requireKnownPrompts = (keys: Iterable<string>, host: HostOwners, field: st
 };
 
 /**
- * Checks the settings that task workflows and roles key, and adds the workflow defaults of the
- * latest versions. Settings cover every workflow of the host, because the tasks of one workspace
- * can follow different workflows. A key without an owner fails, so the user fixes the setting.
- */
-/**
  * Adds the default of each rule that the saved notification settings lack: a task kind, a workflow
  * kind, and each rule with its own field. A config from before a rule has no setting for it.
  */
@@ -212,6 +207,11 @@ export const applyNotificationDefaults = (
 ): NotificationSettings =>
   withNotificationDefaults(notifications, hostOwners(source, "read").notificationDefaults);
 
+/**
+ * Checks the settings that task workflows and roles key, and adds the workflow defaults of the
+ * latest versions. Settings cover every workflow of the host, because the tasks of one workspace
+ * can follow different workflows. A key without an owner fails, so the user fixes the setting.
+ */
 export const applyGlobalTaskWorkflowSettings = <Settings extends GlobalSettings>(
   config: Settings,
   source: WorkflowSettingsSource,

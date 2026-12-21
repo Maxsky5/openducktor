@@ -80,19 +80,20 @@ export const navigateToNotificationTarget = async (
       ? Promise.resolve()
       : dependencies.selectWorkspace(workspace.workspaceId);
   const workspaceSelection = dependencies.beforeNavigate ? null : selectWorkspace();
-  const open = async (href?: string, options?: { state?: unknown }) => {
+  /** False when the user keeps the current content, so nothing opens. */
+  const open = async (href?: string, options?: { state?: unknown }): Promise<boolean> => {
     if (dependencies.beforeNavigate) {
-      if (!(await dependencies.beforeNavigate(selectWorkspace))) return;
+      if (!(await dependencies.beforeNavigate(selectWorkspace))) return false;
     } else await workspaceSelection;
     if (href) {
       if (options) dependencies.navigate(href, options);
       else dependencies.navigate(href);
     }
+    return true;
   };
 
   if (target.type === "archived_workspace_session") {
-    await open();
-    dependencies.openArchivedSession(workspace.workspaceId, target.sessionId);
+    if (await open()) dependencies.openArchivedSession(workspace.workspaceId, target.sessionId);
     return;
   }
 

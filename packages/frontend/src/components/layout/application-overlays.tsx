@@ -13,6 +13,7 @@ import { FeatureTourProvider } from "@/features/feature-tour/feature-tour-contex
 import { FeatureTourDialogHost } from "@/features/feature-tour/feature-tour-dialog-host";
 import { NotificationFailurePrompt } from "@/features/notifications/notification-failure-prompt";
 import { NotificationNavigationRegistrar } from "@/features/notifications/notification-navigation";
+import { ArchivedSessionRequestsProvider } from "@/features/notifications/archived-session-request";
 import { TaskWorkflowActionsProvider } from "@/features/task-workflow/task-workflow-actions-provider";
 import { ProcessesProvider } from "@/components/features/processes/processes-context";
 import { ProcessesFloatingWindow } from "@/components/features/processes/processes-surfaces";
@@ -72,8 +73,10 @@ export function ApplicationOverlays({ children }: PropsWithChildren): ReactEleme
                   <TaskWorkflowActionsProvider>
                     {/* One pool for the app, so page and workspace switches keep the warm diff workers. */}
                     <DiffWorkerProvider>
-                      <NotificationNavigationRegistrar />
-                      {children}
+                      <ArchivedSessionRequestsProvider>
+                        <NotificationNavigationRegistrar />
+                        {children}
+                      </ArchivedSessionRequestsProvider>
                       <ApplicationStartupNotifications />
                       <AppUpdatePrompt />
                       {/*

@@ -46,6 +46,7 @@ import { MAX_SYNC_MESSAGES } from "@openducktor/frontend-core/sessions/transcrip
 import { SessionMenuProvider } from "@/components/layout/sidebar/session-menu-provider";
 import { ThemeProvider } from "@/components/layout/theme-provider";
 import { WorkspaceDialogsProvider } from "@/components/layout/workspace-dialogs";
+import { ArchivedSessionRequestsProvider } from "@/features/notifications/archived-session-request";
 import { WorkspacePreviewTransitionGuardProvider } from "@/components/layout/workspace-preview-transition-guard";
 import { createAgentSessionsStore } from "@openducktor/frontend-core/sessions/agent-sessions-store";
 import {
@@ -384,166 +385,168 @@ function AppShellTestEnvironment({
 
   return (
     <MemoryRouter initialEntries={[options.initialEntry ?? "/kanban"]} useTransitions={false}>
-      <CurrentRoute />
-      <ShortcutTestProviders connection={connection}>
-        <ThemeProvider>
-          <ActiveWorkspaceContext.Provider
-            value={{
-              activeWorkspace: currentActiveWorkspace,
-              setActiveWorkspace: setCurrentActiveWorkspace,
-            }}
-          >
-            <WorkspacePresenceContext.Provider
+      <ArchivedSessionRequestsProvider>
+        <CurrentRoute />
+        <ShortcutTestProviders connection={connection}>
+          <ThemeProvider>
+            <ActiveWorkspaceContext.Provider
               value={{
-                hasLoadedWorkspaceList: true,
-                workspaceRecordsAreCurrent: true,
-                isLoadingWorkspaces: false,
-                workspaceLoadError: null,
-                retryWorkspaces: async () => {},
-                ...options.workspacePresence,
-                hasWorkspaces,
+                activeWorkspace: currentActiveWorkspace,
+                setActiveWorkspace: setCurrentActiveWorkspace,
               }}
             >
-              <WorkspaceStateContext.Provider
-                value={createWorkspaceState({
-                  workspaces,
-                  closedWorkspaces: options.closedOnly
-                    ? [{ ...activeWorkspace, isActive: false }]
-                    : (options.closedWorkspaces ?? []),
-                  incompleteRemovals: options.incompleteRemovals ?? [],
-                  activeWorkspace: currentWorkspace,
-                  commitWorkspaceProviderSetup: async (input) => ({
-                    workspace: await createWorkspace(localOnlyWorkspaceDetails(input)),
-                    registrationSaved: true,
-                    settingsSaved: true,
-                    credentialsSaved: true,
-                    phase: "complete",
-                    error: null,
-                  }),
-                  selectWorkspace: async (workspaceId) => {
-                    const selected = workspaces.find(
-                      (workspace) => workspace.workspaceId === workspaceId,
-                    );
-                    if (!selected) throw new Error(`Unknown workspace: ${workspaceId}`);
-                    setWorkspaces((current) =>
-                      current.map((workspace) => ({
-                        ...workspace,
-                        isActive: workspace.workspaceId === workspaceId,
-                      })),
-                    );
-                    setCurrentWorkspace({ ...selected, isActive: true });
-                    setCurrentActiveWorkspace(selected);
-                  },
-                })}
+              <WorkspacePresenceContext.Provider
+                value={{
+                  hasLoadedWorkspaceList: true,
+                  workspaceRecordsAreCurrent: true,
+                  isLoadingWorkspaces: false,
+                  workspaceLoadError: null,
+                  retryWorkspaces: async () => {},
+                  ...options.workspacePresence,
+                  hasWorkspaces,
+                }}
               >
-                <WorkspaceBranchStateContext.Provider
-                  value={createWorkspaceBranchState({ activeWorkspace: currentWorkspace })}
+                <WorkspaceStateContext.Provider
+                  value={createWorkspaceState({
+                    workspaces,
+                    closedWorkspaces: options.closedOnly
+                      ? [{ ...activeWorkspace, isActive: false }]
+                      : (options.closedWorkspaces ?? []),
+                    incompleteRemovals: options.incompleteRemovals ?? [],
+                    activeWorkspace: currentWorkspace,
+                    commitWorkspaceProviderSetup: async (input) => ({
+                      workspace: await createWorkspace(localOnlyWorkspaceDetails(input)),
+                      registrationSaved: true,
+                      settingsSaved: true,
+                      credentialsSaved: true,
+                      phase: "complete",
+                      error: null,
+                    }),
+                    selectWorkspace: async (workspaceId) => {
+                      const selected = workspaces.find(
+                        (workspace) => workspace.workspaceId === workspaceId,
+                      );
+                      if (!selected) throw new Error(`Unknown workspace: ${workspaceId}`);
+                      setWorkspaces((current) =>
+                        current.map((workspace) => ({
+                          ...workspace,
+                          isActive: workspace.workspaceId === workspaceId,
+                        })),
+                      );
+                      setCurrentWorkspace({ ...selected, isActive: true });
+                      setCurrentActiveWorkspace(selected);
+                    },
+                  })}
                 >
-                  <RuntimeDefinitionsContext.Provider
-                    value={{
-                      runtimeDefinitions: [],
-                      availableRuntimeDefinitions: [],
-                      agentRuntimes: settingsSnapshot.agentRuntimes,
-                      isLoadingRuntimeDefinitions: options.isLoadingRuntimeDefinitions ?? false,
-                      runtimeDefinitionsError: options.runtimeDefinitionsError ?? null,
-                      isLoadingRuntimeSettings: false,
-                      runtimeSettingsError: null,
-                      hasRuntimeSettingsSnapshot: true,
-                      refreshRuntimeSettings: async () => {},
-                      refreshRuntimeDefinitions: async () => [],
-                      loadRepoRuntimeCatalog: async () => {
-                        throw new Error("loadRepoRuntimeCatalog is not used in this test");
-                      },
-                      loadRepoRuntimeFileSearch: async () => {
-                        throw new Error("loadRepoRuntimeFileSearch is not used in this test");
-                      },
-                    }}
+                  <WorkspaceBranchStateContext.Provider
+                    value={createWorkspaceBranchState({ activeWorkspace: currentWorkspace })}
                   >
-                    <HostRuntimeStatusContext.Provider
-                      value={createHostRuntimeStatusContextValue({ statusByKind: {} })}
+                    <RuntimeDefinitionsContext.Provider
+                      value={{
+                        runtimeDefinitions: [],
+                        availableRuntimeDefinitions: [],
+                        agentRuntimes: settingsSnapshot.agentRuntimes,
+                        isLoadingRuntimeDefinitions: options.isLoadingRuntimeDefinitions ?? false,
+                        runtimeDefinitionsError: options.runtimeDefinitionsError ?? null,
+                        isLoadingRuntimeSettings: false,
+                        runtimeSettingsError: null,
+                        hasRuntimeSettingsSnapshot: true,
+                        refreshRuntimeSettings: async () => {},
+                        refreshRuntimeDefinitions: async () => [],
+                        loadRepoRuntimeCatalog: async () => {
+                          throw new Error("loadRepoRuntimeCatalog is not used in this test");
+                        },
+                        loadRepoRuntimeFileSearch: async () => {
+                          throw new Error("loadRepoRuntimeFileSearch is not used in this test");
+                        },
+                      }}
                     >
-                      <DiagnosticsAutoOpenProvider>
-                        <ChecksStateContext.Provider value={createChecksState()}>
-                          <TasksStateContext.Provider
-                            value={createTasksState(
-                              options.tasksByWorkspaceId?.[currentWorkspace?.workspaceId ?? ""],
-                            )}
-                          >
-                            <TaskControlContext.Provider value={taskControlValue}>
-                              <AgentSessionsContext.Provider
-                                value={createAgentSessionsStore("/repo")}
-                              >
-                                <NotificationContext.Provider value={notificationContextValue}>
-                                  <WorkspaceActivityContext.Provider
-                                    value={createWorkspaceActivityObserverStub()}
-                                  >
-                                    <WorkspacePreviewTransitionGuardProvider>
-                                      <FeatureTourProvider>
-                                        <SettingsModalProvider>
-                                          <DiagnosticsPanelProvider>
-                                            <TaskWorkflowActionsContext.Provider
-                                              value={createTaskWorkflowActionsFixture(
-                                                options.taskWorkflowActions,
-                                              )}
-                                            >
-                                              <Routes>
-                                                <Route
-                                                  element={
-                                                    <ManualPullRequestSyncProvider>
-                                                      <ManualMergeCheckProvider>
-                                                        {options.routeElement ?? <AppShell />}
-                                                      </ManualMergeCheckProvider>
-                                                    </ManualPullRequestSyncProvider>
-                                                  }
-                                                >
+                      <HostRuntimeStatusContext.Provider
+                        value={createHostRuntimeStatusContextValue({ statusByKind: {} })}
+                      >
+                        <DiagnosticsAutoOpenProvider>
+                          <ChecksStateContext.Provider value={createChecksState()}>
+                            <TasksStateContext.Provider
+                              value={createTasksState(
+                                options.tasksByWorkspaceId?.[currentWorkspace?.workspaceId ?? ""],
+                              )}
+                            >
+                              <TaskControlContext.Provider value={taskControlValue}>
+                                <AgentSessionsContext.Provider
+                                  value={createAgentSessionsStore("/repo")}
+                                >
+                                  <NotificationContext.Provider value={notificationContextValue}>
+                                    <WorkspaceActivityContext.Provider
+                                      value={createWorkspaceActivityObserverStub()}
+                                    >
+                                      <WorkspacePreviewTransitionGuardProvider>
+                                        <FeatureTourProvider>
+                                          <SettingsModalProvider>
+                                            <DiagnosticsPanelProvider>
+                                              <TaskWorkflowActionsContext.Provider
+                                                value={createTaskWorkflowActionsFixture(
+                                                  options.taskWorkflowActions,
+                                                )}
+                                              >
+                                                <Routes>
                                                   <Route
-                                                    path="/kanban"
-                                                    element={<main>Kanban</main>}
-                                                  />
-                                                  <Route
-                                                    path="/sessions"
                                                     element={
-                                                      options.sessionContent ? (
-                                                        <div key={currentWorkspace?.workspaceId}>
-                                                          {options.sessionContent}
-                                                        </div>
-                                                      ) : (
-                                                        <main>Sessions</main>
-                                                      )
+                                                      <ManualPullRequestSyncProvider>
+                                                        <ManualMergeCheckProvider>
+                                                          {options.routeElement ?? <AppShell />}
+                                                        </ManualMergeCheckProvider>
+                                                      </ManualPullRequestSyncProvider>
                                                     }
-                                                  />
-                                                  <Route
-                                                    path="/onboarding"
-                                                    element={<Navigate to="/kanban" replace />}
-                                                  />
-                                                  <Route
-                                                    path="/usage"
-                                                    element={<main>Usage</main>}
-                                                  />
-                                                </Route>
-                                              </Routes>
-                                              {/* `ApplicationOverlays` mounts the tour host. */}
-                                              <FeatureTourDialogHost />
-                                            </TaskWorkflowActionsContext.Provider>
-                                          </DiagnosticsPanelProvider>
-                                        </SettingsModalProvider>
-                                      </FeatureTourProvider>
-                                    </WorkspacePreviewTransitionGuardProvider>
-                                  </WorkspaceActivityContext.Provider>
-                                </NotificationContext.Provider>
-                              </AgentSessionsContext.Provider>
-                            </TaskControlContext.Provider>
-                          </TasksStateContext.Provider>
-                        </ChecksStateContext.Provider>
-                      </DiagnosticsAutoOpenProvider>
-                    </HostRuntimeStatusContext.Provider>
-                  </RuntimeDefinitionsContext.Provider>
-                </WorkspaceBranchStateContext.Provider>
-              </WorkspaceStateContext.Provider>
-            </WorkspacePresenceContext.Provider>
-          </ActiveWorkspaceContext.Provider>
-        </ThemeProvider>
-      </ShortcutTestProviders>
+                                                  >
+                                                    <Route
+                                                      path="/kanban"
+                                                      element={<main>Kanban</main>}
+                                                    />
+                                                    <Route
+                                                      path="/sessions"
+                                                      element={
+                                                        options.sessionContent ? (
+                                                          <div key={currentWorkspace?.workspaceId}>
+                                                            {options.sessionContent}
+                                                          </div>
+                                                        ) : (
+                                                          <main>Sessions</main>
+                                                        )
+                                                      }
+                                                    />
+                                                    <Route
+                                                      path="/onboarding"
+                                                      element={<Navigate to="/kanban" replace />}
+                                                    />
+                                                    <Route
+                                                      path="/usage"
+                                                      element={<main>Usage</main>}
+                                                    />
+                                                  </Route>
+                                                </Routes>
+                                                {/* `ApplicationOverlays` mounts the tour host. */}
+                                                <FeatureTourDialogHost />
+                                              </TaskWorkflowActionsContext.Provider>
+                                            </DiagnosticsPanelProvider>
+                                          </SettingsModalProvider>
+                                        </FeatureTourProvider>
+                                      </WorkspacePreviewTransitionGuardProvider>
+                                    </WorkspaceActivityContext.Provider>
+                                  </NotificationContext.Provider>
+                                </AgentSessionsContext.Provider>
+                              </TaskControlContext.Provider>
+                            </TasksStateContext.Provider>
+                          </ChecksStateContext.Provider>
+                        </DiagnosticsAutoOpenProvider>
+                      </HostRuntimeStatusContext.Provider>
+                    </RuntimeDefinitionsContext.Provider>
+                  </WorkspaceBranchStateContext.Provider>
+                </WorkspaceStateContext.Provider>
+              </WorkspacePresenceContext.Provider>
+            </ActiveWorkspaceContext.Provider>
+          </ThemeProvider>
+        </ShortcutTestProviders>
+      </ArchivedSessionRequestsProvider>
     </MemoryRouter>
   );
 }

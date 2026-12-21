@@ -531,7 +531,6 @@ export function SessionHeader({
   );
 }
 
-/** The merge choice of a chat, or null for no chat and for a chat without the choice. */
 /** The merge choice item of the menu of a chat with a branch, and the sheet that it opens. */
 function useChatPullRequestMergeMenu(workspaceId: string, chat: WorkspaceSession | null) {
   const choice = useSessionPullRequestMergeAction(workspaceId, chat);

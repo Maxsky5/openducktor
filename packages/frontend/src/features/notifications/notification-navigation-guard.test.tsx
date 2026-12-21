@@ -4,7 +4,8 @@ import type { NotificationNavigationTarget, WorkspaceRecord } from "@openducktor
 import { ClientConnectionProvider } from "@openducktor/frontend-core/connection/client-connection-react";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
+import type { ReactElement, ReactNode } from "react";
+import { MemoryRouter, useLocation } from "react-router";
 import { SettingsModalProvider } from "@/components/features/settings/settings-modal";
 import { WorkspacePreviewTransitionGuardProvider } from "@/components/layout/workspace-preview-transition-guard";
 import { DirtyFileTabs } from "@/test-utils/dirty-file-tabs";
@@ -16,12 +17,17 @@ import {
 import type { WorkspaceStateContextValue } from "@/types/state-slices";
 import { createWireTaskCardFixture } from "@/test-utils/shared-test-fixtures";
 import { NotificationNavigationRegistrar } from "./notification-navigation";
+import {
+  ArchivedSessionRequestsProvider,
+  useArchivedSessionRequests,
+} from "./archived-session-request";
 
-test("notification workspace selection keeps the draft on cancel and failure", async () => {
-  const connection = createTestClientConnection({
-    client: { tasksListAll: async () => [createWireTaskCardFixture({ id: "task-1" })] },
-  });
-  const selectWorkspace = mock(async () => {});
+/** The registrar on the Sessions page of workspace `first`, with workspace `second` loaded. */
+const renderRegistrar = (
+  connection: ReturnType<typeof createTestClientConnection>,
+  children: ReactNode,
+) => {
+  const selectWorkspace = mock(async (_workspaceId: string) => {});
   let navigateToNotification: ((target: NotificationNavigationTarget) => Promise<void>) | undefined;
 
   const workspace = {
@@ -107,8 +113,10 @@ test("notification workspace selection keeps the draft on cancel and failure", a
           <NotificationContext.Provider value={notificationContext}>
             <SettingsModalProvider>
               <WorkspacePreviewTransitionGuardProvider>
-                <DirtyFileTabs rootPath="/first" />
-                <NotificationNavigationRegistrar />
+                <ArchivedSessionRequestsProvider>
+                  {children}
+                  <NotificationNavigationRegistrar />
+                </ArchivedSessionRequestsProvider>
               </WorkspacePreviewTransitionGuardProvider>
             </SettingsModalProvider>
           </NotificationContext.Provider>
@@ -117,12 +125,31 @@ test("notification workspace selection keeps the draft on cancel and failure", a
     </MemoryRouter>,
   );
 
+  return {
+    view,
+    selectWorkspace,
+    navigate: (target: NotificationNavigationTarget) => {
+      if (!navigateToNotification) throw new Error("The registrar did not register.");
+      return navigateToNotification(target);
+    },
+    registered: () => navigateToNotification !== undefined,
+  };
+};
+
+test("notification workspace selection keeps the draft on cancel and failure", async () => {
+  const connection = createTestClientConnection({
+    client: { tasksListAll: async () => [createWireTaskCardFixture({ id: "task-1" })] },
+  });
+  const { view, selectWorkspace, navigate, registered } = renderRegistrar(
+    connection,
+    <DirtyFileTabs rootPath="/first" />,
+  );
   try {
-    await waitFor(() => expect(navigateToNotification).toBeDefined());
+    await waitFor(() => expect(registered()).toBe(true));
     fireEvent.click(screen.getByRole("button", { name: "Edit draft" }));
     let navigation: Promise<void> | undefined;
     await act(async () => {
-      navigation = navigateToNotification?.({
+      navigation = navigate({
         type: "kanban_task",
         workspaceId: "second",
         taskId: "task-1",
@@ -143,7 +170,7 @@ test("notification workspace selection keeps the draft on cancel and failure", a
       throw new Error("Selection failed");
     });
     await act(async () => {
-      navigation = navigateToNotification?.({
+      navigation = navigate({
         type: "kanban_task",
         workspaceId: "second",
         taskId: "task-1",
@@ -157,6 +184,48 @@ test("notification workspace selection keeps the draft on cancel and failure", a
     });
     expect(selectWorkspace).toHaveBeenCalledWith("second");
     expect(screen.getByTestId("draft").textContent).toBe("draft.ts");
+  } finally {
+    view.unmount();
+    await connection.dispose();
+  }
+});
+
+/** Shows the location key and the archived session request, which the test reads. */
+function ArchivedSessionProbe(): ReactElement {
+  const location = useLocation();
+  const { request } = useArchivedSessionRequests();
+  return (
+    <>
+      <output data-testid="location">{`${location.key} ${location.pathname}${location.search}`}</output>
+      <output data-testid="archived-request">
+        {request ? `${request.workspace.workspaceId}/${request.sessionId}` : ""}
+      </output>
+    </>
+  );
+}
+
+test("Session archived of another workspace opens its archived session and keeps the address", async () => {
+  const connection = createTestClientConnection();
+  const { view, selectWorkspace, navigate, registered } = renderRegistrar(
+    connection,
+    <ArchivedSessionProbe />,
+  );
+  try {
+    await waitFor(() => expect(registered()).toBe(true));
+    const before = screen.getByTestId("location").textContent;
+
+    await act(async () => {
+      await navigate({
+        type: "archived_workspace_session",
+        workspaceId: "second",
+        sessionId: "chat-1",
+      });
+    });
+
+    expect(selectWorkspace).toHaveBeenCalledWith("second");
+    expect(screen.getByTestId("archived-request").textContent).toBe("second/chat-1");
+    // A push of the old address would make the Sessions page select workspace `first` again.
+    expect(screen.getByTestId("location").textContent).toBe(before);
   } finally {
     view.unmount();
     await connection.dispose();

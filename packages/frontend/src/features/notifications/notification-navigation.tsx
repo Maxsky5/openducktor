@@ -20,7 +20,7 @@ import {
 } from "./notification-navigation-logic";
 
 import { reportStaleNotificationTarget } from "./notification-target-error";
-import type { ArchivedSessionRouteState } from "./archived-session-route-state";
+import { useArchivedSessionRequests } from "./archived-session-request";
 
 export function NotificationNavigationRegistrar(): null {
   const { openSettings } = useSettingsModal();
@@ -30,6 +30,7 @@ export function NotificationNavigationRegistrar(): null {
   const { run: guardWorkspaceChange } = useWorkspacePreviewTransitionGuard();
   const { workspaces, activeWorkspace, selectWorkspace } = useWorkspaceState();
   const { registerNavigator } = useNotificationContext();
+  const { open: openArchivedSessionDialog } = useArchivedSessionRequests();
 
   useEffect(() => {
     return registerNavigator(async (target) => {
@@ -82,15 +83,15 @@ export function NotificationNavigationRegistrar(): null {
         loadWorkspaceSessions: (workspaceId) =>
           queryClient.fetchQuery(workspaceSessionListQueryOptions(workspaceId)),
         navigate,
-        // The workspace dialogs read this state and open Archived sessions on the session.
+        // The workspace dialogs open Archived sessions on the session. The address stays.
         openArchivedSession: (workspaceId, sessionId) => {
           const workspace = workspaces.find((entry) => entry.workspaceId === workspaceId);
           if (!workspace) return;
           const { workspaceName, checkout } = workspace;
-          const state: ArchivedSessionRouteState = {
-            archivedSession: { workspace: { workspaceId, workspaceName, checkout }, sessionId },
-          };
-          void navigate(`${location.pathname}${location.search}`, { state });
+          openArchivedSessionDialog({
+            workspace: { workspaceId, workspaceName, checkout },
+            sessionId,
+          });
         },
         reportStale: reportStaleNotificationTarget,
         openSettings: () =>
@@ -106,6 +107,7 @@ export function NotificationNavigationRegistrar(): null {
     });
   }, [
     activeWorkspace?.workspaceId,
+    openArchivedSessionDialog,
     guardWorkspaceChange,
     location.pathname,
     location.search,
