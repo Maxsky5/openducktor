@@ -1,3 +1,4 @@
+import { isSubagentActive } from "@openducktor/frontend-core/sessions/session-view/use-subagent-duration";
 import { managedDetail } from "@openducktor/frontend-core/sessions/session-view/subagent-run-details";
 import type { SubagentMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
 import {
@@ -86,7 +87,7 @@ export const describeSubagent = (
     error: readSubagentError(meta) ?? null,
     durationMs: readSubagentDurationMs(meta),
     pendingInputCount: meta.managed?.run?.pendingInput.length ?? pendingInputCount,
-    active: waiting || meta.status === "running",
+    active: waiting || isSubagentActive(meta),
     mode: meta.executionMode ?? null,
     session,
   };
@@ -191,7 +192,7 @@ export const subagentsSummaryLabel = (tree: SubagentTreeCounts): string => {
 };
 
 /** The detail of the Subagents menu item, such as "3 · 1 waiting for input". */
-export const subagentsMenuDetail = (tree: SubagentTreeCounts): string => {
+const subagentsMenuDetail = (tree: SubagentTreeCounts): string => {
   const [count, active, waiting] = subagentCounts(tree);
   return [
     String(count),
@@ -200,6 +201,21 @@ export const subagentsMenuDetail = (tree: SubagentTreeCounts): string => {
   ]
     .filter(Boolean)
     .join(" · ");
+};
+
+/**
+ * The detail of the Subagents menu item, or null when the session has no Subagents. The loaded
+ * tree counts all levels. Before it loads, the item counts the direct Subagents.
+ */
+export const subagentsMenuItemDetail = ({
+  directCount,
+  tree,
+}: {
+  directCount: number;
+  tree: { counts: SubagentTreeCounts };
+}): string | null => {
+  if (tree.counts.total > 0) return subagentsMenuDetail(tree.counts);
+  return directCount > 0 ? String(directCount) : null;
 };
 
 /** The history load of the root session, as the subagent tree reads it. */

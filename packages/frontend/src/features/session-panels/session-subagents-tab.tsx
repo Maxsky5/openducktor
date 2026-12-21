@@ -46,10 +46,27 @@ const nativeRowOf = (row: SubagentTreeItem): NativeRow => {
 
 const indentOf = (depth: number) => Math.min(depth, MAX_INDENT_LEVEL) * INDENT;
 
-/** The x position of the connector line of a level, below the status dot of its parent row. */
-const guideX = (level: number) => indentOf(level - 1) + 15;
+/** The left padding of a row, before its indent. */
+const ROW_PADDING = 8;
+
+/**
+ * The x position of the connector line of a level, below the status dot of its parent row. Deeper
+ * levels share the column of level 3, because they keep its indent.
+ */
+const guideX = (level: number) =>
+  ROW_PADDING + indentOf(Math.min(level, MAX_INDENT_LEVEL) - 1) + 15;
 
 type Guides = { continues: boolean; ancestors: readonly number[] };
+
+/** The connector lines of a row: vertical lines, each full or to the middle, and its elbow. */
+export const treeConnectors = (depth: number, guide: Guides) => {
+  if (depth === 0) return { lines: [], elbow: null };
+  const own = guideX(depth);
+  const columns = new Set(guide.ancestors.map(guideX));
+  const lines = [...columns].filter((left) => left !== own).map((left) => ({ left, full: true }));
+  lines.push({ left: own, full: guide.continues || columns.has(own) });
+  return { lines, elbow: { left: own, width: ROW_PADDING + indentOf(depth) - own + 4 } };
+};
 
 /**
  * For each row: whether a later sibling follows it, and the levels of the ancestors whose
@@ -100,31 +117,24 @@ function TreeRow({
   useEffect(() => {
     if (focusRequest === index) button.current?.focus();
   }, [focusRequest, index]);
-  const guide = guides[index]!;
+  const connectors = treeConnectors(row.depth, guides[index]!);
   const indent = indentOf(row.depth);
   return (
     <div style={style} className="relative px-2 pb-0.5" role="none">
-      {guide.ancestors.map((level) => (
+      {connectors.lines.map((line) => (
         <span
-          key={level}
+          key={line.left}
           aria-hidden="true"
-          className="absolute inset-y-0 w-px bg-border"
-          style={{ left: 8 + guideX(level) }}
+          className="absolute top-0 w-px bg-border"
+          style={{ left: line.left, height: line.full ? "100%" : "50%" }}
         />
       ))}
-      {row.depth > 0 && (
-        <>
-          <span
-            aria-hidden="true"
-            className="absolute top-0 w-px bg-border"
-            style={{ left: 8 + guideX(row.depth), height: guide.continues ? "100%" : "50%" }}
-          />
-          <span
-            aria-hidden="true"
-            className="absolute top-1/2 h-px bg-border"
-            style={{ left: 8 + guideX(row.depth), width: indent - guideX(row.depth) + 4 }}
-          />
-        </>
+      {connectors.elbow && (
+        <span
+          aria-hidden="true"
+          className="absolute top-1/2 h-px bg-border"
+          style={{ left: connectors.elbow.left, width: connectors.elbow.width }}
+        />
       )}
       <div style={{ paddingLeft: indent }}>
         {row.kind === "subagent" ? (

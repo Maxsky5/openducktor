@@ -3,6 +3,11 @@ import type { AppVisibility } from "../../platform/app-visibility";
 import type { SubagentMeta } from "../messages/agent-chat-message-card-model.types";
 import { formatAgentDuration } from "../transcript/format-agent-duration";
 import { readSubagentDurationMs } from "./subagent-activity";
+import { isActiveSubagentRowState, subagentRowState } from "./subagent-list";
+
+/** True while a subagent runs or waits for input. Every surface ticks its time only then. */
+export const isSubagentActive = (meta: SubagentMeta): boolean =>
+  isActiveSubagentRowState(subagentRowState(meta, 0));
 
 /** Align the shared tick to the first card. Each card reads elapsed time from its own start. */
 export function createSubagentClock(visibility: AppVisibility) {
@@ -41,7 +46,7 @@ export function useSubagentDuration(
   visible = true,
 ): string | null {
   return useSubagentRowDuration(
-    meta.status === "running" || meta.status === "pending" ? meta.startedAtMs : undefined,
+    isSubagentActive(meta) ? meta.startedAtMs : undefined,
     readSubagentDurationMs(meta),
     clock,
     visible,

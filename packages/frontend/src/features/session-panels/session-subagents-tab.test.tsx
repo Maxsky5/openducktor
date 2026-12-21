@@ -9,12 +9,13 @@ import { createAgentOperationsFixture } from "@openducktor/frontend-core/test-su
 import { buildMessage } from "@openducktor/frontend-core/test-support/agent-chat-transcript-fixtures";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { createSettingsSnapshotFixture } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
+import { createAgentSessionFixture } from "@/test-utils/shared-test-fixtures";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { fireEvent, render, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { QueryProvider } from "@/test-utils/query-provider";
 import type { SubagentTreeRoot } from "@openducktor/frontend-core/sessions/session-view/use-subagent-tree";
-import { formatSubagentCounts, SubagentTreeView } from "./session-subagents-tab";
+import { formatSubagentCounts, SubagentTreeView, treeConnectors } from "./session-subagents-tab";
 
 const parent = {
   runnerId: TEST_RUNNER_ID,
@@ -75,12 +76,20 @@ const renderTab = (reads: Record<string, AgentSessionHistoryMessage[] | Error>) 
   const root: SubagentTreeRoot = {
     workspaceId: "workspace",
     parent,
-    messages: [buildMessage("system", "", { meta: subagentMeta("a", "running", 5_000) })],
+    chat: null,
+    links: undefined,
     status: { kind: "ready" },
   };
+  const store = createAgentSessionsStore("workspace");
+  store.replaceSession(
+    createAgentSessionFixture({
+      ...parent,
+      messages: [buildMessage("system", "", { meta: subagentMeta("a", "running", 5_000) })],
+    }),
+  );
   const Tree = (): ReactElement => (
     <AgentOperationsContext value={createAgentOperationsFixture({ readSessionSubagentHistory })}>
-      <AgentSessionsContext value={createAgentSessionsStore("workspace")}>
+      <AgentSessionsContext value={store}>
         <SubagentTreeView root={root} onOpen={open} />
       </AgentSessionsContext>
     </AgentOperationsContext>
@@ -138,4 +147,19 @@ test("formats the counts of the tree", () => {
       total: 51,
     }),
   ).toBe("2 running · 1 waiting for input · 48 done · 51 subagents");
+});
+
+test("connects rows deeper than level 3 in the column of level 3, beside the row", () => {
+  const level3 = treeConnectors(3, { continues: true, ancestors: [1, 2] });
+  const level4 = treeConnectors(4, { continues: false, ancestors: [1, 2, 3] });
+  const level5 = treeConnectors(5, { continues: false, ancestors: [1, 2] });
+  expect(level3.elbow).toEqual({ left: 55, width: 5 });
+  expect(level4.elbow).toEqual(level3.elbow);
+  expect(level5.elbow).toEqual(level3.elbow);
+  // The row starts at its padding and indent, after the line, so the line never crosses it.
+  expect(level4.lines.every((line) => line.left < 8 + 48)).toBe(true);
+  // The level 3 ancestor continues, so the shared column draws at full height.
+  expect(level4.lines.find((line) => line.left === 55)).toEqual({ left: 55, full: true });
+  expect(level5.lines.find((line) => line.left === 55)).toEqual({ left: 55, full: false });
+  expect(new Set(level4.lines.map((line) => line.left)).size).toBe(level4.lines.length);
 });

@@ -67,7 +67,7 @@ export function SessionSubagentDetails({
             <button
               type="button"
               onClick={onOpenTab}
-              className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg px-2.5 text-[11px] font-medium leading-none text-muted-foreground transition-colors hover:bg-accent/55 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring/60"
+              className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg px-2.5 text-[11px] font-medium leading-none text-muted-foreground transition-colors hover:bg-accent/55 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               Open Subagents tab
               <ArrowUpRight className="size-3 opacity-75" aria-hidden="true" />

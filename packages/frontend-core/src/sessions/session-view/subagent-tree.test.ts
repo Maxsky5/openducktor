@@ -1,10 +1,20 @@
 import { describe, expect, test } from "bun:test";
-import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
+import type { SubagentLink, SubagentRun } from "@openducktor/contracts";
+import { testRunnerWorkspace, TEST_RUNNER_ID } from "../../test-support/runner-fixture";
+import { workspaceSessionRecord } from "../../test-support/workspace-session-fixtures";
 import type { AgentChatMessage } from "../../types/agent-orchestrator";
+import { createSessionMessagesState } from "../agent-orchestrator/support/messages";
+import { managedRunMessage, projectManagedSubagents } from "../transcript/managed-subagents";
 import type { SubagentMeta } from "../messages/agent-chat-message-card-model.types";
 import type { AgentSessionTranscriptTarget } from "../transcript/agent-session-transcript-target";
-import { buildSubagentTree, type SubagentTreeSources } from "./subagent-tree";
+import {
+  buildSubagentTree,
+  createSubagentTreeMemo,
+  type SubagentTreeSources,
+  subagentTreeReadOrder,
+} from "./subagent-tree";
 import { sortDirectSubagentRows, subagentTitle } from "./subagent-list";
+import { isSubagentActive } from "./use-subagent-duration";
 
 const session = (externalSessionId: string): AgentSessionTranscriptTarget => ({
   runnerId: TEST_RUNNER_ID,
@@ -29,12 +39,15 @@ const subagent = (id: string, fields: Partial<SubagentMeta> = {}): AgentChatMess
   },
 });
 
+const ROOT = session("root");
+
 const sources = (
   reads: Record<string, readonly AgentChatMessage[] | Error>,
   overrides: Partial<SubagentTreeSources> = {},
 ): SubagentTreeSources => ({
-  rootParent: session("root"),
-  rootMessages: undefined,
+  root: ROOT,
+  rootChat: null,
+  rootSegments: [],
   readsEnabled: true,
   read: ({ externalSessionId }) => {
     const read = reads[externalSessionId];
@@ -44,6 +57,7 @@ const sources = (
   },
   live: () => null,
   pendingCount: () => 0,
+  managed: () => null,
   projectManaged: (messages) => messages,
   handoffSessions: () => [],
   retry: () => () => {},
@@ -67,10 +81,10 @@ describe("buildSubagentTree", () => {
     );
     expect(rowPath(tree)).toEqual(["0:b", "0:a", "1:a1", "2:a1x"]);
     expect(tree.counts.total).toBe(4);
-    expect(tree.reads.map((read) => read.session.externalSessionId)).toEqual([
+    expect(subagentTreeReadOrder(tree).map((read) => read.session.externalSessionId)).toEqual([
       "root",
-      "a",
       "b",
+      "a",
       "a1",
       "a1x",
     ]);
@@ -109,25 +123,152 @@ describe("buildSubagentTree", () => {
           a: [subagent("x", { status: "running" })],
         },
         {
-          rootMessages: [subagent("a", { status: "completed" })],
-          live: ({ externalSessionId }) =>
-            externalSessionId === "a" ? [subagent("x", { status: "completed" })] : null,
+          live: ({ externalSessionId }) => {
+            if (externalSessionId === "root") return [subagent("a", { status: "completed" })];
+            return externalSessionId === "a" ? [subagent("x", { status: "completed" })] : null;
+          },
         },
       ),
     );
     expect(tree.rows.map((row) => row.kind === "subagent" && row.state)).toEqual(["done", "done"]);
   });
 
-  test("shows only the root transcript when the host cannot read subagents", () => {
+  test("shows only the live rows when the host cannot read subagents", () => {
     const tree = buildSubagentTree(
-      sources({}, { readsEnabled: false, rootMessages: [subagent("a")] }),
+      sources(
+        { root: [subagent("old")] },
+        { readsEnabled: false, live: (target) => (target === ROOT ? [subagent("a")] : null) },
+      ),
     );
     expect(rowPath(tree)).toEqual(["0:a"]);
     expect(tree.reads).toEqual([]);
   });
+
+  test("reads the earlier handoff sessions of the root", () => {
+    const earlier = { ...session("earlier"), runtimeKind: "claude" as const };
+    const tree = buildSubagentTree(
+      sources(
+        {
+          root: [subagent("new", { startedAtMs: 5 })],
+          earlier: [subagent("old", { startedAtMs: 0 })],
+        },
+        {
+          rootSegments: [earlier],
+        },
+      ),
+    );
+    expect(rowPath(tree)).toEqual(["0:new", "0:old"]);
+    const old = tree.rows[1];
+    expect(old?.kind === "subagent" && old.target?.runtimeKind).toBe("claude");
+  });
+
+  test("keeps the levels and rows whose data did not change", () => {
+    const memo = createSubagentTreeMemo();
+    const reads = { root: [subagent("a"), subagent("b")], a: [subagent("a1")], b: [] };
+    let liveA: readonly AgentChatMessage[] | null = null;
+    const build = () =>
+      buildSubagentTree(
+        sources(reads, { live: (target) => (target.externalSessionId === "a" ? liveA : null) }),
+        memo,
+      );
+    const first = build();
+    expect(build()).toBe(first);
+
+    liveA = [subagent("a1", { status: "running" })];
+    const changed = build();
+    expect(changed).not.toBe(first);
+    expect(changed.rows.find((row) => row.key.endsWith(":b"))).toBe(
+      first.rows.find((row) => row.key.endsWith(":b")),
+    );
+    expect(changed.counts.running).toBe(1);
+  });
+});
+
+describe("OpenDucktor subagents of the root", () => {
+  const scope = testRunnerWorkspace();
+  const chat = {
+    kind: "workspace_session",
+    workspaceId: scope.workspaceId,
+    sessionId: "root",
+  } as const;
+  const child = { ...chat, sessionId: "child" };
+  const link: SubagentLink = {
+    kind: "workspace_session",
+    subagentId: "review",
+    title: "Review",
+    parent: chat,
+    child,
+    record: workspaceSessionRecord(child.sessionId, {
+      runtimeKind: "claude",
+      manualTitle: "Review",
+    }),
+  };
+  const run: SubagentRun = {
+    title: "Review",
+    subagentId: "review",
+    runId: "first",
+    status: "succeeded",
+    startedAt: "2026-12-01T10:00:00.000Z",
+    endedAt: "2026-12-01T10:00:45.000Z",
+    model: {
+      runtimeKind: "claude",
+      runtimeProfileId: "claude",
+      providerId: "team",
+      modelId: "opus",
+    },
+    pendingInput: [],
+    waitingFor: [],
+  };
+
+  test("keep the run of the history with its time and session when the store has only the link", () => {
+    const tree = buildSubagentTree(
+      sources(
+        { root: [managedRunMessage(run)] },
+        {
+          rootChat: chat,
+          managed: () => ({ runs: [], links: [link] }),
+          projectManaged: (messages, managed, parent) =>
+            projectManagedSubagents(
+              createSessionMessagesState(parent.externalSessionId, messages),
+              managed.runs,
+              managed.links,
+              scope,
+            ).items,
+        },
+      ),
+    );
+    const row = tree.rows[0];
+    expect(row?.kind === "subagent" && row.state).toBe("done");
+    expect(row?.kind === "subagent" && row.meta.endedAtMs! - row.meta.startedAtMs!).toBe(45_000);
+    expect(row?.kind === "subagent" && row.target?.externalSessionId).toBeTruthy();
+  });
 });
 
 describe("subagent lists", () => {
+  test("tick only while a subagent runs or waits", () => {
+    const meta = (fields: Partial<SubagentMeta>): SubagentMeta => ({
+      kind: "subagent",
+      partId: "a",
+      correlationKey: "a",
+      status: "completed",
+      ...fields,
+    });
+    expect(isSubagentActive(meta({ status: "pending", startedAtMs: 1 }))).toBe(true);
+    expect(isSubagentActive(meta({ status: "completed" }))).toBe(false);
+    const run: SubagentRun = {
+      subagentId: "a",
+      runId: "1",
+      title: "a",
+      status: "unconfirmed",
+      startedAt: "2026-12-01T10:00:00.000Z",
+      model: { runtimeKind: "claude", runtimeProfileId: "claude", providerId: "p", modelId: "m" },
+      pendingInput: [],
+      waitingFor: [],
+    };
+    const unconfirmed = meta({ status: "pending", managed: { subagentId: "a", run } });
+    expect(isSubagentActive(unconfirmed)).toBe(false);
+  });
+
   test("names a subagent by its task, then its agent", () => {
     expect(subagentTitle({ description: " Review ", agent: "Ada (reviewer)" })).toBe("Review");
     expect(subagentTitle({ agent: "Ada (reviewer)" })).toBe("Ada (reviewer)");

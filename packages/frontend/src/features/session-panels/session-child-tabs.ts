@@ -138,7 +138,8 @@ export function useSessionChildTabs(
     return {
       workspaceId: parent.workspaceId,
       parent: source.parent,
-      messages: source.messages,
+      chat: parent,
+      links,
       status,
     };
   }, [
@@ -147,7 +148,7 @@ export function useSessionChildTabs(
     identity,
     loadAgentSessionHistory,
     parent,
-    source.messages,
+    links,
     source.parent,
   ]);
   const owner = useMemo<SessionPanelOwner | null>(() => {
@@ -343,5 +344,5 @@ function useSessionSubagentSource(
   );
   const messages = transcript?.messages.items;
   const rows = useMemo(() => nativeRows(messages, parent, pending), [messages, parent, pending]);
-  return { rows, messages, parent };
+  return { rows, parent };
 }

@@ -40,8 +40,8 @@ import { type IconName } from "@/ui/icon";
 import { IconButton } from "@/ui/icon-button";
 import { useRepoTask } from "@/features/work-owner/use-repo-task";
 import { useSessionSelector } from "../use-session-selector";
-import { SessionSubagentsSheet, useSessionSubagentTree } from "../panels/session-subagents-sheet";
-import { subagentsMenuDetail } from "../panels/subagent-rows";
+import { SessionSubagentsSheet, useSessionSubagents } from "../panels/session-subagents-sheet";
+import { subagentsMenuItemDetail } from "../panels/subagent-rows";
 import { type SessionTarget, useSessionTarget } from "../session-target";
 import { sessionAddressOfTarget } from "../session-visible-target";
 import { useSessionFacts } from "../use-session-facts";
@@ -344,11 +344,13 @@ const useTaskSessionMenus = ({
 
 function useSessionHeaderMenu(target: SessionTarget, pullRequest: PullRequest | null) {
   const { identity, workspace, readOnly, owner } = target;
-  // A Subagent session only shows its own activity, so it lists no Subagents.
-  const subagentTree = useSessionSubagentTree(!readOnly);
-  const subagentsDetail =
-    subagentTree.counts.total > 0 ? subagentsMenuDetail(subagentTree.counts) : null;
   const [subagentsOpen, setSubagentsOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  // A Subagent session only shows its own activity, so it lists no Subagents. The tree loads only
+  // while the menu or the sheet shows.
+  const subagents = useSessionSubagents(!readOnly, menuOpen || subagentsOpen);
+  const subagentTree = subagents.tree;
+  const subagentsDetail = subagentsMenuItemDetail(subagents);
   const openSubagents = useCallback(() => setSubagentsOpen(true), []);
   const closeSubagents = useCallback(() => setSubagentsOpen(false), []);
   const mcpSupported = useSessionMcpCapability();
@@ -398,7 +400,7 @@ function useSessionHeaderMenu(target: SessionTarget, pullRequest: PullRequest | 
       )}
     </>
   );
-  return { menu, panels };
+  return { menu: { ...menu, onOpenChange: setMenuOpen }, panels };
 }
 
 /**
@@ -455,6 +457,7 @@ export function SessionHeader({
   const menuTitle = details.join(" · ");
   const menuItems = menu.items;
   const selectMenuItem = menu.select;
+  const onMenuOpenChange = menu.onOpenChange;
   const headerTitle = useCallback(
     () => (
       <SessionHeaderTitle
@@ -489,7 +492,12 @@ export function SessionHeader({
           />
         ) : null}
         {menuItems.length > 0 ? (
-          <ActionMenu title={menuTitle} items={menuItems} onSelect={selectMenuItem}>
+          <ActionMenu
+            title={menuTitle}
+            items={menuItems}
+            onSelect={selectMenuItem}
+            onOpenChange={onMenuOpenChange}
+          >
             <SessionActionsTrigger />
           </ActionMenu>
         ) : null}
@@ -499,6 +507,7 @@ export function SessionHeader({
       historyItems,
       menuItems,
       menuTitle,
+      onMenuOpenChange,
       openHistorySession,
       quickItems,
       runQuickAction,

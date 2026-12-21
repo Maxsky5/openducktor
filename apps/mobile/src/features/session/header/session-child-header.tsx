@@ -29,7 +29,7 @@ import { Text } from "@/ui/text";
 import { useAnnounce } from "@/ui/use-announce";
 import { useChildNavigation } from "../child-navigation";
 import { ChildRunDetailsSheet } from "../panels/child-run-details-sheet";
-import { SessionSubagentsSheet, useSessionSubagentTree } from "../panels/session-subagents-sheet";
+import { SessionSubagentsSheet, useSessionSubagents } from "../panels/session-subagents-sheet";
 import { useSessionTarget } from "../session-target";
 import { type SideChatAction, sideChatMenuItems } from "./session-header-menus";
 
@@ -56,11 +56,13 @@ export function SessionChildHeader({
     runtimeProfileId,
     profiles,
   });
-  // Only a side chat has a menu with Subagents.
-  const subagents = useSessionSubagentTree(sideChat !== undefined);
   const [showRuns, setShowRuns] = useState(false);
   const [showSubagents, setShowSubagents] = useState(false);
-  const items = sideChatMenuItems(sideChat, parentReadOnly, naming, subagents.counts.total > 0);
+  const [menuOpen, setMenuOpen] = useState(false);
+  // Only a side chat has a menu with Subagents. The tree loads only while the menu or the sheet
+  // shows.
+  const subagents = useSessionSubagents(sideChat !== undefined, menuOpen || showSubagents);
+  const items = sideChatMenuItems(sideChat, parentReadOnly, naming, subagents.directCount > 0);
   const select = (id: SideChatAction) => {
     if (!sideChat) return;
     if (id === "rename") {
@@ -137,7 +139,7 @@ export function SessionChildHeader({
             }}
           />
         )}
-        <ActionMenu title={menuTitle} items={items} onSelect={select}>
+        <ActionMenu title={menuTitle} items={items} onSelect={select} onOpenChange={setMenuOpen}>
           <IconButton icon="more" accessibilityLabel={`${menuTitle} actions`} onPress={() => {}} />
         </ActionMenu>
       </View>
@@ -164,7 +166,7 @@ export function SessionChildHeader({
       )}
       {sideChat && (
         <SessionSubagentsSheet
-          tree={subagents}
+          tree={subagents.tree}
           visible={showSubagents}
           onClose={() => setShowSubagents(false)}
         />

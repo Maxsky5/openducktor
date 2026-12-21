@@ -16,7 +16,10 @@ import { resolveSessionProfileBadge } from "@openducktor/frontend-core/lib/runti
 import type { SubagentMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
 import { useHostRuntimeProfiles } from "@openducktor/frontend-core/sessions/session-contexts";
 import { subagentCardDetail } from "@openducktor/frontend-core/sessions/session-view/subagent-activity";
-import { useSubagentDuration } from "@openducktor/frontend-core/sessions/session-view/use-subagent-duration";
+import {
+  isSubagentActive,
+  useSubagentDuration,
+} from "@openducktor/frontend-core/sessions/session-view/use-subagent-duration";
 import { toSubagentTranscriptTarget } from "@openducktor/frontend-core/sessions/transcript/subagent-session-key";
 import { memo, type ReactElement, useMemo } from "react";
 import { View } from "react-native";
@@ -169,7 +172,7 @@ function SubagentButton({
   label: (duration: string | null) => string;
 }): ReactElement {
   const { visibleRows } = useTranscriptRows();
-  const visible = useRowVisible(visibleRows, meta.status === "running" ? rowKey : null);
+  const visible = useRowVisible(visibleRows, isSubagentActive(meta) ? rowKey : null);
   const large = useFontScale() > 1.2;
   const duration = useSubagentDuration(meta, subagentClock, visible);
   return (

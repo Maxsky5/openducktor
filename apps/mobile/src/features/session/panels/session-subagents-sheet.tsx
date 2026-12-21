@@ -32,7 +32,7 @@ import { EmptyState, ErrorState } from "@/ui/states";
 import { Text } from "@/ui/text";
 import { Touchable } from "@/ui/touchable";
 import { useSessionTarget } from "../session-target";
-import { useSessionTranscript } from "../use-session-transcript";
+import { useSessionChat, useSessionTranscript } from "../use-session-transcript";
 import { useSessionSelector } from "../use-session-selector";
 import {
   subagentIndentLevel,
@@ -46,8 +46,7 @@ const NO_SUBAGENTS: readonly SessionSubagent[] = Object.freeze([]);
 // One list for each messages array, so a store update without new messages costs nothing.
 const subagentsByMessages = new WeakMap<readonly AgentChatMessage[], readonly SessionSubagent[]>();
 
-const subagentsOf = (session: AgentSessionState): readonly SessionSubagent[] => {
-  const messages = session.messages.items;
+const listedSubagents = (messages: readonly AgentChatMessage[]): readonly SessionSubagent[] => {
   let subagents = subagentsByMessages.get(messages);
   if (!subagents) {
     const listed = listSessionSubagents(messages);
@@ -62,8 +61,8 @@ const subagentsOf = (session: AgentSessionState): readonly SessionSubagent[] => 
 const sameSubagentMessages = (a: AgentSessionState | null, b: AgentSessionState | null) => {
   if (a === b) return true;
   if (a === null || b === null) return false;
-  const left = subagentsOf(a);
-  const right = subagentsOf(b);
+  const left = listedSubagents(a.messages.items);
+  const right = listedSubagents(b.messages.items);
   return (
     left.length === right.length &&
     left.every((subagent, index) => subagent.meta === right[index]?.meta)
@@ -76,25 +75,44 @@ const selectHistoryLoad = (session: AgentSessionState | null) => ({
   failure: session?.historyLoadFailure?.summary,
 });
 
+/** The Subagents of the session of the screen and their Subagents, as on desktop. */
+export type SessionSubagents = {
+  /** The direct Subagents of the session. It costs no read, so the menu shows it at once. */
+  directCount: number;
+  /** The tree. It loads only while `loadTree` is true, and its query cache keeps the levels. */
+  tree: SubagentTree;
+};
+
 /**
- * The Subagents of the session of the screen and their Subagents at all depths, as the desktop
- * Subagents tab shows them. Pass `enabled: false` where the screen shows no Subagents.
+ * The Subagents of the session of the screen. Pass `enabled: false` where the screen shows no
+ * Subagents, and `loadTree: true` only while the menu or the sheet shows, so opening a session
+ * starts no read of its Subagents.
  */
-export const useSessionSubagentTree = (enabled: boolean): SubagentTree => {
+export const useSessionSubagents = (enabled: boolean, loadTree: boolean): SessionSubagents => {
   const { identity, sessionScope, runtimeProfileId, workspace } = useSessionTarget();
-  const selected = useSessionSelector(identity, selectSession, sameSubagentMessages);
+  const selected = useSessionSelector(
+    enabled ? identity : null,
+    selectSession,
+    sameSubagentMessages,
+  );
   const history = useSessionSelector(identity, selectHistoryLoad);
   const transcript = useSessionTranscript(selected);
+  const { chat, links } = useSessionChat();
   const { loadAgentSessionHistory } = useAgentOperationsContext();
-  const messages = transcript?.messages.items;
+  const directCount = transcript ? listedSubagents(transcript.messages.items).length : 0;
   const { workspaceId } = workspace;
+  const parent = useMemo(
+    () => ({ ...identity, runtimeProfileId, sessionScope }),
+    [identity, runtimeProfileId, sessionScope],
+  );
   const root = useMemo<SubagentTreeRoot | null>(
     () =>
-      enabled
+      enabled && loadTree
         ? {
             workspaceId,
-            parent: { ...identity, runtimeProfileId, sessionScope },
-            messages,
+            parent,
+            chat,
+            links,
             status: subagentRootStatus(
               history.state,
               history.failure,
@@ -103,18 +121,19 @@ export const useSessionSubagentTree = (enabled: boolean): SubagentTree => {
           }
         : null,
     [
+      chat,
       enabled,
       history.failure,
       history.state,
       identity,
+      links,
       loadAgentSessionHistory,
-      messages,
-      runtimeProfileId,
-      sessionScope,
+      loadTree,
+      parent,
       workspaceId,
     ],
   );
-  return useSubagentTree(root);
+  return { directCount, tree: useSubagentTree(root) };
 };
 
 const rowKey = (row: SubagentTreeRow): string => row.key;

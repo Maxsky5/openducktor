@@ -14,7 +14,7 @@ import {
   subagentIndentLevel,
   subagentRootStatus,
   subagentRowLabel,
-  subagentsMenuDetail,
+  subagentsMenuItemDetail,
   subagentsSummaryLabel,
   subagentTreeRow,
 } from "./subagent-rows";
@@ -96,12 +96,17 @@ const buildTree = (
   } = {},
 ) =>
   buildSubagentTree({
-    rootParent: parent,
-    rootMessages,
+    root: parent,
+    rootChat: null,
+    rootSegments: [],
     readsEnabled: false,
     read: () => ({ messages: undefined, error: null }),
-    live: (session) => live[session.externalSessionId] ?? null,
+    live: (session) =>
+      session.externalSessionId === parent.externalSessionId
+        ? rootMessages
+        : (live[session.externalSessionId] ?? null),
     pendingCount: (target) => pending[agentSessionIdentityKey(target)] ?? 0,
+    managed: () => null,
     projectManaged: (messages) => messages,
     handoffSessions: () => [],
     retry: () => () => {},
@@ -286,10 +291,18 @@ describe("Subagent counts", () => {
       live: { "child-1": [subagent("nested", { externalSessionId: "child-2" })] },
     });
     expect(subagentsSummaryLabel(tree.counts)).toBe("Subagents, 3, 2 active, 1 waiting for input");
-    expect(subagentsMenuDetail(tree.counts)).toBe("3 · 1 waiting for input · 2 active");
+    expect(subagentsMenuItemDetail({ directCount: 2, tree })).toBe(
+      "3 · 1 waiting for input · 2 active",
+    );
     const idle = buildTree(messages().slice(1));
     expect(subagentsSummaryLabel(idle.counts)).toBe("Subagents, 1");
-    expect(subagentsMenuDetail(idle.counts)).toBe("1");
+    expect(subagentsMenuItemDetail({ directCount: 1, tree: idle })).toBe("1");
+  });
+
+  test("count the direct Subagents until the tree loads, and hide the item without any", () => {
+    const empty = buildTree([]);
+    expect(subagentsMenuItemDetail({ directCount: 2, tree: empty })).toBe("2");
+    expect(subagentsMenuItemDetail({ directCount: 0, tree: empty })).toBeNull();
   });
 });
 
