@@ -190,7 +190,8 @@ export function useSessionChildTabs(
       return shown.layout;
     });
     openPanel(shownIn);
-  }, [owner, selection, store, openPanel]);
+    contentFocus.request("subagents");
+  }, [owner, selection, store, contentFocus, openPanel]);
   const open = useCallback(
     (row: SessionChildRow | { sideChat: SideChat }, placement?: { panel: PanelId }) => {
       show(
@@ -332,15 +333,26 @@ function useSessionSubagentSource(
     pendingApprovals: session?.pendingApprovals ?? [],
     pendingQuestions: session?.pendingQuestions ?? [],
   });
+  const { runnerId, externalSessionId, runtimeKind, workingDirectory } = session ?? {};
+  const runtimeProfileId = session?.runtimeProfileId;
+  const association = session?.sessionAssociation;
+  // The session object changes with each subagent message. The parent changes only with its fields,
+  // so the subagent tree keeps its levels.
   const parent = useMemo<AgentSessionTranscriptTarget | null>(
     () =>
-      session && {
-        ...toAgentSessionIdentity(session),
-        runtimeProfileId: session.runtimeProfileId,
-        sessionScope:
-          session.sessionAssociation.kind === "unbound" ? null : session.sessionAssociation,
-      },
-    [session],
+      runnerId && externalSessionId && runtimeKind && workingDirectory !== undefined && association
+        ? {
+            ...toAgentSessionIdentity({
+              runnerId,
+              externalSessionId,
+              runtimeKind,
+              workingDirectory,
+            }),
+            runtimeProfileId,
+            sessionScope: association.kind === "unbound" ? null : association,
+          }
+        : null,
+    [association, externalSessionId, runnerId, runtimeKind, runtimeProfileId, workingDirectory],
   );
   const messages = transcript?.messages.items;
   const rows = useMemo(() => nativeRows(messages, parent, pending), [messages, parent, pending]);

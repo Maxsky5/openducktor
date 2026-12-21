@@ -896,6 +896,8 @@ export const createDemoSessionEngine = (world: DemoWorld) => {
     agentRuntimeLoadSessionDiff: async (ref) => diffsOf(find(ref)),
     agentRuntimeFileStatus: async () => [],
     agentRuntimeLoadSessionHistory: async (input) => historyOf(find(input)),
+    // The reader takes only the subagents of a history, so the whole one gives the same result.
+    agentRuntimeLoadSessionSubagentHistory: async (input) => historyOf(find(input)),
     agentRuntimeLoadSessionHistoryPage: async (input) => {
       const fullHistory = historyOf(find(input));
       const includeSystemPrompt = input.includeSystemPrompt !== false;

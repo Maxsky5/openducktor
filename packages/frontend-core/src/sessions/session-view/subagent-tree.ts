@@ -1,9 +1,11 @@
 import type { AgentChatRef, LiveSubagentRun, SubagentLink } from "@openducktor/contracts";
+import { agentSessionScopesEqual } from "@openducktor/core";
 import { agentSessionIdentityKey } from "../../lib/agent-session-identity";
 import type { SubagentMeta } from "../messages/agent-chat-message-card-model.types";
 import type { AgentSessionTranscriptTarget } from "../transcript/agent-session-transcript-target";
 import { toSubagentTranscriptTarget } from "../transcript/subagent-session-key";
 import type { AgentChatMessage } from "../../types/agent-orchestrator";
+import { sameItems } from "../../lib/same-items";
 import { listSessionSubagents, type SessionSubagent } from "./subagent-activity";
 import {
   compareNewestStart,
@@ -34,9 +36,6 @@ export type SubagentSessionRead = {
   messages: readonly AgentChatMessage[] | undefined;
   error: Error | null;
 };
-
-/** A session whose subagents the tree reads. */
-export type SubagentTreeReadNode = { key: string; session: AgentSessionTranscriptTarget };
 
 /** The OpenDucktor subagent runs and links that the host knows for one chat. */
 export type ManagedSubagentSource = {
@@ -72,7 +71,7 @@ export type SubagentTreeSources = {
   retry: (session: AgentSessionTranscriptTarget) => () => void;
 };
 
-type ReadNode = SubagentTreeReadNode & { depth: number };
+type ReadNode = { session: AgentSessionTranscriptTarget; depth: number };
 
 /** The rows of one session and of all its descendants. */
 export type SubagentTreeLevel = {
@@ -87,6 +86,7 @@ type Branch = SubagentTreeLevel & { start: number | undefined };
 
 type LevelMemo = {
   depth: number;
+  sessions: readonly AgentSessionTranscriptTarget[];
   reads: readonly SubagentSessionRead[];
   live: readonly AgentChatMessage[] | null;
   managed: ManagedSubagentSource | null;
@@ -170,9 +170,6 @@ const sameReads = (left: readonly SubagentSessionRead[], right: readonly Subagen
     (read, index) => read.messages === right[index]!.messages && read.error === right[index]!.error,
   );
 
-const sameItems = <Value>(left: readonly Value[], right: readonly Value[]) =>
-  left.length === right.length && left.every((value, index) => value === right[index]);
-
 const sessionKeys = new WeakMap<AgentSessionTranscriptTarget, string>();
 
 /** The identity key of a session. Each session object keeps its key, as the build reads it often. */
@@ -183,6 +180,27 @@ const sessionKey = (session: AgentSessionTranscriptTarget): string => {
     sessionKeys.set(session, key);
   }
   return key;
+};
+
+/**
+ * Keeps the last object of the same session. A status change of a subagent then leaves the levels
+ * below it as they are.
+ */
+const stableTarget = (
+  previous: AgentSessionTranscriptTarget | null | undefined,
+  next: AgentSessionTranscriptTarget | null,
+): AgentSessionTranscriptTarget | null => {
+  if (!previous || !next) return next;
+  const sameScope =
+    previous.sessionScope && next.sessionScope
+      ? agentSessionScopesEqual(previous.sessionScope, next.sessionScope)
+      : !previous.sessionScope && !next.sessionScope;
+  return sameScope &&
+    previous.runtimeProfileId === next.runtimeProfileId &&
+    previous.subagentId === next.subagentId &&
+    sessionKey(previous) === sessionKey(next)
+    ? previous
+    : next;
 };
 
 const rowKeyOf = (parent: AgentSessionTranscriptTarget, meta: SubagentMeta) =>
@@ -207,7 +225,10 @@ export function buildSubagentTree(
     const target =
       previous && previous.meta === meta && previous.parent === parent
         ? previous.target
-        : toSubagentTranscriptTarget({ ...meta, parentSession: parent });
+        : stableTarget(
+            previous?.target,
+            toSubagentTranscriptTarget({ ...meta, parentSession: parent }),
+          );
     const pendingCount =
       meta.managed?.run?.pendingInput.length ?? (target ? sources.pendingCount(target) : 0);
     const child = target
@@ -269,9 +290,10 @@ export function buildSubagentTree(
     const live = sources.live(session);
     const managed = chat ? sources.managed(chat) : null;
     const previous = memo.levels.get(key);
+    const samePlace =
+      previous !== undefined && previous.depth === depth && sameItems(previous.sessions, sessions);
     const sameInputs =
-      previous !== undefined &&
-      previous.depth === depth &&
+      samePlace &&
       previous.live === live &&
       previous.managed === managed &&
       sameReads(previous.reads, reads);
@@ -294,7 +316,14 @@ export function buildSubagentTree(
       );
     }
     const branches = listed.map((item) => branch(item.meta, session, depth));
-    if (sameInputs && sameItems(previous.branches, branches)) return previous.result;
+    if (samePlace && sameItems(previous.branches, branches)) {
+      if (sameInputs) return previous.result;
+      // New data with the same rows, such as a first read without subagents, keeps the level.
+      if (reads.every((read, index) => read.error === previous.reads[index]!.error)) {
+        memo.levels.set(key, { ...previous, reads, live, managed, listed });
+        return previous.result;
+      }
+    }
 
     const rows: SubagentTreeRow[] = [];
     reads.forEach((read, index) => {
@@ -313,11 +342,7 @@ export function buildSubagentTree(
         Number(right.active) - Number(left.active) || compareNewestStart(left.start, right.start),
     );
     const counts = emptyCounts();
-    const levelReads: ReadNode[] = sessions.map((segment) => ({
-      key: sessionKey(segment),
-      session: segment,
-      depth,
-    }));
+    const levelReads: ReadNode[] = sessions.map((segment) => ({ session: segment, depth }));
     for (const item of sorted) {
       rows.push(...item.rows);
       addCounts(counts, item.counts);
@@ -329,7 +354,7 @@ export function buildSubagentTree(
       counts,
       reads: levelReads,
     };
-    memo.levels.set(key, { depth, reads, live, managed, listed, branches, result });
+    memo.levels.set(key, { depth, sessions, reads, live, managed, listed, branches, result });
     return result;
   };
 
@@ -340,7 +365,5 @@ export function buildSubagentTree(
 }
 
 /** The sessions to read, in breadth-first order, so upper levels show first. */
-export const subagentTreeReadOrder = (level: SubagentTreeLevel): SubagentTreeReadNode[] =>
-  level.reads
-    .toSorted((left, right) => left.depth - right.depth)
-    .map(({ key, session }) => ({ key, session }));
+export const subagentTreeReadOrder = (level: SubagentTreeLevel): AgentSessionTranscriptTarget[] =>
+  level.reads.toSorted((left, right) => left.depth - right.depth).map(({ session }) => session);

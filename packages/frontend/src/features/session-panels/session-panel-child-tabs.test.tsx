@@ -107,6 +107,23 @@ test("opening the same child twice focuses its tab on both requests", async () =
   }
 });
 
+test("opening the Subagents tab from the session details focuses it", async () => {
+  const panel = createSessionPanelFixture({
+    panel: "right",
+    tabs: [
+      { kind: "diffs", id: "diffs" },
+      { kind: "subagents", id: "subagents" },
+    ],
+    selectedTabId: "subagents",
+  });
+  const view = renderChildPanel(panel);
+  const tab = view.getByRole("tab", { name: "Subagents" });
+  act(() => panel.contentFocus.request("subagents"));
+  await waitFor(() => expect(document.activeElement === tab).toBe(true));
+  expect(panel.contentFocus.read()).toBeNull();
+  view.unmount();
+});
+
 test.each(["side chat", "subagent"] as const)(
   "keeps an inactive native tab current while its %s owner is unmounted",
   (kind) => {

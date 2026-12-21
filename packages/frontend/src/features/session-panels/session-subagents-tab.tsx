@@ -27,6 +27,8 @@ import {
 import { useChildTabs } from "./session-child-tabs";
 
 const ROW_HEIGHT = 34;
+/** The y position of the status dot of a row, where its connector line turns to it. */
+const DOT_Y = 16;
 const INDENT = 16;
 /** Deeper levels keep the indent of this level. */
 const MAX_INDENT_LEVEL = 3;
@@ -125,15 +127,15 @@ function TreeRow({
         <span
           key={line.left}
           aria-hidden="true"
-          className="absolute top-0 w-px bg-border"
-          style={{ left: line.left, height: line.full ? "100%" : "50%" }}
+          className="absolute top-0 w-px bg-muted-foreground/40"
+          style={{ left: line.left, height: line.full ? "100%" : DOT_Y }}
         />
       ))}
       {connectors.elbow && (
         <span
           aria-hidden="true"
-          className="absolute top-1/2 h-px bg-border"
-          style={{ left: connectors.elbow.left, width: connectors.elbow.width }}
+          className="absolute h-px bg-muted-foreground/40"
+          style={{ ...connectors.elbow, top: DOT_Y }}
         />
       )}
       <div style={{ paddingLeft: indent }}>

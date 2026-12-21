@@ -4,7 +4,6 @@ import {
   type PropsWithChildren,
   type ReactElement,
   type RefObject,
-  useCallback,
   useImperativeHandle,
   useMemo,
   useRef,
@@ -16,7 +15,7 @@ import type { EdgeInsets } from "react-native-safe-area-context";
 import { StyleSheet } from "react-native-unistyles";
 import { useOptionalCommandGate } from "@/host-session/active-session-context";
 import { useAppTheme } from "@/theme/app-theme-context";
-import { AnchoredPopover, type PopoverView, useAnchoredPopover } from "./anchored-popover";
+import { AnchoredPopover, useAnchoredPopover } from "./anchored-popover";
 import { RoleIcon } from "./brand-icons";
 import { Icon } from "./icon";
 import type { IconName } from "./icon-names";
@@ -109,29 +108,9 @@ export function ActionMenu<Id extends string = string>({
   const gate = useOptionalCommandGate();
   const commandsBlocked = gate !== null && !gate.open;
   const triggerDisabled = disabled || items.length === 0;
-  const {
-    trigger,
-    show: showCard,
-    view: card,
-  } = useAnchoredPopover((screen, insets) => menuLayout(items, title, screen, insets).size);
-  // The owner hears each open and close where it happens. Every close of the card, also a tap
-  // outside it, runs `view.close`.
-  const show = useCallback(() => {
-    onOpenChange?.(true);
-    showCard();
-  }, [onOpenChange, showCard]);
-  const view = useMemo<PopoverView>(
-    () =>
-      onOpenChange
-        ? {
-            ...card,
-            close: (after) => {
-              onOpenChange(false);
-              card.close(after);
-            },
-          }
-        : card,
-    [card, onOpenChange],
+  const { trigger, show, view } = useAnchoredPopover(
+    (screen, insets) => menuLayout(items, title, screen, insets).size,
+    onOpenChange,
   );
   const { close } = view;
   useImperativeHandle(

@@ -81,7 +81,7 @@ describe("buildSubagentTree", () => {
     );
     expect(rowPath(tree)).toEqual(["0:b", "0:a", "1:a1", "2:a1x"]);
     expect(tree.counts.total).toBe(4);
-    expect(subagentTreeReadOrder(tree).map((read) => read.session.externalSessionId)).toEqual([
+    expect(subagentTreeReadOrder(tree).map((read) => read.externalSessionId)).toEqual([
       "root",
       "b",
       "a",
@@ -181,6 +181,24 @@ describe("buildSubagentTree", () => {
       first.rows.find((row) => row.key.endsWith(":b")),
     );
     expect(changed.counts.running).toBe(1);
+  });
+
+  test("keeps the levels below a subagent whose status changes", () => {
+    const memo = createSubagentTreeMemo();
+    const children = [subagent("a1"), subagent("a2")];
+    const build = (status: SubagentMeta["status"]) =>
+      buildSubagentTree(sources({ root: [subagent("a", { status })], a: children }), memo);
+    const first = build("running");
+    const second = build("completed");
+    expect(second.rows[0]).not.toBe(first.rows[0]);
+    expect(second.rows.slice(1).every((row, index) => row === first.rows[index + 1])).toBe(true);
+  });
+
+  test("keeps the tree when a first read finds no subagents", () => {
+    const memo = createSubagentTreeMemo();
+    const root = [subagent("a")];
+    const first = buildSubagentTree(sources({ root }), memo);
+    expect(buildSubagentTree(sources({ root, a: [] }), memo)).toBe(first);
   });
 });
 

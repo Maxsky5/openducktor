@@ -130,13 +130,14 @@ export const SessionPanel = memo(function SessionPanel({
   // without a mount. A dialog that stays open closes when its view hides.
   const root = useRef<HTMLDivElement>(null);
   const shortcutActive = useSessionViewActive();
-  const childSelected = isChildPanelKind(model.activeKind);
-  const childFocus = useContentFocusRequest(
+  // The other kinds with a focus request move the focus into their content.
+  const focusesTab = isChildPanelKind(model.activeKind) || model.activeKind === "subagents";
+  const tabFocus = useContentFocusRequest(
     model.contentFocus,
-    childSelected ? model.selectedTabId : null,
+    focusesTab ? model.selectedTabId : null,
   );
   useEffect(() => {
-    if (!childFocus || !isShown || !shortcutActive) return;
+    if (!tabFocus || !isShown || !shortcutActive) return;
     const frame = requestAnimationFrame(() => {
       root.current
         ?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
@@ -144,7 +145,7 @@ export const SessionPanel = memo(function SessionPanel({
       model.contentFocus.done();
     });
     return () => cancelAnimationFrame(frame);
-  }, [childFocus, isShown, shortcutActive, model.contentFocus]);
+  }, [tabFocus, isShown, shortcutActive, model.contentFocus]);
   const pendingShortcutClose = useRef<string | null>(null);
   const runPageCommand = use(CommandPaletteContext)?.runPageCommand;
   useOnSessionViewHide(() => {

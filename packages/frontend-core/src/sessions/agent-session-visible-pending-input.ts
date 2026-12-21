@@ -127,11 +127,34 @@ const addVisibleRequests = <Request extends PendingInputRequest>(
   }
 };
 
+const pendingInputSessions = new WeakMap<AgentSessionCollection, readonly AgentSessionState[]>();
+
+/**
+ * The sessions that hold pending requests. A collection never changes, so all its readers share one
+ * scan. Most sessions hold none, and a view can read the pending input of a thousand subagents.
+ */
+const sessionsWithPendingInput = (
+  collection: AgentSessionCollection,
+): readonly AgentSessionState[] => {
+  let sessions = pendingInputSessions.get(collection);
+  if (!sessions) {
+    sessions = Array.from(collection.values()).filter(
+      (session) => session.pendingApprovals.length > 0 || session.pendingQuestions.length > 0,
+    );
+    pendingInputSessions.set(collection, sessions);
+  }
+  return sessions;
+};
+
 export const getAgentSessionVisiblePendingInput = (
   collection: AgentSessionCollection,
   identity: AgentSessionIdentity | null | undefined,
 ): AgentSessionVisiblePendingInput => {
   if (!identity) {
+    return EMPTY_AGENT_SESSION_VISIBLE_PENDING_INPUT;
+  }
+  const sessions = sessionsWithPendingInput(collection);
+  if (sessions.length === 0) {
     return EMPTY_AGENT_SESSION_VISIBLE_PENDING_INPUT;
   }
 
@@ -151,7 +174,7 @@ export const getAgentSessionVisiblePendingInput = (
     targetSession?.pendingQuestions.map((request) => request.requestId) ?? [],
   );
 
-  for (const session of collection.values()) {
+  for (const session of sessions) {
     if (agentSessionIdentityKey(session) === targetKey) {
       continue;
     }
