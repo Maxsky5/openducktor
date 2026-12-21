@@ -1,3 +1,4 @@
+import { DEFAULT_GLOBAL_GIT_CONFIG } from "@openducktor/contracts";
 import { createRepositoryFilesAdapter } from "../../adapters/filesystem/repository-files-adapter";
 import type { ReadWorkflowSettingsSource } from "./task-workflow-settings";
 import { builtinWorkflowSettingsOwners } from "../../test-support/task-workflows";
@@ -159,11 +160,7 @@ const globalConfig = (overrides: Partial<GlobalConfig> = {}): GlobalConfig => ({
   version: 4,
   system: {},
   theme: "light",
-  git: {
-    defaultMergeMethod: "merge_commit",
-    removeWorktreeOnClose: true,
-    sessionPullRequestMergeAction: "keep",
-  },
+  git: DEFAULT_GLOBAL_GIT_CONFIG,
   general: { openAgentStudioTabOnBackgroundSessionStart: true },
   appearance: DEFAULT_APPEARANCE_SETTINGS,
   chat: DEFAULT_CHAT_SETTINGS,

@@ -1,3 +1,4 @@
+import { DEFAULT_GLOBAL_GIT_CONFIG } from "@openducktor/contracts";
 import {
   createExistingPathsFilesystemTestDouble,
   createWorkspaceSettingsServiceTestDouble,
@@ -198,11 +199,7 @@ describe("createTaskService approval context", () => {
           return Effect.sync(() => {
             return {
               ...createDefaultGlobalConfig(),
-              git: {
-                defaultMergeMethod: "squash",
-                removeWorktreeOnClose: true,
-                sessionPullRequestMergeAction: "keep",
-              },
+              git: { ...DEFAULT_GLOBAL_GIT_CONFIG, defaultMergeMethod: "squash" },
             };
           });
         },

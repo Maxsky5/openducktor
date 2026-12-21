@@ -69,8 +69,8 @@ export const withTaskWorkflowSettings = (
     // The saved preferences lack the defaults that a read adds, so the result gets them too.
     updatePreferences: (change) =>
       Effect.gen(function* () {
-        const preferences = yield* settingsConfig.updatePreferences(change);
         const source = yield* readSource();
+        const preferences = yield* settingsConfig.updatePreferences(change);
         return {
           ...preferences,
           notifications: applyNotificationDefaults(preferences.notifications, source),

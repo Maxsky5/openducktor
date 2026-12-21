@@ -1,8 +1,4 @@
-import {
-  type NotificationOccurrence,
-  sessionNotificationKindSchema,
-  type SessionNotificationKind,
-} from "@openducktor/contracts";
+import { isSessionNotificationKind, type NotificationOccurrence } from "@openducktor/contracts";
 import { NOTIFICATION_KIND_LABELS } from "./catalogue";
 
 export type NotificationCopy = {
@@ -24,10 +20,6 @@ const toPlainNotificationText = (text: string): string =>
     .replace(/\s+/g, " ")
     .trim();
 
-const isSessionNotificationKind = (
-  kind: NotificationOccurrence["kind"],
-): kind is SessionNotificationKind => sessionNotificationKindSchema.safeParse(kind).success;
-
 export const buildNotificationCopy = (occurrence: NotificationOccurrence): NotificationCopy => {
   if (occurrence.kind.startsWith("workflow.") && (!occurrence.workflow || !occurrence.copy))
     throw new Error(
@@ -38,7 +30,7 @@ export const buildNotificationCopy = (occurrence: NotificationOccurrence): Notif
   const sessionKind = isSessionNotificationKind(kind);
   const label = toPlainNotificationText(
     workflowCopy?.title ??
-      (kind === "task.auto_close_blocked" || isSessionNotificationKind(kind)
+      (kind === "task.auto_close_blocked" || sessionKind
         ? NOTIFICATION_KIND_LABELS[kind]
         : (occurrence.sessionLabel ?? occurrence.role ?? "Agent")),
   );

@@ -1,4 +1,4 @@
-import type { WorkspaceSession, WorkspaceSessionArchiveInput } from "@openducktor/contracts";
+import { type WorkspaceSession, workspaceSessionWorktreeBranch } from "@openducktor/contracts";
 import { Effect } from "effect";
 import type { WorkspaceSessionStoreRef } from "../../ports/workspace-session-store-port";
 import { requireShared } from "./shared-repo-settings-reads";
@@ -6,14 +6,6 @@ import { DEFAULT_TARGET_SETTINGS } from "./shared-setting-needs";
 import type { WorkspaceSessionServiceDependencies } from "./workspace-session-service";
 import { readWorkspaceSessionArchivePreview } from "./workspace-session-worktree-lifecycle";
 import { hasWorktreeOwners } from "./workspace-session-worktree-owners";
-
-type MergedWorktreePlan =
-  | { kind: "wait" }
-  | { kind: "keep" }
-  | {
-      kind: "remove";
-      worktreeConfirmation: NonNullable<WorkspaceSessionArchiveInput["worktreeConfirmation"]>;
-    };
 
 /**
  * Decides if the archive after a merge can remove the worktree and its local branch. No user
@@ -29,13 +21,12 @@ export const planMergedWorktreeRemoval = (
   mergedHeadOid: string | null,
 ) =>
   Effect.gen(function* () {
-    const keep: MergedWorktreePlan = { kind: "keep" };
     const target = session.executionTarget;
-    if (target.kind !== "local_worktree" || target.branchName === null) return keep;
-    const { branchName, workingDirectory } = target;
-    if (!(yield* dependencies.filesystem.exists(workingDirectory))) return keep;
-    const current = yield* dependencies.git.getCurrentBranch(workingDirectory);
-    if (current.detached || current.name !== branchName) return keep;
+    const branchName = workspaceSessionWorktreeBranch(session);
+    if (target.kind !== "local_worktree" || branchName === null) return "keep" as const;
+    if (!(yield* dependencies.filesystem.exists(target.workingDirectory))) return "keep" as const;
+    const current = yield* dependencies.git.getCurrentBranch(target.workingDirectory);
+    if (current.detached || current.name !== branchName) return "keep" as const;
     const config = yield* requireShared(
       yield* dependencies.settings.readRepoSettings(ref.workspaceId),
       DEFAULT_TARGET_SETTINGS,
@@ -45,16 +36,14 @@ export const planMergedWorktreeRemoval = (
       { ...config, repoPath: ref.repoPath },
       target,
     );
-    if (preview.hasUncommittedChanges) return { kind: "wait" } satisfies MergedWorktreePlan;
-    if (mergedHeadOid === null) return keep;
+    if (preview.hasUncommittedChanges) return "wait" as const;
+    if (mergedHeadOid === null) return "keep" as const;
     const included = yield* dependencies.sessionWorktrees.isBranchIncluded({
       repoPath: ref.repoPath,
       branchName,
       commitOid: mergedHeadOid,
     });
-    if (!included || (yield* hasWorktreeOwners(dependencies, ref, session))) return keep;
-    return {
-      kind: "remove",
-      worktreeConfirmation: { workingDirectory, branchName },
-    } satisfies MergedWorktreePlan;
+    return included && !(yield* hasWorktreeOwners(dependencies, ref, session))
+      ? ("remove" as const)
+      : ("keep" as const);
   });

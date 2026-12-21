@@ -18,9 +18,9 @@ import type { WorkspaceStateContextValue } from "@/types/state-slices";
 import { createWireTaskCardFixture } from "@/test-utils/shared-test-fixtures";
 import { NotificationNavigationRegistrar } from "./notification-navigation";
 import {
-  ArchivedSessionRequestsProvider,
-  useArchivedSessionRequests,
-} from "./archived-session-request";
+  type WorkspaceDialogRequest,
+  WorkspaceDialogsContext,
+} from "@/components/layout/workspace-dialogs-context";
 
 /** The registrar on the Sessions page of workspace `first`, with workspace `second` loaded. */
 const renderRegistrar = (
@@ -28,6 +28,7 @@ const renderRegistrar = (
   children: ReactNode,
 ) => {
   const selectWorkspace = mock(async (_workspaceId: string) => {});
+  const openWorkspaceDialog = mock((_request: WorkspaceDialogRequest) => {});
   let navigateToNotification: ((target: NotificationNavigationTarget) => Promise<void>) | undefined;
 
   const workspace = {
@@ -113,10 +114,10 @@ const renderRegistrar = (
           <NotificationContext.Provider value={notificationContext}>
             <SettingsModalProvider>
               <WorkspacePreviewTransitionGuardProvider>
-                <ArchivedSessionRequestsProvider>
+                <WorkspaceDialogsContext value={{ openWorkspaceDialog }}>
                   {children}
                   <NotificationNavigationRegistrar />
-                </ArchivedSessionRequestsProvider>
+                </WorkspaceDialogsContext>
               </WorkspacePreviewTransitionGuardProvider>
             </SettingsModalProvider>
           </NotificationContext.Provider>
@@ -128,6 +129,7 @@ const renderRegistrar = (
   return {
     view,
     selectWorkspace,
+    openWorkspaceDialog,
     navigate: (target: NotificationNavigationTarget) => {
       if (!navigateToNotification) throw new Error("The registrar did not register.");
       return navigateToNotification(target);
@@ -190,25 +192,19 @@ test("notification workspace selection keeps the draft on cancel and failure", a
   }
 });
 
-/** Shows the location key and the archived session request, which the test reads. */
-function ArchivedSessionProbe(): ReactElement {
+/** Shows the location with its key, which changes at each navigation. */
+function LocationProbe(): ReactElement {
   const location = useLocation();
-  const { request } = useArchivedSessionRequests();
   return (
-    <>
-      <output data-testid="location">{`${location.key} ${location.pathname}${location.search}`}</output>
-      <output data-testid="archived-request">
-        {request ? `${request.workspace.workspaceId}/${request.sessionId}` : ""}
-      </output>
-    </>
+    <output data-testid="location">{`${location.key} ${location.pathname}${location.search}`}</output>
   );
 }
 
 test("Session archived of another workspace opens its archived session and keeps the address", async () => {
   const connection = createTestClientConnection();
-  const { view, selectWorkspace, navigate, registered } = renderRegistrar(
+  const { view, selectWorkspace, openWorkspaceDialog, navigate, registered } = renderRegistrar(
     connection,
-    <ArchivedSessionProbe />,
+    <LocationProbe />,
   );
   try {
     await waitFor(() => expect(registered()).toBe(true));
@@ -223,7 +219,11 @@ test("Session archived of another workspace opens its archived session and keeps
     });
 
     expect(selectWorkspace).toHaveBeenCalledWith("second");
-    expect(screen.getByTestId("archived-request").textContent).toBe("second/chat-1");
+    expect(openWorkspaceDialog.mock.calls[0]?.[0]).toMatchObject({
+      kind: "archived_chats",
+      workspace: { workspaceId: "second" },
+      sessionId: "chat-1",
+    });
     // A push of the old address would make the Sessions page select workspace `first` again.
     expect(screen.getByTestId("location").textContent).toBe(before);
   } finally {

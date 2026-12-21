@@ -22,7 +22,6 @@ import { UsageWithoutWorkspace } from "@/components/layout/usage-without-workspa
 import { WorkspaceRail } from "@/components/layout/workspace-rail";
 import { useWorkspacePreviewTransitionGuard } from "@/components/layout/workspace-preview-transition-guard";
 import { SessionMenuProvider } from "@/components/layout/sidebar/session-menu-provider";
-import { WorkspaceDialogsProvider } from "@/components/layout/workspace-dialogs";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { CommandPaletteProvider } from "@/features/command-palette/command-palette-provider";
@@ -168,52 +167,50 @@ const WorkspaceAppShell = memo(function WorkspaceAppShell(): ReactElement {
       <PruneRemovedWorkspaceDrafts />
       <OpenRepositoryModalWhenEmpty onEmpty={openDefaultRepositoryModal} />
       <SessionReadStateProvider visibility={documentVisibility}>
-        <WorkspaceDialogsProvider>
-          <SessionMenuProvider>
-            <CommandPaletteProvider shell={paletteShell}>
-              <RecentItemsRecorder />
-              <BrowserRuntimeProvider>
-                <BrowserTabCoordinator />
+        <SessionMenuProvider>
+          <CommandPaletteProvider shell={paletteShell}>
+            <RecentItemsRecorder />
+            <BrowserRuntimeProvider>
+              <BrowserTabCoordinator />
+              <div
+                // Page layers stay inside the shell, so floating windows, sheets, and dialogs cover
+                // every page, such as the chat composer and its goal row.
+                className="app-shell relative isolate h-screen min-h-screen w-full overflow-hidden"
+                data-sidebar-state={isSidebarOpen ? "open" : "collapsed"}
+              >
                 <div
-                  // Page layers stay inside the shell, so floating windows, sheets, and dialogs cover
-                  // every page, such as the chat composer and its goal row.
-                  className="app-shell relative isolate h-screen min-h-screen w-full overflow-hidden"
-                  data-sidebar-state={isSidebarOpen ? "open" : "collapsed"}
-                >
-                  <div
-                    className="electron-native-controls-surface absolute left-0 top-0 z-10 w-[72px] bg-sidebar"
-                    aria-hidden="true"
+                  className="electron-native-controls-surface absolute left-0 top-0 z-10 w-[72px] bg-sidebar"
+                  aria-hidden="true"
+                />
+                <div className="flex h-full min-h-0 w-full">
+                  <WorkspaceRail onOpenRepositoryModal={openDefaultRepositoryModal} />
+
+                  <WorkspaceSidebar
+                    isOpen={isSidebarOpen}
+                    onHide={handleHideSidebar}
+                    onShow={handleShowSidebar}
+                    onOpenRepositoryModal={openDefaultRepositoryModal}
                   />
-                  <div className="flex h-full min-h-0 w-full">
-                    <WorkspaceRail onOpenRepositoryModal={openDefaultRepositoryModal} />
 
-                    <WorkspaceSidebar
-                      isOpen={isSidebarOpen}
-                      onHide={handleHideSidebar}
-                      onShow={handleShowSidebar}
-                      onOpenRepositoryModal={openDefaultRepositoryModal}
-                    />
-
-                    <section className="flex min-h-0 min-w-0 flex-1 flex-col bg-sidebar">
-                      <main
-                        data-main-scroll-container="true"
-                        className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto"
-                      >
-                        <AgentChatTranscriptCacheProvider>
-                          <NotificationAttentionProvider>
-                            <Outlet />
-                          </NotificationAttentionProvider>
-                        </AgentChatTranscriptCacheProvider>
-                      </main>
-                    </section>
-                  </div>
-                  <BrowserLayer />
-                  <LinkOpenMenu />
+                  <section className="flex min-h-0 min-w-0 flex-1 flex-col bg-sidebar">
+                    <main
+                      data-main-scroll-container="true"
+                      className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto"
+                    >
+                      <AgentChatTranscriptCacheProvider>
+                        <NotificationAttentionProvider>
+                          <Outlet />
+                        </NotificationAttentionProvider>
+                      </AgentChatTranscriptCacheProvider>
+                    </main>
+                  </section>
                 </div>
-              </BrowserRuntimeProvider>
-            </CommandPaletteProvider>
-          </SessionMenuProvider>
-        </WorkspaceDialogsProvider>
+                <BrowserLayer />
+                <LinkOpenMenu />
+              </div>
+            </BrowserRuntimeProvider>
+          </CommandPaletteProvider>
+        </SessionMenuProvider>
         <OpenRepositoryModal
           open={repositoryModal.open}
           canClose

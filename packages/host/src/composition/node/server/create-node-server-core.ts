@@ -30,7 +30,6 @@ import {
   toHostOperationError,
   type HostOperationErrorAggregate,
 } from "../../../effect/host-errors";
-import { createDeferredWorkspaceSessionPullRequestSync } from "../../../application/workspaces/workspace-session-pull-request-sync";
 import type { HostEventBusPort } from "../../../events/host-event-bus";
 import type { TaskEventStreamPort } from "../../../events/task-event-stream";
 import {
@@ -145,7 +144,6 @@ const buildNodeServerCore = (
   // Autopilot and the snoozes need the task services, so the settings and task hooks reach them
   // late.
   let autopilot: AutopilotService | undefined;
-  const sessionPullRequests = createDeferredWorkspaceSessionPullRequestSync();
   let sessionSnoozes: SessionSnoozeService | undefined;
   const { settingsConfig, ...notificationComposition } = createNodeNotificationServices(
     withTaskWorkflowSettings(ports.settingsConfig, readWorkflowSettings),
@@ -268,7 +266,7 @@ const buildNodeServerCore = (
         sessionSnoozes?.acceptTask(event);
       },
       notifyAutoCloseBlocked: notificationComposition.acceptAutoCloseBlocked,
-      syncSessionPullRequests: sessionPullRequests.sync,
+      syncSessionPullRequests: (pass) => workspaceChats.sessionPullRequests.sync(pass),
       observeStatusChanges: (change) => autopilot?.observe(change),
       lifecycleLogger,
       onBackgroundFailure,
@@ -402,7 +400,6 @@ const buildNodeServerCore = (
     settingsConfig,
     notifications: notificationService,
   });
-  sessionPullRequests.attach(workspaceChats.sessionPullRequests);
   const launchControls = createNodeSessionLaunchControls(
     agentSessionCommandService,
     [taskSessions.workflowLaunchService, workspaceChats.workspaceSessionLaunchService],

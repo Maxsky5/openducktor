@@ -3057,6 +3057,15 @@ describe("host-owned Workspace Session lifecycle", () => {
 
     h.state.observation = "running";
     expect(await archive("archive")).toEqual({ outcome: "waiting", reason: "busy" });
+    // The busy check comes first, so a working session costs no Git call in each pass.
+    h.state.changed = true;
+    const getStatus = h.dependencies.git.getStatus;
+    h.dependencies.git.getStatus = () => Effect.die("A busy session must not read the worktree.");
+    expect(await archive("archive_and_remove_worktree")).toEqual({
+      outcome: "waiting",
+      reason: "busy",
+    });
+    h.dependencies.git.getStatus = getStatus;
     expect(h.calls).not.toContain("stop");
     h.state.observation = "idle";
     h.state.changed = true;

@@ -696,7 +696,11 @@ describe("GitHub pull request search", () => {
         },
       ];
       const port = createGithubPullRequestProviderPort({
-        githubCli: githubCliForPayload(JSON.stringify([page]), calls),
+        githubCli: githubCliForPayload(
+          // `gh` prints one row for each line, with an empty line at the end.
+          `${page.map((row) => JSON.stringify(row)).join("\n")}\n`,
+          calls,
+        ),
         repositoryPort,
       });
 
@@ -706,7 +710,12 @@ describe("GitHub pull request search", () => {
         [[42, "odt/a"]],
       );
       expect(calls.at(-1)).toEqual(
-        expect.arrayContaining(["--paginate", "repos/openai/openducktor/pulls", "state=open"]),
+        expect.arrayContaining([
+          "--paginate",
+          "repos/openai/openducktor/pulls",
+          "state=open",
+          "--jq",
+        ]),
       );
     });
   });

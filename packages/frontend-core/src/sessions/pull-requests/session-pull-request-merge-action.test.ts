@@ -1,9 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import type { WorkspaceSession } from "@openducktor/contracts";
 import {
+  defaultSessionPullRequestMergeChoice,
   sessionHasPullRequestMergeChoice,
-  sessionPullRequestMergeActionChoiceKey,
-  sessionPullRequestMergeActionChoices,
 } from "./session-pull-request-merge-action";
 
 const session = (overrides: Partial<WorkspaceSession> = {}): WorkspaceSession => ({
@@ -30,23 +29,8 @@ const session = (overrides: Partial<WorkspaceSession> = {}): WorkspaceSession =>
 
 describe("session pull request merge choices", () => {
   test("names the global setting in the default choice once it loads", () => {
-    expect(sessionPullRequestMergeActionChoices(undefined).map(({ label }) => label)).toEqual([
-      "Default",
-      "Keep session",
-      "Archive session",
-      "Archive session and remove worktree",
-    ]);
-    expect(sessionPullRequestMergeActionChoices("archive")[0]).toMatchObject({
-      key: "default",
-      value: null,
-      label: "Default (Archive session)",
-    });
-  });
-
-  test("keys a missing choice as the default", () => {
-    expect(sessionPullRequestMergeActionChoiceKey(undefined)).toBe("default");
-    expect(sessionPullRequestMergeActionChoiceKey(null)).toBe("default");
-    expect(sessionPullRequestMergeActionChoiceKey("keep")).toBe("keep");
+    expect(defaultSessionPullRequestMergeChoice(undefined).label).toBe("Default");
+    expect(defaultSessionPullRequestMergeChoice("archive").label).toBe("Default (Archive session)");
   });
 
   test("offers the choice only to an active worktree session with a branch", () => {

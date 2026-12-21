@@ -1,7 +1,6 @@
 import {
   SESSION_PULL_REQUEST_MERGE_ACTION_LABEL,
-  sessionPullRequestMergeActionChoiceKey,
-  type useSessionPullRequestMergeAction,
+  type SessionPullRequestMergeControl,
 } from "@openducktor/frontend-core/sessions/pull-requests/session-pull-request-merge-action";
 import { type ReactElement, useCallback } from "react";
 import { View } from "react-native";
@@ -17,29 +16,28 @@ import { PickerRow } from "@/ui/picker-row";
  */
 export function SessionPullRequestMergeSheet({
   visible,
-  choice,
+  control,
   onClose,
 }: {
   visible: boolean;
-  choice: ReturnType<typeof useSessionPullRequestMergeAction>;
+  control: SessionPullRequestMergeControl;
   onClose: () => void;
 }): ReactElement {
   const { feedback } = useFeedbackStore();
-  const { value, choices, setAction } = choice;
-  const selectedKey = sessionPullRequestMergeActionChoiceKey(value);
+  const { choices, selected, save } = control;
   const select = useCallback(
-    (key: string) => {
+    (value: string) => {
       onClose();
-      const next = choices.find((entry) => entry.key === key);
-      if (!next || next.value === value) return;
-      setAction(next.value).catch((cause: unknown) => {
+      const next = choices.find((entry) => entry.value === value);
+      if (!next || next.value === selected.value) return;
+      save(next).catch((cause: unknown) => {
         const failure = toCommandFailure(cause, "Could not save the pull request choice");
         feedback.show(failure.kind === "unknown" ? "warning" : "error", failure.title, {
           description: failure.message,
         });
       });
     },
-    [choices, feedback, onClose, setAction, value],
+    [choices, feedback, onClose, save, selected.value],
   );
   return (
     <InPlaceSheet
@@ -52,11 +50,11 @@ export function SessionPullRequestMergeSheet({
       <View style={styles.list}>
         {choices.map((entry) => (
           <PickerRow
-            key={entry.key}
-            id={entry.key}
+            key={entry.value}
+            id={entry.value}
             title={entry.label}
             subtitle={entry.description}
-            selected={entry.key === selectedKey}
+            selected={entry.value === selected.value}
             onSelect={select}
           />
         ))}

@@ -23,6 +23,7 @@ import {
   type WorkspaceSessionSetTargetBranchInput,
   WORKSPACE_SESSION_UPSTREAM_TARGET_MESSAGE,
   workspaceSessionAllowsTargetBranch,
+  workspaceSessionWorktreeBranch,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { HostOperationError, HostValidationError } from "../../effect/host-errors";
@@ -89,7 +90,6 @@ export const createWorkspaceSessionService = (
   const { store, settings, live, git, operationGate, sessionTitleGate } = dependencies;
   const { scopeFor, recordFor } = createWorkspaceSessionRecordReader({ settings, git, store });
   const startSession = createWorkspaceSessionStart(dependencies);
-  /** Archives a session. The caller holds its operation gate. */
   const { archive, archiveOnMergedPullRequest } = createWorkspaceSessionArchive(dependencies);
 
   return {
@@ -303,10 +303,7 @@ export const createWorkspaceSessionService = (
               field: "sessionId",
               message: "Restore this Workspace Session before changing its pull request choice.",
             });
-          if (
-            session.executionTarget.kind !== "local_worktree" ||
-            session.executionTarget.branchName === null
-          )
+          if (workspaceSessionWorktreeBranch(session) === null)
             return yield* new HostValidationError({
               field: "sessionId",
               message: "Only a session that works in a worktree with a branch has a pull request.",

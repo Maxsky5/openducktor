@@ -6,9 +6,9 @@ The pull request sync of each workspace links pull requests to Workspace Session
 
 `openWorkspacePullRequestPass` in `packages/host/src/application/pull-requests/workspace-pull-request-pass.ts` reads the settings and resolves the Git provider once for each pass. A provider that is not configured or is disabled skips the pass.
 
-The pass reads the open pull requests of the repository at most once, at the first use. `PullRequestProviderPort.listOpen` reads all pages and leaves out each pull request whose source branch is not in the repository of the workspace, such as a fork. Tasks and sessions use the same list, so the pass sends no provider request for each session or task.
+The pass reads the open pull requests of the repository at most once, at the first use. `PullRequestProviderPort.listOpen` reads all pages and leaves out each pull request whose source branch is not in the repository of the workspace, such as a fork. Tasks and sessions use the same list to find a new link, so the search for links sends no provider request for each session or task. The refresh of a linked open task still reads its pull request, as before.
 
-A provider read for one pull request happens only when a linked open pull request is not in the list, because it merged or closed. Sessions with the same link share that read.
+`WorkspacePullRequestPass` also holds the shared rules: `refreshLinked` reads one linked pull request once for each URL, `defaultTarget` reads the default target once, and `findBranchPullRequest` finds the open pull request of a branch. A session reads its link with `refreshLinked` only when the link is not in the list, because it merged or closed. Sessions with the same link share that read.
 
 A failed provider read stops the sync of the workspace. Existing links stay.
 
@@ -47,7 +47,7 @@ The effective merge action of a session is its `pullRequestMergeAction`, else th
 `WorkspaceSessionService.archiveOnMergedPullRequest` applies the action in the operation gate of the session. It reuses the steps of a manual archive and returns one of these outcomes:
 
 - `archived`: the session moved to Archived sessions.
-- `waiting` with `busy`: an agent turn, a question, a permission request, a side chat, or a subagent has work. The pass never stops an agent.
+- `waiting` with `busy`: an agent turn, a question, a permission request, a side chat, or a subagent has work. The pass never stops an agent. This check comes first, so a working session costs no Git call in each pass.
 - `waiting` with `uncommitted_changes`: the removal action found uncommitted changes in the worktree.
 - `skipped`: another pass archived the session first, or the choice changed after the pass read it. The archive reads the choice of the session again in the gate, and the pass gives it the global choice of that moment.
 

@@ -1,4 +1,7 @@
-import { runTaskPullRequestSync } from "../../test-support/pull-request-sync-test-doubles";
+import {
+  pullRequestProviderTestDouble,
+  runTaskPullRequestSync,
+} from "../../test-support/pull-request-sync-test-doubles";
 import {
   createExistingPathsFilesystemTestDouble,
   createWorkspaceSettingsServiceTestDouble,
@@ -105,18 +108,7 @@ const unexpected = <Success>(): Effect.Effect<Success, never> =>
 const createPullRequestPort = (
   providerId: string,
   overrides: Partial<PullRequestProviderPort> = {},
-): PullRequestProviderPort => ({
-  providerId,
-  listOpen: () => Effect.succeed([]),
-  findOpenForSourceBranch: () => unexpected(),
-  findLatestMergedForSourceBranch: () => unexpected(),
-  getByNumber: () => unexpected(),
-  refresh: () => unexpected(),
-  resolvePublishRemote: () => unexpected(),
-  upsert: () => unexpected(),
-  search: () => unexpected(),
-  ...overrides,
-});
+) => pullRequestProviderTestDouble({ providerId, ...overrides });
 
 const createProvider = (
   providerDescriptor: GitProviderDescriptor,
@@ -743,15 +735,11 @@ describe("automatic task pull request links", () => {
         listPullRequestSyncCandidates: () => Effect.succeed([]),
         listPullRequestLinkCandidates: () =>
           Effect.succeed([
-            { id: "linked", targetBranch: null, pullRequest: null },
-            {
-              id: "closed",
-              targetBranch: null,
-              pullRequest: { ...linkedPullRequest("gitea"), state: "closed_unmerged" },
-            },
-            { id: "on-target", targetBranch: null, pullRequest: null },
-            { id: "ambiguous", targetBranch: null, pullRequest: null },
-            { id: "detached", targetBranch: null, pullRequest: null },
+            { id: "linked", targetBranch: null },
+            { id: "closed", targetBranch: null },
+            { id: "on-target", targetBranch: null },
+            { id: "ambiguous", targetBranch: null },
+            { id: "detached", targetBranch: null },
           ]),
         setPullRequest,
       },

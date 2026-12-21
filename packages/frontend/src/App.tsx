@@ -99,15 +99,15 @@ function AppProviders(): ReactElement {
     <ThemeProvider>
       <AppStateProvider>
         <WorkspacePreviewTransitionGuardProvider>
-          <ApplicationOverlays>
-            {/* One provider for the app; nested providers with the same settings reuse it. */}
-            <TooltipProvider>
+          {/* One provider for the app; nested providers with the same settings reuse it. */}
+          <TooltipProvider>
+            <ApplicationOverlays>
               <WorkspacePreviewRouteGuard />
               <Outlet />
               <AppToaster />
               <SessionChipCardHost />
-            </TooltipProvider>
-          </ApplicationOverlays>
+            </ApplicationOverlays>
+          </TooltipProvider>
         </WorkspacePreviewTransitionGuardProvider>
       </AppStateProvider>
     </ThemeProvider>

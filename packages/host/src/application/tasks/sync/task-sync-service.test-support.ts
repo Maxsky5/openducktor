@@ -12,6 +12,7 @@ import { Effect } from "effect";
 import { createTaskEventStream } from "../../../events/task-event-stream";
 import { createTaskSyncService } from "./task-sync-service";
 import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
+import { repoConfigFixture } from "../../../test-support/repo-config-fixture";
 import { workspacePullRequestPassFixture } from "../../../test-support/pull-request-sync-test-doubles";
 
 type TaskSyncServiceTestInput = Omit<
@@ -104,8 +105,11 @@ export const createTaskSyncServiceForTest = (input: TaskSyncServiceTestInput) =>
     },
     taskService: {
       listTasks: () => Effect.succeed([task(), task({ id: "task-2", title: "Task 2" })]),
-      openPullRequestPass: () =>
-        Effect.succeed({ ran: true, pass: workspacePullRequestPassFixture() }),
+      openPullRequestPass: ({ workspaceId }) =>
+        Effect.succeed({
+          ran: true,
+          pass: workspacePullRequestPassFixture(undefined, repoConfigFixture({ workspaceId })),
+        }),
       ...input.taskService,
     },
     mergeDetection: input.mergeDetection ?? noMergeDetection,

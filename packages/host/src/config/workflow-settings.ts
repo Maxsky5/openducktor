@@ -1,8 +1,5 @@
 import {
   AGENT_NOTIFICATION_KIND_VALUES,
-  DEFAULT_SNOOZE_ENDED_NOTIFICATION_SETTING,
-  DEFAULT_SESSION_AUTO_ARCHIVED_NOTIFICATION_SETTING,
-  DEFAULT_SESSION_AUTO_ARCHIVE_BLOCKED_NOTIFICATION_SETTING,
   DEFAULT_TASK_NOTIFICATION_KIND_SETTINGS,
   ROLE_INSTRUCTIONS_PROMPT_ID,
   TASK_NOTIFICATION_KIND_VALUES,
@@ -10,6 +7,7 @@ import {
   isRepositoryScopedId,
   isRepositoryScopedIdOf,
   parsePromptOverrideKey,
+  withSessionNotificationDefaults,
   type AgentRoleDefinition,
   type AutopilotRule,
   type NotificationKindSetting,
@@ -184,21 +182,15 @@ const requireKnownPrompts = (keys: Iterable<string>, host: HostOwners, field: st
 const withNotificationDefaults = (
   notifications: NotificationSettings,
   workflowDefaults: Record<string, NotificationKindSetting>,
-): NotificationSettings => ({
-  ...notifications,
-  kinds: {
-    ...DEFAULT_TASK_NOTIFICATION_KIND_SETTINGS,
-    ...workflowDefaults,
-    ...notifications.kinds,
-  },
-  snoozeEnded: notifications.snoozeEnded ?? { ...DEFAULT_SNOOZE_ENDED_NOTIFICATION_SETTING },
-  sessionAutoArchived: notifications.sessionAutoArchived ?? {
-    ...DEFAULT_SESSION_AUTO_ARCHIVED_NOTIFICATION_SETTING,
-  },
-  sessionAutoArchiveBlocked: notifications.sessionAutoArchiveBlocked ?? {
-    ...DEFAULT_SESSION_AUTO_ARCHIVE_BLOCKED_NOTIFICATION_SETTING,
-  },
-});
+): NotificationSettings =>
+  withSessionNotificationDefaults({
+    ...notifications,
+    kinds: {
+      ...DEFAULT_TASK_NOTIFICATION_KIND_SETTINGS,
+      ...workflowDefaults,
+      ...notifications.kinds,
+    },
+  });
 
 /** The saved notification settings with the default of each rule that they lack. */
 export const applyNotificationDefaults = (

@@ -1,3 +1,4 @@
+import { pullRequestProviderTestDouble } from "../../test-support/pull-request-sync-test-doubles";
 import { describe, expect, test } from "bun:test";
 import { type GitProviderDescriptor } from "@openducktor/contracts";
 import { Effect } from "effect";
@@ -28,17 +29,7 @@ const repositoryPort = (): GitProviderRepositoryPort => ({
 const healthPort = (): GitProviderHealthPort => ({
   getStatus: () => unexpectedPortCall(),
 });
-const pullRequestPort: PullRequestProviderPort = {
-  providerId: "github",
-  listOpen: () => unexpectedPortCall(),
-  findOpenForSourceBranch: () => unexpectedPortCall(),
-  findLatestMergedForSourceBranch: () => unexpectedPortCall(),
-  getByNumber: () => unexpectedPortCall(),
-  refresh: () => unexpectedPortCall(),
-  resolvePublishRemote: () => unexpectedPortCall(),
-  upsert: () => unexpectedPortCall(),
-  search: () => unexpectedPortCall(),
-};
+const pullRequestPort = pullRequestProviderTestDouble({ listOpen: () => unexpectedPortCall() });
 const pullRequestReviewPort: PullRequestReviewProviderPort = {
   providerId: "github",
   readContext: () => unexpectedPortCall(),

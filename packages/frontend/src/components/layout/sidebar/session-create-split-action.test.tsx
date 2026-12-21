@@ -9,7 +9,6 @@ import type { HostClient } from "@openducktor/host-client";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import * as settingsModal from "@/components/features/settings/settings-modal";
 import { WorkspaceDialogsProvider } from "@/components/layout/workspace-dialogs";
-import { ArchivedSessionRequestsProvider } from "@/features/notifications/archived-session-request";
 import { WorkspacePreviewTransitionGuardProvider } from "@/components/layout/workspace-preview-transition-guard";
 import { VisibleSessionTargetProvider } from "@openducktor/frontend-core/sessions/navigation/visible-session-target";
 import { TaskWorkflowActionsContext } from "@openducktor/frontend-core/tasks/workflow/task-workflow-actions-context";
@@ -106,11 +105,9 @@ const renderSplitAction = ({
               >
                 <VisibleSessionTargetProvider>
                   <WorkspacePreviewTransitionGuardProvider>
-                    <ArchivedSessionRequestsProvider>
-                      <WorkspaceDialogsProvider>
-                        <SessionCreateSplitAction compact={compact} />
-                      </WorkspaceDialogsProvider>
-                    </ArchivedSessionRequestsProvider>
+                    <WorkspaceDialogsProvider>
+                      <SessionCreateSplitAction compact={compact} />
+                    </WorkspaceDialogsProvider>
                   </WorkspacePreviewTransitionGuardProvider>
                 </VisibleSessionTargetProvider>
               </TaskControlContext.Provider>

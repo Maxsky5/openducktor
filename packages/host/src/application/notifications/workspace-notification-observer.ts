@@ -1,4 +1,3 @@
-import type { ServerCatalogRepo } from "../../ports/settings-config-port";
 import type { TaskWorkflowResolver } from "../../ports/task-workflow-port";
 import type {
   AgentSessionLiveEnvelope,
@@ -18,11 +17,12 @@ import type { HostOperationError } from "../../effect/host-errors";
 import type { TaskService } from "../tasks/task-service";
 import type { AgentSessionLiveStateService } from "../agent-sessions/agent-session-live-state-service.types";
 import type { WorkspaceSessionStorePort } from "../../ports/workspace-session-store-port";
+import type { SessionAutoArchiveFailure } from "../workspaces/workspace-session-pull-request-sync";
 import { displayTitle } from "../../domain/workspace-sessions/workspace-session-title";
 import { handoffChatKey } from "../../domain/handoff-chat-key";
 import type { SnoozeEnded } from "../agent-sessions/session-snooze-service";
 import {
-  type SessionAutoArchiveFailure,
+  type NotificationWorkspace,
   sessionAutoArchiveBlockedOccurrence,
   sessionAutoArchivedOccurrence,
 } from "./session-archive-occurrences";
@@ -35,9 +35,6 @@ export type WorkspaceNotificationInput =
   | ({ type: "snooze_ended" } & SnoozeEnded)
   | { type: "session_auto_archived"; session: WorkspaceSession }
   | ({ type: "session_auto_archive_blocked" } & SessionAutoArchiveFailure);
-
-/** The workspace of a notification observer: its ID and the name that notifications show. */
-export type NotificationWorkspace = Pick<ServerCatalogRepo, "workspaceId" | "workspaceName">;
 
 /** The health source that a failed input reports. */
 export const notificationInputSource = (input: WorkspaceNotificationInput): "task" | "session" =>

@@ -27,7 +27,7 @@ describe("task mutation gate and pull request sync", () => {
     const service = createTaskSyncServiceForTest({
       eventBus: createEventBus().eventBus,
       taskService: {
-        repoPullRequestSyncDetailed: ({ pass }) =>
+        repoPullRequestSyncDetailed: (pass) =>
           Effect.sync(() => {
             order.push(`tasks:${pass.workspaceId}`);
             return {
@@ -85,7 +85,7 @@ describe("task mutation gate and pull request sync", () => {
       eventBus,
       taskService: {
         repoPullRequestSyncDetailed: () =>
-          Effect.succeed({ ran: true, changedTaskIds: [], autoCloseFailures: [] }),
+          Effect.succeed({ changedTaskIds: [], autoCloseFailures: [] }),
         listTasks: (input) => Effect.succeed(input.doneVisibleDays === undefined ? [closed] : []),
       },
       workspaceSettingsService: { listWorkspaces: () => Effect.succeed([workspace("/repo")]) },
@@ -114,7 +114,7 @@ describe("task mutation gate and pull request sync", () => {
           repoPullRequestSyncDetailed: () =>
             Effect.sync(() => {
               attempts++;
-              return { ran: true, changedTaskIds: [], autoCloseFailures: [] };
+              return { changedTaskIds: [], autoCloseFailures: [] };
             }),
         },
         workspaceSettingsService: {
@@ -160,7 +160,7 @@ describe("task mutation gate and pull request sync", () => {
         repoPullRequestSyncDetailed: () =>
           Effect.sync(() => {
             attempts++;
-            return { ran: true, changedTaskIds: [], autoCloseFailures: [] };
+            return { changedTaskIds: [], autoCloseFailures: [] };
           }),
       },
       workspaceSettingsService: {
@@ -214,7 +214,7 @@ describe("task mutation gate and pull request sync", () => {
         repoPullRequestSyncDetailed: () =>
           Effect.sync(() => {
             attempts++;
-            return { ran: true, changedTaskIds: [], autoCloseFailures: [] };
+            return { changedTaskIds: [], autoCloseFailures: [] };
           }),
       },
       workspaceSettingsService: {
@@ -307,7 +307,7 @@ describe("task mutation gate and pull request sync", () => {
       },
       taskService: {
         repoPullRequestSyncDetailed: () =>
-          Effect.succeed({ ran: true, changedTaskIds: [], autoCloseFailures: [] }),
+          Effect.succeed({ changedTaskIds: [], autoCloseFailures: [] }),
       },
       workspaceSettingsService: {
         listWorkspaces: () => Effect.succeed([workspace("/repo")]),
@@ -338,7 +338,6 @@ describe("task mutation gate and pull request sync", () => {
       taskService: {
         repoPullRequestSyncDetailed: () =>
           Effect.succeed({
-            ran: true,
             changedTaskIds: ["task-1"],
             autoCloseFailures: [{ taskId: "task-1", failure: blocked }],
           }),
@@ -403,7 +402,7 @@ describe("task mutation gate and pull request sync", () => {
           repoPullRequestSyncDetailed(input) {
             return Effect.sync(() => {
               calls.push({ workspaceId: input.workspaceId });
-              return { ran: true, changedTaskIds: ["task-1", "task-2"], autoCloseFailures: [] };
+              return { changedTaskIds: ["task-1", "task-2"], autoCloseFailures: [] };
             });
           },
         },
@@ -440,7 +439,7 @@ describe("task mutation gate and pull request sync", () => {
         repoPullRequestSyncDetailed: ({ workspaceId }) =>
           Effect.sync(() => {
             steps.push(`sync:${workspaceId}`);
-            return { ran: true, changedTaskIds: [], autoCloseFailures: [] };
+            return { changedTaskIds: [], autoCloseFailures: [] };
           }),
       },
       mergeDetection: {
@@ -475,7 +474,7 @@ describe("task mutation gate and pull request sync", () => {
         repoPullRequestSyncDetailed: ({ workspaceId }) =>
           Effect.sync(() => {
             steps.push(`sync:${workspaceId}`);
-            return { ran: true, changedTaskIds: [], autoCloseFailures: [] };
+            return { changedTaskIds: [], autoCloseFailures: [] };
           }),
       },
       mergeDetection: {
@@ -639,7 +638,7 @@ describe("task mutation gate and pull request sync", () => {
                     message: "provider unavailable",
                   });
                 }
-                return { ran: true, changedTaskIds: ["task-2"], autoCloseFailures: [] };
+                return { changedTaskIds: ["task-2"], autoCloseFailures: [] };
               }),
           },
           workspaceSettingsService: {
@@ -683,7 +682,7 @@ describe("task mutation gate and pull request sync", () => {
         repoPullRequestSyncDetailed(input) {
           return Effect.sync(() => {
             calls.push({ workspaceId: input.workspaceId });
-            return { ran: true, changedTaskIds: [], autoCloseFailures: [] };
+            return { changedTaskIds: [], autoCloseFailures: [] };
           });
         },
       },
@@ -817,7 +816,7 @@ describe("task mutation gate and pull request sync", () => {
           onBackgroundFailure: () => Effect.void,
           taskService: {
             repoPullRequestSyncDetailed() {
-              return Effect.succeed({ ran: true, changedTaskIds: [], autoCloseFailures: [] });
+              return Effect.succeed({ changedTaskIds: [], autoCloseFailures: [] });
             },
           },
           workspaceSettingsService: {
@@ -882,7 +881,7 @@ describe("task mutation gate and pull request sync", () => {
             }),
           taskService: {
             repoPullRequestSyncDetailed() {
-              return Effect.succeed({ ran: true, changedTaskIds: [], autoCloseFailures: [] });
+              return Effect.succeed({ changedTaskIds: [], autoCloseFailures: [] });
             },
           },
           workspaceSettingsService: {
@@ -944,7 +943,7 @@ describe("task mutation gate and pull request sync", () => {
                   yield* Deferred.succeed(syncStarted, undefined);
                   yield* Deferred.await(releaseSync);
                   yield* Deferred.succeed(syncFinished, undefined);
-                  return { ran: true, changedTaskIds: ["task-1"], autoCloseFailures: [] };
+                  return { changedTaskIds: ["task-1"], autoCloseFailures: [] };
                 }),
               );
             },

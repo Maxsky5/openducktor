@@ -973,8 +973,7 @@ describe("Workspace Session commands with real Git and SQLite", () => {
     15_000,
   );
 
-  // Real Git worktree commands and SQLite writes can exceed the host suite limit on Windows.
-  // Each case creates one real worktree. `mergedHead` gives the last commit of the merged pull request.
+  // Each case creates one real worktree.
   test.each([
     { local: "the merged commits", removed: true },
     { local: "fewer commits than the pull request", removed: true },
@@ -1032,6 +1031,7 @@ describe("Workspace Session commands with real Git and SQLite", () => {
     if (!removed) expect(gitCommand("rev-parse", keptBranch)).toBe(tip);
   });
 
+  // Real Git worktree commands and SQLite writes can exceed the host suite limit on Windows.
   test("reports a linked checkout on its branch field and leaves both worktrees untouched", async () => {
     const h = setup();
     const occupied = path.join(

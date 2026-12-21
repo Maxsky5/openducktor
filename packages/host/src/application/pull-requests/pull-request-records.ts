@@ -1,5 +1,5 @@
 import { jsonValuesEqual, type PullRequest } from "@openducktor/contracts";
-import { parseZonedIsoInstant } from "../../../domain/iso-instant";
+import { parseZonedIsoInstant } from "../../domain/iso-instant";
 
 const sameInstant = (left: string | undefined, right: string | undefined): boolean => {
   if (left === right) return true;
@@ -7,6 +7,10 @@ const sameInstant = (left: string | undefined, right: string | undefined): boole
   const leftInstant = parseZonedIsoInstant(left, "truncate");
   return leftInstant !== null && leftInstant === parseZonedIsoInstant(right, "truncate");
 };
+
+/** An open or draft pull request can still change on the provider. */
+export const isOpenPullRequest = ({ state }: Pick<PullRequest, "state">): boolean =>
+  state === "open" || state === "draft";
 
 /**
  * Compares two pull request records without `lastSyncedAt`. Dates match as instants because the

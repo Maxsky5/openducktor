@@ -44,24 +44,24 @@ export const matchesNotificationSession = (
   >,
 ): boolean => matchesAgentSessionIdentity(session, target.session);
 
-type NotificationNavigationDependencies = {
+export type NotificationNavigationDependencies<Workspace extends { workspaceId: string }> = {
   activeWorkspaceId: string | null;
-  workspaces: Array<{ workspaceId: string }>;
+  workspaces: readonly Workspace[];
   selectWorkspace: (workspaceId: string) => Promise<void>;
   loadTasks: (workspace: WorkspaceRef) => Promise<TaskCard[]>;
   loadTaskSessions: (workspace: WorkspaceRef, taskId: string) => Promise<AgentSessionRecord[]>;
   loadWorkspaceSessions: (workspaceId: string) => Promise<WorkspaceSession[]>;
   navigate: (href: string, options?: { state?: unknown }) => void;
   /** Opens Archived sessions of the selected workspace on one session. */
-  openArchivedSession: (workspaceId: string, sessionId: string) => void;
+  openArchivedSession: (workspace: Workspace, sessionId: string) => void;
   reportStale: (message: string) => void;
   openSettings(): void;
   beforeNavigate?: (selectWorkspace: () => Promise<void>) => Promise<boolean>;
 };
 
-export const navigateToNotificationTarget = async (
+export const navigateToNotificationTarget = async <Workspace extends { workspaceId: string }>(
   target: NotificationNavigationTarget,
-  dependencies: NotificationNavigationDependencies,
+  dependencies: NotificationNavigationDependencies<Workspace>,
 ): Promise<void> => {
   if (target.type === "notification_settings") {
     dependencies.openSettings();
@@ -93,7 +93,7 @@ export const navigateToNotificationTarget = async (
   };
 
   if (target.type === "archived_workspace_session") {
-    if (await open()) dependencies.openArchivedSession(workspace.workspaceId, target.sessionId);
+    if (await open()) dependencies.openArchivedSession(workspace, target.sessionId);
     return;
   }
 
@@ -226,9 +226,9 @@ export const findNotificationAttentionTarget = (
   );
 };
 
-export const openNotificationTarget = async (
+export const openNotificationTarget = async <Workspace extends { workspaceId: string }>(
   target: NotificationNavigationTarget,
-  dependencies: NotificationNavigationDependencies,
+  dependencies: NotificationNavigationDependencies<Workspace>,
   reportFailure: (message: string) => void,
 ): Promise<void> => {
   try {

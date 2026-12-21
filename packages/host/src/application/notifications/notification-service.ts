@@ -23,10 +23,10 @@ import { liveEnvelopeWorkspaceId } from "../agent-sessions/live-envelope-workspa
 import type { SnoozeEnded } from "../agent-sessions/session-snooze-service";
 import { openWorkspacesInEffectiveOrder } from "../workspaces/workspace-catalog-model";
 import { createNotificationStream } from "./notification-stream";
-import type { SessionAutoArchiveFailure } from "./session-archive-occurrences";
+import type { NotificationWorkspace } from "./session-archive-occurrences";
+import type { SessionAutoArchiveFailure } from "../workspaces/workspace-session-pull-request-sync";
 import {
   createWorkspaceNotificationObserver,
-  type NotificationWorkspace,
   type WorkspaceNotificationObserver,
   type WorkspaceNotificationInput,
   notificationInputSource,

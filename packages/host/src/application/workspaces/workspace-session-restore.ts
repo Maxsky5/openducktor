@@ -16,7 +16,7 @@ import {
   openWorkspacePullRequestPass,
   type WorkspacePullRequestPassDependencies,
 } from "../pull-requests/workspace-pull-request-pass";
-import { pullRequestRecordsMatch } from "../tasks/support/pull-request-records-match";
+import { isOpenPullRequest, pullRequestRecordsMatch } from "../pull-requests/pull-request-records";
 import type { TaskSessionLifecycleCoordinator } from "../tasks/worktrees/task-session-lifecycle-coordinator";
 import type { createWorkspaceSessionOperationGate } from "./workspace-session-operation-gate";
 import {
@@ -47,30 +47,19 @@ export const createWorkspaceSessionRestore = (
    */
   const mergedBeforeRestore = (ref: WorkspaceSessionStoreRef, session: WorkspaceSession) =>
     Effect.gen(function* () {
-      let linked = session.pullRequest;
-      if (!linked) return false;
-      if (linked.state === "open" || linked.state === "draft") {
-        const opening = yield* openWorkspacePullRequestPass(
-          {
-            gitProviderResolver: dependencies.gitProviderResolver,
-            workspaceSettingsService: settings,
-          },
-          ref.workspaceId,
-        );
-        // A link of another provider is not read, as in the pull request sync.
-        if (opening.ran && linked.providerId === opening.pass.providerId) {
-          const read = yield* opening.pass.pullRequests.refresh({
-            repoConfig: opening.pass.repoConfig,
-            linkedPullRequest: linked,
-          });
-          if (read.record.url === linked.url) {
-            if (!pullRequestRecordsMatch(read.record, linked))
-              yield* store.setPullRequest({ ...ref, pullRequest: read.record });
-            linked = read.record;
-          }
-        }
-      }
-      return linked.state === "merged";
+      const linked = session.pullRequest;
+      if (!linked || !isOpenPullRequest(linked)) return linked?.state === "merged";
+      const opening = yield* openWorkspacePullRequestPass(
+        {
+          gitProviderResolver: dependencies.gitProviderResolver,
+          workspaceSettingsService: settings,
+        },
+        ref.workspaceId,
+      );
+      const current = opening.ran ? yield* opening.pass.refreshLinked(linked) : null;
+      if (current && !pullRequestRecordsMatch(current.record, linked))
+        yield* store.setPullRequest({ ...ref, pullRequest: current.record });
+      return current?.record.state === "merged";
     }).pipe(
       Effect.mapError(
         (cause) =>
@@ -90,9 +79,7 @@ export const createWorkspaceSessionRestore = (
           if (session.archivedAt === null) return session;
           yield* store.listSideChatIds(ref);
           // A restored session never archives for a pull request that merged before the restore.
-          const keep = (yield* mergedBeforeRestore(ref, session))
-            ? ({ pullRequestMergeAction: "keep" } as const)
-            : {};
+          const restored = { ...ref, keepAfterMerge: yield* mergedBeforeRestore(ref, session) };
           const target = session.executionTarget;
           const canonicalPath = yield* dependencies.worktreeFiles.resolveWorktreeRemovalPath(
             target.workingDirectory,
@@ -126,18 +113,17 @@ export const createWorkspaceSessionRestore = (
               { ...config, repoPath: ref.repoPath },
               target,
               targetBranch,
-              (executionTarget) => store.restore({ ...ref, ...keep, executionTarget }),
+              (executionTarget) => store.restore({ ...restored, executionTarget }),
             );
           }
           yield* dependencies.checkoutReads.validateSessionTarget(ref.repoPath, target);
           if (target.kind === "local_worktree" && target.worktreeState === "removed") {
             return yield* store.restore({
-              ...ref,
-              ...keep,
+              ...restored,
               executionTarget: { ...target, worktreeState: "present" },
             });
           }
-          return yield* store.restore({ ...ref, ...keep });
+          return yield* store.restore(restored);
         }),
       ),
     );

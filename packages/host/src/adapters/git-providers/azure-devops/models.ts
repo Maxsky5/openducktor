@@ -74,12 +74,9 @@ export const parseAzurePullRequest = (
   if (state === "closed_unmerged" && closedAt) pullRequest.closedAt = closedAt;
   const resolved: ProviderPullRequest = { record: pullRequest, sourceBranch, targetBranch };
   // The head of the source branch at the last merge of the pull request.
-  const head = jsonRecordSchema.safeParse(record.lastMergeSourceCommit);
-  if (head.success && head.data.commitId !== undefined)
-    resolved.headOid = requireString(
-      head.data.commitId,
-      "pullRequest.lastMergeSourceCommit.commitId",
-    );
+  const headOid = optionalRecord(record.lastMergeSourceCommit)?.commitId;
+  if (headOid !== undefined)
+    resolved.headOid = requireString(headOid, "pullRequest.lastMergeSourceCommit.commitId");
   return resolved;
 };
 

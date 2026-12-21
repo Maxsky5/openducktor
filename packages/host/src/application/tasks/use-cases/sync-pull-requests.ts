@@ -1,4 +1,4 @@
-import { pullRequestRecordsMatch } from "../support/pull-request-records-match";
+import { pullRequestRecordsMatch } from "../../pull-requests/pull-request-records";
 import { Effect } from "effect";
 import { requirePullRequestProviderMatch } from "../../pull-requests/pull-request-provider-match";
 import {
@@ -50,16 +50,14 @@ export const createTaskPullRequestSyncUseCases = ({
     );
   const linkTaskPullRequests = createTaskPullRequestLinks({ taskStore, taskMergeGit });
 
-  const repoPullRequestSyncDetailed: TaskService["repoPullRequestSyncDetailed"] = (input) => {
+  const repoPullRequestSyncDetailed: TaskService["repoPullRequestSyncDetailed"] = (pass) => {
     const changedTaskIds = new Set<string>();
     const sync: Effect.Effect<TaskPullRequestSyncResult, TaskServiceError> = Effect.gen(
       function* () {
-        const { pass } = input;
-        const { repoSettings, repoConfig, pullRequests, providerId } = pass;
-        const effectiveRepoPath = repoConfig.repoPath;
+        const { workspaceId, repoSettings, repoConfig, pullRequests, providerId } = pass;
 
         const tasks = yield* taskStore.listPullRequestSyncCandidates({
-          workspaceId: input.workspaceId,
+          workspaceId,
         });
         const closureFailures: AutoCloseFailure[] = [];
         for (const task of tasks) {
@@ -109,8 +107,8 @@ export const createTaskPullRequestSyncUseCases = ({
                   worktreeOwners,
                 },
                 {
-                  workspaceId: input.workspaceId,
-                  repoPath: effectiveRepoPath,
+                  workspaceId,
+                  repoPath: repoConfig.repoPath,
                   taskId: task.id,
                   sourceBranch: updated.sourceBranch,
                   targetBranch: updated.targetBranch,
@@ -125,7 +123,7 @@ export const createTaskPullRequestSyncUseCases = ({
               closureFailures.push({ taskId: task.id, failure: closure.failure });
           } else if (!pullRequestRecordsMatch(updated.record, pullRequest)) {
             yield* taskStore.setPullRequest({
-              workspaceId: input.workspaceId,
+              workspaceId,
               taskId: task.id,
               pullRequest: updated.record,
             });
@@ -165,10 +163,7 @@ export const createTaskPullRequestSyncUseCases = ({
       return Effect.gen(function* () {
         const opening = yield* openPullRequestPass(input);
         if (!opening.ran) return { ok: false, reason: opening.reason, message: opening.message };
-        const result = yield* repoPullRequestSyncDetailed({
-          workspaceId: input.workspaceId,
-          pass: opening.pass,
-        }).pipe(
+        const result = yield* repoPullRequestSyncDetailed(opening.pass).pipe(
           Effect.catchTag("TaskMutationProgressFailure", (partialFailure) =>
             Effect.fail(partialFailure.failure),
           ),

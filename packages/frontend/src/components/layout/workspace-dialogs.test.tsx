@@ -8,10 +8,9 @@ import { MemoryRouter } from "react-router";
 import { WorkspaceDialogsProvider } from "@/components/layout/workspace-dialogs";
 import { WorkspacePreviewTransitionGuardProvider } from "@/components/layout/workspace-preview-transition-guard";
 import {
-  type ArchivedSessionRequest,
-  ArchivedSessionRequestsProvider,
-  useArchivedSessionRequests,
-} from "@/features/notifications/archived-session-request";
+  useWorkspaceDialogs,
+  type WorkspaceDialogRequest,
+} from "@/components/layout/workspace-dialogs-context";
 import { useEffect } from "react";
 import { QueryProvider } from "@/test-utils/query-provider";
 // The provider loads the dialog lazily. A loaded module lets that load end on the fake clock.
@@ -19,10 +18,10 @@ import "@/pages/workspace-sessions/workspace-session-history-dialog";
 
 setupTestingLibraryFakeTimers();
 
-/** Sends one request, as the notification navigator does. */
-function OpenArchivedSession({ request }: { request: ArchivedSessionRequest }): null {
-  const { open } = useArchivedSessionRequests();
-  useEffect(() => open(request), [open, request]);
+/** Opens one dialog, as the notification navigator does. */
+function OpenDialog({ request }: { request: WorkspaceDialogRequest }): null {
+  const { openWorkspaceDialog } = useWorkspaceDialogs();
+  useEffect(() => openWorkspaceDialog(request, null), [openWorkspaceDialog, request]);
   return null;
 }
 
@@ -46,7 +45,8 @@ describe("WorkspaceDialogsProvider", () => {
         archivedAt: 2,
       },
     ]);
-    const request: ArchivedSessionRequest = {
+    const request: WorkspaceDialogRequest = {
+      kind: "archived_chats",
       workspace: {
         workspaceId: "repo",
         workspaceName: "Repo",
@@ -58,11 +58,9 @@ describe("WorkspaceDialogsProvider", () => {
       <MemoryRouter initialEntries={["/sessions"]}>
         <QueryProvider connection={connection}>
           <WorkspacePreviewTransitionGuardProvider>
-            <ArchivedSessionRequestsProvider>
-              <WorkspaceDialogsProvider>
-                <OpenArchivedSession request={request} />
-              </WorkspaceDialogsProvider>
-            </ArchivedSessionRequestsProvider>
+            <WorkspaceDialogsProvider>
+              <OpenDialog request={request} />
+            </WorkspaceDialogsProvider>
           </WorkspacePreviewTransitionGuardProvider>
         </QueryProvider>
       </MemoryRouter>,

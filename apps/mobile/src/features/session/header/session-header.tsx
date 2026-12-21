@@ -533,16 +533,20 @@ export function SessionHeader({
 
 /** The merge choice item of the menu of a chat with a branch, and the sheet that it opens. */
 function useChatPullRequestMergeMenu(workspaceId: string, chat: WorkspaceSession | null) {
-  const choice = useSessionPullRequestMergeAction(workspaceId, chat);
+  const control = useSessionPullRequestMergeAction(workspaceId, chat);
   const [open, setOpen] = useState(false);
-  if (!choice.supported) return { pullRequestMerge: null, mergeSheet: null };
+  if (!control) return { pullRequestMerge: null, mergeSheet: null };
   return {
     pullRequestMerge: {
-      label: choice.choices.find((entry) => entry.value === choice.value)?.label ?? "",
+      label: control.selected.label,
       open: () => setOpen(true),
     },
     mergeSheet: (
-      <SessionPullRequestMergeSheet visible={open} choice={choice} onClose={() => setOpen(false)} />
+      <SessionPullRequestMergeSheet
+        visible={open}
+        control={control}
+        onClose={() => setOpen(false)}
+      />
     ),
   };
 }

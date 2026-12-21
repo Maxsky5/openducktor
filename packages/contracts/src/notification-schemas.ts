@@ -112,31 +112,26 @@ export const DEFAULT_TASK_NOTIFICATION_KIND_SETTINGS = {
 } satisfies Record<TaskNotificationKind, NotificationKindSetting>;
 
 /**
- * Configs from before **Snooze ended** have no `snoozeEnded` field, so the host adds this default
- * when it reads the settings.
+ * The settings field and the default of each session rule. A config from before a rule has no field
+ * for it, so the host adds the default when it reads the settings.
  */
-export const DEFAULT_SNOOZE_ENDED_NOTIFICATION_SETTING = {
-  enabled: true,
-  target: "both",
-  sound: "inherit",
-} satisfies NotificationKindSetting;
-
-/** The **Session archived** default. A config from before it has no `sessionAutoArchived` field. */
-export const DEFAULT_SESSION_AUTO_ARCHIVED_NOTIFICATION_SETTING = {
-  enabled: true,
-  target: "in_app",
-  sound: "inherit",
-} satisfies NotificationKindSetting;
-
-/**
- * The **Session not archived** default. A config from before it has no
- * `sessionAutoArchiveBlocked` field.
- */
-export const DEFAULT_SESSION_AUTO_ARCHIVE_BLOCKED_NOTIFICATION_SETTING = {
-  enabled: true,
-  target: "both",
-  sound: "inherit",
-} satisfies NotificationKindSetting;
+export const SESSION_NOTIFICATION_RULES = {
+  "session.snooze_ended": {
+    field: "snoozeEnded",
+    default: { enabled: true, target: "both", sound: "inherit" },
+  },
+  "session.auto_archived": {
+    field: "sessionAutoArchived",
+    default: { enabled: true, target: "in_app", sound: "inherit" },
+  },
+  "session.auto_archive_blocked": {
+    field: "sessionAutoArchiveBlocked",
+    default: { enabled: true, target: "both", sound: "inherit" },
+  },
+} as const satisfies Record<
+  SessionNotificationKind,
+  { field: string; default: NotificationKindSetting }
+>;
 
 /** The host adds the workflow kinds of the workflow and rejects other workflow kinds. */
 const notificationKindSettingsSchema = z
@@ -165,11 +160,21 @@ export const notificationSettingsSchema = z
   .default(() => createDefaultNotificationSettings());
 export type NotificationSettings = z.infer<typeof notificationSettingsSchema>;
 
+/** The settings with the default of each session rule that they lack. */
+export function withSessionNotificationDefaults(
+  settings: NotificationSettings,
+): NotificationSettings {
+  const complete = { ...settings };
+  for (const rule of Object.values(SESSION_NOTIFICATION_RULES))
+    complete[rule.field] ??= { ...rule.default };
+  return complete;
+}
+
 /** The workflow supplies the default setting of each workflow kind. */
 export function createDefaultNotificationSettings(
   workflowKinds: Readonly<Partial<Record<WorkflowNotificationKind, NotificationKindSetting>>> = {},
 ): NotificationSettings {
-  return {
+  return withSessionNotificationDefaults({
     globalCue: "chime",
     volumePercent: 30,
     osFocus: "suppress_if_focused",
@@ -179,21 +184,21 @@ export function createDefaultNotificationSettings(
       ...DEFAULT_TASK_NOTIFICATION_KIND_SETTINGS,
       ...workflowKinds,
     }),
-    snoozeEnded: { ...DEFAULT_SNOOZE_ENDED_NOTIFICATION_SETTING },
-    sessionAutoArchived: { ...DEFAULT_SESSION_AUTO_ARCHIVED_NOTIFICATION_SETTING },
-    sessionAutoArchiveBlocked: { ...DEFAULT_SESSION_AUTO_ARCHIVE_BLOCKED_NOTIFICATION_SETTING },
-  };
+  });
 }
+
+export const isSessionNotificationKind = (
+  kind: NotificationOccurrenceKind,
+): kind is SessionNotificationKind => Object.hasOwn(SESSION_NOTIFICATION_RULES, kind);
 
 /** The setting of one occurrence kind. A session kind reads its own field. */
 export function notificationKindSettingOf(
   settings: NotificationSettings,
   kind: NotificationOccurrenceKind,
 ): NotificationKindSetting | undefined {
-  if (kind === "session.snooze_ended") return settings.snoozeEnded;
-  if (kind === "session.auto_archived") return settings.sessionAutoArchived;
-  if (kind === "session.auto_archive_blocked") return settings.sessionAutoArchiveBlocked;
-  return settings.kinds[kind];
+  return isSessionNotificationKind(kind)
+    ? settings[SESSION_NOTIFICATION_RULES[kind].field]
+    : settings.kinds[kind];
 }
 
 const notificationRepoTargetFields = {

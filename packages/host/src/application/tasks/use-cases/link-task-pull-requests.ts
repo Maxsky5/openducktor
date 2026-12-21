@@ -1,9 +1,10 @@
 import { Effect } from "effect";
-import { checkoutBranch } from "../../../domain/task/task-branch-policy";
+import { LOCAL_BRANCH_REF_PREFIX, localBranchName } from "../../../domain/task/task-branch-policy";
 import { HostDependencyError } from "../../../effect/host-errors";
-import type { WorkspacePullRequestPass } from "../../pull-requests/workspace-pull-request-pass";
-import { requireShared } from "../../workspaces/shared-repo-settings-reads";
-import { DEFAULT_TARGET_SETTINGS } from "../../workspaces/shared-setting-needs";
+import {
+  findBranchPullRequest,
+  type WorkspacePullRequestPass,
+} from "../../pull-requests/workspace-pull-request-pass";
 import { requireDependencies } from "../support/required-task-dependencies";
 import type { TaskServiceUseCaseInput } from "../task-service";
 
@@ -37,27 +38,20 @@ export const createTaskPullRequestLinks = ({
         checkoutPath: pass.repoConfig.repoPath,
         taskIds: candidates.map((task) => task.id),
       });
-      if (taskWorktrees.length === 0) return;
-      // Only a task without its own target reads the default. A task whose target is unknown is
-      // not checked, as in merge detection.
-      const defaultTarget = yield* Effect.cached(
-        requireShared(pass.repoSettings, DEFAULT_TARGET_SETTINGS).pipe(
-          Effect.map(({ defaultTargetBranch }) => defaultTargetBranch),
-          Effect.orElseSucceed(() => null),
-        ),
-      );
       const candidatesById = new Map(candidates.map((task) => [task.id, task]));
       for (const { taskId, worktreePath } of taskWorktrees) {
         const task = candidatesById.get(taskId);
         // A detached worktree has no branch tip.
-        const branchRef = branchTips.find(
-          (tip) => tip.worktreePath === worktreePath && tip.ref.startsWith("refs/heads/"),
-        )?.ref;
-        if (!task || !branchRef) continue;
-        const branch = branchRef.slice("refs/heads/".length);
-        const target = task.targetBranch ?? (yield* defaultTarget);
-        if (!target || checkoutBranch(target) === branch) continue;
-        const match = (yield* pass.openPullRequests).forBranch(branch);
+        const tip = branchTips.find(
+          ({ ref, worktreePath: checkout }) =>
+            checkout === worktreePath && ref.startsWith(LOCAL_BRANCH_REF_PREFIX),
+        );
+        if (!task || !tip) continue;
+        const match = yield* findBranchPullRequest(
+          pass,
+          localBranchName(tip.ref),
+          task.targetBranch,
+        );
         if (!match) continue;
         yield* taskStore.setPullRequest({
           workspaceId: pass.workspaceId,

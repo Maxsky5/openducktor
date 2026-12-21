@@ -1,15 +1,10 @@
 import type { NotificationOccurrence, WorkspaceSession } from "@openducktor/contracts";
 import { displayTitle } from "../../domain/workspace-sessions/workspace-session-title";
+import type { SessionAutoArchiveFailure } from "../workspaces/workspace-session-pull-request-sync";
 import type { ServerCatalogRepo } from "../../ports/settings-config-port";
 
-type NotificationWorkspace = Pick<ServerCatalogRepo, "workspaceId" | "workspaceName">;
-
-/** A session whose pull request merged, but whose archive or worktree removal failed. */
-export type SessionAutoArchiveFailure = {
-  session: WorkspaceSession;
-  message: string;
-  failedAt: string;
-};
+/** The workspace of a notification observer: its ID and the name that notifications show. */
+export type NotificationWorkspace = Pick<ServerCatalogRepo, "workspaceId" | "workspaceName">;
 
 /** The longest status that a notification occurrence keeps. */
 const STATUS_LIMIT = 240;

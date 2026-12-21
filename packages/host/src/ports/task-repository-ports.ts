@@ -62,7 +62,6 @@ type PullRequestSyncCandidate = {
 type PullRequestLinkCandidate = {
   id: string;
   targetBranch: GitTargetBranch | null;
-  pullRequest: PullRequest | null;
 };
 export type TaskMergeCandidate = Pick<
   TaskRecord,
@@ -251,7 +250,7 @@ type PullRequestRepository = {
     workspaceId: string;
   }): Effect.Effect<PullRequestSyncCandidate[], TaskStoreError>;
   /**
-   * Reads the open tasks without a recorded direct merge whose pull request is missing or closed
+   * Reads the open tasks with a runner and without a recorded direct merge whose pull request is missing or closed
    * without a merge. The pull request sync links them to the pull request of their branch.
    */
   listPullRequestLinkCandidates(input: {

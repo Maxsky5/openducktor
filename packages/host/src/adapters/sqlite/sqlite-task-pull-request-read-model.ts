@@ -1,5 +1,5 @@
 import { pullRequestSchema, TASK_CLOSED_STATE } from "@openducktor/contracts";
-import { and, asc, desc, eq, inArray, isNull, ne, or } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, or } from "drizzle-orm";
 import { Effect } from "effect";
 import { pullRequestFromRow } from "./sqlite-task-delivery-rows";
 import { taskTargetBranchFromRow, validateWithSchema } from "./sqlite-task-store-validation";
@@ -61,7 +61,8 @@ export const listPullRequestSyncCandidatesInDatabase = (
 
 /**
  * Reads the open tasks that the pull request sync can link to a pull request of their branch: no
- * recorded direct merge, and no pull request or a closed one.
+ * recorded direct merge, and no pull request or a closed one. A task without a runner never had a
+ * worktree, so it has no branch.
  */
 export const listPullRequestLinkCandidatesInDatabase = (
   session: HostDatabaseSession,
@@ -72,12 +73,9 @@ export const listPullRequestLinkCandidatesInDatabase = (
       (db) =>
         db
           .select({
-            task: {
-              id: tasks.id,
-              targetBranch: tasks.targetBranch,
-              targetRemote: tasks.targetRemote,
-            },
-            pullRequest: taskPullRequests,
+            id: tasks.id,
+            targetBranch: tasks.targetBranch,
+            targetRemote: tasks.targetRemote,
           })
           .from(tasks)
           .leftJoin(
@@ -98,6 +96,7 @@ export const listPullRequestLinkCandidatesInDatabase = (
             and(
               eq(tasks.workspaceId, workspaceId),
               ne(tasks.status, TASK_CLOSED_STATE),
+              isNotNull(tasks.runnerId),
               isNull(taskDirectMerges.taskId),
               or(isNull(taskPullRequests.taskId), eq(taskPullRequests.state, "closed_unmerged")),
             ),
@@ -105,21 +104,10 @@ export const listPullRequestLinkCandidatesInDatabase = (
           .orderBy(desc(tasks.updatedAt), asc(tasks.id)),
       "sqliteTaskStore.listPullRequestLinkCandidates.selectTasks",
     );
-    return yield* Effect.forEach(rows, ({ task, pullRequest }) =>
+    return yield* Effect.forEach(rows, (task) =>
       Effect.gen(function* () {
-        const details = { workspaceId, taskId: task.id };
-        return {
-          id: task.id,
-          targetBranch: (yield* taskTargetBranchFromRow(task, workspaceId)) ?? null,
-          pullRequest: pullRequest
-            ? yield* validateWithSchema(
-                pullRequestSchema,
-                pullRequestFromRow(pullRequest),
-                "pull request",
-                details,
-              )
-            : null,
-        };
+        const targetBranch = yield* taskTargetBranchFromRow(task, workspaceId);
+        return { id: task.id, targetBranch: targetBranch ?? null };
       }),
     );
   });

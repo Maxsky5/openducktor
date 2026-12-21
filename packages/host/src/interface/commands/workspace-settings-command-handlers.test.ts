@@ -1,3 +1,4 @@
+import { DEFAULT_GLOBAL_GIT_CONFIG } from "@openducktor/contracts";
 import { invokeHostCommand } from "../../test-support/invoke-host-command";
 import { createHostRuntimeServiceTestDouble } from "../../test-support/host-runtime-service-test-double";
 import { createWorkspaceSettingsServiceTestDouble } from "../../test-support/service-test-doubles";
@@ -27,11 +28,7 @@ describe("createWorkspaceSettingsCommandHandlers", () => {
   test("validates sidebar grouping before dispatch and returns the saved mode", async () => {
     const snapshot = settingsSnapshotSchema.parse({
       theme: "light",
-      git: {
-        defaultMergeMethod: "merge_commit",
-        removeWorktreeOnClose: true,
-        sessionPullRequestMergeAction: "keep",
-      },
+      git: DEFAULT_GLOBAL_GIT_CONFIG,
       appearance: { sidebarSessionGrouping: "none" },
       workspaces: {},
       globalPromptOverrides: {},
@@ -185,11 +182,7 @@ describe("createWorkspaceSettingsCommandHandlers", () => {
             system: {},
             customAgentRoles: [],
             theme: "light",
-            git: {
-              defaultMergeMethod: "merge_commit",
-              removeWorktreeOnClose: true,
-              sessionPullRequestMergeAction: "keep",
-            },
+            git: DEFAULT_GLOBAL_GIT_CONFIG,
             general: { openAgentStudioTabOnBackgroundSessionStart: true },
             appearance: { horizontalScrollbarVisibility: "system", sidebarSessionGrouping: "task" },
             chat: {

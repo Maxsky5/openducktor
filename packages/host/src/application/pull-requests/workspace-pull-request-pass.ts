@@ -1,16 +1,18 @@
-import type { GitProviderId } from "@openducktor/contracts";
+import type { GitProviderId, GitTargetBranch, PullRequest } from "@openducktor/contracts";
 import { Effect } from "effect";
+import { checkoutBranch } from "../../domain/task/task-branch-policy";
 import type { HostError } from "../../effect/host-errors";
 import type { GitProviderRepositoryError } from "../../ports/git-provider-errors";
 import type { ProviderPullRequest, PullRequestProviderPort } from "../../ports/git-provider-port";
 import type { GitProviderWorkspace } from "../../ports/git-provider-workspace";
 import type { GitProviderResolver } from "../git/git-provider-resolver";
 import { gitProviderWorkspaceOf } from "../git/git-provider-workspace";
-import type { RepoSettingsRead } from "../workspaces/shared-repo-settings-reads";
+import { type RepoSettingsRead, requireShared } from "../workspaces/shared-repo-settings-reads";
+import { DEFAULT_TARGET_SETTINGS } from "../workspaces/shared-setting-needs";
 import type { WorkspaceSettingsService } from "../workspaces/workspace-settings-model";
 
 /** The open pull requests of a repository, by source branch and by URL. */
-export type OpenPullRequestIndex = {
+type OpenPullRequestIndex = {
   /** The one open pull request of the branch. Undefined for none, and for more than one. */
   forBranch(branch: string): ProviderPullRequest | undefined;
   byUrl(url: string): ProviderPullRequest | undefined;
@@ -25,6 +27,15 @@ export type WorkspacePullRequestPass = {
   pullRequests: PullRequestProviderPort;
   /** Reads the open pull requests at most once in the pass, at the first use. */
   openPullRequests: Effect.Effect<OpenPullRequestIndex, HostError | GitProviderRepositoryError>;
+  /** The default target of the repository, read once. Null when the settings cannot give it. */
+  defaultTarget: Effect.Effect<GitTargetBranch | null>;
+  /**
+   * Reads one linked pull request from the provider, once in the pass for each URL. Null for a
+   * link of another provider, or when the number now belongs to another repository.
+   */
+  refreshLinked(
+    linked: PullRequest,
+  ): Effect.Effect<ProviderPullRequest | null, HostError | GitProviderRepositoryError>;
 };
 
 export type WorkspacePullRequestPassOpening =
@@ -66,18 +77,53 @@ export const openWorkspacePullRequestPass = (
         Effect.map(indexOpenPullRequests),
       ),
     );
+    const defaultTarget = yield* Effect.cached(
+      requireShared(repoSettings, DEFAULT_TARGET_SETTINGS).pipe(
+        Effect.map(({ defaultTargetBranch }): GitTargetBranch | null => defaultTargetBranch),
+        Effect.orElseSucceed(() => null),
+      ),
+    );
+    const providerId = provider.getDescriptor().id;
+    const linkedReads = new Map<string, ProviderPullRequest | null>();
+    const refreshLinked: WorkspacePullRequestPass["refreshLinked"] = (linked) =>
+      Effect.gen(function* () {
+        if (linked.providerId !== providerId) return null;
+        const known = linkedReads.get(linked.url);
+        if (known !== undefined) return known;
+        const read = yield* pullRequests.refresh({ repoConfig, linkedPullRequest: linked });
+        const own = read.record.url === linked.url ? read : null;
+        linkedReads.set(linked.url, own);
+        return own;
+      });
     const pass: WorkspacePullRequestPass = {
       workspaceId,
       repoSettings,
       repoConfig,
-      providerId: provider.getDescriptor().id,
+      providerId,
       pullRequests,
       openPullRequests,
+      defaultTarget,
+      refreshLinked,
     };
     return { ran: true, pass } satisfies WorkspacePullRequestPassOpening;
   });
 
-export const indexOpenPullRequests = (
+/**
+ * The one open pull request of a branch. Undefined for a branch that is its own target, and for a
+ * branch whose target is unknown.
+ */
+export const findBranchPullRequest = (
+  pass: WorkspacePullRequestPass,
+  branch: string,
+  ownTarget: GitTargetBranch | null,
+) =>
+  Effect.gen(function* () {
+    const target = ownTarget ?? (yield* pass.defaultTarget);
+    if (!target || checkoutBranch(target) === branch) return undefined;
+    return (yield* pass.openPullRequests).forBranch(branch);
+  });
+
+const indexOpenPullRequests = (
   pullRequests: readonly ProviderPullRequest[],
 ): OpenPullRequestIndex => {
   const byBranch = new Map<string, ProviderPullRequest[]>();

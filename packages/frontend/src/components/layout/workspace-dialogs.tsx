@@ -5,7 +5,6 @@ import {
   type ReactElement,
   Suspense,
   useCallback,
-  useEffect,
   useMemo,
   useRef,
   useState,
@@ -19,7 +18,6 @@ import { useWorkspacePreviewTransitionGuard } from "@/components/layout/workspac
 import { returnFocusOnClose } from "@/components/ui/open-dialogs";
 import { buildSessionNavigationHref } from "@/features/session-navigation/sessions-route";
 import type { ActiveWorkspace } from "@/types/state-slices";
-import { useArchivedSessionRequests } from "@/features/notifications/archived-session-request";
 
 const WorkspaceSessionHistoryDialog = lazy(() =>
   import("@/pages/workspace-sessions/workspace-session-history-dialog").then((module) => ({
@@ -37,7 +35,7 @@ const IssueImportDialog = lazy(() =>
   })),
 );
 
-/** One owner for the workspace dialogs that the sidebar menu and the command palette open. */
+/** One owner for the workspace dialogs that the sidebar menu, the command palette, and a notification open. */
 export function WorkspaceDialogsProvider({ children }: PropsWithChildren): ReactElement {
   const navigate = useNavigate();
   const { run: guardTransition } = useWorkspacePreviewTransitionGuard();
@@ -64,15 +62,6 @@ export function WorkspaceDialogsProvider({ children }: PropsWithChildren): React
     });
   };
   const value = useMemo(() => ({ openWorkspaceDialog }), [openWorkspaceDialog]);
-  // A **Session archived** notification opens Archived sessions on its session.
-  const { request: archivedSessionRequest, clear: clearArchivedSessionRequest } =
-    useArchivedSessionRequests();
-  useEffect(() => {
-    if (!archivedSessionRequest) return;
-    clearArchivedSessionRequest();
-    returnFocusRef.current = null;
-    setDialog({ kind: "archived_chats", ...archivedSessionRequest });
-  }, [archivedSessionRequest, clearArchivedSessionRequest]);
 
   return (
     <WorkspaceDialogsContext value={value}>

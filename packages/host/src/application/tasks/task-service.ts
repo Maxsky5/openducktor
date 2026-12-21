@@ -225,7 +225,7 @@ export type TaskService = {
   ): Effect.Effect<WorkspacePullRequestPassOpening, TaskServiceError>;
   /** Refreshes the linked pull requests of the tasks and links tasks to open pull requests. */
   repoPullRequestSyncDetailed(
-    input: RepoPathInput & { pass: WorkspacePullRequestPass },
+    pass: WorkspacePullRequestPass,
   ): Effect.Effect<TaskPullRequestSyncResult, RepoPullRequestSyncDetailedError>;
 };
 type TaskDeleteResult = {
@@ -371,8 +371,8 @@ const createTaskServiceImplementation = (
     removeTaskWorktree: (input) => mapTaskServiceErrors(service.removeTaskWorktree(input)),
     repoPullRequestSync: (input) => mapTaskServiceErrors(service.repoPullRequestSync(input)),
     openPullRequestPass: (input) => mapTaskServiceErrors(service.openPullRequestPass(input)),
-    repoPullRequestSyncDetailed: (input) =>
-      mapTaskMutationProgressErrors(service.repoPullRequestSyncDetailed(input)),
+    repoPullRequestSyncDetailed: (pass) =>
+      mapTaskMutationProgressErrors(service.repoPullRequestSyncDetailed(pass)),
     resetTask: (input) => mapTaskMutationProgressErrors(service.resetTask(input)),
     workflowArtifactGet: (input) => mapTaskServiceErrors(service.workflowArtifactGet(input)),
     workflowArtifactSave: (input) =>

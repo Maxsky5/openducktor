@@ -156,6 +156,12 @@ export const workspaceSessionSchema = z
   );
 export type WorkspaceSession = z.infer<typeof workspaceSessionSchema>;
 
+/** The branch of a session that works in a worktree. Null in the repository root or detached. */
+export const workspaceSessionWorktreeBranch = ({
+  executionTarget,
+}: Pick<WorkspaceSession, "executionTarget">): string | null =>
+  executionTarget.kind === "local_worktree" ? executionTarget.branchName : null;
+
 export const workspaceSessionActivitySchema = z.strictObject({
   type: z.enum(["user_message", "assistant_response", "session_activity"]),
   occurredAt: z.number().int(),

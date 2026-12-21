@@ -112,10 +112,8 @@ export const createAzureDevOpsPullRequestPort = ({
     listOpen(input) {
       return Effect.gen(function* () {
         const repository = yield* resolve(input.repoConfig);
-        const values = yield* client.readOffsetPages(input.repoConfig, repository, {
-          operation: "list pull requests",
-          path: `git/repositories/${encodeURIComponent(repository.repositoryId)}/pullrequests`,
-          query: { "searchCriteria.status": "active", $top: 100 },
+        const values = yield* readPullRequestPages(client, input.repoConfig, repository, {
+          "searchCriteria.status": "active",
         });
         return yield* Effect.try({
           try: () =>
@@ -336,31 +334,36 @@ const toSearchItems = (
     catch: asValidationError,
   }).pipe(Effect.flatMap((items) => parsePullRequestSearchItems("Azure DevOps", items)));
 
+const readPullRequestPages = (
+  client: AzureDevOpsRestClient,
+  repoConfig: RepoConfigInput,
+  repository: ResolvedAzureDevOpsRepository,
+  query: Record<string, string>,
+) =>
+  client.readOffsetPages(repoConfig, repository, {
+    operation: "list pull requests",
+    path: `git/repositories/${encodeURIComponent(repository.repositoryId)}/pullrequests`,
+    query: { ...query, $top: 100 },
+  });
+
 const listPullRequests = (
   client: AzureDevOpsRestClient,
-  repoConfig: Parameters<PullRequestProviderPort["getByNumber"]>[0]["repoConfig"],
+  repoConfig: RepoConfigInput,
   repository: ResolvedAzureDevOpsRepository,
   sourceBranch: string,
   status: "active" | "completed",
 ) =>
-  client
-    .readOffsetPages(repoConfig, repository, {
-      operation: "list pull requests",
-      path: `git/repositories/${encodeURIComponent(repository.repositoryId)}/pullrequests`,
-      query: {
-        "searchCriteria.status": status,
-        "searchCriteria.sourceRefName": headRef(sourceBranch),
-        $top: 100,
-      },
-    })
-    .pipe(
-      Effect.flatMap((values) =>
-        Effect.try({
-          try: () => values.map((value) => parseAzurePullRequest(value, repository)),
-          catch: asValidationError,
-        }),
-      ),
-    );
+  readPullRequestPages(client, repoConfig, repository, {
+    "searchCriteria.status": status,
+    "searchCriteria.sourceRefName": headRef(sourceBranch),
+  }).pipe(
+    Effect.flatMap((values) =>
+      Effect.try({
+        try: () => values.map((value) => parseAzurePullRequest(value, repository)),
+        catch: asValidationError,
+      }),
+    ),
+  );
 
 const getPullRequest = (
   client: AzureDevOpsRestClient,

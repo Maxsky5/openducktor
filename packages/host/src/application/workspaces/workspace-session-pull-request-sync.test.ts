@@ -63,10 +63,9 @@ const session = (
   };
 };
 
-type ArchiveResult =
-  | { outcome: "archived"; session: WorkspaceSession }
-  | { outcome: "waiting"; reason: "busy" | "uncommitted_changes" }
-  | { outcome: "skipped" };
+type ArchiveResult = Effect.Success<
+  ReturnType<WorkspaceSessionService["archiveOnMergedPullRequest"]>
+>;
 
 type ArchiveInput = Parameters<WorkspaceSessionService["archiveOnMergedPullRequest"]>[0];
 

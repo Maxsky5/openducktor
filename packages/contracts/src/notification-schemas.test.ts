@@ -3,7 +3,7 @@ import {
   AGENT_NOTIFICATION_KIND_VALUES,
   NOTIFICATION_CUE_VALUES,
   TASK_NOTIFICATION_KIND_VALUES,
-  DEFAULT_SNOOZE_ENDED_NOTIFICATION_SETTING,
+  SESSION_NOTIFICATION_RULES,
   createDefaultNotificationSettings,
   notificationKindSettingOf,
   notificationOccurrenceSchema,
@@ -103,7 +103,7 @@ describe("notification contracts", () => {
     const { snoozeEnded, ...older } = settings;
     const setting = { enabled: true, target: "both", sound: "inherit" };
 
-    expect(snoozeEnded).toEqual(DEFAULT_SNOOZE_ENDED_NOTIFICATION_SETTING);
+    expect(snoozeEnded).toEqual(SESSION_NOTIFICATION_RULES["session.snooze_ended"].default);
     expect(notificationSettingsSchema.parse(older)).toEqual(older);
     expect(
       notificationSettingsSchema.safeParse({

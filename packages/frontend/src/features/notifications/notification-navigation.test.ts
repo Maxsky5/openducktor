@@ -283,7 +283,10 @@ test("opens Archived sessions of the target workspace on the archived session", 
     },
   );
   expect(selectWorkspace).toHaveBeenCalledWith("beta");
-  expect(openArchivedSession).toHaveBeenCalledWith("beta", "session-1");
+  expect(openArchivedSession).toHaveBeenCalledWith(
+    expect.objectContaining({ workspaceId: "beta" }),
+    "session-1",
+  );
   expect(navigate).not.toHaveBeenCalled();
   const archived = {
     type: "archived_workspace_session" as const,

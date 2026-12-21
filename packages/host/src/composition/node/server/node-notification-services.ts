@@ -37,12 +37,6 @@ export const createNodeNotificationServices = (
       service?.acceptTask(...args),
     acceptAutoCloseBlocked: (...args: Parameters<NotificationService["acceptAutoCloseBlocked"]>) =>
       service?.acceptAutoCloseBlocked(...args),
-    acceptSessionAutoArchived: (
-      ...args: Parameters<NotificationService["acceptSessionAutoArchived"]>
-    ) => service?.acceptSessionAutoArchived(...args),
-    acceptSessionAutoArchiveBlocked: (
-      ...args: Parameters<NotificationService["acceptSessionAutoArchiveBlocked"]>
-    ) => service?.acceptSessionAutoArchiveBlocked(...args),
     attach(
       dependencies: Pick<
         Parameters<typeof createNotificationService>[0],

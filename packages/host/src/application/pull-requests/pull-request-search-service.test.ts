@@ -1,3 +1,4 @@
+import { pullRequestProviderTestDouble } from "../../test-support/pull-request-sync-test-doubles";
 import { describe, expect, test } from "bun:test";
 import {
   type GitProviderDescriptor,
@@ -11,7 +12,7 @@ import { emptyArtifactSummary } from "@openducktor/workflows/test-support";
 import { Effect } from "effect";
 import { HostOperationError } from "../../effect/host-errors";
 import { GitProviderCapabilityError } from "../../ports/git-provider-errors";
-import type { GitProviderPort, PullRequestProviderPort } from "../../ports/git-provider-port";
+import type { GitProviderPort } from "../../ports/git-provider-port";
 import type { TaskReader } from "../../ports/task-repository-ports";
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";
 import { taskCardFixture } from "../../test-support/task-card-fixture";
@@ -53,20 +54,13 @@ const makeService = ({
     description: "GitHub provider",
     capabilities: { supportsPullRequests, supportsPullRequestReview: false },
   };
-  const pullRequestPort: PullRequestProviderPort = {
-    providerId: "github",
+  const pullRequestPort = pullRequestProviderTestDouble({
     listOpen: unexpected,
-    findOpenForSourceBranch: unexpected,
-    findLatestMergedForSourceBranch: unexpected,
-    getByNumber: unexpected,
-    refresh: unexpected,
-    resolvePublishRemote: unexpected,
-    upsert: unexpected,
     search: ({ query }) => {
       queries.push(query);
       return search(query);
     },
-  };
+  });
   const capabilityError = (capability: "pull_requests" | "pull_request_review" | "issues") =>
     Effect.fail(
       new GitProviderCapabilityError({

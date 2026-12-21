@@ -239,7 +239,7 @@ describe("committed task cards", () => {
     const sync = createTaskSyncServiceForTest({
       taskService: {
         repoPullRequestSyncDetailed: () =>
-          Effect.succeed({ ran: true, changedTaskIds: [], autoCloseFailures: [] }),
+          Effect.succeed({ changedTaskIds: [], autoCloseFailures: [] }),
       },
       workspaceSettingsService: { listWorkspaces: () => Effect.succeed([syncWorkspace()]) },
       eventBus: { publish: (event) => events.push(event) },

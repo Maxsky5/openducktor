@@ -2,6 +2,9 @@ import {
   AGENT_NOTIFICATION_KIND_VALUES,
   REMOTE_SESSION_PULL_REQUESTS_CAPABILITY,
   REMOTE_SESSION_SNOOZE_CAPABILITY,
+  SESSION_NOTIFICATION_RULES,
+  type SessionNotificationKind,
+  notificationKindSettingOf,
   TASK_NOTIFICATION_KIND_VALUES,
   notificationCueSchema,
   notificationSoundSchema,
@@ -63,39 +66,21 @@ const AGENT_NOTIFICATION_KINDS = AGENT_NOTIFICATION_KIND_VALUES.map((id) =>
   kindEntry(id, NOTIFICATION_KIND_LABELS[id], NOTIFICATION_KIND_DESCRIPTIONS[id]),
 );
 
-/** **Snooze ended** has its own settings field, which only a host with session snoozes has. */
-const SNOOZE_ENDED_NOTIFICATION_KIND: NotificationKindEntry = {
-  key: "session.snooze_ended",
-  label: NOTIFICATION_KIND_LABELS["session.snooze_ended"],
-  description: NOTIFICATION_KIND_DESCRIPTIONS["session.snooze_ended"],
-  read: (settings) => settings.snoozeEnded,
-  write: (settings, snoozeEnded) => ({ ...settings, snoozeEnded }),
-};
-
-/**
- * **Session archived** and **Session not archived** have their own settings fields, which only a
- * host with session pull requests has.
- */
-const SESSION_PULL_REQUEST_NOTIFICATION_KINDS: NotificationKindEntry[] = [
-  {
-    key: "session.auto_archived",
-    label: NOTIFICATION_KIND_LABELS["session.auto_archived"],
-    description: NOTIFICATION_KIND_DESCRIPTIONS["session.auto_archived"],
-    read: (settings) => settings.sessionAutoArchived,
-    write: (settings, sessionAutoArchived) => ({ ...settings, sessionAutoArchived }),
-  },
-  {
-    key: "session.auto_archive_blocked",
-    label: NOTIFICATION_KIND_LABELS["session.auto_archive_blocked"],
-    description: NOTIFICATION_KIND_DESCRIPTIONS["session.auto_archive_blocked"],
-    read: (settings) => settings.sessionAutoArchiveBlocked,
-    write: (settings, sessionAutoArchiveBlocked) => ({ ...settings, sessionAutoArchiveBlocked }),
-  },
-];
+/** A session rule. It has its own settings field, which only a host with its capability has. */
+const sessionKindEntry = (kind: SessionNotificationKind): NotificationKindEntry => ({
+  key: kind,
+  label: NOTIFICATION_KIND_LABELS[kind],
+  description: NOTIFICATION_KIND_DESCRIPTIONS[kind],
+  read: (settings) => notificationKindSettingOf(settings, kind),
+  write: (settings, setting) => ({
+    ...settings,
+    [SESSION_NOTIFICATION_RULES[kind].field]: setting,
+  }),
+});
 
 const AGENT_NOTIFICATION_KINDS_WITH_SNOOZE = [
   ...AGENT_NOTIFICATION_KINDS,
-  SNOOZE_ENDED_NOTIFICATION_KIND,
+  sessionKindEntry("session.snooze_ended"),
 ];
 
 type SegmentedOption<Value extends string> = {
@@ -323,7 +308,8 @@ const TASK_NOTIFICATION_KINDS = TASK_NOTIFICATION_KIND_VALUES.map((id) =>
 
 const PULL_REQUEST_NOTIFICATION_KINDS_WITH_SESSIONS = [
   ...TASK_NOTIFICATION_KINDS,
-  ...SESSION_PULL_REQUEST_NOTIFICATION_KINDS,
+  sessionKindEntry("session.auto_archived"),
+  sessionKindEntry("session.auto_archive_blocked"),
 ];
 
 /**

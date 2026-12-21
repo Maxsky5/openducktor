@@ -1,13 +1,13 @@
 import { GITHUB_PROVIDER_DESCRIPTOR } from "@openducktor/contracts";
 import { Effect } from "effect";
 import {
-  indexOpenPullRequests,
+  openWorkspacePullRequestPass,
   type WorkspacePullRequestPass,
 } from "../application/pull-requests/workspace-pull-request-pass";
-import { localRepoSettingsRead } from "../application/workspaces/shared-repo-settings-reads";
 import type { TaskService } from "../application/tasks/task-service";
 import type { GitProviderPort, PullRequestProviderPort } from "../ports/git-provider-port";
 import { GitProviderResolutionError } from "../ports/git-provider-errors";
+import { savedRepoSettingsReads } from "./repo-settings-test-doubles";
 import { repoConfigFixture } from "./repo-config-fixture";
 
 const unexpected = (name: string) => (): Effect.Effect<never> =>
@@ -43,47 +43,40 @@ export const gitProviderTestDouble = (pullRequests: PullRequestProviderPort): Gi
   issues: unexpected("issues"),
 });
 
-/** The pass of a GitHub workspace with the settings of `repoConfigFixture`. */
+/** The pass of a GitHub workspace with the settings of `repoConfig`. */
 export const workspacePullRequestPassFixture = (
   pullRequests: PullRequestProviderPort = pullRequestProviderTestDouble(),
   repoConfig = repoConfigFixture(),
-): WorkspacePullRequestPass => ({
-  workspaceId: repoConfig.workspaceId,
-  repoSettings: localRepoSettingsRead(repoConfig),
-  repoConfig: { workspaceId: repoConfig.workspaceId, git: repoConfig.git, repoPath: "/repo" },
-  providerId: GITHUB_PROVIDER_DESCRIPTOR.id,
-  pullRequests,
-  // The pass reads the list once, at the first use.
-  openPullRequests: Effect.runSync(
-    Effect.cached(
-      Effect.suspend(() =>
-        pullRequests.listOpen({
-          repoConfig: {
-            workspaceId: repoConfig.workspaceId,
-            git: repoConfig.git,
-            repoPath: "/repo",
-          },
-        }),
-      ).pipe(Effect.map(indexOpenPullRequests)),
+): WorkspacePullRequestPass => {
+  const opening = Effect.runSync(
+    openWorkspacePullRequestPass(
+      {
+        gitProviderResolver: {
+          resolve: () => Effect.succeed(gitProviderTestDouble(pullRequests)),
+        },
+        workspaceSettingsService: savedRepoSettingsReads(repoConfig),
+      },
+      repoConfig.workspaceId,
     ),
-  ),
-});
+  );
+  if (!opening.ran) throw new Error(opening.message);
+  return opening.pass;
+};
 
 /** Opens the pull request pass of a workspace and runs the task step, as the task sync does. */
 export const runTaskPullRequestSync = (
   service: Pick<TaskService, "openPullRequestPass" | "repoPullRequestSyncDetailed">,
   workspace: { workspaceId: string },
 ) =>
-  service.openPullRequestPass({ workspaceId: workspace.workspaceId }).pipe(
-    Effect.flatMap((opening) =>
-      opening.ran
-        ? service.repoPullRequestSyncDetailed({
-            workspaceId: workspace.workspaceId,
-            pass: opening.pass,
-          })
-        : Effect.die(opening.message),
-    ),
-  );
+  service
+    .openPullRequestPass({ workspaceId: workspace.workspaceId })
+    .pipe(
+      Effect.flatMap((opening) =>
+        opening.ran
+          ? service.repoPullRequestSyncDetailed(opening.pass)
+          : Effect.die(opening.message),
+      ),
+    );
 
 /** A resolver of a workspace without a Git provider. */
 export const unconfiguredGitProviderResolver = {

@@ -8,23 +8,17 @@ import type { AgentSessionLiveStateService } from "../agent-sessions/agent-sessi
 import { hasSessionWork } from "../agent-sessions/session-foreground-readiness";
 import { backgroundStep } from "../operation-progress/background-operation-progress";
 
-/**
- * Check every live member before stopping any agent in the family. Without `confirmStop`, a family
- * with work is `busy` and keeps its agents.
- */
-export const releaseWorkspaceSessionAgents = (
-  {
-    store,
-    subagents,
-    live,
-  }: {
-    store: Pick<WorkspaceSessionStorePort, "get">;
-    subagents?: import("./workspace-session-service").WorkspaceSessionServiceDependencies["subagents"];
-    live: Pick<AgentSessionLiveStateService, "read" | "stopSession" | "releaseSession">;
-  },
+type ArchiveAgentDependencies = {
+  store: Pick<WorkspaceSessionStorePort, "get">;
+  subagents?: import("./workspace-session-service").WorkspaceSessionServiceDependencies["subagents"];
+  live: Pick<AgentSessionLiveStateService, "read" | "stopSession" | "releaseSession">;
+};
+
+/** Reads the agents of a session and its side chats, and if one of them has work. */
+export const readWorkspaceSessionAgents = (
+  { store, subagents, live }: ArchiveAgentDependencies,
   family: readonly WorkspaceSessionStoreRef[],
   session: WorkspaceSession,
-  confirmStop: boolean,
 ) =>
   Effect.gen(function* () {
     const refs: AgentSessionLiveRef[] = [];
@@ -47,11 +41,27 @@ export const releaseWorkspaceSessionAgents = (
           running: hasSessionWork(observed.session),
         });
     }
+    const running =
+      liveSessions.some((member) => member.running) || refs.some((ref) => subagents?.hasWork(ref));
+    return { refs, liveSessions, running };
+  });
+
+/**
+ * Checks every live member before it stops any agent in the family. Without `confirmStop`, a
+ * family with work is `busy` and keeps its agents.
+ */
+export const releaseWorkspaceSessionAgents = (
+  dependencies: ArchiveAgentDependencies,
+  family: readonly WorkspaceSessionStoreRef[],
+  session: WorkspaceSession,
+  confirmStop: boolean,
+) =>
+  Effect.gen(function* () {
+    const { subagents, live } = dependencies;
+    const agents = yield* readWorkspaceSessionAgents(dependencies, family, session);
+    const { refs, liveSessions, running } = agents;
+    if (running && !confirmStop) return "busy" as const;
     if (refs.length) {
-      const running =
-        liveSessions.some((member) => member.running) ||
-        refs.some((ref) => subagents?.hasWork(ref));
-      if (running && !confirmStop) return "busy" as const;
       // An idle session keeps its agent process, so the archive also releases it.
       const release = backgroundStep(
         running

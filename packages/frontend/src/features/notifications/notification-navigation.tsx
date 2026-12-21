@@ -15,12 +15,14 @@ import { workspaceSessionListQueryOptions } from "@openducktor/frontend-core/que
 import { loadAgentSessionListFromQuery } from "@openducktor/frontend-core/queries/agent-sessions";
 import { unfilteredRepoTaskDataQueryOptions } from "@openducktor/frontend-core/queries/tasks";
 import {
+  type NotificationNavigationDependencies,
   notificationTargetReplacesContent,
   openNotificationTarget,
 } from "./notification-navigation-logic";
 
 import { reportStaleNotificationTarget } from "./notification-target-error";
-import { useArchivedSessionRequests } from "./archived-session-request";
+import type { ActiveWorkspace } from "@/types/state-slices";
+import { useWorkspaceDialogs } from "@/components/layout/workspace-dialogs-context";
 
 export function NotificationNavigationRegistrar(): null {
   const { openSettings } = useSettingsModal();
@@ -30,7 +32,7 @@ export function NotificationNavigationRegistrar(): null {
   const { run: guardWorkspaceChange } = useWorkspacePreviewTransitionGuard();
   const { workspaces, activeWorkspace, selectWorkspace } = useWorkspaceState();
   const { registerNavigator } = useNotificationContext();
-  const { open: openArchivedSessionDialog } = useArchivedSessionRequests();
+  const { openWorkspaceDialog } = useWorkspaceDialogs();
 
   useEffect(() => {
     return registerNavigator(async (target) => {
@@ -70,7 +72,7 @@ export function NotificationNavigationRegistrar(): null {
               );
             });
       }
-      const dependencies: Parameters<typeof openNotificationTarget>[1] = {
+      const dependencies: NotificationNavigationDependencies<ActiveWorkspace> = {
         activeWorkspaceId: activeWorkspace?.workspaceId ?? null,
         workspaces,
         selectWorkspace,
@@ -83,16 +85,8 @@ export function NotificationNavigationRegistrar(): null {
         loadWorkspaceSessions: (workspaceId) =>
           queryClient.fetchQuery(workspaceSessionListQueryOptions(workspaceId)),
         navigate,
-        // The workspace dialogs open Archived sessions on the session. The address stays.
-        openArchivedSession: (workspaceId, sessionId) => {
-          const workspace = workspaces.find((entry) => entry.workspaceId === workspaceId);
-          if (!workspace) return;
-          const { workspaceName, checkout } = workspace;
-          openArchivedSessionDialog({
-            workspace: { workspaceId, workspaceName, checkout },
-            sessionId,
-          });
-        },
+        openArchivedSession: (workspace, sessionId) =>
+          openWorkspaceDialog({ kind: "archived_chats", workspace, sessionId }, null),
         reportStale: reportStaleNotificationTarget,
         openSettings: () =>
           openSettings({ deepLink: { kind: "global", section: "notifications" } }),
@@ -107,7 +101,7 @@ export function NotificationNavigationRegistrar(): null {
     });
   }, [
     activeWorkspace?.workspaceId,
-    openArchivedSessionDialog,
+    openWorkspaceDialog,
     guardWorkspaceChange,
     location.pathname,
     location.search,

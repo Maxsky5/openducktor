@@ -7,9 +7,7 @@ import {
 import { useHostCapability } from "@openducktor/frontend-core/connection/use-host-capability";
 import {
   GLOBAL_SESSION_PULL_REQUEST_MERGE_ACTION_LABEL,
-  SESSION_PULL_REQUEST_MERGE_ACTION_DESCRIPTIONS,
-  SESSION_PULL_REQUEST_MERGE_ACTION_LABELS,
-  SESSION_PULL_REQUEST_MERGE_ACTIONS,
+  SESSION_PULL_REQUEST_MERGE_ACTION_OPTIONS,
 } from "@openducktor/frontend-core/sessions/pull-requests/session-pull-request-merge-action";
 import type { ReactElement } from "react";
 import { Combobox } from "@/components/ui/combobox";
@@ -19,11 +17,6 @@ import {
 } from "./settings-segmented-option-row";
 import { SettingsSwitchRow } from "./settings-switch-row";
 
-const SESSION_MERGE_ACTION_OPTIONS = SESSION_PULL_REQUEST_MERGE_ACTIONS.map((action) => ({
-  value: action,
-  label: SESSION_PULL_REQUEST_MERGE_ACTION_LABELS[action],
-  description: SESSION_PULL_REQUEST_MERGE_ACTION_DESCRIPTIONS[action],
-}));
 const SESSION_MERGE_ACTION_LABEL_ID = "settings-session-pull-request-merge-action-label";
 
 const MERGE_METHOD_OPTIONS: readonly SettingsSegmentedOption<GitMergeMethod>[] = [
@@ -90,7 +83,7 @@ export function SettingsGitSection({
           </div>
           <Combobox
             value={git.sessionPullRequestMergeAction}
-            options={SESSION_MERGE_ACTION_OPTIONS}
+            options={SESSION_PULL_REQUEST_MERGE_ACTION_OPTIONS}
             searchable={false}
             disabled={disabled}
             triggerAriaLabelledBy={SESSION_MERGE_ACTION_LABEL_ID}
