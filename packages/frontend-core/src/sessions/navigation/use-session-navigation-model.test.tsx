@@ -246,7 +246,7 @@ test("reports a failed batch session read and reads it again on retry", async ()
 
   const [issue] = result.current.model.issues;
   if (!issue) throw new Error("Expected a task session issue.");
-  result.current.retrySource(issue);
+  act(() => result.current.retrySource(issue));
 
   await waitFor(() => expect(result.current.model.entryCount).toBe(1));
   expect(result.current.model.issues).toEqual([]);
@@ -300,7 +300,7 @@ test("reports a failed side chat read and keeps cached attention on a failed ref
   );
   const [issue] = result.current.model.issues;
   if (!issue) throw new Error("Expected a side chat issue.");
-  result.current.retrySource(issue);
+  act(() => result.current.retrySource(issue));
   const attention = () => result.current.model.groups[0]?.entries[0]?.attention;
   await waitFor(() => expect(attention()).toEqual(["question"]));
   expect(result.current.model.issues).toEqual([]);
