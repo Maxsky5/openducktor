@@ -28,9 +28,14 @@ import { childState, nativeRow, type NativeRow, type SessionChildRow } from "./s
 import { useChildTabs } from "./session-child-tabs";
 
 const ROW_HEIGHT = 34;
-/** The y position of the status dot of a row, where its connector line turns to it. */
-const DOT_Y = 16;
+/** The left padding of a row, before its indent. */
+const ROW_PADDING = 8;
 const INDENT = 16;
+/** The center of the status dot of a row, from its indent and from its top. */
+const DOT_X = 15;
+const DOT_Y = 16;
+/** An elbow ends this far after the indent of its row, before the dot. */
+const ELBOW_END = 4;
 
 const nativeRows = new WeakMap<SubagentTreeItem, NativeRow>();
 
@@ -45,14 +50,11 @@ const nativeRowOf = (row: SubagentTreeItem): NativeRow => {
 
 const indentOf = (depth: number) => subagentIndentLevel(depth) * INDENT;
 
-/** The left padding of a row, before its indent. */
-const ROW_PADDING = 8;
-
 /**
  * The x position of the connector line of a level, below the status dot of its parent row. Deeper
  * levels share the column of level 3, because they keep its indent.
  */
-const guideX = (level: number) => ROW_PADDING + (subagentIndentLevel(level) - 1) * INDENT + 15;
+const guideX = (level: number) => ROW_PADDING + (subagentIndentLevel(level) - 1) * INDENT + DOT_X;
 
 type Guides = { continues: boolean; ancestors: readonly number[] };
 
@@ -63,7 +65,7 @@ export const treeConnectors = (depth: number, guide: Guides) => {
   const columns = new Set(guide.ancestors.map(guideX));
   const lines = [...columns].filter((left) => left !== own).map((left) => ({ left, full: true }));
   lines.push({ left: own, full: guide.continues || columns.has(own) });
-  return { lines, elbow: { left: own, width: ROW_PADDING + indentOf(depth) - own + 4 } };
+  return { lines, elbow: { left: own, width: ROW_PADDING + indentOf(depth) + ELBOW_END - own } };
 };
 
 /**
@@ -95,6 +97,52 @@ type RowProps = {
   onOpen: (row: SessionChildRow) => void;
 };
 
+function TreeConnectorLines({ depth, guide }: { depth: number; guide: Guides }): ReactElement {
+  const { lines, elbow } = treeConnectors(depth, guide);
+  return (
+    <>
+      {lines.map((line) => (
+        <span
+          key={line.left}
+          aria-hidden="true"
+          className="absolute top-0 w-px bg-muted-foreground/40"
+          style={{ left: line.left, height: line.full ? "100%" : DOT_Y }}
+        />
+      ))}
+      {elbow && (
+        <span
+          aria-hidden="true"
+          className="absolute h-px bg-muted-foreground/40"
+          style={{ ...elbow, top: DOT_Y }}
+        />
+      )}
+    </>
+  );
+}
+
+/** The subagents of one subagent did not load. */
+function ChildrenFailedRow({
+  reason,
+  onRetry,
+}: {
+  reason: string;
+  onRetry: () => void;
+}): ReactElement {
+  return (
+    <div
+      role="alert"
+      className="flex h-8 min-w-0 items-center gap-2 rounded-lg bg-destructive/10 px-2.5 text-[12px] text-destructive"
+    >
+      <span className="min-w-0 flex-1 truncate" title={reason}>
+        Could not load subagents. {reason}
+      </span>
+      <Button type="button" variant="ghost" size="xs" onClick={onRetry}>
+        Retry
+      </Button>
+    </div>
+  );
+}
+
 function TreeRow({
   index,
   style,
@@ -111,26 +159,10 @@ function TreeRow({
   useEffect(() => {
     if (focusRequest === index) button.current?.focus();
   }, [focusRequest, index]);
-  const connectors = treeConnectors(row.depth, guides[index]!);
-  const indent = indentOf(row.depth);
   return (
     <div style={style} className="relative px-2 pb-0.5" role="none">
-      {connectors.lines.map((line) => (
-        <span
-          key={line.left}
-          aria-hidden="true"
-          className="absolute top-0 w-px bg-muted-foreground/40"
-          style={{ left: line.left, height: line.full ? "100%" : DOT_Y }}
-        />
-      ))}
-      {connectors.elbow && (
-        <span
-          aria-hidden="true"
-          className="absolute h-px bg-muted-foreground/40"
-          style={{ ...connectors.elbow, top: DOT_Y }}
-        />
-      )}
-      <div style={{ paddingLeft: indent }}>
+      <TreeConnectorLines depth={row.depth} guide={guides[index]!} />
+      <div style={{ paddingLeft: indentOf(row.depth) }}>
         {row.kind === "subagent" ? (
           <SessionChildRowButton
             row={nativeRowOf(row)}
@@ -143,17 +175,7 @@ function TreeRow({
             onFocus={() => onFocusRow(index)}
           />
         ) : (
-          <div
-            role="alert"
-            className="flex h-8 min-w-0 items-center gap-2 rounded-lg bg-destructive/10 px-2.5 text-[12px] text-destructive"
-          >
-            <span className="min-w-0 flex-1 truncate" title={row.reason}>
-              Could not load subagents. {row.reason}
-            </span>
-            <Button type="button" variant="ghost" size="xs" onClick={row.retry}>
-              Retry
-            </Button>
-          </div>
+          <ChildrenFailedRow reason={row.reason} onRetry={row.retry} />
         )}
       </div>
     </div>
@@ -187,6 +209,30 @@ const keyTarget = (rows: readonly SubagentTreeRow[], from: number, key: string):
   return null;
 };
 
+/** Moves the focus between the subagent rows of a tree. One row at a time takes part in Tab. */
+const useTreeFocus = (rows: readonly SubagentTreeRow[]) => {
+  const listRef = useListRef(null);
+  const [focusedIndex, setFocusedIndex] = useState(0);
+  const [focusRequest, setFocusRequest] = useState<number | null>(null);
+  // The focus stays on a subagent row, also when rows leave or a failure row comes first.
+  const focusIndex =
+    rows[focusedIndex]?.kind === "subagent" ? focusedIndex : nextTreeItem(rows, -1, 1);
+  const onFocusRow = useCallback((index: number) => {
+    setFocusedIndex(index);
+    setFocusRequest(null);
+  }, []);
+  const onKeyDown = (event: KeyboardEvent) => {
+    const index = keyTarget(rows, focusIndex, event.key);
+    if (index === null) return;
+    event.preventDefault();
+    if (index === focusIndex) return;
+    setFocusRequest(index);
+    setFocusedIndex(index);
+    listRef.current?.scrollToRow({ index, align: "smart" });
+  };
+  return { listRef, focusIndex, focusRequest, onFocusRow, onKeyDown };
+};
+
 /**
  * The Subagents tab: the subagents of the session that the page shows, and their subagents at all
  * depths. A row opens its subagent in the panel of this tab. It renders only the rows near its
@@ -209,29 +255,8 @@ export function SubagentTreeView({
   onOpen: (row: SessionChildRow) => void;
 }): ReactElement {
   const tree = useSubagentTree(root);
-  const listRef = useListRef(null);
-  const [focusIndex, setFocusIndex] = useState(0);
-  const [focusRequest, setFocusRequest] = useState<number | null>(null);
   const guides = useMemo(() => treeGuides(tree.rows), [tree.rows]);
-  const onFocusRow = useCallback((index: number) => {
-    setFocusIndex(index);
-    setFocusRequest(null);
-  }, []);
-  // The focus stays on a subagent row, also when rows leave or a failure row comes first.
-  const shownFocusIndex =
-    tree.rows[focusIndex]?.kind === "subagent" ? focusIndex : nextTreeItem(tree.rows, -1, 1);
-  const moveFocus = (index: number) => {
-    if (index === shownFocusIndex) return;
-    setFocusRequest(index);
-    setFocusIndex(index);
-    listRef.current?.scrollToRow({ index, align: "smart" });
-  };
-  const onKeyDown = (event: KeyboardEvent) => {
-    const next = keyTarget(tree.rows, shownFocusIndex, event.key);
-    if (next === null) return;
-    event.preventDefault();
-    moveFocus(next);
-  };
+  const { listRef, onKeyDown, ...focus } = useTreeFocus(tree.rows);
 
   if (tree.status.kind === "loading") {
     return (
@@ -282,9 +307,7 @@ export function SubagentTreeView({
             rowProps={{
               rows: tree.rows,
               guides,
-              focusIndex: shownFocusIndex,
-              focusRequest,
-              onFocusRow,
+              ...focus,
               onOpen,
             }}
             overscanCount={8}

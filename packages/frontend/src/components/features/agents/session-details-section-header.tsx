@@ -15,7 +15,7 @@ export function SessionDetailsSectionHeader({
   noticeLabel?: string | null;
   expanded: boolean;
   onToggleExpanded: () => void;
-  action?: ReactElement;
+  action?: ReactElement | undefined;
 }): ReactElement {
   return (
     <div className={cn("flex items-center justify-between gap-2 px-1.5", expanded && "pb-1")}>

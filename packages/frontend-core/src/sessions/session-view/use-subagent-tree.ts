@@ -150,7 +150,7 @@ export function useSubagentTree(root: SubagentTreeRoot | null): SubagentTree {
     ) {
       return previous;
     }
-    const sessions = previous?.level === level ? previous.sessions : subagentTreeReadOrder(level);
+    const sessions = subagentTreeReadOrder(level);
     const snapshot: TreeSnapshot = {
       root,
       level,

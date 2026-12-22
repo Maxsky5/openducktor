@@ -97,6 +97,16 @@ const sameChildTabsSession = (
   );
 };
 
+/** The tab of a row. An OpenDucktor subagent opens as the side chat of its session. */
+const childEntryOf = (
+  row: SessionChildRow | { sideChat: SideChat },
+  parentKey: string,
+): ChildPanelEntry => {
+  if ("sideChat" in row) return sideChatEntry(row.sideChat.id);
+  if (row.target?.subagentId) return sideChatEntry(row.target.subagentId);
+  return { kind: "subagent", id: `subagent:${parentKey}:${row.targetKey}`, parentKey, row };
+};
+
 export function useSessionChildTabs(
   parent: AgentChatRef | null,
   identity: AgentSessionIdentity | null,
@@ -151,21 +161,8 @@ export function useSessionChildTabs(
     [reveal, selection],
   );
   const open = useCallback(
-    (row: SessionChildRow | { sideChat: SideChat }, panel?: PanelId) => {
-      show(
-        "sideChat" in row
-          ? sideChatEntry(row.sideChat.id)
-          : row.target?.subagentId
-            ? sideChatEntry(row.target.subagentId)
-            : {
-                kind: "subagent",
-                id: `subagent:${parentKey}:${row.targetKey}`,
-                parentKey,
-                row,
-              },
-        panel,
-      );
-    },
+    (row: SessionChildRow | { sideChat: SideChat }, panel?: PanelId) =>
+      show(childEntryOf(row, parentKey), panel),
     [parentKey, show],
   );
   const runtimeProfileId = session?.runtimeProfileId;

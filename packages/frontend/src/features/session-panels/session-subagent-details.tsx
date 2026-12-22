@@ -65,14 +65,14 @@ export function SessionSubagentDetails({
         summary={running ? `${running} running` : rows.length}
         expanded={expanded}
         onToggleExpanded={() => setExpanded((previous) => !previous)}
-        {...(onOpenTab && {
-          action: (
+        action={
+          onOpenTab && (
             <SessionDetailsHeaderAction onClick={onOpenTab}>
               Open Subagents tab
               <ArrowUpRight className="size-3 opacity-75" aria-hidden="true" />
             </SessionDetailsHeaderAction>
-          ),
-        })}
+          )
+        }
       />
       {expanded && (
         <>

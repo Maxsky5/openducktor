@@ -68,6 +68,7 @@ const sameSubagentMessages = (a: AgentSessionState | null, b: AgentSessionState 
 };
 
 const selectSession = (session: AgentSessionState | null) => session;
+
 /** The Subagents of a session, as its menu and its sheet show them. */
 export type SessionSubagents = {
   /** The detail of the menu item, or null when the session has no Subagents. */

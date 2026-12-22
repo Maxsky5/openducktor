@@ -89,10 +89,12 @@ export type SubagentTreeLevel = {
 
 type Branch = SubagentTreeLevel & { start: number | undefined };
 
+/** The read of one session of a level. */
+type LevelRead = SubagentSessionRead & { session: AgentSessionTranscriptTarget };
+
 type LevelMemo = {
   depth: number;
-  sessions: readonly AgentSessionTranscriptTarget[];
-  reads: readonly SubagentSessionRead[];
+  reads: readonly LevelRead[];
   live: readonly AgentChatMessage[] | null;
   managed: ManagedSubagentSource | null;
   listed: readonly SessionSubagent[];
@@ -160,11 +162,15 @@ const fromSegment = (
   return converted;
 };
 
-const sameReads = (left: readonly SubagentSessionRead[], right: readonly SubagentSessionRead[]) =>
+/** True when both levels read the same sessions with the same failures, so they add the same rows. */
+const sameReadRows = (left: readonly LevelRead[], right: readonly LevelRead[]): boolean =>
   left.length === right.length &&
   left.every(
-    (read, index) => read.messages === right[index]!.messages && read.error === right[index]!.error,
+    (read, index) => read.session === right[index]!.session && read.error === right[index]!.error,
   );
+
+const sameReadMessages = (left: readonly LevelRead[], right: readonly LevelRead[]): boolean =>
+  left.every((read, index) => read.messages === right[index]!.messages);
 
 const sessionKeys = new WeakMap<AgentSessionTranscriptTarget, string>();
 
@@ -199,13 +205,68 @@ const stableTarget = (
     : next;
 };
 
-const rowKeyOf = (parent: AgentSessionTranscriptTarget, meta: SubagentMeta) =>
-  `${sessionKey(parent)}:${meta.managed ? `managed:${meta.managed.subagentId}` : meta.correlationKey || meta.partId}`;
+const rowKeyOf = (parent: AgentSessionTranscriptTarget, meta: SubagentMeta): string => {
+  const subagentKey = meta.managed
+    ? `managed:${meta.managed.subagentId}`
+    : meta.correlationKey || meta.partId;
+  return `${sessionKey(parent)}:${subagentKey}`;
+};
 
 /**
- * Builds the levels of a subagent tree. At each level, a branch with a running or waiting subagent
- * comes first, then the newest start. A failed read adds a row with its reason and a retry. A level
- * or row whose data did not change keeps its object from the last build.
+ * The subagent messages of a level. Live messages come last, so they replace the read state of the
+ * same subagent.
+ */
+const levelMessages = (
+  session: AgentSessionTranscriptTarget,
+  reads: readonly LevelRead[],
+  live: readonly AgentChatMessage[] | null,
+): AgentChatMessage[] => {
+  const messages: AgentChatMessage[] = [];
+  for (const read of reads) {
+    if (!read.messages) continue;
+    const isEarlier = read.session !== session;
+    messages.push(...(isEarlier ? fromSegment(read.messages, read.session) : read.messages));
+  }
+  if (live) messages.push(...live);
+  return messages;
+};
+
+/** A branch with a running or waiting subagent comes first, then the newest start. */
+const compareBranches = (left: Branch, right: Branch): number =>
+  Number(right.active) - Number(left.active) || compareNewestStart(left.start, right.start);
+
+/** Joins the branches of a level in display order, below the rows of its failed reads. */
+const joinLevel = (
+  branches: readonly Branch[],
+  reads: readonly LevelRead[],
+  depth: number,
+  retry: SubagentTreeSources["retry"],
+): SubagentTreeLevel => {
+  const rows: SubagentTreeRow[] = [];
+  const readNodes: ReadNode[] = [];
+  for (const { session, error } of reads) {
+    readNodes.push({ session, depth });
+    if (!error) continue;
+    rows.push({
+      kind: "children_failed",
+      key: `${sessionKey(session)}:failed`,
+      depth,
+      reason: error.message,
+      retry: retry(session),
+    });
+  }
+  const counts = emptySubagentCounts();
+  for (const branch of branches.toSorted(compareBranches)) {
+    rows.push(...branch.rows);
+    readNodes.push(...branch.reads);
+    addCounts(counts, branch.counts);
+  }
+  return { rows, active: branches.some((branch) => branch.active), counts, reads: readNodes };
+};
+
+/**
+ * Builds the levels of a subagent tree. A level or row whose data did not change keeps its object
+ * from the last build.
  */
 export function buildSubagentTree(
   sources: SubagentTreeSources,
@@ -281,75 +342,36 @@ export function buildSubagentTree(
     if (visited.has(key)) return null;
     visited.add(key);
     const sessions = sources.readsEnabled ? [...segments, session] : [];
-    const reads = sessions.map((segment) => sources.read(segment));
+    const reads = sessions.map((source): LevelRead => {
+      const { messages, error } = sources.read(source);
+      return { session: source, messages, error };
+    });
     const live = sources.live(session);
     const managed = chat ? sources.managed(chat) : null;
     const previous = memo.levels.get(key);
     const samePlace =
-      previous !== undefined && previous.depth === depth && sameItems(previous.sessions, sessions);
+      previous !== undefined && previous.depth === depth && sameReadRows(previous.reads, reads);
     const sameInputs =
       samePlace &&
       previous.live === live &&
       previous.managed === managed &&
-      sameReads(previous.reads, reads);
+      sameReadMessages(previous.reads, reads);
     let listed: readonly SessionSubagent[];
     if (sameInputs) {
       listed = previous.listed;
     } else {
-      // Live messages come last, so they replace the read state of the same subagent.
-      const messages: AgentChatMessage[] = [];
-      reads.forEach((read, index) => {
-        if (!read.messages) return;
-        const segment = sessions[index]!;
-        messages.push(
-          ...(segment === session ? read.messages : fromSegment(read.messages, segment)),
-        );
-      });
-      if (live) messages.push(...live);
+      const messages = levelMessages(session, reads, live);
       listed = listSessionSubagents(
         managed ? sources.projectManaged(messages, managed, session) : messages,
       );
     }
     const branches = listed.map((item) => branch(item.meta, session, depth));
-    if (samePlace && sameItems(previous.branches, branches)) {
-      if (sameInputs) return previous.result;
-      // New data with the same rows, such as a first read without subagents, keeps the level.
-      if (reads.every((read, index) => read.error === previous.reads[index]!.error)) {
-        memo.levels.set(key, { ...previous, reads, live, managed, listed });
-        return previous.result;
-      }
+    // New data with the same rows, such as a first read without subagents, keeps the level.
+    const sameRows = samePlace && sameItems(previous.branches, branches);
+    const result = sameRows ? previous.result : joinLevel(branches, reads, depth, sources.retry);
+    if (!sameInputs || !sameRows) {
+      memo.levels.set(key, { depth, reads, live, managed, listed, branches, result });
     }
-
-    const rows: SubagentTreeRow[] = [];
-    reads.forEach((read, index) => {
-      if (!read.error) return;
-      const segment = sessions[index]!;
-      rows.push({
-        kind: "children_failed",
-        key: `${sessionKey(segment)}:failed`,
-        depth,
-        reason: read.error.message,
-        retry: sources.retry(segment),
-      });
-    });
-    const sorted = branches.toSorted(
-      (left, right) =>
-        Number(right.active) - Number(left.active) || compareNewestStart(left.start, right.start),
-    );
-    const counts = emptySubagentCounts();
-    const levelReads: ReadNode[] = sessions.map((segment) => ({ session: segment, depth }));
-    for (const item of sorted) {
-      rows.push(...item.rows);
-      addCounts(counts, item.counts);
-      levelReads.push(...item.reads);
-    }
-    const result: SubagentTreeLevel = {
-      rows,
-      active: sorted.some((item) => item.active),
-      counts,
-      reads: levelReads,
-    };
-    memo.levels.set(key, { depth, sessions, reads, live, managed, listed, branches, result });
     return result;
   };
 
