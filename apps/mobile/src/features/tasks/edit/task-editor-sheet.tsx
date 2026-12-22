@@ -118,7 +118,10 @@ const useDescriptionImages = (controller: EditorController) => {
   }, []);
   const [pickError, setPickError] = useState<string | null>(null);
   const { stageDescriptionImage, updateState } = controller;
-  const description = controller.state.description;
+  const descriptionRef = useRef(controller.state.description);
+  useEffect(() => {
+    descriptionRef.current = controller.state.description;
+  }, [controller.state.description]);
   const addImages = useCallback(
     async (source: "library" | "files") => {
       setPickError(null);
@@ -135,7 +138,7 @@ const useDescriptionImages = (controller: EditorController) => {
         setPickError(`The images could not open. ${errorMessage(cause)}`);
         return;
       }
-      let text = description;
+      let text = descriptionRef.current;
       let at = cursor.current ?? text.length;
       for (const file of files) {
         const invalid = taskDescriptionImageError(file);
@@ -151,6 +154,7 @@ const useDescriptionImages = (controller: EditorController) => {
           const inserted = insertAtCursor(text, at, taskImageMarkdown(file.name, staged.assetId));
           text = inserted.text;
           at = inserted.cursor;
+          descriptionRef.current = text;
           updateState({ description: text });
         } catch (cause) {
           setPickError(`${file.name}: ${errorMessage(cause)}`);
@@ -158,7 +162,7 @@ const useDescriptionImages = (controller: EditorController) => {
       }
       cursor.current = at;
     },
-    [description, stageDescriptionImage, updateState],
+    [stageDescriptionImage, updateState],
   );
   return useMemo(
     () => ({ onCursorChange, pickError, addImages }),
@@ -703,7 +707,32 @@ const DescriptionField = memo(function DescriptionField({
   uploads: EditorController["descriptionAssetUploads"];
   images: ReturnType<typeof useDescriptionImages>;
 }): ReactElement {
-  const { addImages } = images;
+  const { addImages, onCursorChange, pickError } = images;
+  const toolbar = useMemo(
+    () => (
+      <>
+        <ToolbarButton
+          label="Photo library"
+          icon="image-plus"
+          command
+          disabled={!editable}
+          onPress={() => void addImages("library")}
+        />
+        <ToolbarButton
+          label="Files"
+          icon="paperclip"
+          command
+          disabled={!editable}
+          onPress={() => void addImages("files")}
+        />
+      </>
+    ),
+    [addImages, editable],
+  );
+  const footer = useMemo(
+    () => <DescriptionUploads uploads={uploads} pickError={pickError} />,
+    [pickError, uploads],
+  );
   return (
     <MarkdownEditorField
       label="Description"
@@ -714,26 +743,9 @@ const DescriptionField = memo(function DescriptionField({
       imageContext={imageContext}
       stagedImages={stagedImages}
       emptyPreview="Nothing to preview yet."
-      onCursorChange={images.onCursorChange}
-      toolbar={
-        <>
-          <ToolbarButton
-            label="Photo library"
-            icon="image-plus"
-            command
-            disabled={!editable}
-            onPress={() => void addImages("library")}
-          />
-          <ToolbarButton
-            label="Files"
-            icon="paperclip"
-            command
-            disabled={!editable}
-            onPress={() => void addImages("files")}
-          />
-        </>
-      }
-      footer={<DescriptionUploads uploads={uploads} pickError={images.pickError} />}
+      onCursorChange={onCursorChange}
+      toolbar={toolbar}
+      footer={footer}
     />
   );
 });

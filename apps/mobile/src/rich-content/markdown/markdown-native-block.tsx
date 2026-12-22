@@ -26,7 +26,10 @@ import { MarkdownImage } from "./markdown-image";
 import { MarkdownText } from "./markdown-inline";
 import {
   type ListItemMarker,
+  MARKER_GAP,
   listItemMarker,
+  listMarkerColumnWidth,
+  listNumberColumnCharacters,
   paragraphSegments,
   plainText,
   tableColumnWidths,
@@ -299,16 +302,10 @@ function QuoteBlock({ node }: { node: Blockquote }): ReactElement {
   );
 }
 
-/** The characters of an ordered list number column: its longest number and a period. */
-const numberColumnCharacters = (list: List): number => {
-  const start = list.start ?? 1;
-  const last = start + list.children.length - 1;
-  return Math.max(String(start).length, String(last).length) + 1;
-};
-
 function ListBlock({ node }: { node: List }): ReactElement {
   const { appearance } = useMarkdownContext();
   const { quoted } = use(QuoteMarksContext);
+  const fontScale = useFontScale();
   const ordered = node.ordered === true;
   const tight = node.spread !== true;
   const start = node.start ?? 1;
@@ -321,7 +318,15 @@ function ListBlock({ node }: { node: List }): ReactElement {
       ? styles.compactLooseList
       : styles.documentLooseList;
   // Every item shares one marker column, so wrapped lines align under the item text.
-  const markerColumn = styles.markerColumn(ordered ? numberColumnCharacters(node) : 0, compact);
+  // A plain style: a Unistyles style function sets the width again after the first frame of a view
+  // that the transcript recycles.
+  const markerColumn = {
+    width: listMarkerColumnWidth(
+      ordered ? listNumberColumnCharacters(node) : 0,
+      appearance.variant,
+      fontScale,
+    ),
+  };
   return (
     // A list in a quote keeps the quote text but shows no quote marks.
     <QuoteMarksContext value={quoted ? QUOTED_LIST : NO_QUOTE}>
@@ -489,16 +494,12 @@ const ALIGN_STYLES = StyleSheet.create({
   right: { textAlign: "right" },
 });
 
-/** `prose ul` padding and `li` padding: the item text starts 30 points in, 28 in `compact`. */
-const MARKER_COLUMN = { document: 24, compact: 22 } as const;
-const MARKER_GAP = 6;
-
 const ITALIC = { fontStyle: "italic" } satisfies TextStyle;
 
 /** `prose-p:my-2` in `document` and `prose-p:my-1` in `compact`. */
 const PARAGRAPH_MARGIN = { document: 8, compact: 4 } as const;
 
-const styles = StyleSheet.create((theme, rt) => ({
+const styles = StyleSheet.create((theme) => ({
   flow: { flex: 1, minWidth: 0 },
   segments: { gap: 16 },
   paragraph: { ...sansWeight("regular"), color: theme.desktop.foreground },
@@ -543,17 +544,6 @@ const styles = StyleSheet.create((theme, rt) => ({
   // The desktop list markers: muted foreground numbers, and the theme bullet.
   orderedMarker: { color: theme.desktop.mutedForeground },
   bulletMarker: { color: theme.colors.markdownBullet },
-  // A column holds the bullet, or the longest number of an ordered list. A Space Grotesk digit is
-  // about 0.6 of the font size wide.
-  markerColumn: (numberCharacters: number, compact: boolean) => {
-    const size = compact ? "compact" : "document";
-    return {
-      width: Math.max(
-        MARKER_COLUMN[size],
-        Math.ceil(numberCharacters * MARKDOWN_BODY[size].fontSize * 0.6 * rt.fontScale) + 4,
-      ),
-    };
-  },
   // The checkbox sits at the end of the marker column, where a bullet or a number ends.
   checkboxColumn: { alignItems: "flex-end", paddingRight: 4 },
   checkbox: { justifyContent: "center" },

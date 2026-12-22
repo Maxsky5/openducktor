@@ -1,5 +1,13 @@
 import type { PhrasingContent } from "mdast";
-import { memo, type ReactElement, type ReactNode, useCallback, useMemo, useState } from "react";
+import {
+  memo,
+  type ReactElement,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import {
   Platform,
   Text,
@@ -13,10 +21,12 @@ import { StyleSheet } from "react-native-unistyles";
 import { graphemeBreaks } from "@/platform/grapheme-segmenter";
 import { monoWeight, sansWeight } from "@/theme/tokens";
 import { useNativeParagraphKey } from "@/ui/use-native-paragraph-key";
-import { useFontScale } from "@/ui/window-metrics";
+import { useFontScale, usePaneWidth } from "@/ui/window-metrics";
 import { useSessionLinks } from "../links/session-links";
+import { createHostContentCache } from "../lru-cache";
 import {
   codeMeasurements,
+  edgeSpacing,
   inlineParagraph,
   inlineCodeLines,
   isInlineCode,
@@ -32,6 +42,83 @@ const EMPTY_WIDTHS: Widths = new Map();
 const ANDROID = Platform.OS === "android";
 
 type NativeLines = Readonly<TextLayoutEvent["nativeEvent"]["lines"]>;
+type Measurements = {
+  key: string;
+  /** True when the lines are of the paragraph of `key`, not of the text that the view held before. */
+  hasLines: boolean;
+  /** The native lines up to the last code box. */
+  lines: NativeLines;
+  /** The width of each session chip, by its start in the text. */
+  widths: Widths;
+};
+const NOT_MEASURED: Measurements = {
+  key: "",
+  hasLines: false,
+  lines: [],
+  widths: EMPTY_WIDTHS,
+};
+/**
+ * The measurements of paragraphs with inline code. A row that mounts again draws its code boxes in
+ * its first frame, not after the native text layout.
+ */
+const measuredParagraphs = createHostContentCache<string, Measurements>(512);
+
+/**
+ * The native measurements that place the code boxes. The pane width stands for the width of the
+ * paragraph: the paragraph measures itself again on mount, so another width corrects the boxes.
+ */
+function useMeasurements(paragraph: InlineParagraph, style: TextStyle) {
+  "use no memo";
+  const { streaming } = useMarkdownContext();
+  const fontScale = useFontScale();
+  const paneWidth = usePaneWidth();
+  const { fontFamily, fontWeight, fontStyle, fontSize, lineHeight, letterSpacing, textAlign } =
+    style;
+  const font = `${fontFamily}|${fontWeight}|${fontStyle}|${fontSize}|${lineHeight}|${letterSpacing}|${textAlign}`;
+  const { codeEnd, runs } = paragraph;
+  const key = useMemo(
+    () => (codeEnd === 0 ? NOT_MEASURED.key : JSON.stringify([font, fontScale, paneWidth, runs])),
+    [codeEnd, font, fontScale, paneWidth, runs],
+  );
+  const [state, setState] = useState(() => measuredParagraphs.get(key) ?? NOT_MEASURED);
+  // Streamed text keeps the boxes of the text before it until the native layout reports.
+  const measured = state.key === key ? state : (measuredParagraphs.get(key) ?? state);
+  useEffect(() => {
+    if (!streaming && state.key === key && state.hasLines) {
+      measuredParagraphs.set(key, state);
+    }
+  }, [key, state, streaming]);
+  const measureLines = useCallback(
+    (event: TextLayoutEvent) => {
+      const native = event.nativeEvent.lines;
+      setState((previous) => {
+        const base = previous.key === key ? previous : measured;
+        const lines = codeMeasurements(base.lines, native, codeEnd);
+        return base === previous && base.hasLines && lines === base.lines
+          ? previous
+          : { ...base, key, hasLines: true, lines };
+      });
+    },
+    [codeEnd, key, measured],
+  );
+  const measureChip = useCallback(
+    (start: number, width: number) => {
+      setState((previous) => {
+        // A chip can report before the lines, so lines of the text before stay marked as such.
+        const base =
+          previous.key === key
+            ? previous
+            : { ...measured, key, hasLines: measured.key === key && measured.hasLines };
+        return base.widths.get(start) === width
+          ? base
+          : { ...base, widths: new Map(base.widths).set(start, width) };
+      });
+    },
+    [key, measured],
+  );
+  return { lines: measured.lines, widths: measured.widths, measureLines, measureChip };
+}
+
 type MarkdownTextProps = Pick<TextProps, "selectable" | "accessibilityRole" | "style"> & {
   nodes: readonly PhrasingContent[];
   typography: { fontSize: number; lineHeight: number };
@@ -59,13 +146,13 @@ export function MarkdownText({
   const em = size * useFontScale();
   // Android scales letter spacing with the font. iOS takes the spacing in points.
   const spacing = (ANDROID ? size : em) * INSET;
-  const [widths, setWidths] = useState<Widths>(EMPTY_WIDTHS);
-  const measureChip = useCallback((start: number, width: number) => {
-    setWidths((prev) => (prev.get(start) === width ? prev : new Map(prev).set(start, width)));
-  }, []);
+  const { lines, widths, measureLines, measureChip } = useMeasurements(
+    paragraph,
+    NativeStyles.flatten([style, typography]) ?? {},
+  );
 
   const children = paragraph.runs.map((run) => {
-    const { start, format, chip, text, before, after } = run;
+    const { start, format, chip, text, before, after, lendsBefore, lendsAfter } = run;
     if (chip && sessionLinks) {
       const content = sessionLinks.renderChip(chip.address, chip.title);
       return (
@@ -90,6 +177,8 @@ export function MarkdownText({
         variant={appearance.variant}
         before={before}
         after={after}
+        lendsBefore={lendsBefore}
+        lendsAfter={lendsAfter}
         openLink={openLink}
       />
     );
@@ -99,7 +188,9 @@ export function MarkdownText({
     <Paragraph
       {...props}
       paragraph={paragraph}
+      lines={lines}
       widths={widths}
+      onTextLayout={paragraph.codeEnd > 0 ? measureLines : undefined}
       em={em}
       size={size}
       style={[style, typography]}
@@ -116,7 +207,7 @@ type TextPartProps = InlineFormat & {
 };
 
 type RunTextProps = TextPartProps &
-  Pick<InlineRun, "before" | "after"> & {
+  Pick<InlineRun, "before" | "after" | "lendsBefore" | "lendsAfter"> & {
     openLink: (url: string) => void;
     spacing: number;
   };
@@ -129,6 +220,8 @@ const RunText = memo(function RunText({
   spacing,
   before,
   after,
+  lendsBefore,
+  lendsAfter,
   ...format
 }: RunTextProps): ReactNode {
   "use no memo";
@@ -142,13 +235,18 @@ const RunText = memo(function RunText({
       accessibilityRole={link !== undefined ? "link" : undefined}
       onPress={link !== undefined ? () => openLink(link) : undefined}
     >
-      {spaced(text, spacing * before, spacing * after)}
+      {spaced(text, spacing, { before, after, lendsBefore, lendsAfter })}
     </Text>
   );
 });
 
 // Use the original first and last graphemes. Adding spacer characters changes what users copy.
-function spaced(text: string, before: number, after: number): ReactNode {
+function spaced(
+  text: string,
+  spacing: number,
+  insets: Pick<InlineRun, "before" | "after" | "lendsBefore" | "lendsAfter">,
+): ReactNode {
+  const { before, after } = insets;
   if (!before && !after) return text;
   let first = 1;
   let last = text.length - 1;
@@ -160,13 +258,17 @@ function spaced(text: string, before: number, after: number): ReactNode {
       if (!after) break;
     }
   }
-  if (first === text.length) return <Text style={{ letterSpacing: before + after }}>{text}</Text>;
-  return (
-    <>
-      {before ? <Text style={{ letterSpacing: before }}>{text.slice(0, first)}</Text> : null}
-      {text.slice(before ? first : 0, after ? last : text.length)}
-      {after ? <Text style={{ letterSpacing: after }}>{text.slice(last)}</Text> : null}
-    </>
+  if (first === text.length) {
+    return <Text style={{ letterSpacing: spacing * (before + after) }}>{text}</Text>;
+  }
+  return edgeSpacing(text, first, last, insets).map(({ start, text: part, insets: count }) =>
+    count === 0 ? (
+      part
+    ) : (
+      <Text key={start} style={{ letterSpacing: spacing * count }}>
+        {part}
+      </Text>
+    ),
   );
 }
 
@@ -187,6 +289,7 @@ function runStyle(format: InlineFormat, size: number, variant: MarkdownVariant) 
 function Paragraph({
   style,
   paragraph,
+  lines,
   widths,
   em,
   size,
@@ -194,21 +297,13 @@ function Paragraph({
   ...props
 }: TextProps & {
   paragraph: InlineParagraph;
+  lines: NativeLines;
   widths: Widths;
   em: number;
   size: number;
 }): ReactElement {
   "use no memo";
-  const [lines, setLines] = useState<NativeLines>([]);
   const paragraphKey = useNativeParagraphKey();
-  const { codeEnd } = paragraph;
-  const measure = useCallback(
-    (event: TextLayoutEvent) => {
-      const next = codeMeasurements(lines, event.nativeEvent.lines, codeEnd);
-      if (next !== lines) setLines(next);
-    },
-    [codeEnd, lines],
-  );
   const { appearance } = useMarkdownContext();
   const inset = em * INSET;
   const { fontFamily, fontWeight, fontStyle, fontSize, letterSpacing } =
@@ -219,7 +314,7 @@ function Paragraph({
   );
   return (
     <View style={isInlineCode(paragraph.runs[0]?.format) ? { marginLeft: inset } : undefined}>
-      {codeEnd > 0 ? (
+      {paragraph.codeEnd > 0 ? (
         <View
           style={NativeStyles.absoluteFill}
           pointerEvents="none"
@@ -258,12 +353,7 @@ function Paragraph({
           })}
         </View>
       ) : null}
-      <Text
-        key={paragraphKey}
-        {...props}
-        style={style}
-        onTextLayout={codeEnd ? measure : undefined}
-      >
+      <Text key={paragraphKey} {...props} style={style}>
         {children}
       </Text>
     </View>

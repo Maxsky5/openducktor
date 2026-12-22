@@ -52,6 +52,25 @@ export const monoWeight = (weight: FontWeightName) => ({
   fontWeight: weight === "bold" ? WEIGHT_VALUES.semibold : WEIGHT_VALUES[weight],
 });
 
+/**
+ * Drops `lineHeight` from a typography token. On iOS, setting `lineHeight` on a multiline
+ * `TextInput` shifts the caret and triggers attributed-text layout resets on newlines.
+ */
+export const withoutLineHeight = <T extends { lineHeight?: number }>(
+  style: T,
+): Omit<T, "lineHeight"> => {
+  const { lineHeight: _, ...rest } = style;
+  return rest;
+};
+
+/** Typography for an always-multiline `TextInput`: omits `lineHeight` on iOS, keeps it elsewhere. */
+export const multilineInputType = <T extends { lineHeight: number }>(
+  style: T,
+): T | Omit<T, "lineHeight"> => (ios ? withoutLineHeight(style) : style);
+
+/** False for multiline `TextInput`s on iOS, where `lineHeight` triggers layout jumps on newlines. */
+export const allowsInputLineHeight = (multiline?: boolean): boolean => !(ios && multiline === true);
+
 type TypeStyle = {
   fontFamily: string;
   fontSize: number;
@@ -113,6 +132,10 @@ const space = {
 
 /** The desktop radii: cards 16, controls 10 to 12, badges as capsules. */
 export const radius = { xs: 6, sm: 8, md: 10, lg: 12, xl: 16, xxl: 20, pill: 999 } as const;
+
+/** Android draws a CSS shadow again on each resize, so a field that grows with its text drops it. */
+export const fieldShadow = (boxShadow: string): { boxShadow?: string } =>
+  Platform.OS === "android" ? {} : { boxShadow };
 
 /** Screen edge padding and the readable width on tablets. */
 const layout = {

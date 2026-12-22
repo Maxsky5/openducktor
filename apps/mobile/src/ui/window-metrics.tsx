@@ -5,6 +5,7 @@ import { breakpoints } from "@/theme/unistyles";
 /** A window lower than this is a phone in landscape. Its content needs all the height it can get. */
 const COMPACT_HEIGHT = 500;
 
+const PaneWidthContext = createContext<number | null>(null);
 const FontScaleContext = createContext<number | null>(null);
 const WideLayoutContext = createContext<boolean | null>(null);
 const CompactHeightContext = createContext<boolean | null>(null);
@@ -18,13 +19,32 @@ export function WindowMetricsProvider({ children }: PropsWithChildren): ReactEle
   const wide = width >= breakpoints.md && height >= COMPACT_HEIGHT;
   const compactHeight = height < COMPACT_HEIGHT;
   return (
-    <FontScaleContext value={fontScale}>
-      <WideLayoutContext value={wide}>
-        <CompactHeightContext value={compactHeight}>{children}</CompactHeightContext>
-      </WideLayoutContext>
-    </FontScaleContext>
+    <PaneWidthContext value={Math.round(width)}>
+      <FontScaleContext value={fontScale}>
+        <WideLayoutContext value={wide}>
+          <CompactHeightContext value={compactHeight}>{children}</CompactHeightContext>
+        </WideLayoutContext>
+      </FontScaleContext>
+    </PaneWidthContext>
   );
 }
+
+/** Gives the text of a pane, such as the transcript next to a side panel, the width of that pane. */
+export function PaneWidthProvider({
+  value,
+  children,
+}: PropsWithChildren<{ value: number }>): ReactElement {
+  return <PaneWidthContext value={value}>{children}</PaneWidthContext>;
+}
+
+/** The width in whole points of the pane around, or of the window outside a narrower pane. */
+export const usePaneWidth = (): number => {
+  const width = use(PaneWidthContext);
+  if (width === null) {
+    throw new Error("usePaneWidth needs a WindowMetricsProvider above it.");
+  }
+  return width;
+};
 
 /** The current system font scale. Consumers re-render only when `fontScale` changes. */
 export const useFontScale = (): number => {

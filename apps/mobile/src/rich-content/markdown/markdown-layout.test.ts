@@ -1,7 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import type { Paragraph, Table } from "mdast";
 import { parseMarkdownDocument } from "./markdown-document";
-import { listItemMarker, paragraphSegments, plainText, tableColumnWidths } from "./markdown-layout";
+import {
+  listItemMarker,
+  listMarkerColumnWidth,
+  listNumberColumnCharacters,
+  MARKER_COLUMN,
+  paragraphSegments,
+  plainText,
+  tableColumnWidths,
+} from "./markdown-layout";
 
 const firstNode = (markdown: string) => {
   const document = parseMarkdownDocument(markdown, null);
@@ -45,6 +53,25 @@ describe("listItemMarker", () => {
 
     expect(listItemMarker(first, true, 3)).toEqual({ kind: "checkbox", checked: true });
     expect(listItemMarker(second, true, 4)).toEqual({ kind: "text", text: "4." });
+  });
+});
+
+describe("listMarkerColumnWidth", () => {
+  test("keeps the default column width for bullets and short numbers", () => {
+    expect(listMarkerColumnWidth(0, "document", 1)).toBe(MARKER_COLUMN.document);
+    expect(listMarkerColumnWidth(0, "compact", 1)).toBe(MARKER_COLUMN.compact);
+    expect(
+      listMarkerColumnWidth(listNumberColumnCharacters(list("1. One\n2. Two")), "document", 1),
+    ).toBe(MARKER_COLUMN.document);
+  });
+
+  test("widens for multi-digit ordered lists and large font scales", () => {
+    const chars = listNumberColumnCharacters(list("99. Ninety-nine\n100. Hundred"));
+    expect(chars).toBe(4);
+    const normal = listMarkerColumnWidth(chars, "document", 1);
+    const scaled = listMarkerColumnWidth(chars, "document", 1.5);
+    expect(normal).toBeGreaterThan(MARKER_COLUMN.document);
+    expect(scaled).toBeGreaterThan(normal);
   });
 });
 

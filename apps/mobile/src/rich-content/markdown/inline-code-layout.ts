@@ -33,6 +33,9 @@ export type InlineRun = {
   /** Space beyond the padding already painted by the adjacent code boxes. */
   extraBefore?: boolean;
   extraAfter?: boolean;
+  /** The space next to the first or last grapheme gives one inset back, so words keep their gap. */
+  lendsBefore?: boolean | undefined;
+  lendsAfter?: boolean | undefined;
   chip: { address: SessionAddress; title: string | null } | undefined;
 };
 
@@ -166,7 +169,8 @@ const isRtl = (embedding: EmbeddingLevels | null, offset: number): boolean =>
 
 // iOS puts kerning after each glyph. Android divides it between both sides, so place
 // the gap on surrounding prose. A space can absorb the whole inset. Punctuation needs
-// one inset on each side to keep its ink clear of the code.
+// one inset on each side to keep its ink clear of the code. The space on its other side then
+// gives the second inset back, so the gap to the next word stays the width of a space.
 function reserveInsets(
   runs: InlineRun[],
   android: boolean,
@@ -201,13 +205,51 @@ function reserveInsets(
     if (run.chip || (run.text.length === 1 && run.before && run.after)) continue;
     if (run.before && !run.text.startsWith(" ") && !isRtl(embedding, run.start)) {
       run.before++;
-      run.extraBefore = true;
+      if (run.text[1] === " ") run.lendsBefore = true;
+      else run.extraBefore = true;
     }
     if (run.after && !run.text.endsWith(" ")) {
       run.after++;
-      run.extraAfter = true;
+      if (run.text.at(-2) === " ") run.lendsAfter = true;
+      else run.extraAfter = true;
     }
   }
+}
+
+type SpacedPart = { start: number; text: string; insets: number };
+
+/**
+ * Splits a run at its spaced edges. `first` is the end of its first grapheme, and `last` is the
+ * start of its last one. Each part has its letter spacing in multiples of the code inset.
+ */
+export function edgeSpacing(
+  text: string,
+  first: number,
+  last: number,
+  {
+    before,
+    after,
+    lendsBefore = false,
+    lendsAfter = false,
+  }: Pick<InlineRun, "before" | "after" | "lendsBefore" | "lendsAfter">,
+): SpacedPart[] {
+  const edges = [
+    { from: 0, to: first, insets: before },
+    { from: first, to: first + 1, insets: lendsBefore ? -1 : 0 },
+    { from: last - 1, to: last, insets: lendsAfter ? -1 : 0 },
+    { from: last, to: text.length, insets: after },
+  ].filter((edge) => edge.insets !== 0);
+  const cuts = [
+    ...new Set([0, text.length, ...edges.flatMap((edge) => [edge.from, edge.to])]),
+  ].sort((a, b) => a - b);
+  return cuts.slice(0, -1).map((start, index) => ({
+    start,
+    text: text.slice(start, cuts[index + 1]),
+    insets: edges.reduce(
+      (sum, edge) => (edge.from <= start && start < edge.to ? sum + edge.insets : sum),
+      0,
+    ),
+  }));
 }
 
 type LinePart = {

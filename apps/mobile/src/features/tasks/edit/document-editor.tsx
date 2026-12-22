@@ -1,17 +1,18 @@
 import { humanDate } from "@openducktor/frontend-core/tasks/presentation/task-display";
 import { type ReactElement, useDeferredValue, useState } from "react";
-import { TextInput, View } from "react-native";
+import { View } from "react-native";
 import Animated from "react-native-reanimated";
 import { StyleSheet } from "react-native-unistyles";
 import { MarkdownView } from "@/rich-content/markdown/markdown-view";
 import { useAppTheme } from "@/theme/app-theme-context";
 import { withAlpha } from "@/theme/color-alpha";
+import { fieldShadow, monoWeight, multilineInputType, SKELETON_PULSE } from "@/theme/tokens";
 import { haptics } from "@/ui/haptics";
 import { Text } from "@/ui/text";
+import { UncontrolledTextInput } from "@/ui/uncontrolled-text-input";
 import { useAnnounce } from "@/ui/use-announce";
 import { useEndlessAnimation } from "@/ui/use-endless-animation";
 import { ToolbarButton, ViewSwitch } from "./form-parts";
-import { SKELETON_PULSE } from "@/theme/tokens";
 
 /** A phone shows the Markdown text or its preview, one at a time. */
 export type DocumentPaneView = "write" | "preview";
@@ -40,6 +41,69 @@ function LoadingPane(): ReactElement {
         <View key={width} style={[styles.skeletonLine, { width }]} />
       ))}
     </Animated.View>
+  );
+}
+
+function DocumentPreview({ title, markdown }: { title: string; markdown: string }): ReactElement {
+  const deferredMarkdown = useDeferredValue(markdown);
+  return (
+    <View style={[styles.pane, styles.preview]} accessibilityLabel={`${title} preview`}>
+      {deferredMarkdown.trim().length > 0 ? (
+        <MarkdownView markdown={deferredMarkdown} selectable />
+      ) : (
+        <Text variant="callout" tone="tertiary">
+          Nothing to preview yet.
+        </Text>
+      )}
+    </View>
+  );
+}
+
+type DocumentPaneProps = {
+  title: string;
+  placeholder: string;
+  markdown: string;
+  view: DocumentPaneView;
+  showSkeleton: boolean;
+  editable: boolean;
+  onMarkdownChange: (markdown: string) => void;
+};
+
+function DocumentPane({
+  title,
+  placeholder,
+  markdown,
+  view,
+  showSkeleton,
+  editable,
+  onMarkdownChange,
+}: DocumentPaneProps): ReactElement {
+  const theme = useAppTheme();
+  const [focused, setFocused] = useState(false);
+  if (showSkeleton) return <LoadingPane />;
+  if (view === "preview") return <DocumentPreview title={title} markdown={markdown} />;
+  return (
+    <UncontrolledTextInput
+      value={markdown}
+      onChangeText={onMarkdownChange}
+      editable={editable}
+      multiline
+      scrollEnabled={false}
+      textAlignVertical="top"
+      placeholder={placeholder}
+      placeholderTextColor={theme.desktop.mutedForeground}
+      selectionColor={theme.colors.selection}
+      selectionHandleColor={theme.colors.tint}
+      cursorColor={theme.colors.tint}
+      accessibilityLabel={`${title}, Markdown`}
+      accessibilityState={{ disabled: !editable }}
+      autoCapitalize="none"
+      autoCorrect={false}
+      spellCheck={false}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+      style={[styles.pane, styles.input, focused && styles.inputFocused]}
+    />
   );
 }
 
@@ -79,11 +143,7 @@ export function DocumentEditor({
   onRevert: () => void;
   onRetryLoad: () => void;
 }): ReactElement {
-  const theme = useAppTheme();
-  const [focused, setFocused] = useState(false);
-  const deferredMarkdown = useDeferredValue(markdown);
   const showSkeleton = isLoading && !hasUnsavedChanges && markdown.trim().length === 0;
-  styles.useVariants({ focused });
   useAnnounce(error);
   return (
     <View style={styles.root}>
@@ -152,41 +212,15 @@ export function DocumentEditor({
         <Text variant="caption2" tone="tertiary" overline>
           {view === "write" ? "Markdown" : "Preview"}
         </Text>
-        {showSkeleton ? (
-          <LoadingPane />
-        ) : view === "write" ? (
-          <TextInput
-            value={markdown}
-            onChangeText={onMarkdownChange}
-            editable={editable && !isLoading}
-            multiline
-            scrollEnabled={false}
-            textAlignVertical="top"
-            placeholder={placeholder}
-            placeholderTextColor={theme.desktop.mutedForeground}
-            selectionColor={theme.colors.selection}
-            selectionHandleColor={theme.colors.tint}
-            cursorColor={theme.colors.tint}
-            accessibilityLabel={`${title}, Markdown`}
-            accessibilityState={{ disabled: !editable || isLoading }}
-            autoCapitalize="none"
-            autoCorrect={false}
-            spellCheck={false}
-            onFocus={() => setFocused(true)}
-            onBlur={() => setFocused(false)}
-            style={[styles.pane, styles.input]}
-          />
-        ) : (
-          <View style={[styles.pane, styles.preview]} accessibilityLabel={`${title} preview`}>
-            {deferredMarkdown.trim().length > 0 ? (
-              <MarkdownView markdown={deferredMarkdown} selectable />
-            ) : (
-              <Text variant="callout" tone="tertiary">
-                Nothing to preview yet.
-              </Text>
-            )}
-          </View>
-        )}
+        <DocumentPane
+          title={title}
+          placeholder={placeholder}
+          markdown={markdown}
+          view={view}
+          showSkeleton={showSkeleton}
+          editable={editable && !isLoading}
+          onMarkdownChange={onMarkdownChange}
+        />
       </View>
     </View>
   );
@@ -236,19 +270,11 @@ const styles = StyleSheet.create((theme) => ({
     paddingTop: theme.space.md,
     paddingBottom: theme.space.md,
     backgroundColor: theme.desktop.raised,
-    boxShadow: theme.shadows.card,
+    ...fieldShadow(theme.shadows.card),
     color: theme.desktop.foreground,
-    fontFamily: theme.fonts.mono.regular,
-    fontWeight: "400",
-    fontSize: 13,
-    lineHeight: 24,
-    variants: {
-      focused: {
-        true: { borderColor: theme.desktop.ring },
-        false: {},
-      },
-    },
+    ...multilineInputType({ ...monoWeight("regular"), fontSize: 13, lineHeight: 24 }),
   },
+  inputFocused: { borderColor: theme.desktop.ring },
   preview: {
     padding: theme.space.md,
     borderColor: theme.desktop.border,
