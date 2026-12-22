@@ -25,7 +25,7 @@ import {
   isClaudeHistoryCompactBoundaryMessage,
   isClaudeHistorySubagentSystemMessage,
 } from "./claude-agent-sdk-history-messages";
-import { toClaudeTaskNotificationMessage } from "./claude-agent-sdk-history-notifications";
+import { applyClaudeHistoryTaskNotifications } from "./claude-agent-sdk-history-notifications";
 import {
   createClaudeHistoryInputProjector,
   type ManualCompactionInput,
@@ -54,7 +54,6 @@ import {
   isClaudeNoResponseAssistantMessage,
   isClaudeUserStopMessage,
 } from "./claude-agent-sdk-local-commands";
-import { readClaudeTaskNotifications } from "./claude-agent-sdk-runtime-messages";
 import { emitClaudeAgentToolResultSubagentPart } from "./claude-agent-sdk-subagents";
 import {
   type ClaudeTodoProjectionState,
@@ -111,6 +110,7 @@ export const toClaudeHistoryMessages = (
     retractedSubagentTaskIds,
     retractedToolUseIds,
     subagentAgentIdsByToolUseId,
+    subagentEndTextsByTaskId: new Map(),
     subagentMessageIdsByTaskId,
     subagentTaskIdsByToolUseId,
     todoProjectionState,
@@ -221,18 +221,7 @@ export const toClaudeHistoryMessages = (
       }
     }
     const timestamp = readHistoryTimestamp(entry, now);
-    const taskNotifications = readClaudeTaskNotifications(entry);
-    if (taskNotifications.length > 0) {
-      for (const notification of taskNotifications) {
-        appendClaudeHistorySubagentSystemMessage({
-          entry,
-          message: toClaudeTaskNotificationMessage(entry, notification),
-          state: toolResultState,
-          timestamp,
-        });
-      }
-      continue;
-    }
+    if (applyClaudeHistoryTaskNotifications(toolResultState, entry, timestamp)) continue;
     if (entry.type === "user") {
       projectClaudeHistoryToolResults({ entry, state: toolResultState, timestamp });
     }

@@ -1,9 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import {
   readClaudeBackgroundAgentLaunch,
-  readClaudeTaskNotifications,
+  parseClaudeTaskNotifications,
+  readClaudeTaskNotificationText,
 } from "./claude-agent-sdk-runtime-messages";
 import { claudeSessionMessageFixture } from "./claude-agent-sdk-test-messages";
+
+const readClaudeTaskNotifications = (entry: Parameters<typeof readClaudeTaskNotificationText>[0]) =>
+  parseClaudeTaskNotifications(readClaudeTaskNotificationText(entry) ?? "");
 
 describe("Claude runtime control messages", () => {
   test("reads the SDK task-notification envelope", () => {

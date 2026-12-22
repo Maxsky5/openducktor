@@ -9,7 +9,7 @@ import {
   projectClaudeBackgroundToolUse,
 } from "./claude-agent-sdk-background-tools";
 import { projectClaudeCompletedToolResult } from "./claude-agent-sdk-completed-tool-result";
-import { readText } from "./claude-agent-sdk-utils";
+import { readStringProp, readText } from "./claude-agent-sdk-utils";
 import type { MutableAssistantHistoryMessage } from "./claude-agent-sdk-history-assistant";
 import { readHistorySessionId } from "./claude-agent-sdk-history-entry";
 import type {
@@ -18,6 +18,9 @@ import type {
 } from "./claude-agent-sdk-history-messages";
 import { claudeHistoryToolDenial } from "./claude-agent-sdk-tool-denials";
 import { readHistoryToolResults } from "./claude-agent-sdk-history-support";
+import type { ClaudeTaskNotification } from "./claude-agent-sdk-runtime-messages";
+import { readStructuredClaudeAgentResult } from "./claude-agent-sdk-subagent-results";
+import { claudeSubagentExternalSessionId } from "./claude-agent-sdk-subagent-transcripts";
 import {
   emitClaudeAgentToolResultSubagentPart,
   emitClaudeTaskStopSubagentPart,
@@ -43,6 +46,8 @@ export type ClaudeHistoryToolResultState = ClaudeBackgroundToolState & {
   retractedSubagentTaskIds: Set<string>;
   retractedToolUseIds: Set<string>;
   subagentAgentIdsByToolUseId: Map<string, string>;
+  /** The last notification of each ended subagent run. */
+  subagentEndTextsByTaskId: Map<string, string>;
   subagentMessageIdsByTaskId: Map<string, string>;
   subagentTaskIdsByToolUseId: Map<string, string>;
   todoProjectionState: ClaudeTodoProjectionState;
@@ -100,24 +105,68 @@ const replaceHistoryToolPart = (
   );
 };
 
-// A SendMessage call can continue an ended subagent. That run starts with the call.
-const resumedSubagentStartMs = (
-  state: ClaudeHistoryToolResultState,
-  message: Parameters<typeof handleClaudeSubagentSystemMessage>[0]["message"],
-): number | undefined => {
-  if (message.subtype !== "task_notification" || !message.tool_use_id) return undefined;
-  const callId = message.tool_use_id;
-  if (state.toolNamesByCallId.get(callId) !== "SendMessage") return undefined;
-  const call = state.assistantMessagesByToolCallId
-    .get(callId)
-    ?.parts.find((part) => part.kind === "tool" && part.callId === callId);
-  return call?.kind === "tool" ? call.startedAtMs : undefined;
-};
-
 const historySessionId = (
   state: ClaudeHistoryToolResultState,
   entry: ClaudeHistoryMessage,
 ): string => state.transcriptExternalSessionId ?? readHistorySessionId(entry);
+
+const findHistorySubagent = (
+  state: ClaudeHistoryToolResultState,
+  entry: ClaudeHistoryMessage,
+  agentId: string,
+): SubagentPart | undefined => {
+  const externalSessionId = claudeSubagentExternalSessionId(
+    historySessionId(state, entry),
+    agentId,
+  );
+  for (const message of state.history) {
+    for (const part of message.parts) {
+      if (part.kind === "subagent" && part.externalSessionId === externalSessionId) return part;
+    }
+  }
+  return undefined;
+};
+
+/** True for a notification that says nothing new about its subagent. */
+export const skipsClaudeHistoryNotification = (
+  state: ClaudeHistoryToolResultState,
+  entry: ClaudeHistoryMessage,
+  { taskId, status }: ClaudeTaskNotification,
+  text: string,
+): boolean => {
+  const subagent = findHistorySubagent(state, entry, taskId);
+  // Other tasks read the delivered copy only.
+  if (!subagent) return entry.type === "queue-operation";
+  if (state.subagentEndTextsByTaskId.get(taskId) === text) return true;
+  // After a restart, Claude reports each run that it did not deliver as stopped, also a run that
+  // ended before the restart.
+  if (status === "stopped" && subagent.endedAtMs !== undefined) return true;
+  state.subagentEndTextsByTaskId.set(taskId, text);
+  return false;
+};
+
+/** A message to an ended subagent starts its next run. */
+const resumeHistorySubagent = (
+  state: ClaudeHistoryToolResultState,
+  entry: ClaudeHistoryMessage,
+  result: ReturnType<typeof readHistoryToolResults>[number],
+  input: ClaudeToolInput | undefined,
+  timestamp: string,
+): void => {
+  if (result.isError) return;
+  const agentId =
+    readStringProp(readStructuredClaudeAgentResult(result.raw), "resumedAgentId") ??
+    readStringProp(input, "to");
+  if (!agentId) return;
+  const subagent = findHistorySubagent(state, entry, agentId);
+  if (subagent?.endedAtMs === undefined) return;
+  subagent.status = "running";
+  subagent.startedAtMs = timestampMs(timestamp);
+  delete subagent.endedAtMs;
+  delete subagent.error;
+  delete subagent.responsePreview;
+  state.subagentEndTextsByTaskId.delete(agentId);
+};
 
 const appendOrMergeClaudeHistorySubagentPart = (
   history: AgentSessionHistoryMessage[],
@@ -204,11 +253,9 @@ export const appendClaudeHistorySubagentSystemMessage = ({
     },
     timestamp,
   });
-  const startedAtMs = resumedSubagentStartMs(state, message);
   for (const event of events) {
     if (event.type === "assistant_part" && event.part.kind === "subagent") {
-      const part = startedAtMs === undefined ? event.part : { ...event.part, startedAtMs };
-      appendOrMergeClaudeHistorySubagentPart(state.history, part, timestamp);
+      appendOrMergeClaudeHistorySubagentPart(state.history, event.part, timestamp);
     }
   }
 };
@@ -383,6 +430,9 @@ export const projectClaudeHistoryToolResults = ({
       : [];
     if (tool === "TaskStop") {
       projectTaskStopResult({ entry, result, state, timestamp });
+    }
+    if (tool === "SendMessage") {
+      resumeHistorySubagent(state, entry, result, input, timestamp);
     }
     if (!existingMessage) {
       state.history.push({

@@ -1,5 +1,6 @@
 import type { ClaudeHistoryMessage } from "./claude-agent-sdk-history-messages";
 import { parseClaudeHistoryConversationEntry } from "./claude-agent-sdk-ingress-schemas";
+import { readClaudeQueueEntry } from "./claude-agent-sdk-local-commands";
 import { z } from "zod";
 
 export type ClaudeTaskNotification = {
@@ -59,18 +60,20 @@ const readXmlElements = (xml: string, name: string): string[] => {
   return values;
 };
 
-export const readClaudeTaskNotifications = (
-  entry: ClaudeHistoryMessage,
-): ClaudeTaskNotification[] => {
-  if (entry.type !== "user") {
-    return [];
+/** The text of a task notification. Claude queues it when the task ends, then delivers a copy. */
+export const readClaudeTaskNotificationText = (entry: ClaudeHistoryMessage): string | null => {
+  let content = readClaudeQueueEntry(entry);
+  if (entry.type === "user") {
+    const messageContent = parseClaudeHistoryConversationEntry(entry).message.content;
+    const parsedContent = taskNotificationContentSchema.safeParse(messageContent);
+    content = parsedContent.success ? parsedContent.data.trim() : null;
   }
-  const messageContent = parseClaudeHistoryConversationEntry(entry).message.content;
-  const parsedContent = taskNotificationContentSchema.safeParse(messageContent);
-  const content = parsedContent.success ? parsedContent.data.trim() : undefined;
-  if (!content?.startsWith("<task-notification>") || !content.endsWith("</task-notification>")) {
-    return [];
-  }
+  return content?.startsWith("<task-notification>") && content.endsWith("</task-notification>")
+    ? content
+    : null;
+};
+
+export const parseClaudeTaskNotifications = (content: string): ClaudeTaskNotification[] => {
   const taskIds = readXmlElements(content, "task-id");
   const toolUseId = readXmlElement(content, "tool-use-id");
   const status = readXmlElement(content, "status");

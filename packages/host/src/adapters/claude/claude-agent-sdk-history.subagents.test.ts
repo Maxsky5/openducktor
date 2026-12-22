@@ -621,6 +621,20 @@ describe("claude-agent-sdk-history subagents", () => {
           },
         }),
         toSessionMessage({
+          type: "user",
+          uuid: "agent-end-1",
+          session_id: "session-1",
+          timestamp: "2026-06-26T11:04:30.000Z",
+          message: {
+            role: "user",
+            content: `<task-notification>
+<task-id>agent-1</task-id>
+<tool-use-id>agent-tool-1</tool-use-id>
+<status>completed</status>
+</task-notification>`,
+          },
+        }),
+        toSessionMessage({
           type: "assistant",
           uuid: "assistant-send",
           session_id: "session-1",
@@ -695,7 +709,7 @@ describe("claude-agent-sdk-history subagents", () => {
         status: "completed",
         description: "Review spec compliance",
         externalSessionId: "session-1::claude-subagent::agent-1",
-        startedAtMs: Date.parse("2026-06-26T11:05:10.000Z"),
+        startedAtMs: Date.parse("2026-06-26T11:05:11.000Z"),
         endedAtMs: Date.parse("2026-06-26T11:05:12.000Z"),
         metadata: {
           agentId: "agent-1",
@@ -704,6 +718,109 @@ describe("claude-agent-sdk-history subagents", () => {
         },
       },
     });
+  });
+
+  const backgroundRun = [
+    toSessionMessage({
+      type: "assistant",
+      uuid: "assistant-agent",
+      session_id: "session-1",
+      parent_tool_use_id: null,
+      timestamp: "2026-06-26T11:04:10.000Z",
+      message: {
+        role: "assistant",
+        content: [
+          {
+            type: "tool_use",
+            id: "agent-tool-1",
+            name: "Agent",
+            input: { description: "Review", run_in_background: true, prompt: "Review the spec" },
+          },
+        ],
+        stop_reason: "tool_use",
+      },
+    }),
+    toSessionMessage({
+      type: "user",
+      uuid: "agent-launch-1",
+      session_id: "session-1",
+      timestamp: "2026-06-26T11:04:11.000Z",
+      message: {
+        role: "user",
+        content: [{ type: "tool_result", tool_use_id: "agent-tool-1", content: "Launched" }],
+      },
+      toolUseResult: { status: "async_launched", agentId: "agent-1" },
+    }),
+  ];
+  const completedText = `<task-notification>
+<task-id>agent-1</task-id>
+<tool-use-id>agent-tool-1</tool-use-id>
+<status>completed</status>
+</task-notification>`;
+  const stoppedText = `<task-notification>
+<task-id>agent-1</task-id>
+<status>stopped</status>
+<note>No completion record was found for it in the previous session.</note>
+</task-notification>`;
+  const queued = (
+    content: string,
+    timestamp: string,
+  ): Parameters<typeof toClaudeHistoryMessages>[0][number] => ({
+    type: "queue-operation",
+    operation: "enqueue",
+    session_id: "session-1",
+    timestamp,
+    content,
+  });
+  const delivered = (content: string, timestamp: string) =>
+    toSessionMessage({
+      type: "user",
+      uuid: `delivered-${timestamp}`,
+      session_id: "session-1",
+      timestamp,
+      message: { role: "user", content },
+    });
+  const readSubagents = (messages: Parameters<typeof toClaudeHistoryMessages>[0]) =>
+    toClaudeHistoryMessages(messages, () => "2026-06-26T12:00:00.000Z").flatMap((message) =>
+      message.parts.flatMap((part) => (part.kind === "subagent" ? [part] : [])),
+    );
+
+  test("keeps a finished subagent completed when a restarted Claude reports it as stopped", () => {
+    const subagents = readSubagents([
+      ...backgroundRun,
+      queued(completedText, "2026-06-26T11:05:00.000Z"),
+      queued(stoppedText, "2026-06-26T11:05:07.000Z"),
+      delivered(stoppedText, "2026-06-26T11:05:08.000Z"),
+    ]);
+
+    expect(subagents).toHaveLength(1);
+    expect(subagents[0]).toMatchObject({
+      status: "completed",
+      startedAtMs: Date.parse("2026-06-26T11:04:11.000Z"),
+      endedAtMs: Date.parse("2026-06-26T11:05:00.000Z"),
+    });
+  });
+
+  test("shows a subagent that did not finish before the restart as cancelled", () => {
+    const subagents = readSubagents([
+      ...backgroundRun,
+      queued(stoppedText, "2026-06-26T11:05:07.000Z"),
+      delivered(stoppedText, "2026-06-26T11:05:08.000Z"),
+    ]);
+
+    expect(subagents).toHaveLength(1);
+    expect(subagents[0]?.status).toBe("cancelled");
+  });
+
+  test("ends a subagent at its queued notification, not at the later delivered copy", () => {
+    const subagents = readSubagents([
+      ...backgroundRun,
+      queued(completedText, "2026-06-26T11:05:00.000Z"),
+      delivered(completedText, "2026-06-26T11:05:20.000Z"),
+    ]);
+
+    expect(subagents).toHaveLength(1);
+    expect(subagents[0]?.endedAtMs).toBe(Date.parse("2026-06-26T11:05:00.000Z"));
   });
 
   test("settles every background Agent in a grouped stopped notification", () => {
