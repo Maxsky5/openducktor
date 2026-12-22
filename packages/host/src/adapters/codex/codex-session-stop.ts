@@ -38,24 +38,26 @@ const requireExactThread = (input: CodexSessionStopInput) =>
     );
   });
 
+/** Interrupts the running turn. Returns its ID, or undefined when no turn runs. */
 export const stopCodexSession = (
   input: CodexSessionStopInput,
-): Effect.Effect<void, CodexSessionStopError> =>
+): Effect.Effect<string | undefined, CodexSessionStopError> =>
   Effect.gen(function* () {
     const thread = yield* requireExactThread(input);
     if (thread.status.type === "idle" || thread.status.type === "notLoaded") {
-      return;
+      return undefined;
     }
     if (thread.status.type === "systemError") {
-      return;
+      return undefined;
     }
     const turnId = yield* findActiveCodexTurnId(input.codexAppServer, input.runtimeId, thread.id);
     if (turnId === null) {
-      return;
+      return undefined;
     }
     yield* input.codexAppServer.request({
       runtimeId: input.runtimeId,
       method: "turn/interrupt",
       params: { threadId: thread.id, turnId },
     });
+    return turnId;
   });

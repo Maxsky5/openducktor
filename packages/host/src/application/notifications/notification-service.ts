@@ -21,6 +21,7 @@ import type { SettingsConfigView, SettingsConfigPort } from "../../ports/setting
 import type { TaskWorkflowResolver } from "../../ports/task-workflow-port";
 import { liveEnvelopeWorkspaceId } from "../agent-sessions/live-envelope-workspace";
 import type { SnoozeEnded } from "../agent-sessions/session-snooze-service";
+import type { SubagentWork } from "../subagents/subagent-work";
 import { openWorkspacesInEffectiveOrder } from "../workspaces/workspace-catalog-model";
 import { createNotificationStream } from "./notification-stream";
 import type { SessionAutoArchiveFailure } from "../workspaces/workspace-session-pull-request-sync";
@@ -259,6 +260,14 @@ export const createNotificationService = ({
       const workspaceId = liveEnvelopeWorkspaceId(envelope);
       if (!workspaceId) return;
       const input: WorkspaceNotificationInput = { type: "live", envelope, provenance };
+      const state = workspaces.get(workspaceId);
+      if (state) state.observer.accept(input);
+      else if (startup !== "ready") captureStartup(workspaceId, input);
+    },
+    acceptSubagentWork(work: SubagentWork) {
+      if (stopped) return;
+      const { workspaceId } = work.parent;
+      const input: WorkspaceNotificationInput = { type: "subagent_work", work };
       const state = workspaces.get(workspaceId);
       if (state) state.observer.accept(input);
       else if (startup !== "ready") captureStartup(workspaceId, input);

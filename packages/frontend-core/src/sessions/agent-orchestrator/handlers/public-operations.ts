@@ -35,6 +35,7 @@ type CreatePublicOperationsArgs = {
     | "loadSessionTodos"
     | "loadSessionHistory"
     | "loadSessionHistoryPage"
+    | "loadSessionSubagentHistory"
     | "loadSessionToolPart"
     | "describeGeneratedImages"
     | "readGeneratedImage"
@@ -85,6 +86,7 @@ export const createOrchestratorPublicOperations = ({
   readSessionHistoryPage: (
     session: LoadAgentSessionHistoryPageInput,
   ): Promise<AgentSessionHistoryPage> => agentEngine.loadSessionHistoryPage(session),
+  readSessionSubagentHistory: (input) => agentEngine.loadSessionSubagentHistory(input),
   readSessionToolPart: (input) => agentEngine.loadSessionToolPart(input),
   loadAgentSessionHistory,
   loadEarlierAgentSessionHistory,

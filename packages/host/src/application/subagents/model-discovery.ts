@@ -162,7 +162,7 @@ function rankModels(
       failed.push(profile.runtimeKind + "/" + profile.id);
       continue;
     }
-    for (const { modelId, modelName, providerId } of entries) {
+    for (const { modelId, modelName, providerId, variants } of entries) {
       if (search.providerId && providerId !== search.providerId) continue;
       hasEnabledModels = true;
       let group = others;
@@ -179,6 +179,7 @@ function rankModels(
         providerId,
         modelId,
         modelName,
+        ...(variants.length > 0 && { variants }),
       };
       if (!query) {
         const key = agentModelFavoriteKey(entry);

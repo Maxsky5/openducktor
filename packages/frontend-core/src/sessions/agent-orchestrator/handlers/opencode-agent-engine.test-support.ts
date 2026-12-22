@@ -203,6 +203,9 @@ export const createOpenCodeAgentEngineTestAdapter = (
   loadSessionToolPart: async () => {
     throw new Error("Unexpected loadSessionToolPart");
   },
+  loadSessionSubagentHistory: async () => {
+    throw new Error("Unexpected loadSessionSubagentHistory");
+  },
   loadSessionTodos: (input) => adapter.loadSessionTodos(bindPolicyInput(input)),
   loadSessionDiff: (input) => adapter.loadSessionDiff(validateOpenCodeInput(input)),
   loadFileStatus: (input) => adapter.loadFileStatus(validateOpenCodeInput(input)),

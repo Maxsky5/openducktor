@@ -62,7 +62,7 @@ const createCodexSessionOperations = (
   stopSession(input, runtime) {
     return Effect.gen(function* () {
       const runtimeId = yield* requireStdioRuntimeId(runtime.runtimeRoute, "Codex app-server");
-      return yield* stopCodexSession({
+      yield* stopCodexSession({
         codexAppServer,
         directoriesMatch,
         runtimeId,

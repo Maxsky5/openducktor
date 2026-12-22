@@ -21,7 +21,8 @@ export function sideChatMenuItems(
   chat: Pick<SideChat, "used" | "readOnly"> | undefined,
   parentReadOnly: boolean,
   title: { available: boolean; isPending: boolean },
-  hasSubagents: boolean,
+  /** The detail of the Subagents item, or null when the session has no Subagents. */
+  subagentsDetail: string | null,
 ): ActionMenuItem<SideChatAction>[] {
   if (!chat) return [];
   const items: ActionMenuItem<SideChatAction>[] = [];
@@ -41,7 +42,9 @@ export function sideChatMenuItems(
     }
   }
   items.push({ id: "copy", title: "Copy session link", icon: "link" });
-  if (hasSubagents) items.push({ id: "subagents", title: "Subagents", icon: "cpu" });
+  if (subagentsDetail !== null) {
+    items.push({ id: "subagents", title: "Subagents", icon: "cpu", detail: subagentsDetail });
+  }
   return items;
 }
 

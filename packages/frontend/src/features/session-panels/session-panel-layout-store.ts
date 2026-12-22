@@ -22,6 +22,7 @@ import {
   type PanelTabEntry,
   type SessionPanelLayout,
   type SessionPanelOwner,
+  findPanelTab,
   sessionPanelOwnerKey,
 } from "./session-panel-layout";
 
@@ -78,6 +79,21 @@ export type SessionPanelLayoutStore = {
    * remove their pending annotations.
    */
   subscribePrunes: (listener: (owners: readonly SessionPanelOwner[]) => void) => () => void;
+};
+
+/** Changes the layout of an owner so that a tab shows, then opens the panel that holds the tab. */
+export const revealPanelTab = (
+  store: SessionPanelLayoutStore,
+  owner: SessionPanelOwner,
+  entryId: string,
+  change: (layout: SessionPanelLayout) => SessionPanelLayout,
+): void => {
+  store.update(owner, change);
+  if (findPanelTab(store.read(owner), entryId)?.panel === "bottom") {
+    store.setBottomState(owner, "open");
+  } else {
+    store.setRightOpen(owner, true);
+  }
 };
 
 /** The panel layouts of the selected host. */

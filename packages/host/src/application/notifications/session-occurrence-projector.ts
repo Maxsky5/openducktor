@@ -5,7 +5,8 @@ import type {
   AgentSessionScope,
 } from "@openducktor/contracts";
 import { agentSessionRefKey, normalizeSessionErrorMessage } from "@openducktor/core";
-import { pendingInputIdentity } from "./pending-input-identity";
+import type { SubagentWork } from "../subagents/subagent-work";
+import { pendingInputIdentity, pendingRequestsByIdentity } from "./pending-input-identity";
 import {
   projectPendingInput,
   sessionOccurrence,
@@ -17,6 +18,7 @@ import { createLaunchFailureNotices } from "./launch-failure-notices";
 import {
   clearDeferred,
   createProjection,
+  isExpectedUserStop,
   requireEpisodeId,
   type Projection,
 } from "./session-notification-projection";
@@ -35,6 +37,9 @@ export const createSessionOccurrenceProjector = ({
 }: CreateSessionOccurrenceProjectorOptions) => {
   const projectLaunchFailure = createLaunchFailureNotices();
   const sessions = new Map<string, Projection>();
+  /** The subagents that OpenDucktor started. Their parent reads the result, not the user. */
+  const subagents = new Set<string>();
+  const parentsAwaitingResults = new Set<string>();
 
   const observeUnownedInputs = (projection: Projection, live: boolean): void => {
     const { snapshot } = projection;
@@ -65,6 +70,7 @@ export const createSessionOccurrenceProjector = ({
     projection: Projection,
     occurrence: SessionNotificationOccurrence,
   ): SessionNotificationOccurrence[] => {
+    if (subagents.has(agentSessionRefKey(projection.snapshot.ref))) return [];
     if (projection.association) return [occurrence];
     // One entry per episode also lets an error replace a deferred idle notice.
     projection.unownedTerminals.set(requireEpisodeId(projection), occurrence);
@@ -90,6 +96,19 @@ export const createSessionOccurrenceProjector = ({
     }));
   };
 
+  const notifyIdle = (projection: Projection): SessionNotificationOccurrence[] => {
+    projection.idleNotified = true;
+    return publishTerminal(
+      projection,
+      sessionOccurrence(projection, {
+        kind: "agent.session_idle",
+        suffix: requireEpisodeId(projection),
+        status: projection.lastAssistantMessage?.text ?? "Ready for your next message.",
+        navigationTarget: { type: "agent_session", ...sessionTarget(projection) },
+      }),
+    );
+  };
+
   const finishIdleCycle = (projection: Projection): SessionNotificationOccurrence[] => {
     const { snapshot } = projection;
     if (
@@ -105,16 +124,11 @@ export const createSessionOccurrenceProjector = ({
     )
       return [];
     projection.running = false;
-    projection.idleNotified = true;
-    return publishTerminal(
-      projection,
-      sessionOccurrence(projection, {
-        kind: "agent.session_idle",
-        suffix: requireEpisodeId(projection),
-        status: projection.lastAssistantMessage?.text ?? "Ready for your next message.",
-        navigationTarget: { type: "agent_session", ...sessionTarget(projection) },
-      }),
-    );
+    if (parentsAwaitingResults.has(agentSessionRefKey(snapshot.ref))) {
+      projection.idleHeld = "waiting";
+      return [];
+    }
+    return notifyIdle(projection);
   };
 
   const finishErrorEpisode = (
@@ -126,6 +140,7 @@ export const createSessionOccurrenceProjector = ({
       return [];
     }
     projection.running = false;
+    projection.idleHeld = null;
     projection.errorNotified = true;
     return publishTerminal(
       projection,
@@ -241,6 +256,7 @@ export const createSessionOccurrenceProjector = ({
       projection.executionEpisodeId = snapshot.executionEpisodeId;
       projection.errorNotified = false;
       projection.idleNotified = false;
+      projection.idleHeld = null;
       projection.lastAssistantMessage = null;
       projection.running = false;
     }
@@ -379,6 +395,31 @@ export const createSessionOccurrenceProjector = ({
         }
       }
     },
+    /**
+     * A parent that is idle while its subagents work sends one notification, after its last turn.
+     * When no result can start that turn, the held notification shows now.
+     */
+    acceptSubagentWork({ parent, subagent, state, delivery }: SubagentWork) {
+      if (subagent) {
+        const key = agentSessionRefKey(subagent);
+        subagents.add(key);
+        sessions.get(key)?.unownedTerminals.clear();
+      }
+      const key = agentSessionRefKey(parent);
+      const projection = sessions.get(key);
+      const held = projection?.idleHeld;
+      if (state === "working") {
+        parentsAwaitingResults.add(key);
+        if (held && delivery === "sending") projection.idleHeld = "replaced";
+        return [];
+      }
+      parentsAwaitingResults.delete(key);
+      if (!held) return [];
+      projection.idleHeld = null;
+      // The receipt of a result can arrive before the start of the turn that reads it.
+      const turnFollows = held === "replaced" && delivery === "delivered";
+      return state === "settled" && !turnFollows ? notifyIdle(projection) : [];
+    },
     reconcileAssociations(): SessionNotificationOccurrence[] {
       return [...sessions.values()].flatMap((projection) =>
         applyUpsert(projection.snapshot, false),
@@ -411,6 +452,7 @@ export const createSessionOccurrenceProjector = ({
           ) {
             projection.errorNotified = previous.errorNotified;
             projection.idleNotified = previous.idleNotified;
+            projection.idleHeld = previous.idleHeld;
             projection.lastAssistantMessage = previous.lastAssistantMessage;
             projection.running = previous.running;
           }
@@ -428,8 +470,9 @@ export const createSessionOccurrenceProjector = ({
       if (envelope.type === "session_upsert") {
         const occurrences = applyUpsert(envelope.session, provenance === "live");
         if (provenance !== "live") return occurrences;
-        const projection = sessions.get(agentSessionRefKey(envelope.session.ref));
-        return [...occurrences, ...projectLaunchFailure(projection)];
+        const key = agentSessionRefKey(envelope.session.ref);
+        if (subagents.has(key)) return occurrences;
+        return [...occurrences, ...projectLaunchFailure(sessions.get(key))];
       }
       if (envelope.type === "session_removed") {
         // A runtime can return later. Keep live child questions until their ancestor returns.
@@ -453,13 +496,3 @@ export const createSessionOccurrenceProjector = ({
     },
   };
 };
-
-const isExpectedUserStop = (
-  event: Extract<AgentSessionTranscriptEvent, { type: "session_finished" }>,
-): boolean => {
-  const message = event.message.trim().toLowerCase();
-  return message === "session stopped" || message === "runtime stopped";
-};
-
-const pendingRequestsByIdentity = <Request extends { requestId: string }>(requests: Request[]) =>
-  new Map(requests.map((request) => [pendingInputIdentity(request), request]));

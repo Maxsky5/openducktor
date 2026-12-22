@@ -65,4 +65,18 @@ describe("subagent activity", () => {
       ["b", "running"],
     ]);
   });
+
+  test("lists a session once, except for separate calls that use the same session", () => {
+    const list = (...keys: string[]) =>
+      listSessionSubagents(
+        keys.map((key) =>
+          subagentMessage(key, subagentMeta({ correlationKey: key, externalSessionId: "child" })),
+        ),
+      ).map(({ key, meta }) => [key, meta.correlationKey]);
+    expect(list("agent-tool", "send-tool", "send-tool")).toEqual([["agent-tool", "send-tool"]]);
+    expect(list("call:1", "call:2")).toEqual([
+      ["call:1", "call:1"],
+      ["call:2", "call:2"],
+    ]);
+  });
 });

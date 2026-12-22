@@ -28,6 +28,7 @@ import {
   findSessionToolPart,
   withToolDetailsOnDemand,
 } from "../../application/runtimes/session-history-tool-details";
+import { withSubagentContentOnly } from "../../application/runtimes/session-history-subagent-content";
 
 /** Reads the models of a runtime for a repository, before any runtime of that kind runs. */
 export const createAgentRuntimePreviewModelsCommandHandlers = (
@@ -115,7 +116,7 @@ export const createAgentRuntimeQueryCommandHandlers = (
     ),
     agent_runtime_load_session_history: createQueryHandler(
       AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS.loadSessionHistory,
-      ({ toolDetails, ...input }) =>
+      ({ toolDetails, content, ...input }) =>
         Effect.gen(function* () {
           const history = yield* service.loadSessionHistory(input);
           const transcript = yield* projectSubagents(input, history).pipe(
@@ -129,6 +130,7 @@ export const createAgentRuntimeQueryCommandHandlers = (
               ),
             ),
           );
+          if (content === "subagents") return withSubagentContentOnly(transcript);
           return toolDetails === "on_demand" ? withToolDetailsOnDemand(transcript) : transcript;
         }).pipe(withHistoryTurnReads),
     ),

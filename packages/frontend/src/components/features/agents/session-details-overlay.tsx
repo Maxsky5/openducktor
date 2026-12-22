@@ -1,4 +1,5 @@
 import { SessionChildRows } from "@/features/session-panels/session-child-list";
+import { SessionSubagentDetails } from "@/features/session-panels/session-subagent-details";
 import type { NativeRow, SessionChildRow } from "@/features/session-panels/session-child-rows";
 import { useChildTabs } from "@/features/session-panels/session-child-tabs";
 import {
@@ -31,7 +32,7 @@ import {
   GitBranch,
   Hash,
 } from "lucide-react";
-import { Fragment, type ReactElement, type ReactNode, useCallback, useState } from "react";
+import { Fragment, type ReactElement, type ReactNode, useCallback, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { PopoverContent } from "@/components/ui/popover-content";
 import { Popover } from "@/components/ui/popover-root";
@@ -563,6 +564,8 @@ function SessionDetailsInspectorIcon({ className }: { className?: string }): Rea
   );
 }
 
+const NO_SUBAGENTS: readonly NativeRow[] = [];
+
 /**
  * Floating session details overlay anchored in the top-right header of a created session,
  * consolidating workspace Git branch/diff stats, role, subagents, live MCP servers,
@@ -585,13 +588,16 @@ export function SessionDetailsOverlay({
   className,
 }: SessionDetailsOverlayProps): ReactElement {
   const tabs = useChildTabs();
-  const onOpen = tabs
-    ? (row: SessionChildRow) => {
-        tabs.open(row);
-        setOpen(false);
-      }
-    : undefined;
   const [open, setOpen] = useState(false);
+  // An opened tab takes the focus, so the overlay does not give it back to its button. The button
+  // would show its tooltip over the tabs.
+  const focusGoesToTab = useRef(false);
+  const leaveForTab = (openTab: () => void) => {
+    focusGoesToTab.current = true;
+    setOpen(false);
+    openTab();
+  };
+  const onOpen = tabs ? (row: SessionChildRow) => leaveForTab(() => tabs.open(row)) : undefined;
   const queryClient = useQueryClient();
   const mcpSupported = useSessionMcpCapability();
   const hasNotices =
@@ -644,6 +650,10 @@ export function SessionDetailsOverlay({
         side="bottom"
         sideOffset={8}
         onOpenAutoFocus={(event) => event.preventDefault()}
+        onCloseAutoFocus={(event) => {
+          if (focusGoesToTab.current) event.preventDefault();
+          focusGoesToTab.current = false;
+        }}
         data-testid="session-details-overlay"
         className="w-[24.5rem] max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-border/90 bg-popover p-0 shadow-2xl shadow-black/15 dark:shadow-black/45"
       >
@@ -660,11 +670,10 @@ export function SessionDetailsOverlay({
             onOpenDiffs={handleOpenDiffs}
           />
 
-          <SessionChildRows
-            inDetails
-            title="Subagents"
-            rows={subagents ?? tabs?.nativeRows ?? []}
+          <SessionSubagentDetails
+            rows={subagents ?? tabs?.nativeRows ?? NO_SUBAGENTS}
             onOpen={onOpen}
+            onOpenTab={tabs ? () => leaveForTab(tabs.openSubagentsTab) : undefined}
           />
           {!child && tabs && (
             <SessionChildRows

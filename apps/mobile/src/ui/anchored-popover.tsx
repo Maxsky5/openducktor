@@ -77,9 +77,13 @@ export type AnchoredPopoverState = {
 /**
  * The open state of a card anchored to a trigger view, with its open and close animation. The
  * card size comes from `cardSize` when the card opens, so a closed card, such as the menu of each
- * list row, does no layout work.
+ * list row, does no layout work. `onOpenChange` hears each open and close, also a close after the
+ * window changes its size.
  */
-export const useAnchoredPopover = (cardSize: PopoverCardSize): AnchoredPopoverState => {
+export const useAnchoredPopover = (
+  cardSize: PopoverCardSize,
+  onOpenChange?: (open: boolean) => void,
+): AnchoredPopoverState => {
   const insets = useSafeAreaInsets();
   const trigger = useRef<ComponentRef<typeof View>>(null);
   const [placement, setPlacement] = useState<OpenPlacement | null>(null);
@@ -89,7 +93,7 @@ export const useAnchoredPopover = (cardSize: PopoverCardSize): AnchoredPopoverSt
   const screen = useWindowDimensions();
   const window = useAndroidPopoverWindow();
   // The card size and the window are read when the card opens, so `show` keeps its identity.
-  const latest = useRef({ cardSize, screen });
+  const latest = useRef({ cardSize, screen, onOpenChange });
   useEffect(
     () => () => {
       openTokenRef.current += 1;
@@ -110,6 +114,7 @@ export const useAnchoredPopover = (cardSize: PopoverCardSize): AnchoredPopoverSt
           width: size.width,
           viewport: { screen, insets },
         });
+        latest.current.onOpenChange?.(true);
         if (Platform.OS === "android") {
           progress.set(1);
         } else {
@@ -157,6 +162,7 @@ export const useAnchoredPopover = (cardSize: PopoverCardSize): AnchoredPopoverSt
   const close = useCallback(
     (after?: () => void) => {
       openTokenRef.current += 1;
+      latest.current.onOpenChange?.(false);
       const deferUntilDismiss = after !== undefined && Platform.OS === "ios";
       if (deferUntilDismiss) {
         // The modal `onDismiss` runs it after UIKit has removed the card. A tap on the scrim
@@ -182,7 +188,7 @@ export const useAnchoredPopover = (cardSize: PopoverCardSize): AnchoredPopoverSt
       previous.width !== screen.width ||
       previous.height !== screen.height ||
       previous.fontScale !== screen.fontScale;
-    latest.current = { cardSize, screen };
+    latest.current = { cardSize, screen, onOpenChange };
     if (changed && placement !== null) close();
   });
   const view = useMemo(

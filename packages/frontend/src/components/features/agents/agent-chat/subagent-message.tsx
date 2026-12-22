@@ -27,7 +27,7 @@ const dotClasses = {
   pending: "bg-status-read",
   waiting: childState.waiting_for_input.dot,
   completed: childState.done.dot,
-  cancelled: "bg-cancelled-muted",
+  cancelled: childState.cancelled.dot,
   error: childState.failed.dot,
 };
 

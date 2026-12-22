@@ -129,7 +129,7 @@ export function exactModelProblem(
   if (!entry || matches.length !== 1)
     return `The model is ${entry ? "ambiguous" : "unavailable"} in profile “${profile.name}”. Select an exact enabled provider and model ID.`;
   if (selection.variant !== undefined && !entry.variants.includes(selection.variant))
-    return "This model does not support the requested variant. Remove the variant or select a supported value.";
+    return `This model does not support the requested variant. ${entry.variants.length ? `Set variant to one of: ${entry.variants.join(", ")}.` : "Remove the variant."}`;
   if (
     selection.speed !== undefined &&
     (catalog.speedAvailability?.status === "blocked" ||
@@ -137,4 +137,18 @@ export function exactModelProblem(
   )
     return "This model cannot use the requested speed. Remove the speed or choose a supported one.";
   return null;
+}
+
+/** A subagent never starts with the hidden default effort of its runtime. The launch names one. */
+export function missingEffortProblem(
+  catalog: AgentModelCatalog,
+  selection: SubagentStartInput["model"],
+): string | null {
+  if (selection.variant !== undefined) return null;
+  const entry = catalog.models.find(
+    ({ providerId, modelId }) =>
+      providerId === selection.providerId && modelId === selection.modelId,
+  );
+  if (!entry?.variants.length) return null;
+  return `Choose an effort for “${entry.modelId}”. Set variant to one of: ${entry.variants.join(", ")}. Then start the subagent again.`;
 }

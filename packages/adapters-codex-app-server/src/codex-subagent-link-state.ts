@@ -35,6 +35,18 @@ export const codexSubagentRouteEventFields = (
   };
 };
 
+/** The sources of the display names of a subagent. Each update fills only the sources it knows. */
+export type CodexSubagentNames = {
+  /** The prompt of a collab `spawnAgent` call. */
+  spawnPrompt?: string;
+  /** The last segment of the agent path, which the parent chose with `task_name`. */
+  taskName?: string;
+  /** The `name` of the child thread. */
+  threadName?: string;
+  agentNickname?: string;
+  agentRole?: string;
+};
+
 export type CodexSubagentLinkInput = CodexToolTimingFields & {
   runtimeId?: string;
   parentThreadId: string;
@@ -42,10 +54,9 @@ export type CodexSubagentLinkInput = CodexToolTimingFields & {
   itemId: string;
   status: AgentSubagentStatus;
   prompt?: string;
-  description?: string;
+  names?: CodexSubagentNames;
   responsePreview?: string;
   error?: string;
-  agent?: string;
   metadata?: CodexSubagentLinkMetadata;
   executionMode?: "background";
   preferItemCorrelationKey?: boolean;
@@ -85,10 +96,9 @@ type CodexStoredSubagentLink = {
   correlationKey: string;
   status: AgentSubagentStatus;
   prompt?: string;
-  description?: string;
+  names?: CodexSubagentNames;
   responsePreview?: string;
   error?: string;
-  agent?: string;
   metadata?: CodexSubagentLinkMetadata;
   executionMode?: "background";
   startedAtMs?: number;
@@ -117,6 +127,58 @@ const defaultCorrelationKey = (input: CodexSubagentLinkInput): string => {
     return provisionalCorrelationKey(input.parentThreadId, input.itemId);
   }
   return linkedCorrelationKey(input.parentThreadId, input.childThreadId);
+};
+
+/** The last segment of a Codex agent path, such as `review_code` of `/root/review_code`. */
+export const codexSubagentTaskName = (agentPath: string | null | undefined): string | undefined =>
+  agentPath?.split("/").at(-1) || undefined;
+
+type CodexAgentNameSource = {
+  agentNickname?: string | null | undefined;
+  agentRole?: string | null | undefined;
+};
+
+/** The nickname and the role of a child thread, from the thread, else from its spawn source. */
+export const codexSubagentAgentNames = (
+  thread: CodexAgentNameSource,
+  source: CodexAgentNameSource | null | undefined,
+): Pick<CodexSubagentNames, "agentNickname" | "agentRole"> => {
+  const agentNickname = thread.agentNickname ?? source?.agentNickname;
+  const agentRole = thread.agentRole ?? source?.agentRole;
+  return { ...(agentNickname && { agentNickname }), ...(agentRole && { agentRole }) };
+};
+
+const SUBAGENT_DESCRIPTION_MAX_LENGTH = 140;
+
+const subagentDescription = (text: string | undefined): string | undefined => {
+  const normalized = text?.replace(/\s+/g, " ").trim();
+  if (!normalized) {
+    return undefined;
+  }
+  if (normalized.length <= SUBAGENT_DESCRIPTION_MAX_LENGTH) {
+    return normalized;
+  }
+  return `${normalized.slice(0, SUBAGENT_DESCRIPTION_MAX_LENGTH - 3).trimEnd()}...`;
+};
+
+const subagentNameFields = (
+  names: CodexSubagentNames | undefined,
+): Pick<CodexSubagentPart, "description" | "agent"> => {
+  const fields: Pick<CodexSubagentPart, "description" | "agent"> = {};
+  const description =
+    subagentDescription(names?.spawnPrompt) ??
+    subagentDescription(names?.taskName) ??
+    subagentDescription(names?.threadName);
+  if (description) {
+    fields.description = description;
+  }
+  const nickname = names?.agentNickname;
+  const role = names?.agentRole;
+  const agent = nickname && role ? `${nickname} (${role})` : (nickname ?? role);
+  if (agent) {
+    fields.agent = agent;
+  }
+  return fields;
 };
 
 const STATUS_PRECEDENCE = {
@@ -258,7 +320,11 @@ export class CodexSubagentLinkState {
     if (!parentThreadId || parentThreadId === thread.id) {
       return;
     }
-    const agent = thread.agentRole ?? thread.subAgentSource?.agentRole;
+    const taskName = codexSubagentTaskName(thread.subAgentSource?.agentPath);
+    const names: CodexSubagentNames = {
+      ...(taskName && { taskName }),
+      ...codexSubagentAgentNames(thread, thread.subAgentSource),
+    };
     const existing = this.linkForChild(thread.id, runtimeId);
     const isActive = thread.status.classification !== "idle";
     let status: AgentSubagentStatus;
@@ -277,6 +343,7 @@ export class CodexSubagentLinkState {
       itemId: thread.id,
       status,
       allowStatusRestart: isActive,
+      names,
       metadata: {
         codexThread: codexThreadMetadata,
       },
@@ -287,9 +354,6 @@ export class CodexSubagentLinkState {
     if (thread.updatedAtMs !== null) {
       if (isActive) link.startedAtMs = thread.updatedAtMs;
       else link.endedAtMs = thread.updatedAtMs;
-    }
-    if (agent) {
-      link.agent = agent;
     }
     if (thread.agentNickname) {
       codexThreadMetadata.agentNickname = thread.agentNickname;
@@ -338,7 +402,7 @@ export class CodexSubagentLinkState {
     const status = resolveStatus(existing, input);
     const childThreadId = input.childThreadId ?? existing?.childThreadId;
     const prompt = input.prompt ?? existing?.prompt;
-    const description = input.description ?? existing?.description;
+    const names = mergeDefined(existing?.names, input.names);
     let error: string | undefined;
     if (isExplicitRunningTransition) {
       error = input.error;
@@ -347,32 +411,30 @@ export class CodexSubagentLinkState {
     } else {
       error = input.error ?? existing?.error;
     }
-    const agent = input.agent ?? existing?.agent;
     const metadata = mergeDefined(existing?.metadata, input.metadata);
     const executionMode = input.executionMode ?? existing?.executionMode;
     const isRejectedRunningTransition = input.status === "running" && status !== "running";
-    let startedAtMs =
-      isPreviousRunUpdate || isRejectedRunningTransition
-        ? existing?.startedAtMs
-        : (input.startedAtMs ?? existing?.startedAtMs);
-    if (
-      status === "running" &&
-      existing?.status === "running" &&
-      existing.startedAtMs !== undefined &&
-      input.startedAtMs !== undefined
+    // A run keeps its first start. Only an explicit restart begins a new run.
+    let startedAtMs: number | undefined;
+    if (isExplicitRunningTransition) {
+      startedAtMs = input.startedAtMs;
+    } else if (
+      isPreviousRunUpdate ||
+      isRejectedRunningTransition ||
+      input.startedAtMs === undefined
     ) {
-      startedAtMs = Math.max(existing.startedAtMs, input.startedAtMs);
+      startedAtMs = existing?.startedAtMs;
+    } else {
+      startedAtMs = Math.min(input.startedAtMs, existing?.startedAtMs ?? input.startedAtMs);
     }
-    let endedAtMs =
-      isExplicitRunningTransition || isPreviousRunUpdate
-        ? undefined
-        : (input.endedAtMs ?? existing?.endedAtMs);
-    if (
-      isTerminalStatus(status) &&
-      existing?.endedAtMs !== undefined &&
-      input.endedAtMs !== undefined
-    ) {
-      endedAtMs = Math.max(existing.endedAtMs, input.endedAtMs);
+    // A run keeps its first end. A later call, such as `closeAgent`, does not extend it.
+    let endedAtMs: number | undefined;
+    if (isExplicitRunningTransition || isPreviousRunUpdate) {
+      endedAtMs = undefined;
+    } else if (existing && isTerminalStatus(existing.status)) {
+      endedAtMs = existing.endedAtMs ?? input.endedAtMs;
+    } else {
+      endedAtMs = input.endedAtMs ?? existing?.endedAtMs;
     }
     const link: CodexStoredSubagentLink = {
       parentThreadId: input.parentThreadId,
@@ -388,8 +450,8 @@ export class CodexSubagentLinkState {
     if (prompt) {
       link.prompt = prompt;
     }
-    if (description) {
-      link.description = description;
+    if (names) {
+      link.names = names;
     }
     const responsePreview = input.responsePreview ?? existing?.responsePreview;
     if (status === "completed" && responsePreview) {
@@ -397,9 +459,6 @@ export class CodexSubagentLinkState {
     }
     if (error) {
       link.error = error;
-    }
-    if (agent) {
-      link.agent = agent;
     }
     if (metadata) {
       link.metadata = metadata;
@@ -676,15 +735,10 @@ export class CodexSubagentLinkState {
       partId: link.correlationKey,
       correlationKey: link.correlationKey,
       status: link.status,
+      ...subagentNameFields(link.names),
     };
-    if (link.agent) {
-      part.agent = link.agent;
-    }
     if (link.prompt) {
       part.prompt = link.prompt;
-    }
-    if (link.description) {
-      part.description = link.description;
     }
     if (link.responsePreview) {
       part.responsePreview = link.responsePreview;

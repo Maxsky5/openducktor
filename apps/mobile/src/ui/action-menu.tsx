@@ -78,6 +78,7 @@ export function ActionMenu<Id extends string = string>({
   runImmediately = false,
   fill = false,
   menuRef,
+  onOpenChange,
   children,
 }: PropsWithChildren<{
   title?: string | undefined;
@@ -101,12 +102,15 @@ export function ActionMenu<Id extends string = string>({
   fill?: boolean | undefined;
   /** Opens the menu from code, such as from the long press of a row that has its own press. */
   menuRef?: RefObject<ActionMenuHandle | null> | undefined;
+  /** Tells when the menu opens and closes, so the owner loads the data of an item only then. */
+  onOpenChange?: ((open: boolean) => void) | undefined;
 }>): ReactElement {
   const gate = useOptionalCommandGate();
   const commandsBlocked = gate !== null && !gate.open;
   const triggerDisabled = disabled || items.length === 0;
   const { trigger, show, view } = useAnchoredPopover(
     (screen, insets) => menuLayout(items, title, screen, insets).size,
+    onOpenChange,
   );
   const { close } = view;
   useImperativeHandle(

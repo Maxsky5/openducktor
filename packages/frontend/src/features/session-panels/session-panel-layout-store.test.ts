@@ -616,12 +616,29 @@ test("keeps a side chat ID, scopes native tabs to a parent, and reuses an open t
   ]);
   const other = sessionPanelContext({ children: { ...children, parentKey: "b" } });
   expect(shownPanelTabs(layout, "right", other).some((tab) => tab.kind === "subagent")).toBe(false);
+  // A side chat whose row is not known yet stays where it is. A native subagent tab can move.
   expect(canMovePanelTab(layout, context, side.id, "bottom")).toBe(false);
-  expect(canMovePanelTab(layout, context, "one", "bottom")).toBe(false);
+  expect(canMovePanelTab(layout, context, "one", "bottom")).toBe(true);
   expect(savedRecord(owner).panels.right).toContainEqual({ kind: "side_chat", id: "side" });
   expect(JSON.stringify(savedRecord(owner))).not.toContain("subagent");
   const restored = createSessionPanelLayoutStore(storage).read(owner);
   expect(reconcileSessionPanelLayout(restored, context).panels.right).toContainEqual(side);
   const removed = sessionPanelContext({ children: { ...children, inventory: new Set() } });
   expect(reconcileSessionPanelLayout(restored, removed).panels.right).not.toContainEqual(side);
+});
+
+test("saves the Subagents tab in its panel and restores it there", () => {
+  const owner = taskOwner();
+  store.update(owner, (current) => ({
+    ...current,
+    panels: {
+      right: [{ id: "diffs", kind: "diffs" }],
+      bottom: [{ id: "subagents", kind: "subagents" }],
+    },
+    selectedBottom: "subagents",
+  }));
+  expect(savedRecord(owner).panels.bottom).toEqual([{ kind: "subagents" }]);
+  const restored = createSessionPanelLayoutStore(storage).read(owner);
+  expect(restored.panels.bottom).toEqual([{ id: "subagents", kind: "subagents" }]);
+  expect(restored.selectedBottom).toBe("subagents");
 });

@@ -6,6 +6,7 @@ import { disabledModelsSchema, type AgentModelDescriptor } from "@openducktor/co
 import {
   disabledSelectionMessage,
   exactModelProblem,
+  missingEffortProblem,
   subagentModelSelection,
   withModelAvailability,
 } from "./model-availability";
@@ -127,4 +128,18 @@ test("inherits the active profile only for the same harness", () => {
     subagentModelSelection(parent, { ...target, runtimeKind: "claude", runtimeProfileId: "other" })
       .runtimeProfileId,
   ).toBe("other");
+});
+
+test("a subagent launch names an effort when its model has efforts", () => {
+  const catalog = {
+    models: [{ ...model("a", "x"), variants: ["low", "high"] }, model("a", "plain")],
+    defaultModelsByProvider: {},
+  };
+  const target = { providerId: "a", modelId: "x" };
+  expect(missingEffortProblem(catalog, target)).toContain("Set variant to one of: low, high.");
+  expect(missingEffortProblem(catalog, { ...target, variant: "low" })).toBeNull();
+  expect(missingEffortProblem(catalog, { ...target, modelId: "plain" })).toBeNull();
+  expect(exactModelProblem({ name: "Team" }, catalog, { ...target, variant: "extreme" })).toContain(
+    "Set variant to one of: low, high.",
+  );
 });

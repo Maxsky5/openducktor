@@ -417,14 +417,16 @@ const ODT_TOOL_DEFINITIONS = [
   }),
   ...ODT_SESSION_TOOL_NAMES.map(defineSessionTool),
   defineCallerTool("odt_list_subagent_models", {
-    description: "Find enabled models. Launch exact targets directly. Keep filters when paging.",
+    description:
+      "Find enabled models and their variants (efforts). Launch exact targets directly. Keep filters when paging.",
   }),
   defineCallerTool("odt_start_subagent", {
     description: [
       "Delegate across runtimes. Preserve the request and constraints in a self-contained prompt.",
       "For an answer from supplied text, tell the child to use only that text.",
-      "Copy the JSON after model: unchanged. For names use odt_list_subagent_models. Never guess IDs.",
-      "Omit modelName, profileName and unknown runtimeProfileId. Never infer it from providerId.",
+      "Copy the JSON after model: unchanged and add variant, the effort that fits the work.",
+      "For names use odt_list_subagent_models. Never guess IDs.",
+      "Omit modelName, profileName, variants and unknown runtimeProfileId. Never infer it from providerId.",
       "In OpenCode call outside execute. Reuse clientRequestId only after a lost reply.",
       `Default async. Only wait accepts timeoutMs (1–${SESSION_WAIT_TIMEOUT_MS}, default ${SESSION_WAIT_TIMEOUT_MS}).`,
       "For revisions use odt_send_session_message. Results wake you. Never poll.",

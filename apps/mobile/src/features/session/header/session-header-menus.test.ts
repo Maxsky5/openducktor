@@ -16,7 +16,7 @@ describe("side chat actions", () => {
 
   test("gates naming commands and leaves the other actions available during regeneration", () => {
     for (const isPending of [false, true]) {
-      const items = sideChatMenuItems(used, false, { ...naming, isPending }, true);
+      const items = sideChatMenuItems(used, false, { ...naming, isPending }, "2");
       expect(items.filter((item) => item.command).map((item) => item.title)).toEqual([
         "Rename",
         "Regenerate name",
@@ -29,19 +29,31 @@ describe("side chat actions", () => {
 
   test("keeps copy and navigation on older hosts and read-only views", () => {
     const unavailable = { ...naming, available: false };
-    expect(sideChatMenuItems(used, false, unavailable, true).map((item) => item.id)).toEqual([
+    expect(sideChatMenuItems(used, false, unavailable, "2").map((item) => item.id)).toEqual([
       "add",
       "copy",
       "subagents",
     ]);
-    expect(sideChatMenuItems(used, true, naming, true).map((item) => item.id)).toEqual([
+    expect(sideChatMenuItems(used, true, naming, "2").map((item) => item.id)).toEqual([
       "copy",
       "subagents",
     ]);
     expect(
-      sideChatMenuItems({ ...used, used: false }, false, unavailable, false).map((item) => item.id),
+      sideChatMenuItems({ ...used, used: false }, false, unavailable, null).map((item) => item.id),
     ).toEqual(["copy"]);
-    expect(sideChatMenuItems(undefined, false, unavailable, true)).toEqual([]);
+    expect(sideChatMenuItems(undefined, false, unavailable, "2")).toEqual([]);
+  });
+
+  test("shows the Subagents item with the count of the tree, as the session menu does", () => {
+    const naming = { available: false, isPending: false };
+    const detail = "51 · 1 waiting for input · 3 active";
+    expect(sideChatMenuItems(used, true, naming, detail).at(-1)).toEqual({
+      id: "subagents",
+      title: "Subagents",
+      icon: "cpu",
+      detail,
+    });
+    expect(sideChatMenuItems(used, true, naming, null).map((item) => item.id)).toEqual(["copy"]);
   });
 });
 

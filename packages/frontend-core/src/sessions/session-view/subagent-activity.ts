@@ -2,6 +2,7 @@ import { canResendSubagentResult } from "@openducktor/core";
 import { managedDetail, runOutcome, runStatus } from "./subagent-run-details";
 import type { SubagentMeta } from "../messages/agent-chat-message-card-model.types";
 import type { AgentChatMessage } from "../../types/agent-orchestrator";
+import { areDifferentSubagentCalls } from "../agent-orchestrator/support/subagent-messages";
 
 /** The status label of a Subagent. Both clients show the same words. */
 export const subagentStatusLabel = (status: SubagentMeta["status"]): string => {
@@ -83,24 +84,47 @@ export const readSubagentDurationMs = (meta: SubagentMeta): number | null => {
 
 /** One Subagent of a session, with its latest state. */
 export type SessionSubagent = {
-  /** The runtime correlation key. It stays the same across updates of the Subagent. */
+  /** The first correlation key of the Subagent. It stays the same across its updates. */
   key: string;
   meta: SubagentMeta;
 };
 
 /**
+ * True when the earlier message holds the end of the run that the later one shows as active. After
+ * a connection gap, the live store can miss an end that the history has.
+ */
+const endedBefore = (earlier: SubagentMeta | undefined, later: SubagentMeta): boolean =>
+  (later.status === "pending" || later.status === "running") &&
+  later.startedAtMs !== undefined &&
+  earlier?.endedAtMs !== undefined &&
+  later.startedAtMs <= earlier.endedAtMs;
+
+/**
  * Lists the Subagents of a transcript in the order they started. A later message of the same
- * Subagent replaces its state but keeps its position.
+ * Subagent replaces its state but keeps its position, unless it shows a run that already ended. The
+ * live messages and the history of a resumed Subagent can use different correlation keys, so its
+ * session identifies it too, as in the session store.
  */
 export const listSessionSubagents = (messages: readonly AgentChatMessage[]): SessionSubagent[] => {
   const byKey = new Map<string, SessionSubagent>();
+  const lastOfSession = new Map<string, SessionSubagent>();
   for (const message of messages) {
     const meta = message.meta;
     if (meta?.kind !== "subagent") continue;
-    const key = meta.managed
-      ? "managed-session:" + meta.managed.subagentId
-      : meta.correlationKey || meta.partId;
-    byKey.set(key, { key, meta });
+    if (meta.managed) {
+      const key = "managed-session:" + meta.managed.subagentId;
+      byKey.set(key, { key, meta });
+      continue;
+    }
+    let key = meta.correlationKey || meta.partId;
+    const sameSession = meta.externalSessionId && lastOfSession.get(meta.externalSessionId);
+    if (!byKey.has(key) && sameSession && !areDifferentSubagentCalls(sameSession.meta, meta)) {
+      key = sameSession.key;
+    }
+    if (endedBefore(byKey.get(key)?.meta, meta)) continue;
+    const subagent = { key, meta };
+    byKey.set(key, subagent);
+    if (meta.externalSessionId) lastOfSession.set(meta.externalSessionId, subagent);
   }
   return Array.from(byKey.values());
 };

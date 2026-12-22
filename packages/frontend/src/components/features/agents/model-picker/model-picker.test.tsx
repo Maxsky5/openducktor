@@ -1562,6 +1562,38 @@ describe("ModelPicker", () => {
     expect(onSelectEffort).toHaveBeenCalledWith("low");
   });
 
+  test("shows all efforts and asks for one when the session has no effort", async () => {
+    const onSelect = mock(() => {});
+    const levels = ["low", "medium", "high", "xhigh", "max"];
+    render(
+      <ModelPicker
+        runtimes={makeRuntimes()}
+        value={{ runtimeKind: "codex", providerId: "openai", modelId: "gpt-5" }}
+        favoriteState={favoriteState()}
+        selectionPolicy={{ kind: "editable" }}
+        options={{
+          effort: {
+            options: levels.map((level) => ({ value: level, label: level })),
+            value: undefined,
+            onSelect,
+          },
+        }}
+        onValueChange={() => {}}
+      />,
+    );
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Select model, Codex, GPT 5 Codex/ }));
+    });
+    const list = screen.getByRole("group", { name: "Effort levels" });
+    expect(within(list).getAllByRole("button")).toHaveLength(levels.length);
+    expect(list.className).not.toContain("overflow");
+    expect(screen.getByText("No effort is set. Select one.")).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(within(list).getByRole("button", { name: "Extra high" }));
+    });
+    expect(onSelect).toHaveBeenCalledWith("xhigh");
+  });
+
   test("renders speed stepped slider, skips blocked stops, and falls back to list for unlisted speed", async () => {
     const onSelectSpeed = mock(() => {});
     const runtimes = makeRuntimes();

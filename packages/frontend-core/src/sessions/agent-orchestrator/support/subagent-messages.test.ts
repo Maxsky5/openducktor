@@ -118,6 +118,30 @@ describe("appendHistorySubagentMessage", () => {
     });
   });
 
+  test("keeps a completed subagent when a late cancelled update arrives", () => {
+    const completed = makeSubagentMessage({
+      correlationKey: "session:m1:session-child-1",
+      status: "completed",
+      externalSessionId: "session-child-1",
+      startedAtMs: 100,
+      endedAtMs: 300,
+    });
+    const messages: AgentChatMessage[] = [completed];
+
+    appendHistorySubagentMessage(
+      messages,
+      makeSubagentMessage({
+        correlationKey: "session:m1:session-child-1",
+        status: "cancelled",
+        externalSessionId: "session-child-1",
+        endedAtMs: 9_000,
+      }),
+    );
+
+    expectOnlySubagentStatus(messages, "completed");
+    expect(messages[0]?.meta).toMatchObject({ startedAtMs: 100, endedAtMs: 300 });
+  });
+
   test("merges an identified row into the earlier unidentified row", () => {
     const messages: AgentChatMessage[] = [
       makeSubagentMessage({

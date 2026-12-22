@@ -527,6 +527,15 @@ describe("demo QA fixes", () => {
       throw new Error("The subagent has no session.");
     const child = await historyOf(subagent.externalSessionId);
     expect(child.at(-1)?.role).toBe("assistant");
+    // The Subagents sheet reads the subagents of each session with this command.
+    const listed = await demo.client.agentRuntimeLoadSessionSubagentHistory({
+      ...FIELDNOTES_CHECKOUT,
+      runtimeKind: "claude",
+      workingDirectory: chat.executionTarget.workingDirectory,
+      externalSessionId: chat.externalSessionId ?? "",
+      runtimePolicy: { kind: "claude" },
+    });
+    expect(listed.flatMap((message) => message.parts)).toContainEqual(subagent);
 
     const reviewed = await taskOf(demo, "Open search with a keyboard shortcut");
     const worktree = await demo.client.taskWorktreeGet(FIELDNOTES, reviewed.id);

@@ -20,6 +20,7 @@ import {
 import type { AgentSessionLiveSnapshot } from "@openducktor/contracts";
 import type { CodexAppServerAdapterOptions } from "./types";
 import { CODEX_COMMAND_END_CONFIRMATION_LIMIT_MS } from "./codex-background-terminals";
+import { CODEX_TURN_END_CONFIRMATION_LIMIT_MS } from "./codex-turn-ends";
 
 const THREAD_ID = "thread/start-runtime-live";
 const CHILD_ID = "child-thread";
@@ -576,6 +577,68 @@ describe("CodexAppServerAdapter background terminals", () => {
       await expect(session.adapter.stopBackgroundTask(taskRef)).rejects.toThrow(
         "Codex could not stop the background command 'bun run dev': Codex lists no running terminal for the command 'bun run dev'.",
       );
+    } finally {
+      session.unsubscribe();
+    }
+  });
+
+  test.each(["before", "after"])(
+    "Stop ends when the turn end arrives %s the answer of the interrupt",
+    async (order) => {
+      const session = await startSession();
+      try {
+        await session.emitTurn("turn/started", "turn-1");
+        if (order === "before") await session.emitTurn("turn/completed", "turn-1");
+        let stopped = false;
+        const stopping = session.adapter.stopSession(session.ref, "turn-1").then(() => {
+          stopped = true;
+        });
+        await flushCodexAdapterWork();
+        expect(stopped).toBe(order === "before");
+        if (order === "after") await session.emitTurn("turn/completed", "turn-1");
+        await stopping;
+        expect(session.snapshot()?.activity).toBe("idle");
+      } finally {
+        session.unsubscribe();
+      }
+    },
+  );
+
+  test("Stop fails when Codex does not confirm the turn end, and a retry can succeed", async () => {
+    const session = await startSession();
+    const timeouts = holdTimeouts(CODEX_TURN_END_CONFIRMATION_LIMIT_MS);
+    try {
+      await session.emitTurn("turn/started", "turn-1");
+      const stopping = failureOf(session.adapter.stopSession(session.ref, "turn-1"));
+      await flushCodexAdapterWork();
+      for (const runLimit of timeouts.held) runLimit();
+      expect((await stopping)?.message).toContain("did not confirm within 10 seconds");
+      await session.emitTurn("turn/completed", "turn-1");
+      await session.adapter.stopSession(session.ref, "turn-1");
+    } finally {
+      timeouts.restore();
+      session.unsubscribe();
+    }
+  });
+
+  test("a release ends a Stop that waits for the turn end", async () => {
+    const session = await startSession();
+    try {
+      await session.emitTurn("turn/started", "turn-1");
+      const stopping = failureOf(session.adapter.stopSession(session.ref, "turn-1"));
+      await flushCodexAdapterWork();
+      await session.adapter.releaseSession(session.ref);
+      expect((await stopping)?.message).toContain("stopped following the Codex session");
+    } finally {
+      session.unsubscribe();
+    }
+  });
+
+  test("Stop does not wait for a turn that a newer turn replaced", async () => {
+    const session = await startSession();
+    try {
+      await session.emitTurn("turn/started", "turn-2");
+      await session.adapter.stopSession(session.ref, "turn-1");
     } finally {
       session.unsubscribe();
     }

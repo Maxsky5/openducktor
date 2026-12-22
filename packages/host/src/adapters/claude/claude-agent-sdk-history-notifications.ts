@@ -1,11 +1,20 @@
 import { readHistorySessionId } from "./claude-agent-sdk-history-entry";
 import type { ClaudeHistoryMessage } from "./claude-agent-sdk-history-messages";
-import type { ClaudeTaskNotification } from "./claude-agent-sdk-runtime-messages";
+import {
+  appendClaudeHistorySubagentSystemMessage,
+  type ClaudeHistoryToolResultState,
+  skipsClaudeHistoryNotification,
+} from "./claude-agent-sdk-history-tool-results";
+import {
+  type ClaudeTaskNotification,
+  parseClaudeTaskNotifications,
+  readClaudeTaskNotificationText,
+} from "./claude-agent-sdk-runtime-messages";
 import type { ClaudeHistoryTaskNotificationMessage } from "./claude-agent-sdk-subagents";
 
 type ClaudeTaskNotificationMessage = ClaudeHistoryTaskNotificationMessage;
 
-export const toClaudeTaskNotificationMessage = (
+const toClaudeTaskNotificationMessage = (
   entry: ClaudeHistoryMessage,
   notification: ClaudeTaskNotification,
 ): ClaudeTaskNotificationMessage => {
@@ -30,4 +39,25 @@ export const toClaudeTaskNotificationMessage = (
   }
   if (notification.result) message.result = notification.result;
   return message;
+};
+
+/** Returns true when the entry is a delivered notification, which has no message of its own. */
+export const applyClaudeHistoryTaskNotifications = (
+  state: ClaudeHistoryToolResultState,
+  entry: ClaudeHistoryMessage,
+  timestamp: string,
+): boolean => {
+  const text = readClaudeTaskNotificationText(entry);
+  if (!text) return false;
+  const notifications = parseClaudeTaskNotifications(text);
+  for (const notification of notifications) {
+    if (skipsClaudeHistoryNotification(state, entry, notification, text)) continue;
+    appendClaudeHistorySubagentSystemMessage({
+      entry,
+      message: toClaudeTaskNotificationMessage(entry, notification),
+      state,
+      timestamp,
+    });
+  }
+  return entry.type === "user" && notifications.length > 0;
 };

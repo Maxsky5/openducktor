@@ -29,7 +29,7 @@ import { Text } from "@/ui/text";
 import { useAnnounce } from "@/ui/use-announce";
 import { useChildNavigation } from "../child-navigation";
 import { ChildRunDetailsSheet } from "../panels/child-run-details-sheet";
-import { SessionSubagentsSheet, useSessionSubagentRows } from "../panels/session-subagents-sheet";
+import { useSessionSubagents } from "../panels/session-subagents-sheet";
 import { useSessionTarget } from "../session-target";
 import { type SideChatAction, sideChatMenuItems } from "./session-header-menus";
 
@@ -56,10 +56,10 @@ export function SessionChildHeader({
     runtimeProfileId,
     profiles,
   });
-  const subagents = useSessionSubagentRows(identity);
   const [showRuns, setShowRuns] = useState(false);
-  const [showSubagents, setShowSubagents] = useState(false);
-  const items = sideChatMenuItems(sideChat, parentReadOnly, naming, subagents.length > 0);
+  // Only a side chat has a menu with Subagents.
+  const subagents = useSessionSubagents(sideChat !== undefined);
+  const items = sideChatMenuItems(sideChat, parentReadOnly, naming, subagents.menuDetail);
   const select = (id: SideChatAction) => {
     if (!sideChat) return;
     if (id === "rename") {
@@ -83,7 +83,7 @@ export function SessionChildHeader({
       return;
     }
     if (id === "subagents") {
-      setShowSubagents(true);
+      subagents.openSheet();
       return;
     }
     if (id === "copy") {
@@ -136,7 +136,12 @@ export function SessionChildHeader({
             }}
           />
         )}
-        <ActionMenu title={menuTitle} items={items} onSelect={select}>
+        <ActionMenu
+          title={menuTitle}
+          items={items}
+          onSelect={select}
+          onOpenChange={subagents.onMenuOpenChange}
+        >
           <IconButton icon="more" accessibilityLabel={`${menuTitle} actions`} onPress={() => {}} />
         </ActionMenu>
       </View>
@@ -161,13 +166,7 @@ export function SessionChildHeader({
           onClose={() => setShowRuns(false)}
         />
       )}
-      {sideChat && (
-        <SessionSubagentsSheet
-          rows={subagents}
-          visible={showSubagents}
-          onClose={() => setShowSubagents(false)}
-        />
-      )}
+      {subagents.sheet}
     </>
   );
 }

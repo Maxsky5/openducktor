@@ -7,13 +7,20 @@ import { runStatus } from "@openducktor/frontend-core/sessions/session-view/suba
 import { createSubagentClock } from "@openducktor/frontend-core/sessions/session-view/use-subagent-duration";
 import { documentVisibility } from "@/features/session-navigation/document-visibility";
 import { agentSessionIdentityKey } from "@openducktor/frontend-core/lib/agent-session-identity";
+import { sameItems } from "@openducktor/frontend-core/lib/same-items";
 import type { SubagentMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
 import {
-  isSubagentWaitingForInput,
   listSessionSubagents,
-  subagentDisplayName,
   readSubagentDurationMs,
 } from "@openducktor/frontend-core/sessions/session-view/subagent-activity";
+import {
+  sortDirectSubagentRows,
+  subagentPendingCount,
+  subagentRowState,
+  subagentStatusRowState,
+  subagentTitle,
+  type SubagentRowState,
+} from "@openducktor/frontend-core/sessions/session-view/subagent-list";
 import type { SideChatRow } from "@openducktor/frontend-core/sessions/side-chats";
 import { toSubagentTranscriptTarget } from "@openducktor/frontend-core/sessions/transcript/subagent-session-key";
 import type { AgentSessionTranscriptTarget } from "@openducktor/frontend-core/sessions/transcript/agent-session-transcript-target";
@@ -32,7 +39,7 @@ export type ChildRuntime = {
 export type NativeRow = ChildRuntime & {
   key: string;
   title: string;
-  state: "running" | "waiting_for_input" | "done" | "failed" | "unknown" | "cancelled";
+  state: SubagentRowState;
   statusLabel?: string;
   pendingCount: number;
   durationMs: number | null;
@@ -46,43 +53,25 @@ export const OpenSubagentContext = createContext<((row: NativeRow) => void) | nu
 export const subagentClock = createSubagentClock(documentVisibility);
 export type SessionChildRow = SideChatRow | NativeRow;
 
-function nativeState(status: SubagentMeta["status"], waiting: boolean): NativeRow["state"] {
-  if (waiting) return "waiting_for_input";
-  if (status === "error") return "failed";
-  return status === "running" || status === "pending" ? "running" : "done";
-}
-
-function listState(meta: SubagentMeta, pendingCount: number): NativeRow["state"] {
-  if (meta.managed) {
-    const status = meta.managed.run?.status;
-    if (!status || status === "delivery_unknown" || status === "unconfirmed") return "unknown";
-    if (status === "cancelled") return "cancelled";
-  }
-  return nativeState(meta.status, isSubagentWaitingForInput(meta, pendingCount));
-}
-
+/** The row of a subagent. `pendingOf` counts the pending requests of its session, by identity key. */
 export function nativeRow(
   meta: SubagentMeta,
   parentSession: AgentSessionTranscriptTarget,
-  pending?: SubagentPendingInputCounts,
+  pendingOf: (sessionKey: string) => number = () => 0,
 ): NativeRow {
   const target = toSubagentTranscriptTarget({ ...meta, parentSession });
+  const identity = target && agentSessionIdentityKey(target);
+  const pendingCount = subagentPendingCount(meta, identity ? pendingOf(identity) : 0);
   const owner = meta.sourceSession ?? parentSession;
   const runtime = meta.managed?.run?.model ?? owner;
   const scope = target?.sessionScope;
-  const identity = target && agentSessionIdentityKey(target);
-  const pendingCount =
-    meta.managed?.run?.pendingInput.length ??
-    (identity && pending
-      ? (pending.approvals[identity] ?? 0) + (pending.questions[identity] ?? 0)
-      : 0);
   return {
     key: meta.correlationKey || meta.partId,
-    title: meta.description?.trim() || subagentDisplayName(meta),
+    title: subagentTitle(meta),
     runtimeKind: runtime.runtimeKind,
     runtimeProfileId: runtime.runtimeProfileId,
     status: meta.status,
-    state: listState(meta, pendingCount),
+    state: subagentRowState(meta, pendingCount),
     ...(meta.managed && { statusLabel: runStatus(meta.managed.run) }),
     owner,
     pendingCount,
@@ -117,7 +106,11 @@ export function useLiveNativeRow(row: NativeRow): NativeRow {
   }, [messages, row]);
   if (current.statusLabel) return current;
   const pendingCount = pendingApprovals.length + pendingQuestions.length;
-  return { ...current, pendingCount, state: nativeState(current.status, pendingCount > 0) };
+  return {
+    ...current,
+    pendingCount,
+    state: subagentStatusRowState(current.status, pendingCount > 0),
+  };
 }
 
 const EMPTY_NATIVE_ROWS: NativeRow[] = [];
@@ -130,17 +123,6 @@ type CachedNativeRows = {
 };
 
 const cachedNativeRowsByParent = new WeakMap<AgentSessionTranscriptTarget, CachedNativeRows>();
-
-const haveSameSubagentMetas = (
-  left: readonly SubagentMeta[],
-  right: readonly SubagentMeta[],
-): boolean => {
-  if (left.length !== right.length) return false;
-  for (let index = 0; index < left.length; index += 1) {
-    if (left[index] !== right[index]) return false;
-  }
-  return true;
-};
 
 export function nativeRows(
   messages: readonly AgentChatMessage[] | undefined,
@@ -156,14 +138,16 @@ export function nativeRows(
     cached &&
     cached.approvals === pending?.approvals &&
     cached.questions === pending?.questions &&
-    haveSameSubagentMetas(cached.metas, metas)
+    sameItems(cached.metas, metas)
   ) {
     return cached.rows;
   }
-  const rows: NativeRow[] = [];
-  for (let index = metas.length - 1; index >= 0; index -= 1) {
-    rows.push(nativeRow(metas[index]!, parent, pending));
-  }
+  const pendingOf = (key: string) =>
+    (pending?.approvals[key] ?? 0) + (pending?.questions[key] ?? 0);
+  // The newest subagent comes first among equal rows, such as rows without a start.
+  const rows = sortDirectSubagentRows(
+    metas.toReversed().map((meta) => nativeRow(meta, parent, pendingOf)),
+  );
   cachedNativeRowsByParent.set(parent, {
     metas,
     approvals: pending?.approvals,

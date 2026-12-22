@@ -16,7 +16,6 @@ export function OptionList({
   selectedValue,
   onSelect,
   firstSelectableRef,
-  maxHeightClassName,
   layout = "stack",
 }: {
   ariaLabel: string;
@@ -24,18 +23,14 @@ export function OptionList({
   selectedValue: string | undefined;
   onSelect: (value: string) => void;
   firstSelectableRef?: Ref<HTMLButtonElement> | undefined;
-  maxHeightClassName?: string | undefined;
-  layout?: "stack" | "grid" | undefined;
+  layout?: "stack" | "wrap" | undefined;
 }): ReactElement {
   let assignedRef = false;
   return (
     <div
       role="group"
       aria-label={ariaLabel}
-      className={cn(
-        layout === "grid" ? "grid grid-cols-1 gap-1.5 @[24rem]:grid-cols-2" : "flex flex-col gap-1",
-        maxHeightClassName,
-      )}
+      className={layout === "wrap" ? "flex flex-wrap gap-1.5" : "flex flex-col gap-1"}
     >
       {items.map((item) => {
         const selected = item.value === selectedValue;
@@ -59,7 +54,8 @@ export function OptionList({
               }
             }}
             className={cn(
-              "flex w-full items-start justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-left text-xs transition-colors",
+              layout === "stack" && "w-full",
+              "flex items-start justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-left text-xs transition-colors",
               "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
               selected
                 ? "border-border bg-background text-foreground shadow-2xs"

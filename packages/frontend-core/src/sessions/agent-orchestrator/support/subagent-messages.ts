@@ -254,6 +254,10 @@ const mergeSubagentMeta = (
     startedAtMsFallback?: number;
   },
 ): SubagentMeta => {
+  // After a restart, Claude can report a completed subagent as stopped.
+  if (existingMeta?.status === "completed" && incomingMeta.status === "cancelled") {
+    return existingMeta;
+  }
   const isRestart = isLaterSubagentRestart(existingMeta, incomingMeta);
   const isPreviousRunUpdate = isPreviousRunTerminalUpdate(existingMeta, incomingMeta);
   const status =

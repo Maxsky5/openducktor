@@ -11,7 +11,8 @@ import type { ResolvedFileTab, ResolvedPanelTab } from "./session-panel-layout";
 export type PanelTabBadge = "shared" | "agent";
 
 export type PanelTabPresentation = {
-  child?: ChildRuntime & { state: keyof typeof childState };
+  /** A null state is not known yet, so the tab shows no dot. */
+  child?: ChildRuntime & { state: keyof typeof childState | null };
   label: string;
   icon: LucideIcon;
   /** A page favicon as a data URL. The tab shows it in place of the icon. */
@@ -71,10 +72,12 @@ export const panelTabPresentation = (tab: ResolvedPanelTab): PanelTabPresentatio
   }
   if (tab.kind === "side_chat" || tab.kind === "subagent") {
     const { row } = tab;
-    const state = childState[row.state].label;
+    const subagentState = tab.kind === "side_chat" ? tab.subagentState : undefined;
+    const state = subagentState === undefined ? row.state : subagentState;
+    const ariaLabel = state ? `${row.title}, ${childState[state].label}` : row.title;
     return {
-      ...plainPresentation(row.title, rule.icon, `${row.title}, ${state}`),
-      child: row,
+      ...plainPresentation(row.title, rule.icon, ariaLabel),
+      child: { runtimeKind: row.runtimeKind, runtimeProfileId: row.runtimeProfileId, state },
     };
   }
   return plainPresentation(rule.label, rule.icon);

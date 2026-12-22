@@ -40,8 +40,7 @@ import { type IconName } from "@/ui/icon";
 import { IconButton } from "@/ui/icon-button";
 import { useRepoTask } from "@/features/work-owner/use-repo-task";
 import { useSessionSelector } from "../use-session-selector";
-import { SessionSubagentsSheet, useSessionSubagentRows } from "../panels/session-subagents-sheet";
-import { type SubagentRow, subagentsMenuDetail } from "../panels/subagent-rows";
+import { useSessionSubagents } from "../panels/session-subagents-sheet";
 import { type SessionTarget, useSessionTarget } from "../session-target";
 import { sessionAddressOfTarget } from "../session-visible-target";
 import { useSessionFacts } from "../use-session-facts";
@@ -65,7 +64,6 @@ const SIDE_CHATS_ID = "side-chats";
 const SUBAGENTS_ID = "subagents";
 const MCP_SERVERS_ID = "mcp-servers";
 const PULL_REQUEST_MERGE_ID = "pull-request-merge";
-const NO_SUBAGENTS: readonly SubagentRow[] = Object.freeze([]);
 
 /**
  * The session menu: the task details and Copy Task ID of a task session, the pull request of the
@@ -76,7 +74,8 @@ const NO_SUBAGENTS: readonly SubagentRow[] = Object.freeze([]);
 const useSessionMenu = (
   target: SessionTarget,
   pullRequest: PullRequest | null,
-  subagents: readonly SubagentRow[],
+  /** The detail of the Subagents item, or null when the session lists no Subagents. */
+  subagentsDetail: string | null,
   sheets: {
     openSideChats: (() => void) | null;
     openSubagents: () => void;
@@ -172,13 +171,8 @@ const useSessionMenu = (
     }
     if (openSideChats)
       menu.push({ id: SIDE_CHATS_ID, title: "Side chats", icon: "messages-square" });
-    if (subagents.length > 0) {
-      menu.push({
-        id: SUBAGENTS_ID,
-        title: "Subagents",
-        icon: "cpu",
-        detail: subagentsMenuDetail(subagents),
-      });
+    if (subagentsDetail !== null) {
+      menu.push({ id: SUBAGENTS_ID, title: "Subagents", icon: "cpu", detail: subagentsDetail });
     }
     if (chatId) {
       menu.push({ id: ARCHIVE_CHAT_ID, title: "Archive Session", icon: "archive", command: true });
@@ -192,7 +186,7 @@ const useSessionMenu = (
     pullRequest,
     pullRequestMerge,
     sessionLink,
-    subagents,
+    subagentsDetail,
     taskId,
   ]);
   const select = useCallback(
@@ -350,10 +344,7 @@ const useTaskSessionMenus = ({
 function useSessionHeaderMenu(target: SessionTarget, pullRequest: PullRequest | null) {
   const { identity, workspace, readOnly, owner } = target;
   // A Subagent session only shows its own activity, so it lists no Subagents.
-  const subagentRows = useSessionSubagentRows(identity);
-  const [subagentsOpen, setSubagentsOpen] = useState(false);
-  const openSubagents = useCallback(() => setSubagentsOpen(true), []);
-  const closeSubagents = useCallback(() => setSubagentsOpen(false), []);
+  const subagents = useSessionSubagents(!readOnly);
   const mcpSupported = useSessionMcpCapability();
   const mcpNotices = useSessionSelector(identity, selectMcpNotices, Object.is);
   const router = useRouter();
@@ -373,12 +364,12 @@ function useSessionHeaderMenu(target: SessionTarget, pullRequest: PullRequest | 
   const chat = owner.kind === "chat" && !readOnly ? owner.record : null;
   const { pullRequestMerge, mergeSheet } = useChatPullRequestMergeMenu(workspace.workspaceId, chat);
   const sheets = {
-    openSubagents,
+    openSubagents: subagents.openSheet,
     mcp,
     openSideChats: sideChats ? openSideChats : null,
     pullRequestMerge,
   };
-  const menu = useSessionMenu(target, pullRequest, readOnly ? NO_SUBAGENTS : subagentRows, sheets);
+  const menu = useSessionMenu(target, pullRequest, subagents.menuDetail, sheets);
   const panels = (
     <>
       {sideChats?.starting ? (
@@ -392,16 +383,10 @@ function useSessionHeaderMenu(target: SessionTarget, pullRequest: PullRequest | 
         />
       ) : null}
       {mergeSheet}
-      {readOnly ? null : (
-        <SessionSubagentsSheet
-          rows={subagentRows}
-          visible={subagentsOpen}
-          onClose={closeSubagents}
-        />
-      )}
+      {subagents.sheet}
     </>
   );
-  return { menu, panels };
+  return { menu: { ...menu, onOpenChange: subagents.onMenuOpenChange }, panels };
 }
 
 /**
@@ -458,6 +443,7 @@ export function SessionHeader({
   const menuTitle = details.join(" · ");
   const menuItems = menu.items;
   const selectMenuItem = menu.select;
+  const onMenuOpenChange = menu.onOpenChange;
   const headerTitle = useCallback(
     () => (
       <SessionHeaderTitle
@@ -492,7 +478,12 @@ export function SessionHeader({
           />
         ) : null}
         {menuItems.length > 0 ? (
-          <ActionMenu title={menuTitle} items={menuItems} onSelect={selectMenuItem}>
+          <ActionMenu
+            title={menuTitle}
+            items={menuItems}
+            onSelect={selectMenuItem}
+            onOpenChange={onMenuOpenChange}
+          >
             <SessionActionsTrigger />
           </ActionMenu>
         ) : null}
@@ -502,6 +493,7 @@ export function SessionHeader({
       historyItems,
       menuItems,
       menuTitle,
+      onMenuOpenChange,
       openHistorySession,
       quickItems,
       runQuickAction,

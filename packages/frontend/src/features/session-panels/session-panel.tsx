@@ -1,8 +1,9 @@
-import { useLiveNativeRow } from "./session-child-rows";
+import { LiveChildTab } from "./session-live-child-tab";
 import { isChildPanelKind } from "./panel-tab-kinds";
 import { useHostRuntimeProfiles } from "@openducktor/frontend-core/sessions/session-contexts";
 import { resolveSessionProfileBadge } from "@openducktor/frontend-core/lib/runtime-profile-labels";
 import { SessionChildView } from "./session-child-view";
+import { SessionSubagentsTab } from "./session-subagents-tab";
 import { ShortcutScope, ShortcutButton } from "../shortcuts/shortcut-controls";
 import { hasOpenDialog, subscribeOpenDialogs } from "@/components/ui/open-dialogs";
 import {
@@ -129,13 +130,15 @@ export const SessionPanel = memo(function SessionPanel({
   // without a mount. A dialog that stays open closes when its view hides.
   const root = useRef<HTMLDivElement>(null);
   const shortcutActive = useSessionViewActive();
-  const childSelected = isChildPanelKind(model.activeKind);
-  const childFocus = useContentFocusRequest(
+  const { activeKind } = model;
+  const focusesTab =
+    activeKind !== null && activeKind !== "new_tab" && PANEL_TAB_KIND_RULES[activeKind].focusesTab;
+  const tabFocus = useContentFocusRequest(
     model.contentFocus,
-    childSelected ? model.selectedTabId : null,
+    focusesTab ? model.selectedTabId : null,
   );
   useEffect(() => {
-    if (!childFocus || !isShown || !shortcutActive) return;
+    if (!tabFocus || !isShown || !shortcutActive) return;
     const frame = requestAnimationFrame(() => {
       root.current
         ?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
@@ -143,7 +146,7 @@ export const SessionPanel = memo(function SessionPanel({
       model.contentFocus.done();
     });
     return () => cancelAnimationFrame(frame);
-  }, [childFocus, isShown, shortcutActive, model.contentFocus]);
+  }, [tabFocus, isShown, shortcutActive, model.contentFocus]);
   const pendingShortcutClose = useRef<string | null>(null);
   const runPageCommand = use(CommandPaletteContext)?.runPageCommand;
   useOnSessionViewHide(() => {
@@ -210,21 +213,21 @@ export const SessionPanel = memo(function SessionPanel({
               if (model.selectedTabId) moves.onMove(model.selectedTabId, OTHER_PANEL[model.panel]);
             },
           },
-          ...model.launcher.flatMap((entry) =>
-            entry.kind === "side_chat"
-              ? []
-              : [
-                  {
-                    id: `panel:${entry.kind}` as const,
-                    icon: Plus,
-                    keywords: ["tool", "tab"],
-                    target: { kind: "panel" as const, key: model.tabIdBase },
-                    focusRoot: () => root.current,
-                    disabledReason: () => entry.disabledReason,
-                    run: () => model.onPick(entry.kind),
-                  },
-                ],
-          ),
+          ...model.launcher.flatMap((entry) => {
+            const id = PANEL_TAB_KIND_RULES[entry.kind].shortcut;
+            if (id === null) return [];
+            return [
+              {
+                id,
+                icon: Plus,
+                keywords: ["tool", "tab"],
+                target: { kind: "panel" as const, key: model.tabIdBase },
+                focusRoot: () => root.current,
+                disabledReason: () => entry.disabledReason,
+                run: () => model.onPick(entry.kind),
+              },
+            ];
+          }),
         ]
       : [];
   useCommandPalettePageCommands(focusedCommands);
@@ -332,6 +335,13 @@ function PanelTabContent({
     return (
       <TabsContent value={tab.id} {...ids} className={className}>
         <SessionChildView tab={tab} />
+      </TabsContent>
+    );
+  }
+  if (tab.kind === "subagents") {
+    return (
+      <TabsContent value={tab.id} {...ids} className={className}>
+        <SessionSubagentsTab panel={model.panel} />
       </TabsContent>
     );
   }
@@ -653,19 +663,7 @@ type SessionPanelTabProps = {
 };
 
 function SessionPanelTab(props: SessionPanelTabProps) {
-  return props.tab.kind === "subagent" ? (
-    <SubagentPanelTab {...props} tab={props.tab} />
-  ) : (
-    <PanelTab {...props} />
-  );
-}
-
-function SubagentPanelTab({
-  tab,
-  ...props
-}: SessionPanelTabProps & { tab: Extract<ResolvedPanelTab, { kind: "subagent" }> }) {
-  const row = useLiveNativeRow(tab.row);
-  return <PanelTab {...props} tab={{ ...tab, row }} />;
+  return <LiveChildTab tab={props.tab}>{(tab) => <PanelTab {...props} tab={tab} />}</LiveChildTab>;
 }
 
 function PanelTab({

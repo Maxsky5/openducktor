@@ -126,6 +126,7 @@ const createAgentEngine = (hostClient: HostClient, queryClient: QueryClient): Ag
       void queryClient.cancelQueries(filters).then(() => queryClient.invalidateQueries(filters));
       return history;
     },
+    loadSessionSubagentHistory: (input) => hostClient.agentRuntimeLoadSessionSubagentHistory(input),
     loadSessionHistoryPage: async (input) => {
       const page = await hostClient.agentRuntimeLoadSessionHistoryPage(input);
       if (input.beforeMessageId === undefined) {

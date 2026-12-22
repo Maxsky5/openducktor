@@ -1,10 +1,15 @@
 import type { AgentChatRef, HandoffLink, SideChat } from "@openducktor/contracts";
 import { useRuntimeHandoffTranscript } from "@openducktor/frontend-core/sessions/transcript/use-runtime-handoff-transcript";
 import { usePanelContentFocus } from "./panel-content-focus";
-import { toAgentSessionIdentity } from "@openducktor/frontend-core/lib/agent-session-identity";
 import { agentChatKey } from "@openducktor/frontend-core/lib/agent-session-identity";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { useAgentSessionSelector } from "@openducktor/frontend-core/sessions/session-store-hooks";
+import { sameItems } from "@openducktor/frontend-core/lib/same-items";
+import { useStableAgentSessionIdentity } from "@openducktor/frontend-core/lib/use-stable-agent-session-identity";
+import { resolveSessionRuntimeScope } from "@openducktor/frontend-core/sessions/agent-orchestrator/support/session-runtime-scope";
+import type { SubagentTreeRoot } from "@openducktor/frontend-core/sessions/session-view/use-subagent-tree";
+import type { AgentSessionTranscriptTarget } from "@openducktor/frontend-core/sessions/transcript/agent-session-transcript-target";
+import type { PanelId } from "./panel-tab-kinds";
 import { createSessionMessagesState } from "@openducktor/frontend-core/sessions/agent-orchestrator/support/messages";
 import {
   hasSideChatContext,
@@ -21,13 +26,15 @@ import { toast } from "sonner";
 import {
   findPanelTab,
   openChildPanelTab,
+  showUniquePanelTab,
   removePanelEntry,
   replacePanelEntry,
   sideChatEntry,
   type ChildPanelEntry,
+  type SessionPanelLayout,
   type SessionPanelOwner,
 } from "./session-panel-layout";
-import { useSessionPanelLayoutStore } from "./session-panel-layout-store";
+import { revealPanelTab, useSessionPanelLayoutStore } from "./session-panel-layout-store";
 import { nativeRows, type SessionChildRow } from "./session-child-rows";
 
 /** The parts of a session that its subagent rows and side chats read. */
@@ -76,8 +83,6 @@ const sameChildTabsSession = (
   next: ChildTabsSession | null,
 ): boolean => {
   if (previous === null || next === null) return previous === next;
-  const previousItems = previous.messages.items;
-  const nextItems = next.messages.items;
   return (
     previous.runnerId === next.runnerId &&
     previous.externalSessionId === next.externalSessionId &&
@@ -88,9 +93,18 @@ const sameChildTabsSession = (
     previous.runtimeProfileId === next.runtimeProfileId &&
     previous.sessionAssociation === next.sessionAssociation &&
     previous.hasSideChatContext === next.hasSideChatContext &&
-    previousItems.length === nextItems.length &&
-    previousItems.every((message, index) => message === nextItems[index])
+    sameItems(previous.messages.items, next.messages.items)
   );
+};
+
+/** The tab of a row. An OpenDucktor subagent opens as the side chat of its session. */
+const childEntryOf = (
+  row: SessionChildRow | { sideChat: SideChat },
+  parentKey: string,
+): ChildPanelEntry => {
+  if ("sideChat" in row) return sideChatEntry(row.sideChat.id);
+  if (row.target?.subagentId) return sideChatEntry(row.target.subagentId);
+  return { kind: "subagent", id: `subagent:${parentKey}:${row.targetKey}`, parentKey, row };
 };
 
 export function useSessionChildTabs(
@@ -103,7 +117,14 @@ export function useSessionChildTabs(
   const store = useSessionPanelLayoutStore();
   const session = useAgentSessionSelector(identity, selectChildTabsSession, sameChildTabsSession);
   const parentKey = parent ? agentChatKey(parent) : "";
-  const rows = useSessionNativeRows(session, parent, links);
+  const { rows, parent: subagentParent } = useSessionSubagentSource(session, parent, links);
+  const subagentRoot = useMemo<SubagentTreeRoot | null>(
+    () =>
+      parent && subagentParent
+        ? { workspaceId: parent.workspaceId, parent: subagentParent, chat: parent, links }
+        : null,
+    [links, parent, subagentParent],
+  );
   const owner = useMemo<SessionPanelOwner | null>(() => {
     if (!parent) return null;
     return parent.kind === "workspace_session"
@@ -111,30 +132,35 @@ export function useSessionChildTabs(
       : { kind: "task", workspaceId: parent.workspaceId, taskId: parent.taskId };
   }, [parent]);
   const selection = parent?.kind === "task_session" ? parent.role : "chat";
-  const show = useCallback(
-    (entry: ChildPanelEntry) => {
+  /** Shows a tab in its panel and gives it the focus. */
+  const reveal = useCallback(
+    (
+      entryId: string,
+      change: (layout: SessionPanelLayout, owner: SessionPanelOwner) => SessionPanelLayout,
+    ) => {
       if (!owner) return;
-      store.update(owner, (current) => openChildPanelTab(current, owner.kind, selection, entry));
-      store.setRightOpen(owner, true);
-      contentFocus.request(entry.id);
+      revealPanelTab(store, owner, entryId, (current) => change(current, owner));
+      contentFocus.request(entryId);
     },
-    [owner, selection, store, contentFocus],
+    [contentFocus, owner, store],
+  );
+  const show = useCallback(
+    (entry: ChildPanelEntry, panel?: PanelId) =>
+      reveal(entry.id, (layout, { kind }) =>
+        openChildPanelTab(layout, kind, selection, entry, panel),
+      ),
+    [reveal, selection],
+  );
+  const openSubagentsTab = useCallback(
+    () =>
+      reveal("subagents", (layout, { kind }) =>
+        showUniquePanelTab(layout, { ownerKind: kind, selectionKey: selection }, "subagents"),
+      ),
+    [reveal, selection],
   );
   const open = useCallback(
-    (row: SessionChildRow | { sideChat: SideChat }) => {
-      show(
-        "sideChat" in row
-          ? sideChatEntry(row.sideChat.id)
-          : row.target?.subagentId
-            ? sideChatEntry(row.target.subagentId)
-            : {
-                kind: "subagent",
-                id: `subagent:${parentKey}:${row.targetKey}`,
-                parentKey,
-                row,
-              },
-      );
-    },
+    (row: SessionChildRow | { sideChat: SideChat }, panel?: PanelId) =>
+      show(childEntryOf(row, parentKey), panel),
     [parentKey, show],
   );
   const runtimeProfileId = session?.runtimeProfileId;
@@ -201,8 +227,16 @@ export function useSessionChildTabs(
   );
   // The panels of the page read these tabs, so keep their identity while nothing changes.
   return useMemo(
-    () => ({ contentFocus, parentKey, open, sideChats: { ...sideChats, start }, nativeRows: rows }),
-    [contentFocus, open, parentKey, rows, sideChats, start],
+    () => ({
+      contentFocus,
+      parentKey,
+      open,
+      openSubagentsTab,
+      subagentRoot,
+      sideChats: { ...sideChats, start },
+      nativeRows: rows,
+    }),
+    [contentFocus, open, openSubagentsTab, parentKey, rows, sideChats, start, subagentRoot],
   );
 }
 
@@ -230,31 +264,37 @@ export function useSessionNativeRows(
   chat: AgentChatRef | null,
   links: readonly HandoffLink[] | undefined,
 ) {
+  return useSessionSubagentSource(session, chat, links).rows;
+}
+
+/** The direct subagent rows of a session, and the transcript and session that they come from. */
+function useSessionSubagentSource(
+  session: ChildRowsSession | null,
+  chat: AgentChatRef | null,
+  links: readonly HandoffLink[] | undefined,
+) {
+  const sessionScope = session && resolveSessionRuntimeScope(session.sessionAssociation);
   const transcript = useRuntimeHandoffTranscript({
     session,
     chat,
     workspaceId: chat?.workspaceId ?? null,
     links,
-    scope:
-      session && session.sessionAssociation.kind !== "unbound" ? session.sessionAssociation : null,
+    scope: sessionScope,
   });
   const pending = useSubagentPendingInputCounts({
     sessionIdentity: session,
     pendingApprovals: session?.pendingApprovals ?? [],
     pendingQuestions: session?.pendingQuestions ?? [],
   });
-  return useMemo(
-    () =>
-      nativeRows(
-        transcript?.messages.items,
-        session && {
-          ...toAgentSessionIdentity(session),
-          runtimeProfileId: session.runtimeProfileId,
-          sessionScope:
-            session.sessionAssociation.kind === "unbound" ? null : session.sessionAssociation,
-        },
-        pending,
-      ),
-    [session, pending, transcript],
+  // The session object changes with each subagent message. The parent changes only with its fields,
+  // so the subagent tree keeps its levels.
+  const identity = useStableAgentSessionIdentity(session);
+  const runtimeProfileId = session?.runtimeProfileId;
+  const parent = useMemo<AgentSessionTranscriptTarget | null>(
+    () => identity && { ...identity, runtimeProfileId, sessionScope },
+    [identity, runtimeProfileId, sessionScope],
   );
+  const messages = transcript?.messages.items;
+  const rows = useMemo(() => nativeRows(messages, parent, pending), [messages, parent, pending]);
+  return { rows, parent };
 }

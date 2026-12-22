@@ -2,6 +2,7 @@ import type {
   AgentSessionLivePendingQuestionRequest,
   AgentSessionLiveSnapshot,
   AgentSessionScope,
+  AgentSessionTranscriptEvent,
 } from "@openducktor/contracts";
 import type { SessionNotificationOccurrence } from "./session-notification-builder";
 import { pendingInputIdentity } from "./pending-input-identity";
@@ -12,6 +13,11 @@ export type Projection = {
   executionEpisodeId: string | undefined;
   errorNotified: boolean;
   idleNotified: boolean;
+  /**
+   * The session is idle, but the result of a subagent will start its next turn. `replaced` when
+   * the host sent that result after the session became idle.
+   */
+  idleHeld: "waiting" | "replaced" | null;
   lastAssistantMessage: { id: string; text: string } | null;
   pendingApprovals: Set<string>;
   pendingQuestions: Set<string>;
@@ -37,6 +43,7 @@ export const createProjection = (
   executionEpisodeId: snapshot.executionEpisodeId,
   errorNotified: false,
   idleNotified: false,
+  idleHeld: null,
   lastAssistantMessage: null,
   pendingApprovals: new Set(snapshot.pendingApprovals.map(pendingInputIdentity)),
   pendingQuestions: new Set(snapshot.pendingQuestions.map(pendingInputIdentity)),
@@ -57,4 +64,11 @@ export const requireEpisodeId = (projection: Projection): string => {
     throw new Error("The live Agent Session has no execution episode ID. Reload to reconnect.");
   }
   return projection.executionEpisodeId;
+};
+
+export const isExpectedUserStop = (
+  event: Extract<AgentSessionTranscriptEvent, { type: "session_finished" }>,
+): boolean => {
+  const message = event.message.trim().toLowerCase();
+  return message === "session stopped" || message === "runtime stopped";
 };

@@ -56,7 +56,7 @@ import {
   selectedPanelTabId,
   selectPanelTab,
   sessionPanelOwnerKey,
-  showViewPanelTab,
+  showUniquePanelTab,
   shownPanelTabs,
 } from "./session-panel-layout";
 import type { TerminalListStatus } from "./session-panel-bottom-rules";
@@ -453,10 +453,11 @@ export function useSessionPanels({
   const allUnavailableKinds = useMemo<ReadonlySet<PanelTabKind>>(() => {
     const kinds = new Set<PanelTabKind>(unavailableKinds);
     if (!children?.sideChats.supported) kinds.add("side_chat");
+    if (!children) kinds.add("subagents");
     if (!hasBrowser) kinds.add("browser");
     if (!hasToolCall) kinds.add("tool_call");
     return kinds;
-  }, [hasBrowser, hasToolCall, unavailableKinds, children?.sideChats.supported]);
+  }, [hasBrowser, hasToolCall, unavailableKinds, children]);
   const context = useMemo<SessionPanelContext>(
     () => ({
       ownerKind: owner?.kind ?? "task",
@@ -572,7 +573,7 @@ export function useSessionPanels({
       update((current, ctx) => removeViewPanelTab(current, ctx, "tool_call"));
       return;
     }
-    update((current, ctx) => showViewPanelTab(current, ctx, "tool_call"));
+    update((current, ctx) => showUniquePanelTab(current, ctx, "tool_call"));
     latestShowRight.current();
   }, [toolCallRevealRevision, update]);
   const defaultContentFocus = usePanelContentFocus();

@@ -27,12 +27,14 @@ export function PanelTabIcon({
       {presentation.child ? (
         <>
           <AgentRuntimeIcon runtimeKind={presentation.child.runtimeKind} className="size-3.5" />
-          <span
-            className={cn(
-              "absolute -right-0.5 -bottom-0.5 size-1.5 rounded-full ring-1 ring-panel",
-              childState[presentation.child.state].dot,
-            )}
-          />
+          {presentation.child.state ? (
+            <span
+              className={cn(
+                "absolute -right-0.5 -bottom-0.5 size-1.5 rounded-full ring-1 ring-panel",
+                childState[presentation.child.state].dot,
+              )}
+            />
+          ) : null}
         </>
       ) : presentation.filePath ? (
         <FileTypeIcon filePath={presentation.filePath} />

@@ -440,6 +440,10 @@ interface AgentSessionToolPartReadPort {
   ): Promise<import("@openducktor/contracts").AgentToolPart>;
   /** Reads a tail-first byte-budgeted page of session history. */
   loadSessionHistoryPage(input: LoadAgentSessionHistoryPageInput): Promise<AgentSessionHistoryPage>;
+  /** Reads only the messages of a session history that hold subagent parts or runs. */
+  loadSessionSubagentHistory(
+    input: LoadAgentSessionHistoryInput,
+  ): Promise<AgentSessionHistoryMessage[]>;
 }
 
 /** Runtime-library session controls and pure history reads. Live state uses AgentSessionLivePort. */

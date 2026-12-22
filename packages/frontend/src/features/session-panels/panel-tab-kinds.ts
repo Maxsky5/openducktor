@@ -1,3 +1,4 @@
+import type { BuiltinShortcutActionId } from "@openducktor/contracts";
 import {
   Bot,
   MessageSquarePlus,
@@ -7,6 +8,7 @@ import {
   FolderTree,
   Globe,
   ListChecks,
+  ListTree,
   type LucideIcon,
   SquareTerminal,
 } from "lucide-react";
@@ -15,7 +17,7 @@ export type PanelId = "right" | "bottom";
 export type SessionOwnerKind = "task" | "chat";
 
 /** Tool kinds in default tab order. A tool tab shows a view of the task or chat. */
-export const TOOL_TAB_KINDS = ["document", "diffs", "files", "ci_checks"] as const;
+export const TOOL_TAB_KINDS = ["document", "diffs", "files", "ci_checks", "subagents"] as const;
 export type ToolTabKind = (typeof TOOL_TAB_KINDS)[number];
 
 /** Kinds whose tabs the host owns. Each entry of these kinds shows one host tab. */
@@ -58,6 +60,10 @@ export type PanelTabKindRule = {
   openByDefault: boolean;
   /** Keeps the tab content mounted while another tab is selected. */
   keepMounted: boolean;
+  /** The shortcut action that opens a tab of the kind, or null. */
+  shortcut: BuiltinShortcutActionId | null;
+  /** A focus request of a tab focuses the tab itself. The other kinds focus their content. */
+  focusesTab: boolean;
 };
 
 /** The one place that names a tab kind. A later kind adds its name above, a rule here, and a renderer. */
@@ -71,6 +77,8 @@ export const PANEL_TAB_KIND_RULES = {
     owners: ["task"],
     openByDefault: true,
     keepMounted: false,
+    shortcut: "panel:document",
+    focusesTab: false,
   },
   diffs: {
     label: "Diffs",
@@ -81,6 +89,8 @@ export const PANEL_TAB_KIND_RULES = {
     owners: ["task", "chat"],
     openByDefault: true,
     keepMounted: false,
+    shortcut: "panel:diffs",
+    focusesTab: false,
   },
   files: {
     label: "Files",
@@ -91,6 +101,8 @@ export const PANEL_TAB_KIND_RULES = {
     owners: ["task", "chat"],
     openByDefault: true,
     keepMounted: true,
+    shortcut: "panel:files",
+    focusesTab: false,
   },
   ci_checks: {
     label: "CI Checks",
@@ -101,6 +113,20 @@ export const PANEL_TAB_KIND_RULES = {
     owners: ["task"],
     openByDefault: true,
     keepMounted: false,
+    shortcut: "panel:ci_checks",
+    focusesTab: false,
+  },
+  subagents: {
+    label: "Subagents",
+    description: "Follow the subagents of this session.",
+    icon: ListTree,
+    cardinality: "unique",
+    panels: ["right", "bottom"],
+    owners: ["task", "chat"],
+    openByDefault: false,
+    keepMounted: false,
+    shortcut: null,
+    focusesTab: true,
   },
   terminal: {
     label: "Terminal",
@@ -111,6 +137,8 @@ export const PANEL_TAB_KIND_RULES = {
     owners: ["task", "chat"],
     openByDefault: false,
     keepMounted: true,
+    shortcut: "panel:terminal",
+    focusesTab: false,
   },
   browser: {
     label: "Browser",
@@ -121,6 +149,8 @@ export const PANEL_TAB_KIND_RULES = {
     owners: ["task", "chat"],
     openByDefault: false,
     keepMounted: true,
+    shortcut: "panel:browser",
+    focusesTab: false,
   },
   tool_call: {
     label: "Tool call",
@@ -131,6 +161,8 @@ export const PANEL_TAB_KIND_RULES = {
     owners: ["task", "chat"],
     openByDefault: false,
     keepMounted: false,
+    shortcut: null,
+    focusesTab: false,
   },
   side_chat: {
     label: "Side chat",
@@ -141,16 +173,20 @@ export const PANEL_TAB_KIND_RULES = {
     owners: ["task", "chat"],
     openByDefault: false,
     keepMounted: false,
+    shortcut: null,
+    focusesTab: true,
   },
   subagent: {
     label: "Subagent",
     description: "Inspect the subagent transcript.",
     icon: Bot,
     cardinality: "many",
-    panels: ["right"],
+    panels: ["right", "bottom"],
     owners: ["task", "chat"],
     openByDefault: false,
     keepMounted: false,
+    shortcut: null,
+    focusesTab: true,
   },
   file: {
     label: "File",
@@ -161,6 +197,8 @@ export const PANEL_TAB_KIND_RULES = {
     owners: ["task", "chat"],
     openByDefault: false,
     keepMounted: true,
+    shortcut: null,
+    focusesTab: false,
   },
 } as const satisfies Record<PanelTabKind, PanelTabKindRule>;
 

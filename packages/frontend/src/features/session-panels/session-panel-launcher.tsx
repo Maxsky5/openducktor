@@ -105,7 +105,7 @@ function SessionPanelLauncherCard({
   const id = useId();
   const rule = PANEL_TAB_KIND_RULES[entry.kind];
   const title = useShortcutTitle(
-    entry.kind === "side_chat" ? undefined : `panel:${entry.kind}`,
+    rule.shortcut ?? undefined,
     rule.label,
     entry.disabledReason === null,
   );

@@ -1,3 +1,6 @@
+import { isSubagentChat } from "@openducktor/frontend-core/queries/subagents";
+import { sameItems } from "@openducktor/frontend-core/lib/same-items";
+import type { SubagentRowState } from "@openducktor/frontend-core/sessions/session-view/subagent-list";
 import type { SideChatRow } from "@openducktor/frontend-core/sessions/side-chats";
 import type { ChildRuntime, NativeRow } from "./session-child-rows";
 import type { WorkflowRoleId as AgentRole } from "@openducktor/workflows";
@@ -29,7 +32,11 @@ export type SessionPanelSelectionKey = AgentRole | "chat";
 
 type PanelEntries = { right: PanelTabEntry[]; bottom: PanelTabEntry[] };
 
-type ToolTabEntry = { id: ToolTabKind; kind: ToolTabKind };
+/**
+ * The one tab of a tool or view kind. The page opens a view tab for a moment, and the layout never
+ * saves it.
+ */
+type UniqueTabEntry = { id: ToolTabKind | ViewTabKind; kind: ToolTabKind | ViewTabKind };
 type TerminalTabEntry = {
   id: string;
   kind: "terminal";
@@ -40,8 +47,6 @@ type TerminalTabEntry = {
 /** The place of a browser tab. The host saves the tab itself, with its URL and sharing state. */
 export type BrowserTabEntry = { id: string; kind: "browser"; tabId: string };
 type NewTabEntry = { id: string; kind: "new_tab" };
-/** The tab of a view that the page opens for a moment. The layout never saves it. */
-type ViewTabEntry = { id: ViewTabKind; kind: ViewTabKind };
 /** A tab that shows one file. Its ID comes from the file, so an owner has one tab for each file. */
 export type FileTabEntry = {
   id: string;
@@ -68,7 +73,11 @@ export type ChildPanelEntry = SideChatEntry | StartingSideChat | SubagentEntry;
 export type ChildPanelTab =
   | SubagentEntry
   | StartingSideChat
-  | (SideChatEntry & { row: SideChatRow });
+  | (SideChatEntry & {
+      row: SideChatRow;
+      /** The state of an OpenDucktor subagent in its parent, or null while the parent loads. */
+      subagentState?: SubagentRowState | null | undefined;
+    });
 export const sideChatEntry = (sideChatId: string): SideChatEntry => ({
   kind: "side_chat",
   id: `side_chat:${sideChatId}`,
@@ -77,11 +86,10 @@ export const sideChatEntry = (sideChatId: string): SideChatEntry => ({
 
 export type PanelTabEntry =
   | ChildPanelEntry
-  | ToolTabEntry
+  | UniqueTabEntry
   | TerminalTabEntry
   | BrowserTabEntry
   | NewTabEntry
-  | ViewTabEntry
   | FileTabEntry;
 
 export type SessionPanelLayout = {
@@ -230,6 +238,30 @@ const canHoldKind = (kind: PanelTabKind, panel: PanelId, ownerKind: SessionOwner
   return rule.panels.some((id) => id === panel) && rule.owners.some((id) => id === ownerKind);
 };
 
+/**
+ * The kind whose rules place an entry. A side chat of an OpenDucktor subagent follows the subagent
+ * rules, so it can show in both panels. Null marks a side chat whose row is not known yet.
+ */
+const placementKind = (
+  entry: Exclude<PanelTabEntry, NewTabEntry>,
+  children: SessionPanelContext["children"],
+): PanelTabKind | null => {
+  if (entry.kind !== "side_chat" || entry.sideChatId === null) return entry.kind;
+  const row = children?.rows.find((candidate) => candidate.sideChat.id === entry.sideChatId);
+  if (!row) return null;
+  return isSubagentChat(row.sideChat) ? "subagent" : "side_chat";
+};
+
+/** Tells if an entry can stay in a panel. A side chat whose row is not known yet keeps its place. */
+const canHoldEntry = (
+  entry: Exclude<PanelTabEntry, NewTabEntry>,
+  panel: PanelId,
+  context: Pick<SessionPanelContext, "ownerKind" | "children">,
+): boolean => {
+  const kind = placementKind(entry, context.children);
+  return kind === null || canHoldKind(kind, panel, context.ownerKind);
+};
+
 const isEntryOfTab = (
   entry: TerminalTabEntry,
   tab: Pick<TerminalTab, "tabId" | "terminalId">,
@@ -326,9 +358,6 @@ const withUnplacedHostTabs = <Kind extends HostTabKind>(
   return { ...panels, [panel]: [...panels[panel], ...added] };
 };
 
-const sameItems = <Value>(left: readonly Value[], right: readonly Value[]): boolean =>
-  left.length === right.length && left.every((value, index) => value === right[index]);
-
 const sameSelection = (
   left: SessionPanelLayout["selectedRight"],
   right: SessionPanelLayout["selectedRight"],
@@ -383,7 +412,7 @@ export const reconcileSessionPanelLayout = (
   const reconcilePanel = (panel: PanelId): PanelTabEntry[] =>
     layout.panels[panel].flatMap((entry): PanelTabEntry[] => {
       if (entry.kind === "new_tab") return [entry];
-      if (!canHoldKind(entry.kind, panel, context.ownerKind)) return [];
+      if (!canHoldEntry(entry, panel, context)) return [];
       if (entry.kind === "file" || entry.kind === "side_chat" || entry.kind === "subagent") {
         if (
           entry.kind === "side_chat" &&
@@ -458,7 +487,7 @@ export const resolvePanelTabs = (
     else resolution.shown.push(tab);
   };
   const labels = fileTabLabels(panelLayoutFiles(layout));
-  const children = panel === "right" ? context.children : undefined;
+  const { children } = context;
   const sideChats = new Map(children?.rows.map((row) => [row.sideChat.id, row]));
   for (const entry of layout.panels[panel]) {
     if (entry.kind === "terminal") {
@@ -566,17 +595,16 @@ export const canPlacePanelTab = (
 /** Tells if a tab can go to a panel: a reorder in its own panel, or a move that its kind allows. */
 export const canMovePanelTab = (
   layout: SessionPanelLayout,
-  context: Pick<SessionPanelContext, "ownerKind">,
+  context: Pick<SessionPanelContext, "ownerKind" | "children">,
   entryId: string,
   to: PanelId,
 ): boolean => {
   const found = findPanelTab(layout, entryId);
   if (!found) return false;
   if (found.panel === to) return true;
-  return (
-    found.entry.kind !== "new_tab" &&
-    canPlacePanelTab(layout, context, found.entry.kind, to, entryId)
-  );
+  if (found.entry.kind === "new_tab") return false;
+  const kind = placementKind(found.entry, context.children);
+  return kind !== null && canPlacePanelTab(layout, context, kind, to, entryId);
 };
 
 const neighborTabId = (tabs: readonly ResolvedPanelTab[], entryId: string): string | null => {
@@ -643,6 +671,28 @@ export const addNewPanelTab = (
   );
 };
 
+const withoutNewTab = (layout: SessionPanelLayout, panel: PanelId): SessionPanelLayout =>
+  withPanelEntries(
+    layout,
+    panel,
+    layout.panels[panel].filter((entry) => entry.kind !== "new_tab"),
+  );
+
+/** Puts an entry in place of the New tab of a panel, or at the end when the panel has none. */
+const placeAtNewTab = (
+  layout: SessionPanelLayout,
+  panel: PanelId,
+  entry: PanelTabEntry,
+): SessionPanelLayout => {
+  const entries = layout.panels[panel];
+  const newTabIndex = entries.findIndex((candidate) => candidate.kind === "new_tab");
+  return withPanelEntries(
+    layout,
+    panel,
+    newTabIndex < 0 ? [...entries, entry] : entries.with(newTabIndex, entry),
+  );
+};
+
 /** A tool kind, or a new host tab. The caller gives a new host tab its tab ID. */
 export type PanelTabChoice = { kind: ToolTabKind } | { kind: HostTabKind; tabId: string };
 
@@ -658,20 +708,16 @@ export const pickPanelTabKind = (
   panel: PanelId,
   choice: PanelTabChoice,
 ): SessionPanelLayout => {
-  const entries = layout.panels[panel];
-  const newTabIndex = entries.findIndex((entry) => entry.kind === "new_tab");
-  const withoutNewTab = entries.filter((_entry, index) => index !== newTabIndex);
   if (PANEL_TAB_KIND_RULES[choice.kind].cardinality === "unique") {
     const open = findPanelTab(layout, choice.kind);
     if (open) {
-      const next = withPanelEntries(layout, panel, withoutNewTab);
+      const next = withoutNewTab(layout, panel);
       return withSelection(next, open.panel, context.selectionKey, open.entry.id);
     }
   }
   if (!canPlacePanelTab(layout, context, choice.kind, panel)) return layout;
   const entry = choiceEntry(choice);
-  const index = newTabIndex < 0 ? withoutNewTab.length : newTabIndex;
-  const next = withPanelEntries(layout, panel, insertAt(withoutNewTab, index, entry));
+  const next = placeAtNewTab(layout, panel, entry);
   return withSelection(
     { ...next, closedKinds: next.closedKinds.filter((kind) => kind !== choice.kind) },
     panel,
@@ -836,12 +882,7 @@ export const pickFilePanelTab = (
       next.panels[open.panel].filter((candidate) => candidate.id !== entry.id),
     );
   }
-  const entries = next.panels[panel];
-  const newTabIndex = entries.findIndex((candidate) => candidate.kind === "new_tab");
-  const withoutNewTab = entries.filter((_candidate, index) => index !== newTabIndex);
-  const index = newTabIndex < 0 ? withoutNewTab.length : newTabIndex;
-  next = withPanelEntries(next, panel, insertAt(withoutNewTab, index, entry));
-  return withSelection(next, panel, context.selectionKey, entry.id);
+  return withSelection(placeAtNewTab(next, panel, entry), panel, context.selectionKey, entry.id);
 };
 
 /** Makes the preview tab a normal tab, so the next opened file does not replace it. */
@@ -879,16 +920,17 @@ export const closePanelTab = (
   return { ...next, closedKinds: [...next.closedKinds, entry.kind] };
 };
 
-/** Selects the tab of a view kind, and adds it at the end of the right panel when it has none. */
-export const showViewPanelTab = (
+/** Selects the tab of a kind in its panel, or adds it at the end of the right panel. */
+export const showUniquePanelTab = (
   layout: SessionPanelLayout,
-  context: SessionPanelContext,
-  kind: ViewTabKind,
+  context: Pick<SessionPanelContext, "ownerKind" | "selectionKey">,
+  kind: ViewTabKind | "subagents",
 ): SessionPanelLayout => {
   const found = findPanelTab(layout, kind);
   if (found) return withSelection(layout, found.panel, context.selectionKey, kind);
-  const withTab = withPanelEntries(layout, "right", [...layout.panels.right, { id: kind, kind }]);
-  return withSelection(withTab, "right", context.selectionKey, kind);
+  return appendRightPanelEntry(layout, context.ownerKind, { id: kind, kind }, [
+    context.selectionKey,
+  ]);
 };
 
 /** Removes the tab of a view kind. When it was selected, its neighbor takes the selection. */
@@ -935,24 +977,29 @@ export const movePanelTab = (
   return from === to ? next : withSelection(next, to, context.selectionKey, entryId);
 };
 
+/**
+ * Opens a subagent or side chat tab and selects it. An open tab moves to the given panel. Without a
+ * panel, an open tab stays where it is, and a new tab opens in the right panel. A new or moved tab
+ * goes in place of the New tab, or at the end.
+ */
 export function openChildPanelTab(
   layout: SessionPanelLayout,
   ownerKind: SessionOwnerKind,
   selectionKey: string,
   entry: ChildPanelEntry,
+  panel?: PanelId,
 ): SessionPanelLayout {
-  const panel = layout.panels.right;
-  const launcher = panel.findIndex((tab) => tab.kind === "new_tab");
-  const existing = panel.some((tab) => tab.id === entry.id);
-  if (!existing && launcher < 0)
+  const found = findPanelTab(layout, entry.id);
+  const to = panel ?? found?.panel ?? "right";
+  if (found?.panel === to) {
+    const shown = replacePanelEntry(layout, found, entry);
+    // A tab that opens from outside the panels also ends the search for a new tab.
+    const next = panel === undefined && to === "right" ? withoutNewTab(shown, to) : shown;
+    return withSelection(next, to, selectionKey, entry.id);
+  }
+  if (!found && to === "right" && !layout.panels.right.some((tab) => tab.kind === "new_tab")) {
     return appendRightPanelEntry(layout, ownerKind, entry, [selectionKey]);
-  const next = withPanelEntries(
-    layout,
-    "right",
-    panel.flatMap((tab): PanelTabEntry[] => {
-      if (tab.kind === "new_tab") return existing ? [] : [entry];
-      return [tab.id === entry.id ? entry : tab];
-    }),
-  );
-  return withSelection(next, "right", selectionKey, entry.id);
+  }
+  const next = placeAtNewTab(removePanelEntry(layout, entry.id), to, entry);
+  return withSelection(next, to, selectionKey, entry.id);
 }

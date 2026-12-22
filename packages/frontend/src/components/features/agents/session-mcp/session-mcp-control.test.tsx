@@ -363,7 +363,9 @@ describe("SessionMcpControl", () => {
 
     const subagents = view.getByRole("button", { name: "Subagents 1 running", expanded: true });
     expect(view.getByRole("img", { name: "Running" })).toBeTruthy();
-    expect(view.getByRole("button", { name: /Compile/ }).hasAttribute("disabled")).toBe(true);
+    expect(view.getByRole("button", { name: /Compile/ }).getAttribute("aria-disabled")).toBe(
+      "true",
+    );
     fireEvent.click(subagents);
     expect(view.queryByText("Explore codebase")).toBeNull();
 

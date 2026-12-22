@@ -226,7 +226,6 @@ const buildNodeServerCore = (
   const taskSessionLifecycleCoordinator = createTaskSessionLifecycleCoordinator(
     runnerPorts.runtimes.worktreeGates,
   );
-  const hostInstanceId = ports.hostInstanceId;
   // The views of the server that show the checkouts read them with the runner values here.
   const checkoutSettings = createCheckoutSettingsReads(settingsConfig, runnerPorts.runnerSettings);
   const taskWorktreeService = createTaskWorktreeService({
@@ -322,6 +321,7 @@ const buildNodeServerCore = (
     settings: workspaceSettingsService,
     settingsConfig,
     worktreeReads: taskSessionLifecycleCoordinator,
+    observeWork: notificationComposition.acceptSubagentWork,
     eventBus,
     onBackgroundFailure,
   });
@@ -475,7 +475,7 @@ const buildNodeServerCore = (
     initialize: hostRouterLifecycle.initialize,
     handlers: handlers.commands,
     ...createNodeHostCommandProgress(hostRouterLifecycle.dispose, {
-      hostInstanceId,
+      hostInstanceId: ports.hostInstanceId,
       eventBus,
       settings: workspaceSettingsService,
       taskWorkflows,
@@ -486,7 +486,7 @@ const buildNodeServerCore = (
     }),
   });
   return Object.assign(router, {
-    hostInstanceId,
+    hostInstanceId: ports.hostInstanceId,
     runnerFeatures: runnerPorts.features,
     hostSettings: workspaceSettingsService,
     taskAssetReadService,

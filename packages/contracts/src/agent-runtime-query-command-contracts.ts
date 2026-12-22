@@ -125,8 +125,17 @@ const historyCommandFields = {
    * client sends it only to a host with `REMOTE_HISTORY_TOOL_DETAILS_CAPABILITY`.
    */
   toolDetails: z.literal("on_demand").optional(),
+  /**
+   * `subagents` returns only the messages that hold subagent parts or runs, with only those parts.
+   * Omit it for the full history. A remote client sends it only to a host with
+   * `REMOTE_HISTORY_SUBAGENTS_CAPABILITY`.
+   */
+  content: z.literal("subagents").optional(),
 };
-/** The wire input of `agent_runtime_load_session_history`. Runtime adapters never see `toolDetails`. */
+/**
+ * The wire input of `agent_runtime_load_session_history`. Runtime adapters never see `toolDetails`
+ * or `content`.
+ */
 export const agentRuntimeLoadSessionHistoryCommandInputSchema = z.discriminatedUnion(
   "runtimeKind",
   [

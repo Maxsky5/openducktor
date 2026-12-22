@@ -1,3 +1,4 @@
+import type { CodexSubagentProfile } from "./codex-subagent-profile";
 import type { CodexLiveItemUpdates } from "./codex-live-item-updates";
 import type { CodexAppServerRateLimitSnapshot } from "@openducktor/contracts";
 import { codexTurnUsageLimit, isCodexUsageLimitTurn } from "./codex-usage-limit";
@@ -85,7 +86,7 @@ export type CodexExpectedEcho = {
 };
 
 export type CodexStreamingContext = {
-  subagentRole?: string;
+  subagentProfile?: CodexSubagentProfile;
   liveItemUpdates: CodexLiveItemUpdates;
   activeTurnsBySessionId: Map<string, ActiveCodexTurn>;
   syntheticUserMessageEchoesByThreadId: Map<string, CodexUserMessageEcho[]>;
@@ -122,6 +123,8 @@ export type CodexStreamingContext = {
   stopWaitingForGoalTurn(session: CodexSessionState): void;
   /** Ends the wait for a goal turn and makes a turn that Codex started the active turn. */
   observeTurnStarted(session: CodexSessionState, turnId: string, startedAtMs: number): void;
+  /** Codex confirmed the end of a turn of the session thread. */
+  observeTurnEnded(session: CodexSessionState, turnId: string): void;
   /** Returns and forgets the IDs of the user messages of the turn that ends. */
   takeTurnMessageIds(session: CodexSessionState): string[];
   backgroundTerminals(runtimeId: string): CodexBackgroundTerminals;
@@ -566,7 +569,7 @@ const emitCompletedItem = (
     threadId: session.threadId,
     timestamp,
   };
-  if (context.subagentRole) mappingContext.subagentRole = context.subagentRole;
+  if (context.subagentProfile) mappingContext.subagentProfile = context.subagentProfile;
   if (turnId) {
     mappingContext.turnId = turnId;
   }
@@ -930,6 +933,7 @@ export const handleCodexPendingNotifications = async (
       } else {
         clearTurnScopedStreamingState(context, session.threadId, turnId);
       }
+      context.observeTurnEnded(session, turnId);
       context.endTurnCommands(session, turnId);
       const shouldSettleActiveTurn = activeTurn && (!turnId || activeTurn.turnId === turnId);
       if (shouldSettleActiveTurn) {

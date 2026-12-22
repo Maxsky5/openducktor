@@ -236,6 +236,8 @@ The host detects shared notifications for all open workspaces. Shells deliver th
 
 The server observer of each workspace projects the live changes that the runner publishes. It reads each change when its host event arrives, before the result of a later live attach. The observer attaches the workspace after its task and owner baselines, and drains the changes of the startup without owners, so requests that resolve during startup do not alert. A baseline `session_upsert` carries `provenance: "baseline"`, so the observer seeds it without an alert. The observer adds the task title, the workspace name, the role copy, and the chat label, and then selects each occurrence.
 
+The subagent coordinator reports `SubagentWork` to the observer at each run change. An OpenDucktor subagent sends no idle, error, or launch failure notification. While the result of a subagent can still start a parent turn, the observer holds the idle notification of the parent. The next turn replaces it. The observer sends it when a subagent waits for the user or when its result cannot be delivered. A user stop drops it.
+
 ## Runtime readiness
 
 Files: `packages/frontend-core/src/queries/host-runtime-status.ts`, `packages/frontend-core/src/runtime/host-runtime-status-owner.ts`, `packages/frontend-core/src/app-state/providers/host-runtime-status-provider.ts`, `packages/frontend-core/src/lib/runtime-readiness.ts`, `packages/frontend-core/src/lib/use-runtime-readiness.ts`, `packages/host/src/application/runtimes/host-runtime-service.ts`, and `packages/runtime-orchestration/src`.

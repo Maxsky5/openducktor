@@ -3,6 +3,7 @@ import type { AppVisibility } from "../../platform/app-visibility";
 import type { SubagentMeta } from "../messages/agent-chat-message-card-model.types";
 import { formatAgentDuration } from "../transcript/format-agent-duration";
 import { readSubagentDurationMs } from "./subagent-activity";
+import { isSubagentActive } from "./subagent-list";
 
 /** Align the shared tick to the first card. Each card reads elapsed time from its own start. */
 export function createSubagentClock(visibility: AppVisibility) {
@@ -41,7 +42,7 @@ export function useSubagentDuration(
   visible = true,
 ): string | null {
   return useSubagentRowDuration(
-    meta.status === "running" ? meta.startedAtMs : undefined,
+    isSubagentActive(meta) ? meta.startedAtMs : undefined,
     readSubagentDurationMs(meta),
     clock,
     visible,

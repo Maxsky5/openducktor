@@ -56,6 +56,7 @@ function EffortSection({
 }): ReactElement {
   const descriptionId = useId();
   const disabledReason = lockedReason ?? effort.disabledReason ?? null;
+  const note = disabledReason ?? (effort.value ? null : "No effort is set. Select one.");
   const stops = useMemo<readonly StepTrackSliderStop[]>(
     () => effort.options.map((option) => ({ ...option, label: effortLabel(option.label) })),
     [effort.options],
@@ -86,15 +87,14 @@ function EffortSection({
               }))}
               selectedValue={effort.value}
               onSelect={(next) => void effort.onSelect(next)}
-              maxHeightClassName="max-h-24 overflow-y-auto"
-              layout={stops.length >= 2 ? "grid" : "stack"}
+              layout="wrap"
             />
           )}
         </div>
       </div>
-      {disabledReason ? (
+      {note ? (
         <p id={descriptionId} className="pt-1 text-[11px] leading-snug text-muted-foreground">
-          {disabledReason}
+          {note}
         </p>
       ) : null}
     </section>
