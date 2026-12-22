@@ -47,7 +47,7 @@ function ComposerFlow(): ReactElement {
       <button type="button" onClick={() => onEdit(task.id)}>
         Open edit
       </button>
-      <TaskCreateModal {...composer} />
+      {composer.present ? <TaskCreateModal {...composer} /> : null}
     </>
   );
 }

@@ -45,8 +45,17 @@ When the cards differ, the journey prints the extra and the missing cards. It se
 
 Evidence goes to `evidence/kanban-label-filter/`. `01-cards.txt` gives the label, all card IDs, and the IDs of the cards with the label.
 
+Run `$V journey <run> task-dialog-close` (`scripts/journeys/task-dialog-close.sh`) for the close of the task dialog. It works in `verify-scratch` and adds it when it is missing. Three times, it creates a task, saves a title change through `Edit task`, and closes a new form with the footer `Close`. A sampler reads the dialog every 4 ms from the click until the dialog leaves the page. It checks:
+
+- `Create task` and `Save changes` close the dialog within 100 ms of the click, before the host replies.
+- The closing dialog keeps its title and description, and its footer shows no error.
+- The task rows have the new title and the changed title, and the closed form creates no task.
+
+Evidence goes to `evidence/task-dialog-close/`. `samples.txt` has one line for each flow, and `timeline-<flow>.json` has its samples.
+
 ## Gotchas
 
+- The task details sheet also has `role=dialog`. To wait for the end of the task dialog, read the dialog content, not the role.
 - Task IDs use the start of the workspace ID, for example `fairnest-<4 characters>`.
 - The rail buttons have the workspace names. The `New task in <name>` button shows which workspace the board shows.
 - Moving a card to another lane changes the task status. Move only `verify-scratch` tasks, as the skill rules say.

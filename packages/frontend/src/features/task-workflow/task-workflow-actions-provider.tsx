@@ -20,7 +20,7 @@ export function TaskWorkflowActionsProvider({ children }: PropsWithChildren): Re
     <TaskWorkflowActionsContext.Provider value={controller.actions}>
       <TaskWorkflowDialogOwnerContext.Provider value={controller.workflowDialogOwner}>
         {children}
-        <TaskCreateModal {...controller.composer} />
+        {controller.composer.present ? <TaskCreateModal {...controller.composer} /> : null}
         <HumanReviewFeedbackModal model={controller.humanReviewFeedbackModal} />
         {controller.sessionStartModal ? (
           <SessionStartModal model={controller.sessionStartModal} />

@@ -10,6 +10,8 @@ import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 import type { CreateTaskOptions } from "@openducktor/frontend-core/tasks/workflow/task-workflow-actions-context";
 
 export type TaskWorkflowTaskComposerModel = {
+  /** True while the form shows: open, or closed until its exit ends. Mount the form only then. */
+  present: boolean;
   open: boolean;
   task: TaskCard | null;
   tasks: TaskCard[];
@@ -52,7 +54,7 @@ type TaskWorkflowComposer = {
  * - Edit task keeps its workspace and last saved task while local drafts remain open.
  * - Each opening has its own close handler, so an earlier save cannot close a later form.
  * - A closed form keeps the content of its opening until its exit animation ends, so it does not
- *   show an empty form while it closes.
+ *   show an empty form while it closes. Then `present` turns false, and the form unmounts.
  */
 export function useTaskWorkflowComposer({
   activeWorkspace,
@@ -151,6 +153,7 @@ function taskComposerModel(
   onOpenChange: (open: boolean) => void,
 ): TaskWorkflowTaskComposerModel {
   return {
+    present: state.kind !== "closed",
     open: isOpen && (state.kind === "create" || editTask !== null),
     task: editTask,
     tasks: composerTasks,
