@@ -26,9 +26,9 @@ export type WorkspacePullRequestPass = {
   providerId: GitProviderId;
   pullRequests: PullRequestProviderPort;
   /**
-   * The one open pull request of a branch. Undefined for none or more than one, for a branch that
-   * is its own target, and for a branch whose target is unknown. `ownTarget` null follows the
-   * default target of the repository.
+   * The one open pull request of a branch. Undefined for none or more than one, and for a branch
+   * that is its own target. `ownTarget` null follows the default target of the repository, and
+   * fails when a broken settings file hides that target.
    */
   findOpenForBranch(
     branch: string,
@@ -91,8 +91,7 @@ export const openWorkspacePullRequestPass = (
     );
     const defaultTarget = yield* Effect.cached(
       requireShared(repoSettings, DEFAULT_TARGET_SETTINGS).pipe(
-        Effect.map(({ defaultTargetBranch }): GitTargetBranch | null => defaultTargetBranch),
-        Effect.orElseSucceed(() => null),
+        Effect.map(({ defaultTargetBranch }) => defaultTargetBranch),
       ),
     );
     const refreshLinked = createLinkedPullRequestReader(pullRequests, providerId, repoConfig);
@@ -105,7 +104,7 @@ export const openWorkspacePullRequestPass = (
       findOpenForBranch: (branch, ownTarget) =>
         Effect.gen(function* () {
           const target = ownTarget ?? (yield* defaultTarget);
-          if (!target || checkoutBranch(target) === branch) return undefined;
+          if (checkoutBranch(target) === branch) return undefined;
           return (yield* openPullRequests).forBranch(branch);
         }),
       refreshLinked,

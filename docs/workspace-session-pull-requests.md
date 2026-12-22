@@ -17,8 +17,8 @@ A failed provider read stops the sync of the workspace. Existing links stay.
 `packages/host/src/application/workspaces/workspace-session-pull-request-sync.ts` checks each active session that has a native session and works in a worktree with a branch. A draft and a repository-root session take no part.
 
 - The branch of a session is the `branchName` of its record.
-- A session on its effective target branch gets no new link. A session without an effective target is checked.
-- A session without its own target reads the default target of the repository. When that read fails, the session gets no new link.
+- A session on its effective target branch gets no new link.
+- A session without its own target reads the default target of the repository. When a broken settings file hides that target, the pass fails with the error of that file.
 
 ## Link rules
 
