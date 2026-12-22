@@ -22,7 +22,11 @@ import {
   type RetainedDraftExtras,
   type TaskEditorDrafts,
 } from "./task-editor-drafts";
-import { runBackgroundTaskSave, taskSaveBlocker } from "./task-editor-save";
+import {
+  type BackgroundTaskSave,
+  runBackgroundTaskSave,
+  taskSaveBlocker,
+} from "./task-editor-save";
 import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 import {
   type Dispatch,
@@ -742,14 +746,14 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
             failureAction,
           )
         : createTask(saveWorkspace, toTaskCreateInput(composer, createWith), assets, failureAction);
-    const save = {
+    const save: BackgroundTaskSave = {
       draftKey,
       drafts: retainedDrafts,
       draft: { composer, baseline: startComposer(task, initialTitle), ...draftExtras },
       referencedAssetIds: collectAssetIds(composer.description),
       staged: descriptionAssetDraft.handOff(),
       send,
-      onCleanupFailure: (description: string) => {
+      onCleanupFailure: (description) => {
         feedback.show("error", "Could not remove temporary images", {
           description: `The task is saved. ${description}`,
         });

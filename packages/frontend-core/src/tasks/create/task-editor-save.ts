@@ -73,11 +73,14 @@ export const runBackgroundTaskSave = async ({
       },
       taskAssetFailure: taskAssetFailureFromError(reason),
     };
-    const parked =
-      draftKey === null
-        ? staged.release(new Set())
-        : drafts.parkFailedSave(draftKey, { ...draft, failure }, staged.assets);
-    await parked.catch(onDiscardError);
+    if (draftKey === null) {
+      // Without a key the draft cannot come back, so its images go.
+      await staged.release(new Set()).catch(onDiscardError);
+    } else {
+      await drafts
+        .parkFailedSave(draftKey, { ...draft, failure }, staged.assets)
+        .catch(onDiscardError);
+    }
     return;
   }
   try {

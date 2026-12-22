@@ -29,7 +29,7 @@ export type RetainedTaskFields = {
   workspacePick: RetainedTaskWorkspace | null;
   /** The save failure that the form shows, until the form clears it. */
   failure: TaskSaveFailure | null;
-  /** The choice of a New task draft, so it opens again on its step. Null for Edit task and before a type. */
+  /** The choice of a New task draft, so it opens on its step. Null for Edit task or no type. */
   createChoice: RetainedCreateChoice | null;
 };
 /** The parts of a retained draft besides its fields. */
@@ -65,7 +65,11 @@ export const createTaskEditorDraftState = (
      * Keeps the draft and the images of a failed save for the next editor of `key`. It discards the
      * images of an earlier failed save of the key, and resolves when they are discarded.
      */
-    parkFailedSave(key: string, saved: RetainedTaskFields, assets: DraftDescriptionAssets) {
+    parkFailedSave(
+      key: string,
+      saved: RetainedTaskFields,
+      assets: DraftDescriptionAssets,
+    ): Promise<void> {
       const replaced = failedSaves.get(key);
       failedSaves.set(key, { fields: saved, assets });
       return replaced ? discard([replaced.assets]) : Promise.resolve();
