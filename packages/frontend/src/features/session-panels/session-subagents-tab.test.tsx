@@ -15,7 +15,8 @@ import { fireEvent, render, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { QueryProvider } from "@/test-utils/query-provider";
 import type { SubagentTreeRoot } from "@openducktor/frontend-core/sessions/session-view/use-subagent-tree";
-import { formatSubagentCounts, SubagentTreeView, treeConnectors } from "./session-subagents-tab";
+import { SubagentTreeView } from "./session-subagents-tab";
+import { formatSubagentCounts, treeConnectors } from "./subagent-tree-layout";
 
 const parent = {
   runnerId: TEST_RUNNER_ID,
