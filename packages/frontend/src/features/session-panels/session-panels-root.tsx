@@ -38,6 +38,7 @@ import {
   sameDrop,
 } from "./session-panel-drop";
 import type { PanelDropTarget, ResolvedPanelTab } from "./session-panel-layout";
+import { LiveChildTab } from "./session-live-child-tab";
 import { PanelTabIcon } from "./session-panel-tab-icon";
 import { panelTabPresentation } from "./session-panel-tab-presentation";
 import type { SessionPanelsModel } from "./use-session-panels";
@@ -231,10 +232,14 @@ export function SessionPanelsRoot({
         {children}
         <DragOverlay dropAnimation={horizontalTabDropAnimation} zIndex={60}>
           {draggedTab ? (
-            <PanelTabDragPreview
-              tab={draggedTab}
-              isRejected={dropTargetPanel !== null && !dropAllowed}
-            />
+            <LiveChildTab tab={draggedTab}>
+              {(tab) => (
+                <PanelTabDragPreview
+                  tab={tab}
+                  isRejected={dropTargetPanel !== null && !dropAllowed}
+                />
+              )}
+            </LiveChildTab>
           ) : null}
         </DragOverlay>
       </DndContext>

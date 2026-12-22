@@ -1,4 +1,4 @@
-import { useLiveNativeRow } from "./session-child-rows";
+import { LiveChildTab } from "./session-live-child-tab";
 import { isChildPanelKind } from "./panel-tab-kinds";
 import { useHostRuntimeProfiles } from "@openducktor/frontend-core/sessions/session-contexts";
 import { resolveSessionProfileBadge } from "@openducktor/frontend-core/lib/runtime-profile-labels";
@@ -663,19 +663,7 @@ type SessionPanelTabProps = {
 };
 
 function SessionPanelTab(props: SessionPanelTabProps) {
-  return props.tab.kind === "subagent" ? (
-    <SubagentPanelTab {...props} tab={props.tab} />
-  ) : (
-    <PanelTab {...props} />
-  );
-}
-
-function SubagentPanelTab({
-  tab,
-  ...props
-}: SessionPanelTabProps & { tab: Extract<ResolvedPanelTab, { kind: "subagent" }> }) {
-  const row = useLiveNativeRow(tab.row);
-  return <PanelTab {...props} tab={{ ...tab, row }} />;
+  return <LiveChildTab tab={props.tab}>{(tab) => <PanelTab {...props} tab={tab} />}</LiveChildTab>;
 }
 
 function PanelTab({

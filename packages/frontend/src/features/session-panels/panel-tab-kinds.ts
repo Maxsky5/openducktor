@@ -118,7 +118,7 @@ export const PANEL_TAB_KIND_RULES = {
   },
   subagents: {
     label: "Subagents",
-    description: "Browse the subagents of this session and their subagents.",
+    description: "Follow the subagents of this session.",
     icon: ListTree,
     cardinality: "unique",
     panels: ["right", "bottom"],

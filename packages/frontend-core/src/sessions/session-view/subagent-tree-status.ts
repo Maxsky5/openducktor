@@ -24,6 +24,8 @@ export type SubagentTreeRoot = {
 
 export type SubagentTree = {
   status: SubagentRootStatus;
+  /** True while the root session loads. A saved subagent can then show before its result is known. */
+  isRootLoading: boolean;
   /** Set when the host cannot read the subagents of subagents. */
   notice: string | null;
   /** Flat, in display order. */
@@ -35,6 +37,7 @@ const NO_ROWS: readonly SubagentTreeRow[] = [];
 
 export const LOADING_SUBAGENT_TREE: SubagentTree = {
   status: { kind: "loading" },
+  isRootLoading: true,
   notice: null,
   rows: NO_ROWS,
   counts: emptySubagentCounts(),
@@ -49,7 +52,8 @@ export type SubagentRootLoad = {
   waits: boolean;
 };
 
-const emptyTreeStatus = (
+/** How the load of the root ended, or that it still runs. Only a tree without subagents shows it. */
+const rootStatus = (
   { rows }: SubagentTreeLevel,
   { history, historyFailure, waits }: SubagentRootLoad,
   loadHistory: () => void,
@@ -61,7 +65,7 @@ const emptyTreeStatus = (
       retry: loadHistory,
     };
   }
-  // A tree without subagents has only the rows of its failed root reads.
+  // Without subagents, these are the failed reads of the root.
   const failed = rows.filter((row) => row.kind === "children_failed");
   if (failed[0]) {
     return {
@@ -87,7 +91,9 @@ export const toSubagentTree = (
   loadHistory: () => void,
 ): SubagentTree => {
   const { counts } = level;
+  const status = rootStatus(level, load, loadHistory);
+  const base = { notice, counts, isRootLoading: status.kind === "loading" };
   return counts.total > 0
-    ? { status: { kind: "ready" }, notice, rows: level.rows, counts }
-    : { status: emptyTreeStatus(level, load, loadHistory), notice, rows: NO_ROWS, counts };
+    ? { ...base, status: { kind: "ready" }, rows: level.rows }
+    : { ...base, status, rows: NO_ROWS };
 };

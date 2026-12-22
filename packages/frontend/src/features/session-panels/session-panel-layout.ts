@@ -1,5 +1,6 @@
 import { isSubagentChat } from "@openducktor/frontend-core/queries/subagents";
 import { sameItems } from "@openducktor/frontend-core/lib/same-items";
+import type { SubagentRowState } from "@openducktor/frontend-core/sessions/session-view/subagent-list";
 import type { SideChatRow } from "@openducktor/frontend-core/sessions/side-chats";
 import type { ChildRuntime, NativeRow } from "./session-child-rows";
 import type { WorkflowRoleId as AgentRole } from "@openducktor/workflows";
@@ -72,7 +73,11 @@ export type ChildPanelEntry = SideChatEntry | StartingSideChat | SubagentEntry;
 export type ChildPanelTab =
   | SubagentEntry
   | StartingSideChat
-  | (SideChatEntry & { row: SideChatRow });
+  | (SideChatEntry & {
+      row: SideChatRow;
+      /** The state of an OpenDucktor subagent in its parent, or null while the parent loads. */
+      subagentState?: SubagentRowState | null | undefined;
+    });
 export const sideChatEntry = (sideChatId: string): SideChatEntry => ({
   kind: "side_chat",
   id: `side_chat:${sideChatId}`,
