@@ -2931,7 +2931,11 @@ export class CodexAppServerAdapter
     return runtimeId;
   }
 
-  async stopSession(input: SessionRef): Promise<void> {
+  /**
+   * Ends the work of the session after the host interrupted its turn. `interruptedTurnId` is the
+   * turn of that interrupt, if one ran.
+   */
+  async stopSession(input: SessionRef, interruptedTurnId?: string): Promise<void> {
     const session = this.localSessions.get(input.externalSessionId);
     if (!session) {
       throw new Error(`Unknown Codex session '${input.externalSessionId}'.`);
@@ -2942,6 +2946,9 @@ export class CodexAppServerAdapter
         `Cannot stop Codex session '${input.externalSessionId}' from workspace '${input.workspaceId}' and working directory '${input.workingDirectory}' because the registered session belongs to workspace '${sessionRef.workspaceId}' and working directory '${sessionRef.workingDirectory}'.`,
       );
     }
+
+    if (interruptedTurnId !== undefined)
+      await this.runtimeEvents.waitForTurnEnd(session, interruptedTurnId);
 
     // `turn/interrupt` keeps background terminals, so Stop also ends them. Codex keeps the thread
     // loaded and subscribed after an interrupt, so the session stays open.

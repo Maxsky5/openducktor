@@ -60,6 +60,7 @@ import {
 import type { CodexRuntimeNotification } from "./codex-runtime-event-schema";
 import type { CodexSessionEventBus } from "./codex-session-event-bus";
 import { codexSessionRef } from "./codex-session-ref";
+import { CodexTurnEnds } from "./codex-turn-ends";
 import { CodexSubagentLifecycleProjector } from "./codex-subagent-lifecycle-projector";
 import type { CodexSubagentProfile, CodexSubagentScope } from "./codex-subagent-profile";
 import {
@@ -234,6 +235,7 @@ export class CodexRuntimeSessionEvents {
   readonly deniedActions: CodexDeniedActions;
   /** The background terminals that this adapter saw start live, per runtime. */
   private readonly backgroundTerminalsByRuntimeId = new Map<string, CodexBackgroundTerminals>();
+  private readonly turnEnds = new CodexTurnEnds();
   readonly assetEvents = new CodexAssetEvents();
   /** The goal reads of the adapter. Only Codex goal notifications change a goal. */
   readonly goals: Pick<
@@ -325,6 +327,7 @@ export class CodexRuntimeSessionEvents {
       .get(runtimeId)
       ?.close(new Error(`OpenDucktor released the Codex runtime '${runtimeId}'.`));
     this.backgroundTerminalsByRuntimeId.delete(runtimeId);
+    this.turnEnds.clear(runtimeId);
     this.goalState.clearRuntime(runtimeId);
     this.textAnswers.clearRuntime(runtimeId);
     this.assetEvents.clearRuntime(runtimeId);
@@ -609,7 +612,10 @@ export class CodexRuntimeSessionEvents {
   }
 
   clearSession(externalSessionId: string, runtimeId?: string): void {
-    if (runtimeId !== undefined) this.goalState.forgetThread(runtimeId, externalSessionId);
+    if (runtimeId !== undefined) {
+      this.goalState.forgetThread(runtimeId, externalSessionId);
+      this.turnEnds.clear(runtimeId, externalSessionId);
+    }
     for (const [messageRuntimeId, messageIds] of this.turnMessageIdsByRuntimeId) {
       if (runtimeId === undefined || runtimeId === messageRuntimeId)
         messageIds.delete(externalSessionId);
@@ -759,6 +765,12 @@ export class CodexRuntimeSessionEvents {
     for (const id of this.threadAndAncestorIds(runtimeId, threadId)) {
       this.markSnapshotChanged(runtimeId, id);
     }
+  }
+
+  /** Waits until Codex confirms the end of an interrupted turn, unless a newer turn started. */
+  async waitForTurnEnd({ runtimeId, threadId }: CodexSessionState, turnId: string): Promise<void> {
+    if (this.backgroundTerminals(runtimeId).isSupersededTurn(threadId, turnId)) return;
+    await this.turnEnds.confirmed(runtimeId, threadId, turnId);
   }
 
   private endTurnCommands(session: CodexSessionState, turnId?: string): void {
@@ -1603,6 +1615,8 @@ export class CodexRuntimeSessionEvents {
       stopWaitingForGoalTurn: (session) => this.stopWaitingForGoalTurn(session),
       observeTurnStarted: (session, turnId, startedAtMs) =>
         this.observeTurnStarted(session, turnId, startedAtMs),
+      observeTurnEnded: ({ runtimeId, threadId }, turnId) =>
+        this.turnEnds.observe(runtimeId, threadId, turnId),
       takeTurnMessageIds: (session) => this.takeTurnMessageIds(session),
       backgroundTerminals: (runtimeId) => this.backgroundTerminals(runtimeId),
       endTurnCommands: (session, turnId) => this.endTurnCommands(session, turnId),

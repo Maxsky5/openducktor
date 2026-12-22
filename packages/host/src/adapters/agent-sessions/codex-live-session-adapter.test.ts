@@ -280,6 +280,7 @@ const createControllerHarness = ({
   };
   const goalPausesForStop: SessionRef[] = [];
   const goalInputs = { controls: goalControls, pausesForStop: goalPausesForStop };
+  const interruptedTurnIds: Array<string | undefined> = [];
   const backgroundTaskStops: Array<Parameters<CodexSessionController["stopBackgroundTask"]>[0]> =
     [];
   const nextPromptReads: SessionRef[] = [];
@@ -509,7 +510,8 @@ const createControllerHarness = ({
             summary: { ...controlSummary, title: input.title },
           };
         },
-        stopSession: async () => {
+        stopSession: async (_ref: SessionRef, interruptedTurnId?: string) => {
+          interruptedTurnIds.push(interruptedTurnId);
           snapshots = [];
         },
         stopBackgroundTask: async (
@@ -546,6 +548,7 @@ const createControllerHarness = ({
     controlInputs,
     goalInputs,
     backgroundTaskStops,
+    interruptedTurnIds,
     nextPromptReads,
     sendOptions,
     modelBindings,
@@ -1108,6 +1111,7 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
         params: { threadId: "thread-1", turnId: "turn-1" },
       },
     ]);
+    expect(harness.interruptedTurnIds).toEqual(["turn-1"]);
     await expect(Effect.runPromise(prepared.adapter.listSnapshots())).resolves.toEqual([]);
   });
 

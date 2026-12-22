@@ -44,7 +44,7 @@ export const createCodexGoalControls = ({
     )) satisfies AgentSessionRuntimeAdapterPort["controlGoal"],
   /**
    * Interrupts the running turn of a session. An interrupt does not pause a Codex goal, so Stop
-   * pauses an active goal first. A failed pause fails Stop.
+   * pauses an active goal first. A failed pause fails Stop. Returns the ID of the interrupted turn.
    */
   stopTurn: (input: AgentSessionLiveRef) =>
     Effect.tryPromise({

@@ -24,14 +24,20 @@ export const createCodexSessionStops = ({
     externalSessionId: string,
   ) => (cause: unknown) => HostOperationErrorAggregate;
 }) => ({
-  finishSession: (input: AgentSessionLiveRef, action: "stop" | "release") =>
+  finishSession: (
+    input: AgentSessionLiveRef,
+    action: "stop" | "release",
+    interruptedTurnId?: string,
+  ) =>
     Effect.uninterruptibleMask((restore) =>
       Effect.gen(function* () {
         const settlement = yield* Effect.exit(restore(settleSession(input)));
         const cleanup = yield* Effect.exit(
           Effect.tryPromise({
             try: () =>
-              action === "stop" ? controller.stopSession(input) : controller.releaseSession(input),
+              action === "stop"
+                ? controller.stopSession(input, interruptedTurnId)
+                : controller.releaseSession(input),
             catch: sessionError(`codex-live-session.${action}-session`, input.externalSessionId),
           }),
         );

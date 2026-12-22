@@ -123,6 +123,8 @@ export type CodexStreamingContext = {
   stopWaitingForGoalTurn(session: CodexSessionState): void;
   /** Ends the wait for a goal turn and makes a turn that Codex started the active turn. */
   observeTurnStarted(session: CodexSessionState, turnId: string, startedAtMs: number): void;
+  /** Codex confirmed the end of a turn of the session thread. */
+  observeTurnEnded(session: CodexSessionState, turnId: string): void;
   /** Returns and forgets the IDs of the user messages of the turn that ends. */
   takeTurnMessageIds(session: CodexSessionState): string[];
   backgroundTerminals(runtimeId: string): CodexBackgroundTerminals;
@@ -931,6 +933,7 @@ export const handleCodexPendingNotifications = async (
       } else {
         clearTurnScopedStreamingState(context, session.threadId, turnId);
       }
+      context.observeTurnEnded(session, turnId);
       context.endTurnCommands(session, turnId);
       const shouldSettleActiveTurn = activeTurn && (!turnId || activeTurn.turnId === turnId);
       if (shouldSettleActiveTurn) {

@@ -433,7 +433,9 @@ export const createCodexLiveSessionAdapterPreparer = ({
             controller.updateSessionTitle(input),
           ),
         stopSession: (input) =>
-          goals.stopTurn(input).pipe(Effect.flatMap(() => finishSession(input, "stop"))),
+          goals
+            .stopTurn(input)
+            .pipe(Effect.flatMap((turnId) => finishSession(input, "stop", turnId))),
         stopBackgroundTask,
         releaseSession: (input) => finishSession(input, "release"),
       };
