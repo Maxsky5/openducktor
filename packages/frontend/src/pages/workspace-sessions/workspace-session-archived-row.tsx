@@ -61,7 +61,7 @@ export function ArchivedSessionRow({
   ]);
   return (
     <ShortcutScope owners={[shortcutOwner]}>
-      <div ref={root} className="border-t border-border py-2.5 group-first:border-t-0">
+      <div ref={root} className="py-2.5">
         <div className="flex items-center gap-3">
           <AgentRuntimeIcon runtimeKind={record.runtimeKind} className="size-4" />
           <div className="min-w-0 flex-1">

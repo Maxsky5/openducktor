@@ -96,12 +96,12 @@ describe("Workspace Session archive refresh", () => {
     },
   );
 
-  test("marks the session that a Session archived notification opens", async () => {
+  test("scrolls to the session that a Session archived notification opens, and marks it", async () => {
     const connection = createTestClientConnection();
-    connection.queryClient.setQueryData(workspaceSessionQueryKeys.list("repo", true), [
-      archivedRecord(1),
-      archivedRecord(2),
-    ]);
+    connection.queryClient.setQueryData(
+      workspaceSessionQueryKeys.list("repo", true),
+      Array.from({ length: 80 }, (_, index) => archivedRecord(index + 1)),
+    );
     const view = render(
       <ClientConnectionProvider connection={connection}>
         <WorkspaceSessionHistoryDialog
@@ -110,27 +110,26 @@ describe("Workspace Session archive refresh", () => {
             workspaceName: "Workspace",
             checkout: testWorkspaceRecordCheckout("/repo"),
           }}
-          initialSessionId="session-2"
+          initialSessionId="session-70"
           onOpenSession={() => {}}
           onClose={() => {}}
         />
       </ClientConnectionProvider>,
     );
     try {
-      const marked = view
-        .getByRole("button", { name: "Restore Chat 2" })
-        .closest("[data-session-marked]");
-      expect(marked).not.toBeNull();
-      expect(
-        view.getByRole("button", { name: "Restore Chat 1" }).closest("[data-session-marked]"),
-      ).toBeNull();
+      const row = async (index: number) =>
+        (
+          await view.findByRole("button", { name: `Restore Chat ${index}` }, { timeout: 800 })
+        ).closest("li");
+      expect((await row(70))?.hasAttribute("data-session-marked")).toBe(true);
+      expect((await row(69))?.hasAttribute("data-session-marked")).toBe(false);
     } finally {
       view.unmount();
       await connection.dispose();
     }
   });
 
-  // This full render flow loads 100 archive rows and waits for two restores and list refreshes.
+  // This full render flow loads 100 archived sessions and waits for two restores and list refreshes.
   test("refills the bounded archive after each restore without invalidating other lists", async () => {
     const client = createClientQueryClient();
     let records = Array.from({ length: WORKSPACE_SESSION_ARCHIVE_LIMIT + 1 }, (_, index) =>
@@ -175,11 +174,18 @@ describe("Workspace Session archive refresh", () => {
     );
     try {
       await view.findByRole("button", { name: "Restore Chat 1" }, { timeout: 800 });
-      expect(view.getAllByRole("button", { name: /^Restore Chat / })).toHaveLength(100);
-      expect(view.queryByRole("button", { name: "Restore Chat 101" })).toBeNull();
+      // The list puts only the rows in view in the page, so the count comes from the list size.
+      const listSize = () => view.getAllByRole("listitem")[0]?.getAttribute("aria-setsize");
+      const archivedIds = () =>
+        client
+          .getQueryData<WorkspaceSession[]>(workspaceSessionQueryKeys.list("A", true))
+          ?.map((entry) => entry.id);
+      expect(listSize()).toBe("100");
+      expect(view.getAllByRole("listitem").length).toBeLessThan(30);
+      expect(archivedIds()).not.toContain("session-101");
       fireEvent.click(view.getByRole("button", { name: "Restore Chat 1" }));
-      await view.findByRole("button", { name: "Restore Chat 101" }, { timeout: 800 });
-      expect(view.getAllByRole("button", { name: /^Restore Chat / })).toHaveLength(100);
+      await waitFor(() => expect(archivedIds()).toContain("session-101"), { timeout: 800 });
+      expect(listSize()).toBe("100");
       await waitFor(
         () =>
           expect(
@@ -189,7 +195,7 @@ describe("Workspace Session archive refresh", () => {
       );
       fireEvent.click(view.getByRole("button", { name: "Restore Chat 2" }));
       await waitFor(() => expect(reads).toEqual(["A", "A", "A"]), { timeout: 800 });
-      expect(view.getAllByRole("button", { name: /^Restore Chat / })).toHaveLength(99);
+      await waitFor(() => expect(listSize()).toBe("99"), { timeout: 800 });
       expect(
         client
           .getQueryData<WorkspaceSession[]>(activeKey)

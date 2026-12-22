@@ -1,4 +1,9 @@
-import type { RunnerWorkspaceRef, WorkspaceRecord, WorkspaceSession } from "@openducktor/contracts";
+import type {
+  GitBranch,
+  RunnerWorkspaceRef,
+  WorkspaceRecord,
+  WorkspaceSession,
+} from "@openducktor/contracts";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { repoBranchesQueryOptions } from "@openducktor/frontend-core/queries/git";
 import { repoConfigQueryOptions } from "@openducktor/frontend-core/queries/workspace";
@@ -28,8 +33,10 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { ToolbarSearchField } from "@/components/ui/search-field";
-import { ArchivedSessionRow } from "./workspace-session-archived-row";
+import { ArchivedSessionList } from "./workspace-session-archived-list";
 import { ArchivedSideChat, useArchivedSideChat } from "./workspace-session-archived-side-chat";
+
+const NO_BRANCHES: GitBranch[] = [];
 
 type HistoryDialogProps = {
   /** The archived side chat that a session link opens. */
@@ -212,26 +219,14 @@ function ArchivedSessionsDialog({
         />
       ) : null}
       {sessions.length > 0 ? (
-        // The right margin takes in the scrollbar gutter, so Restore ends in line with the filter.
-        // A restore disables every row. The rows fade only when it takes long, so they do not flash.
-        <ul className="-mr-4.5 -ml-2 max-h-[min(60vh,34rem)] overflow-y-auto [&_button]:transition-opacity [&_button:disabled]:delay-300">
-          {sessions.map((record) => (
-            <li
-              key={record.id}
-              ref={record.id === markedSessionId ? scrollIntoViewOnce : undefined}
-              data-session-marked={record.id === markedSessionId || undefined}
-              className="group px-2"
-            >
-              <ArchivedSessionRow
-                record={record}
-                defaultTarget={repoConfig.data?.defaultTargetBranch ?? null}
-                branches={branches.data ?? []}
-                restore={restore}
-                busy={busy}
-              />
-            </li>
-          ))}
-        </ul>
+        <ArchivedSessionList
+          markedSessionId={markedSessionId}
+          sessions={sessions}
+          defaultTarget={repoConfig.data?.defaultTargetBranch ?? null}
+          branches={branches.data ?? NO_BRANCHES}
+          restore={restore}
+          busy={busy}
+        />
       ) : null}
       {isSettled && sessions.length === 0 ? (
         <p role="status" className="py-10 text-center text-sm text-muted-foreground">
@@ -241,11 +236,6 @@ function ArchivedSessionsDialog({
     </ArchiveDialogFrame>
   );
 }
-
-/** Shows the marked session when the list first renders it. */
-const scrollIntoViewOnce = (element: HTMLLIElement | null): void => {
-  element?.scrollIntoView?.({ block: "nearest" });
-};
 
 function ReadFailure({
   error,
