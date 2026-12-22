@@ -31,6 +31,7 @@ describe("session pull request merge choices", () => {
   test("names the global setting in the default choice once it loads", () => {
     expect(defaultSessionPullRequestMergeChoice(undefined).label).toBe("Default");
     expect(defaultSessionPullRequestMergeChoice("archive").label).toBe("Default (Archive session)");
+    expect(defaultSessionPullRequestMergeChoice("archive").shortLabel).toBe("Default · Archive");
   });
 
   test("offers the choice only to an active worktree session with a branch", () => {

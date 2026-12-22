@@ -71,7 +71,7 @@ describe("WorkspaceDialogsProvider", () => {
         { name: "Restore Merged chat" },
         { timeout: 800 },
       );
-      await waitFor(() => expect(restore.closest("[data-marked]")).not.toBeNull());
+      await waitFor(() => expect(restore.closest("[data-session-marked]")).not.toBeNull());
     } finally {
       view.unmount();
       await connection.dispose();

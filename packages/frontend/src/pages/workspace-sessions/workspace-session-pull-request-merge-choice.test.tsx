@@ -73,9 +73,9 @@ describe("WorkspaceSessionPullRequestMergeChoice", () => {
     const { view, saved } = renderChoice(worktreeSession());
     try {
       const trigger = await screen.findByRole("button", {
-        name: "When the pull request merges",
+        name: /^When PR merges/,
       });
-      await waitFor(() => expect(trigger.textContent).toContain("Default (Archive session)"));
+      await waitFor(() => expect(trigger.textContent).toContain("Default · Archive"));
       await act(async () => {
         fireEvent.click(trigger);
       });
@@ -106,7 +106,7 @@ describe("WorkspaceSessionPullRequestMergeChoice", () => {
   ])("shows no choice for %s", (_name, record, supported) => {
     const { view } = renderChoice(record, { supported });
     try {
-      expect(screen.queryByText("When the pull request merges")).toBeNull();
+      expect(screen.queryByText("When PR merges")).toBeNull();
     } finally {
       view.unmount();
     }

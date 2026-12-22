@@ -67,13 +67,16 @@ export function SessionChildRows({
   rows,
   onOpen,
   inDetails = false,
+  initiallyExpanded = true,
 }: {
   title: string;
   rows: readonly SessionChildRow[];
   onOpen?: ((row: SessionChildRow) => void) | undefined;
+  /** A compact list with a header that folds it. */
   inDetails?: boolean;
+  initiallyExpanded?: boolean;
 }): ReactElement | null {
-  const [expanded, setExpanded] = useState(true);
+  const [expanded, setExpanded] = useState(initiallyExpanded);
   if (!rows.length) return null;
   const running = rows.filter((row) => row.state === "running").length;
   const summary = running ? `${running} running` : rows.length;

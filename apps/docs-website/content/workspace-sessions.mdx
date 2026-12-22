@@ -133,11 +133,11 @@ To restore a workspace session, select the arrow beside <Action>New task</Action
 
 When a workspace session in a worktree opens a pull request from its branch, OpenDucktor links it to the session. The [pull request sync](/git-and-pull-requests/#merged-pull-requests) finds it when OpenDucktor starts, then every 5 minutes. It links only an open pull request of the same repository. A pull request from a fork never matches. A session on its target branch gets no link.
 
-The session header shows the pull request with its state: open, draft, merged, or closed. Select it to open the pull request in the browser. On mobile, the session actions menu shows it. When the pull request closes without a merge, a new pull request of the branch replaces it.
+The session header shows the pull request with its state: open, draft, merged, or closed. Select it to open the pull request in the browser. The preview of the session in the sidebar shows it too. On mobile, the session actions menu shows it. When the pull request closes without a merge, a new pull request of the branch replaces it.
 
 ### When the pull request merges [#merged-pull-request]
 
-OpenDucktor can archive the session when its pull request merges. Open the session details and choose **When the pull request merges**:
+OpenDucktor can archive the session when its pull request merges. Open the session details and choose **When PR merges**. On mobile, open **When the pull request merges** in the session actions menu:
 
 - **Default**: follows [When a session pull request merges](/settings-reference/#git-session-pull-request-merge) and shows its value, for example **Default (Keep session)**.
 - **Keep session**: nothing changes.

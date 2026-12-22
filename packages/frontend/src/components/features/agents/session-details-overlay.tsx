@@ -31,7 +31,7 @@ import {
   GitBranch,
   Hash,
 } from "lucide-react";
-import { type ReactElement, type ReactNode, useCallback, useState } from "react";
+import { Fragment, type ReactElement, type ReactNode, useCallback, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { PopoverContent } from "@/components/ui/popover-content";
 import { Popover } from "@/components/ui/popover-root";
@@ -64,7 +64,7 @@ export type SessionDetailsOverlayProps = {
   readonly externalSessionId?: string | null | undefined;
   readonly contextUsage?: SessionDetailsContextUsage | null | undefined;
   readonly mcp?: SessionMcpControlProps | null | undefined;
-  /** The choice of what happens when the pull request of the session merges. */
+  /** The row of what happens when the pull request of the session merges. */
   readonly pullRequestMergeChoice?: ReactNode;
   readonly className?: string | undefined;
 };
@@ -408,6 +408,7 @@ const buildWorkspaceGitRows = ({
   isWorktree,
   branchName,
   gitSummary,
+  pullRequestMergeChoice,
   roleLabel,
   roleKindLabel,
   externalSessionId,
@@ -417,12 +418,13 @@ const buildWorkspaceGitRows = ({
   isWorktree?: boolean | undefined;
   branchName?: string | null | undefined;
   gitSummary?: SessionDetailsGitSummary | null | undefined;
+  pullRequestMergeChoice?: ReactNode;
   roleLabel?: string | null | undefined;
   roleKindLabel?: string | null | undefined;
   externalSessionId?: string | null | undefined;
   onOpenDiffs?: (() => void) | undefined;
-}): ReactElement[] => {
-  const rows: ReactElement[] = [];
+}): ReactNode[] => {
+  const rows: ReactNode[] = [];
   if (workingDirectory) {
     rows.push(
       <CopyableDetailRow
@@ -456,6 +458,9 @@ const buildWorkspaceGitRows = ({
   }
   if (gitSummary?.hasDiffStats) {
     rows.push(<GitChangesRow key="changes" gitSummary={gitSummary} onOpenDiffs={onOpenDiffs} />);
+  }
+  if (pullRequestMergeChoice) {
+    rows.push(<Fragment key="pull-request-merge">{pullRequestMergeChoice}</Fragment>);
   }
   if (roleLabel && roleKindLabel) {
     rows.push(<RoleDetailRow key="role" roleLabel={roleLabel} roleKindLabel={roleKindLabel} />);
@@ -648,13 +653,12 @@ export function SessionDetailsOverlay({
             isWorktree={isWorktree}
             branchName={branchName}
             gitSummary={gitSummary}
+            pullRequestMergeChoice={pullRequestMergeChoice}
             roleLabel={roleLabel}
             roleKindLabel={roleKindLabel}
             externalSessionId={externalSessionId}
             onOpenDiffs={handleOpenDiffs}
           />
-
-          {pullRequestMergeChoice}
 
           <SessionChildRows
             inDetails

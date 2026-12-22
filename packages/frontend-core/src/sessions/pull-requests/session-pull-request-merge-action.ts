@@ -13,6 +13,8 @@ import { updateWorkspaceSessionQueries } from "../../queries/workspace-sessions"
 
 /** The label of the choice of one session. */
 export const SESSION_PULL_REQUEST_MERGE_ACTION_LABEL = "When the pull request merges";
+/** The label of the choice in a narrow row. */
+export const SESSION_PULL_REQUEST_MERGE_ACTION_SHORT_LABEL = "When PR merges";
 /** The label of the global Git setting. */
 export const GLOBAL_SESSION_PULL_REQUEST_MERGE_ACTION_LABEL = "When a session pull request merges";
 
@@ -20,6 +22,13 @@ const LABELS = {
   keep: "Keep session",
   archive: "Archive session",
   archive_and_remove_worktree: "Archive session and remove worktree",
+} satisfies Record<SessionPullRequestMergeAction, string>;
+
+/** The value of a narrow row, next to a label that names the pull request merge. */
+const SHORT_LABELS = {
+  keep: "Keep",
+  archive: "Archive",
+  archive_and_remove_worktree: "Archive, remove worktree",
 } satisfies Record<SessionPullRequestMergeAction, string>;
 
 const DESCRIPTIONS = {
@@ -33,12 +42,14 @@ export const SESSION_PULL_REQUEST_MERGE_ACTION_OPTIONS =
   sessionPullRequestMergeActionSchema.options.map((value) => ({
     value,
     label: LABELS[value],
+    shortLabel: SHORT_LABELS[value],
     description: DESCRIPTIONS[value],
   }));
 
 export type SessionPullRequestMergeChoice = {
   value: "default" | SessionPullRequestMergeAction;
   label: string;
+  shortLabel: string;
   description: string;
 };
 
@@ -48,6 +59,7 @@ export const defaultSessionPullRequestMergeChoice = (
 ): SessionPullRequestMergeChoice => ({
   value: "default",
   label: globalAction === undefined ? "Default" : `Default (${LABELS[globalAction]})`,
+  shortLabel: globalAction === undefined ? "Default" : `Default · ${SHORT_LABELS[globalAction]}`,
   description: "Follows the global Git setting.",
 });
 

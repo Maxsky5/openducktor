@@ -1,0 +1,18 @@
+/*
+ * The archived session that a notification opens gets one neutral pulse. It starts after the dialog
+ * opens, and nothing stays after it.
+ */
+[data-session-marked] {
+  border-radius: var(--radius-lg);
+  animation: archived-session-pulse 1400ms 250ms ease-out backwards;
+}
+
+@keyframes archived-session-pulse {
+  from,
+  35% {
+    background-color: var(--highlight-pulse);
+  }
+  to {
+    background-color: transparent;
+  }
+}

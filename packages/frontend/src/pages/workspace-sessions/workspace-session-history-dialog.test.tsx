@@ -114,10 +114,12 @@ describe("Workspace Session archive refresh", () => {
       </ClientConnectionProvider>,
     );
     try {
-      const marked = view.getByRole("button", { name: "Restore Chat 2" }).closest("[data-marked]");
+      const marked = view
+        .getByRole("button", { name: "Restore Chat 2" })
+        .closest("[data-session-marked]");
       expect(marked).not.toBeNull();
       expect(
-        view.getByRole("button", { name: "Restore Chat 1" }).closest("[data-marked]"),
+        view.getByRole("button", { name: "Restore Chat 1" }).closest("[data-session-marked]"),
       ).toBeNull();
     } finally {
       view.unmount();
@@ -327,7 +329,7 @@ test("an archived chat with a removed worktree picks the target branch that rest
   try {
     const selector = await view.findByRole(
       "button",
-      { name: "Worktree removed. Restore recreates it from this target branch." },
+      { name: "Recreates worktree from origin/release" },
       { timeout: 800 },
     );
     expect(selector.textContent).toContain("origin/release");
@@ -383,7 +385,8 @@ test("lists archived children only under their parent and only restores the pare
     </ClientConnectionProvider>,
   );
   try {
-    expect(await view.findByRole("button", { name: /Chat 2.*Archived/ })).toBeDefined();
+    fireEvent.click(await view.findByRole("button", { name: /^Side chats/ }));
+    expect(view.getByRole("button", { name: /Archived.*Chat 2/ })).toBeDefined();
     expect(view.queryByRole("button", { name: "Restore Chat 2" })).toBeNull();
     expect(view.getByRole("button", { name: "Restore Chat 1" })).toBeDefined();
   } finally {

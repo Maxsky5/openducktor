@@ -11,15 +11,11 @@ import { ChildRuntimeIcon, SessionChildRows } from "@/features/session-panels/se
 import { useCopyToClipboard } from "@/lib/use-copy-to-clipboard";
 import { AgentChatSurface } from "@/components/features/agents/agent-chat/agent-chat";
 import { useSessionTranscriptSurfaceModel } from "@/components/features/agents/agent-chat/readonly-transcript/use-session-transcript-surface-model";
-import { ShortcutScope, ShortcutButton } from "@/features/shortcuts/shortcut-controls";
-
-import { useLocalShortcuts } from "@/features/shortcuts/use-local-shortcuts";
-
 import { type UseQueryResult, useQuery } from "@tanstack/react-query";
-import { LoaderCircle, RotateCcw } from "lucide-react";
-import { type ComponentProps, useMemo, useRef, useState } from "react";
+import { RotateCcw } from "lucide-react";
+import { useId, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { ToolbarSearchField } from "@/components/ui/search-field";
 import {
   Dialog,
   DialogBody,
@@ -36,16 +32,14 @@ import {
 } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import { repoConfigQueryOptions } from "@openducktor/frontend-core/queries/workspace";
 import { repoBranchesQueryOptions } from "@openducktor/frontend-core/queries/git";
-import { workspaceSessionTitle } from "@openducktor/frontend-core/sessions/agent-orchestrator/session-read-model/workspace-session-records";
 import { workspaceSessionListQueryOptions } from "@openducktor/frontend-core/queries/workspace-sessions";
 import {
   ARCHIVED_CHATS_TEXT,
   filterWorkspaceSessions,
   isArchivedWorktreeRemoved,
   useRestoreWorkspaceSession,
-  workspaceSessionRoleName,
 } from "@openducktor/frontend-core/workspace-sessions/archived-workspace-sessions";
-import { WorkspaceSessionRemovedWorktreeTarget } from "./workspace-session-removed-worktree-target";
+import { ArchivedSessionRow } from "./workspace-session-archived-row";
 
 type HistoryDialogProps = {
   initialSideChatId?: string | null | undefined;
@@ -234,6 +228,7 @@ function ArchivedSessionList({
   byParent: ReadonlyMap<string, SideChatRow[]>;
   onOpen: (id: string) => void;
 }) {
+  const filterId = useId();
   const {
     archived,
     defaultTarget,
@@ -246,22 +241,22 @@ function ArchivedSessionList({
   } = list;
   return (
     <>
-      <Input
-        type="search"
-        aria-label={ARCHIVED_CHATS_TEXT.filterLabel}
+      <ToolbarSearchField
+        id={filterId}
+        size="lg"
+        label={ARCHIVED_CHATS_TEXT.filterLabel}
         placeholder={ARCHIVED_CHATS_TEXT.filterPlaceholder}
         value={filter}
-        onChange={(event) => setFilter(event.target.value)}
-        className="shrink-0"
+        onValueChange={setFilter}
+        listAttributes={{ role: "searchbox" }}
       />
-      <div className="flex max-h-96 flex-col gap-2 overflow-y-auto p-1">
-        <ArchivedListProblems archived={archived} branches={branches} restore={restore} />
+      <div className="-mx-2.5 flex max-h-[min(60vh,32rem)] flex-col gap-0.5 overflow-y-auto">
+        <ArchivedListProblems archived={archived} branches={branches} />
         {filteredSessions?.map((record) => (
           <div
             key={record.id}
             ref={record.id === markedSessionId ? scrollIntoViewOnce : undefined}
-            data-marked={record.id === markedSessionId || undefined}
-            className="rounded-lg border border-border data-[marked]:border-primary"
+            data-session-marked={record.id === markedSessionId || undefined}
           >
             <ArchivedSessionRow
               workspaceId={workspaceId}
@@ -271,18 +266,23 @@ function ArchivedSessionList({
               restore={restore}
               listFetching={archived.isFetching}
             />
-            {["Side chats", "Subagents"].map((title) => (
-              <SessionChildRows
-                key={title}
-                title={title}
-                rows={(byParent.get(record.id) ?? []).filter(
-                  (row) => isSubagentChat(row.sideChat) === (title === "Subagents"),
-                )}
-                onOpen={(row) => {
-                  if ("sideChat" in row) onOpen(row.sideChat.id);
-                }}
-              />
-            ))}
+            {/* In line with the title of the session. */}
+            <div className="pl-5.5">
+              {["Side chats", "Subagents"].map((title) => (
+                <SessionChildRows
+                  key={title}
+                  inDetails
+                  initiallyExpanded={false}
+                  title={title}
+                  rows={(byParent.get(record.id) ?? []).filter(
+                    (row) => isSubagentChat(row.sideChat) === (title === "Subagents"),
+                  )}
+                  onOpen={(row) => {
+                    if ("sideChat" in row) onOpen(row.sideChat.id);
+                  }}
+                />
+              ))}
+            </div>
           </div>
         ))}
         {settledTotal !== null ? (
@@ -298,92 +298,21 @@ const scrollIntoViewOnce = (element: HTMLDivElement | null) => {
   element?.scrollIntoView?.({ block: "nearest" });
 };
 
-type ArchivedSession = NonNullable<ReturnType<typeof filterWorkspaceSessions>>[number];
-type RemovedWorktreeTargetProps = ComponentProps<typeof WorkspaceSessionRemovedWorktreeTarget>;
-
-/** One archived chat with its Restore button, and its target branch when its worktree is gone. */
-function ArchivedSessionRow({
-  workspaceId,
-  record,
-  defaultTarget,
-  branches,
-  restore,
-  listFetching,
-}: {
-  workspaceId: string;
-  record: ArchivedSession;
-  defaultTarget: RemovedWorktreeTargetProps["defaultTarget"];
-  branches: RemovedWorktreeTargetProps["branches"];
-  restore: ReturnType<typeof useRestoreWorkspaceSession>;
-  listFetching: boolean;
-}) {
-  const title = workspaceSessionTitle(record);
-  const root = useRef<HTMLDivElement>(null);
-  const shortcutOwner = useLocalShortcuts(root, [
-    {
-      id: "chat-restore" as const,
-      run: () => restore.mutate(record.id),
-      disabledReason: restore.isPending || listFetching ? "Restore is pending." : null,
-      localOnly: true,
-    },
-  ]);
-  return (
-    <ShortcutScope owners={[shortcutOwner]}>
-      <div ref={root} className="flex items-center gap-4 p-3">
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-medium">{title}</p>
-          <p
-            className="truncate text-xs text-muted-foreground"
-            title={record.executionTarget.workingDirectory}
-          >
-            {workspaceSessionRoleName(record)} · {record.executionTarget.workingDirectory}
-          </p>
-          {isArchivedWorktreeRemoved(record) && (
-            <WorkspaceSessionRemovedWorktreeTarget
-              workspaceId={workspaceId}
-              record={record}
-              defaultTarget={defaultTarget}
-              branches={branches}
-              disabled={restore.isPending}
-              // A new target answers the last restore failure.
-              onSaved={restore.reset}
-            />
-          )}
-        </div>
-        <ShortcutButton
-          shortcutId="chat-restore"
-          size="sm"
-          variant="outline"
-          disabled={restore.isPending || listFetching}
-          aria-label={`Restore ${title}`}
-          onClick={() => restore.mutate(record.id)}
-        >
-          {restore.isPending && restore.variables === record.id ? (
-            <LoaderCircle className="animate-spin" />
-          ) : (
-            <RotateCcw />
-          )}
-          {ARCHIVED_CHATS_TEXT.restore}
-        </ShortcutButton>
-      </div>
-    </ShortcutScope>
-  );
-}
-
-/** The loading line and the failures above the archived chats, each with its retry. */
+/** The failed reads above the archived chats, each with its retry. */
 function ArchivedListProblems({
   archived,
   branches,
-  restore,
 }: {
   archived: UseQueryResult<unknown>;
   branches: UseQueryResult<unknown>;
-  restore: Pick<ReturnType<typeof useRestoreWorkspaceSession>, "error">;
 }) {
   return (
     <>
       {(archived.isPending || archived.isFetching) && (
-        <p role="status">{ARCHIVED_CHATS_TEXT.loading}</p>
+        // A refresh keeps the rows, so only assistive tech hears it.
+        <p role="status" className="sr-only">
+          {ARCHIVED_CHATS_TEXT.loading}
+        </p>
       )}
       {archived.isError && (
         <div role="alert">
@@ -406,11 +335,6 @@ function ArchivedListProblems({
             Retry branches
           </Button>
         </div>
-      )}
-      {restore.error && (
-        <p role="alert" className="text-sm text-destructive">
-          {errorMessage(restore.error)}
-        </p>
       )}
     </>
   );
