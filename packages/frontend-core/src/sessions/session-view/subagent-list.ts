@@ -25,7 +25,6 @@ export function subagentRowState(meta: SubagentMeta, pendingCount: number): Suba
   if (meta.managed) {
     const status = meta.managed.run?.status;
     if (!status || status === "delivery_unknown" || status === "unconfirmed") return "unknown";
-    if (status === "cancelled") return "cancelled";
   }
   return subagentStatusRowState(meta.status, isSubagentWaitingForInput(meta, pendingCount));
 }
@@ -36,6 +35,7 @@ export function subagentStatusRowState(
 ): SubagentRowState {
   if (waiting) return "waiting_for_input";
   if (status === "error") return "failed";
+  if (status === "cancelled") return "cancelled";
   return status === "running" || status === "pending" ? "running" : "done";
 }
 

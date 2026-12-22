@@ -644,6 +644,23 @@ describe("claude-agent-sdk-history subagents", () => {
         }),
         toSessionMessage({
           type: "user",
+          uuid: "send-result-1",
+          session_id: "session-1",
+          timestamp: "2026-06-26T11:05:11.000Z",
+          message: {
+            role: "user",
+            content: [
+              {
+                type: "tool_result",
+                tool_use_id: "send-tool-1",
+                content: "Resuming agent agent-1",
+              },
+            ],
+          },
+          toolUseResult: { success: true, resumedAgentId: "agent-1" },
+        }),
+        toSessionMessage({
+          type: "user",
           uuid: "00000000-0000-4000-8000-000000000002",
           session_id: "session-1",
           timestamp: "2026-06-26T11:05:12.000Z",
@@ -678,6 +695,8 @@ describe("claude-agent-sdk-history subagents", () => {
         status: "completed",
         description: "Review spec compliance",
         externalSessionId: "session-1::claude-subagent::agent-1",
+        startedAtMs: Date.parse("2026-06-26T11:05:10.000Z"),
+        endedAtMs: Date.parse("2026-06-26T11:05:12.000Z"),
         metadata: {
           agentId: "agent-1",
           sourceToolUseId: "agent-tool-1",
@@ -1164,6 +1183,7 @@ output_file: /tmp/child-agent.output`,
         partId: "claude-subagent:toolu_agent_async",
         correlationKey: "toolu_agent_async",
         status: "running",
+        startedAtMs: Date.parse("2026-06-26T11:14:11.000Z"),
         executionMode: "background",
         agent: "Explore",
         prompt: "Verify in the background",

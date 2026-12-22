@@ -119,7 +119,7 @@ function ChildrenFailedRow({
   return (
     <div
       role="alert"
-      className="flex h-8 min-w-0 items-center gap-2 rounded-lg bg-destructive/10 px-2.5 text-[12px] text-destructive"
+      className="ml-1.5 flex h-8 min-w-0 items-center gap-2 rounded-lg bg-destructive/10 pr-2.5 pl-2 text-[12px] text-destructive"
     >
       <span className="min-w-0 flex-1 truncate" title={reason}>
         Could not load subagents. {reason}
@@ -172,14 +172,19 @@ function TreeRow({
 
 const rowKey = (index: number, { rows }: RowProps) => rows[index]?.key ?? index;
 
-/** The counts by state and the total, such as "2 running · 48 done · 50 subagents". */
+/**
+ * The counts by state and the total, such as "2 running · 48 done · 50 subagents". A narrow panel
+ * breaks the line only between counts.
+ */
 export const formatSubagentCounts = (counts: SubagentTreeCounts): string =>
   [
     ...SUBAGENT_ROW_STATES.filter((state) => counts[state] > 0).map(
       (state) => `${counts[state]} ${childState[state].label.toLowerCase()}`,
     ),
     plural(counts.total, "subagent"),
-  ].join(" · ");
+  ]
+    .map((count) => count.replaceAll(" ", "\u00a0"))
+    .join(" · ");
 
 const nextTreeItem = (rows: readonly SubagentTreeRow[], from: number, step: 1 | -1): number => {
   for (let index = from + step; index >= 0 && index < rows.length; index += step) {

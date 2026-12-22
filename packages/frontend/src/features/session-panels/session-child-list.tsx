@@ -158,8 +158,12 @@ export function SessionChildRowButton<Row extends SessionChildRow>({
       <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
         <ChildRowTime row={row} />
       </span>
-      {canOpen && (
-        <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+      {/* A row that cannot open keeps the space, so the times of all rows line up. */}
+      {onOpen && (
+        <ChevronRight
+          aria-hidden="true"
+          className={cn("size-3.5 shrink-0 text-muted-foreground", !canOpen && "invisible")}
+        />
       )}
     </button>
   );

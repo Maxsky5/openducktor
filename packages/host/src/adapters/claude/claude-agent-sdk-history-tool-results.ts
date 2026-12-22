@@ -100,6 +100,20 @@ const replaceHistoryToolPart = (
   );
 };
 
+// A SendMessage call can continue an ended subagent. That run starts with the call.
+const resumedSubagentStartMs = (
+  state: ClaudeHistoryToolResultState,
+  message: Parameters<typeof handleClaudeSubagentSystemMessage>[0]["message"],
+): number | undefined => {
+  if (message.subtype !== "task_notification" || !message.tool_use_id) return undefined;
+  const callId = message.tool_use_id;
+  if (state.toolNamesByCallId.get(callId) !== "SendMessage") return undefined;
+  const call = state.assistantMessagesByToolCallId
+    .get(callId)
+    ?.parts.find((part) => part.kind === "tool" && part.callId === callId);
+  return call?.kind === "tool" ? call.startedAtMs : undefined;
+};
+
 const historySessionId = (
   state: ClaudeHistoryToolResultState,
   entry: ClaudeHistoryMessage,
@@ -190,9 +204,11 @@ export const appendClaudeHistorySubagentSystemMessage = ({
     },
     timestamp,
   });
+  const startedAtMs = resumedSubagentStartMs(state, message);
   for (const event of events) {
     if (event.type === "assistant_part" && event.part.kind === "subagent") {
-      appendOrMergeClaudeHistorySubagentPart(state.history, event.part, timestamp);
+      const part = startedAtMs === undefined ? event.part : { ...event.part, startedAtMs };
+      appendOrMergeClaudeHistorySubagentPart(state.history, part, timestamp);
     }
   }
 };
@@ -236,11 +252,15 @@ const projectAgentResult = ({
     projectionInput.input = input;
   }
   emitClaudeAgentToolResultSubagentPart(projectionInput);
-  return events.flatMap((event) =>
-    event.type === "assistant_part" && event.part.kind === "subagent"
-      ? [{ ...event.part, messageId: completedMessageId }]
-      : [],
-  );
+  return events.flatMap((event) => {
+    if (event.type !== "assistant_part" || event.part.kind !== "subagent") return [];
+    const part = { ...event.part, messageId: completedMessageId };
+    // History has no task_started entry. A background subagent starts when its launch call ends.
+    if (part.status === "running" && part.executionMode === "background") {
+      part.startedAtMs ??= timestampMs(timestamp);
+    }
+    return [part];
+  });
 };
 
 const projectTaskStopResult = ({

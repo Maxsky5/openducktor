@@ -327,6 +327,11 @@ describe("subagent lists", () => {
     expect([0, 1, 2, 3, 4, 9].map(subagentIndentLevel)).toEqual([0, 1, 2, 3, 3, 3]);
   });
 
+  test("shows a cancelled subagent as cancelled", () => {
+    const tree = buildSubagentTree(sources({ root: [subagent("a", { status: "cancelled" })] }));
+    expect(tree.counts).toMatchObject({ cancelled: 1, done: 0 });
+  });
+
   test("names a subagent by its task, then its agent", () => {
     expect(subagentTitle({ description: " Review ", agent: "Ada (reviewer)" })).toBe("Review");
     expect(subagentTitle({ agent: "Ada (reviewer)" })).toBe("Ada (reviewer)");

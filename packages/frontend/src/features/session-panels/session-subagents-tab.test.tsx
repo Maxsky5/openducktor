@@ -134,7 +134,7 @@ test("moves the focus between rows with the arrow keys", async () => {
   await waitFor(() => expect(document.activeElement).toBe(second!));
 });
 
-test("formats the counts of the tree", () => {
+test("formats the counts of the tree, and breaks the line only between counts", () => {
   expect(
     formatSubagentCounts({
       running: 2,
@@ -145,7 +145,7 @@ test("formats the counts of the tree", () => {
       unknown: 0,
       total: 51,
     }),
-  ).toBe("2 running · 1 waiting for input · 48 done · 51 subagents");
+  ).toBe("2\u00a0running · 1\u00a0waiting\u00a0for\u00a0input · 48\u00a0done · 51\u00a0subagents");
 });
 
 test("connects rows deeper than level 3 in the column of level 3, beside the row", () => {
