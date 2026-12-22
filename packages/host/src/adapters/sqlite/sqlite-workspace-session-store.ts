@@ -427,7 +427,9 @@ export const createSqliteWorkspaceSessionStore = ({
           archivedAt: null,
           executionTarget: input.executionTarget ?? current.executionTarget,
         };
-        return input.keepAfterMerge ? withPullRequestMergeAction(restored, "keep") : restored;
+        return input.pullRequestMergeAction === undefined
+          ? restored
+          : withPullRequestMergeAction(restored, input.pullRequestMergeAction);
       }),
     setPullRequest: (input) =>
       update(input, "workspaceSessionStore.setPullRequest", (current) => ({

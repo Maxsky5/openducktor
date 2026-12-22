@@ -12,7 +12,6 @@ import { workspaceSessionListQueryOptions } from "@openducktor/frontend-core/que
 import { workspaceSessionTitle } from "@openducktor/frontend-core/sessions/agent-orchestrator/session-read-model/workspace-session-records";
 import {
   ARCHIVED_CHATS_TEXT,
-  filterWorkspaceSessions,
   isArchivedWorktreeRemoved,
   useRestoreWorkspaceSession,
 } from "@openducktor/frontend-core/workspace-sessions/archived-workspace-sessions";
@@ -172,7 +171,6 @@ function ArchivedSessionsDialog({
   const { workspaceId } = checkout;
   const filterId = useId();
   const [filter, setFilter] = useState("");
-  const [markedSessionId, setMarkedSessionId] = useState(initialSessionId);
   const archived = useQuery(workspaceSessionListQueryOptions(workspaceId, true));
   const needsTarget = archived.data?.some(isArchivedWorktreeRemoved) ?? false;
   const repoConfig = useQuery({ ...repoConfigQueryOptions(workspaceId), enabled: needsTarget });
@@ -232,12 +230,10 @@ function ArchivedSessionsDialog({
       ) : null}
       {sessions.length > 0 ? (
         <ArchivedSessionList
-          filter={filter}
-          matches={filterWorkspaceSessions(sessions, filter)}
-          settled={settled}
-          markedSessionId={markedSessionId}
-          onPulseEnd={() => setMarkedSessionId(undefined)}
           sessions={sessions}
+          filter={filter}
+          settled={settled}
+          initialSessionId={initialSessionId}
           defaultTarget={repoConfig.data?.defaultTargetBranch ?? null}
           branches={branches.data ?? NO_BRANCHES}
           restoringId={restore.isPending ? restore.variables.sessionId : null}

@@ -1,10 +1,7 @@
 import { Effect } from "effect";
 import { normalizePathForComparison } from "../../../domain/path-comparison";
 import { localBranchName } from "../../../domain/task/task-branch-policy";
-import {
-  findBranchPullRequest,
-  type WorkspacePullRequestPass,
-} from "../../pull-requests/workspace-pull-request-pass";
+import type { WorkspacePullRequestPass } from "../../pull-requests/workspace-pull-request-pass";
 import { requireDependencies, requireTaskMergeGit } from "../support/required-task-dependencies";
 import type { TaskServiceUseCaseInput } from "../task-service";
 
@@ -43,7 +40,7 @@ export const createTaskPullRequestLinks =
         const task = candidatesById.get(taskId);
         const branch = branchByWorktree.get(normalizePathForComparison(worktreePath));
         if (!task || branch === undefined) continue;
-        const match = yield* findBranchPullRequest(pass, branch, task.targetBranch);
+        const match = yield* pass.findOpenForBranch(branch, task.targetBranch);
         if (!match) continue;
         yield* taskStore.setPullRequest({
           workspaceId: pass.workspaceId,

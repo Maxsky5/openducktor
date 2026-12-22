@@ -489,6 +489,7 @@ const createWorkflowHarness = async ({
   });
   let autopilot: AutopilotService;
   const taskSyncService = createTaskSyncService({
+    openPullRequestPass: () => Effect.die("Unexpected pull request sync"),
     syncSessionPullRequests: () => Effect.void,
     taskService,
     settingsConfig: {

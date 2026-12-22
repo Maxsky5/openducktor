@@ -16,7 +16,7 @@ import {
 } from "@/components/features/agents/session-action-button";
 import { SessionOpenInAction } from "@/components/features/agents/session-open-in-action";
 import { SessionPageHeader } from "@/components/features/agents/session-page-header";
-import { TaskPullRequestLink } from "@/components/features/task-pull-request-link";
+import { PullRequestLink } from "@/components/features/pull-request-link";
 import { Button } from "@/components/ui/button";
 import { useDialogPresence } from "@/components/ui/dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -124,7 +124,7 @@ export function WorkspaceSessionHeader({
         actions={
           <div className={chromeRevealClass(chromeReveal)}>
             {record.pullRequest ? (
-              <TaskPullRequestLink pullRequest={record.pullRequest} className="shrink-0" />
+              <PullRequestLink pullRequest={record.pullRequest} className="shrink-0" />
             ) : null}
             {mcpControl}
             {repoActions}

@@ -10,7 +10,7 @@ import { useOpenPullRequest } from "./use-open-pull-request";
 import { cn } from "@/lib/utils";
 import { pullRequestLabel } from "@openducktor/frontend-core/tasks/pull-requests/pull-request-presentation";
 
-export function TaskPullRequestLink({
+export function PullRequestLink({
   pullRequest,
   className,
 }: {

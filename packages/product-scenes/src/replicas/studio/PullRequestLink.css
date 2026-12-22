@@ -17,7 +17,7 @@
       border-color: color-mix(in oklab, var(--foreground) 15%, transparent);
       background: transparent;
     }
-    /* The pull request badge of task-pull-request-link.tsx. */
+    /* The pull request badge of pull-request-link.tsx. */
     .st-pr .when-open {
       color: var(--green-700);
     }

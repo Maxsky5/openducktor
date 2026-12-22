@@ -6,11 +6,12 @@ import type {
 } from "../../ports/workspace-session-store-port";
 import type { AgentSessionLiveStateService } from "../agent-sessions/agent-session-live-state-service";
 import { hasSessionWork } from "../agent-sessions/session-foreground-readiness";
+import type { SubagentCoordinator } from "../subagents/subagent-coordinator";
 import { backgroundStep } from "../operation-progress/background-operation-progress";
 
-type ArchiveAgentDependencies = {
+export type ArchiveAgentDependencies = {
   store: Pick<WorkspaceSessionStorePort, "get">;
-  subagents?: import("./workspace-session-service").WorkspaceSessionServiceDependencies["subagents"];
+  subagents?: Pick<SubagentCoordinator, "hasWork" | "withOwnerCleanup">;
   live: Pick<AgentSessionLiveStateService, "read" | "stopSession" | "releaseSession">;
 };
 

@@ -1,4 +1,4 @@
-// The pull request of the task in the session top bar: task-pull-request-link.tsx. The icon
+// The pull request of the task in the session top bar: pull-request-link.tsx. The icon
 // shows whether the pull request is open or merged, and a scene flips it with `data-merged`.
 import { ExternalLink, GitMerge, GitPullRequest } from "lucide-react";
 import type { ReactElement } from "react";

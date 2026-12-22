@@ -115,8 +115,8 @@ export type WorkspaceSessionStorePort = {
   restore(
     input: WorkspaceSessionStoreRef & {
       executionTarget?: WorkspaceSessionExecutionTarget;
-      /** Sets the merge action to `keep` in the same write. */
-      keepAfterMerge?: boolean;
+      /** Saves a new merge action in the same write. */
+      pullRequestMergeAction?: SessionPullRequestMergeAction;
     },
   ): Result;
   setPullRequest(input: WorkspaceSessionStoreRef & { pullRequest: PullRequest }): Result;

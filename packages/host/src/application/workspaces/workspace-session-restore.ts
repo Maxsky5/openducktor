@@ -79,7 +79,12 @@ export const createWorkspaceSessionRestore = (
           if (session.archivedAt === null) return session;
           yield* store.listSideChatIds(ref);
           // A restored session never archives for a pull request that merged before the restore.
-          const restored = { ...ref, keepAfterMerge: yield* mergedBeforeRestore(ref, session) };
+          const restored = {
+            ...ref,
+            ...((yield* mergedBeforeRestore(ref, session)) && {
+              pullRequestMergeAction: "keep" as const,
+            }),
+          };
           const target = session.executionTarget;
           const canonicalPath = yield* dependencies.worktreeFiles.resolveWorktreeRemovalPath(
             target.workingDirectory,

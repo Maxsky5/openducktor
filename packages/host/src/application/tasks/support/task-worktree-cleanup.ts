@@ -1,4 +1,5 @@
 import type { GitPort } from "../../../ports/git-port";
+import { mergedPullRequestHasBranch } from "../../pull-requests/merged-pull-request-branch";
 import { backgroundStep } from "../../operation-progress/background-operation-progress";
 import { requireShared, type RepoSettingsRead } from "../../workspaces/shared-repo-settings-reads";
 import { CLEANUP_COMMAND_SETTINGS } from "../../workspaces/shared-setting-needs";
@@ -124,7 +125,7 @@ export const cleanupKeptTaskWorktree = (
   });
 
 /** The cleanup choice and commands of a merged close, read before the close changes anything. */
-export type MergedCloseCleanup = {
+type MergedCloseCleanup = {
   readonly removeWorktree: boolean;
   /** The worktree that has the source branch checked out, or null. */
   readonly cleanupTarget: string | null;
@@ -175,6 +176,19 @@ export const readMergedCloseCleanup = (
     return removed;
   });
 
+/** A task that a pull request sync closes, because its linked pull request merged. */
+export type SyncedMergedTaskClose = {
+  workspaceId: string;
+  repoPath: string;
+  taskId: string;
+  sourceBranch: string;
+  targetBranch: string;
+  /** The last commit of the merged pull request, or null when it is unknown. */
+  mergedHeadOid: string | null;
+  /** Read before the sync recorded the merge. */
+  cleanup: MergedCloseCleanup;
+};
+
 /**
  * The cleanup of a pull request sync that closes a merged task. No user confirms it, so it follows
  * the task value, else the global setting. It removes only the task worktree that has the source
@@ -183,18 +197,12 @@ export const readMergedCloseCleanup = (
  * `cleanupConfirmedMergeClose` instead.
  */
 export const cleanupMergedTaskState = (
-  dependencies: MergedTaskCleanupServices,
-  taskStore: TaskStorePort,
-  repoPath: string,
-  taskId: string,
-  sourceBranch: string,
-  targetBranch: string,
-  /** The last commit of the merged pull request, or null when it is unknown. */
-  mergedHeadOid: string | null,
-  cleanup: MergedCloseCleanup,
-  workspaceId: string,
+  dependencies: MergedTaskCleanupServices & { taskStore: TaskStorePort },
+  input: SyncedMergedTaskClose,
 ) =>
   Effect.gen(function* () {
+    const { taskStore } = dependencies;
+    const { workspaceId, repoPath, taskId, sourceBranch, targetBranch, cleanup } = input;
     if (!cleanup.removeWorktree) {
       return yield* cleanupKeptTaskWorktree(dependencies, taskStore, taskId, workspaceId);
     }
@@ -223,10 +231,13 @@ export const cleanupMergedTaskState = (
     });
     yield* releaseMergedTaskSessions(dependencies, taskStore, taskId, workspaceId);
     // The agents are stopped, so the branch gets no new commit after this check.
-    const losesNoCommit =
-      mergedHeadOid !== null &&
-      (yield* dependencies.gitPort.isBranchIncluded(repoPath, sourceBranch, mergedHeadOid));
-    if (!losesNoCommit) return;
+    const safe = yield* mergedPullRequestHasBranch(
+      dependencies.gitPort,
+      repoPath,
+      sourceBranch,
+      input.mergedHeadOid,
+    );
+    if (!safe) return;
     yield* dependencies.taskCleanup.removeMergedCloseState({
       workspaceId,
       repoPath,

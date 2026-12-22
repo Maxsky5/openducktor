@@ -1,6 +1,7 @@
 import {
   gitProviderTestDouble,
   pullRequestProviderTestDouble,
+  mergeActionSettingsConfig,
   unconfiguredGitProviderResolver,
 } from "../../test-support/pull-request-sync-test-doubles";
 import { workspaceLaunchModels } from "./test-support/workspace-launch-models";
@@ -389,6 +390,7 @@ describe("host-owned Workspace Session lifecycle", () => {
     const dependencies = withRunnerSteps(terminalPty, {
       ...workspaceLaunchModels(),
       gitProviderResolver: unconfiguredGitProviderResolver,
+      settingsConfig: mergeActionSettingsConfig(),
       hasQueuedMessages: () => false,
       sessionMcp: options?.sessionMcp ?? passthroughSessionMcpService(),
       claudeSessionMetadata: createClaudeSessionMetadataTestDouble(),
@@ -3046,15 +3048,16 @@ describe("host-owned Workspace Session lifecycle", () => {
     const ref = { workspaceId: "fairnest", sessionId: session.id };
     await Effect.runPromise(h.service.start(ref));
     h.dependencies.git.isBranchIncluded = () => Effect.succeed(true);
-    const archive = (action: "archive" | "archive_and_remove_worktree") =>
-      Effect.runPromise(
+    const archive = (action: "archive" | "archive_and_remove_worktree") => {
+      h.dependencies.settingsConfig = mergeActionSettingsConfig(action);
+      return Effect.runPromise(
         h.service.archiveOnMergedPullRequest({
           ...ref,
           action,
-          globalAction: action,
           mergedHeadOid: "a".repeat(40),
         }),
       );
+    };
 
     h.state.observation = "running";
     expect(await archive("archive")).toEqual({ outcome: "waiting", reason: "busy" });
@@ -3099,6 +3102,7 @@ describe("host-owned Workspace Session lifecycle", () => {
       const h = setup();
       const { session } = await Effect.runPromise(h.service.create(worktreeInput()));
       const ref = { workspaceId: "fairnest", sessionId: session.id };
+      h.dependencies.settingsConfig = mergeActionSettingsConfig(globalAction);
       await Effect.runPromise(
         h.service.setPullRequestMergeAction({ ...ref, pullRequestMergeAction: own }),
       );
@@ -3107,7 +3111,6 @@ describe("host-owned Workspace Session lifecycle", () => {
         h.service.archiveOnMergedPullRequest({
           ...ref,
           action: "archive_and_remove_worktree",
-          globalAction,
           mergedHeadOid: "a".repeat(40),
         }),
       );
@@ -3144,7 +3147,6 @@ describe("host-owned Workspace Session lifecycle", () => {
       h.service.archiveOnMergedPullRequest({
         ...ref,
         action: "archive",
-        globalAction: "keep",
         mergedHeadOid: null,
       }),
     );

@@ -5,7 +5,7 @@ import {
   PriorityBadge,
   ReviewRejectedBadge,
 } from "@/components/features/kanban/kanban-task-badges";
-import { TaskPullRequestLink } from "@/components/features/task-pull-request-link";
+import { PullRequestLink } from "@/components/features/pull-request-link";
 import { TaskSourceIssueLink } from "@/components/features/task-source-issue-link";
 import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 import { cn } from "@/lib/utils";
@@ -24,7 +24,7 @@ export function TaskHeaderBadges({
     <div className={cn("flex min-w-0 flex-1 flex-wrap items-center gap-2", className)}>
       <IssueTypeBadge issueType={taskIssueType(task)} />
       <PriorityBadge priority={task.priority} />
-      {task.pullRequest ? <TaskPullRequestLink pullRequest={task.pullRequest} /> : null}
+      {task.pullRequest ? <PullRequestLink pullRequest={task.pullRequest} /> : null}
       {task.sourceIssue ? <TaskSourceIssueLink sourceIssue={task.sourceIssue} /> : null}
       <ReviewRejectedBadge task={task} />
       {children}

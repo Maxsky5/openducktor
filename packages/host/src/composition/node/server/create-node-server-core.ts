@@ -14,6 +14,7 @@ import { createNamingService } from "../../../application/naming/naming-service"
 import { hasQueuedMessages } from "../../../application/agent-sessions/queued-messages";
 import type { SessionSnoozeService } from "../../../application/agent-sessions/session-snooze-service";
 import { openWorkspacesInEffectiveOrder } from "../../../application/workspaces/workspace-catalog-model";
+import { openWorkspacePullRequestPass } from "../../../application/pull-requests/workspace-pull-request-pass";
 import { createNodeSessionSnoozes } from "./node-session-snoozes";
 import type { NotificationStream } from "../../../application/notifications/notification-stream";
 import { createHostRuntimeSettingsService } from "../../../application/runtimes/host-runtime-service";
@@ -267,6 +268,11 @@ const buildNodeServerCore = (
         sessionSnoozes?.acceptTask(event);
       },
       notifyAutoCloseBlocked: notificationComposition.acceptAutoCloseBlocked,
+      openPullRequestPass: (workspaceId) =>
+        openWorkspacePullRequestPass(
+          { gitProviderResolver: gitProviders.resolver, workspaceSettingsService },
+          workspaceId,
+        ),
       syncSessionPullRequests: (pass) => workspaceChats.sessionPullRequests.sync(pass),
       observeStatusChanges: (change) => autopilot?.observe(change),
       lifecycleLogger,

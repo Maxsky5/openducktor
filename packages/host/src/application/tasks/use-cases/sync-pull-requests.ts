@@ -38,16 +38,8 @@ export const createTaskPullRequestSyncUseCases = ({
   taskMergeGit,
 }: TaskServiceUseCaseInput): Pick<
   TaskService,
-  "repoPullRequestSync" | "repoPullRequestSyncDetailed" | "openPullRequestPass"
+  "repoPullRequestSync" | "repoPullRequestSyncDetailed"
 > => {
-  const openPullRequestPass: TaskService["openPullRequestPass"] = (input) =>
-    requireDependencies(() =>
-      requirePullRequestSyncDependencies({ gitProviderResolver, workspaceSettingsService }),
-    ).pipe(
-      Effect.flatMap((dependencies) =>
-        openWorkspacePullRequestPass(dependencies, input.workspaceId),
-      ),
-    );
   const linkTaskPullRequests = createTaskPullRequestLinks({ taskStore, taskMergeGit });
 
   const repoPullRequestSyncDetailed: TaskService["repoPullRequestSyncDetailed"] = (pass) => {
@@ -160,7 +152,10 @@ export const createTaskPullRequestSyncUseCases = ({
   return {
     repoPullRequestSync(input) {
       return Effect.gen(function* () {
-        const opening = yield* openPullRequestPass(input);
+        const dependencies = yield* requireDependencies(() =>
+          requirePullRequestSyncDependencies({ gitProviderResolver, workspaceSettingsService }),
+        );
+        const opening = yield* openWorkspacePullRequestPass(dependencies, input.workspaceId);
         if (!opening.ran) return { ok: false, reason: opening.reason, message: opening.message };
         const result = yield* repoPullRequestSyncDetailed(opening.pass).pipe(
           Effect.catchTag("TaskMutationProgressFailure", (partialFailure) =>
@@ -173,6 +168,5 @@ export const createTaskPullRequestSyncUseCases = ({
       });
     },
     repoPullRequestSyncDetailed,
-    openPullRequestPass,
   };
 };

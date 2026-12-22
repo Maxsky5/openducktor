@@ -1,10 +1,14 @@
-import { GITHUB_PROVIDER_DESCRIPTOR } from "@openducktor/contracts";
+import {
+  GITHUB_PROVIDER_DESCRIPTOR,
+  type SessionPullRequestMergeAction,
+} from "@openducktor/contracts";
 import { Effect } from "effect";
 import {
   openWorkspacePullRequestPass,
   type WorkspacePullRequestPass,
 } from "../application/pull-requests/workspace-pull-request-pass";
-import type { TaskService } from "../application/tasks/task-service";
+import type { CreateTaskSyncServiceInput } from "../application/tasks/sync/task-sync-service";
+import { createDefaultGlobalConfig } from "../config/global-config";
 import type { GitProviderPort, PullRequestProviderPort } from "../ports/git-provider-port";
 import { GitProviderResolutionError } from "../ports/git-provider-errors";
 import { savedRepoSettingsReads } from "./repo-settings-test-doubles";
@@ -63,13 +67,14 @@ export const workspacePullRequestPassFixture = (
   return opening.pass;
 };
 
-/** Opens the pull request pass of a workspace and runs the task step, as the task sync does. */
+/** Opens the pull request pass of the harness and runs the task step, as the task sync does. */
 export const runTaskPullRequestSync = (
-  service: Pick<TaskService, "openPullRequestPass" | "repoPullRequestSyncDetailed">,
+  service: Pick<CreateTaskSyncServiceInput, "openPullRequestPass"> &
+    Pick<CreateTaskSyncServiceInput["taskService"], "repoPullRequestSyncDetailed">,
   workspace: { workspaceId: string },
 ) =>
   service
-    .openPullRequestPass({ workspaceId: workspace.workspaceId })
+    .openPullRequestPass(workspace.workspaceId)
     .pipe(
       Effect.flatMap((opening) =>
         opening.ran
@@ -77,6 +82,15 @@ export const runTaskPullRequestSync = (
           : Effect.die(opening.message),
       ),
     );
+
+/** The global settings with this merge action for sessions without their own choice. */
+export const mergeActionSettingsConfig = (action: SessionPullRequestMergeAction = "keep") => {
+  const config = createDefaultGlobalConfig();
+  return {
+    readGlobalConfig: () =>
+      Effect.succeed({ ...config, git: { ...config.git, sessionPullRequestMergeAction: action } }),
+  };
+};
 
 /** A resolver of a workspace without a Git provider. */
 export const unconfiguredGitProviderResolver = {

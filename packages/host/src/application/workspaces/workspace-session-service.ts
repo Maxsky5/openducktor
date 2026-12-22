@@ -1,4 +1,7 @@
-import { createWorkspaceSessionArchive } from "./workspace-session-archive";
+import {
+  createWorkspaceSessionArchive,
+  type WorkspaceSessionArchiveDependencies,
+} from "./workspace-session-archive";
 import { requireLaunchModel } from "../runtimes/runtime-model-selection";
 import { requireShared } from "./shared-repo-settings-reads";
 import {
@@ -27,11 +30,7 @@ import {
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { HostOperationError, HostValidationError } from "../../effect/host-errors";
-import type {
-  WorkspaceSessionStorePort,
-  WorkspaceSessionStoreRef,
-} from "../../ports/workspace-session-store-port";
-import type { TerminalService } from "../terminals/terminal-service";
+import type { WorkspaceSessionStorePort } from "../../ports/workspace-session-store-port";
 import { runtimeTitleWithManualTitle } from "../../domain/workspace-sessions/workspace-session-title";
 import {
   repositoryScopeForSession,
@@ -40,7 +39,6 @@ import {
 import type { AgentSessionLiveStateService } from "../agent-sessions/agent-session-live-state-service";
 import type { WorkspaceSettingsService } from "./workspace-settings-model";
 import type { createWorkspaceSessionOperationGate } from "./workspace-session-operation-gate";
-import type { BrowserOwnerCleanupPort } from "../browser/browser-owner-cleanup";
 import { createWorkspaceSessionRecordReader } from "./workspace-session-record-reader";
 import { type WorkspaceSessionTargetDependencies } from "./workspace-session-target";
 import { readWorkspaceSessionArchivePreview } from "./workspace-session-worktree-lifecycle";
@@ -49,36 +47,18 @@ import type { TaskSessionLifecycleCoordinator } from "../tasks/worktrees/task-se
 import { planNativeRename, syncsTitleAfterTurn } from "./workspace-session-runtime-title-sync";
 import { readWorktreeOwners } from "./workspace-session-worktree-owners";
 import { listWorkspaceSessionWorktrees } from "./workspace-session-existing-worktree";
-import type { TaskOwnershipReader } from "../../ports/task-repository-ports";
-import type { ClaudeSessionMetadataPort } from "../../ports/claude-session-metadata-port";
-import type { CheckoutSettingsReads } from "../../ports/settings-config-port";
-import type { WorktreeOwnerPathsPort } from "../../ports/task-cleanup-port";
 import { DEFAULT_TARGET_SETTINGS } from "./shared-setting-needs";
 
 export type WorkspaceSessionServiceDependencies = WorkspaceSessionTargetDependencies &
   WorkspaceSessionForkDependencies &
   WorkspaceSessionStartDependencies &
+  WorkspaceSessionArchiveDependencies &
   WorkspaceSessionRestoreDependencies & {
     lifecycle: TaskSessionLifecycleCoordinator;
     operationGate: ReturnType<typeof createWorkspaceSessionOperationGate>;
-    subagents?: Pick<
-      import("../subagents/subagent-coordinator").SubagentCoordinator,
-      "hasWork" | "withOwnerCleanup"
-    >;
-    hasUnresolvedHandoff: (ref: WorkspaceSessionStoreRef) => boolean;
-    /** Tells if messages of a native session wait in its queue. */
-    hasQueuedMessages: (ref: AgentSessionLiveRef) => boolean;
     sessionTitleGate: ReturnType<typeof createWorkspaceSessionOperationGate>;
     isTitleSyncPending: (ref: AgentSessionLiveRef) => boolean;
     store: WorkspaceSessionStorePort;
-    taskOwnership: Pick<TaskOwnershipReader, "listOpenTasksForWorktreeOwnership">;
-    /** The settings with the checkouts of the runner, for the owners of a worktree. */
-    checkoutSettings: Pick<CheckoutSettingsReads, "readConfig">;
-    /** Resolves the paths of one owner read on the runner of the worktrees, in one call. */
-    ownerPaths: WorktreeOwnerPathsPort;
-    claudeSessionMetadata: ClaudeSessionMetadataPort;
-    terminalService: Pick<TerminalService, "acquireWorkspaceSessionCleanup">;
-    browserTabs: BrowserOwnerCleanupPort;
     settings: Pick<WorkspaceSettingsService, "readRepoSettings" | "listCustomAgentRoles">;
     live: Pick<
       AgentSessionLiveStateService,

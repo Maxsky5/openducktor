@@ -34,7 +34,7 @@ import {
   TaskWorkflowActionGroup,
 } from "@/components/features/kanban/task-workflow-action-group";
 import { coreTaskActionShortcutId } from "@/features/shortcuts/catalogue";
-import { TaskPullRequestLink } from "@/components/features/task-pull-request-link";
+import { PullRequestLink } from "@/components/features/pull-request-link";
 import { TaskSourceIssueLink } from "@/components/features/task-source-issue-link";
 import { TaskIdBadge } from "@/components/features/tasks/task-id-badge";
 import { Badge } from "@/components/ui/badge";
@@ -554,7 +554,7 @@ function TaskStatus({
       {mergedTarget !== undefined ? <MergedBadge target={mergedTarget} /> : null}
       <ReviewRejectedBadge task={task} />
       {task.pullRequest ? (
-        <TaskPullRequestLink
+        <PullRequestLink
           pullRequest={task.pullRequest}
           className={compact ? "h-6 px-2 py-0 text-xs" : ""}
         />

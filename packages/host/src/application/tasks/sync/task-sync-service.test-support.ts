@@ -24,6 +24,7 @@ type TaskSyncServiceTestInput = Omit<
   | "taskService"
   | "settingsConfig"
   | "workspaceSettingsService"
+  | "openPullRequestPass"
   | "syncSessionPullRequests"
 > &
   Partial<
@@ -33,6 +34,7 @@ type TaskSyncServiceTestInput = Omit<
       | "onBackgroundFailure"
       | "publicationReporter"
       | "settingsConfig"
+      | "openPullRequestPass"
       | "syncSessionPullRequests"
     >
   > & {
@@ -47,16 +49,8 @@ type TaskSyncServiceTestInput = Omit<
         >
       >;
     eventBus: { publish(event: ExternalTaskSyncEvent): void };
-    taskService: Omit<
-      Parameters<typeof createTaskSyncService>[0]["taskService"],
-      "listTasks" | "openPullRequestPass"
-    > &
-      Partial<
-        Pick<
-          Parameters<typeof createTaskSyncService>[0]["taskService"],
-          "listTasks" | "openPullRequestPass"
-        >
-      >;
+    taskService: Omit<Parameters<typeof createTaskSyncService>[0]["taskService"], "listTasks"> &
+      Partial<Pick<Parameters<typeof createTaskSyncService>[0]["taskService"], "listTasks">>;
   };
 
 /** A merge detection pass that finds no candidates. */
@@ -85,6 +79,11 @@ export const syncWorkspace = (repoPath = "/repo", workspaceId = "repo"): Workspa
 export const createTaskSyncServiceForTest = (input: TaskSyncServiceTestInput) => {
   const stream = createTaskEventStream({ reporter: { report: () => {} } });
   return createTaskSyncService({
+    openPullRequestPass: (workspaceId) =>
+      Effect.succeed({
+        ran: true,
+        pass: workspacePullRequestPassFixture(undefined, repoConfigFixture({ workspaceId })),
+      }),
     syncSessionPullRequests: () => Effect.void,
     ...input,
     settingsConfig: input.settingsConfig ?? {
@@ -105,11 +104,6 @@ export const createTaskSyncServiceForTest = (input: TaskSyncServiceTestInput) =>
     },
     taskService: {
       listTasks: () => Effect.succeed([task(), task({ id: "task-2", title: "Task 2" })]),
-      openPullRequestPass: ({ workspaceId }) =>
-        Effect.succeed({
-          ran: true,
-          pass: workspacePullRequestPassFixture(undefined, repoConfigFixture({ workspaceId })),
-        }),
       ...input.taskService,
     },
     mergeDetection: input.mergeDetection ?? noMergeDetection,

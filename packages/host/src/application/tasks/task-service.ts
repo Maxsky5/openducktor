@@ -107,10 +107,7 @@ import { createTaskEventUseCase } from "./use-cases/apply-task-event";
 import { createTaskQueryUseCases } from "./use-cases/query-tasks";
 import { createTaskFullResetUseCase } from "./use-cases/reset-task";
 import { createTaskPullRequestSyncUseCases } from "./use-cases/sync-pull-requests";
-import type {
-  WorkspacePullRequestPass,
-  WorkspacePullRequestPassOpening,
-} from "../pull-requests/workspace-pull-request-pass";
+import type { WorkspacePullRequestPass } from "../pull-requests/workspace-pull-request-pass";
 
 export type TaskServiceError =
   | GitProviderRepositoryError
@@ -219,10 +216,6 @@ export type TaskService = {
   repoPullRequestSync(
     input: RepoPullRequestSyncRequest,
   ): Effect.Effect<RepoPullRequestSyncResponse, TaskServiceError>;
-  /** Reads the settings and the Git provider of one pull request sync of a workspace. */
-  openPullRequestPass(
-    input: RepoPathInput,
-  ): Effect.Effect<WorkspacePullRequestPassOpening, TaskServiceError>;
   /** Refreshes the linked pull requests of the tasks and links tasks to open pull requests. */
   repoPullRequestSyncDetailed(
     pass: WorkspacePullRequestPass,
@@ -370,7 +363,6 @@ const createTaskServiceImplementation = (
     getTaskWorktreeOwners: (input) => mapTaskServiceErrors(service.getTaskWorktreeOwners(input)),
     removeTaskWorktree: (input) => mapTaskServiceErrors(service.removeTaskWorktree(input)),
     repoPullRequestSync: (input) => mapTaskServiceErrors(service.repoPullRequestSync(input)),
-    openPullRequestPass: (input) => mapTaskServiceErrors(service.openPullRequestPass(input)),
     repoPullRequestSyncDetailed: (pass) =>
       mapTaskMutationProgressErrors(service.repoPullRequestSyncDetailed(pass)),
     resetTask: (input) => mapTaskMutationProgressErrors(service.resetTask(input)),

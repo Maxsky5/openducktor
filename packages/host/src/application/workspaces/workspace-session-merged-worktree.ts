@@ -7,11 +7,21 @@ import { Effect } from "effect";
 import type { HostError } from "../../effect/host-errors";
 import type { TaskStoreError } from "../../ports/task-repository-ports";
 import type { WorkspaceSessionStoreRef } from "../../ports/workspace-session-store-port";
+import { mergedPullRequestHasBranch } from "../pull-requests/merged-pull-request-branch";
 import { requireShared } from "./shared-repo-settings-reads";
 import { DEFAULT_TARGET_SETTINGS } from "./shared-setting-needs";
-import type { WorkspaceSessionServiceDependencies } from "./workspace-session-service";
+import type { WorkspaceSessionTargetDependencies } from "./workspace-session-target";
+import type { WorkspaceSettingsService } from "./workspace-settings-model";
 import { readWorkspaceSessionArchivePreview } from "./workspace-session-worktree-lifecycle";
-import { hasWorktreeOwners } from "./workspace-session-worktree-owners";
+import {
+  hasWorktreeOwners,
+  type WorktreeOwnerDependencies,
+} from "./workspace-session-worktree-owners";
+
+export type MergedWorktreePlanDependencies = WorkspaceSessionTargetDependencies &
+  WorktreeOwnerDependencies & {
+    settings: Pick<WorkspaceSettingsService, "readRepoSettings">;
+  };
 
 type MergedWorktreePlan =
   | { kind: "wait" }
@@ -28,7 +38,7 @@ type MergedWorktreePlan =
  * keeps both. Uncommitted changes on the branch wait for the user.
  */
 export const planMergedWorktreeRemoval = (
-  dependencies: WorkspaceSessionServiceDependencies,
+  dependencies: MergedWorktreePlanDependencies,
   ref: WorkspaceSessionStoreRef & { repoPath: string },
   session: WorkspaceSession,
   /** The last commit of the merged pull request, or null when it is unknown. */
@@ -51,14 +61,13 @@ export const planMergedWorktreeRemoval = (
       target,
     );
     if (preview.hasUncommittedChanges) return { kind: "wait" };
-    if (mergedHeadOid === null) return { kind: "keep" };
-    const included = yield* dependencies.git.isBranchIncluded(
+    const safe = yield* mergedPullRequestHasBranch(
+      dependencies.git,
       ref.repoPath,
       branchName,
       mergedHeadOid,
     );
-    if (!included || (yield* hasWorktreeOwners(dependencies, ref, session)))
-      return { kind: "keep" };
+    if (!safe || (yield* hasWorktreeOwners(dependencies, ref, session))) return { kind: "keep" };
     return {
       kind: "remove",
       worktreeConfirmation: { workingDirectory: target.workingDirectory, branchName },

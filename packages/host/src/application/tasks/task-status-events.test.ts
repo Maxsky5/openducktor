@@ -57,6 +57,8 @@ const createServices = (
     ...overrides,
   });
   const sync = createTaskSyncService({
+    openPullRequestPass: () =>
+      Effect.succeed({ ran: true, pass: workspacePullRequestPassFixture() }),
     syncSessionPullRequests: () => Effect.void,
     taskService: base,
     mergeDetection: noMergeDetection,
@@ -198,8 +200,6 @@ test.each([false, true])(
         }),
       );
       const { service, sync, events, failures } = createServices(harness, {
-        openPullRequestPass: () =>
-          Effect.succeed({ ran: true, pass: workspacePullRequestPassFixture() }),
         repoPullRequestSyncDetailed: () =>
           transition(store, {
             workspaceId,
@@ -405,8 +405,6 @@ test("captures transitions made by pull request synchronization", async () => {
       }),
     );
     const { sync, events, failures } = createServices(harness, {
-      openPullRequestPass: () =>
-        Effect.succeed({ ran: true, pass: workspacePullRequestPassFixture() }),
       repoPullRequestSyncDetailed: () =>
         transition(store, { workspaceId, taskId: task.id, status: "closed" }).pipe(
           Effect.as({ changedTaskIds: [task.id], autoCloseFailures: [] }),

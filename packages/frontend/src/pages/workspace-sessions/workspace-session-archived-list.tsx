@@ -1,6 +1,16 @@
 import type { WorkspaceSession } from "@openducktor/contracts";
-import { ARCHIVED_CHATS_TEXT } from "@openducktor/frontend-core/workspace-sessions/archived-workspace-sessions";
-import { type ComponentProps, type ReactElement, use, useLayoutEffect, useRef } from "react";
+import {
+  ARCHIVED_CHATS_TEXT,
+  filterWorkspaceSessions,
+} from "@openducktor/frontend-core/workspace-sessions/archived-workspace-sessions";
+import {
+  type ComponentProps,
+  type ReactElement,
+  use,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { DialogLoadingContext } from "@/components/ui/dialog-loading-context";
 import { ArchivedSessionRow } from "./workspace-session-archived-row";
 
@@ -14,23 +24,19 @@ const MAX_HEIGHT_PX = 544;
  */
 export function ArchivedSessionList({
   sessions,
-  matches,
   filter,
   settled,
-  markedSessionId,
-  onPulseEnd,
+  initialSessionId,
   ...rowProps
 }: Omit<ComponentProps<typeof ArchivedSessionRow>, "record"> & {
   sessions: readonly WorkspaceSession[];
-  /** The sessions that match the filter. */
-  matches: readonly WorkspaceSession[];
   filter: string;
   /** False while a read runs or after it failed, because that read can still add a match. */
   settled: boolean;
-  /** The session that gets the pulse, until the pulse ends. */
-  markedSessionId: string | undefined;
-  onPulseEnd: () => void;
+  /** The session that the list shows first, with one pulse. */
+  initialSessionId: string | undefined;
 }): ReactElement | null {
+  const [markedSessionId, setMarkedSessionId] = useState(initialSessionId);
   const list = useRef<HTMLUListElement>(null);
   const hidden = use(DialogLoadingContext)?.loading === true;
   // A new filter shows its results from the first one.
@@ -39,6 +45,7 @@ export function ArchivedSessionList({
   }, [filter]);
   // A list under the loader of the dialog cannot scroll to the marked session.
   if (hidden) return null;
+  const matches = filterWorkspaceSessions(sessions, filter);
   const shown = new Set(matches);
   return (
     // The list keeps its height while the user filters.
@@ -65,7 +72,7 @@ export function ArchivedSessionList({
               data-first={record === matches[0] || undefined}
               data-session-marked={marked || undefined}
               // A hidden row runs its animation again when it shows. The pulse runs once.
-              onAnimationEnd={marked ? onPulseEnd : undefined}
+              onAnimationEnd={marked ? () => setMarkedSessionId(undefined) : undefined}
               className="group px-2"
             >
               <ArchivedSessionRow record={record} {...rowProps} />

@@ -1,3 +1,5 @@
+import { openWorkspacePullRequestPass } from "../../pull-requests/workspace-pull-request-pass";
+import { requirePullRequestSyncDependencies } from "../support/required-task-dependencies";
 import type { TaskWorkflowAssignment } from "../../../ports/task-workflow-port";
 import { createMachinePathsTestDouble } from "../../../test-support/worktree-bases";
 import { BUILTIN_TASK_ASSIGNMENT } from "../task-workflows";
@@ -221,8 +223,23 @@ const createTaskServiceInput = (input: TaskServiceTestInput): CreateTaskServiceI
   }
   return taskServiceInput;
 };
-const createTaskService = (input: TaskServiceTestInput) =>
-  createRealTaskService(createTaskServiceInput(input));
+const createTaskService = (input: TaskServiceTestInput) => {
+  const dependencies = createTaskServiceInput(input);
+  return {
+    ...createRealTaskService(dependencies),
+    /** Opens a pass with the provider and the settings of the service, as the server does. */
+    openPullRequestPass: (workspaceId: string) =>
+      Effect.suspend(() =>
+        openWorkspacePullRequestPass(
+          requirePullRequestSyncDependencies({
+            gitProviderResolver: dependencies.gitProviderResolver,
+            workspaceSettingsService: dependencies.workspaceSettingsService,
+          }),
+          workspaceId,
+        ),
+      ),
+  };
+};
 const createTaskServiceWithMutationProgress = (input: TaskServiceTestInput) =>
   createRealTaskServiceWithMutationProgress(createTaskServiceInput(input));
 const createAgentSessionTaskStore = (calls: unknown[]): TaskStorePort => ({

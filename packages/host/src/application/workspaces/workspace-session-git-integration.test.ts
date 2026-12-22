@@ -1,4 +1,7 @@
-import { unconfiguredGitProviderResolver } from "../../test-support/pull-request-sync-test-doubles";
+import {
+  mergeActionSettingsConfig,
+  unconfiguredGitProviderResolver,
+} from "../../test-support/pull-request-sync-test-doubles";
 import { workspaceLaunchModels } from "./test-support/workspace-launch-models";
 import { invokeHostCommand } from "../../test-support/invoke-host-command";
 import { createLocalSessionWorktreeRemoval } from "../runner-steps/workspaces/workspace-session-worktree-removal";
@@ -59,8 +62,6 @@ import { z } from "zod";
 import { createFilesystemAdapter } from "../../adapters/filesystem/filesystem-adapter";
 import { createWorktreeFileAdapter } from "../../adapters/filesystem/worktree-file-adapter";
 import { createGitCliAdapter } from "../../adapters/git/git-cli-adapter";
-import { createSettingsConfigAdapter } from "../../adapters/settings/settings-config-adapter";
-import { createSqliteSharedSettingsDatabase } from "../../adapters/sqlite/sqlite-shared-settings-database";
 import {
   createSqliteTaskStoreHarness,
   type SqliteTaskStoreTestHarness,
@@ -197,10 +198,6 @@ describe("Workspace Session commands with real Git and SQLite", () => {
     });
     const worktreeFiles = createWorktreeFileAdapter();
     const filesystem = createFilesystemAdapter();
-    const settingsConfig = createSettingsConfigAdapter({
-      configPath: path.join(root, "settings.json"),
-      sharedSettings: createSqliteSharedSettingsDatabase(database),
-    });
     const runner = createTestRunnerPorts(
       {
         git,
@@ -232,13 +229,13 @@ describe("Workspace Session commands with real Git and SQLite", () => {
       worktreeStart: runner.worktreeStart,
       sessionWorktrees: runner.sessionWorktrees,
       ownerPaths: runner.taskCleanup,
-      settingsConfig,
       worktreeFiles,
     };
     const store = createSqliteWorkspaceSessionStore(database);
     const dependencies: WorkspaceSessionServiceDependencies = {
       ...workspaceLaunchModels(),
       gitProviderResolver: unconfiguredGitProviderResolver,
+      settingsConfig: mergeActionSettingsConfig("archive_and_remove_worktree"),
       hasQueuedMessages: () => false,
       sessionMcp: passthroughSessionMcpService(),
       taskOwnership: database.taskOwnership,
@@ -1018,7 +1015,6 @@ describe("Workspace Session commands with real Git and SQLite", () => {
         workspaceId: "fairnest",
         sessionId: session.id,
         action: "archive_and_remove_worktree",
-        globalAction: "archive_and_remove_worktree",
         mergedHeadOid,
       }),
     );

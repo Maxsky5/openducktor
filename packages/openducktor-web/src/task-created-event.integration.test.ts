@@ -46,6 +46,7 @@ test.each(["returned", "interrupted"] as const)(
       const config = createDefaultGlobalConfig();
       config.kanban.doneVisibleDays = 7;
       const taskSync = createTaskSyncService({
+        openPullRequestPass: () => Effect.die("Unexpected pull request sync"),
         syncSessionPullRequests: () => Effect.void,
         taskService: { ...base, listTasks: readCards },
         mergeDetection: noMergeDetection,

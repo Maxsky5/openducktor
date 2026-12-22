@@ -12,10 +12,7 @@ import type { SettingsConfigPort } from "../../ports/settings-config-port";
 import type { TaskStoreError } from "../../ports/task-repository-ports";
 import type { WorkspaceSessionStorePort } from "../../ports/workspace-session-store-port";
 import { isOpenPullRequest, pullRequestRecordsMatch } from "../pull-requests/pull-request-records";
-import {
-  findBranchPullRequest,
-  type WorkspacePullRequestPass,
-} from "../pull-requests/workspace-pull-request-pass";
+import type { WorkspacePullRequestPass } from "../pull-requests/workspace-pull-request-pass";
 import type { WorkspaceSessionUpdatedPublisher } from "./workspace-session-persistence-callbacks";
 import type { WorkspaceSessionService } from "./workspace-session-service";
 
@@ -57,9 +54,6 @@ export const createWorkspaceSessionPullRequestSync = ({
   // The last commit of each merged pull request whose session wants its worktree removed. It never
   // changes after the merge, so a waiting session reads it once.
   const mergedHeads = new Map<string, string>();
-  const readGlobalAction = settingsConfig
-    .readGlobalConfig()
-    .pipe(Effect.map(({ git }) => git.sessionPullRequestMergeAction));
 
   /** The last commit of a merged link. Null for a link of another provider or repository. */
   const readMergedHead = (pass: WorkspacePullRequestPass, linked: PullRequest) =>
@@ -69,15 +63,6 @@ export const createWorkspaceSessionPullRequestSync = ({
       const head = (yield* pass.refreshLinked(linked))?.headOid ?? null;
       if (head !== null) mergedHeads.set(linked.url, head);
       return head;
-    });
-
-  /** The current state of an open link of this repository, from the open list when it has it. */
-  const readOpenLink = (pass: WorkspacePullRequestPass, linked: PullRequest) =>
-    Effect.gen(function* () {
-      if (linked.providerId !== pass.providerId) return null;
-      return (
-        (yield* pass.openPullRequests).byUrl(linked.url) ?? (yield* pass.refreshLinked(linked))
-      );
     });
 
   /** Refreshes and replaces the link of one session. Returns the link after the change. */
@@ -90,11 +75,11 @@ export const createWorkspaceSessionPullRequestSync = ({
       const linked = session.pullRequest;
       if (linked?.state === "merged") return linked;
       const current =
-        linked && isOpenPullRequest(linked) ? yield* readOpenLink(pass, linked) : null;
+        linked && isOpenPullRequest(linked) ? yield* pass.refreshOpenLinked(linked) : null;
       // A closed link, and a link of another provider or repository, stay until a match.
       const match =
         current === null || current.record.state === "closed_unmerged"
-          ? yield* findBranchPullRequest(pass, branch, session.targetBranch)
+          ? yield* pass.findOpenForBranch(branch, session.targetBranch)
           : undefined;
       const next = (match ?? current)?.record;
       if (!next || (linked && pullRequestRecordsMatch(next, linked))) return linked;
@@ -117,15 +102,12 @@ export const createWorkspaceSessionPullRequestSync = ({
       const workspace = { workspaceId: pass.workspaceId };
       const mergedHeadOid =
         action === "archive_and_remove_worktree" ? yield* readMergedHead(pass, linked) : null;
-      // An earlier archive of this pass can take long, so the global choice can be new.
-      const globalAction = yield* readGlobalAction;
       // One session that cannot archive does not stop the other sessions.
       const result = yield* Effect.result(
         sessions.archiveOnMergedPullRequest({
           ...workspace,
           sessionId: session.id,
           action,
-          globalAction,
           mergedHeadOid,
         }),
       );
@@ -153,7 +135,8 @@ export const createWorkspaceSessionPullRequestSync = ({
 
       const failures = new Set<string>();
       if (merged.length > 0) {
-        const globalAction = yield* readGlobalAction;
+        const globalAction = (yield* settingsConfig.readGlobalConfig()).git
+          .sessionPullRequestMergeAction;
         for (const entry of merged) {
           const { session } = entry;
           const action = session.pullRequestMergeAction ?? globalAction;

@@ -25,18 +25,28 @@ export type WorkspacePullRequestPass = {
   repoConfig: GitProviderWorkspace;
   providerId: GitProviderId;
   pullRequests: PullRequestProviderPort;
-  /** Reads the open pull requests at most once in the pass, at the first use. */
-  openPullRequests: Effect.Effect<OpenPullRequestIndex, HostError | GitProviderRepositoryError>;
-  /** The default target of the repository, read once. Null when the settings cannot give it. */
-  defaultTarget: Effect.Effect<GitTargetBranch | null>;
+  /**
+   * The one open pull request of a branch. Undefined for none or more than one, for a branch that
+   * is its own target, and for a branch whose target is unknown. `ownTarget` null follows the
+   * default target of the repository.
+   */
+  findOpenForBranch(
+    branch: string,
+    ownTarget: GitTargetBranch | null,
+  ): PassRead<ProviderPullRequest | undefined>;
   /**
    * Reads one linked pull request from the provider, once in the pass for each URL. Null for a
    * link of another provider, or when the number now belongs to another repository.
    */
-  refreshLinked(
-    linked: PullRequest,
-  ): Effect.Effect<ProviderPullRequest | null, HostError | GitProviderRepositoryError>;
+  refreshLinked(linked: PullRequest): PassRead<ProviderPullRequest | null>;
+  /**
+   * The same as `refreshLinked` for a link that was open. It needs no request of its own while the
+   * pull request stays open, because it first looks in the open pull requests of the pass.
+   */
+  refreshOpenLinked(linked: PullRequest): PassRead<ProviderPullRequest | null>;
 };
+
+type PassRead<Value> = Effect.Effect<Value, HostError | GitProviderRepositoryError>;
 
 export type WorkspacePullRequestPassOpening =
   | { ran: true; pass: WorkspacePullRequestPass }
@@ -72,6 +82,8 @@ export const openWorkspacePullRequestPass = (
     const provider = providerResult.success;
     const repoConfig = yield* gitProviderWorkspaceOf(repoSettings.local);
     const pullRequests = yield* provider.pullRequests();
+    const providerId = provider.getDescriptor().id;
+    // One list read and one settings read serve every session and task of the pass.
     const openPullRequests = yield* Effect.cached(
       Effect.suspend(() => pullRequests.listOpen({ repoConfig })).pipe(
         Effect.map(indexOpenPullRequests),
@@ -83,33 +95,27 @@ export const openWorkspacePullRequestPass = (
         Effect.orElseSucceed(() => null),
       ),
     );
-    const providerId = provider.getDescriptor().id;
+    const refreshLinked = createLinkedPullRequestReader(pullRequests, providerId, repoConfig);
     const pass: WorkspacePullRequestPass = {
       workspaceId,
       repoSettings,
       repoConfig,
       providerId,
       pullRequests,
-      openPullRequests,
-      defaultTarget,
-      refreshLinked: createLinkedPullRequestReader(pullRequests, providerId, repoConfig),
+      findOpenForBranch: (branch, ownTarget) =>
+        Effect.gen(function* () {
+          const target = ownTarget ?? (yield* defaultTarget);
+          if (!target || checkoutBranch(target) === branch) return undefined;
+          return (yield* openPullRequests).forBranch(branch);
+        }),
+      refreshLinked,
+      refreshOpenLinked: (linked) =>
+        Effect.gen(function* () {
+          if (linked.providerId !== providerId) return null;
+          return (yield* openPullRequests).byUrl(linked.url) ?? (yield* refreshLinked(linked));
+        }),
     };
     return { ran: true, pass } satisfies WorkspacePullRequestPassOpening;
-  });
-
-/**
- * The one open pull request of a branch. Undefined for a branch that is its own target, and for a
- * branch whose target is unknown.
- */
-export const findBranchPullRequest = (
-  pass: WorkspacePullRequestPass,
-  branch: string,
-  ownTarget: GitTargetBranch | null,
-) =>
-  Effect.gen(function* () {
-    const target = ownTarget ?? (yield* pass.defaultTarget);
-    if (!target || checkoutBranch(target) === branch) return undefined;
-    return (yield* pass.openPullRequests).forBranch(branch);
   });
 
 const createLinkedPullRequestReader = (

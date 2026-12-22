@@ -599,7 +599,9 @@ describe("SQLite Workspace Session store", () => {
     });
 
     await Effect.runPromise(store().archive({ ...ref(), archivedAt: 10 }));
-    const restored = await Effect.runPromise(store().restore({ ...ref(), keepAfterMerge: true }));
+    const restored = await Effect.runPromise(
+      store().restore({ ...ref(), pullRequestMergeAction: "keep" }),
+    );
     expect(restored).toMatchObject({ archivedAt: null, pullRequestMergeAction: "keep" });
 
     const reset = await Effect.runPromise(

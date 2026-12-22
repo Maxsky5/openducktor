@@ -63,9 +63,9 @@ describe("task mutation gate and pull request sync", () => {
       eventBus: createEventBus().eventBus,
       taskService: {
         repoPullRequestSyncDetailed: () => Effect.die("unexpected task step"),
-        openPullRequestPass: () =>
-          Effect.succeed({ ran: false, reason: "not_configured", message: "Configure one." }),
       },
+      openPullRequestPass: () =>
+        Effect.succeed({ ran: false, reason: "not_configured", message: "Configure one." }),
       syncSessionPullRequests: () => Effect.die("unexpected session step"),
       workspaceSettingsService: { listWorkspaces: () => Effect.succeed([workspace("/repo")]) },
     });
@@ -250,13 +250,13 @@ describe("task mutation gate and pull request sync", () => {
         eventBus: createEventBus().eventBus,
         taskService: {
           repoPullRequestSyncDetailed: () => Effect.die("Unexpected task pull request sync"),
-          openPullRequestPass: () =>
-            Effect.succeed({
-              ran: false,
-              reason: "not_configured",
-              message: "Configure a Git provider.",
-            }),
         },
+        openPullRequestPass: () =>
+          Effect.succeed({
+            ran: false,
+            reason: "not_configured",
+            message: "Configure a Git provider.",
+          }),
         workspaceSettingsService: { listWorkspaces: () => Effect.succeed([workspace("/repo")]) },
       });
       await Effect.runPromise(

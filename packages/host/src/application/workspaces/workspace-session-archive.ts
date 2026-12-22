@@ -1,25 +1,42 @@
-import {
-  type SessionPullRequestMergeAction,
-  type WorkspaceSessionArchiveInput,
-  type WorkspaceSessionRefInput,
+import type {
+  AgentSessionLiveRef,
+  SessionPullRequestMergeAction,
+  WorkspaceSessionArchiveInput,
+  WorkspaceSessionRefInput,
 } from "@openducktor/contracts";
 import { Clock, Effect } from "effect";
-import type { WorkspaceSessionStoreRef } from "../../ports/workspace-session-store-port";
+import type { SettingsConfigPort } from "../../ports/settings-config-port";
+import type {
+  WorkspaceSessionStorePort,
+  WorkspaceSessionStoreRef,
+} from "../../ports/workspace-session-store-port";
 import { HostOperationError, HostValidationError } from "../../effect/host-errors";
 import {
   backgroundStep,
   planBackgroundSteps,
 } from "../operation-progress/background-operation-progress";
-import { closeOwnerBrowserTabs } from "../browser/browser-owner-cleanup";
+import {
+  type BrowserOwnerCleanupPort,
+  closeOwnerBrowserTabs,
+} from "../browser/browser-owner-cleanup";
+import type { TaskSessionLifecycleCoordinator } from "../tasks/worktrees/task-session-lifecycle-coordinator";
+import type { TerminalService } from "../terminals/terminal-service";
 import { requireShared } from "./shared-repo-settings-reads";
 import { DEFAULT_TARGET_SETTINGS } from "./shared-setting-needs";
-import { planMergedWorktreeRemoval } from "./workspace-session-merged-worktree";
 import {
+  type MergedWorktreePlanDependencies,
+  planMergedWorktreeRemoval,
+} from "./workspace-session-merged-worktree";
+import {
+  type ArchiveAgentDependencies,
   readWorkspaceSessionAgents,
   releaseWorkspaceSessionAgents,
 } from "./workspace-session-archive-agents";
-import { createWorkspaceSessionRecordReader } from "./workspace-session-record-reader";
-import type { WorkspaceSessionServiceDependencies } from "./workspace-session-service";
+import type { createWorkspaceSessionOperationGate } from "./workspace-session-operation-gate";
+import {
+  createWorkspaceSessionRecordReader,
+  type WorkspaceSessionRecordReaderDependencies,
+} from "./workspace-session-record-reader";
 import { acquireWorkspaceSessionTerminalCleanup } from "./workspace-session-terminal-cleanup";
 import {
   readWorkspaceSessionArchivePreview,
@@ -27,18 +44,31 @@ import {
 } from "./workspace-session-worktree-lifecycle";
 import { requireNoWorktreeOwners } from "./workspace-session-worktree-owners";
 
+export type WorkspaceSessionArchiveDependencies = WorkspaceSessionRecordReaderDependencies &
+  MergedWorktreePlanDependencies &
+  ArchiveAgentDependencies & {
+    lifecycle: Pick<TaskSessionLifecycleCoordinator, "acquireWorktreeLifecycle">;
+    operationGate: Pick<ReturnType<typeof createWorkspaceSessionOperationGate>, "run">;
+    store: Pick<WorkspaceSessionStorePort, "archive" | "listSideChatIds" | "setExecutionTarget">;
+    /** The global merge action, for a session without its own choice. */
+    settingsConfig: Pick<SettingsConfigPort, "readGlobalConfig">;
+    hasUnresolvedHandoff: (ref: WorkspaceSessionStoreRef) => boolean;
+    /** Tells if messages of a native session wait in its queue. */
+    hasQueuedMessages: (ref: AgentSessionLiveRef) => boolean;
+    terminalService: Pick<TerminalService, "acquireWorkspaceSessionCleanup">;
+    browserTabs: BrowserOwnerCleanupPort;
+  };
+
 type MergedPullRequestArchiveInput = WorkspaceSessionRefInput & {
-  /** The choice that the pass applies. */
+  /** The choice that the pass read. The archive skips a session whose choice is another one now. */
   action: Exclude<SessionPullRequestMergeAction, "keep">;
-  /** The global choice at the time of the call, for a session without its own choice. */
-  globalAction: SessionPullRequestMergeAction;
   /** The last commit of the merged pull request, or null when it is unknown. */
   mergedHeadOid: string | null;
 };
 
 /** The manual archive of a Workspace Session and the archive after its pull request merged. */
 export const createWorkspaceSessionArchive = (
-  dependencies: WorkspaceSessionServiceDependencies,
+  dependencies: WorkspaceSessionArchiveDependencies,
 ) => {
   const { store, settings, operationGate } = dependencies;
   const { recordFor } = createWorkspaceSessionRecordReader(dependencies);
@@ -232,7 +262,9 @@ export const createWorkspaceSessionArchive = (
       input,
       Effect.gen(function* () {
         const { ref, session } = yield* recordFor(input);
-        const action = session.pullRequestMergeAction ?? input.globalAction;
+        const action =
+          session.pullRequestMergeAction ??
+          (yield* dependencies.settingsConfig.readGlobalConfig()).git.sessionPullRequestMergeAction;
         if (session.archivedAt !== null || action !== input.action)
           return { outcome: "skipped" } as const;
         // A busy session waits for many passes, so this check runs before the worktree checks.

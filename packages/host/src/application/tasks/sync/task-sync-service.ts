@@ -29,7 +29,10 @@ import type {
 } from "../task-mutation-operation";
 import type { RepoPullRequestSyncResult, TaskService, TaskServiceError } from "../task-service";
 import { workspaceSyncSkip } from "./pull-request-sync-target";
-import type { WorkspacePullRequestPass } from "../../pull-requests/workspace-pull-request-pass";
+import type {
+  WorkspacePullRequestPass,
+  WorkspacePullRequestPassOpening,
+} from "../../pull-requests/workspace-pull-request-pass";
 import type { TaskMergeDetectionService } from "../merge-detection/task-merge-detection-service";
 import { syncedMergedTaskFailure } from "../support/close-synced-merged-task";
 import {
@@ -105,6 +108,10 @@ export type CreateTaskSyncServiceInput = Omit<
     | ((workspace: WorkspaceRef, failure: TaskAutoCloseFailure) => void)
     | undefined;
   mergeDetection: Pick<TaskMergeDetectionService, "runPass" | "recordAutoCloseFailures">;
+  /** Reads the settings and the Git provider of one pull request sync of a workspace. */
+  openPullRequestPass: (
+    workspaceId: string,
+  ) => Effect.Effect<WorkspacePullRequestPassOpening, TaskServiceError>;
   /** Links, refreshes, and archives the Workspace Sessions of the pass, after the tasks. */
   syncSessionPullRequests: (
     pass: WorkspacePullRequestPass,
@@ -112,10 +119,7 @@ export type CreateTaskSyncServiceInput = Omit<
   observeStatusChanges?: CommittedTaskStatusChangeObserver | undefined;
   publicationReporter: TaskEventPublicationReporter;
   taskEventStream: TaskEventStreamPort;
-  taskService: Pick<
-    TaskService,
-    "listTasks" | "repoPullRequestSyncDetailed" | "openPullRequestPass"
-  >;
+  taskService: Pick<TaskService, "listTasks" | "repoPullRequestSyncDetailed">;
   settingsConfig: Pick<SettingsConfigPort, "readGlobalConfig">;
   workspaceSettingsService: Pick<
     WorkspaceSettingsService,
@@ -127,6 +131,7 @@ export const createTaskSyncService = ({
   acceptNotificationInput,
   notifyAutoCloseBlocked,
   observeStatusChanges,
+  openPullRequestPass,
   syncSessionPullRequests,
   intervalMs,
   logger,
@@ -310,7 +315,7 @@ export const createTaskSyncService = ({
           const catalog = yield* workspaceSettingsService.getWorkspaceCatalog();
           const skip = workspaceSyncSkip(catalog, expectedWorkspaceId);
           if (skip) return skip;
-          const opening = yield* taskService.openPullRequestPass(workspace);
+          const opening = yield* openPullRequestPass(expectedWorkspaceId);
           if (!opening.ran) {
             const skipped: SkippedSync = { ...opening, changedTaskIds: [] };
             return skipped;

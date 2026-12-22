@@ -60,6 +60,7 @@ describe("committed task cards", () => {
           }),
       };
       const sync = createTaskSyncService({
+        openPullRequestPass: () => Effect.die("Unexpected pull request sync"),
         syncSessionPullRequests: () => Effect.void,
         taskService: base,
         mergeDetection: noMergeDetection,
@@ -186,6 +187,7 @@ describe("committed task cards", () => {
       const events: ExternalTaskSyncEvent[] = [];
       const readCards = mock(base.listTasks);
       const sync = createTaskSyncService({
+        openPullRequestPass: () => Effect.die("Unexpected pull request sync"),
         syncSessionPullRequests: () => Effect.void,
         taskService: { ...base, listTasks: readCards },
         settingsConfig: { readGlobalConfig: () => Effect.succeed(createDefaultGlobalConfig()) },

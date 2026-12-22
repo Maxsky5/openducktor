@@ -197,6 +197,7 @@ const createDatabaseSync = (
   const stream = createTaskEventStream({ reporter: { report: () => {} } });
   const workspace = syncWorkspace(harness.repoPath, harness.workspaceId);
   return createTaskSyncService({
+    openPullRequestPass: () => Effect.die("Unexpected pull request sync"),
     syncSessionPullRequests: () => Effect.void,
     taskService: {
       listTasks: (input) =>
@@ -204,7 +205,6 @@ const createDatabaseSync = (
           .listTasks(input)
           .pipe(Effect.map((records) => enrichTasks(builtinTaskWorkflows, records))),
       repoPullRequestSyncDetailed: () => Effect.die("Unexpected pull request sync"),
-      openPullRequestPass: () => Effect.die("Unexpected pull request sync"),
     },
     mergeDetection: noMergeDetection,
     taskEventStream: {

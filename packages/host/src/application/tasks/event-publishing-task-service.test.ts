@@ -283,6 +283,7 @@ describe("createEventPublishingTaskService", () => {
       });
       const stream = createTaskEventStream({ reporter: { report: () => {} } });
       const taskSyncService = createTaskSyncService({
+        openPullRequestPass: () => Effect.die("Unexpected pull request sync"),
         syncSessionPullRequests: () => Effect.void,
         taskService: base,
         mergeDetection: noMergeDetection,

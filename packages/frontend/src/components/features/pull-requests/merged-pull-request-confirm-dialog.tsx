@@ -10,7 +10,7 @@ import {
   useTaskCloseLoader,
 } from "@openducktor/frontend-core/tasks/details/use-task-close-impact";
 import { GitConfirmationDialog } from "@/components/features/agents/agent-studio-git-panel/git-confirmation-dialog";
-import { TaskPullRequestLink } from "@/components/features/task-pull-request-link";
+import { PullRequestLink } from "@/components/features/pull-request-link";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import {
   formatMergedAt,
@@ -94,7 +94,7 @@ export const MergedPullRequestConfirmDialog = memo(function MergedPullRequestCon
               <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
                 {COPY.pullRequestHeading}
               </p>
-              {pullRequest ? <TaskPullRequestLink pullRequest={pullRequest} /> : null}
+              {pullRequest ? <PullRequestLink pullRequest={pullRequest} /> : null}
             </div>
             {pullRequest?.mergedAt ? (
               <div className="rounded-xl border border-input px-3 py-2 text-right">

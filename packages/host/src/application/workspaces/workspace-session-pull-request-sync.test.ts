@@ -5,10 +5,10 @@ import type {
   WorkspaceSession,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
-import { createDefaultGlobalConfig } from "../../config/global-config";
 import { HostValidationError } from "../../effect/host-errors";
 import type { ProviderPullRequest } from "../../ports/git-provider-port";
 import {
+  mergeActionSettingsConfig,
   pullRequestProviderTestDouble,
   workspacePullRequestPassFixture,
 } from "../../test-support/pull-request-sync-test-doubles";
@@ -85,8 +85,6 @@ const createHarness = ({
   const records = new Map(sessions.map((record) => [record.id, record]));
   const published: WorkspaceSession[] = [];
   const archives: Pick<ArchiveInput, "sessionId" | "action" | "mergedHeadOid">[] = [];
-  const globalActions: SessionPullRequestMergeAction[] = [];
-  const settings = { globalAction };
   const archived: string[] = [];
   const blocked: { sessionId: string; message: string }[] = [];
   const counts = { listOpen: 0, refresh: 0 };
@@ -100,7 +98,6 @@ const createHarness = ({
         return read;
       }),
   });
-  const config = createDefaultGlobalConfig();
   const sync = createWorkspaceSessionPullRequestSync({
     store: {
       listActive: () =>
@@ -112,18 +109,11 @@ const createHarness = ({
           return next;
         }),
     },
-    settingsConfig: {
-      readGlobalConfig: () =>
-        Effect.sync(() => ({
-          ...config,
-          git: { ...config.git, sessionPullRequestMergeAction: settings.globalAction },
-        })),
-    },
+    settingsConfig: mergeActionSettingsConfig(globalAction),
     publishUpdated: (_workspaceId, record) => Effect.sync(() => void published.push(record)),
     sessions: {
-      archiveOnMergedPullRequest: ({ sessionId, action, globalAction: current, mergedHeadOid }) => {
+      archiveOnMergedPullRequest: ({ sessionId, action, mergedHeadOid }) => {
         archives.push({ sessionId, action, mergedHeadOid });
-        globalActions.push(current);
         const record = records.get(sessionId)!;
         return archive({ ...record, archivedAt: 2 }).pipe(
           Effect.tap((result) =>
@@ -144,8 +134,6 @@ const createHarness = ({
     records,
     published,
     archives,
-    globalActions,
-    settings,
     archived,
     blocked,
     counts,
@@ -374,25 +362,5 @@ describe("workspace session pull request sync", () => {
     ]);
     // The refresh that saw the merge also gave the commit.
     expect(harness.counts.refresh).toBe(1);
-  });
-
-  test("gives each archive the global choice of that moment", async () => {
-    const harness = createHarness({
-      globalAction: "archive",
-      sessions: [
-        session("first", { pullRequest: pullRequest(1, "merged") }),
-        session("second", { pullRequest: pullRequest(2, "merged") }),
-      ],
-      // The user selects Keep session while the first archive runs.
-      archive: (record) =>
-        Effect.sync(() => {
-          harness.settings.globalAction = "keep";
-          return { outcome: "archived", session: record };
-        }),
-    });
-
-    await harness.run();
-
-    expect(harness.globalActions).toEqual(["archive", "keep"]);
   });
 });
