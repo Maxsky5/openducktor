@@ -209,7 +209,6 @@ describe("createTaskService direct merge", () => {
             calls.push({ type: "readConfig" });
             return {
               ...createDefaultGlobalConfig(),
-              git: { defaultMergeMethod: "merge_commit", removeWorktreeOnClose: true },
             };
           });
         },
@@ -352,7 +351,6 @@ describe("createTaskService direct merge", () => {
           readConfig: () =>
             Effect.succeed({
               ...createDefaultGlobalConfig(),
-              git: { defaultMergeMethod: "merge_commit", removeWorktreeOnClose: true },
             }),
         }),
         systemCommands: createApprovalSystemCommands(),
@@ -477,7 +475,6 @@ describe("createTaskService direct merge", () => {
               return Effect.sync(() => {
                 return {
                   ...createDefaultGlobalConfig(),
-                  git: { defaultMergeMethod: "merge_commit", removeWorktreeOnClose: true },
                 };
               });
             },

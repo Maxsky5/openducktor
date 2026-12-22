@@ -111,6 +111,7 @@ export const createGitPortTestDouble = <Overrides extends Partial<MachineGitPort
   getWorktreeStatusSummaryData: unexpectedEffectCall("Git port", "getWorktreeStatusSummaryData"),
   isMergeIncluded: unexpectedEffectCall("Git port", "isMergeIncluded"),
   isAncestor: unexpectedEffectCall("Git port", "isAncestor"),
+  isBranchIncluded: unexpectedEffectCall("Git port", "isBranchIncluded"),
   isGitRepository: unexpectedEffectCall("Git port", "isGitRepository"),
   isRegisteredWorktree: unexpectedEffectCall("Git port", "isRegisteredWorktree"),
   listBranches: unexpectedEffectCall("Git port", "listBranches"),

@@ -14,6 +14,7 @@
 @import "./components/features/agents/agent-chat/agent-chat-goal-row.css";
 @import "./components/features/agents/agent-chat/conversation-minimap/conversation-minimap.css";
 @import "./components/features/agents/agent-chat/agent-chat-jump-highlight.css";
+@import "./pages/workspace-sessions/archived-session-highlight.css";
 @import "./features/chat-citations/chat-citations.css";
 @import "@openducktor/theme/tokens.css";
 @source "./";

@@ -13,6 +13,7 @@ import type { WorktreeFilePort } from "../../../ports/worktree-file-port";
 import type { GitProviderResolver } from "../../git/git-provider-resolver";
 import type { RuntimeDefinitionsService } from "../../runtimes/runtime-definitions-service";
 import type { WorkspaceSettingsService } from "../../workspaces/workspace-settings-service";
+import type { TaskMergeGitPort } from "../../../ports/task-merge-git-port";
 import type { TaskTerminalCleanupPort } from "../task-service";
 import type { TaskWorktreeService } from "../worktrees/task-worktree-service";
 
@@ -343,6 +344,15 @@ export const requirePullRequestSyncDependencies = ({
     );
   }
   return { gitProviderResolver, workspaceSettingsService };
+};
+
+export const requireTaskMergeGit = (
+  taskMergeGit: Pick<TaskMergeGitPort, "readWorkspace"> | undefined,
+) => {
+  if (!taskMergeGit) {
+    throw missingTaskDependency("Task merge Git reads are required for repo_pull_request_sync.");
+  }
+  return taskMergeGit;
 };
 
 export const requireTaskStopImpactDependencies = (

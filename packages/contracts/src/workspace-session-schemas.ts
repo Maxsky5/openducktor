@@ -2,7 +2,11 @@ import { runnerIdSchema } from "./runner-id-schemas";
 import { z } from "zod";
 import { runtimeKindSchema } from "./agent-runtime-schemas";
 import { chatHandoffReadSchema } from "./agent-chat-handoff-schemas";
-import { gitTargetBranchSchema } from "./git-schemas";
+import {
+  gitTargetBranchSchema,
+  pullRequestSchema,
+  sessionPullRequestMergeActionSchema,
+} from "./git-schemas";
 import { matchesSessionRuntimeProfile, runtimeProfileIdSchema } from "./runtime-profile-schemas";
 import { agentSessionModelSelectionSchema } from "./session-schemas";
 import { sessionMcpServerOverridesSchema } from "./session-mcp-schemas";
@@ -123,6 +127,10 @@ export const workspaceSessionSchema = z
     archivedAt: z.number().int().nullable(),
     handoff: chatHandoffReadSchema.optional(),
     mcpServerOverrides: sessionMcpServerOverridesSchema.optional(),
+    /** The pull request that the pull request sync linked from the branch of the session. */
+    pullRequest: pullRequestSchema.optional(),
+    /** The merge action of this session. Absent: the global setting. */
+    pullRequestMergeAction: sessionPullRequestMergeActionSchema.optional(),
   })
   .refine(
     (session) =>
@@ -147,6 +155,12 @@ export const workspaceSessionSchema = z
     },
   );
 export type WorkspaceSession = z.infer<typeof workspaceSessionSchema>;
+
+/** The branch of a session that works in a worktree. Null in the repository root or detached. */
+export const workspaceSessionWorktreeBranch = ({
+  executionTarget,
+}: Pick<WorkspaceSession, "executionTarget">): string | null =>
+  executionTarget.kind === "local_worktree" ? executionTarget.branchName : null;
 
 export const workspaceSessionActivitySchema = z.strictObject({
   type: z.enum(["user_message", "assistant_response", "session_activity"]),

@@ -1,28 +1,25 @@
 import type { AgentSessionLiveRef, WorkspaceSession } from "@openducktor/contracts";
 import { Effect } from "effect";
-import { HostValidationError } from "../../effect/host-errors";
 import type {
   WorkspaceSessionStorePort,
   WorkspaceSessionStoreRef,
 } from "../../ports/workspace-session-store-port";
 import type { AgentSessionLiveStateService } from "../agent-sessions/agent-session-live-state-service";
 import { hasSessionWork } from "../agent-sessions/session-foreground-readiness";
+import type { SubagentCoordinator } from "../subagents/subagent-coordinator";
 import { backgroundStep } from "../operation-progress/background-operation-progress";
 
-/** Check every live member before stopping any agent in the family. */
-export const releaseWorkspaceSessionAgents = (
-  {
-    store,
-    subagents,
-    live,
-  }: {
-    store: Pick<WorkspaceSessionStorePort, "get">;
-    subagents?: import("./workspace-session-service").WorkspaceSessionServiceDependencies["subagents"];
-    live: Pick<AgentSessionLiveStateService, "read" | "stopSession" | "releaseSession">;
-  },
+export type ArchiveAgentDependencies = {
+  store: Pick<WorkspaceSessionStorePort, "get">;
+  subagents?: Pick<SubagentCoordinator, "hasWork" | "withOwnerCleanup">;
+  live: Pick<AgentSessionLiveStateService, "read" | "stopSession" | "releaseSession">;
+};
+
+/** Reads the agents of a session and its side chats, and if one of them has work. */
+export const readWorkspaceSessionAgents = (
+  { store, subagents, live }: ArchiveAgentDependencies,
   family: readonly WorkspaceSessionStoreRef[],
   session: WorkspaceSession,
-  confirmStop: boolean,
 ) =>
   Effect.gen(function* () {
     const refs: AgentSessionLiveRef[] = [];
@@ -45,18 +42,30 @@ export const releaseWorkspaceSessionAgents = (
           running: hasSessionWork(observed.session),
         });
     }
+    const running =
+      liveSessions.some((member) => member.running) || refs.some((ref) => subagents?.hasWork(ref));
+    return { refs, liveSessions, running };
+  });
+
+/**
+ * Checks every live member before it stops any agent in the family. Without `confirmStop`, a
+ * family with work is `busy` and keeps its agents.
+ */
+export const releaseWorkspaceSessionAgents = (
+  dependencies: ArchiveAgentDependencies,
+  family: readonly WorkspaceSessionStoreRef[],
+  session: WorkspaceSession,
+  confirmStop: boolean,
+) =>
+  Effect.gen(function* () {
+    const { subagents, live } = dependencies;
+    const { refs, liveSessions, running } = yield* readWorkspaceSessionAgents(
+      dependencies,
+      family,
+      session,
+    );
+    if (running && !confirmStop) return "busy" as const;
     if (refs.length) {
-      const running =
-        liveSessions.some((member) => member.running) ||
-        refs.some((ref) => subagents?.hasWork(ref));
-      if (running && !confirmStop)
-        return yield* new HostValidationError({
-          message:
-            family.length > 1
-              ? "This session or one of its side chats is running. Confirm Stop to archive them together."
-              : "This session is running. Confirm Stop to archive it.",
-          field: "confirmStop",
-        });
       // An idle session keeps its agent process, so the archive also releases it.
       const release = backgroundStep(
         running
@@ -73,4 +82,5 @@ export const releaseWorkspaceSessionAgents = (
       );
       yield* subagents ? subagents.withOwnerCleanup(refs, release) : release;
     }
+    return "released" as const;
   });

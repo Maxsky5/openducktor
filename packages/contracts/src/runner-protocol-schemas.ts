@@ -15,6 +15,8 @@ export const RUNNER_PROTOCOL_VERSION = 1;
 export const RUNNER_SUBAGENTS_CAPABILITY = "live.subagents.v1";
 export const RUNNER_MODEL_SELECTION_CAPABILITY = "runtime.model_selection.v1";
 export const RUNNER_SIDE_CHATS_CAPABILITY = "live.side_chats.v1";
+/** The runner serves `git.isBranchIncluded`. */
+export const RUNNER_BRANCH_INCLUDED_CAPABILITY = "git.branch_included.v1";
 
 /** A range of runner protocol versions, both ends included. */
 export const runnerProtocolRangeSchema = z

@@ -478,56 +478,58 @@ function AppShellTestEnvironment({
                                     value={createWorkspaceActivityObserverStub()}
                                   >
                                     <WorkspacePreviewTransitionGuardProvider>
-                                      <FeatureTourProvider>
-                                        <SettingsModalProvider>
-                                          <DiagnosticsPanelProvider>
-                                            <TaskWorkflowActionsContext.Provider
-                                              value={createTaskWorkflowActionsFixture(
-                                                options.taskWorkflowActions,
-                                              )}
-                                            >
-                                              <Routes>
-                                                <Route
-                                                  element={
-                                                    <ManualPullRequestSyncProvider>
-                                                      <ManualMergeCheckProvider>
-                                                        {options.routeElement ?? <AppShell />}
-                                                      </ManualMergeCheckProvider>
-                                                    </ManualPullRequestSyncProvider>
-                                                  }
-                                                >
+                                      <WorkspaceDialogsProvider>
+                                        <FeatureTourProvider>
+                                          <SettingsModalProvider>
+                                            <DiagnosticsPanelProvider>
+                                              <TaskWorkflowActionsContext.Provider
+                                                value={createTaskWorkflowActionsFixture(
+                                                  options.taskWorkflowActions,
+                                                )}
+                                              >
+                                                <Routes>
                                                   <Route
-                                                    path="/kanban"
-                                                    element={<main>Kanban</main>}
-                                                  />
-                                                  <Route
-                                                    path="/sessions"
                                                     element={
-                                                      options.sessionContent ? (
-                                                        <div key={currentWorkspace?.workspaceId}>
-                                                          {options.sessionContent}
-                                                        </div>
-                                                      ) : (
-                                                        <main>Sessions</main>
-                                                      )
+                                                      <ManualPullRequestSyncProvider>
+                                                        <ManualMergeCheckProvider>
+                                                          {options.routeElement ?? <AppShell />}
+                                                        </ManualMergeCheckProvider>
+                                                      </ManualPullRequestSyncProvider>
                                                     }
-                                                  />
-                                                  <Route
-                                                    path="/onboarding"
-                                                    element={<Navigate to="/kanban" replace />}
-                                                  />
-                                                  <Route
-                                                    path="/usage"
-                                                    element={<main>Usage</main>}
-                                                  />
-                                                </Route>
-                                              </Routes>
-                                              {/* `ApplicationOverlays` mounts the tour host. */}
-                                              <FeatureTourDialogHost />
-                                            </TaskWorkflowActionsContext.Provider>
-                                          </DiagnosticsPanelProvider>
-                                        </SettingsModalProvider>
-                                      </FeatureTourProvider>
+                                                  >
+                                                    <Route
+                                                      path="/kanban"
+                                                      element={<main>Kanban</main>}
+                                                    />
+                                                    <Route
+                                                      path="/sessions"
+                                                      element={
+                                                        options.sessionContent ? (
+                                                          <div key={currentWorkspace?.workspaceId}>
+                                                            {options.sessionContent}
+                                                          </div>
+                                                        ) : (
+                                                          <main>Sessions</main>
+                                                        )
+                                                      }
+                                                    />
+                                                    <Route
+                                                      path="/onboarding"
+                                                      element={<Navigate to="/kanban" replace />}
+                                                    />
+                                                    <Route
+                                                      path="/usage"
+                                                      element={<main>Usage</main>}
+                                                    />
+                                                  </Route>
+                                                </Routes>
+                                                {/* `ApplicationOverlays` mounts the tour host. */}
+                                                <FeatureTourDialogHost />
+                                              </TaskWorkflowActionsContext.Provider>
+                                            </DiagnosticsPanelProvider>
+                                          </SettingsModalProvider>
+                                        </FeatureTourProvider>
+                                      </WorkspaceDialogsProvider>
                                     </WorkspacePreviewTransitionGuardProvider>
                                   </WorkspaceActivityContext.Provider>
                                 </NotificationContext.Provider>

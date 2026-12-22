@@ -4,7 +4,12 @@ import { startupOperationSnapshotSchema } from "./session-startup-schemas";
 import { agentSessionControlSummarySchema } from "./agent-session-summary-schemas";
 import { runtimeKindSchema } from "./agent-runtime-schemas";
 import { runtimeProfileIdSchema } from "./runtime-profile-schemas";
-import { type GitTargetBranch, gitTargetBranchSchema, UPSTREAM_TARGET_BRANCH } from "./git-schemas";
+import {
+  type GitTargetBranch,
+  gitTargetBranchSchema,
+  sessionPullRequestMergeActionSchema,
+  UPSTREAM_TARGET_BRANCH,
+} from "./git-schemas";
 import { agentSessionModelSelectionSchema } from "./session-schemas";
 import { sessionMcpServerOverridesSchema } from "./session-mcp-schemas";
 import { agentSessionForkPointSchema } from "./agent-session-schemas";
@@ -180,6 +185,15 @@ export const workspaceSessionSetTargetBranchInputSchema = workspaceSessionRefInp
 });
 export type WorkspaceSessionSetTargetBranchInput = z.infer<
   typeof workspaceSessionSetTargetBranchInputSchema
+>;
+
+export const workspaceSessionSetPullRequestMergeActionInputSchema =
+  workspaceSessionRefInputSchema.extend({
+    /** Null: the global setting. */
+    pullRequestMergeAction: sessionPullRequestMergeActionSchema.nullable(),
+  });
+export type WorkspaceSessionSetPullRequestMergeActionInput = z.infer<
+  typeof workspaceSessionSetPullRequestMergeActionInputSchema
 >;
 
 export const workspaceSessionRenameInputSchema = workspaceSessionRefInputSchema.extend({

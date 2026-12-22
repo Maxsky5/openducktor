@@ -31,6 +31,7 @@ const writeHostRow: HostSettingsWriter = (session, current, next) =>
       hostId: next.hostId ?? crypto.randomUUID(),
       defaultMergeMethod: next.git.defaultMergeMethod,
       removeWorktreeOnClose: next.git.removeWorktreeOnClose,
+      sessionPullRequestMergeAction: next.git.sessionPullRequestMergeAction,
       alwaysStartQaReviewsFresh: next.autopilot.alwaysStartQaReviewsFresh,
       remoteAccessEnabled: next.remoteAccess.enabled,
     };

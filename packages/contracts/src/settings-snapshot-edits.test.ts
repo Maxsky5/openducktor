@@ -38,6 +38,28 @@ describe("settings snapshot edits", () => {
     ).toEqual({ enabled: false, target: "os", sound: "none" });
   });
 
+  test("saves the session archive rules into a config from before them", () => {
+    const current = globalConfigSchema.parse({ version: 4 });
+    const {
+      sessionAutoArchived: _archived,
+      sessionAutoArchiveBlocked: _blocked,
+      ...older
+    } = current.notifications;
+    const before = settingsSnapshotSchema.parse({ theme: "light", notifications: older });
+    const after = structuredClone(before);
+    after.notifications.sessionAutoArchived = { enabled: false, target: "os", sound: "none" };
+
+    const edits = diffSettingsSnapshot(before, after);
+
+    expect(
+      applyGlobalSettingsPatch(
+        { ...current, notifications: older },
+        globalSettingsPatchSchema.parse(edits.global),
+        "request",
+      ).notifications.sessionAutoArchived,
+    ).toEqual({ enabled: false, target: "os", sound: "none" });
+  });
+
   test("a clear sends an empty exclusion list but leaves no empty field in the acknowledged profile", () => {
     const before = settingsSnapshotSchema.parse({
       theme: "light",

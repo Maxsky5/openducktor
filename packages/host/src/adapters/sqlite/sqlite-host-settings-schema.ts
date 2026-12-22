@@ -369,6 +369,11 @@ export const hostSettings = sqliteTable(
       enum: ["merge_commit", "squash", "rebase"],
     }).notNull(),
     removeWorktreeOnClose: integer("remove_worktree_on_close", { mode: "boolean" }).notNull(),
+    sessionPullRequestMergeAction: text("session_pull_request_merge_action", {
+      enum: ["keep", "archive", "archive_and_remove_worktree"],
+    })
+      .notNull()
+      .default("keep"),
     alwaysStartQaReviewsFresh: integer("always_start_qa_reviews_fresh", {
       mode: "boolean",
     }).notNull(),
@@ -379,6 +384,10 @@ export const hostSettings = sqliteTable(
   (table) => [
     check("chk_host_settings_singleton", sql`${column(table.singletonId)} = 1`),
     check("chk_host_settings_remove_worktree_on_close", booleanCheck(table.removeWorktreeOnClose)),
+    check(
+      "chk_host_settings_session_pull_request_merge_action",
+      sql`${column(table.sessionPullRequestMergeAction)} in ('keep', 'archive', 'archive_and_remove_worktree')`,
+    ),
     check(
       "chk_host_settings_always_start_qa_reviews_fresh",
       booleanCheck(table.alwaysStartQaReviewsFresh),

@@ -225,10 +225,20 @@ export const repoGitConfigSchema = z
   .strict();
 export type RepoGitConfig = z.infer<typeof repoGitConfigSchema>;
 
+/** What the pull request sync does when the linked pull request of a Workspace Session merges. */
+export const sessionPullRequestMergeActionSchema = z.enum([
+  "keep",
+  "archive",
+  "archive_and_remove_worktree",
+]);
+export type SessionPullRequestMergeAction = z.infer<typeof sessionPullRequestMergeActionSchema>;
+
 export const globalGitConfigSchema = z.object({
   defaultMergeMethod: gitMergeMethodSchema.default("merge_commit"),
   /** A task close removes the task worktree and its local task branch. */
   removeWorktreeOnClose: z.boolean().default(true),
+  /** The merge action of each Workspace Session that has no choice of its own. */
+  sessionPullRequestMergeAction: sessionPullRequestMergeActionSchema.default("keep"),
 });
 export type GlobalGitConfig = z.infer<typeof globalGitConfigSchema>;
 

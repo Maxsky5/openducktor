@@ -7,6 +7,7 @@ import {
   workspaceSessionRenameInputSchema,
   workspaceSessionSetDraftMcpServersInputSchema,
   workspaceSessionSetDraftModelInputSchema,
+  workspaceSessionSetPullRequestMergeActionInputSchema,
   workspaceSessionSetTargetBranchInputSchema,
 } from "@openducktor/contracts";
 import { Effect, Exit } from "effect";
@@ -96,6 +97,14 @@ export const createWorkspaceSessionCommandHandlers = (
         Effect.flatMap((input) =>
           service
             .setTargetBranch(input)
+            .pipe(Effect.tap((session) => publishUpdated(input.workspaceId, session))),
+        ),
+      ),
+    workspace_session_set_pull_request_merge_action: (args) =>
+      parseInput(workspaceSessionSetPullRequestMergeActionInputSchema, args).pipe(
+        Effect.flatMap((input) =>
+          service
+            .setPullRequestMergeAction(input)
             .pipe(Effect.tap((session) => publishUpdated(input.workspaceId, session))),
         ),
       ),

@@ -1,6 +1,7 @@
 import { describe, expect, mock, test } from "bun:test";
 import {
   AGENT_NOTIFICATION_KIND_VALUES,
+  REMOTE_SESSION_PULL_REQUESTS_CAPABILITY,
   REMOTE_SESSION_SNOOZE_CAPABILITY,
   SESSION_NOTIFICATION_KIND_VALUES,
   TASK_NOTIFICATION_KIND_VALUES,
@@ -517,7 +518,10 @@ describe("SettingsNotificationsSection", () => {
 
   const renderSnoozeSettings = (
     notifications: NotificationSettings,
-    { snoozeSupported = true }: { snoozeSupported?: boolean } = {},
+    {
+      snoozeSupported = true,
+      pullRequestsSupported = true,
+    }: { snoozeSupported?: boolean; pullRequestsSupported?: boolean } = {},
   ) => {
     const onUpdate = mock(
       (_updater: (current: NotificationSettings) => NotificationSettings) => {},
@@ -525,7 +529,8 @@ describe("SettingsNotificationsSection", () => {
     const connection = createTestClientConnection({
       host: createTestHostConnection({
         hasCapability: (capability) =>
-          snoozeSupported || capability !== REMOTE_SESSION_SNOOZE_CAPABILITY,
+          (snoozeSupported || capability !== REMOTE_SESSION_SNOOZE_CAPABILITY) &&
+          (pullRequestsSupported || capability !== REMOTE_SESSION_PULL_REQUESTS_CAPABILITY),
       }),
     });
     connection.queryClient.setQueryData(workflowQueryKeys.catalog, builtinCompiledCatalogFixture);
@@ -582,5 +587,38 @@ describe("SettingsNotificationsSection", () => {
     expect(screen.getByRole("switch", { name: "Enable Session idle" })).toBeTruthy();
     expect(screen.queryByRole("switch", { name: "Enable Snooze ended" })).toBeNull();
     expect(screen.queryByText("Snooze ended")).toBeNull();
+  });
+
+  test("lists the session pull request rules in the pull request sync group", async () => {
+    const notifications = createSpecPlanBuildNotificationSettings();
+    const onUpdate = renderSnoozeSettings(notifications);
+    await screen.findByText("Allow notifications to receive alerts outside the app.");
+
+    const sync = screen.getByRole("heading", { name: "Pull request sync" }).parentElement;
+    if (!sync) throw new Error("Expected the Pull request sync section.");
+    expect(within(sync).getByText("Session archived")).toBeTruthy();
+    expect(within(sync).getByText("Session not archived")).toBeTruthy();
+    fireEvent.click(screen.getByRole("switch", { name: "Enable Session archived" }));
+    const [disable] = onUpdate.mock.calls.map(([updater]) => updater(notifications));
+    expect(disable?.sessionAutoArchived).toEqual({
+      enabled: false,
+      target: "in_app",
+      sound: "inherit",
+    });
+    expect(disable?.sessionAutoArchiveBlocked).toEqual({
+      enabled: true,
+      target: "both",
+      sound: "inherit",
+    });
+  });
+
+  test("hides the session pull request rules for a host without session pull requests", async () => {
+    renderSnoozeSettings(createSpecPlanBuildNotificationSettings(), {
+      pullRequestsSupported: false,
+    });
+    await screen.findByText("Allow notifications to receive alerts outside the app.");
+    expect(screen.getByRole("switch", { name: "Enable Task not closed" })).toBeTruthy();
+    expect(screen.queryByText("Session archived")).toBeNull();
+    expect(screen.queryByText("Session not archived")).toBeNull();
   });
 });

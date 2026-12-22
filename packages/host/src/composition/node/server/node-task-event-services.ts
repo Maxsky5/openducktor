@@ -26,6 +26,8 @@ export const createNodeTaskEventServices = ({
   baseTaskService,
   acceptNotificationInput,
   notifyAutoCloseBlocked,
+  openPullRequestPass,
+  syncSessionPullRequests,
   observeStatusChanges,
   lifecycleLogger,
   mergeDetection,
@@ -39,6 +41,8 @@ export const createNodeTaskEventServices = ({
     | ((event: import("@openducktor/contracts").ExternalTaskSyncEvent) => void)
     | undefined;
   notifyAutoCloseBlocked?: CreateTaskSyncServiceInput["notifyAutoCloseBlocked"];
+  openPullRequestPass: CreateTaskSyncServiceInput["openPullRequestPass"];
+  syncSessionPullRequests: CreateTaskSyncServiceInput["syncSessionPullRequests"];
   observeStatusChanges: CommittedTaskStatusChangeObserver;
   lifecycleLogger: HostLifecycleLogger;
   mergeDetection: CreateTaskSyncServiceInput["mergeDetection"];
@@ -65,6 +69,8 @@ export const createNodeTaskEventServices = ({
   const taskSyncService = createTaskSyncService({
     acceptNotificationInput,
     notifyAutoCloseBlocked,
+    openPullRequestPass,
+    syncSessionPullRequests,
     observeStatusChanges,
     logger: lifecycleLogger,
     mergeDetection,

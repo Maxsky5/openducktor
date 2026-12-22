@@ -68,7 +68,9 @@ const SAMPLER = `
     const frames = [at()];
     setSessionGroups(change);
     if (delayed) setTimeout(() => setSessionGroups(delayed.groups), delayed.after);
-    while (performance.now() - start < milliseconds) {
+    // A slow computer can start the motion late, so the last frame waits for its end.
+    const moves = () => document.getAnimations().some(({ playState }) => playState === 'running');
+    while (performance.now() - start < milliseconds || moves()) {
       await new Promise((resolve) => requestAnimationFrame(resolve));
       frames.push(at());
     }

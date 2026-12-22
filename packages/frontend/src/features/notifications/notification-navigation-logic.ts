@@ -44,22 +44,24 @@ export const matchesNotificationSession = (
   >,
 ): boolean => matchesAgentSessionIdentity(session, target.session);
 
-type NotificationNavigationDependencies = {
+export type NotificationNavigationDependencies<Workspace extends { workspaceId: string }> = {
   activeWorkspaceId: string | null;
-  workspaces: Array<{ workspaceId: string }>;
+  workspaces: readonly Workspace[];
   selectWorkspace: (workspaceId: string) => Promise<void>;
   loadTasks: (workspace: WorkspaceRef) => Promise<TaskCard[]>;
   loadTaskSessions: (workspace: WorkspaceRef, taskId: string) => Promise<AgentSessionRecord[]>;
   loadWorkspaceSessions: (workspaceId: string) => Promise<WorkspaceSession[]>;
   navigate: (href: string, options?: { state?: unknown }) => void;
+  /** Opens Archived sessions of the selected workspace on one session. */
+  openArchivedSession: (workspace: Workspace, sessionId: string) => void;
   reportStale: (message: string) => void;
   openSettings(): void;
   beforeNavigate?: (selectWorkspace: () => Promise<void>) => Promise<boolean>;
 };
 
-export const navigateToNotificationTarget = async (
+export const navigateToNotificationTarget = async <Workspace extends { workspaceId: string }>(
   target: NotificationNavigationTarget,
-  dependencies: NotificationNavigationDependencies,
+  dependencies: NotificationNavigationDependencies<Workspace>,
 ): Promise<void> => {
   if (target.type === "notification_settings") {
     dependencies.openSettings();
@@ -78,15 +80,22 @@ export const navigateToNotificationTarget = async (
       ? Promise.resolve()
       : dependencies.selectWorkspace(workspace.workspaceId);
   const workspaceSelection = dependencies.beforeNavigate ? null : selectWorkspace();
-  const open = async (href?: string, options?: { state?: unknown }) => {
+  /** False when the user keeps the current content, so nothing opens. */
+  const open = async (href?: string, options?: { state?: unknown }): Promise<boolean> => {
     if (dependencies.beforeNavigate) {
-      if (!(await dependencies.beforeNavigate(selectWorkspace))) return;
+      if (!(await dependencies.beforeNavigate(selectWorkspace))) return false;
     } else await workspaceSelection;
     if (href) {
       if (options) dependencies.navigate(href, options);
       else dependencies.navigate(href);
     }
+    return true;
   };
+
+  if (target.type === "archived_workspace_session") {
+    if (await open()) dependencies.openArchivedSession(workspace, target.sessionId);
+    return;
+  }
 
   const taskId = "taskId" in target ? target.taskId : undefined;
   if (!taskId) {
@@ -166,7 +175,10 @@ export const navigateToNotificationTarget = async (
 
 /** The Sessions content that a target opens, or null when the target opens another page. */
 const notificationTargetContentKind = (
-  target: Exclude<NotificationNavigationTarget, { type: "notification_settings" }>,
+  target: Exclude<
+    NotificationNavigationTarget,
+    { type: "notification_settings" | "archived_workspace_session" }
+  >,
 ): SessionsPageKind | null => {
   if (target.type === "kanban_task") return null;
   if (target.type === "agent_studio_task") return "task";
@@ -186,6 +198,8 @@ export const notificationTargetReplacesContent = (
   visibleKind: SessionsPageKind | null,
 ): boolean => {
   if (target.type === "notification_settings" || visibleKind === null) return false;
+  // Archived sessions opens a dialog over the current content.
+  if (target.type === "archived_workspace_session") return targetWorkspaceId !== activeWorkspaceId;
   return (
     targetWorkspaceId !== activeWorkspaceId || notificationTargetContentKind(target) !== visibleKind
   );
@@ -212,9 +226,9 @@ export const findNotificationAttentionTarget = (
   );
 };
 
-export const openNotificationTarget = async (
+export const openNotificationTarget = async <Workspace extends { workspaceId: string }>(
   target: NotificationNavigationTarget,
-  dependencies: NotificationNavigationDependencies,
+  dependencies: NotificationNavigationDependencies<Workspace>,
   reportFailure: (message: string) => void,
 ): Promise<void> => {
   try {

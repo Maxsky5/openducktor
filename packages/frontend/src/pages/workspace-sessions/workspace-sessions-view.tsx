@@ -81,6 +81,7 @@ import { useAgentSessionField } from "@openducktor/frontend-core/sessions/sessio
 import type { AgentSessionContextUsage } from "@openducktor/frontend-core/types/agent-orchestrator";
 import { useWorkspaceSessionStartupPending } from "@openducktor/frontend-core/sessions/startup/use-startup-attempts";
 import { toast } from "sonner";
+import { WorkspaceSessionPullRequestMergeChoice } from "./workspace-session-pull-request-merge-choice";
 import { type HeaderChromeReveal, WorkspaceSessionHeader } from "./workspace-session-header";
 import { useWorkspaceSessionTerminals } from "./use-workspace-session-terminals";
 import { useMountedRef } from "@openducktor/frontend-core/lib/use-mounted-ref";
@@ -700,6 +701,12 @@ function WorkspaceSessionDetails({
       externalSessionId={record.externalSessionId}
       contextUsage={contextUsage}
       mcp={mcp}
+      pullRequestMergeChoice={
+        <WorkspaceSessionPullRequestMergeChoice
+          workspaceId={workspace.workspaceId}
+          record={record}
+        />
+      }
     />
   );
 }

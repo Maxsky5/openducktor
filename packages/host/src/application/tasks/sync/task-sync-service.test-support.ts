@@ -12,6 +12,8 @@ import { Effect } from "effect";
 import { createTaskEventStream } from "../../../events/task-event-stream";
 import { createTaskSyncService } from "./task-sync-service";
 import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
+import { repoConfigFixture } from "../../../test-support/repo-config-fixture";
+import { workspacePullRequestPassFixture } from "../../../test-support/pull-request-sync-test-doubles";
 
 type TaskSyncServiceTestInput = Omit<
   Parameters<typeof createTaskSyncService>[0],
@@ -22,11 +24,18 @@ type TaskSyncServiceTestInput = Omit<
   | "taskService"
   | "settingsConfig"
   | "workspaceSettingsService"
+  | "openPullRequestPass"
+  | "syncSessionPullRequests"
 > &
   Partial<
     Pick<
       Parameters<typeof createTaskSyncService>[0],
-      "mergeDetection" | "onBackgroundFailure" | "publicationReporter" | "settingsConfig"
+      | "mergeDetection"
+      | "onBackgroundFailure"
+      | "publicationReporter"
+      | "settingsConfig"
+      | "openPullRequestPass"
+      | "syncSessionPullRequests"
     >
   > & {
     workspaceSettingsService: Pick<
@@ -70,6 +79,12 @@ export const syncWorkspace = (repoPath = "/repo", workspaceId = "repo"): Workspa
 export const createTaskSyncServiceForTest = (input: TaskSyncServiceTestInput) => {
   const stream = createTaskEventStream({ reporter: { report: () => {} } });
   return createTaskSyncService({
+    openPullRequestPass: (workspaceId) =>
+      Effect.succeed({
+        ran: true,
+        pass: workspacePullRequestPassFixture(undefined, repoConfigFixture({ workspaceId })),
+      }),
+    syncSessionPullRequests: () => Effect.void,
     ...input,
     settingsConfig: input.settingsConfig ?? {
       readGlobalConfig: () => Effect.succeed(createDefaultGlobalConfig()),

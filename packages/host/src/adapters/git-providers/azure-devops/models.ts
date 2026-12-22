@@ -72,7 +72,12 @@ export const parseAzurePullRequest = (
   };
   if (state === "merged" && closedAt) pullRequest.mergedAt = closedAt;
   if (state === "closed_unmerged" && closedAt) pullRequest.closedAt = closedAt;
-  return { record: pullRequest, sourceBranch, targetBranch };
+  const resolved: ProviderPullRequest = { record: pullRequest, sourceBranch, targetBranch };
+  // The head of the source branch at the last merge of the pull request.
+  const headOid = optionalRecord(record.lastMergeSourceCommit)?.commitId;
+  if (headOid !== undefined)
+    resolved.headOid = requireString(headOid, "pullRequest.lastMergeSourceCommit.commitId");
+  return resolved;
 };
 
 export const requireAzureLinkedRepository = (

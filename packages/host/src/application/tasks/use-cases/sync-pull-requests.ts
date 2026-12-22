@@ -1,4 +1,4 @@
-import { pullRequestRecordsMatch } from "../support/pull-request-records-match";
+import { pullRequestRecordsMatch } from "../../pull-requests/pull-request-records";
 import { Effect } from "effect";
 import { requirePullRequestProviderMatch } from "../../pull-requests/pull-request-provider-match";
 import {
@@ -13,12 +13,13 @@ import {
 import { TaskMutationProgressFailure } from "../task-mutation-progress-failure";
 import type {
   AutoCloseFailure,
-  RepoPullRequestSyncResult,
+  TaskPullRequestSyncResult,
   TaskService,
   TaskServiceError,
   TaskServiceUseCaseInput,
 } from "../task-service";
-import { gitProviderWorkspaceOf } from "../../git/git-provider-workspace";
+import { openWorkspacePullRequestPass } from "../../pull-requests/workspace-pull-request-pass";
+import { createTaskPullRequestLinks } from "./link-task-pull-requests";
 
 export const createTaskPullRequestSyncUseCases = ({
   gitPort,
@@ -34,48 +35,20 @@ export const createTaskPullRequestSyncUseCases = ({
   worktreeFiles,
   workspaceSettingsService,
   worktreeOwners,
+  taskMergeGit,
 }: TaskServiceUseCaseInput): Pick<
   TaskService,
   "repoPullRequestSync" | "repoPullRequestSyncDetailed"
 > => {
-  const repoPullRequestSyncDetailed: TaskService["repoPullRequestSyncDetailed"] = (input) => {
-    const changedTaskIds = new Set<string>();
-    const sync: Effect.Effect<RepoPullRequestSyncResult, TaskServiceError> = Effect.gen(
-      function* () {
-        const dependencies = yield* requireDependencies(() =>
-          requirePullRequestSyncDependencies({
-            gitProviderResolver,
-            workspaceSettingsService,
-          }),
-        );
-        // The sync reads the settings once for all of its tasks.
-        const repoSettings = yield* dependencies.workspaceSettingsService.readRepoSettings(input);
-        const providerResult = yield* Effect.result(
-          dependencies.gitProviderResolver.resolve(repoSettings.local),
-        );
-        if (providerResult._tag === "Failure") {
-          if (
-            providerResult.failure.reason === "not_configured" ||
-            providerResult.failure.reason === "disabled"
-          ) {
-            return {
-              ran: false,
-              changedTaskIds: [],
-              reason: providerResult.failure.reason,
-              message: `${providerResult.failure.message} Open Git provider settings to configure or enable the provider.`,
-            };
-          }
-          return yield* Effect.fail(providerResult.failure);
-        }
-        const repoConfig = yield* gitProviderWorkspaceOf(repoSettings.local);
-        const effectiveRepoPath = repoConfig.repoPath;
-        const provider = providerResult.success;
-        const pullRequests = yield* provider.pullRequests();
-        const providerId = provider.getDescriptor().id;
+  const linkTaskPullRequests = createTaskPullRequestLinks({ taskStore, taskMergeGit });
 
-        const tasks = yield* taskStore.listPullRequestSyncCandidates({
-          workspaceId: input.workspaceId,
-        });
+  const repoPullRequestSyncDetailed: TaskService["repoPullRequestSyncDetailed"] = (pass) => {
+    const changedTaskIds = new Set<string>();
+    const sync: Effect.Effect<TaskPullRequestSyncResult, TaskServiceError> = Effect.gen(
+      function* () {
+        const { workspaceId, repoSettings, repoConfig, pullRequests, providerId } = pass;
+
+        const tasks = yield* taskStore.listPullRequestSyncCandidates({ workspaceId });
         const closureFailures: AutoCloseFailure[] = [];
         for (const task of tasks) {
           const pullRequest = task.pullRequest;
@@ -124,11 +97,12 @@ export const createTaskPullRequestSyncUseCases = ({
                   worktreeOwners,
                 },
                 {
-                  workspaceId: input.workspaceId,
-                  repoPath: effectiveRepoPath,
+                  workspaceId,
+                  repoPath: repoConfig.repoPath,
                   taskId: task.id,
                   sourceBranch: updated.sourceBranch,
                   targetBranch: updated.targetBranch,
+                  mergedHeadOid: updated.headOid ?? null,
                   removeWorktreeOnClose: task.removeWorktreeOnClose,
                   pullRequest: updated.record,
                   repoSettings,
@@ -140,7 +114,7 @@ export const createTaskPullRequestSyncUseCases = ({
               closureFailures.push({ taskId: task.id, failure: closure.failure });
           } else if (!pullRequestRecordsMatch(updated.record, pullRequest)) {
             yield* taskStore.setPullRequest({
-              workspaceId: input.workspaceId,
+              workspaceId,
               taskId: task.id,
               pullRequest: updated.record,
             });
@@ -148,8 +122,9 @@ export const createTaskPullRequestSyncUseCases = ({
           }
         }
 
+        yield* linkTaskPullRequests(pass, (taskId) => changedTaskIds.add(taskId));
+
         return {
-          ran: true,
           changedTaskIds: [...changedTaskIds],
           autoCloseFailures: closureFailures,
         };
@@ -177,12 +152,16 @@ export const createTaskPullRequestSyncUseCases = ({
   return {
     repoPullRequestSync(input) {
       return Effect.gen(function* () {
-        const result = yield* repoPullRequestSyncDetailed(input).pipe(
+        const dependencies = yield* requireDependencies(() =>
+          requirePullRequestSyncDependencies({ gitProviderResolver, workspaceSettingsService }),
+        );
+        const opening = yield* openWorkspacePullRequestPass(dependencies, input.workspaceId);
+        if (!opening.ran) return { ok: false, reason: opening.reason, message: opening.message };
+        const result = yield* repoPullRequestSyncDetailed(opening.pass).pipe(
           Effect.catchTag("TaskMutationProgressFailure", (partialFailure) =>
             Effect.fail(partialFailure.failure),
           ),
         );
-        if (!result.ran) return { ok: false, reason: result.reason, message: result.message };
         const failure = syncedMergedTaskFailure(result.autoCloseFailures);
         if (failure) return yield* Effect.fail(failure);
         return { ok: true };

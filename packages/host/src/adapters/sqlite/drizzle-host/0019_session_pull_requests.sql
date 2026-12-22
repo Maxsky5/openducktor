@@ -1,0 +1,3 @@
+ALTER TABLE `workspace_sessions` ADD `pull_request` text CONSTRAINT "chk_workspace_sessions_pull_request" CHECK("pull_request" is null or json_valid("pull_request"));--> statement-breakpoint
+ALTER TABLE `workspace_sessions` ADD `pull_request_merge_action` text CONSTRAINT "chk_workspace_sessions_pull_request_merge_action" CHECK("pull_request_merge_action" is null or "pull_request_merge_action" in ('keep', 'archive', 'archive_and_remove_worktree'));--> statement-breakpoint
+ALTER TABLE `host_settings` ADD `session_pull_request_merge_action` text DEFAULT 'keep' NOT NULL CONSTRAINT "chk_host_settings_session_pull_request_merge_action" CHECK("session_pull_request_merge_action" in ('keep', 'archive', 'archive_and_remove_worktree'));

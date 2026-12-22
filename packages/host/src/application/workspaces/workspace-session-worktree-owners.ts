@@ -74,19 +74,31 @@ export const requireNoWorktreeOwners = (
   source: WorkspaceSession,
 ): Effect.Effect<void, HostError | TaskStoreError> =>
   Effect.gen(function* () {
-    const { owners } = yield* readWorktreePathOwners(
-      dependencies,
-      scope,
-      [source.executionTarget.workingDirectory],
-      { source: { kind: "chat", sessionId: source.id }, history: "required" },
-    );
-    const lines = describeWorktreeOwners(owners);
+    const lines = yield* readWorktreeOwnerLines(dependencies, scope, source);
     if (lines.length === 0) return;
     return yield* new HostValidationError({
       field: "removeWorktree",
       message: `Cannot remove this worktree. ${lines.map((line) => line.text).join(" ")} Turn off worktree removal to archive this session.`,
     });
   });
+
+/** True when an owner that `requireNoWorktreeOwners` checks needs the worktree of the chat. */
+export const hasWorktreeOwners = (
+  dependencies: WorktreeOwnerDependencies,
+  scope: WorkspaceSessionStoreScope,
+  source: WorkspaceSession,
+): Effect.Effect<boolean, HostError | TaskStoreError> =>
+  readWorktreeOwnerLines(dependencies, scope, source).pipe(Effect.map((lines) => lines.length > 0));
+
+const readWorktreeOwnerLines = (
+  dependencies: WorktreeOwnerDependencies,
+  scope: WorkspaceSessionStoreScope,
+  source: WorkspaceSession,
+) =>
+  readWorktreePathOwners(dependencies, scope, [source.executionTarget.workingDirectory], {
+    source: { kind: "chat", sessionId: source.id },
+    history: "required",
+  }).pipe(Effect.map(({ owners }) => describeWorktreeOwners(owners)));
 
 /**
  * Reads the chats and open tasks that need the worktree of the source chat, in every configured

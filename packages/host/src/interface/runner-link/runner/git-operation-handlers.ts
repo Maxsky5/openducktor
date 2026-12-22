@@ -15,6 +15,8 @@ export const createGitOperationHandlers = (
   "git.isRegisteredWorktree": ({ repoPath, worktreePath, readContext }) =>
     git.isRegisteredWorktree(repoPath, worktreePath, readContext),
   "git.listWorktrees": ({ repoPath }) => git.listWorktrees(repoPath),
+  "git.isBranchIncluded": ({ repoPath, branch, commitOid }) =>
+    git.isBranchIncluded(repoPath, branch, commitOid),
   "git.referenceExists": ({ workingDir, reference }) => git.referenceExists(workingDir, reference),
   "git.listRemotes": ({ workingDir }) => git.listRemotes(workingDir),
   "git.listRemoteEndpoints": ({ workingDir }) => git.listRemoteEndpoints(workingDir),

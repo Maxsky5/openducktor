@@ -2,9 +2,11 @@ import type {
   AgentSessionModelSelection,
   RuntimeSessionScope,
   GitTargetBranch,
+  PullRequest,
   RuntimeKind,
   RuntimeProfileId,
   SessionMcpServerOverrides,
+  SessionPullRequestMergeAction,
   WorkspaceSession,
   WorkspaceSessionActivity,
   WorkspaceSessionExecutionTarget,
@@ -111,7 +113,18 @@ export type WorkspaceSessionStorePort = {
     },
   ): Result;
   restore(
-    input: WorkspaceSessionStoreRef & { executionTarget?: WorkspaceSessionExecutionTarget },
+    input: WorkspaceSessionStoreRef & {
+      executionTarget?: WorkspaceSessionExecutionTarget;
+      /** Saves a new merge action in the same write. */
+      pullRequestMergeAction?: SessionPullRequestMergeAction;
+    },
+  ): Result;
+  setPullRequest(input: WorkspaceSessionStoreRef & { pullRequest: PullRequest }): Result;
+  /** Null: the global setting. */
+  setPullRequestMergeAction(
+    input: WorkspaceSessionStoreRef & {
+      pullRequestMergeAction: SessionPullRequestMergeAction | null;
+    },
   ): Result;
   setTargetBranch(input: WorkspaceSessionStoreRef & { targetBranch: GitTargetBranch }): Result;
   setSelectedModel(

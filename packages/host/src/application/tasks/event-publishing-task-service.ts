@@ -320,7 +320,7 @@ export const createEventPublishingTaskService = ({
               : { ok: false as const, reason: result.reason, message: result.message },
           ),
         ),
-    repoPullRequestSyncDetailed: (input) => taskService.repoPullRequestSyncDetailed(input),
+    repoPullRequestSyncDetailed: (pass) => taskService.repoPullRequestSyncDetailed(pass),
   };
 };
 

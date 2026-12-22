@@ -1,10 +1,9 @@
-import { releaseWorkspaceSessionAgents } from "./workspace-session-archive-agents";
+import {
+  createWorkspaceSessionArchive,
+  type WorkspaceSessionArchiveDependencies,
+} from "./workspace-session-archive";
 import { requireLaunchModel } from "../runtimes/runtime-model-selection";
 import { requireShared } from "./shared-repo-settings-reads";
-import {
-  planBackgroundSteps,
-  backgroundStep,
-} from "../operation-progress/background-operation-progress";
 import {
   createWorkspaceSessionFork,
   type WorkspaceSessionForkDependencies,
@@ -19,22 +18,19 @@ import {
 } from "./workspace-session-restore";
 import {
   type WorkspaceSession,
-  type WorkspaceSessionArchiveInput,
   type AgentSessionModelSelection,
   type AgentSessionLiveRef,
   type WorkspaceSessionRefInput,
   type WorkspaceSessionSetDraftMcpServersInput,
+  type WorkspaceSessionSetPullRequestMergeActionInput,
   type WorkspaceSessionSetTargetBranchInput,
   WORKSPACE_SESSION_UPSTREAM_TARGET_MESSAGE,
   workspaceSessionAllowsTargetBranch,
+  workspaceSessionWorktreeBranch,
 } from "@openducktor/contracts";
-import { Clock, Effect } from "effect";
+import { Effect } from "effect";
 import { HostOperationError, HostValidationError } from "../../effect/host-errors";
-import type {
-  WorkspaceSessionStorePort,
-  WorkspaceSessionStoreRef,
-} from "../../ports/workspace-session-store-port";
-import type { TerminalService } from "../terminals/terminal-service";
+import type { WorkspaceSessionStorePort } from "../../ports/workspace-session-store-port";
 import { runtimeTitleWithManualTitle } from "../../domain/workspace-sessions/workspace-session-title";
 import {
   repositoryScopeForSession,
@@ -43,50 +39,26 @@ import {
 import type { AgentSessionLiveStateService } from "../agent-sessions/agent-session-live-state-service";
 import type { WorkspaceSettingsService } from "./workspace-settings-model";
 import type { createWorkspaceSessionOperationGate } from "./workspace-session-operation-gate";
-import { acquireWorkspaceSessionTerminalCleanup } from "./workspace-session-terminal-cleanup";
-import {
-  type BrowserOwnerCleanupPort,
-  closeOwnerBrowserTabs,
-} from "../browser/browser-owner-cleanup";
 import { createWorkspaceSessionRecordReader } from "./workspace-session-record-reader";
 import { type WorkspaceSessionTargetDependencies } from "./workspace-session-target";
-import {
-  readWorkspaceSessionArchivePreview,
-  removeWorkspaceSessionWorktree,
-} from "./workspace-session-worktree-lifecycle";
+import { readWorkspaceSessionArchivePreview } from "./workspace-session-worktree-lifecycle";
 
 import type { TaskSessionLifecycleCoordinator } from "../tasks/worktrees/task-session-lifecycle-coordinator";
 import { planNativeRename, syncsTitleAfterTurn } from "./workspace-session-runtime-title-sync";
-import { readWorktreeOwners, requireNoWorktreeOwners } from "./workspace-session-worktree-owners";
+import { readWorktreeOwners } from "./workspace-session-worktree-owners";
 import { listWorkspaceSessionWorktrees } from "./workspace-session-existing-worktree";
-import type { TaskOwnershipReader } from "../../ports/task-repository-ports";
-import type { ClaudeSessionMetadataPort } from "../../ports/claude-session-metadata-port";
-import type { CheckoutSettingsReads } from "../../ports/settings-config-port";
-import type { WorktreeOwnerPathsPort } from "../../ports/task-cleanup-port";
 import { DEFAULT_TARGET_SETTINGS } from "./shared-setting-needs";
 
 export type WorkspaceSessionServiceDependencies = WorkspaceSessionTargetDependencies &
   WorkspaceSessionForkDependencies &
   WorkspaceSessionStartDependencies &
+  WorkspaceSessionArchiveDependencies &
   WorkspaceSessionRestoreDependencies & {
     lifecycle: TaskSessionLifecycleCoordinator;
     operationGate: ReturnType<typeof createWorkspaceSessionOperationGate>;
-    subagents?: Pick<
-      import("../subagents/subagent-coordinator").SubagentCoordinator,
-      "hasWork" | "withOwnerCleanup"
-    >;
-    hasUnresolvedHandoff: (ref: WorkspaceSessionStoreRef) => boolean;
     sessionTitleGate: ReturnType<typeof createWorkspaceSessionOperationGate>;
     isTitleSyncPending: (ref: AgentSessionLiveRef) => boolean;
     store: WorkspaceSessionStorePort;
-    taskOwnership: Pick<TaskOwnershipReader, "listOpenTasksForWorktreeOwnership">;
-    /** The settings with the checkouts of the runner, for the owners of a worktree. */
-    checkoutSettings: Pick<CheckoutSettingsReads, "readConfig">;
-    /** Resolves the paths of one owner read on the runner of the worktrees, in one call. */
-    ownerPaths: WorktreeOwnerPathsPort;
-    claudeSessionMetadata: ClaudeSessionMetadataPort;
-    terminalService: Pick<TerminalService, "acquireWorkspaceSessionCleanup">;
-    browserTabs: BrowserOwnerCleanupPort;
     settings: Pick<WorkspaceSettingsService, "readRepoSettings" | "listCustomAgentRoles">;
     live: Pick<
       AgentSessionLiveStateService,
@@ -100,6 +72,8 @@ export const createWorkspaceSessionService = (
   const { store, settings, live, git, operationGate, sessionTitleGate } = dependencies;
   const { scopeFor, recordFor } = createWorkspaceSessionRecordReader({ settings, git, store });
   const startSession = createWorkspaceSessionStart(dependencies);
+  const { archive, archiveOnMergedPullRequest } = createWorkspaceSessionArchive(dependencies);
+
   return {
     fork: createWorkspaceSessionFork(dependencies),
     listIds: (workspaceId: string) => scopeFor(workspaceId).pipe(Effect.flatMap(store.listIds)),
@@ -301,6 +275,27 @@ export const createWorkspaceSessionService = (
           ),
         ),
       ),
+    setPullRequestMergeAction: (input: WorkspaceSessionSetPullRequestMergeActionInput) =>
+      operationGate.run(
+        input,
+        Effect.gen(function* () {
+          const { ref, session } = yield* recordFor(input);
+          if (session.archivedAt !== null)
+            return yield* new HostValidationError({
+              field: "sessionId",
+              message: "Restore this Workspace Session before changing its pull request choice.",
+            });
+          if (workspaceSessionWorktreeBranch(session) === null)
+            return yield* new HostValidationError({
+              field: "sessionId",
+              message: "Only a session that works in a worktree with a branch has a pull request.",
+            });
+          return yield* store.setPullRequestMergeAction({
+            ...ref,
+            pullRequestMergeAction: input.pullRequestMergeAction,
+          });
+        }),
+      ),
     archivePreview: (input: WorkspaceSessionRefInput) =>
       Effect.gen(function* () {
         const { ref, session } = yield* recordFor(input);
@@ -329,161 +324,8 @@ export const createWorkspaceSessionService = (
         );
         return { ...preview, ...owners };
       }),
-    archive: (input: WorkspaceSessionArchiveInput) =>
-      operationGate.run(
-        input,
-        Effect.scoped(
-          Effect.gen(function* () {
-            const { ref, session } = yield* recordFor(input);
-            if (session.archivedAt !== null) return session;
-            const childIds = yield* store.listSideChatIds(ref);
-            const family = [ref, ...childIds.map((sessionId) => ({ ...ref, sessionId }))];
-            const archive = Effect.gen(function* () {
-              yield* planBackgroundSteps(
-                { id: "terminals", label: "Stop session terminals" },
-                { id: "browser-tabs", label: "Close session browser tabs" },
-                ...(input.removeWorktree
-                  ? [
-                      { id: "worktrees", label: "Remove worktree" },
-                      { id: "branches", label: "Delete local branch" },
-                    ]
-                  : []),
-                { id: "chat-archive", label: "Move to archived sessions" },
-              );
-              if (family.some(dependencies.hasUnresolvedHandoff))
-                return yield* new HostValidationError({
-                  field: "handoff",
-                  message:
-                    "A runtime switch in this session is not confirmed. Use Check delivery in the session, then archive it again.",
-                });
-              let target = session.executionTarget;
-              let worktreePath = target.workingDirectory;
-              // A removal protects the repository default branch from deletion.
-              let removalConfig: Parameters<typeof removeWorkspaceSessionWorktree>[1] | null = null;
-              if (input.removeWorktree) {
-                worktreePath = yield* dependencies.worktreeFiles.resolveWorktreeRemovalPath(
-                  target.workingDirectory,
-                );
-                yield* dependencies.lifecycle.acquireWorktreeLifecycle([worktreePath]);
-              }
-              if (input.removeWorktree) {
-                if (target.kind !== "local_worktree") {
-                  return yield* new HostValidationError({
-                    field: "removeWorktree",
-                    message: "Cannot remove a repository checkout when archiving a session.",
-                  });
-                }
-                removalConfig = {
-                  ...(yield* requireShared(
-                    yield* settings.readRepoSettings(input.workspaceId),
-                    DEFAULT_TARGET_SETTINGS,
-                  )),
-                  repoPath: ref.repoPath,
-                };
-                yield* requireNoWorktreeOwners(dependencies, ref, session);
-                const preview = yield* readWorkspaceSessionArchivePreview(
-                  dependencies,
-                  removalConfig,
-                  target,
-                );
-                if (
-                  !input.worktreeConfirmation ||
-                  input.worktreeConfirmation.workingDirectory !== target.workingDirectory ||
-                  input.worktreeConfirmation.branchName !== preview.branchName
-                ) {
-                  return yield* new HostValidationError({
-                    field: "worktreeConfirmation",
-                    message:
-                      "The worktree or branch changed. Archive the session again to confirm the current branch.",
-                  });
-                }
-                target = { ...target, branchName: preview.branchName };
-              } else if (session.externalSessionId !== null) {
-                if (
-                  target.kind !== "local_worktree" ||
-                  (yield* dependencies.filesystem.exists(target.workingDirectory))
-                )
-                  yield* dependencies.checkoutReads.validateSessionTarget(ref.repoPath, target);
-              }
-              yield* releaseWorkspaceSessionAgents(
-                dependencies,
-                family,
-                session,
-                input.confirmStop,
-              );
-              yield* backgroundStep(
-                { id: "terminals", label: "Stop session terminals" },
-                Effect.forEach(family, (member) =>
-                  acquireWorkspaceSessionTerminalCleanup(dependencies.terminalService, member),
-                ).pipe(
-                  Effect.map((results) => ({
-                    closedTerminalIds: results.flatMap((result) => result.closedTerminalIds),
-                  })),
-                ),
-                ({ closedTerminalIds }) =>
-                  closedTerminalIds.length > 0 && { details: closedTerminalIds },
-              );
-              yield* backgroundStep(
-                { id: "browser-tabs", label: "Close session browser tabs" },
-                closeOwnerBrowserTabs(
-                  dependencies.browserTabs,
-                  family.map(({ workspaceId, sessionId }) => ({
-                    kind: "workspace_session" as const,
-                    workspaceId,
-                    sessionId,
-                  })),
-                  "workspaceSession.archive.browser_tabs",
-                ),
-                (closed) => closed && {},
-              );
-              return yield* Effect.uninterruptible(
-                Effect.gen(function* () {
-                  // Stop and cleanup can take time. Check again just before the files go.
-                  if (input.removeWorktree)
-                    yield* requireNoWorktreeOwners(dependencies, ref, session);
-                  if (
-                    input.removeWorktree &&
-                    target.kind === "local_worktree" &&
-                    session.executionTarget.kind === "local_worktree" &&
-                    target.branchName !== session.executionTarget.branchName
-                  ) {
-                    yield* store.setExecutionTarget({ ...ref, executionTarget: target });
-                  }
-                  const executionTarget =
-                    removalConfig && target.kind === "local_worktree"
-                      ? yield* removeWorkspaceSessionWorktree(
-                          dependencies,
-                          removalConfig,
-                          target,
-                          worktreePath,
-                        )
-                      : target;
-                  const archivedAt = yield* Clock.currentTimeMillis;
-                  const archived = yield* backgroundStep(
-                    { id: "chat-archive", label: "Move to archived sessions" },
-                    store.archive({ ...ref, executionTarget, archivedAt }).pipe(
-                      Effect.mapError(
-                        (cause) =>
-                          new HostOperationError({
-                            operation: "workspaceSession.archive.persist",
-                            message:
-                              "Could not save the archived session. Archive it again to finish.",
-                            cause,
-                          }),
-                      ),
-                    ),
-                  );
-                  return archived;
-                }),
-              );
-            });
-            return yield* childIds.reduceRight(
-              (operation, sessionId) => operationGate.run({ ...ref, sessionId }, operation),
-              archive,
-            );
-          }),
-        ),
-      ),
+    archive,
+    archiveOnMergedPullRequest,
     restore: createWorkspaceSessionRestore(dependencies),
   };
 };

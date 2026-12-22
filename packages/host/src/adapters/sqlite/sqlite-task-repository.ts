@@ -29,7 +29,10 @@ import {
 } from "./sqlite-task-artifact-writes";
 import { clearTaskArtifacts, clearWorkflowArtifacts } from "./sqlite-task-workflow-artifact-writes";
 import { taskMetadata, taskDelivery, toMetadataArtifact } from "./sqlite-task-metadata-read-model";
-import { listPullRequestSyncCandidatesInDatabase } from "./sqlite-task-pull-request-read-model";
+import {
+  listPullRequestLinkCandidatesInDatabase,
+  listPullRequestSyncCandidatesInDatabase,
+} from "./sqlite-task-pull-request-read-model";
 import {
   listDirectMergeTaskIdsInDatabase,
   listTaskIdsInDatabase,
@@ -325,6 +328,12 @@ export const createSqliteTaskRepository = ({
         input,
         "sqliteTaskRepository.listPullRequestSyncCandidates",
         ({ session, workspaceId }) => listPullRequestSyncCandidatesInDatabase(session, workspaceId),
+      ),
+    listPullRequestLinkCandidates: (input) =>
+      withReadDatabase(
+        input,
+        "sqliteTaskRepository.listPullRequestLinkCandidates",
+        ({ session, workspaceId }) => listPullRequestLinkCandidatesInDatabase(session, workspaceId),
       ),
     listAgentSessionsForTasks: (input) =>
       input.taskIds.length === 0

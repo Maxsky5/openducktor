@@ -578,6 +578,39 @@ describe("SQLite Workspace Session store", () => {
     ).rejects.toThrow("already belongs");
   });
 
+  test("stores the linked pull request and the merge action, and restore replaces the action", async () => {
+    await Effect.runPromise(store().create({ ...scope(), session: makeSession() }));
+    const pullRequest = {
+      providerId: "github" as const,
+      number: 7,
+      url: "https://github.com/openai/openducktor/pull/7",
+      state: "merged" as const,
+      createdAt: "2026-12-01T00:00:00Z",
+      updatedAt: "2026-12-02T00:00:00Z",
+      mergedAt: "2026-12-02T00:00:00Z",
+    };
+    await Effect.runPromise(store().setPullRequest({ ...ref(), pullRequest }));
+    await Effect.runPromise(
+      store().setPullRequestMergeAction({ ...ref(), pullRequestMergeAction: "archive" }),
+    );
+    expect(await Effect.runPromise(store().get(ref()))).toMatchObject({
+      pullRequest,
+      pullRequestMergeAction: "archive",
+    });
+
+    await Effect.runPromise(store().archive({ ...ref(), archivedAt: 10 }));
+    const restored = await Effect.runPromise(
+      store().restore({ ...ref(), pullRequestMergeAction: "keep" }),
+    );
+    expect(restored).toMatchObject({ archivedAt: null, pullRequestMergeAction: "keep" });
+
+    const reset = await Effect.runPromise(
+      store().setPullRequestMergeAction({ ...ref(), pullRequestMergeAction: null }),
+    );
+    expect(reset.pullRequestMergeAction).toBeUndefined();
+    expect((await Effect.runPromise(store().get(ref()))).pullRequest).toEqual(pullRequest);
+  });
+
   test("stores worktree removal with the archive and clears it with restoration", async () => {
     const session = makeSession();
     await Effect.runPromise(store().create({ ...scope(), session }));

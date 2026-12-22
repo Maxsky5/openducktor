@@ -71,6 +71,7 @@ export function SessionChildRows({
   title: string;
   rows: readonly SessionChildRow[];
   onOpen?: ((row: SessionChildRow) => void) | undefined;
+  /** A compact list with a header that folds it. */
   inDetails?: boolean;
 }): ReactElement | null {
   const [expanded, setExpanded] = useState(true);

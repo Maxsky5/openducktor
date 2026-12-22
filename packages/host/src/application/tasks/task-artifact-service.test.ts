@@ -50,6 +50,8 @@ const setup = async () => {
   ) => {
     const stream = createTaskEventStream({ reporter: { report: () => {} } });
     const sync = createTaskSyncService({
+      openPullRequestPass: () => Effect.die("Unexpected pull request sync"),
+      syncSessionPullRequests: () => Effect.void,
       taskService,
       mergeDetection: noMergeDetection,
       taskEventStream: {

@@ -13,6 +13,7 @@ import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promi
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
+  DEFAULT_GLOBAL_GIT_CONFIG,
   DEFAULT_APPEARANCE_SETTINGS,
   DEFAULT_CHAT_SETTINGS,
   DEFAULT_ANTIGRAVITY_RUNTIME_POLICY,
@@ -159,7 +160,7 @@ const globalConfig = (overrides: Partial<GlobalConfig> = {}): GlobalConfig => ({
   version: 4,
   system: {},
   theme: "light",
-  git: { defaultMergeMethod: "merge_commit", removeWorktreeOnClose: true },
+  git: DEFAULT_GLOBAL_GIT_CONFIG,
   general: { openAgentStudioTabOnBackgroundSessionStart: true },
   appearance: DEFAULT_APPEARANCE_SETTINGS,
   chat: DEFAULT_CHAT_SETTINGS,
@@ -478,7 +479,11 @@ describe("createWorkspaceSettingsService", () => {
       ),
     );
     const saved = await Effect.runPromise(service.getSettingsSnapshot());
-    expect(saved.git).toEqual({ defaultMergeMethod: "squash", removeWorktreeOnClose: false });
+    expect(saved.git).toEqual({
+      defaultMergeMethod: "squash",
+      removeWorktreeOnClose: false,
+      sessionPullRequestMergeAction: "keep",
+    });
     expect(saved.customAgentRoles).toEqual([
       { id: "reviewer", name: "Code reviewer", systemPrompt: "Another host's prompt" },
     ]);

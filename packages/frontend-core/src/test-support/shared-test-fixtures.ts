@@ -260,6 +260,7 @@ export const createSettingsSnapshotFixture = (
     git: {
       defaultMergeMethod: "merge_commit",
       removeWorktreeOnClose: true,
+      sessionPullRequestMergeAction: "keep",
       ...git,
     },
     system: {},

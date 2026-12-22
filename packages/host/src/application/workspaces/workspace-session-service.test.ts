@@ -1,3 +1,9 @@
+import {
+  gitProviderTestDouble,
+  pullRequestProviderTestDouble,
+  mergeActionSettingsConfig,
+  unconfiguredGitProviderResolver,
+} from "../../test-support/pull-request-sync-test-doubles";
 import { workspaceLaunchModels } from "./test-support/workspace-launch-models";
 import { invokeHostCommand } from "../../test-support/invoke-host-command";
 import { createLocalSessionWorktreeRemoval } from "../runner-steps/workspaces/workspace-session-worktree-removal";
@@ -383,6 +389,9 @@ describe("host-owned Workspace Session lifecycle", () => {
     // The server and the test runner use the same machine ports.
     const dependencies = withRunnerSteps(terminalPty, {
       ...workspaceLaunchModels(),
+      gitProviderResolver: unconfiguredGitProviderResolver,
+      settingsConfig: mergeActionSettingsConfig(),
+      hasQueuedMessages: () => false,
       sessionMcp: options?.sessionMcp ?? passthroughSessionMcpService(),
       claudeSessionMetadata: createClaudeSessionMetadataTestDouble(),
       runtimeAdmission: { admit: (_kind, work) => work },
@@ -3031,6 +3040,201 @@ describe("host-owned Workspace Session lifecycle", () => {
       archiveSqlite.close();
       expect((await Effect.runPromise(h.service.archivePreview(ref))).sharedWith).toEqual([]);
     }
+  });
+
+  test("archives a merged session only when it is idle and its worktree can go", async () => {
+    const h = setup();
+    const { session } = await Effect.runPromise(h.service.create(worktreeInput()));
+    const ref = { workspaceId: "fairnest", sessionId: session.id };
+    await Effect.runPromise(h.service.start(ref));
+    h.dependencies.git.isBranchIncluded = () => Effect.succeed(true);
+    const archive = (action: "archive" | "archive_and_remove_worktree") => {
+      h.dependencies.settingsConfig = mergeActionSettingsConfig(action);
+      return Effect.runPromise(
+        h.service.archiveOnMergedPullRequest({
+          ...ref,
+          action,
+          mergedHeadOid: "a".repeat(40),
+        }),
+      );
+    };
+
+    h.state.observation = "running";
+    expect(await archive("archive")).toEqual({ outcome: "waiting", reason: "busy" });
+    h.state.observation = "idle";
+    h.dependencies.hasQueuedMessages = () => true;
+    // An archive deletes the queued messages, so they also keep the session.
+    expect(await archive("archive")).toEqual({ outcome: "waiting", reason: "busy" });
+    h.dependencies.hasQueuedMessages = () => false;
+    h.state.observation = "running";
+    // The busy check comes first, so a working session costs no Git call in each pass.
+    h.state.changed = true;
+    const getStatus = h.dependencies.git.getStatus;
+    h.dependencies.git.getStatus = () => Effect.die("A busy session must not read the worktree.");
+    expect(await archive("archive_and_remove_worktree")).toEqual({
+      outcome: "waiting",
+      reason: "busy",
+    });
+    h.dependencies.git.getStatus = getStatus;
+    expect(h.calls).not.toContain("stop");
+    h.state.observation = "idle";
+    h.state.changed = true;
+    expect(await archive("archive_and_remove_worktree")).toEqual({
+      outcome: "waiting",
+      reason: "uncommitted_changes",
+    });
+    expect((await Effect.runPromise(h.service.get(ref))).archivedAt).toBeNull();
+
+    h.state.changed = false;
+    const archived = await archive("archive_and_remove_worktree");
+    expect(archived.outcome).toBe("archived");
+    expect(h.calls).toContain("remove-worktree");
+    expect(await archive("archive_and_remove_worktree")).toEqual({ outcome: "skipped" });
+  });
+
+  test.each([
+    { changed: "its own choice", own: "keep", globalAction: "archive_and_remove_worktree" },
+    { changed: "the global choice", own: null, globalAction: "keep" },
+    { changed: "the removal", own: "archive", globalAction: "archive_and_remove_worktree" },
+  ] as const)(
+    "an archive after a merge skips a session after the user changes $changed",
+    async ({ own, globalAction }) => {
+      const h = setup();
+      const { session } = await Effect.runPromise(h.service.create(worktreeInput()));
+      const ref = { workspaceId: "fairnest", sessionId: session.id };
+      h.dependencies.settingsConfig = mergeActionSettingsConfig(globalAction);
+      await Effect.runPromise(
+        h.service.setPullRequestMergeAction({ ...ref, pullRequestMergeAction: own }),
+      );
+
+      const result = await Effect.runPromise(
+        h.service.archiveOnMergedPullRequest({
+          ...ref,
+          action: "archive_and_remove_worktree",
+          mergedHeadOid: "a".repeat(40),
+        }),
+      );
+
+      expect(result).toEqual({ outcome: "skipped" });
+      expect((await Effect.runPromise(h.service.get(ref))).archivedAt).toBeNull();
+      expect(h.calls).not.toContain("remove-worktree");
+    },
+  );
+
+  test("restore keeps a session whose pull request merged before the restore", async () => {
+    const h = setup();
+    const { session } = await Effect.runPromise(h.service.create(worktreeInput()));
+    const ref = { workspaceId: "fairnest", sessionId: session.id };
+    await Effect.runPromise(h.service.start(ref));
+    await Effect.runPromise(
+      h.service.setPullRequestMergeAction({ ...ref, pullRequestMergeAction: "archive" }),
+    );
+    await Effect.runPromise(
+      h.dependencies.store.setPullRequest({
+        ...ref,
+        pullRequest: {
+          providerId: "github",
+          number: 3,
+          url: "https://github.com/openai/openducktor/pull/3",
+          state: "merged",
+          createdAt: "2026-12-01T00:00:00Z",
+          updatedAt: "2026-12-02T00:00:00Z",
+        },
+      }),
+    );
+    h.state.observation = "idle";
+    await Effect.runPromise(
+      h.service.archiveOnMergedPullRequest({
+        ...ref,
+        action: "archive",
+        mergedHeadOid: null,
+      }),
+    );
+
+    const restored = await Effect.runPromise(h.service.restore(ref));
+
+    expect(restored).toMatchObject({ archivedAt: null, pullRequestMergeAction: "keep" });
+  });
+
+  test("restore reads an open link first and keeps the session when it merged while archived", async () => {
+    const h = setup();
+    const { session } = await Effect.runPromise(h.service.create(worktreeInput()));
+    const ref = { workspaceId: "fairnest", sessionId: session.id };
+    const linked = {
+      providerId: "github" as const,
+      number: 4,
+      url: "https://github.com/openai/openducktor/pull/4",
+      state: "open" as const,
+      createdAt: "2026-12-01T00:00:00Z",
+      updatedAt: "2026-12-01T00:00:00Z",
+    };
+    await Effect.runPromise(h.dependencies.store.setPullRequest({ ...ref, pullRequest: linked }));
+    await Effect.runPromise(
+      h.service.archive({ ...ref, confirmStop: false, removeWorktree: false }),
+    );
+    let fail = true;
+    h.dependencies.gitProviderResolver = {
+      resolve: () =>
+        Effect.succeed(
+          gitProviderTestDouble(
+            pullRequestProviderTestDouble({
+              refresh: () =>
+                fail
+                  ? Effect.fail(new HostOperationError({ operation: "test", message: "offline" }))
+                  : Effect.succeed({
+                      record: { ...linked, state: "merged" },
+                      sourceBranch: "odt/my-feature",
+                      targetBranch: "main",
+                    }),
+            }),
+          ),
+        ),
+    };
+
+    await expect(Effect.runPromise(h.service.restore(ref))).rejects.toThrow(
+      "Check Git provider access",
+    );
+    expect((await Effect.runPromise(h.service.get(ref))).archivedAt).not.toBeNull();
+    fail = false;
+    const restored = await Effect.runPromise(h.service.restore(ref));
+
+    expect(restored).toMatchObject({
+      archivedAt: null,
+      pullRequest: { number: 4, state: "merged" },
+      pullRequestMergeAction: "keep",
+    });
+  });
+
+  test("changes the merge action only of a worktree session that is not archived", async () => {
+    const h = setup();
+    const { session: root } = await Effect.runPromise(h.service.create(input()));
+    await expect(
+      Effect.runPromise(
+        h.service.setPullRequestMergeAction({
+          workspaceId: "fairnest",
+          sessionId: root.id,
+          pullRequestMergeAction: "archive",
+        }),
+      ),
+    ).rejects.toThrow("worktree with a branch");
+    const { session } = await Effect.runPromise(h.service.create(worktreeInput()));
+    const ref = { workspaceId: "fairnest", sessionId: session.id };
+    const set = await Effect.runPromise(
+      h.service.setPullRequestMergeAction({ ...ref, pullRequestMergeAction: "archive" }),
+    );
+    expect(set.pullRequestMergeAction).toBe("archive");
+    const cleared = await Effect.runPromise(
+      h.service.setPullRequestMergeAction({ ...ref, pullRequestMergeAction: null }),
+    );
+    expect(cleared.pullRequestMergeAction).toBeUndefined();
+    await Effect.runPromise(
+      h.service.archive({ ...ref, confirmStop: false, removeWorktree: false }),
+    );
+    await expect(
+      Effect.runPromise(
+        h.service.setPullRequestMergeAction({ ...ref, pullRequestMergeAction: "keep" }),
+      ),
+    ).rejects.toThrow("Restore");
   });
 
   test("removes a dirty worktree only after stopping, and restores the same session from the default branch", async () => {

@@ -1,4 +1,4 @@
-// The pull request link of a task card in task-pull-request-link.tsx: open, or merged.
+// The pull request link of a task card in pull-request-link.tsx: open, or merged.
 import { ExternalLink, GitMerge, GitPullRequest } from "lucide-react";
 import type { ReactElement } from "react";
 import { flag } from "../flag";

@@ -51,7 +51,7 @@ To load host, CLI, or MCP edits, run `$V stop <run>` and then `$V launch <run>`.
 The first launch of a run copies `$ODT_VERIFY_SEED_DIR`, by default `~/.openducktor-dev`, the config dir of `bun run electron:dev` and `bun run browser:dev`. It refuses the production dir `~/.openducktor`.
 
 - It copies `database.sqlite`, `runner.sqlite`, and `usage-index.sqlite` with SQLite backups through read-only connections, and copies `config.json`, `task-assets`, and `session-html-previews`. It leaves out `worktrees`, `credentials`, `remote-access`, `browser`, `logs`, and backups.
-- The copy keeps the repository, worktree, and session paths, because a transcript loads only from its saved working directory. A workspace with no worktree folder gets `<seed dir>/worktrees/<workspace>`, the folder of the development app, because the host opens a task session only inside it. In the copy, launch turns off remote control, worktree removal when a task closes, and the resume of sessions after a usage limit.
+- The copy keeps the repository, worktree, and session paths, because a transcript loads only from its saved working directory. A workspace with no worktree folder gets `<seed dir>/worktrees/<workspace>`, the folder of the development app, because the host opens a task session only inside it. In the copy, launch turns off remote control, worktree removal when a task closes, the automatic archive of sessions whose pull request merged, and the resume of sessions after a usage limit.
 - Launch fails when the seed has fewer than 2 open workspaces with a repository on disk, 1 open task, or 1 workspace session. Then ask the user to add them in the development app, or to give another development config dir.
 - `evidence/seed-summary.txt` records the source and the counts.
 - Like the development app, the run fetches the remotes of the real repositories (`git fetch --prune`) for the Git panel and merge detection. That changes only remote-tracking branches.
@@ -205,7 +205,7 @@ Use Electron only for shell behavior that the web runner does not have. The help
 ## Helpers
 
 - `scripts/odt-verify`: every command above. `$V help` prints the usage. It holds the run state, the host lifecycle, the host checks, and the `journey` command.
-- `scripts/lib/seed.sh`: the scratch repository, the seed copy, and the data counts. Update `prepare_copy` when a migration changes `host_settings`, `remote_access_listener`, `remote_access_web_origins`, or `tasks.remove_worktree_on_close`, or when `chat.autoResumeAfterUsageLimits` moves in `config.json`.
+- `scripts/lib/seed.sh`: the scratch repository, the seed copy, and the data counts. Update `prepare_copy` when a migration changes `host_settings`, `remote_access_listener`, `remote_access_web_origins`, `tasks.remove_worktree_on_close`, or `workspace_sessions.pull_request_merge_action`, or when `chat.autoResumeAfterUsageLimits` moves in `config.json`.
 - `scripts/lib/ui.sh`: the browser steps of `press`, `fill`, `dismiss-toasts`, `onboard`, and `add-scratch`. Each wait names its step in its `FAIL` line.
 - `scripts/lib/journey.sh`: the checks (`expect_equal`, `expect_true`) and the shared steps of the journeys.
 - `scripts/journeys/<journey>.sh`: one journey each. `odt-verify` sources it with the run paths, the browser steps, and `E`, its evidence folder.

@@ -35,6 +35,7 @@ import { createGitCliLocalChangeMethods } from "./git-cli-local-change-methods";
 import { createGitCliCheckoutMethods } from "./git-cli-checkout-methods";
 import {
   isAncestor,
+  isBranchIncluded,
   isMergeIncluded,
   mergeBranch,
   suggestedSquashCommitMessage,
@@ -392,6 +393,9 @@ export const createGitCliAdapter = (input: CreateGitCliAdapterInput): Git.Machin
     },
     restoreDeletedBranch(repoPath, branch) {
       return restoreDeletedBranch(runner, repoPath, branch);
+    },
+    isBranchIncluded(repoPath, branch, commitOid) {
+      return isBranchIncluded(runner, repoPath, branch, commitOid);
     },
     isAncestor(workingDirectory, ancestor, descendant) {
       return isAncestor(runner, workingDirectory, ancestor, descendant);

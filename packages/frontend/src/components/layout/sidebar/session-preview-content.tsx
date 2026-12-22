@@ -16,6 +16,7 @@ import {
 import { sessionSnoozeText } from "@openducktor/frontend-core/sessions/navigation/session-snooze";
 import { useMemo, type ReactElement } from "react";
 import { WorkflowRailPreview } from "@/components/features/agents/agent-studio-header-workflow-rail";
+import { PullRequestLink } from "@/components/features/pull-request-link";
 import { TaskHeaderBadges } from "@/components/features/tasks/task-header-badges";
 import { TaskIdBadge } from "@/components/features/tasks/task-id-badge";
 import { Badge } from "@/components/ui/badge";
@@ -229,6 +230,9 @@ function SessionPreviewHeader({
         <div aria-label="Task details">
           <TaskHeaderBadges task={task} />
         </div>
+      ) : null}
+      {workspaceSession?.pullRequest ? (
+        <PullRequestLink pullRequest={workspaceSession.pullRequest} />
       ) : null}
     </header>
   );

@@ -15,7 +15,7 @@ import { coreTaskTransition, decideCoreTaskAction } from "./task-workflow-events
 import {
   cleanupMergedTaskState,
   readMergedCloseCleanup,
-  type MergedCloseCleanup,
+  type SyncedMergedTaskClose,
 } from "./task-worktree-cleanup";
 
 /**
@@ -32,34 +32,17 @@ export const closeSyncedMergedTask = (
     worktreeOwners: TaskWorktreeOwnerReader | undefined;
     taskCleanup: TaskCleanupPort;
   },
-  input: {
-    workspaceId: string;
-    repoPath: string;
-    taskId: string;
-    sourceBranch: string;
-    targetBranch: string;
-    /** Read before the sync recorded the merge. */
-    cleanup: MergedCloseCleanup;
-  },
+  input: SyncedMergedTaskClose,
 ) =>
   Effect.gen(function* () {
     const { taskStore, taskWorkflows, taskSessionLifecycleCoordinator } = services;
-    const { workspaceId, repoPath, taskId } = input;
+    const { workspaceId, taskId } = input;
     const current = yield* taskStore.getTask({ workspaceId, taskId });
     const decision = yield* Effect.fromResult(decideCoreTaskAction("close", current));
     if (decision.kind === "unchanged") return;
     yield* completeTaskClosure({
       workspaceId,
-      cleanup: cleanupMergedTaskState(
-        services,
-        taskStore,
-        repoPath,
-        taskId,
-        input.sourceBranch,
-        input.targetBranch,
-        input.cleanup,
-        workspaceId,
-      ),
+      cleanup: cleanupMergedTaskState(services, input),
       operation: "sync merged pull request",
       decide: coreTaskTransition(taskWorkflows, "close"),
       taskId,
@@ -76,7 +59,7 @@ export const closeSyncedMergedTask = (
  */
 export const syncMergedPullRequest = (
   services: Parameters<typeof closeSyncedMergedTask>[0],
-  input: Omit<Parameters<typeof closeSyncedMergedTask>[1], "cleanup"> & {
+  input: Omit<SyncedMergedTaskClose, "cleanup"> & {
     removeWorktreeOnClose: boolean | null | undefined;
     pullRequest: PullRequest;
     /** The settings that the sync read once for its workspace. */

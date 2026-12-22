@@ -20,14 +20,16 @@ import { githubGraphqlErrorsSchema, isGithubGraphqlNotFound } from "./graphql-er
 import { parsePullRequestSearchItems } from "../pull-request-search-items";
 import type {
   GitProviderRepositoryPort,
+  ProviderPullRequest,
   PullRequestProviderPort,
 } from "../../../ports/git-provider-port";
 import {
+  GITHUB_PULL_LIST_FILTER,
   githubPullRequestState,
   isEditablePullRequest,
   parseGithubPullListResponse,
   parseGithubPullResponse,
-  type ResolvedPullRequest,
+  parseGithubSameRepositoryPullRows,
 } from "./pull-request-model";
 
 const GITHUB_PROVIDER_ID = GITHUB_PROVIDER_DESCRIPTOR.id;
@@ -74,6 +76,27 @@ export const createGithubPullRequestProviderPort = ({
         );
         return yield* Effect.try({
           try: () => selectLatestMergedPullRequest(pullRequests),
+          catch: toPullRequestValidationError,
+        });
+      }),
+    listOpen: (input) =>
+      Effect.gen(function* () {
+        const repository = yield* repositoryPort.getRepository(input.repoConfig);
+        const rows = yield* runGithubApi(githubCli, input.repoConfig.repoPath, repository.host, [
+          "api",
+          "--paginate",
+          "--method",
+          "GET",
+          `repos/${repository.owner}/${repository.name}/pulls`,
+          "-f",
+          "state=open",
+          "-f",
+          "per_page=100",
+          "--jq",
+          GITHUB_PULL_LIST_FILTER,
+        ]);
+        return yield* Effect.try({
+          try: () => parseGithubSameRepositoryPullRows(rows),
           catch: toPullRequestValidationError,
         });
       }),
@@ -143,9 +166,9 @@ const toPullRequestValidationError = (cause: unknown): HostValidationErrorAggreg
       });
 
 const selectOpenPullRequest = (
-  pullRequests: readonly ResolvedPullRequest[],
+  pullRequests: readonly ProviderPullRequest[],
   sourceBranch: string,
-): ResolvedPullRequest | undefined => {
+): ProviderPullRequest | undefined => {
   if (pullRequests.length > 1) {
     throw new HostValidationError({
       field: "sourceBranch",
@@ -157,8 +180,8 @@ const selectOpenPullRequest = (
 };
 
 const selectLatestMergedPullRequest = (
-  pullRequests: readonly ResolvedPullRequest[],
-): ResolvedPullRequest | undefined =>
+  pullRequests: readonly ProviderPullRequest[],
+): ProviderPullRequest | undefined =>
   pullRequests
     .filter((pullRequest) => pullRequest.record.state === "merged")
     .map((pullRequest) => {

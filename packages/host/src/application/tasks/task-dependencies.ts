@@ -11,6 +11,7 @@ import type { SettingsConfigPort } from "../../ports/settings-config-port";
 import type { TaskBranchClaimsPort } from "../../ports/task-branch-claims-port";
 import type { TaskActivityGuardPort } from "../../ports/task-activity-guard-port";
 import type { TaskStorePort } from "../../ports/task-repository-ports";
+import type { TaskMergeGitPort } from "../../ports/task-merge-git-port";
 import type { TaskWorkflowResolver, WorkspaceWorkflowPort } from "../../ports/task-workflow-port";
 import type { TaskWorktreeOwnerReader } from "../../ports/task-worktree-owner-port";
 import type { WorktreeFilePort } from "../../ports/worktree-file-port";
@@ -63,6 +64,8 @@ export type CreateTaskServiceInput = {
   runtimeRegistry?: RuntimeRegistryCallsPort;
   worktreeFiles?: WorktreeFilePort;
   worktreeOwners?: TaskWorktreeOwnerReader;
+  /** The task worktree branches of a workspace. The pull request sync links tasks with them. */
+  taskMergeGit?: Pick<TaskMergeGitPort, "readWorkspace">;
   /** The task lifecycle locks of the server, with the worktree gates of the runner. */
   taskSessionLifecycleCoordinator: TaskSessionLifecycleCoordinator;
 };

@@ -217,6 +217,13 @@ This section sets the direct merge method and the cleanup when a task closes, fo
 - The default is on.
 - Each task has a **Remove worktree on close** field with **Default**, **Yes**, or **No**. **Default** follows this setting and shows its value, for example **Default (Yes)**.
 
+### When a session pull request merges [#git-session-pull-request-merge]
+
+- Chooses what OpenDucktor does when the linked pull request of a [workspace session](/workspace-sessions/#merged-pull-request) merges: **Keep session**, **Archive session**, or **Archive session and remove worktree**.
+- The default is **Keep session**.
+- Each session has a **When PR merges** choice in its details. Its **Default** follows this setting and shows its value, for example **Default (Keep session)**.
+- The mobile app does not show this setting.
+
 ## Agent runtimes [#harnesses]
 
 Sets up OpenCode, Codex, Claude Code, and Antigravity. Select a harness in the list to manage its profiles and permission policy. See [Harnesses](/harnesses/).

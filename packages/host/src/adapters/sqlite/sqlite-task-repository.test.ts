@@ -664,6 +664,26 @@ describe("createSqliteTaskRepository SQLite integration", () => {
         }),
       ]),
     );
+
+    // A task gets its runner with its first session or worktree. Without one, it has no branch.
+    expect(await Effect.runPromise(store.listPullRequestLinkCandidates(scope))).toEqual([]);
+    const abandonedTask = await createTask("Closed pull request");
+    await Effect.runPromise(
+      store.setPullRequest({
+        ...scope,
+        taskId: abandonedTask.id,
+        pullRequest: createPullRequestRecord({ number: 45, state: "closed_unmerged" }),
+      }),
+    );
+    const unlinkedTask = await createTask("Worktree without a pull request");
+    for (const { id: taskId } of [openTask, mergedTask, abandonedTask, unlinkedTask])
+      await Effect.runPromise(
+        store.assignTaskRunner({ ...scope, taskId, runnerId: TEST_RUNNER_ID }),
+      );
+    const links = await Effect.runPromise(store.listPullRequestLinkCandidates(scope));
+    expect(links.map(({ id }) => id).toSorted()).toEqual(
+      [abandonedTask.id, unlinkedTask.id].toSorted(),
+    );
   });
 
   test("persists mcpServerOverrides on task agent sessions", async () => {

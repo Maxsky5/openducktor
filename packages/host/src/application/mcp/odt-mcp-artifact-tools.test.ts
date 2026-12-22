@@ -113,6 +113,8 @@ beforeEach(async () => {
   service = createEventPublishingTaskService({
     taskService: base,
     taskSyncService: createTaskSyncService({
+      openPullRequestPass: () => Effect.die("Unexpected pull request sync"),
+      syncSessionPullRequests: () => Effect.void,
       taskService: base,
       mergeDetection: noMergeDetection,
       taskEventStream: createTaskEventStream({ reporter: { report: () => {} } }),

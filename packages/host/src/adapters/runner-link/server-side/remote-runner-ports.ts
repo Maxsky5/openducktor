@@ -54,7 +54,7 @@ export const createServerRunnerPorts = ({
   /** Sends a client command that runs on the runner, and returns its result unchanged. */
   relayCommand,
   filesystem: createRemoteFilesystemPort(runner),
-  git: createRemoteGitPort(runner),
+  git: createRemoteGitPort(runner, capabilities),
   /** The shared fetch of the runner, which its Git panel also uses. */
   remoteFetch: createRemoteFetch(runner),
   worktreeFiles: createRemoteWorktreeFilePort(runner),

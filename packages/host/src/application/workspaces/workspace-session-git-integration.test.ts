@@ -1,3 +1,7 @@
+import {
+  mergeActionSettingsConfig,
+  unconfiguredGitProviderResolver,
+} from "../../test-support/pull-request-sync-test-doubles";
 import { workspaceLaunchModels } from "./test-support/workspace-launch-models";
 import { invokeHostCommand } from "../../test-support/invoke-host-command";
 import { createLocalSessionWorktreeRemoval } from "../runner-steps/workspaces/workspace-session-worktree-removal";
@@ -58,8 +62,6 @@ import { z } from "zod";
 import { createFilesystemAdapter } from "../../adapters/filesystem/filesystem-adapter";
 import { createWorktreeFileAdapter } from "../../adapters/filesystem/worktree-file-adapter";
 import { createGitCliAdapter } from "../../adapters/git/git-cli-adapter";
-import { createSettingsConfigAdapter } from "../../adapters/settings/settings-config-adapter";
-import { createSqliteSharedSettingsDatabase } from "../../adapters/sqlite/sqlite-shared-settings-database";
 import {
   createSqliteTaskStoreHarness,
   type SqliteTaskStoreTestHarness,
@@ -196,10 +198,6 @@ describe("Workspace Session commands with real Git and SQLite", () => {
     });
     const worktreeFiles = createWorktreeFileAdapter();
     const filesystem = createFilesystemAdapter();
-    const settingsConfig = createSettingsConfigAdapter({
-      configPath: path.join(root, "settings.json"),
-      sharedSettings: createSqliteSharedSettingsDatabase(database),
-    });
     const runner = createTestRunnerPorts(
       {
         git,
@@ -231,12 +229,14 @@ describe("Workspace Session commands with real Git and SQLite", () => {
       worktreeStart: runner.worktreeStart,
       sessionWorktrees: runner.sessionWorktrees,
       ownerPaths: runner.taskCleanup,
-      settingsConfig,
       worktreeFiles,
     };
     const store = createSqliteWorkspaceSessionStore(database);
     const dependencies: WorkspaceSessionServiceDependencies = {
       ...workspaceLaunchModels(),
+      gitProviderResolver: unconfiguredGitProviderResolver,
+      settingsConfig: mergeActionSettingsConfig("archive_and_remove_worktree"),
+      hasQueuedMessages: () => false,
       sessionMcp: passthroughSessionMcpService(),
       taskOwnership: database.taskOwnership,
       checkoutSettings: {
@@ -970,6 +970,63 @@ describe("Workspace Session commands with real Git and SQLite", () => {
     },
     15_000,
   );
+
+  // Each case creates one real worktree.
+  test.each([
+    { local: "the merged commits", removed: true },
+    { local: "fewer commits than the pull request", removed: true },
+    { local: "a commit after the merge", removed: false },
+    { local: "another branch checked out", removed: false },
+    { local: "a detached HEAD", removed: false },
+    { local: "a merged commit that Git never fetched", removed: false },
+    { local: "no known merged commit", removed: false },
+  ])("an archive after a merge loses no commit with $local", async ({ local, removed }) => {
+    await writeFile(path.join(repoPath, ".env"), "ROOT_ENV=1\n");
+    const h = setup({ actions: false });
+    const { session } = await h.create(h.createInput);
+    const { workingDirectory } = session.executionTarget;
+    const branch = "odt/named-chat";
+    const commit = (message: string) => {
+      runGit(workingDirectory, ...commitIdentity, "commit", "--allow-empty", "-m", message);
+      return runGit(workingDirectory, "rev-parse", "HEAD");
+    };
+    let mergedHeadOid: string | null = commit("Pull request work");
+    let tip = mergedHeadOid;
+    let keptBranch = branch;
+    if (local === "fewer commits than the pull request") {
+      mergedHeadOid = commit("Update from the provider");
+      runGit(workingDirectory, "reset", "--hard", "HEAD~1");
+    } else if (local === "a commit after the merge") {
+      tip = commit("Late work");
+    } else if (local === "another branch checked out") {
+      keptBranch = "other-work";
+      runGit(workingDirectory, "switch", "-c", keptBranch);
+      tip = commit("Other work");
+    } else if (local === "a detached HEAD") {
+      runGit(workingDirectory, "switch", "--detach");
+    } else if (local === "a merged commit that Git never fetched") {
+      mergedHeadOid = "a".repeat(40);
+    } else if (local === "no known merged commit") {
+      mergedHeadOid = null;
+    }
+
+    const result = await Effect.runPromise(
+      createWorkspaceSessionService(h.dependencies).archiveOnMergedPullRequest({
+        workspaceId: "fairnest",
+        sessionId: session.id,
+        action: "archive_and_remove_worktree",
+        mergedHeadOid,
+      }),
+    );
+
+    expect(result).toMatchObject({
+      outcome: "archived",
+      session: { executionTarget: { worktreeState: removed ? "removed" : "present" } },
+    });
+    expect(registeredWorktreePaths().includes(path.resolve(workingDirectory))).toBe(!removed);
+    expect(gitCommand("branch", "--list", branch) === "").toBe(removed);
+    if (!removed) expect(gitCommand("rev-parse", keptBranch)).toBe(tip);
+  });
 
   // Real Git worktree commands and SQLite writes can exceed the host suite limit on Windows.
   test("reports a linked checkout on its branch field and leaves both worktrees untouched", async () => {

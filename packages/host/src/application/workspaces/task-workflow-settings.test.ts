@@ -8,6 +8,7 @@ import path from "node:path";
 import { createSharedSettingsFixture } from "../../test-support/shared-settings-fixture";
 import { createSettingsConfigTestDouble } from "../../test-support/service-test-doubles";
 import { withTaskWorkflowSettings } from "./task-workflow-settings";
+import { hostPreferencesSchema } from "../../config/global-config";
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";
 
 test("narrow reads keep workflow defaults and validate the selected workspace", async () => {
@@ -43,6 +44,34 @@ test("narrow reads keep workflow defaults and validate the selected workspace", 
         field: "workspaces.repo.agentDefaults.build",
       });
   }
+});
+
+test("a preference write returns notification settings with the read defaults", async () => {
+  const review = createReviewTaskWorkflow();
+  const preferences = hostPreferencesSchema.parse({ version: 5 });
+  const { notifications } = preferences;
+  // A config from before these rules saved none of them.
+  const {
+    snoozeEnded: _snooze,
+    sessionAutoArchived: _archived,
+    sessionAutoArchiveBlocked: _blocked,
+    ...saved
+  } = notifications;
+  const settings = withTaskWorkflowSettings(
+    createSettingsConfigTestDouble({
+      updatePreferences: (change) =>
+        Effect.succeed(change({ ...preferences, notifications: saved })),
+    }),
+    () => Effect.succeed({ latest: [review], roles: reviewTaskRoles }),
+  );
+
+  const updated = await Effect.runPromise(settings.updatePreferences((current) => current));
+
+  expect(updated.notifications).toMatchObject({
+    snoozeEnded: { enabled: true, target: "both" },
+    sessionAutoArchived: { enabled: true, target: "in_app" },
+    sessionAutoArchiveBlocked: { enabled: true, target: "both" },
+  });
 });
 
 test("workspace preference writes reject unknown workflow roles before saving", async () => {

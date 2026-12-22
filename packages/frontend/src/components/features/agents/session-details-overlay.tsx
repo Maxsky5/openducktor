@@ -31,7 +31,7 @@ import {
   GitBranch,
   Hash,
 } from "lucide-react";
-import { type ReactElement, useCallback, useState } from "react";
+import { Fragment, type ReactElement, type ReactNode, useCallback, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { PopoverContent } from "@/components/ui/popover-content";
 import { Popover } from "@/components/ui/popover-root";
@@ -64,6 +64,8 @@ export type SessionDetailsOverlayProps = {
   readonly externalSessionId?: string | null | undefined;
   readonly contextUsage?: SessionDetailsContextUsage | null | undefined;
   readonly mcp?: SessionMcpControlProps | null | undefined;
+  /** The row of what happens when the pull request of the session merges. */
+  readonly pullRequestMergeChoice?: ReactNode;
   readonly className?: string | undefined;
 };
 
@@ -406,6 +408,7 @@ const buildWorkspaceGitRows = ({
   isWorktree,
   branchName,
   gitSummary,
+  pullRequestMergeChoice,
   roleLabel,
   roleKindLabel,
   externalSessionId,
@@ -415,12 +418,13 @@ const buildWorkspaceGitRows = ({
   isWorktree?: boolean | undefined;
   branchName?: string | null | undefined;
   gitSummary?: SessionDetailsGitSummary | null | undefined;
+  pullRequestMergeChoice?: ReactNode;
   roleLabel?: string | null | undefined;
   roleKindLabel?: string | null | undefined;
   externalSessionId?: string | null | undefined;
   onOpenDiffs?: (() => void) | undefined;
-}): ReactElement[] => {
-  const rows: ReactElement[] = [];
+}): ReactNode[] => {
+  const rows: ReactNode[] = [];
   if (workingDirectory) {
     rows.push(
       <CopyableDetailRow
@@ -454,6 +458,9 @@ const buildWorkspaceGitRows = ({
   }
   if (gitSummary?.hasDiffStats) {
     rows.push(<GitChangesRow key="changes" gitSummary={gitSummary} onOpenDiffs={onOpenDiffs} />);
+  }
+  if (pullRequestMergeChoice) {
+    rows.push(<Fragment key="pull-request-merge">{pullRequestMergeChoice}</Fragment>);
   }
   if (roleLabel && roleKindLabel) {
     rows.push(<RoleDetailRow key="role" roleLabel={roleLabel} roleKindLabel={roleKindLabel} />);
@@ -574,6 +581,7 @@ export function SessionDetailsOverlay({
   externalSessionId,
   contextUsage,
   mcp,
+  pullRequestMergeChoice,
   className,
 }: SessionDetailsOverlayProps): ReactElement {
   const tabs = useChildTabs();
@@ -637,7 +645,7 @@ export function SessionDetailsOverlay({
         sideOffset={8}
         onOpenAutoFocus={(event) => event.preventDefault()}
         data-testid="session-details-overlay"
-        className="w-[23.5rem] max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-border/90 bg-popover p-0 shadow-2xl shadow-black/15 dark:shadow-black/45"
+        className="w-[24.5rem] max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-border/90 bg-popover p-0 shadow-2xl shadow-black/15 dark:shadow-black/45"
       >
         <div className="max-h-[var(--radix-popover-content-available-height)] overflow-y-auto overscroll-contain divide-y divide-border/60">
           <WorkspaceGitSection
@@ -645,6 +653,7 @@ export function SessionDetailsOverlay({
             isWorktree={isWorktree}
             branchName={branchName}
             gitSummary={gitSummary}
+            pullRequestMergeChoice={pullRequestMergeChoice}
             roleLabel={roleLabel}
             roleKindLabel={roleKindLabel}
             externalSessionId={externalSessionId}

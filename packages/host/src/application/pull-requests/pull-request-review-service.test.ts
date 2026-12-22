@@ -1,3 +1,4 @@
+import { pullRequestProviderTestDouble } from "../../test-support/pull-request-sync-test-doubles";
 import type { TaskWorkflowAssignment } from "../../ports/task-workflow-port";
 import { BUILTIN_TASK_ASSIGNMENT } from "../tasks/task-workflows";
 import { specPlanBuildReference } from "@openducktor/workflows/test-support";
@@ -11,7 +12,7 @@ import {
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { GitProviderCapabilityError } from "../../ports/git-provider-errors";
-import type { GitProviderPort, PullRequestProviderPort } from "../../ports/git-provider-port";
+import type { GitProviderPort } from "../../ports/git-provider-port";
 import type { PullRequestReviewProviderPort } from "../../ports/pull-request-review-provider-port";
 import type { TaskReader } from "../../ports/task-repository-ports";
 import type { WorkspaceSettingsService } from "../workspaces/workspace-settings-service";
@@ -140,16 +141,12 @@ const makeProvider = (
       getStatus: () => unexpectedProviderOperation(),
     }),
     pullRequests: () =>
-      Effect.succeed<PullRequestProviderPort>({
-        providerId,
-        findOpenForSourceBranch: () => unexpectedProviderOperation(),
-        findLatestMergedForSourceBranch: () => unexpectedProviderOperation(),
-        getByNumber: () => unexpectedProviderOperation(),
-        refresh: () => unexpectedProviderOperation(),
-        resolvePublishRemote: () => unexpectedProviderOperation(),
-        upsert: () => unexpectedProviderOperation(),
-        search: () => unexpectedProviderOperation(),
-      }),
+      Effect.succeed(
+        pullRequestProviderTestDouble({
+          providerId,
+          listOpen: () => unexpectedProviderOperation(),
+        }),
+      ),
     pullRequestReview:
       options.pullRequestReview ??
       (() =>

@@ -664,4 +664,59 @@ describe("GitHub pull request search", () => {
       Effect.runPromise(port.search({ repoConfig, query: { kind: "number", number: 99 } })),
     ).rejects.toThrow(message);
   });
+
+  test("reads the last commit of the source branch", () => {
+    const merged = { ...githubPullResponse, head: { ref: "odt/task-42", sha: "abc123" } };
+
+    expect(parseGithubPullResponse(JSON.stringify(merged)).headOid).toBe("abc123");
+    expect("headOid" in parseGithubPullResponse(JSON.stringify(githubPullResponse))).toBe(false);
+  });
+
+  describe("GitHub open pull request list", () => {
+    test("reads every page and leaves out pull requests from forks", async () => {
+      const calls: string[][] = [];
+      const sameRepository = { id: 1 };
+      const page = [
+        {
+          ...githubPullResponse,
+          head: { ref: "odt/a", repo: sameRepository },
+          base: { ref: "main", repo: sameRepository },
+        },
+        {
+          ...githubPullResponse,
+          number: 43,
+          head: { ref: "odt/a", repo: { id: 2 } },
+          base: { ref: "main", repo: sameRepository },
+        },
+        {
+          ...githubPullResponse,
+          number: 44,
+          head: { ref: "odt/a", repo: null },
+          base: { ref: "main", repo: sameRepository },
+        },
+      ];
+      const port = createGithubPullRequestProviderPort({
+        githubCli: githubCliForPayload(
+          // `gh` prints one row for each line, with an empty line at the end.
+          `${page.map((row) => JSON.stringify(row)).join("\n")}\n`,
+          calls,
+        ),
+        repositoryPort,
+      });
+
+      const pullRequests = await Effect.runPromise(port.listOpen({ repoConfig }));
+
+      expect(pullRequests.map(({ record, sourceBranch }) => [record.number, sourceBranch])).toEqual(
+        [[42, "odt/a"]],
+      );
+      expect(calls.at(-1)).toEqual(
+        expect.arrayContaining([
+          "--paginate",
+          "repos/openai/openducktor/pulls",
+          "state=open",
+          "--jq",
+        ]),
+      );
+    });
+  });
 });

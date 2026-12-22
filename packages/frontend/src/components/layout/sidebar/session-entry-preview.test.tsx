@@ -496,6 +496,28 @@ describe("Sidebar session previews", () => {
     },
   );
 
+  test("shows the linked pull request of a workspace session", async () => {
+    const entry = workspaceSessionEntry("workspace-chat", {
+      workspace: betaWorkspace,
+      title: "Ship sign in",
+    });
+    if (entry.context.kind !== "workspace") throw new Error("Expected a workspace session.");
+    entry.context.session = {
+      ...entry.context.session,
+      pullRequest: {
+        providerId: "github",
+        number: 1458,
+        url: "https://github.com/openai/openducktor/pull/1458",
+        state: "open",
+        createdAt: "2026-03-12T12:24:09Z",
+        updatedAt: "2026-03-12T12:24:09Z",
+      },
+    };
+    const { row } = mountSidebar([session()], entry);
+    const preview = await openPreview(row);
+    expect(within(preview).getByRole("button", { name: "PR #1458" })).toBeTruthy();
+  });
+
   test("opens the latest full-identity role session or its task context when no session exists", async () => {
     const entry = fixtureEntry();
     if (entry.context.kind !== "task") throw new Error("Expected a task entry.");

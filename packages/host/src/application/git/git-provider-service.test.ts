@@ -1,3 +1,4 @@
+import { pullRequestProviderTestDouble } from "../../test-support/pull-request-sync-test-doubles";
 import { savedRepoSettingsReads } from "../../test-support/repo-settings-test-doubles";
 import { describe, expect, test } from "bun:test";
 import { GITHUB_PROVIDER_DESCRIPTOR } from "@openducktor/contracts";
@@ -49,17 +50,9 @@ describe("GitProviderService", () => {
       repository: () => repository,
       health: () => health,
       pullRequests: () =>
-        Effect.succeed({
-          providerId: "github",
-          findOpenForSourceBranch: () => Effect.die("Unexpected findOpenForSourceBranch call"),
-          findLatestMergedForSourceBranch: () =>
-            Effect.die("Unexpected findLatestMergedForSourceBranch call"),
-          getByNumber: () => Effect.die("Unexpected getByNumber call"),
-          refresh: () => Effect.die("Unexpected refresh call"),
-          resolvePublishRemote: () => Effect.die("Unexpected resolvePublishRemote call"),
-          upsert: () => Effect.die("Unexpected upsert call"),
-          search: () => Effect.die("Unexpected search call"),
-        }),
+        Effect.succeed(
+          pullRequestProviderTestDouble({ listOpen: () => Effect.die("Unexpected listOpen call") }),
+        ),
       pullRequestReview: () =>
         Effect.succeed({
           providerId: "github",

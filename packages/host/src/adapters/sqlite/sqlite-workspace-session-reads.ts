@@ -5,6 +5,7 @@ import {
   serializeSessionMcpServerOverrides,
 } from "./sqlite-session-model-columns";
 import {
+  pullRequestSchema,
   resolveRuntimeProfileId,
   WORKSPACE_SESSION_ARCHIVE_LIMIT,
   workspaceSessionSchema,
@@ -74,6 +75,8 @@ export const encodeWorkspaceSessionRecord = (
   updatedAt: record.updatedAt,
   archivedAt: record.archivedAt,
   mcpServerOverrides: serializeSessionMcpServerOverrides(record.mcpServerOverrides),
+  pullRequest: record.pullRequest ? JSON.stringify(record.pullRequest) : null,
+  pullRequestMergeAction: record.pullRequestMergeAction ?? null,
 });
 
 export const decodeRecord = (row: WorkspaceSessionRow) =>
@@ -128,6 +131,11 @@ export const decodeRecord = (row: WorkspaceSessionRow) =>
         lastActivityAt: row.lastActivityAt ?? undefined,
         updatedAt: row.updatedAt,
         archivedAt: row.archivedAt,
+        pullRequest:
+          row.pullRequest === null
+            ? undefined
+            : pullRequestSchema.parse(JSON.parse(row.pullRequest)),
+        pullRequestMergeAction: row.pullRequestMergeAction ?? undefined,
       };
       return workspaceSessionSchema.parse(
         mcpServerOverrides ? { ...baseRecord, mcpServerOverrides } : baseRecord,

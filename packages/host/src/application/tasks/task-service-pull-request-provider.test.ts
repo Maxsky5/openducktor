@@ -1,4 +1,8 @@
 import {
+  pullRequestProviderTestDouble,
+  runTaskPullRequestSync,
+} from "../../test-support/pull-request-sync-test-doubles";
+import {
   createExistingPathsFilesystemTestDouble,
   createWorkspaceSettingsServiceTestDouble,
 } from "../../test-support/service-test-doubles";
@@ -104,17 +108,7 @@ const unexpected = <Success>(): Effect.Effect<Success, never> =>
 const createPullRequestPort = (
   providerId: string,
   overrides: Partial<PullRequestProviderPort> = {},
-): PullRequestProviderPort => ({
-  providerId,
-  findOpenForSourceBranch: () => unexpected(),
-  findLatestMergedForSourceBranch: () => unexpected(),
-  getByNumber: () => unexpected(),
-  refresh: () => unexpected(),
-  resolvePublishRemote: () => unexpected(),
-  upsert: () => unexpected(),
-  search: () => unexpected(),
-  ...overrides,
-});
+) => pullRequestProviderTestDouble({ providerId, ...overrides });
 
 const createProvider = (
   providerDescriptor: GitProviderDescriptor,
@@ -289,6 +283,11 @@ describe("createTaskService Pull Request provider ports", () => {
       );
       const service = createTaskService({
         atomicTaskStore: harness.store,
+        // No task has a worktree, so the sync links no pull request.
+        taskMergeGit: {
+          readWorkspace: () =>
+            Effect.succeed({ gitRepoPath: "/repo", taskWorktrees: [], branchTips: [], claims: [] }),
+        },
         gitProviderResolver: Effect.runSync(createGitProviderResolver([provider])),
         workspaceSettingsService: createWorkspaceSettingsServiceTestDouble(
           savedRepoSettingsReads((workspaceId) =>
@@ -296,12 +295,12 @@ describe("createTaskService Pull Request provider ports", () => {
           ),
         ),
       });
-      await Effect.runPromise(service.repoPullRequestSyncDetailed(first));
+      await Effect.runPromise(runTaskPullRequestSync(service, first));
       expect(
         (await Effect.runPromise(harness.store.getTaskMetadata({ ...second, taskId: created.id })))
           .pullRequest?.state,
       ).toBe("open");
-      await Effect.runPromise(service.repoPullRequestSyncDetailed(second));
+      await Effect.runPromise(runTaskPullRequestSync(service, second));
       expect(
         (await Effect.runPromise(harness.store.getTaskMetadata({ ...first, taskId: created.id })))
           .pullRequest?.state,
@@ -498,7 +497,7 @@ describe("createTaskService Pull Request provider ports", () => {
     });
 
     const failure = await Effect.runPromise(
-      service.repoPullRequestSyncDetailed({ workspaceId: "repo" }).pipe(Effect.flip),
+      runTaskPullRequestSync(service, { workspaceId: "repo" }).pipe(Effect.flip),
     );
 
     expect(failure).toMatchObject({
@@ -674,5 +673,113 @@ describe("createTaskService Pull Request provider ports", () => {
     });
     expect(setPullRequest).not.toHaveBeenCalled();
     expect(transitionTask).not.toHaveBeenCalled();
+  });
+});
+
+describe("automatic task pull request links", () => {
+  const openPullRequest = (number: number, sourceBranch: string) => ({
+    record: {
+      ...linkedPullRequest("gitea"),
+      number,
+      url: `https://gitea.example.com/pr/${number}`,
+    },
+    sourceBranch,
+    targetBranch: "main",
+  });
+  const tip = (branch: string, worktreePath: string | null) => ({
+    ref: `refs/heads/${branch}`,
+    oid: "a",
+    treeOid: "b",
+    worktreePath,
+  });
+
+  test("links each task to the one open pull request of its worktree branch, without a status change", async () => {
+    const listOpen = mock(() =>
+      Effect.succeed([
+        openPullRequest(1, "odt/linked"),
+        openPullRequest(2, "odt/closed"),
+        openPullRequest(3, "main"),
+        openPullRequest(4, "odt/ambiguous"),
+        openPullRequest(5, "odt/ambiguous"),
+      ]),
+    );
+    const provider = createProvider(giteaDescriptor, createPullRequestPort("gitea", { listOpen }));
+    const setPullRequest = mock((_input: { taskId: string; pullRequest: PullRequest | null }) =>
+      Effect.succeed(true),
+    );
+    const readWorkspace = mock(() =>
+      Effect.succeed({
+        gitRepoPath: "/repo",
+        taskWorktrees: [
+          { taskId: "linked", worktreePath: "/w/linked" },
+          // The runner joins this path with `\\`, and Git prints it with `/`.
+          { taskId: "closed", worktreePath: "C:\\w\\closed" },
+          { taskId: "on-target", worktreePath: "/w/on-target" },
+          { taskId: "ambiguous", worktreePath: "/w/ambiguous" },
+          { taskId: "detached", worktreePath: "/w/detached" },
+        ],
+        branchTips: [
+          tip("odt/linked", "/w/linked"),
+          tip("odt/closed", "C:/w/closed"),
+          tip("main", "/w/on-target"),
+          tip("odt/ambiguous", "/w/ambiguous"),
+          tip("odt/unused", null),
+        ],
+        claims: [],
+      }),
+    );
+    const service = createTaskService({
+      taskWorkflows: builtinTaskWorkflows,
+      gitProviderResolver: Effect.runSync(createGitProviderResolver([provider])),
+      taskMergeGit: { readWorkspace },
+      taskStore: {
+        listPullRequestSyncCandidates: () => Effect.succeed([]),
+        listPullRequestLinkCandidates: () =>
+          Effect.succeed([
+            { id: "linked", targetBranch: null },
+            { id: "closed", targetBranch: null },
+            { id: "on-target", targetBranch: null },
+            { id: "ambiguous", targetBranch: null },
+            { id: "detached", targetBranch: null },
+          ]),
+        setPullRequest,
+      },
+      workspaceSettingsService,
+    });
+
+    const result = await Effect.runPromise(
+      runTaskPullRequestSync(service, { workspaceId: "repo" }),
+    );
+
+    expect(result.changedTaskIds).toEqual(["linked", "closed"]);
+    expect(
+      setPullRequest.mock.calls.map(([input]) => [input.taskId, input.pullRequest?.number]),
+    ).toEqual([
+      ["linked", 1],
+      ["closed", 2],
+    ]);
+    expect(listOpen).toHaveBeenCalledTimes(1);
+    expect(readWorkspace).toHaveBeenCalledTimes(1);
+  });
+
+  test("reads no Git state and no list without a candidate", async () => {
+    const listOpen = mock(() => Effect.succeed([]));
+    const provider = createProvider(giteaDescriptor, createPullRequestPort("gitea", { listOpen }));
+    const readWorkspace = mock(() => Effect.die("unexpected Git read"));
+    const service = createTaskService({
+      taskWorkflows: builtinTaskWorkflows,
+      gitProviderResolver: Effect.runSync(createGitProviderResolver([provider])),
+      taskMergeGit: { readWorkspace },
+      taskStore: {
+        listPullRequestSyncCandidates: () => Effect.succeed([]),
+        listPullRequestLinkCandidates: () => Effect.succeed([]),
+      },
+      workspaceSettingsService,
+    });
+
+    await Effect.runPromise(runTaskPullRequestSync(service, { workspaceId: "repo" }));
+
+    expect(listOpen).not.toHaveBeenCalled();
+    expect(readWorkspace).not.toHaveBeenCalled();
   });
 });

@@ -85,7 +85,7 @@ describe("useRestoreWorkspaceSession", () => {
     );
     await harness.mount();
     await act(async () => {
-      await harness.getLatest().mutateAsync("review");
+      await harness.getLatest().mutateAsync({ sessionId: "review" });
     });
 
     expect(requests).toEqual([{ workspaceId: "alpha", sessionId: "review" }]);

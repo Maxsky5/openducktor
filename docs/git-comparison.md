@@ -63,7 +63,7 @@ An imported session saves the repository default target at import time. A sessio
 
 A pick in the Git panel saves the new target to the session. A failed save keeps the previous target and shows the reason.
 
-A restore of a removed worktree recreates the branch from the session target. The Archived sessions dialog shows that target for each session with a removed worktree, and the user can choose another branch there. This is the only change that an archived session accepts. If the target branch is unavailable, or the session has no usable target, restore fails and the session stays archived.
+A restore of a removed worktree recreates the branch from the session target. The Archived sessions dialog shows that target for each session with a removed worktree, and the arrow beside **Restore** restores the session from another branch. That pick saves the branch as the session target. This is the only change that an archived session accepts. If the target branch is unavailable, or the session has no usable target, restore fails and the session stays archived.
 
 Task target choices continue to use the saved task record. Sessions for the same task share its saved target.
 

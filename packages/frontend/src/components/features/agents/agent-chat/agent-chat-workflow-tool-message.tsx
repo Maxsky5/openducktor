@@ -1,6 +1,6 @@
 import type { OdtToolName } from "@openducktor/contracts";
 import type { ReactElement, ReactNode } from "react";
-import { TaskPullRequestLink } from "@/components/features/task-pull-request-link";
+import { PullRequestLink } from "@/components/features/pull-request-link";
 import { cn } from "@/lib/utils";
 import { getToolDuration } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model";
 import {
@@ -128,7 +128,7 @@ export const WorkflowToolMessage = ({
             <p className={titleClassName}>{card.title}</p>
           )}
           {card.pullRequest ? (
-            <TaskPullRequestLink pullRequest={card.pullRequest} className="relative py-0.5" />
+            <PullRequestLink pullRequest={card.pullRequest} className="relative py-0.5" />
           ) : null}
           {statusLabel ? (
             <span

@@ -19,6 +19,65 @@ const workspace = (repoPath: string, isActive = false): WorkspaceRecord => ({
 });
 
 describe("task mutation gate and pull request sync", () => {
+  test("runs the session step after the task step with the same pass, also after a task close failure", async () => {
+    const order: string[] = [];
+    const blocked = new HostOperationError({ operation: "close", message: "Task not closed." });
+    const sessionFailure = new HostOperationError({ operation: "sessions", message: "Offline." });
+    const notified: string[] = [];
+    const service = createTaskSyncServiceForTest({
+      eventBus: createEventBus().eventBus,
+      taskService: {
+        repoPullRequestSyncDetailed: (pass) =>
+          Effect.sync(() => {
+            order.push(`tasks:${pass.workspaceId}`);
+            return {
+              changedTaskIds: [],
+              autoCloseFailures: [{ taskId: "task-1", failure: blocked }],
+            };
+          }),
+      },
+      syncSessionPullRequests: (pass) =>
+        Effect.sync(() => order.push(`sessions:${pass.workspaceId}`)).pipe(
+          Effect.andThen(Effect.fail(sessionFailure)),
+        ),
+      mergeDetection: {
+        ...noMergeDetection,
+        recordAutoCloseFailures: (_scope, failures) =>
+          Effect.succeed(
+            failures.map((failure) => ({ ...failure, failedAt: "2026-12-21T00:00:00Z" })),
+          ),
+      },
+      notifyAutoCloseBlocked: (_scope, failure) => notified.push(failure.taskId),
+      workspaceSettingsService: { listWorkspaces: () => Effect.succeed([workspace("/repo")]) },
+    });
+
+    const failure = await Effect.runPromise(service.syncRepoPullRequests("repo").pipe(Effect.flip));
+
+    expect(order).toEqual(["tasks:repo", "sessions:repo"]);
+    expect(notified).toEqual(["task-1"]);
+    expect(failure).toBe(sessionFailure);
+  });
+
+  test("runs no task or session step when the provider is not configured", async () => {
+    const service = createTaskSyncServiceForTest({
+      eventBus: createEventBus().eventBus,
+      taskService: {
+        repoPullRequestSyncDetailed: () => Effect.die("unexpected task step"),
+      },
+      openPullRequestPass: () =>
+        Effect.succeed({ ran: false, reason: "not_configured", message: "Configure one." }),
+      syncSessionPullRequests: () => Effect.die("unexpected session step"),
+      workspaceSettingsService: { listWorkspaces: () => Effect.succeed([workspace("/repo")]) },
+    });
+
+    expect(await Effect.runPromise(service.syncRepoPullRequests("repo"))).toEqual({
+      ran: false,
+      changedTaskIds: [],
+      reason: "not_configured",
+      message: "Configure one.",
+    });
+  });
+
   test("publishes changed closed cards outside Kanban retention", async () => {
     const closed = task({ status: "closed", title: "Edited closed task" });
     const { eventBus, events } = createEventBus();
@@ -26,7 +85,7 @@ describe("task mutation gate and pull request sync", () => {
       eventBus,
       taskService: {
         repoPullRequestSyncDetailed: () =>
-          Effect.succeed({ ran: true, changedTaskIds: [], autoCloseFailures: [] }),
+          Effect.succeed({ changedTaskIds: [], autoCloseFailures: [] }),
         listTasks: (input) => Effect.succeed(input.doneVisibleDays === undefined ? [closed] : []),
       },
       workspaceSettingsService: { listWorkspaces: () => Effect.succeed([workspace("/repo")]) },
@@ -55,7 +114,7 @@ describe("task mutation gate and pull request sync", () => {
           repoPullRequestSyncDetailed: () =>
             Effect.sync(() => {
               attempts++;
-              return { ran: true, changedTaskIds: [], autoCloseFailures: [] };
+              return { changedTaskIds: [], autoCloseFailures: [] };
             }),
         },
         workspaceSettingsService: {
@@ -101,7 +160,7 @@ describe("task mutation gate and pull request sync", () => {
         repoPullRequestSyncDetailed: () =>
           Effect.sync(() => {
             attempts++;
-            return { ran: true, changedTaskIds: [], autoCloseFailures: [] };
+            return { changedTaskIds: [], autoCloseFailures: [] };
           }),
       },
       workspaceSettingsService: {
@@ -155,7 +214,7 @@ describe("task mutation gate and pull request sync", () => {
         repoPullRequestSyncDetailed: () =>
           Effect.sync(() => {
             attempts++;
-            return { ran: true, changedTaskIds: [], autoCloseFailures: [] };
+            return { changedTaskIds: [], autoCloseFailures: [] };
           }),
       },
       workspaceSettingsService: {
@@ -190,14 +249,14 @@ describe("task mutation gate and pull request sync", () => {
       const sync = createTaskSyncServiceForTest({
         eventBus: createEventBus().eventBus,
         taskService: {
-          repoPullRequestSyncDetailed: () =>
-            Effect.succeed({
-              ran: false,
-              changedTaskIds: [],
-              reason: "not_configured",
-              message: "Configure a Git provider.",
-            }),
+          repoPullRequestSyncDetailed: () => Effect.die("Unexpected task pull request sync"),
         },
+        openPullRequestPass: () =>
+          Effect.succeed({
+            ran: false,
+            reason: "not_configured",
+            message: "Configure a Git provider.",
+          }),
         workspaceSettingsService: { listWorkspaces: () => Effect.succeed([workspace("/repo")]) },
       });
       await Effect.runPromise(
@@ -248,7 +307,7 @@ describe("task mutation gate and pull request sync", () => {
       },
       taskService: {
         repoPullRequestSyncDetailed: () =>
-          Effect.succeed({ ran: true, changedTaskIds: [], autoCloseFailures: [] }),
+          Effect.succeed({ changedTaskIds: [], autoCloseFailures: [] }),
       },
       workspaceSettingsService: {
         listWorkspaces: () => Effect.succeed([workspace("/repo")]),
@@ -279,7 +338,6 @@ describe("task mutation gate and pull request sync", () => {
       taskService: {
         repoPullRequestSyncDetailed: () =>
           Effect.succeed({
-            ran: true,
             changedTaskIds: ["task-1"],
             autoCloseFailures: [{ taskId: "task-1", failure: blocked }],
           }),
@@ -343,8 +401,8 @@ describe("task mutation gate and pull request sync", () => {
         taskService: {
           repoPullRequestSyncDetailed(input) {
             return Effect.sync(() => {
-              calls.push(input);
-              return { ran: true, changedTaskIds: ["task-1", "task-2"], autoCloseFailures: [] };
+              calls.push({ workspaceId: input.workspaceId });
+              return { changedTaskIds: ["task-1", "task-2"], autoCloseFailures: [] };
             });
           },
         },
@@ -381,7 +439,7 @@ describe("task mutation gate and pull request sync", () => {
         repoPullRequestSyncDetailed: ({ workspaceId }) =>
           Effect.sync(() => {
             steps.push(`sync:${workspaceId}`);
-            return { ran: true, changedTaskIds: [], autoCloseFailures: [] };
+            return { changedTaskIds: [], autoCloseFailures: [] };
           }),
       },
       mergeDetection: {
@@ -416,7 +474,7 @@ describe("task mutation gate and pull request sync", () => {
         repoPullRequestSyncDetailed: ({ workspaceId }) =>
           Effect.sync(() => {
             steps.push(`sync:${workspaceId}`);
-            return { ran: true, changedTaskIds: [], autoCloseFailures: [] };
+            return { changedTaskIds: [], autoCloseFailures: [] };
           }),
       },
       mergeDetection: {
@@ -580,7 +638,7 @@ describe("task mutation gate and pull request sync", () => {
                     message: "provider unavailable",
                   });
                 }
-                return { ran: true, changedTaskIds: ["task-2"], autoCloseFailures: [] };
+                return { changedTaskIds: ["task-2"], autoCloseFailures: [] };
               }),
           },
           workspaceSettingsService: {
@@ -623,8 +681,8 @@ describe("task mutation gate and pull request sync", () => {
       taskService: {
         repoPullRequestSyncDetailed(input) {
           return Effect.sync(() => {
-            calls.push(input);
-            return { ran: true, changedTaskIds: [], autoCloseFailures: [] };
+            calls.push({ workspaceId: input.workspaceId });
+            return { changedTaskIds: [], autoCloseFailures: [] };
           });
         },
       },
@@ -758,7 +816,7 @@ describe("task mutation gate and pull request sync", () => {
           onBackgroundFailure: () => Effect.void,
           taskService: {
             repoPullRequestSyncDetailed() {
-              return Effect.succeed({ ran: true, changedTaskIds: [], autoCloseFailures: [] });
+              return Effect.succeed({ changedTaskIds: [], autoCloseFailures: [] });
             },
           },
           workspaceSettingsService: {
@@ -823,7 +881,7 @@ describe("task mutation gate and pull request sync", () => {
             }),
           taskService: {
             repoPullRequestSyncDetailed() {
-              return Effect.succeed({ ran: true, changedTaskIds: [], autoCloseFailures: [] });
+              return Effect.succeed({ changedTaskIds: [], autoCloseFailures: [] });
             },
           },
           workspaceSettingsService: {
@@ -885,7 +943,7 @@ describe("task mutation gate and pull request sync", () => {
                   yield* Deferred.succeed(syncStarted, undefined);
                   yield* Deferred.await(releaseSync);
                   yield* Deferred.succeed(syncFinished, undefined);
-                  return { ran: true, changedTaskIds: ["task-1"], autoCloseFailures: [] };
+                  return { changedTaskIds: ["task-1"], autoCloseFailures: [] };
                 }),
               );
             },

@@ -163,6 +163,8 @@ const createHostClientApi = (invokeWithSchema: InvokeFn): HostClientApi => {
       workspaceSessionClient.workspaceSessionSetDraftMcpServers.bind(workspaceSessionClient),
     workspaceSessionSetTargetBranch:
       workspaceSessionClient.workspaceSessionSetTargetBranch.bind(workspaceSessionClient),
+    workspaceSessionSetPullRequestMergeAction:
+      workspaceSessionClient.workspaceSessionSetPullRequestMergeAction.bind(workspaceSessionClient),
     workspaceSessionRename:
       workspaceSessionClient.workspaceSessionRename.bind(workspaceSessionClient),
     workspaceSessionArchive:

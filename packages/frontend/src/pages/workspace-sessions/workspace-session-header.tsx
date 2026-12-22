@@ -16,6 +16,7 @@ import {
 } from "@/components/features/agents/session-action-button";
 import { SessionOpenInAction } from "@/components/features/agents/session-open-in-action";
 import { SessionPageHeader } from "@/components/features/agents/session-page-header";
+import { PullRequestLink } from "@/components/features/pull-request-link";
 import { Button } from "@/components/ui/button";
 import { useDialogPresence } from "@/components/ui/dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -122,6 +123,9 @@ export function WorkspaceSessionHeader({
         title={<HeaderTitle title={title} />}
         actions={
           <div className={chromeRevealClass(chromeReveal)}>
+            {record.pullRequest ? (
+              <PullRequestLink pullRequest={record.pullRequest} className="shrink-0" />
+            ) : null}
             {mcpControl}
             {repoActions}
             <div className="flex items-center">

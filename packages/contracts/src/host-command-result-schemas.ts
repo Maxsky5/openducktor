@@ -495,6 +495,7 @@ export const HOST_COMMAND_RESULT_SCHEMAS = {
   workspace_session_restore: workspaceSessionSchema,
   workspace_session_set_draft_mcp_servers: workspaceSessionSchema,
   workspace_session_set_draft_model: workspaceSessionSchema,
+  workspace_session_set_pull_request_merge_action: workspaceSessionSchema,
   workspace_session_set_target_branch: workspaceSessionSchema,
   workspace_session_start: workspaceSessionStartResultSchema,
   workspace_session_worktrees_list: workspaceSessionWorktreesListResultSchema,

@@ -29,26 +29,21 @@ const DRAFT_TITLE_PREFIX = /^(\[draft\]|\(draft\)|draft:)/i;
 const mergeRequestsPath = (context: GitlabProjectContext, suffix = "") =>
   gitlabProjectPath(context.project.id, `/merge_requests${suffix}`);
 
-const listForSourceBranch = (
+const listSameProject = (
   client: GitlabRestClient,
   context: GitlabProjectContext,
-  sourceBranch: string,
-  state: "opened" | "merged",
+  query: Record<string, string>,
 ) =>
   client
     .pages(
       context,
-      {
-        operation: "list pull requests",
-        path: mergeRequestsPath(context),
-        query: { source_branch: sourceBranch, state },
-      },
+      { operation: "list pull requests", path: mergeRequestsPath(context), query },
       gitlabMergeRequestSchema,
     )
     .pipe(
       Effect.map((mergeRequests) =>
         mergeRequests
-          // A merge request from a fork pushes another project, so it never matches the task branch.
+          // A merge request from a fork pushes another project, so it never matches a branch of this one.
           .filter(
             (mergeRequest) =>
               mergeRequest.source_project_id === context.project.id &&
@@ -57,6 +52,13 @@ const listForSourceBranch = (
           .map((mergeRequest) => gitlabPullRequest(mergeRequest, context.identity)),
       ),
     );
+
+const listForSourceBranch = (
+  client: GitlabRestClient,
+  context: GitlabProjectContext,
+  sourceBranch: string,
+  state: "opened" | "merged",
+) => listSameProject(client, context, { source_branch: sourceBranch, state });
 
 const readMergeRequest = (client: GitlabRestClient, context: GitlabProjectContext, iid: number) =>
   client
@@ -160,6 +162,10 @@ export const createGitlabPullRequestPort = ({
             )
             .at(-1),
         ),
+      ),
+    listOpen: (input) =>
+      resolve(input.repoConfig).pipe(
+        Effect.flatMap((context) => listSameProject(client, context, { state: "opened" })),
       ),
     getByNumber: (input) =>
       resolve(input.repoConfig).pipe(

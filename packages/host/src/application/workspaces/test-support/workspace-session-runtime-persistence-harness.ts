@@ -1,3 +1,7 @@
+import {
+  mergeActionSettingsConfig,
+  unconfiguredGitProviderResolver,
+} from "../../../test-support/pull-request-sync-test-doubles";
 import { workspaceLaunchModels } from "./workspace-launch-models";
 import { passthroughSessionMcpService } from "../../../test-support/agent-asset-test-doubles";
 import { createTestRunnerPorts } from "../../../test-support/test-runner-ports";
@@ -532,6 +536,9 @@ export const createPersistenceHarness = async (
     return {
       ...machine,
       ...workspaceLaunchModels(),
+      gitProviderResolver: unconfiguredGitProviderResolver,
+      settingsConfig: mergeActionSettingsConfig(),
+      hasQueuedMessages: () => false,
       checkoutReads: runner.checkoutReads,
       worktreeStart: runner.worktreeStart,
       sessionWorktrees: runner.sessionWorktrees,

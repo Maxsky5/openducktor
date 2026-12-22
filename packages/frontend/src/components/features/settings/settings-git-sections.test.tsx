@@ -2,6 +2,7 @@ import type { HostClient } from "@openducktor/host-client";
 import {
   AZURE_DEVOPS_PROVIDER_DESCRIPTOR,
   GITHUB_PROVIDER_DESCRIPTOR,
+  REMOTE_SESSION_PULL_REQUESTS_CAPABILITY,
   effectiveRepoConfigSchema,
   type GitProviderConfig,
   type GlobalGitConfig,
@@ -13,7 +14,10 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { act, createElement, useState } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { QueryProvider } from "@/test-utils/query-provider";
-import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
+import {
+  createTestClientConnection,
+  createTestHostConnection,
+} from "@openducktor/frontend-core/test-support/test-client-connection";
 import { settingsSnapshotQueryOptions } from "@openducktor/frontend-core/queries/workspace";
 import { createSettingsSnapshotFixture } from "@/test-utils/shared-test-fixtures";
 import { SettingsGitSection } from "./settings-git-section";
@@ -86,36 +90,68 @@ const createGiteaProvider = (): GitProviderConfig => ({
 });
 
 describe("settings git sections", () => {
-  test("renders global Git defaults without provider details", () => {
-    const html = renderToStaticMarkup(
-      createElement(SettingsGitSection, {
-        git: { defaultMergeMethod: "merge_commit", removeWorktreeOnClose: true },
-        disabled: false,
-        onUpdateGit: () => ({ defaultMergeMethod: "merge_commit", removeWorktreeOnClose: true }),
-      }),
+  const renderGitSection = (
+    git: GlobalGitConfig,
+    onUpdateGit: (updater: (current: GlobalGitConfig) => GlobalGitConfig) => void,
+    { pullRequestsSupported = true }: { pullRequestsSupported?: boolean } = {},
+  ) =>
+    render(
+      createElement(
+        QueryProvider,
+        {
+          connection: createTestClientConnection({
+            host: createTestHostConnection({
+              hasCapability: (capability) =>
+                pullRequestsSupported || capability !== REMOTE_SESSION_PULL_REQUESTS_CAPABILITY,
+            }),
+          }),
+        },
+        createElement(SettingsGitSection, { git, disabled: false, onUpdateGit }),
+      ),
     );
+  const defaultGit: GlobalGitConfig = {
+    defaultMergeMethod: "merge_commit",
+    removeWorktreeOnClose: true,
+    sessionPullRequestMergeAction: "keep",
+  };
 
-    expect(html).toContain("Default merge method");
-    expect(html).not.toContain("GitHub CLI");
+  test("renders global Git defaults without provider details", () => {
+    const view = renderGitSection(defaultGit, () => {});
+    try {
+      expect(screen.getByText("Default merge method")).toBeTruthy();
+      expect(screen.queryByText("GitHub CLI")).toBeNull();
+    } finally {
+      view.unmount();
+    }
   });
 
   test("turns off the worktree removal on close", () => {
-    let git: GlobalGitConfig = { defaultMergeMethod: "merge_commit", removeWorktreeOnClose: true };
-    const view = render(
-      createElement(SettingsGitSection, {
-        git,
-        disabled: false,
-        onUpdateGit: (updater) => {
-          git = updater(git);
-        },
-      }),
-    );
+    let git = defaultGit;
+    const view = renderGitSection(git, (updater) => {
+      git = updater(git);
+    });
 
     try {
       fireEvent.click(screen.getByRole("switch", { name: "Remove task worktree on close" }));
       expect(git.removeWorktreeOnClose).toBe(false);
     } finally {
       view.unmount();
+    }
+  });
+
+  test("shows the session pull request merge choice only on a host that has it", () => {
+    const supported = renderGitSection(defaultGit, () => {});
+    try {
+      expect(screen.getByText("When a session pull request merges")).toBeTruthy();
+      expect(screen.getByText("Keep session")).toBeTruthy();
+    } finally {
+      supported.unmount();
+    }
+    const older = renderGitSection(defaultGit, () => {}, { pullRequestsSupported: false });
+    try {
+      expect(screen.queryByText("When a session pull request merges")).toBeNull();
+    } finally {
+      older.unmount();
     }
   });
 

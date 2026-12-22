@@ -34,6 +34,13 @@ Workspace removal deletes only the target registration and owned rows. It keeps 
 - Empty maps compact to `NULL` on write. Runtime handoff clears the stored column to `NULL`, because MCP overrides belong to the runtime that started the session.
 - Migration `0013_session_mcp_overrides.sql` adds both nullable columns to existing databases.
 
+### Session pull requests
+
+- `workspace_sessions.pull_request` stores the pull request that the pull request sync linked to the session, as a nullable JSON text `pullRequestSchema` value.
+- `workspace_sessions.pull_request_merge_action` stores the merge action of the session: `keep`, `archive`, or `archive_and_remove_worktree`. `NULL` follows the global setting.
+- `host_settings.session_pull_request_merge_action` stores the global merge action. It defaults to `keep`.
+- Migration `0019_session_pull_requests.sql` adds the three columns to existing databases.
+
 ### Session message queues
 
 The host saves the waiting messages and pause state of saved task and workspace sessions in SQLite. Each queued message keeps a copy of its local attachments in `<config-root>/message-queue-attachments/<workspace ID>/<submission ID>`. The host deletes that folder when the message leaves the queue. The runner keeps these files next to its staged attachments, and the server changes them with the `queueAttachments.*` runner operations. A recovered queue gets the runner of the session that owns it.

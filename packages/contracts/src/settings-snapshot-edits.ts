@@ -241,8 +241,12 @@ const globalRule = object(
     appearance: object(),
     chat: object(),
     kanban: object(),
-    // A config from before **Snooze ended** has no `snoozeEnded` field.
-    notifications: object({ snoozeEnded: optional() }),
+    // A config from before **Snooze ended** or session pull requests has no field for their rules.
+    notifications: object({
+      snoozeEnded: optional(),
+      sessionAutoArchived: optional(),
+      sessionAutoArchiveBlocked: optional(),
+    }),
     reusablePrompts: "replace",
     agentRuntimes: object(
       {

@@ -1,3 +1,7 @@
+import {
+  mergeActionSettingsConfig,
+  unconfiguredGitProviderResolver,
+} from "../../test-support/pull-request-sync-test-doubles";
 import { workspaceLaunchModels } from "./test-support/workspace-launch-models";
 import { invokeHostCommand } from "../../test-support/invoke-host-command";
 import { savedRepoSettingsReads } from "../../test-support/repo-settings-test-doubles";
@@ -1051,6 +1055,9 @@ describe("Workspace Session persistence through the shared command module", () =
     });
     const workspace = createWorkspaceSessionService({
       ...workspaceLaunchModels(),
+      gitProviderResolver: unconfiguredGitProviderResolver,
+      settingsConfig: mergeActionSettingsConfig(),
+      hasQueuedMessages: () => false,
       sessionMcp: passthroughSessionMcpService(),
       taskOwnership: database.taskOwnership,
       claudeSessionMetadata: createClaudeSessionMetadataTestDouble(),

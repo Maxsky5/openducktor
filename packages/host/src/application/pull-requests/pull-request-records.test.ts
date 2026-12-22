@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { PullRequest } from "@openducktor/contracts";
-import { pullRequestRecordsMatch } from "./pull-request-records-match";
+import { pullRequestRecordsMatch } from "./pull-request-records";
 
 const stored: PullRequest = {
   providerId: "github",

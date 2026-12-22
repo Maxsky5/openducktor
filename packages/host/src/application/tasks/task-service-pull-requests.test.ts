@@ -1,3 +1,4 @@
+import { runTaskPullRequestSync } from "../../test-support/pull-request-sync-test-doubles";
 import {
   createExistingPathsFilesystemTestDouble,
   noWorktreeOwners,
@@ -2540,8 +2541,8 @@ describe("createTaskService pull requests", () => {
     });
 
     await expect(
-      Effect.runPromise(service.repoPullRequestSyncDetailed({ workspaceId: "repo" })),
-    ).resolves.toEqual({ ran: true, changedTaskIds: [], autoCloseFailures: [] });
+      Effect.runPromise(runTaskPullRequestSync(service, { workspaceId: "repo" })),
+    ).resolves.toEqual({ changedTaskIds: [], autoCloseFailures: [] });
     expect(setPullRequestCalls).toEqual([]);
   });
   test("reports deduplicated changed task ids when a later pull request write fails", async () => {
@@ -2605,7 +2606,7 @@ describe("createTaskService pull requests", () => {
     });
 
     const failure = await Effect.runPromise(
-      service.repoPullRequestSyncDetailed({ workspaceId: "repo" }).pipe(Effect.flip),
+      runTaskPullRequestSync(service, { workspaceId: "repo" }).pipe(Effect.flip),
     );
     expect(failure).toBeInstanceOf(TaskMutationProgressFailure);
     expect(failure).toMatchObject({
@@ -2664,9 +2665,7 @@ describe("createTaskService pull requests", () => {
     });
 
     await expect(
-      Effect.runPromise(
-        service.repoPullRequestSyncDetailed({ workspaceId: "repo" }).pipe(Effect.flip),
-      ),
+      Effect.runPromise(runTaskPullRequestSync(service, { workspaceId: "repo" }).pipe(Effect.flip)),
     ).resolves.toBe(mutationFailure);
   });
   test.each(["fails validation", "is already closed"] as const)(
@@ -2736,14 +2735,13 @@ describe("createTaskService pull requests", () => {
       });
 
       const result = await Effect.runPromise(
-        Effect.result(service.repoPullRequestSyncDetailed({ workspaceId: "repo" })),
+        Effect.result(runTaskPullRequestSync(service, { workspaceId: "repo" })),
       );
       if (closure === "fails validation") {
         // The sync keeps the merged pull request and reports the close failure of the task.
         expect(result).toMatchObject({
           _tag: "Success",
           success: {
-            ran: true,
             changedTaskIds: ["task-1"],
             autoCloseFailures: [{ taskId: "task-1", failure: mutationFailure }],
           },
@@ -2751,7 +2749,7 @@ describe("createTaskService pull requests", () => {
       } else {
         expect(result).toMatchObject({
           _tag: "Success",
-          success: { ran: true, changedTaskIds: ["task-1"], autoCloseFailures: [] },
+          success: { changedTaskIds: ["task-1"], autoCloseFailures: [] },
         });
       }
     },
@@ -2833,12 +2831,11 @@ describe("createTaskService pull requests", () => {
         },
       });
       const result = await Effect.runPromise(
-        service.repoPullRequestSyncDetailed({ workspaceId: "repo" }),
+        runTaskPullRequestSync(service, { workspaceId: "repo" }),
       );
       // Only a close that removes a worktree runs the shared cleanup commands.
       if (hasWorktree) {
         expect(result).toMatchObject({
-          ran: true,
           changedTaskIds: [],
           autoCloseFailures: [
             {
@@ -2852,7 +2849,6 @@ describe("createTaskService pull requests", () => {
         expect(recorded).toEqual([]);
       } else {
         expect(result).toMatchObject({
-          ran: true,
           changedTaskIds: ["task-1"],
           autoCloseFailures: [],
         });

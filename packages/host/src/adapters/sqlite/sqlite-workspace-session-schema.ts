@@ -48,6 +48,12 @@ export const workspaceSessions = sqliteTable(
     updatedAt: integer("updated_at_ms").notNull(),
     archivedAt: integer("archived_at_ms"),
     mcpServerOverrides: text("mcp_server_overrides"),
+    /** The JSON of the linked pull request. */
+    pullRequest: text("pull_request"),
+    /** Null: the global setting. */
+    pullRequestMergeAction: text("pull_request_merge_action", {
+      enum: ["keep", "archive", "archive_and_remove_worktree"],
+    }),
   },
   (table) => [
     primaryKey({ columns: [table.workspaceId, table.id] }),
@@ -68,6 +74,14 @@ export const workspaceSessions = sqliteTable(
     check(
       "chk_workspace_sessions_role",
       sql`(${column(table.roleSnapshotId)} is null and ${column(table.roleSnapshotName)} is null and ${column(table.roleSnapshotSystemPrompt)} is null) or (${column(table.roleSnapshotId)} is not null and ${column(table.roleSnapshotName)} is not null and ${column(table.roleSnapshotSystemPrompt)} is not null)`,
+    ),
+    check(
+      "chk_workspace_sessions_pull_request",
+      sql`${column(table.pullRequest)} is null or json_valid(${column(table.pullRequest)})`,
+    ),
+    check(
+      "chk_workspace_sessions_pull_request_merge_action",
+      sql`${column(table.pullRequestMergeAction)} is null or ${column(table.pullRequestMergeAction)} in ('keep', 'archive', 'archive_and_remove_worktree')`,
     ),
     check(
       "chk_workspace_sessions_model",

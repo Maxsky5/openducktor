@@ -3,13 +3,13 @@ import { fireEvent, render } from "@testing-library/react";
 import { createElement } from "react";
 import { createShellBridgeFixture, withShellPlatform } from "@/test-utils/focused-fixture";
 
-describe("TaskPullRequestLink", () => {
+describe("PullRequestLink", () => {
   test("opens the pull request URL when clicked", async () => {
     const openExternalUrlMock = mock(async (_url: string) => {});
-    const { TaskPullRequestLink } = await import("./task-pull-request-link");
+    const { PullRequestLink } = await import("./pull-request-link");
     const rendered = render(
       withShellPlatform(
-        createElement(TaskPullRequestLink, {
+        createElement(PullRequestLink, {
           pullRequest: {
             providerId: "github",
             number: 110,
@@ -35,9 +35,9 @@ describe("TaskPullRequestLink", () => {
   });
 
   test("uses merged styling for merged pull requests", async () => {
-    const { TaskPullRequestLink } = await import("./task-pull-request-link");
+    const { PullRequestLink } = await import("./pull-request-link");
     const rendered = render(
-      createElement(TaskPullRequestLink, {
+      createElement(PullRequestLink, {
         pullRequest: {
           providerId: "github",
           number: 110,

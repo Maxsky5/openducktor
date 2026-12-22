@@ -101,6 +101,16 @@ export const GIT_OPERATIONS = {
     input: z.strictObject({ ...workingDir, reference: z.string() }),
     result: z.boolean(),
   },
+  /** Tells if a commit has every commit of a local branch. */
+  "git.isBranchIncluded": {
+    input: z.strictObject({
+      ...repoPath,
+      branch: z.string().min(1),
+      /** The full object ID of the commit. */
+      commitOid: z.string().regex(/^[0-9a-f]{40,64}$/i),
+    }),
+    result: z.boolean(),
+  },
   "git.listRemotes": {
     input: z.strictObject(workingDir),
     result: z.array(z.object({ name: z.string(), url: z.string() })),

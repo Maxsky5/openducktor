@@ -23,6 +23,7 @@ import { liveEnvelopeWorkspaceId } from "../agent-sessions/live-envelope-workspa
 import type { SnoozeEnded } from "../agent-sessions/session-snooze-service";
 import { openWorkspacesInEffectiveOrder } from "../workspaces/workspace-catalog-model";
 import { createNotificationStream } from "./notification-stream";
+import type { SessionAutoArchiveFailure } from "../workspaces/workspace-session-pull-request-sync";
 import {
   createWorkspaceNotificationObserver,
   type NotificationWorkspace,
@@ -226,6 +227,20 @@ export const createNotificationService = ({
       const input: WorkspaceNotificationInput = { type: "auto_close_blocked", failure };
       if (state) state.observer.accept(input);
       else if (startup !== "ready") captureStartup(workspace.workspaceId, input);
+    },
+    /** Sends **Session archived**. A closed workspace sends nothing. */
+    acceptSessionAutoArchived(workspace: WorkspaceRef, session: WorkspaceSession) {
+      if (stopped) return;
+      workspaces
+        .get(workspace.workspaceId)
+        ?.observer.accept({ type: "session_auto_archived", session });
+    },
+    /** Sends **Session not archived**. A closed workspace sends nothing. */
+    acceptSessionAutoArchiveBlocked(workspace: WorkspaceRef, failure: SessionAutoArchiveFailure) {
+      if (stopped) return;
+      workspaces
+        .get(workspace.workspaceId)
+        ?.observer.accept({ type: "session_auto_archive_blocked", ...failure });
     },
     /** Sends **Snooze ended** for a timed wake. A closed workspace sends nothing. */
     acceptSnoozeEnded(workspaceId: string, ended: SnoozeEnded) {

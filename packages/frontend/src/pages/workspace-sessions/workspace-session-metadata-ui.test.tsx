@@ -3,7 +3,8 @@ import {
   TEST_RUNNER_ID,
   testWorkspaceRecordCheckout,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
+import { toast } from "sonner";
 import {
   settingsSnapshotSchema,
   type SystemOpenInToolId,
@@ -107,6 +108,46 @@ describe("Workspace Session metadata UI", () => {
       }
     },
   );
+
+  test("the top bar shows the linked pull request only when the session has one", () => {
+    const workspace = {
+      workspaceId: "A",
+      workspaceName: "Workspace",
+      checkout: testWorkspaceRecordCheckout("/repo"),
+    };
+    const header = (session: WorkspaceSession) => (
+      <QueryProvider connection={createTestClientConnection()}>
+        <WorkspaceSessionHeader
+          workspace={workspace}
+          record={session}
+          repoActions={null}
+          viewControls={null}
+          onArchive={() => {}}
+          isArchiving={false}
+        />
+      </QueryProvider>
+    );
+    const view = render(header(record()));
+    try {
+      expect(view.queryByRole("button", { name: /^PR #/ })).toBeNull();
+      view.rerender(
+        header({
+          ...record(),
+          pullRequest: {
+            providerId: "github",
+            number: 42,
+            url: "https://github.com/acme/widget/pull/42",
+            state: "merged",
+            createdAt: "2026-01-01T00:00:00Z",
+            updatedAt: "2026-01-02T00:00:00Z",
+          },
+        }),
+      );
+      expect(view.getByRole("button", { name: "PR #42" })).toBeTruthy();
+    } finally {
+      view.unmount();
+    }
+  });
 
   test("Cancel discards a rename without saving and returns focus to session actions", async () => {
     const saved: string[] = [];
@@ -247,6 +288,7 @@ describe("Workspace Session metadata UI", () => {
             workspaceName: "Workspace",
             checkout: testWorkspaceRecordCheckout("/repo"),
           }}
+          onOpenSession={() => {}}
           onClose={() => {}}
         />
       </QueryProvider>,
@@ -298,6 +340,7 @@ describe("Workspace Session metadata UI", () => {
             workspaceName: "Workspace",
             checkout: testWorkspaceRecordCheckout("/repo"),
           }}
+          onOpenSession={() => {}}
           onClose={() => {}}
         />
       </QueryProvider>,
@@ -328,6 +371,7 @@ describe("Workspace Session metadata UI", () => {
 
   test("History keeps the archived row and reports a failed restore", async () => {
     let reads = 0;
+    const failure = spyOn(toast, "error").mockReturnValue("failure");
     const connection = createTestClientConnection({
       client: {
         workspaceSessionListArchived: async () => {
@@ -347,6 +391,7 @@ describe("Workspace Session metadata UI", () => {
             workspaceName: "Workspace",
             checkout: testWorkspaceRecordCheckout("/repo"),
           }}
+          onOpenSession={() => {}}
           onClose={() => {}}
         />
       </QueryProvider>,
@@ -355,12 +400,19 @@ describe("Workspace Session metadata UI", () => {
       fireEvent.click(
         await view.findByRole("button", { name: "Restore My session" }, { timeout: 800 }),
       );
-      await view.findByText("Worktree directory is missing.", {}, { timeout: 800 });
+      await waitFor(
+        () =>
+          expect(failure).toHaveBeenCalledWith('Could not restore "My session"', {
+            description: "Worktree directory is missing.",
+          }),
+        { timeout: 800 },
+      );
       expect(reads).toBe(1);
       expect(
         view.getByRole("button", { name: "Restore My session" }).hasAttribute("disabled"),
       ).toBe(false);
     } finally {
+      failure.mockRestore();
       view.unmount();
     }
   });

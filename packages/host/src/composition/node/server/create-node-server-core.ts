@@ -11,14 +11,11 @@ import {
   type AutopilotService,
 } from "../../../application/autopilot/autopilot-service";
 import { createNamingService } from "../../../application/naming/naming-service";
-import {
-  createSessionSnoozeService,
-  type SessionSnoozeService,
-} from "../../../application/agent-sessions/session-snooze-service";
-import {
-  openWorkspaceIdsOf,
-  openWorkspacesInEffectiveOrder,
-} from "../../../application/workspaces/workspace-catalog-model";
+import { hasQueuedMessages } from "../../../application/agent-sessions/queued-messages";
+import type { SessionSnoozeService } from "../../../application/agent-sessions/session-snooze-service";
+import { openWorkspacesInEffectiveOrder } from "../../../application/workspaces/workspace-catalog-model";
+import { openWorkspacePullRequestPass } from "../../../application/pull-requests/workspace-pull-request-pass";
+import { createNodeSessionSnoozes } from "./node-session-snoozes";
 import type { NotificationStream } from "../../../application/notifications/notification-stream";
 import { createHostRuntimeSettingsService } from "../../../application/runtimes/host-runtime-service";
 import type { TaskAssetReadService } from "../../../application/task-assets/task-asset-read-service";
@@ -46,7 +43,6 @@ import type { RunnerLinkPort } from "../../../ports/runner-port";
 import type { TaskStorePort } from "../../../ports/task-repository-ports";
 import type { HostLifecycleLogger } from "../../host-lifecycle";
 import { createHostRuntimeDefinitionsService } from "../shared/create-host-runtime-definitions-service";
-import { createLiveSessionPublisher } from "../shared/runtime-lifecycle-publisher";
 import {
   createLiveSessionFaultLogger,
   defaultLifecycleLogger,
@@ -272,6 +268,12 @@ const buildNodeServerCore = (
         sessionSnoozes?.acceptTask(event);
       },
       notifyAutoCloseBlocked: notificationComposition.acceptAutoCloseBlocked,
+      openPullRequestPass: (workspaceId) =>
+        openWorkspacePullRequestPass(
+          { gitProviderResolver: gitProviders.resolver, workspaceSettingsService },
+          workspaceId,
+        ),
+      syncSessionPullRequests: (pass) => workspaceChats.sessionPullRequests.sync(pass),
       observeStatusChanges: (change) => autopilot?.observe(change),
       lifecycleLogger,
       onBackgroundFailure,
@@ -351,24 +353,16 @@ const buildNodeServerCore = (
     live: runnerPorts.live,
     workspaceSessions: workspaceSessions.store,
   });
-  sessionSnoozes = createSessionSnoozeService({
+  sessionSnoozes = createNodeSessionSnoozes({
     store: assets.sessionSnoozes,
     tasks: taskService,
     workspaceSessions: workspaceSessions.store,
     sideChats: assets.sideChats,
     live: runnerPorts.live,
     runnerId,
-    listOpenWorkspaceIds: () =>
-      settingsConfig.readWorkspaceCatalogSnapshot().pipe(Effect.map(openWorkspaceIdsOf)),
-    publish: createLiveSessionPublisher(eventBus),
-    notifySnoozeEnded: notificationService.acceptSnoozeEnded,
-    // Own scopes, so a snooze report never replaces or clears a notification observer report.
-    reportHealth: (workspaceId, kind, message) =>
-      notificationService.stream.publishHealth({
-        scope: `${workspaceId}:snooze-${kind}`,
-        source: "session",
-        message,
-      }),
+    settingsConfig,
+    eventBus,
+    notifications: notificationService,
   });
   autopilot = createAutopilotService({
     publish: (payload) => eventBus?.publish({ channel: "openducktor://run-event", payload }),
@@ -409,6 +403,10 @@ const buildNodeServerCore = (
     eventBus,
     claudeSessionMetadata,
     sessionMcp,
+    gitProviderResolver: gitProviders.resolver,
+    hasQueuedMessages: (ref) => hasQueuedMessages(messageDelivery.listQueues, ref),
+    settingsConfig,
+    notifications: notificationService,
   });
   const launchControls = createNodeSessionLaunchControls(
     agentSessionCommandService,

@@ -340,6 +340,7 @@ describe("session-start notifications", () => {
         href = nextHref;
       },
       openSettings: () => {},
+      openArchivedSession: () => {},
       reportStale: (message) => {
         throw new Error(message);
       },

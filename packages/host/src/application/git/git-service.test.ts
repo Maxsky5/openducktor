@@ -91,6 +91,7 @@ const createFakeGitPort = ({
   existingRefs,
 }: FakeGitPortInput = {}): MachineGitPort =>
   ({
+    isBranchIncluded: () => Effect.die(new Error("unexpected branch inclusion")),
     isMergeIncluded: () => Effect.die(new Error("unexpected merge inclusion")),
     renameCheckedOutBranch: () => Effect.die(new Error("unexpected branch rename")),
     restoreDeletedBranch: () => Effect.die(new Error("unexpected branch restore")),

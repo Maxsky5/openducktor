@@ -81,6 +81,8 @@ const createInterruptedTaskMutation = async (
   const scope = { workspaceId: harness.workspaceId, taskId: task.id };
   const stream = createTaskEventStream({ reporter: { report: () => {} } });
   const sync = createTaskSyncService({
+    openPullRequestPass: () => Effect.die("Unexpected pull request sync"),
+    syncSessionPullRequests: () => Effect.void,
     taskService: base,
     mergeDetection: noMergeDetection,
     taskEventStream: {

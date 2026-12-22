@@ -4,6 +4,7 @@ import {
   pullRequestSchema,
 } from "@openducktor/contracts";
 import { errorMessage, HostValidationError } from "../../../effect/host-errors";
+import type { ProviderPullRequest } from "../../../ports/git-provider-port";
 import { parseJson } from "../../../effect/json";
 import { z, type JSONType } from "zod";
 
@@ -29,6 +30,9 @@ const nonBlankStringSchema = z
 
 const githubPullBranchRefSchema = z.object({
   ref: nonBlankStringSchema,
+  sha: nonBlankStringSchema.optional(),
+  /** The repository of the branch. A deleted fork has none. */
+  repo: z.object({ id: z.number().int() }).nullable().optional(),
 });
 
 const githubPullResponseSchema = z.object({
@@ -45,12 +49,6 @@ const githubPullResponseSchema = z.object({
 });
 
 type GithubPullResponse = z.infer<typeof githubPullResponseSchema>;
-
-export type ResolvedPullRequest = {
-  record: PullRequest;
-  sourceBranch: string;
-  targetBranch: string;
-};
 
 const parseGithubPullPayload = (value: JSONType): GithubPullResponse => {
   const parsed = githubPullResponseSchema.safeParse(value);
@@ -80,7 +78,7 @@ export const githubPullRequestState = ({
   return draft ? "draft" : "open";
 };
 
-const normalizeGithubPullRequest = (response: GithubPullResponse): ResolvedPullRequest => {
+const normalizeGithubPullRequest = (response: GithubPullResponse): ProviderPullRequest => {
   const mergedAt = response.merged_at ?? undefined;
   const closedAt = response.closed_at ?? undefined;
   const state = githubPullRequestState({
@@ -103,24 +101,54 @@ const normalizeGithubPullRequest = (response: GithubPullResponse): ResolvedPullR
   if (closedAt !== undefined) {
     recordInput.closedAt = closedAt;
   }
-  return {
+  const pullRequest: ProviderPullRequest = {
     record: pullRequestSchema.parse(recordInput),
     sourceBranch: response.head.ref,
     targetBranch: response.base.ref,
   };
+  if (response.head.sha !== undefined) pullRequest.headOid = response.head.sha;
+  return pullRequest;
 };
 
-export const parseGithubPullListResponse = (payload: string): ResolvedPullRequest[] => {
-  let parsed: JSONType;
+export const parseGithubPullListResponse = (payload: string): ProviderPullRequest[] =>
+  parseGithubPullList(payload).map(normalizeGithubPullRequest);
+
+/**
+ * The fields of one pull request that OpenDucktor reads. A full row has two repositories and the
+ * body, and a sync reads every open row of the repository.
+ */
+export const GITHUB_PULL_LIST_FILTER =
+  ".[] | {number, html_url, state, draft, created_at, updated_at, merged_at, closed_at, head: {ref: .head.ref, sha: .head.sha, repo: (.head.repo | if . then {id} else null end)}, base: {ref: .base.ref, repo: {id: .base.repo.id}}}";
+
+/**
+ * Reads the rows of `GITHUB_PULL_LIST_FILTER`, one JSON object for each line. Keeps the pull
+ * requests whose source branch is in the base repository: no forks.
+ */
+export const parseGithubSameRepositoryPullRows = (rows: string): ProviderPullRequest[] =>
+  rows
+    .split("\n")
+    .filter((row) => row.trim() !== "")
+    .map((row) => parseGithubPullPayload(parseGithubJson(row, "pull request list")))
+    .filter(({ head, base }) => head.repo != null && head.repo.id === base.repo?.id)
+    .map(normalizeGithubPullRequest);
+
+const parseGithubJson = (
+  payload: string,
+  subject: "pull request" | "pull request list",
+): JSONType => {
   try {
-    parsed = parseJson(payload);
+    return parseJson(payload);
   } catch (cause) {
     throw new HostValidationError({
       field: "payload",
-      message: `Failed to parse GitHub pull request list response: ${errorMessage(cause)}`,
+      message: `Failed to parse GitHub ${subject} response: ${errorMessage(cause)}`,
       cause,
     });
   }
+};
+
+const parseGithubPullList = (payload: string): GithubPullResponse[] => {
+  const parsed = parseGithubJson(payload, "pull request list");
   const responses = Array.isArray(parsed) ? parsed : undefined;
   if (!responses) {
     throw new HostValidationError({
@@ -129,24 +157,11 @@ export const parseGithubPullListResponse = (payload: string): ResolvedPullReques
     });
   }
   const flattened = responses.every((entry) => Array.isArray(entry)) ? responses.flat() : responses;
-  return flattened.map((entry) => {
-    return normalizeGithubPullRequest(parseGithubPullPayload(entry));
-  });
+  return flattened.map(parseGithubPullPayload);
 };
 
-export const parseGithubPullResponse = (payload: string): ResolvedPullRequest => {
-  let parsed: JSONType;
-  try {
-    parsed = parseJson(payload);
-  } catch (cause) {
-    throw new HostValidationError({
-      field: "payload",
-      message: `Failed to parse GitHub pull request response: ${errorMessage(cause)}`,
-      cause,
-    });
-  }
-  return normalizeGithubPullRequest(parseGithubPullPayload(parsed));
-};
+export const parseGithubPullResponse = (payload: string): ProviderPullRequest =>
+  normalizeGithubPullRequest(parseGithubPullPayload(parseGithubJson(payload, "pull request")));
 
 export const isEditablePullRequest = (pullRequest: PullRequest | undefined): boolean =>
   pullRequest?.providerId === GITHUB_PROVIDER_ID &&
