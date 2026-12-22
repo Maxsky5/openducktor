@@ -75,7 +75,9 @@ beforeEach(() => {
   const form = spyOn(taskDetailsFormModule, "TaskDetailsForm").mockImplementation(() => (
     <div>Task details</div>
   ));
-  // happy-dom does not load dialog.css, so Radix Presence would remove a closed dialog at once.
+  // happy-dom does not load dialog.css, so Radix Presence would remove a closed dialog at once,
+  // and `useDialogPresence` would read no exit time.
+  document.documentElement.style.setProperty("--modal-close-dur", "150ms");
   const nativeGetComputedStyle = globalThis.getComputedStyle;
   const computedStyle = spyOn(globalThis, "getComputedStyle").mockImplementation((element) => {
     const style = nativeGetComputedStyle(element);
@@ -91,6 +93,7 @@ beforeEach(() => {
   restoreSpies = () => {
     form.mockRestore();
     computedStyle.mockRestore();
+    document.documentElement.style.removeProperty("--modal-close-dur");
   };
 });
 

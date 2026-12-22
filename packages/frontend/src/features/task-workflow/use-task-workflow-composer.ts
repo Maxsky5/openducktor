@@ -2,6 +2,7 @@ import { unfilteredRepoTaskDataQueryOptions } from "@openducktor/frontend-core/q
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
+import { useDialogPresence } from "@/components/ui/dialog";
 import type { TaskCreateDestination } from "@openducktor/frontend-core/tasks/create/use-task-create-workspace";
 import type { ActiveWorkspace } from "@/types/state-slices";
 import type { EditTaskSection } from "@openducktor/frontend-core/tasks/create/task-composer-types";
@@ -19,8 +20,7 @@ export type TaskWorkflowTaskComposerModel = {
   onOpenChange: (open: boolean) => void;
 };
 
-type TaskComposerState =
-  | { kind: "closed" }
+type TaskComposerOpening =
   | {
       kind: "create";
       destination: TaskCreateDestination | null;
@@ -34,6 +34,8 @@ type TaskComposerState =
       taskId: string;
       section: EditTaskSection;
     };
+
+type TaskComposerState = { kind: "closed" } | TaskComposerOpening;
 
 const CLOSED_TASK_COMPOSER: TaskComposerState = { kind: "closed" };
 
@@ -49,6 +51,8 @@ type TaskWorkflowComposer = {
  *   open workspace in the form.
  * - Edit task keeps its workspace and last saved task while local drafts remain open.
  * - Each opening has its own close handler, so an earlier save cannot close a later form.
+ * - A closed form keeps the content of its opening until its exit animation ends, so it does not
+ *   show an empty form while it closes.
  */
 export function useTaskWorkflowComposer({
   activeWorkspace,
@@ -60,14 +64,15 @@ export function useTaskWorkflowComposer({
   // A state object is one opening of the form. A task refresh keeps it, so the close handler that
   // a save captured still closes the form.
   const [state, setState] = useState<TaskComposerState>(CLOSED_TASK_COMPOSER);
+  const shown = useShownOpening(state);
   const [lastSavedEditTask, setLastSavedEditTask] = useState<{
     opening: TaskComposerState;
     task: TaskCard;
   } | null>(null);
   const workspaceId = activeWorkspace?.workspaceId ?? null;
   const workspaceName = activeWorkspace?.workspaceName ?? null;
-  const editTaskId = state.kind === "edit" ? state.taskId : null;
-  const editingActiveWorkspace = state.kind !== "edit" || state.workspaceId === workspaceId;
+  const editTaskId = shown.kind === "edit" ? shown.taskId : null;
+  const editingActiveWorkspace = shown.kind !== "edit" || shown.workspaceId === workspaceId;
   const onOpenChange = useCallback(
     (open: boolean): void => {
       if (!open) setState((current) => (current === state ? CLOSED_TASK_COMPOSER : current));
@@ -83,13 +88,13 @@ export function useTaskWorkflowComposer({
   useEffect(() => {
     if (!savedEditTask) return;
     setLastSavedEditTask((current) =>
-      current?.opening === state && current.task === savedEditTask
+      current?.opening === shown && current.task === savedEditTask
         ? current
-        : { opening: state, task: savedEditTask },
+        : { opening: shown, task: savedEditTask },
     );
-  }, [savedEditTask, state]);
+  }, [savedEditTask, shown]);
   const editTask =
-    savedEditTask ?? (lastSavedEditTask?.opening === state ? lastSavedEditTask.task : null);
+    savedEditTask ?? (lastSavedEditTask?.opening === shown ? lastSavedEditTask.task : null);
 
   const onCreateTask = useCallback(
     (options?: CreateTaskOptions): void => {
@@ -120,18 +125,33 @@ export function useTaskWorkflowComposer({
   return {
     onCreateTask,
     onEdit,
-    composer: taskComposerModel(state, composerTasks, editTask, onOpenChange),
+    composer: taskComposerModel(
+      shown,
+      state.kind !== "closed",
+      composerTasks,
+      editTask,
+      onOpenChange,
+    ),
   };
+}
+
+/** The opening that the form shows: the open one, or the closed one during its exit. */
+function useShownOpening(state: TaskComposerState): TaskComposerState {
+  const [lastOpening, setLastOpening] = useState<TaskComposerOpening | null>(null);
+  if (state.kind !== "closed" && state !== lastOpening) setLastOpening(state);
+  const mounted = useDialogPresence(state.kind !== "closed");
+  return state.kind === "closed" && mounted && lastOpening ? lastOpening : state;
 }
 
 function taskComposerModel(
   state: TaskComposerState,
+  isOpen: boolean,
   composerTasks: TaskCard[],
   editTask: TaskCard | null,
   onOpenChange: (open: boolean) => void,
 ): TaskWorkflowTaskComposerModel {
   return {
-    open: state.kind === "create" || editTask !== null,
+    open: isOpen && (state.kind === "create" || editTask !== null),
     task: editTask,
     tasks: composerTasks,
     destination:
