@@ -1,13 +1,24 @@
+import type { TaskAssetFailure } from "@openducktor/contracts";
 import type { ComposerState } from "./task-composer-types";
 import type { RetainedDescriptionAssets } from "../description/use-task-description-asset-draft";
 
 /** The workspace that the user picked for a New task draft. */
 export type RetainedTaskWorkspace = { workspaceId: string; workspaceName: string };
+/**
+ * Why the save of a draft failed. `outcomeUnknown` is true when the connection lost the result of
+ * the save, so the host may have saved the change.
+ */
+export type TaskSaveFailure = {
+  error: { message: string; outcomeUnknown: boolean };
+  taskAssetFailure: TaskAssetFailure | null;
+};
 export type RetainedTaskFields = {
   composer: ComposerState;
   baseline: ComposerState;
   /** The picked workspace of a New task draft, or null for the workspace that it opened in. */
   workspacePick: RetainedTaskWorkspace | null;
+  /** The failure of a background save. The next editor of the draft shows it. */
+  failure?: TaskSaveFailure;
 };
 export type RetainedTaskDocument = {
   draftMarkdown: string;
@@ -43,6 +54,9 @@ export const createTaskEditorDraftState = (
     },
   };
 };
+
+/** The task editor drafts of one host connection. They outlive each editor. */
+export type TaskEditorDrafts = ReturnType<typeof createTaskEditorDraftState>;
 
 export const taskEditorDraftKey = (
   workspaceId: string,

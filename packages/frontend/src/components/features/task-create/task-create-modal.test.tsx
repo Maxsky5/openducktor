@@ -140,7 +140,6 @@ const controllerMock: ReturnType<
   discardCurrentDocumentDraft: () => {},
   taskId: "TASK-123",
   saveActiveDocument: async () => {},
-  isSubmitting: false,
   submit: async () => {},
   pendingDiscardIntent: null,
   clearPendingDiscardIntent: () => {},
@@ -615,7 +614,6 @@ describe("TaskCreateModal", () => {
   });
 
   test("keeps the description save lock clear during an image upload", async () => {
-    controllerMock.isSubmitting = false;
     controllerMock.isSavingDocument = null;
     controllerMock.isRecoveryBlocked = false;
     controllerMock.isSaveOrRecoveryLocked = false;

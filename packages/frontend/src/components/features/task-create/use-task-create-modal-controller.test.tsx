@@ -261,7 +261,8 @@ describe("task workflow editor save ownership", () => {
         act(() => {
           submission = getController().submit();
         });
-        expect(getController().isSubmitting).toBe(true);
+        // The form closes at once and the save runs in the background.
+        expect(getComposer().composer.open).toBe(false);
         expect(updateTask).toHaveBeenCalledWith(
           taskA.id,
           expect.objectContaining({ title: "Saved A" }),
@@ -269,14 +270,12 @@ describe("task workflow editor save ownership", () => {
         );
 
         view.rerender(tree(workspaceB, taskB));
-        expect(getComposer().composer.open).toBe(true);
-        expect(getComposer().composer.destination?.workspaceId).toBe(workspaceA.workspaceId);
-        expect(getController().state.title).toBe("Saved A");
         const nextTask = replacement === "another workspace" ? taskB : taskA;
         if (replacement !== "another workspace") {
           view.rerender(tree(workspaceA, taskA));
         }
         act(() => getComposer().onEdit(nextTask.id));
+        expect(getController().state.title).toBe(nextTask.title);
         act(() => getController().updateState({ title: "Unsaved replacement" }));
         await act(async () => {
           resolveSave();
@@ -284,7 +283,6 @@ describe("task workflow editor save ownership", () => {
         });
         expect(getComposer().composer.task?.id).toBe(nextTask.id);
         expect(getController().state.title).toBe("Unsaved replacement");
-        expect(getController().isSubmitting).toBe(false);
 
         await act(async () => {
           await getController().submit();

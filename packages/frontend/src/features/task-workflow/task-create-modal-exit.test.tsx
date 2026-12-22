@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import {
   ActiveWorkspaceContext,
   DocumentStateContext,
@@ -52,14 +52,14 @@ function ComposerFlow(): ReactElement {
   );
 }
 
-const renderComposerFlow = () =>
+const renderComposerFlow = (state = tasksState) =>
   render(
     <WorkflowTestProvider>
       <WorkspaceScopeContext value={{ workspaces: [workspace], activeWorkspace: workspace }}>
         <ActiveWorkspaceContext
           value={{ activeWorkspace: workspace, setActiveWorkspace: () => {} }}
         >
-          <TasksStateContext value={tasksState}>
+          <TasksStateContext value={state}>
             <DocumentStateContext value={documentState}>
               <ComposerFlow />
             </DocumentStateContext>
@@ -137,3 +137,28 @@ test.each([
     }).toEqual({ title, description, footerError: null });
   },
 );
+
+test.each([
+  { mode: "create", title: "Create task", submit: "Create task" },
+  { mode: "edit", title: "Edit task", submit: "Save changes" },
+])("closes the $mode dialog before the host replies", async ({ mode, title, submit }) => {
+  const reply = Promise.withResolvers<void>();
+  const save = mock(async () => reply.promise);
+  renderComposerFlow({ ...tasksState, createTask: save, updateTask: save });
+  fireEvent.click(screen.getByRole("button", { name: `Open ${mode}` }));
+  if (mode === "create") fireEvent.click(screen.getByRole("button", { name: /^Task Standard/ }));
+
+  const dialog = within(screen.getByRole("dialog", { name: title }));
+  act(() => {
+    fireEvent.click(dialog.getByRole("button", { name: submit }));
+  });
+
+  expect(save).toHaveBeenCalledTimes(1);
+  const closing = document.querySelector<HTMLElement>('[data-slot="dialog-content"]')!;
+  expect(closing.getAttribute("data-state")).toBe("closed");
+  expect(closing.querySelector('[data-slot="dialog-footer"] p')).toBeNull();
+  await act(async () => {
+    reply.resolve();
+    await reply.promise;
+  });
+});

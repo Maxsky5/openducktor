@@ -265,7 +265,7 @@ describe("useTaskCreateModalController workflow choice", () => {
 
 describe("useTaskCreateModalController", () => {
   test.each(["create", "edit"])(
-    "locks a held %s request and restores the draft after failure",
+    "closes at once for a held %s request and restores the draft after failure",
     async (mode) => {
       let rejectRequest: ((reason: Error) => void) | undefined;
       const pendingRequest = new Promise<void>((_resolve, reject) => {
@@ -283,13 +283,14 @@ describe("useTaskCreateModalController", () => {
         act(() => {
           submission = harness.getController().submit();
         });
-        expect(harness.getController().isFormDisabled).toBe(true);
+        expect(harness.isOpen()).toBe(false);
         expect(mode === "create" ? createTask : updateTask).toHaveBeenCalledTimes(1);
 
         await act(async () => {
           rejectRequest?.(new Error("Save failed"));
           await submission;
         });
+        act(() => harness.setOpen(true));
         expect(harness.getController().isFormDisabled).toBe(false);
         expect(harness.getController().state.description).toBe("Draft body");
         expect(harness.getController().footerError).toBe("Save failed");
@@ -298,6 +299,40 @@ describe("useTaskCreateModalController", () => {
       }
     },
   );
+
+  test("keeps a newer form of the same draft when a held save fails", async () => {
+    let rejectRequest: ((reason: Error) => void) | undefined;
+    const createTask = mock(
+      async () =>
+        new Promise<void>((_resolve, reject) => {
+          rejectRequest = reject;
+        }),
+    );
+    const harness = renderController({ createTask });
+    try {
+      act(() => harness.getController().updateState({ title: "First" }));
+      let submission: Promise<void> | undefined;
+      act(() => {
+        submission = harness.getController().submit();
+      });
+      act(() => harness.setOpen(true));
+      expect(harness.getController().state.title).toBe("");
+      act(() => harness.getController().updateState({ title: "Second" }));
+
+      await act(async () => {
+        rejectRequest?.(new Error("Save failed"));
+        await submission;
+      });
+      expect(harness.getController().state.title).toBe("Second");
+      expect(harness.getController().footerError).toBeNull();
+      act(() => harness.setOpen(false));
+      act(() => harness.setOpen(true));
+      expect(harness.getController().state.title).toBe("Second");
+      expect(harness.getController().footerError).toBeNull();
+    } finally {
+      harness.unmount();
+    }
+  });
 
   test("creates one task for a double tap that comes before the busy state renders", async () => {
     const createTask = mock(async () => {});
@@ -308,6 +343,25 @@ describe("useTaskCreateModalController", () => {
       await act(async () => {
         const controller = harness.getController();
         await Promise.all([controller.submit(), controller.submit()]);
+      });
+
+      expect(createTask).toHaveBeenCalledTimes(1);
+    } finally {
+      harness.unmount();
+    }
+  });
+
+  test("saves once when an open form takes a second press after its save closed it", async () => {
+    const createTask = mock(async () => {});
+    const harness = renderController({ createTask, staysOpenOnClose: true });
+    try {
+      act(() => harness.getController().updateState({ title: "Draft" }));
+      await act(async () => {
+        await harness.getController().submit();
+      });
+      await act(async () => {
+        await harness.getController().submit();
+        await harness.getController().close();
       });
 
       expect(createTask).toHaveBeenCalledTimes(1);
@@ -451,6 +505,7 @@ describe("useTaskCreateModalController", () => {
       await act(async () => {
         await harness.getController().submit();
       });
+      act(() => harness.setOpen(true));
       expect(harness.getController().state.title).toBe("Local title");
       expect(harness.getController().footerErrorOutcomeUnknown).toBe(true);
       expect(harness.getController().footerError).toBe(
@@ -634,6 +689,133 @@ describe("useTaskCreateModalController", () => {
       expect(releasePreview).toHaveBeenCalledTimes(1);
     },
   );
+
+  test("keeps the staged images of a held save through the close and gives them back after a failure", async () => {
+    const assetId = "550e8400-e29b-41d4-a716-446655440000";
+    const taskAssetStage = mock(async () => ({
+      assetId,
+      scope: "description" as const,
+      originalName: "diagram.png",
+      verifiedMediaType: "image/png" as const,
+      byteSize: 3,
+    }));
+    const taskAssetDiscardStaged = mock(async () => {});
+    const releasePreview = mock((_url: string) => {});
+    const saves: Array<PromiseWithResolvers<void>> = [];
+    const updateTask = mock(async () => {
+      const save = Promise.withResolvers<void>();
+      saves.push(save);
+      await save.promise;
+    });
+    const harness = renderController({
+      task: createTaskCardFixture({ id: "task-1" }),
+      updateTask,
+      client: { taskAssetStage, taskAssetDiscardStaged },
+      collectAssetIds: (markdown) => new Set(markdown.includes(assetId) ? [assetId] : []),
+      revokePreviewUrl: releasePreview,
+    });
+    try {
+      await act(async () => {
+        await harness
+          .getController()
+          .stageDescriptionImage({ name: "diagram.png", type: "image/png", size: 3 });
+      });
+      act(() =>
+        harness.getController().updateState({ description: `![Diagram](odt-asset://${assetId})` }),
+      );
+      let submission: Promise<void> | undefined;
+      act(() => {
+        submission = harness.getController().submit();
+      });
+      expect(harness.isOpen()).toBe(false);
+      expect(updateTask).toHaveBeenLastCalledWith(
+        "task-1",
+        expect.objectContaining({ description: expect.stringContaining(assetId) }),
+        { stagedAssetIds: [assetId] },
+      );
+      expect(taskAssetDiscardStaged).not.toHaveBeenCalled();
+      expect(releasePreview).not.toHaveBeenCalled();
+
+      await act(async () => {
+        saves[0]!.reject(new Error("Save failed"));
+        await submission;
+      });
+      expect(taskAssetDiscardStaged).not.toHaveBeenCalled();
+      act(() => harness.setOpen(true));
+      expect(harness.getController().footerError).toBe("Save failed");
+      expect(harness.getController().descriptionAssetPreviews.get(assetId)).toBe(
+        "preview:diagram.png",
+      );
+
+      act(() => {
+        submission = harness.getController().submit();
+      });
+      expect(updateTask).toHaveBeenLastCalledWith(
+        "task-1",
+        expect.objectContaining({ description: expect.stringContaining(assetId) }),
+        { stagedAssetIds: [assetId] },
+      );
+      await act(async () => {
+        saves[1]!.resolve();
+        await submission;
+      });
+      expect(taskAssetDiscardStaged).not.toHaveBeenCalled();
+      expect(releasePreview).toHaveBeenCalledTimes(1);
+    } finally {
+      harness.unmount();
+    }
+  });
+
+  test("gives a failed save its staged images back when the open form unmounts after the failure", async () => {
+    const assetId = "550e8400-e29b-41d4-a716-446655440000";
+    const taskAssetStage = mock(async () => ({
+      assetId,
+      scope: "description" as const,
+      originalName: "diagram.png",
+      verifiedMediaType: "image/png" as const,
+      byteSize: 3,
+    }));
+    const taskAssetDiscardStaged = mock(async () => {});
+    const connection = createTestClientConnection({
+      client: { taskAssetStage, taskAssetDiscardStaged },
+    });
+    const task = createTaskCardFixture({ id: "task-1" });
+    const collectAssetIds = (markdown: string) =>
+      new Set(markdown.includes(assetId) ? [assetId] : []);
+    const sheet = renderController({
+      task,
+      connection,
+      collectAssetIds,
+      staysOpenOnClose: true,
+      updateTask: async () => {
+        throw new Error("Save failed");
+      },
+    });
+    await act(async () => {
+      await sheet
+        .getController()
+        .stageDescriptionImage({ name: "diagram.png", type: "image/png", size: 3 });
+    });
+    act(() =>
+      sheet.getController().updateState({ description: `![Diagram](odt-asset://${assetId})` }),
+    );
+    await act(async () => {
+      await sheet.getController().submit();
+    });
+    sheet.unmount();
+
+    const reopened = renderController({ task, connection, collectAssetIds });
+    try {
+      expect(taskAssetDiscardStaged).not.toHaveBeenCalled();
+      expect(reopened.getController().footerError).toBe("Save failed");
+      expect(reopened.getController().state.description).toContain(assetId);
+      expect(reopened.getController().descriptionAssetPreviews.get(assetId)).toBe(
+        "preview:diagram.png",
+      );
+    } finally {
+      reopened.unmount();
+    }
+  });
 
   test("shows a failed image discard on a document section and clears the discard request", async () => {
     const taskAssetStage = mock(async () => ({
@@ -944,6 +1126,7 @@ describe("useTaskCreateModalController", () => {
       await act(async () => {
         await harness.getController().submit();
       });
+      act(() => harness.setOpen(true));
       expect(harness.getController().isRecoveryBlocked).toBe(true);
       expect(harness.getController().footerError).toContain("Could not commit description images.");
 

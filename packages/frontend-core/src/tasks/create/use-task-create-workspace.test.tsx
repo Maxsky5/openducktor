@@ -382,6 +382,8 @@ describe("New task workspace", () => {
         await act(async () => {
           await harness.getController().submit();
         });
+        // The form closed for the save. Its next opening shows the draft and the failure.
+        act(() => harness.setOpen(true));
         const recoveryError = harness.getController().footerError;
         expect(recoveryError).toContain("created-task");
         expect(harness.getController().workspacePicker?.isLocked).toBe(true);

@@ -214,9 +214,8 @@ const primaryActionLabel = (controller: EditorController): string | null => {
     const label = artifact?.shortLabel ?? artifact?.label ?? controller.activeDocumentSection;
     return `${controller.isSavingDocument ? "Saving" : "Save"} ${label}`;
   }
-  if (controller.mode === "create")
-    return controller.isSubmitting ? "Creating task…" : "Create task";
-  return controller.isSubmitting ? "Saving changes…" : "Save changes";
+  // The sheet closes as the task save starts, so the button shows no pending state.
+  return controller.mode === "create" ? "Create task" : "Save changes";
 };
 
 /**
@@ -358,7 +357,7 @@ function EditorSaveButton({
       label={label}
       icon={controller.mode === "create" && isTaskSection ? "flag" : "save"}
       size="lg"
-      loading={isTaskSection ? controller.isSubmitting : controller.isSavingDocument !== null}
+      loading={!isTaskSection && controller.isSavingDocument !== null}
       command
       disabled={saveDisabled || (!isTaskSection && documentSaveBlocked)}
       onPress={() => void (isTaskSection ? controller.submit() : controller.saveActiveDocument())}

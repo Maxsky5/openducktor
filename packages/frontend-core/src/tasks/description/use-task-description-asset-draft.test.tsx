@@ -102,14 +102,14 @@ describe("useTaskDescriptionAssetDraft", () => {
     await harness.unmount();
   });
 
-  test("retains successful staging on save failure and clears it after reconciliation", async () => {
+  test("hands the staged images to a save that keeps them through the close of the draft", async () => {
     const stageImage = mock(async () => staged);
     const discardStaged = mock(async () => {});
     const revokePreview = mock((_url: string) => {});
     const harness = createHookHarness(
-      () =>
+      ({ active }: { active: boolean }) =>
         useTaskDescriptionAssetDraft({
-          active: true,
+          active,
           draftKey: "task-1",
           workspaceId,
           readReferencedAssetIds: readNoReferencedAssets,
@@ -119,7 +119,7 @@ describe("useTaskDescriptionAssetDraft", () => {
           createPreviewUrl,
           revokePreviewUrl: revokePreview,
         }),
-      {},
+      { active: true },
     );
 
     try {
@@ -127,15 +127,22 @@ describe("useTaskDescriptionAssetDraft", () => {
       await harness.run(async (value) => {
         await value.stage(imageFile("diagram.png"));
       });
-
-      expect(harness.getLatest().stagedAssetIds()).toEqual([staged.assetId]);
       expect(harness.getLatest().previews.get(staged.assetId)).toBe("preview:diagram.png");
 
-      await harness.run(async (value) => {
-        await value.reconcileSuccessfulSave(new Set([staged.assetId]));
+      let handedOff: ReturnType<ReturnType<typeof harness.getLatest>["handOff"]> | undefined;
+      await harness.run((value) => {
+        handedOff = value.handOff();
+      });
+      await harness.update({ active: false });
+      expect(handedOff?.assetIds).toEqual([staged.assetId]);
+      expect(harness.getLatest().stagedAssetIds()).toEqual([]);
+      expect(discardStaged).not.toHaveBeenCalled();
+      expect(revokePreview).not.toHaveBeenCalled();
+
+      await act(async () => {
+        await handedOff?.settleSaved(new Set([staged.assetId]));
       });
       expect(discardStaged).not.toHaveBeenCalled();
-      expect(harness.getLatest().stagedAssetIds()).toEqual([]);
       expect(revokePreview).toHaveBeenCalledWith("preview:diagram.png");
     } finally {
       await harness.unmount();

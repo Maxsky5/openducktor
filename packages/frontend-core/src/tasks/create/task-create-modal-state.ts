@@ -5,7 +5,7 @@ import type {
 } from "@openducktor/workflows";
 import { toComposerState } from "./task-composer-options";
 import type { ComposerState, ComposerStep, EditTaskSection } from "./task-composer-types";
-import type { RetainedTaskWorkspace } from "./task-editor-drafts";
+import type { RetainedTaskWorkspace, TaskSaveFailure } from "./task-editor-drafts";
 import type { TaskDocumentSection } from "./use-task-document-editor-state";
 
 // The state of the New task and Edit task form, and its reducer.
@@ -28,7 +28,6 @@ export type TaskCreateModalState = {
   selectedWorkflowId: string | null;
   error: TaskCreateModalError | null;
   documentError: TaskCreateModalError | null;
-  isSubmitting: boolean;
   isSavingDocument: DocumentSection | null;
   pendingDiscardIntent: PendingDiscardIntent | null;
   taskAssetFailure: TaskAssetFailure | null;
@@ -45,6 +44,8 @@ export type TaskCreateModalAction =
       initialWorkflowId: string | null;
       composer?: ComposerState;
       workspacePick: RetainedTaskWorkspace | null;
+      /** The failure of the last background save of the retained draft. */
+      failure: TaskSaveFailure | null;
     }
   | { type: "externalTaskApplied"; composer: ComposerState; preserveFailure?: boolean }
   | { type: "composerPatched"; patch: Partial<ComposerState> }
@@ -70,13 +71,6 @@ export type TaskCreateModalAction =
   | { type: "discardIntentSet"; intent: PendingDiscardIntent }
   | { type: "sectionChanged"; section: EditTaskSection }
   | { type: "submitBlocked"; error: string }
-  | { type: "submitStarted" }
-  | {
-      type: "submitFailed";
-      error: TaskCreateModalError;
-      taskAssetFailure: TaskAssetFailure | null;
-    }
-  | { type: "submitFinished" }
   | { type: "documentSaveStarted"; section: DocumentSection }
   | { type: "documentSaveFailed"; error: TaskCreateModalError }
   | { type: "documentSaveFinished" }
@@ -99,7 +93,6 @@ export const initialTaskCreateModalState = (
   selectedWorkflowId: task ? null : initialWorkflowId,
   error: null,
   documentError: null,
-  isSubmitting: false,
   isSavingDocument: null,
   pendingDiscardIntent: null,
   taskAssetFailure: null,
@@ -133,6 +126,8 @@ export const taskCreateModalReducer = (
         ),
         composer: action.composer ?? startComposer(action.task, action.initialTitle),
         workspacePick: action.workspacePick,
+        error: action.failure?.error ?? null,
+        taskAssetFailure: action.failure?.taskAssetFailure ?? null,
       };
     case "externalTaskApplied":
       return {
@@ -183,18 +178,6 @@ export const taskCreateModalReducer = (
       return { ...state, editSection: action.section, documentError: null };
     case "submitBlocked":
       return { ...state, error: { message: action.error, outcomeUnknown: false } };
-    case "submitStarted":
-      return {
-        ...state,
-        error: null,
-        documentError: null,
-        taskAssetFailure: null,
-        isSubmitting: true,
-      };
-    case "submitFailed":
-      return { ...state, error: action.error, taskAssetFailure: action.taskAssetFailure };
-    case "submitFinished":
-      return { ...state, isSubmitting: false };
     case "documentSaveStarted":
       return { ...state, error: null, documentError: null, isSavingDocument: action.section };
     case "documentSaveFailed":

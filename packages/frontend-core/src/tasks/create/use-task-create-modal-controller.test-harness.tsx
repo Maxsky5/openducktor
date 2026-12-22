@@ -94,6 +94,8 @@ type RenderOptions = {
   /** The workflows of the active workspace. */
   workspace?: WorkspaceWorkflows;
   initialWorkflowId?: string | null;
+  /** True for a form that stays mounted and open until its screen unmounts, as on mobile. */
+  staysOpenOnClose?: boolean;
 };
 
 export const renderController = ({
@@ -111,6 +113,7 @@ export const renderController = ({
   offerWorkflowChoice = false,
   workspace = builtinWorkspaceWorkflowsFixture,
   initialWorkflowId = null,
+  staysOpenOnClose = false,
 }: RenderOptions = {}) => {
   let latest: Controller | null = null;
   const scopeOf = (workspaces: WorkspaceRecord[]) => ({
@@ -149,7 +152,10 @@ export const renderController = ({
   }): null => {
     latest = useTaskCreateModalController({
       open: isOpen,
-      onOpenChange: () => {},
+      // A save closes the form, as the desktop composer and the mobile sheet do.
+      onOpenChange: (next) => {
+        if (!next && !staysOpenOnClose) closeForm();
+      },
       tasks: liveTasks,
       task: current,
       destination,
@@ -181,6 +187,10 @@ export const renderController = ({
 
   const resolvedTasks = () => currentTasks ?? (current ? [current] : []);
   const view = render(providers(<Probe current={current} liveTasks={resolvedTasks()} />));
+  function closeForm(): void {
+    isOpen = false;
+    view.rerender(providers(<Probe current={current} liveTasks={resolvedTasks()} />));
+  }
   return {
     feedback,
     connection,
@@ -199,6 +209,7 @@ export const renderController = ({
       currentTasks = next;
       view.rerender(providers(<Probe current={current} liveTasks={resolvedTasks()} />));
     },
+    isOpen: (): boolean => isOpen,
     setOpen: (next: boolean): void => {
       isOpen = next;
       view.rerender(providers(<Probe current={current} liveTasks={resolvedTasks()} />));

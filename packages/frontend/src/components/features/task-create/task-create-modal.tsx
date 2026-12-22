@@ -186,11 +186,9 @@ function TaskSubmitFooterActions({
 }: {
   controller: TaskCreateModalController;
 }): ReactElement {
+  // The form closes as the save starts, so the button shows no pending state.
   const SubmitIcon = controller.mode === "create" ? Flag : Save;
-  let submitLabel = controller.mode === "create" ? "Create task" : "Save changes";
-  if (controller.isSubmitting) {
-    submitLabel = controller.mode === "create" ? "Creating…" : "Saving…";
-  }
+  const submitLabel = controller.mode === "create" ? "Create task" : "Save changes";
 
   return (
     <>
@@ -215,11 +213,7 @@ function TaskSubmitFooterActions({
           !controller.state.title.trim()
         }
       >
-        {controller.isSubmitting ? (
-          <Loader2 className="size-4 animate-spin" />
-        ) : (
-          <SubmitIcon className="size-4" />
-        )}
+        <SubmitIcon className="size-4" />
         {submitLabel}
       </Button>
     </>
