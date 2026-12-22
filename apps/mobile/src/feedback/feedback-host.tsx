@@ -143,6 +143,11 @@ function FeedbackToast({
 }): ReactElement {
   const { dismiss, markPresented, toggleExpanded } = feedback;
   const close = useCallback(() => dismiss(entry.id), [dismiss, entry.id]);
+  const action = entry.action;
+  const runAction = useCallback(() => {
+    close();
+    action?.onClick();
+  }, [action, close]);
   const toggle = useCallback(() => toggleExpanded(entry.id), [toggleExpanded, entry.id]);
   const expanded = useStore(feedback.store, (state) => state.expanded.includes(entry.id));
   // Only text that the toast cuts can open. A short message keeps `false`, so its layout causes no
@@ -229,12 +234,13 @@ function FeedbackToast({
             ) : null}
             {entry.action ? (
               <View style={toastStyles.actions}>
-                {/* A lone toast action is filled, as the desktop toast action. */}
+                {/* A lone toast action is filled, as the desktop toast action. It closes the
+                    toast first, as on the desktop, so a message that the action shows stays. */}
                 <Button
                   label={entry.action.label}
                   variant="filled"
                   size="sm"
-                  onPress={entry.action.onClick}
+                  onPress={runAction}
                   style={toastStyles.flatAction}
                 />
               </View>
