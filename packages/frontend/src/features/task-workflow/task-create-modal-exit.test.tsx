@@ -103,7 +103,7 @@ afterEach(() => {
   restoreSpies = null;
 });
 
-test.each([
+const MODES = [
   {
     mode: "create",
     title: "Create task",
@@ -116,48 +116,50 @@ test.each([
     description: "Edit the details and documents of task-1.",
     submit: "Save changes",
   },
-])(
-  "keeps the $mode form unchanged and without an error while the saved dialog closes",
-  async ({ mode, title, description, submit }) => {
-    renderComposerFlow();
-    fireEvent.click(screen.getByRole("button", { name: `Open ${mode}` }));
-    if (mode === "create") fireEvent.click(screen.getByRole("button", { name: /^Task Standard/ }));
+] as const;
+type Mode = (typeof MODES)[number];
 
-    const dialog = within(screen.getByRole("dialog", { name: title }));
+/** Opens the form of `mode` on its details step and returns the submit button. */
+const openForm = ({ mode, title, submit }: Mode): HTMLElement => {
+  fireEvent.click(screen.getByRole("button", { name: `Open ${mode}` }));
+  if (mode === "create") fireEvent.click(screen.getByRole("button", { name: /^Task Standard/ }));
+  return within(screen.getByRole("dialog", { name: title })).getByRole("button", { name: submit });
+};
+const closingDialog = (): HTMLElement =>
+  document.querySelector<HTMLElement>('[data-slot="dialog-content"]')!;
+
+test.each(MODES)(
+  "keeps the $mode form unchanged and without an error while the saved dialog closes",
+  async (form) => {
+    renderComposerFlow();
+    const submit = openForm(form);
     await act(async () => {
-      fireEvent.click(dialog.getByRole("button", { name: submit }));
+      fireEvent.click(submit);
     });
 
     // The dialog stays on screen for its exit animation after a successful save.
-    const closing = document.querySelector<HTMLElement>('[data-slot="dialog-content"]')!;
+    const closing = closingDialog();
     expect(closing.getAttribute("data-state")).toBe("closed");
     expect({
       title: closing.querySelector('[data-slot="dialog-header"] h2')?.textContent,
       description: closing.querySelector('[data-slot="dialog-header"] p')?.textContent,
       footerError: closing.querySelector('[data-slot="dialog-footer"] p')?.textContent ?? null,
-    }).toEqual({ title, description, footerError: null });
+    }).toEqual({ title: form.title, description: form.description, footerError: null });
   },
 );
 
-test.each([
-  { mode: "create", title: "Create task", submit: "Create task" },
-  { mode: "edit", title: "Edit task", submit: "Save changes" },
-])("closes the $mode dialog before the host replies", async ({ mode, title, submit }) => {
+test.each(MODES)("closes the $mode dialog before the host replies", async (form) => {
   const reply = Promise.withResolvers<void>();
   const save = mock(async () => reply.promise);
   renderComposerFlow({ ...tasksState, createTask: save, updateTask: save });
-  fireEvent.click(screen.getByRole("button", { name: `Open ${mode}` }));
-  if (mode === "create") fireEvent.click(screen.getByRole("button", { name: /^Task Standard/ }));
-
-  const dialog = within(screen.getByRole("dialog", { name: title }));
+  const submit = openForm(form);
   act(() => {
-    fireEvent.click(dialog.getByRole("button", { name: submit }));
+    fireEvent.click(submit);
   });
 
   expect(save).toHaveBeenCalledTimes(1);
-  const closing = document.querySelector<HTMLElement>('[data-slot="dialog-content"]')!;
-  expect(closing.getAttribute("data-state")).toBe("closed");
-  expect(closing.querySelector('[data-slot="dialog-footer"] p')).toBeNull();
+  expect(closingDialog().getAttribute("data-state")).toBe("closed");
+  expect(closingDialog().querySelector('[data-slot="dialog-footer"] p')).toBeNull();
   await act(async () => {
     reply.resolve();
     await reply.promise;
@@ -173,18 +175,11 @@ test("reopens a failed new task with its error from the Reopen action of the fai
     },
   );
   renderComposerFlow({ ...tasksState, createTask });
-  fireEvent.click(screen.getByRole("button", { name: "Open create" }));
-  fireEvent.click(screen.getByRole("button", { name: /^Task Standard/ }));
+  const submit = openForm(MODES[0]);
   await act(async () => {
-    fireEvent.click(
-      within(screen.getByRole("dialog", { name: "Create task" })).getByRole("button", {
-        name: "Create task",
-      }),
-    );
+    fireEvent.click(submit);
   });
-  expect(document.querySelector('[data-slot="dialog-content"]')?.getAttribute("data-state")).toBe(
-    "closed",
-  );
+  expect(closingDialog().getAttribute("data-state")).toBe("closed");
 
   // The reopened form reads its workflows again.
   await act(async () => {

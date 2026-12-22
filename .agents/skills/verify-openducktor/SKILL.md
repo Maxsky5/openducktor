@@ -113,11 +113,7 @@ pick_seeded_workspace                      # sets W, unless the user set it
 count_tasks() { db_value "select count(*) from tasks t join workspaces w using (workspace_id) where w.workspace_name = $(sql_string "$W")"; }
 before=$(count_tasks)
 open_board "$W"
-press "New task in $W"                     # waits for the button, the still page, and no toast
-press "Task Standard implementation work item."
-# A workspace with more than one workflow asks for one first. Keep the default.
-wait_for "the workflow or the details step shows" --fn "!!document.querySelector('[role=radiogroup][aria-label=Workflows], [contenteditable=true]')"
-[[ $(ab eval "!!document.querySelector('[role=radiogroup][aria-label=Workflows]')") != true ]] || press "Continue"
+open_new_task_details "$W"                 # New task, the Task type, the default workflow
 fill_field "Title *" "Verify $(date +%s)"
 press "Create task"
 wait_for "the dialog closes" --fn "!document.querySelector('[role=dialog]')"
@@ -128,7 +124,7 @@ expect_equal "tasks of '$W'" "$((before + 1))" "$(count_tasks)"
 - `odt-verify` sources the script inside its `journey` command, under `set -euo pipefail`. A command that fails without `|| fail "<what to do>"` ends the journey with no `FAIL` line. Do not assign the names `journey` and `failed`.
 - In scope: `$E` (the evidence folder), `$W`, `$RUN`, `$CONFIG_DIR`, `$REPO_DIR`, and `$WORKSPACE_NAME` (`verify-scratch`).
 - Steps (`scripts/lib/ui.sh`): `ab <agent-browser args>`, `eval_text <js>`, `open_app <path>`, `press <name>`, `fill_field <label> <text>`, `wait_for <step> <wait args>`, `dismiss_toasts`, and `js_string <value>`. `JS_PAGE_STILL` (before a click), `JS_ALL_STILL` (before a screenshot), and `JS_ENABLED_BUTTON` are conditions for `wait --fn`. `JS_NAME`, `JS_TEXT`, and `JS_FIELD` read names, text, and fields in your own conditions.
-- Data and checks (`scripts/lib/journey.sh` and `odt-verify`): `db_value <sql>`, `sql_string <value>`, `json_value <file> <expression>`, `mcp_call <tool> [json]`, `count_workspaces [id]`, `pick_seeded_workspace`, `open_board <workspace>`, `ensure_scratch_workspace`, `expect_equal <what> <expected> <actual>`, `expect_true <what> <command...>`, `expect_no_error_card`, `snapshot_region_has <file> <region> <text>`, `info`, and `fail`.
+- Data and checks (`scripts/lib/journey.sh` and `odt-verify`): `db_value <sql>`, `sql_string <value>`, `json_value <file> <expression>`, `mcp_call <tool> [json]`, `count_workspaces [id]`, `pick_seeded_workspace`, `open_board <workspace>`, `open_new_task_details <workspace>`, `open_edit_task <title>`, `ensure_scratch_workspace`, `expect_equal <what> <expected> <actual>`, `expect_true <what> <command...>`, `expect_no_error_card`, `snapshot_region_has <file> <region> <text>`, `info`, and `fail`.
 - `press` clicks buttons, also buttons with the role radio, tab, or switch. For another control, such as a menu option, wait for it and for `JS_PAGE_STILL`, then click it with `ab find role <role> click --name <name> --exact`. `toggle_label` in `kanban-label-filter.sh` shows how.
 - A journey that needs special data, such as tasks with labels, picks its workspace with its own SQL and keeps the `W` rule: a `W` that the user set wins.
 - `db_value` prints bare rows with `|` between the values. `$V db` prints a header and columns.

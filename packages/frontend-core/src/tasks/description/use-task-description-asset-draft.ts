@@ -68,6 +68,22 @@ type TaskDescriptionAssetDraftState = {
   previews: ReadonlyMap<string, string>;
 };
 
+/** Discards staged images on the host, one request for each workspace. */
+export const discardStagedDescriptionAssets = async (
+  assets: Iterable<[string, DraftAsset]>,
+  discardStaged: (workspaceId: string, assetIds: string[]) => Promise<void>,
+): Promise<void> => {
+  const idsByWorkspace = new Map<string, string[]>();
+  for (const [assetId, asset] of assets) {
+    const ids = idsByWorkspace.get(asset.workspaceId) ?? [];
+    ids.push(assetId);
+    idsByWorkspace.set(asset.workspaceId, ids);
+  }
+  await Promise.all(
+    Array.from(idsByWorkspace, ([workspaceId, assetIds]) => discardStaged(workspaceId, assetIds)),
+  );
+};
+
 const emptyDraftState = (contextKey: string | null): TaskDescriptionAssetDraftState => ({
   contextKey,
   uploads: [],
@@ -126,19 +142,8 @@ export const useTaskDescriptionAssetDraft = <F extends TaskDescriptionAssetDraft
   }, [clearAssetRefs]);
 
   const discardAssetSnapshot = useCallback(
-    async (snapshot: Array<[string, DraftAsset]>): Promise<void> => {
-      const idsByWorkspace = new Map<string, string[]>();
-      for (const [assetId, asset] of snapshot) {
-        const ids = idsByWorkspace.get(asset.workspaceId) ?? [];
-        ids.push(assetId);
-        idsByWorkspace.set(asset.workspaceId, ids);
-      }
-      await Promise.all(
-        Array.from(idsByWorkspace, ([assetWorkspaceId, assetIds]) =>
-          discardStaged(assetWorkspaceId, assetIds),
-        ),
-      );
-    },
+    (snapshot: Array<[string, DraftAsset]>): Promise<void> =>
+      discardStagedDescriptionAssets(snapshot, discardStaged),
     [discardStaged],
   );
 

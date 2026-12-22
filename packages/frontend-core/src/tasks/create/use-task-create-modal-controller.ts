@@ -19,16 +19,13 @@ import {
 } from "./task-create-modal-state";
 import {
   rebaseTaskComposer,
-  type RetainedCreateChoice,
-  type RetainedTaskWorkspace,
+  type RetainedDraftExtras,
   type TaskEditorDrafts,
-  type TaskSaveFailure,
 } from "./task-editor-drafts";
 import { runBackgroundTaskSave, taskSaveBlocker } from "./task-editor-save";
 import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 import {
   type Dispatch,
-  type RefObject,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -44,7 +41,6 @@ import {
 import { useClientConnection } from "../../connection/client-connection-react";
 import { errorMessage } from "../../lib/errors";
 import { useSingleFlight } from "../../lib/use-single-flight";
-import type { TaskSaveFailureAction } from "../../types/state-slices";
 import {
   type TaskDescriptionAssetDraftControls,
   useTaskDescriptionAssetDraft,
@@ -124,21 +120,14 @@ function useExternalTaskSync({
   initialEditSection,
   initialWorkflowId,
   composer,
-  workspacePick,
-  saveFailure,
-  createChoice,
-  saveStarted,
+  draftExtras,
   dispatch,
   draftKey,
   drafts,
   onIssueTypeEditReverted,
 }: {
-  workspacePick: RetainedTaskWorkspace | null;
-  /** The failed save that the form shows. The draft keeps it until the form clears it. */
-  saveFailure: TaskSaveFailure | null;
-  createChoice: RetainedCreateChoice | null;
-  /** True after a task save took the draft, so the closing form writes no draft again. */
-  saveStarted: RefObject<boolean>;
+  /** The rest of the draft: the picked workspace, the shown save failure, and the choice. */
+  draftExtras: RetainedDraftExtras;
   draftKey: string | null;
   drafts: TaskEditorDrafts;
   open: boolean;
@@ -180,11 +169,11 @@ function useExternalTaskSync({
     if (contextChanged) {
       previousModalContext.current = { open, taskId, draftKey };
       serverComposer.current = nextServerComposer;
-      const retained =
-        draftKey === null
-          ? undefined
-          : (drafts.fields.get(draftKey) ?? drafts.adoptFailedSave(draftKey));
       if (open) {
+        const retained =
+          draftKey === null
+            ? undefined
+            : (drafts.fields.get(draftKey) ?? drafts.adoptFailedSave(draftKey));
         const rebased = retained
           ? rebaseTaskComposer(retained.composer, retained.baseline, nextServerComposer)
           : nextServerComposer;
@@ -202,7 +191,7 @@ function useExternalTaskSync({
       }
       return;
     }
-    if (!open || saveStarted.current) return;
+    if (!open) return;
 
     const previousServerComposer = serverComposer.current;
     const rebased =
@@ -215,17 +204,15 @@ function useExternalTaskSync({
     if (draftKey !== null) {
       if (
         areComposerStatesEqual(nextComposer, nextServerComposer) &&
-        workspacePick === null &&
-        saveFailure === null
+        draftExtras.workspacePick === null &&
+        draftExtras.failure === null
       )
         drafts.fields.delete(draftKey);
       else
         drafts.fields.set(draftKey, {
           composer: nextComposer,
           baseline: nextServerComposer,
-          workspacePick,
-          failure: saveFailure,
-          createChoice,
+          ...draftExtras,
         });
     }
     if (!areComposerStatesEqual(composer, nextComposer)) {
@@ -239,8 +226,8 @@ function useExternalTaskSync({
     canClampIssueType,
     canEditIssueType,
     composer,
-    createChoice,
     dispatch,
+    draftExtras,
     draftKey,
     drafts,
     initialTitle,
@@ -248,11 +235,8 @@ function useExternalTaskSync({
     initialWorkflowId,
     onIssueTypeEditReverted,
     open,
-    saveFailure,
-    saveStarted,
     task,
     taskId,
-    workspacePick,
   ]);
 }
 
@@ -343,13 +327,17 @@ function selectTaskCreateModalView({
   const hasUnsavedActiveDocument = hasUnsavedDocumentChanges(activeDocumentSection, dirtyDocuments);
   const isSaving = modalState.isSavingDocument !== null;
   const isBusy = isSaving || isUploading;
-  const isRecoveryBlocked = taskAssetFailureRequiresLock(modalState.taskAssetFailure);
+  const isRecoveryBlocked = taskAssetFailureRequiresLock(
+    modalState.saveFailure?.taskAssetFailure ?? null,
+  );
   const isSaveOrRecoveryLocked = isSaving || isRecoveryBlocked;
   const isFormDisabled = isSaveOrRecoveryLocked || isUploading;
   const isTypeStepVisible = mode === "create" && modalState.step === "type";
   const isWorkflowStepVisible = mode === "create" && modalState.step === "workflow";
   const isEditingDocument = mode === "edit" && activeDocumentSection !== null;
-  const footerError = isEditingDocument ? modalState.documentError : modalState.error;
+  const footerError = isEditingDocument
+    ? modalState.documentError
+    : (modalState.saveFailure?.error ?? modalState.error);
   const isActiveDocumentDirty = hasUnsavedActiveDocument;
   return {
     dirtyDocuments,
@@ -509,23 +497,23 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
     [feedback],
   );
 
-  // A task save closes the form at once. The form keeps its content until it unmounts or its exit
-  // ends. Until its next opening it takes no second save, so a double tap creates one task, no
-  // close, and no draft write, which would change the draft that a failed save gives back.
-  const taskSaveStarted = useRef(false);
-  useEffect(() => {
-    if (open) taskSaveStarted.current = false;
-  }, [open]);
-  const shownSaveFailure =
-    modalState.saveFailure !== null && modalState.saveFailure.error === modalState.error
-      ? modalState.saveFailure
-      : null;
-  const createChoice = useMemo<RetainedCreateChoice | null>(
-    () =>
-      mode === "create"
-        ? { step, issueType: selectedCreateIssueType, workflowId: modalState.selectedWorkflowId }
-        : null,
-    [mode, modalState.selectedWorkflowId, selectedCreateIssueType, step],
+  const draftExtras = useMemo<RetainedDraftExtras>(
+    () => ({
+      workspacePick,
+      failure: modalState.saveFailure,
+      createChoice:
+        mode === "create" && selectedCreateIssueType !== null
+          ? { step, issueType: selectedCreateIssueType, workflowId: modalState.selectedWorkflowId }
+          : null,
+    }),
+    [
+      mode,
+      modalState.saveFailure,
+      modalState.selectedWorkflowId,
+      selectedCreateIssueType,
+      step,
+      workspacePick,
+    ],
   );
 
   useExternalTaskSync({
@@ -538,10 +526,7 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
     initialEditSection,
     initialWorkflowId,
     composer,
-    workspacePick,
-    saveFailure: shownSaveFailure,
-    createChoice,
-    saveStarted: taskSaveStarted,
+    draftExtras,
     dispatch,
     draftKey,
     drafts: retainedDrafts,
@@ -707,7 +692,8 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
     });
 
   const close = async (): Promise<void> => {
-    if (!open || taskSaveStarted.current || isBusy) {
+    // A closed form keeps its content during its exit, and it takes no second close.
+    if (!open || isBusy) {
       return;
     }
     if (hasUnsavedActiveDocument) {
@@ -723,54 +709,43 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
     }
   };
 
-  // The form saves one document at a time, so a double tap saves once.
+  // The form saves one change at a time, so a double tap saves once. A task save holds the flight
+  // only until it closes the form, and then runs in the background.
   const saveFlight = useSingleFlight();
-  /** Closes the form at once and resolves when the background save ends. */
-  const submit = async (): Promise<void> => {
-    if (!open || taskSaveStarted.current || isRecoveryBlocked) return;
-    const blocked =
-      submitBlocker(
-        taskWorkflow,
-        workflowRead.error ?? workflowRead.selectionError,
-        composer.issueType,
-      ) ??
-      taskSaveBlocker({
-        destinationError,
-        issueTypeChangeWaitsForTasks:
-          task !== null && !canClampIssueType && composer.issueType !== task.issueType,
-        isUploading: descriptionAssetDraft.isUploading,
-        hasWorkspace: saveWorkspace !== null,
-        title: composer.title,
-      });
+  /** Checks the form, then closes it and starts the save. Null when a check blocks the save. */
+  const startTaskSave = (): Promise<void> | null => {
+    if (isRecoveryBlocked) return null;
+    const blocked = taskSaveBlocker({
+      destinationError,
+      issueTypeChangeWaitsForTasks:
+        task !== null && !canClampIssueType && composer.issueType !== task.issueType,
+      isUploading: descriptionAssetDraft.isUploading,
+      title: composer.title,
+    });
     if (blocked !== null) {
       dispatch({ type: "submitBlocked", error: blocked });
-      return;
+      return null;
     }
-    // `taskSaveBlocker` reports a missing workspace.
-    if (saveWorkspace === null) return;
-    taskSaveStarted.current = true;
+    if (saveWorkspace === null) {
+      dispatch({ type: "submitBlocked", error: "Select a workspace before saving the task." });
+      return null;
+    }
     // The failure message offers Reopen when the failed draft can come back.
-    const reopenAction: [TaskSaveFailureAction] | [] =
-      onReopen && draftKey !== null ? [{ label: "Reopen", onClick: onReopen }] : [];
-    const send = task
-      ? (assets: TaskAssetDescriptionMutation | undefined) =>
-          updateTask(
+    const failureAction =
+      onReopen && draftKey !== null ? { label: "Reopen", onClick: onReopen } : undefined;
+    const send = (assets: TaskAssetDescriptionMutation | undefined): Promise<void> =>
+      task
+        ? updateTask(
             task.id,
             diffTaskUpdatePatch(composer, toComposerState(task), canEditIssueType),
             assets,
-            ...reopenAction,
+            failureAction,
           )
-      : (assets: TaskAssetDescriptionMutation | undefined) =>
-          createTask(
-            saveWorkspace,
-            toTaskCreateInput(composer, createWith),
-            assets,
-            ...reopenAction,
-          );
+        : createTask(saveWorkspace, toTaskCreateInput(composer, createWith), assets, failureAction);
     const save = {
       draftKey,
       drafts: retainedDrafts,
-      draft: { composer, baseline: startComposer(task, initialTitle), workspacePick, createChoice },
+      draft: { composer, baseline: startComposer(task, initialTitle), ...draftExtras },
       referencedAssetIds: collectAssetIds(composer.description),
       staged: descriptionAssetDraft.handOff(),
       send,
@@ -784,7 +759,23 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
     // A new editor of the key starts empty while this save runs.
     if (draftKey !== null) retainedDrafts.fields.delete(draftKey);
     onOpenChange(false);
-    await runBackgroundTaskSave(save);
+    return runBackgroundTaskSave(save);
+  };
+  /** Closes the form at once and resolves when the background save ends. */
+  const submit = async (): Promise<void> => {
+    // A closed form keeps its content during its exit, and it takes no second save.
+    if (!open) return;
+    const blocked = submitBlocker(
+      taskWorkflow,
+      workflowRead.error ?? workflowRead.selectionError,
+      composer.issueType,
+    );
+    if (blocked !== null) {
+      dispatch({ type: "submitBlocked", error: blocked });
+      return;
+    }
+    const started = await saveFlight.start(async () => ({ save: startTaskSave() }));
+    await started?.save;
   };
 
   const saveDocument = (): Promise<void> =>

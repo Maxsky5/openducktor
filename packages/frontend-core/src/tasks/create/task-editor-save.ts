@@ -4,8 +4,8 @@ import { errorMessage } from "../../lib/errors";
 import { selectSubmittedTaskDescriptionAssets } from "../description/task-description-assets";
 import type { HandedOffDescriptionAssets } from "../description/use-task-description-asset-draft";
 import {
-  formatTaskAssetFailure,
   taskAssetFailureFromError,
+  taskMutationErrorMessage,
 } from "../operations/task-asset-failure-recovery";
 import type { RetainedTaskFields, TaskEditorDrafts, TaskSaveFailure } from "./task-editor-drafts";
 
@@ -14,20 +14,17 @@ export const taskSaveBlocker = ({
   destinationError,
   issueTypeChangeWaitsForTasks,
   isUploading,
-  hasWorkspace,
   title,
 }: {
   destinationError: string | null;
   issueTypeChangeWaitsForTasks: boolean;
   isUploading: boolean;
-  hasWorkspace: boolean;
   title: string;
 }): string | null => {
   if (destinationError) return destinationError;
   if (issueTypeChangeWaitsForTasks)
     return "Wait for tasks to finish loading before saving an issue type change.";
   if (isUploading) return "Wait for description image uploads to finish before saving.";
-  if (!hasWorkspace) return "Select a workspace before saving the task.";
   if (!title.trim()) return "Title is required.";
   return null;
 };
@@ -37,8 +34,8 @@ export type BackgroundTaskSave = {
   /** The key of the draft, or null when the draft has no key to come back to. */
   draftKey: string | null;
   drafts: TaskEditorDrafts;
-  /** The draft that a failure parks for the next editor of the key. */
-  draft: Omit<RetainedTaskFields, "failure">;
+  /** The draft that a failure parks, with the failure, for the next editor of the key. */
+  draft: RetainedTaskFields;
   referencedAssetIds: ReadonlySet<string>;
   staged: HandedOffDescriptionAssets;
   /** Sends the create or the update with the staged images that the description references. */
@@ -69,13 +66,12 @@ export const runBackgroundTaskSave = async ({
   try {
     await send(suppliedAssetIds.length > 0 ? { stagedAssetIds: suppliedAssetIds } : undefined);
   } catch (reason) {
-    const taskAssetFailure = taskAssetFailureFromError(reason);
     const failure: TaskSaveFailure = {
       error: {
-        message: taskAssetFailure ? formatTaskAssetFailure(taskAssetFailure) : errorMessage(reason),
+        message: taskMutationErrorMessage(reason),
         outcomeUnknown: isOutcomeUnknown(reason),
       },
-      taskAssetFailure,
+      taskAssetFailure: taskAssetFailureFromError(reason),
     };
     const parked =
       draftKey === null

@@ -243,16 +243,19 @@ export function TaskEditorSheet({
   );
   // The back guard of `useEditorClose` must let a save or a confirmed discard close the sheet.
   const allowRemovalRef = useRef<() => void>(() => {});
+  // The sheet stays mounted while it leaves, so the form learns that it closed from this state.
+  const [closing, setClosing] = useState(false);
   const onOpenChange = useCallback(
     (open: boolean) => {
       if (open) return;
+      setClosing(true);
       allowRemovalRef.current();
       closeScreen(navigation);
     },
     [navigation],
   );
   const controller = useTaskCreateModalController<DeviceFileReference>({
-    open: true,
+    open: !closing,
     onOpenChange,
     tasks,
     task,

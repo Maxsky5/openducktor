@@ -22,10 +22,17 @@ with open(sys.argv[1], "wb") as image:
 PY
 
 markdown_source() { ab eval "document.querySelector('[aria-label=\"Markdown source\"]').value" | python3 -c 'import json, sys; print(json.loads(sys.stdin.read()), end="")'; }
-task_dialog_shows() { eval_text "[...document.querySelectorAll('[data-slot=\"dialog-content\"]')].some((c) => c.dataset.state === 'open' && c.querySelector('h2')?.textContent === $(js_string "$1"))"; }
+# The open task dialog titled $1, as a JavaScript condition.
+js_task_dialog_open() { printf '%s' "[...document.querySelectorAll('[data-slot=\"dialog-content\"]')].some((c) => c.dataset.state === 'open' && c.querySelector('h2')?.textContent === $(js_string "$1"))"; }
+JS_STAGED_PREVIEWS="document.querySelectorAll('[data-slot=\"dialog-content\"] img[src^=\"blob:\"]').length"
+# Saves a screenshot with the next number of the journey.
+shot=0
+snap() {
+  shot=$((shot + 1))
+  ab screenshot "$E/$(printf '%02d' "$shot")-$1.png" >/dev/null
+}
 footer_error() { eval_text "document.querySelector('[data-slot=\"dialog-content\"][data-state=\"open\"] [data-slot=\"dialog-footer\"] p')?.textContent ?? ''"; }
 title_field() { eval_text "[...document.querySelectorAll('[data-slot=\"dialog-content\"][data-state=\"open\"] label')].find((l) => l.textContent.startsWith('Title'))?.control?.value ?? ''"; }
-preview_count() { eval_text "String(document.querySelectorAll('[data-slot=\"dialog-content\"][data-state=\"open\"] img[src^=\"blob:\"]').length)"; }
 
 # Saves with the missing image, then checks the failure message, Reopen, and the reopened form.
 # $1 is the submit button, $2 the toast title, $3 the dialog title, $4 the expected title field.
@@ -37,39 +44,29 @@ fail_then_reopen() {
 $missing_image"
   press "$1"
   wait_for "the failure message '$2' shows Reopen" --fn "[...document.querySelectorAll('[data-sonner-toast]')].some((t) => t.textContent.includes($(js_string "$2")) && [...t.querySelectorAll('button')].some((b) => b.textContent === 'Reopen'))"
-  shot=$((shot + 1))
-  ab screenshot "$E/$(printf '%02d' "$shot")-failure-${1// /-}.png" >/dev/null
+  snap "failure-${1// /-}"
   # The toast stack opens under the pointer and moves its buttons, so hover first, then click.
   wait_for "the page is still before pointing at Reopen" --fn "$JS_PAGE_STILL"
   ab find role button hover --name Reopen --exact >/dev/null || fail "Could not point at Reopen."
   wait_for "the page is still before Reopen" --fn "$JS_PAGE_STILL"
   ab find role button click --name Reopen --exact >/dev/null || fail "Could not click Reopen."
-  wait_for "the $3 dialog opens again" --fn "[...document.querySelectorAll('[data-slot=\"dialog-content\"]')].some((c) => c.dataset.state === 'open' && c.querySelector('h2')?.textContent === $(js_string "$3"))"
-  wait_for "the reopened form shows its staged image" --fn "document.querySelectorAll('[data-slot=\"dialog-content\"][data-state=\"open\"] img[src^=\"blob:\"]').length > 0"
-  shot=$((shot + 1))
-  ab screenshot "$E/$(printf '%02d' "$shot")-reopened-${1// /-}.png" >/dev/null
-  expect_equal "the $3 dialog after Reopen" true "$(task_dialog_shows "$3")"
+  wait_for "the $3 dialog opens again" --fn "$(js_task_dialog_open "$3")"
+  wait_for "the reopened form shows its staged image" --fn "$JS_STAGED_PREVIEWS > 0"
+  snap "reopened-${1// /-}"
   expect_equal "the title field after Reopen" "$4" "$(title_field)"
   expect_true "the footer shows the host error after Reopen" grep -qF "$host_error" <<<"$(footer_error)"
-  expect_equal "staged image previews after Reopen" 1 "$(preview_count)"
+  expect_equal "staged image previews after Reopen" 1 "$(eval_text "String($JS_STAGED_PREVIEWS)")"
   press "Markdown"
   fill_field "Markdown source" "$good"
   press "$1"
   wait_for "the $3 dialog closes" --fn "![...document.querySelectorAll('[data-slot=\"dialog-content\"]')].some((c) => c.querySelector('h2')?.textContent === $(js_string "$3"))"
 }
 
-shot=0
 open_board "$W"
-press "New task in $W"
-press "Task Standard implementation work item."
-wait_for "the workflow or the details step shows" --fn "!!document.querySelector('[role=radiogroup][aria-label=Workflows], [contenteditable=true]')"
-if [[ $(ab eval "!!document.querySelector('[role=radiogroup][aria-label=Workflows]')") == true ]]; then
-  press "Continue"
-fi
-wait_for "the description editor shows" '[contenteditable="true"]'
+open_new_task_details "$W"
 fill_field "Title *" "$title"
 ab upload '[aria-label="Task description images"]' "$E/pixel.png" >/dev/null || fail "Could not pick the test image."
-wait_for "the image is staged" --fn "document.querySelectorAll('[data-slot=\"dialog-content\"] img[src^=\"blob:\"]').length > 0"
+wait_for "the image is staged" --fn "$JS_STAGED_PREVIEWS > 0"
 fail_then_reopen "Create task" "Could not create task" "Create task" "$title"
 wait_for "the card of '$title' shows" --fn "[...document.querySelectorAll('article')].some((a) => a.textContent.includes($(js_string "$title")))"
 
@@ -77,16 +74,13 @@ id=$(db_value "select id from tasks where title = $(sql_string "$title")")
 expect_equal "tasks titled '$title'" 1 "$(db_value "select count(*) from tasks where title = $(sql_string "$title")")"
 expect_equal "images of $id" "1|pixel.png" "$(db_value "select count(*) || '|' || max(original_name) from task_assets where task_id = $(sql_string "$id")")"
 
-press "Open details for $title"
-press "Edit"
-wait_for "the Edit task dialog shows" --fn "[...document.querySelectorAll('h2')].some((h) => h.textContent === 'Edit task')"
+open_edit_task "$title"
 fill_field "Title *" "$title edited"
 ab upload '[aria-label="Task description images"]' "$E/pixel.png" >/dev/null || fail "Could not pick the second test image."
-wait_for "the second image is staged" --fn "document.querySelectorAll('[data-slot=\"dialog-content\"] img[src^=\"blob:\"]').length > 0"
+wait_for "the second image is staged" --fn "$JS_STAGED_PREVIEWS > 0"
 fail_then_reopen "Save changes" "Could not update task" "Edit task" "$title edited"
 wait_for "the saved title shows" --fn "[...document.querySelectorAll('article')].some((a) => a.textContent.includes($(js_string "$title edited")))"
-shot=$((shot + 1))
-ab screenshot "$E/$(printf '%02d' "$shot")-board-after.png" >/dev/null
+snap board-after
 
 expect_equal "title of $id" "$title edited" "$(db_value "select title from tasks where id = $(sql_string "$id")")"
 expect_equal "images of $id after the edit" 2 "$(db_value "select count(*) from task_assets where task_id = $(sql_string "$id")")"

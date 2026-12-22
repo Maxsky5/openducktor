@@ -7,6 +7,7 @@ import type {
   WorkspaceRecord,
 } from "@openducktor/contracts";
 import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
+import type { ClientFeedbackOptions } from "../platform/client-feedback";
 import type { CloseTaskOptions } from "./task-close";
 import type { TaskPullRequestOperations } from "./task-pull-request";
 
@@ -14,7 +15,7 @@ import type { TaskPullRequestOperations } from "./task-pull-request";
 export type TaskCreateWorkspace = Pick<WorkspaceRecord, "workspaceId" | "workspaceName">;
 
 /** The action of the failure message of a task save, such as Reopen for the form of the save. */
-export type TaskSaveFailureAction = { label: string; onClick: () => void };
+export type TaskSaveFailureAction = NonNullable<ClientFeedbackOptions["action"]>;
 
 export type TaskMutationCommands = {
   /** Creates the task in `workspace`, which can be a workspace other than the active one. */

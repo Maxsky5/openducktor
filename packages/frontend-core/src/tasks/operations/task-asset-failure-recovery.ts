@@ -1,3 +1,4 @@
+import { errorMessage } from "../../lib/errors";
 import type { TaskAssetFailure } from "@openducktor/contracts";
 import { HostInvokeError } from "@openducktor/host-client";
 
@@ -31,4 +32,10 @@ export const formatTaskAssetFailure = (failure: TaskAssetFailure | null): string
     failure.retryAllowed ? "Retry: allowed" : "Retry: blocked until refresh",
   ].filter((detail): detail is string => detail !== null);
   return `${failure.message} ${details.join(" · ")}`;
+};
+
+/** The message of a failed task mutation, with the recovery steps of a task asset failure. */
+export const taskMutationErrorMessage = (cause: unknown): string => {
+  const failure = taskAssetFailureFromError(cause);
+  return failure ? formatTaskAssetFailure(failure) : errorMessage(cause);
 };

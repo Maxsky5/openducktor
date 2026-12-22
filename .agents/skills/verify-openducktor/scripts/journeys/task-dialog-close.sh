@@ -59,21 +59,11 @@ check_samples() {
   expect_equal "footer errors of the $flow dialog" "none" "$errors"
 }
 
-open_new_task_details() {
-  press "New task in $W"
-  press "Task Standard implementation work item."
-  wait_for "the workflow or the details step shows" --fn "!!document.querySelector('[role=radiogroup][aria-label=Workflows], [contenteditable=true]')"
-  if [[ $(ab eval "!!document.querySelector('[role=radiogroup][aria-label=Workflows]')") == true ]]; then
-    press "Continue"
-  fi
-  wait_for "the description editor shows" '[contenteditable="true"]'
-}
-
 open_board "$W"
 : >"$E/samples.txt"
 for run in 1 2 3; do
   title="Verify close $stamp $run"
-  open_new_task_details
+  open_new_task_details "$W"
   fill_field "Title *" "$title"
   ab eval "$JS_START_SAMPLER" >/dev/null || fail "Could not start the sampler."
   press "Create task"
@@ -82,9 +72,7 @@ for run in 1 2 3; do
   expect_equal "tasks titled '$title'" 1 "$(db_value "select count(*) from tasks where title = $(sql_string "$title")")"
 
   id=$(db_value "select id from tasks where title = $(sql_string "$title")")
-  press "Open details for $title"
-  press "Edit"
-  wait_for "the Edit task dialog shows" --fn "[...document.querySelectorAll('h2')].some((h) => h.textContent === 'Edit task')"
+  open_edit_task "$title"
   fill_field "Title *" "$title edited"
   ab eval "$JS_START_SAMPLER" >/dev/null || fail "Could not start the sampler."
   press "Save changes"
@@ -94,7 +82,7 @@ for run in 1 2 3; do
   ab press Escape >/dev/null
   wait_for "the details sheet closes" --fn "!document.querySelector('[role=dialog]')"
 
-  open_new_task_details
+  open_new_task_details "$W"
   fill_field "Title *" "Verify discarded $stamp $run"
   ab eval "$JS_START_SAMPLER" >/dev/null || fail "Could not start the sampler."
   # The dialog has two Close buttons. The footer one comes first in the footer.

@@ -28,6 +28,7 @@ describe("New task workspace", () => {
         { workspaceId: "workspace-2", workspaceName: "Other workspace" },
         expect.objectContaining({ title: "Draft" }),
         undefined,
+        undefined,
       );
     } finally {
       harness.unmount();
@@ -58,6 +59,7 @@ describe("New task workspace", () => {
       expect(createTask).toHaveBeenCalledWith(
         { workspaceId: "workspace-2", workspaceName: "Other workspace" },
         expect.objectContaining({ title: "Draft", description: "Body", issueType: "bug" }),
+        undefined,
         undefined,
       );
     } finally {
@@ -108,6 +110,7 @@ describe("New task workspace", () => {
       expect(createTask).toHaveBeenCalledWith(
         { workspaceId: "workspace-1", workspaceName: "Workspace" },
         expect.objectContaining({ title: "Draft", description: "Body" }),
+        undefined,
         undefined,
       );
     } finally {
@@ -316,6 +319,7 @@ describe("New task workspace", () => {
           { workspaceId: "workspace-1", workspaceName: "Workspace" },
           expect.objectContaining({ title: "Draft", description: "Intro\nEnd" }),
           undefined,
+          undefined,
         );
       } finally {
         harness.unmount();
@@ -428,6 +432,7 @@ describe("New task workspace", () => {
           { workspaceId: "workspace-2", workspaceName: "Other workspace" },
           expect.objectContaining({ description: imageMarkdown }),
           { stagedAssetIds: [assetId] },
+          undefined,
         );
       } finally {
         reopened.unmount();

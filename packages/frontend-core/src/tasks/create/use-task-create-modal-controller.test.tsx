@@ -33,6 +33,36 @@ import {
   specSavedAt,
 } from "./use-task-create-modal-controller.test-harness";
 
+const stagedAssetId = "550e8400-e29b-41d4-a716-446655440000";
+/** A host client that stages one image, and a reader of the asset IDs of a description. */
+const stagedImageHost = () => ({
+  taskAssetStage: mock(async () => ({
+    assetId: stagedAssetId,
+    scope: "description" as const,
+    originalName: "diagram.png",
+    verifiedMediaType: "image/png" as const,
+    byteSize: 3,
+  })),
+  taskAssetDiscardStaged: mock(async () => {}),
+});
+const readStagedAssetIds = (markdown: string) =>
+  new Set(markdown.includes(stagedAssetId) ? [stagedAssetId] : []);
+/** Stages the image and references it in the description. */
+const stageReferencedImage = async (
+  harness: ReturnType<typeof renderController>,
+): Promise<void> => {
+  await act(async () => {
+    await harness
+      .getController()
+      .stageDescriptionImage({ name: "diagram.png", type: "image/png", size: 3 });
+  });
+  act(() =>
+    harness
+      .getController()
+      .updateState({ description: `![Diagram](odt-asset://${stagedAssetId})` }),
+  );
+};
+
 /** A repository that enables the built-in workflow, its default, and a custom review workflow. */
 const twoWorkflowWorkspace = (repositoryReview = false): WorkspaceWorkflows => {
   const review = createReviewTaskWorkflow();
@@ -107,6 +137,7 @@ describe("useTaskCreateModalController workflow choice", () => {
       expect(createTask).toHaveBeenCalledWith(
         expect.objectContaining({ workspaceId: "workspace-1" }),
         expect.objectContaining({ title: "Draft", issueType: "bug", workflowId: "review" }),
+        undefined,
         undefined,
       );
     } finally {
@@ -266,6 +297,7 @@ describe("useTaskCreateModalController workflow choice", () => {
         expect.objectContaining({ workspaceId: "workspace-1" }),
         expect.objectContaining({ workflowId: specPlanBuildWorkflow.reference.id }),
         undefined,
+        undefined,
       );
     } finally {
       harness.unmount();
@@ -380,9 +412,9 @@ describe("useTaskCreateModalController", () => {
     }
   });
 
-  test("saves once when an open form takes a second press after its save closed it", async () => {
+  test("saves once when the closing form takes a second press", async () => {
     const createTask = mock(async () => {});
-    const harness = renderController({ createTask, staysOpenOnClose: true });
+    const harness = renderController({ createTask });
     try {
       act(() => harness.getController().updateState({ title: "Draft" }));
       await act(async () => {
@@ -790,6 +822,7 @@ describe("useTaskCreateModalController", () => {
             task.id,
             expect.objectContaining({ description: expect.stringContaining(assetId) }),
             { stagedAssetIds: [assetId] },
+            undefined,
           );
           expect(restored.getController().footerError).toBeNull();
           expect(bytes.has(assetId)).toBe(true);
@@ -807,15 +840,8 @@ describe("useTaskCreateModalController", () => {
   );
 
   test("keeps the staged images of a held save through the close and gives them back after a failure", async () => {
-    const assetId = "550e8400-e29b-41d4-a716-446655440000";
-    const taskAssetStage = mock(async () => ({
-      assetId,
-      scope: "description" as const,
-      originalName: "diagram.png",
-      verifiedMediaType: "image/png" as const,
-      byteSize: 3,
-    }));
-    const taskAssetDiscardStaged = mock(async () => {});
+    const assetId = stagedAssetId;
+    const { taskAssetStage, taskAssetDiscardStaged } = stagedImageHost();
     const releasePreview = mock((_url: string) => {});
     const saves: Array<PromiseWithResolvers<void>> = [];
     const updateTask = mock(async () => {
@@ -827,18 +853,11 @@ describe("useTaskCreateModalController", () => {
       task: createTaskCardFixture({ id: "task-1" }),
       updateTask,
       client: { taskAssetStage, taskAssetDiscardStaged },
-      collectAssetIds: (markdown) => new Set(markdown.includes(assetId) ? [assetId] : []),
+      collectAssetIds: readStagedAssetIds,
       revokePreviewUrl: releasePreview,
     });
     try {
-      await act(async () => {
-        await harness
-          .getController()
-          .stageDescriptionImage({ name: "diagram.png", type: "image/png", size: 3 });
-      });
-      act(() =>
-        harness.getController().updateState({ description: `![Diagram](odt-asset://${assetId})` }),
-      );
+      await stageReferencedImage(harness);
       let submission: Promise<void> | undefined;
       act(() => {
         submission = harness.getController().submit();
@@ -848,6 +867,7 @@ describe("useTaskCreateModalController", () => {
         "task-1",
         expect.objectContaining({ description: expect.stringContaining(assetId) }),
         { stagedAssetIds: [assetId] },
+        undefined,
       );
       expect(taskAssetDiscardStaged).not.toHaveBeenCalled();
       expect(releasePreview).not.toHaveBeenCalled();
@@ -870,6 +890,7 @@ describe("useTaskCreateModalController", () => {
         "task-1",
         expect.objectContaining({ description: expect.stringContaining(assetId) }),
         { stagedAssetIds: [assetId] },
+        undefined,
       );
       await act(async () => {
         saves[1]!.resolve();
@@ -882,39 +903,23 @@ describe("useTaskCreateModalController", () => {
     }
   });
 
-  test("gives a failed save its staged images back when the open form unmounts after the failure", async () => {
-    const assetId = "550e8400-e29b-41d4-a716-446655440000";
-    const taskAssetStage = mock(async () => ({
-      assetId,
-      scope: "description" as const,
-      originalName: "diagram.png",
-      verifiedMediaType: "image/png" as const,
-      byteSize: 3,
-    }));
-    const taskAssetDiscardStaged = mock(async () => {});
+  test("gives a failed save its staged images back after its editor unmounts", async () => {
+    const assetId = stagedAssetId;
+    const { taskAssetStage, taskAssetDiscardStaged } = stagedImageHost();
     const connection = createTestClientConnection({
       client: { taskAssetStage, taskAssetDiscardStaged },
     });
     const task = createTaskCardFixture({ id: "task-1" });
-    const collectAssetIds = (markdown: string) =>
-      new Set(markdown.includes(assetId) ? [assetId] : []);
+    const collectAssetIds = readStagedAssetIds;
     const sheet = renderController({
       task,
       connection,
       collectAssetIds,
-      staysOpenOnClose: true,
       updateTask: async () => {
         throw new Error("Save failed");
       },
     });
-    await act(async () => {
-      await sheet
-        .getController()
-        .stageDescriptionImage({ name: "diagram.png", type: "image/png", size: 3 });
-    });
-    act(() =>
-      sheet.getController().updateState({ description: `![Diagram](odt-asset://${assetId})` }),
-    );
+    await stageReferencedImage(sheet);
     await act(async () => {
       await sheet.getController().submit();
     });

@@ -94,8 +94,6 @@ type RenderOptions = {
   /** The workflows of the active workspace. */
   workspace?: WorkspaceWorkflows;
   initialWorkflowId?: string | null;
-  /** True for a form that stays mounted and open until its screen unmounts, as on mobile. */
-  staysOpenOnClose?: boolean;
   onReopen?: () => void;
 };
 
@@ -114,7 +112,6 @@ export const renderController = ({
   offerWorkflowChoice = false,
   workspace = builtinWorkspaceWorkflowsFixture,
   initialWorkflowId = null,
-  staysOpenOnClose = false,
   onReopen,
 }: RenderOptions = {}) => {
   let latest: Controller | null = null;
@@ -156,7 +153,10 @@ export const renderController = ({
       open: isOpen,
       // A save closes the form, as the desktop composer and the mobile sheet do.
       onOpenChange: (next) => {
-        if (!next && !staysOpenOnClose) closeForm();
+        if (!next) {
+          isOpen = false;
+          rerender();
+        }
       },
       tasks: liveTasks,
       task: current,
@@ -190,8 +190,7 @@ export const renderController = ({
 
   const resolvedTasks = () => currentTasks ?? (current ? [current] : []);
   const view = render(providers(<Probe current={current} liveTasks={resolvedTasks()} />));
-  function closeForm(): void {
-    isOpen = false;
+  function rerender(): void {
     view.rerender(providers(<Probe current={current} liveTasks={resolvedTasks()} />));
   }
   return {
@@ -206,28 +205,28 @@ export const renderController = ({
     replaceTask: (next: TaskCard): void => {
       current = next;
       currentTasks = null;
-      view.rerender(providers(<Probe current={current} liveTasks={resolvedTasks()} />));
+      rerender();
     },
     setTasks: (next: TaskCard[]): void => {
       currentTasks = next;
-      view.rerender(providers(<Probe current={current} liveTasks={resolvedTasks()} />));
+      rerender();
     },
     isOpen: (): boolean => isOpen,
     setOpen: (next: boolean): void => {
       isOpen = next;
-      view.rerender(providers(<Probe current={current} liveTasks={resolvedTasks()} />));
+      rerender();
     },
     setOpenWorkspaces: (next: WorkspaceRecord[]): void => {
       workspaceScope = scopeOf(next);
-      view.rerender(providers(<Probe current={current} liveTasks={resolvedTasks()} />));
+      rerender();
     },
     setActiveWorkspace: (next: ActiveWorkspace | null): void => {
       activeWorkspaceState = activeWorkspaceOf(next);
-      view.rerender(providers(<Probe current={current} liveTasks={resolvedTasks()} />));
+      rerender();
     },
     setTasksAreCurrent: (next: boolean): void => {
       tasksState = tasksStateOf(next);
-      view.rerender(providers(<Probe current={current} liveTasks={resolvedTasks()} />));
+      rerender();
     },
     unmount: view.unmount,
   };

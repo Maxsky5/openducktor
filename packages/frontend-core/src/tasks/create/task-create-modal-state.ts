@@ -1,4 +1,3 @@
-import type { TaskAssetFailure } from "@openducktor/contracts";
 import type {
   WorkflowIssueTypeId as IssueType,
   ResolvedTaskCard as TaskCard,
@@ -28,12 +27,12 @@ export type TaskCreateModalState = {
   selectedCreateIssueType: IssueType | null;
   /** The workflow that a new task uses. Null selects the default workflow of the repository. */
   selectedWorkflowId: string | null;
+  /** A check of the form that blocked the save. */
   error: TaskCreateModalError | null;
   documentError: TaskCreateModalError | null;
   isSavingDocument: DocumentSection | null;
   pendingDiscardIntent: PendingDiscardIntent | null;
-  taskAssetFailure: TaskAssetFailure | null;
-  /** The failed background save that `error` shows while `error` is its error. */
+  /** The failed background save that the form shows. A change that clears `error` clears it. */
   saveFailure: TaskSaveFailure | null;
   /** The workspace that the user picked for a new task, or null for its destination. */
   workspacePick: RetainedTaskWorkspace | null;
@@ -101,7 +100,6 @@ export const initialTaskCreateModalState = (
   documentError: null,
   isSavingDocument: null,
   pendingDiscardIntent: null,
-  taskAssetFailure: null,
   saveFailure: null,
   workspacePick: null,
 });
@@ -134,16 +132,13 @@ export const taskCreateModalReducer = (
         ...initial,
         composer: action.composer ?? startComposer(action.task, action.initialTitle),
         workspacePick: action.workspacePick,
-        error: action.failure?.error ?? null,
-        taskAssetFailure: action.failure?.taskAssetFailure ?? null,
         saveFailure: action.failure,
       };
       // A New task draft opens again on its step once it chose a type.
-      const choice = action.task ? null : action.createChoice;
-      if (choice?.issueType) {
-        next.step = choice.step;
-        next.selectedCreateIssueType = choice.issueType;
-        next.selectedWorkflowId = choice.workflowId;
+      if (action.createChoice) {
+        next.step = action.createChoice.step;
+        next.selectedCreateIssueType = action.createChoice.issueType;
+        next.selectedWorkflowId = action.createChoice.workflowId;
       }
       return next;
     }
@@ -153,7 +148,7 @@ export const taskCreateModalReducer = (
         composer: action.composer,
         selectedCreateIssueType: action.composer.issueType,
         error: action.preserveFailure ? state.error : null,
-        taskAssetFailure: action.preserveFailure ? state.taskAssetFailure : null,
+        saveFailure: action.preserveFailure ? state.saveFailure : null,
       };
     case "composerPatched":
       return { ...state, composer: { ...state.composer, ...action.patch } };
@@ -179,6 +174,7 @@ export const taskCreateModalReducer = (
           workspacePick: action.workspace,
           step: action.nextStep ?? state.step,
           error: null,
+          saveFailure: null,
         };
       return {
         ...state,
@@ -187,6 +183,7 @@ export const taskCreateModalReducer = (
         selectedCreateIssueType: null,
         selectedWorkflowId: null,
         error: null,
+        saveFailure: null,
       };
     case "documentErrorCleared":
       return { ...state, documentError: null };
@@ -195,9 +192,19 @@ export const taskCreateModalReducer = (
     case "sectionChanged":
       return { ...state, editSection: action.section, documentError: null };
     case "submitBlocked":
-      return { ...state, error: { message: action.error, outcomeUnknown: false } };
+      return {
+        ...state,
+        error: { message: action.error, outcomeUnknown: false },
+        saveFailure: null,
+      };
     case "documentSaveStarted":
-      return { ...state, error: null, documentError: null, isSavingDocument: action.section };
+      return {
+        ...state,
+        error: null,
+        documentError: null,
+        saveFailure: null,
+        isSavingDocument: action.section,
+      };
     case "documentSaveFailed":
       return { ...state, documentError: action.error };
     case "documentSaveFinished":

@@ -1,9 +1,10 @@
 import type { TaskAssetFailure } from "@openducktor/contracts";
 import type { WorkflowIssueTypeId as IssueType } from "@openducktor/workflows";
 import type { ComposerState, ComposerStep } from "./task-composer-types";
-import type {
-  DraftDescriptionAssets,
-  RetainedDescriptionAssets,
+import {
+  type DraftDescriptionAssets,
+  discardStagedDescriptionAssets,
+  type RetainedDescriptionAssets,
 } from "../description/use-task-description-asset-draft";
 
 /** The workspace that the user picked for a New task draft. */
@@ -15,10 +16,10 @@ export type TaskSaveFailure = {
   error: TaskCreateModalError;
   taskAssetFailure: TaskAssetFailure | null;
 };
-/** The type step, the type, and the workflow that a New task draft chose. */
+/** The step, the type, and the workflow of a New task draft that chose its type. */
 export type RetainedCreateChoice = {
   step: ComposerStep;
-  issueType: IssueType | null;
+  issueType: IssueType;
   workflowId: string | null;
 };
 export type RetainedTaskFields = {
@@ -28,9 +29,11 @@ export type RetainedTaskFields = {
   workspacePick: RetainedTaskWorkspace | null;
   /** The save failure that the form shows, until the form clears it. */
   failure: TaskSaveFailure | null;
-  /** The choice of a New task draft, so it opens again on its step. Null for Edit task. */
+  /** The choice of a New task draft, so it opens again on its step. Null for Edit task and before a type. */
   createChoice: RetainedCreateChoice | null;
 };
+/** The parts of a retained draft besides its fields. */
+export type RetainedDraftExtras = Omit<RetainedTaskFields, "composer" | "baseline">;
 export type RetainedTaskDocument = {
   draftMarkdown: string;
   serverMarkdown: string;
@@ -49,18 +52,10 @@ export const createTaskEditorDraftState = (
     string,
     { fields: RetainedTaskFields; assets: DraftDescriptionAssets }
   >();
-  const discard = async (assetSets: Iterable<DraftDescriptionAssets>): Promise<void> => {
-    const stagedByWorkspace = new Map<string, Set<string>>();
-    for (const assets of assetSets)
-      for (const [id, asset] of assets) {
-        asset.revokePreviewUrl(asset.previewUrl);
-        const ids = stagedByWorkspace.get(asset.workspaceId) ?? new Set<string>();
-        ids.add(id);
-        stagedByWorkspace.set(asset.workspaceId, ids);
-      }
-    await Promise.all(
-      Array.from(stagedByWorkspace, ([workspaceId, ids]) => discardStaged(workspaceId, [...ids])),
-    );
+  const discard = (assetSets: DraftDescriptionAssets[]): Promise<void> => {
+    const assets = assetSets.flatMap((set) => Array.from(set));
+    for (const [, asset] of assets) asset.revokePreviewUrl(asset.previewUrl);
+    return discardStagedDescriptionAssets(assets, discardStaged);
   };
   return {
     fields,
