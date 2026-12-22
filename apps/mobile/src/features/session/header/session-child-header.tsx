@@ -17,7 +17,9 @@ import { SIDE_CHAT_MENTION } from "@openducktor/frontend-core/workspace-sessions
 import { Stack, useRouter } from "expo-router";
 import { type ReactElement, useState } from "react";
 import { Platform, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { StyleSheet } from "react-native-unistyles";
+import { InlineStackHeader } from "@/navigation/inline-stack-header";
 import { routes } from "@/navigation/routes";
 import { useClipboardCopy } from "@/platform/use-clipboard-copy";
 import { ActionMenu } from "@/ui/action-menu";
@@ -43,6 +45,7 @@ export function SessionChildHeader({
   parentReadOnly: boolean;
 }): ReactElement {
   const { identity, runtimeProfileId, sideChat } = useSessionTarget();
+  const { top } = useSafeAreaInsets();
   const router = useRouter();
   const naming = useSideChatTitle(sideChat);
   const progress = naming.isPending ? "Regenerating side chat name" : null;
@@ -148,16 +151,19 @@ export function SessionChildHeader({
     ) : null;
   return (
     <>
-      {fullScreen ? (
-        <Stack.Screen
-          options={{ title, headerLeft, headerTitle, headerRight, gestureEnabled: !iosChild }}
-        />
-      ) : (
-        <View style={styles.bar}>
+      {!fullScreen ? (
+        // The Android bar of the parent stays in its pane, so this pane reaches the status bar.
+        <View style={[styles.bar, Platform.OS === "android" && { marginTop: top }]}>
           {headerTitle()}
           {headerRight()}
           <IconButton icon="x" accessibilityLabel="Close" onPress={close} />
         </View>
+      ) : Platform.OS === "android" ? (
+        <InlineStackHeader title={headerTitle()} right={headerRight()} onBack={close} />
+      ) : (
+        <Stack.Screen
+          options={{ title, headerLeft, headerTitle, headerRight, gestureEnabled: !iosChild }}
+        />
       )}
       {managed && (
         <ChildRunDetailsSheet

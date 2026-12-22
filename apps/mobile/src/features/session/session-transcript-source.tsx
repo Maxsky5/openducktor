@@ -20,11 +20,11 @@ import type {
   AgentSessionIdentity,
 } from "@openducktor/frontend-core/types/agent-orchestrator";
 import { branchNamingNotice } from "@openducktor/frontend-core/workspace-sessions/chat/workspace-session-branch-naming";
-import { type ReactElement, useCallback, useDeferredValue, useMemo } from "react";
+import { type ReactElement, useCallback, useMemo } from "react";
 import { useCommandGate, useResuming } from "@/host-session/active-session-context";
 import { useRetryOnReconnect } from "@/host-session/use-retry-on-reconnect";
 import { mergePendingCounts, deriveLiveTranscriptState } from "./session-transcript-state";
-import { useSessionScreen } from "./session-target";
+import { useSessionRuntimeReadiness, useSessionTarget } from "./session-target";
 import type { JumpToLatestSignal } from "./transcript/jump-to-latest-signal";
 import { SessionTranscript } from "./transcript/session-transcript";
 import { useSessionSkills } from "./use-session-skills";
@@ -67,15 +67,12 @@ export function LiveSessionTranscript({
   onOpenSubagent,
   startupAttemptId = null,
 }: SourceProps): ReactElement {
-  const { target, interaction } = useSessionScreen();
+  const target = useSessionTarget();
+  const runtimeReadiness = useSessionRuntimeReadiness();
   const { open: gateOpen } = useCommandGate();
   const { identity, sessionKey, owner, sessionScope } = target;
   const { workspaceId } = target.workspace;
-  const { runtimeReadiness } = interaction;
-  // Only a screen push needs a frame before the list mounts. A child shares the route.
-  const liveSession = useAgentSession(identity);
-  const session = useDeferredValue(liveSession, target.sideChat ? liveSession : null);
-  const deferringInitialSession = liveSession !== null && session === null;
+  const session = useAgentSession(identity);
   const readModel = useAgentSessionReadModelStateContext();
   const { loadAgentSessionHistory, loadEarlierAgentSessionHistory } = useAgentOperationsContext();
   const onLoadEarlier = useCallback(() => {
@@ -105,7 +102,7 @@ export function LiveSessionTranscript({
     scopeKey: workspaceId,
     transcriptState,
     identity,
-    hasLoadedSession: liveSession !== null,
+    hasLoadedSession: session !== null,
     observationFailed: readModel.sessionReadModelLoadState.kind === "failed" || fault !== null,
     observationPending: readModel.sessionReadModelLoadState.kind === "loading",
     loadHistory: loadAgentSessionHistory,
@@ -141,16 +138,14 @@ export function LiveSessionTranscript({
       presentation.subagentPendingQuestionCountBySessionKey,
     ],
   );
-  const notice = useDeferredValue(transcript.notice);
-  const pendingCountsShown = useDeferredValue(pendingCounts);
   return (
     <SessionTranscript
       transcriptSession={transcript.session}
-      notice={deferringInitialSession ? null : notice}
+      notice={transcript.notice}
       startupAttemptId={startupAttemptId}
-      isLoading={deferringInitialSession || isAgentSessionTranscriptLoading(transcriptState)}
+      isLoading={isAgentSessionTranscriptLoading(transcriptState)}
       runtimePresentation={runtimePresentation}
-      subagentPendingCountBySessionKey={pendingCountsShown}
+      subagentPendingCountBySessionKey={pendingCounts}
       onOpenSubagent={onOpenSubagent}
       onLoadEarlier={gateOpen ? onLoadEarlier : null}
       latestSignal={latestSignal}
@@ -166,7 +161,8 @@ export function ReadOnlySessionTranscript({
   latestSignal,
   onOpenSubagent,
 }: SourceProps): ReactElement {
-  const { target, interaction } = useSessionScreen();
+  const target = useSessionTarget();
+  const runtimeReadiness = useSessionRuntimeReadiness();
   const history = useRuntimeTranscriptSessionHistory({
     isOpen: true,
     workspaceId: target.workspace.workspaceId,
@@ -175,7 +171,7 @@ export function ReadOnlySessionTranscript({
       runtimeProfileId: target.runtimeProfileId,
       sessionScope: target.sessionScope,
     },
-    runtimeReadinessState: interaction.runtimeReadiness.state,
+    runtimeReadinessState: runtimeReadiness.state,
     liveSession: useAgentSession(target.identity),
   });
   return (
@@ -197,11 +193,11 @@ export function ArchivedSessionTranscript({ history, ...props }: HistoryProps) {
 }
 
 function HistoryTranscript({ history, latestSignal, onOpenSubagent }: HistoryProps) {
-  const { target, interaction } = useSessionScreen();
+  const target = useSessionTarget();
+  const runtimeReadiness = useSessionRuntimeReadiness();
   const { open: gateOpen } = useCommandGate();
   const { identity, runtimeProfileId, sessionKey, sessionScope } = target;
   const { workspaceId } = target.workspace;
-  const { runtimeReadiness } = interaction;
   const transcriptTarget = useMemo(
     () => ({ ...identity, runtimeProfileId, sessionScope }),
     [identity, runtimeProfileId, sessionScope],

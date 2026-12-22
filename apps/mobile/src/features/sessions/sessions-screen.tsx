@@ -13,7 +13,13 @@ import { useTerminalTransport } from "@openducktor/frontend-core/terminals/use-t
 import type { FlashListProps } from "@shopify/flash-list";
 import { FlashList } from "@/ui/flash-list";
 import { useQuery } from "@tanstack/react-query";
-import { type NativeStackNavigationOptions, Stack, useFocusEffect, useRouter } from "expo-router";
+import {
+  type NativeStackNavigationOptions,
+  Stack,
+  useFocusEffect,
+  useNavigation,
+  useRouter,
+} from "expo-router";
 import {
   type ComponentRef,
   type PropsWithChildren,
@@ -35,6 +41,8 @@ import { NoOpenWorkspaceState } from "@/features/workspaces/no-open-workspace";
 import { useCommandGate, useIsDemo } from "@/host-session/active-session-context";
 import { ConnectionBanner } from "@/host-session/connection-banner";
 import { HostConnectionState, useHostUnavailable } from "@/host-session/host-connection-state";
+import { TASK_DETAILS_SCREEN } from "@/navigation/android-task-stack";
+import { pushAncestorSingletonScreen } from "@/navigation/push-screen";
 import { routes } from "@/navigation/routes";
 import { useTabBarSpace } from "@/navigation/tab-bar/tab-bar-metrics";
 import { rootScreenOptions, useHeaderSearchOptions } from "@/navigation/stack-theme";
@@ -67,6 +75,7 @@ import {
 import { SessionRow } from "./session-row";
 import { useSwipeRowGroup } from "./swipe-row";
 import { useSessionActions } from "./use-session-actions";
+import { useSessionPreload } from "./use-session-preload";
 import {
   type SessionScope,
   useAllSessionNavigation,
@@ -270,6 +279,7 @@ function SessionCommandsProvider({ children }: PropsWithChildren): ReactElement 
  * A group folds with a tap on its header.
  */
 export function SessionsScreen(): ReactElement {
+  const navigation = useNavigation();
   const router = useRouter();
   const tabBarSpace = useTabBarSpace({ automaticInsets: true });
   const { workspaces, selectedWorkspace, error, refreshWorkspaces } = useMobileWorkspaces();
@@ -328,11 +338,20 @@ export function SessionsScreen(): ReactElement {
       return next;
     });
   }, []);
+  const { onPressIn, onPressCancel, onListMove, onListRest } = useSessionPreload();
+  const startDrag = useCallback(() => {
+    onListMove();
+    swipeGroup.closeOpenRow();
+  }, [onListMove, swipeGroup]);
   const open = useCallback(
     (entry: SessionNavigationEntry) => {
       const destination = sessionEntryDestination(entry);
       if (destination.kind === "task") {
-        router.push(routes.task(destination.workspaceId, destination.taskId));
+        pushAncestorSingletonScreen(
+          navigation,
+          TASK_DETAILS_SCREEN,
+          routes.task(destination.workspaceId, destination.taskId).params,
+        );
         return;
       }
       if (destination.kind === "draft") {
@@ -345,9 +364,15 @@ export function SessionsScreen(): ReactElement {
         void openChat(entry.workspace, entry.context.session);
         return;
       }
-      if (destination.kind === "session") router.push(routes.session(destination.params));
+      if (destination.kind === "session") {
+        pushAncestorSingletonScreen(
+          navigation,
+          "session",
+          routes.session(destination.params).params,
+        );
+      }
     },
-    [openChat, router],
+    [navigation, openChat, router],
   );
   const rowState = useMemo(() => ({ pendingRecordId, failure }), [failure, pendingRecordId]);
 
@@ -379,6 +404,8 @@ export function SessionsScreen(): ReactElement {
           snoozeSupported={snooze.supported}
           swipeGroup={swipeGroup}
           onOpen={open}
+          onPressIn={onPressIn}
+          onPressCancel={onPressCancel}
           onAction={runAction}
           onDismissFailure={clearFailure}
         />
@@ -386,6 +413,8 @@ export function SessionsScreen(): ReactElement {
     },
     [
       clearFailure,
+      onPressCancel,
+      onPressIn,
       open,
       retrySource,
       rowState,
@@ -492,7 +521,8 @@ export function SessionsScreen(): ReactElement {
               maintainVisibleContentPosition={KEEP_TOP_VISIBLE}
               keyboardDismissMode="on-drag"
               keyboardShouldPersistTaps="handled"
-              onScrollBeginDrag={swipeGroup.closeOpenRow}
+              onScrollBeginDrag={startDrag}
+              onMomentumScrollEnd={onListRest}
               refreshControl={<ListRefreshControl refreshing={pulling} onRefresh={pull} />}
               ListEmptyComponent={
                 searching ? (

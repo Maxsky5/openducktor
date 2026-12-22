@@ -37,6 +37,8 @@ export type StructuredQuestionCardProps = {
   request: AgentQuestionRequest;
   /** True while the session cannot take answers. `blockedReason` says why. */
   disabled: boolean;
+  /** True while the session only attaches, so the closed controls keep their open look. */
+  settling: boolean;
   blockedReason: string | null;
   isSubmitting: boolean;
   onSubmit: (requestId: string, answers: string[][]) => Promise<void>;
@@ -52,6 +54,7 @@ export type StructuredQuestionCardProps = {
 export const StructuredQuestionCard = memo(function StructuredQuestionCard({
   request,
   disabled,
+  settling,
   blockedReason,
   isSubmitting,
   onSubmit,
@@ -67,7 +70,9 @@ export const StructuredQuestionCard = memo(function StructuredQuestionCard({
     activeTabId: draft.activeTabId,
     isComplete: draft.isComplete,
   });
-  const inputDisabled = disabled || isSubmitting || Boolean(request.unsupportedReason);
+  // The user can fill in the answers while the session attaches. Only the commands wait for it.
+  const formDisabled =
+    (disabled && !settling) || isSubmitting || Boolean(request.unsupportedReason);
   const firstQuestion = request.questions[0];
   const send = (answers: string[][], failureTitle: string): void => {
     haptics.light();
@@ -110,42 +115,23 @@ export const StructuredQuestionCard = memo(function StructuredQuestionCard({
         <QuestionBody
           draft={draft}
           summary={view.summary}
-          disabled={inputDisabled}
+          disabled={formDisabled}
           onSelectStep={selectStep}
         />
       )}
 
-      <View style={styles.footer}>
-        <Text style={styles.completion}>{agentQuestionCompletionText(draft.isComplete)}</Text>
-        <View style={styles.footerActions}>
-          {request.canCancel ? (
-            <SessionButton
-              label="Cancel question"
-              variant="outline"
-              command
-              disabled={disabled || isSubmitting}
-              onPress={() => send([], "Question not cancelled")}
-            />
-          ) : null}
-          <SessionButton
-            label="Reset"
-            variant="outline"
-            disabled={inputDisabled}
-            onPress={draft.resetDraft}
-          />
-          <View style={styles.mainAction}>
-            <QuestionMainAction
-              action={view.action}
-              isSubmitting={isSubmitting}
-              disabled={disabled}
-              inputDisabled={inputDisabled}
-              blockedReason={blockedReason}
-              onSubmit={() => send(draft.buildAnswers(), "Answers not sent")}
-              onSelectStep={selectStep}
-            />
-          </View>
-        </View>
-      </View>
+      <QuestionFooter
+        request={request}
+        draft={draft}
+        action={view.action}
+        settling={settling}
+        disabled={disabled}
+        blockedReason={blockedReason}
+        isSubmitting={isSubmitting}
+        formDisabled={formDisabled}
+        onSend={send}
+        onSelectStep={selectStep}
+      />
     </RequestCard>
   );
 });
@@ -211,20 +197,80 @@ function QuestionFeedback({
   );
 }
 
+/** The footer: whether the answers are complete, then Cancel, Reset, and the main action. */
+function QuestionFooter({
+  request,
+  draft,
+  action,
+  settling,
+  disabled,
+  blockedReason,
+  isSubmitting,
+  formDisabled,
+  onSend,
+  onSelectStep,
+}: Pick<
+  StructuredQuestionCardProps,
+  "request" | "settling" | "disabled" | "blockedReason" | "isSubmitting"
+> & {
+  draft: QuestionDraft;
+  action: QuestionFlowView["action"];
+  formDisabled: boolean;
+  onSend: (answers: string[][], failureTitle: string) => void;
+  onSelectStep: (tabId: string) => void;
+}): ReactElement {
+  return (
+    <View style={styles.footer}>
+      <Text style={styles.completion}>{agentQuestionCompletionText(draft.isComplete)}</Text>
+      <View style={styles.footerActions}>
+        {request.canCancel ? (
+          <SessionButton
+            label="Cancel question"
+            variant="outline"
+            command
+            disabled={disabled || isSubmitting}
+            dimWhenDisabled={!settling || isSubmitting}
+            onPress={() => onSend([], "Question not cancelled")}
+          />
+        ) : null}
+        <SessionButton
+          label="Reset"
+          variant="outline"
+          disabled={formDisabled}
+          onPress={draft.resetDraft}
+        />
+        <View style={styles.mainAction}>
+          <QuestionMainAction
+            action={action}
+            isSubmitting={isSubmitting}
+            formDisabled={formDisabled}
+            sendDisabled={formDisabled || disabled}
+            blockedReason={blockedReason}
+            onSubmit={() => onSend(draft.buildAnswers(), "Answers not sent")}
+            onSelectStep={onSelectStep}
+          />
+        </View>
+      </View>
+    </View>
+  );
+}
+
 /** The main footer action: submit the answers, or go to the next question or the summary. */
 function QuestionMainAction({
   action,
   isSubmitting,
-  disabled,
-  inputDisabled,
+  formDisabled,
+  sendDisabled,
   blockedReason,
   onSubmit,
   onSelectStep,
 }: {
   action: QuestionFlowView["action"];
   isSubmitting: boolean;
-  disabled: boolean;
-  inputDisabled: boolean;
+  /** True while the user cannot fill in the answers. */
+  formDisabled: boolean;
+  /** True while the session cannot take the answers. */
+  sendDisabled: boolean;
   blockedReason: string | null;
   onSubmit: () => void;
   onSelectStep: (tabId: string) => void;
@@ -236,8 +282,9 @@ function QuestionMainAction({
         icon="sparkles"
         command
         loading={isSubmitting}
-        disabled={inputDisabled || !action.enabled}
-        accessibilityHint={disabled ? (blockedReason ?? undefined) : undefined}
+        disabled={sendDisabled || !action.enabled}
+        dimWhenDisabled={formDisabled || !action.enabled}
+        accessibilityHint={blockedReason ?? undefined}
         onPress={onSubmit}
       />
     );
@@ -247,7 +294,7 @@ function QuestionMainAction({
       label={action.label}
       icon={action.kind === "review" ? "list-checks" : undefined}
       trailingIcon={action.kind === "next" ? "chevron-right" : undefined}
-      disabled={disabled || isSubmitting}
+      disabled={formDisabled}
       onPress={() => onSelectStep(action.tabId)}
     />
   );

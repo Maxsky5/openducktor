@@ -30,6 +30,7 @@ import { InPlaceSheet } from "@/ui/in-place-sheet";
 import { EmptyState, ErrorState } from "@/ui/states";
 import { Text } from "@/ui/text";
 import { Touchable } from "@/ui/touchable";
+import { useOpenedOnce } from "@/ui/use-opened-once";
 import { useSessionTarget } from "../session-target";
 import { useSessionChat, useSessionTranscript } from "../use-session-transcript";
 import { useSessionSelector } from "../use-session-selector";
@@ -87,6 +88,7 @@ export type SessionSubagents = {
 export const useSessionSubagents = (enabled: boolean): SessionSubagents => {
   const [menuOpen, setMenuOpen] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
+  const sheetMounted = useOpenedOnce(sheetOpen);
   const openSheet = useCallback(() => setSheetOpen(true), []);
   const closeSheet = useCallback(() => setSheetOpen(false), []);
   const loadTree = enabled && (menuOpen || sheetOpen);
@@ -114,9 +116,10 @@ export const useSessionSubagents = (enabled: boolean): SessionSubagents => {
     menuDetail: subagentsMenuItemDetail({ directCount, tree }),
     onMenuOpenChange: setMenuOpen,
     openSheet,
-    sheet: enabled ? (
-      <SessionSubagentsSheet tree={tree} visible={sheetOpen} onClose={closeSheet} />
-    ) : null,
+    sheet:
+      enabled && sheetMounted ? (
+        <SessionSubagentsSheet tree={tree} visible={sheetOpen} onClose={closeSheet} />
+      ) : null,
   };
 };
 
@@ -133,7 +136,7 @@ function SessionSubagentsSheet({
   visible: boolean;
   onClose: () => void;
 }): ReactElement {
-  const { openSubagent } = useChildNavigation();
+  const { openSubagent, preload } = useChildNavigation();
   const open = useCallback(
     (session: SubagentViewTarget) => {
       onClose();
@@ -149,7 +152,7 @@ function SessionSubagentsSheet({
         style={[styles.cell, index === 0 && styles.firstCell, index === last && styles.lastCell]}
       >
         {item.kind === "subagent" ? (
-          <SubagentRowView item={item} first={index === 0} onOpen={open} />
+          <SubagentRowView item={item} first={index === 0} onOpen={open} onPressIn={preload} />
         ) : (
           <ChildrenFailedRow
             depth={item.depth}
@@ -160,7 +163,7 @@ function SessionSubagentsSheet({
         )}
       </View>
     ),
-    [last, open],
+    [last, open, preload],
   );
   let content: ReactElement | null = null;
   if (status.kind === "failed") {
@@ -217,10 +220,12 @@ const SubagentRowView = memo(function SubagentRowView({
   item,
   first,
   onOpen,
+  onPressIn,
 }: {
   item: SubagentTreeItem;
   first: boolean;
   onOpen: (session: SubagentViewTarget) => void;
+  onPressIn: (session: SubagentViewTarget) => void;
 }): ReactElement {
   const row = subagentTreeRow(item);
   const { session, title } = row;
@@ -285,6 +290,7 @@ const SubagentRowView = memo(function SubagentRowView({
   return (
     <Touchable
       feedback="highlight"
+      onPressIn={() => onPressIn(session)}
       onPress={() => onOpen({ ...session, title })}
       accessibilityRole="button"
       accessibilityLabel={label}

@@ -1,4 +1,4 @@
-import type { NativeStackHeaderProps, NativeStackNavigationOptions } from "expo-router";
+import { type NativeStackHeaderProps, type NativeStackNavigationOptions } from "expo-router";
 import { getHeaderTitle } from "expo-router/react-navigation";
 import {
   type ComponentRef,
@@ -23,6 +23,7 @@ import { StyleSheet } from "react-native-unistyles";
 import { useAppTheme } from "@/theme/app-theme-context";
 import { IconButton } from "@/ui/icon-button";
 import { closeScreen } from "./close-screen";
+import { HeaderRow } from "./inline-stack-header";
 import { useSwipeBackRequest } from "./swipe-back-detector";
 
 type SearchTextEvent = Parameters<NonNullable<SearchBarProps["onChangeText"]>>[0];
@@ -201,20 +202,11 @@ function TitleRow({
   const title = getHeaderTitle(options, routeName);
   const renderTitle = options.headerTitle;
   return (
-    <View style={styles.row}>
-      {canGoBack ? (
-        <View style={styles.navigation}>
-          <IconButton
-            icon="arrow-left"
-            size={24}
-            accessibilityLabel="Navigate up"
-            onPress={onBack}
-          />
-        </View>
-      ) : null}
-      <View style={styles.title}>
-        {/* oxlint-disable-next-line anti-slop/no-runtime-typeof -- A navigation title option is a string or a render function. */}
-        {typeof renderTitle === "function" ? (
+    <HeaderRow
+      onBack={canGoBack ? onBack : null}
+      title={
+        // oxlint-disable-next-line anti-slop/no-runtime-typeof -- A navigation title option is a string or a render function.
+        typeof renderTitle === "function" ? (
           renderTitle({ children: title, tintColor: tint })
         ) : (
           <Text
@@ -224,13 +216,14 @@ function TitleRow({
           >
             {title}
           </Text>
-        )}
-      </View>
+        )
+      }
+    >
       {options.headerRight?.({ tintColor: tint, canGoBack })}
       {onSearch ? (
         <IconButton icon="search" size={24} accessibilityLabel="Search" onPress={onSearch} />
       ) : null}
-    </View>
+    </HeaderRow>
   );
 }
 
@@ -260,7 +253,7 @@ export const useAndroidHeaderOptions = (
 ) => useMemo(() => withAndroidHeader(base, drawn), [base, drawn]);
 
 const styles = StyleSheet.create((theme) => ({
-  // The Material toolbar: 56 high, a 56 wide navigation control, and 16 at the end.
+  // The search row has the measures of `HeaderRow`.
   row: {
     height: 56,
     flexDirection: "row",
@@ -269,7 +262,6 @@ const styles = StyleSheet.create((theme) => ({
     gap: theme.space.xs,
   },
   navigation: { width: 56, alignItems: "center" },
-  title: { flex: 1, minWidth: 0, paddingStart: theme.space.lg },
   titleText: { color: theme.colors.label },
   searchInput: {
     ...theme.type.body,

@@ -2,9 +2,11 @@ import { expect, test } from "bun:test";
 import type { ParamListBase, StackNavigationState } from "expo-router/react-navigation";
 import {
   attachedTaskStackSnapshot,
+  dropSessionPreloadUnlessSameParams,
   getAttachedTaskRouteKeys,
   parseAttachedTaskStackSnapshot,
-  scopeTaskChangesPreload,
+  scopePreloadedRoutes,
+  sessionOpenSchema,
   TASK_DETAILS_SCREEN,
 } from "./android-task-stack";
 
@@ -35,22 +37,22 @@ const stack = (index: number, routes: State["routes"]): State => ({
 
 test("keeps a Changes preload only for the task details that owns it", () => {
   const ready = stack(1, [tabs, details, preloadedChanges]);
-  expect(scopeTaskChangesPreload(ready)).toBe(ready);
+  expect(scopePreloadedRoutes(ready)).toBe(ready);
 
   const switched = stack(1, [
     tabs,
     { ...details, params: { ...owner, taskId: "different-task" } },
     preloadedChanges,
   ]);
-  expect(scopeTaskChangesPreload(switched).routes).toEqual(switched.routes.slice(0, 2));
+  expect(scopePreloadedRoutes(switched).routes).toEqual(switched.routes.slice(0, 2));
 });
 
 test("removes inactive Changes in the update that leaves Task Details", () => {
   const exited = stack(1, [tabs, session, preloadedChanges]);
-  expect(scopeTaskChangesPreload(exited).routes).toEqual([tabs, session]);
+  expect(scopePreloadedRoutes(exited).routes).toEqual([tabs, session]);
 
   const opened = stack(3, [tabs, details, changes, diff]);
-  expect(scopeTaskChangesPreload(opened)).toBe(opened);
+  expect(scopePreloadedRoutes(opened)).toBe(opened);
 });
 
 test("keeps the active task chain attached and excludes sheets and inactive routes", () => {
@@ -62,10 +64,16 @@ test("keeps the active task chain attached and excludes sheets and inactive rout
   ).toEqual(new Set(["details"]));
 });
 
-test("reuses an empty set and stable empty snapshot outside Task Details", () => {
-  expect(getAttachedTaskRouteKeys([tabs, session], 1)).toBe(getAttachedTaskRouteKeys([tabs], 0));
-  expect(attachedTaskStackSnapshot([tabs, session], 1)).toBe("");
+test("reuses an empty set and stable empty snapshot on the root tabs", () => {
+  expect(getAttachedTaskRouteKeys([tabs], 0)).toBe(getAttachedTaskRouteKeys([tabs, editSheet], 1));
   expect(attachedTaskStackSnapshot([tabs], 0)).toBe("");
+  expect(attachedTaskStackSnapshot([tabs, editSheet], 1)).toBe("");
+
+  expect(parseAttachedTaskStackSnapshot(attachedTaskStackSnapshot([tabs, session], 1))).toEqual({
+    attachedRoutes: new Set(["session"]),
+    topKey: "session",
+    belowKey: "tabs",
+  });
 
   const active = parseAttachedTaskStackSnapshot(
     attachedTaskStackSnapshot([tabs, details, changes], 2),
@@ -86,11 +94,11 @@ test("reuses an empty set and stable empty snapshot outside Task Details", () =>
   });
 });
 
-test("keeps tool call, HTML preview, and work views pushed above Session attached", () => {
+test("keeps Session, tool call, HTML preview, and work views attached", () => {
   expect(
     parseAttachedTaskStackSnapshot(attachedTaskStackSnapshot([tabs, session, toolCall], 2)),
   ).toEqual({
-    attachedRoutes: new Set(["tool-call"]),
+    attachedRoutes: new Set(["session", "tool-call"]),
     topKey: "tool-call",
     belowKey: "session",
   });
@@ -98,7 +106,7 @@ test("keeps tool call, HTML preview, and work views pushed above Session attache
   expect(
     parseAttachedTaskStackSnapshot(attachedTaskStackSnapshot([tabs, session, htmlPreview], 2)),
   ).toEqual({
-    attachedRoutes: new Set(["html-preview"]),
+    attachedRoutes: new Set(["session", "html-preview"]),
     topKey: "html-preview",
     belowKey: "session",
   });
@@ -108,7 +116,7 @@ test("keeps tool call, HTML preview, and work views pushed above Session attache
       attachedTaskStackSnapshot([tabs, session, toolCall, fileView], 3),
     ),
   ).toEqual({
-    attachedRoutes: new Set(["tool-call", "file"]),
+    attachedRoutes: new Set(["session", "tool-call", "file"]),
     topKey: "file",
     belowKey: "tool-call",
   });
@@ -118,7 +126,7 @@ test("keeps tool call, HTML preview, and work views pushed above Session attache
       attachedTaskStackSnapshot([tabs, session, toolCall, editSheet], 3),
     ),
   ).toEqual({
-    attachedRoutes: new Set(["tool-call"]),
+    attachedRoutes: new Set(["session", "tool-call"]),
     topKey: null,
     belowKey: null,
   });
@@ -128,8 +136,59 @@ test("keeps tool call, HTML preview, and work views pushed above Session attache
       attachedTaskStackSnapshot([tabs, session, toolCall, nextSession], 3),
     ),
   ).toEqual({
-    attachedRoutes: new Set(["tool-call"]),
+    attachedRoutes: new Set(["session", "tool-call", "session-2"]),
+    topKey: "session-2",
+    belowKey: "tool-call",
+  });
+});
+
+const sessionA = { workspaceId: "workspace", externalSessionId: "a", title: "A" };
+const preloadedSession = {
+  ...session,
+  key: "preloaded",
+  params: sessionA,
+  isPreloaded: true as const,
+};
+
+test("keeps a session preload only for a push with the same params", () => {
+  const state = stack(0, [tabs, preloadedSession]);
+  expect(dropSessionPreloadUnlessSameParams(state, { ...sessionA })).toBe(state);
+  for (const params of [
+    { ...sessionA, externalSessionId: "b" },
+    { ...sessionA, focus: "pending-input" },
+    undefined,
+    null,
+  ]) {
+    expect(dropSessionPreloadUnlessSameParams(state, params).routes).toEqual([tabs]);
+  }
+});
+
+test("drops only preloaded sessions, never an open one", () => {
+  const open = stack(1, [tabs, { ...session, params: sessionA }]);
+  expect(dropSessionPreloadUnlessSameParams(open, null)).toBe(open);
+  const withChanges = stack(1, [tabs, details, preloadedChanges]);
+  expect(dropSessionPreloadUnlessSameParams(withChanges, null)).toBe(withChanges);
+});
+
+test("reads the params of the actions that open a session", () => {
+  const payload = { name: "session", params: sessionA };
+  expect(sessionOpenSchema.safeParse({ type: "PUSH", payload }).data?.payload.params).toEqual(
+    sessionA,
+  );
+  expect(sessionOpenSchema.safeParse({ type: "PRELOAD", payload }).success).toBe(false);
+  expect(
+    sessionOpenSchema.safeParse({ type: "PUSH", payload: { name: "tool-call" } }).success,
+  ).toBe(false);
+});
+
+test("keeps a session preload only while the tabs are active, attached as its push", () => {
+  const ready = stack(0, [tabs, preloadedSession]);
+  expect(scopePreloadedRoutes(ready)).toBe(ready);
+  expect(parseAttachedTaskStackSnapshot(attachedTaskStackSnapshot(ready.routes, 0))).toEqual({
+    attachedRoutes: new Set(["preloaded"]),
     topKey: null,
     belowKey: null,
   });
+  const covered = stack(1, [tabs, details, preloadedSession]);
+  expect(scopePreloadedRoutes(covered).routes).toEqual([tabs, details]);
 });

@@ -36,6 +36,8 @@ export type PermissionPromptCardProps = {
   runtimeSupportedReplyOutcomes: readonly RuntimeApprovalReplyOutcome[] | null;
   /** True while the session cannot take a reply. `blockedReason` says why. */
   disabled: boolean;
+  /** True while the session only attaches, so the closed controls keep their open look. */
+  settling: boolean;
   blockedReason: string | null;
   isSubmitting: boolean;
   failure: CommandFailure | null;
@@ -52,6 +54,7 @@ export const PermissionPromptCard = memo(function PermissionPromptCard({
   rejectScope,
   runtimeSupportedReplyOutcomes,
   disabled,
+  settling,
   blockedReason,
   isSubmitting,
   failure,
@@ -95,6 +98,7 @@ export const PermissionPromptCard = memo(function PermissionPromptCard({
               command
               fill={inRow}
               disabled={disabled || isSubmitting}
+              dimWhenDisabled={!settling || isSubmitting}
               accessibilityHint={disabled ? (blockedReason ?? undefined) : undefined}
               onPress={() => reply(option)}
             />

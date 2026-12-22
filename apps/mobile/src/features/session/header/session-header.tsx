@@ -1,7 +1,6 @@
 import { isChildChat, SideChatContext } from "@openducktor/frontend-core/sessions/side-chats";
 import { SessionSideChatsSheet } from "../panels/session-side-chats-sheet";
 import { SessionNoticeRow } from "../session-notice-row";
-import { useTaskActions } from "@/features/workflow/use-task-actions";
 import { type ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 import {
   formatSessionLink,
@@ -26,23 +25,25 @@ import {
 } from "@openducktor/frontend-core/tasks/pull-requests/pull-request-presentation";
 
 import { type NativeStackNavigationOptions, Stack, useRouter } from "expo-router";
-import { type ReactElement, use, useCallback, useMemo, useState } from "react";
-import { useWindowDimensions, View } from "react-native";
+import { type ReactElement, type ReactNode, use, useCallback, useMemo, useState } from "react";
+import { Platform, useWindowDimensions, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 
-import { useTaskSessionGroups } from "@/features/tasks/details/use-task-session-groups";
+import { useTaskWorkspaceScope } from "@/features/tasks/details/use-task-workspace-scope";
 import { pullRequestPaint } from "@/features/tasks/presentation/task-badge-paint";
+import { InlineStackHeader } from "@/navigation/inline-stack-header";
 import { routes, SINGLE_SHEET, switchedSessionParams } from "@/navigation/routes";
 import { useClipboardCopy } from "@/platform/use-clipboard-copy";
 import { useLinkOpener } from "@/rich-content/links/use-link-opener";
 import { type ActionMenuItem, ActionMenu } from "@/ui/action-menu";
 import { type IconName } from "@/ui/icon";
 import { IconButton } from "@/ui/icon-button";
-import { useRepoTask } from "@/features/work-owner/use-repo-task";
+import { useOpenedOnce } from "@/ui/use-opened-once";
 import { useSessionSelector } from "../use-session-selector";
 import { useSessionSubagents } from "../panels/session-subagents-sheet";
 import { type SessionTarget, useSessionTarget } from "../session-target";
 import { sessionAddressOfTarget } from "../session-visible-target";
+import { useSessionTask } from "../session-task-context";
 import { useSessionFacts } from "../use-session-facts";
 import { useSessionRuntimeInfo } from "../use-session-runtime-info";
 import { quickActionItems, sessionHistoryItems } from "./session-header-menus";
@@ -51,6 +52,7 @@ import { buildWorkViewLinks } from "./work-view-links";
 import { SessionHeaderTitle } from "./session-header-title";
 import { titleMaxWidth } from "./session-header-width";
 import { SessionWorkflowRail } from "./session-workflow-rail";
+import { useSessionTaskActions } from "./session-task-actions";
 import { useTaskQuickActions } from "./use-task-quick-actions";
 
 const TASK_DETAILS_ID = "task-details";
@@ -276,7 +278,7 @@ const useTaskSessionMenus = ({
   const router = useRouter();
   const { identity } = target;
   const { workspaceId } = target.workspace;
-  const { groups, summaries } = useTaskSessionGroups({ workspaceId }, task);
+  const { groups, summaries } = useSessionTask();
   const now = useMinuteClock();
   const currentKey = agentSessionIdentityKey(identity);
   const historyItems = useMemo(
@@ -300,22 +302,30 @@ const useTaskSessionMenus = ({
     task,
     summaries,
   });
-  const quickItems = useMemo(() => quickActionItems(quickActions, task), [quickActions, task]);
-  const actionTasks = useMemo(() => (task ? [task] : []), [task]);
-  const taskActions = useTaskActions({ workspace: target.workspace, tasks: actionTasks });
+  // A task action runs in the selected workspace, which follows the session after its slide.
+  const { blockedReason } = useTaskWorkspaceScope(workspaceId, { selectOnFocus: false });
+  const quickItems = useMemo(
+    () => quickActionItems(quickActions, task, blockedReason),
+    [blockedReason, quickActions, task],
+  );
+  const { runTaskAction, confirmations } = useSessionTaskActions(target.workspace, task);
   const runQuickAction = useCallback(
     (id: string) => {
       const option = quickActions.find((entry) => entry.id === id);
       if (!option || option.disabled || !taskId || !task) return;
       // Approve Task opens the approval. Close Task for a merged branch opens its confirmation.
       if (option.kind === "task_action") {
-        if (option.taskAction.kind === "core") {
-          taskActions.confirm(task, option.taskAction.action.confirmation);
-          return;
-        }
-        taskActions.runAction(task, option.taskAction.action, (role) => {
-          const row = groups.find((group) => group.role === role)?.rows[0];
-          return row ? { session: row.identity } : undefined;
+        if (blockedReason) return;
+        const { taskAction } = option;
+        runTaskAction((actions) => {
+          if (taskAction.kind === "core") {
+            actions.confirm(task, taskAction.action.confirmation);
+            return;
+          }
+          actions.runAction(task, taskAction.action, (role) => {
+            const row = groups.find((group) => group.role === role)?.rows[0];
+            return row ? { session: row.identity } : undefined;
+          });
         });
         return;
       }
@@ -330,14 +340,14 @@ const useTaskSessionMenus = ({
         SINGLE_SHEET,
       );
     },
-    [quickActions, router, taskId, workspaceId, task, taskActions, groups],
+    [blockedReason, quickActions, router, taskId, workspaceId, task, runTaskAction, groups],
   );
   return {
     historyItems,
     openHistorySession,
     quickItems,
     runQuickAction,
-    confirmations: taskActions.confirmations,
+    confirmations,
   };
 };
 
@@ -361,6 +371,7 @@ function useSessionHeaderMenu(target: SessionTarget, pullRequest: PullRequest | 
   const sideChats = scope && !isChildChat(scope) && scope.supported && !readOnly ? scope : null;
   const [sideChatsOpen, setSideChatsOpen] = useState(false);
   const openSideChats = () => setSideChatsOpen(true);
+  const sideChatsMounted = useOpenedOnce(sideChatsOpen);
   const chat = owner.kind === "chat" && !readOnly ? owner.record : null;
   const { pullRequestMerge, mergeSheet } = useChatPullRequestMergeMenu(workspace.workspaceId, chat);
   const sheets = {
@@ -375,7 +386,7 @@ function useSessionHeaderMenu(target: SessionTarget, pullRequest: PullRequest | 
       {sideChats?.starting ? (
         <SessionNoticeRow tone="info">Starting side chat…</SessionNoticeRow>
       ) : null}
-      {sideChats ? (
+      {sideChats && sideChatsMounted ? (
         <SessionSideChatsSheet
           visible={sideChatsOpen}
           chats={sideChats}
@@ -400,24 +411,27 @@ function useSessionHeaderMenu(target: SessionTarget, pullRequest: PullRequest | 
 export function SessionHeader({
   showsRail,
   hidden,
+  children,
 }: {
   hidden: boolean;
   /** False when the side panel of a low or wide window shows the workflow rail. */
   showsRail: boolean;
-}): ReactElement | null {
+  /** The alerts between the bar and the workflow rail. */
+  children: ReactNode;
+}): ReactElement {
   const target = useSessionTarget();
   const { owner, readOnly, workspace, identity } = target;
   const facts = useSessionFacts();
   const { modelCatalog } = useSessionRuntimeInfo();
   const taskId = owner.kind === "task" ? owner.taskId : null;
-  const { task } = useRepoTask({ workspaceId: workspace.workspaceId }, taskId);
+  const { task } = useSessionTask();
   const { width } = useWindowDimensions();
   const { title, details, accessibilityLabel } = sessionHeaderText({
     owner,
     readOnly,
     sessionTitle: facts.title,
     taskTitle: task?.title ?? null,
-    task: task ?? null,
+    task,
     runtimeKind: identity.runtimeKind,
     selectedModel: facts.selectedModel,
     modelCatalog,
@@ -432,7 +446,7 @@ export function SessionHeader({
     useTaskSessionMenus({
       target,
       taskId: workflowTaskId,
-      task: workflowTaskId ? (task ?? null) : null,
+      task: workflowTaskId ? task : null,
     });
 
   const actionCount = [historyItems, quickItems, menu.items].filter(
@@ -508,13 +522,17 @@ export function SessionHeader({
 
   return (
     <>
-      {hidden ? null : <Stack.Screen options={options} />}
+      {Platform.OS === "android" ? (
+        <InlineStackHeader title={headerTitle()} right={headerRight()} />
+      ) : hidden ? null : (
+        <Stack.Screen options={options} />
+      )}
+      {children}
       {confirmations}
       {panels}
       {showsRail && owner.kind === "task" && !readOnly ? (
         <SessionWorkflowRail
           workspaceId={workspace.workspaceId}
-          taskId={owner.taskId}
           role={owner.role}
           orientation="row"
         />
@@ -527,19 +545,20 @@ export function SessionHeader({
 function useChatPullRequestMergeMenu(workspaceId: string, chat: WorkspaceSession | null) {
   const control = useSessionPullRequestMergeAction(workspaceId, chat);
   const [open, setOpen] = useState(false);
+  const mounted = useOpenedOnce(open);
   if (!control) return { pullRequestMerge: null, mergeSheet: null };
   return {
     pullRequestMerge: {
       label: control.selected.label,
       open: () => setOpen(true),
     },
-    mergeSheet: (
+    mergeSheet: mounted ? (
       <SessionPullRequestMergeSheet
         visible={open}
         control={control}
         onClose={() => setOpen(false)}
       />
-    ),
+    ) : null,
   };
 }
 

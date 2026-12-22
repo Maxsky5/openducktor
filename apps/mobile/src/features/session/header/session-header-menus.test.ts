@@ -122,6 +122,7 @@ describe("quickActionItems", () => {
         option("Generate Pull Request", "pull_request", "Requires an existing Builder session."),
       ],
       createTaskCardFixture(),
+      null,
     );
     expect(items).toEqual([
       {
@@ -157,6 +158,7 @@ describe("quickActionItems", () => {
         },
       ],
       createTaskCardFixture(),
+      null,
     );
     expect(items).toEqual([
       {
@@ -184,6 +186,7 @@ describe("quickActionItems", () => {
         },
       ],
       createTaskCardFixture({ status: "human_review" }),
+      null,
     );
     expect(items[0]?.destructive).toBe(true);
   });
@@ -203,6 +206,7 @@ describe("quickActionItems", () => {
         },
       ],
       createTaskCardFixture({ status: "human_review" }),
+      null,
     );
     expect(items).toEqual([
       {
@@ -215,5 +219,37 @@ describe("quickActionItems", () => {
         destructive: false,
       },
     ]);
+  });
+
+  test("closes the task actions with their reason, and keeps the session starts", () => {
+    const items = quickActionItems(
+      [
+        {
+          kind: "task_action",
+          id: "task:human_approve",
+          taskAction: { kind: "workflow", action: "human_approve" },
+          placement: "trailing",
+          label: "Approve Task",
+          disabled: false,
+        },
+        {
+          kind: "session_start",
+          id: "start",
+          role: "build",
+          launchActionId: "build_implementation_start",
+          label: "Start Builder",
+          description: "",
+          postStartAction: "kickoff",
+          disabled: false,
+        },
+      ],
+      createTaskCardFixture(),
+      "The workspace of this task still opens.",
+    );
+    expect(items[0]).toMatchObject({
+      disabled: true,
+      detail: "The workspace of this task still opens.",
+    });
+    expect(items[1]).toMatchObject({ disabled: false, detail: undefined });
   });
 });

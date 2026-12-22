@@ -32,7 +32,7 @@ import {
   sessionEntrySnoozeAction,
   sessionSnoozeChoices,
 } from "@openducktor/frontend-core/sessions/navigation/session-snooze";
-import { type SessionRouteParams, sessionParams } from "@/navigation/routes";
+import { type SessionRouteParams, sessionParams, workspaceSessionRoute } from "@/navigation/routes";
 import type { desktopColors } from "@/theme/desktop-colors";
 import type { ActionMenuItem } from "@/ui/action-menu";
 
@@ -200,6 +200,19 @@ export const sessionEntryDestination = (entry: SessionNavigationEntry): SessionD
     ...sessionParams(target.workspaceId, identity),
     title: entry.title,
   });
+};
+
+/**
+ * The params that a tap on the row gives to the session screen, or null for a row that must not
+ * preload it. A hidden screen must not own a side chat.
+ */
+export const sessionPreloadParams = (entry: SessionNavigationEntry): SessionRouteParams | null => {
+  const destination = sessionEntryDestination(entry);
+  if (destination.kind !== "session" || destination.params.sideChatId) return null;
+  // `openChat` opens a chat without pending input with the route of its record.
+  return entry.context.kind === "workspace" && !destination.params.focus
+    ? (workspaceSessionRoute(entry.workspace.workspaceId, entry.context.session)?.params ?? null)
+    : destination.params;
 };
 
 /** What a screen reader hears for a row: its name, its active commands, and whether it is read or starts. */

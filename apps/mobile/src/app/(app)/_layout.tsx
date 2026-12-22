@@ -8,6 +8,7 @@ import {
 } from "expo-router/react-navigation";
 import {
   type ComponentProps,
+  type PropsWithChildren,
   type ReactElement,
   useCallback,
   useEffect,
@@ -19,8 +20,12 @@ import { useReducedMotion } from "react-native-reanimated";
 import { z } from "zod";
 import {
   attachedTaskStackSnapshot,
+  dropSessionPreloadAction,
+  dropSessionPreloadUnlessSameParams,
   parseAttachedTaskStackSnapshot,
-  scopeTaskChangesPreload,
+  scopePreloadedRoutes,
+  SESSION_SCREEN,
+  sessionOpenSchema,
   TASK_DETAILS_SCREEN,
 } from "@/navigation/android-task-stack";
 import {
@@ -56,11 +61,21 @@ const readRouteTitle = (route: { params?: object | undefined }, fallback: string
   return title && title.length > 0 ? title : fallback;
 };
 
-const scopeTaskStack: NonNullable<ComponentProps<typeof Stack>["UNSTABLE_router"]> = (router) => ({
+const scopePreloads: NonNullable<ComponentProps<typeof Stack>["UNSTABLE_router"]> = (router) => ({
   getStateForAction(state, action, options) {
-    const result = router.getStateForAction(state, action, options);
+    if (action.type === dropSessionPreloadAction.type) {
+      return {
+        state: dropSessionPreloadUnlessSameParams(state, null),
+        affectedRouteKey: state.routes[state.index]?.key,
+      };
+    }
+    const open = sessionOpenSchema.safeParse(action);
+    const current = open.success
+      ? dropSessionPreloadUnlessSameParams(state, open.data.payload.params)
+      : state;
+    const result = router.getStateForAction(current, action, options);
     if (!isActionHandled(result)) return result;
-    const next = scopeTaskChangesPreload(result.state);
+    const next = scopePreloadedRoutes(result.state);
     if (next === result.state) return result;
     const affectedRouteKey = next.routes.some((route) => route.key === result.affectedRouteKey)
       ? result.affectedRouteKey
@@ -68,14 +83,16 @@ const scopeTaskStack: NonNullable<ComponentProps<typeof Stack>["UNSTABLE_router"
     return { ...result, state: next, affectedRouteKey };
   },
   getStateForRouteFocus(state, key) {
-    return scopeTaskChangesPreload(router.getStateForRouteFocus(state, key));
+    return scopePreloadedRoutes(router.getStateForRouteFocus(state, key));
   },
 });
 
-/** The tabs, plus sheets that open above any tab. */
-export default function AppLayout(): ReactElement {
+/**
+ * The app stack with its Android back state. `useNavigationState` renders its caller on each
+ * navigation, so the state reads stay here and a push does not render `AppLayout`.
+ */
+function AppStack({ children }: PropsWithChildren): ReactElement {
   const theme = useNativeStackTheme();
-  const { colors } = useAppTheme();
   const swipeBack = useSwipeBackNativeProps(isPushedScreen);
   const navigation = useNavigation();
   const { key: layoutKey } = useRoute();
@@ -105,6 +122,52 @@ export default function AppLayout(): ReactElement {
     () => (topKey && belowKey && attachedRoutes.has(topKey) ? { topKey, belowKey, dismiss } : null),
     [attachedRoutes, belowKey, dismiss, topKey],
   );
+  const baseScreenOptions = useMemo(() => withAndroidHeader(theme, isPushedScreen), [theme]);
+  const screenOptions = useCallback(
+    (props: {
+      route: { key?: string | undefined; name: string };
+    }): NativeStackNavigationOptions => {
+      const options = baseScreenOptions(props);
+      if (!props.route.key || !attachedRoutes.has(props.route.key)) return options;
+      // Keep the underlying fragment attached while Expo still treats the route as a push. Expo
+      // gives a preloaded route no animation, and the native screen starts its slide before it reads
+      // a new animation. So a session names its slide in props that its push does not change.
+      return {
+        ...options,
+        unstable_nativeProps: {
+          ...options.unstable_nativeProps,
+          stackPresentation: "transparentModal",
+          ...(props.route.name === SESSION_SCREEN && { stackAnimation: "ios_from_right" }),
+        },
+      };
+    },
+    [attachedRoutes, baseScreenOptions],
+  );
+  return (
+    <AttachedBackContext value={attachedBack}>
+      <Stack
+        {...(Platform.OS === "android" ? { UNSTABLE_router: scopePreloads } : undefined)}
+        screenOptions={screenOptions}
+        screenLayout={screenLayout}
+        unstable_nativeProps={
+          attachedBack ? { ...swipeBack, currentScreenId: attachedBack.topKey } : swipeBack
+        }
+      >
+        {children}
+      </Stack>
+    </AttachedBackContext>
+  );
+}
+
+/** The session screen draws its Android bar itself, so its first frame has the full header. */
+const sessionScreenAnimations = Platform.select<NativeStackNavigationOptions>({
+  android: { headerShown: false },
+  ios: { ...detailScreenAnimations, animationDuration: 45 },
+});
+
+/** The tabs, plus sheets that open above any tab. */
+export default function AppLayout(): ReactElement {
+  const { colors } = useAppTheme();
   const initialReducedMotion = useReducedMotion();
   const [reducedMotion, setReducedMotion] = useState(initialReducedMotion);
   const detailScreenOptions =
@@ -114,9 +177,7 @@ export default function AppLayout(): ReactElement {
       ? { ...detailScreenOptions, animationDuration: 60, animationMatchesGesture: true }
       : detailScreenOptions;
   const sessionScreenOptions =
-    Platform.OS === "ios" && detailScreenOptions
-      ? { ...detailScreenOptions, animationDuration: 45 }
-      : detailScreenOptions;
+    Platform.OS === "ios" && reducedMotion ? undefined : sessionScreenAnimations;
   // Tool details and HTML previews keep the live session attached on Android so the native
   // ease-out slide runs over the already-drawn transcript with zero fragment re-attach pause.
   const toolOverlayAnimations = Platform.OS === "android" ? undefined : detailScreenOptions;
@@ -134,24 +195,6 @@ export default function AppLayout(): ReactElement {
     }),
     [toolOverlayAnimations],
   );
-  const baseScreenOptions = useMemo(() => withAndroidHeader(theme, isPushedScreen), [theme]);
-  const screenOptions = useCallback(
-    (props: {
-      route: { key?: string | undefined; name: string };
-    }): NativeStackNavigationOptions => {
-      const options = baseScreenOptions(props);
-      if (!props.route.key || !attachedRoutes.has(props.route.key)) return options;
-      // Keep the underlying fragment attached while Expo still treats the route as a push.
-      return {
-        ...options,
-        unstable_nativeProps: {
-          ...options.unstable_nativeProps,
-          stackPresentation: "transparentModal",
-        },
-      };
-    },
-    [attachedRoutes, baseScreenOptions],
-  );
   const [toolCallSources] = useState(createToolCallSources);
   useEffect(() => {
     if (Platform.OS !== "ios") return;
@@ -168,50 +211,41 @@ export default function AppLayout(): ReactElement {
     <ConfirmDialogHost scope="navigation">
       <ToolCallSourcesProvider value={toolCallSources}>
         <WorkspaceModelCatalogs />
-        <AttachedBackContext value={attachedBack}>
-          <Stack
-            {...(Platform.OS === "android" ? { UNSTABLE_router: scopeTaskStack } : undefined)}
-            screenOptions={screenOptions}
-            screenLayout={screenLayout}
-            unstable_nativeProps={
-              attachedBack ? { ...swipeBack, currentScreenId: attachedBack.topKey } : swipeBack
-            }
-          >
-            <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-            <Stack.Screen
-              name="session"
-              options={(props) => ({ ...sessionScreenOptions, ...sessionRouteOptions(props) })}
-            />
-            <Stack.Screen name="tool-call" options={toolCallOptions} />
-            <Stack.Screen name="html-preview" options={htmlPreviewOptions} />
-            <Stack.Screen name={TASK_DETAILS_SCREEN} options={taskScreenOptions} />
-            <Stack.Screen name="work/file" options={detailScreenOptions} />
-            <Stack.Screen name="work/documents" options={detailScreenOptions} />
-            <Stack.Screen name="work/terminal" options={{ animation: "none" }} />
-            <Stack.Screen name="workspace-switcher" options={sheetOptions("Workspaces")} />
-            <Stack.Screen name="new-task" options={fullSheetOptions("New Task")} />
-            <Stack.Screen name="edit-task" options={fullSheetOptions("Edit Task")} />
-            <Stack.Screen name="import-issues" options={fullSheetOptions("Import Issues")} />
-            <Stack.Screen name="start-session" options={fullSheetOptions("Start Session")} />
-            <Stack.Screen name="approve-task" options={fullSheetOptions("Approve Task")} />
-            <Stack.Screen name="request-changes" options={fullSheetOptions("Request Changes")} />
-            <Stack.Screen name="new-chat" options={{ title: "New Session" }} />
-            <Stack.Screen name="rename-chat" options={compactSheetOptions(colors.surface)} />
-            <Stack.Screen name="archive-chat" options={compactSheetOptions(colors.surface)} />
-            <Stack.Screen name="session-card" options={compactSheetOptions(colors.surface)} />
-            <Stack.Screen name="fork-chat" options={fullSheetOptions("Fork Session")} />
-            <Stack.Screen name="composer-options" options={choiceSheetOptions("Message Options")} />
-            <Stack.Screen name="add-host" options={compactSheetOptions(colors.surface)} />
-            <Stack.Screen
-              name="scan-host"
-              options={{
-                presentation: "fullScreenModal",
-                title: "Scan QR Code",
-                headerShown: false,
-              }}
-            />
-          </Stack>
-        </AttachedBackContext>
+        <AppStack>
+          <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+          <Stack.Screen
+            name={SESSION_SCREEN}
+            options={(props) => ({ ...sessionScreenOptions, ...sessionRouteOptions(props) })}
+          />
+          <Stack.Screen name="tool-call" options={toolCallOptions} />
+          <Stack.Screen name="html-preview" options={htmlPreviewOptions} />
+          <Stack.Screen name={TASK_DETAILS_SCREEN} options={taskScreenOptions} />
+          <Stack.Screen name="work/file" options={detailScreenOptions} />
+          <Stack.Screen name="work/documents" options={detailScreenOptions} />
+          <Stack.Screen name="work/terminal" options={{ animation: "none" }} />
+          <Stack.Screen name="workspace-switcher" options={sheetOptions("Workspaces")} />
+          <Stack.Screen name="new-task" options={fullSheetOptions("New Task")} />
+          <Stack.Screen name="edit-task" options={fullSheetOptions("Edit Task")} />
+          <Stack.Screen name="import-issues" options={fullSheetOptions("Import Issues")} />
+          <Stack.Screen name="start-session" options={fullSheetOptions("Start Session")} />
+          <Stack.Screen name="approve-task" options={fullSheetOptions("Approve Task")} />
+          <Stack.Screen name="request-changes" options={fullSheetOptions("Request Changes")} />
+          <Stack.Screen name="new-chat" options={{ title: "New Session" }} />
+          <Stack.Screen name="rename-chat" options={compactSheetOptions(colors.surface)} />
+          <Stack.Screen name="archive-chat" options={compactSheetOptions(colors.surface)} />
+          <Stack.Screen name="session-card" options={compactSheetOptions(colors.surface)} />
+          <Stack.Screen name="fork-chat" options={fullSheetOptions("Fork Session")} />
+          <Stack.Screen name="composer-options" options={choiceSheetOptions("Message Options")} />
+          <Stack.Screen name="add-host" options={compactSheetOptions(colors.surface)} />
+          <Stack.Screen
+            name="scan-host"
+            options={{
+              presentation: "fullScreenModal",
+              title: "Scan QR Code",
+              headerShown: false,
+            }}
+          />
+        </AppStack>
       </ToolCallSourcesProvider>
     </ConfirmDialogHost>
   );

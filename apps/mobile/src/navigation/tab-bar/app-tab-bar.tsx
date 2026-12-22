@@ -1,8 +1,13 @@
 import type { BottomTabBarProps } from "expo-router/js-tabs";
+import { useFocusEffect } from "expo-router/react-navigation";
 import { memo, type ReactElement, useCallback, useLayoutEffect, useMemo, useRef } from "react";
 import { useWindowDimensions, View } from "react-native";
 import { useKeyboardContext } from "react-native-keyboard-controller";
-import Animated, { useAnimatedStyle } from "react-native-reanimated";
+import Animated, {
+  useAnimatedReaction,
+  useAnimatedStyle,
+  useSharedValue,
+} from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Path } from "react-native-svg";
 import { StyleSheet } from "react-native-unistyles";
@@ -70,7 +75,7 @@ export function AppTabBar(props: BottomTabBarProps): ReactElement {
  * The bottom bar: a full-width surface on the bottom edge, with Sessions and Tasks on the left,
  * Host and Settings on the right, and the create button in a cradle in the middle. The surface
  * goes under the Android navigation buttons. The create button opens New Task, New Chat, and
- * Import on an arc over the screen. The bar hides while the keyboard shows.
+ * Import on an arc over the screen. The bar hides while the keyboard of a tab shows.
  */
 function BottomTabBar({ state, descriptors, emitter, navigateToTab }: BottomTabBarProps) {
   const theme = useAppTheme();
@@ -80,9 +85,24 @@ function BottomTabBar({ state, descriptors, emitter, navigateToTab }: BottomTabB
   // Android can replace the activity on a font change without sending a keyboard hide event.
   // The keyboard height belongs to the current window.
   const { height: keyboardHeight } = useKeyboardContext().reanimated;
-  const visibility = useAnimatedStyle(() => ({
-    display: keyboardHeight.get() === 0 ? "flex" : "none",
-  }));
+  // Only a keyboard that opens over a tab hides the bar. A keyboard that still closes after Back
+  // from a pushed screen does not, so the bar slides in with its tab.
+  const tabsFocused = useSharedValue(true);
+  const hidden = useSharedValue(false);
+  useFocusEffect(
+    useCallback(() => {
+      tabsFocused.set(true);
+      return () => tabsFocused.set(false);
+    }, [tabsFocused]),
+  );
+  useAnimatedReaction(
+    () => keyboardHeight.get() !== 0,
+    (shows, showed) => {
+      if (!shows) hidden.set(false);
+      else if (!showed && tabsFocused.get()) hidden.set(true);
+    },
+  );
+  const visibility = useAnimatedStyle(() => ({ display: hidden.get() ? "none" : "flex" }));
   const { progress, open, menuMounted, close, toggle } = useCreateFan();
 
   // A tab press reads the latest state, so each tab keeps one press handler and a tab change

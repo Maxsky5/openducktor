@@ -2,6 +2,7 @@ import { Tabs } from "expo-router/js-tabs";
 import type { ReactElement } from "react";
 import { Platform } from "react-native";
 import { NeedsYouCountProvider } from "@/features/sessions/needs-you-count";
+import { AttachedBackContext } from "@/navigation/swipe-back";
 import { AppTabBar } from "@/navigation/tab-bar/app-tab-bar";
 import { NavigationRailContext } from "@/navigation/tab-bar/navigation-rail-context";
 import { useCompactHeight } from "@/ui/window-metrics";
@@ -21,24 +22,27 @@ const renderTabBar = (props: Parameters<typeof AppTabBar>[0]): ReactElement => (
 export default function TabsLayout(): ReactElement {
   const compact = useCompactHeight();
   return (
-    <NeedsYouCountProvider>
-      <NavigationRailContext value={compact}>
-        <Tabs
-          tabBar={renderTabBar}
-          backBehavior="initialRoute"
-          screenOptions={{
-            headerShown: false,
-            animation: "none",
-            tabBarPosition: compact ? "left" : "bottom",
-          }}
-        >
-          <Tabs.Screen name="(sessions)" options={{ title: "Sessions" }} />
-          {/* iOS preloads Tasks after Sessions shows. Android mounts Tasks early for its first tab switch. */}
-          <Tabs.Screen name="(tasks)" options={{ title: "Tasks", lazy: Platform.OS === "ios" }} />
-          <Tabs.Screen name="(host)" options={{ title: "Host" }} />
-          <Tabs.Screen name="(settings)" options={{ title: "Settings" }} />
-        </Tabs>
-      </NavigationRailContext>
-    </NeedsYouCountProvider>
+    // The attached back state belongs to the app stack, so a push does not render the tab stacks.
+    <AttachedBackContext value={null}>
+      <NeedsYouCountProvider>
+        <NavigationRailContext value={compact}>
+          <Tabs
+            tabBar={renderTabBar}
+            backBehavior="initialRoute"
+            screenOptions={{
+              headerShown: false,
+              animation: "none",
+              tabBarPosition: compact ? "left" : "bottom",
+            }}
+          >
+            <Tabs.Screen name="(sessions)" options={{ title: "Sessions" }} />
+            {/* iOS preloads Tasks after Sessions shows. Android mounts Tasks early for its first tab switch. */}
+            <Tabs.Screen name="(tasks)" options={{ title: "Tasks", lazy: Platform.OS === "ios" }} />
+            <Tabs.Screen name="(host)" options={{ title: "Host" }} />
+            <Tabs.Screen name="(settings)" options={{ title: "Settings" }} />
+          </Tabs>
+        </NavigationRailContext>
+      </NeedsYouCountProvider>
+    </AttachedBackContext>
   );
 }

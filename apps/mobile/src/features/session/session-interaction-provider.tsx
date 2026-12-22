@@ -4,6 +4,7 @@ import { useAgentSessionReadModelStateContext } from "@openducktor/frontend-core
 import { useRuntimeTranscriptSessionHistory } from "@openducktor/frontend-core/sessions/readonly-transcript/use-runtime-transcript-session-history";
 import type { AgentSessionState } from "@openducktor/frontend-core/types/agent-orchestrator";
 import { type PropsWithChildren, type ReactElement, type ReactNode, useMemo } from "react";
+import { useRoute } from "expo-router/react-navigation";
 import { useCommandGate } from "@/host-session/active-session-context";
 import { resolveSessionInteraction } from "./session-interaction-model";
 import {
@@ -52,13 +53,19 @@ export function SessionInteractionProvider({
   const sessionPresent = useSessionSelector(target.identity, selectPresent, Object.is);
   const readModelState = readModel.sessionReadModelLoadState;
   const readModelReady = readModelState.kind === "ready";
+  const { isPreloaded } = useRoute();
   const preparation = useSessionPreparation(
     target,
-    !closing && gate.open && sessionPresent && readModelReady && runtimeReadiness.state === "ready",
+    !isPreloaded &&
+      !closing &&
+      gate.open &&
+      sessionPresent &&
+      readModelReady &&
+      runtimeReadiness.state === "ready",
   );
   const faultMessage = readModel.getSessionFault(target.identity)?.message ?? null;
   const archived = target.owner.kind === "chat" && target.owner.record.archivedAt !== null;
-  const { canInteract, blockedReason, isPreparing, reasonShown } = resolveSessionInteraction({
+  const { canInteract, blockedReason, reasonShown, settling } = resolveSessionInteraction({
     readOnly: target.readOnly,
     archived,
     gateOpen: gate.open,
@@ -70,8 +77,8 @@ export function SessionInteractionProvider({
     preparation,
   });
   const interaction = useMemo<SessionInteraction>(
-    () => ({ canInteract, blockedReason, isPreparing, reasonShown, runtimeReadiness }),
-    [blockedReason, canInteract, isPreparing, reasonShown, runtimeReadiness],
+    () => ({ canInteract, blockedReason, reasonShown, settling, runtimeReadiness }),
+    [blockedReason, canInteract, reasonShown, runtimeReadiness, settling],
   );
   const Provider = archived ? ArchivedChatProvider : SessionScreenProvider;
   return (

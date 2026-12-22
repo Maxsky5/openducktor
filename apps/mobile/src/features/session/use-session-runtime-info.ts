@@ -6,7 +6,7 @@ import { useAgentOperationsContext } from "@openducktor/frontend-core/sessions/s
 import type { AgentSessionState } from "@openducktor/frontend-core/types/agent-orchestrator";
 import type { SelectedSessionRuntimeData } from "@openducktor/frontend-core/types/selected-session-runtime-data";
 import { useMemo } from "react";
-import { useSessionScreen } from "./session-target";
+import { useSessionRuntimeReadiness, useSessionTarget } from "./session-target";
 import { useSessionSelector } from "./use-session-selector";
 
 type RuntimeDataInput = {
@@ -32,7 +32,8 @@ const selectRuntimeDataInput = (session: AgentSessionState | null): RuntimeDataI
  * TanStack Query shares the reads. A Read-only Session View reads no runtime data.
  */
 export function useSessionRuntimeInfo(): SelectedSessionRuntimeData {
-  const { target, interaction } = useSessionScreen();
+  const target = useSessionTarget();
+  const runtimeReadiness = useSessionRuntimeReadiness();
   const { allRuntimeDefinitions, loadRepoRuntimeCatalog } = useRuntimeAvailabilityContext();
   const { readSessionTodos } = useAgentOperationsContext();
   const input = useSessionSelector(target.identity, selectRuntimeDataInput);
@@ -59,7 +60,7 @@ export function useSessionRuntimeInfo(): SelectedSessionRuntimeData {
     selectedSession,
     sessionState: input.awaitingKickoff,
     runtimeDefinitions: allRuntimeDefinitions,
-    runtimeReadinessState: interaction.runtimeReadiness.state,
+    runtimeReadinessState: runtimeReadiness.state,
     loadRuntimeCatalog: loadRepoRuntimeCatalog,
     readSessionTodos,
   });

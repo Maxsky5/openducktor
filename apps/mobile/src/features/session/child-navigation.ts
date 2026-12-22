@@ -7,6 +7,7 @@ import {
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { hasSideChatContext, useSideChats } from "@openducktor/frontend-core/sessions/side-chats";
+import { useSubagentHistoryPreload } from "@openducktor/frontend-core/sessions/readonly-transcript/use-subagent-history-preload";
 import type { AgentSessionTranscriptTarget } from "@openducktor/frontend-core/sessions/transcript/agent-session-transcript-target";
 import { usePreventRemove, useRouter } from "expo-router";
 import {
@@ -34,6 +35,8 @@ export type ChildNavigation = {
   openSideChat: (chat: SideChat) => void;
   openLinkedChild: (root: SessionDirectoryEntry, id: string) => boolean;
   openSubagent: (target: SubagentViewTarget) => void;
+  /** Starts the history read of a child when the finger touches its row. */
+  preload: (target: AgentSessionTranscriptTarget) => void;
   close: () => void;
 };
 
@@ -51,7 +54,8 @@ export function useSessionChildren(
   wide: boolean,
 ) {
   const router = useRouter();
-  const { identity, owner, readOnly, runtimeProfileId } = useSessionTarget();
+  const { identity, owner, readOnly, runtimeProfileId, workspace } = useSessionTarget();
+  const preload = useSubagentHistoryPreload(workspace.workspaceId);
   const { feedback } = useClientConnection();
   const [routeId, setRouteId] = useState(routeSideChatId);
   const [child, setChild] = useState(() => routeChild(routeSideChatId));
@@ -131,8 +135,8 @@ export function useSessionChildren(
     parentReadOnly,
     sideChats,
     navigation: useMemo(
-      () => ({ openSideChat, openLinkedChild, openSubagent, close }),
-      [openSideChat, openLinkedChild, openSubagent, close],
+      () => ({ openSideChat, openLinkedChild, openSubagent, preload, close }),
+      [openSideChat, openLinkedChild, openSubagent, preload, close],
     ),
   };
 }

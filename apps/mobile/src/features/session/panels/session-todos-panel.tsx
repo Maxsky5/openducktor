@@ -70,7 +70,6 @@ export function SessionTodosPanel({
         title="Todo"
         count={`${completed}/${visible.length}`}
         accessibilityLabel={accessibilityLabel}
-        style={styles.side}
       >
         {list}
       </SidePanelSection>
@@ -207,7 +206,6 @@ const TodoRow = memo(function TodoRow({
 });
 
 const styles = StyleSheet.create((theme) => ({
-  side: { maxHeight: "50%" },
   panelWrap: { paddingHorizontal: theme.space.md, paddingTop: theme.space.sm },
   // `border border-input border-b-0 border-l-0 bg-card` with the runtime accent `border-l-4`.
   panel: {

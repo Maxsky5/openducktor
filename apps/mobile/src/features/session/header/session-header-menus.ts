@@ -71,24 +71,27 @@ export const sessionHistoryItems = (
 /**
  * The desktop quick actions as menu items, primary action first. Each session action shows the
  * icon of its role, the pull request action shows the pull request icon, and a task action shows
- * its workflow icon. A disabled action tells why under its name. Each action follows the command
- * gate.
+ * its workflow icon. A disabled action tells why under its name. `taskActionsBlocked` says why no
+ * task action can run now, or is null. Each action follows the command gate.
  */
 export const quickActionItems = (
   options: readonly AgentStudioQuickActionOption[],
   task: ResolvedTaskCard | null,
+  taskActionsBlocked: string | null,
 ): ActionMenuItem[] =>
   task
     ? options.map((option) => {
+        const blockedReason = option.kind === "task_action" ? taskActionsBlocked : null;
         const item: ActionMenuItem = {
           id: option.id,
           title: option.label,
-          disabled: option.disabled,
+          disabled: option.disabled || blockedReason !== null,
           // As the desktop marker, the merged Close Task names its target.
           detail:
-            option.kind === "task_action" && option.mergedTarget
+            blockedReason ??
+            (option.kind === "task_action" && option.mergedTarget
               ? `Merged into ${option.mergedTarget}`
-              : option.disabledReason,
+              : option.disabledReason),
           command: true,
         };
         if (option.kind === "task_action") {

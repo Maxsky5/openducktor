@@ -5,12 +5,14 @@ import type {
 } from "@openducktor/contracts";
 import {
   agentSessionIdentityKey,
+  handoffNativeSessionOf,
   handoffLinkIdentities,
 } from "@openducktor/frontend-core/lib/agent-session-identity";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { useStableAgentSessionIdentity } from "@openducktor/frontend-core/lib/use-stable-agent-session-identity";
 import { workspaceSessionListQueryOptions } from "@openducktor/frontend-core/queries/workspace-sessions";
 import { useWorkspaceSessionClosing } from "@openducktor/frontend-core/workspace-sessions/use-archive-workspace-session";
+import { AgentStudioWorkspaceScope } from "@openducktor/frontend-core/app-state/providers/agent-studio-state-provider";
 import { useWorkspaceCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
 import {
   useAgentSessionReadModelStateContext,
@@ -20,8 +22,23 @@ import { useClientConnection } from "@openducktor/frontend-core/connection/clien
 import { agentChatKey } from "@openducktor/frontend-core/lib/agent-session-identity";
 import type { AgentSessionState } from "@openducktor/frontend-core/types/agent-orchestrator";
 import { useQuery } from "@tanstack/react-query";
-import { Stack, useFocusEffect, useRouter } from "expo-router";
-import { type ReactElement, useCallback, useEffect, useMemo, useRef } from "react";
+import { Stack, useRouter } from "expo-router";
+import type { NativeStackNavigationProp } from "expo-router/native-stack";
+import { useFocusEffect, useNavigation, useRoute } from "expo-router/react-navigation";
+import {
+  createContext,
+  type PropsWithChildren,
+  type ReactElement,
+  use,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+} from "react";
+import { Platform } from "react-native";
+import { runAfterTransition } from "@/navigation/after-transition";
+import { ScreenSettledProvider } from "@/navigation/screen-settled";
+import { InlineStackHeader } from "@/navigation/inline-stack-header";
 import { routes, switchedSessionParams } from "@/navigation/routes";
 import {
   projectAcceptedWorkspaceChat,
@@ -39,7 +56,8 @@ import {
   type WorkOwnerSource,
   workOwnerParamsFor,
 } from "./session-owner-model";
-import { readSessionRoute, type SessionRoute } from "./session-route";
+import { RouteSessionTitle } from "./header/session-header-title";
+import { readSessionRoute, readSessionRouteTitle, type SessionRoute } from "./session-route";
 import type { SessionTarget } from "./session-target";
 import { SessionInteractionProvider } from "./session-interaction-provider";
 import { SessionView } from "./session-view";
@@ -52,23 +70,58 @@ import { shallowEqual, useSessionSelector } from "./use-session-selector";
 
 const SESSION_TITLE = "Session";
 
-/** The session route: a task session or chat, or a Subagent session in a Read-only View. */
-export function SessionScreen({ params }: { params: RawRouteParams }): ReactElement {
-  const parsed = useMemo(() => readSessionRoute(params), [params]);
-  if (!parsed.ok) {
+const RouteTitleContext = createContext(readSessionRouteTitle({}));
+
+/** The session screen without its session, such as while it loads. It keeps the title of the row. */
+function SessionStateScreen({ children }: PropsWithChildren): ReactElement {
+  const { title, task } = use(RouteTitleContext);
+  if (Platform.OS !== "android") {
     return (
       <Screen>
         <Stack.Screen options={{ title: SESSION_TITLE }} />
-        <EmptyState icon="link-off" title="Incomplete Link" message={parsed.message} />
+        {children}
       </Screen>
     );
   }
-  return <SessionWorkspaceGate route={parsed.route} />;
+  return (
+    <Screen inlineHeader>
+      <InlineStackHeader title={<RouteSessionTitle title={title || SESSION_TITLE} task={task} />} />
+      {children}
+    </Screen>
+  );
+}
+
+/** The session route: a task session or chat, or a Subagent session in a Read-only View. */
+export function SessionScreen({ params }: { params: RawRouteParams }): ReactElement {
+  // The push of a preloaded screen gives it new params with the same values. The route stays the
+  // same object, so that push renders no transcript row again.
+  const paramsKey = JSON.stringify(params);
+  const { parsed, routeTitle } = useMemo(() => {
+    const values: RawRouteParams = JSON.parse(paramsKey);
+    return {
+      parsed: readSessionRoute(values),
+      routeTitle: readSessionRouteTitle({ params: values }),
+    };
+  }, [paramsKey]);
+  return (
+    <RouteTitleContext value={routeTitle}>
+      <ScreenSettledProvider>
+        {parsed.ok ? (
+          <SessionWorkspaceGate route={parsed.route} />
+        ) : (
+          <SessionStateScreen>
+            <EmptyState icon="link-off" title="Incomplete Link" message={parsed.message} />
+          </SessionStateScreen>
+        )}
+      </ScreenSettledProvider>
+    </RouteTitleContext>
+  );
 }
 
 /**
- * The session store follows the selected workspace, so the screen selects the workspace of the
- * route while it has focus, as desktop opens a session in its workspace.
+ * The screen reads the sessions of its own workspace from its first frame, before the app selects
+ * that workspace. The selection follows the route while the screen has focus, as desktop opens a
+ * session in its workspace. It renders the hidden tabs, so it waits for the end of the slide.
  */
 function SessionWorkspaceGate({ route }: { route: SessionRoute }): ReactElement {
   const { workspaces, selectedWorkspace, selectWorkspace, isLoading, error, refreshWorkspaces } =
@@ -76,17 +129,16 @@ function SessionWorkspaceGate({ route }: { route: SessionRoute }): ReactElement 
   const workspace = workspaces.find((entry) => entry.workspaceId === route.workspaceId) ?? null;
   const { workspaceId } = route;
   const workspaceOpen = workspace !== null;
+  const navigation = useNavigation<NativeStackNavigationProp<ReactNavigation.RootParamList>>();
   useFocusEffect(
     useCallback(() => {
-      if (workspaceOpen && selectedWorkspace?.workspaceId !== workspaceId) {
-        selectWorkspace(workspaceId);
-      }
-    }, [selectWorkspace, selectedWorkspace?.workspaceId, workspaceId, workspaceOpen]),
+      if (!workspaceOpen || selectedWorkspace?.workspaceId === workspaceId) return;
+      return runAfterTransition(navigation, () => selectWorkspace(workspaceId));
+    }, [navigation, selectWorkspace, selectedWorkspace?.workspaceId, workspaceId, workspaceOpen]),
   );
   if (!workspace) {
     return (
-      <Screen>
-        <Stack.Screen options={{ title: SESSION_TITLE }} />
+      <SessionStateScreen>
         {isLoading ? <PendingTranscriptSkeleton label="Loading workspaces" /> : null}
         {!isLoading && error ? (
           <ErrorState title="Workspaces did not load" message={error} onRetry={refreshWorkspaces} />
@@ -98,18 +150,14 @@ function SessionWorkspaceGate({ route }: { route: SessionRoute }): ReactElement 
             message="The host does not have this workspace open now. Open it in the desktop or web app, then open the session again."
           />
         ) : null}
-      </Screen>
+      </SessionStateScreen>
     );
   }
-  if (selectedWorkspace?.workspaceId !== workspace.workspaceId) {
-    return (
-      <Screen>
-        <Stack.Screen options={{ title: SESSION_TITLE }} />
-        <PendingTranscriptSkeleton label={`Opening ${workspace.workspaceName}`} />
-      </Screen>
-    );
-  }
-  return <SessionTargetResolver route={route} workspace={workspace} />;
+  return (
+    <AgentStudioWorkspaceScope workspaceId={workspace.workspaceId}>
+      <SessionTargetResolver route={route} workspace={workspace} />
+    </AgentStudioWorkspaceScope>
+  );
 }
 
 const selectAssociation = (session: AgentSessionState | null): AgentSessionAssociation | null =>
@@ -264,14 +312,15 @@ function SessionTargetResolver({
   );
   const connection = useClientConnection();
   const sessions = useAgentSessionsContext();
+  const { isPreloaded } = useRoute();
   useEffect(() => {
-    if (!followsHandoff) return;
+    if (!followsHandoff || isPreloaded) return;
     return subscribeHandoffCommit(connection, sessions, workspace.workspaceId, identity, (link) =>
       router.setParams(
         switchedSessionParams(workspace.workspaceId, handoffLinkIdentities(link).to),
       ),
     );
-  }, [connection, followsHandoff, identity, router, sessions, workspace.workspaceId]);
+  }, [connection, followsHandoff, identity, isPreloaded, router, sessions, workspace.workspaceId]);
   const { acceptedModel } = handoff;
   const acceptedIdentities = useMemo(
     () => (acceptedLink ? handoffLinkIdentities(acceptedLink) : null),
@@ -338,9 +387,22 @@ function SessionTargetResolver({
     owner?.kind === "chat"
       ? { ...chatRef, kind: "workspace_session" as const, sessionId: owner.record.id }
       : (taskHandoff?.chat ?? null);
+  // The records of a task load after the session shows. Until then, the session itself is the first
+  // of its chat, so the key stays the same and the screen does not mount again.
+  const chatKey =
+    parent ??
+    (owner?.kind === "task"
+      ? {
+          ...chatRef,
+          kind: "task_session" as const,
+          taskId: owner.taskId,
+          role: owner.role,
+          first: handoffNativeSessionOf(identity),
+        }
+      : null);
   return (
     <SessionInteractionProvider
-      key={parent ? agentChatKey(parent) : target.sessionKey}
+      key={chatKey ? agentChatKey(chatKey) : target.sessionKey}
       target={target}
       closing={closing}
       focusPendingInput={route.focusPendingInput}
@@ -360,8 +422,7 @@ function SessionResolutionState({
   onRetry: () => void;
 }): ReactElement {
   return (
-    <Screen>
-      <Stack.Screen options={{ title: SESSION_TITLE }} />
+    <SessionStateScreen>
       {resolution.status === "error" ? (
         <ErrorState
           title={resolution.title}
@@ -373,6 +434,6 @@ function SessionResolutionState({
           label={resolution.status === "loading" ? resolution.label : "Loading"}
         />
       )}
-    </Screen>
+    </SessionStateScreen>
   );
 }

@@ -1,8 +1,9 @@
 import { formatElapsedAgo, useMinuteClock } from "@openducktor/frontend-core/lib/relative-time";
-import { useRouter } from "expo-router";
+import { useNavigation } from "expo-router";
 import { memo, type ReactElement } from "react";
 import { ActivityIndicator, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
+import { pushAncestorSingletonScreen } from "@/navigation/push-screen";
 import { routes, sessionParams } from "@/navigation/routes";
 import { useAppTheme } from "@/theme/app-theme-context";
 import { Badge } from "@/ui/badge";
@@ -36,7 +37,7 @@ export const TaskSessionsSection = memo(function TaskSessionsSection({
   collapsed: boolean;
   onToggle: () => void;
 }): ReactElement {
-  const router = useRouter();
+  const navigation = useNavigation();
   const theme = useAppTheme();
   const now = useMinuteClock();
   const count = groups.reduce((total, group) => total + group.rows.length, 0);
@@ -69,7 +70,11 @@ export const TaskSessionsSection = memo(function TaskSessionsSection({
               onPress={() => {
                 const params = sessionParams(workspaceId, row.identity);
                 if (row.historical) params.pinSession = "1";
-                router.push(routes.session({ ...params, title: taskTitle, task: "1" }));
+                pushAncestorSingletonScreen(
+                  navigation,
+                  "session",
+                  routes.session({ ...params, title: taskTitle, task: "1" }).params,
+                );
               }}
             />
           )),

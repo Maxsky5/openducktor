@@ -22,7 +22,6 @@ import { draftFlushVisibility } from "@/composition/app-visibility";
 import { useMobileWorkspaces } from "@/composition/workspace-selection";
 import {
   composerCardState,
-  COMPOSER_LARGE_TYPE_THRESHOLD,
   composerFieldText,
   composerModelText,
   sendButtonState,
@@ -175,11 +174,7 @@ export function useNewChatDraftController({
     settingsReady: true,
     steerShortcutLabel: null,
   });
-  const fieldText = composerFieldText(
-    policy,
-    policyModel,
-    useCompactHeight() && fontScale > COMPOSER_LARGE_TYPE_THRESHOLD,
-  );
+  const fieldText = composerFieldText(policy, policyModel, useCompactHeight());
 
   const submitStateRef = useRef({
     canSubmit: core.validation.canSubmit,

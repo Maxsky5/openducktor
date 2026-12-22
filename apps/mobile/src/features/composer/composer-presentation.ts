@@ -19,13 +19,26 @@ import type {
   AgentChatPendingSendGroupKey,
 } from "@openducktor/frontend-core/sessions/send/agent-chat.types";
 
-/** Above this scale a compact field has room for only one hint or suggestion title. */
+/** Above this scale a suggestion row has room for only its title. */
 export const COMPOSER_LARGE_TYPE_THRESHOLD = 1.3;
+
+/** The editor of a composer card, with the tallest field and every control, needs less than this. */
+const UNBOUND_COMPOSER_HEIGHT = 480;
+
+/**
+ * The column height that bounds a composer, or 0 when the column is too high to bound it. A resize
+ * of a high column, such as its first layout, then renders no composer.
+ */
+export const composerBoundingHeight = (columnHeight: number): number =>
+  columnHeight < UNBOUND_COMPOSER_HEIGHT ? columnHeight : 0;
 
 /** The placeholder of the message field and the hint that a screen reader reads with it. */
 export type ComposerFieldText = { placeholder: string; hint: string | null };
 
-/** Show compact trigger labels and keep the full hint for screen readers. */
+/**
+ * Show compact trigger labels and keep the full hint for screen readers. A low window has room for
+ * one line, so it shows only the first hint.
+ */
 export const composerFieldText = (
   {
     placeholder,

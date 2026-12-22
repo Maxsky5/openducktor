@@ -34,6 +34,7 @@ import { useHandoffModelSelection } from "@openducktor/frontend-core/sessions/se
 import { type WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import { ScrollView, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
+import { AgentStudioWorkspaceScope } from "@openducktor/frontend-core/app-state/providers/agent-studio-state-provider";
 import { useMobileWorkspaces } from "@/composition/workspace-selection";
 import { readSessionRoute } from "@/features/session/session-route";
 import { useSessionSelector } from "@/features/session/use-session-selector";
@@ -56,7 +57,7 @@ const NO_RUNTIMES: readonly ModelPickerRuntime[] = [];
  */
 export function ComposerOptionsSheet(): ReactElement {
   const route = readSessionRoute(useLocalSearchParams());
-  const { workspaces, selectedWorkspace } = useMobileWorkspaces();
+  const { workspaces } = useMobileWorkspaces();
   const workspace = route.ok
     ? workspaces.find((entry) => entry.workspaceId === route.route.workspaceId)
     : undefined;
@@ -68,7 +69,7 @@ export function ComposerOptionsSheet(): ReactElement {
       </SheetScreen>
     );
   }
-  if (!workspace || selectedWorkspace?.workspaceId !== workspace.workspaceId) {
+  if (!workspace) {
     return (
       <SheetScreen title={TITLE} closeLabel="Done" draggable>
         <EmptyState
@@ -81,12 +82,14 @@ export function ComposerOptionsSheet(): ReactElement {
   }
   return (
     <SheetScreen title={TITLE} closeLabel="Done" draggable>
-      <SessionOptions
-        workspaceId={workspace.workspaceId}
-        checkout={checkout}
-        identity={route.route.identity}
-        readOnly={route.route.readOnly}
-      />
+      <AgentStudioWorkspaceScope workspaceId={workspace.workspaceId}>
+        <SessionOptions
+          workspaceId={workspace.workspaceId}
+          checkout={checkout}
+          identity={route.route.identity}
+          readOnly={route.route.readOnly}
+        />
+      </AgentStudioWorkspaceScope>
     </SheetScreen>
   );
 }

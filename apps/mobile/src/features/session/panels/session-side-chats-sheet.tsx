@@ -34,7 +34,7 @@ export function SessionSideChatsSheet({
   chats: ReturnType<typeof useSideChats>;
 }): ReactElement {
   const { feedback } = useClientConnection();
-  const { openSideChat } = useChildNavigation();
+  const { openSideChat, preload } = useChildNavigation();
   const profiles = useHostRuntimeProfiles();
   const now = useMinuteClock();
   const start = () => {
@@ -89,6 +89,7 @@ export function SessionSideChatsSheet({
                   style={[styles.row, index > 0 && styles.border]}
                   accessibilityRole="button"
                   accessibilityLabel={[row.title, profile.ariaLabel, details].join(", ")}
+                  onPressIn={() => preload({ ...row.identity, subagentId: row.sideChat.id })}
                   onPress={() => {
                     onClose();
                     openSideChat(row.sideChat);

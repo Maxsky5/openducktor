@@ -1,5 +1,5 @@
 import { useActiveWorkspaceContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
-import { useFocusEffect } from "expo-router";
+import { useFocusEffect } from "expo-router/react-navigation";
 import { useCallback } from "react";
 import { useMobileWorkspaces } from "@/composition/workspace-selection";
 

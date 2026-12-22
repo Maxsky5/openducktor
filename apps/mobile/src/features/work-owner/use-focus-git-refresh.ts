@@ -1,5 +1,5 @@
 import type { GitRefresh } from "@openducktor/frontend-core/git/refresh/use-git-refresh";
-import { useFocusEffect } from "expo-router";
+import { useFocusEffect } from "expo-router/react-navigation";
 import { useCallback, useLayoutEffect, useRef } from "react";
 import { refreshOnFocus } from "./refresh-on-focus";
 

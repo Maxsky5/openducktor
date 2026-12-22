@@ -466,6 +466,20 @@ describe("useComposerPolicy prediction", () => {
     expect(dismissed).toEqual(["turn-1"]);
   });
 
+  test("offers the prediction while the session settles, with Send closed", async () => {
+    const policy = await resolve({
+      model: model({
+        composerPrediction: prediction().model,
+        canSend: false,
+        isSettling: true,
+      }),
+      draft: emptyDraft(),
+    });
+
+    expect(policy.prediction?.text).toBe("Run the tests");
+    expect(policy.sendDisabled).toBe(true);
+  });
+
   test.each<
     [string, Partial<Parameters<typeof useComposerPolicy>[0]> & { model: ComposerPolicyModel }]
   >([
@@ -502,6 +516,10 @@ describe("useComposerPolicy prediction", () => {
     [
       "a running session",
       { model: model({ composerPrediction: prediction().model, isSessionWorking: true }) },
+    ],
+    [
+      "a session that cannot take a message",
+      { model: model({ composerPrediction: prediction().model, canSend: false }) },
     ],
     [
       "a pending question",

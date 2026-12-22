@@ -321,8 +321,8 @@ describe("resolveSessionInteraction", () => {
     expect(resolveSessionInteraction(ready)).toEqual({
       canInteract: true,
       blockedReason: null,
-      isPreparing: false,
       reasonShown: false,
+      settling: false,
     });
   });
 
@@ -350,14 +350,14 @@ describe("resolveSessionInteraction", () => {
     ).toBe("Reattach failed.");
   });
 
-  test("reports preparation while the session gets ready", () => {
+  test("blocks commands while the session gets ready", () => {
     expect(
       resolveSessionInteraction({ ...ready, preparation: { ready: false, error: null } }),
     ).toEqual({
       canInteract: false,
       blockedReason: "Getting the session ready.",
-      isPreparing: true,
       reasonShown: true,
+      settling: true,
     });
   });
 
@@ -377,8 +377,8 @@ describe("resolveSessionInteraction", () => {
     expect(resolveSessionInteraction({ ...ready, readModelReady: false })).toEqual({
       canInteract: false,
       blockedReason: "Loading the session.",
-      isPreparing: false,
       reasonShown: true,
+      settling: false,
     });
   });
 
@@ -392,8 +392,8 @@ describe("resolveSessionInteraction", () => {
     ).toEqual({
       canInteract: false,
       blockedReason: "Failed to load task session records.",
-      isPreparing: false,
       reasonShown: true,
+      settling: false,
     });
   });
 });

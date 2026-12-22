@@ -7,6 +7,7 @@ import {
 } from "@openducktor/contracts";
 import type { AgentModelCatalog } from "@openducktor/core";
 import {
+  composerBoundingHeight,
   composerCardState,
   composerFieldText,
   composerModelText,
@@ -14,6 +15,11 @@ import {
   sendButtonState,
   sendDeliveryMenu,
 } from "./composer-presentation";
+
+test("bounds the composer only by a low column", () => {
+  expect(composerBoundingHeight(320)).toBe(320);
+  expect(composerBoundingHeight(700)).toBe(composerBoundingHeight(640));
+});
 
 describe("composerFieldText", () => {
   const noTriggers = {

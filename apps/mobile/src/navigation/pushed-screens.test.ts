@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { canPushSingletonRoute, isPushedScreen, isRouteInView } from "./pushed-screens";
+import {
+  canPushSingletonRoute,
+  findAncestorStack,
+  isPushedScreen,
+  isRouteInView,
+} from "./pushed-screens";
 
 const route = (key: string, name: string) => ({ key, name });
 
@@ -72,5 +77,69 @@ describe("canPushSingletonRoute", () => {
         "tool-call",
       ),
     ).toBe(true);
+  });
+});
+
+describe("findAncestorStack", () => {
+  test("walks past tab and child stack navigators to find the ancestor stack owning the route", () => {
+    const appStack = {
+      id: "app",
+      getState: () => ({
+        type: "stack",
+        index: 0,
+        routeNames: ["(tabs)", "session", "new-chat"],
+        routes: [{ name: "(tabs)" }],
+      }),
+      getParent: () => undefined,
+    };
+    const tabs = {
+      id: "tabs",
+      getState: () => ({
+        type: "tab",
+        index: 0,
+        routeNames: ["(sessions)", "(tasks)"],
+        routes: [{ name: "(sessions)" }],
+      }),
+      getParent: () => appStack,
+    };
+    const sessionsStack = {
+      id: "sessions",
+      getState: () => ({
+        type: "stack",
+        index: 0,
+        routeNames: ["index"],
+        routes: [{ name: "index" }],
+      }),
+      getParent: () => tabs,
+    };
+
+    expect(findAncestorStack(sessionsStack, "session").id).toBe("app");
+    expect(() => findAncestorStack(sessionsStack, "unknown")).toThrow(
+      'No stack above this screen has the screen "unknown".',
+    );
+  });
+
+  test("matches freshly seeded Expo Router stack states whose type is undefined before first action", () => {
+    const seededAppStack = {
+      id: "seeded-app",
+      getState: () => ({
+        index: 0,
+        routeNames: ["(tabs)", "session", "task/[workspaceId]/[taskId]"],
+        routes: [{ name: "(tabs)" }],
+      }),
+      getParent: () => undefined,
+    };
+    const seededTabs = {
+      id: "seeded-tabs",
+      getState: () => ({
+        index: 0,
+        routeNames: ["(sessions)", "(tasks)"],
+        routes: [{ name: "(sessions)" }],
+      }),
+      getParent: () => seededAppStack,
+    };
+
+    expect(findAncestorStack(seededTabs, "session").id).toBe("seeded-app");
+    expect(findAncestorStack(seededTabs, "task/[workspaceId]/[taskId]").id).toBe("seeded-app");
   });
 });

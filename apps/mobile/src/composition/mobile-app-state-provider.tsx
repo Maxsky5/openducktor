@@ -5,7 +5,6 @@ import { DocumentStateProvider } from "@openducktor/frontend-core/app-state/prov
 import { TasksStateProvider } from "@openducktor/frontend-core/app-state/providers/tasks-state-provider";
 import { WorkspaceActivityProvider } from "@openducktor/frontend-core/app-state/providers/workspace-activity-provider";
 import { useHostClient } from "@openducktor/frontend-core/connection/client-connection-react";
-import { DEFAULT_REMOTE_HISTORY_PAGING } from "@openducktor/frontend-core/queries/agent-session-history";
 import { createAgentRuntimeServices } from "@openducktor/frontend-core/sessions/agent-runtime-services";
 import { SessionReadStateProvider } from "@openducktor/frontend-core/sessions/navigation/session-read-state";
 import { VisibleSessionTargetProvider } from "@openducktor/frontend-core/sessions/navigation/visible-session-target";
@@ -19,9 +18,10 @@ import { SettingsRefreshOwner } from "./settings-refresh";
 import { TaskStreamOwner } from "./task-stream";
 import { WorkspaceSelectionProvider } from "./workspace-selection";
 
-/** Bounded mobile transcript pages keep initial transfer and Hermes memory small on large sessions. */
+/** Balanced mobile pages keep transfer and JSON parsing fast while giving several turns per page. */
 const MOBILE_HISTORY_PAGING = {
-  ...DEFAULT_REMOTE_HISTORY_PAGING,
+  limit: 250,
+  maxBytes: 768 * 1024,
   includeSystemPrompt: false,
 } as const;
 

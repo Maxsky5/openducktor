@@ -19,13 +19,17 @@ export type SessionInteractionInput = {
 export type SessionInteractionState = {
   canInteract: boolean;
   blockedReason: string | null;
-  isPreparing: boolean;
   /**
    * True when the screen already shows the reason in its own place: the transcript, the
-   * connection banner, the composer placeholder, the turning Send button, or the failure row with
+   * connection banner, the composer placeholder, the dimmed Send button, or the failure row with
    * Retry. Otherwise the error row above the composer shows it.
    */
   reasonShown: boolean;
+  /**
+   * True while the session only attaches to its runtime. This is short on each open, so the controls
+   * stay closed but keep their open look and show no reason. A failed attach gives a reason.
+   */
+  settling: boolean;
 };
 
 /**
@@ -37,12 +41,12 @@ export const resolveSessionInteraction = (
 ): SessionInteractionState => {
   const blocked = (
     reason: string,
-    { isPreparing = false, reasonShown = false } = {},
+    { reasonShown = false, settling = false } = {},
   ): SessionInteractionState => ({
     canInteract: false,
     blockedReason: reason,
-    isPreparing,
     reasonShown,
+    settling,
   });
   if (input.readOnly) return blocked("This is a read-only view of a Subagent session.");
   // The composer placeholder says that the chat is archived.
@@ -68,9 +72,9 @@ export const resolveSessionInteraction = (
   // The host writes a session fault and a failed preparation into the transcript as an error.
   if (input.faultMessage) return blocked(input.faultMessage, { reasonShown: true });
   if (input.preparation.error) return blocked(input.preparation.error, { reasonShown: true });
-  // The Send button turns while the session gets ready.
+  // The Send button stays dimmed until the session is ready. It turns only for a send.
   if (!input.preparation.ready) {
-    return blocked("Getting the session ready.", { isPreparing: true, reasonShown: true });
+    return blocked("Getting the session ready.", { reasonShown: true, settling: true });
   }
-  return { canInteract: true, blockedReason: null, isPreparing: false, reasonShown: false };
+  return { canInteract: true, blockedReason: null, reasonShown: false, settling: false };
 };

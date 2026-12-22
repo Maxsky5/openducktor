@@ -48,10 +48,10 @@ export type SessionInteraction = {
   /** Why commands cannot run now, or null when they can. Disabled controls show it. */
   blockedReason: string | null;
   runtimeReadiness: RuntimeReadiness;
-  /** True while a chat prepares its runtime session. */
-  isPreparing: boolean;
   /** True when another part of the screen shows `blockedReason`; else the error row shows it. */
   reasonShown: boolean;
+  /** True while the session only attaches to its runtime, for a moment on each open. */
+  settling: boolean;
 };
 
 export type SessionScreenValue = {
@@ -71,8 +71,10 @@ type SessionScreenRoute = Pick<
 >;
 
 // The interaction changes while the session prepares and when the connection changes. A separate
-// context renders only its readers again, not every view of the screen.
+// context renders only its readers again, not every view of the screen. The runtime readiness has
+// its own context, because most readers of the runtime need nothing else of the interaction.
 const SessionRouteContext = createContext<SessionScreenRoute | null>(null);
+const SessionRuntimeReadinessContext = createContext<RuntimeReadiness | null>(null);
 const SessionInteractionContext = createContext<SessionInteraction | null>(null);
 
 export function SessionScreenProvider({
@@ -90,7 +92,9 @@ export function SessionScreenProvider({
   );
   return (
     <SessionRouteContext value={route}>
-      <SessionInteractionContext value={interaction}>{children}</SessionInteractionContext>
+      <SessionRuntimeReadinessContext value={interaction.runtimeReadiness}>
+        <SessionInteractionContext value={interaction}>{children}</SessionInteractionContext>
+      </SessionRuntimeReadinessContext>
     </SessionRouteContext>
   );
 }
@@ -107,6 +111,13 @@ export const useSessionScreen = (): SessionScreenValue => {
   const interaction = use(SessionInteractionContext);
   if (!interaction) throw new Error("Session views need the session screen of a session route.");
   return { ...route, interaction };
+};
+
+/** The runtime readiness alone. Its readers do not render again while the session prepares. */
+export const useSessionRuntimeReadiness = (): RuntimeReadiness => {
+  const readiness = use(SessionRuntimeReadinessContext);
+  if (!readiness) throw new Error("Session views need the session screen of a session route.");
+  return readiness;
 };
 
 /** The session target alone. Its readers do not render again when the interaction changes. */
