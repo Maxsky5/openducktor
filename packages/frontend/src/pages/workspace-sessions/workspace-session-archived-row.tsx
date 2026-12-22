@@ -16,7 +16,7 @@ import {
 } from "@openducktor/frontend-core/workspace-sessions/archived-workspace-sessions";
 import { worktreeFolderName } from "@openducktor/frontend-core/workspace-sessions/create/workspace-session-worktree-rules";
 import { LoaderCircle, RotateCcw } from "lucide-react";
-import { type ReactElement, useRef } from "react";
+import { memo, type ReactElement, useRef } from "react";
 import { AgentRuntimeIcon } from "@/components/features/agents/agent-runtime-icon";
 import { ShortcutButton, ShortcutScope } from "@/features/shortcuts/shortcut-controls";
 import { useLocalShortcuts } from "@/features/shortcuts/use-local-shortcuts";
@@ -24,17 +24,14 @@ import { cn } from "@/lib/utils";
 import { RestoreBranchMenu } from "./workspace-session-restore-branch-menu";
 
 /** One archived session: its title, a line about its age and its work location, and Restore. */
-export function ArchivedSessionRow({
+export const ArchivedSessionRow = memo(function ArchivedSessionRow({
   record,
-  first,
   defaultTarget,
   branches,
   restoringId,
   onRestore,
 }: {
   record: WorkspaceSession;
-  /** The first row has no line above it. */
-  first: boolean;
   defaultTarget: GitTargetBranch | null;
   branches: GitBranch[];
   /** The session whose restore runs, or null. One restore runs at a time. */
@@ -62,7 +59,7 @@ export function ArchivedSessionRow({
     <ShortcutScope owners={[shortcutOwner]}>
       <div
         ref={root}
-        className={cn("flex h-full items-center gap-3", !first && "border-t border-border")}
+        className="flex h-full items-center gap-3 border-t border-border group-data-first:border-t-transparent"
       >
         <AgentRuntimeIcon runtimeKind={record.runtimeKind} className="size-4" />
         <div className="min-w-0 flex-1">
@@ -102,7 +99,7 @@ export function ArchivedSessionRow({
       </div>
     </ShortcutScope>
   );
-}
+});
 
 /** The age, the worktree, and the role in one line. The title keeps the full path. */
 function ArchivedSessionSummary({

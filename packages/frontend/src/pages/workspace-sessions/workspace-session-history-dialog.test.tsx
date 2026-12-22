@@ -129,7 +129,7 @@ describe("Workspace Session archive refresh", () => {
     }
   });
 
-  // This full render flow loads 100 archived sessions and waits for two restores and list refreshes.
+  // This full render flow loads 100 archive rows and waits for two restores and list refreshes.
   test("refills the bounded archive after each restore without invalidating other lists", async () => {
     const client = createClientQueryClient();
     let records = Array.from({ length: WORKSPACE_SESSION_ARCHIVE_LIMIT + 1 }, (_, index) =>
@@ -174,18 +174,11 @@ describe("Workspace Session archive refresh", () => {
     );
     try {
       await view.findByRole("button", { name: "Restore Chat 1" }, { timeout: 800 });
-      // The list puts only the rows in view in the page, so the count comes from the list size.
-      const listSize = () => view.getAllByRole("listitem")[0]?.getAttribute("aria-setsize");
-      const archivedIds = () =>
-        client
-          .getQueryData<WorkspaceSession[]>(workspaceSessionQueryKeys.list("A", true))
-          ?.map((entry) => entry.id);
-      expect(listSize()).toBe("100");
-      expect(view.getAllByRole("listitem").length).toBeLessThan(30);
-      expect(archivedIds()).not.toContain("session-101");
+      expect(view.getAllByRole("button", { name: /^Restore Chat / })).toHaveLength(100);
+      expect(view.queryByRole("button", { name: "Restore Chat 101" })).toBeNull();
       fireEvent.click(view.getByRole("button", { name: "Restore Chat 1" }));
-      await waitFor(() => expect(archivedIds()).toContain("session-101"), { timeout: 800 });
-      expect(listSize()).toBe("100");
+      await view.findByRole("button", { name: "Restore Chat 101" }, { timeout: 800 });
+      expect(view.getAllByRole("button", { name: /^Restore Chat / })).toHaveLength(100);
       await waitFor(
         () =>
           expect(
@@ -195,7 +188,7 @@ describe("Workspace Session archive refresh", () => {
       );
       fireEvent.click(view.getByRole("button", { name: "Restore Chat 2" }));
       await waitFor(() => expect(reads).toEqual(["A", "A", "A"]), { timeout: 800 });
-      await waitFor(() => expect(listSize()).toBe("99"), { timeout: 800 });
+      expect(view.getAllByRole("button", { name: /^Restore Chat / })).toHaveLength(99);
       expect(
         client
           .getQueryData<WorkspaceSession[]>(activeKey)

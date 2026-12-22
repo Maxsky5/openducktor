@@ -22,7 +22,7 @@ import {
 } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import { useQuery } from "@tanstack/react-query";
 import { RotateCcw } from "lucide-react";
-import { type ReactElement, type ReactNode, useId, useState } from "react";
+import { type ReactElement, type ReactNode, useCallback, useId, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -178,21 +178,25 @@ function ArchivedSessionsDialog({
   const repoConfig = useQuery({ ...repoConfigQueryOptions(workspaceId), enabled: needsTarget });
   const branches = useQuery({ ...repoBranchesQueryOptions(checkout), enabled: needsTarget });
   const restore = useRestoreWorkspaceSession(checkout);
+  const { mutateAsync } = restore;
   // The promise settles also after the dialog closed, so each restore reports its result.
-  const restoreSession = (record: WorkspaceSession, targetBranch?: GitTargetBranch): void => {
-    const title = workspaceSessionTitle(record);
-    restore.mutateAsync({ sessionId: record.id, ...(targetBranch && { targetBranch }) }).then(
-      (restored) =>
-        toast.success("Session restored", {
-          description: title,
-          action: { label: "Open", onClick: () => onOpenSession(restored) },
-        }),
-      (error) => toast.error(`Could not restore "${title}"`, { description: errorMessage(error) }),
-    );
-  };
+  const restoreSession = useCallback(
+    (record: WorkspaceSession, targetBranch?: GitTargetBranch): void => {
+      const title = workspaceSessionTitle(record);
+      mutateAsync({ sessionId: record.id, ...(targetBranch && { targetBranch }) }).then(
+        (restored) =>
+          toast.success("Session restored", {
+            description: title,
+            action: { label: "Open", onClick: () => onOpenSession(restored) },
+          }),
+        (error) =>
+          toast.error(`Could not restore "${title}"`, { description: errorMessage(error) }),
+      );
+    },
+    [mutateAsync, onOpenSession],
+  );
   const settled = archived.isSuccess && !archived.isFetching;
-  const total = archived.data?.length ?? 0;
-  const sessions = archived.data ? filterWorkspaceSessions(archived.data, filter) : [];
+  const sessions = archived.data ?? [];
   return (
     <ArchiveDialogFrame {...frame} loading={archived.isPending}>
       <ToolbarSearchField
@@ -226,11 +230,10 @@ function ArchivedSessionsDialog({
           onRetry={() => void branches.refetch()}
         />
       ) : null}
-      {total > 0 ? (
+      {sessions.length > 0 ? (
         <ArchivedSessionList
-          // A new filter shows its results from the first one.
-          key={filter}
-          total={total}
+          filter={filter}
+          matches={filterWorkspaceSessions(sessions, filter)}
           settled={settled}
           markedSessionId={markedSessionId}
           onPulseEnd={() => setMarkedSessionId(undefined)}
@@ -241,7 +244,7 @@ function ArchivedSessionsDialog({
           onRestore={restoreSession}
         />
       ) : null}
-      {total === 0 && settled ? (
+      {sessions.length === 0 && settled ? (
         <p role="status" className="py-10 text-center text-sm text-muted-foreground">
           {ARCHIVED_CHATS_TEXT.empty}
         </p>
