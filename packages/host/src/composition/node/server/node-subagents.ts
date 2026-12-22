@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { Effect, Exit, FiberSet, Scope } from "effect";
 import { createSubagentCoordinator } from "../../../application/subagents/subagent-coordinator";
 import { createModelDiscovery } from "../../../application/subagents/model-discovery";
+import { createSubagentEffortCheck } from "../../../application/subagents/subagent-effort";
 import { createLiveSessionPublisher } from "../shared/runtime-lifecycle-publisher";
 import type { AgentSessionLiveControlPort } from "../../../application/agent-sessions/agent-session-live-state-service";
 import type { HostEventBusPort } from "../../../events/host-event-bus";
@@ -95,6 +96,7 @@ export function createNodeSubagents(
       settings: input.settingsConfig,
       digest,
     }),
+    requireEffort: createSubagentEffortCheck(agentRuntimeQueries),
     digest,
     newId: randomUUID,
     now: () => new Date().toISOString(),

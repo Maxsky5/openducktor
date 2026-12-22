@@ -198,7 +198,9 @@ The host advertises these five tools together to managed sessions when the runne
 
 Use the exact target in a selected `model:` reference directly. To search, use `query` and the optional filters `runtimeKind`, `runtimeProfileId`, and `providerId`. Each search word must occur in the model name or ID. Exact matches come first.
 
-To launch a search result, copy `runtimeKind`, `runtimeProfileId`, `providerId`, and `modelId` into `model`. Omit the display names `modelName` and `profileName`. The launch schema rejects extra model fields.
+To launch a search result, copy `runtimeKind`, `runtimeProfileId`, `providerId`, and `modelId` into `model`. Omit the display names `modelName` and `profileName`, and the list `variants`. The launch schema rejects extra model fields.
+
+The `variants` of a search result are the efforts of the model. Set `variant` to one of them. A model without `variants` has no effort. If a model has efforts and the launch omits `variant`, the tool rejects the launch before it creates a subagent. The error lists the efforts.
 
 The page has at most eight models and fits in 4,096 UTF-8 bytes. Pass `nextCursor` as `cursor` to request more. Repeat the search if the cursor is invalid. If a catalog fails, `problem` identifies the affected scope and `remaining` counts only known matches.
 
@@ -209,12 +211,12 @@ This example requests a separate review. Use the actual provider and model IDs o
   "clientRequestId": "review-1",
   "title": "Check the migration",
   "prompt": "Review the uncommitted migration for data loss. Report findings with file paths.",
-  "model": { "runtimeKind": "claude", "providerId": "claude", "modelId": "opus" }
+  "model": { "runtimeKind": "claude", "providerId": "claude", "modelId": "opus", "variant": "high" }
 }
 ```
 
-- A model needs `providerId` and `modelId`. With the same or omitted harness, the child keeps the parent profile. A different harness uses its default profile. Specify `runtimeProfileId` only when you have the exact profile ID. Never derive it from `providerId`.
-- For a delegation request with `model:` references, call `odt_start_subagent` once for each selected target. Pass the JSON object after `model:` as `model`. A native subagent tool cannot resolve an OpenDucktor selection.
+- A model needs `providerId` and `modelId`, and `variant` when it has efforts. With the same or omitted harness, the child keeps the parent profile. A different harness uses its default profile. Specify `runtimeProfileId` only when you have the exact profile ID. Never derive it from `providerId`.
+- For a delegation request with `model:` references, call `odt_start_subagent` once for each selected target. Pass the JSON object after `model:` as `model`, plus `variant` for the effort. A native subagent tool cannot resolve an OpenDucktor selection.
 - Keep the scope, constraints and requested output in the plain text prompt. Include necessary summaries, paths or excerpts. OpenDucktor copies no parent messages or instructions.
 - The child shares the checkout. Ask for file changes only when the assignment requires them.
 - The default `mode` is `async`. Only `mode: "wait"` accepts `timeoutMs`, an integer from 1 to 30,000. The default wait is 30 seconds, including startup. Input, uncertainty, or timeout ends the wait early. The child can continue.

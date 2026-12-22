@@ -4,7 +4,7 @@ import { RUNTIME_DESCRIPTORS_BY_KIND } from "./runtime-descriptors";
 import { agentModelSelectionSchema } from "./agent-session-schemas";
 
 export const MODEL_DELEGATION_GUIDANCE =
-  "When delegating to model:{...}, pass each exact object as model to odt_start_subagent. Skip discovery and native subagents. Use mode 'wait' for immediate answers. After a timeout, question reply or follow-up, don't fetch the result. End your turn or do other work. It arrives automatically.";
+  "When delegating to model:{...}, pass each exact object as model to odt_start_subagent, plus variant for the effort. If you don't know the efforts, omit variant and the error lists them. Skip discovery and native subagents. Use mode 'wait' for immediate answers. After a timeout, question reply or follow-up, don't fetch the result. End your turn or do other work. It arrives automatically.";
 
 export const modelTargetSchema = agentModelSelectionSchema
   .pick({ runtimeKind: true, runtimeProfileId: true, providerId: true, modelId: true })

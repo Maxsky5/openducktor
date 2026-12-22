@@ -30,7 +30,9 @@ const model = z.strictObject(
     ...agentModelSelectionSchema.omit({ profileId: true }).shape,
     providerId: id,
     modelId: id,
-    variant: id.optional(),
+    variant: id
+      .optional()
+      .describe("Effort. Required when the model has variants. If omitted, the error lists them."),
   },
   "Use only the listed model fields and omit any native preset.",
 );
@@ -46,7 +48,14 @@ const searchSchema = z.strictObject(
 export type SubagentModelSearch = z.infer<typeof searchSchema>;
 const modelPageSchema = z.strictObject({
   models: z
-    .array(modelTargetSchema.extend({ modelName: id, profileName: id }))
+    .array(
+      modelTargetSchema.extend({
+        modelName: id,
+        profileName: id,
+        /** The efforts of the model. Absent when it has none. */
+        variants: z.array(id).min(1).optional(),
+      }),
+    )
     .max(SUBAGENT_MODEL_PAGE_LIMIT),
   remaining: z.number().int().nonnegative(),
   nextCursor: id.optional(),

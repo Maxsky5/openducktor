@@ -68,6 +68,11 @@ test("managed subagent schemas omit the workspace and exclude model display name
     additionalProperties: false,
     required: ["providerId", "modelId"],
   });
+  expect(model).toHaveProperty(
+    "properties.variant.description",
+    expect.stringContaining("Required when the model has variants"),
+  );
+  expect(model).not.toHaveProperty("properties.variants");
   expect(model).not.toHaveProperty("properties.modelName");
   expect(model).not.toHaveProperty("properties.profileName");
 });

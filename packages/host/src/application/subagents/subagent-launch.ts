@@ -27,6 +27,7 @@ import { createSessionLaunchService } from "../agent-sessions/session-launch-ser
 import type { SessionLaunchContext } from "../agent-sessions/session-launch-types";
 import { nativeMember } from "../agent-sessions/side-chat-context";
 import type { RuntimeOwnershipScopeDependencies } from "../workspaces/workspace-session-import-owners";
+import type { RequireSubagentEffort } from "./subagent-effort";
 import type { SubagentHistory } from "./subagent-history";
 import type { SubagentEvents } from "./subagent-events";
 import type { SubagentParents } from "./subagent-parent";
@@ -62,6 +63,7 @@ export type SubagentLaunchDependencies = RuntimeOwnershipScopeDependencies &
     store: Pick<SideChatStorePort, "create" | "findLaunch">;
     restore: (saved: SavedSubagent) => Effect.Effect<Delegation, HostError>;
     inspect: SubagentHistory["get"];
+    requireEffort: RequireSubagentEffort;
     digest: (bytes: Uint8Array) => string;
     runBackground: AgentMessageDeliveryDependencies["runInBackground"];
     newId: () => string;
@@ -263,6 +265,7 @@ export function createSubagentLauncher(deps: SubagentLaunchDependencies) {
           );
         return { replay: previous.runs[0]! };
       }
+      yield* deps.requireEffort(parent.target, model);
       if (deps.stopped(parent.target))
         return yield* invalidSubagent(
           "The parent is stopping or stopped. Resume it before delegating.",

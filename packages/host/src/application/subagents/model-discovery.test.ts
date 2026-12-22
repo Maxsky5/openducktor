@@ -65,8 +65,8 @@ function fixture(
                     modelId,
                     modelName: names?.[modelId] ?? modelId,
                     providerId: "p",
-                    providerName: "P",
-                    variants: ["secret"],
+                    providerName: "secret",
+                    variants: modelId === "opus2" ? [] : ["low", "high"],
                   })),
                   defaultModelsByProvider: {},
                 },
@@ -87,16 +87,16 @@ test("limits the entire page, ranks exact matches, current and favorite, and omi
   const first = await search({});
   expect(first.models).toHaveLength(8);
   expect(first.models.slice(0, 2).map((row) => row.modelId)).toEqual(["model9", "opus"]);
+  expect(first.models[0]?.variants).toEqual(["low", "high"]);
   expect(first.remaining).toBe(4);
   expect(first.problem?.reason).toContain("offline");
   expect(JSON.stringify(first)).not.toContain("secret");
   const second = await search({ cursor: first.nextCursor });
   expect(second.remaining).toBe(0);
   expect(second.nextCursor).toBeUndefined();
-  expect((await search({ query: "OpUS" })).models.map((row) => row.modelId)).toEqual([
-    "opus",
-    "opus2",
-  ]);
+  const matches = (await search({ query: "OpUS" })).models;
+  expect(matches.map((row) => row.modelId)).toEqual(["opus", "opus2"]);
+  expect(matches[1]).not.toHaveProperty("variants");
   expect((await search({ runtimeProfileId: "first", query: "none" })).problem).toBeUndefined();
   await expect(search({ cursor: first.nextCursor, query: "other" })).rejects.toThrow("Repeat");
   await expect(
