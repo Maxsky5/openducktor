@@ -28,8 +28,7 @@ import {
   type SessionPanelLayout,
   selectedPanelTabId,
   selectPanelTab,
-  showSubagentsPanelTab,
-  showViewPanelTab,
+  showUniquePanelTab,
   shownPanelTabs,
   sideChatEntry,
 } from "./session-panel-layout";
@@ -67,11 +66,15 @@ describe("session panel layout", () => {
     const ctx = context();
     const start = selectPanelTab(reconciled(ctx), ctx, "right", "files");
 
-    const shown = showViewPanelTab(start, ctx, "tool_call");
+    const shown = showUniquePanelTab(start, ctx, "tool_call");
     expect(ids(shown, "right", ctx)).toEqual(["document", "diffs", "files", "tool_call"]);
     expect(selectedPanelTabId(shown, "right", ctx)).toBe("tool_call");
     // A second call reuses the tab, and selects it again after the user picked another tab.
-    const again = showViewPanelTab(selectPanelTab(shown, ctx, "right", "diffs"), ctx, "tool_call");
+    const again = showUniquePanelTab(
+      selectPanelTab(shown, ctx, "right", "diffs"),
+      ctx,
+      "tool_call",
+    );
     expect(ids(again, "right", ctx)).toEqual(["document", "diffs", "files", "tool_call"]);
     expect(selectedPanelTabId(again, "right", ctx)).toBe("tool_call");
 
@@ -83,7 +86,7 @@ describe("session panel layout", () => {
 
   test("hides the tool call tab while the page shows no call", () => {
     const ctx = context();
-    const shown = showViewPanelTab(reconciled(ctx), ctx, "tool_call");
+    const shown = showUniquePanelTab(reconciled(ctx), ctx, "tool_call");
     const withoutCall = context({ unavailableKinds: new Set(["ci_checks", "tool_call"]) });
 
     expect(ids(shown, "right", withoutCall)).toEqual(["document", "diffs", "files"]);
@@ -686,11 +689,11 @@ describe("subagent tabs in the session panel layout", () => {
 
   test("opens one Subagents tab in the right panel, and selects it where it is", () => {
     const ctx = childContext([]);
-    const first = showSubagentsPanelTab(reconciled(ctx), "task", "build");
+    const first = showUniquePanelTab(reconciled(ctx), ctx, "subagents");
     expect(selectedPanelTabId(first, "right", ctx)).toBe("subagents");
 
     const moved = movePanelTab(first, ctx, "subagents", "bottom", null);
-    const again = showSubagentsPanelTab(moved, "task", "build");
+    const again = showUniquePanelTab(moved, ctx, "subagents");
     expect(ids(again, "right", ctx)).not.toContain("subagents");
     expect(selectedPanelTabId(again, "bottom", ctx)).toBe("subagents");
     expect(canMovePanelTab(again, ctx, "subagents", "right")).toBe(true);

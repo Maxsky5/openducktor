@@ -255,6 +255,8 @@ test("fails with a retry when an earlier handoff session of an empty root cannot
     });
     await waitFor(() => expect(view.result.current.counts.total).toBe(1));
     expect(calls.filter((id) => id === "earlier")).toHaveLength(2);
+    const [old] = view.result.current.rows;
+    expect(old?.kind === "subagent" && old.target?.runtimeKind).toBe("claude");
   } finally {
     view.unmount();
   }

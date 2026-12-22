@@ -38,13 +38,17 @@ const createReads = () => {
       return answer.promise;
     },
   });
-  const finishOpen = async () => {
+  const settleOpen = async (
+    end: (answer: PromiseWithResolvers<AgentSessionHistoryMessage[]>) => void,
+  ) => {
     const answers = [...open.values()];
     open.clear();
-    for (const answer of answers) answer.resolve([]);
+    for (const answer of answers) end(answer);
     await settle();
   };
-  return { queryClient, reads, calls, finishOpen };
+  const finishOpen = () => settleOpen((answer) => answer.resolve([]));
+  const failOpen = () => settleOpen((answer) => answer.reject(new Error("Codex is offline.")));
+  return { queryClient, reads, calls, finishOpen, failOpen };
 };
 
 afterEach(() => onlineManager.setOnline(true));
@@ -117,5 +121,59 @@ test("reports new messages, not the start of a read", async () => {
   expect(changes).toBe(0);
   await finishOpen();
   expect(changes).toBe(1);
+  reads.follow([]);
+});
+
+test("reads again, four at a time, after a reconnect invalidates the reads", async () => {
+  const { queryClient, reads, calls, finishOpen } = createReads();
+  reads.follow(sessions);
+  await settle();
+  for (let round = 0; round < 3; round += 1) await finishOpen();
+  calls.length = 0;
+  await queryClient.invalidateQueries({ refetchType: "none" });
+  await settle();
+  expect(calls).toHaveLength(4);
+  for (let round = 0; round < 3; round += 1) await finishOpen();
+  expect(calls).toHaveLength(10);
+  reads.follow([]);
+});
+
+test("reads again when a tree opens after a reconnect, and not without one", async () => {
+  const { queryClient, reads, calls, finishOpen } = createReads();
+  const [first] = sessions;
+  const openTree = async () => {
+    reads.follow([first!]);
+    await settle();
+    await finishOpen();
+    reads.follow([]);
+  };
+  await openTree();
+  await openTree();
+  expect(calls).toHaveLength(1);
+  await queryClient.invalidateQueries({ refetchType: "none" });
+  await settle();
+  expect(calls).toHaveLength(1);
+  await openTree();
+  expect(calls).toHaveLength(2);
+});
+
+test("keeps a failed read until the user retries", async () => {
+  const { queryClient, reads, calls, failOpen, finishOpen } = createReads();
+  const [first] = sessions;
+  reads.follow([first!]);
+  await settle();
+  await finishOpen();
+  reads.readAgain([first!]);
+  await settle();
+  await failOpen();
+  await queryClient.invalidateQueries({ refetchType: "none" });
+  await settle();
+  expect(calls).toHaveLength(2);
+  expect(reads.state(first!)?.error?.message).toBe("Codex is offline.");
+  reads.retry(first!)();
+  await settle();
+  expect(calls).toHaveLength(3);
+  await finishOpen();
+  expect(reads.state(first!)?.error).toBeNull();
   reads.follow([]);
 });

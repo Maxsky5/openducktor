@@ -7,6 +7,7 @@ import { resolveSessionProfileBadge } from "@openducktor/frontend-core/lib/runti
 import { useHostRuntimeProfiles } from "@openducktor/frontend-core/sessions/session-contexts";
 import { isActiveSubagentRowState } from "@openducktor/frontend-core/sessions/session-view/subagent-list";
 import { useSubagentRowDuration } from "@openducktor/frontend-core/sessions/session-view/use-subagent-duration";
+import type { SideChatRow } from "@openducktor/frontend-core/sessions/side-chats";
 import { ChevronRight } from "lucide-react";
 import { AgentRuntimeIcon } from "@/components/features/agents/agent-runtime-icon";
 import { SessionDetailsSectionHeader } from "@/components/features/agents/session-details-section-header";
@@ -69,8 +70,8 @@ export function SessionChildRows({
   inDetails = false,
 }: {
   title: string;
-  rows: readonly SessionChildRow[];
-  onOpen?: ((row: SessionChildRow) => void) | undefined;
+  rows: readonly SideChatRow[];
+  onOpen?: ((row: SideChatRow) => void) | undefined;
   /** A compact list with a header that folds it. */
   inDetails?: boolean;
 }): ReactElement | null {
@@ -103,14 +104,14 @@ function SessionChildList({
   onOpen,
   compact,
 }: {
-  rows: readonly SessionChildRow[];
-  onOpen: ((row: SessionChildRow) => void) | undefined;
+  rows: readonly SideChatRow[];
+  onOpen: ((row: SideChatRow) => void) | undefined;
   compact: boolean;
 }): ReactElement {
   return (
     <ul className={compact ? "space-y-0.5 px-1.5" : "space-y-1"}>
       {rows.map((row) => (
-        <li key={"sideChat" in row ? row.sideChat.id : row.key}>
+        <li key={row.sideChat.id}>
           <SessionChildRowButton row={row} onOpen={onOpen} compact={compact} />
         </li>
       ))}
@@ -123,14 +124,14 @@ const childRowStateLabel = (row: SessionChildRow): string =>
   ("statusLabel" in row && row.statusLabel) || childState[row.state].label;
 
 /** One subagent or side chat. A compact row shows its state as a dot before its runtime. */
-export function SessionChildRowButton({
+export function SessionChildRowButton<Row extends SessionChildRow>({
   row,
   onOpen,
   compact,
   ...props
 }: {
-  row: SessionChildRow;
-  onOpen: ((row: SessionChildRow) => void) | undefined;
+  row: Row;
+  onOpen: ((row: Row) => void) | undefined;
   compact: boolean;
 } & Omit<ComponentProps<"button">, "className" | "onClick" | "disabled" | "type">): ReactElement {
   const label = childRowStateLabel(row);

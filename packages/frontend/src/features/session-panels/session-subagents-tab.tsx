@@ -3,7 +3,6 @@ import {
   SUBAGENT_ROW_STATES,
   subagentIndentLevel,
 } from "@openducktor/frontend-core/sessions/session-view/subagent-list";
-import type { SubagentTreeItem } from "@openducktor/frontend-core/sessions/session-view/subagent-tree";
 import {
   type SubagentTreeCounts,
   type SubagentTreeRoot,
@@ -24,7 +23,7 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import type { PanelId } from "./panel-tab-kinds";
 import { SessionChildRowButton } from "./session-child-list";
-import { childState, nativeRow, type NativeRow, type SessionChildRow } from "./session-child-rows";
+import { childState, nativeRow, type SessionChildRow } from "./session-child-rows";
 import { useChildTabs } from "./session-child-tabs";
 
 const ROW_HEIGHT = 34;
@@ -36,17 +35,6 @@ const DOT_X = 15;
 const DOT_Y = 16;
 /** An elbow ends this far after the indent of its row, before the dot. */
 const ELBOW_END = 4;
-
-const nativeRows = new WeakMap<SubagentTreeItem, NativeRow>();
-
-const nativeRowOf = (row: SubagentTreeItem): NativeRow => {
-  let native = nativeRows.get(row);
-  if (!native) {
-    native = nativeRow(row.meta, row.parent, () => row.pendingCount);
-    nativeRows.set(row, native);
-  }
-  return native;
-};
 
 const indentOf = (depth: number) => subagentIndentLevel(depth) * INDENT;
 
@@ -165,7 +153,7 @@ function TreeRow({
       <div style={{ paddingLeft: indentOf(row.depth) }}>
         {row.kind === "subagent" ? (
           <SessionChildRowButton
-            row={nativeRowOf(row)}
+            row={nativeRow(row.meta, row.parent, () => row.pendingCount)}
             onOpen={onOpen}
             compact
             role="treeitem"

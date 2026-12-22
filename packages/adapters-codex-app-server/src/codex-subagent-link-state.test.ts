@@ -447,7 +447,7 @@ describe("CodexSubagentLinkState", () => {
     expect(staleRestart).toMatchObject({ status: "error", error: "Finished", endedAtMs: 200 });
   });
 
-  test("keeps the first start of a run until an explicit restart", () => {
+  test("keeps the first start and end of a run until an explicit restart", () => {
     const subagents = new CodexSubagentLinkState();
     const child = {
       runtimeId: "runtime-1",
@@ -493,6 +493,13 @@ describe("CodexSubagentLinkState", () => {
       startedAtMs: 300,
       endedAtMs: 320,
     });
+    const closed = subagents.upsertLink({
+      ...child,
+      itemId: "close",
+      status: "completed",
+      startedAtMs: 550,
+      endedAtMs: 560,
+    });
     const restarted = subagents.upsertLink({
       ...child,
       itemId: "resume",
@@ -505,6 +512,7 @@ describe("CodexSubagentLinkState", () => {
     expect(firstWait).toMatchObject({ status: "running", startedAtMs: 100 });
     expect(secondWait).toMatchObject({ status: "completed", startedAtMs: 100, endedAtMs: 500 });
     expect(lateEnd).toMatchObject({ startedAtMs: 100, endedAtMs: 500 });
+    expect(closed).toMatchObject({ startedAtMs: 100, endedAtMs: 500 });
     expect(restarted).toMatchObject({ status: "running", startedAtMs: 600 });
     expect(restarted).not.toHaveProperty("endedAtMs");
     expect(

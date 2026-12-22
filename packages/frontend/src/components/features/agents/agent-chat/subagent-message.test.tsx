@@ -14,7 +14,7 @@ import {
   OpenSubagentContext,
   type NativeRow,
 } from "@/features/session-panels/session-child-rows";
-import { SessionChildRows } from "@/features/session-panels/session-child-list";
+import { SessionSubagentDetails } from "@/features/session-panels/session-subagent-details";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const runtimeKind = "opencode" as const;
@@ -310,7 +310,7 @@ describe("SubagentMessage", () => {
       const view = render(
         <>
           <Card parentSession={parentSession} meta={meta} onOpenTranscript={mock()} />
-          <SessionChildRows title="Subagents" rows={[row]} inDetails />
+          <SessionSubagentDetails rows={[row]} onOpen={undefined} onOpenTab={undefined} />
         </>,
       );
       act(() => {

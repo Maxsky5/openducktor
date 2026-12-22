@@ -56,7 +56,7 @@ import {
   selectedPanelTabId,
   selectPanelTab,
   sessionPanelOwnerKey,
-  showViewPanelTab,
+  showUniquePanelTab,
   shownPanelTabs,
 } from "./session-panel-layout";
 import type { TerminalListStatus } from "./session-panel-bottom-rules";
@@ -573,7 +573,7 @@ export function useSessionPanels({
       update((current, ctx) => removeViewPanelTab(current, ctx, "tool_call"));
       return;
     }
-    update((current, ctx) => showViewPanelTab(current, ctx, "tool_call"));
+    update((current, ctx) => showUniquePanelTab(current, ctx, "tool_call"));
     latestShowRight.current();
   }, [toolCallRevealRevision, update]);
   const defaultContentFocus = usePanelContentFocus();

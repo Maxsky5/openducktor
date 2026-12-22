@@ -31,7 +31,11 @@ export type SessionPanelSelectionKey = AgentRole | "chat";
 
 type PanelEntries = { right: PanelTabEntry[]; bottom: PanelTabEntry[] };
 
-type ToolTabEntry = { id: ToolTabKind; kind: ToolTabKind };
+/**
+ * The one tab of a tool or view kind. The page opens a view tab for a moment, and the layout never
+ * saves it.
+ */
+type UniqueTabEntry = { id: ToolTabKind | ViewTabKind; kind: ToolTabKind | ViewTabKind };
 type TerminalTabEntry = {
   id: string;
   kind: "terminal";
@@ -42,8 +46,6 @@ type TerminalTabEntry = {
 /** The place of a browser tab. The host saves the tab itself, with its URL and sharing state. */
 export type BrowserTabEntry = { id: string; kind: "browser"; tabId: string };
 type NewTabEntry = { id: string; kind: "new_tab" };
-/** The tab of a view that the page opens for a moment. The layout never saves it. */
-type ViewTabEntry = { id: ViewTabKind; kind: ViewTabKind };
 /** A tab that shows one file. Its ID comes from the file, so an owner has one tab for each file. */
 export type FileTabEntry = {
   id: string;
@@ -79,11 +81,10 @@ export const sideChatEntry = (sideChatId: string): SideChatEntry => ({
 
 export type PanelTabEntry =
   | ChildPanelEntry
-  | ToolTabEntry
+  | UniqueTabEntry
   | TerminalTabEntry
   | BrowserTabEntry
   | NewTabEntry
-  | ViewTabEntry
   | FileTabEntry;
 
 export type SessionPanelLayout = {
@@ -914,16 +915,17 @@ export const closePanelTab = (
   return { ...next, closedKinds: [...next.closedKinds, entry.kind] };
 };
 
-/** Selects the tab of a view kind, and adds it at the end of the right panel when it has none. */
-export const showViewPanelTab = (
+/** Selects the tab of a kind in its panel, or adds it at the end of the right panel. */
+export const showUniquePanelTab = (
   layout: SessionPanelLayout,
-  context: SessionPanelContext,
-  kind: ViewTabKind,
+  context: Pick<SessionPanelContext, "ownerKind" | "selectionKey">,
+  kind: ViewTabKind | "subagents",
 ): SessionPanelLayout => {
   const found = findPanelTab(layout, kind);
   if (found) return withSelection(layout, found.panel, context.selectionKey, kind);
-  const withTab = withPanelEntries(layout, "right", [...layout.panels.right, { id: kind, kind }]);
-  return withSelection(withTab, "right", context.selectionKey, kind);
+  return appendRightPanelEntry(layout, context.ownerKind, { id: kind, kind }, [
+    context.selectionKey,
+  ]);
 };
 
 /** Removes the tab of a view kind. When it was selected, its neighbor takes the selection. */
@@ -995,19 +997,4 @@ export function openChildPanelTab(
   }
   const next = placeAtNewTab(removePanelEntry(layout, entry.id), to, entry);
   return withSelection(next, to, selectionKey, entry.id);
-}
-
-/**
- * Selects the Subagents tab of an owner in its panel. An owner without the tab gets it at the end
- * of its right panel.
- */
-export function showSubagentsPanelTab(
-  layout: SessionPanelLayout,
-  ownerKind: SessionOwnerKind,
-  selectionKey: string,
-): SessionPanelLayout {
-  const found = findPanelTab(layout, "subagents");
-  if (found) return withSelection(layout, found.panel, selectionKey, found.entry.id);
-  const entry: ToolTabEntry = { id: "subagents", kind: "subagents" };
-  return appendRightPanelEntry(layout, ownerKind, entry, [selectionKey]);
 }

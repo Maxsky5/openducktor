@@ -137,6 +137,18 @@ describe("buildSubagentTree", () => {
     expect(tree.rows.map((row) => row.kind === "subagent" && row.state)).toEqual(["done", "done"]);
   });
 
+  test("shows a resumed subagent once when its live key differs from its history key", () => {
+    const resumed = subagent("send-tool", { externalSessionId: "a", status: "running" });
+    const tree = buildSubagentTree(
+      sources(
+        { root: [subagent("agent-tool", { externalSessionId: "a" })] },
+        { live: (target) => (target === ROOT ? [resumed] : null) },
+      ),
+    );
+    expect(rowPath(tree)).toEqual(["0:send-tool"]);
+    expect(tree.counts).toMatchObject({ running: 1, total: 1 });
+  });
+
   test("shows only the live rows when the host cannot read subagents", () => {
     const tree = buildSubagentTree(
       sources(
@@ -149,12 +161,16 @@ describe("buildSubagentTree", () => {
   });
 
   test("reads the earlier handoff sessions of the root", () => {
-    const earlier = { ...session("earlier"), runtimeKind: "claude" as const };
+    const earlier = {
+      ...session("earlier"),
+      runtimeKind: "claude" as const,
+      sessionScope: null,
+    };
     const tree = buildSubagentTree(
       sources(
         {
           root: [subagent("new", { startedAtMs: 5 })],
-          earlier: [subagent("old", { startedAtMs: 0 })],
+          earlier: [subagent("old", { startedAtMs: 0, sourceSession: earlier })],
         },
         {
           rootSegments: [earlier],

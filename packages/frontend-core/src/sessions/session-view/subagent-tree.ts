@@ -36,7 +36,7 @@ export type SubagentTreeRow =
 
 export type SubagentTreeCounts = Record<SubagentRowState, number> & { total: number };
 
-/** The subagent read of one session. */
+/** The subagent read of one session. Each message names that session as its source. */
 export type SubagentSessionRead = {
   messages: readonly AgentChatMessage[] | undefined;
   error: Error | null;
@@ -139,29 +139,6 @@ const addCounts = (total: SubagentTreeCounts, counts: SubagentTreeCounts) => {
   for (const key of COUNT_KEYS) total[key] += counts[key];
 };
 
-const segmentMessages = new WeakMap<readonly AgentChatMessage[], readonly AgentChatMessage[]>();
-
-/**
- * The messages of an earlier handoff segment, each with its session, so its target resolves. The
- * read of a segment keeps its converted messages, so its rows stay the same.
- */
-const fromSegment = (
-  messages: readonly AgentChatMessage[],
-  segment: AgentSessionTranscriptTarget,
-): readonly AgentChatMessage[] => {
-  let converted = segmentMessages.get(messages);
-  if (!converted) {
-    const sourceSession = { ...segment, sessionScope: segment.sessionScope ?? null };
-    converted = messages.map((message): AgentChatMessage =>
-      message.meta?.kind === "subagent" && !message.meta.sourceSession
-        ? { ...message, meta: { ...message.meta, sourceSession } }
-        : message,
-    );
-    segmentMessages.set(messages, converted);
-  }
-  return converted;
-};
-
 /** True when both levels read the same sessions with the same failures, so they add the same rows. */
 const sameReadRows = (left: readonly LevelRead[], right: readonly LevelRead[]): boolean =>
   left.length === right.length &&
@@ -203,32 +180,6 @@ const stableTarget = (
     sessionKey(previous) === sessionKey(next)
     ? previous
     : next;
-};
-
-const rowKeyOf = (parent: AgentSessionTranscriptTarget, meta: SubagentMeta): string => {
-  const subagentKey = meta.managed
-    ? `managed:${meta.managed.subagentId}`
-    : meta.correlationKey || meta.partId;
-  return `${sessionKey(parent)}:${subagentKey}`;
-};
-
-/**
- * The subagent messages of a level. Live messages come last, so they replace the read state of the
- * same subagent.
- */
-const levelMessages = (
-  session: AgentSessionTranscriptTarget,
-  reads: readonly LevelRead[],
-  live: readonly AgentChatMessage[] | null,
-): AgentChatMessage[] => {
-  const messages: AgentChatMessage[] = [];
-  for (const read of reads) {
-    if (!read.messages) continue;
-    const isEarlier = read.session !== session;
-    messages.push(...(isEarlier ? fromSegment(read.messages, read.session) : read.messages));
-  }
-  if (live) messages.push(...live);
-  return messages;
 };
 
 /** A branch with a running or waiting subagent comes first, then the newest start. */
@@ -275,8 +226,12 @@ export function buildSubagentTree(
   const visited = new Set<string>();
   const usedBranches = new Set<string>();
 
-  const branch = (meta: SubagentMeta, parent: AgentSessionTranscriptTarget, depth: number) => {
-    const key = rowKeyOf(parent, meta);
+  const branch = (
+    { key: subagentKey, meta }: SessionSubagent,
+    parent: AgentSessionTranscriptTarget,
+    depth: number,
+  ) => {
+    const key = `${sessionKey(parent)}:${subagentKey}`;
     usedBranches.add(key);
     const previous = memo.branches.get(key);
     const target =
@@ -360,12 +315,13 @@ export function buildSubagentTree(
     if (sameInputs) {
       listed = previous.listed;
     } else {
-      const messages = levelMessages(session, reads, live);
+      // Live messages come last, so they replace the read state of the same subagent.
+      const messages = [...reads.flatMap((read) => read.messages ?? []), ...(live ?? [])];
       listed = listSessionSubagents(
         managed ? sources.projectManaged(messages, managed, session) : messages,
       );
     }
-    const branches = listed.map((item) => branch(item.meta, session, depth));
+    const branches = listed.map((item) => branch(item, session, depth));
     // New data with the same rows, such as a first read without subagents, keeps the level.
     const sameRows = samePlace && sameItems(previous.branches, branches);
     const result = sameRows ? previous.result : joinLevel(branches, reads, depth, sources.retry);

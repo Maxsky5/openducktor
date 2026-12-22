@@ -107,12 +107,8 @@ export const subagentCardLabel = (
     .filter(Boolean)
     .join(", ");
 
-const rowViews = new WeakMap<SubagentTreeItem, SubagentRow>();
-
 /** The row of a subagent of the tree. The title is its task, else its agent name. */
 export const subagentTreeRow = (item: SubagentTreeItem): SubagentRow => {
-  const cached = rowViews.get(item);
-  if (cached) return cached;
   const { meta, parent, target, pendingCount } = item;
   const view = describeSubagent(meta, target, pendingCount);
   const title = subagentTitle(meta);
@@ -121,7 +117,7 @@ export const subagentTreeRow = (item: SubagentTreeItem): SubagentRow => {
     view.summary = view.error || detail === view.statusLabel ? null : detail;
   }
   if (view.summary === title) view.summary = null;
-  const row: SubagentRow = {
+  return {
     ...view,
     active: isActiveSubagentRowState(item.state),
     title,
@@ -135,8 +131,6 @@ export const subagentTreeRow = (item: SubagentTreeItem): SubagentRow => {
     },
     startedAtMs: meta.startedAtMs,
   };
-  rowViews.set(item, row);
-  return row;
 };
 
 /** The spoken label of a row: its name, level, status, task, pending input, and duration. */

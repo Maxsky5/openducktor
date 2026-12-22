@@ -26,7 +26,7 @@ import { toast } from "sonner";
 import {
   findPanelTab,
   openChildPanelTab,
-  showSubagentsPanelTab,
+  showUniquePanelTab,
   removePanelEntry,
   replacePanelEntry,
   sideChatEntry,
@@ -34,7 +34,7 @@ import {
   type SessionPanelLayout,
   type SessionPanelOwner,
 } from "./session-panel-layout";
-import { useSessionPanelLayoutStore } from "./session-panel-layout-store";
+import { revealPanelTab, useSessionPanelLayoutStore } from "./session-panel-layout-store";
 import { nativeRows, type SessionChildRow } from "./session-child-rows";
 
 /** The parts of a session that its subagent rows and side chats read. */
@@ -132,19 +132,14 @@ export function useSessionChildTabs(
       : { kind: "task", workspaceId: parent.workspaceId, taskId: parent.taskId };
   }, [parent]);
   const selection = parent?.kind === "task_session" ? parent.role : "chat";
-  /** Changes the layout so that a tab shows, then opens its panel and gives it the focus. */
+  /** Shows a tab in its panel and gives it the focus. */
   const reveal = useCallback(
     (
       entryId: string,
       change: (layout: SessionPanelLayout, owner: SessionPanelOwner) => SessionPanelLayout,
     ) => {
       if (!owner) return;
-      store.update(owner, (current) => change(current, owner));
-      if (findPanelTab(store.read(owner), entryId)?.panel === "bottom") {
-        store.setBottomState(owner, "open");
-      } else {
-        store.setRightOpen(owner, true);
-      }
+      revealPanelTab(store, owner, entryId, (current) => change(current, owner));
       contentFocus.request(entryId);
     },
     [contentFocus, owner, store],
@@ -157,7 +152,10 @@ export function useSessionChildTabs(
     [reveal, selection],
   );
   const openSubagentsTab = useCallback(
-    () => reveal("subagents", (layout, { kind }) => showSubagentsPanelTab(layout, kind, selection)),
+    () =>
+      reveal("subagents", (layout, { kind }) =>
+        showUniquePanelTab(layout, { ownerKind: kind, selectionKey: selection }, "subagents"),
+      ),
     [reveal, selection],
   );
   const open = useCallback(

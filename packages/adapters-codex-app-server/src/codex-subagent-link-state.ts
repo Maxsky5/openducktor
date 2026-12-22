@@ -427,16 +427,14 @@ export class CodexSubagentLinkState {
     } else {
       startedAtMs = Math.min(input.startedAtMs, existing?.startedAtMs ?? input.startedAtMs);
     }
-    let endedAtMs =
-      isExplicitRunningTransition || isPreviousRunUpdate
-        ? undefined
-        : (input.endedAtMs ?? existing?.endedAtMs);
-    if (
-      isTerminalStatus(status) &&
-      existing?.endedAtMs !== undefined &&
-      input.endedAtMs !== undefined
-    ) {
-      endedAtMs = Math.max(existing.endedAtMs, input.endedAtMs);
+    // A run keeps its first end. A later call, such as `closeAgent`, does not extend it.
+    let endedAtMs: number | undefined;
+    if (isExplicitRunningTransition || isPreviousRunUpdate) {
+      endedAtMs = undefined;
+    } else if (existing && isTerminalStatus(existing.status)) {
+      endedAtMs = existing.endedAtMs ?? input.endedAtMs;
+    } else {
+      endedAtMs = input.endedAtMs ?? existing?.endedAtMs;
     }
     const link: CodexStoredSubagentLink = {
       parentThreadId: input.parentThreadId,

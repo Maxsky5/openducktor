@@ -12,6 +12,7 @@ import { settingsSnapshotQueryOptions } from "../../queries/workspace";
 import type { AgentChatMessage } from "../../types/agent-orchestrator";
 import type { AgentOperationsContextValue } from "../../types/session-slices";
 import { historyToChatMessages } from "../agent-orchestrator/support/session-history-chat-messages";
+import type { SubagentMeta } from "../messages/agent-chat-message-card-model.types";
 import type { AgentSessionTranscriptTarget } from "../transcript/agent-session-transcript-target";
 
 /** The subagent reads of one tree that run at the same time. */
@@ -27,9 +28,21 @@ type SubagentReadsInput = {
   readSubagentHistory: AgentOperationsContextValue["readSessionSubagentHistory"];
 };
 
+/** Names the session of a read in its subagent messages, so that each subagent resolves in it. */
+const withSourceSession = (
+  messages: SubagentMessages,
+  sourceSession: NonNullable<SubagentMeta["sourceSession"]>,
+): SubagentMessages =>
+  messages.map((message) =>
+    message.meta?.kind === "subagent"
+      ? { ...message, meta: { ...message.meta, sourceSession } }
+      : message,
+  );
+
 /**
  * Reads only the subagent messages of one session. The read never goes stale by time: the tree
- * reads it again when its session leaves the live store, or when the user retries.
+ * reads it again when its session leaves the live store, when the connection comes back, or when
+ * the user retries.
  */
 const subagentReadOptions = (
   { queryClient, workspaceId: treeWorkspaceId, readSubagentHistory }: SubagentReadsInput,
@@ -55,9 +68,10 @@ const subagentReadOptions = (
         ),
       );
       const history = await readSubagentHistory(ref);
-      return historyToChatMessages(history, {
+      const messages = historyToChatMessages(history, {
         role: sessionScope?.kind === "workflow" ? sessionScope.role : null,
       });
+      return withSourceSession(messages, { ...session, sessionScope });
     },
     staleTime: Number.POSITIVE_INFINITY,
   });
@@ -99,7 +113,14 @@ export const createSubagentReads = (input: SubagentReadsInput): SubagentReads =>
     }
     return hash;
   };
+  let stopInvalidations: (() => void) | null = null;
   const stateOf = (hash: string) => cache.get<SubagentMessages>(hash)?.state;
+
+  const needsRead = (hash: string, state: SubagentReadState | undefined): boolean => {
+    if (!state || state.status === "pending" || readAgainHashes.has(hash)) return true;
+    // A reconnect invalidates the reads. A failed read is invalidated too, and waits for a retry.
+    return state.status === "success" && state.isInvalidated;
+  };
 
   const startReads = () => {
     let free = READS_IN_FLIGHT;
@@ -108,9 +129,7 @@ export const createSubagentReads = (input: SubagentReadsInput): SubagentReads =>
       const state = stateOf(hash);
       // A read that waits for the connection also holds its slot, so a reconnect starts four.
       if (state && state.fetchStatus !== "idle") free -= 1;
-      else if (readAgainHashes.has(hash) || !state || state.status === "pending") {
-        waiting.push(hash);
-      }
+      else if (needsRead(hash, state)) waiting.push(hash);
     }
     for (const hash of waiting.slice(0, Math.max(0, free))) {
       readAgainHashes.delete(hash);
@@ -136,6 +155,13 @@ export const createSubagentReads = (input: SubagentReadsInput): SubagentReads =>
     });
     return { read: () => void observer.refetch(), stop };
   };
+
+  // The observers are disabled, so the client does not read an invalidated query itself.
+  const watchInvalidations = () =>
+    cache.subscribe((event) => {
+      if (event.type !== "updated" || event.action.type !== "invalidate") return;
+      if (followed.has(event.query.queryHash)) startReads();
+    });
 
   const readAgain = (sessions: readonly AgentSessionTranscriptTarget[]) => {
     for (const session of sessions) {
@@ -163,6 +189,12 @@ export const createSubagentReads = (input: SubagentReadsInput): SubagentReads =>
         readAgainHashes.delete(hash);
       }
       followed = next;
+      if (followed.size > 0) {
+        stopInvalidations ??= watchInvalidations();
+      } else {
+        stopInvalidations?.();
+        stopInvalidations = null;
+      }
       startReads();
     },
     readAgain,
