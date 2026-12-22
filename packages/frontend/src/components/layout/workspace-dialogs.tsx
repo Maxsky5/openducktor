@@ -3,6 +3,7 @@ import {
   lazy,
   type PropsWithChildren,
   type ReactElement,
+  startTransition,
   Suspense,
   useCallback,
   useMemo,
@@ -45,7 +46,9 @@ export function WorkspaceDialogsProvider({ children }: PropsWithChildren): React
   const openWorkspaceDialog = useCallback(
     (request: WorkspaceDialogRequest, returnFocus: HTMLElement | null): void => {
       returnFocusRef.current = returnFocus;
-      setDialog(request);
+      // The first open loads the dialog. An urgent update would commit the empty fallback, and React
+      // then waits about 300 ms before it replaces a fallback.
+      startTransition(() => setDialog(request));
     },
     [],
   );

@@ -3,7 +3,8 @@ import {
   TEST_RUNNER_ID,
   testWorkspaceRecordCheckout,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
+import { toast } from "sonner";
 import {
   settingsSnapshotSchema,
   type SystemOpenInToolId,
@@ -370,6 +371,7 @@ describe("Workspace Session metadata UI", () => {
 
   test("History keeps the archived row and reports a failed restore", async () => {
     let reads = 0;
+    const failure = spyOn(toast, "error").mockReturnValue("failure");
     const connection = createTestClientConnection({
       client: {
         workspaceSessionListArchived: async () => {
@@ -398,12 +400,19 @@ describe("Workspace Session metadata UI", () => {
       fireEvent.click(
         await view.findByRole("button", { name: "Restore My session" }, { timeout: 800 }),
       );
-      await view.findByText("Worktree directory is missing.", {}, { timeout: 800 });
+      await waitFor(
+        () =>
+          expect(failure).toHaveBeenCalledWith('Could not restore "My session"', {
+            description: "Worktree directory is missing.",
+          }),
+        { timeout: 800 },
+      );
       expect(reads).toBe(1);
       expect(
         view.getByRole("button", { name: "Restore My session" }).hasAttribute("disabled"),
       ).toBe(false);
     } finally {
+      failure.mockRestore();
       view.unmount();
     }
   });

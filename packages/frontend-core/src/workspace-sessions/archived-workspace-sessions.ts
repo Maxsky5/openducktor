@@ -56,15 +56,7 @@ type RestoreWorkspaceSessionInput = {
  * Restore an archived chat and refresh the chat lists, its terminals, and the branches. It
  * restores one chat at a time.
  */
-export const useRestoreWorkspaceSession = (
-  checkout: RunnerWorkspaceRef,
-  {
-    onRestored,
-  }: {
-    /** Runs also when the view that started the restore is gone. */
-    onRestored?: (session: WorkspaceSession) => void;
-  } = {},
-) => {
+export const useRestoreWorkspaceSession = (checkout: RunnerWorkspaceRef) => {
   const { workspaceId } = checkout;
   const host = useHostClient();
   const queryClient = useQueryClient();
@@ -82,7 +74,6 @@ export const useRestoreWorkspaceSession = (
     },
     onSuccess: async (session) => {
       updateWorkspaceSessionQueries(queryClient, workspaceId, session);
-      onRestored?.(session);
       await Promise.all([
         queryClient.invalidateQueries({
           queryKey: workspaceSessionQueryKeys.list(workspaceId, true),

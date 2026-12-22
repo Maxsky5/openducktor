@@ -4,7 +4,7 @@ import {
   targetBranchFromSelection,
   targetBranchSelectionValueOrEmpty,
 } from "@openducktor/frontend-core/lib/target-branch";
-import type { ReactElement } from "react";
+import { type ReactElement, useState } from "react";
 import { SessionActionMenuTrigger } from "@/components/features/agents/session-action-button";
 import { Combobox } from "@/components/ui/combobox";
 
@@ -27,12 +27,17 @@ export function RestoreBranchMenu({
   disabled: boolean;
   onRestore: (targetBranch: GitTargetBranch) => void;
 }): ReactElement {
+  const [open, setOpen] = useState(false);
+  // A repository can have hundreds of branches, so only an open menu builds the list.
+  const options = open ? sessionComparisonOptions(branches, target, { defaultTarget }) : [];
   return (
     <Combobox
+      open={open}
+      onOpenChange={setOpen}
       className="w-[min(20rem,calc(100vw-1rem))]"
       popoverAlign="end"
       value={targetBranchSelectionValueOrEmpty(target)}
-      options={sessionComparisonOptions(branches, target, { defaultTarget })}
+      options={options}
       searchPlaceholder="Restore from another branch…"
       emptyText="No branch found."
       listLabel="Branches"

@@ -306,6 +306,7 @@ test("a session with a removed worktree restores from another branch after a fai
   let archived = [removed];
   const requests: unknown[] = [];
   const restoredToast = spyOn(toast, "success").mockReturnValue("restored");
+  const failedToast = spyOn(toast, "error").mockReturnValue("failed");
   const connection = createTestClientConnection({
     client: {
       workspaceSessionListArchived: async () => archived,
@@ -350,7 +351,13 @@ test("a session with a removed worktree restores from another branch after a fai
   try {
     fireEvent.click(await view.findByRole("button", { name: "Restore Chat 1" }, { timeout: 800 }));
     expect(view.getByText(/New worktree from origin\/release/)).toBeDefined();
-    await view.findByText("Target branch origin/release is unavailable.", {}, { timeout: 800 });
+    await waitFor(
+      () =>
+        expect(failedToast).toHaveBeenCalledWith('Could not restore "Chat 1"', {
+          description: "Target branch origin/release is unavailable.",
+        }),
+      { timeout: 800 },
+    );
     fireEvent.click(view.getByRole("button", { name: "Restore Chat 1 from another branch" }));
     fireEvent.click(await view.findByRole("option", { name: /^main/ }, { timeout: 800 }));
     await view.findByText("No archived sessions.", {}, { timeout: 800 });
@@ -362,6 +369,7 @@ test("a session with a removed worktree restores from another branch after a fai
     expect(restoredToast).toHaveBeenCalledTimes(1);
   } finally {
     restoredToast.mockRestore();
+    failedToast.mockRestore();
     view.unmount();
     await connection.dispose();
   }
