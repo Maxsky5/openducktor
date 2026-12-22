@@ -138,4 +138,19 @@ describe("useTaskWorkflowComposer", () => {
     await hook.run((state) => state.composer.onOpenChange(false));
     expect(hook.getLatest().composer.open).toBe(false);
   });
+
+  test("reopens an Edit task that opened on a document on its details after the form closed", async () => {
+    const hook = await mount(inA);
+    await hook.run((state) => state.onEdit(task.id, { artifactCode: "spec" }));
+    const { onReopen, onOpenChange } = hook.getLatest().composer;
+    await hook.run(() => onOpenChange(false));
+    expect(hook.getLatest().composer.open).toBe(false);
+
+    await hook.run(() => onReopen());
+    expect(hook.getLatest().composer).toMatchObject({
+      open: true,
+      task,
+      initialEditSection: "details",
+    });
+  });
 });

@@ -102,7 +102,7 @@ describe("useTaskDescriptionAssetDraft", () => {
     await harness.unmount();
   });
 
-  test("hands the staged images to a save that keeps them through the close of the draft", async () => {
+  test("hands the staged images to a save and keeps them through the close of the draft", async () => {
     const stageImage = mock(async () => staged);
     const discardStaged = mock(async () => {});
     const revokePreview = mock((_url: string) => {});
@@ -134,16 +134,10 @@ describe("useTaskDescriptionAssetDraft", () => {
         handedOff = value.handOff();
       });
       await harness.update({ active: false });
-      expect([...(handedOff?.assets.keys() ?? [])]).toEqual([staged.assetId]);
+      expect([...(handedOff?.keys() ?? [])]).toEqual([staged.assetId]);
       expect(harness.getLatest().previews.size).toBe(0);
       expect(discardStaged).not.toHaveBeenCalled();
       expect(revokePreview).not.toHaveBeenCalled();
-
-      await act(async () => {
-        await handedOff?.release(new Set([staged.assetId]));
-      });
-      expect(discardStaged).not.toHaveBeenCalled();
-      expect(revokePreview).toHaveBeenCalledWith("preview:diagram.png");
     } finally {
       await harness.unmount();
     }

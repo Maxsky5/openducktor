@@ -4,8 +4,8 @@ import type { ComposerState, ComposerStep } from "./task-composer-types";
 import {
   type DraftDescriptionAssets,
   discardStagedDescriptionAssets,
-  type RetainedDescriptionAssets,
-} from "../description/use-task-description-asset-draft";
+} from "../description/task-description-assets";
+import type { RetainedDescriptionAssets } from "../description/use-task-description-asset-draft";
 
 /** The workspace that the user picked for a New task draft. */
 export type RetainedTaskWorkspace = { workspaceId: string; workspaceName: string };
@@ -52,15 +52,22 @@ export const createTaskEditorDraftState = (
     string,
     { fields: RetainedTaskFields; assets: DraftDescriptionAssets }
   >();
-  const discard = (assetSets: DraftDescriptionAssets[]): Promise<void> => {
-    const assets = assetSets.flatMap((set) => Array.from(set));
-    for (const [, asset] of assets) asset.revokePreviewUrl(asset.previewUrl);
-    return discardStagedDescriptionAssets(assets, discardStaged);
+  /** Releases the previews of the images, and discards the images that are not in `kept`. */
+  const release = (
+    assets: DraftDescriptionAssets,
+    kept: ReadonlySet<string> = new Set(),
+  ): Promise<void> => {
+    for (const asset of assets.values()) asset.revokePreviewUrl(asset.previewUrl);
+    return discardStagedDescriptionAssets(
+      Array.from(assets).filter(([assetId]) => !kept.has(assetId)),
+      discardStaged,
+    );
   };
   return {
     fields,
     documents,
     descriptionAssets,
+    release,
     /**
      * Keeps the draft and the images of a failed save for the next editor of `key`. It discards the
      * images of an earlier failed save of the key, and resolves when they are discarded.
@@ -72,7 +79,7 @@ export const createTaskEditorDraftState = (
     ): Promise<void> {
       const replaced = failedSaves.get(key);
       failedSaves.set(key, { fields: saved, assets });
-      return replaced ? discard([replaced.assets]) : Promise.resolve();
+      return replaced ? release(replaced.assets) : Promise.resolve();
     },
     /** Moves the failed save of `key` to its draft when the key has no draft, and returns it. */
     adoptFailedSave(key: string): RetainedTaskFields | undefined {
@@ -84,15 +91,17 @@ export const createTaskEditorDraftState = (
       return failed.fields;
     },
     async dispose(): Promise<void> {
-      const assetSets = [
-        ...descriptionAssets.values(),
-        ...Array.from(failedSaves.values(), ({ assets }) => assets),
-      ];
+      const assets: DraftDescriptionAssets = new Map(
+        [
+          ...descriptionAssets.values(),
+          ...Array.from(failedSaves.values(), (failed) => failed.assets),
+        ].flatMap((set) => Array.from(set)),
+      );
       fields.clear();
       documents.clear();
       descriptionAssets.clear();
       failedSaves.clear();
-      await discard(assetSets);
+      await release(assets);
     },
   };
 };

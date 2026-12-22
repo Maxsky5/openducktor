@@ -101,8 +101,10 @@ export function useTaskWorkflowComposer({
     savedEditTask ?? (lastSavedEditTask?.opening === shown ? lastSavedEditTask.task : null);
 
   const onReopen = useCallback((): void => {
-    // A copy is a new opening, so the close handler of the failed form cannot close it.
-    if (shown.kind !== "closed") setState({ ...shown });
+    // A copy is a new opening, so the close handler of the failed form cannot close it. A task
+    // save runs from Details, so Edit task opens there to show the fields and the failure.
+    if (shown.kind === "edit") setState({ ...shown, section: "details" });
+    else if (shown.kind === "create") setState({ ...shown });
   }, [shown]);
 
   const onCreateTask = useCallback(

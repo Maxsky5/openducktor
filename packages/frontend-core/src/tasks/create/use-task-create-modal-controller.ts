@@ -22,11 +22,7 @@ import {
   type RetainedDraftExtras,
   type TaskEditorDrafts,
 } from "./task-editor-drafts";
-import {
-  type BackgroundTaskSave,
-  runBackgroundTaskSave,
-  taskSaveBlocker,
-} from "./task-editor-save";
+import { type BackgroundTaskSave, runBackgroundTaskSave } from "./task-editor-save";
 import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 import {
   type Dispatch,
@@ -719,21 +715,17 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
   /** Checks the form, then closes it and starts the save. Null when a check blocks the save. */
   const startTaskSave = (): Promise<void> | null => {
     if (isRecoveryBlocked) return null;
-    const blocked = taskSaveBlocker({
-      destinationError,
-      issueTypeChangeWaitsForTasks:
-        task !== null && !canClampIssueType && composer.issueType !== task.issueType,
-      isUploading: descriptionAssetDraft.isUploading,
-      title: composer.title,
-    });
-    if (blocked !== null) {
-      dispatch({ type: "submitBlocked", error: blocked });
+    const block = (error: string): null => {
+      dispatch({ type: "submitBlocked", error });
       return null;
-    }
-    if (saveWorkspace === null) {
-      dispatch({ type: "submitBlocked", error: "Select a workspace before saving the task." });
-      return null;
-    }
+    };
+    if (destinationError) return block(destinationError);
+    if (task && !canClampIssueType && composer.issueType !== task.issueType)
+      return block("Wait for tasks to finish loading before saving an issue type change.");
+    if (descriptionAssetDraft.isUploading)
+      return block("Wait for description image uploads to finish before saving.");
+    if (!saveWorkspace) return block("Select a workspace before saving the task.");
+    if (!composer.title.trim()) return block("Title is required.");
     // The failure message offers Reopen when the failed draft can come back.
     const failureAction =
       onReopen && draftKey !== null ? { label: "Reopen", onClick: onReopen } : undefined;

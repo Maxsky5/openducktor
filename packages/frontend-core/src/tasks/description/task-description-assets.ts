@@ -131,3 +131,28 @@ export const removeTaskDescriptionImagesFromTree = (
   for (const { start, end } of ranges) next = next.slice(0, start) + next.slice(end);
   return next;
 };
+
+/** A staged image of a draft, with its preview. */
+export type DraftAsset = {
+  previewUrl: string;
+  workspaceId: string;
+  revokePreviewUrl(url: string): void;
+};
+/** The staged images of one draft, by asset ID. */
+export type DraftDescriptionAssets = Map<string, DraftAsset>;
+
+/** Discards staged images on the host, one request for each workspace. */
+export const discardStagedDescriptionAssets = async (
+  assets: Iterable<[string, DraftAsset]>,
+  discardStaged: (workspaceId: string, assetIds: string[]) => Promise<void>,
+): Promise<void> => {
+  const idsByWorkspace = new Map<string, string[]>();
+  for (const [assetId, asset] of assets) {
+    const ids = idsByWorkspace.get(asset.workspaceId) ?? [];
+    ids.push(assetId);
+    idsByWorkspace.set(asset.workspaceId, ids);
+  }
+  await Promise.all(
+    Array.from(idsByWorkspace, ([workspaceId, assetIds]) => discardStaged(workspaceId, assetIds)),
+  );
+};

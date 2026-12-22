@@ -4,6 +4,11 @@ import {
 } from "@openducktor/contracts";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { errorMessage } from "../../lib/errors";
+import {
+  type DraftAsset,
+  type DraftDescriptionAssets,
+  discardStagedDescriptionAssets,
+} from "./task-description-assets";
 
 export type TaskDescriptionAssetUpload = {
   id: string;
@@ -15,9 +20,6 @@ export type TaskDescriptionAssetUpload = {
 /** A picked image file. The platform reads it and shows its preview. */
 export type TaskDescriptionAssetDraftFile = { name: string };
 
-type DraftAsset = { previewUrl: string; workspaceId: string; revokePreviewUrl(url: string): void };
-/** The staged images of one draft, by asset ID. */
-export type DraftDescriptionAssets = Map<string, DraftAsset>;
 export type RetainedDescriptionAssets = Map<string, DraftDescriptionAssets>;
 type DescriptionAssetRetention = {
   drafts: RetainedDescriptionAssets;
@@ -40,22 +42,17 @@ type UseTaskDescriptionAssetDraftInput<F extends TaskDescriptionAssetDraftFile> 
   retention?: DescriptionAssetRetention;
 };
 
-/** The staged images that a save took from its draft. The save settles them when it ends. */
-export type HandedOffDescriptionAssets = {
-  /** The images. A failed save parks them with its draft for the next editor. */
-  readonly assets: DraftDescriptionAssets;
-  /** Discards the images that are not in `kept`, such as a saved description, and every preview. */
-  release(kept: ReadonlySet<string>): Promise<void>;
-};
-
 /** The staged images of a draft and the actions that do not take a file. */
 export type TaskDescriptionAssetDraftControls = {
   uploads: TaskDescriptionAssetUpload[];
   previews: ReadonlyMap<string, string>;
   isUploading: boolean;
   discardAll(): Promise<void>;
-  /** Gives the staged images to a save that outlives the editor. The draft then owns no image. */
-  handOff(): HandedOffDescriptionAssets;
+  /**
+   * Gives the staged images to a save that outlives the editor. The draft then owns no image, and
+   * the drafts store releases the images when the save ends.
+   */
+  handOff(): DraftDescriptionAssets;
 };
 
 export type TaskDescriptionAssetDraft<F> = TaskDescriptionAssetDraftControls & {
@@ -66,22 +63,6 @@ type TaskDescriptionAssetDraftState = {
   contextKey: string | null;
   uploads: TaskDescriptionAssetUpload[];
   previews: ReadonlyMap<string, string>;
-};
-
-/** Discards staged images on the host, one request for each workspace. */
-export const discardStagedDescriptionAssets = async (
-  assets: Iterable<[string, DraftAsset]>,
-  discardStaged: (workspaceId: string, assetIds: string[]) => Promise<void>,
-): Promise<void> => {
-  const idsByWorkspace = new Map<string, string[]>();
-  for (const [assetId, asset] of assets) {
-    const ids = idsByWorkspace.get(asset.workspaceId) ?? [];
-    ids.push(assetId);
-    idsByWorkspace.set(asset.workspaceId, ids);
-  }
-  await Promise.all(
-    Array.from(idsByWorkspace, ([workspaceId, assetIds]) => discardStaged(workspaceId, assetIds)),
-  );
 };
 
 const emptyDraftState = (contextKey: string | null): TaskDescriptionAssetDraftState => ({
@@ -314,24 +295,13 @@ export const useTaskDescriptionAssetDraft = <F extends TaskDescriptionAssetDraft
     retention?.drafts.delete(draftKey);
   }, [clearLocalAssets, discardAssetSnapshot, retention, draftKey]);
 
-  const handOff = useCallback((): HandedOffDescriptionAssets => {
+  const handOff = useCallback((): DraftDescriptionAssets => {
     const handedOff = assets.current;
     assets.current = new Map();
     retention?.drafts.delete(draftKey);
     setDraftState((current) => emptyDraftState(current.contextKey));
-    return {
-      assets: handedOff,
-      release: async (kept) => {
-        try {
-          await discardAssetSnapshot(
-            Array.from(handedOff).filter(([assetId]) => !kept.has(assetId)),
-          );
-        } finally {
-          for (const asset of handedOff.values()) asset.revokePreviewUrl(asset.previewUrl);
-        }
-      },
-    };
-  }, [discardAssetSnapshot, retention, draftKey]);
+    return handedOff;
+  }, [retention, draftKey]);
 
   const retainedAssets = active ? retention?.drafts.get(draftKey) : undefined;
   const retainedPreviews = useMemo(
