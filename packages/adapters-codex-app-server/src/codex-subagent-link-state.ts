@@ -133,6 +133,21 @@ const defaultCorrelationKey = (input: CodexSubagentLinkInput): string => {
 export const codexSubagentTaskName = (agentPath: string | null | undefined): string | undefined =>
   agentPath?.split("/").at(-1) || undefined;
 
+type CodexAgentNameSource = {
+  agentNickname?: string | null | undefined;
+  agentRole?: string | null | undefined;
+};
+
+/** The nickname and the role of a child thread, from the thread, else from its spawn source. */
+export const codexSubagentAgentNames = (
+  thread: CodexAgentNameSource,
+  source: CodexAgentNameSource | null | undefined,
+): Pick<CodexSubagentNames, "agentNickname" | "agentRole"> => {
+  const agentNickname = thread.agentNickname ?? source?.agentNickname;
+  const agentRole = thread.agentRole ?? source?.agentRole;
+  return { ...(agentNickname && { agentNickname }), ...(agentRole && { agentRole }) };
+};
+
 const SUBAGENT_DESCRIPTION_MAX_LENGTH = 140;
 
 const subagentDescription = (text: string | undefined): string | undefined => {
@@ -305,13 +320,11 @@ export class CodexSubagentLinkState {
     if (!parentThreadId || parentThreadId === thread.id) {
       return;
     }
-    const names: CodexSubagentNames = {};
     const taskName = codexSubagentTaskName(thread.subAgentSource?.agentPath);
-    const agentNickname = thread.agentNickname ?? thread.subAgentSource?.agentNickname;
-    const agentRole = thread.agentRole ?? thread.subAgentSource?.agentRole;
-    if (taskName) names.taskName = taskName;
-    if (agentNickname) names.agentNickname = agentNickname;
-    if (agentRole) names.agentRole = agentRole;
+    const names: CodexSubagentNames = {
+      ...(taskName && { taskName }),
+      ...codexSubagentAgentNames(thread, thread.subAgentSource),
+    };
     const existing = this.linkForChild(thread.id, runtimeId);
     const isActive = thread.status.classification !== "idle";
     let status: AgentSubagentStatus;
@@ -412,10 +425,7 @@ export class CodexSubagentLinkState {
     ) {
       startedAtMs = existing?.startedAtMs;
     } else {
-      startedAtMs =
-        existing?.startedAtMs === undefined
-          ? input.startedAtMs
-          : Math.min(existing.startedAtMs, input.startedAtMs);
+      startedAtMs = Math.min(input.startedAtMs, existing?.startedAtMs ?? input.startedAtMs);
     }
     let endedAtMs =
       isExplicitRunningTransition || isPreviousRunUpdate

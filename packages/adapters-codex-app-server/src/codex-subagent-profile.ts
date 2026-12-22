@@ -1,5 +1,6 @@
 import { AgentRuntimeQueryError } from "@openducktor/core";
 import { codexSubAgentSourceMetadata } from "./codex-app-server-threads";
+import { codexSubagentAgentNames, type CodexSubagentNames } from "./codex-subagent-link-state";
 import type { CodexAppServerAdapterOptions, CodexAppServerClient } from "./types";
 
 export type CodexSubagentScope = {
@@ -8,11 +9,10 @@ export type CodexSubagentScope = {
 };
 
 /** The name fields of a child thread that Codex gives in `thread/read`. */
-export type CodexSubagentProfile = {
-  name?: string;
-  agentNickname?: string;
-  agentRole?: string;
-};
+export type CodexSubagentProfile = Pick<
+  CodexSubagentNames,
+  "threadName" | "agentNickname" | "agentRole"
+>;
 
 export const readCodexSubagentProfile = async (
   client: CodexAppServerClient,
@@ -34,12 +34,8 @@ export const readCodexSubagentProfile = async (
       `Codex subagent metadata for '${childThreadId}' does not match its parent and working directory. Reload the matching session.`,
     );
   }
-  const profile: CodexSubagentProfile = {};
-  const name = thread.name;
-  const agentNickname = thread.agentNickname ?? source?.agentNickname;
-  const agentRole = thread.agentRole ?? source?.agentRole;
-  if (name) profile.name = name;
-  if (agentNickname) profile.agentNickname = agentNickname;
-  if (agentRole) profile.agentRole = agentRole;
-  return profile;
+  return {
+    ...(thread.name && { threadName: thread.name }),
+    ...codexSubagentAgentNames(thread, source),
+  };
 };

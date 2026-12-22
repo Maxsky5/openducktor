@@ -11,8 +11,6 @@ import type { AgentChatMessage } from "@openducktor/frontend-core/types/agent-or
 import {
   describeSubagent,
   subagentCardLabel,
-  subagentIndentLevel,
-  subagentRootStatus,
   subagentRowLabel,
   subagentsMenuItemDetail,
   subagentsSummaryLabel,
@@ -172,7 +170,6 @@ describe("subagentTreeRow", () => {
   test("titles a row by its task and opens a Subagent with the pending input of its session", () => {
     const rows = treeRows(messages(), { pending: { [childKey]: 1 } });
     expect(rows[0]).toMatchObject({
-      key: expect.stringContaining("explore"),
       title: "Map the code",
       name: "explore",
       statusLabel: "Waiting for input",
@@ -260,12 +257,6 @@ describe("subagentTreeRow", () => {
   });
 });
 
-describe("subagentIndentLevel", () => {
-  test("indents up to three levels", () => {
-    expect([0, 1, 2, 3, 4, 9].map(subagentIndentLevel)).toEqual([0, 1, 2, 3, 3, 3]);
-  });
-});
-
 describe("subagentRowLabel", () => {
   test("reads the name, level, status, task, runtime, pending input and duration", () => {
     const [row] = treeRows(
@@ -303,22 +294,5 @@ describe("Subagent counts", () => {
     const empty = buildTree([]);
     expect(subagentsMenuItemDetail({ directCount: 2, tree: empty })).toBe("2");
     expect(subagentsMenuItemDetail({ directCount: 0, tree: empty })).toBeNull();
-  });
-});
-
-describe("subagentRootStatus", () => {
-  test("follows the history load of the session, with its reason and retry", () => {
-    const retry = () => {};
-    expect(subagentRootStatus("loading", undefined, retry)).toEqual({ kind: "loading" });
-    expect(subagentRootStatus("loaded", undefined, retry)).toEqual({ kind: "ready" });
-    expect(subagentRootStatus(undefined, undefined, retry)).toEqual({ kind: "ready" });
-    expect(subagentRootStatus("failed", "Host offline", retry)).toEqual({
-      kind: "failed",
-      reason: "Host offline",
-      retry,
-    });
-    expect(subagentRootStatus("failed", undefined, retry)).toMatchObject({
-      reason: "Could not load the session history.",
-    });
   });
 });

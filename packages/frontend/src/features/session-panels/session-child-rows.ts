@@ -7,6 +7,7 @@ import { runStatus } from "@openducktor/frontend-core/sessions/session-view/suba
 import { createSubagentClock } from "@openducktor/frontend-core/sessions/session-view/use-subagent-duration";
 import { documentVisibility } from "@/features/session-navigation/document-visibility";
 import { agentSessionIdentityKey } from "@openducktor/frontend-core/lib/agent-session-identity";
+import { sameItems } from "@openducktor/frontend-core/lib/same-items";
 import type { SubagentMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
 import {
   listSessionSubagents,
@@ -14,6 +15,7 @@ import {
 } from "@openducktor/frontend-core/sessions/session-view/subagent-activity";
 import {
   sortDirectSubagentRows,
+  subagentPendingCount,
   subagentRowState,
   subagentStatusRowState,
   subagentTitle,
@@ -51,32 +53,18 @@ export const OpenSubagentContext = createContext<((row: NativeRow) => void) | nu
 export const subagentClock = createSubagentClock(documentVisibility);
 export type SessionChildRow = SideChatRow | NativeRow;
 
+/** The row of a subagent. `pendingOf` counts the pending requests of its session, by identity key. */
 export function nativeRow(
   meta: SubagentMeta,
   parentSession: AgentSessionTranscriptTarget,
-  pending?: SubagentPendingInputCounts,
+  pendingOf: (sessionKey: string) => number = () => 0,
 ): NativeRow {
   const target = toSubagentTranscriptTarget({ ...meta, parentSession });
   const identity = target && agentSessionIdentityKey(target);
-  const pendingCount =
-    meta.managed?.run?.pendingInput.length ??
-    (identity && pending
-      ? (pending.approvals[identity] ?? 0) + (pending.questions[identity] ?? 0)
-      : 0);
-  return nativeRowWithPending(meta, parentSession, pendingCount);
-}
-
-/** The row of a subagent whose pending request count is known. */
-export function nativeRowWithPending(
-  meta: SubagentMeta,
-  parentSession: AgentSessionTranscriptTarget,
-  pendingCount: number,
-): NativeRow {
-  const target = toSubagentTranscriptTarget({ ...meta, parentSession });
+  const pendingCount = subagentPendingCount(meta, identity ? pendingOf(identity) : 0);
   const owner = meta.sourceSession ?? parentSession;
   const runtime = meta.managed?.run?.model ?? owner;
   const scope = target?.sessionScope;
-  const identity = target && agentSessionIdentityKey(target);
   return {
     key: meta.correlationKey || meta.partId,
     title: subagentTitle(meta),
@@ -136,17 +124,6 @@ type CachedNativeRows = {
 
 const cachedNativeRowsByParent = new WeakMap<AgentSessionTranscriptTarget, CachedNativeRows>();
 
-const haveSameSubagentMetas = (
-  left: readonly SubagentMeta[],
-  right: readonly SubagentMeta[],
-): boolean => {
-  if (left.length !== right.length) return false;
-  for (let index = 0; index < left.length; index += 1) {
-    if (left[index] !== right[index]) return false;
-  }
-  return true;
-};
-
 export function nativeRows(
   messages: readonly AgentChatMessage[] | undefined,
   parent: AgentSessionTranscriptTarget | null,
@@ -161,13 +138,15 @@ export function nativeRows(
     cached &&
     cached.approvals === pending?.approvals &&
     cached.questions === pending?.questions &&
-    haveSameSubagentMetas(cached.metas, metas)
+    sameItems(cached.metas, metas)
   ) {
     return cached.rows;
   }
+  const pendingOf = (key: string) =>
+    (pending?.approvals[key] ?? 0) + (pending?.questions[key] ?? 0);
   // The newest subagent comes first among equal rows, such as rows without a start.
   const rows = sortDirectSubagentRows(
-    metas.toReversed().map((meta) => nativeRow(meta, parent, pending)),
+    metas.toReversed().map((meta) => nativeRow(meta, parent, pendingOf)),
   );
   cachedNativeRowsByParent.set(parent, {
     metas,

@@ -1,5 +1,6 @@
 import type {
   AgentChatRef,
+  AgentSessionScope,
   HandoffLink,
   LiveSubagentRun,
   SubagentLink,
@@ -16,6 +17,12 @@ import { activeSideChatSession } from "../side-chat-model";
 import type { AgentSessionTranscriptTarget } from "../transcript/agent-session-transcript-target";
 import type { ManagedSubagentSource } from "./subagent-tree";
 
+const sourceSessions = (
+  links: readonly HandoffLink[],
+  sessionScope: AgentSessionScope | null,
+): AgentSessionTranscriptTarget[] =>
+  links.map((link) => ({ ...handoffLinkIdentities(link).from, sessionScope }));
+
 /** The earlier sessions of a chat whose runtime changed, oldest first. */
 export const handoffSegments = (
   session: AgentSessionTranscriptTarget,
@@ -25,11 +32,7 @@ export const handoffSegments = (
   if (!links || !last || !matchesAgentSessionIdentity(session, handoffLinkIdentities(last).to)) {
     return [];
   }
-  return links.map((link) => ({
-    ...handoffLinkIdentities(link).from,
-    runtimeProfileId: link.from.runtimeProfileId,
-    sessionScope: session.sessionScope ?? null,
-  }));
+  return sourceSessions(links, session.sessionScope ?? null);
 };
 
 const linkSegments = new WeakMap<SubagentLink, AgentSessionTranscriptTarget[]>();
@@ -38,12 +41,10 @@ const linkSegments = new WeakMap<SubagentLink, AgentSessionTranscriptTarget[]>()
 export const handoffSessionsOf = (link: SubagentLink): AgentSessionTranscriptTarget[] => {
   let segments = linkSegments.get(link);
   if (!segments) {
-    const sessionScope = agentSessionScopeForChat(link.child);
-    segments = (activeSideChatSession(link).links ?? []).map((item) => ({
-      ...handoffLinkIdentities(item).from,
-      runtimeProfileId: item.from.runtimeProfileId,
-      sessionScope,
-    }));
+    segments = sourceSessions(
+      activeSideChatSession(link).links ?? [],
+      agentSessionScopeForChat(link.child),
+    );
     linkSegments.set(link, segments);
   }
   return segments;
@@ -72,24 +73,31 @@ export const managedByChat = (
   return byChat;
 };
 
+/** The subagent messages of each version of a transcript. */
+const subagentsByMessages = new WeakMap<
+  AgentSessionState["messages"],
+  readonly AgentChatMessage[]
+>();
+
 /**
  * Reads the subagent messages of live sessions. A session keeps its array while other messages
- * change, such as streamed text, so its level of the tree stays the same.
+ * change, such as streamed text, so its level of the tree stays the same. The reader keeps no
+ * transcript alive.
  */
 export const createLiveSubagentReader = () => {
-  const last = new WeakMap<
-    AgentSessionTranscriptTarget,
-    { messages: AgentSessionState["messages"]; subagents: readonly AgentChatMessage[] }
-  >();
+  const last = new WeakMap<AgentSessionTranscriptTarget, readonly AgentChatMessage[]>();
   return (
     session: AgentSessionTranscriptTarget,
     messages: AgentSessionState["messages"],
   ): readonly AgentChatMessage[] => {
-    const previous = last.get(session);
-    if (previous?.messages === messages) return previous.subagents;
-    const next = messages.items.filter((message) => message.meta?.kind === "subagent");
-    const subagents = previous && sameItems(previous.subagents, next) ? previous.subagents : next;
-    last.set(session, { messages, subagents });
+    let subagents = subagentsByMessages.get(messages);
+    if (!subagents) {
+      const next = messages.items.filter((message) => message.meta?.kind === "subagent");
+      const previous = last.get(session);
+      subagents = previous && sameItems(previous, next) ? previous : next;
+      subagentsByMessages.set(messages, subagents);
+      last.set(session, subagents);
+    }
     return subagents;
   };
 };

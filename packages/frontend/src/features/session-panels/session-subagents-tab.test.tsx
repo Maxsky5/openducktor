@@ -78,7 +78,6 @@ const renderTab = (reads: Record<string, AgentSessionHistoryMessage[] | Error>) 
     parent,
     chat: null,
     links: undefined,
-    status: { kind: "ready" },
   };
   const store = createAgentSessionsStore("workspace");
   store.replaceSession(

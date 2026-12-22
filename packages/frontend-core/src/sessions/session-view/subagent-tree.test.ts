@@ -13,8 +13,12 @@ import {
   type SubagentTreeSources,
   subagentTreeReadOrder,
 } from "./subagent-tree";
-import { sortDirectSubagentRows, subagentTitle } from "./subagent-list";
-import { isSubagentActive } from "./use-subagent-duration";
+import {
+  isSubagentActive,
+  sortDirectSubagentRows,
+  subagentIndentLevel,
+  subagentTitle,
+} from "./subagent-list";
 
 const session = (externalSessionId: string): AgentSessionTranscriptTarget => ({
   runnerId: TEST_RUNNER_ID,
@@ -183,6 +187,22 @@ describe("buildSubagentTree", () => {
     expect(changed.counts.running).toBe(1);
   });
 
+  test("keeps the rows of an earlier handoff session while the live state changes", () => {
+    const memo = createSubagentTreeMemo();
+    const earlier = session("earlier");
+    const reads = { root: [], earlier: [subagent("old")] };
+    const build = (live: readonly AgentChatMessage[]) =>
+      buildSubagentTree(
+        sources(reads, { rootSegments: [earlier], live: (item) => (item === ROOT ? live : null) }),
+        memo,
+      );
+    const first = build([subagent("new", { status: "running" })]);
+    const second = build([subagent("new", { status: "completed" })]);
+    const old = (tree: typeof first) => tree.rows.find((row) => row.key.endsWith(":old"));
+    expect(old(second)).toBeDefined();
+    expect(old(second)).toBe(old(first));
+  });
+
   test("keeps the levels below a subagent whose status changes", () => {
     const memo = createSubagentTreeMemo();
     const children = [subagent("a1"), subagent("a2")];
@@ -285,6 +305,10 @@ describe("subagent lists", () => {
     };
     const unconfirmed = meta({ status: "pending", managed: { subagentId: "a", run } });
     expect(isSubagentActive(unconfirmed)).toBe(false);
+  });
+
+  test("indents up to level 3, and keeps that indent below it", () => {
+    expect([0, 1, 2, 3, 4, 9].map(subagentIndentLevel)).toEqual([0, 1, 2, 3, 3, 3]);
   });
 
   test("names a subagent by its task, then its agent", () => {

@@ -16,10 +16,8 @@ import { resolveSessionProfileBadge } from "@openducktor/frontend-core/lib/runti
 import type { SubagentMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
 import { useHostRuntimeProfiles } from "@openducktor/frontend-core/sessions/session-contexts";
 import { subagentCardDetail } from "@openducktor/frontend-core/sessions/session-view/subagent-activity";
-import {
-  isSubagentActive,
-  useSubagentDuration,
-} from "@openducktor/frontend-core/sessions/session-view/use-subagent-duration";
+import { isSubagentActive } from "@openducktor/frontend-core/sessions/session-view/subagent-list";
+import { useSubagentDuration } from "@openducktor/frontend-core/sessions/session-view/use-subagent-duration";
 import { toSubagentTranscriptTarget } from "@openducktor/frontend-core/sessions/transcript/subagent-session-key";
 import { memo, type ReactElement, useMemo } from "react";
 import { View } from "react-native";

@@ -14,14 +14,13 @@ import type {
   AgentSessionState,
 } from "@openducktor/frontend-core/types/agent-orchestrator";
 import { resolveSessionProfileBadge } from "@openducktor/frontend-core/lib/runtime-profile-labels";
-import {
-  useAgentOperationsContext,
-  useHostRuntimeProfiles,
-} from "@openducktor/frontend-core/sessions/session-contexts";
+import { useHostRuntimeProfiles } from "@openducktor/frontend-core/sessions/session-contexts";
+import { subagentIndentLevel } from "@openducktor/frontend-core/sessions/session-view/subagent-list";
+import type { SubagentTreeItem } from "@openducktor/frontend-core/sessions/session-view/subagent-tree";
 import { subagentClock } from "../subagent-clock";
 import { SubagentIcon } from "../subagent-run";
 import { useChildNavigation, type SubagentViewTarget } from "../child-navigation";
-import { memo, type ReactElement, useCallback, useMemo } from "react";
+import { memo, type ReactElement, useCallback, useMemo, useState } from "react";
 import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { Button } from "@/ui/button";
@@ -35,9 +34,8 @@ import { useSessionTarget } from "../session-target";
 import { useSessionChat, useSessionTranscript } from "../use-session-transcript";
 import { useSessionSelector } from "../use-session-selector";
 import {
-  subagentIndentLevel,
-  subagentRootStatus,
   subagentRowLabel,
+  subagentsMenuItemDetail,
   subagentsSummaryLabel,
   subagentTreeRow,
 } from "./subagent-rows";
@@ -70,35 +68,36 @@ const sameSubagentMessages = (a: AgentSessionState | null, b: AgentSessionState 
 };
 
 const selectSession = (session: AgentSessionState | null) => session;
-const selectHistoryLoad = (session: AgentSessionState | null) => ({
-  state: session?.historyLoadState,
-  failure: session?.historyLoadFailure?.summary,
-});
-
-/** The Subagents of the session of the screen and their Subagents, as on desktop. */
+/** The Subagents of a session, as its menu and its sheet show them. */
 export type SessionSubagents = {
-  /** The direct Subagents of the session. It costs no read, so the menu shows it at once. */
-  directCount: number;
-  /** The tree. It loads only while `loadTree` is true, and its query cache keeps the levels. */
-  tree: SubagentTree;
+  /** The detail of the menu item, or null when the session has no Subagents. */
+  menuDetail: string | null;
+  /** Give it to the menu that holds the item. The tree loads while the menu shows. */
+  onMenuOpenChange: (open: boolean) => void;
+  openSheet: () => void;
+  sheet: ReactElement | null;
 };
 
 /**
  * The Subagents of the session of the screen. Pass `enabled: false` where the screen shows no
- * Subagents, and `loadTree: true` only while the menu or the sheet shows, so opening a session
- * starts no read of its Subagents.
+ * Subagents. The tree loads only while the menu or the sheet shows, so opening a session starts no
+ * read of its Subagents.
  */
-export const useSessionSubagents = (enabled: boolean, loadTree: boolean): SessionSubagents => {
+export const useSessionSubagents = (enabled: boolean): SessionSubagents => {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const openSheet = useCallback(() => setSheetOpen(true), []);
+  const closeSheet = useCallback(() => setSheetOpen(false), []);
+  const loadTree = enabled && (menuOpen || sheetOpen);
   const { identity, sessionScope, runtimeProfileId, workspace } = useSessionTarget();
   const selected = useSessionSelector(
     enabled ? identity : null,
     selectSession,
     sameSubagentMessages,
   );
-  const history = useSessionSelector(identity, selectHistoryLoad);
   const transcript = useSessionTranscript(selected);
   const { chat, links } = useSessionChat();
-  const { loadAgentSessionHistory } = useAgentOperationsContext();
+  // The direct Subagents cost no read, so the menu shows their count at once.
   const directCount = transcript ? listedSubagents(transcript.messages.items).length : 0;
   const { workspaceId } = workspace;
   const parent = useMemo(
@@ -106,41 +105,25 @@ export const useSessionSubagents = (enabled: boolean, loadTree: boolean): Sessio
     [identity, runtimeProfileId, sessionScope],
   );
   const root = useMemo<SubagentTreeRoot | null>(
-    () =>
-      enabled && loadTree
-        ? {
-            workspaceId,
-            parent,
-            chat,
-            links,
-            status: subagentRootStatus(
-              history.state,
-              history.failure,
-              () => void loadAgentSessionHistory(identity),
-            ),
-          }
-        : null,
-    [
-      chat,
-      enabled,
-      history.failure,
-      history.state,
-      identity,
-      links,
-      loadAgentSessionHistory,
-      loadTree,
-      parent,
-      workspaceId,
-    ],
+    () => (loadTree ? { workspaceId, parent, chat, links } : null),
+    [chat, links, loadTree, parent, workspaceId],
   );
-  return { directCount, tree: useSubagentTree(root) };
+  const tree = useSubagentTree(root);
+  return {
+    menuDetail: subagentsMenuItemDetail({ directCount, tree }),
+    onMenuOpenChange: setMenuOpen,
+    openSheet,
+    sheet: enabled ? (
+      <SessionSubagentsSheet tree={tree} visible={sheetOpen} onClose={closeSheet} />
+    ) : null,
+  };
 };
 
 const rowKey = (row: SubagentTreeRow): string => row.key;
 const rowType = (row: SubagentTreeRow): SubagentTreeRow["kind"] => row.kind;
 
-/** The session menu opens this sheet. Delegated sessions open with their own composer. */
-export function SessionSubagentsSheet({
+/** The Subagents sheet. Delegated sessions open with their own composer. */
+function SessionSubagentsSheet({
   tree,
   visible,
   onClose,
@@ -225,20 +208,16 @@ export function SessionSubagentsSheet({
   );
 }
 
-/** Deeper levels keep the indent of level 3, as on desktop. */
-const indentStyle = (depth: number) => {
-  const level = subagentIndentLevel(depth);
-  if (level === 0) return null;
-  if (level === 1) return styles.indent1;
-  return level === 2 ? styles.indent2 : styles.indent3;
-};
+/** The indent of each level. The first level has none. */
+const indentStyle = (depth: number) =>
+  [null, styles.indent1, styles.indent2, styles.indent3][subagentIndentLevel(depth)];
 
 const SubagentRowView = memo(function SubagentRowView({
   item,
   first,
   onOpen,
 }: {
-  item: Extract<SubagentTreeRow, { kind: "subagent" }>;
+  item: SubagentTreeItem;
   first: boolean;
   onOpen: (session: SubagentViewTarget) => void;
 }): ReactElement {

@@ -19,7 +19,6 @@ import {
   findTerminalEntry,
   movePanelTab,
   openChildPanelTab,
-  openChildPanelTabIn,
   type PanelTabEntry,
   pickPanelTabKind,
   reconcileSessionPanelLayout,
@@ -625,11 +624,11 @@ describe("subagent tabs in the session panel layout", () => {
   test("opens a subagent in the given panel and moves its open tab there", () => {
     const ctx = childContext([]);
     const entry = subagentEntry("subagent:one");
-    const inBottom = openChildPanelTabIn(reconciled(ctx), "task", "build", entry, "bottom");
+    const inBottom = openChildPanelTab(reconciled(ctx), "task", "build", entry, "bottom");
     expect(ids(inBottom, "bottom", ctx)).toEqual(["subagent:one"]);
     expect(selectedPanelTabId(inBottom, "bottom", ctx)).toBe("subagent:one");
 
-    const moved = openChildPanelTabIn(inBottom, "task", "build", entry, "right");
+    const moved = openChildPanelTab(inBottom, "task", "build", entry, "right");
     expect(ids(moved, "bottom", ctx)).toEqual([]);
     expect(ids(moved, "right", ctx).at(-1)).toBe("subagent:one");
     expect(selectedPanelTabId(moved, "right", ctx)).toBe("subagent:one");
@@ -638,10 +637,26 @@ describe("subagent tabs in the session panel layout", () => {
   test("selects an open subagent tab in its panel when the place is not given", () => {
     const ctx = childContext([]);
     const entry = subagentEntry("subagent:one");
-    const inBottom = openChildPanelTabIn(reconciled(ctx), "task", "build", entry, "bottom");
+    const inBottom = openChildPanelTab(reconciled(ctx), "task", "build", entry, "bottom");
     const opened = openChildPanelTab(inBottom, "task", "build", entry);
     expect(ids(opened, "right", ctx)).not.toContain("subagent:one");
     expect(selectedPanelTabId(opened, "bottom", ctx)).toBe("subagent:one");
+  });
+
+  test("replaces the New tab of the panel that it opens in, and closes it on a reopen", () => {
+    const ctx = childContext([]);
+    const one = subagentEntry("subagent:one");
+    const two = subagentEntry("subagent:two");
+    const withNewTab = addNewPanelTab(reconciled(ctx), ctx, "bottom");
+    const opened = openChildPanelTab(withNewTab, "task", "build", one, "bottom");
+    expect(ids(opened, "bottom", ctx)).toEqual(["subagent:one"]);
+
+    const right = addNewPanelTab(openChildPanelTab(opened, "task", "build", two), ctx, "right");
+    const inPanel = openChildPanelTab(right, "task", "build", two, "right");
+    expect(ids(inPanel, "right", ctx)).toContain("new_tab:right");
+    const fromOutside = openChildPanelTab(right, "task", "build", two);
+    expect(ids(fromOutside, "right", ctx)).not.toContain("new_tab:right");
+    expect(selectedPanelTabId(fromOutside, "right", ctx)).toBe("subagent:two");
   });
 
   test("lets a subagent side chat move to the bottom panel, but not a user side chat", () => {
@@ -672,14 +687,12 @@ describe("subagent tabs in the session panel layout", () => {
   test("opens one Subagents tab in the right panel, and selects it where it is", () => {
     const ctx = childContext([]);
     const first = showSubagentsPanelTab(reconciled(ctx), "task", "build");
-    expect(first.panel).toBe("right");
-    expect(selectedPanelTabId(first.layout, "right", ctx)).toBe("subagents");
+    expect(selectedPanelTabId(first, "right", ctx)).toBe("subagents");
 
-    const moved = movePanelTab(first.layout, ctx, "subagents", "bottom", null);
+    const moved = movePanelTab(first, ctx, "subagents", "bottom", null);
     const again = showSubagentsPanelTab(moved, "task", "build");
-    expect(again.panel).toBe("bottom");
-    expect(ids(again.layout, "right", ctx)).not.toContain("subagents");
-    expect(selectedPanelTabId(again.layout, "bottom", ctx)).toBe("subagents");
-    expect(canMovePanelTab(again.layout, ctx, "subagents", "right")).toBe(true);
+    expect(ids(again, "right", ctx)).not.toContain("subagents");
+    expect(selectedPanelTabId(again, "bottom", ctx)).toBe("subagents");
+    expect(canMovePanelTab(again, ctx, "subagents", "right")).toBe(true);
   });
 });

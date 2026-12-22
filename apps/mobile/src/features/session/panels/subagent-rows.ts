@@ -1,4 +1,3 @@
-import { isSubagentActive } from "@openducktor/frontend-core/sessions/session-view/use-subagent-duration";
 import { managedDetail } from "@openducktor/frontend-core/sessions/session-view/subagent-run-details";
 import type { SubagentMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
 import {
@@ -10,15 +9,14 @@ import {
 } from "@openducktor/frontend-core/sessions/session-view/subagent-activity";
 import {
   isActiveSubagentRowState,
+  subagentPendingCount,
   subagentTitle,
 } from "@openducktor/frontend-core/sessions/session-view/subagent-list";
 import type {
   SubagentTreeCounts,
-  SubagentTreeRow,
+  SubagentTreeItem,
 } from "@openducktor/frontend-core/sessions/session-view/subagent-tree";
-import type { SubagentRootStatus } from "@openducktor/frontend-core/sessions/session-view/use-subagent-tree";
 import type { ParentSessionRuntimeContext } from "@openducktor/frontend-core/sessions/transcript/subagent-session-key";
-import type { AgentSessionState } from "@openducktor/frontend-core/types/agent-orchestrator";
 import type { AgentSessionTranscriptTarget } from "@openducktor/frontend-core/sessions/transcript/agent-session-transcript-target";
 
 /** The status tone of a Subagent. Waiting for input has its own amber, as on desktop. */
@@ -40,8 +38,6 @@ export type SubagentView = {
   error: string | null;
   durationMs: number | null;
   pendingInputCount: number;
-  /** True while the Subagent runs or waits for input. */
-  active: boolean;
   mode: string | null;
   /** The Subagent session that a Read-only Session View opens, or null when it has none yet. */
   session: AgentSessionTranscriptTarget | null;
@@ -49,15 +45,14 @@ export type SubagentView = {
 
 /** One row of the Subagents sheet: a subagent of the tree, at its level. */
 export type SubagentRow = SubagentView & {
-  key: string;
   title: string;
+  /** True while the Subagent runs or waits for input. */
+  active: boolean;
   /** 0 for a subagent of the session, 1 for its subagents, and so on. */
   depth: number;
   runtime: ParentSessionRuntimeContext;
   startedAtMs?: number | undefined;
 };
-
-type SubagentTreeItem = Extract<SubagentTreeRow, { kind: "subagent" }>;
 
 const STATUS_TONES = {
   pending: "pending",
@@ -86,8 +81,7 @@ export const describeSubagent = (
     summary,
     error: readSubagentError(meta) ?? null,
     durationMs: readSubagentDurationMs(meta),
-    pendingInputCount: meta.managed?.run?.pendingInput.length ?? pendingInputCount,
-    active: waiting || isSubagentActive(meta),
+    pendingInputCount: subagentPendingCount(meta, pendingInputCount),
     mode: meta.executionMode ?? null,
     session,
   };
@@ -130,7 +124,6 @@ export const subagentTreeRow = (item: SubagentTreeItem): SubagentRow => {
   const row: SubagentRow = {
     ...view,
     active: isActiveSubagentRowState(item.state),
-    key: item.key,
     title,
     depth: item.depth,
     runtime: {
@@ -145,13 +138,6 @@ export const subagentTreeRow = (item: SubagentTreeItem): SubagentRow => {
   rowViews.set(item, row);
   return row;
 };
-
-/** Deeper levels keep the indent of this level. */
-const MAX_INDENT_LEVEL = 3;
-
-/** The indent level of a row: its depth, up to 3. */
-export const subagentIndentLevel = (depth: number): number =>
-  Math.min(Math.max(depth, 0), MAX_INDENT_LEVEL);
 
 /** The spoken label of a row: its name, level, status, task, pending input, and duration. */
 export const subagentRowLabel = (
@@ -216,20 +202,4 @@ export const subagentsMenuItemDetail = ({
 }): string | null => {
   if (tree.counts.total > 0) return subagentsMenuDetail(tree.counts);
   return directCount > 0 ? String(directCount) : null;
-};
-
-/** The history load of the root session, as the subagent tree reads it. */
-export const subagentRootStatus = (
-  historyLoadState: AgentSessionState["historyLoadState"] | undefined,
-  failureSummary: string | undefined,
-  retry: () => void,
-): SubagentRootStatus => {
-  if (historyLoadState === "failed") {
-    return {
-      kind: "failed",
-      reason: failureSummary ?? "Could not load the session history.",
-      retry,
-    };
-  }
-  return { kind: historyLoadState === "loading" ? "loading" : "ready" };
 };

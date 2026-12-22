@@ -25,14 +25,14 @@ import {
 } from "./subagent-tree-sources";
 import {
   LOADING_SUBAGENT_TREE,
-  type SubagentRootRead,
+  type SubagentRootLoad,
   type SubagentTree,
   type SubagentTreeRoot,
   toSubagentTree,
 } from "./subagent-tree-status";
 
 export type { SubagentTreeCounts, SubagentTreeRow } from "./subagent-tree";
-export type { SubagentRootStatus, SubagentTree, SubagentTreeRoot } from "./subagent-tree-status";
+export type { SubagentTree, SubagentTreeRoot } from "./subagent-tree-status";
 
 const UPDATE_NOTICE = "Update the host to see the subagents of subagents.";
 const NO_SESSIONS: readonly AgentSessionTranscriptTarget[] = [];
@@ -41,7 +41,7 @@ type TreeSnapshot = {
   root: SubagentTreeRoot;
   level: SubagentTreeLevel;
   notice: string | null;
-  rootReads: readonly SubagentRootRead[];
+  load: SubagentRootLoad;
   tree: SubagentTree;
   /** The sessions that the tree reads, upper levels first. */
   sessions: readonly AgentSessionTranscriptTarget[];
@@ -57,7 +57,8 @@ type TreeSnapshot = {
 export function useSubagentTree(root: SubagentTreeRoot | null): SubagentTree {
   const queryClient = useQueryClient();
   const store = useAgentSessionsContext();
-  const { readSessionSubagentHistory: readSubagentHistory } = useAgentOperationsContext();
+  const { loadAgentSessionHistory, readSessionSubagentHistory: readSubagentHistory } =
+    useAgentOperationsContext();
   const readsEnabled = useHostCapability(REMOTE_HISTORY_SUBAGENTS_CAPABILITY);
   const { links } = useSubagentInventory(root ? { workspaceId: root.workspaceId } : null);
   const { runs } = useSubagentRuns(
@@ -124,25 +125,27 @@ export function useSubagentTree(root: SubagentTreeRoot | null): SubagentTree {
           const link = meta.managed && linksById.get(meta.managed.subagentId);
           return link ? handoffSessionsOf(link) : NO_SESSIONS;
         },
-        retry: (session) => () => reads.readAgain([session]),
+        retry: reads.retry,
       },
       memo,
     );
-    const rootReads = (readsEnabled ? [...rootSegments, root.parent] : NO_SESSIONS).map(
-      (session) => ({ session, state: reads.state(session) }),
-    );
+    const rootSession = store.getSessionSnapshot(root.parent);
+    const load: SubagentRootLoad = {
+      history: rootSession?.historyLoadState,
+      historyFailure: rootSession?.historyLoadFailure?.summary,
+      waits:
+        readsEnabled &&
+        [...rootSegments, root.parent].some((session) => reads.state(session)?.data === undefined),
+    };
     const notice = readsEnabled ? null : UPDATE_NOTICE;
     const previous = last.current;
     if (
       previous?.level === level &&
       previous.root === root &&
       previous.notice === notice &&
-      previous.rootReads.length === rootReads.length &&
-      previous.rootReads.every(
-        ({ state }, index) =>
-          state?.data === rootReads[index]!.state?.data &&
-          state?.error === rootReads[index]!.state?.error,
-      ) &&
+      previous.load.history === load.history &&
+      previous.load.historyFailure === load.historyFailure &&
+      previous.load.waits === load.waits &&
       sameItems(previous.live, live)
     ) {
       return previous;
@@ -152,8 +155,8 @@ export function useSubagentTree(root: SubagentTreeRoot | null): SubagentTree {
       root,
       level,
       notice,
-      rootReads,
-      tree: toSubagentTree(level, root, rootReads, notice, reads.readAgain),
+      load,
+      tree: toSubagentTree(level, load, notice, () => void loadAgentSessionHistory(root.parent)),
       sessions: previous && sameItems(previous.sessions, sessions) ? previous.sessions : sessions,
       live,
     };

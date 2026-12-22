@@ -5,6 +5,7 @@ import {
 } from "@openducktor/frontend-core/lib/relative-time";
 import { resolveSessionProfileBadge } from "@openducktor/frontend-core/lib/runtime-profile-labels";
 import { useHostRuntimeProfiles } from "@openducktor/frontend-core/sessions/session-contexts";
+import { isActiveSubagentRowState } from "@openducktor/frontend-core/sessions/session-view/subagent-list";
 import { useSubagentRowDuration } from "@openducktor/frontend-core/sessions/session-view/use-subagent-duration";
 import { ChevronRight } from "lucide-react";
 import { AgentRuntimeIcon } from "@/components/features/agents/agent-runtime-icon";
@@ -54,9 +55,8 @@ function SideChatTime({ lastActivityAt }: { lastActivityAt: number }) {
 }
 
 function SubagentTime({ row }: { row: NativeRow }) {
-  const active = row.state === "running" || row.state === "waiting_for_input";
   return useSubagentRowDuration(
-    active ? row.startedAtMs : undefined,
+    isActiveSubagentRowState(row.state) ? row.startedAtMs : undefined,
     row.durationMs,
     subagentClock,
   );
@@ -127,13 +127,12 @@ export function SessionChildRowButton({
   row,
   onOpen,
   compact,
-  className,
   ...props
 }: {
   row: SessionChildRow;
   onOpen: ((row: SessionChildRow) => void) | undefined;
   compact: boolean;
-} & Omit<ComponentProps<"button">, "onClick" | "disabled" | "type">): ReactElement {
+} & Omit<ComponentProps<"button">, "className" | "onClick" | "disabled" | "type">): ReactElement {
   const label = childRowStateLabel(row);
   const canOpen = onOpen !== undefined && (!("target" in row) || row.target !== null);
   return (
@@ -149,7 +148,6 @@ export function SessionChildRowButton({
         row.state === "waiting_for_input"
           ? "bg-warning-surface not-aria-disabled:hover:bg-warning-surface-hover"
           : "not-aria-disabled:hover:bg-accent",
-        className,
       )}
     >
       {compact && <ChildStatusDot state={row.state} label={label} />}

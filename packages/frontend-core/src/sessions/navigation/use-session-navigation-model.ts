@@ -31,6 +31,7 @@ import type {
   WorkspaceSessionDraft,
 } from "../../drafts/new-workspace-session-draft-store";
 import { errorMessage } from "../../lib/errors";
+import { sameItems } from "../../lib/same-items";
 import {
   buildSessionNavigationModel,
   type SessionNavigationEntry,
@@ -462,9 +463,6 @@ const shareSessionNavigationModel = (
     shared.taskBlocks === previous.taskBlocks;
   return unchanged ? previous : shared;
 };
-
-const sameItems = <Item>(left: readonly Item[], right: readonly Item[]): boolean =>
-  left.length === right.length && left.every((item, index) => item === right[index]);
 
 const sameEntry = (left: SessionNavigationEntry, right: SessionNavigationEntry): boolean =>
   left.listKey === right.listKey &&

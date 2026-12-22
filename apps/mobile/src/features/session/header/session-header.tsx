@@ -40,8 +40,7 @@ import { type IconName } from "@/ui/icon";
 import { IconButton } from "@/ui/icon-button";
 import { useRepoTask } from "@/features/work-owner/use-repo-task";
 import { useSessionSelector } from "../use-session-selector";
-import { SessionSubagentsSheet, useSessionSubagents } from "../panels/session-subagents-sheet";
-import { subagentsMenuItemDetail } from "../panels/subagent-rows";
+import { useSessionSubagents } from "../panels/session-subagents-sheet";
 import { type SessionTarget, useSessionTarget } from "../session-target";
 import { sessionAddressOfTarget } from "../session-visible-target";
 import { useSessionFacts } from "../use-session-facts";
@@ -344,15 +343,8 @@ const useTaskSessionMenus = ({
 
 function useSessionHeaderMenu(target: SessionTarget, pullRequest: PullRequest | null) {
   const { identity, workspace, readOnly, owner } = target;
-  const [subagentsOpen, setSubagentsOpen] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
-  // A Subagent session only shows its own activity, so it lists no Subagents. The tree loads only
-  // while the menu or the sheet shows.
-  const subagents = useSessionSubagents(!readOnly, menuOpen || subagentsOpen);
-  const subagentTree = subagents.tree;
-  const subagentsDetail = subagentsMenuItemDetail(subagents);
-  const openSubagents = useCallback(() => setSubagentsOpen(true), []);
-  const closeSubagents = useCallback(() => setSubagentsOpen(false), []);
+  // A Subagent session only shows its own activity, so it lists no Subagents.
+  const subagents = useSessionSubagents(!readOnly);
   const mcpSupported = useSessionMcpCapability();
   const mcpNotices = useSessionSelector(identity, selectMcpNotices, Object.is);
   const router = useRouter();
@@ -372,12 +364,12 @@ function useSessionHeaderMenu(target: SessionTarget, pullRequest: PullRequest | 
   const chat = owner.kind === "chat" && !readOnly ? owner.record : null;
   const { pullRequestMerge, mergeSheet } = useChatPullRequestMergeMenu(workspace.workspaceId, chat);
   const sheets = {
-    openSubagents,
+    openSubagents: subagents.openSheet,
     mcp,
     openSideChats: sideChats ? openSideChats : null,
     pullRequestMerge,
   };
-  const menu = useSessionMenu(target, pullRequest, subagentsDetail, sheets);
+  const menu = useSessionMenu(target, pullRequest, subagents.menuDetail, sheets);
   const panels = (
     <>
       {sideChats?.starting ? (
@@ -391,16 +383,10 @@ function useSessionHeaderMenu(target: SessionTarget, pullRequest: PullRequest | 
         />
       ) : null}
       {mergeSheet}
-      {readOnly ? null : (
-        <SessionSubagentsSheet
-          tree={subagentTree}
-          visible={subagentsOpen}
-          onClose={closeSubagents}
-        />
-      )}
+      {subagents.sheet}
     </>
   );
-  return { menu: { ...menu, onOpenChange: setMenuOpen }, panels };
+  return { menu: { ...menu, onOpenChange: subagents.onMenuOpenChange }, panels };
 }
 
 /**

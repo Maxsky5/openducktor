@@ -18,7 +18,7 @@ import type { AgentSessionTranscriptTarget } from "../transcript/agent-session-t
 const READS_IN_FLIGHT = 4;
 
 type SubagentMessages = readonly AgentChatMessage[];
-export type SubagentReadState = QueryState<SubagentMessages>;
+type SubagentReadState = QueryState<SubagentMessages>;
 
 type SubagentReadsInput = {
   queryClient: QueryClient;
@@ -65,7 +65,7 @@ const subagentReadOptions = (
 
 type Followed = { read: () => void; stop: () => void };
 
-export type SubagentReads = {
+type SubagentReads = {
   /** The state of the read of a session, or undefined before its first read. */
   state: (session: AgentSessionTranscriptTarget) => SubagentReadState | undefined;
   /** Calls the listener when the messages or the error of a followed session change. */
@@ -74,6 +74,8 @@ export type SubagentReads = {
   follow: (sessions: readonly AgentSessionTranscriptTarget[]) => void;
   /** Reads followed sessions again. The last messages stay until the new ones arrive. */
   readAgain: (sessions: readonly AgentSessionTranscriptTarget[]) => void;
+  /** An action that reads one session again. */
+  retry: (session: AgentSessionTranscriptTarget) => () => void;
 };
 
 /**
@@ -135,6 +137,14 @@ export const createSubagentReads = (input: SubagentReadsInput): SubagentReads =>
     return { read: () => void observer.refetch(), stop };
   };
 
+  const readAgain = (sessions: readonly AgentSessionTranscriptTarget[]) => {
+    for (const session of sessions) {
+      const hash = hashOf(session);
+      if (followed.has(hash)) readAgainHashes.add(hash);
+    }
+    startReads();
+  };
+
   return {
     state: (session) => stateOf(hashOf(session)),
     subscribe: (listener) => {
@@ -155,12 +165,7 @@ export const createSubagentReads = (input: SubagentReadsInput): SubagentReads =>
       followed = next;
       startReads();
     },
-    readAgain: (sessions) => {
-      for (const session of sessions) {
-        const hash = hashOf(session);
-        if (followed.has(hash)) readAgainHashes.add(hash);
-      }
-      startReads();
-    },
+    readAgain,
+    retry: (session) => () => readAgain([session]),
   };
 };

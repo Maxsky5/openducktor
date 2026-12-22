@@ -5,13 +5,20 @@ import { isSubagentWaitingForInput, subagentDisplayName } from "./subagent-activ
 export const subagentTitle = (meta: Pick<SubagentMeta, "description" | "agent">): string =>
   meta.description?.trim() || subagentDisplayName(meta);
 
-export type SubagentRowState =
-  | "running"
-  | "waiting_for_input"
-  | "done"
-  | "failed"
-  | "cancelled"
-  | "unknown";
+/** The list states of a subagent, in the order that the counts show. */
+export const SUBAGENT_ROW_STATES = [
+  "running",
+  "waiting_for_input",
+  "done",
+  "failed",
+  "cancelled",
+  "unknown",
+] as const;
+export type SubagentRowState = (typeof SUBAGENT_ROW_STATES)[number];
+
+/** The pending requests of a subagent. The host counts them for an OpenDucktor subagent run. */
+export const subagentPendingCount = (meta: SubagentMeta, sessionPendingCount: number): number =>
+  meta.managed?.run?.pendingInput.length ?? sessionPendingCount;
 
 /** The list state of a subagent. `unknown` marks an OpenDucktor subagent run that is not confirmed. */
 export function subagentRowState(meta: SubagentMeta, pendingCount: number): SubagentRowState {
@@ -35,6 +42,15 @@ export function subagentStatusRowState(
 /** A running or waiting subagent. Its row shows the live time since its start. */
 export const isActiveSubagentRowState = (state: SubagentRowState): boolean =>
   state === "running" || state === "waiting_for_input";
+
+/** True while a subagent runs or waits for input. Every surface ticks its time only then. */
+export const isSubagentActive = (meta: SubagentMeta): boolean =>
+  isActiveSubagentRowState(subagentRowState(meta, 0));
+
+/** Deeper levels of a subagent tree keep the indent of this level. */
+const MAX_INDENT_LEVEL = 3;
+
+export const subagentIndentLevel = (depth: number): number => Math.min(depth, MAX_INDENT_LEVEL);
 
 const directGroup = (state: SubagentRowState): number => {
   if (state === "waiting_for_input") return 0;

@@ -1,8 +1,4 @@
-import {
-  agentSessionIdentityKey,
-  matchesAgentSessionIdentity,
-  toAgentSessionIdentity,
-} from "../lib/agent-session-identity";
+import { agentSessionIdentityKey } from "../lib/agent-session-identity";
 import { pendingInputIdentity } from "../lib/pending-input-identity";
 import type {
   AgentApprovalRequest,
@@ -11,7 +7,6 @@ import type {
   AgentSessionState,
 } from "../types/agent-orchestrator";
 import type { AgentSessionCollection } from "./agent-session-collection";
-import { getAgentSession } from "./agent-session-collection";
 
 export type AgentSessionVisiblePendingInput = {
   pendingApprovals: readonly AgentApprovalRequest[];
@@ -70,136 +65,86 @@ const EMPTY_AGENT_SESSION_VISIBLE_PENDING_INPUT: AgentSessionVisiblePendingInput
 
 type PendingInputRequest = AgentApprovalRequest | AgentQuestionRequest;
 
-const isMirroredSubagentRequestForSession = (
-  ownerSession: VisiblePendingInputSource,
-  request: PendingInputRequest,
-  target: AgentSessionIdentity,
-): boolean => {
-  if (
-    request.source?.kind !== "subagent" ||
-    request.source.childExternalSessionId !== target.externalSessionId
-  ) {
-    return false;
-  }
+/** The requests that other sessions hold for one session, in store order. */
+type MirroredRequests = { approvals: AgentApprovalRequest[]; questions: AgentQuestionRequest[] };
 
-  const inferredChildSession = toAgentSessionIdentity({
+/** The session that answers a request of another session, or null when its own session answers. */
+const mirrorTargetKey = (
+  ownerSession: VisiblePendingInputSource,
+  { responseSession, source }: PendingInputRequest,
+): string | null => {
+  if (responseSession) return agentSessionIdentityKey(responseSession);
+  if (source?.kind !== "subagent") return null;
+  return agentSessionIdentityKey({
     ...ownerSession,
-    externalSessionId: request.source.childExternalSessionId,
+    externalSessionId: source.childExternalSessionId,
   });
-  return matchesAgentSessionIdentity(request.responseSession ?? inferredChildSession, target);
 };
 
-const isPendingInputVisibleForSession = (
-  ownerSession: VisiblePendingInputSource,
-  request: PendingInputRequest,
-  target: AgentSessionIdentity,
-): boolean =>
-  matchesAgentSessionIdentity(request.responseSession, target) ||
-  isMirroredSubagentRequestForSession(ownerSession, request, target);
-
-const addRequests = <Request extends PendingInputRequest>(
-  requestsById: Map<string, Request>,
-  requests: readonly Request[],
-): void => {
-  for (const request of requests) {
-    const requestIdentity = pendingInputIdentity(request);
-    if (!requestsById.has(requestIdentity)) {
-      requestsById.set(requestIdentity, request);
-    }
-  }
-};
-
-const addVisibleRequests = <Request extends PendingInputRequest>(
-  requestsById: Map<string, Request>,
-  requests: readonly Request[],
-  targetRequestIds: ReadonlySet<string>,
-  ownerSession: VisiblePendingInputSource,
-  target: AgentSessionIdentity,
-): void => {
-  for (const request of requests) {
-    if (
-      !targetRequestIds.has(request.requestId) &&
-      !requestsById.has(pendingInputIdentity(request)) &&
-      isPendingInputVisibleForSession(ownerSession, request, target)
-    ) {
-      requestsById.set(pendingInputIdentity(request), request);
-    }
-  }
-};
-
-const pendingInputSessions = new WeakMap<AgentSessionCollection, readonly AgentSessionState[]>();
+const mirroredRequestsByCollection = new WeakMap<
+  AgentSessionCollection,
+  ReadonlyMap<string, MirroredRequests>
+>();
 
 /**
- * The sessions that hold pending requests. A collection never changes, so all its readers share one
- * scan. Most sessions hold none, and a view can read the pending input of a thousand subagents.
+ * The mirrored requests of each session, by identity key. A collection never changes, so all its
+ * readers share one scan. A view can read the pending input of a thousand subagents.
  */
-const sessionsWithPendingInput = (
+const mirroredRequests = (
   collection: AgentSessionCollection,
-): readonly AgentSessionState[] => {
-  let sessions = pendingInputSessions.get(collection);
-  if (!sessions) {
-    sessions = Array.from(collection.values()).filter(
-      (session) => session.pendingApprovals.length > 0 || session.pendingQuestions.length > 0,
-    );
-    pendingInputSessions.set(collection, sessions);
+): ReadonlyMap<string, MirroredRequests> => {
+  const cached = mirroredRequestsByCollection.get(collection);
+  if (cached) return cached;
+  const byKey = new Map<string, MirroredRequests>();
+  const requestsFor = (owner: AgentSessionState, request: PendingInputRequest) => {
+    const key = mirrorTargetKey(owner, request);
+    if (key === null || key === agentSessionIdentityKey(owner)) return null;
+    let requests = byKey.get(key);
+    if (!requests) {
+      requests = { approvals: [], questions: [] };
+      byKey.set(key, requests);
+    }
+    return requests;
+  };
+  for (const session of collection.values()) {
+    for (const request of session.pendingApprovals) {
+      requestsFor(session, request)?.approvals.push(request);
+    }
+    for (const request of session.pendingQuestions) {
+      requestsFor(session, request)?.questions.push(request);
+    }
   }
-  return sessions;
+  mirroredRequestsByCollection.set(collection, byKey);
+  return byKey;
+};
+
+/** The own requests of a session, then the mirrored ones that it does not hold itself. */
+const mergeRequests = <Request extends PendingInputRequest>(
+  own: readonly Request[],
+  mirrored: readonly Request[],
+): Request[] => {
+  const ownIds = new Set(own.map((request) => request.requestId));
+  const byIdentity = new Map<string, Request>();
+  for (const request of [...own, ...mirrored.filter((item) => !ownIds.has(item.requestId))]) {
+    const identity = pendingInputIdentity(request);
+    if (!byIdentity.has(identity)) byIdentity.set(identity, request);
+  }
+  return Array.from(byIdentity.values());
 };
 
 export const getAgentSessionVisiblePendingInput = (
   collection: AgentSessionCollection,
   identity: AgentSessionIdentity | null | undefined,
 ): AgentSessionVisiblePendingInput => {
-  if (!identity) {
+  if (!identity) return EMPTY_AGENT_SESSION_VISIBLE_PENDING_INPUT;
+  const key = agentSessionIdentityKey(identity);
+  const session = collection.get(key);
+  const mirrored = mirroredRequests(collection).get(key);
+  if (!mirrored && !session?.pendingApprovals.length && !session?.pendingQuestions.length) {
     return EMPTY_AGENT_SESSION_VISIBLE_PENDING_INPUT;
   }
-  const sessions = sessionsWithPendingInput(collection);
-  if (sessions.length === 0) {
-    return EMPTY_AGENT_SESSION_VISIBLE_PENDING_INPUT;
-  }
-
-  const targetKey = agentSessionIdentityKey(identity);
-  const pendingApprovalsById = new Map<string, AgentApprovalRequest>();
-  const pendingQuestionsById = new Map<string, AgentQuestionRequest>();
-  const targetSession = getAgentSession(collection, identity);
-
-  if (targetSession) {
-    addRequests(pendingApprovalsById, targetSession.pendingApprovals);
-    addRequests(pendingQuestionsById, targetSession.pendingQuestions);
-  }
-  const targetApprovalRequestIds = new Set(
-    targetSession?.pendingApprovals.map((request) => request.requestId) ?? [],
-  );
-  const targetQuestionRequestIds = new Set(
-    targetSession?.pendingQuestions.map((request) => request.requestId) ?? [],
-  );
-
-  for (const session of sessions) {
-    if (agentSessionIdentityKey(session) === targetKey) {
-      continue;
-    }
-    addVisibleRequests(
-      pendingApprovalsById,
-      session.pendingApprovals,
-      targetApprovalRequestIds,
-      session,
-      identity,
-    );
-    addVisibleRequests(
-      pendingQuestionsById,
-      session.pendingQuestions,
-      targetQuestionRequestIds,
-      session,
-      identity,
-    );
-  }
-
-  if (pendingApprovalsById.size === 0 && pendingQuestionsById.size === 0) {
-    return EMPTY_AGENT_SESSION_VISIBLE_PENDING_INPUT;
-  }
-
   return {
-    pendingApprovals: Array.from(pendingApprovalsById.values()),
-    pendingQuestions: Array.from(pendingQuestionsById.values()),
+    pendingApprovals: mergeRequests(session?.pendingApprovals ?? [], mirrored?.approvals ?? []),
+    pendingQuestions: mergeRequests(session?.pendingQuestions ?? [], mirrored?.questions ?? []),
   };
 };

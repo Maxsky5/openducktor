@@ -145,14 +145,8 @@ const activityNames = (
   item: CodexSubagentActivityItem,
   ctx: CodexMappingContext,
 ): CodexSubagentNames => {
-  const names: CodexSubagentNames = {};
   const taskName = codexSubagentTaskName(item.agentPath);
-  const profile = ctx.subagentProfile;
-  if (taskName) names.taskName = taskName;
-  if (profile?.name) names.threadName = profile.name;
-  if (profile?.agentNickname) names.agentNickname = profile.agentNickname;
-  if (profile?.agentRole) names.agentRole = profile.agentRole;
-  return names;
+  return { ...ctx.subagentProfile, ...(taskName && { taskName }) };
 };
 
 const collabAgentParts = (

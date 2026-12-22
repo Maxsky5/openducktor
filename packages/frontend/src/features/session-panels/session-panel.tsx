@@ -130,8 +130,9 @@ export const SessionPanel = memo(function SessionPanel({
   // without a mount. A dialog that stays open closes when its view hides.
   const root = useRef<HTMLDivElement>(null);
   const shortcutActive = useSessionViewActive();
-  // The other kinds with a focus request move the focus into their content.
-  const focusesTab = isChildPanelKind(model.activeKind) || model.activeKind === "subagents";
+  const { activeKind } = model;
+  const focusesTab =
+    activeKind !== null && activeKind !== "new_tab" && PANEL_TAB_KIND_RULES[activeKind].focusesTab;
   const tabFocus = useContentFocusRequest(
     model.contentFocus,
     focusesTab ? model.selectedTabId : null,
@@ -212,21 +213,21 @@ export const SessionPanel = memo(function SessionPanel({
               if (model.selectedTabId) moves.onMove(model.selectedTabId, OTHER_PANEL[model.panel]);
             },
           },
-          ...model.launcher.flatMap((entry) =>
-            entry.kind === "side_chat" || entry.kind === "subagents"
-              ? []
-              : [
-                  {
-                    id: `panel:${entry.kind}` as const,
-                    icon: Plus,
-                    keywords: ["tool", "tab"],
-                    target: { kind: "panel" as const, key: model.tabIdBase },
-                    focusRoot: () => root.current,
-                    disabledReason: () => entry.disabledReason,
-                    run: () => model.onPick(entry.kind),
-                  },
-                ],
-          ),
+          ...model.launcher.flatMap((entry) => {
+            const id = PANEL_TAB_KIND_RULES[entry.kind].shortcut;
+            if (id === null) return [];
+            return [
+              {
+                id,
+                icon: Plus,
+                keywords: ["tool", "tab"],
+                target: { kind: "panel" as const, key: model.tabIdBase },
+                focusRoot: () => root.current,
+                disabledReason: () => entry.disabledReason,
+                run: () => model.onPick(entry.kind),
+              },
+            ];
+          }),
         ]
       : [];
   useCommandPalettePageCommands(focusedCommands);

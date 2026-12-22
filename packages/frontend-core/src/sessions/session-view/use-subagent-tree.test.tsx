@@ -33,7 +33,6 @@ const root: SubagentTreeRoot = {
   parent,
   chat: null,
   links: undefined,
-  status: { kind: "ready" },
 };
 
 const historyOf = (...ids: string[]): AgentSessionHistoryMessage[] =>
@@ -91,7 +90,12 @@ const renderTree = ({
   });
   const store = createAgentSessionsStore("workspace");
   const calls: string[] = [];
+  const historyLoads: string[] = [];
   const operations = createAgentOperationsFixture({
+    loadAgentSessionHistory: async ({ externalSessionId }) => {
+      historyLoads.push(externalSessionId);
+      return null;
+    },
     readSessionSubagentHistory: (input) => {
       calls.push(input.externalSessionId);
       return read(input);
@@ -113,7 +117,7 @@ const renderTree = ({
     },
     { wrapper },
   );
-  return { view, store, calls, statuses };
+  return { view, store, calls, statuses, historyLoads };
 };
 
 test("runs at most four subagent reads at a time, upper levels first", async () => {
@@ -267,6 +271,32 @@ test("keeps loading while an earlier handoff session of an empty root still load
     await waitFor(() => expect(calls).toContain("earlier"));
     expect(view.result.current.status.kind).toBe("loading");
     await act(async () => earlier.resolve([]));
+    await waitFor(() => expect(view.result.current.status.kind).toBe("ready"));
+  } finally {
+    view.unmount();
+  }
+});
+
+test("shows the load and the failure of the root history while it has no subagents", async () => {
+  const { view, store, historyLoads } = renderTree({ read: async () => [] });
+  try {
+    const rootSession = createAgentSessionFixture({ ...parent, historyLoadState: "loading" });
+    act(() => store.replaceSession(rootSession));
+    await waitFor(() => expect(view.result.current.status.kind).toBe("loading"));
+    act(() =>
+      store.updateSession(parent, (session) => ({
+        ...session,
+        historyLoadState: "failed",
+        historyLoadFailure: { code: "request_failed", summary: "Codex is offline.", detail: "x" },
+      })),
+    );
+    const { status } = view.result.current;
+    expect(status).toMatchObject({ kind: "failed", reason: "Codex is offline." });
+    if (status.kind === "failed") status.retry();
+    expect(historyLoads).toEqual(["root"]);
+    act(() =>
+      store.updateSession(parent, (session) => ({ ...session, historyLoadState: "loaded" })),
+    );
     await waitFor(() => expect(view.result.current.status.kind).toBe("ready"));
   } finally {
     view.unmount();

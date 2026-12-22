@@ -10,23 +10,28 @@ import { listSessionSubagents, type SessionSubagent } from "./subagent-activity"
 import {
   compareNewestStart,
   isActiveSubagentRowState,
+  SUBAGENT_ROW_STATES,
+  subagentPendingCount,
   subagentRowState,
   type SubagentRowState,
 } from "./subagent-list";
 
+/** A subagent of the tree. */
+export type SubagentTreeItem = {
+  kind: "subagent";
+  key: string;
+  depth: number;
+  meta: SubagentMeta;
+  /** The session that lists this subagent. */
+  parent: AgentSessionTranscriptTarget;
+  state: SubagentRowState;
+  pendingCount: number;
+  /** The session of the subagent, or null when it has none yet. */
+  target: AgentSessionTranscriptTarget | null;
+};
+
 export type SubagentTreeRow =
-  | {
-      kind: "subagent";
-      key: string;
-      depth: number;
-      meta: SubagentMeta;
-      /** The session that lists this subagent. */
-      parent: AgentSessionTranscriptTarget;
-      state: SubagentRowState;
-      pendingCount: number;
-      /** The session of the subagent, or null when it has none yet. */
-      target: AgentSessionTranscriptTarget | null;
-    }
+  | SubagentTreeItem
   | { kind: "children_failed"; key: string; depth: number; reason: string; retry: () => void };
 
 export type SubagentTreeCounts = Record<SubagentRowState, number> & { total: number };
@@ -106,7 +111,7 @@ type BranchMemo = {
 };
 
 /** Keeps the levels and rows of the last build, so the next build reuses what did not change. */
-export type SubagentTreeMemo = {
+type SubagentTreeMemo = {
   levels: Map<string, LevelMemo>;
   branches: Map<string, BranchMemo>;
 };
@@ -116,7 +121,7 @@ export const createSubagentTreeMemo = (): SubagentTreeMemo => ({
   branches: new Map(),
 });
 
-const emptyCounts = (): SubagentTreeCounts => ({
+export const emptySubagentCounts = (): SubagentTreeCounts => ({
   running: 0,
   waiting_for_input: 0,
   done: 0,
@@ -126,43 +131,34 @@ const emptyCounts = (): SubagentTreeCounts => ({
   total: 0,
 });
 
-const COUNT_KEYS = [
-  "running",
-  "waiting_for_input",
-  "done",
-  "failed",
-  "cancelled",
-  "unknown",
-  "total",
-] as const satisfies readonly (keyof SubagentTreeCounts)[];
+const COUNT_KEYS = [...SUBAGENT_ROW_STATES, "total"] as const;
 
 const addCounts = (total: SubagentTreeCounts, counts: SubagentTreeCounts) => {
   for (const key of COUNT_KEYS) total[key] += counts[key];
 };
 
-/** Sets the session of each subagent of an earlier handoff segment, so its target resolves. */
+const segmentMessages = new WeakMap<readonly AgentChatMessage[], readonly AgentChatMessage[]>();
+
+/**
+ * The messages of an earlier handoff segment, each with its session, so its target resolves. The
+ * read of a segment keeps its converted messages, so its rows stay the same.
+ */
 const fromSegment = (
   messages: readonly AgentChatMessage[],
   segment: AgentSessionTranscriptTarget,
-): AgentChatMessage[] =>
-  messages.map((message) =>
-    message.meta?.kind === "subagent" && !message.meta.sourceSession
-      ? {
-          ...message,
-          meta: {
-            ...message.meta,
-            sourceSession: {
-              runnerId: segment.runnerId,
-              externalSessionId: segment.externalSessionId,
-              runtimeKind: segment.runtimeKind,
-              workingDirectory: segment.workingDirectory,
-              runtimeProfileId: segment.runtimeProfileId,
-              sessionScope: segment.sessionScope ?? null,
-            },
-          },
-        }
-      : message,
-  );
+): readonly AgentChatMessage[] => {
+  let converted = segmentMessages.get(messages);
+  if (!converted) {
+    const sourceSession = { ...segment, sessionScope: segment.sessionScope ?? null };
+    converted = messages.map((message): AgentChatMessage =>
+      message.meta?.kind === "subagent" && !message.meta.sourceSession
+        ? { ...message, meta: { ...message.meta, sourceSession } }
+        : message,
+    );
+    segmentMessages.set(messages, converted);
+  }
+  return converted;
+};
 
 const sameReads = (left: readonly SubagentSessionRead[], right: readonly SubagentSessionRead[]) =>
   left.length === right.length &&
@@ -229,8 +225,7 @@ export function buildSubagentTree(
             previous?.target,
             toSubagentTranscriptTarget({ ...meta, parentSession: parent }),
           );
-    const pendingCount =
-      meta.managed?.run?.pendingInput.length ?? (target ? sources.pendingCount(target) : 0);
+    const pendingCount = subagentPendingCount(meta, target ? sources.pendingCount(target) : 0);
     const child = target
       ? level(
           target,
@@ -250,7 +245,7 @@ export function buildSubagentTree(
       return previous.result;
     }
     const state = subagentRowState(meta, pendingCount);
-    const counts = emptyCounts();
+    const counts = emptySubagentCounts();
     counts[state] = 1;
     counts.total = 1;
     if (child) addCounts(counts, child.counts);
@@ -341,7 +336,7 @@ export function buildSubagentTree(
       (left, right) =>
         Number(right.active) - Number(left.active) || compareNewestStart(left.start, right.start),
     );
-    const counts = emptyCounts();
+    const counts = emptySubagentCounts();
     const levelReads: ReadNode[] = sessions.map((segment) => ({ session: segment, depth }));
     for (const item of sorted) {
       rows.push(...item.rows);

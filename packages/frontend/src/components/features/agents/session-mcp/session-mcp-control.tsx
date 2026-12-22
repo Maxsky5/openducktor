@@ -39,7 +39,10 @@ import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { useCopyToClipboard } from "@/lib/use-copy-to-clipboard";
 import { cn } from "@/lib/utils";
-import { SessionDetailsSectionHeader } from "../session-details-section-header";
+import {
+  SessionDetailsHeaderAction,
+  SessionDetailsSectionHeader,
+} from "../session-details-section-header";
 import { AGENT_ASSETS_PATH } from "@/pages";
 import { COMPOSER_QUIET_CONTROL_CLASS_NAME } from "../agent-chat/agent-chat-composer-surface";
 import {
@@ -744,24 +747,18 @@ function EditableSessionMcpInlineSection({
         onToggleExpanded={() => setExpanded((previous) => !previous)}
         action={
           overrideCount > 0 ? (
-            <button
-              type="button"
+            <SessionDetailsHeaderAction
               disabled={disabled}
-              className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg px-2.5 text-[11px] font-medium leading-none text-muted-foreground transition-colors hover:bg-accent/55 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:opacity-50"
               onClick={() => onChangeOverrides(undefined)}
             >
               <RotateCcw className="size-3" aria-hidden="true" />
               <span>Reset</span>
-            </button>
+            </SessionDetailsHeaderAction>
           ) : (
-            <button
-              type="button"
-              onClick={handleOpenAgentAssets}
-              className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg px-2.5 text-[11px] font-medium leading-none text-muted-foreground transition-colors hover:bg-accent/55 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring/60"
-            >
+            <SessionDetailsHeaderAction onClick={handleOpenAgentAssets}>
               <span>Manage</span>
               <ArrowUpRight className="size-3 opacity-75" aria-hidden="true" />
-            </button>
+            </SessionDetailsHeaderAction>
           )
         }
       />
@@ -846,14 +843,10 @@ function ReadOnlySessionMcpInlineSection({
         expanded={expanded}
         onToggleExpanded={() => setExpanded((previous) => !previous)}
         action={
-          <button
-            type="button"
-            onClick={handleOpenAgentAssets}
-            className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg px-2.5 text-[11px] font-medium leading-none text-muted-foreground transition-colors hover:bg-accent/55 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring/60"
-          >
+          <SessionDetailsHeaderAction onClick={handleOpenAgentAssets}>
             <span>Manage</span>
             <ArrowUpRight className="size-3 opacity-75" aria-hidden="true" />
-          </button>
+          </SessionDetailsHeaderAction>
         }
       />
       {expanded ? (

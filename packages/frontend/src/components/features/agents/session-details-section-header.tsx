@@ -1,5 +1,5 @@
 import { ChevronDown } from "lucide-react";
-import type { ReactElement } from "react";
+import type { ComponentProps, ReactElement } from "react";
 import { cn } from "@/lib/utils";
 
 export function SessionDetailsSectionHeader({
@@ -49,5 +49,18 @@ export function SessionDetailsSectionHeader({
       </button>
       {action}
     </div>
+  );
+}
+
+/** A text button at the end of a section header, such as "Manage". */
+export function SessionDetailsHeaderAction(
+  props: Omit<ComponentProps<"button">, "className" | "type">,
+): ReactElement {
+  return (
+    <button
+      {...props}
+      type="button"
+      className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg px-2.5 text-[11px] font-medium leading-none text-muted-foreground transition-colors hover:bg-accent/55 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+    />
   );
 }

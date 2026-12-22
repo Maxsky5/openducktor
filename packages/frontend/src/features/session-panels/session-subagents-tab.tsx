@@ -1,3 +1,9 @@
+import { plural } from "@openducktor/frontend-core/lib/plural";
+import {
+  SUBAGENT_ROW_STATES,
+  subagentIndentLevel,
+} from "@openducktor/frontend-core/sessions/session-view/subagent-list";
+import type { SubagentTreeItem } from "@openducktor/frontend-core/sessions/session-view/subagent-tree";
 import {
   type SubagentTreeCounts,
   type SubagentTreeRoot,
@@ -18,35 +24,26 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import type { PanelId } from "./panel-tab-kinds";
 import { SessionChildRowButton } from "./session-child-list";
-import {
-  childState,
-  nativeRowWithPending,
-  type NativeRow,
-  type SessionChildRow,
-} from "./session-child-rows";
+import { childState, nativeRow, type NativeRow, type SessionChildRow } from "./session-child-rows";
 import { useChildTabs } from "./session-child-tabs";
 
 const ROW_HEIGHT = 34;
 /** The y position of the status dot of a row, where its connector line turns to it. */
 const DOT_Y = 16;
 const INDENT = 16;
-/** Deeper levels keep the indent of this level. */
-const MAX_INDENT_LEVEL = 3;
-
-type SubagentTreeItem = Extract<SubagentTreeRow, { kind: "subagent" }>;
 
 const nativeRows = new WeakMap<SubagentTreeItem, NativeRow>();
 
 const nativeRowOf = (row: SubagentTreeItem): NativeRow => {
   let native = nativeRows.get(row);
   if (!native) {
-    native = nativeRowWithPending(row.meta, row.parent, row.pendingCount);
+    native = nativeRow(row.meta, row.parent, () => row.pendingCount);
     nativeRows.set(row, native);
   }
   return native;
 };
 
-const indentOf = (depth: number) => Math.min(depth, MAX_INDENT_LEVEL) * INDENT;
+const indentOf = (depth: number) => subagentIndentLevel(depth) * INDENT;
 
 /** The left padding of a row, before its indent. */
 const ROW_PADDING = 8;
@@ -55,8 +52,7 @@ const ROW_PADDING = 8;
  * The x position of the connector line of a level, below the status dot of its parent row. Deeper
  * levels share the column of level 3, because they keep its indent.
  */
-const guideX = (level: number) =>
-  ROW_PADDING + indentOf(Math.min(level, MAX_INDENT_LEVEL) - 1) + 15;
+const guideX = (level: number) => ROW_PADDING + (subagentIndentLevel(level) - 1) * INDENT + 15;
 
 type Guides = { continues: boolean; ancestors: readonly number[] };
 
@@ -75,22 +71,18 @@ export const treeConnectors = (depth: number, guide: Guides) => {
  * siblings follow them. These rows draw their connector lines through this row.
  */
 const treeGuides = (rows: readonly SubagentTreeRow[]): Guides[] => {
-  const continues: boolean[] = [];
-  const seen: boolean[] = [];
+  const guides: Guides[] = [];
+  // The levels that have a later sibling below the current row.
+  const later: boolean[] = [];
   for (let index = rows.length - 1; index >= 0; index -= 1) {
     const { depth } = rows[index]!;
-    continues[index] = seen[depth] === true;
-    seen[depth] = true;
-    seen.length = depth + 1;
-  }
-  const open: boolean[] = [];
-  return rows.map((row, index) => {
     const ancestors: number[] = [];
-    for (let level = 1; level < row.depth; level += 1) if (open[level]) ancestors.push(level);
-    open[row.depth] = continues[index]!;
-    open.length = row.depth + 1;
-    return { continues: continues[index]!, ancestors };
-  });
+    for (let level = 1; level < depth; level += 1) if (later[level]) ancestors.push(level);
+    guides[index] = { continues: later[depth] === true, ancestors };
+    later[depth] = true;
+    later.length = depth + 1;
+  }
+  return guides;
 };
 
 type RowProps = {
@@ -170,22 +162,13 @@ function TreeRow({
 
 const rowKey = (index: number, { rows }: RowProps) => rows[index]?.key ?? index;
 
-const COUNT_ORDER = [
-  "running",
-  "waiting_for_input",
-  "done",
-  "failed",
-  "cancelled",
-  "unknown",
-] as const;
-
 /** The counts by state and the total, such as "2 running · 48 done · 50 subagents". */
 export const formatSubagentCounts = (counts: SubagentTreeCounts): string =>
   [
-    ...COUNT_ORDER.filter((state) => counts[state] > 0).map(
+    ...SUBAGENT_ROW_STATES.filter((state) => counts[state] > 0).map(
       (state) => `${counts[state]} ${childState[state].label.toLowerCase()}`,
     ),
-    `${counts.total} ${counts.total === 1 ? "subagent" : "subagents"}`,
+    plural(counts.total, "subagent"),
   ].join(" · ");
 
 const nextTreeItem = (rows: readonly SubagentTreeRow[], from: number, step: 1 | -1): number => {
@@ -212,7 +195,7 @@ const keyTarget = (rows: readonly SubagentTreeRow[], from: number, key: string):
 export function SessionSubagentsTab({ panel }: { panel: PanelId }): ReactElement | null {
   const tabs = useChildTabs();
   const open = tabs?.open;
-  const onOpen = useCallback((row: SessionChildRow) => open?.(row, { panel }), [open, panel]);
+  const onOpen = useCallback((row: SessionChildRow) => open?.(row, panel), [open, panel]);
   if (!tabs) return null;
   return <SubagentTreeView root={tabs.subagentRoot} onOpen={onOpen} />;
 }
