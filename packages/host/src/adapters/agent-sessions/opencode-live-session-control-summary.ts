@@ -62,7 +62,7 @@ export const toOpenCodeLiveSession = ({
     startedAt: summary.startedAt,
     pendingApprovals: previous?.snapshot.pendingApprovals ?? [],
     pendingQuestions: previous?.snapshot.pendingQuestions ?? [],
-    contextUsage: contextUsage ?? previous?.snapshot.contextUsage ?? null,
+    contextUsage: previous?.snapshot.contextUsage ?? contextUsage ?? null,
   };
   if (summary.sessionAssociation.kind === "repository") {
     snapshotInput.repositoryScope = toClientRepositoryScope(summary.sessionAssociation);

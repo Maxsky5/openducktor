@@ -278,6 +278,47 @@ describe("OpenCode host live-session state", () => {
     expect(state.listSnapshots()).toEqual([]);
   });
 
+  test("gives context that loaded before the session to its first snapshot", () => {
+    const state = createState();
+    const ref = {
+      ...repoScope,
+      runtimeKind: "opencode",
+      workingDirectory: "/repo/worktree",
+      externalSessionId: "session-1",
+    } as const;
+    expect(state.applyLoadedContext(ref, { totalTokens: 42 }, state.readStart())).toEqual({
+      value: { totalTokens: 42 },
+      changes: [],
+    });
+    expect(state.applyControlSummary(REPO, summary())).toEqual([
+      {
+        type: "session_upsert",
+        snapshot: expect.objectContaining({ contextUsage: { totalTokens: 42 } }),
+      },
+    ]);
+  });
+
+  test("keeps the context of live sessions when a missing one has the same external id", () => {
+    const state = createState();
+    state.setContext("session-1", { totalTokens: 7 });
+    for (const workingDirectory of ["/repo/worktree", "/other"]) {
+      state.applyControlSummary(REPO, { ...summary(), workingDirectory });
+    }
+    const live = state.listSnapshots();
+    const missing = {
+      ...repoScope,
+      runtimeKind: "opencode",
+      workingDirectory: "/missing",
+      externalSessionId: "session-1",
+    } as const;
+    expect(state.applyLoadedContext(missing, { totalTokens: 42 }, state.readStart())).toEqual({
+      value: { totalTokens: 42 },
+      changes: [],
+    });
+    expect(state.applyControlSummary(REPO, summary())).toEqual([]);
+    expect(state.listSnapshots()).toEqual(live);
+  });
+
   test("retains early context and updates only the matching session", () => {
     const state = createState();
     expect(state.setContext("session-1", { totalTokens: 42 })).toEqual([]);

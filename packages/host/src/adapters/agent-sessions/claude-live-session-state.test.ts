@@ -819,6 +819,20 @@ describe("Claude host live-session state", () => {
     });
   });
 
+  test("gives context that loaded before the session to its first snapshot", () => {
+    const state = createClaudeLiveSessionState();
+    const contextUsage = { totalTokens: 42, contextWindow: 200 };
+    expect(state.applyLoadedContext(ref, contextUsage, state.contextRevision(ref))).toEqual({
+      value: contextUsage,
+      changes: [],
+    });
+    expect(
+      state.applyControlSummary({ runnerId: TEST_RUNNER_ID, workspaceId: "repo" }, summary),
+    ).toEqual([
+      { type: "session_upsert", snapshot: expect.objectContaining({ ref, contextUsage }) },
+    ]);
+  });
+
   test("does not overwrite newer streamed context with an explicit load", () => {
     const state = createClaudeLiveSessionState();
     state.applyControlSummary({ runnerId: TEST_RUNNER_ID, workspaceId: "repo" }, summary);

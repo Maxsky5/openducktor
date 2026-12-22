@@ -149,10 +149,12 @@ export const createOpenCodeLiveSessionState = ({
       return { value: null, changes: [] };
     }
     const contextUsage = toContextUsage(usage);
-    return {
-      value: contextUsage,
-      changes: session ? setContext(ref.externalSessionId, usage) : [],
-    };
+    if (!session) {
+      // The first snapshot of the session takes it. Another session can have the same external ID.
+      contextUsageBySessionId.set(ref.externalSessionId, contextUsage);
+      return { value: contextUsage, changes: [] };
+    }
+    return { value: contextUsage, changes: setContext(ref.externalSessionId, usage) };
   };
 
   const applyControlSummary = (
