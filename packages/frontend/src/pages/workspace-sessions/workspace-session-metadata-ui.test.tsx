@@ -287,6 +287,7 @@ describe("Workspace Session metadata UI", () => {
             workspaceName: "Workspace",
             checkout: testWorkspaceRecordCheckout("/repo"),
           }}
+          onOpenSession={() => {}}
           onClose={() => {}}
         />
       </QueryProvider>,
@@ -338,6 +339,7 @@ describe("Workspace Session metadata UI", () => {
             workspaceName: "Workspace",
             checkout: testWorkspaceRecordCheckout("/repo"),
           }}
+          onOpenSession={() => {}}
           onClose={() => {}}
         />
       </QueryProvider>,
@@ -387,6 +389,7 @@ describe("Workspace Session metadata UI", () => {
             workspaceName: "Workspace",
             checkout: testWorkspaceRecordCheckout("/repo"),
           }}
+          onOpenSession={() => {}}
           onClose={() => {}}
         />
       </QueryProvider>,

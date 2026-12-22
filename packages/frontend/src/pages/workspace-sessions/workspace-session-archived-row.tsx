@@ -1,10 +1,15 @@
-import type { WorkspaceSession } from "@openducktor/contracts";
+import {
+  effectiveWorkspaceSessionTargetBranch,
+  type GitBranch,
+  type GitTargetBranch,
+  type WorkspaceSession,
+} from "@openducktor/contracts";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import {
   formatElapsedAgo,
-  formatElapsedShort,
   useMinuteClockLabel,
 } from "@openducktor/frontend-core/lib/relative-time";
+import { canonicalTargetBranch } from "@openducktor/frontend-core/lib/target-branch";
 import { workspaceSessionTitle } from "@openducktor/frontend-core/sessions/agent-orchestrator/session-read-model/workspace-session-records";
 import {
   ARCHIVED_CHATS_TEXT,
@@ -12,125 +17,127 @@ import {
   type useRestoreWorkspaceSession,
 } from "@openducktor/frontend-core/workspace-sessions/archived-workspace-sessions";
 import { worktreeFolderName } from "@openducktor/frontend-core/workspace-sessions/create/workspace-session-worktree-rules";
-import { Folder, FolderGit2, LoaderCircle, RotateCcw } from "lucide-react";
-import { type ComponentProps, type ReactElement, useRef } from "react";
+import { LoaderCircle, RotateCcw } from "lucide-react";
+import { type ReactElement, useRef } from "react";
 import { AgentRuntimeIcon } from "@/components/features/agents/agent-runtime-icon";
 import { ShortcutButton, ShortcutScope } from "@/features/shortcuts/shortcut-controls";
 import { useLocalShortcuts } from "@/features/shortcuts/use-local-shortcuts";
-import { WorkspaceSessionRemovedWorktreeTarget } from "./workspace-session-removed-worktree-target";
+import { cn } from "@/lib/utils";
+import { RestoreBranchMenu } from "./workspace-session-restore-branch-menu";
 
-type RemovedWorktreeTargetProps = ComponentProps<typeof WorkspaceSessionRemovedWorktreeTarget>;
-
-/** One archived session: its title, where it worked, its age, and Restore. */
+/** One archived session: its title, a line about its age and its work location, and Restore. */
 export function ArchivedSessionRow({
-  workspaceId,
   record,
   defaultTarget,
   branches,
   restore,
-  listFetching,
+  busy,
 }: {
-  workspaceId: string;
   record: WorkspaceSession;
-  defaultTarget: RemovedWorktreeTargetProps["defaultTarget"];
-  branches: RemovedWorktreeTargetProps["branches"];
+  defaultTarget: GitTargetBranch | null;
+  branches: GitBranch[];
   restore: ReturnType<typeof useRestoreWorkspaceSession>;
-  listFetching: boolean;
+  /** True while a restore or a list read runs. */
+  busy: boolean;
 }): ReactElement {
   const title = workspaceSessionTitle(record);
   const root = useRef<HTMLDivElement>(null);
-  const isLastRestore = restore.variables === record.id;
+  const isLastRestore = restore.variables?.sessionId === record.id;
+  const needsWorktree = isArchivedWorktreeRemoved(record);
+  const target = effectiveWorkspaceSessionTargetBranch(
+    record.executionTarget.kind,
+    record.targetBranch,
+    defaultTarget,
+  );
+  const run = (targetBranch?: GitTargetBranch): void =>
+    restore.mutate({ sessionId: record.id, ...(targetBranch && { targetBranch }) });
   const shortcutOwner = useLocalShortcuts(root, [
     {
       id: "chat-restore" as const,
-      run: () => restore.mutate(record.id),
-      disabledReason: restore.isPending || listFetching ? "Restore is pending." : null,
+      run: () => run(),
+      disabledReason: busy ? "Restore is pending." : null,
       localOnly: true,
     },
   ]);
   return (
     <ShortcutScope owners={[shortcutOwner]}>
-      <div
-        ref={root}
-        className="flex items-center gap-3 rounded-lg py-1.5 pr-1.5 pl-2.5 hover:bg-accent/40"
-      >
-        <AgentRuntimeIcon runtimeKind={record.runtimeKind} className="size-4" />
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-medium" title={title}>
-            {title}
-          </p>
-          <div className="flex h-6 min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-            {isArchivedWorktreeRemoved(record) ? (
-              <WorkspaceSessionRemovedWorktreeTarget
-                workspaceId={workspaceId}
-                record={record}
+      <div ref={root} className="border-t border-border py-2.5 group-first:border-t-0">
+        <div className="flex items-center gap-3">
+          <AgentRuntimeIcon runtimeKind={record.runtimeKind} className="size-4" />
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-medium" title={title}>
+              {title}
+            </p>
+            <ArchivedSessionSummary
+              record={record}
+              worktreeSource={needsWorktree ? target : null}
+            />
+          </div>
+          <div className="flex shrink-0 items-center">
+            <ShortcutButton
+              shortcutId="chat-restore"
+              size="sm"
+              variant="outline"
+              className={cn("h-7 gap-1.5 px-2.5 shadow-none", needsWorktree && "rounded-r-none")}
+              disabled={busy}
+              aria-label={`Restore ${title}`}
+              onClick={() => run()}
+            >
+              {isLastRestore && restore.isPending ? (
+                <LoaderCircle className="size-3.5 animate-spin" />
+              ) : (
+                <RotateCcw className="size-3.5" />
+              )}
+              {ARCHIVED_CHATS_TEXT.restore}
+            </ShortcutButton>
+            {needsWorktree ? (
+              <RestoreBranchMenu
+                title={title}
+                target={target}
                 defaultTarget={defaultTarget}
                 branches={branches}
-                disabled={restore.isPending}
-                // A new target answers the last restore failure.
-                onSaved={restore.reset}
+                disabled={busy}
+                onRestore={run}
               />
-            ) : (
-              <ArchivedSessionLocation target={record.executionTarget} />
-            )}
-            {record.roleSnapshot ? (
-              <span className="min-w-0 truncate">· {record.roleSnapshot.name}</span>
             ) : null}
           </div>
-          {isLastRestore && restore.error ? (
-            <p role="alert" className="pb-1 text-xs text-destructive">
-              {errorMessage(restore.error)}
-            </p>
-          ) : null}
         </div>
-        {record.archivedAt === null ? null : <ArchivedAge archivedAt={record.archivedAt} />}
-        <ShortcutButton
-          shortcutId="chat-restore"
-          size="sm"
-          variant="ghost"
-          disabled={restore.isPending || listFetching}
-          aria-label={`Restore ${title}`}
-          onClick={() => restore.mutate(record.id)}
-        >
-          {isLastRestore && restore.isPending ? (
-            <LoaderCircle className="animate-spin" />
-          ) : (
-            <RotateCcw />
-          )}
-          {ARCHIVED_CHATS_TEXT.restore}
-        </ShortcutButton>
+        {isLastRestore && restore.error ? (
+          // Below the title. The icon and Restore stay in place.
+          <p role="alert" className="mt-1 pl-7 text-xs text-destructive">
+            {errorMessage(restore.error)}
+          </p>
+        ) : null}
       </div>
     </ShortcutScope>
   );
 }
 
-/** The folder of a worktree, or the repository. The title keeps the full path. */
-function ArchivedSessionLocation({
-  target,
+/** The age, the worktree, and the role in one line. The title keeps the full path. */
+function ArchivedSessionSummary({
+  record,
+  worktreeSource,
 }: {
-  target: WorkspaceSession["executionTarget"];
+  record: WorkspaceSession;
+  /** The branch that a new worktree starts from when the archive removed the worktree. */
+  worktreeSource: GitTargetBranch | null;
 }): ReactElement {
-  const isWorktree = target.kind === "local_worktree";
-  const Icon = isWorktree ? FolderGit2 : Folder;
-  return (
-    <span className="flex min-w-0 items-center gap-1.5" title={target.workingDirectory}>
-      <Icon className="size-3.5 shrink-0" aria-hidden="true" />
-      <span className="truncate">
-        {isWorktree ? worktreeFolderName(target.workingDirectory) : "Repository"}
-      </span>
-    </span>
+  const { archivedAt, executionTarget, roleSnapshot } = record;
+  const age = useMinuteClockLabel((now) =>
+    archivedAt === null ? null : formatElapsedAgo(now - archivedAt),
   );
-}
-
-function ArchivedAge({ archivedAt }: { archivedAt: number }): ReactElement {
-  const age = useMinuteClockLabel((now) => formatElapsedShort(now - archivedAt));
-  const sentence = useMinuteClockLabel((now) => `Archived ${formatElapsedAgo(now - archivedAt)}`);
+  const worktree = (): string | null => {
+    if (worktreeSource) return `New worktree from ${canonicalTargetBranch(worktreeSource)}`;
+    if (isArchivedWorktreeRemoved(record)) return "New worktree";
+    if (executionTarget.kind !== "local_worktree") return null;
+    return worktreeFolderName(executionTarget.workingDirectory);
+  };
   return (
-    <span
-      title={sentence ?? undefined}
-      className="shrink-0 text-xs tabular-nums text-muted-foreground"
+    <p
+      className="truncate text-xs leading-5 text-muted-foreground"
+      title={executionTarget.workingDirectory}
     >
-      {age}
-    </span>
+      {[age, worktree(), roleSnapshot?.name].filter(Boolean).join(" · ")}
+    </p>
   );
 }

@@ -36,7 +36,7 @@ export function ArchivedChatNotice({
     if (running.current) return;
     running.current = true;
     // The notice unmounts when the restore succeeds, so the toast waits for the result itself.
-    void mutateAsync(record.id)
+    void mutateAsync({ sessionId: record.id })
       .then(
         () => feedback.show("success", "Session restored", { description: title }),
         // The notice shows the failure from the mutation state.

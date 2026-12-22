@@ -3,7 +3,7 @@ import {
   TEST_RUNNER_ID,
   testWorkspaceRecordCheckout,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import {
   type EffectiveRepoConfig,
   WORKSPACE_SESSION_ARCHIVE_LIMIT,
@@ -17,6 +17,7 @@ import {
   updateWorkspaceSessionQueries,
   workspaceSessionQueryKeys,
 } from "@openducktor/frontend-core/queries/workspace-sessions";
+import { toast } from "sonner";
 import { WorkspaceSessionHistoryDialog } from "./workspace-session-history-dialog";
 import { effectiveRepoConfigFixture } from "@openducktor/frontend-core/test-support/repo-config-fixture";
 
@@ -73,6 +74,7 @@ describe("Workspace Session archive refresh", () => {
               workspaceName: "Workspace",
               checkout: testWorkspaceRecordCheckout("/repo"),
             }}
+            onOpenSession={() => {}}
             onClose={() => {}}
           />
         </ClientConnectionProvider>,
@@ -109,6 +111,7 @@ describe("Workspace Session archive refresh", () => {
             checkout: testWorkspaceRecordCheckout("/repo"),
           }}
           initialSessionId="session-2"
+          onOpenSession={() => {}}
           onClose={() => {}}
         />
       </ClientConnectionProvider>,
@@ -165,6 +168,7 @@ describe("Workspace Session archive refresh", () => {
             workspaceName: "Workspace",
             checkout: testWorkspaceRecordCheckout("/repo"),
           }}
+          onOpenSession={() => {}}
           onClose={() => {}}
         />
       </ClientConnectionProvider>,
@@ -231,6 +235,7 @@ describe("Workspace Session archive refresh", () => {
               workspaceName: "Workspace",
               checkout: testWorkspaceRecordCheckout("/repo"),
             }}
+            onOpenSession={() => {}}
             onClose={() => {}}
           />
         </ClientConnectionProvider>,
@@ -281,7 +286,7 @@ describe("Workspace Session archive refresh", () => {
   );
 });
 
-test("an archived chat with a removed worktree picks the target branch that restore uses", async () => {
+test("a session with a removed worktree restores from another branch after a failure", async () => {
   const removed: WorkspaceSession = {
     ...archivedRecord(1),
     executionTarget: {
@@ -292,10 +297,12 @@ test("an archived chat with a removed worktree picks the target branch that rest
     },
     targetBranch: { remote: "origin", branch: "release" },
   };
+  let archived = [removed];
   const requests: unknown[] = [];
+  const restoredToast = spyOn(toast, "success").mockReturnValue("restored");
   const connection = createTestClientConnection({
     client: {
-      workspaceSessionListArchived: async () => [removed],
+      workspaceSessionListArchived: async () => archived,
       workspaceGetRepoConfig: async () =>
         effectiveRepoConfigFixture({
           workspaceId: "A",
@@ -307,10 +314,17 @@ test("an archived chat with a removed worktree picks the target branch that rest
       ],
       workspaceSessionSetTargetBranch: async (input) => {
         requests.push(input);
+        archived = [{ ...removed, targetBranch: input.targetBranch }];
         return { ...removed, targetBranch: input.targetBranch };
       },
-      workspaceSessionRestore: async () => {
-        throw new Error("Target branch origin/release is unavailable.");
+      workspaceSessionRestore: async ({ sessionId }) => {
+        requests.push({ restore: sessionId });
+        const [record] = archived;
+        if (record?.targetBranch?.branch !== "main") {
+          throw new Error("Target branch origin/release is unavailable.");
+        }
+        archived = [];
+        return { ...record, archivedAt: null };
       },
     },
   });
@@ -322,40 +336,36 @@ test("an archived chat with a removed worktree picks the target branch that rest
           workspaceName: "Workspace",
           checkout: testWorkspaceRecordCheckout("/repo"),
         }}
+        onOpenSession={() => {}}
         onClose={() => {}}
       />
     </ClientConnectionProvider>,
   );
   try {
-    const selector = await view.findByRole(
-      "button",
-      { name: "Recreates worktree from origin/release" },
-      { timeout: 800 },
-    );
-    expect(selector.textContent).toContain("origin/release");
-    fireEvent.click(view.getByRole("button", { name: "Restore Chat 1" }));
+    fireEvent.click(await view.findByRole("button", { name: "Restore Chat 1" }, { timeout: 800 }));
+    expect(view.getByText(/New worktree from origin\/release/)).toBeDefined();
     await view.findByText("Target branch origin/release is unavailable.", {}, { timeout: 800 });
-    fireEvent.click(selector);
+    fireEvent.click(view.getByRole("button", { name: "Restore Chat 1 from another branch" }));
     fireEvent.click(await view.findByRole("option", { name: /^main/ }, { timeout: 800 }));
-    await waitFor(() => expect(requests).toHaveLength(1), { timeout: 800 });
-    expect(requests[0]).toEqual({
-      workspaceId: "A",
-      sessionId: removed.id,
-      targetBranch: { branch: "main" },
-    });
-    await waitFor(() => expect(selector.textContent).toContain("main"), { timeout: 800 });
-    expect(selector.textContent).not.toContain("origin/release");
-    expect(view.queryByText("Target branch origin/release is unavailable.")).toBeNull();
+    await view.findByText("No archived sessions.", {}, { timeout: 800 });
+    expect(requests).toEqual([
+      { restore: removed.id },
+      { workspaceId: "A", sessionId: removed.id, targetBranch: { branch: "main" } },
+      { restore: removed.id },
+    ]);
+    expect(restoredToast).toHaveBeenCalledTimes(1);
   } finally {
+    restoredToast.mockRestore();
     view.unmount();
     await connection.dispose();
   }
 });
 
-test("lists archived children only under their parent and only restores the parent", async () => {
+test("lists sessions without their side chats, also after the link of a missing side chat", async () => {
   const connection = createTestClientConnection({
     client: {
       workspaceSessionListArchived: async () => [archivedRecord(1)],
+      subagentsList: async () => [],
       sideChatsList: async () => [
         {
           id: "s",
@@ -380,15 +390,22 @@ test("lists archived children only under their parent and only restores the pare
           workspaceName: "Project",
           checkout: testWorkspaceRecordCheckout(),
         }}
+        initialSideChatId="missing"
+        onOpenSession={() => {}}
         onClose={() => {}}
       />
     </ClientConnectionProvider>,
   );
   try {
-    fireEvent.click(await view.findByRole("button", { name: /^Side chats/ }));
-    expect(view.getByRole("button", { name: /Archived.*Chat 2/ })).toBeDefined();
-    expect(view.queryByRole("button", { name: "Restore Chat 2" })).toBeNull();
-    expect(view.getByRole("button", { name: "Restore Chat 1" })).toBeDefined();
+    const back = await view.findByRole(
+      "button",
+      { name: "Back to archived sessions" },
+      { timeout: 800 },
+    );
+    expect(view.getByText("This archived side chat is unavailable.")).toBeDefined();
+    fireEvent.click(back);
+    await view.findByRole("button", { name: "Restore Chat 1" }, { timeout: 800 });
+    expect(view.queryByText("Chat 2")).toBeNull();
   } finally {
     view.unmount();
     await connection.dispose();

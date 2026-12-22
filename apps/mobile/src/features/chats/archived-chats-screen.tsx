@@ -76,16 +76,19 @@ function ArchivedChatList({
   const restoreChat = useCallback(
     (record: WorkspaceSession) => {
       setRestoreState({ pendingId: record.id, failure: null });
-      mutate(record.id, {
-        onSuccess: () => {
-          setRestoreState({ pendingId: null, failure: null });
-          feedback.show("success", "Session restored", {
-            description: workspaceSessionTitle(record),
-          });
+      mutate(
+        { sessionId: record.id },
+        {
+          onSuccess: () => {
+            setRestoreState({ pendingId: null, failure: null });
+            feedback.show("success", "Session restored", {
+              description: workspaceSessionTitle(record),
+            });
+          },
+          onError: (error) =>
+            setRestoreState({ pendingId: null, failure: { sessionId: record.id, error } }),
         },
-        onError: (error) =>
-          setRestoreState({ pendingId: null, failure: { sessionId: record.id, error } }),
-      });
+      );
     },
     [feedback, mutate],
   );

@@ -96,6 +96,7 @@ function WorkspaceDialogs({
           {...(dialog.sideChatId && { initialSideChatId: dialog.sideChatId })}
           {...(dialog.sessionId && { initialSessionId: dialog.sessionId })}
           workspace={dialog.workspace}
+          onOpenSession={(record) => onOpenSession(dialog.workspace, record)}
           onClose={onClose}
           onCloseAutoFocus={onCloseAutoFocus}
         />
