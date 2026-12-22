@@ -3,8 +3,9 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { useHostCapability } from "../../connection/use-host-capability";
 import { agentChatKey, agentSessionIdentityKey } from "../../lib/agent-session-identity";
+import { errorMessage } from "../../lib/errors";
 import { sameItems } from "../../lib/same-items";
-import { useSubagentInventory } from "../../queries/subagents";
+import { refreshSubagentInventory, useSubagentInventory } from "../../queries/subagents";
 import { createSessionMessagesState } from "../agent-orchestrator/support/messages";
 import { useAgentOperationsContext, useAgentSessionsContext } from "../session-contexts";
 import { useSubagentRuns } from "../subagent-live";
@@ -27,6 +28,7 @@ import {
   LOADING_SUBAGENT_TREE,
   type SubagentRootLoad,
   type SubagentTree,
+  type SubagentTreeFailure,
   type SubagentTreeRoot,
   toSubagentTree,
 } from "./subagent-tree-status";
@@ -41,6 +43,7 @@ type TreeSnapshot = {
   root: SubagentTreeRoot;
   level: SubagentTreeLevel;
   notice: string | null;
+  inventoryFailure: SubagentTreeFailure | null;
   load: SubagentRootLoad;
   tree: SubagentTree;
   /** The sessions that the tree reads, upper levels first. */
@@ -60,7 +63,9 @@ export function useSubagentTree(root: SubagentTreeRoot | null): SubagentTree {
   const { loadAgentSessionHistory, readSessionSubagentHistory: readSubagentHistory } =
     useAgentOperationsContext();
   const readsEnabled = useHostCapability(REMOTE_HISTORY_SUBAGENTS_CAPABILITY);
-  const { links } = useSubagentInventory(root ? { workspaceId: root.workspaceId } : null);
+  const { links, error: inventoryError } = useSubagentInventory(
+    root ? { workspaceId: root.workspaceId } : null,
+  );
   const { runs } = useSubagentRuns(
     root ? { runnerId: root.parent.runnerId, workspaceId: root.workspaceId } : null,
   );
@@ -76,6 +81,17 @@ export function useSubagentTree(root: SubagentTreeRoot | null): SubagentTree {
     [rootLinks, rootParent],
   );
   const workspaceId = root?.workspaceId ?? "";
+  const inventoryFailure = useMemo(
+    (): SubagentTreeFailure | null =>
+      inventoryError && {
+        kind: "children_failed",
+        key: "saved-subagents:failed",
+        depth: 0,
+        reason: errorMessage(inventoryError),
+        retry: () => void refreshSubagentInventory(queryClient, workspaceId),
+      },
+    [inventoryError, queryClient, workspaceId],
+  );
   // The memo keeps rows that retry through these reads, so both have the same lifetime.
   const { reads, memo, readLive } = useMemo(
     () => ({
@@ -143,6 +159,7 @@ export function useSubagentTree(root: SubagentTreeRoot | null): SubagentTree {
       previous?.level === level &&
       previous.root === root &&
       previous.notice === notice &&
+      previous.inventoryFailure === inventoryFailure &&
       previous.load.history === load.history &&
       previous.load.historyFailure === load.historyFailure &&
       previous.load.waits === load.waits &&
@@ -155,8 +172,15 @@ export function useSubagentTree(root: SubagentTreeRoot | null): SubagentTree {
       root,
       level,
       notice,
+      inventoryFailure,
       load,
-      tree: toSubagentTree(level, load, notice, () => void loadAgentSessionHistory(root.parent)),
+      tree: toSubagentTree(
+        level,
+        load,
+        notice,
+        inventoryFailure,
+        () => void loadAgentSessionHistory(root.parent),
+      ),
       sessions: previous && sameItems(previous.sessions, sessions) ? previous.sessions : sessions,
       live,
     };

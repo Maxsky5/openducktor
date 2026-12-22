@@ -137,6 +137,21 @@ describe("buildSubagentTree", () => {
     expect(tree.rows.map((row) => row.kind === "subagent" && row.state)).toEqual(["done", "done"]);
   });
 
+  test("keeps the end of a run that the live state missed, until the subagent runs again", () => {
+    const stateWhenLiveStartedAt = (startedAtMs: number) =>
+      buildSubagentTree(
+        sources(
+          { root: [subagent("a", { startedAtMs: 1, endedAtMs: 5 })] },
+          {
+            live: (target) =>
+              target === ROOT ? [subagent("a", { status: "running", startedAtMs })] : null,
+          },
+        ),
+      ).rows.map((row) => row.kind === "subagent" && row.state);
+    expect(stateWhenLiveStartedAt(1)).toEqual(["done"]);
+    expect(stateWhenLiveStartedAt(6)).toEqual(["running"]);
+  });
+
   test("shows a resumed subagent once when its live key differs from its history key", () => {
     const resumed = subagent("send-tool", { externalSessionId: "a", status: "running" });
     const tree = buildSubagentTree(

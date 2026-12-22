@@ -52,9 +52,11 @@ export type SubagentRootLoad = {
   waits: boolean;
 };
 
+export type SubagentTreeFailure = Extract<SubagentTreeRow, { kind: "children_failed" }>;
+
 /** How the load of the root ended, or that it still runs. Only a tree without subagents shows it. */
 const rootStatus = (
-  { rows }: SubagentTreeLevel,
+  rows: readonly SubagentTreeRow[],
   { history, historyFailure, waits }: SubagentRootLoad,
   loadHistory: () => void,
 ): SubagentRootStatus => {
@@ -65,7 +67,7 @@ const rootStatus = (
       retry: loadHistory,
     };
   }
-  // Without subagents, these are the failed reads of the root.
+  // Without subagents, these are the failed reads of the root and of the saved subagents.
   const failed = rows.filter((row) => row.kind === "children_failed");
   if (failed[0]) {
     return {
@@ -80,20 +82,22 @@ const rootStatus = (
 };
 
 /**
- * The tree as the views show it. Without known rows, the tree fails when the root history or a read
- * of the root or of its earlier handoff sessions failed. It loads while one of them has no answer
- * yet.
+ * The tree as the views show it. A failed read of the saved subagents of the workspace shows above
+ * the rows. Without known rows, the tree fails when that read, the root history, or a read of the
+ * root or of its earlier handoff sessions failed. It loads while one of them has no answer yet.
  */
 export const toSubagentTree = (
   level: SubagentTreeLevel,
   load: SubagentRootLoad,
   notice: string | null,
+  inventoryFailure: SubagentTreeFailure | null,
   loadHistory: () => void,
 ): SubagentTree => {
   const { counts } = level;
-  const status = rootStatus(level, load, loadHistory);
+  const rows = inventoryFailure ? [inventoryFailure, ...level.rows] : level.rows;
+  const status = rootStatus(rows, load, loadHistory);
   const base = { notice, counts, isRootLoading: status.kind === "loading" };
   return counts.total > 0
-    ? { ...base, status: { kind: "ready" }, rows: level.rows }
+    ? { ...base, status: { kind: "ready" }, rows }
     : { ...base, status, rows: NO_ROWS };
 };

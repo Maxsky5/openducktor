@@ -1,6 +1,6 @@
 import "../../test-support/dom-environment";
 import { expect, test } from "bun:test";
-import { REMOTE_HISTORY_SUBAGENTS_CAPABILITY } from "@openducktor/contracts";
+import { REMOTE_HISTORY_SUBAGENTS_CAPABILITY, type SubagentLink } from "@openducktor/contracts";
 import type { AgentSessionHistoryMessage, LoadAgentSessionHistoryInput } from "@openducktor/core";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
@@ -72,13 +72,15 @@ const renderTree = ({
   read,
   readsSupported = true,
   treeRoot = root,
+  subagentsList = async () => [],
 }: {
   read: (input: LoadAgentSessionHistoryInput) => Promise<AgentSessionHistoryMessage[]>;
   readsSupported?: boolean;
   treeRoot?: SubagentTreeRoot;
+  subagentsList?: () => Promise<SubagentLink[]>;
 }) => {
   const client = {
-    subagentsList: async () => [],
+    subagentsList,
     workspaceGetSettingsSnapshot: async () => createSettingsSnapshotFixture(),
   };
   const connection = createTestClientConnection({
@@ -300,6 +302,30 @@ test("shows the load and the failure of the root history while it has no subagen
       store.updateSession(parent, (session) => ({ ...session, historyLoadState: "loaded" })),
     );
     await waitFor(() => expect(view.result.current.status.kind).toBe("ready"));
+  } finally {
+    view.unmount();
+  }
+});
+
+test("shows a failed read of the saved subagents with a retry", async () => {
+  let failing = true;
+  const { view } = renderTree({
+    read: async ({ externalSessionId }) => (externalSessionId === "root" ? historyOf("a") : []),
+    subagentsList: async () => {
+      if (failing) throw new Error("The host database is locked.");
+      return [];
+    },
+  });
+  const kinds = () => view.result.current.rows.map((row) => row.kind);
+  try {
+    await waitFor(() => expect(kinds()).toEqual(["children_failed", "subagent"]));
+    const [failure] = view.result.current.rows;
+    expect(failure).toMatchObject({ depth: 0, reason: "The host database is locked." });
+    failing = false;
+    act(() => {
+      if (failure?.kind === "children_failed") failure.retry();
+    });
+    await waitFor(() => expect(kinds()).toEqual(["subagent"]));
   } finally {
     view.unmount();
   }
