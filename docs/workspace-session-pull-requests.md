@@ -8,7 +8,7 @@ The pull request sync of each workspace links pull requests to Workspace Session
 
 The pass reads the open pull requests of the repository at most once, at the first use. `PullRequestProviderPort.listOpen` reads all pages and leaves out each pull request whose source branch is not in the repository of the workspace, such as a fork. Tasks and sessions use the same list to find a new link, so the search for links sends no provider request for each session or task. The refresh of a linked open task still reads its pull request, as before.
 
-`WorkspacePullRequestPass` also holds the shared rules: `refreshLinked` reads one linked pull request once for each URL, `defaultTarget` reads the default target once, and `findBranchPullRequest` finds the open pull request of a branch. A session reads its link with `refreshLinked` only when the link is not in the list, because it merged or closed. Sessions with the same link share that read.
+`WorkspacePullRequestPass` answers three questions and hides its reads. `findOpenForBranch` finds the open pull request of a branch, and it reads the default target of the repository once. `refreshLinked` reads one linked pull request once for each URL. `refreshOpenLinked` first looks in the list, and it calls `refreshLinked` only when the link is not there, because it merged or closed. Sessions with the same link share that read.
 
 A failed provider read stops the sync of the workspace. Existing links stay.
 
@@ -49,7 +49,7 @@ The effective merge action of a session is its `pullRequestMergeAction`, else th
 - `archived`: the session moved to Archived sessions.
 - `waiting` with `busy`: an agent turn, a question, a permission request, a side chat, or a subagent has work, or messages wait in the queue of the session or a side chat. An archive deletes queued messages, so they also keep the session when the agent is stopped. The pass never stops an agent. This check comes first, so a working session costs no Git call in each pass.
 - `waiting` with `uncommitted_changes`: the removal action found uncommitted changes in the worktree.
-- `skipped`: another pass archived the session first, or the choice changed after the pass read it. The archive reads the choice of the session again in the gate, and the pass gives it the global choice of that moment.
+- `skipped`: another pass archived the session first, or the choice changed after the pass read it. The archive reads the choice of the session and the global choice again in the gate.
 
 A wait sends no notification, and each later pass checks again.
 
@@ -62,7 +62,7 @@ No user confirms this removal, so it runs only when no commit is lost. `workspac
 3. The merged pull request has every commit of the local branch. Otherwise the archive keeps the worktree and branch.
 4. No other saved session or open task needs the worktree. Otherwise the archive keeps the worktree and branch.
 
-The provider gives the last commit of the pull request in `ProviderPullRequest.headOid`. The refresh that sees the merge already has it. A later pass reads it once for each host run, because it does not change after a merge. The runner compares it with the local branch in `git.isBranchIncluded`. A local branch with fewer commits than the pull request passes the check. The check fails when the provider sends no commit, when Git never fetched the commit, when the link is of another provider, and when the runner does not have `git.branch_included.v1`.
+The provider gives the last commit of the pull request in `ProviderPullRequest.headOid`. The refresh that sees the merge already has it. A later pass reads it once for each host run, because it does not change after a merge. `mergedPullRequestHasBranch` in `packages/host/src/application/pull-requests/merged-pull-request-branch.ts` holds this rule for sessions and for merged tasks. The runner compares the commit with the local branch in `git.isBranchIncluded`. A local branch with fewer commits than the pull request passes the check. The check fails when the provider sends no commit, when Git never fetched the commit, when the link is of another provider, and when the runner does not have `git.branch_included.v1`.
 
 ## Restore
 
