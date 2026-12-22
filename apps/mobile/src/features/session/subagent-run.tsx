@@ -30,7 +30,7 @@ const STATUS_COLORS = {
   pending: "mutedForeground",
   running: "statusRunning",
   success: "successAccent",
-  cancelled: "cancelledMuted",
+  cancelled: "mutedForeground",
   destructive: "destructive",
   warning: "statusInputUnread",
 } as const;
