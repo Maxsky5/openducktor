@@ -28,7 +28,11 @@ import {
 import { useClientConnection } from "../../connection/client-connection-react";
 import type { BackgroundOperationInvocation, HostClient } from "@openducktor/host-client";
 import type { CloseTaskOptions } from "../../types/task-close";
-import type { TaskCreateWorkspace, TaskMutationCommands } from "../../types/state-slices";
+import type {
+  TaskCreateWorkspace,
+  TaskMutationCommands,
+  TaskSaveFailureAction,
+} from "../../types/state-slices";
 
 export type { TaskMutationCommands } from "../../types/state-slices";
 
@@ -62,6 +66,7 @@ export const createTaskMutationCommands = ({
     { workspaceId, workspaceName }: TaskCreateWorkspace,
     input: TaskCreateInput,
     assets?: TaskAssetDescriptionMutation,
+    failureAction?: TaskSaveFailureAction,
   ): Promise<void> => {
     const title = toNormalizedTitle(input.title);
     if (!title) return;
@@ -75,6 +80,7 @@ export const createTaskMutationCommands = ({
       successDescription:
         workspaceId === activeWorkspaceId ? title : `${title} is in ${workspaceName}.`,
       failureTitle: "Could not create task",
+      failureAction,
     });
   };
 
@@ -82,6 +88,7 @@ export const createTaskMutationCommands = ({
     taskId: string,
     patch: TaskUpdatePatch,
     assets?: TaskAssetDescriptionMutation,
+    failureAction?: TaskSaveFailureAction,
   ): Promise<void> => {
     await runTaskMutation({
       run: async (workspace) => {
@@ -90,6 +97,7 @@ export const createTaskMutationCommands = ({
       successTitle: "Task updated",
       successDescription: toUpdateSuccessDescription(taskId, patch),
       failureTitle: "Could not update task",
+      failureAction,
     });
   };
 

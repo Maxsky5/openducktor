@@ -15,12 +15,13 @@ import { useTaskWorkflowActionsController } from "./use-task-workflow-actions-co
 
 export function TaskWorkflowActionsProvider({ children }: PropsWithChildren): ReactElement {
   const controller = useTaskWorkflowActionsController();
+  const { present: composerPresent, ...composer } = controller.composer;
 
   return (
     <TaskWorkflowActionsContext.Provider value={controller.actions}>
       <TaskWorkflowDialogOwnerContext.Provider value={controller.workflowDialogOwner}>
         {children}
-        {controller.composer.present ? <TaskCreateModal {...controller.composer} /> : null}
+        {composerPresent ? <TaskCreateModal {...composer} /> : null}
         <HumanReviewFeedbackModal model={controller.humanReviewFeedbackModal} />
         {controller.sessionStartModal ? (
           <SessionStartModal model={controller.sessionStartModal} />

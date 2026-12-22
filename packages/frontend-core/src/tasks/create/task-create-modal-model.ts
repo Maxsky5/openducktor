@@ -9,12 +9,11 @@ import type { Dispatch } from "react";
 import { isOutcomeUnknown } from "../../lib/command-outcome";
 import { errorMessage } from "../../lib/errors";
 import type { ComposerState, EditTaskSection } from "./task-composer-types";
-import { COMPOSER_STATE_FIELDS } from "./task-editor-drafts";
+import { COMPOSER_STATE_FIELDS, type TaskCreateModalError } from "./task-editor-drafts";
 import {
   type DocumentSection,
   EXTERNAL_DOCUMENT_CONFLICT_MESSAGE,
   type TaskCreateModalAction,
-  type TaskCreateModalError,
 } from "./task-create-modal-state";
 
 export const isDocumentSection = (section: EditTaskSection): section is { artifactCode: string } =>

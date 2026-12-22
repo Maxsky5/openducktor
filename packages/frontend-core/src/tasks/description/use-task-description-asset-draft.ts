@@ -16,7 +16,9 @@ export type TaskDescriptionAssetUpload = {
 export type TaskDescriptionAssetDraftFile = { name: string };
 
 type DraftAsset = { previewUrl: string; workspaceId: string; revokePreviewUrl(url: string): void };
-export type RetainedDescriptionAssets = Map<string, Map<string, DraftAsset>>;
+/** The staged images of one draft, by asset ID. */
+export type DraftDescriptionAssets = Map<string, DraftAsset>;
+export type RetainedDescriptionAssets = Map<string, DraftDescriptionAssets>;
 type DescriptionAssetRetention = {
   drafts: RetainedDescriptionAssets;
   referencedAssetIds(draftKey: string): ReadonlySet<string>;
@@ -40,13 +42,10 @@ type UseTaskDescriptionAssetDraftInput<F extends TaskDescriptionAssetDraftFile> 
 
 /** The staged images that a save took from its draft. The save settles them when it ends. */
 export type HandedOffDescriptionAssets = {
-  readonly assetIds: string[];
-  /** Discards the images that the saved description does not reference, and releases previews. */
-  settleSaved(referencedAssetIds: ReadonlySet<string>): Promise<void>;
-  /** Gives the images to the retained draft `ownerKey`, so its next editor shows them again. */
-  retain(ownerKey: string): void;
-  /** Discards every image and releases its preview. */
-  discard(): Promise<void>;
+  /** The images. A failed save parks them with its draft for the next editor. */
+  readonly assets: DraftDescriptionAssets;
+  /** Discards the images that are not in `kept`, such as a saved description, and every preview. */
+  release(kept: ReadonlySet<string>): Promise<void>;
 };
 
 /** The staged images of a draft and the actions that do not take a file. */
@@ -55,10 +54,7 @@ export type TaskDescriptionAssetDraftControls = {
   previews: ReadonlyMap<string, string>;
   isUploading: boolean;
   discardAll(): Promise<void>;
-  /**
-   * Gives the staged images to a save that outlives the editor. The draft then owns no image, and
-   * it does not change the retained images of its key when it closes.
-   */
+  /** Gives the staged images to a save that outlives the editor. The draft then owns no image. */
   handOff(): HandedOffDescriptionAssets;
 };
 
@@ -316,34 +312,17 @@ export const useTaskDescriptionAssetDraft = <F extends TaskDescriptionAssetDraft
   const handOff = useCallback((): HandedOffDescriptionAssets => {
     const handedOff = assets.current;
     assets.current = new Map();
-    // The save owns the images now. A close of this draft must not discard them or clear the
-    // retained images that a failed save gives back to the key.
-    generation.current += 1;
-    context.current = null;
     retention?.drafts.delete(draftKey);
     setDraftState((current) => emptyDraftState(current.contextKey));
-    const releasePreviews = (): void => {
-      for (const asset of handedOff.values()) asset.revokePreviewUrl(asset.previewUrl);
-    };
     return {
-      assetIds: Array.from(handedOff.keys()),
-      settleSaved: async (referencedAssetIds) => {
+      assets: handedOff,
+      release: async (kept) => {
         try {
           await discardAssetSnapshot(
-            Array.from(handedOff).filter(([assetId]) => !referencedAssetIds.has(assetId)),
+            Array.from(handedOff).filter(([assetId]) => !kept.has(assetId)),
           );
         } finally {
-          releasePreviews();
-        }
-      },
-      retain: (ownerKey) => {
-        if (handedOff.size > 0) retention?.drafts.set(ownerKey, handedOff);
-      },
-      discard: async () => {
-        try {
-          await discardAssetSnapshot(Array.from(handedOff));
-        } finally {
-          releasePreviews();
+          for (const asset of handedOff.values()) asset.revokePreviewUrl(asset.previewUrl);
         }
       },
     };

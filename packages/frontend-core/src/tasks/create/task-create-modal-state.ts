@@ -5,7 +5,12 @@ import type {
 } from "@openducktor/workflows";
 import { toComposerState } from "./task-composer-options";
 import type { ComposerState, ComposerStep, EditTaskSection } from "./task-composer-types";
-import type { RetainedTaskWorkspace, TaskSaveFailure } from "./task-editor-drafts";
+import type {
+  RetainedCreateChoice,
+  RetainedTaskWorkspace,
+  TaskCreateModalError,
+  TaskSaveFailure,
+} from "./task-editor-drafts";
 import type { TaskDocumentSection } from "./use-task-document-editor-state";
 
 // The state of the New task and Edit task form, and its reducer.
@@ -15,9 +20,6 @@ export type DocumentSection = TaskDocumentSection;
 export type PendingDiscardIntent =
   | { type: "close-modal" }
   | { type: "switch-section"; next: EditTaskSection };
-
-/** A save error. `outcomeUnknown` is true when the connection lost the result of the save. */
-export type TaskCreateModalError = { message: string; outcomeUnknown: boolean };
 
 export type TaskCreateModalState = {
   step: ComposerStep;
@@ -31,6 +33,8 @@ export type TaskCreateModalState = {
   isSavingDocument: DocumentSection | null;
   pendingDiscardIntent: PendingDiscardIntent | null;
   taskAssetFailure: TaskAssetFailure | null;
+  /** The failed background save that `error` shows while `error` is its error. */
+  saveFailure: TaskSaveFailure | null;
   /** The workspace that the user picked for a new task, or null for its destination. */
   workspacePick: RetainedTaskWorkspace | null;
 };
@@ -46,6 +50,8 @@ export type TaskCreateModalAction =
       workspacePick: RetainedTaskWorkspace | null;
       /** The failure of the last background save of the retained draft. */
       failure: TaskSaveFailure | null;
+      /** The step and choice of a retained New task draft. */
+      createChoice: RetainedCreateChoice | null;
     }
   | { type: "externalTaskApplied"; composer: ComposerState; preserveFailure?: boolean }
   | { type: "composerPatched"; patch: Partial<ComposerState> }
@@ -96,6 +102,7 @@ export const initialTaskCreateModalState = (
   isSavingDocument: null,
   pendingDiscardIntent: null,
   taskAssetFailure: null,
+  saveFailure: null,
   workspacePick: null,
 });
 
@@ -116,19 +123,30 @@ export const taskCreateModalReducer = (
   action: TaskCreateModalAction,
 ): TaskCreateModalState => {
   switch (action.type) {
-    case "resetForOpenTask":
-      return {
-        ...initialTaskCreateModalState(
-          action.task,
-          action.initialTitle,
-          action.initialEditSection,
-          action.initialWorkflowId,
-        ),
+    case "resetForOpenTask": {
+      const initial = initialTaskCreateModalState(
+        action.task,
+        action.initialTitle,
+        action.initialEditSection,
+        action.initialWorkflowId,
+      );
+      const next: TaskCreateModalState = {
+        ...initial,
         composer: action.composer ?? startComposer(action.task, action.initialTitle),
         workspacePick: action.workspacePick,
         error: action.failure?.error ?? null,
         taskAssetFailure: action.failure?.taskAssetFailure ?? null,
+        saveFailure: action.failure,
       };
+      // A New task draft opens again on its step once it chose a type.
+      const choice = action.task ? null : action.createChoice;
+      if (choice?.issueType) {
+        next.step = choice.step;
+        next.selectedCreateIssueType = choice.issueType;
+        next.selectedWorkflowId = choice.workflowId;
+      }
+      return next;
+    }
     case "externalTaskApplied":
       return {
         ...state,

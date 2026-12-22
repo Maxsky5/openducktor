@@ -13,17 +13,22 @@ import type { TaskPullRequestOperations } from "./task-pull-request";
 /** The workspace that a new task goes to. Its name names it in the result message. */
 export type TaskCreateWorkspace = Pick<WorkspaceRecord, "workspaceId" | "workspaceName">;
 
+/** The action of the failure message of a task save, such as Reopen for the form of the save. */
+export type TaskSaveFailureAction = { label: string; onClick: () => void };
+
 export type TaskMutationCommands = {
   /** Creates the task in `workspace`, which can be a workspace other than the active one. */
   createTask: (
     workspace: TaskCreateWorkspace,
     input: TaskCreateInput,
     assets?: TaskAssetDescriptionMutation,
+    failureAction?: TaskSaveFailureAction,
   ) => Promise<void>;
   updateTask: (
     taskId: string,
     patch: TaskUpdatePatch,
     assets?: TaskAssetDescriptionMutation,
+    failureAction?: TaskSaveFailureAction,
   ) => Promise<void>;
   setTaskTargetBranch: (taskId: string, targetBranch: GitTargetBranch) => Promise<void>;
   deleteTask: (taskId: string) => Promise<void>;

@@ -114,6 +114,35 @@ describe("useTaskCreateModalController workflow choice", () => {
     }
   });
 
+  test("reopens a failed new task on its details step with its type and workflow", async () => {
+    const harness = renderController({
+      createTask: async () => {
+        throw new Error("Save failed");
+      },
+      offerWorkflowChoice: true,
+      workspace: twoWorkflowWorkspace(),
+    });
+    try {
+      // Only the built-in workflow takes a task, so the form goes on to the details.
+      act(() => harness.getController().selectCreateIssueType("task"));
+      expect(harness.getController().step).toBe("details");
+      act(() => harness.getController().updateState({ title: "Draft" }));
+      await act(async () => {
+        await harness.getController().submit();
+      });
+      act(() => harness.setOpen(true));
+
+      const controller = harness.getController();
+      expect(controller.step).toBe("details");
+      expect(controller.selectedCreateIssueType).toBe("task");
+      expect(controller.taskWorkflow?.reference.id).toBe(specPlanBuildWorkflow.reference.id);
+      expect(controller.state.title).toBe("Draft");
+      expect(controller.footerError).toBe("Save failed");
+    } finally {
+      harness.unmount();
+    }
+  });
+
   test("a type that one workflow takes picks that workflow and goes on to the details", () => {
     const harness = renderController({
       offerWorkflowChoice: true,
@@ -367,6 +396,93 @@ describe("useTaskCreateModalController", () => {
       expect(createTask).toHaveBeenCalledTimes(1);
     } finally {
       harness.unmount();
+    }
+  });
+
+  test.each(["create", "edit"])(
+    "offers Reopen on the failure message of a %s save with a draft to come back to",
+    async (mode) => {
+      const reopen = mock(() => {});
+      const fail = async (): Promise<void> => {
+        throw new Error("Save failed");
+      };
+      const createTask = mock<TasksStateContextValue["createTask"]>(fail);
+      const updateTask = mock<TasksStateContextValue["updateTask"]>(fail);
+      const task = mode === "edit" ? createTaskCardFixture({ id: "task-1" }) : null;
+      const harness = renderController({
+        task,
+        createTask,
+        updateTask,
+        onReopen: reopen,
+      });
+      try {
+        act(() => harness.getController().updateState({ title: "Draft" }));
+        await act(async () => {
+          await harness.getController().submit();
+        });
+        const action =
+          mode === "create" ? createTask.mock.calls[0]?.[3] : updateTask.mock.calls[0]?.[3];
+        expect(action?.label).toBe("Reopen");
+        action?.onClick();
+        expect(reopen).toHaveBeenCalledTimes(1);
+      } finally {
+        harness.unmount();
+      }
+    },
+  );
+
+  test("keeps a failed save for the next opening when a newer empty form of its draft closes", async () => {
+    const save = Promise.withResolvers<void>();
+    const createTask = mock(async () => save.promise);
+    const harness = renderController({ createTask });
+    try {
+      act(() => harness.getController().updateState({ title: "First" }));
+      let submission: Promise<void> | undefined;
+      act(() => {
+        submission = harness.getController().submit();
+      });
+      act(() => harness.setOpen(true));
+      await act(async () => {
+        save.reject(new Error("Save failed"));
+        await submission;
+      });
+      expect(harness.getController().state.title).toBe("");
+      await act(async () => {
+        await harness.getController().close();
+      });
+      act(() => harness.setOpen(true));
+
+      expect(harness.getController().state.title).toBe("First");
+      expect(harness.getController().footerError).toBe("Save failed");
+    } finally {
+      harness.unmount();
+    }
+  });
+
+  test("keeps the failure of a reopened draft after its editor unmounts without a close", async () => {
+    const connection = createTestClientConnection();
+    const task = createTaskCardFixture({ id: "task-1", title: "Saved" });
+    const first = renderController({
+      task,
+      connection,
+      updateTask: async () => {
+        throw new Error("Save failed");
+      },
+    });
+    act(() => first.getController().updateState({ title: "Local" }));
+    await act(async () => {
+      await first.getController().submit();
+    });
+    act(() => first.setOpen(true));
+    act(() => first.getController().updateState({ title: "Local edit" }));
+    first.unmount();
+
+    const second = renderController({ task, connection });
+    try {
+      expect(second.getController().state.title).toBe("Local edit");
+      expect(second.getController().footerError).toBe("Save failed");
+    } finally {
+      second.unmount();
     }
   });
 

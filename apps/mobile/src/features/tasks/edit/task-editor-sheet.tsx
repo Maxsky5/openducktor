@@ -18,7 +18,7 @@ import {
 } from "@openducktor/frontend-core/tasks/create/task-composer-options";
 import type { TaskWorkflowSummary } from "@openducktor/frontend-core/tasks/create/task-composer-types";
 import { taskDescriptionImageError } from "@openducktor/frontend-core/tasks/operations/use-task-description-asset-operations";
-import { usePreventRemove, useNavigation } from "expo-router";
+import { usePreventRemove, useNavigation, useRouter } from "expo-router";
 import {
   memo,
   type ReactElement,
@@ -34,6 +34,7 @@ import { View } from "react-native";
 import type { KeyboardAwareScrollViewRef } from "react-native-keyboard-controller";
 import { StyleSheet } from "react-native-unistyles";
 import { useCommandGate } from "@/host-session/active-session-context";
+import { routes } from "@/navigation/routes";
 import { SheetScreen } from "@/navigation/sheet-screen";
 import { readPickedFileBase64 } from "@/platform/attachment-stager";
 import { pickDocuments, pickLibraryImages } from "@/platform/device-files";
@@ -231,6 +232,7 @@ export function TaskEditorSheet({
   task: TaskCard | null;
 }): ReactElement {
   const navigation = useNavigation();
+  const router = useRouter();
   const gate = useCommandGate();
   const confirmDiscard = useConfirmDiscard();
   const { tasks } = useRequiredContext(TasksStateContext, "TaskEditorSheet");
@@ -261,6 +263,13 @@ export function TaskEditorSheet({
     revokePreviewUrl: releasePickedImagePreview,
     collectAssetIds: collectDescriptionAssetIds,
     removeAssetImages: removeDescriptionAssetImages,
+    // The sheet is gone when a background save fails, so Reopen opens its route again.
+    onReopen: () =>
+      router.push(
+        task
+          ? routes.editTask(workspace.workspaceId, task.id)
+          : routes.newTask(workspace.workspaceId),
+      ),
   });
   const { mode, editSection, step, isFormDisabled, isBusy } = controller;
   const scrollRef = useRef<KeyboardAwareScrollViewRef>(null);

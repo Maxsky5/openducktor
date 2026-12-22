@@ -39,6 +39,7 @@ function ComposerFlow(): ReactElement {
     activeWorkspace: workspace,
     tasks,
   });
+  const { present, ...modal } = composer;
   return (
     <>
       <button type="button" onClick={() => onCreateTask({ initialTitle: "Draft" })}>
@@ -47,7 +48,7 @@ function ComposerFlow(): ReactElement {
       <button type="button" onClick={() => onEdit(task.id)}>
         Open edit
       </button>
-      {composer.present ? <TaskCreateModal {...composer} /> : null}
+      {present ? <TaskCreateModal {...modal} /> : null}
     </>
   );
 }
@@ -161,4 +162,37 @@ test.each([
     reply.resolve();
     await reply.promise;
   });
+});
+
+test("reopens a failed new task with its error from the Reopen action of the failure message", async () => {
+  let reopen: (() => void) | undefined;
+  const createTask = mock(
+    async (...args: Parameters<typeof tasksState.createTask>): Promise<void> => {
+      reopen = args[3]?.onClick;
+      throw new Error("Save failed");
+    },
+  );
+  renderComposerFlow({ ...tasksState, createTask });
+  fireEvent.click(screen.getByRole("button", { name: "Open create" }));
+  fireEvent.click(screen.getByRole("button", { name: /^Task Standard/ }));
+  await act(async () => {
+    fireEvent.click(
+      within(screen.getByRole("dialog", { name: "Create task" })).getByRole("button", {
+        name: "Create task",
+      }),
+    );
+  });
+  expect(document.querySelector('[data-slot="dialog-content"]')?.getAttribute("data-state")).toBe(
+    "closed",
+  );
+
+  // The reopened form reads its workflows again.
+  await act(async () => {
+    reopen?.();
+    await Promise.resolve();
+  });
+
+  const reopened = within(screen.getByRole("dialog", { name: "Create task" }));
+  expect(reopened.getByText("Task details", { selector: "div" })).toBeTruthy();
+  expect(reopened.getByText("Save failed")).toBeTruthy();
 });

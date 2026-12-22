@@ -134,13 +134,13 @@ describe("useTaskDescriptionAssetDraft", () => {
         handedOff = value.handOff();
       });
       await harness.update({ active: false });
-      expect(handedOff?.assetIds).toEqual([staged.assetId]);
+      expect([...(handedOff?.assets.keys() ?? [])]).toEqual([staged.assetId]);
       expect(harness.getLatest().previews.size).toBe(0);
       expect(discardStaged).not.toHaveBeenCalled();
       expect(revokePreview).not.toHaveBeenCalled();
 
       await act(async () => {
-        await handedOff?.settleSaved(new Set([staged.assetId]));
+        await handedOff?.release(new Set([staged.assetId]));
       });
       expect(discardStaged).not.toHaveBeenCalled();
       expect(revokePreview).toHaveBeenCalledWith("preview:diagram.png");

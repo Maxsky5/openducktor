@@ -20,6 +20,8 @@ export type TaskWorkflowTaskComposerModel = {
   initialWorkflowId: string | null;
   initialEditSection?: EditTaskSection;
   onOpenChange: (open: boolean) => void;
+  /** Opens the shown form again, with the draft that a failed background save gives back. */
+  onReopen: () => void;
 };
 
 type TaskComposerOpening =
@@ -98,6 +100,11 @@ export function useTaskWorkflowComposer({
   const editTask =
     savedEditTask ?? (lastSavedEditTask?.opening === shown ? lastSavedEditTask.task : null);
 
+  const onReopen = useCallback((): void => {
+    // A copy is a new opening, so the close handler of the failed form cannot close it.
+    if (shown.kind !== "closed") setState({ ...shown });
+  }, [shown]);
+
   const onCreateTask = useCallback(
     (options?: CreateTaskOptions): void => {
       setState({
@@ -133,6 +140,7 @@ export function useTaskWorkflowComposer({
       composerTasks,
       editTask,
       onOpenChange,
+      onReopen,
     ),
   };
 }
@@ -151,6 +159,7 @@ function taskComposerModel(
   composerTasks: TaskCard[],
   editTask: TaskCard | null,
   onOpenChange: (open: boolean) => void,
+  onReopen: () => void,
 ): TaskWorkflowTaskComposerModel {
   return {
     present: state.kind !== "closed",
@@ -170,6 +179,7 @@ function taskComposerModel(
     initialWorkflowId: state.kind === "create" ? state.initialWorkflowId : null,
     initialEditSection: state.kind === "edit" ? state.section : "details",
     onOpenChange,
+    onReopen,
   };
 }
 

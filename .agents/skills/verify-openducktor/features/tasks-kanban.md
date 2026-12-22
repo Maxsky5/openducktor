@@ -53,8 +53,17 @@ Run `$V journey <run> task-dialog-close` (`scripts/journeys/task-dialog-close.sh
 
 Evidence goes to `evidence/task-dialog-close/`. `samples.txt` has one line for each flow, and `timeline-<flow>.json` has its samples.
 
+Run `$V journey <run> task-save-failure` (`scripts/journeys/task-save-failure.sh`) for a failed background save. It works in `verify-scratch`. The host rejects a description that references an image with no staged image, so the journey stages a real image and adds such a reference in the `Markdown` editor. It does this for `Create task` and then for `Save changes` of the new task. It checks:
+
+- The failure message (`Could not create task`, `Could not update task`) has the action `Reopen`.
+- `Reopen` opens the same dialog again, with the typed title, the staged image, and the host error in the footer. A new task opens on its details step.
+- After the reference is removed, the save works, and `task_assets` has the staged images.
+
+Evidence goes to `evidence/task-save-failure/`.
+
 ## Gotchas
 
+- Sonner opens the toast stack under the pointer and moves its buttons. Point at a toast action with `find role button hover`, wait for `JS_PAGE_STILL`, then click it. A direct click can land on the toast body.
 - The task details sheet also has `role=dialog`. To wait for the end of the task dialog, read the dialog content, not the role.
 - Task IDs use the start of the workspace ID, for example `fairnest-<4 characters>`.
 - The rail buttons have the workspace names. The `New task in <name>` button shows which workspace the board shows.

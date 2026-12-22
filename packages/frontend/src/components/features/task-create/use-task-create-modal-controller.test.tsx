@@ -267,6 +267,7 @@ describe("task workflow editor save ownership", () => {
           taskA.id,
           expect.objectContaining({ title: "Saved A" }),
           undefined,
+          expect.objectContaining({ label: "Reopen" }),
         );
 
         view.rerender(tree(workspaceB, taskB));
@@ -291,6 +292,7 @@ describe("task workflow editor save ownership", () => {
           nextTask.id,
           expect.objectContaining({ title: "Unsaved replacement" }),
           undefined,
+          expect.objectContaining({ label: "Reopen" }),
         );
         expect(getComposer().composer.open).toBe(false);
       } finally {

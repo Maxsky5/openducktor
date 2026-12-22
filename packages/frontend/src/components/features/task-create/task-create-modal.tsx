@@ -48,6 +48,8 @@ type TaskCreateModalProps = {
   /** The workflow that a new task starts with. */
   initialWorkflowId?: string | null;
   initialEditSection?: EditTaskSection;
+  /** Opens this form again after a failed background save. The failure message offers it. */
+  onReopen?: () => void;
 };
 
 type TaskCreateModalController = ReturnType<typeof useTaskCreateModalController>;
@@ -358,6 +360,7 @@ export function TaskCreateModal({
   initialTitle = "",
   initialWorkflowId = null,
   initialEditSection = "details",
+  onReopen,
 }: TaskCreateModalProps): ReactElement {
   const openerRef = useRef<HTMLElement | null>(null);
   const hintId = useId();
@@ -370,6 +373,7 @@ export function TaskCreateModal({
     initialTitle,
     initialWorkflowId,
     initialEditSection,
+    onReopen,
   });
   return (
     <>

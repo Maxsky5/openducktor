@@ -96,6 +96,7 @@ type RenderOptions = {
   initialWorkflowId?: string | null;
   /** True for a form that stays mounted and open until its screen unmounts, as on mobile. */
   staysOpenOnClose?: boolean;
+  onReopen?: () => void;
 };
 
 export const renderController = ({
@@ -114,6 +115,7 @@ export const renderController = ({
   workspace = builtinWorkspaceWorkflowsFixture,
   initialWorkflowId = null,
   staysOpenOnClose = false,
+  onReopen,
 }: RenderOptions = {}) => {
   let latest: Controller | null = null;
   const scopeOf = (workspaces: WorkspaceRecord[]) => ({
@@ -167,6 +169,7 @@ export const renderController = ({
       removeAssetImages,
       offerWorkflowChoice,
       initialWorkflowId,
+      onReopen,
     });
     return null;
   };

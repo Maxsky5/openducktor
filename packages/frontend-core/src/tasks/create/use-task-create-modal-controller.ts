@@ -1,4 +1,4 @@
-import { TASK_OPEN_STATE } from "@openducktor/contracts";
+import { TASK_OPEN_STATE, type TaskAssetDescriptionMutation } from "@openducktor/contracts";
 import { workflowQueryKeys, type WorkspaceWorkflows } from "../../queries/workflows";
 import { issueTypeChoices, issueTypeChoicesOf } from "./task-composer-options";
 import {
@@ -19,14 +19,16 @@ import {
 } from "./task-create-modal-state";
 import {
   rebaseTaskComposer,
-  type RetainedTaskFields,
+  type RetainedCreateChoice,
   type RetainedTaskWorkspace,
   type TaskEditorDrafts,
   type TaskSaveFailure,
 } from "./task-editor-drafts";
+import { runBackgroundTaskSave, taskSaveBlocker } from "./task-editor-save";
 import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 import {
   type Dispatch,
+  type RefObject,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -40,21 +42,14 @@ import {
   useRequiredContext,
 } from "../../app-state/app-state-contexts";
 import { useClientConnection } from "../../connection/client-connection-react";
-import { isOutcomeUnknown } from "../../lib/command-outcome";
 import { errorMessage } from "../../lib/errors";
 import { useSingleFlight } from "../../lib/use-single-flight";
-import type { TaskCreateWorkspace, TasksStateContextValue } from "../../types/state-slices";
-import { selectSubmittedTaskDescriptionAssets } from "../description/task-description-assets";
+import type { TaskSaveFailureAction } from "../../types/state-slices";
 import {
-  type HandedOffDescriptionAssets,
   type TaskDescriptionAssetDraftControls,
   useTaskDescriptionAssetDraft,
 } from "../description/use-task-description-asset-draft";
-import {
-  formatTaskAssetFailure,
-  taskAssetFailureFromError,
-  taskAssetFailureRequiresLock,
-} from "../operations/task-asset-failure-recovery";
+import { taskAssetFailureRequiresLock } from "../operations/task-asset-failure-recovery";
 import {
   type TaskDescriptionImageFile,
   useTaskDescriptionAssetOperations,
@@ -112,6 +107,11 @@ export type TaskCreateModalControllerOptions<F extends TaskDescriptionImageFile>
   collectAssetIds: (markdown: string) => Set<string>;
   /** Removes the images of the assets that `collectAssetIds` finds. Pass a stable function. */
   removeAssetImages: (markdown: string, assetIds: ReadonlySet<string>) => string;
+  /**
+   * Opens this form again, with the draft that a failed background save gives back. The failure
+   * message of the save offers it as Reopen.
+   */
+  onReopen?: (() => void) | undefined;
 };
 
 function useExternalTaskSync({
@@ -125,14 +125,22 @@ function useExternalTaskSync({
   initialWorkflowId,
   composer,
   workspacePick,
+  saveFailure,
+  createChoice,
+  saveStarted,
   dispatch,
   draftKey,
   drafts,
   onIssueTypeEditReverted,
 }: {
   workspacePick: RetainedTaskWorkspace | null;
+  /** The failed save that the form shows. The draft keeps it until the form clears it. */
+  saveFailure: TaskSaveFailure | null;
+  createChoice: RetainedCreateChoice | null;
+  /** True after a task save took the draft, so the closing form writes no draft again. */
+  saveStarted: RefObject<boolean>;
   draftKey: string | null;
-  drafts: Map<string, RetainedTaskFields>;
+  drafts: TaskEditorDrafts;
   open: boolean;
   task: TaskCard | null;
   taskId: string | null;
@@ -172,7 +180,10 @@ function useExternalTaskSync({
     if (contextChanged) {
       previousModalContext.current = { open, taskId, draftKey };
       serverComposer.current = nextServerComposer;
-      const retained = draftKey === null ? undefined : drafts.get(draftKey);
+      const retained =
+        draftKey === null
+          ? undefined
+          : (drafts.fields.get(draftKey) ?? drafts.adoptFailedSave(draftKey));
       if (open) {
         const rebased = retained
           ? rebaseTaskComposer(retained.composer, retained.baseline, nextServerComposer)
@@ -186,11 +197,12 @@ function useExternalTaskSync({
           composer: clampIssueType(rebased),
           workspacePick: retained?.workspacePick ?? null,
           failure: retained?.failure ?? null,
+          createChoice: retained?.createChoice ?? null,
         });
       }
       return;
     }
-    if (!open) return;
+    if (!open || saveStarted.current) return;
 
     const previousServerComposer = serverComposer.current;
     const rebased =
@@ -201,13 +213,19 @@ function useExternalTaskSync({
     serverComposer.current = nextServerComposer;
     // A picked workspace is a change too, so a draft keeps its workspace before the user types.
     if (draftKey !== null) {
-      if (areComposerStatesEqual(nextComposer, nextServerComposer) && workspacePick === null)
-        drafts.delete(draftKey);
+      if (
+        areComposerStatesEqual(nextComposer, nextServerComposer) &&
+        workspacePick === null &&
+        saveFailure === null
+      )
+        drafts.fields.delete(draftKey);
       else
-        drafts.set(draftKey, {
+        drafts.fields.set(draftKey, {
           composer: nextComposer,
           baseline: nextServerComposer,
           workspacePick,
+          failure: saveFailure,
+          createChoice,
         });
     }
     if (!areComposerStatesEqual(composer, nextComposer)) {
@@ -221,6 +239,7 @@ function useExternalTaskSync({
     canClampIssueType,
     canEditIssueType,
     composer,
+    createChoice,
     dispatch,
     draftKey,
     drafts,
@@ -229,152 +248,12 @@ function useExternalTaskSync({
     initialWorkflowId,
     onIssueTypeEditReverted,
     open,
+    saveFailure,
+    saveStarted,
     task,
     taskId,
     workspacePick,
   ]);
-}
-
-/**
- * Gives a failed background save its draft and images back, so the next editor of the draft shows
- * them with the failure. A newer draft of the key wins, and the images of the save are discarded.
- */
-function restoreFailedDraft({
-  draftKey,
-  drafts,
-  failure,
-  fields,
-  onDiscardError,
-  staged,
-}: {
-  draftKey: string | null;
-  drafts: TaskEditorDrafts;
-  failure: TaskSaveFailure;
-  fields: RetainedTaskFields;
-  onDiscardError: (cause: unknown) => void;
-  staged: HandedOffDescriptionAssets;
-}): void {
-  if (draftKey === null || drafts.fields.has(draftKey) || drafts.descriptionAssets.has(draftKey)) {
-    void staged.discard().catch(onDiscardError);
-    return;
-  }
-  drafts.fields.set(draftKey, { ...fields, failure });
-  staged.retain(draftKey);
-}
-
-/**
- * Checks the form, then closes it and saves in the background. It returns null when a check blocks
- * the save, else the background save. The save keeps its own draft and images: a success settles
- * the images, and a failure gives the draft back to its key.
- */
-function createTaskSubmit({
-  canClampIssueType,
-  canEditIssueType,
-  collectAssetIds,
-  composer,
-  createTask,
-  descriptionAssetDraft,
-  destinationError,
-  dispatch,
-  draftKey,
-  drafts,
-  initialTitle,
-  isRecoveryBlocked,
-  mode,
-  onCleanupFailure,
-  onDiscardError,
-  onOpenChange,
-  task,
-  updateTask,
-  workflowId,
-  workspace,
-  workspacePick,
-}: {
-  canClampIssueType: boolean;
-  canEditIssueType: boolean;
-  collectAssetIds: (markdown: string) => Set<string>;
-  composer: ComposerState;
-  createTask: TasksStateContextValue["createTask"];
-  descriptionAssetDraft: TaskDescriptionAssetDraftControls;
-  destinationError: string | null;
-  dispatch: Dispatch<TaskCreateModalAction>;
-  draftKey: string | null;
-  drafts: TaskEditorDrafts;
-  initialTitle: string;
-  isRecoveryBlocked: boolean;
-  mode: ComposerMode;
-  onCleanupFailure: (description: string) => void;
-  onDiscardError: (cause: unknown) => void;
-  onOpenChange: (open: boolean) => void;
-  task: TaskCard | null;
-  updateTask: TasksStateContextValue["updateTask"];
-  workflowId: string | undefined;
-  workspace: TaskCreateWorkspace | null;
-  workspacePick: RetainedTaskWorkspace | null;
-}): () => Promise<void> | null {
-  const save = async (
-    target: TaskCreateWorkspace,
-    referencedAssetIds: ReadonlySet<string>,
-    staged: HandedOffDescriptionAssets,
-  ): Promise<void> => {
-    const suppliedAssetIds = selectSubmittedTaskDescriptionAssets(
-      referencedAssetIds,
-      staged.assetIds,
-    );
-    const descriptionAssets =
-      suppliedAssetIds.length > 0 ? { stagedAssetIds: suppliedAssetIds } : undefined;
-    try {
-      if (mode === "create") {
-        await createTask(target, toTaskCreateInput(composer, workflowId), descriptionAssets);
-      } else if (task) {
-        const patch = diffTaskUpdatePatch(composer, toComposerState(task), canEditIssueType);
-        await updateTask(task.id, patch, descriptionAssets);
-      }
-    } catch (reason) {
-      const failure = taskAssetFailureFromError(reason);
-      restoreFailedDraft({
-        draftKey,
-        drafts,
-        failure: {
-          error: {
-            message: failure ? formatTaskAssetFailure(failure) : errorMessage(reason),
-            outcomeUnknown: isOutcomeUnknown(reason),
-          },
-          taskAssetFailure: failure,
-        },
-        fields: { composer, baseline: startComposer(task, initialTitle), workspacePick },
-        onDiscardError,
-        staged,
-      });
-      return;
-    }
-    try {
-      await staged.settleSaved(referencedAssetIds);
-    } catch (reason) {
-      onCleanupFailure(`${errorMessage(reason)} Refresh before you continue.`);
-    }
-  };
-  const block = (error: string): null => {
-    dispatch({ type: "submitBlocked", error });
-    return null;
-  };
-  return () => {
-    if (isRecoveryBlocked) return null;
-    if (destinationError) return block(destinationError);
-    if (mode === "edit" && task && !canClampIssueType && composer.issueType !== task.issueType)
-      return block("Wait for tasks to finish loading before saving an issue type change.");
-    if (descriptionAssetDraft.isUploading)
-      return block("Wait for description image uploads to finish before saving.");
-    if (!workspace) return block("Select a workspace before saving the task.");
-    if (!composer.title.trim()) return block("Title is required.");
-
-    const referencedAssetIds = collectAssetIds(composer.description);
-    const staged = descriptionAssetDraft.handOff();
-    // A new editor of the key starts empty while this save runs.
-    if (draftKey !== null) drafts.fields.delete(draftKey);
-    onOpenChange(false);
-    return save(workspace, referencedAssetIds, staged);
-  };
 }
 
 function createDocumentNavigationActions({
@@ -508,6 +387,7 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
   revokePreviewUrl,
   collectAssetIds,
   removeAssetImages,
+  onReopen,
 }: TaskCreateModalControllerOptions<F>) {
   const connection = useClientConnection();
   const { feedback } = connection;
@@ -629,6 +509,25 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
     [feedback],
   );
 
+  // A task save closes the form at once. The form keeps its content until it unmounts or its exit
+  // ends. Until its next opening it takes no second save, so a double tap creates one task, no
+  // close, and no draft write, which would change the draft that a failed save gives back.
+  const taskSaveStarted = useRef(false);
+  useEffect(() => {
+    if (open) taskSaveStarted.current = false;
+  }, [open]);
+  const shownSaveFailure =
+    modalState.saveFailure !== null && modalState.saveFailure.error === modalState.error
+      ? modalState.saveFailure
+      : null;
+  const createChoice = useMemo<RetainedCreateChoice | null>(
+    () =>
+      mode === "create"
+        ? { step, issueType: selectedCreateIssueType, workflowId: modalState.selectedWorkflowId }
+        : null,
+    [mode, modalState.selectedWorkflowId, selectedCreateIssueType, step],
+  );
+
   useExternalTaskSync({
     open,
     task,
@@ -640,9 +539,12 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
     initialWorkflowId,
     composer,
     workspacePick,
+    saveFailure: shownSaveFailure,
+    createChoice,
+    saveStarted: taskSaveStarted,
     dispatch,
     draftKey,
-    drafts: retainedDrafts.fields,
+    drafts: retainedDrafts,
     onIssueTypeEditReverted: reportIssueTypeEditReverted,
   });
   // The task fields differ from the saved task, or from a new task: a type, priority, AI Review,
@@ -804,14 +706,6 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
       pendingDiscardIntent,
     });
 
-  // A task save closes the form at once. The form keeps its content until it unmounts or its exit
-  // ends. Until its next opening it takes no second save, so a double tap creates one task, and no
-  // close, which would drop the draft that a failed save gives back.
-  const taskSaveStarted = useRef(false);
-  useEffect(() => {
-    if (open) taskSaveStarted.current = false;
-  }, [open]);
-
   const close = async (): Promise<void> => {
     if (!open || taskSaveStarted.current || isBusy) {
       return;
@@ -831,49 +725,66 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
 
   // The form saves one document at a time, so a double tap saves once.
   const saveFlight = useSingleFlight();
-  const startTaskSave = createTaskSubmit({
-    canClampIssueType,
-    canEditIssueType,
-    collectAssetIds,
-    composer,
-    createTask,
-    descriptionAssetDraft,
-    destinationError,
-    dispatch,
-    draftKey,
-    drafts: retainedDrafts,
-    initialTitle,
-    isRecoveryBlocked,
-    mode,
-    onCleanupFailure: (description) => {
-      feedback.show("error", "Could not remove temporary images", {
-        description: `The task is saved. ${description}`,
-      });
-    },
-    onDiscardError: reportDescriptionAssetDiscardError,
-    onOpenChange,
-    task,
-    updateTask,
-    workflowId: createWith,
-    workspace: saveWorkspace,
-    workspacePick,
-  });
   /** Closes the form at once and resolves when the background save ends. */
   const submit = async (): Promise<void> => {
-    if (!open || taskSaveStarted.current) return;
-    const blocked = submitBlocker(
-      taskWorkflow,
-      workflowRead.error ?? workflowRead.selectionError,
-      composer.issueType,
-    );
+    if (!open || taskSaveStarted.current || isRecoveryBlocked) return;
+    const blocked =
+      submitBlocker(
+        taskWorkflow,
+        workflowRead.error ?? workflowRead.selectionError,
+        composer.issueType,
+      ) ??
+      taskSaveBlocker({
+        destinationError,
+        issueTypeChangeWaitsForTasks:
+          task !== null && !canClampIssueType && composer.issueType !== task.issueType,
+        isUploading: descriptionAssetDraft.isUploading,
+        hasWorkspace: saveWorkspace !== null,
+        title: composer.title,
+      });
     if (blocked !== null) {
       dispatch({ type: "submitBlocked", error: blocked });
       return;
     }
-    const save = startTaskSave();
-    if (save === null) return;
+    // `taskSaveBlocker` reports a missing workspace.
+    if (saveWorkspace === null) return;
     taskSaveStarted.current = true;
-    await save;
+    // The failure message offers Reopen when the failed draft can come back.
+    const reopenAction: [TaskSaveFailureAction] | [] =
+      onReopen && draftKey !== null ? [{ label: "Reopen", onClick: onReopen }] : [];
+    const send = task
+      ? (assets: TaskAssetDescriptionMutation | undefined) =>
+          updateTask(
+            task.id,
+            diffTaskUpdatePatch(composer, toComposerState(task), canEditIssueType),
+            assets,
+            ...reopenAction,
+          )
+      : (assets: TaskAssetDescriptionMutation | undefined) =>
+          createTask(
+            saveWorkspace,
+            toTaskCreateInput(composer, createWith),
+            assets,
+            ...reopenAction,
+          );
+    const save = {
+      draftKey,
+      drafts: retainedDrafts,
+      draft: { composer, baseline: startComposer(task, initialTitle), workspacePick, createChoice },
+      referencedAssetIds: collectAssetIds(composer.description),
+      staged: descriptionAssetDraft.handOff(),
+      send,
+      onCleanupFailure: (description: string) => {
+        feedback.show("error", "Could not remove temporary images", {
+          description: `The task is saved. ${description}`,
+        });
+      },
+      onDiscardError: reportDescriptionAssetDiscardError,
+    };
+    // A new editor of the key starts empty while this save runs.
+    if (draftKey !== null) retainedDrafts.fields.delete(draftKey);
+    onOpenChange(false);
+    await runBackgroundTaskSave(save);
   };
 
   const saveDocument = (): Promise<void> =>
