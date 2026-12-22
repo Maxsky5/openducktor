@@ -63,7 +63,7 @@ describe("useTaskDescriptionAssetDraft", () => {
       await upload;
     });
     expect(harness.getLatest().isUploading).toBe(false);
-    expect(harness.getLatest().stagedAssetIds()).toEqual([staged.assetId]);
+    expect([...harness.getLatest().previews.keys()]).toEqual([staged.assetId]);
     await harness.unmount();
   });
 
@@ -98,7 +98,7 @@ describe("useTaskDescriptionAssetDraft", () => {
     deferred.resolve({ ...staged, originalName: "late.png" });
     await expect(upload).rejects.toThrow("draft changed");
     expect(discardStaged).toHaveBeenCalledWith(workspaceId, [staged.assetId]);
-    expect(harness.getLatest().stagedAssetIds()).toEqual([]);
+    expect(harness.getLatest().previews.size).toBe(0);
     await harness.unmount();
   });
 
@@ -135,7 +135,7 @@ describe("useTaskDescriptionAssetDraft", () => {
       });
       await harness.update({ active: false });
       expect(handedOff?.assetIds).toEqual([staged.assetId]);
-      expect(harness.getLatest().stagedAssetIds()).toEqual([]);
+      expect(harness.getLatest().previews.size).toBe(0);
       expect(discardStaged).not.toHaveBeenCalled();
       expect(revokePreview).not.toHaveBeenCalled();
 

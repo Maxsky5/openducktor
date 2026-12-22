@@ -54,8 +54,6 @@ export type TaskDescriptionAssetDraftControls = {
   uploads: TaskDescriptionAssetUpload[];
   previews: ReadonlyMap<string, string>;
   isUploading: boolean;
-  /** The assets that this draft staged and did not save or discard yet. */
-  stagedAssetIds(): string[];
   discardAll(): Promise<void>;
   /**
    * Gives the staged images to a save that outlives the editor. The draft then owns no image, and
@@ -308,8 +306,6 @@ export const useTaskDescriptionAssetDraft = <F extends TaskDescriptionAssetDraft
     [discardStaged, readReferencedAssetIds, stageImage],
   );
 
-  const stagedAssetIds = useCallback((): string[] => Array.from(assets.current.keys()), []);
-
   const discardAll = useCallback(async (): Promise<void> => {
     const snapshot = Array.from(assets.current.entries());
     await discardAssetSnapshot(snapshot);
@@ -364,7 +360,6 @@ export const useTaskDescriptionAssetDraft = <F extends TaskDescriptionAssetDraft
     previews: draftState.previews.size ? draftState.previews : retainedPreviews,
     isUploading: draftState.uploads.some((upload) => upload.status === "uploading"),
     stage,
-    stagedAssetIds,
     discardAll,
     handOff,
   };
