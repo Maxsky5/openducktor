@@ -1,7 +1,6 @@
 /**
- * The motion of the rows that a transcript shows after a wait. Desktop, web, and mobile use the
- * same timing with the ease-out curve of their platform. It moves only opacity and transform, so
- * the compositor runs it off the main thread.
+ * The motion of the rows that a transcript shows after a wait on desktop and web. It moves only
+ * opacity and transform, so the compositor runs it off the main thread.
  */
 export const TRANSCRIPT_REVEAL_MOTION = Object.freeze({
   /** The fade and rise of one row. Short, so the rows are soon readable. */

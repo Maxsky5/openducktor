@@ -35,7 +35,7 @@ import {
   WorkspaceScopeContext,
   type WorkspaceScopeContextValue,
 } from "../app-state-contexts";
-import { AgentStudioStateProvider } from "./agent-studio-state-provider";
+import { AgentStudioStateProvider, AgentStudioWorkspaceScope } from "./agent-studio-state-provider";
 import { WorkspaceActivityProvider } from "./workspace-activity-provider";
 import type { RunnerWorkspaceRef } from "@openducktor/contracts";
 import { TEST_RUNNER_ID, testWorkspaceRecordCheckout } from "../../test-support/runner-fixture";
@@ -337,6 +337,86 @@ test("an unresolved live-stream failure wins over a workspace task-list failure"
     await state.run(({ readModel }) => readModel.reloadSessionReadModel());
     await state.waitFor(({ readModel }) => readModel.sessionReadModelLoadState.kind === "ready");
     expect(titles()).toEqual(["bun run dev"]);
+  } finally {
+    await state.unmount();
+    client.clear();
+  }
+});
+
+test("AgentStudioWorkspaceScope reads another open workspace immediately and stays stable across selection", async () => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } },
+  });
+  const connection = createTestClientConnection({
+    queryClient: client,
+    host: createTestHostConnection({
+      observeAgentSessionLive: async ({ runnerId, workspaceId }, listener) => {
+        listener(
+          createLiveSnapshotEnvelope({
+            runnerId,
+            workspaceId,
+            sequence: 1,
+            sessions: [live(`/${workspaceId}`)],
+          }),
+        );
+        return () => {};
+      },
+      client: {
+        tasksList: async () => [],
+        workspaceSessionListActive: async (id) => [record(`/${id}`)],
+        agentSessionLiveAttach: async ({ runnerId, workspaceId }) =>
+          createLiveSnapshotEnvelope({
+            runnerId,
+            workspaceId,
+            sequence: 1,
+            sessions: [live(`/${workspaceId}`)],
+          }),
+        workspaceGetSettingsSnapshot: async () => createSettingsSnapshotFixture(),
+      },
+    }),
+  });
+  let scope: WorkspaceScopeContextValue = {
+    workspaces: [workspaceA, workspaceB],
+    activeWorkspace: workspaceA,
+  };
+  const outerWrapper = createProviders(connection, () => scope);
+  const wrapper = ({ children }: PropsWithChildren) =>
+    outerWrapper({
+      children: (
+        <AgentStudioWorkspaceScope workspaceId={workspaceB.workspaceId}>
+          {children}
+        </AgentStudioWorkspaceScope>
+      ),
+    });
+  const identityB = live("/b").ref;
+  const state = createHookHarness(
+    () => {
+      const store = useAgentSessionsContext();
+      const readModel = useAgentSessionReadModelStateContext();
+      const session = useSyncExternalStore(store.subscribe, () =>
+        store.getSessionSnapshot(identityB),
+      );
+      return { store, readModel, session };
+    },
+    undefined,
+    { wrapper },
+  );
+  try {
+    await state.mount();
+    await state.waitFor(({ session }) => session !== null);
+    const storeBeforeSwitch = state.getLatest().store;
+    const readModelBeforeSwitch = state.getLatest().readModel;
+    expect(state.getLatest().session?.title).toBe("/b");
+    expect(readModelBeforeSwitch.sessionReadModelLoadState).toEqual({
+      kind: "ready",
+      workspaceId: "b",
+    });
+
+    scope = { ...scope, activeWorkspace: workspaceB };
+    await state.update(undefined);
+    expect(state.getLatest().store).toBe(storeBeforeSwitch);
+    expect(state.getLatest().readModel).toBe(readModelBeforeSwitch);
+    expect(state.getLatest().session?.title).toBe("/b");
   } finally {
     await state.unmount();
     client.clear();

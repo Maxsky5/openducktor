@@ -19,10 +19,10 @@ export function TranscriptFullViewSheet({
   view,
   onClose,
 }: {
-  view: TranscriptFullView | null;
+  view: TranscriptFullView;
   onClose: () => void;
 }): ReactElement | null {
-  if (!view || view.kind === "tool" || view.kind === "html_preview") return null;
+  if (view.kind === "tool" || view.kind === "html_preview") return null;
   return (
     <InPlaceSheet visible title={view.title} onClose={onClose} scrolls={false}>
       {view.kind === "diff" ? (

@@ -27,6 +27,7 @@ export const ReasoningRow = memo(function ReasoningRow({
         markdown={text}
         revision={message.id}
         rowKey={rowKey}
+        streaming={streaming}
         variant="compact"
         muted
         italic
@@ -63,6 +64,7 @@ export const ReasoningPartRow = memo(function ReasoningPartRow({
         rowKey={part.key}
         previousMarkdown={previous?.text}
         previousRevision={previous ? messagePartRevision(part.messageId, previous) : undefined}
+        streaming={streaming}
         variant="compact"
         muted
         italic

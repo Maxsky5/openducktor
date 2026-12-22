@@ -31,19 +31,32 @@ const updateHash = (hash: number, value: string): number => {
   return nextHash;
 };
 
+// History messages are immutable once decoded; cache each message's hash so pagination ticks and
+// earlier-page prepends avoid re-running JSON.stringify across the entire transcript.
+const messageVersionHashes = new WeakMap<AgentSessionHistoryMessage, number>();
+
+const messageVersionHash = (message: AgentSessionHistoryMessage): number => {
+  const cached = messageVersionHashes.get(message);
+  if (cached !== undefined) return cached;
+  let hash = 0;
+  hash = updateHash(hash, message.messageId);
+  hash = updateHash(hash, message.role);
+  hash = updateHash(hash, message.timestamp);
+  hash = updateHash(hash, message.timestampIsApproximate ? "approximate" : "exact");
+  hash = updateHash(hash, message.text);
+  hash = updateHash(hash, JSON.stringify(message.parts));
+  hash = updateHash(
+    hash,
+    JSON.stringify(message.role === "system" ? (message.notice ?? null) : null),
+  );
+  messageVersionHashes.set(message, hash);
+  return hash;
+};
+
 const transcriptHistoryVersion = (history: AgentSessionHistoryMessage[]): number => {
   let hash = history.length;
   for (const message of history) {
-    hash = updateHash(hash, message.messageId);
-    hash = updateHash(hash, message.role);
-    hash = updateHash(hash, message.timestamp);
-    hash = updateHash(hash, message.timestampIsApproximate ? "approximate" : "exact");
-    hash = updateHash(hash, message.text);
-    hash = updateHash(hash, JSON.stringify(message.parts));
-    hash = updateHash(
-      hash,
-      JSON.stringify(message.role === "system" ? (message.notice ?? null) : null),
-    );
+    hash = (Math.imul(hash, 31) + messageVersionHash(message)) | 0;
   }
   return hash;
 };

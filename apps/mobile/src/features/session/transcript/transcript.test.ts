@@ -425,21 +425,24 @@ describe("transcript follow", () => {
     expect(reduceTranscriptFollow(top, { type: "jumped_to_top" })).toBe(top);
   });
 
-  test("a new list places the top from its content size", () => {
+  test("the size of a new list keeps the top button away until the reader scrolls", () => {
     const state = initialTranscriptFollowState("a");
-    const tall = reduceTranscriptFollow(state, {
-      type: "content_measured",
-      distanceFromTop: 2000,
-      viewportHeight: 600,
+    const tall = { distanceFromTop: 2000, viewportHeight: 600 };
+    expect(reduceTranscriptFollow(state, { type: "content_measured", ...tall })).toBe(state);
+
+    const scrolled = reduceTranscriptFollow(state, {
+      type: "scrolled",
+      distanceFromBottom: 40,
+      ...tall,
     });
-    expect(tall).toEqual({ ...state, atTop: false });
+    expect(scrolled.atTop).toBe(false);
     expect(
-      reduceTranscriptFollow(tall, {
+      reduceTranscriptFollow(scrolled, {
         type: "content_measured",
-        distanceFromTop: 2400,
+        distanceFromTop: 0,
         viewportHeight: 600,
-      }),
-    ).toBe(tall);
+      }).atTop,
+    ).toBe(true);
   });
 
   test("treats the space under the latest message as the bottom, and a fifth as the top", () => {

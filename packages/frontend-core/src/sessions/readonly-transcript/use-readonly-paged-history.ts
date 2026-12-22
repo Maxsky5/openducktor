@@ -108,6 +108,16 @@ type StableReadonlyChatMessagesState = {
   readonly chatMessages: AgentChatMessage[] | undefined;
 };
 
+/** The page bounds of a read-only transcript. They are a part of the query key of its pages. */
+export const readonlyHistoryPageBounds = (
+  options: SessionHistoryPagingOptions | null | undefined,
+) => ({
+  limit: options?.limit ?? DEFAULT_REMOTE_HISTORY_PAGING.limit,
+  maxBytes: options?.maxBytes ?? DEFAULT_REMOTE_HISTORY_PAGING.maxBytes,
+  includeSystemPrompt:
+    options?.includeSystemPrompt ?? DEFAULT_REMOTE_HISTORY_PAGING.includeSystemPrompt,
+});
+
 /** Loads a read-only transcript page by page from a remote host with compact history pagination. */
 export const useReadonlyPagedHistory = ({
   enabled,
@@ -123,18 +133,12 @@ export const useReadonlyPagedHistory = ({
   pagingOptions?: SessionHistoryPagingOptions | null | undefined;
 }): ReadonlyPagedHistoryResult => {
   const canQuery = enabled && runtimeSessionRef !== null;
-  const pageLimit = pagingOptions?.limit ?? DEFAULT_REMOTE_HISTORY_PAGING.limit;
-  const pageMaxBytes = pagingOptions?.maxBytes ?? DEFAULT_REMOTE_HISTORY_PAGING.maxBytes;
-  const includeSystemPrompt =
-    pagingOptions?.includeSystemPrompt ?? DEFAULT_REMOTE_HISTORY_PAGING.includeSystemPrompt;
   const query = useInfiniteQuery(
     canQuery
       ? sessionHistoryPagesQueryOptions(
           {
             ...runtimeSessionRef,
-            limit: pageLimit,
-            maxBytes: pageMaxBytes,
-            includeSystemPrompt,
+            ...readonlyHistoryPageBounds(pagingOptions),
           },
           readSessionHistoryPage,
           queryClient,

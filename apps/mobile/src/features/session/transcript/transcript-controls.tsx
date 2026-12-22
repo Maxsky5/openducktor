@@ -27,7 +27,7 @@ const appearStyle = (
 
 /**
  * The desktop `ScrollToTopButton` at the top of the transcript: a round card button with an up
- * arrow. It shows while the reader is away from the first message.
+ * arrow. It shows from the first scroll while the reader is away from the first message.
  */
 export const TranscriptTopButton = memo(function TranscriptTopButton({
   atTop,

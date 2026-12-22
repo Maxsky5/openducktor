@@ -36,6 +36,8 @@ export type ShownTranscriptList = {
   items: () => TranscriptListItems | null;
   list: RefObject<FlashListRef<TranscriptListItem> | null>;
   place: () => ListPlace;
+  /** True when the list that a jump to `kind` shows is mounted, so the jump takes one frame. */
+  isReady: (kind: TranscriptListKind) => boolean;
   /** Shows a list that starts at `kind`. */
   show: (kind: TranscriptListKind) => void;
 };
@@ -58,16 +60,17 @@ export const useTranscriptListJumps = ({
   latestSignal: JumpToLatestSignal;
 }) => {
   const { feedback } = useFeedbackStore();
-  const { kind, rows, items, list, place, show } = shown;
+  const { kind, rows, items, list, place, isReady, show } = shown;
+  // A list that a jump mounts shows late, so until then the list on screen scrolls to its start.
   const jumpTo = useCallback(
     (target: TranscriptListKind) => {
-      if (kind === target && isNearListStart(kind, place())) {
-        void list.current?.scrollToIndex({ index: 0, animated: false });
+      if (kind === target && (isNearListStart(kind, place()) || !isReady(target))) {
+        list.current?.scrollToOffset({ offset: 0, animated: false });
         return;
       }
       show(target);
     },
-    [kind, list, place, show],
+    [isReady, kind, list, place, show],
   );
   const jumpToLatest = useCallback(() => {
     dispatch({ type: "jumped_to_latest" });

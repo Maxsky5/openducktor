@@ -115,7 +115,8 @@ export const sessionDirectorySearchQueryOptions = (
 /**
  * The directory entry of one session, or null when the session no longer exists. An address of an
  * earlier member of a runtime handoff chain gives the entry of the active session. Task and
- * Workspace Session events invalidate it.
+ * Workspace Session events invalidate it. The entry stays in the cache without a reader, so a
+ * session that opens again shows its chips in its first frame.
  */
 export const sessionEntryQueryOptions = (queryClient: QueryClient, address: SessionKey) => {
   const sessionId = formatSessionId(address);
@@ -123,6 +124,7 @@ export const sessionEntryQueryOptions = (queryClient: QueryClient, address: Sess
     queryKey: sessionDirectoryQueryKeys.entry(address.workspaceId, sessionId),
     queryFn: () => loadSessionDirectoryEntry(queryClient, address.workspaceId, sessionId),
     staleTime: Number.POSITIVE_INFINITY,
+    gcTime: Number.POSITIVE_INFINITY,
   });
 };
 

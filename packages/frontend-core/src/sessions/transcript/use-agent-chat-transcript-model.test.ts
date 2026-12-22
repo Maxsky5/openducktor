@@ -1094,4 +1094,47 @@ describe("useAgentChatTranscriptModel", () => {
       rendered.unmount();
     }
   });
+
+  test("prepends earlier history pages synchronously without pending derivation", async () => {
+    const baseSession = createLargeSession("session-prepend-sync");
+    const harness = await mountHarness({
+      session: baseSession,
+      showThinkingMessages: true,
+    });
+    try {
+      await flushTranscriptDerivation(() => harness.getLatest().hasCurrentRowsForActiveSession, {
+        timeoutMs: 1_000,
+      });
+      const initialRows = harness.getLatest().transcriptState.rows;
+      expect(initialRows.length).toBeGreaterThan(100);
+
+      const earlierMessages = Array.from({ length: 120 }, (_, index) =>
+        buildMessage(index % 2 === 0 ? "user" : "assistant", `Earlier ${index}`, {
+          id: `earlier-${index}`,
+        }),
+      );
+      await harness.update({
+        session: {
+          ...baseSession,
+          messages: createSessionMessagesState(
+            baseSession.externalSessionId,
+            [...earlierMessages, ...baseSession.messages.items],
+            2,
+          ),
+        },
+        showThinkingMessages: true,
+      });
+
+      // Must be current on the same commit without falling back to chunked derivation.
+      const afterPrepend = harness.getLatest();
+      expect(afterPrepend.hasCurrentRowsForActiveSession).toBe(true);
+      expect(afterPrepend.isTranscriptModelPending).toBe(false);
+      expect(afterPrepend.transcriptState.rows.length).toBeGreaterThan(initialRows.length);
+      const tailOffset = afterPrepend.transcriptState.rows.length - initialRows.length;
+      expect(afterPrepend.transcriptState.rows[tailOffset]).toBe(initialRows[0]);
+      expect(afterPrepend.transcriptState.rows.at(-1)).toBe(initialRows.at(-1));
+    } finally {
+      await harness.unmount();
+    }
+  });
 });

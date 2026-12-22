@@ -34,9 +34,9 @@ import {
   View,
   type ViewStyle,
 } from "react-native";
+import { useScreenSettled } from "@/navigation/screen-settled";
 import { KEYBOARD_DISMISS_ON_DRAG } from "@/ui/keyboard-dismiss";
 import Animated, {
-  type CSSStyle,
   Easing,
   type LayoutAnimation,
   type LayoutAnimationsValues,
@@ -58,7 +58,6 @@ import {
   useFoldMotion,
 } from "./transcript-fold-motion";
 import { redrawOnScroll } from "../../../../modules/openducktor-scroll";
-import { useCellReveal } from "./transcript-reveal";
 import { BOTTOM_EDGE_HEIGHT } from "./transcript-follow";
 import { messageParts } from "./transcript-message-parts";
 import {
@@ -68,7 +67,7 @@ import {
   type TranscriptListItems,
   type TranscriptListKind,
 } from "./transcript-list-items";
-import { type ListPlace, placeOf } from "./transcript-list-slots";
+import { type ListPlace, placeOf, readListPlace } from "./transcript-list-slots";
 import { TranscriptTopEdge } from "./transcript-earlier-edge";
 import { TranscriptShownContext } from "./transcript-notice-context";
 import { TranscriptRow } from "./transcript-row";
@@ -138,7 +137,6 @@ function TranscriptCell({
   const fold = useFoldMotion();
   const reducedMotion = useReducedMotion();
   const motion = reducedMotion ? null : fold;
-  const reveal = useCellReveal(index, reducedMotion);
   const offset = cellStartOffset(motion, index);
   // The start offset mounts with the new layout as a plain style, so Fabric shows both in one
   // frame. In the next phase, the offset goes back to zero and the layout animation glides the
@@ -161,7 +159,6 @@ function TranscriptCell({
         start={start}
         glides={motion?.phase === "run" && offset !== 0}
         opaque={motion !== null && isBelowPivot(motion, index)}
-        reveal={reveal}
         cellIndex={indexRef}
       >
         {children}
@@ -177,8 +174,6 @@ type CellSurfaceProps = {
   start: ViewStyle | null;
   glides: boolean;
   opaque: boolean;
-  /** The motion of a cell that mounts while the transcript reveals its loaded rows. */
-  reveal: CSSStyle<ViewStyle> | null;
   cellIndex: CellIndex;
   children?: ReactNode;
 };
@@ -192,13 +187,12 @@ const CellSurface = memo(
     start,
     glides,
     opaque,
-    reveal,
     cellIndex,
     children,
   }: CellSurfaceProps): ReactElement {
     return (
       <Animated.View
-        style={[opaque ? cellStyles.surface : null, start, reveal]}
+        style={[opaque ? cellStyles.surface : null, start]}
         {...(glides ? GLIDE_HOME : NO_GLIDE)}
       >
         <CellIndexProvider value={cellIndex}>{children}</CellIndexProvider>
@@ -209,7 +203,6 @@ const CellSurface = memo(
     left.start === right.start &&
     left.glides === right.glides &&
     left.opaque === right.opaque &&
-    left.reveal === right.reveal &&
     left.cellIndex === right.cellIndex &&
     haveSameElements(left.children, right.children),
 );
@@ -272,6 +265,7 @@ export const TranscriptChatList = memo(function TranscriptChatList({
   accessibilityActions,
   onAccessibilityAction,
 }: TranscriptChatListProps): ReactElement {
+  const settled = useScreenSettled();
   const groupToolCalls = useDevicePreferences((state) => state.preferences.groupToolCalls);
   const [buildList] = useState(createTranscriptListBuilder);
   const partsOf = useCallback(
@@ -364,31 +358,30 @@ export const TranscriptChatList = memo(function TranscriptChatList({
   // Each row type has its own views, so a reused view renders a row of the same kind.
   const getItemType = useCallback(
     (item: TranscriptListItem): string =>
-      item.kind === "message" ? messageRowKind(item.message, presentToolCall).kind : item.kind,
+      item.kind === "message"
+        ? messageRowKind(item.message, presentToolCall).kind
+        : item.kind === "message_part"
+          ? `${item.look}_part`
+          : item.kind,
     [presentToolCall],
   );
 
   const onScroll = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-      const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
-      onPlace(placeOf(kind, contentOffset.y, contentSize.height, layoutMeasurement.height), true);
-    },
-    [kind, onPlace],
-  );
-  // A new list has no scroll event, so its content size places the reader.
-  const contentHeight = useRef(0);
-  const onContentSizeChange = useCallback(
-    (_width: number, height: number) => {
-      contentHeight.current = height;
+      const { contentOffset, layoutMeasurement } = event.nativeEvent;
       const list = listRef.current;
       if (!list) return;
-      onPlace(
-        placeOf(kind, list.getAbsoluteLastScrollOffset(), height, list.getWindowSize().height),
-        false,
-      );
+      // The first scroll event after a prepend still carries the content height before it.
+      const contentHeight = list.getChildContainerDimensions().height;
+      onPlace(placeOf(kind, contentOffset.y, contentHeight, layoutMeasurement.height), true);
     },
     [kind, listRef, onPlace],
   );
+  // A new list has no scroll event, so its content size places the reader.
+  const onContentSizeChange = useCallback(() => {
+    const place = readListPlace(kind, listRef.current);
+    if (place) onPlace(place, false);
+  }, [kind, listRef, onPlace]);
   const shownRef = useRef(shown);
   const onRestShown = useCallback(() => {
     if (shownRef.current) onRest();
@@ -417,21 +410,28 @@ export const TranscriptChatList = memo(function TranscriptChatList({
     },
     [itemsRef, kind, reportTopRow, visibleRows],
   );
-  // A list that shows reports where the reader is. A list that hides goes back to its start, ready
-  // for the next jump. The scroll command stops a fling first.
+  // A list that shows starts at its start, and reports where the reader is. A list that hides goes
+  // back to its start in the next frame, so its rows there do not delay the frame of the jump.
   useLayoutEffect(() => {
     const list = listRef.current;
     const changed = shownRef.current !== shown;
     shownRef.current = shown;
     if (!changed || list === null) return;
-    const offset = list.getAbsoluteLastScrollOffset();
+    const toStart = () => {
+      if (list.getAbsoluteLastScrollOffset() !== 0) {
+        list.scrollToOffset({ offset: 0, animated: false });
+      }
+    };
     if (!shown) {
       visibleContentKeyRef.current = null;
-      if (offset !== 0) list.scrollToOffset({ offset: 0, animated: false });
-      return;
+      const frame = requestAnimationFrame(toStart);
+      return () => cancelAnimationFrame(frame);
     }
-    onPlace(placeOf(kind, offset, contentHeight.current, list.getWindowSize().height), true);
+    toStart();
+    const { height } = list.getChildContainerDimensions();
+    onPlace(placeOf(kind, 0, height, list.getWindowSize().height), true);
     reportTopRow();
+    return undefined;
   }, [kind, listRef, onPlace, reportTopRow, shown]);
 
   return (
@@ -449,7 +449,8 @@ export const TranscriptChatList = memo(function TranscriptChatList({
                 ref={listRef}
                 data={items}
                 inverted={kind === "latest"}
-                drawDistance={DRAW_DISTANCE}
+                // During the slide, the list renders only the rows on the screen.
+                drawDistance={settled ? DRAW_DISTANCE : 0}
                 renderItem={renderItem}
                 CellRendererComponent={TranscriptCell}
                 keyExtractor={keyExtractor}

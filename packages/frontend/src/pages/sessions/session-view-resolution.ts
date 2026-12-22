@@ -1,5 +1,5 @@
 import type { SessionNavigationTarget } from "@openducktor/frontend-core/sessions/navigation/session-navigation-target";
-import { MAX_CACHED_TRANSCRIPTS } from "@openducktor/frontend-core/sessions/transcript/agent-chat-transcript-model-cache";
+import { MAX_MOUNTED_CHATS } from "@openducktor/frontend-core/sessions/transcript/agent-chat-transcript-model-cache";
 import {
   buildSessionNavigationSearch,
   sameSessionSelection,
@@ -75,7 +75,7 @@ export function resolveSessionViews(
       ...views.filter((entry) => entry.id !== view.id && hasSelection(entry.search, entry.kind)),
       view,
     ];
-    if (hasSelection(view.search, view.kind)) views = views.slice(-MAX_CACHED_TRANSCRIPTS);
+    if (hasSelection(view.search, view.kind)) views = views.slice(-MAX_MOUNTED_CHATS);
     activeId = view.id;
     // The active view can give up the selection that the published content resolved.
     const live = views.filter(isLive);

@@ -1,6 +1,7 @@
 import type { AgentEnginePort } from "@openducktor/core";
 import { useQuery } from "@tanstack/react-query";
 import {
+  createContext,
   createElement,
   Fragment,
   type PropsWithChildren,
@@ -35,7 +36,10 @@ import {
   AgentSessionReadModelStateContext,
   AgentSessionsContext,
 } from "../../sessions/session-contexts";
-import { useAgentOrchestratorOperations } from "../../sessions/agent-orchestrator/use-agent-orchestrator-operations";
+import {
+  type AgentOrchestratorState,
+  useAgentOrchestratorOperations,
+} from "../../sessions/agent-orchestrator/use-agent-orchestrator-operations";
 import type { SessionHistoryPagingOptions } from "../../sessions/agent-orchestrator/history/session-history-loader";
 import { createAgentOrchestratorDependencies } from "../../sessions/agent-orchestrator/support/orchestrator-dependencies";
 import { useClientConnection } from "../../connection/client-connection-react";
@@ -51,6 +55,76 @@ import { useActiveSessionHistoryKeeper } from "../../sessions/agent-orchestrator
 import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 
 const EMPTY_TASKS: TaskCard[] = [];
+
+type AgentStudioRegistryContextValue = {
+  registry: WorkspaceAgentSessions;
+  unselected: AgentOrchestratorState;
+};
+
+const AgentStudioRegistryContext = createContext<AgentStudioRegistryContextValue | null>(null);
+
+function AgentStudioWorkspaceProviders({
+  workspaceId,
+  registry,
+  unselected,
+  children,
+}: PropsWithChildren<{
+  workspaceId: string | null;
+  registry: WorkspaceAgentSessions;
+  unselected: AgentOrchestratorState;
+}>): ReactElement {
+  const selected = useSyncExternalStore(
+    registry.subscribe,
+    () => registry.getController(workspaceId),
+    () => registry.getController(workspaceId),
+  );
+  const sessionStore = useMemo(() => registry.createView(workspaceId), [registry, workspaceId]);
+  const state = selected ?? unselected;
+  const readModelState = useMemo(
+    () =>
+      !selected && workspaceId
+        ? {
+            ...state.readModelState,
+            sessionReadModelLoadState: loadingAgentSessionReadModelLoadState(workspaceId),
+          }
+        : state.readModelState,
+    [selected, workspaceId, state.readModelState],
+  );
+  return createElement(
+    AgentOperationsContext.Provider,
+    { value: state.operations },
+    createElement(
+      AgentSessionHistoryLoadContext.Provider,
+      { value: state.historyLoadActions },
+      createElement(
+        AgentSessionReadModelStateContext.Provider,
+        { value: readModelState },
+        createElement(AgentSessionsContext.Provider, { value: sessionStore }, children),
+      ),
+    ),
+  );
+}
+
+/**
+ * Binds session store, read model, history loading, and agent operations directly to one open
+ * workspace from the multi-workspace registry without waiting for the global active workspace
+ * transition to commit.
+ */
+export function AgentStudioWorkspaceScope({
+  workspaceId,
+  children,
+}: PropsWithChildren<{ workspaceId: string }>): ReactElement {
+  const context = useRequiredContext(AgentStudioRegistryContext, "AgentStudioWorkspaceScope");
+  return createElement(
+    AgentStudioWorkspaceProviders,
+    {
+      workspaceId,
+      registry: context.registry,
+      unselected: context.unselected,
+    },
+    children,
+  );
+}
 
 export function AgentStudioStateProvider({
   agentEngine,
@@ -100,23 +174,7 @@ export function AgentStudioStateProvider({
     historyPaging,
   });
   const workspaceId = activeWorkspace?.workspaceId ?? null;
-  const selected = useSyncExternalStore(
-    registry.subscribe,
-    () => registry.getController(workspaceId),
-    () => registry.getController(workspaceId),
-  );
-  const sessionStore = useMemo(() => registry.createView(workspaceId), [registry, workspaceId]);
-  const state = selected ?? unselected;
-  const readModelState = useMemo(
-    () =>
-      !selected && workspaceId
-        ? {
-            ...state.readModelState,
-            sessionReadModelLoadState: loadingAgentSessionReadModelLoadState(workspaceId),
-          }
-        : state.readModelState,
-    [selected, workspaceId, state.readModelState],
-  );
+  const registryContextValue = useMemo(() => ({ registry, unselected }), [registry, unselected]);
 
   // The controller list stays one child, so a workspace change never remounts the providers.
   return createElement(
@@ -143,22 +201,18 @@ export function AgentStudioStateProvider({
         )
       : null,
     createElement(
-      AgentSessionHistoryPagingContext.Provider,
-      { value: historyPaging ?? null },
+      AgentStudioRegistryContext.Provider,
+      { value: registryContextValue },
       createElement(
-        AgentOperationsContext.Provider,
-        { value: state.operations },
+        AgentSessionHistoryPagingContext.Provider,
+        { value: historyPaging ?? null },
         createElement(
-          AgentSessionHistoryLoadContext.Provider,
-          { value: state.historyLoadActions },
+          AgentMessageQueuesContext.Provider,
+          { value: messageQueues },
           createElement(
-            AgentSessionReadModelStateContext.Provider,
-            { value: readModelState },
-            createElement(
-              AgentSessionsContext.Provider,
-              { value: sessionStore },
-              createElement(AgentMessageQueuesContext.Provider, { value: messageQueues }, children),
-            ),
+            AgentStudioWorkspaceProviders,
+            { workspaceId, registry, unselected },
+            children,
           ),
         ),
       ),

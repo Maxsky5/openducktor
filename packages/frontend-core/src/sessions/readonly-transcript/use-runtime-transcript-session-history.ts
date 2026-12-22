@@ -464,7 +464,7 @@ const getTranscriptState = ({
   });
 };
 
-const getTranscriptScope = ({
+export const getTranscriptScope = ({
   session,
   targetScope,
 }: {

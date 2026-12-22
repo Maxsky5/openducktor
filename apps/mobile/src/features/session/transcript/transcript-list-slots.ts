@@ -1,4 +1,5 @@
-import type { TranscriptListKind } from "./transcript-list-items";
+import type { FlashListRef } from "@shopify/flash-list";
+import type { TranscriptListItem, TranscriptListKind } from "./transcript-list-items";
 
 /** The place of the reader in a list: the distances from both ends and the viewport height. */
 export type ListPlace = { fromTop: number; fromBottom: number; viewportHeight: number };
@@ -23,6 +24,23 @@ export const placeOf = (
     ? { fromBottom: offset, fromTop: beyond, viewportHeight }
     : { fromTop: offset, fromBottom: beyond, viewportHeight };
 };
+
+/**
+ * The place of the reader from the layout of the list, or null before the first layout. The layout
+ * holds new rows at once. A native scroll event can still carry the content height before them.
+ */
+export const readListPlace = (
+  kind: TranscriptListKind,
+  list: FlashListRef<TranscriptListItem> | null,
+): ListPlace | null =>
+  list?.getLayout(0) === undefined
+    ? null
+    : placeOf(
+        kind,
+        list.getAbsoluteLastScrollOffset(),
+        list.getChildContainerDimensions().height,
+        list.getWindowSize().height,
+      );
 
 /** True when the reader is within the near jump distance of the start of the list. */
 export const isNearListStart = (kind: TranscriptListKind, place: ListPlace): boolean =>

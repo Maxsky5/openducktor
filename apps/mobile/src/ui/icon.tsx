@@ -1,6 +1,8 @@
 import { memo, type ReactElement } from "react";
 import { type StyleProp, Text, type TextStyle } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
+import { useAppTheme } from "@/theme/app-theme-context";
+import { themeStyleCache } from "@/theme/theme-style-cache";
 import type { ThemeColorName } from "@/theme/tokens";
 import { ICONS, type IconName } from "./icon-names";
 import { LUCIDE_GLYPHS } from "./lucide-glyphs";
@@ -21,10 +23,35 @@ export type IconProps = {
   colorStyle?: StyleProp<TextStyle>;
 };
 
+const tintStyles = themeStyleCache((theme, color: ThemeColorName): TextStyle => ({
+  color: theme.colors[color],
+}));
+
+function TintedGlyph({
+  name,
+  size,
+  color,
+}: {
+  name: IconName;
+  size: number;
+  color: ThemeColorName;
+}): ReactElement {
+  const theme = useAppTheme();
+  return (
+    <Text
+      accessible={false}
+      importantForAccessibility="no-hide-descendants"
+      allowFontScaling={false}
+      style={[styles.glyph, boxOf(size), tintStyles(theme, color)]}
+    >
+      {LUCIDE_GLYPHS[ICONS[name]]}
+    </Text>
+  );
+}
+
 /**
  * A decorative Lucide icon, as on desktop. It is a glyph of the embedded Lucide font, so it costs
  * one text view and shows in the first frame. The control around it carries the accessible name.
- * It reads the theme only through its style, so an icon adds no theme listener of its own.
  */
 export const Icon = memo(function Icon({
   name,
@@ -33,16 +60,18 @@ export const Icon = memo(function Icon({
   colorValue,
   colorStyle,
 }: IconProps): ReactElement {
+  if (colorStyle === undefined && colorValue === undefined && color !== "label") {
+    return <TintedGlyph name={name} size={size} color={color} />;
+  }
+  let tint: StyleProp<TextStyle> = styles.label;
+  if (colorStyle !== undefined) tint = colorStyle;
+  else if (colorValue !== undefined) tint = { color: colorValue };
   return (
     <Text
       accessible={false}
       importantForAccessibility="no-hide-descendants"
       allowFontScaling={false}
-      style={[
-        styles.glyph,
-        boxOf(size),
-        colorStyle ?? (colorValue === undefined ? tintOf(color) : { color: colorValue }),
-      ]}
+      style={[styles.glyph, boxOf(size), tint]}
     >
       {LUCIDE_GLYPHS[ICONS[name]]}
     </Text>
@@ -60,9 +89,6 @@ const boxOf = (size: number): TextStyle => {
   return box;
 };
 
-/** Most icons take the label color, so it has a plain entry: a style function runs native code. */
-const tintOf = (color: ThemeColorName) => (color === "label" ? styles.label : styles.tint(color));
-
 const styles = StyleSheet.create((theme) => ({
   glyph: {
     fontFamily: theme.fonts.icons,
@@ -71,5 +97,4 @@ const styles = StyleSheet.create((theme) => ({
     textAlignVertical: "center",
   },
   label: { color: theme.colors.label },
-  tint: (color: ThemeColorName) => ({ color: theme.colors[color] }),
 }));

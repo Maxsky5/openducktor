@@ -37,7 +37,10 @@ export type TranscriptFollowEvent =
   | { type: "jumped_to_latest" }
   /** The list mounted the first rows at its top, away from the latest message. */
   | { type: "jumped_to_top" }
-  /** The content changed size. A new list has no scroll event, so this places the top. */
+  /**
+   * The content changed size without a scroll. It can put the reader at the first message, but it
+   * never takes the reader away from it, so opening a session does not show the top button.
+   */
   | { type: "content_measured"; distanceFromTop: number; viewportHeight: number };
 
 export const initialTranscriptFollowState = (contentKey: string | null): TranscriptFollowState => ({
@@ -89,7 +92,7 @@ export const reduceTranscriptFollow = (
       return { ...state, atBottom: true, hasNewActivity: false };
     case "content_measured": {
       const atTop = isNearTranscriptTop(event.distanceFromTop, event.viewportHeight);
-      return atTop === state.atTop ? state : { ...state, atTop };
+      return atTop && !state.atTop ? { ...state, atTop } : state;
     }
     case "jumped_to_top":
       if (state.atTop && !state.atBottom) return state;
