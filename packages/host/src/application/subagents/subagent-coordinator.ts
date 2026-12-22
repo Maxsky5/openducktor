@@ -39,6 +39,7 @@ import {
   statusOf,
 } from "./subagent-runs";
 import { createSubagentStop } from "./subagent-stop";
+import type { SubagentWork } from "./subagent-work";
 
 type Dependencies = Omit<
   SubagentLaunchDependencies,
@@ -53,6 +54,7 @@ type Dependencies = Omit<
     persist: (write: Effect.Effect<void, HostError>) => void;
     messages: SubagentMessageDelivery;
     publish: AgentMessageDeliveryDependencies["publish"];
+    observeWork: (work: SubagentWork) => void;
     discover: ReturnType<typeof createModelDiscovery>;
     reply: AgentSessionLiveControlPort["replyQuestion"];
     stopNative: AgentSessionLiveControlPort["stopSession"];
@@ -70,6 +72,7 @@ export function createSubagentCoordinator(deps: Dependencies) {
     stopped: (ref): boolean => stop.stopped(ref),
     schedule,
     publish: deps.publish,
+    observeWork: deps.observeWork,
     releaseQueue: messages.releaseQueue,
   });
   const history = createSubagentHistory({ ...deps, runs, parents });

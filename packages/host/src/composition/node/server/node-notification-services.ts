@@ -33,6 +33,8 @@ export const createNodeNotificationServices = (
     settingsConfig,
     acceptLive: (...args: Parameters<NotificationService["acceptLive"]>) =>
       service?.acceptLive(...args),
+    acceptSubagentWork: (...args: Parameters<NotificationService["acceptSubagentWork"]>) =>
+      service?.acceptSubagentWork(...args),
     acceptTask: (...args: Parameters<NotificationService["acceptTask"]>) =>
       service?.acceptTask(...args),
     acceptAutoCloseBlocked: (...args: Parameters<NotificationService["acceptAutoCloseBlocked"]>) =>

@@ -757,6 +757,44 @@ test("a session read fault is not a notification observation failure", async () 
     await Effect.runPromise(h.service.dispose());
   }
 });
+test("subagent work reported to the service holds the idle notification of its parent", async () => {
+  const h = harness();
+  try {
+    await Effect.runPromise(h.service.initialize());
+    await flush();
+    const subagent = ref("/alpha", "subagent");
+    h.service.acceptLive({ type: "session_upsert", session: snapshot() });
+    h.service.acceptSubagentWork({
+      parent: ref(),
+      subagent,
+      state: "working",
+      delivery: undefined,
+    });
+    h.service.acceptLive({
+      type: "transcript_event",
+      event: {
+        type: "session_idle",
+        sessionRef: ref(),
+        externalSessionId: "root",
+        timestamp: "2026-09-01T00:01:00Z",
+      },
+    });
+    await flush();
+    expect(occurrences(h.frames)).toEqual([]);
+    h.service.acceptSubagentWork({
+      parent: ref(),
+      subagent,
+      state: "settled",
+      delivery: "unknown",
+    });
+    await flush();
+    expect(occurrences(h.frames).map((frame) => frame.selected.occurrence.kind)).toEqual([
+      "agent.session_idle",
+    ]);
+  } finally {
+    await Effect.runPromise(h.service.dispose());
+  }
+});
 test.each(["baseline", "committed", "deferred"] as const)(
   "workspace notifications use saved titles from %s associations and later renames",
   async (source) => {

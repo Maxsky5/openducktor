@@ -21,6 +21,7 @@ import type { WorkspaceSessionStorePort } from "../../ports/workspace-session-st
 import type { SessionAutoArchiveFailure } from "../workspaces/workspace-session-pull-request-sync";
 import { displayTitle } from "../../domain/workspace-sessions/workspace-session-title";
 import { handoffChatKey } from "../../domain/handoff-chat-key";
+import type { SubagentWork } from "../subagents/subagent-work";
 import type { SnoozeEnded } from "../agent-sessions/session-snooze-service";
 import {
   sessionAutoArchiveBlockedOccurrence,
@@ -31,6 +32,7 @@ export type WorkspaceNotificationInput =
   | { type: "task"; event: ExternalTaskSyncEvent }
   | { type: "live"; envelope: AgentSessionLiveEnvelope; provenance: "baseline" | "live" }
   | { type: "association"; session: WorkspaceSession }
+  | { type: "subagent_work"; work: SubagentWork }
   | { type: "auto_close_blocked"; failure: TaskAutoCloseFailure }
   | ({ type: "snooze_ended" } & SnoozeEnded)
   | { type: "session_auto_archived"; session: WorkspaceSession }
@@ -309,6 +311,10 @@ export const createWorkspaceNotificationObserver = ({
         if (input.type === "association") {
           setWorkspaceSession(input.session);
           yield* refreshOwners();
+          return;
+        }
+        if (input.type === "subagent_work") {
+          yield* publishSession(state.projector.acceptSubagentWork(input.work));
           return;
         }
         if (input.type === "live") {

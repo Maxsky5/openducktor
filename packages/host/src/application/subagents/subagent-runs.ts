@@ -28,6 +28,7 @@ import {
   type QuestionOccurrence,
 } from "./subagent-input";
 import { type Outcome, launchReply, replyPreview, resultNotice } from "./subagent-results";
+import { type SubagentWork, willReportToParent } from "./subagent-work";
 
 export type Conversation = {
   chat: AgentChatRef;
@@ -173,6 +174,7 @@ function updateWaiting(run: Run): void {
 
 export function createSubagentRuns(deps: {
   publish: (event: AgentSessionLiveEnvelope) => void;
+  observeWork: (work: SubagentWork) => void;
   newId: () => string;
   now: () => string;
   schedule: (parent: Conversation) => void;
@@ -209,6 +211,20 @@ export function createSubagentRuns(deps: {
     run.session.runs[0] === run
       ? { ...run.view, clientRequestId: run.session.clientRequestId }
       : run.view;
+  /** A change can also decide if each ancestor still waits for a result. */
+  const reportWork = (changed: Delegation, changedDelivery?: SubagentRun["delivery"]) => {
+    let delivery = changedDelivery;
+    for (let session: Delegation | undefined = changed; session;) {
+      const parent = session.parent.target;
+      let state: SubagentWork["state"] = "settled";
+      if (deps.stopped(parent)) state = "stopped";
+      else if ([...childrenOf(parent)].some(({ runs }) => runs.some(willReportToParent)))
+        state = "working";
+      deps.observeWork({ parent, subagent: session.child?.target, state, delivery });
+      session = byRef(parent);
+      delivery = session?.runs.at(-1)?.view.delivery;
+    }
+  };
   const publish = (run: Run) => {
     const { parent } = run.session;
     updateWaiting(run);
@@ -219,6 +235,7 @@ export function createSubagentRuns(deps: {
       parent: parent.chat,
       run: liveView(run),
     });
+    reportWork(run.session, run.view.delivery);
   };
   const changed = (run: Run) => {
     publish(run);
@@ -266,6 +283,7 @@ export function createSubagentRuns(deps: {
       for (const run of caller.runs) {
         for (const removed of session.runs) run.dependencies.delete(removed);
       }
+    reportWork(session);
   };
   const begin = (run: Run, wait = false) => {
     const { session } = run;

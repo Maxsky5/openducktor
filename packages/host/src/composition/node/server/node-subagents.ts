@@ -48,7 +48,7 @@ export function createNodeSubagentPersistence(
 export function createNodeSubagents(
   input: Pick<
     Parameters<typeof createSubagentCoordinator>[0],
-    "settings" | "worktreeReads" | "turns"
+    "settings" | "worktreeReads" | "turns" | "observeWork"
   > & {
     runner: NodeServerPorts["runner"];
     assets: NodeTaskAssetServices;
@@ -78,6 +78,7 @@ export function createNodeSubagents(
     messages,
     runBackground: messages.runBackground,
     publish: createLiveSessionPublisher(input.eventBus),
+    observeWork: input.observeWork,
     resolveOwner: handoff.resolveOwner,
     hasPendingHandoff: handoff.hasUnresolvedHandoff,
     readHistory: handoff.readHistory,

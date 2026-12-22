@@ -35,6 +35,7 @@ import {
 } from "../../../test-support/workspace-session-ownership";
 import type { SubagentCaller } from "../../mcp/odt-mcp-bridge-subagent-tools";
 import { createSubagentCoordinator } from "../subagent-coordinator";
+import type { SubagentWork } from "../subagent-work";
 
 type Dependencies = Parameters<typeof createSubagentCoordinator>[0];
 export const timestamp = "2026-03-01T00:00:00Z";
@@ -156,6 +157,7 @@ async function fixture(db: SqliteTaskStoreTestHarness) {
   const stopped: string[] = [];
   const cleared: string[] = [];
   const published: AgentSessionLiveEnvelope[] = [];
+  const works: SubagentWork[] = [];
   const history = new Map<string, AgentSessionHistoryMessage[]>();
   const background: Effect.Effect<void, HostError>[] = [];
   const flush = async () => {
@@ -259,6 +261,7 @@ async function fixture(db: SqliteTaskStoreTestHarness) {
       background.push(effect);
     },
     publish: (event) => published.push(agentSessionLiveEnvelopeSchema.parse(event)),
+    observeWork: (work) => works.push(work),
     discover: () => Effect.succeed({ models: [], remaining: 0 }),
     requireEffort: () => Effect.void,
     readHistory: (ref) => Effect.succeed(history.get(ref.externalSessionId) ?? []),
@@ -487,6 +490,7 @@ async function fixture(db: SqliteTaskStoreTestHarness) {
     stopped,
     cleared,
     published,
+    works,
     accept,
   };
 }
