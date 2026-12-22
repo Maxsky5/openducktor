@@ -39,7 +39,7 @@ export function SettingsGitSection({
   // An older host has no session pull requests, so it shows no session choice.
   const supportsSessionPullRequests = useHostCapability(REMOTE_SESSION_PULL_REQUESTS_CAPABILITY);
   return (
-    <div className="grid gap-4 p-4">
+    <div className="@container grid gap-4 p-4">
       <div className="space-y-2">
         <h3 className="text-sm font-semibold text-foreground">Git defaults</h3>
         <p className="text-xs text-muted-foreground">
@@ -71,7 +71,7 @@ export function SettingsGitSection({
       />
 
       {supportsSessionPullRequests ? (
-        <div className="grid gap-3 rounded-md border border-border bg-card p-4 sm:grid-cols-[minmax(0,1fr)_minmax(14rem,auto)] sm:items-center">
+        <div className="grid gap-3 rounded-md border border-border bg-card p-4 @min-[40rem]:grid-cols-[minmax(0,1fr)_21rem] @min-[40rem]:items-center">
           <div className="flex min-w-0 flex-col gap-1">
             <p id={SESSION_MERGE_ACTION_LABEL_ID} className="text-sm font-medium text-foreground">
               {GLOBAL_SESSION_PULL_REQUEST_MERGE_ACTION_LABEL}

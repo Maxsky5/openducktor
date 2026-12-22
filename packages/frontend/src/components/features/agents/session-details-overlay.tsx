@@ -645,7 +645,7 @@ export function SessionDetailsOverlay({
         sideOffset={8}
         onOpenAutoFocus={(event) => event.preventDefault()}
         data-testid="session-details-overlay"
-        className="w-[23.5rem] max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-border/90 bg-popover p-0 shadow-2xl shadow-black/15 dark:shadow-black/45"
+        className="w-[24.5rem] max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-border/90 bg-popover p-0 shadow-2xl shadow-black/15 dark:shadow-black/45"
       >
         <div className="max-h-[var(--radix-popover-content-available-height)] overflow-y-auto overscroll-contain divide-y divide-border/60">
           <WorkspaceGitSection
