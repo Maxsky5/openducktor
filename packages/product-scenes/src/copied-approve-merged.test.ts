@@ -43,6 +43,7 @@ const close = await importProduct<{
     title: string;
     description: string;
     removeWorktreeLabel: string;
+    noUncommittedChanges: string;
     closeNotes: readonly string[];
   };
   taskCloseConfirmLabel: (isPending: boolean) => string;
@@ -125,8 +126,8 @@ describe("the close of a merged task copied from the app", () => {
     expect(close.taskCloseConfirmLabel(false)).toBe(text.confirm);
     expect(close.taskCloseConfirmLabel(true)).toBe(text.closing);
     expect(markup).toContain(`loadingLabel="${text.loading}"`);
-    for (const words of [text.noUncommittedChanges, text.worktreeDetails, text.cancel])
-      expect(markup).toContain(words);
+    expect(close.TASK_CLOSE_COPY.noUncommittedChanges).toBe(text.noUncommittedChanges);
+    for (const words of [text.worktreeDetails, text.cancel]) expect(markup).toContain(words);
     expect(markup).toContain(`>${text.afterClosing}<`);
   });
 });
