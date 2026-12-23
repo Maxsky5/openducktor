@@ -83,7 +83,10 @@ import {
 } from "../../test-support/runner-store-test-doubles";
 import { createMachinePaths } from "../../adapters/filesystem/machine-paths-adapter";
 
+// Without automatic maintenance, a commit starts one Git process instead of two.
 const commitIdentity = [
+  "-c",
+  "maintenance.auto=false",
   "-c",
   "user.name=Workspace Test",
   "-c",
@@ -994,8 +997,17 @@ describe("Workspace Session commands with real Git and SQLite", () => {
     let tip = mergedHeadOid;
     let keptBranch = branch;
     if (local === "fewer commits than the pull request") {
-      mergedHeadOid = commit("Update from the provider");
-      runGit(workingDirectory, "reset", "--hard", "HEAD~1");
+      // The provider commit is not in the branch, so create it without a checkout and a reset.
+      mergedHeadOid = runGit(
+        workingDirectory,
+        ...commitIdentity,
+        "commit-tree",
+        "HEAD^{tree}",
+        "-p",
+        "HEAD",
+        "-m",
+        "Update from the provider",
+      );
     } else if (local === "a commit after the merge") {
       tip = commit("Late work");
     } else if (local === "another branch checked out") {
