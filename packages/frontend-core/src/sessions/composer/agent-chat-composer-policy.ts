@@ -26,6 +26,7 @@ import type {
   AgentChatPendingSendGroup,
 } from "../send/agent-chat.types";
 import type { HandoffSelection } from "../send/runtime-handoff";
+import { promoteTypedGoalCommand } from "../goals/goal-send-rules";
 import { hasPendingSendItems, readPendingSendBlockedReason } from "./agent-chat-pending-send";
 
 /** The chat state that decides what the composer allows. */
@@ -46,6 +47,8 @@ export type ComposerPolicyModel = {
   isResumingSession: boolean;
   speed: SpeedControlModel | null;
   pendingSendItems?: readonly AgentChatPendingSendGroup[] | undefined;
+  /** A typed `/goal` runs as the command, so the rules of a picked command apply to it. */
+  typedGoalIsCommand?: boolean | undefined;
   supportsAttachments: boolean;
   /** Why the session cannot steer the running turn now, or null when it can. */
   steerBlockedReason: string | null;
@@ -242,11 +245,12 @@ const deriveComposerPolicy = ({
 export function useComposerPolicy({
   model,
   handoffSelection,
-  draft,
+  draft: composerDraft,
   primaryMode,
   settingsReady,
   steerShortcutLabel,
 }: ComposerPolicyInput): ComposerPolicy {
+  const draft = model.typedGoalIsCommand ? promoteTypedGoalCommand(composerDraft) : composerDraft;
   const canSteerForeground = !handoffSelection && hasForegroundTurn(model);
   const steersTurn = canSteerForeground && steersRunningTurn(primaryMode, true);
   const scope = use(SideChatContext);

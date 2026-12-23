@@ -70,6 +70,7 @@ export function useWorkspaceSessionChatDelivery({
     owner,
     citationOwner: { workspaceId: workspace.workspaceId, workspaceSessionId: record.id },
     workingDirectory: record.executionTarget.workingDirectory,
+    typedGoalIsCommand: messageDelivery.typedGoalIsCommand,
     onSend: messageDelivery.onSend,
     visibility: documentVisibility,
   });

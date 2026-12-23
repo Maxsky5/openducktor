@@ -46,6 +46,7 @@ export const createAgentChatSendFixture = (
   steerBlockedReason: null,
   runningTurnModel: null,
   isSending: false,
+  typedGoalIsCommand: false,
   onSend: async () => true,
   ...overrides,
 });

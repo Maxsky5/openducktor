@@ -135,6 +135,8 @@ export type AgentChatSend = {
   runningTurnModel: AgentModelCatalog["models"][number] | null;
   isSending: boolean;
   canSend?: boolean;
+  /** True when a typed `/goal` runs as the command. When false, it goes to the agent as text. */
+  typedGoalIsCommand: boolean;
   onSend: (
     draft: OutgoingComposerDraft,
     mode: AgentMessageSubmitMode,

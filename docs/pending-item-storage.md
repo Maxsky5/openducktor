@@ -24,7 +24,7 @@ After the first successful owner read, background cleanup checks the namespaces 
 
 ## Send lifecycle
 
-`usePendingSendComposer` in `packages/frontend-core/src/sessions/composer/use-pending-send-composer.ts` adds the pending items to the next regular message. Each store connects to it through a `PendingSendSource` adapter. `packages/frontend-core/src/drafts/pending-send-batch.ts` locks the pending revisions of a send under one submission ID. Known message acceptance removes them once. Every other result restores them. Items that the user adds during the send stay pending for the next message. A system slash command, such as `/compact`, does not carry pending items.
+`usePendingSendComposer` in `packages/frontend-core/src/sessions/composer/use-pending-send-composer.ts` adds the pending items to the next regular message. Each store connects to it through a `PendingSendSource` adapter. `packages/frontend-core/src/drafts/pending-send-batch.ts` locks the pending revisions of a send under one submission ID. Known message acceptance removes them once. Every other result restores them. Items that the user adds during the send stay pending for the next message. A system slash command, such as `/compact`, does not carry pending items. `useChatPendingItems` turns a typed `/goal` into the command before the items join the text, when `typedGoalIsCommand` of `useAgentChatSend` is true.
 
 ## Related documents
 

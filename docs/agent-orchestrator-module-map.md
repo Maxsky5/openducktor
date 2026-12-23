@@ -165,6 +165,7 @@ Each runtime owns its native goal. OpenDucktor stores no goal data and runs no g
 - `agent_session_goal_control` runs a row button action on the owned session. It does not hold the submission or change the queue.
 - `useSessionGoalRow` gives each composer its goal row model. It reads only the goal and the scope of the session, so streamed text does not render it again. The row shows the status, the objective on one line, the runtime reason, and the runtime actions. It keeps no optimistic state.
 - The slash menu of a session composer lists `/goal` when the session runtime has goals. Session composers that start no session do not list it.
+- `useAgentChatSend` gives `typedGoalIsCommand`, which is true when the session runtime has goals. The pending items and the composer policy then treat a typed `/goal` as a picked one. Without goals, a typed `/goal` is regular text.
 
 ## Host runtime lifecycle
 

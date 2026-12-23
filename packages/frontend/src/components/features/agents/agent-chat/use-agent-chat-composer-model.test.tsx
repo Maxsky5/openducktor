@@ -35,6 +35,7 @@ const buildComposerConfig = (
     key: "task-1:build:new",
     persistence: null,
   },
+  typedGoalIsCommand: false,
   onSend,
   isSending: false,
   isStarting: false,

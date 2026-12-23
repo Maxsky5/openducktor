@@ -57,6 +57,43 @@ const resolve = async (
 };
 
 describe("useComposerPolicy", () => {
+  test("applies the rules of a picked command to a typed /goal that runs as the command", async () => {
+    const pendingSendItems = [
+      {
+        key: "browser_annotations" as const,
+        count: 1,
+        accessibleLabel: "1 pending browser annotation",
+        attachments: {
+          items: [{ kind: "image" as const, name: "annotation-1.png", mime: "image/png" }],
+          removalHint: "Turn off Screenshot.",
+        },
+      },
+    ];
+    const goal = (typedGoalIsCommand: boolean, overrides: Partial<ComposerPolicyModel> = {}) =>
+      resolve({
+        model: model({
+          pendingSendItems,
+          supportsAttachments: false,
+          typedGoalIsCommand,
+          ...overrides,
+        }),
+        draft: textDraft("/goal finish the tests"),
+        primaryMode: "steer",
+      });
+
+    const command = await goal(true);
+    expect(command.pendingSendBlockedReason).toBeNull();
+    expect(command.sendDisabled).toBe(false);
+    expect((await goal(true, { isSessionWorking: true })).deliveryModes.steer).toEqual({
+      disabled: true,
+      blockedReason: "A slash command cannot join running work.",
+    });
+
+    const text = await goal(false);
+    expect(text.pendingSendBlockedReason).toContain("Turn off Screenshot.");
+    expect(text.sendDisabled).toBe(true);
+  });
+
   test("names the reference triggers and the queue keys while a turn runs", async () => {
     const policy = await resolve({ model: model({ isSessionWorking: true }) });
 

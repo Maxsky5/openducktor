@@ -44,6 +44,7 @@ const useComments = ({
   const items = useChatPendingItems({
     commentOwner: owner,
     citationOwner: null,
+    typedGoalIsCommand: false,
     onSend,
     visibility,
   });
@@ -402,6 +403,7 @@ describe("useChatPendingItems review comments", () => {
         useChatPendingItems({
           commentOwner: owners ? COMMENT_OWNER : null,
           citationOwner: owners ? CITATION_OWNER : null,
+          typedGoalIsCommand: false,
           onSend,
           visibility: VISIBLE_APP,
         }),

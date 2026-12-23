@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { classifySystemSlashCommandInvocation } from "@openducktor/core";
 import { renderHook } from "@testing-library/react";
 import { act, type ReactNode } from "react";
 import {
@@ -6,7 +7,10 @@ import {
   createSlashCommandSegment,
   createTextSegment,
 } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
-import { draftToSerializedText } from "@openducktor/frontend-core/drafts/agent-chat-composer-message-parts";
+import {
+  draftToSerializedText,
+  draftToUserMessageParts,
+} from "@openducktor/frontend-core/drafts/agent-chat-composer-message-parts";
 import type { AgentChatSendResult } from "@openducktor/frontend-core/sessions/send/agent-chat-send-result";
 import {
   browserAnnotationStoreOf,
@@ -60,6 +64,21 @@ const addPendingItems = (owner: InlineCommentOwner): void => {
   });
 };
 
+const CITATION_OWNER: ChatCitationOwner = {
+  workspaceId: "workspace-1",
+  workspaceSessionId: "chat-1",
+};
+
+const addCitation = (ownerKey: string): void => {
+  act(() => {
+    connection.drafts.citations.getState().addCitation(ownerKey, {
+      source: { kind: "reply", messageId: "msg-1", textIndex: 0 },
+      selector: { quote: "Cited line.", occurrence: 0 },
+      markdown: "Cited line.",
+    });
+  });
+};
+
 const pendingCounts = (owner: InlineCommentOwner): [number, number] => {
   const keys = keysFor(owner);
   return [
@@ -80,6 +99,7 @@ describe.each(OWNERS)("usePendingSendContext for $kind owners", (owner) => {
   const renderContext = (
     onSend: (draft: AgentChatComposerDraft) => Promise<AgentChatSendResult>,
     citationOwner: ChatCitationOwner | null = null,
+    typedGoalIsCommand = true,
   ) =>
     renderHook(
       () =>
@@ -87,6 +107,7 @@ describe.each(OWNERS)("usePendingSendContext for $kind owners", (owner) => {
           owner,
           citationOwner,
           workingDirectory: "/repo",
+          typedGoalIsCommand,
           onSend,
           visibility: VISIBLE_APP,
         }),
@@ -199,21 +220,70 @@ describe.each(OWNERS)("usePendingSendContext for $kind owners", (owner) => {
     view.unmount();
   });
 
-  test("puts citations between the review comments and the annotations", async () => {
-    const citationOwner = { workspaceId: "workspace-1", workspaceSessionId: "chat-1" };
+  test("keeps every pending item for a typed /goal, and sends only its objective", async () => {
     const sent: AgentChatComposerDraft[] = [];
     const view = renderContext(async (draft) => {
       sent.push(draft);
       return true;
-    }, citationOwner);
+    }, CITATION_OWNER);
     addPendingItems(owner);
-    act(() => {
-      connection.drafts.citations.getState().addCitation(view.result.current.citationOwnerKey!, {
-        source: { kind: "reply", messageId: "msg-1", textIndex: 0 },
-        selector: { quote: "Cited line.", occurrence: 0 },
-        markdown: "Cited line.",
-      });
+    addCitation(view.result.current.citationOwnerKey!);
+
+    await act(async () => {
+      expect(
+        await view.result.current.onSend(
+          { segments: [createTextSegment("/goal finish the tests")] },
+          "default",
+        ),
+      ).toBe(true);
     });
+
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.attachments ?? []).toEqual([]);
+    expect(
+      classifySystemSlashCommandInvocation(
+        draftToUserMessageParts({ ...sent[0]!, attachments: [] }),
+      ),
+    ).toEqual({ kind: "goal", command: { kind: "set", objective: "finish the tests" } });
+    expect(view.result.current.pendingSendItems.map((group) => group.count)).toEqual([1, 1, 1]);
+    view.unmount();
+  });
+
+  test("carries the pending items in a typed /goal that is regular text", async () => {
+    const sent: AgentChatComposerDraft[] = [];
+    const view = renderContext(
+      async (draft) => {
+        sent.push(draft);
+        return true;
+      },
+      null,
+      false,
+    );
+    addPendingItems(owner);
+
+    await act(async () => {
+      await view.result.current.onSend(
+        { segments: [createTextSegment("/goal finish the tests")] },
+        "default",
+      );
+    });
+
+    const text = draftToSerializedText(sent[0] ?? { segments: [] });
+    expect(text).toStartWith("/goal finish the tests\n\n");
+    expect(text).toContain("## Git Diff Comments");
+    expect(text).toContain("<browser_annotations>");
+    expect(pendingCounts(owner)).toEqual([0, 0]);
+    view.unmount();
+  });
+
+  test("puts citations between the review comments and the annotations", async () => {
+    const sent: AgentChatComposerDraft[] = [];
+    const view = renderContext(async (draft) => {
+      sent.push(draft);
+      return true;
+    }, CITATION_OWNER);
+    addPendingItems(owner);
+    addCitation(view.result.current.citationOwnerKey!);
     expect(view.result.current.pendingSendItems.map((group) => group.key)).toEqual([
       "review_comments",
       "citations",
