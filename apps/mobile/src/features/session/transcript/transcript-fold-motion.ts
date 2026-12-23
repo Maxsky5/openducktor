@@ -17,6 +17,8 @@ export type FoldMotion = {
   readonly id: number;
   /** The list index of the row that grew or shrank. */
   readonly pivot: number;
+  /** The list key of that row. A row that comes during the motion changes its index. */
+  readonly pivotKey: string | null;
   /** True when the rows under the pivot on screen have lower indices: the list is inverted. */
   readonly inverted: boolean;
   /** The start translation of the rows under the pivot on screen, in points. */
@@ -42,12 +44,14 @@ export type FoldMotion = {
 export const foldMotion = ({
   id,
   pivot,
+  pivotKey,
   inverted,
   latestRowInView,
   delta,
 }: {
   id: number;
   pivot: number;
+  pivotKey: string | null;
   inverted: boolean;
   latestRowInView: boolean;
   delta: number;
@@ -56,11 +60,22 @@ export const foldMotion = ({
   return {
     id,
     pivot,
+    pivotKey,
     inverted,
     belowOffset: pivotStays ? -delta : 0,
     pivotOffset: pivotStays ? 0 : delta,
     phase: "start",
   };
+};
+
+/** The motion with the index that its pivot has in `items` now, or null when the pivot is gone. */
+export const followPivot = (
+  motion: FoldMotion,
+  items: readonly { readonly key: string }[],
+): FoldMotion | null => {
+  if (items[motion.pivot]?.key === motion.pivotKey) return motion;
+  const pivot = items.findIndex((item) => item.key === motion.pivotKey);
+  return pivot === -1 ? null : { ...motion, pivot };
 };
 
 /** Whether the cell at `index` is under the pivot on the screen. */
@@ -117,6 +132,8 @@ export const createFoldMotionController = (setMotion: SetFoldMotion): FoldMotion
 export type FoldMotionList = {
   motions: FoldMotionController;
   inverted: boolean;
+  /** The list key of the row at `index`. */
+  keyAt: (index: number) => string | null;
   /** The lowest index of the rows in view. */
   firstVisibleIndex: () => number;
   /**

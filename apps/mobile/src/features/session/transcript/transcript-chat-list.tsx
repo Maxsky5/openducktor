@@ -54,6 +54,7 @@ import {
   type FoldMotionList,
   FoldMotionListProvider,
   FoldMotionProvider,
+  followPivot,
   isBelowPivot,
   useFoldMotion,
 } from "./transcript-fold-motion";
@@ -320,14 +321,20 @@ export const TranscriptChatList = memo(function TranscriptChatList({
     const frame = requestAnimationFrame(() => foldMotions.advance(id));
     return () => cancelAnimationFrame(frame);
   }, [foldMotion, foldMotions]);
+  // A row that comes during the motion moves the pivot to another index.
+  const cellMotion = useMemo(
+    () => (foldMotion ? followPivot(foldMotion, items) : null),
+    [foldMotion, items],
+  );
   const foldList = useMemo<FoldMotionList>(
     () => ({
       motions: foldMotions,
       inverted: kind === "latest",
+      keyAt: (index) => itemsRef.current?.items[index]?.key ?? null,
       firstVisibleIndex: () => listRef.current?.computeVisibleIndices().startIndex ?? 0,
       resizeRow: (index, delta) => listRef.current?.resizeItem(index, delta),
     }),
-    [foldMotions, kind, listRef],
+    [foldMotions, itemsRef, kind, listRef],
   );
 
   // Images and isolated pages load only in the rows near the screen of the list on screen.
@@ -444,7 +451,7 @@ export const TranscriptChatList = memo(function TranscriptChatList({
       <TranscriptShownContext value={shown}>
         <TranscriptRowsProvider value={context}>
           <FoldMotionListProvider value={foldList}>
-            <FoldMotionProvider value={foldMotion}>
+            <FoldMotionProvider value={cellMotion}>
               <FlashList
                 ref={listRef}
                 data={items}

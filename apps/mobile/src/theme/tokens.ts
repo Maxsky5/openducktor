@@ -213,11 +213,23 @@ export const SKELETON_PULSE: CSSStyle<ViewStyle> = {
   animationTimingFunction: "ease-in-out",
 };
 
-/** A short fade in, for content that comes in, as the desktop `fade-in`. */
+/**
+ * A short fade in, for content that comes in, as the desktop `fade-in`. Without the `backwards`
+ * fill, Reanimated can show the content in full for one frame before the animation starts.
+ */
 export const FADE_IN: CSSStyle<ViewStyle> = {
   animationName: { from: { opacity: 0 } },
   animationDuration: motion.fast,
   animationTimingFunction: motion.easeOut,
+  animationFillMode: "backwards",
+};
+
+/** The desktop `tool-line-enter`: a transcript row or a call that comes live fades and rises in. */
+export const RISE_IN: CSSStyle<ViewStyle> = {
+  animationName: { from: { opacity: 0, transform: [{ translateY: 4 }] } },
+  animationDuration: 200,
+  animationTimingFunction: motion.easeOut,
+  animationFillMode: "backwards",
 };
 
 /** A quick fade out, for a placeholder that leaves as its content comes in. */

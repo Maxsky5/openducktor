@@ -1,5 +1,6 @@
 import { useSessionTranscript } from "./use-session-transcript";
 import { useRuntimeAvailabilityContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
+import { matchesAgentSessionIdentity } from "@openducktor/frontend-core/lib/agent-session-identity";
 import { isAgentSessionTranscriptLoading } from "@openducktor/frontend-core/sessions/agent-orchestrator/transcript/session-transcript-state";
 import { useRuntimeTranscriptSessionHistory } from "@openducktor/frontend-core/sessions/readonly-transcript/use-runtime-transcript-session-history";
 import { deriveAgentChatReadiness } from "@openducktor/frontend-core/sessions/send/agent-chat-readiness";
@@ -20,7 +21,7 @@ import type {
   AgentSessionIdentity,
 } from "@openducktor/frontend-core/types/agent-orchestrator";
 import { branchNamingNotice } from "@openducktor/frontend-core/workspace-sessions/chat/workspace-session-branch-naming";
-import { type ReactElement, useCallback, useMemo } from "react";
+import { type ReactElement, useCallback, useDeferredValue, useMemo } from "react";
 import { useCommandGate, useResuming } from "@/host-session/active-session-context";
 import { useRetryOnReconnect } from "@/host-session/use-retry-on-reconnect";
 import { mergePendingCounts, deriveLiveTranscriptState } from "./session-transcript-state";
@@ -72,7 +73,13 @@ export function LiveSessionTranscript({
   const { open: gateOpen } = useCommandGate();
   const { identity, sessionKey, owner, sessionScope } = target;
   const { workspaceId } = target.workspace;
-  const session = useAgentSession(identity);
+  const liveSession = useAgentSession(identity);
+  // The transcript renders after more urgent work, so a burst of streamed changes renders once. The
+  // first render and another session show at once.
+  const deferredSession = useDeferredValue(liveSession);
+  const session = matchesAgentSessionIdentity(deferredSession, identity)
+    ? deferredSession
+    : liveSession;
   const readModel = useAgentSessionReadModelStateContext();
   const { loadAgentSessionHistory, loadEarlierAgentSessionHistory } = useAgentOperationsContext();
   const onLoadEarlier = useCallback(() => {

@@ -22,10 +22,10 @@ import { useRecyclingState } from "@shopify/flash-list";
 import { useDevicePreferences } from "@/app-shell/app-services";
 import { memo, type PropsWithChildren, type ReactElement, useMemo } from "react";
 import { View, type ViewStyle } from "react-native";
-import Animated, { type CSSStyle, useReducedMotion } from "react-native-reanimated";
+import Animated, { useReducedMotion } from "react-native-reanimated";
 import { StyleSheet } from "react-native-unistyles";
 import { useAppTheme } from "@/theme/app-theme-context";
-import { type AppTheme, FADE_IN, monoWeight, motion, sansWeight } from "@/theme/tokens";
+import { type AppTheme, FADE_IN, monoWeight, RISE_IN, sansWeight } from "@/theme/tokens";
 import { Icon, type IconName } from "@/ui/icon";
 import { useValueAtMount } from "@/ui/use-value-at-mount";
 import { Text } from "@/ui/text";
@@ -38,6 +38,7 @@ import { FoldReveal } from "./fold-reveal";
 import { DisclosureMarker, ToolTiming } from "./row-parts";
 import { ToolImageStrip } from "./tool-image-strip";
 import { ToolCallIcon } from "./tool-status";
+import { readLineTextState } from "./tool-run-line-text";
 import { TOOL_STATUS } from "./tool-status-presentation";
 
 /**
@@ -47,7 +48,7 @@ import { TOOL_STATUS } from "./tool-status-presentation";
  * along a guide line, each as one line with the icon of its tool in the color of its status. A
  * long run shows its latest calls under a line that shows the others. As on desktop, a part moves
  * only when it changes after it showed: a run that the reader opens fades its calls in, a call that
- * comes fades and rises in, and a part of a call that changes its state fades in.
+ * comes fades and rises in, and the text of a call fades in when the agent finished writing it.
  */
 
 const TITLE_ICONS = {
@@ -207,13 +208,6 @@ const stateColor = (key: ToolRunState["key"], desktop: AppTheme["desktop"]): str
   return desktop.statusRunningForeground;
 };
 
-/** The desktop `tool-line-enter`: a call that comes fades and rises in. */
-const LINE_ENTER: CSSStyle<ViewStyle> = {
-  animationName: { from: { opacity: 0, transform: [{ translateY: 4 }] } },
-  animationDuration: 200,
-  animationTimingFunction: motion.easeOut,
-};
-
 /**
  * A part that fades in when the value changes after the part mounted. A new value mounts the part
  * again, so a part that does not fade in is a plain view, which costs less to mount.
@@ -243,7 +237,7 @@ function SwapIn({
  */
 function LineEnter({ enters, children }: PropsWithChildren<{ enters: boolean }>): ReactElement {
   return enters ? (
-    <Animated.View style={LINE_ENTER}>{children}</Animated.View>
+    <Animated.View style={RISE_IN}>{children}</Animated.View>
   ) : (
     <View>{children}</View>
   );
@@ -297,13 +291,13 @@ const ToolRunLine = memo(function ToolRunLine({
         {/* The icon and the timing stay on the first line of the call, on its middle. */}
         <View style={styles.firstLine}>
           <ToolCallIcon meta={meta} phase={phase} />
-          <SwapIn value={phase} style={styles.lineText}>
+          <View style={styles.lineText}>
             {line.kind === "command" ? (
               <CommandLineText line={line} />
             ) : (
               <ToolCallLineText line={line} />
             )}
-          </SwapIn>
+          </View>
           <CallLineEnd row={row} line={line} phase={phase} />
         </View>
         <CallErrorLine errorPreview={line.errorPreview} />
@@ -379,29 +373,28 @@ const readLineHint = (line: ToolRunCallLine): string => {
 };
 
 /** The name of the tool and the first line of a command. A call that did not run shows dim. */
-function CommandLineText({
-  line: { name, text, isPreparing, isMuted, extraLineCount },
-}: {
-  line: CommandLine;
-}): ReactElement {
+function CommandLineText({ line }: { line: CommandLine }): ReactElement {
+  const { name, text, isPreparing, isMuted, extraLineCount } = line;
   const { desktop } = useAppTheme();
   return (
     <View style={styles.commandLine}>
       <Text style={[styles.toolName, { color: desktop.mutedForeground }]}>{name}</Text>
-      <Text
-        numberOfLines={1}
-        style={[
-          styles.command,
-          { color: isMuted || isPreparing ? desktop.mutedForeground : desktop.foreground },
-        ]}
-      >
-        {text}
-      </Text>
-      {extraLineCount > 0 ? (
-        <Text style={[styles.extraLines, { color: desktop.mutedForeground }]}>
-          +{plural(extraLineCount, "line")}
+      <SwapIn value={readLineTextState(line)} style={styles.lineSummary}>
+        <Text
+          numberOfLines={1}
+          style={[
+            styles.command,
+            { color: isMuted || isPreparing ? desktop.mutedForeground : desktop.foreground },
+          ]}
+        >
+          {text}
         </Text>
-      ) : null}
+        {extraLineCount > 0 ? (
+          <Text style={[styles.extraLines, { color: desktop.mutedForeground }]}>
+            +{plural(extraLineCount, "line")}
+          </Text>
+        ) : null}
+      </SwapIn>
     </View>
   );
 }
@@ -410,25 +403,24 @@ function CommandLineText({
  * The tool name and the summary of a call: the path or the pattern of a file lookup, which shows
  * in the font of code, the query of a web search, or the input of a tool call.
  */
-function ToolCallLineText({
-  line: { name, summary, isPath, isMuted },
-}: {
-  line: CallLine;
-}): ReactElement {
+function ToolCallLineText({ line }: { line: CallLine }): ReactElement {
+  const { name, summary, isPath, isMuted } = line;
   const { desktop } = useAppTheme();
   return (
     <View style={styles.commandLine}>
       <Text style={[styles.toolName, { color: desktop.mutedForeground }]}>{name}</Text>
-      <Text
-        numberOfLines={1}
-        ellipsizeMode={isPath ? "middle" : "tail"}
-        style={[
-          isPath ? styles.command : styles.summary,
-          { color: isMuted ? desktop.mutedForeground : desktop.foreground },
-        ]}
-      >
-        {summary}
-      </Text>
+      <SwapIn value={readLineTextState(line)} style={styles.lineSummary}>
+        <Text
+          numberOfLines={1}
+          ellipsizeMode={isPath ? "middle" : "tail"}
+          style={[
+            isPath ? styles.command : styles.summary,
+            { color: isMuted ? desktop.mutedForeground : desktop.foreground },
+          ]}
+        >
+          {summary}
+        </Text>
+      </SwapIn>
     </View>
   );
 }
@@ -468,6 +460,13 @@ const styles = StyleSheet.create((theme) => ({
   // The error starts under the tool name: the 14-point icon and the gap.
   errorLine: { paddingLeft: 14 + theme.space.sm, paddingTop: 2 },
   commandLine: { flexDirection: "row", alignItems: "baseline", gap: theme.space.sm },
+  lineSummary: {
+    flexDirection: "row",
+    alignItems: "baseline",
+    gap: theme.space.sm,
+    flexShrink: 1,
+    minWidth: 0,
+  },
   toolName: { ...sansWeight("medium"), fontSize: 12.5, lineHeight: 18, flexShrink: 0 },
   command: { ...monoWeight("regular"), fontSize: 12.5, lineHeight: 18, flexShrink: 1 },
   summary: { ...sansWeight("regular"), fontSize: 13, lineHeight: 18, flexShrink: 1 },

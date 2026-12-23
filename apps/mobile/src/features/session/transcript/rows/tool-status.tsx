@@ -135,6 +135,7 @@ const SWAP_IN: CSSStyle<ViewStyle> = {
   animationName: { from: { opacity: 0, transform: [{ scale: 0.6 }] } },
   animationDuration: 220,
   animationTimingFunction: motion.easeOut,
+  animationFillMode: "backwards",
 };
 
 /**

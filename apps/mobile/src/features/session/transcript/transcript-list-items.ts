@@ -64,13 +64,14 @@ export type AgentExchangeListItem = {
   readonly wait: MessageRow;
 };
 
-export type TranscriptListItem =
+/** An item that shows rows of the transcript. */
+export type TranscriptRowItem =
   | AgentChatTranscriptRow
   | MessagePartItem
   | ToolRunListItem
-  | AgentExchangeListItem
-  | BottomEdgeItem
-  | TopEdgeItem;
+  | AgentExchangeListItem;
+
+export type TranscriptListItem = TranscriptRowItem | BottomEdgeItem | TopEdgeItem;
 
 /** The items of a list, and where each transcript row is in it. */
 export type TranscriptListItems = {
