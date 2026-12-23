@@ -159,7 +159,12 @@ export function ComposerTextField({
         {placeholderHeight.measure ? (
           <PlaceholderCopy
             placeholder={placeholder}
-            onHeight={(height) => placeholderHeight.set({ text: placeholder, height })}
+            onHeight={(height) => {
+              // A placeholder that fits in the minimum height changes nothing.
+              const fits = fieldMinHeightOf({ minHeight, maxHeight }, height) === minHeight;
+              if (fits && placeholderHeight.value === null) return;
+              placeholderHeight.set({ text: placeholder, height });
+            }}
           />
         ) : null}
         <AnimatedTextInput

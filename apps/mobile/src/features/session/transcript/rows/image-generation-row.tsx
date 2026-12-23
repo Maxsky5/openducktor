@@ -129,6 +129,26 @@ function ImageFailure({ failure }: { failure: AgentImageGenerationPart["failure"
   );
 }
 
+/** Reserves the same action-bar space as `ShareableImage` so scrolling past never jumps ±40pt. */
+function GeneratedImagePlaceholder({
+  alt,
+  loading,
+  recyclingKey,
+}: {
+  alt: string;
+  loading: boolean;
+  recyclingKey: string;
+}): ReactElement {
+  return (
+    <View style={styles.image}>
+      <View style={styles.placeholderWrap}>
+        <ImagePlaceholder alt={alt} loading={loading} recyclingKey={recyclingKey} />
+        <View style={styles.placeholderActions} />
+      </View>
+    </View>
+  );
+}
+
 function CompletedImage({
   part,
   rowKey,
@@ -146,7 +166,9 @@ function CompletedImage({
     return <Text style={styles.muted}>{plan.message}</Text>;
   }
   // A few rows away from the viewport, the reads unmount, so their device files go away.
-  if (!visible) return <ImagePlaceholder alt={alt} loading={false} recyclingKey={imageKey} />;
+  if (!visible) {
+    return <GeneratedImagePlaceholder alt={alt} loading={false} recyclingKey={imageKey} />;
+  }
   if (plan.kind === "metadata") {
     const input: GeneratedImageMetadataInput = {
       runnerId: plan.ref.runnerId,
@@ -179,7 +201,9 @@ function SavedImage({
   const operations = useAgentOperationsContext();
   const metadata = useQuery(generatedImageMetadataQueryOptions(input, operations));
   if (metadata.error) return <ImageError message={metadata.error.message} />;
-  if (!metadata.data) return <ImagePlaceholder alt={alt} loading recyclingKey={imageKey} />;
+  if (!metadata.data) {
+    return <GeneratedImagePlaceholder alt={alt} loading recyclingKey={imageKey} />;
+  }
   return (
     <LoadedImage
       key={metadata.data.revision}
@@ -229,7 +253,9 @@ function LoadedImage({
   );
   const query = useQuery({ ...options, enabled });
   if (query.isError) return <ImageError message={errorMessage(query.error)} />;
-  if (!query.data) return <ImagePlaceholder alt={alt} loading recyclingKey={imageKey} />;
+  if (!query.data) {
+    return <GeneratedImagePlaceholder alt={alt} loading recyclingKey={imageKey} />;
+  }
   return (
     <View style={styles.image}>
       <ShareableImage
@@ -411,6 +437,8 @@ const styles = StyleSheet.create((theme) => ({
   },
   failureText: { flex: 1, minWidth: 0, gap: theme.space.sm },
   image: { gap: theme.space.md },
+  placeholderWrap: { gap: theme.space.sm },
+  placeholderActions: { height: 32 },
   toggle: {
     flexDirection: "row",
     alignItems: "center",

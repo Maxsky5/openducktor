@@ -10,6 +10,7 @@ import {
 import { StyleSheet } from "react-native-unistyles";
 import { useCommandBlocked } from "@/host-session/active-session-context";
 import { useAppTheme } from "@/theme/app-theme-context";
+import { allowsInputLineHeight, fieldShadow, monoWeight, withoutLineHeight } from "@/theme/tokens";
 import { Icon, type IconName } from "@/ui/icon";
 import { Text } from "@/ui/text";
 import { Touchable } from "@/ui/touchable";
@@ -66,8 +67,11 @@ export function FieldBox({
   focused = false,
   style,
 }: PropsWithChildren<{ focused?: boolean; style?: StyleProp<ViewStyle> }>): ReactElement {
-  styles.useVariants({ focused });
-  return <View style={[styles.box, style]}>{children}</View>;
+  return (
+    <View style={[styles.box, focused ? styles.boxFocused : styles.boxIdle, style]}>
+      {children}
+    </View>
+  );
 }
 
 /** A text input in the desktop field chrome. The outline takes the ring color while it has focus. */
@@ -81,7 +85,7 @@ export function FieldInput({
 }: TextInputProps & { mono?: boolean }): ReactElement {
   const theme = useAppTheme();
   const [focused, setFocused] = useState(false);
-  styles.useVariants({ focused, mono });
+  const withLineHeight = allowsInputLineHeight(props.multiline);
   return (
     <TextInput
       editable={editable}
@@ -98,7 +102,15 @@ export function FieldInput({
         setFocused(false);
         onBlur?.(event);
       }}
-      style={[styles.box, styles.input, style]}
+      style={[
+        styles.box,
+        focused ? styles.boxFocused : styles.boxIdle,
+        styles.input,
+        withLineHeight && styles.inputLineHeight,
+        mono && styles.inputMono,
+        mono && withLineHeight && styles.inputMonoLineHeight,
+        style,
+      ]}
       {...props}
     />
   );
@@ -132,7 +144,6 @@ export function ToolbarButton({
   const theme = useAppTheme();
   const blockedByConnection = useCommandBlocked(command, label);
   const inactive = disabled || loading || blockedByConnection;
-  styles.useVariants({ variant });
   const color = variant === "danger" ? theme.desktop.destructiveMuted : theme.desktop.foreground;
   let leading: ReactNode = null;
   if (loading) leading = <ActivityIndicator size="small" color={color} />;
@@ -151,7 +162,10 @@ export function ToolbarButton({
         blockedByConnection ? "Available when the host connection is live." : undefined
       }
       accessibilityState={{ busy: loading }}
-      style={styles.toolbarButton}
+      style={[
+        styles.toolbarButton,
+        variant === "outline" ? styles.toolbarOutline : styles.toolbarGhost,
+      ]}
     >
       {leading}
       <Text variant="subhead" weight="medium" numberOfLines={1} style={{ color }}>
@@ -225,32 +239,23 @@ const styles = StyleSheet.create((theme) => ({
     borderCurve: "continuous",
     borderWidth: 1,
     backgroundColor: theme.desktop.raised,
-    boxShadow: theme.shadows.card,
-    variants: {
-      focused: {
-        true: { borderColor: theme.desktop.ring },
-        false: { borderColor: theme.desktop.input },
-      },
-    },
+    ...fieldShadow(theme.shadows.card),
   },
+  boxFocused: { borderColor: theme.desktop.ring },
+  boxIdle: { borderColor: theme.desktop.input },
   input: {
     minHeight: theme.touchTarget,
     paddingHorizontal: theme.space.md,
     paddingVertical: 11,
     color: theme.desktop.foreground,
-    ...theme.type.body,
-    variants: {
-      mono: {
-        true: {
-          fontFamily: theme.fonts.mono.regular,
-          fontWeight: "400",
-          fontSize: 13,
-          lineHeight: 24,
-        },
-        false: {},
-      },
-    },
+    ...withoutLineHeight(theme.type.body),
   },
+  inputLineHeight: { lineHeight: theme.type.body.lineHeight },
+  inputMono: {
+    ...monoWeight("regular"),
+    fontSize: 13,
+  },
+  inputMonoLineHeight: { lineHeight: 24 },
   toolbarButton: {
     minHeight: 32,
     flexDirection: "row",
@@ -258,17 +263,12 @@ const styles = StyleSheet.create((theme) => ({
     gap: 6,
     paddingHorizontal: 10,
     borderWidth: 1,
-    variants: {
-      variant: {
-        ghost: { borderColor: "transparent" },
-        outline: {
-          borderColor: theme.desktop.input,
-          backgroundColor: theme.desktop.raised,
-          boxShadow: theme.shadows.card,
-        },
-        danger: { borderColor: "transparent" },
-      },
-    },
+  },
+  toolbarGhost: { borderColor: "transparent" },
+  toolbarOutline: {
+    borderColor: theme.desktop.input,
+    backgroundColor: theme.desktop.raised,
+    boxShadow: theme.shadows.card,
   },
   switchTrack: {
     flexDirection: "row",

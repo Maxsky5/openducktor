@@ -1,7 +1,8 @@
-import { useRouter } from "expo-router";
+import { useNavigation } from "expo-router";
 import { Fragment, memo, type ReactElement, useEffect, useState } from "react";
 import { ActivityIndicator, ScrollView, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
+import { pushAncestorSingletonScreen } from "@/navigation/push-screen";
 import { routes, sessionParams } from "@/navigation/routes";
 import { useAppTheme } from "@/theme/app-theme-context";
 import { AGENT_SESSION_BACKGROUND_DESCRIPTION } from "@openducktor/frontend-core/lib/agent-session-activity-state";
@@ -32,7 +33,7 @@ export const TaskWorkflowRail = memo(function TaskWorkflowRail({
   steps: readonly TaskWorkflowStep[];
   showOptionalOutline: boolean;
 }): ReactElement {
-  const router = useRouter();
+  const navigation = useNavigation();
   const theme = useAppTheme();
   const [outlineReady, setOutlineReady] = useState(showOptionalOutline || theme.scheme === "light");
   useEffect(() => {
@@ -97,12 +98,14 @@ export const TaskWorkflowRail = memo(function TaskWorkflowRail({
                 <Touchable
                   feedback="scale"
                   onPress={() =>
-                    router.push(
+                    pushAncestorSingletonScreen(
+                      navigation,
+                      "session",
                       routes.session({
                         ...sessionParams(workspaceId, session),
                         title: taskTitle,
                         task: "1",
-                      }),
+                      }).params,
                     )
                   }
                   radius={theme.radius.sm}

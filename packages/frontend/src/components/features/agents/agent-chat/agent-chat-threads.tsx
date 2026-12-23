@@ -1,5 +1,5 @@
 import { Activity, memo, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { MAX_CACHED_TRANSCRIPTS } from "@openducktor/frontend-core/sessions/transcript/agent-chat-transcript-model-cache";
+import { MAX_MOUNTED_CHATS } from "@openducktor/frontend-core/sessions/transcript/agent-chat-transcript-model-cache";
 import { useRegisterNotificationTranscript } from "@/features/notifications/notification-attention-context";
 import { AgentChatThread } from "./agent-chat-thread";
 import type { AgentChatThreadModel } from "./agent-chat.types";
@@ -40,7 +40,7 @@ export function AgentChatThreads({
     ) {
       nextRetained.push(previousActive);
     }
-    retained = nextRetained.slice(-(MAX_CACHED_TRANSCRIPTS - 1));
+    retained = nextRetained.slice(-(MAX_MOUNTED_CHATS - 1));
     setState({ activeKey: key, retained });
   }
   const shown = [...retained, { key, model }];

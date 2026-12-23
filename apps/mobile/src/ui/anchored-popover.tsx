@@ -12,6 +12,7 @@ import {
 } from "react";
 import {
   type AccessibilityRole,
+  Dimensions,
   Modal,
   Platform,
   Pressable,
@@ -23,7 +24,6 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardController } from "react-native-keyboard-controller";
 import Animated, {
   interpolate,
-  type SharedValue,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
@@ -55,7 +55,9 @@ export type PopoverCardSize = (
 /** The card of an anchored popover, as `AnchoredPopover` draws it. It holds no ref, so a render can read it. */
 export type PopoverView = {
   placement: OpenPlacement | null;
-  progress: SharedValue<number>;
+  closing: boolean;
+  /** Keeps the iOS Modal mounted while open and through its dismissal callback, avoiding idle Modals on closed rows. */
+  modalMounted: boolean;
   /**
    * Closes the card. `after` runs at once on Android, so a chosen action opens its screen while
    * the card fades. On iOS it runs when the card has
@@ -63,6 +65,8 @@ export type PopoverView = {
    * while the card is still presented.
    */
   close: (after?: () => void) => void;
+  /** Unmounts the card once its closing fade finishes. */
+  hide: () => void;
   /** The `onDismiss` of the iOS modal: it runs the pending `after`. */
   dismissed: () => void;
 };
@@ -87,13 +91,18 @@ export const useAnchoredPopover = (
   const insets = useSafeAreaInsets();
   const trigger = useRef<ComponentRef<typeof View>>(null);
   const [placement, setPlacement] = useState<OpenPlacement | null>(null);
-  const progress = useSharedValue(0);
+  const [closing, setClosing] = useState(false);
+  const [modalMounted, setModalMounted] = useState(false);
+  const openRef = useRef(false);
   const afterClose = useRef<(() => void) | null>(null);
   const openTokenRef = useRef(0);
-  const screen = useWindowDimensions();
   const window = useAndroidPopoverWindow();
-  // The card size and the window are read when the card opens, so `show` keeps its identity.
-  const latest = useRef({ cardSize, screen, onOpenChange });
+  // The card size and the callback are read when the card opens, so `show` keeps its identity and
+  // closed rows never subscribe to window-size or font-scale changes.
+  const latest = useRef({ cardSize, onOpenChange });
+  useLayoutEffect(() => {
+    latest.current = { cardSize, onOpenChange };
+  }, [cardSize, onOpenChange]);
   useEffect(
     () => () => {
       openTokenRef.current += 1;
@@ -105,22 +114,22 @@ export const useAnchoredPopover = (
       if (openTokenRef.current !== token) return;
       const anchor = trigger.current;
       if (!anchor) return;
-      const { cardSize: sizeOf, screen } = latest.current;
+      const sizeOf = latest.current.cardSize;
+      // Read at the press, so a closed popover of a list row needs no window subscription.
+      // react-doctor-disable-next-line react-doctor/rn-no-dimensions-get
+      const screen = Dimensions.get("window");
       const open = (anchor: PopoverAnchor, screen: ScaledSize) => {
         if (openTokenRef.current !== token) return;
         const size = sizeOf(screen, insets);
+        openRef.current = true;
+        setClosing(false);
+        if (Platform.OS !== "android") setModalMounted(true);
         setPlacement({
           ...placePopover(anchor, size, screen, insets),
           width: size.width,
           viewport: { screen, insets },
         });
         latest.current.onOpenChange?.(true);
-        if (Platform.OS === "android") {
-          progress.set(1);
-        } else {
-          progress.set(0);
-          progress.set(withTiming(1, { duration: 160, easing: motion.easeOutCurve }));
-        }
       };
       if (Platform.OS !== "android") {
         anchor.measureInWindow((x, y, width, height) => open({ x, y, width, height }, screen));
@@ -137,7 +146,7 @@ export const useAnchoredPopover = (
         });
       });
     },
-    [insets, progress, window],
+    [insets, window],
   );
   const show = useCallback(() => {
     const token = openTokenRef.current + 1;
@@ -154,46 +163,31 @@ export const useAnchoredPopover = (
     measureAndOpen(token);
   }, [measureAndOpen]);
   const dismissed = useCallback(() => {
+    if (!openRef.current) setModalMounted(false);
     const after = afterClose.current;
     afterClose.current = null;
     after?.();
   }, []);
-  const hide = useCallback(() => setPlacement(null), []);
-  const close = useCallback(
-    (after?: () => void) => {
-      openTokenRef.current += 1;
-      latest.current.onOpenChange?.(false);
-      const deferUntilDismiss = after !== undefined && Platform.OS === "ios";
-      if (deferUntilDismiss) {
-        // The modal `onDismiss` runs it after UIKit has removed the card. A tap on the scrim
-        // during the fade keeps the chosen action.
-        afterClose.current = after;
-      }
-      progress.set(
-        withTiming(
-          0,
-          { duration: Platform.OS === "android" ? 65 : 110, easing: motion.easeOutCurve },
-          (finished) => {
-            if (finished) scheduleOnRN(hide);
-          },
-        ),
-      );
-      if (!deferUntilDismiss) after?.();
-    },
-    [hide, progress],
-  );
-  useLayoutEffect(() => {
-    const previous = latest.current.screen;
-    const changed =
-      previous.width !== screen.width ||
-      previous.height !== screen.height ||
-      previous.fontScale !== screen.fontScale;
-    latest.current = { cardSize, screen, onOpenChange };
-    if (changed && placement !== null) close();
-  });
+  const hide = useCallback(() => {
+    openRef.current = false;
+    setClosing(false);
+    setPlacement(null);
+  }, []);
+  const close = useCallback((after?: () => void) => {
+    openTokenRef.current += 1;
+    latest.current.onOpenChange?.(false);
+    const deferUntilDismiss = after !== undefined && Platform.OS === "ios" && openRef.current;
+    if (deferUntilDismiss) {
+      // The modal `onDismiss` runs it after UIKit has removed the card. A tap on the scrim
+      // during the fade keeps the chosen action.
+      afterClose.current = after;
+    }
+    if (openRef.current) setClosing(true);
+    if (!deferUntilDismiss) after?.();
+  }, []);
   const view = useMemo(
-    () => ({ placement, progress, close, dismissed }),
-    [close, dismissed, placement, progress],
+    () => ({ placement, closing, modalMounted, close, hide, dismissed }),
+    [close, closing, dismissed, hide, modalMounted, placement],
   );
   return { trigger, show, view };
 };
@@ -224,6 +218,7 @@ export function AnchoredPopover({
   if (Platform.OS === "android") {
     return content ? <AndroidPopoverSlot close={close} card={content} /> : null;
   }
+  if (!popover.modalMounted && placement === null) return null;
   return (
     <Modal
       visible={placement !== null}
@@ -249,7 +244,40 @@ function PopoverCard({
 }: CardProps & { popover: PopoverView; placement: OpenPlacement }): ReactElement {
   const theme = useAppTheme();
   useMenuCoversToasts(true);
-  const { progress, close } = popover;
+  const { closing, close, hide } = popover;
+  const progress = useSharedValue(Platform.OS === "android" ? 1 : 0);
+  useEffect(() => {
+    if (closing) {
+      progress.set(
+        withTiming(
+          0,
+          { duration: Platform.OS === "android" ? 65 : 110, easing: motion.easeOutCurve },
+          (finished) => {
+            if (finished) scheduleOnRN(hide);
+          },
+        ),
+      );
+      return;
+    }
+    if (Platform.OS === "android") {
+      progress.set(1);
+    } else {
+      progress.set(0);
+      progress.set(withTiming(1, { duration: 160, easing: motion.easeOutCurve }));
+    }
+  }, [closing, hide, placement, progress]);
+  const dimensions = useWindowDimensions();
+  const openedDimensionsRef = useRef(dimensions);
+  useEffect(() => {
+    const opened = openedDimensionsRef.current;
+    if (
+      opened.width !== dimensions.width ||
+      opened.height !== dimensions.height ||
+      opened.fontScale !== dimensions.fontScale
+    ) {
+      close();
+    }
+  }, [close, dimensions.fontScale, dimensions.height, dimensions.width]);
   const reducedMotion = useReducedMotion();
   const scales = Platform.OS !== "android" && !reducedMotion;
   const cardStyle = useAnimatedStyle(() => {

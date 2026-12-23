@@ -65,6 +65,7 @@ export function FoldReveal({
         foldMotion({
           id: list.motions.nextId(),
           pivot: index,
+          pivotKey: list.keyAt(index),
           inverted: list.inverted,
           latestRowInView: list.firstVisibleIndex() === 0,
           delta,

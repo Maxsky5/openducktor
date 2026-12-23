@@ -17,7 +17,12 @@ import Animated, {
 } from "react-native-reanimated";
 import { StyleSheet } from "react-native-unistyles";
 import { useAppTheme } from "@/theme/app-theme-context";
-import { motion, verticalTouchSlop } from "@/theme/tokens";
+import {
+  allowsInputLineHeight,
+  motion,
+  verticalTouchSlop,
+  withoutLineHeight,
+} from "@/theme/tokens";
 import { haptics } from "./haptics";
 import { Icon } from "./icon";
 import { Text } from "./text";
@@ -57,7 +62,8 @@ export function TextField({
 }: TextFieldProps): ReactElement {
   const theme = useAppTheme();
   const [focused, setFocused] = useState(false);
-  styles.useVariants({ invalid: Boolean(error), mono, focused });
+  const invalid = Boolean(error);
+  const withLineHeight = allowsInputLineHeight(props.multiline);
   useAnnounce(error);
   return (
     <View style={styles.field}>
@@ -71,7 +77,14 @@ export function TextField({
       </Text>
       {/* The frame draws the border and the focus ring. On Android a border change on the
           input itself resets its padding. */}
-      <View style={[styles.inputFrame, !editable && styles.readOnly]}>
+      <View
+        style={[
+          styles.inputFrame,
+          focused ? styles.inputFrameFocused : styles.inputFrameDefault,
+          invalid && styles.inputFrameInvalid,
+          !editable && styles.readOnly,
+        ]}
+      >
         <TextInput
           ref={inputRef}
           accessibilityLabel={label}
@@ -91,7 +104,12 @@ export function TextField({
             setFocused(false);
             onBlur?.(event);
           }}
-          style={[styles.input, style]}
+          style={[
+            styles.input,
+            withLineHeight && styles.inputLineHeight,
+            mono && styles.inputMono,
+            style,
+          ]}
           {...props}
         />
       </View>
@@ -136,7 +154,8 @@ export function Toggle({
   const reducedMotion = useReducedMotion();
   const on = useSharedValue(value ? 1 : 0);
   useEffect(() => {
-    on.set(reducedMotion ? (value ? 1 : 0) : withSpring(value ? 1 : 0, motion.settle));
+    const target = value ? 1 : 0;
+    on.set(reducedMotion ? target : withSpring(target, motion.settle));
   }, [on, reducedMotion, value]);
   // The desktop switch colors: the input color when off, the switch color when on.
   const offTrack = theme.desktop.input;
@@ -276,7 +295,14 @@ export function SegmentedControl<Value extends string>({
             style={[styles.segment, option.disabled && styles.segmentDisabled]}
           >
             {option.leading}
-            <Text variant="subhead" weight="medium" style={styles.segmentLabel(selected)}>
+            <Text
+              variant="subhead"
+              weight="medium"
+              style={[
+                styles.segmentLabel,
+                selected ? styles.segmentLabelSelected : styles.segmentLabelIdle,
+              ]}
+            >
               {option.label}
             </Text>
           </Pressable>
@@ -295,37 +321,25 @@ const styles = StyleSheet.create((theme) => ({
     borderCurve: "continuous",
     borderWidth: 1,
     backgroundColor: theme.colors.surface,
-    variants: {
-      focused: {
-        true: {
-          borderColor: theme.colors.tint,
-          boxShadow: `0 0 0 3px ${theme.colors.tintSoft}`,
-        },
-        false: { borderColor: theme.desktop.input },
-      },
-      invalid: {
-        true: { borderColor: theme.colors.red },
-        false: {},
-      },
-    },
   },
+  inputFrameDefault: { borderColor: theme.desktop.input },
+  inputFrameFocused: {
+    borderColor: theme.colors.tint,
+    boxShadow: `0 0 0 3px ${theme.colors.tintSoft}`,
+  },
+  inputFrameInvalid: { borderColor: theme.colors.red },
   input: {
     minHeight: 48,
     paddingHorizontal: 14,
     paddingTop: 12,
     paddingBottom: 12,
     color: theme.colors.label,
-    ...theme.type.body,
+    ...withoutLineHeight(theme.type.body),
     fontSize: 16,
-    lineHeight: 22,
     textAlignVertical: "center",
-    variants: {
-      mono: {
-        true: { fontFamily: theme.fonts.mono.regular, fontWeight: "400", fontSize: 15 },
-        false: {},
-      },
-    },
   },
+  inputLineHeight: { lineHeight: 22 },
+  inputMono: { fontFamily: theme.fonts.mono.regular, fontWeight: "400", fontSize: 15 },
   readOnly: { opacity: 0.6 },
   switchRow: {
     minHeight: 52,
@@ -390,9 +404,10 @@ const styles = StyleSheet.create((theme) => ({
     paddingVertical: theme.space.xs,
   },
   segmentDisabled: { opacity: 0.35 },
-  segmentLabel: (selected: boolean) => ({
+  segmentLabel: {
     flexShrink: 1,
     textAlign: "center",
-    color: selected ? theme.desktop.segmentedSelectedForeground : theme.desktop.mutedForeground,
-  }),
+  },
+  segmentLabelSelected: { color: theme.desktop.segmentedSelectedForeground },
+  segmentLabelIdle: { color: theme.desktop.mutedForeground },
 }));

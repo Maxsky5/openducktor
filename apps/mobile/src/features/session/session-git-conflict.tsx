@@ -59,8 +59,21 @@ function OwnerConflict({
   owner: CheckedOutWorkOwner;
   params: WorkOwnerParams;
 }): ReactElement | null {
-  const router = useRouter();
   const conflict = useMemo(() => activeGitConflict(owner.git.diffData), [owner.git.diffData]);
+  return conflict ? <ActiveConflict owner={owner} conflict={conflict} params={params} /> : null;
+}
+
+/** The actions of a conflict mount with it, because most sessions have none. */
+function ActiveConflict({
+  owner,
+  conflict,
+  params,
+}: {
+  owner: CheckedOutWorkOwner;
+  conflict: GitConflict;
+  params: WorkOwnerParams;
+}): ReactElement {
+  const router = useRouter();
   const { workspaceId } = owner.workspace;
   const openSession = useCallback(
     (identity: AgentSessionIdentity) =>
@@ -68,7 +81,6 @@ function OwnerConflict({
     [router, workspaceId],
   );
   const actions = useGitConflictActions({ owner, conflict, onOpenSession: openSession });
-  if (!conflict) return null;
   return (
     <ConflictNotice
       conflict={conflict}

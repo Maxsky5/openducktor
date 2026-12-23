@@ -18,6 +18,7 @@ import { Button } from "@/ui/button";
 import { Icon } from "@/ui/icon";
 import { LoaderSpinner } from "@/ui/loader-spinner";
 import { Text } from "@/ui/text";
+import { useFontScale } from "@/ui/window-metrics";
 import { useCellIndex, useFoldMotionList } from "../transcript-fold-motion";
 import { useTranscriptRows } from "../transcript-rows-context";
 import { useRowVisible } from "../transcript-visibility";
@@ -25,6 +26,9 @@ import { HtmlPreviewViewer } from "./html-preview-viewer";
 import { ToolPartSessionProvider } from "./tool-details";
 
 const INITIAL_INLINE_PREVIEW_HEIGHT = 240;
+/** The footer bar: its vertical padding (8 * 2) and top border (1), then one footnote line. */
+const FOOTER_BAR_FRAME = 17;
+const FOOTER_LINE_HEIGHT = 16;
 const MEASURED_HEIGHT_LIMIT = 200;
 const measuredMobilePreviewHeights = new Map<string, number>();
 
@@ -99,12 +103,18 @@ function HtmlPreviewRowContent({
     heightRef.current = { previewId, height };
   }, [height, previewId]);
 
+  const footerHeight = FOOTER_BAR_FRAME + FOOTER_LINE_HEIGHT * useFontScale();
   const handleHeightChange = useCallback(
     (nextHeight: number) => {
       const prevHeight =
         heightRef.current.previewId === previewId ? heightRef.current.height : initialHeight;
-      const delta = nextHeight - prevHeight;
-      if (delta === 0) return;
+      const frameDelta = nextHeight - prevHeight;
+      if (frameDelta === 0) return;
+      // Include the clamped-preview footer bar height when crossing the cap so FlashList's
+      // synchronous resize matches the real layout delta in one pass.
+      const prevFooter = prevHeight >= HTML_PREVIEW_MOBILE_MAX_INLINE_HEIGHT ? footerHeight : 0;
+      const nextFooter = nextHeight >= HTML_PREVIEW_MOBILE_MAX_INLINE_HEIGHT ? footerHeight : 0;
+      const delta = frameDelta + (nextFooter - prevFooter);
       heightRef.current = { previewId, height: nextHeight };
       rememberMobilePreviewHeight(previewId, nextHeight);
       setMeasured({ previewId, height: nextHeight });
@@ -112,7 +122,7 @@ function HtmlPreviewRowContent({
         foldList.resizeRow(cellIndex.current, delta);
       }
     },
-    [cellIndex, foldList, initialHeight, previewId],
+    [cellIndex, foldList, footerHeight, initialHeight, previewId],
   );
 
   let body: ReactElement;

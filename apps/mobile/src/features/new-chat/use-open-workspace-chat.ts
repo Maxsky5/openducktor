@@ -13,6 +13,7 @@ import { useNavigation, useRouter } from "expo-router";
 import { useCallback, useRef, useState } from "react";
 import { useCommandGate } from "@/host-session/active-session-context";
 import { type CommandFailure, toCommandFailure } from "@/host-session/command-outcome";
+import { pushAncestorSingletonScreen } from "@/navigation/push-screen";
 import { routes, sessionParams, workspaceSessionRoute } from "@/navigation/routes";
 import { useConfirmDiscard } from "@/ui/confirm-discard";
 import { startWorkspaceChat } from "./start-workspace-chat";
@@ -108,7 +109,7 @@ export function useOpenWorkspaceChat(): OpenWorkspaceChat {
         if (matchedAttempt?.presentation === "notification") {
           startupAttempts.returnToInline(matchedAttempt.id);
         }
-        router.push(boundRoute);
+        pushAncestorSingletonScreen(navigation, "session", boundRoute.params);
         return;
       }
       if (matchedAttempt) {
@@ -132,11 +133,13 @@ export function useOpenWorkspaceChat(): OpenWorkspaceChat {
         // The user can open another screen while the start runs. The started chat then waits in
         // its row, so it does not cover that screen.
         if (mounted.current && navigation.isFocused())
-          router.push(
+          pushAncestorSingletonScreen(
+            navigation,
+            "session",
             routes.session({
               ...sessionParams(workspace.workspaceId, started),
               title: workspaceSessionTitle(record),
-            }),
+            }).params,
           );
       } catch (cause) {
         const next = toCommandFailure(cause, "Could not start the session");

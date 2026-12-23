@@ -10,7 +10,8 @@ import {
 } from "@openducktor/frontend-core/sessions/session-forks";
 import { useQueryClient } from "@tanstack/react-query";
 import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
-import { useFocusEffect, useNavigation, useRouter } from "expo-router";
+import { useNavigation, useRouter } from "expo-router";
+import { useFocusEffect } from "expo-router/react-navigation";
 import {
   createContext,
   useCallback,
@@ -31,7 +32,6 @@ import { useRepairedStartupHandoff } from "@/features/session-startup/use-repair
 
 /** The Fork action of the completed replies of the open session, as on desktop. */
 export type SessionForkActions = {
-  startupAttemptId: string | null;
   /** Why a fork cannot run now, or null when it can. The disabled action reads it. */
   disabledReason: string | null;
   isPending: (point: AgentSessionForkPoint) => boolean;
@@ -39,6 +39,12 @@ export type SessionForkActions = {
 };
 
 const SessionForkContext = createContext<SessionForkActions | null>(null);
+
+// The parent session reads only the startup of the fork, so a change of the action skips it.
+const SessionForkStartupContext = createContext<string | null>(null);
+
+/** The startup attempt of the fork that runs in the open session, or null. */
+export const useSessionForkStartupAttemptId = (): string | null => use(SessionForkStartupContext);
 
 /** The Fork action of the open session, or null for a session that cannot fork. */
 export const useSessionFork = (): SessionForkActions | null => use(SessionForkContext);
@@ -114,7 +120,6 @@ export function SessionForkProvider({
     if (owner.kind === "chat") {
       const chatId = owner.record.id;
       return {
-        startupAttemptId,
         disabledReason,
         isPending,
         onFork: (point) => {
@@ -125,7 +130,6 @@ export function SessionForkProvider({
     }
     const { taskId, role } = owner;
     return {
-      startupAttemptId,
       disabledReason,
       isPending,
       onFork: (point) => {
@@ -181,9 +185,12 @@ export function SessionForkProvider({
     router,
     store,
     workspaceId,
-    startupAttemptId,
     startupAttempts,
     visibleHandoff,
   ]);
-  return <SessionForkContext value={actions}>{children}</SessionForkContext>;
+  return (
+    <SessionForkStartupContext value={supported && !readOnly ? startupAttemptId : null}>
+      <SessionForkContext value={actions}>{children}</SessionForkContext>
+    </SessionForkStartupContext>
+  );
 }

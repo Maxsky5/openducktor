@@ -4,16 +4,16 @@ import { resolveRuntimePromptInputSupport } from "@openducktor/frontend-core/ses
 import { useChatComposerSkills } from "@openducktor/frontend-core/sessions/composer/prompt-input/use-chat-composer-skills";
 import type { AgentSkillReference } from "@openducktor/core";
 import { useMemo } from "react";
-import { useSessionScreen } from "./session-target";
+import { useSessionRuntimeReadiness, useSessionTarget } from "./session-target";
 
 /**
  * The skills of the session runtime. The transcript shows `$skill` mentions in Claude messages
  * with them; the composer reads the same catalog through TanStack Query.
  */
 export function useSessionSkills(): readonly AgentSkillReference[] {
-  const { target, interaction } = useSessionScreen();
+  const target = useSessionTarget();
   const { allRuntimeDefinitions, loadRepoRuntimeCatalog } = useRuntimeAvailabilityContext();
-  const runtimeReadinessState = interaction.runtimeReadiness.state;
+  const { state: runtimeReadinessState } = useSessionRuntimeReadiness();
   const promptInputRuntime = useMemo(
     () =>
       resolveChatComposerPromptInputRuntime({

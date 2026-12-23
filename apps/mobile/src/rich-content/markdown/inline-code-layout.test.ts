@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   codeMeasurements,
+  edgeSpacing,
   inlineCodeLines,
   inlineParagraph,
   isInlineCode,
@@ -133,14 +134,38 @@ describe("inline code backgrounds", () => {
   });
 
   test("counts extra Android spacing only on the line that contains the punctuation", () => {
-    const source = paragraph("`x`, then (`y`) and more", { android: true });
-    const [first, second] = layout(source, "x, then ", "(y) and ", "more");
+    const source = paragraph("`x`, then a(`y`) and more", { android: true });
+    const [first, second] = layout(source, "x, then ", "a(y) and ", "more");
     expect(first?.map((part) => part.text)).toEqual(["x"]);
     expect(second?.map((part) => [part.text, part.extraInsets])).toEqual([
-      ["(", 1],
+      ["a(", 1],
       ["y", 0],
     ]);
-    expect(source.codeEnd).toBe("x, then (y".length);
+    expect(source.codeEnd).toBe("x, then a(y".length);
+  });
+
+  test("the space next to Android punctuation gives its extra spacing back", () => {
+    const source = paragraph("`x`, then (`y`)", { android: true });
+    const between = source.runs[1];
+    if (!between) throw new Error("Expected the text between the code spans.");
+    const parts = edgeSpacing(between.text, 1, between.text.length - 1, between);
+    expect(parts.map((part) => [part.text, part.insets])).toEqual([
+      [",", 2],
+      [" ", -1],
+      ["then", 0],
+      [" ", -1],
+      ["(", 2],
+    ]);
+    expect(layout(source, "x, then (y)")[0]?.map((part) => part.extraInsets)).toEqual([0, 0, 0]);
+  });
+
+  test("one space between punctuation and code takes both insets", () => {
+    const between = paragraph("`x`, `y`", { android: true }).runs[1];
+    if (!between) throw new Error("Expected the text between the code spans.");
+    expect(edgeSpacing(between.text, 1, 1, between)).toEqual([
+      { start: 0, text: ",", insets: 2 },
+      { start: 1, text: " ", insets: 0 },
+    ]);
   });
 
   test("reserves both edges of a chip between adjacent code spans", () => {

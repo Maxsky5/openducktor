@@ -156,6 +156,7 @@ function ResumeNotice(): ReactElement | null {
                 command
                 loading={autoResumeCancel.isCanceling}
                 disabled={!interaction.canInteract}
+                dimWhenDisabled={!interaction.settling}
                 accessibilityHint={
                   interaction.blockedReason ?? "Keeps this stop for a manual Resume."
                 }
@@ -171,6 +172,7 @@ function ResumeNotice(): ReactElement | null {
               command
               loading={notice.isResuming}
               disabled={!interaction.canInteract}
+              dimWhenDisabled={!interaction.settling}
               accessibilityHint={
                 interaction.blockedReason ?? "Continues the turn without a new message."
               }

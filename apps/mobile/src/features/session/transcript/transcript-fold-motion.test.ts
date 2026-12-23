@@ -4,6 +4,8 @@ import {
   createFoldMotionController,
   type FoldMotion,
   foldMotion,
+  followPivot,
+  isBelowPivot,
 } from "./transcript-fold-motion";
 
 describe("foldMotion", () => {
@@ -11,6 +13,7 @@ describe("foldMotion", () => {
     const motion = foldMotion({
       id: 1,
       pivot: 5,
+      pivotKey: "run",
       inverted: true,
       latestRowInView: false,
       delta: 120,
@@ -26,6 +29,7 @@ describe("foldMotion", () => {
     const motion = foldMotion({
       id: 1,
       pivot: 5,
+      pivotKey: "run",
       inverted: true,
       latestRowInView: true,
       delta: 120,
@@ -40,6 +44,7 @@ describe("foldMotion", () => {
     const motion = foldMotion({
       id: 1,
       pivot: 5,
+      pivotKey: "run",
       inverted: false,
       latestRowInView: true,
       delta: -80,
@@ -49,6 +54,24 @@ describe("foldMotion", () => {
     expect(cellStartOffset(motion, 5)).toBe(0);
     expect(cellStartOffset(null, 7)).toBe(0);
   });
+});
+
+test("covers a row that comes under the pivot during a fold", () => {
+  const items = ["bottom", "answer", "run", "question"].map((key) => ({ key }));
+  const motion = foldMotion({
+    id: 1,
+    pivot: 2,
+    pivotKey: "run",
+    inverted: true,
+    latestRowInView: true,
+    delta: -80,
+  });
+  expect(followPivot(motion, items)).toBe(motion);
+  const withDuration = items.toSpliced(2, 0, { key: "answer:duration" });
+  const followed = followPivot(motion, withDuration);
+  expect(followed).toMatchObject({ pivot: 3, pivotOffset: -80 });
+  expect(followed && isBelowPivot(followed, 2)).toBe(true);
+  expect(followPivot(motion, items.toSpliced(2, 1))).toBeNull();
 });
 
 describe("createFoldMotionController", () => {
@@ -61,7 +84,14 @@ describe("createFoldMotionController", () => {
       });
       const id = motions.nextId();
       motions.start(
-        foldMotion({ id, pivot: 2, inverted: true, latestRowInView: false, delta: 40 }),
+        foldMotion({
+          id,
+          pivot: 2,
+          pivotKey: null,
+          inverted: true,
+          latestRowInView: false,
+          delta: 40,
+        }),
         20,
       );
 

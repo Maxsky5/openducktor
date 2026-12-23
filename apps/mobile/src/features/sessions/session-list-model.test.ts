@@ -28,6 +28,7 @@ import {
   isSessionSnoozeMenuAction,
   parseSessionMenuAction,
   sessionEntryDestination,
+  sessionPreloadParams,
   sessionEntryDotColor,
   sessionEntryIconColor,
   sessionEntryTitleColor,
@@ -321,6 +322,21 @@ describe("sessionEntryDestination", () => {
         task: "1",
       },
     });
+  });
+
+  test("preloads a session with the params of its push, also with pending input", () => {
+    for (const title of ["Blocked task", "Chat asking"]) {
+      const entry = entryTitled(title);
+      const destination = sessionEntryDestination(entry);
+      if (destination.kind !== "session") throw new Error("Expected a session.");
+      expect(sessionPreloadParams(entry)).toEqual(destination.params);
+    }
+  });
+
+  test("preloads no session with pending input in a side chat, and no task", () => {
+    const asking = entryTitled("Chat asking");
+    expect(sessionPreloadParams({ ...asking, attentionChildId: "side-chat" })).toBeNull();
+    expect(sessionPreloadParams(entryTitled("Blocked alone"))).toBeNull();
   });
 
   test("opens task details for a Blocked task without a session", () => {

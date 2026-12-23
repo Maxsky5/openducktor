@@ -43,7 +43,7 @@ import { useSessionRuntimeInfo } from "@/features/session/use-session-runtime-in
 import { useSessionSelector } from "@/features/session/use-session-selector";
 import type { ComposerFailure } from "@openducktor/frontend-core/sessions/composer/composer-failure";
 import { useSessionComposerPrediction } from "@openducktor/frontend-core/sessions/composer/composer-prediction";
-import { COMPOSER_LARGE_TYPE_THRESHOLD, composerFieldText } from "./composer-presentation";
+import { composerFieldText } from "./composer-presentation";
 import { predictionFieldText } from "./composer-prediction";
 import { useComposerDraftEditor } from "./use-composer-draft-editor";
 import { useSessionMentions } from "./use-session-mentions";
@@ -307,10 +307,12 @@ export function useSessionComposer({ onSent }: { onSent: () => void }) {
     isSessionWorking: facts.isWorking,
     foregroundTurnActive: facts.foregroundTurnActive,
     isSending: delivery.isSending,
-    isStarting: interaction.isPreparing,
+    // `canSend` blocks a send while the session gets ready. The spinner shows only for a send.
+    isStarting: false,
     isInteractionEnabled: !readOnly,
     isReadOnly: readOnly,
     canSend: delivery.canSend,
+    isSettling: interaction.settling,
     isWaitingInput: facts.isWaitingInput,
     isResumingSession: false,
     speed: null,
@@ -340,11 +342,7 @@ export function useSessionComposer({ onSent }: { onSent: () => void }) {
     steerShortcutLabel: null,
   });
   const fontScale = useFontScale();
-  const fieldText = readFieldText(
-    policy,
-    policyModel,
-    useCompactHeight() && fontScale > COMPOSER_LARGE_TYPE_THRESHOLD,
-  );
+  const fieldText = readFieldText(policy, policyModel, useCompactHeight());
 
   const sessionMentions = useSessionMentions(sessionMentionScope, draftState.draft);
   const editor = useComposerDraftEditor({

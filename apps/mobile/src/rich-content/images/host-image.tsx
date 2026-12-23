@@ -156,7 +156,11 @@ export function ImagePlaceholder({
   const ratio = recyclingKey === undefined ? undefined : knownAspectRatio(recyclingKey);
   return (
     <View
-      style={ratio === undefined ? styles.placeholder : [styles.placeholder, styles.sized(ratio)]}
+      style={
+        ratio === undefined
+          ? styles.placeholder
+          : [styles.placeholder, styles.sized, { aspectRatio: ratio }]
+      }
       accessible
       accessibilityLabel={alt.length > 0 ? alt : "Image"}
       accessibilityState={{ busy: loading }}
@@ -188,10 +192,9 @@ const styles = StyleSheet.create((theme) => ({
     lineHeight: 20,
     color: theme.desktop.mutedForeground,
   },
-  sized: (aspectRatio: number) => ({
+  sized: {
     height: undefined,
     width: "100%",
-    aspectRatio,
     maxHeight: MAX_IMAGE_HEIGHT,
-  }),
+  },
 }));

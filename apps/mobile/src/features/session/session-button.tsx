@@ -22,6 +22,8 @@ export type SessionButtonProps = {
   /** Shows the desktop loader in place of the icon and blocks presses. */
   loading?: boolean | undefined;
   disabled?: boolean | undefined;
+  /** False for a button that opens in a moment, so it does not flash. */
+  dimWhenDisabled?: boolean | undefined;
   /** True when the press sends a host command. The button follows the connection command gate. */
   command?: boolean | undefined;
   accessibilityLabel?: string | undefined;
@@ -42,6 +44,7 @@ export function SessionButton({
   trailingIcon,
   loading = false,
   disabled = false,
+  dimWhenDisabled = true,
   command = false,
   accessibilityLabel,
   accessibilityHint,
@@ -66,7 +69,7 @@ export function SessionButton({
       feedback="scale"
       onPress={onPress}
       disabled={inactive}
-      dimWhenDisabled={!loading}
+      dimWhenDisabled={!loading && dimWhenDisabled}
       radius={theme.radius.md}
       hitSlop={{ top: 4, bottom: 4 }}
       accessibilityRole="button"

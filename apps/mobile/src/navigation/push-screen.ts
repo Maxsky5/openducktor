@@ -1,5 +1,5 @@
 import { StackActions } from "expo-router/react-navigation";
-import { canPushSingletonRoute } from "./pushed-screens";
+import { canPushSingletonRoute, findAncestorStack } from "./pushed-screens";
 import type { RawRouteParams } from "./route-params";
 
 type PushAction = ReturnType<typeof StackActions.push>;
@@ -7,10 +7,13 @@ type PushAction = ReturnType<typeof StackActions.push>;
 type StackLikeNavigation = {
   getState: () =>
     | {
+        type?: string | undefined;
         index?: number | undefined;
+        routeNames?: readonly string[] | undefined;
         routes: readonly { name: string }[];
       }
     | undefined;
+  getParent?: (() => StackLikeNavigation | undefined) | undefined;
   dispatchSync: (action: PushAction) => void;
 };
 
@@ -28,4 +31,16 @@ export const pushSingletonScreen = (
   if (!canPushSingletonRoute(navigation.getState(), name)) return false;
   navigation.dispatchSync(StackActions.push(name, params));
   return true;
+};
+
+/**
+ * `pushSingletonScreen` on the nearest stack above `navigation` that has the screen `name`, such as
+ * the app stack from a screen inside the tabs. It throws when no stack has the screen.
+ */
+export const pushAncestorSingletonScreen = (
+  navigation: StackLikeNavigation,
+  name: string,
+  params?: RawRouteParams,
+): boolean => {
+  return pushSingletonScreen(findAncestorStack(navigation, name), name, params);
 };

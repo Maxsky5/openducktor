@@ -12,6 +12,7 @@ import type {
   AgentApprovalRequest,
   AgentSessionIdentity,
 } from "@openducktor/frontend-core/types/agent-orchestrator";
+import { useRoute } from "expo-router/react-navigation";
 import {
   type ComponentRef,
   type ReactElement,
@@ -38,7 +39,7 @@ type PendingInputProps = {
  * The Structured Questions and Permission Prompts of the session, as raised cards above the
  * composer, including Subagent Pending Input that the parent shows. Each request stays until the
  * host confirms the reply. `focus` brings the first request into view and moves the screen
- * reader to it.
+ * reader to it. A preloaded screen waits with both for its push.
  */
 export function SessionPendingInput({ focus, scrollRef }: PendingInputProps): ReactElement | null {
   const target = useSessionTarget();
@@ -54,7 +55,8 @@ function PendingInputList({ focus, scrollRef }: PendingInputProps): ReactElement
   const { allRuntimeDefinitions } = useRuntimeAvailabilityContext();
   const gate = useCommandGate();
   const canReply = interaction.canInteract && gate.open;
-  const blockedReason = canReply ? null : interaction.blockedReason;
+  const settling = interaction.settling;
+  const blockedReason = canReply || settling ? null : interaction.blockedReason;
 
   const runtimeSupportedReplyOutcomes = useMemo(
     () =>
@@ -109,12 +111,14 @@ function PendingInputList({ focus, scrollRef }: PendingInputProps): ReactElement
     [onReplyApproval],
   );
 
+  const { isPreloaded } = useRoute();
   const firstCardRef = useRef<ComponentRef<typeof View>>(null);
   const firstRequest = pendingQuestions[0] ?? pendingApprovals[0] ?? null;
   const firstRequestKey = firstRequest ? pendingInputIdentity(firstRequest) : null;
   const focusedKey = useRef<string | null>(null);
   useEffect(() => {
-    if (!focus || firstRequestKey === null || focusedKey.current === firstRequestKey) return;
+    if (!focus || isPreloaded) return;
+    if (firstRequestKey === null || focusedKey.current === firstRequestKey) return;
     focusedKey.current = firstRequestKey;
     const card = firstCardRef.current;
     const scroll = scrollRef.current;
@@ -123,7 +127,7 @@ function PendingInputList({ focus, scrollRef }: PendingInputProps): ReactElement
       card.measureLayout(content, (_x, y) => scroll.scrollTo({ y, animated: false }));
       AccessibilityInfo.sendAccessibilityEvent(card, "focus");
     }
-  }, [firstRequestKey, focus, scrollRef]);
+  }, [firstRequestKey, focus, isPreloaded, scrollRef]);
 
   if (!firstRequest) return null;
   const firstIsQuestion = pendingQuestions.length > 0;
@@ -136,6 +140,7 @@ function PendingInputList({ focus, scrollRef }: PendingInputProps): ReactElement
           key={buildQuestionCardKey(sessionKey, request)}
           request={request}
           disabled={!canReply}
+          settling={settling}
           blockedReason={blockedReason}
           isSubmitting={Boolean(questions.isSubmittingQuestionByRequestId[request.requestId])}
           onSubmit={questions.onSubmitQuestionAnswers}
@@ -149,6 +154,7 @@ function PendingInputList({ focus, scrollRef }: PendingInputProps): ReactElement
           rejectScope={approvalRejectScope(request, pendingApprovals)}
           runtimeSupportedReplyOutcomes={runtimeSupportedReplyOutcomes}
           disabled={!canReply}
+          settling={settling}
           blockedReason={blockedReason}
           isSubmitting={Boolean(approvals.isSubmittingApprovalByRequestId[request.requestId])}
           failure={failures.byRequestId.get(request.requestId) ?? null}

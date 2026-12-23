@@ -246,6 +246,8 @@ export const SessionRow = memo(function SessionRow({
   snoozeSupported,
   swipeGroup,
   onOpen,
+  onPressIn,
+  onPressCancel,
   onAction,
   onDismissFailure,
 }: {
@@ -258,6 +260,9 @@ export const SessionRow = memo(function SessionRow({
   failure: CommandFailure | null;
   swipeGroup: SwipeRowGroup;
   onOpen: (entry: SessionNavigationEntry) => void;
+  /** The finger touches the row, before a tap opens it. */
+  onPressIn: (entry: SessionNavigationEntry) => void;
+  onPressCancel: () => void;
   onAction: RunSessionAction;
   onDismissFailure: () => void;
 }): ReactElement {
@@ -332,6 +337,8 @@ export const SessionRow = memo(function SessionRow({
         <ActionMenu title={entry.title} items={items} onSelect={select} openOnLongPress>
           <SessionListPress
             onPress={open}
+            onPressIn={() => onPressIn(entry)}
+            onPressCancel={onPressCancel}
             disabled={starting}
             dimWhenDisabled={false}
             radius={radius.lg}

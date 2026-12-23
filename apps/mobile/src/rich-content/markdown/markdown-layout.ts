@@ -1,6 +1,32 @@
 /** Layout facts of Markdown nodes that native views need. Each view memoizes them by node. */
-import type { ListItem, Nodes, PhrasingContent, Table } from "mdast";
+import type { List, ListItem, Nodes, PhrasingContent, Table } from "mdast";
+import { MARKDOWN_BODY, type MarkdownVariant } from "./markdown-context";
 import type { MarkdownDefinitions } from "./markdown-document";
+
+/** `prose ul` padding and `li` padding: the item text starts 30 points in, 28 in `compact`. */
+export const MARKER_COLUMN = { document: 24, compact: 22 } as const;
+export const MARKER_GAP = 6;
+
+/** The characters of an ordered list number column: its longest number and a period. */
+export const listNumberColumnCharacters = (list: List): number => {
+  const start = list.start ?? 1;
+  const last = start + list.children.length - 1;
+  return Math.max(String(start).length, String(last).length) + 1;
+};
+
+/**
+ * Width in points of a list marker column. Holds the bullet, checkbox, or the longest number of an
+ * ordered list. A Space Grotesk digit is about 0.6 of the font size wide.
+ */
+export const listMarkerColumnWidth = (
+  numberCharacters: number,
+  variant: MarkdownVariant,
+  fontScale: number,
+): number =>
+  Math.max(
+    MARKER_COLUMN[variant],
+    Math.ceil(numberCharacters * MARKDOWN_BODY[variant].fontSize * 0.6 * fontScale) + 4,
+  );
 
 export const plainText = (node: Nodes): string => {
   if ("value" in node) return node.value;

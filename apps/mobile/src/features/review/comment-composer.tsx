@@ -2,6 +2,7 @@ import { type ReactElement, useState } from "react";
 import { Platform, TextInput, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { useAppTheme } from "@/theme/app-theme-context";
+import { multilineInputType } from "@/theme/tokens";
 import { Icon } from "@/ui/icon";
 import { Text } from "@/ui/text";
 import { Touchable } from "@/ui/touchable";
@@ -33,7 +34,6 @@ export function CommentComposer({
   const theme = useAppTheme();
   const [text, setText] = useState(initialText);
   const canSave = text.trim().length > 0;
-  styles.useVariants({ canSave });
   return (
     <View style={styles.bar}>
       <View style={styles.context}>
@@ -81,7 +81,7 @@ export function CommentComposer({
           accessibilityRole="button"
           accessibilityLabel={saveLabel}
           accessibilityState={{ disabled: !canSave }}
-          style={styles.send}
+          style={[styles.send, canSave ? styles.sendReady : styles.sendIdle]}
         >
           <Icon
             name={editing ? "check" : "send-up"}
@@ -123,12 +123,11 @@ const styles = StyleSheet.create((theme) => ({
     backgroundColor: theme.colors.fill,
   },
   input: {
-    ...theme.type.body,
+    ...multilineInputType(theme.type.body),
     flex: 1,
     minHeight: 32,
     maxHeight: 132,
-    paddingTop: Platform.select({ ios: 6, default: 4 }),
-    paddingBottom: Platform.select({ ios: 6, default: 4 }),
+    paddingVertical: Platform.select({ ios: 6, default: 4 }),
     color: theme.colors.label,
     textAlignVertical: "top",
   },
@@ -138,11 +137,7 @@ const styles = StyleSheet.create((theme) => ({
     borderRadius: 16,
     alignItems: "center",
     justifyContent: "center",
-    variants: {
-      canSave: {
-        true: { backgroundColor: theme.colors.tintFill },
-        false: { backgroundColor: theme.colors.fillStrong },
-      },
-    },
   },
+  sendReady: { backgroundColor: theme.colors.tintFill },
+  sendIdle: { backgroundColor: theme.colors.fillStrong },
 }));

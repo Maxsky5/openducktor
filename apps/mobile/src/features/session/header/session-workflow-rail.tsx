@@ -17,7 +17,6 @@ import {
 import { ScrollView, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { useFontScale } from "@/ui/window-metrics";
-import { useTaskSessionGroups } from "@/features/tasks/details/use-task-session-groups";
 import {
   workflowToneColors,
   workflowViewedPaint,
@@ -34,7 +33,7 @@ import { Icon, type IconName } from "@/ui/icon";
 import { Text } from "@/ui/text";
 import { Touchable } from "@/ui/touchable";
 import { LoaderSpinner } from "@/ui/loader-spinner";
-import { useRepoTask } from "@/features/work-owner/use-repo-task";
+import { useSessionTask } from "../session-task-context";
 import { type WorkflowStepMark, workflowStepMarks } from "./workflow-step-marks";
 
 /** One row under the navigation bar, or one column in the side panel of a low or wide window. */
@@ -52,21 +51,20 @@ const ROW_STEP_MIN_WIDTH = 72;
  */
 export function SessionWorkflowRail({
   workspaceId,
-  taskId,
   role,
   orientation,
 }: {
   workspaceId: string;
-  taskId: string;
   role: AgentRole;
   orientation: WorkflowRailOrientation;
 }): ReactElement | null {
-  const { task } = useRepoTask({ workspaceId }, taskId);
+  const { task, groups } = useSessionTask();
   if (!task) return null;
   return (
     <WorkflowRailSteps
       workspaceId={workspaceId}
       task={task}
+      groups={groups}
       role={role}
       column={orientation === "column"}
     />
@@ -79,17 +77,18 @@ type StepPress = { hint: string; run: () => void };
 function WorkflowRailSteps({
   workspaceId,
   task,
+  groups,
   role,
   column,
 }: {
   workspaceId: string;
   task: TaskCard;
+  groups: ReturnType<typeof useSessionTask>["groups"];
   role: AgentRole;
   column: boolean;
 }): ReactElement {
   const theme = useAppTheme();
   const router = useRouter();
-  const { groups } = useTaskSessionGroups({ workspaceId }, task);
   const steps = useMemo(() => taskWorkflowSteps(task, groups), [groups, task]);
   const fontScale = useFontScale();
   const enlarged = fontScale > 1;

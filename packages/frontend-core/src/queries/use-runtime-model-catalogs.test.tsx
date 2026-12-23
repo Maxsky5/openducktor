@@ -23,6 +23,7 @@ import {
   createHostRuntimeStatusFixture,
   createRuntimeCatalogFixture,
 } from "../test-support/shared-test-fixtures";
+import { runtimeCatalogQueryKeys } from "./runtime-catalog";
 import {
   useRuntimeModelCatalogQuery,
   useRuntimeModelCatalogs,
@@ -498,6 +499,45 @@ describe("useRuntimeModelCatalogs", () => {
     await session.waitFor((state) => state.catalog === worktreeCatalog, 2000);
     await session.unmount();
     await workspace.unmount();
+  });
+
+  test("shows the models of the same profile from another workspace on the same runner", async () => {
+    const client = createClientQueryClient();
+    const sharedWrapper = ({ children }: PropsWithChildren): ReactElement => (
+      <QueryClientProvider client={client}>
+        <HostRuntimeStatusContext value={readyRuntimeStatus}>{children}</HostRuntimeStatusContext>
+      </QueryClientProvider>
+    );
+    const pending = Promise.withResolvers<AgentRuntimeCatalog>();
+    const models = catalogFor("opencode");
+    const otherWorkspace = {
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "workspace-1",
+      runtimeKind: "opencode",
+      workingDirectory: "/repo",
+    } as const;
+    client.setQueryData(runtimeCatalogQueryKeys.catalog(otherWorkspace), {
+      models: { status: "available", catalog: models },
+    });
+    const read = (runnerId: string) =>
+      createHookHarness(
+        useRuntimeModelCatalogQuery,
+        {
+          runtimeRef: { ...otherWorkspace, runnerId, workspaceId: "workspace-2" },
+          loadRuntimeCatalog: () => pending.promise,
+        },
+        { wrapper: sharedWrapper },
+      );
+
+    const sameRunner = read(TEST_RUNNER_ID);
+    await sameRunner.mount();
+    expect(sameRunner.getLatest()).toMatchObject({ catalog: models, isLoading: false });
+
+    const otherRunner = read("another-runner");
+    await otherRunner.mount();
+    expect(otherRunner.getLatest()).toMatchObject({ catalog: null, isLoading: true });
+    await sameRunner.unmount();
+    await otherRunner.unmount();
   });
 
   test("shows one runtime directory as loading while its runtime starts", async () => {

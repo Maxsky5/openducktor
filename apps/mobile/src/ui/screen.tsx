@@ -1,5 +1,13 @@
 import { Stack } from "expo-router";
-import { type PropsWithChildren, type ReactElement, use, useMemo, useState } from "react";
+import {
+  createContext,
+  type PropsWithChildren,
+  type ReactElement,
+  type ReactNode,
+  use,
+  useMemo,
+  useState,
+} from "react";
 import { Platform, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { StyleSheet } from "react-native-unistyles";
@@ -39,17 +47,30 @@ function TintedHeader({ background }: { background: Exclude<Background, "plain">
   return <Stack.Screen options={options} />;
 }
 
+const TopChromeContext = createContext<ReactNode>(null);
+
+/** The Demo mode label and the connection banner of a `Screen` with an inline header. */
+export function ScreenTopChrome(): ReactElement {
+  return <>{use(TopChromeContext)}</>;
+}
+
 /**
  * A screen in the connection tree. It shows the connection banner above its content, except while
  * the screen shows the full-screen connection state, so the status shows once. A screen that
  * shows the connection status itself, such as Hosts, passes `banner={false}`. In the demo, the
- * Demo mode label takes the top row of every screen.
+ * Demo mode label takes the top row of every screen. With `inlineHeader`, the content draws the
+ * navigation bar, and the bar shows both below itself.
  */
 export function Screen({
   children,
   background = "plain",
   banner = true,
-}: PropsWithChildren<{ background?: Background; banner?: boolean }>): ReactElement {
+  inlineHeader = false,
+}: PropsWithChildren<{
+  background?: Background;
+  banner?: boolean;
+  inlineHeader?: boolean;
+}>): ReactElement {
   styles.useVariants({ background });
   const besideRail = use(NavigationRailContext);
   const demo = useIsDemo();
@@ -63,14 +84,21 @@ export function Screen({
     }),
     [],
   );
+  const topChrome = (
+    <>
+      {demo ? <DemoModeLabel /> : null}
+      {banner && fullStates === 0 ? <ConnectionBanner /> : null}
+    </>
+  );
   return (
     <View style={[styles.screen, besideRail && styles.besideRail]}>
       {background === "plain" ? null : <TintedHeader background={background} />}
-      {demo ? <DemoModeLabel /> : null}
-      {banner && fullStates === 0 ? <ConnectionBanner /> : null}
-      <ConnectionStatusSlot value={slot}>
-        <View style={styles.content}>{children}</View>
-      </ConnectionStatusSlot>
+      {inlineHeader ? null : topChrome}
+      <TopChromeContext value={topChrome}>
+        <ConnectionStatusSlot value={slot}>
+          <View style={styles.content}>{children}</View>
+        </ConnectionStatusSlot>
+      </TopChromeContext>
     </View>
   );
 }

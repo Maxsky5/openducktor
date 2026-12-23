@@ -36,7 +36,7 @@ export function ModalWindow({
   onDismiss,
   separateIOSWindow,
   ...props
-}: ModalWindowProps & { separateIOSWindow?: boolean | undefined }): ReactElement {
+}: ModalWindowProps & { separateIOSWindow?: boolean | undefined }): ReactElement | null {
   const feedback = useFeedbackStore();
   const release = useRef<(() => void) | undefined>(undefined);
   const releaseWindow = useCallback(() => {
@@ -47,11 +47,24 @@ export function ModalWindow({
     if (props.visible && !release.current) release.current = feedback.openNativeModal();
   }, [feedback, props.visible]);
   useLayoutEffect(() => releaseWindow, [releaseWindow]);
-  const dismissed = () => {
+  const dismissed = useCallback(() => {
     releaseWindow();
     onDismiss?.();
-  };
+  }, [onDismiss, releaseWindow]);
   if (Platform.OS !== "ios") return <AndroidModalWindow {...props} onDismiss={dismissed} />;
+  return <IosModalWindow {...props} separateIOSWindow={separateIOSWindow} onDismiss={dismissed} />;
+}
+
+function IosModalWindow({
+  visible,
+  onDismiss,
+  separateIOSWindow,
+  children,
+  ...props
+}: ModalWindowProps & { separateIOSWindow?: boolean | undefined }): ReactElement | null {
+  const { mounted, cycle, exited } = useModalPresence(visible, { onDismiss });
+  // Keep closed modals unmounted so idle sheets on a screen hold no native Modal or SafeAreaProvider.
+  if (!mounted) return null;
   const Host = separateIOSWindow ? SheetWindowHost : View;
   // UIKit presents the content in a separate view. The host left behind must never cover the screen.
   return (
@@ -59,12 +72,13 @@ export function ModalWindow({
       <Modal
         supportedOrientations={["portrait", "portrait-upside-down", "landscape"]}
         {...props}
-        onDismiss={dismissed}
+        visible={visible}
+        onDismiss={() => exited(cycle)}
       >
         <SafeAreaProvider>
           <GestureHandlerRootView style={styles.fill}>
-            <ModalContent visible={props.visible}>{props.children}</ModalContent>
-            {props.visible ? <ModalFeedbackHost /> : null}
+            <ModalContent visible={visible}>{children}</ModalContent>
+            {visible ? <ModalFeedbackHost /> : null}
           </GestureHandlerRootView>
         </SafeAreaProvider>
       </Modal>
@@ -79,7 +93,7 @@ function AndroidModalWindow({
   onRequestClose,
   children,
   ...props
-}: ModalWindowProps): ReactElement {
+}: ModalWindowProps): ReactElement | null {
   const theme = useAppTheme();
   const [popoverWindow] = useState(createAndroidPopoverWindow);
   const { mounted, cycle, entered, exited } = useModalPresence(visible, { onShow, onDismiss });
@@ -105,6 +119,7 @@ function AndroidModalWindow({
         }),
     [cycle, exited],
   );
+  if (!mounted) return null;
   return (
     <Modal
       {...props}

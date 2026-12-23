@@ -1,4 +1,6 @@
 import type { ResolvedTaskCard } from "@openducktor/workflows";
+import { useTaskSessionGroups } from "@/features/tasks/details/use-task-session-groups";
+import { composerBoundingHeight } from "@/features/composer/composer-presentation";
 import { matchesStartupScope } from "@openducktor/frontend-core/sessions/startup/startup-navigation";
 import {
   type StartupAttempt,
@@ -16,8 +18,19 @@ import { FlashList } from "@/ui/flash-list";
 import { Icon } from "@/ui/icon";
 import { IconButton } from "@/ui/icon-button";
 import { Text } from "@/ui/text";
-import { type ComponentRef, memo, type ReactElement, useCallback, useRef, useState } from "react";
+import {
+  type ComponentRef,
+  memo,
+  type PropsWithChildren,
+  type ReactElement,
+  useCallback,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { Platform, type ScrollView, useWindowDimensions, View } from "react-native";
+import { useRoute } from "expo-router/react-navigation";
+import { LayoutAnimationConfig } from "react-native-reanimated";
 import { InlineSwipePane } from "@/navigation/swipe-back-detector";
 import { StyleSheet } from "react-native-unistyles";
 import { SessionComposer } from "@/features/composer/session-composer";
@@ -34,6 +47,7 @@ import { SessionPendingInput } from "./pending-input/session-pending-input";
 import { SessionRuntimeStatus } from "./session-runtime-status";
 import { SessionGitConflict } from "./session-git-conflict";
 import { SessionLoaders } from "./session-loaders";
+import { SessionTaskContext } from "./session-task-context";
 import {
   type SessionTarget,
   useFocusPendingInput,
@@ -50,7 +64,7 @@ import { Touchable } from "@/ui/touchable";
 import { SubagentIcon } from "./subagent-run";
 import { createJumpToLatestSignal } from "./transcript/jump-to-latest-signal";
 import { PublishVisibleSession } from "./publish-visible-session";
-import { SessionForkProvider, useSessionFork } from "./fork/session-fork";
+import { SessionForkProvider, useSessionForkStartupAttemptId } from "./fork/session-fork";
 
 const MAX_INPUT_AREA_HEIGHT_SHARE = 0.62;
 
@@ -137,7 +151,7 @@ export const SessionView = memo(function SessionView({
   const overlay =
     fullScreen && (Platform.OS === "android" || (row && isSubagentChat(row.sideChat)));
   return (
-    <Screen>
+    <Screen inlineHeader={Platform.OS === "android"}>
       <PublishVisibleSession target={target} />
       <ChildNavigationContext value={navigation}>
         <View style={styles.row}>
@@ -147,9 +161,15 @@ export const SessionView = memo(function SessionView({
             style={[styles.main, fullScreen && !overlay && styles.hidden]}
           >
             <SideChatContext value={sideChats}>
-              <ChildAlerts alerts={sideChats.alerts} />
               <SessionForkProvider task={task}>
-                <ParentSession key={target.sessionKey} split={child !== null} hidden={fullScreen} />
+                <SessionTaskProvider task={task}>
+                  <ParentSession
+                    key={target.sessionKey}
+                    alerts={sideChats.alerts}
+                    split={child !== null}
+                    hidden={fullScreen}
+                  />
+                </SessionTaskProvider>
               </SessionForkProvider>
             </SideChatContext>
           </View>
@@ -232,11 +252,34 @@ function ChildSession({ model }: { model: ReturnType<typeof useSessionChildren> 
   );
 }
 
-function ParentSession({ split, hidden }: { split: boolean; hidden: boolean }): ReactElement {
+/** Reads the sessions of the task once, for the header and the workflow rail. */
+function SessionTaskProvider({
+  task,
+  children,
+}: PropsWithChildren<{ task: ResolvedTaskCard | null }>): ReactElement {
+  const { readOnly, workspace } = useSessionTarget();
+  // A Read-only Session View has no task menus and no workflow rail.
+  const { groups, summaries } = useTaskSessionGroups(
+    { workspaceId: workspace.workspaceId },
+    readOnly ? null : task,
+  );
+  const value = useMemo(() => ({ task, groups, summaries }), [groups, summaries, task]);
+  return <SessionTaskContext value={value}>{children}</SessionTaskContext>;
+}
+
+function ParentSession({
+  alerts,
+  split,
+  hidden,
+}: {
+  alerts: ChildAlert[];
+  split: boolean;
+  hidden: boolean;
+}): ReactElement {
   const target = useSessionTarget();
-  const fork = useSessionFork();
+  const forkStartupAttemptId = useSessionForkStartupAttemptId();
   const routeStartupAttemptId = useRouteStartupAttemptId();
-  const preferredId = fork?.startupAttemptId ?? routeStartupAttemptId;
+  const preferredId = forkStartupAttemptId ?? routeStartupAttemptId;
   const matchedStartupKey = useStartupAttemptsSelector(
     useCallback(
       (attempts) => {
@@ -260,14 +303,18 @@ function ParentSession({ split, hidden }: { split: boolean; hidden: boolean }): 
   const compact = useCompactHeight();
   const side = !split && (wide || compact);
   return (
-    <View style={styles.row}>
+    <View style={styles.main}>
       <InlineStartupLease attemptId={startupId} />
-      <View style={styles.main}>
-        <SessionHeader showsRail={!side} hidden={hidden} />
-        {target.readOnly ? null : <SessionGitConflict />}
-        <SessionColumn side={side} startupAttemptId={inlineStartupId} />
+      <SessionHeader showsRail={!side} hidden={hidden}>
+        <ChildAlerts alerts={alerts} />
+      </SessionHeader>
+      <View style={styles.row}>
+        <View style={styles.main}>
+          {target.readOnly ? null : <SessionGitConflict />}
+          <SessionColumn side={side} startupAttemptId={inlineStartupId} />
+        </View>
+        {side ? <SessionSidePanel compact={compact} /> : null}
       </View>
-      {side ? <SessionSidePanel compact={compact} /> : null}
     </View>
   );
 }
@@ -287,14 +334,16 @@ function SessionColumn({
   const { openSubagent } = useChildNavigation();
   const focusPendingInput = useFocusPendingInput();
   const [latestSignal] = useState(createJumpToLatestSignal);
-  const [availableHeight, setAvailableHeight] = useState<number | null>(null);
   // The Android keyboard animation can retain a list mounted with its container.
   // Measure on attach so the reply appears before the first frame. onLayout tracks resizes.
   const measureBeforeTranscript = Platform.OS === "android" && sideChat !== undefined;
+  const [measured, setMeasured] = useState(!measureBeforeTranscript);
+  const [composerHeight, setComposerHeight] = useState(0);
   const measureColumn = useCallback((view: ComponentRef<typeof View> | null) => {
-    if (view) setAvailableHeight(view.getBoundingClientRect().height);
+    if (!view) return;
+    setComposerHeight(composerBoundingHeight(view.getBoundingClientRect().height));
+    setMeasured(true);
   }, []);
-  const showTranscript = !measureBeforeTranscript || availableHeight !== null;
   const Transcript = readOnly && !sideChat ? ReadOnlySessionTranscript : LiveSessionTranscript;
   const transcript = archive ? (
     <ArchivedSessionTranscript
@@ -314,9 +363,11 @@ function SessionColumn({
       <View
         ref={measureBeforeTranscript ? measureColumn : undefined}
         style={styles.column}
-        onLayout={(event) => setAvailableHeight(event.nativeEvent.layout.height)}
+        onLayout={(event) =>
+          setComposerHeight(composerBoundingHeight(event.nativeEvent.layout.height))
+        }
       >
-        <View style={styles.transcript}>{showTranscript ? transcript : null}</View>
+        <View style={styles.transcript}>{measured ? transcript : null}</View>
         {readOnly ? (
           <>
             {sideChat && !archive && !closing ? <SessionLoaders /> : null}
@@ -326,7 +377,7 @@ function SessionColumn({
         ) : (
           <SessionInputArea
             side={side}
-            availableHeight={availableHeight ?? 0}
+            availableHeight={composerHeight}
             focusPendingInput={focusPendingInput}
             onSent={latestSignal.emit}
           />
@@ -336,7 +387,10 @@ function SessionColumn({
   );
 }
 
-/** The bottom stack scrolls as one unit when the keyboard leaves little room above it. */
+/**
+ * The bottom stack scrolls as one unit when the keyboard leaves little room above it. The requests
+ * and queued messages that the app has show with the screen. Only later ones fade in.
+ */
 function SessionInputArea({
   side,
   availableHeight,
@@ -350,23 +404,27 @@ function SessionInputArea({
 }): ReactElement {
   const { height } = useWindowDimensions();
   const { archive, closing } = useSessionRoute();
+  // A preloaded screen loads nothing before its push.
+  const { isPreloaded } = useRoute();
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   return (
     <KeyboardInputScroll
       scrollRef={scrollRef}
       style={{ maxHeight: Math.round(height * MAX_INPUT_AREA_HEIGHT_SHARE) }}
     >
-      <SessionResumeNotice />
-      <SessionPendingInput focus={focusPendingInput} scrollRef={scrollRef} />
-      {archive || closing ? null : <SessionLoaders />}
-      <SessionRuntimeStatus />
-      {side ? null : <SessionTodosPanel variant="inline" />}
-      <SessionComposer onSent={onSent} availableHeight={availableHeight} />
+      <LayoutAnimationConfig skipEntering>
+        <SessionResumeNotice />
+        <SessionPendingInput focus={focusPendingInput} scrollRef={scrollRef} />
+        {archive || closing || isPreloaded ? null : <SessionLoaders />}
+        <SessionRuntimeStatus />
+        {side ? null : <SessionTodosPanel variant="inline" />}
+        <SessionComposer onSent={onSent} availableHeight={availableHeight} />
+      </LayoutAnimationConfig>
     </KeyboardInputScroll>
   );
 }
 
-const styles = StyleSheet.create((theme) => ({
+const styles = StyleSheet.create((theme, rt) => ({
   hidden: { display: "none" },
   backHint: {
     flex: 1,
@@ -410,7 +468,12 @@ const styles = StyleSheet.create((theme) => ({
   },
   alertTitle: { flexShrink: 1 },
   childPane: { borderLeftColor: theme.desktop.border, borderLeftWidth: theme.hairline },
-  missing: { padding: theme.space.md, gap: theme.space.md },
+  // No navigation bar lies above this pane on Android.
+  missing: {
+    padding: theme.space.md,
+    paddingTop: theme.space.md + (Platform.OS === "android" ? rt.insets.top : 0),
+    gap: theme.space.md,
+  },
   row: { flex: 1, flexDirection: "row" },
   main: { flex: 1, minWidth: 0 },
   column: { flex: 1 },

@@ -168,7 +168,7 @@ export const IsolatedBlockView = memo(function IsolatedBlockView({
   }
   if (snapshot) {
     return (
-      <View style={styles.frame(height)} onLayout={onLayout}>
+      <View style={[styles.frame, { height }]} onLayout={onLayout}>
         <Image
           source={{ uri: snapshot.image }}
           // A list reuses this view for other blocks, so the picture of the last block does not
@@ -189,7 +189,7 @@ export const IsolatedBlockView = memo(function IsolatedBlockView({
     );
   }
   return (
-    <View ref={viewportRef} style={styles.frame(height)} onLayout={onLayout}>
+    <View ref={viewportRef} style={[styles.frame, { height }]} onLayout={onLayout}>
       {inView ? (
         // A new page or a restart mounts a new view, with its own load and ready state.
         <BlockPage
@@ -329,7 +329,7 @@ const PLACEHOLDER_GONE: CSSStyle<ViewStyle> = {
 };
 
 const styles = StyleSheet.create((theme) => ({
-  frame: (height: number) => ({ height, alignSelf: "stretch" }),
+  frame: { alignSelf: "stretch" },
   page: { flex: 1 },
   placeholder: {
     ...StyleSheet.absoluteFillObject,

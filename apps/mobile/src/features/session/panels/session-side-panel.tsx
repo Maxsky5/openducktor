@@ -13,7 +13,8 @@ const WIDE_WIDTH = 320;
 /**
  * The side panel of a low or wide window: the workflow rail of a task session as a column, then
  * the Session Todos. The transcript keeps the height that the rail takes under the navigation
- * bar in portrait. The panel shows only with content, so a chat without todos keeps the whole
+ * bar in portrait. Both parts scroll together, so a long part leaves no other part cut off. The
+ * panel shows only with content, so a chat without todos keeps the whole
  * width for its transcript.
  */
 export function SessionSidePanel({ compact }: { compact: boolean }): ReactElement | null {
@@ -25,31 +26,25 @@ export function SessionSidePanel({ compact }: { compact: boolean }): ReactElemen
   return (
     <>
       <View style={styles.divider} />
-      <View
-        style={[
-          styles.panel,
-          { width: compact ? COMPACT_WIDTH : WIDE_WIDTH, paddingBottom: bottom },
-        ]}
+      <ScrollView
+        style={[styles.panel, { width: compact ? COMPACT_WIDTH : WIDE_WIDTH }]}
         accessibilityRole="summary"
       >
         {rail ? (
-          <ScrollView style={styles.workflow}>
-            <SessionWorkflowRail
-              workspaceId={workspace.workspaceId}
-              taskId={rail.taskId}
-              role={rail.role}
-              orientation="column"
-            />
-          </ScrollView>
+          <SessionWorkflowRail
+            workspaceId={workspace.workspaceId}
+            role={rail.role}
+            orientation="column"
+          />
         ) : null}
         <SessionTodosPanel variant="side" />
-      </View>
+        <View style={{ height: bottom }} />
+      </ScrollView>
     </>
   );
 }
 
 const styles = StyleSheet.create((theme) => ({
   divider: { width: theme.hairline, backgroundColor: theme.colors.separator },
-  panel: { backgroundColor: theme.colors.groupedBackground },
-  workflow: { flexGrow: 0, flexShrink: 1 },
+  panel: { flexGrow: 0, flexShrink: 0, backgroundColor: theme.colors.groupedBackground },
 }));

@@ -69,6 +69,7 @@ const REVEAL: CSSStyle<ViewStyle> = {
   },
   animationDuration: motion.base,
   animationTimingFunction: motion.easeOut,
+  animationFillMode: "backwards",
 };
 
 /** Content that a press opened. It fades in only after a press, never when a row mounts. */
@@ -240,31 +241,17 @@ export const ToolLine = memo(function ToolLine({
       <ToolTiming activity={null} durationMs={durationMs} timeLabel={timeLabel} />
     </>
   );
-  if (!onPress) {
-    return (
-      <View
-        style={[styles.lineTouch, styles.line, preparing && styles.linePreparing]}
-        accessible
-        accessibilityRole="text"
-        accessibilityLabel={accessibilityLabel}
-        accessibilityHint={accessibilityHint}
-        accessibilityState={{ busy }}
-        accessibilityActions={accessibilityActions}
-        onAccessibilityAction={onAccessibilityAction}
-      >
-        {content}
-      </View>
-    );
-  }
+  const hints = [accessibilityHint, onPress ? "Shows the details." : undefined];
+  // A call can get its details when it ends. The line keeps its view, so it does not mount again.
   return (
     <Touchable
       feedback="highlight"
-      onPress={onPress}
-      accessibilityRole="button"
+      disabled={!onPress}
+      dimWhenDisabled={false}
+      onPress={onPress ?? undefined}
+      accessibilityRole={onPress ? "button" : "text"}
       accessibilityLabel={accessibilityLabel}
-      accessibilityHint={
-        accessibilityHint ? `${accessibilityHint} Shows the details.` : "Shows the details."
-      }
+      accessibilityHint={hints.filter(Boolean).join(" ") || undefined}
       accessibilityState={{ busy }}
       accessibilityActions={accessibilityActions}
       onAccessibilityAction={onAccessibilityAction}

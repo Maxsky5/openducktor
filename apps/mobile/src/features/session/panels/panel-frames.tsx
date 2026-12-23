@@ -1,5 +1,5 @@
 import type { PropsWithChildren, ReactElement } from "react";
-import { ScrollView, View, type ViewStyle } from "react-native";
+import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { sansWeight } from "@/theme/tokens";
 import { Text } from "@/ui/text";
@@ -11,16 +11,14 @@ export function SidePanelSection({
   title,
   count,
   accessibilityLabel,
-  style,
   children,
 }: PropsWithChildren<{
   title: string;
   count: string;
   accessibilityLabel: string;
-  style?: ViewStyle | undefined;
 }>): ReactElement {
   return (
-    <View style={[styles.side, style]}>
+    <View>
       <View
         style={styles.sideHeader}
         accessible
@@ -34,9 +32,7 @@ export function SidePanelSection({
           {count}
         </Text>
       </View>
-      <ScrollView style={styles.sideScroll} contentContainerStyle={styles.sideList}>
-        {children}
-      </ScrollView>
+      <View style={styles.sideList}>{children}</View>
     </View>
   );
 }
@@ -48,8 +44,6 @@ const styles = StyleSheet.create((theme) => ({
     lineHeight: 14,
     color: theme.desktop.mutedForeground,
   },
-  side: { minHeight: 0, flexShrink: 1 },
-  sideScroll: { flexShrink: 1 },
   sideHeader: {
     flexDirection: "row",
     alignItems: "center",

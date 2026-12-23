@@ -1,12 +1,13 @@
-import type { AgentChatTranscriptRow } from "@openducktor/frontend-core/sessions/transcript/agent-chat-transcript-model";
 import { buildToolSummary } from "@openducktor/frontend-core/sessions/messages/tool-summary";
 import { formatTurnDurationLabel } from "@openducktor/frontend-core/sessions/transcript/format-agent-duration";
 import { getSubagentMessageSessionKey } from "@openducktor/frontend-core/sessions/transcript/subagent-session-key";
 import type { AgentChatMessage } from "@openducktor/frontend-core/types/agent-orchestrator";
-import { useFlashListContext } from "@shopify/flash-list";
-import { memo, type ReactElement, useCallback } from "react";
+import { useFlashListContext, useRecyclingState } from "@shopify/flash-list";
+import { memo, type PropsWithChildren, type ReactElement, use, useCallback } from "react";
 import { View } from "react-native";
+import Animated, { useReducedMotion } from "react-native-reanimated";
 import { StyleSheet } from "react-native-unistyles";
+import { RISE_IN } from "@/theme/tokens";
 import { AnswerPartRow, AssistantMessageRow } from "./rows/assistant-message-row";
 import { CompactionRow } from "./rows/compaction-row";
 import { ComputerUseRow } from "./rows/computer-use-row";
@@ -22,19 +23,16 @@ import { SystemRow } from "./rows/system-row";
 import { TaskToolRow } from "./rows/task-tool-row";
 import { ToolCallRow } from "./rows/tool-call-row";
 import { ToolRunListRow } from "./rows/tool-run-rows";
-import type { AgentExchangeListItem, ToolRunListItem } from "./transcript-list-items";
+import { arrivalKey, hasJustArrived } from "./transcript-arrivals";
+import { TranscriptArrivalsContext } from "./transcript-arrivals-context";
+import type { TranscriptRowItem } from "./transcript-list-items";
 import { UserMessageRow } from "./rows/user-message-row";
 import { ArtifactToolRow, WorkflowToolRow } from "./rows/workflow-tool-row";
 import { useMessageStreaming, useSubagentPendingCount } from "./transcript-row-state";
-import type { MessagePartItem } from "./transcript-message-parts";
 import { type MessageRowKind, messageRowKind } from "./transcript-row-type";
 import { useTranscriptRows } from "./transcript-rows-context";
 import { messageTimeLabel } from "./transcript-text";
 import { RuntimeHandoffIndicator } from "../runtime-handoff-indicator";
-
-export type TranscriptRowProps = {
-  item: AgentChatTranscriptRow | MessagePartItem | ToolRunListItem | AgentExchangeListItem;
-};
 
 /**
  * One transcript row, as the desktop `AgentChatThreadRow`. The list keeps the object of an
@@ -45,7 +43,9 @@ export type TranscriptRowProps = {
  */
 export const TranscriptRow = memo(function TranscriptRow({
   item,
-}: TranscriptRowProps): ReactElement {
+}: {
+  item: TranscriptRowItem;
+}): ReactElement {
   const { rowState, parentSession } = useTranscriptRows();
   const list = useFlashListContext();
   const layoutRow = useCallback(() => list?.layout(), [list]);
@@ -59,13 +59,36 @@ export const TranscriptRow = memo(function TranscriptRow({
   const subagentPendingCount = useSubagentPendingCount(rowState, subagentSessionKey);
   return (
     <RowLayoutProvider value={layoutRow}>
-      <View style={styles.row}>{renderItem(item, isStreaming, subagentPendingCount)}</View>
+      <ArrivalView rowKey={arrivalKey(item)}>
+        {renderItem(item, isStreaming, subagentPendingCount)}
+      </ArrivalView>
     </RowLayoutProvider>
   );
 });
 
+/**
+ * The frame of a row. A row that comes live fades and rises in once. The others, such as the rows
+ * that a session opens with, are plain views. A row keeps its frame until the list gives the cell
+ * to another row.
+ */
+function ArrivalView({ rowKey, children }: PropsWithChildren<{ rowKey: string }>): ReactElement {
+  const arrivals = use(TranscriptArrivalsContext);
+  const reducedMotion = useReducedMotion();
+  const [enters] = useRecyclingState(
+    () => !reducedMotion && hasJustArrived(arrivals, rowKey),
+    [rowKey],
+  );
+  return enters ? (
+    <Animated.View key={rowKey} style={[styles.row, RISE_IN]}>
+      {children}
+    </Animated.View>
+  ) : (
+    <View style={styles.row}>{children}</View>
+  );
+}
+
 function renderItem(
-  item: TranscriptRowProps["item"],
+  item: TranscriptRowItem,
   isStreaming: boolean,
   subagentPendingCount: number,
 ): ReactElement {

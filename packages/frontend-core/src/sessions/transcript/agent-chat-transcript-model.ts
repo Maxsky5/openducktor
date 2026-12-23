@@ -73,6 +73,92 @@ export type AgentChatTranscriptModelBuilder = {
 
 export type AgentChatTranscriptModelPrefixMode = "append" | "replace-tail";
 
+/**
+ * Prepends newly loaded earlier history messages ahead of an unchanged cached transcript tail,
+ * preserving every existing tail row object reference so memoized rows do not re-render.
+ * Caller must guarantee that `prependedCount` messages starting at `startMessageIndex` introduce
+ * no duplicate message IDs colliding with the retained tail.
+ */
+export function prependAgentChatTranscriptModel({
+  session,
+  showThinkingMessages,
+  previousTranscriptModel,
+  startMessageIndex,
+  prependedCount,
+}: {
+  session: AgentChatTranscriptSession;
+  showThinkingMessages: boolean;
+  previousTranscriptModel: AgentChatTranscriptModel;
+  startMessageIndex: number;
+  prependedCount: number;
+}): AgentChatTranscriptModel {
+  const sessionKey = agentSessionIdentityKey(session);
+  const prefixRows: AgentChatTranscriptRow[] = [];
+  const prefixMetadata: AgentChatTranscriptMetadata = {
+    hasAttachmentMessages: false,
+    lastUserMessageKey: null,
+    activeStreamingAssistantMessageId: null,
+  };
+  const occurrences = new Map<string, number>();
+  const endMessageIndex = startMessageIndex + prependedCount;
+  for (let index = startMessageIndex; index < endMessageIndex; index += 1) {
+    const message = getSessionMessageAt(session, index);
+    if (!message) continue;
+    updateAggregateMetadataForMessage({ message, metadata: prefixMetadata });
+    const occurrence = occurrences.get(message.id) ?? 0;
+    occurrences.set(message.id, occurrence + 1);
+    if (!isVisibleTranscriptMessage(message, showThinkingMessages)) {
+      continue;
+    }
+    const rowKey = appendMessageRows(
+      prefixRows,
+      sessionKey,
+      message,
+      occurrence,
+      showThinkingMessages,
+    );
+    if (message.role === "user") {
+      prefixMetadata.lastUserMessageKey = rowKey;
+    }
+  }
+
+  const metadata: AgentChatTranscriptMetadata = {
+    hasAttachmentMessages:
+      previousTranscriptModel.hasAttachmentMessages || prefixMetadata.hasAttachmentMessages,
+    lastUserMessageKey:
+      previousTranscriptModel.lastUserMessageKey ?? prefixMetadata.lastUserMessageKey,
+    activeStreamingAssistantMessageId:
+      previousTranscriptModel.activeStreamingAssistantMessageId ??
+      prefixMetadata.activeStreamingAssistantMessageId,
+  };
+
+  if (prefixRows.length === 0) {
+    if (
+      metadata.hasAttachmentMessages === previousTranscriptModel.hasAttachmentMessages &&
+      metadata.lastUserMessageKey === previousTranscriptModel.lastUserMessageKey &&
+      metadata.activeStreamingAssistantMessageId ===
+        previousTranscriptModel.activeStreamingAssistantMessageId
+    ) {
+      return previousTranscriptModel;
+    }
+    return {
+      ...previousTranscriptModel,
+      ...metadata,
+    };
+  }
+
+  const visibleRows = placeInitialSystemPrompt([...prefixRows, ...previousTranscriptModel.rows]);
+  return {
+    rows: visibleRows,
+    turnAnchors: buildAgentChatTurnAnchors(visibleRows),
+    userMessageAnchors: buildAgentChatUserMessageAnchors(
+      visibleRows,
+      previousTranscriptModel.userMessageAnchors,
+    ),
+    ...metadata,
+  };
+}
+
 export const isVisibleTranscriptMessage = (
   message: AgentChatMessage,
   showThinkingMessages: boolean,

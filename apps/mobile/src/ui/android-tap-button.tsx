@@ -48,6 +48,8 @@ type AndroidTapButtonProps = SurfaceAccessibilityProps &
     onAccessibilityAction: (event: AccessibilityActionEvent) => void;
     onPress: () => void;
     onLongPress?: (() => void) | undefined;
+    onPressIn?: (() => void) | undefined;
+    onPressCancel?: (() => void) | undefined;
   };
 
 type SurfaceProps = SurfaceAccessibilityProps & {
@@ -64,6 +66,8 @@ type GestureBase = {
   hitSlop: number | Insets | undefined;
   onPress: () => void;
   onLongPress?: (() => void) | undefined;
+  onPressIn: (() => void) | undefined;
+  onPressCancel: (() => void) | undefined;
 };
 
 type GestureProps = GestureBase & {
@@ -82,6 +86,8 @@ function useDirectTapGesture({
   releaseDuration,
   pressProgress,
   onPress,
+  onPressIn,
+  onPressCancel,
 }: Omit<GestureProps, "children" | "onLongPress">) {
   return useTapGesture({
     enabled: !disabled,
@@ -89,9 +95,11 @@ function useDirectTapGesture({
     maxDuration: HOLD_LIMIT_MS,
     onBegin: () => {
       pressProgress?.set(1);
+      if (onPressIn) scheduleOnRN(onPressIn);
     },
     onActivate: () => scheduleOnRN(onPress),
-    onFinalize: () => {
+    onFinalize: (event) => {
+      if (event.canceled && onPressCancel) scheduleOnRN(onPressCancel);
       pressProgress?.set(reducedMotion ? 0 : withTiming(0, { duration: releaseDuration }));
     },
   });
@@ -168,6 +176,8 @@ function AnimatedTapButton({
 export function AndroidTapButton({
   onPress,
   onLongPress,
+  onPressIn,
+  onPressCancel,
   delayLongPress = LONG_PRESS_MS,
   feedback,
   disabled = false,
@@ -191,7 +201,15 @@ export function AndroidTapButton({
     onAccessibilityAction,
     onClick: disabled ? undefined : onPress,
   };
-  const gestureBase: GestureBase = { disabled, hitSlop, onPress, onLongPress, delayLongPress };
+  const gestureBase: GestureBase = {
+    disabled,
+    hitSlop,
+    onPress,
+    onLongPress,
+    onPressIn,
+    onPressCancel,
+    delayLongPress,
+  };
   if (feedback !== "none") {
     return (
       <AnimatedTapButton

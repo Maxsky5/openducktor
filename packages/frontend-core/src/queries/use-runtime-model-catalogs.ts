@@ -11,6 +11,7 @@ import {
 import type { AgentModelCatalog, AgentRuntimeCatalog } from "@openducktor/core";
 import {
   type QueryClient,
+  type QueryKey,
   type UseQueryResult,
   useQueries,
   useQueryClient,
@@ -223,12 +224,18 @@ const skippedSourceQueryOptions = (
   return skippedRuntimeCatalogQueryOptions(target.runtimeProfileId);
 };
 
+const availableModels = (
+  catalogs: readonly [QueryKey, CachedRuntimeCatalog | undefined][],
+): CachedRuntimeCatalog["models"] =>
+  catalogs.find(([, data]) => data?.models?.status === "available")?.[1]?.models;
+
 /**
- * The models of the runtime profile in another folder of the workspace on the same runner.
- * The folders of a workspace share its models, so a view in a new folder, such as a task worktree,
- * shows their names at once while its own catalog loads.
+ * The models of the runtime profile in another folder on the same runner, first in a folder of the
+ * same workspace. Those folders mostly have the same models, so a view in a new folder, such as a
+ * task worktree or a session of another workspace, shows their names at once while its own catalog
+ * loads.
  */
-const workspaceModelSurface = (
+const runnerModelSurface = (
   queryClient: QueryClient,
   runtimeRef: RuntimeCatalogRef,
 ): CachedRuntimeCatalog["models"] => {
@@ -241,13 +248,22 @@ const workspaceModelSurface = (
       runtimeProfileId: resolveRuntimeProfileId(runtimeKind, runtimeProfileId),
     }),
   });
-  return folders.find(([, data]) => data?.models?.status === "available")?.[1]?.models;
+  const inWorkspace = availableModels(folders);
+  if (inWorkspace) return inWorkspace;
+  const profileId = resolveRuntimeProfileId(runtimeKind, runtimeProfileId);
+  return availableModels(
+    queryClient.getQueriesData<CachedRuntimeCatalog>({
+      queryKey: runtimeCatalogQueryKeys.allCatalogs,
+      predicate: ({ queryKey }) =>
+        runtimeCatalogQueryKeys.matchesModelCatalog(queryKey, runnerId, profileId),
+    }),
+  );
 };
 
 /**
  * Reads the model catalog of one runtime profile directory, with the same loading and error rules
  * as `useRuntimeModelCatalogs`. Until the directory has a catalog, it shows the models of that
- * profile in another folder of the workspace.
+ * profile in another folder on the same runner.
  */
 export function useRuntimeModelCatalogQuery({
   runtimeRef,
@@ -283,7 +299,7 @@ export function useRuntimeModelCatalogQuery({
   const isEnabled = enabled && runtimeRef !== null;
   const shownQuery = useMemo(() => {
     if (query.data?.models || runtimeRef === null) return query;
-    const models = workspaceModelSurface(queryClient, runtimeRef);
+    const models = runnerModelSurface(queryClient, runtimeRef);
     return models ? { ...query, data: { ...query.data, models } } : query;
   }, [query, queryClient, runtimeRef]);
   return useMemo(

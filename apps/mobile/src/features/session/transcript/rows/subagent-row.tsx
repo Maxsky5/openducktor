@@ -19,7 +19,7 @@ import { subagentCardDetail } from "@openducktor/frontend-core/sessions/session-
 import { isSubagentActive } from "@openducktor/frontend-core/sessions/session-view/subagent-list";
 import { useSubagentDuration } from "@openducktor/frontend-core/sessions/session-view/use-subagent-duration";
 import { toSubagentTranscriptTarget } from "@openducktor/frontend-core/sessions/transcript/subagent-session-key";
-import { memo, type ReactElement, useMemo } from "react";
+import { memo, type ReactElement, use, useMemo } from "react";
 import { View } from "react-native";
 import { ScrollView } from "react-native-gesture-handler";
 import { StyleSheet } from "react-native-unistyles";
@@ -36,6 +36,7 @@ import { Icon } from "@/ui/icon";
 import { POPOVER_EDGE } from "@/ui/popover-placement";
 import { Text } from "@/ui/text";
 import { Touchable, type TouchableProps } from "@/ui/touchable";
+import { ChildNavigationContext } from "../../child-navigation";
 import { useSessionSelector } from "../../use-session-selector";
 import { useSubagentMeta } from "../transcript-row-state";
 import { useTranscriptRows } from "../transcript-rows-context";
@@ -90,6 +91,8 @@ export const SubagentRow = memo(function SubagentRow({
     () => toSubagentTranscriptTarget({ ...meta, parentSession }),
     [meta, parentSession],
   );
+  // The tool call screen shows this row without the child sessions of the session screen.
+  const preload = use(ChildNavigationContext)?.preload;
   const managed = meta.managed;
   const controls = subagentControls(managed?.controls, managed?.run, true);
   const subagent = describeSubagent(meta, target, pendingCount);
@@ -121,6 +124,7 @@ export const SubagentRow = memo(function SubagentRow({
         }
         feedback="highlight"
         radius={theme.radius.md}
+        onPressIn={target ? () => preload?.(target) : undefined}
         onPress={target ? () => onOpenSubagent({ ...target, title }) : undefined}
         onLongPress={show}
         delayLongPress={500}

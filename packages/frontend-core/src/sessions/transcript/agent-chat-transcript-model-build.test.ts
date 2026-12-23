@@ -5,6 +5,7 @@ import { createSessionMessagesState } from "../agent-orchestrator/support/messag
 import type { AgentChatTranscriptSession } from "./agent-chat-transcript.types";
 import {
   buildTranscriptModelInChunks,
+  MAX_SYNC_PREPEND_MESSAGES,
   updateTranscriptModelAtOnce,
 } from "./agent-chat-transcript-model-build";
 import {
@@ -223,5 +224,60 @@ describe("updateTranscriptModelAtOnce", () => {
     expect(renderedRows(followedModel!)).toEqual(
       renderedRows(fullModel(withFollowingAssistant, false)),
     );
+  });
+
+  test("prepends earlier history pages synchronously while preserving tail row references", () => {
+    const earlier = [
+      message("user", "earlier-user-1"),
+      message("thinking", "earlier-thinking-1"),
+      message("assistant", "earlier-assistant-1"),
+      message("tool", "earlier-tool-1"),
+    ];
+    for (const showThinkingMessages of [true, false]) {
+      const previous = cached(transcript(base, 1), showThinkingMessages);
+      const next = transcript([...earlier, ...base], 2);
+      const model = updateTranscriptModelAtOnce({ session: next, showThinkingMessages, previous });
+      expect(model).not.toBeNull();
+      expect(renderedRows(model!)).toEqual(renderedRows(fullModel(next, showThinkingMessages)));
+      const tailOffset = model!.rows.length - previous.rows.length;
+      expect(tailOffset).toBeGreaterThan(0);
+      for (let index = 0; index < previous.rows.length; index += 1) {
+        expect(model!.rows[tailOffset + index]).toBe(previous.rows[index]);
+      }
+    }
+  });
+
+  test("keeps leading system prompt placed before the earliest user message on prepend", () => {
+    const systemPrompt = message("system", "history:system-prompt:1", "System prompt");
+    const initial = [systemPrompt, message("assistant", "assistant-1"), message("user", "user-1")];
+    const previous = cached(transcript(initial, 1), true);
+    const earlier = [
+      message("assistant", "earlier-assistant-0"),
+      message("user", "earlier-user-0"),
+    ];
+    const next = transcript([systemPrompt, ...earlier, ...initial.slice(1)], 2);
+    const model = updateTranscriptModelAtOnce({
+      session: next,
+      showThinkingMessages: true,
+      previous,
+    });
+    expect(model).not.toBeNull();
+    expect(renderedRows(model!)).toEqual(renderedRows(fullModel(next, true)));
+  });
+
+  test("falls back to full build when prepended messages collide with tail ids or exceed limit", () => {
+    const previous = cached(transcript(base, 1), true);
+    const colliding = transcript([message("tool", "tool-2", "duplicate"), ...base], 2);
+    expect(
+      updateTranscriptModelAtOnce({ session: colliding, showThinkingMessages: true, previous }),
+    ).toBeNull();
+
+    const tooMany = Array.from({ length: MAX_SYNC_PREPEND_MESSAGES + 1 }, (_, index) =>
+      message("assistant", `older-${index}`),
+    );
+    const oversized = transcript([...tooMany, ...base], 2);
+    expect(
+      updateTranscriptModelAtOnce({ session: oversized, showThinkingMessages: true, previous }),
+    ).toBeNull();
   });
 });

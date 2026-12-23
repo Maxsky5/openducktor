@@ -40,6 +40,10 @@ export type TouchableProps = Pick<
   feedback: TouchFeedback;
   onPress?: (() => void) | undefined;
   onLongPress?: (() => void) | undefined;
+  /** The finger touches the control. The touch can still become a scroll or a long press. */
+  onPressIn?: (() => void) | undefined;
+  /** The touch ended without a press. Only an Android control without a highlight reports it. */
+  onPressCancel?: (() => void) | undefined;
   delayLongPress?: number | undefined;
   disabled?: boolean | undefined;
   /** False for a control that waits for its own action: it stops taking presses but stays bright. */
@@ -115,6 +119,8 @@ export function Touchable({
   feedback,
   onPress,
   onLongPress,
+  onPressIn,
+  onPressCancel,
   delayLongPress = LONG_PRESS_MS,
   disabled = false,
   dimWhenDisabled = true,
@@ -197,6 +203,8 @@ export function Touchable({
         onAccessibilityAction={handleAccessibilityAction}
         onPress={press}
         onLongPress={hasLongPress ? longPress : undefined}
+        onPressIn={onPressIn}
+        onPressCancel={onPressCancel}
         delayLongPress={delayLongPress}
         style={buttonStyle}
       >
@@ -221,6 +229,7 @@ export function Touchable({
       touchSoundDisabled
       onPress={press}
       onLongPress={hasLongPress ? longPress : undefined}
+      onPressIn={onPressIn}
       delayLongPress={delayLongPress}
       animationDuration={PRESS_DURATION}
       defaultOpacity={dimmed ? DISABLED_OPACITY : 1}

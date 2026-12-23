@@ -46,6 +46,7 @@ import { MessageQueuePanel, QueuePauseNotice } from "./message-queue-panel";
 import { PendingCommentsWarning } from "./pending-comments-notice";
 import { PendingFeedbackChips } from "@/features/feedback/pending-feedback-chips";
 import { toInlineCommentDraftOwnerKey } from "@openducktor/frontend-core/drafts/inline-comment-draft-store";
+import { useOpenedOnce } from "@/ui/use-opened-once";
 import { predictionKeyHint } from "./composer-prediction";
 import { useComposerInteractions } from "./use-composer-interactions";
 import { type SessionComposerModel, useSessionComposer } from "./use-session-composer";
@@ -117,6 +118,7 @@ function SessionComposerView({
   const layout = useComposerDockLayout(availableHeight);
   const { target, draft, editor, policy, primaryMode, submit, delivery, gateOpen } = composer;
   const stop = useSessionStop();
+  const excerptSheetMounted = useOpenedOnce(editor.inspectedExcerpt !== null);
   useLayoutEffect(() => {
     if (editor.inspectedExcerpt) blurFocusedField();
   }, [editor.inspectedExcerpt]);
@@ -157,7 +159,7 @@ function SessionComposerView({
     attachmentSupport: policy.attachmentSupport,
     steerAttachmentSupport: policy.steerAttachmentSupport,
     isInputDisabled: policy.isComposerInputDisabled,
-    attachmentsEnabled: composer.canInteract && !policy.isComposerInputDisabled,
+    attachmentsEnabled: composer.gateOpen && !policy.isComposerInputDisabled,
     sendDisabled: policy.sendDisabled,
     onSend: sendPrimary,
     sessionMentions: composer.sessionMentions,
@@ -255,10 +257,12 @@ function SessionComposerView({
           }
         />
       </View>
-      <TerminalExcerptLogSheet
-        excerpt={editor.inspectedExcerpt}
-        onClose={editor.closeInspectedExcerpt}
-      />
+      {excerptSheetMounted ? (
+        <TerminalExcerptLogSheet
+          excerpt={editor.inspectedExcerpt}
+          onClose={editor.closeInspectedExcerpt}
+        />
+      ) : null}
     </ComposerDock>
   );
 }

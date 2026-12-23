@@ -7,6 +7,7 @@ import {
   getSessionMessagesMinSingleChangeIndex,
 } from "../agent-orchestrator/support/messages";
 import type { SessionMessagesState } from "../../types/agent-orchestrator";
+import { isSessionSystemPromptMessage } from "../agent-orchestrator/support/session-prompt";
 import type { AgentChatTranscriptSession } from "./agent-chat-transcript.types";
 import { isAssistantMessageStreaming } from "./agent-chat-streaming";
 import {
@@ -15,6 +16,7 @@ import {
   type AgentChatTranscriptRow,
   createAgentChatTranscriptModelBuilder,
   isVisibleTranscriptMessage,
+  prependAgentChatTranscriptModel,
   reuseUnchangedTranscriptRows,
   updateAgentChatTranscriptModelFromPrefix,
 } from "./agent-chat-transcript-model";
@@ -38,15 +40,22 @@ export const getStreamingTailParentRows = (
 const CHUNK_BUDGET_MS = 6;
 const MAX_CHUNK_MESSAGES = 250;
 export const MAX_SYNC_MESSAGES = 100;
+/** Max earlier-page messages prepended synchronously so paging never starves behind chunked rebuilds. */
+export const MAX_SYNC_PREPEND_MESSAGES = 1000;
 
 type UpdatePlan = {
   mode: AgentChatTranscriptModelPrefixMode;
   startIndex: number;
 };
 
+type PrependPlan = {
+  startMessageIndex: number;
+  prependedCount: number;
+};
+
 /**
- * Updates the model when a short tail of messages changed. Returns null when the change needs a
- * full build.
+ * Updates the model when a short tail of messages changed or an earlier history page prepended
+ * ahead of an unchanged tail. Returns null when the change needs a full build.
  */
 export const updateTranscriptModelAtOnce = ({
   session,
@@ -57,20 +66,33 @@ export const updateTranscriptModelAtOnce = ({
   showThinkingMessages: boolean;
   previous: TranscriptModelCacheEntry | null;
 }): AgentChatTranscriptModel | null => {
-  const plan = planUpdate(previous, session, showThinkingMessages);
-  if (!previous || !plan) {
+  if (!previous) {
     return null;
   }
-  return (
-    replaceStreamingAnswer(previous, session, plan) ??
-    updateAgentChatTranscriptModelFromPrefix({
-      session,
-      showThinkingMessages,
-      previousTranscriptModel: previous,
-      startMessageIndex: plan.startIndex,
-      mode: plan.mode,
-    })
-  );
+  const plan = planUpdate(previous, session, showThinkingMessages);
+  if (plan) {
+    return (
+      replaceStreamingAnswer(previous, session, plan) ??
+      updateAgentChatTranscriptModelFromPrefix({
+        session,
+        showThinkingMessages,
+        previousTranscriptModel: previous,
+        startMessageIndex: plan.startIndex,
+        mode: plan.mode,
+      })
+    );
+  }
+  const prepend = planPrepend(previous, session);
+  if (!prepend) {
+    return null;
+  }
+  return prependAgentChatTranscriptModel({
+    session,
+    showThinkingMessages,
+    previousTranscriptModel: previous,
+    startMessageIndex: prepend.startMessageIndex,
+    prependedCount: prepend.prependedCount,
+  });
 };
 
 /** One continuing answer keeps its place and leaves the transcript's anchors intact. */
@@ -227,6 +249,60 @@ const planUpdate = (
   }
   verifiedNoDuplicateMessageIdBefore.set(session.messages, { id: message.id, index: startIndex });
   return { mode: "replace-tail", startIndex };
+};
+
+/**
+ * Detects a pure earlier-page prepend ahead of an unchanged cached tail (preserving any leading
+ * system prompt at index 0) where no prepended message ID collides with the tail so every tail
+ * row key and occurrence stays unchanged.
+ */
+const planPrepend = (
+  previous: TranscriptModelCacheEntry,
+  session: AgentChatTranscriptSession,
+): PrependPlan | null => {
+  const previousItems = previous.session.messages.items;
+  const previousCount = previousItems.length;
+  const nextCount = getSessionMessageCount(session);
+  const prependedCount = nextCount - previousCount;
+  if (previousCount === 0 || prependedCount <= 0 || prependedCount > MAX_SYNC_PREPEND_MESSAGES) {
+    return null;
+  }
+
+  let leadingSystemCount = 0;
+  while (leadingSystemCount < previousCount) {
+    const item = previousItems[leadingSystemCount];
+    if (!item || !isSessionSystemPromptMessage(item)) break;
+    leadingSystemCount += 1;
+  }
+
+  for (let index = 0; index < leadingSystemCount; index += 1) {
+    if (previousItems[index] !== getSessionMessageAt(session, index)) {
+      return null;
+    }
+  }
+  for (let index = leadingSystemCount; index < previousCount; index += 1) {
+    if (previousItems[index] !== getSessionMessageAt(session, index + prependedCount)) {
+      return null;
+    }
+  }
+
+  const prependedIds = new Set<string>();
+  for (let index = leadingSystemCount; index < leadingSystemCount + prependedCount; index += 1) {
+    const message = getSessionMessageAt(session, index);
+    if (!message) return null;
+    if (leadingSystemCount > 0 && isSessionSystemPromptMessage(message)) {
+      return null;
+    }
+    prependedIds.add(message.id);
+  }
+  for (let index = 0; index < previousCount; index += 1) {
+    const item = previousItems[index];
+    if (item && prependedIds.has(item.id)) {
+      return null;
+    }
+  }
+
+  return { startMessageIndex: leadingSystemCount, prependedCount };
 };
 
 const hasSamePrefix = (

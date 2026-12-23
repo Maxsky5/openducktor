@@ -278,6 +278,96 @@ describe("OpenCode host live-session state", () => {
     expect(state.listSnapshots()).toEqual([]);
   });
 
+  test("gives context that loaded before the session to its first snapshot", () => {
+    const state = createState();
+    const ref = {
+      ...repoScope,
+      runtimeKind: "opencode",
+      workingDirectory: "/repo/worktree",
+      externalSessionId: "session-1",
+    } as const;
+    expect(state.applyLoadedContext(ref, { totalTokens: 42 }, state.readStart())).toEqual({
+      value: { totalTokens: 42 },
+      changes: [],
+    });
+    expect(state.applyControlSummary(REPO, summary())).toEqual([
+      {
+        type: "session_upsert",
+        snapshot: expect.objectContaining({ contextUsage: { totalTokens: 42 } }),
+      },
+    ]);
+  });
+
+  test("keeps the context of live sessions when a missing one has the same external id", () => {
+    const state = createState();
+    state.setContext("session-1", { totalTokens: 7 });
+    for (const workingDirectory of ["/repo/worktree", "/other"]) {
+      state.applyControlSummary(REPO, { ...summary(), workingDirectory });
+    }
+    const live = state.listSnapshots();
+    const missing = {
+      ...repoScope,
+      runtimeKind: "opencode",
+      workingDirectory: "/missing",
+      externalSessionId: "session-1",
+    } as const;
+    expect(state.applyLoadedContext(missing, { totalTokens: 42 }, state.readStart())).toEqual({
+      value: { totalTokens: 42 },
+      changes: [],
+    });
+    expect(state.applyControlSummary(REPO, summary())).toEqual([]);
+    expect(state.listSnapshots()).toEqual(live);
+  });
+
+  const inDirectory = (workingDirectory: string) =>
+    ({
+      ...repoScope,
+      runtimeKind: "opencode",
+      workingDirectory,
+      externalSessionId: "session-1",
+    }) as const;
+
+  test("keeps early context in its directory when sources share an external id", () => {
+    const state = createState();
+    const [a, b] = [inDirectory("/a"), inDirectory("/b")];
+    state.applyLoadedContext(a, { totalTokens: 42 }, state.readStart());
+    applySources(state, [sourceFor(b)]);
+    expect(state.contextUsage(b)).toBeNull();
+    applySources(state, [sourceFor(a), sourceFor(b)]);
+    expect(state.contextUsage(a)).toEqual({ totalTokens: 42 });
+    // The refresh reads the usage of each session again.
+    applySources(state, [sourceFor(a), sourceFor(b)]);
+    expect(state.contextUsage(a)).toEqual({ totalTokens: 42 });
+    expect(state.contextUsage(b)).toBeNull();
+  });
+
+  test.each([
+    ["before", ["/b", "/a"]],
+    ["after", ["/a", "/b"]],
+  ])("keeps early context from a control summary %s its own", (_order, directories) => {
+    const state = createState();
+    state.applyLoadedContext(inDirectory("/a"), { totalTokens: 42 }, state.readStart());
+    for (const workingDirectory of directories) {
+      state.applyControlSummary(REPO, { ...summary(), workingDirectory });
+    }
+    expect(state.contextUsage(inDirectory("/a"))).toEqual({ totalTokens: 42 });
+    expect(state.contextUsage(inDirectory("/b"))).toBeNull();
+  });
+
+  test("drops early context after a reset signal and a release", () => {
+    const state = createState();
+    const ref = inDirectory("/repo/worktree");
+    state.applyLoadedContext(ref, { totalTokens: 42 }, state.readStart());
+    state.setContext("session-1", null);
+    state.applyControlSummary(REPO, summary());
+    expect(state.contextUsage(ref)).toBeNull();
+    state.release();
+    state.applyLoadedContext(ref, { totalTokens: 42 }, state.readStart());
+    state.release();
+    state.applyControlSummary(REPO, summary());
+    expect(state.contextUsage(ref)).toBeNull();
+  });
+
   test("retains early context and updates only the matching session", () => {
     const state = createState();
     expect(state.setContext("session-1", { totalTokens: 42 })).toEqual([]);

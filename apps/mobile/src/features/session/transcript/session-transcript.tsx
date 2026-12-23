@@ -4,6 +4,7 @@ import type {
 } from "@openducktor/frontend-core/sessions/send/agent-chat.types";
 import type { AgentChatTranscriptSession } from "@openducktor/frontend-core/sessions/transcript/agent-chat-transcript.types";
 import type { SessionHistoryPaginationState } from "@openducktor/frontend-core/types/agent-orchestrator";
+import { isAgentSessionActivityWorking } from "@openducktor/frontend-core/lib/agent-session-activity-state";
 import { useAgentChatTranscriptModel } from "@openducktor/frontend-core/sessions/transcript/use-agent-chat-transcript-model";
 import {
   TranscriptSessionsContext,
@@ -20,6 +21,7 @@ import { useSessionTarget } from "@/features/session/session-target";
 import { KEYBOARD_DISMISS_ON_DRAG } from "@/ui/keyboard-dismiss";
 import type { JumpToLatestSignal } from "./jump-to-latest-signal";
 import { createDisclosureStore, DisclosureStoreProvider } from "./rows/disclosure";
+import { TranscriptArrivalsProvider } from "./transcript-arrivals-provider";
 import { TranscriptEarlierEdge } from "./transcript-earlier-edge";
 import { TranscriptList } from "./transcript-list";
 import { EmptyTranscript, TranscriptNotice, TranscriptStartupTrace } from "./transcript-notice";
@@ -58,7 +60,7 @@ export type SessionTranscriptProps = {
  * The transcript of the open session. Only the open session builds rows. A new session opens
  * at the latest message, the list follows live content at the bottom, and it keeps its place
  * when the reader scrolls up. Rows that the transcript has show at once. Rows that it waits for
- * come in with motion, after a skeleton when the wait is long.
+ * show together in the frame that they come, after a skeleton when the wait is long.
  */
 export const SessionTranscript = memo(function SessionTranscript({
   transcriptSession,
@@ -77,6 +79,7 @@ export const SessionTranscript = memo(function SessionTranscript({
     transcriptState: modelState,
     hasRowsForActiveSession,
     isTranscriptModelMissing,
+    isTranscriptModelPending,
   } = useAgentChatTranscriptModel({
     session: transcriptSession,
     showThinkingMessages: showReasoning,
@@ -95,9 +98,10 @@ export const SessionTranscript = memo(function SessionTranscript({
     () => mobileTranscriptRows(transcriptState.rows),
     [transcriptState.rows],
   );
+  const isModelPending = isTranscriptModelPending || sessionsLoading;
   // The reader's open and closed parts of this screen, which outlive the reused row views.
   const [disclosures] = useState(createDisclosureStore);
-  const { view, revealedAt } = useTranscriptLoadPhase({
+  const { view } = useTranscriptLoadPhase({
     loadKey: sessionKey,
     wait: readTranscriptWait({
       notice,
@@ -124,28 +128,34 @@ export const SessionTranscript = memo(function SessionTranscript({
     <DisclosureStoreProvider value={disclosures}>
       <TranscriptSessionsContext value={transcriptSessions}>
         <View style={styles.fill}>
-          {/* Before the rows, so the rows that come in draw above the skeleton that leaves. */}
+          {/* Before the rows, so the rows draw above the skeleton that leaves. */}
           {exitingSkeletonLabel === null ? null : (
             <TranscriptSkeleton label={exitingSkeletonLabel} exits />
           )}
           {body.kind === "list" ? (
-            <TranscriptList
+            <TranscriptArrivalsProvider
               // A new session mounts a new list, so it opens at its latest message.
               key={sessionKey}
               rows={rows}
-              managed={managed}
-              activeStreamingMessageId={transcriptState.activeStreamingAssistantMessageId}
-              messagesVersion={body.session.messages.version}
-              notice={notice}
-              startupAttemptId={startupAttemptId}
-              presentToolCall={runtimePresentation.presentToolCall}
-              subagentPendingCountBySessionKey={subagentPendingCountBySessionKey}
-              onOpenSubagent={onOpenSubagent}
-              historyPagination={body.session.historyPagination ?? null}
-              onLoadEarlier={onLoadEarlier}
-              latestSignal={latestSignal}
-              revealedAt={revealedAt}
-            />
+              isWorking={isAgentSessionActivityWorking(body.session.activityState)}
+              isModelPending={isModelPending}
+            >
+              <TranscriptList
+                rows={rows}
+                managed={managed}
+                activeStreamingMessageId={transcriptState.activeStreamingAssistantMessageId}
+                messagesVersion={body.session.messages.version}
+                notice={notice}
+                startupAttemptId={startupAttemptId}
+                presentToolCall={runtimePresentation.presentToolCall}
+                subagentPendingCountBySessionKey={subagentPendingCountBySessionKey}
+                onOpenSubagent={onOpenSubagent}
+                isModelPending={isModelPending}
+                historyPagination={body.session.historyPagination ?? null}
+                onLoadEarlier={onLoadEarlier}
+                latestSignal={latestSignal}
+              />
+            </TranscriptArrivalsProvider>
           ) : body.kind === "emptySession" ? (
             <EmptyTranscriptScroll
               notice={notice}

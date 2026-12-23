@@ -44,8 +44,56 @@ index 6799c8a61bff4607633196097da35c7a6975f0b6..9bdab1e3be0889641503619bc61b0600
          const width = Math.max(Math.min(layout.width, (_a = layout.maxWidth) !== null && _a !== void 0 ? _a : Infinity), (_b = layout.minWidth) !== null && _b !== void 0 ? _b : 0);
          const height = Math.max(Math.min(layout.height, (_c = layout.maxHeight) !== null && _c !== void 0 ? _c : Infinity), (_d = layout.minHeight) !== null && _d !== void 0 ? _d : 0);
          if (areDimensionsNotEqual(width, size.width) ||
+diff --git a/dist/recyclerview/ViewHolder.d.ts b/dist/recyclerview/ViewHolder.d.ts
+index e50b576de6af8eb8d2945c843e772299b6e58b8e..69c1c7ee0f3db4eab29b158b58d7bc8878590a5c 100644
+--- a/dist/recyclerview/ViewHolder.d.ts
++++ b/dist/recyclerview/ViewHolder.d.ts
+@@ -40,6 +40,8 @@ export interface ViewHolderProps<TItem> {
+     hidden: boolean;
+     /** Whether the list is inverted */
+     inverted?: FlashListProps<TItem>["inverted"];
++    /** Whether the item spans the full width of a vertical list */
++    fillsWidth?: boolean;
+ }
+ /**
+  * Memoized ViewHolder component that prevents unnecessary re-renders by comparing props
+diff --git a/dist/recyclerview/ViewHolder.js b/dist/recyclerview/ViewHolder.js
+index 0df287999f457001d8394689b7d47132d068013a..b4b227202a5652f92ced540040cb4cf2a93eca91 100644
+--- a/dist/recyclerview/ViewHolder.js
++++ b/dist/recyclerview/ViewHolder.js
+@@ -13,7 +13,7 @@ import { getInvertedTransformStyle } from "./utils/getInvertedTransformStyle";
+ const ViewHolderInternal = (props) => {
+     // create ref for View
+     const viewRef = useRef(null);
+-    const { index, refHolder, layout, onSizeChanged, renderItem, extraData, item, target, CellRendererComponent, ItemSeparatorComponent, trailingItem, horizontal, hidden, inverted, } = props;
++    const { index, refHolder, layout, onSizeChanged, renderItem, extraData, item, target, CellRendererComponent, ItemSeparatorComponent, trailingItem, horizontal, hidden, inverted, fillsWidth, } = props;
+     useLayoutEffect(() => {
+         refHolder.set(index, viewRef);
+         return () => {
+@@ -42,7 +42,10 @@ const ViewHolderInternal = (props) => {
+     const style = {
+         flexDirection: horizontal ? "row" : "column",
+         position: target === "StickyHeader" ? "relative" : "absolute",
+-        width: layout.enforcedWidth ? layout.width : undefined,
++        // An item as wide as the list follows the native width of the list, so a rotation resizes it
++        // in the same frame and not after the next render.
++        width: layout.enforcedWidth && !fillsWidth ? layout.width : undefined,
++        right: fillsWidth ? 0 : undefined,
+         height: layout.enforcedHeight ? layout.height : undefined,
+         minHeight: layout.minHeight,
+         minWidth: layout.minWidth,
+@@ -78,7 +81,8 @@ export const ViewHolder = React.memo(ViewHolderInternal, (prevProps, nextProps)
+         prevProps.trailingItem === nextProps.trailingItem &&
+         prevProps.horizontal === nextProps.horizontal &&
+         prevProps.hidden === nextProps.hidden &&
+-        prevProps.inverted === nextProps.inverted);
++        prevProps.inverted === nextProps.inverted &&
++        prevProps.fillsWidth === nextProps.fillsWidth);
+ });
+ /**
+  * Compares two RVLayout objects to determine if they are equal
 diff --git a/dist/recyclerview/ViewHolderCollection.js b/dist/recyclerview/ViewHolderCollection.js
-index 8e3db51b445ff1826368354c355e2c46142b5f3c..1c332e42e313a912c15d1b432252206068608ca3 100644
+index 8e3db51b445ff1826368354c355e2c46142b5f3c..53b8caab650f74bf2439b9e280ee4b2b2b5d6863 100644
 --- a/dist/recyclerview/ViewHolderCollection.js
 +++ b/dist/recyclerview/ViewHolderCollection.js
 @@ -74,7 +74,11 @@ export const ViewHolderCollection = (props) => {
@@ -61,8 +109,21 @@ index 8e3db51b445ff1826368354c355e2c46142b5f3c..1c332e42e313a912c15d1b4322522060
              const item = data[index];
              // Suppress separators for items in the last row to prevent
              // height mismatch. The last data item has no separator (no
+@@ -82,9 +86,8 @@ export const ViewHolderCollection = (props) => {
+             const trailingItem = ItemSeparatorComponent && !isInLastRow(index)
+                 ? data[index + 1]
+                 : undefined;
+-            return (React.createElement(ViewHolder, { key: reactKey, index: index, item: item, trailingItem: trailingItem, layout: {
+-                    ...getLayout(index),
+-                }, refHolder: refHolder, onSizeChanged: onSizeChanged, target: "Cell", renderItem: renderItem, extraData: extraData, CellRendererComponent: CellRendererComponent, ItemSeparatorComponent: ItemSeparatorComponent, horizontal: horizontal, hidden: hideStickyHeaderRelatedCell && currentStickyIndex === index, inverted: inverted }));
++            const layout = { ...getLayout(index) };
++            return (React.createElement(ViewHolder, { key: reactKey, index: index, item: item, trailingItem: trailingItem, layout: layout, refHolder: refHolder, onSizeChanged: onSizeChanged, target: "Cell", renderItem: renderItem, extraData: extraData, CellRendererComponent: CellRendererComponent, ItemSeparatorComponent: ItemSeparatorComponent, horizontal: horizontal, hidden: hideStickyHeaderRelatedCell && currentStickyIndex === index, inverted: inverted, fillsWidth: !horizontal && layout.x === 0 && layout.width === containerLayout.width }));
+         })));
+ };
+ //# sourceMappingURL=ViewHolderCollection.js.map
+\ No newline at end of file
 diff --git a/dist/recyclerview/hooks/useRecyclerViewController.js b/dist/recyclerview/hooks/useRecyclerViewController.js
-index 08724d1f33824ef563948cff17904d7f497739d4..6a6290c6a8b5cd2058024302c044b18b0aa755c2 100644
+index 08724d1f33824ef563948cff17904d7f497739d4..9436370afa52d2f12aeaef8318c5f72197d36e15 100644
 --- a/dist/recyclerview/hooks/useRecyclerViewController.js
 +++ b/dist/recyclerview/hooks/useRecyclerViewController.js
 @@ -1,5 +1,5 @@
@@ -72,23 +133,24 @@ index 08724d1f33824ef563948cff17904d7f497739d4..6a6290c6a8b5cd2058024302c044b18b
  import { adjustOffsetForRTL } from "../utils/adjustOffsetForRTL";
  import { PlatformConfig } from "../../native/config/PlatformHelper";
  import { WarningMessages } from "../../errors/WarningMessages";
-@@ -61,8 +61,13 @@ export function useRecyclerViewController(recyclerViewManager, ref, scrollViewRe
+@@ -61,8 +61,14 @@ export function useRecyclerViewController(recyclerViewManager, ref, scrollViewRe
              recyclerViewManager.hasStableDataKeys() &&
              recyclerViewManager.getDataLength() > 0 &&
              recyclerViewManager.shouldMaintainVisibleContentPosition()) {
 -            // Update the tracked first visible item
 -            const firstVisibleIndex = Math.max(0, recyclerViewManager.computeVisibleIndices().startIndex);
 +            // Update the tracked first visible item. While the first item is out of view, an inverted
-+            // list tracks the item above the screen instead, so an item in view that changes size
-+            // keeps its top and moves the items under it, as in a list that is not inverted.
++            // list tracks the topmost item in view instead. An item under it that changes size keeps its
++            // top. The last item is an edge that stays last when earlier items load, so the list
++            // would follow it into the new items. It is never the anchor.
 +            const { startIndex, endIndex } = recyclerViewManager.computeVisibleIndices();
 +            const firstVisibleIndex = recyclerViewManager.props.inverted && startIndex > 0
-+                ? Math.min(endIndex + 1, recyclerViewManager.getDataLength() - 1)
++                ? Math.min(endIndex, Math.max(0, recyclerViewManager.getDataLength() - 2))
 +                : Math.max(0, startIndex);
              if (firstVisibleIndex !== undefined && firstVisibleIndex >= 0) {
                  firstVisibleItemKey.current =
                      recyclerViewManager.getDataKey(firstVisibleIndex);
-@@ -127,7 +132,17 @@ export function useRecyclerViewController(recyclerViewManager, ref, scrollViewRe
+@@ -127,7 +133,17 @@ export function useRecyclerViewController(recyclerViewManager, ref, scrollViewRe
                          // console.log("diff", diff, firstVisibleItemKey.current);
                          if (PlatformConfig.supportsOffsetCorrection) {
                              // console.log("scrollBy", diff);
@@ -107,7 +169,7 @@ index 08724d1f33824ef563948cff17904d7f497739d4..6a6290c6a8b5cd2058024302c044b18b
                          }
                          else {
                              const scrollToParams = horizontal
-@@ -141,8 +156,11 @@ export function useRecyclerViewController(recyclerViewManager, ref, scrollViewRe
+@@ -141,8 +157,11 @@ export function useRecyclerViewController(recyclerViewManager, ref, scrollViewRe
                                  };
                              (_c = scrollViewRef.current) === null || _c === void 0 ? void 0 : _c.scrollTo(scrollToParams);
                          }
@@ -120,7 +182,7 @@ index 08724d1f33824ef563948cff17904d7f497739d4..6a6290c6a8b5cd2058024302c044b18b
                              recyclerViewManager.ignoreScrollEvents = true;
                              setTimeout(() => {
                                  recyclerViewManager.ignoreScrollEvents = false;
-@@ -450,6 +468,42 @@ export function useRecyclerViewController(recyclerViewManager, ref, scrollViewRe
+@@ -450,6 +469,52 @@ export function useRecyclerViewController(recyclerViewManager, ref, scrollViewRe
                  }
                  recyclerViewManager.animationOptimizationsEnabled = true;
              },
@@ -135,7 +197,17 @@ index 08724d1f33824ef563948cff17904d7f497739d4..6a6290c6a8b5cd2058024302c044b18b
 +                if (!layout || delta === 0) {
 +                    return;
 +                }
-+                const { horizontal } = recyclerViewManager.props;
++                const { horizontal, inverted } = recyclerViewManager.props;
++                // The topmost item in view also keeps its top while it opens or folds, so the item
++                // above it is the anchor of this change.
++                const { startIndex, endIndex } = recyclerViewManager.computeVisibleIndices();
++                const layoutAbove = inverted && startIndex > 0 && index === endIndex
++                    ? recyclerViewManager.tryGetLayout(index + 1)
++                    : undefined;
++                if (layoutAbove) {
++                    firstVisibleItemKey.current = recyclerViewManager.getDataKey(index + 1);
++                    firstVisibleItemLayout.current = { ...layoutAbove };
++                }
 +                // Each rendered item takes part, so the layout manager places all of them again,
 +                // up to the anchor item of the offset correction.
 +                const layoutInfo = recyclerViewManager
@@ -163,7 +235,7 @@ index 08724d1f33824ef563948cff17904d7f497739d4..6a6290c6a8b5cd2058024302c044b18b
          };
      }, [
          recyclerViewManager,
-@@ -457,6 +511,7 @@ export function useRecyclerViewController(recyclerViewManager, ref, scrollViewRe
+@@ -457,6 +522,7 @@ export function useRecyclerViewController(recyclerViewManager, ref, scrollViewRe
          setTimeout,
          isUnmounted,
          updateScrollOffsetWithCallback,
@@ -217,8 +289,85 @@ index 3c25e7e893004932b8a13072e01fe2a940d365d4..b760bb549841e58130a6abf347221b50
        const width = Math.max(
          Math.min(layout.width, layout.maxWidth ?? Infinity),
          layout.minWidth ?? 0
+diff --git a/src/recyclerview/ViewHolder.tsx b/src/recyclerview/ViewHolder.tsx
+index 54b8403011053c71efe435e2cf174eca2ab97f27..a227a2fb10b5d28665cf7a8936d3d565005765e2 100644
+--- a/src/recyclerview/ViewHolder.tsx
++++ b/src/recyclerview/ViewHolder.tsx
+@@ -52,6 +52,8 @@ export interface ViewHolderProps<TItem> {
+   hidden: boolean;
+   /** Whether the list is inverted */
+   inverted?: FlashListProps<TItem>["inverted"];
++  /** Whether the item spans the full width of a vertical list */
++  fillsWidth?: boolean;
+ }
+ 
+ /**
+@@ -76,6 +78,7 @@ const ViewHolderInternal = <TItem,>(props: ViewHolderProps<TItem>) => {
+     horizontal,
+     hidden,
+     inverted,
++    fillsWidth,
+   } = props;
+ 
+   useLayoutEffect(() => {
+@@ -116,7 +119,10 @@ const ViewHolderInternal = <TItem,>(props: ViewHolderProps<TItem>) => {
+   const style = {
+     flexDirection: horizontal ? "row" : "column",
+     position: target === "StickyHeader" ? "relative" : "absolute",
+-    width: layout.enforcedWidth ? layout.width : undefined,
++    // An item as wide as the list follows the native width of the list, so a rotation resizes it
++    // in the same frame and not after the next render.
++    width: layout.enforcedWidth && !fillsWidth ? layout.width : undefined,
++    right: fillsWidth ? 0 : undefined,
+     height: layout.enforcedHeight ? layout.height : undefined,
+     minHeight: layout.minHeight,
+     minWidth: layout.minWidth,
+@@ -167,7 +173,8 @@ export const ViewHolder = React.memo(
+       prevProps.trailingItem === nextProps.trailingItem &&
+       prevProps.horizontal === nextProps.horizontal &&
+       prevProps.hidden === nextProps.hidden &&
+-      prevProps.inverted === nextProps.inverted
++      prevProps.inverted === nextProps.inverted &&
++      prevProps.fillsWidth === nextProps.fillsWidth
+     );
+   }
+ );
+diff --git a/src/recyclerview/ViewHolderCollection.tsx b/src/recyclerview/ViewHolderCollection.tsx
+index a652beb166da2f4b8f2bfdb796e06a0501ea09d3..371179eea4c4c963fc7942ac7ff244dcb094cf52 100644
+--- a/src/recyclerview/ViewHolderCollection.tsx
++++ b/src/recyclerview/ViewHolderCollection.tsx
+@@ -185,15 +185,14 @@ export const ViewHolderCollection = <TItem,>(
+               ? data[index + 1]
+               : undefined;
+ 
++          const layout = { ...getLayout(index) };
+           return (
+             <ViewHolder
+               key={reactKey}
+               index={index}
+               item={item}
+               trailingItem={trailingItem}
+-              layout={{
+-                ...getLayout(index),
+-              }}
++              layout={layout}
+               refHolder={refHolder}
+               onSizeChanged={onSizeChanged}
+               target="Cell"
+@@ -206,6 +205,11 @@ export const ViewHolderCollection = <TItem,>(
+                 hideStickyHeaderRelatedCell && currentStickyIndex === index
+               }
+               inverted={inverted}
++              fillsWidth={
++                !horizontal &&
++                layout.x === 0 &&
++                layout.width === containerLayout.width
++              }
+             />
+           );
+         })}
 diff --git a/src/recyclerview/hooks/useRecyclerViewController.tsx b/src/recyclerview/hooks/useRecyclerViewController.tsx
-index 3689830d995ff4f11c9fba6b3f54d9962d481726..707217ad0d2dce65ab4de7286c6ee715c6b18ad1 100644
+index 3689830d995ff4f11c9fba6b3f54d9962d481726..7350b44afe0c850a5666556249f479cca63ceb55 100644
 --- a/src/recyclerview/hooks/useRecyclerViewController.tsx
 +++ b/src/recyclerview/hooks/useRecyclerViewController.tsx
 @@ -6,7 +6,7 @@ import {
@@ -230,7 +379,7 @@ index 3689830d995ff4f11c9fba6b3f54d9962d481726..707217ad0d2dce65ab4de7286c6ee715
  
  import {
    ScrollToOffsetParams,
-@@ -96,11 +96,15 @@ export function useRecyclerViewController<T>(
+@@ -96,11 +96,16 @@ export function useRecyclerViewController<T>(
        recyclerViewManager.getDataLength() > 0 &&
        recyclerViewManager.shouldMaintainVisibleContentPosition()
      ) {
@@ -240,18 +389,19 @@ index 3689830d995ff4f11c9fba6b3f54d9962d481726..707217ad0d2dce65ab4de7286c6ee715
 -        recyclerViewManager.computeVisibleIndices().startIndex
 -      );
 +      // Update the tracked first visible item. While the first item is out of view, an inverted
-+      // list tracks the item above the screen instead, so an item in view that changes size
-+      // keeps its top and moves the items under it, as in a list that is not inverted.
++      // list tracks the topmost item in view instead. An item under it that changes size keeps its
++      // top. The last item is an edge that stays last when earlier items load, so the list
++      // would follow it into the new items. It is never the anchor.
 +      const { startIndex, endIndex } =
 +        recyclerViewManager.computeVisibleIndices();
 +      const firstVisibleIndex =
 +        recyclerViewManager.props.inverted && startIndex > 0
-+          ? Math.min(endIndex + 1, recyclerViewManager.getDataLength() - 1)
++          ? Math.min(endIndex, Math.max(0, recyclerViewManager.getDataLength() - 2))
 +          : Math.max(0, startIndex);
        if (firstVisibleIndex !== undefined && firstVisibleIndex >= 0) {
          firstVisibleItemKey.current =
            recyclerViewManager.getDataKey(firstVisibleIndex);
-@@ -183,7 +187,22 @@ export function useRecyclerViewController<T>(
+@@ -183,7 +188,22 @@ export function useRecyclerViewController<T>(
              // console.log("diff", diff, firstVisibleItemKey.current);
              if (PlatformConfig.supportsOffsetCorrection) {
                // console.log("scrollBy", diff);
@@ -275,7 +425,7 @@ index 3689830d995ff4f11c9fba6b3f54d9962d481726..707217ad0d2dce65ab4de7286c6ee715
              } else {
                const scrollToParams = horizontal
                  ? {
-@@ -196,11 +215,14 @@ export function useRecyclerViewController<T>(
+@@ -196,11 +216,14 @@ export function useRecyclerViewController<T>(
                    };
                scrollViewRef.current?.scrollTo(scrollToParams);
              }
@@ -291,7 +441,7 @@ index 3689830d995ff4f11c9fba6b3f54d9962d481726..707217ad0d2dce65ab4de7286c6ee715
                recyclerViewManager.ignoreScrollEvents = true;
                setTimeout(() => {
                  recyclerViewManager.ignoreScrollEvents = false;
-@@ -563,6 +585,45 @@ export function useRecyclerViewController<T>(
+@@ -563,6 +586,57 @@ export function useRecyclerViewController<T>(
          }
          recyclerViewManager.animationOptimizationsEnabled = true;
        },
@@ -306,7 +456,19 @@ index 3689830d995ff4f11c9fba6b3f54d9962d481726..707217ad0d2dce65ab4de7286c6ee715
 +        if (!layout || delta === 0) {
 +          return;
 +        }
-+        const { horizontal } = recyclerViewManager.props;
++        const { horizontal, inverted } = recyclerViewManager.props;
++        // The topmost item in view also keeps its top while it opens or folds, so the item above
++        // it is the anchor of this change.
++        const { startIndex, endIndex } =
++          recyclerViewManager.computeVisibleIndices();
++        const layoutAbove =
++          inverted && startIndex > 0 && index === endIndex
++            ? recyclerViewManager.tryGetLayout(index + 1)
++            : undefined;
++        if (layoutAbove) {
++          firstVisibleItemKey.current = recyclerViewManager.getDataKey(index + 1);
++          firstVisibleItemLayout.current = { ...layoutAbove };
++        }
 +        // Each rendered item takes part, so the layout manager places all of them again, up to
 +        // the anchor item of the offset correction.
 +        const layoutInfo = recyclerViewManager
@@ -337,7 +499,7 @@ index 3689830d995ff4f11c9fba6b3f54d9962d481726..707217ad0d2dce65ab4de7286c6ee715
      };
    }, [
      recyclerViewManager,
-@@ -570,6 +631,7 @@ export function useRecyclerViewController<T>(
+@@ -570,6 +644,7 @@ export function useRecyclerViewController<T>(
      setTimeout,
      isUnmounted,
      updateScrollOffsetWithCallback,

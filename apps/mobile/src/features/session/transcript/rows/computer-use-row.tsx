@@ -85,6 +85,16 @@ const useComputerUseGallery = (meta: ToolMeta, rowKey: string) => {
   return { stripImages, galleryReady: galleryItems.length > 0, openScreenshots };
 };
 
+/** What a screen reader says of the summary. `open` is null for a call without details. */
+const summaryAccessibility = (open: boolean | null, busy: boolean) =>
+  open === null
+    ? ({ accessibilityRole: "text", accessibilityState: { busy } } as const)
+    : ({
+        accessibilityRole: "button",
+        accessibilityHint: open ? "Hides the details." : "Shows the details.",
+        accessibilityState: { expanded: open, busy },
+      } as const);
+
 /**
  * The desktop `ComputerUseToolMessage`: a card with the pointer icon, "Computer Use", the
  * action, the screenshot pill, inline screenshot thumbnails, and the timing. A press on the card
@@ -141,23 +151,19 @@ export const ComputerUseRow = memo(function ComputerUseRow({
   const label = `Computer Use: ${actionTitle}${screenshotLabel ? `, ${screenshotLabel}` : ""}${isFailed ? ", failed" : ""}`;
   return (
     <View style={styles.card}>
-      {hasDetails ? (
-        <Touchable
-          feedback="none"
-          onPress={disclosure.toggle}
-          accessibilityRole="button"
-          accessibilityLabel={label}
-          accessibilityHint={disclosure.open ? "Hides the details." : "Shows the details."}
-          accessibilityState={{ expanded: disclosure.open, busy: timing.isActive }}
-          style={styles.summary}
-        >
-          {summary}
-        </Touchable>
-      ) : (
-        <View style={styles.summary} accessible accessibilityLabel={label}>
-          {summary}
-        </View>
-      )}
+      {/* A call can get its details when it ends. The summary keeps its view, so it does not mount
+          again. */}
+      <Touchable
+        feedback="none"
+        disabled={!hasDetails}
+        dimWhenDisabled={false}
+        onPress={disclosure.toggle}
+        {...summaryAccessibility(hasDetails ? disclosure.open : null, timing.isActive)}
+        accessibilityLabel={label}
+        style={styles.summary}
+      >
+        {summary}
+      </Touchable>
       {screenshotLabel ? (
         <Touchable
           feedback="scale"

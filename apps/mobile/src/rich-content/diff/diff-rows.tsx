@@ -6,10 +6,11 @@
  * `onLinePress` and `onLineLongPress`, so a comment view can select a line or a range.
  */
 import { memo, type ReactElement, useCallback, useMemo } from "react";
-import { Text, View } from "react-native";
+import { Text, View, type ViewStyle } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import type { HighlightedLine } from "@/rich-content/code/highlight";
 import { Touchable } from "@/ui/touchable";
+import { useFontScale } from "@/ui/window-metrics";
 import {
   DEFAULT_NUMBER_DIGITS,
   type DiffFileRow,
@@ -125,11 +126,26 @@ function HunkSeparator({ row }: { row: DiffHunkRow }): ReactElement {
   );
 }
 
+const gutterStyles = new Map<string, ViewStyle>();
+
 /**
- * The gutter style of a row. A recycled row keeps it while the digits stay, so a scroll does not
- * build the style again for each line.
+ * The gutter style of a row, cached as a plain object keyed by `(digits, fontScale)` instead of a
+ * Unistyles stylesheet function so recycled FlashList diff lines trigger no shadow updates.
  */
-const useGutter = (digits: number) => useMemo(() => styles.gutter(digits), [digits]);
+const useGutter = (digits: number): ViewStyle => {
+  const fontScale = useFontScale();
+  const key = `${digits}:${fontScale}`;
+  let cached = gutterStyles.get(key);
+  if (!cached) {
+    cached = {
+      width: Math.ceil(digits * codeCharWidth(fontScale)) + GUTTER_START + GUTTER_END,
+      paddingLeft: GUTTER_START,
+      paddingRight: GUTTER_END,
+    };
+    gutterStyles.set(key, cached);
+  }
+  return cached;
+};
 
 function NoteRow({ row, numberDigits }: { row: DiffNoteRow; numberDigits: number }): ReactElement {
   // Git writes `\ No newline at end of file`; desktop shows the words without the backslash.
@@ -231,7 +247,7 @@ const BAR_WIDTH = 4;
 const GUTTER_START = 12;
 const GUTTER_END = 8;
 
-const styles = StyleSheet.create((theme, rt) => ({
+const styles = StyleSheet.create((theme) => ({
   file: {
     gap: theme.space.xxs,
     paddingHorizontal: theme.space.md,
@@ -279,11 +295,6 @@ const styles = StyleSheet.create((theme, rt) => ({
   lineContext: { backgroundColor: PIERRE_COLORS[theme.scheme].background },
   lineSelected: { backgroundColor: PIERRE_COLORS[theme.scheme].selectionLine },
   line: { flexDirection: "row", minHeight: CODE_LINE_HEIGHT },
-  gutter: (digits: number) => ({
-    width: Math.ceil(digits * codeCharWidth(rt.fontScale)) + GUTTER_START + GUTTER_END,
-    paddingLeft: GUTTER_START,
-    paddingRight: GUTTER_END,
-  }),
   gutterAdd: { backgroundColor: PIERRE_COLORS[theme.scheme].additionGutter },
   gutterDelete: { backgroundColor: PIERRE_COLORS[theme.scheme].deletionGutter },
   gutterSelected: { backgroundColor: PIERRE_COLORS[theme.scheme].selectionGutter },

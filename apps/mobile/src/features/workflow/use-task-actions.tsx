@@ -75,8 +75,14 @@ export function useTaskActions({
   const nextRequestId = useRef(0);
   const workspaceIdentity = useMemo(() => ({ workspaceId }), [workspaceId]);
   const openSession = useCallback(
-    (_task: TaskCard, _role: AgentRole, options: SessionTargetOptions) => {
-      router.push(routes.session(sessionParams(workspaceId, options.session)));
+    (task: TaskCard, _role: AgentRole, options: SessionTargetOptions) => {
+      router.push(
+        routes.session({
+          ...sessionParams(workspaceId, options.session),
+          title: task.title,
+          task: "1",
+        }),
+      );
     },
     [router, workspaceId],
   );

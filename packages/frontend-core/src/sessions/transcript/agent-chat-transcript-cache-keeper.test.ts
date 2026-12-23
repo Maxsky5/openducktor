@@ -11,6 +11,7 @@ import {
 } from "./agent-chat-transcript-cache-keeper";
 import { createAgentChatTranscriptModelBuilder } from "./agent-chat-transcript-model";
 import {
+  MAX_CACHED_TRANSCRIPTS,
   transcriptModelCacheKey,
   writeTranscriptModelCacheEntry,
 } from "./agent-chat-transcript-model-cache";
@@ -203,7 +204,10 @@ describe("createAgentChatTranscriptCacheKeeper", () => {
   test("never replaces the rows that a chat shows or of an active session to prepare one", () => {
     const shownSession = withMessages("shown", 2);
     const activeSession = withMessages("active", 2, { status: "running" });
-    const idle = ["idle-1", "idle-2", "idle-3", "idle-4"].map((id) => withMessages(id, 2));
+    // The cache is full: one shown, one active, and idle transcripts.
+    const idle = Array.from({ length: MAX_CACHED_TRANSCRIPTS - 2 }, (_, index) =>
+      withMessages(`idle-${index}`, 2),
+    );
     const next = withMessages("next", 2, { status: "running" });
     const { store, keeper, cacheAsOpened } = setup([shownSession, activeSession, ...idle, next]);
     for (const session of [shownSession, activeSession, ...idle]) cacheAsOpened(session);

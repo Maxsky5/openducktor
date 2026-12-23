@@ -1,10 +1,12 @@
 import { type ReactElement, type ReactNode, useState } from "react";
-import { TextInput, View } from "react-native";
+import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { MarkdownView, type TaskImageContext } from "@/rich-content/markdown/markdown-view";
 import { useAppTheme } from "@/theme/app-theme-context";
+import { multilineInputType } from "@/theme/tokens";
 import { haptics } from "@/ui/haptics";
 import { Text } from "@/ui/text";
+import { UncontrolledTextInput } from "@/ui/uncontrolled-text-input";
 import { FieldBox, FormField, ViewSwitch } from "./form-parts";
 
 type EditorMode = "write" | "preview";
@@ -70,7 +72,7 @@ export function MarkdownEditorField({
         {mode === "write" ? (
           <>
             {toolbar ? <View style={styles.toolbar}>{toolbar}</View> : null}
-            <TextInput
+            <UncontrolledTextInput
               value={value}
               onChangeText={onChange}
               editable={editable}
@@ -130,7 +132,7 @@ const styles = StyleSheet.create((theme) => ({
     paddingTop: theme.space.md,
     paddingBottom: theme.space.md,
     color: theme.desktop.foreground,
-    ...theme.type.body,
+    ...multilineInputType(theme.type.body),
   },
   preview: { minHeight: 200, padding: theme.space.md },
 }));

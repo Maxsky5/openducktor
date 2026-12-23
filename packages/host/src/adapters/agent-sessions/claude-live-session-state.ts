@@ -41,6 +41,8 @@ const cloneSnapshot = (snapshot: AgentSessionLiveSnapshot): AgentSessionLiveSnap
 export const createClaudeLiveSessionState = () => {
   const snapshotsByRef = new Map<string, AgentSessionLiveSnapshot>();
   const contextRevisionsByRef = new Map<string, number>();
+  /** Usage that a read loaded before its session had a snapshot. The first snapshot takes it. */
+  const loadedContextByRef = new Map<string, AgentSessionContextUsage>();
   const nativeActivityByRef = new Map<string, AgentSessionLiveSnapshot["activity"]>();
   const goals = createClaudeGoalProjection();
   const backgroundTasks = createClaudeBackgroundTaskProjection();
@@ -103,7 +105,7 @@ export const createClaudeLiveSessionState = () => {
       startedAt: isRoot ? session.startedAt : timestamp,
       pendingApprovals: [],
       pendingQuestions: [],
-      contextUsage: null,
+      contextUsage: loadedContextByRef.get(liveSessionRefKey(ref)) ?? null,
     };
     if (session.summary.sessionAssociation.kind === "repository") {
       snapshot.repositoryScope = toClientRepositoryScope(session.summary.sessionAssociation);
@@ -124,6 +126,7 @@ export const createClaudeLiveSessionState = () => {
     goals.set(key, null);
     backgroundTasks.removeSession(key);
     contextRevisionsByRef.delete(key);
+    loadedContextByRef.delete(key);
     nativeActivityByRef.delete(key);
     subagentOwnersByRef.delete(key);
     deniedActions.remove(key);
@@ -392,8 +395,11 @@ export const createClaudeLiveSessionState = () => {
       expectedRevision: number,
     ): LoadedContextResult => {
       const snapshot = readSnapshot(ref);
+      const key = liveSessionRefKey(ref);
+      const current = (contextRevisionsByRef.get(key) ?? 0) === expectedRevision;
+      if (current && contextUsage && !snapshot) loadedContextByRef.set(key, contextUsage);
       if (
-        (contextRevisionsByRef.get(liveSessionRefKey(ref)) ?? 0) !== expectedRevision ||
+        !current ||
         !contextUsage ||
         !snapshot ||
         JSON.stringify(snapshot.contextUsage) === JSON.stringify(contextUsage)
@@ -428,6 +434,7 @@ export const createClaudeLiveSessionState = () => {
       goals.clear();
       backgroundTasks.clear();
       contextRevisionsByRef.clear();
+      loadedContextByRef.clear();
       nativeActivityByRef.clear();
       retiredSessionKeys.clear();
       subagentOwnersByRef.clear();
@@ -469,7 +476,7 @@ export const createClaudeLiveSessionState = () => {
         startedAt: summary.startedAt,
         pendingApprovals: current?.pendingApprovals ?? [],
         pendingQuestions: current?.pendingQuestions ?? [],
-        contextUsage: current?.contextUsage ?? null,
+        contextUsage: current?.contextUsage ?? loadedContextByRef.get(key) ?? null,
       };
       if (options.keepActivity && current) {
         if (current.foregroundTurnActive !== undefined)

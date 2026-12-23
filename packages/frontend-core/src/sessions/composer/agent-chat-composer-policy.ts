@@ -40,6 +40,8 @@ export type ComposerPolicyModel = {
   isInteractionEnabled: boolean;
   isReadOnly: boolean;
   canSend?: boolean | undefined;
+  /** True while only the attach of the session closes Send. A prediction then shows already. */
+  isSettling?: boolean | undefined;
   isWaitingInput: boolean;
   isResumingSession: boolean;
   speed: SpeedControlModel | null;
@@ -145,9 +147,16 @@ const deriveComposerPolicy = ({
     ? null
     : "Load session settings before sending. Use Retry settings if the read failed.";
 
-  // The composer cannot send now, whatever the draft holds. A prediction then shows neither.
+  // The composer cannot send now, whatever the draft holds.
   const inputBlocked =
     model.canSend === false ||
+    externalBlockedReason !== null ||
+    isSubmitting ||
+    isComposerInputDisabled;
+  // Send opens a moment after a settling session shows. A prediction that waits for it would
+  // change the height of the composer.
+  const predictionBlocked =
+    (model.canSend === false && !model.isSettling) ||
     externalBlockedReason !== null ||
     isSubmitting ||
     isComposerInputDisabled;
@@ -196,7 +205,7 @@ const deriveComposerPolicy = ({
     prediction !== undefined &&
     settingsReady &&
     !handoffSelection &&
-    !inputBlocked &&
+    !predictionBlocked &&
     !hasOngoingWork(model) &&
     (model.messageQueue?.queue?.entries.length ?? 0) === 0 &&
     !hasPendingSendItems(model.pendingSendItems) &&

@@ -43,3 +43,40 @@ export const canPushSingletonRoute = (
   const topRoute = state ? state.routes[state.index ?? state.routes.length - 1] : undefined;
   return topRoute?.name !== routeName;
 };
+
+type AncestorNavigationNode = {
+  getState: () =>
+    | {
+        type?: string | undefined;
+        index?: number | undefined;
+        routeNames?: readonly string[] | undefined;
+        routes: readonly { name: string }[];
+      }
+    | undefined;
+  getParent?: (() => AncestorNavigationNode | undefined) | undefined;
+};
+
+/**
+ * Walks up from `navigation` to find the nearest stack navigator whose `routeNames` owns `name`.
+ * Freshly seeded Expo Router states leave `type` undefined until the first action runs on that
+ * navigator, so both `undefined` and `"stack"` qualify. It throws when no stack has the screen.
+ */
+export const findAncestorStack = <Node extends AncestorNavigationNode>(
+  navigation: Node,
+  name: string,
+): Node => {
+  let current: Node | undefined = navigation;
+  while (current) {
+    const state = current.getState();
+    if (
+      state !== undefined &&
+      (state.type === undefined || state.type === "stack") &&
+      state.routeNames?.includes(name)
+    ) {
+      return current;
+    }
+    // SAFETY: every parent in the navigator chain conforms to the same caller navigation type.
+    current = current.getParent?.() as Node | undefined;
+  }
+  throw new Error(`No stack above this screen has the screen "${name}".`);
+};

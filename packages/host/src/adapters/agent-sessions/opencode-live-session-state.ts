@@ -30,6 +30,7 @@ import {
 import { openCodeControlRef, toOpenCodeLiveSession } from "./opencode-live-session-control-summary";
 import { applyOpenCodeSessionSources } from "./opencode-live-session-source-refresh";
 import { applyOpenCodeSessionFault } from "./opencode-live-session-fault";
+import { createOpenCodeEarlyContext } from "./opencode-live-session-early-context";
 import { createOpenCodeSessionGoals } from "./opencode-live-session-goals";
 import { createOpenCodeSessionBackground } from "./opencode-live-session-background";
 import { createOpenCodePublishedSnapshots } from "./opencode-live-session-published";
@@ -68,7 +69,7 @@ export const createOpenCodeLiveSessionState = ({
     runtimeId: runtime.runtimeId,
     resolveWorkflowRolePolicy,
   };
-  const contextUsageBySessionId = new Map<string, AgentSessionContextUsage>();
+  const earlyContext = createOpenCodeEarlyContext();
   const goals = createOpenCodeSessionGoals();
   const background = createOpenCodeSessionBackground();
   const versions = new OpenCodeSessionVersions();
@@ -84,10 +85,7 @@ export const createOpenCodeLiveSessionState = ({
     const key = liveSessionRefKey(session.snapshot.ref);
     sessionsByRef.set(key, session);
     refsByExternalSessionId.set(session.snapshot.ref);
-    const { contextUsage } = session.snapshot;
-    if (contextUsage)
-      contextUsageBySessionId.set(session.snapshot.ref.externalSessionId, contextUsage);
-    else contextUsageBySessionId.delete(session.snapshot.ref.externalSessionId);
+    earlyContext.remove(session.snapshot.ref);
     const snapshot = background.apply(session.snapshot);
     if (!published.publish(key, snapshot)) return [];
     versions.snapshotChanged(session.snapshot.ref);
@@ -107,8 +105,7 @@ export const createOpenCodeLiveSessionState = ({
     const contextUsage = usage === null ? null : toContextUsage(usage);
     const ref = refsByExternalSessionId.find(externalSessionId);
     if (!ref) {
-      if (contextUsage) contextUsageBySessionId.set(externalSessionId, contextUsage);
-      else contextUsageBySessionId.delete(externalSessionId);
+      earlyContext.signal(externalSessionId, contextUsage);
       return [];
     }
     const session = requireSession(ref);
@@ -149,10 +146,11 @@ export const createOpenCodeLiveSessionState = ({
       return { value: null, changes: [] };
     }
     const contextUsage = toContextUsage(usage);
-    return {
-      value: contextUsage,
-      changes: session ? setContext(ref.externalSessionId, usage) : [],
-    };
+    if (!session) {
+      earlyContext.load(ref, contextUsage);
+      return { value: contextUsage, changes: [] };
+    }
+    return { value: contextUsage, changes: setContext(ref.externalSessionId, usage) };
   };
 
   const applyControlSummary = (
@@ -160,14 +158,15 @@ export const createOpenCodeLiveSessionState = ({
     summary: AgentSessionSummary,
     options: { readonly keepActivity?: boolean } = {},
   ): AgentSessionLiveAdapterChange[] => {
-    const previous = sessionsByRef.get(liveSessionRefKey(openCodeControlRef(scope, summary)));
+    const ref = openCodeControlRef(scope, summary);
+    const previous = sessionsByRef.get(liveSessionRefKey(ref));
     const keepActivity = options.keepActivity === true && previous !== undefined;
     const session = toOpenCodeLiveSession({
       runtime,
       scope,
       summary,
       previous,
-      contextUsage: contextUsageBySessionId.get(summary.externalSessionId),
+      earlyUsage: earlyContext.get(ref),
       keepActivity,
     });
     return keepActivity ? commitSnapshot(session) : commitStatus(session);
@@ -183,7 +182,7 @@ export const createOpenCodeLiveSessionState = ({
       event,
       runtimeId: runtime.runtimeId,
       sessionsByRef,
-      contextUsageBySessionId,
+      earlyContext,
     });
     const ref = session.snapshot.ref;
     if (event.type === "approval_required") {
@@ -384,7 +383,7 @@ export const createOpenCodeLiveSessionState = ({
     sessionsByRef.delete(key);
     refsByExternalSessionId.delete(ref);
     versions.removed(ref);
-    contextUsageBySessionId.delete(ref.externalSessionId);
+    earlyContext.remove(ref);
     goals.set(ref.externalSessionId, null);
     published.remove(key);
     background.remove(ref.externalSessionId);
@@ -415,7 +414,7 @@ export const createOpenCodeLiveSessionState = ({
         sources: [source],
         failures: [],
         sessions: sessionsByRef,
-        contextUsageBySessionId,
+        earlyContext,
         goals,
         pendingRequests,
         readScope: (ref) =>
@@ -439,7 +438,7 @@ export const createOpenCodeLiveSessionState = ({
         sources: read.sources,
         failures: read.failures,
         sessions: sessionsByRef,
-        contextUsageBySessionId,
+        earlyContext,
         goals,
         pendingRequests,
         readScope: (ref) => versions.readScope(ref, readStart),
@@ -489,7 +488,7 @@ export const createOpenCodeLiveSessionState = ({
       published.clear();
       refsByExternalSessionId.clear();
       pendingRequests.clear();
-      contextUsageBySessionId.clear();
+      earlyContext.clear();
       goals.clear();
       background.clear();
       return refs;

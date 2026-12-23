@@ -31,7 +31,7 @@ export const toOpenCodeLiveSession = ({
   scope,
   summary,
   previous,
-  contextUsage,
+  earlyUsage,
   keepActivity,
 }: {
   runtime: OpenCodeRuntimeInstance;
@@ -39,7 +39,7 @@ export const toOpenCodeLiveSession = ({
   scope: RunnerWorkspaceRef;
   summary: AgentSessionSummary;
   previous: OpenCodeLiveSession | undefined;
-  contextUsage: AgentSessionContextUsage | undefined;
+  earlyUsage: AgentSessionContextUsage | null;
   keepActivity: boolean;
 }): OpenCodeLiveSession => {
   if (summary.runtimeKind !== "opencode") {
@@ -62,7 +62,7 @@ export const toOpenCodeLiveSession = ({
     startedAt: summary.startedAt,
     pendingApprovals: previous?.snapshot.pendingApprovals ?? [],
     pendingQuestions: previous?.snapshot.pendingQuestions ?? [],
-    contextUsage: contextUsage ?? previous?.snapshot.contextUsage ?? null,
+    contextUsage: previous?.snapshot.contextUsage ?? earlyUsage,
   };
   if (summary.sessionAssociation.kind === "repository") {
     snapshotInput.repositoryScope = toClientRepositoryScope(summary.sessionAssociation);

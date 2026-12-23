@@ -3,7 +3,14 @@ import { areSessionMessagesSameRevision } from "../agent-orchestrator/support/me
 import type { AgentChatTranscriptSession } from "./agent-chat-transcript.types";
 import type { AgentChatTranscriptModel } from "./agent-chat-transcript-model";
 
-export const MAX_CACHED_TRANSCRIPTS = 6;
+/**
+ * The built transcripts that stay in memory. Their rows share the message objects of the session
+ * store, so an entry costs little, and a chat that opens again shows its rows at once.
+ */
+export const MAX_CACHED_TRANSCRIPTS = 24;
+
+/** The chats that desktop keeps mounted. A mounted chat costs far more than a cached transcript. */
+export const MAX_MOUNTED_CHATS = 6;
 
 export type TranscriptModelCacheEntry = AgentChatTranscriptModel & {
   session: AgentChatTranscriptSession;

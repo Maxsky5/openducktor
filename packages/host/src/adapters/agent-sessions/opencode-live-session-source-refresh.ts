@@ -7,7 +7,6 @@ import type {
   OpencodeRuntimeSnapshotSource,
 } from "@openducktor/adapters-opencode-sdk";
 import type {
-  AgentSessionContextUsage,
   AgentSessionLiveRef,
   AgentSessionLiveSnapshot,
   RunnerWorkspaceRef,
@@ -28,6 +27,7 @@ import {
   withStatusUnavailable,
 } from "./opencode-live-session-state-policy";
 import type { OpenCodeReadScope } from "./opencode-live-session-versions";
+import type { OpenCodeEarlyContext } from "./opencode-live-session-early-context";
 import type { OpenCodeSessionGoals } from "./opencode-live-session-goals";
 
 type ApplyOpenCodeSessionSourcesInput = {
@@ -37,7 +37,7 @@ type ApplyOpenCodeSessionSourcesInput = {
   sources: ReadonlyArray<OpencodeRuntimeSnapshotSource>;
   failures: ReadonlyArray<OpencodeRuntimeSnapshotFailure>;
   sessions: ReadonlyMap<string, OpenCodeLiveSession>;
-  contextUsageBySessionId: ReadonlyMap<string, AgentSessionContextUsage>;
+  earlyContext: Pick<OpenCodeEarlyContext, "get">;
   /** A full session read replaces the goal, because no newer goal change arrived during it. */
   goals: Pick<OpenCodeSessionGoals, "set">;
   pendingRequests: OpenCodePendingRequestRouter;
@@ -66,7 +66,7 @@ export const applyOpenCodeSessionSources = ({
   sources,
   failures,
   sessions,
-  contextUsageBySessionId,
+  earlyContext,
   goals,
   pendingRequests,
   readScope,
@@ -86,7 +86,8 @@ export const applyOpenCodeSessionSources = ({
       workingDirectory: source.workingDirectory,
       externalSessionId: source.externalSessionId,
     };
-    seenKeys.add(liveSessionRefKey(ref));
+    const refKey = liveSessionRefKey(ref);
+    seenKeys.add(refKey);
     const scope = readScope(ref);
     if (scope === "none") {
       continue;
@@ -111,7 +112,7 @@ export const applyOpenCodeSessionSources = ({
     const questions = source.pendingQuestions.map((request) =>
       pendingRequests.stageQuestion(ref, request),
     );
-    let contextUsage = contextUsageBySessionId.get(source.externalSessionId) ?? null;
+    let contextUsage = sessions.get(refKey)?.snapshot.contextUsage ?? earlyContext.get(ref);
     if (source.contextUsage !== undefined)
       contextUsage = source.contextUsage === null ? null : toContextUsage(source.contextUsage);
     const snapshotInput: OpenCodeLiveSnapshotInput = {

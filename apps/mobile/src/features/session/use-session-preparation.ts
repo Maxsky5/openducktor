@@ -7,6 +7,7 @@ import { useAgentSessionsContext } from "@openducktor/frontend-core/sessions/ses
 import { startWorkspaceSessionRuntime } from "@openducktor/frontend-core/workspace-sessions/create/launch-workspace-session";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
+import { useScreenOpening } from "@/navigation/screen-settled";
 import type { SessionTarget } from "./session-target";
 
 /**
@@ -28,19 +29,21 @@ export function useSessionPreparation(
   const taskId = owner.kind === "task" ? owner.taskId : null;
   const role = owner.kind === "task" ? owner.role : null;
   const reattach = useTaskReattach({ workspaceId, identity, taskId, role });
+  const opening = useScreenOpening();
   const prepare = useCallback(async (): Promise<void> => {
-    if (chatId !== null) {
-      await startWorkspaceSessionRuntime({
-        host,
-        store,
-        queryClient,
-        workspace: { workspaceId },
-        sessionId: chatId,
-      });
-      return;
-    }
-    await reattach();
-  }, [chatId, host, queryClient, reattach, store, workspaceId]);
+    const attach =
+      chatId === null
+        ? reattach()
+        : startWorkspaceSessionRuntime({
+            host,
+            store,
+            queryClient,
+            workspace: { workspaceId },
+            sessionId: chatId,
+          });
+    // The result renders the whole session screen, so it waits for the end of the slide.
+    await attach.finally(() => opening);
+  }, [chatId, host, opening, queryClient, reattach, store, workspaceId]);
   return useChatSessionPreparation({
     workspaceId,
     identity,

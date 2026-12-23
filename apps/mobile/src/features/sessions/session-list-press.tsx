@@ -1,6 +1,5 @@
-import { requireNativeView } from "expo";
 import type { ReactElement } from "react";
-import { Platform, StyleSheet, View, type ViewProps } from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
 import {
   GestureDetector,
   GestureStateManager,
@@ -20,28 +19,11 @@ type SessionListPressProps = Omit<TouchableProps, "feedback"> & {
   highlight?: { background: string; pressed: string };
 };
 
-const ScrollRowPress =
-  Platform.OS === "android"
-    ? requireNativeView<ViewProps & { feedbackEnabled: boolean; reduceMotion: boolean }>(
-        "OpenDucktorScroll",
-        "ScrollRowPress",
-      )
-    : View;
-
 function AndroidSessionListPress({ highlight, ...props }: SessionListPressProps): ReactElement {
   return highlight ? (
     <AndroidSessionGroupPress {...props} highlight={highlight} />
   ) : (
-    <AndroidSessionRowPress {...props} />
-  );
-}
-
-function AndroidSessionRowPress(props: Omit<TouchableProps, "feedback">): ReactElement {
-  const reduceMotion = useReducedMotion();
-  return (
-    <ScrollRowPress feedbackEnabled={!props.disabled} reduceMotion={reduceMotion}>
-      <Touchable {...props} feedback="none" />
-    </ScrollRowPress>
+    <Touchable {...props} feedback="none" />
   );
 }
 
@@ -114,7 +96,7 @@ function NativeSessionListPress({
   return (
     <Touchable
       {...props}
-      feedback={highlight ? "highlight" : "scale"}
+      feedback="highlight"
       style={highlight ? [style, { backgroundColor: highlight.background }] : style}
     />
   );
