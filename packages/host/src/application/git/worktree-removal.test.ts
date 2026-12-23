@@ -57,6 +57,7 @@ const createCleanupHarness = ({
   const filesystem = { exists: () => Effect.sync(pathExists) };
   const worktreeFiles: MachineWorktreeFilePort = {
     prepareWorktreeAliasRemoval: () => Effect.die(new Error("Unexpected alias removal")),
+    countLeftoverFiles: () => Effect.succeed(null),
     resolveWorktreeRemovalPath: () => Effect.die(new Error("Unexpected removal path resolution")),
     ensureDirectory: () => Effect.void,
     copyConfiguredPaths: () => Effect.void,
@@ -130,6 +131,41 @@ describe("removeWorktreeAndFilesystemPath", () => {
     expect(error).toMatchObject({ cause: removalError });
     expect(harness.calls).toContain("isRegisteredWorktree:/repo|/real/worktrees/task-1");
     expect(harness.calls).not.toContain("removePathIfPresent:/real/worktrees/task-1");
+  });
+  test.each([
+    { name: "finishes a removal that Git started", before: true, after: false },
+    { name: "keeps a worktree that Git refuses to remove", before: true, after: true },
+    { name: "keeps a directory that was not a worktree", before: false, after: false },
+  ])("without force, $name", async ({ before, after }) => {
+    const finishes = before && !after;
+    const worktreePath = "/managed/worktrees/task-1";
+    const removalError = new Error("failed to delete");
+    let registrationReads = 0;
+    const harness = createCleanupHarness({
+      isRegistered: () => {
+        registrationReads += 1;
+        return registrationReads === 1 ? before : after;
+      },
+      removalError,
+      resolvedPaths: [cleanupResolution(worktreePath, "descendant")],
+    });
+
+    const error = await Effect.runPromise(
+      Effect.match(
+        removeWorktreeAndFilesystemPath(harness.dependencies, {
+          force: false,
+          managedWorktreeBasePath: "/managed/worktrees",
+          missingOutsideManagedRootPathPolicy: "fail",
+          repoPath: "/repo",
+          worktreePath,
+        }),
+        { onFailure: (failure) => failure, onSuccess: () => null },
+      ),
+    );
+
+    if (finishes) expect(error).toBeNull();
+    else expect(error).toMatchObject({ cause: removalError });
+    expect(harness.calls.includes(`removePathIfPresent:${worktreePath}`)).toBe(finishes);
   });
   test("rejects a managed symlink alias before calling Git", async () => {
     const symlinkPath = "/managed/worktrees/task-link";

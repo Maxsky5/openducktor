@@ -107,7 +107,7 @@ const createService = (
 };
 
 describe("getTaskStopImpact", () => {
-  test("a close preview reads no shared setting", async () => {
+  test("a close preview reads no shared setting and no worktree, because a close can keep it", async () => {
     const service = createService({}, undefined, undefined, undefined, true);
     const result = await Effect.runPromise(
       service.getTaskStopImpact({
@@ -116,7 +116,7 @@ describe("getTaskStopImpact", () => {
         operation: "close",
       }),
     );
-    expect(result).toEqual({ stoppableSessionCount: 0, removedWorktreeCount: 1 });
+    expect(result).toEqual({ stoppableSessionCount: 0 });
   });
 
   test("previews no stoppable session without probing when tasks have no agent sessions", async () => {
@@ -294,7 +294,7 @@ describe("getTaskStopImpact", () => {
       }),
     );
 
-    expect(result).toEqual({ stoppableSessionCount: 1, removedWorktreeCount: 1 });
+    expect(result).toEqual({ stoppableSessionCount: 1 });
     expect(countCalls).toEqual([
       {
         sessionIds: ["live-qa"],
@@ -332,24 +332,6 @@ describe("getTaskStopImpact", () => {
     );
 
     expect(result).toEqual({ stoppableSessionCount: 0, removedWorktreeCount: 1 });
-  });
-
-  test("close counts no worktree for a task that is already closed", async () => {
-    const service = createService(
-      { "task-1": [createAgentSessionRecord({ workingDirectory: "/worktrees/repo/task-1" })] },
-      makeGuard(new Set()),
-      [task({ id: "task-1", status: "closed" })],
-    );
-
-    const result = await Effect.runPromise(
-      service.getTaskStopImpact({
-        workspaceId: "repo",
-        taskIds: ["task-1"],
-        operation: "close",
-      }),
-    );
-
-    expect(result).toEqual({ stoppableSessionCount: 0, removedWorktreeCount: 0 });
   });
 
   test("fails with an actionable dependency error when a guard is required but missing", async () => {

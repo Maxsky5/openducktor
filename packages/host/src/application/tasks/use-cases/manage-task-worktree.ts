@@ -18,7 +18,10 @@ import {
   createTaskCleanupProgressState,
 } from "../support/task-cleanup-progress";
 import { planTaskCleanup, runTaskCleanup } from "../support/task-cleanup-plan";
-import { collectRemovedWorktrees } from "../support/task-removed-worktrees";
+import {
+  collectRemovedWorktrees,
+  readExistingWorktreeChanges,
+} from "../support/task-removed-worktrees";
 import type { TaskService, TaskServiceUseCaseInput } from "../task-service";
 import { canonicalCheckoutPath } from "../support/canonical-checkout-path";
 
@@ -91,24 +94,11 @@ export const createTaskWorktreeUseCases = ({
           },
         ],
       );
-      const existing = yield* Effect.forEach(
-        removed.filter(({ exists }) => exists),
-        ({ path }) =>
-          dependencies.gitPort
-            .getStatus(path)
-            .pipe(Effect.map((statuses) => ({ path, changeCount: statuses.length }))),
-        { concurrency: "unbounded" },
-      );
-      const worktreePaths = existing.map((worktree) => worktree.path);
-      const uncommittedFileCount = existing.reduce(
-        (sum, worktree) => sum + worktree.changeCount,
-        0,
-      );
+      const changes = yield* readExistingWorktreeChanges(dependencies.gitPort, removed);
       const taskBranch = findTaskBranch(relatedTips, taskWorktreePath);
       return {
-        worktreePaths,
+        ...changes,
         branchNames: relatedTips.map((tip) => localBranchName(tip.ref)).sort(),
-        uncommittedFileCount,
         mergeCandidate:
           taskWorkflows.forTask(task).detectsMerge(task.status) &&
           hasCheckableTaskBranch({

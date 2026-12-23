@@ -8,6 +8,7 @@ import { checkoutBranch, targetBranchName } from "../../../domain/task";
 import { HostValidationError } from "../../../effect/host-errors";
 import type { FilesystemPort } from "../../../ports/filesystem-port";
 import type { MachineGitPort } from "../../../ports/git-port";
+import type { MachineWorktreeFilePort } from "../../../ports/worktree-file-port";
 import type { RunnerTaskBranchClaimsPort } from "../../../ports/task-branch-claims-port";
 import type { WorktreeLocations } from "../worktrees/worktree-locations";
 import {
@@ -32,6 +33,7 @@ import { cleanupSessionDirectories } from "../../tasks/support/task-cleanup-role
 export type ImplementationResetMachinePorts = {
   gitPort: MachineGitPort;
   filesystem: Pick<FilesystemPort, "exists">;
+  worktreeFiles: Pick<MachineWorktreeFilePort, "countLeftoverFiles">;
   branchClaims: Pick<RunnerTaskBranchClaimsPort, "readTask">;
   /** Resolves the task worktree of the reset on this runner. */
   locations: Pick<WorktreeLocations, "taskWorktree" | "canonicalTaskWorktreeOf">;
@@ -48,7 +50,10 @@ const withoutWorktree = (worktreePaths: string[], keptWorktree: string): string[
  * the managed worktree base of the task worktree.
  */
 export const readResetSessionsOnMachine = (
-  ports: Pick<ImplementationResetMachinePorts, "gitPort" | "filesystem" | "locations">,
+  ports: Pick<
+    ImplementationResetMachinePorts,
+    "gitPort" | "filesystem" | "worktreeFiles" | "locations"
+  >,
   { workspaceId, taskId, resetRoles, sessions }: ResetSessionsRequest,
 ) =>
   Effect.gen(function* () {
@@ -110,7 +115,10 @@ const resolveCanonicalTarget = (
  * reset removes: each one except the canonical worktree, which the reset keeps.
  */
 export const collectImplementationResetWorktrees = (
-  ports: Pick<ImplementationResetMachinePorts, "gitPort" | "filesystem" | "locations">,
+  ports: Pick<
+    ImplementationResetMachinePorts,
+    "gitPort" | "filesystem" | "worktreeFiles" | "locations"
+  >,
   repoPath: string,
   input: ResetSessionsRequest,
 ) =>

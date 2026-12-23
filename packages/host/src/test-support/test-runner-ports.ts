@@ -1,4 +1,7 @@
-import { RUNNER_BRANCH_INCLUDED_CAPABILITY } from "@openducktor/contracts/runner-link";
+import {
+  RUNNER_BRANCH_INCLUDED_CAPABILITY,
+  RUNNER_SESSION_LEFTOVER_CAPABILITY,
+} from "@openducktor/contracts/runner-link";
 import { Effect } from "effect";
 import { createServerRunnerPorts } from "../adapters/runner-link/server-side/remote-runner-ports";
 import type { NodeRunnerMachinePorts } from "../composition/node/runner/create-node-runner-core";
@@ -20,7 +23,7 @@ export const createTestRunnerPorts = (
   openLinks.push(opened);
   const link = Effect.promise(() => opened);
   return createServerRunnerPorts({
-    capabilities: new Set([RUNNER_BRANCH_INCLUDED_CAPABILITY]),
+    capabilities: new Set([RUNNER_BRANCH_INCLUDED_CAPABILITY, RUNNER_SESSION_LEFTOVER_CAPABILITY]),
     runner: {
       runnerId: TEST_RUNNER_ID,
       invoke: (name, input, options) =>

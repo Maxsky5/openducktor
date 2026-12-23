@@ -13,10 +13,10 @@ import {
   useMergeStatusDuringCheck,
 } from "@openducktor/frontend-core/tasks/approval/use-task-approval-merge-check";
 import {
+  cleanupFileLines,
   cleanupTargetLabel,
   TASK_CLOSE_COPY,
   taskCloseEffectLines,
-  uncommittedFilesText,
 } from "@openducktor/frontend-core/tasks/details/task-close-copy";
 import {
   type TaskCloseImpact,
@@ -174,7 +174,8 @@ export function TaskCleanupTargets({
   impact: TaskWorktreeImpact;
   removes: boolean;
 }): ReactElement | null {
-  const { worktreePaths, branchNames, uncommittedFileCount } = impact;
+  const { worktreePaths, branchNames } = impact;
+  const fileLines = cleanupFileLines(impact, removes);
   if (impact.error) return null;
   if (worktreePaths.length === 0 && branchNames.length === 0) {
     return (
@@ -186,8 +187,9 @@ export function TaskCleanupTargets({
   }
   return (
     <div className="flex flex-col gap-2">
-      {uncommittedFileCount > 0 ? (
+      {fileLines.map((line) => (
         <p
+          key={line}
           className={cn(
             "flex items-start gap-2 text-xs leading-5",
             removes ? "text-warning-muted" : "text-muted-foreground",
@@ -196,14 +198,14 @@ export function TaskCleanupTargets({
           {removes ? (
             <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
           ) : null}
-          <span>
-            <span>{uncommittedFilesText(uncommittedFileCount)}</span>
-            {removes ? " will be lost." : " will be kept."}
-          </span>
+          <span>{line}</span>
         </p>
-      ) : (
-        <p className="text-xs leading-5 text-muted-foreground">No uncommitted changes.</p>
-      )}
+      ))}
+      {fileLines.length === 0 ? (
+        <p className="text-xs leading-5 text-muted-foreground">
+          {TASK_CLOSE_COPY.noUncommittedChanges}
+        </p>
+      ) : null}
       <TaskCleanupOwners owners={impact.worktreeOwners} removes={removes} />
       <Collapsible>
         <CollapsibleTrigger asChild>

@@ -67,6 +67,7 @@ describe("useTaskResetFlow", () => {
       spyOn(stopImpactModule, "useTaskStopImpact").mockImplementation(() => ({
         stoppableSessionCount: null,
         removedWorktreeCount: null,
+        leftoverFileCount: 0,
         isLoading: false,
         error: null,
         retry: () => {},

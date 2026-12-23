@@ -60,7 +60,7 @@ const removeOnRunner = async (git: Parameters<typeof createGitPortTestDouble>[0]
   ]);
   const exit = await Effect.runPromise(
     Effect.exit(
-      createRemoteSessionWorktreeRemoval(link.runner)
+      createRemoteSessionWorktreeRemoval(link.runner, new Set())
         .removeSessionWorktree(removal)
         .pipe(Effect.provideService(CurrentBackgroundOperation, progress)),
     ),
@@ -97,5 +97,20 @@ describe("remote session worktree removal", () => {
       state: "failed",
       failure: { message: "Branch is locked" },
     });
+  });
+
+  test("reads no leftover from a runner that does not serve the read", async () => {
+    const link = await openRunnerCoreLink({});
+    links.push(link);
+
+    const leftover = await Effect.runPromise(
+      createRemoteSessionWorktreeRemoval(link.runner, new Set()).readLeftover({
+        workspaceId: "fairnest",
+        repoPath: "/repo",
+        workingDirectory: "/worktrees/chat",
+      }),
+    );
+
+    expect(leftover).toBeNull();
   });
 });

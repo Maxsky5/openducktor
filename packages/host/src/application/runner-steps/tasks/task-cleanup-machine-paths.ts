@@ -5,7 +5,9 @@ import { HostValidationError } from "../../../effect/host-errors";
 import type { TaskRecord } from "../../../ports/task-repository-ports";
 import type { MachineGitPort } from "../../../ports/git-port";
 import type { FilesystemPort } from "../../../ports/filesystem-port";
+import type { MachineWorktreeFilePort } from "../../../ports/worktree-file-port";
 import { classifyWorkspaceCheckout } from "../../git/workspace-checkout";
+import { readWorktreeLeftover } from "../../git/worktree-removal";
 
 // The path and Git reads of task cleanup on the machine of the checkout. Only the runner calls
 // them, inside its `taskCleanup.*` operations: each one takes the Git port of the machine, which
@@ -15,6 +17,7 @@ import { classifyWorkspaceCheckout } from "../../git/workspace-checkout";
 type MachinePaths = {
   gitPort: MachineGitPort;
   filesystem: Pick<FilesystemPort, "exists">;
+  worktreeFiles: Pick<MachineWorktreeFilePort, "countLeftoverFiles">;
 };
 
 /**
@@ -49,35 +52,64 @@ export const collectSessionsUsingCanonicalWorktree = (
     }
     return { canonicalRealPath, stoppedSessions };
   });
-const validateExistingTaskWorktreeCandidate = (
-  gitPort: MachineGitPort,
-  repoPath: string,
-  worktreePath: string,
-  taskId: string,
-  operationLabel: string,
+
+/** The paths that a cleanup removes, and their normalized form, which finds duplicates. */
+type CollectedPaths = { seen: Set<string>; paths: string[] };
+
+/**
+ * Adds the real path of an existing directory. Skips an alias of a collected path before the check,
+ * and fails when the cleanup cannot remove the directory.
+ */
+const collectExistingWorktree = (
+  dependencies: MachinePaths,
+  { seen, paths }: CollectedPaths,
+  {
+    repoPath,
+    taskId,
+    operationLabel,
+    worktreePath,
+    acceptsLeftover,
+  }: {
+    repoPath: string;
+    taskId: string;
+    operationLabel: string;
+    worktreePath: string;
+    /** True when the cleanup can remove the rest of an incomplete removal. */
+    acceptsLeftover: boolean;
+  },
 ) =>
   Effect.gen(function* () {
-    const canonicalRepoPath = yield* gitPort.canonicalizePath(repoPath);
-    const canonicalWorktreePath = yield* gitPort.canonicalizePath(worktreePath);
-    const checkout = yield* classifyWorkspaceCheckout(gitPort, {
+    const canonicalWorktreePath = yield* dependencies.gitPort.canonicalizePath(worktreePath);
+    const normalizedWorktree = normalizePathForComparison(canonicalWorktreePath);
+    if (seen.has(normalizedWorktree)) return;
+    const canonicalRepoPath = yield* dependencies.gitPort.canonicalizePath(repoPath);
+    const checkout = yield* classifyWorkspaceCheckout(dependencies.gitPort, {
       canonicalRepoPath,
       canonicalDirectory: canonicalWorktreePath,
     });
-    if (checkout !== "local_worktree") {
-      const reason = {
-        local_repo_root: `worktree ${worktreePath} resolves to the repository root`,
-        not_git_directory: `${worktreePath} is not a Git worktree owned by the repository`,
-        outside_workspace: `${worktreePath} is not a registered worktree of ${canonicalRepoPath}`,
-      }[checkout];
-      return yield* Effect.fail(
-        new HostValidationError({
-          field: "taskId",
-          message: `Cannot ${operationLabel} task ${taskId} because ${reason}.`,
-          details: { repoPath: canonicalRepoPath, taskId, worktreePath: canonicalWorktreePath },
-        }),
-      );
+    if (
+      checkout === "local_worktree" ||
+      (acceptsLeftover &&
+        checkout !== "local_repo_root" &&
+        (yield* readWorktreeLeftover(dependencies, canonicalRepoPath, canonicalWorktreePath)) !==
+          null)
+    ) {
+      seen.add(normalizedWorktree);
+      paths.push(canonicalWorktreePath);
+      return;
     }
-    return canonicalWorktreePath;
+    const reason = {
+      local_repo_root: `worktree ${worktreePath} resolves to the repository root`,
+      not_git_directory: `${worktreePath} is not a Git worktree owned by the repository. Move or delete this folder, then try again`,
+      outside_workspace: `${worktreePath} is not a registered worktree of ${canonicalRepoPath}`,
+    }[checkout];
+    return yield* Effect.fail(
+      new HostValidationError({
+        field: "taskId",
+        message: `Cannot ${operationLabel} task ${taskId} because ${reason}.`,
+        details: { repoPath: canonicalRepoPath, taskId, worktreePath: canonicalWorktreePath },
+      }),
+    );
   });
 type CloseWorktreeCandidate = {
   path: string;
@@ -117,8 +149,8 @@ export const collectCloseWorktreePaths = <E>(
       ...(taskWorktree ? [{ path: taskWorktree, source: "task_worktree" as const }] : []),
       ...collectCloseManagedSessionWorktreePaths(sessions),
     ];
-    const seen = new Set<string>();
-    const paths: string[] = [];
+    const collected: CollectedPaths = { seen: new Set(), paths: [] };
+    const { seen, paths } = collected;
 
     for (const candidate of candidatePaths) {
       const worktreePath = candidate.path;
@@ -139,25 +171,20 @@ export const collectCloseWorktreePaths = <E>(
       if (seen.has(normalizedWorktree)) {
         continue;
       }
-      seen.add(normalizedWorktree);
       if (yield* dependencies.filesystem.exists(worktreePath)) {
-        const validated = yield* validateExistingTaskWorktreeCandidate(
-          dependencies.gitPort,
+        yield* collectExistingWorktree(dependencies, collected, {
           repoPath,
+          taskId: task.id,
+          operationLabel: "close",
           worktreePath,
-          task.id,
-          "close",
-        );
-        const normalizedValidated = normalizePathForComparison(validated);
-        if (seen.has(normalizedValidated) && normalizedValidated !== normalizedWorktree) {
-          continue;
-        }
-        seen.add(normalizedValidated);
-        paths.push(validated);
+          // A session folder can be outside the managed base, where the cleanup deletes no folder.
+          acceptsLeftover: candidate.source === "task_worktree",
+        });
         continue;
       }
       // Missing candidates stay in the list so shared local cleanup can apply
       // its explicit missing-path policy while preserving dependency checks.
+      seen.add(normalizedWorktree);
       paths.push(worktreePath);
     }
 
@@ -182,8 +209,8 @@ export const collectManagedTaskWorktreePaths = (
 ) =>
   Effect.gen(function* () {
     const normalizedRepo = normalizePathForComparison(repoPath);
-    const seen = new Set<string>();
-    const paths: string[] = [];
+    const collected: CollectedPaths = { seen: new Set(), paths: [] };
+    const { seen, paths } = collected;
     for (const { taskId, taskWorktreePath: canonicalWorktree, sessionDirectories } of targets) {
       const normalizedCanonical = normalizePathForComparison(canonicalWorktree);
       if (normalizedCanonical === normalizedRepo) {
@@ -196,15 +223,14 @@ export const collectManagedTaskWorktreePaths = (
         );
       }
       if (yield* dependencies.filesystem.exists(canonicalWorktree)) {
-        const validated = yield* validateExistingTaskWorktreeCandidate(
-          dependencies.gitPort,
+        yield* collectExistingWorktree(dependencies, collected, {
           repoPath,
-          canonicalWorktree,
           taskId,
           operationLabel,
-        );
-        seen.add(normalizePathForComparison(validated));
-        paths.push(validated);
+          worktreePath: canonicalWorktree,
+          // Reset Implementation keeps the task worktree, so it needs a real one.
+          acceptsLeftover: operationLabel !== "reset implementation",
+        });
       }
       for (const sessionDirectory of sessionDirectories) {
         const workingDirectory = sessionDirectory.trim();
@@ -219,17 +245,13 @@ export const collectManagedTaskWorktreePaths = (
           continue;
         }
         if (yield* dependencies.filesystem.exists(workingDirectory)) {
-          const validated = yield* validateExistingTaskWorktreeCandidate(
-            dependencies.gitPort,
+          yield* collectExistingWorktree(dependencies, collected, {
             repoPath,
-            workingDirectory,
             taskId,
             operationLabel,
-          );
-          const normalizedValidated = normalizePathForComparison(validated);
-          if (seen.has(normalizedValidated)) continue;
-          seen.add(normalizedValidated);
-          paths.push(validated);
+            worktreePath: workingDirectory,
+            acceptsLeftover: false,
+          });
           continue;
         }
         seen.add(normalizedWorktree);
@@ -242,8 +264,9 @@ export const collectManagedTaskWorktreePaths = (
 const canonicalPathPlatform = process.platform === "win32" ? "windows" : "posix";
 
 /**
- * Finds the worktree that a merged close removes: the first candidate that is missing, or that has
- * the source branch checked out. The repository checkout is never a candidate.
+ * Finds the worktree that a merged close removes: the first candidate that is missing, that is the
+ * rest of an incomplete removal, or that has the source branch checked out. The repository checkout
+ * is never a candidate.
  */
 export const findCleanupTargetIn = (
   dependencies: MachinePaths,
@@ -261,6 +284,9 @@ export const findCleanupTargetIn = (
         continue;
       }
       if (!(yield* dependencies.filesystem.exists(workingDirectory))) {
+        return workingDirectory;
+      }
+      if ((yield* readWorktreeLeftover(dependencies, repoPath, workingDirectory)) !== null) {
         return workingDirectory;
       }
       const currentBranch = yield* dependencies.gitPort.getCurrentBranch(workingDirectory);

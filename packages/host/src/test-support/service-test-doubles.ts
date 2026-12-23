@@ -305,6 +305,8 @@ export const createWorktreeFilePortTestDouble = <
   overrides: Overrides,
 ): MachineWorktreeFilePort => ({
   copyConfiguredPaths: unexpectedEffectCall("worktree file port", "copyConfiguredPaths"),
+  // Each existing folder is a checkout.
+  countLeftoverFiles: () => Effect.succeed(null),
   ensureDirectory: unexpectedEffectCall("worktree file port", "ensureDirectory"),
   pathIsWithinRoot: unexpectedEffectCall("worktree file port", "pathIsWithinRoot"),
   resolveWorktreeRemovalPath: unexpectedEffectCall(

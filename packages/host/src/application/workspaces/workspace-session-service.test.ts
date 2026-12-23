@@ -534,7 +534,18 @@ describe("host-owned Workspace Session lifecycle", () => {
             expect(copyPaths).toEqual([".env"]);
             calls.push("copy");
           }),
-        pathIsWithinRoot: () => Effect.succeed(true),
+        resolveWorktreePath: (_repo, value) => value,
+        pathIsWithinRoot: (root, value) =>
+          Effect.succeed(value === root || value.startsWith(`${root}${path.sep}`)),
+        resolvePathWithinRoot: (root, value) =>
+          Effect.succeed({
+            canonicalPath: value,
+            cleanupPath: value,
+            isSymlink: false,
+            kind: value.startsWith(`${root}${path.sep}`)
+              ? ("descendant" as const)
+              : ("outside" as const),
+          }),
         removePathIfPresent: (value) =>
           Effect.sync(() => {
             paths.delete(value);
@@ -1014,6 +1025,8 @@ describe("host-owned Workspace Session lifecycle", () => {
         git,
         sessionWorktrees: createLocalSessionWorktreeRemoval({
           git,
+          filesystem: h.dependencies.filesystem,
+          locations: { managedBase: () => Effect.succeed("/worktrees") },
           worktreeFiles: h.dependencies.worktreeFiles,
         }),
       };
@@ -1085,19 +1098,6 @@ describe("host-owned Workspace Session lifecycle", () => {
         session,
       }),
     );
-
-    h.paths.add(session.executionTarget.workingDirectory);
-    await expect(
-      Effect.runPromise(
-        h.service.archive({
-          workspaceId: "fairnest",
-          sessionId: session.id,
-          confirmStop: true,
-          removeWorktree: false,
-        }),
-      ),
-    ).rejects.toThrow("not a registered worktree");
-    h.paths.clear();
 
     const archived = await Effect.runPromise(
       h.service.archive({
@@ -1840,15 +1840,6 @@ describe("host-owned Workspace Session lifecycle", () => {
       expect(h.calls).toEqual(callsBeforeArchive);
       expect(h.starts).toHaveLength(1);
       expect(events).toEqual([started.session, archived, started.session]);
-      h.registered.clear();
-      await expect(
-        invokeHostCommand(router, "workspace_session_archive", {
-          ...ref,
-          confirmStop: false,
-        }),
-      ).rejects.toThrow("not a registered worktree");
-      expect(await Effect.runPromise(h.service.get(ref))).toEqual(started.session);
-      expect(events).toHaveLength(3);
     },
   );
 
@@ -2429,21 +2420,24 @@ describe("host-owned Workspace Session lifecycle", () => {
     ]);
   });
 
-  test.each(["missing directory", "unregistered worktree"] as const)(
-    "archive rejects %s before Stop or durable mutation",
+  test.each(["not a Git directory", "unregistered worktree"] as const)(
+    "archives a session that keeps a folder which is %s",
     async (invalidTarget) => {
       const h = setup();
       const { session } = await Effect.runPromise(h.service.create(worktreeInput()));
       const ref = { workspaceId: "fairnest", sessionId: session.id };
-      const started = await Effect.runPromise(h.service.start(ref));
-      if (invalidTarget === "missing directory") h.state.validGit = false;
+      await Effect.runPromise(h.service.start(ref));
+      if (invalidTarget === "not a Git directory") h.state.validGit = false;
       else h.registered.clear();
-      h.state.observation = "running";
-      await expect(
-        Effect.runPromise(h.service.archive({ ...ref, confirmStop: true, removeWorktree: false })),
-      ).rejects.toThrow(/is not a Git checkout|not a registered worktree/);
-      expect(h.calls).not.toContain("stop");
-      expect(await Effect.runPromise(h.service.get(ref))).toEqual(started.session);
+
+      const archived = await Effect.runPromise(
+        h.service.archive({ ...ref, confirmStop: true, removeWorktree: false }),
+      );
+
+      expect(archived.archivedAt).not.toBeNull();
+      expect(archived.executionTarget).toEqual(session.executionTarget);
+      expect(h.paths.has(session.executionTarget.workingDirectory)).toBe(true);
+      expect(h.calls).not.toContain("remove-worktree");
     },
   );
 

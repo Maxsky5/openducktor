@@ -43,6 +43,7 @@ describe("useTaskStopImpact", () => {
       expect(harness.getLatest().stopImpact).toMatchObject({
         stoppableSessionCount: null,
         removedWorktreeCount: null,
+        leftoverFileCount: 0,
         isLoading: false,
         error: null,
       });
@@ -62,6 +63,7 @@ describe("useTaskStopImpact", () => {
       expect(harness.getLatest().stopImpact).toMatchObject({
         stoppableSessionCount: null,
         removedWorktreeCount: null,
+        leftoverFileCount: 0,
         isLoading: true,
         error: null,
       });
@@ -71,6 +73,7 @@ describe("useTaskStopImpact", () => {
       expect(harness.getLatest().stopImpact).toMatchObject({
         stoppableSessionCount: 2,
         removedWorktreeCount: null,
+        leftoverFileCount: 0,
         isLoading: false,
         error: null,
       });
@@ -100,6 +103,7 @@ describe("useTaskStopImpact", () => {
       expect(harness.getLatest().stopImpact).toMatchObject({
         stoppableSessionCount: 1,
         removedWorktreeCount: null,
+        leftoverFileCount: 0,
         isLoading: false,
         error: null,
       });
@@ -116,6 +120,7 @@ describe("useTaskStopImpact", () => {
       expect(harness.getLatest().stopImpact).toMatchObject({
         stoppableSessionCount: 0,
         removedWorktreeCount: null,
+        leftoverFileCount: 0,
         isLoading: false,
         error: null,
       });
@@ -129,6 +134,7 @@ describe("useTaskStopImpact", () => {
     const harness = createHarness({ enabled: true, taskIds: ["task-1"] }, async () => ({
       stoppableSessionCount: 0,
       removedWorktreeCount: 0,
+      leftoverFileCount: 0,
     }));
 
     try {
@@ -137,6 +143,7 @@ describe("useTaskStopImpact", () => {
       expect(harness.getLatest().stopImpact).toMatchObject({
         stoppableSessionCount: 0,
         removedWorktreeCount: 0,
+        leftoverFileCount: 0,
         isLoading: false,
         error: null,
       });
@@ -156,6 +163,7 @@ describe("useTaskStopImpact", () => {
       expect(harness.getLatest().stopImpact).toMatchObject({
         stoppableSessionCount: null,
         removedWorktreeCount: null,
+        leftoverFileCount: 0,
         isLoading: false,
         error: "host unavailable",
       });

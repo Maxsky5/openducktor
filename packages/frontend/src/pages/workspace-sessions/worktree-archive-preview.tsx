@@ -17,7 +17,8 @@ export function WorktreeArchivePreview({
 }) {
   return (
     <>
-      {preview.error && (
+      {/* An archive that keeps the worktree does not need the check. */}
+      {removeWorktree && preview.error && (
         <div role="alert" className="flex flex-col items-start gap-2">
           <p className="text-sm text-destructive-muted">{errorMessage(preview.error)}</p>
           <Button type="button" variant="outline" size="sm" onClick={() => void preview.refetch()}>

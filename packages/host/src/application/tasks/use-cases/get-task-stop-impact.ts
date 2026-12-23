@@ -22,7 +22,11 @@ import {
   requireDependencies,
   requireTaskStopImpactDependencies,
 } from "../support/required-task-dependencies";
-import { collectRemovedWorktrees, countExistingWorktrees } from "../support/task-removed-worktrees";
+import {
+  collectRemovedWorktrees,
+  countExistingWorktrees,
+  sumLeftoverFiles,
+} from "../support/task-removed-worktrees";
 import type { CreateTaskServiceInput, TaskService } from "../task-service";
 import { canonicalCheckoutPath } from "../support/canonical-checkout-path";
 
@@ -129,19 +133,22 @@ export const createTaskStopImpactUseCase = ({
         repoConfig,
         targets,
       );
-      if (input.operation === "reset_implementation") {
+      // A close can keep the task folder, so a folder that it cannot remove must not fail this read.
+      if (input.operation === "reset_implementation" || input.operation === "close") {
         return { stoppableSessionCount } satisfies TaskStopImpact;
       }
-      const removedWorktreeCount = countExistingWorktrees(
-        yield* collectRemovedWorktrees(
-          { ...dependencies, taskWorktreeService },
-          input.operation,
-          repoConfig,
-          effectiveRepoPath,
-          targets,
-        ),
+      const removed = yield* collectRemovedWorktrees(
+        { ...dependencies, taskWorktreeService },
+        input.operation,
+        repoConfig,
+        effectiveRepoPath,
+        targets,
       );
-      return { stoppableSessionCount, removedWorktreeCount } satisfies TaskStopImpact;
+      return {
+        stoppableSessionCount,
+        removedWorktreeCount: countExistingWorktrees(removed),
+        leftoverFileCount: sumLeftoverFiles(removed),
+      } satisfies TaskStopImpact;
     });
   },
 });

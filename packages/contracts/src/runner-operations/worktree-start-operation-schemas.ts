@@ -304,6 +304,11 @@ export const WORKTREE_START_OPERATIONS = {
 
 /** The removal of the worktree of an archived Workspace Session, and of its branch. */
 const sessionWorktreeRemovalSchema = z.strictObject({
+  /**
+   * The workspace whose managed worktree base limits the delete of a folder that Git dropped. An
+   * older server omits it, and then only Git removes the worktree.
+   */
+  workspaceId: z.string().optional(),
   repoPath: z.string(),
   /** The branch that the removal must not delete: the default target branch of the workspace. */
   protectedBranch: z.string(),
@@ -315,8 +320,32 @@ const sessionWorktreeRemovalSchema = z.strictObject({
 });
 export type SessionWorktreeRemoval = z.infer<typeof sessionWorktreeRemovalSchema>;
 
+const sessionWorktreeLeftoverRequestSchema = z.strictObject({
+  workspaceId: z.string(),
+  repoPath: z.string(),
+  workingDirectory: z.string(),
+});
+export type SessionWorktreeLeftoverRequest = z.infer<typeof sessionWorktreeLeftoverRequestSchema>;
+
+const sessionWorktreeLeftoverSchema = z.object({
+  /** The files in the folder, up to `LEFTOVER_FILE_COUNT_LIMIT`. */
+  fileCount: z.number().int().nonnegative(),
+  /** The folder is in the managed worktree base, so OpenDucktor can delete it. */
+  isManaged: z.boolean(),
+});
+/** The folder of a session worktree that an incomplete removal left. */
+export type SessionWorktreeLeftover = z.infer<typeof sessionWorktreeLeftoverSchema>;
+
 /** The Workspace Session worktree operations of a runner. */
 export const SESSION_WORKTREE_OPERATIONS = {
+  /**
+   * Reads the folder of a session worktree that Git dropped and that still exists. Null when the
+   * folder is missing, a worktree, or another repository.
+   */
+  "sessionWorktree.readLeftover": {
+    input: sessionWorktreeLeftoverRequestSchema,
+    result: sessionWorktreeLeftoverSchema.nullable(),
+  },
   /**
    * Checks the branch, removes the registered worktree and a link to it, then deletes the branch.
    * When the caller asks for events, the runner sends its progress steps at each change.

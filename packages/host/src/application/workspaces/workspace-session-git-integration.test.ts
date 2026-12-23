@@ -83,7 +83,10 @@ import {
 } from "../../test-support/runner-store-test-doubles";
 import { createMachinePaths } from "../../adapters/filesystem/machine-paths-adapter";
 
+// Without automatic maintenance, a commit starts one Git process instead of two.
 const commitIdentity = [
+  "-c",
+  "maintenance.auto=false",
   "-c",
   "user.name=Workspace Test",
   "-c",
@@ -994,8 +997,17 @@ describe("Workspace Session commands with real Git and SQLite", () => {
     let tip = mergedHeadOid;
     let keptBranch = branch;
     if (local === "fewer commits than the pull request") {
-      mergedHeadOid = commit("Update from the provider");
-      runGit(workingDirectory, "reset", "--hard", "HEAD~1");
+      // The provider commit is not in the branch, so create it without a checkout and a reset.
+      mergedHeadOid = runGit(
+        workingDirectory,
+        ...commitIdentity,
+        "commit-tree",
+        "HEAD^{tree}",
+        "-p",
+        "HEAD",
+        "-m",
+        "Update from the provider",
+      );
     } else if (local === "a commit after the merge") {
       tip = commit("Late work");
     } else if (local === "another branch checked out") {
@@ -1027,6 +1039,119 @@ describe("Workspace Session commands with real Git and SQLite", () => {
     expect(gitCommand("branch", "--list", branch) === "").toBe(removed);
     if (!removed) expect(gitCommand("rev-parse", keptBranch)).toBe(tip);
   });
+
+  /** Creates a session, then leaves its folder as a removal that failed after Git dropped it. */
+  const createLeftoverSession = async (h: ReturnType<typeof setup>, files: readonly string[]) => {
+    await writeFile(path.join(repoPath, ".env"), "ROOT_ENV=1\n");
+    const { session } = await h.create(h.createInput);
+    const { workingDirectory } = session.executionTarget;
+    gitCommand("worktree", "remove", "--force", workingDirectory);
+    await mkdir(workingDirectory);
+    for (const file of files) await writeFile(path.join(workingDirectory, file), "keep");
+    return { session, workingDirectory, branchName: "odt/named-chat" };
+  };
+
+  test.each([{ files: [] }, { files: ["notes.txt", "todo.txt"] }])(
+    "archives a session and removes its folder after an incomplete removal left $files",
+    async ({ files }) => {
+      const h = setup({ actions: false });
+      const { session, workingDirectory, branchName } = await createLeftoverSession(h, files);
+      const ref = { workspaceId: "fairnest", sessionId: session.id };
+
+      expect(await invokeHostCommand(h.router, "workspace_session_archive_preview", ref)).toEqual(
+        expect.objectContaining({
+          branchName,
+          worktreeExists: true,
+          hasUncommittedChanges: files.length > 0,
+          leftoverFileCount: files.length,
+        }),
+      );
+      const archived = await invokeHostCommand(h.router, "workspace_session_archive", {
+        ...ref,
+        confirmStop: true,
+        removeWorktree: true,
+        worktreeConfirmation: { workingDirectory, branchName },
+      });
+
+      expect(archived.executionTarget).toMatchObject({ worktreeState: "removed" });
+      await expect(lstat(workingDirectory)).rejects.toThrow("ENOENT");
+      expect(gitCommand("branch", "--list", branchName)).toBe("");
+    },
+  );
+
+  test("archives a session and keeps the files that an incomplete removal left", async () => {
+    const h = setup({ actions: false });
+    const { session, workingDirectory, branchName } = await createLeftoverSession(h, ["notes.txt"]);
+
+    const archived = await invokeHostCommand(h.router, "workspace_session_archive", {
+      workspaceId: "fairnest",
+      sessionId: session.id,
+      confirmStop: true,
+      removeWorktree: false,
+    });
+
+    expect(archived.archivedAt).not.toBeNull();
+    expect(await readFile(path.join(workingDirectory, "notes.txt"), "utf8")).toBe("keep");
+    expect(gitCommand("branch", "--list", branchName)).toContain(branchName);
+  });
+
+  test("never deletes a dropped folder outside the worktree folder of the workspace", async () => {
+    const h = setup({ actions: false });
+    const outside = path.join(root, "outside");
+    gitCommand("worktree", "add", "-b", "feature/outside", outside);
+    const { session } = await h.create({
+      ...h.createInput,
+      location: "existing_worktree",
+      existingWorktree: { workingDirectory: outside },
+    });
+    gitCommand("worktree", "remove", "--force", outside);
+    await mkdir(outside);
+    await writeFile(path.join(outside, "notes.txt"), "keep");
+    const ref = { workspaceId: "fairnest", sessionId: session.id };
+
+    await expect(
+      invokeHostCommand(h.router, "workspace_session_archive_preview", ref),
+    ).rejects.toThrow("Turn off worktree removal to archive this session.");
+    const archived = await invokeHostCommand(h.router, "workspace_session_archive", {
+      ...ref,
+      confirmStop: true,
+      removeWorktree: false,
+    });
+
+    expect(archived.archivedAt).not.toBeNull();
+    expect(await readFile(path.join(outside, "notes.txt"), "utf8")).toBe("keep");
+  });
+
+  test.each([
+    { files: [], state: "removed" as const },
+    { files: ["notes.txt"], state: "present" as const },
+  ])(
+    "an archive after a merge deletes a dropped folder only without files: $files",
+    async ({ files, state }) => {
+      const h = setup({ actions: false });
+      const { session, workingDirectory, branchName } = await createLeftoverSession(h, files);
+
+      const result = await Effect.runPromise(
+        createWorkspaceSessionService(h.dependencies).archiveOnMergedPullRequest({
+          workspaceId: "fairnest",
+          sessionId: session.id,
+          action: "archive_and_remove_worktree",
+          mergedHeadOid: gitCommand("rev-parse", branchName),
+        }),
+      );
+
+      expect(result).toMatchObject({
+        outcome: "archived",
+        session: { executionTarget: { worktreeState: state } },
+      });
+      expect(
+        await lstat(workingDirectory).then(
+          () => "present",
+          () => "removed",
+        ),
+      ).toBe(state);
+    },
+  );
 
   // Real Git worktree commands and SQLite writes can exceed the host suite limit on Windows.
   test("reports a linked checkout on its branch field and leaves both worktrees untouched", async () => {
@@ -1209,6 +1334,8 @@ describe("Workspace Session commands with real Git and SQLite", () => {
         );
         // The runner removes the worktree, so the failures go into its machine ports.
         const failingSessionWorktrees = createLocalSessionWorktreeRemoval({
+          filesystem: h.targetDependencies.filesystem,
+          locations: { managedBase: () => Effect.succeed(path.join(root, "worktrees")) },
           git: {
             ...h.targetDependencies.git,
             deleteLocalBranch: (...args) =>
@@ -1217,6 +1344,7 @@ describe("Workspace Session commands with real Git and SQLite", () => {
                 : h.targetDependencies.git.deleteLocalBranch(...args),
           },
           worktreeFiles: {
+            ...h.targetDependencies.worktreeFiles,
             prepareWorktreeAliasRemoval: (aliasPath, canonicalPath) =>
               h.targetDependencies.worktreeFiles
                 .prepareWorktreeAliasRemoval(aliasPath, canonicalPath)

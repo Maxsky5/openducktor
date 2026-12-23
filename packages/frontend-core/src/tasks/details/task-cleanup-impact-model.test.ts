@@ -19,6 +19,7 @@ const sessionCleanup = (): TaskCleanupImpact => ({
 const stopImpact = (overrides: Partial<TaskStopImpactState> = {}): TaskStopImpactState => ({
   stoppableSessionCount: 0,
   removedWorktreeCount: 0,
+  leftoverFileCount: 0,
   isLoading: false,
   error: null,
   retry: () => {},

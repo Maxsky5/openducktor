@@ -19,6 +19,7 @@ const renderDialog = (impact: Partial<TaskWorktreeImpact>, isPreparing = false) 
         worktreePaths: ["/worktrees/TASK-1"],
         branchNames: [],
         uncommittedFileCount: 0,
+        leftoverFileCount: 0,
         terminalCount: 0,
         worktreeOwners: worktreeOwnersRead(),
         isLoading: false,

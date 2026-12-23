@@ -86,7 +86,7 @@ export const createServerRunnerPorts = ({
   /** The runner reads a checkout and starts a worktree in one operation for each step. */
   checkoutReads: createRemoteCheckoutReads(runner),
   worktreeStart: createRemoteWorktreeStart(runner),
-  sessionWorktrees: createRemoteSessionWorktreeRemoval(runner),
+  sessionWorktrees: createRemoteSessionWorktreeRemoval(runner, capabilities),
   /** The runner runs the Git and path steps of task cleanup in one operation for each step. */
   taskCleanup: createRemoteTaskCleanup(runner),
   taskGit: createRemoteTaskGit(runner),

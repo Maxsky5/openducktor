@@ -21,7 +21,10 @@ import {
   invalidTargetField,
   validateWorktreeBranch,
 } from "../../workspaces/workspace-session-target-planning";
-import { createLocalSessionWorktreeRemoval } from "./workspace-session-worktree-removal";
+import {
+  removeSessionWorktreeOnMachine,
+  type SessionWorktreeRemovalMachinePorts,
+} from "./workspace-session-worktree-removal";
 import {
   runWorkspaceSessionWorktreeActions,
   stopWorktreeActionTerminals,
@@ -31,14 +34,8 @@ import {
 type WorkspaceWorktreePreparationPorts = {
   git: MachineGitPort;
   filesystem: Pick<FilesystemPort, "exists">;
-  worktreeFiles: Pick<
-    MachineWorktreeFilePort,
-    | "copyConfiguredPaths"
-    | "ensureDirectory"
-    | "pathIsWithinRoot"
-    | "prepareWorktreeAliasRemoval"
-    | "removePathIfPresent"
-  >;
+  worktreeFiles: Pick<MachineWorktreeFilePort, "copyConfiguredPaths" | "ensureDirectory"> &
+    SessionWorktreeRemovalMachinePorts["worktreeFiles"];
   worktreeActions: WorktreeActionRunner;
 };
 
@@ -269,7 +266,7 @@ type WorkspaceWorktreeRestoreInput = {
 
 /** Stops the action terminals of a restored worktree, then removes it and its branch again. */
 export const rollbackRestoredWorkspaceWorktree = (
-  { git, worktreeFiles, worktreeActions }: WorkspaceWorktreePreparationPorts,
+  { git, filesystem, worktreeFiles, worktreeActions }: WorkspaceWorktreePreparationPorts,
   input: WorkspaceWorktreeRestoreInput & RestoredWorktreeSetup & { startFailure: string },
 ): Effect.Effect<void, HostError> =>
   Effect.gen(function* () {
@@ -282,13 +279,17 @@ export const rollbackRestoredWorkspaceWorktree = (
       },
     );
     const cleanup = yield* Effect.exit(
-      createLocalSessionWorktreeRemoval({ git, worktreeFiles }).removeSessionWorktree({
-        repoPath: input.repoPath,
-        protectedBranch: input.protectedBranch,
-        workingDirectory,
-        worktreePath: workingDirectory,
-        branchName: branch,
-      }),
+      removeSessionWorktreeOnMachine(
+        { git, filesystem, worktreeFiles },
+        {
+          repoPath: input.repoPath,
+          protectedBranch: input.protectedBranch,
+          workingDirectory,
+          worktreePath: workingDirectory,
+          branchName: branch,
+        },
+        null,
+      ),
     );
     if (Exit.isFailure(cleanup)) {
       return yield* new HostOperationError({

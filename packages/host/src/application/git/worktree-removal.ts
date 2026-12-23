@@ -62,6 +62,30 @@ const isStableManagedCleanupPath = (
   canonicalPathsEqual(current.cleanupPath, initial.cleanupPath, canonicalPathPlatform) &&
   (!current.targetExists ||
     canonicalPathsEqual(current.canonicalPath, initial.canonicalPath, canonicalPathPlatform));
+
+/**
+ * Reads the rest of an incomplete worktree removal: an existing folder that Git no longer lists and
+ * that is no other checkout. On Windows, a process that holds a file can keep the folder after Git
+ * drops the worktree. Returns null when the folder is not such a rest.
+ */
+export const readWorktreeLeftover = (
+  {
+    gitPort,
+    worktreeFiles,
+  }: {
+    gitPort: Pick<MachineGitPort, "canonicalizePath" | "isRegisteredWorktree">;
+    worktreeFiles: Pick<MachineWorktreeFilePort, "countLeftoverFiles">;
+  },
+  repoPath: string,
+  directory: string,
+) =>
+  Effect.gen(function* () {
+    const fileCount = yield* worktreeFiles.countLeftoverFiles(directory);
+    if (fileCount === null) return null;
+    const canonicalPath = yield* gitPort.canonicalizePath(directory);
+    return (yield* gitPort.isRegisteredWorktree(repoPath, canonicalPath)) ? null : { fileCount };
+  });
+
 export const removeWorktreeAndFilesystemPath = (
   dependencies: RemoveWorktreeAndFilesystemPathDependencies,
   input: RemoveWorktreeAndFilesystemPathInput,
@@ -91,23 +115,21 @@ export const removeWorktreeAndFilesystemPath = (
     if (initialCleanup.isSymlink) {
       return yield* Effect.fail(cleanupRefused(effectiveWorktreePath));
     }
-    if (initialCleanup.kind === "outside" && initialCleanup.targetExists) {
-      const registered = yield* gitPort.isRegisteredWorktree(
-        repoPath,
-        initialCleanup.canonicalPath,
-      );
-      if (!registered) {
-        return yield* Effect.fail(cleanupRefused(effectiveWorktreePath));
-      }
+    const isExistingOutside = initialCleanup.kind === "outside" && initialCleanup.targetExists;
+    const wasRegistered =
+      initialCleanup.targetExists &&
+      (isExistingOutside || !force) &&
+      (yield* gitPort.isRegisteredWorktree(repoPath, initialCleanup.canonicalPath));
+    if (isExistingOutside && !wasRegistered) {
+      return yield* Effect.fail(cleanupRefused(effectiveWorktreePath));
     }
-    const gitWorktreePath =
-      initialCleanup.kind === "outside" && initialCleanup.targetExists
-        ? initialCleanup.canonicalPath
-        : worktreePath;
+    const gitWorktreePath = isExistingOutside ? initialCleanup.canonicalPath : worktreePath;
     const removalResult = yield* Effect.result(
       gitPort.removeWorktree(repoPath, gitWorktreePath, force),
     );
-    if (removalResult._tag === "Failure" && !force) {
+    // Git checks for uncommitted files before it drops a worktree. Without force, only a worktree
+    // that Git drops in this removal passed that check, so only then can the cleanup finish.
+    if (removalResult._tag === "Failure" && !force && !wasRegistered) {
       return yield* Effect.fail(removalResult.failure);
     }
     if (removalResult._tag === "Success") input.onGitRemoved?.();

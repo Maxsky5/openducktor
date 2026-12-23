@@ -15,6 +15,7 @@ const worktree: TaskWorktreeImpact = {
   worktreePaths: ["/worktrees/TASK-1"],
   branchNames: ["odt/TASK-1"],
   uncommittedFileCount: 0,
+  leftoverFileCount: 0,
   terminalCount: 0,
   worktreeOwners: worktreeOwnersRead(),
   keepWorktreeRead: { isLoading: false, error: null, retry: () => {} },

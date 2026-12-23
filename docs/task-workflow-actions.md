@@ -202,9 +202,21 @@ The host keeps each task that the last pull request sync could not close in memo
 
 A worktree that no longer exists has nothing to remove, so its owners do not count.
 
+## Incomplete worktree removal
+
+A removal can fail after Git drops the worktree, for example when a Windows process holds a file in it. The task keeps its status, and its task folder stays. Git no longer lists this folder.
+
+Close, Delete, Reset Task, and Remove worktree delete this folder and finish. When the folder still has files, their confirmation says that Git no longer tracks the task folder and gives the number of files. The host counts up to 1000 files for each folder. The user can also turn off the worktree removal of a close, which keeps the folder. A close that keeps the worktree does not read the folder, so the folder cannot block it.
+
+Merged task cleanup deletes the folder only when it has no files. With files, the close fails and tells the user to use Close Task, because no confirmation named these files. Reset Implementation refuses the folder, because it keeps the task worktree.
+
+A Workspace Session archive follows the same rules for its worktree. It deletes such a folder only in the managed worktree base, because a session can also use a worktree that the user made. An archive that keeps the worktree does not check the folder, so the folder cannot block it. An archive after a merge does not fail when the folder has files. It archives the session and keeps the folder and its branch.
+
+The host refuses a folder that is another repository or that Git still lists as a worktree. The user must move or delete that folder, or close the task without the removal.
+
 ## Before worktree removal script
 
-The repository setting `hooks.beforeWorktreeRemoval` holds one command per line. The host runs these commands in a task worktree right before it removes that worktree. Close, Delete, Reset Task, Reset Implementation, Remove worktree, and merged task cleanup run them. A worktree that no longer exists has no script run.
+The repository setting `hooks.beforeWorktreeRemoval` holds one command per line. The host runs these commands in a task worktree right before it removes that worktree. Close, Delete, Reset Task, Reset Implementation, Remove worktree, and merged task cleanup run them. A worktree that no longer exists has no script run. The folder of an incomplete removal also has no script run.
 
 The host runs the commands in order. The first failed command stops the cleanup: the host keeps that worktree, deletes no branch, and does not change the task status. The error names the command and shows its output. Fix the cause, then run the action again.
 

@@ -75,6 +75,7 @@ const createService = ({
   current = task(),
   metadata = {},
   worktreeExists = true,
+  leftoverFileCount = null,
   otherExistingPaths = [],
   calls = [],
   worktreeOwners = noWorktreeOwners,
@@ -86,6 +87,8 @@ const createService = ({
   current?: StoredTaskCard;
   metadata?: Partial<TaskMetadataPayload>;
   worktreeExists?: boolean;
+  /** The files in the task folder after an incomplete removal. Null while Git tracks it. */
+  leftoverFileCount?: number | null;
   otherExistingPaths?: string[];
   calls?: string[];
   worktreeOwners?: TaskWorktreeOwnerReader;
@@ -137,8 +140,13 @@ const createService = ({
     gitPort: createGitPortTestDouble({
       canonicalizePath: (value: string) => Effect.succeed(value),
       isGitRepository: () => Effect.succeed(true),
-      readCheckout: (path: string) => Effect.succeed({ root: path, commonDirectory: "/repo/.git" }),
-      isRegisteredWorktree: () => Effect.succeed(true),
+      readCheckout: (path: string) =>
+        Effect.succeed(
+          leftoverFileCount !== null && path === worktreePath
+            ? null
+            : { root: path, commonDirectory: "/repo/.git" },
+        ),
+      isRegisteredWorktree: () => Effect.succeed(leftoverFileCount === null),
       listBranches: () => Effect.succeed(branches),
       listRefTips: () =>
         Effect.succeed([tip("odt/task-1", worktreePath), tip("odt/task-10", null)]),
@@ -178,6 +186,7 @@ const createService = ({
     worktreeOwners,
     worktreeFiles: createWorktreeFilePortTestDouble({
       resolveWorktreePath: (_repoPath: string, path: string) => path,
+      countLeftoverFiles: () => Effect.succeed(leftoverFileCount),
       resolvePathWithinRoot: (root: string, candidate: string) =>
         Effect.succeed({
           canonicalPath: candidate,
@@ -246,6 +255,28 @@ describe("task worktree cleanup impact", () => {
     expect(impact).toMatchObject({ worktreePaths: [], uncommittedFileCount: 0 });
     expect(calls).toEqual([]);
   });
+
+  test.each(["human_review", "closed"] as const)(
+    "counts the files of a folder that Git no longer tracks for a %s task",
+    async (status) => {
+      const calls: string[] = [];
+      const impact = await Effect.runPromise(
+        createService({
+          current: task({ status }),
+          leftoverFileCount: 12,
+          calls,
+        }).getTaskWorktreeCleanupImpact(input),
+      );
+
+      expect(impact).toMatchObject({
+        worktreePaths: [worktreePath],
+        uncommittedFileCount: 12,
+        leftoverFileCount: 12,
+      });
+      // Git fails a status read in a folder that is not a checkout.
+      expect(calls).toEqual([]);
+    },
+  );
 
   test("covers the saved session worktrees that the cleanup removes", async () => {
     const plannerWorktree = "/worktrees/repo/planner-session";

@@ -40,6 +40,7 @@ import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 const createCleanupWorktreeFiles = (calls: unknown[]): MachineWorktreeFilePort =>
   ({
     prepareWorktreeAliasRemoval: () => Effect.die(new Error("Unexpected alias removal")),
+    countLeftoverFiles: () => Effect.succeed(null),
     resolveWorktreeRemovalPath: () => Effect.die(new Error("Unexpected removal path resolution")),
     ensureDirectory() {
       return Effect.die(new Error("unexpected ensure directory"));

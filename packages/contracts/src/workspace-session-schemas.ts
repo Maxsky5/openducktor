@@ -59,7 +59,13 @@ const worktreeTaskOwnerSchema = z.strictObject({
 export const workspaceSessionArchivePreviewSchema = z.strictObject({
   branchName: identitySchema.nullable(),
   worktreeExists: z.boolean(),
+  /** True also when the folder of a dropped worktree has files, for older clients. */
   hasUncommittedChanges: z.boolean(),
+  /**
+   * The files in the folder that Git no longer tracks after an incomplete removal, up to
+   * `LEFTOVER_FILE_COUNT_LIMIT`. Omitted when Git tracks the folder.
+   */
+  leftoverFileCount: z.number().int().nonnegative().optional(),
   sharedWith: z.array(worktreeChatOwnerSchema),
   taskOwners: z.array(worktreeTaskOwnerSchema),
 });

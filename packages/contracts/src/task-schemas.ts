@@ -199,13 +199,21 @@ export const taskStopImpactRequestSchema = z.discriminatedUnion("operation", [
 ]);
 export type TaskStopImpactRequest = z.infer<typeof taskStopImpactRequestSchema>;
 
+/** The host stops the count of the files in one leftover task folder at this number. */
+export const LEFTOVER_FILE_COUNT_LIMIT = 1_000;
+
 export const taskStopImpactSchema = z.object({
   stoppableSessionCount: z.number().int().nonnegative(),
   /**
-   * The existing task worktrees that Close, Delete, or Reset Task removes. Reset Implementation
-   * omits it. Hosts older than this field omit it too.
+   * The existing task worktrees that Delete or Reset Task removes. Close and Reset Implementation
+   * omit it. Hosts older than this field omit it too.
    */
   removedWorktreeCount: z.number().int().nonnegative().optional(),
+  /**
+   * The files in the removed task folders that Git no longer tracks, up to
+   * `LEFTOVER_FILE_COUNT_LIMIT` for each folder. Omitted when Git tracks each folder.
+   */
+  leftoverFileCount: z.number().int().nonnegative().optional(),
 });
 export type TaskStopImpact = z.infer<typeof taskStopImpactSchema>;
 
@@ -223,7 +231,13 @@ export const taskWorktreeCleanupImpactSchema = z.object({
   worktreePaths: z.array(z.string()),
   /** The local task branches that a cleanup deletes. */
   branchNames: z.array(z.string()),
+  /** The files that a cleanup loses. It includes `leftoverFileCount`, for older clients. */
   uncommittedFileCount: z.number().int().nonnegative(),
+  /**
+   * The files in the task folders that Git no longer tracks after an incomplete removal, up to
+   * `LEFTOVER_FILE_COUNT_LIMIT` for each folder. Omitted when Git tracks each folder.
+   */
+  leftoverFileCount: z.number().int().nonnegative().optional(),
   /** The task matches the merge detection candidate rule. */
   mergeCandidate: z.boolean(),
   /** The current tip of the task branch. Null when the task has no single task branch. */

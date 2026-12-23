@@ -8,6 +8,7 @@ import type { RemovedWorktree } from "@openducktor/contracts/runner-link";
 import type { TaskWorkflow } from "@openducktor/workflows";
 import { Effect } from "effect";
 import { normalizePathForComparison } from "../../../domain/path-comparison";
+import type { GitPort } from "../../../ports/git-port";
 import type { TaskCleanupPort } from "../../../ports/task-cleanup-port";
 import type { TaskRecord } from "../../../ports/task-repository-ports";
 import type { TaskWorktreeService } from "../worktrees/task-worktree-service";
@@ -77,6 +78,37 @@ export const collectRemovedWorktreePaths = (...args: Parameters<typeof collectRe
   collectRemovedWorktrees(...args).pipe(
     Effect.map((worktrees) => worktrees.map(({ path }) => path)),
   );
+
+/**
+ * Sums the files in the folders that Git no longer tracks. Undefined when Git tracks each folder.
+ */
+export const sumLeftoverFiles = (removed: readonly RemovedWorktree[]): number | undefined => {
+  const counts = removed.flatMap(({ leftoverFileCount }) => leftoverFileCount ?? []);
+  return counts.length === 0 ? undefined : counts.reduce((sum, count) => sum + count, 0);
+};
+
+/** Reads the paths of the existing worktrees of a cleanup and counts the files that it loses. */
+export const readExistingWorktreeChanges = (
+  gitPort: Pick<GitPort, "getStatus">,
+  removed: readonly RemovedWorktree[],
+) =>
+  Effect.gen(function* () {
+    const existing = removed.filter(({ exists }) => exists);
+    const changeCounts = yield* Effect.forEach(
+      existing,
+      ({ path, leftoverFileCount }) =>
+        // Git has no status for a folder that it no longer tracks.
+        leftoverFileCount === undefined
+          ? gitPort.getStatus(path).pipe(Effect.map((statuses) => statuses.length))
+          : Effect.succeed(leftoverFileCount),
+      { concurrency: "unbounded" },
+    );
+    return {
+      worktreePaths: existing.map(({ path }) => path),
+      uncommittedFileCount: changeCounts.reduce((sum, count) => sum + count, 0),
+      leftoverFileCount: sumLeftoverFiles(existing),
+    };
+  });
 
 /**
  * Counts the existing task worktrees of a cleanup. A worktree that the workflow or the user

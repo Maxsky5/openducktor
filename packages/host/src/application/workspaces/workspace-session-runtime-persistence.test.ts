@@ -1,3 +1,4 @@
+import { createMachinePathsTestDouble } from "../../test-support/worktree-bases";
 import {
   mergeActionSettingsConfig,
   unconfiguredGitProviderResolver,
@@ -1048,10 +1049,21 @@ describe("Workspace Session persistence through the shared command module", () =
       filesystem: createFilesystemPortTestDouble({ exists: () => Effect.succeed(true) }),
       worktreeFiles: createWorktreeFilePortTestDouble({
         resolveWorktreeRemovalPath: (value) => Effect.succeed(value),
+        resolveWorktreePath: (_repo, value) => value,
+        pathIsWithinRoot: () => Effect.succeed(false),
+        resolvePathWithinRoot: (_root, value) =>
+          Effect.succeed({
+            canonicalPath: value,
+            cleanupPath: value,
+            isSymlink: false,
+            kind: "descendant",
+          }),
+        removePathIfPresent: () => Effect.void,
       }),
     };
     const runner = createTestRunnerPorts({
       ...machine,
+      paths: createMachinePathsTestDouble({ defaultWorktreeBasePath: () => "/worktrees" }),
     });
     const workspace = createWorkspaceSessionService({
       ...workspaceLaunchModels(),

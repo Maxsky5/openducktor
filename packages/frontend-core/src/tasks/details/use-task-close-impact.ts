@@ -51,7 +51,10 @@ export type TaskWorktreeImpact = TaskReadState & {
   /** The existing worktrees that a cleanup removes. */
   worktreePaths: string[];
   branchNames: string[];
+  /** The files that a removal loses. It includes `leftoverFileCount`. */
   uncommittedFileCount: number;
+  /** The files in task folders that Git no longer tracks. */
+  leftoverFileCount: number;
   terminalCount: number;
   /** The others that need a removed worktree. A choice that keeps the worktree reads none. */
   worktreeOwners: TaskWorktreeOwnersRead;
@@ -346,6 +349,7 @@ const worktreeImpactOf = (
   worktreePaths: cleanup?.worktreePaths ?? [],
   branchNames: cleanup?.branchNames ?? [],
   uncommittedFileCount: cleanup?.uncommittedFileCount ?? 0,
+  leftoverFileCount: cleanup?.leftoverFileCount ?? 0,
   terminalCount: runningTerminalCount(terminals),
   isLoading: read.isLoading,
   isReady: read.isReady,

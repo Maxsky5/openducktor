@@ -1,6 +1,6 @@
 import type { RemovedWorktreesRequest } from "@openducktor/contracts/runner-link";
 import { Effect } from "effect";
-import { errorMessage, HostOperationError } from "../../../effect/host-errors";
+import { errorMessage, HostOperationError, HostValidationError } from "../../../effect/host-errors";
 import type { MachineGitPort } from "../../../ports/git-port";
 import type { FilesystemPort } from "../../../ports/filesystem-port";
 import type { RunnerTaskBranchClaimsPort } from "../../../ports/task-branch-claims-port";
@@ -9,6 +9,7 @@ import type { MachineWorktreeFilePort } from "../../../ports/worktree-file-port"
 import type { WorktreeHooksPort } from "../../../ports/worktree-hooks-port";
 import {
   type RemoveWorktreeAndFilesystemPathInput,
+  readWorktreeLeftover,
   removeWorktreeAndFilesystemPath,
 } from "../../git/worktree-removal";
 import { createWorktreeOwnerPaths } from "./worktree-owner-paths";
@@ -41,12 +42,13 @@ const previewRemovedWorktreePaths = (
   {
     gitPort,
     filesystem,
+    worktreeFiles,
     locations,
-  }: Pick<TaskCleanupMachinePorts, "gitPort" | "filesystem" | "locations">,
+  }: Pick<TaskCleanupMachinePorts, "gitPort" | "filesystem" | "worktreeFiles" | "locations">,
   { workspaceId, repoPath, removal }: RemovedWorktreesRequest,
 ) =>
   Effect.gen(function* () {
-    const machinePaths = { gitPort, filesystem };
+    const machinePaths = { gitPort, filesystem, worktreeFiles };
     /** The managed targets of the tasks, with the task worktree that the runner resolves. */
     const managedTargets = (
       tasks: ReadonlyArray<{ taskId: string; sessionDirectories: string[] }>,
@@ -122,11 +124,13 @@ export const createLocalTaskCleanup = ({
   branchClaims,
   locations,
 }: TaskCleanupMachinePorts): TaskCleanupPort => {
-  const machinePaths = { gitPort, filesystem };
+  const machinePaths = { gitPort, filesystem, worktreeFiles };
   /**
    * Removes one task worktree. Each task cleanup removes a worktree here, so the before worktree
    * removal script runs in every existing worktree right before its removal. A failed command keeps
-   * the worktree and fails the cleanup.
+   * the worktree and fails the cleanup. The rest of an incomplete removal gets no script, because
+   * the script ran before that removal. Git cannot remove it, so `force` lets the shared removal
+   * delete the folder. Without `force`, its files stay, as the uncommitted files of a worktree do.
    */
   const removeTaskWorktree = (
     commands: readonly string[],
@@ -134,10 +138,23 @@ export const createLocalTaskCleanup = ({
   ) =>
     Effect.gen(function* () {
       const worktreePath = worktreeFiles.resolveWorktreePath(input.repoPath, input.worktreePath);
-      if (yield* filesystem.exists(worktreePath)) {
+      const exists = yield* filesystem.exists(worktreePath);
+      const leftover = exists
+        ? yield* readWorktreeLeftover(machinePaths, input.repoPath, worktreePath)
+        : null;
+      if (leftover !== null && leftover.fileCount > 0 && !input.force) {
+        return yield* new HostValidationError({
+          message: `Git no longer tracks the task folder ${worktreePath}, and it still contains files. Use Close Task to delete the folder or to keep it.`,
+          details: { repoPath: input.repoPath, worktreePath },
+        });
+      }
+      if (exists && leftover === null) {
         yield* runBeforeWorktreeRemovalScript({ commands, worktreeHooks }, worktreePath);
       }
-      return yield* removeWorktreeAndFilesystemPath({ gitPort, filesystem, worktreeFiles }, input);
+      return yield* removeWorktreeAndFilesystemPath(
+        { gitPort, filesystem, worktreeFiles },
+        { ...input, force: input.force || leftover !== null },
+      );
     });
   return {
     ...createLocalTaskWorktreeReads(filesystem, locations),
@@ -146,12 +163,18 @@ export const createLocalTaskCleanup = ({
         Effect.map(({ stoppedSessions }) => ({ stoppedSessions })),
       ),
     inspectImplementationReset: (input) =>
-      inspectImplementationResetOnMachine({ gitPort, filesystem, branchClaims, locations }, input),
+      inspectImplementationResetOnMachine({ ...machinePaths, branchClaims, locations }, input),
     previewRemovedWorktrees: (input) =>
       previewRemovedWorktreePaths({ ...machinePaths, locations }, input).pipe(
         Effect.flatMap((paths) =>
           Effect.forEach(paths, (path) =>
-            filesystem.exists(path).pipe(Effect.map((exists) => ({ path, exists }))),
+            Effect.gen(function* () {
+              if (!(yield* filesystem.exists(path))) return { path, exists: false };
+              const leftover = yield* readWorktreeLeftover(machinePaths, input.repoPath, path);
+              return leftover === null
+                ? { path, exists: true }
+                : { path, exists: true, leftoverFileCount: leftover.fileCount };
+            }),
           ),
         ),
       ),
