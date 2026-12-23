@@ -83,17 +83,24 @@ import { readSessionScope, type SessionScope, saveSessionScope } from "./session
 const keyOf = (item: SessionListItem): string => item.key;
 const typeOf = (item: SessionListItem): string => item.type;
 
-function SessionsList(
-  props: Omit<FlashListProps<SessionListItem>, "onCommitLayoutEffect">,
-): ReactElement {
+function SessionsList({
+  onFirstDraw,
+  ...props
+}: Omit<FlashListProps<SessionListItem>, "onCommitLayoutEffect"> & {
+  /** Runs when the list shows its first rows. */
+  onFirstDraw: () => void;
+}): ReactElement {
   const [drawnKey, setDrawnKey] = useState<number | null>(null);
   // Until its first layout commits, FlashList can reuse item positions from a different row
-  // count, so a new count mounts the list again. `onLoad` does not mark that point: FlashList
-  // calls it only at a later render of the list, and an idle list makes none.
+  // count, so a new count mounts the list again. FlashList also keeps its rows invisible until
+  // then. `onLoad` does not mark that point: FlashList calls it only at a later render of the
+  // list, and an idle list makes none.
   const key = drawnKey ?? props.data?.length ?? 0;
   const onCommitLayoutEffect = useCallback(() => {
-    if (drawnKey === null) setDrawnKey(key);
-  }, [drawnKey, key]);
+    if (drawnKey !== null) return;
+    setDrawnKey(key);
+    onFirstDraw();
+  }, [drawnKey, key, onFirstDraw]);
   return <FlashList {...props} key={key} onCommitLayoutEffect={onCommitLayoutEffect} />;
 }
 
@@ -278,6 +285,61 @@ function SessionCommandsProvider({ children }: PropsWithChildren): ReactElement 
 }
 
 /**
+ * The top of the list: the connection banner and the scope control. As on desktop, the control
+ * shows for any number of workspaces. While the workspace list loads, the skeleton holds its place.
+ */
+function SessionsListHeader({
+  scope,
+  onScopeChange,
+}: {
+  scope: SessionScope;
+  onScopeChange: (scope: SessionScope) => void;
+}): ReactElement {
+  const { selectedWorkspace, isLoading } = useMobileWorkspaces();
+  const options = [
+    {
+      value: "current" as const,
+      label: selectedWorkspace?.workspaceName ?? "No workspace",
+      disabled: selectedWorkspace === null,
+    },
+    { value: "all" as const, label: "All workspaces" },
+  ];
+  return (
+    <>
+      <ConnectionBanner />
+      <View style={styles.scope}>
+        {isLoading ? (
+          <SessionScopePlaceholder />
+        ) : (
+          <SegmentedControl
+            label="Session list scope"
+            options={options}
+            value={scope}
+            onChange={onScopeChange}
+            singleLineLabels
+          />
+        )}
+      </View>
+    </>
+  );
+}
+
+/**
+ * Whether the skeleton shows. It stays over a list that replaces it until the list shows its first
+ * rows, so no frame shows the header and the footer without rows.
+ */
+const useSkeletonCover = (state: SessionsScreenState) => {
+  const [previousState, setPreviousState] = useState(state);
+  const [coveringList, setCoveringList] = useState(false);
+  if (state !== previousState) {
+    setPreviousState(state);
+    setCoveringList(previousState === "loading" && state === "list");
+  }
+  const markListDrawn = useCallback(() => setCoveringList(false), []);
+  return { skeletonShows: state === "loading" || coveringList, markListDrawn };
+};
+
+/**
  * The first screen: the session list of the desktop sidebar. Needs you, Running, Recent, and
  * Snoozed hold the task sessions and chats of the selected workspace or of every open workspace.
  * A group folds with a tap on its header.
@@ -286,20 +348,14 @@ export function SessionsScreen(): ReactElement {
   const navigation = useNavigation();
   const router = useRouter();
   const tabBarSpace = useTabBarSpace({ automaticInsets: true });
-  const {
-    selectedWorkspace,
-    isLoading: workspaceListLoading,
-    error,
-    refreshWorkspaces,
-  } = useMobileWorkspaces();
-  const { storage } = useClientConnection();
+  const { selectedWorkspace, error, refreshWorkspaces } = useMobileWorkspaces();
+  const { storage, feedback } = useClientConnection();
   const [scope, setScope] = useState(() => readSessionScope(storage));
   const changeScope = useCallback(
     (next: SessionScope) => {
-      saveSessionScope(storage, next);
-      setScope(next);
+      if (saveSessionScope(storage, feedback, next)) setScope(next);
     },
-    [storage],
+    [feedback, storage],
   );
   const [query, setQuery] = useState("");
   const [collapsed, setCollapsed] = useState(SESSION_NAVIGATION_GROUPS_FOLDED_AT_START);
@@ -474,37 +530,9 @@ export function SessionsScreen(): ReactElement {
     [changeGrouping, demo, grouped, groupingDisabled, searchOptions, selectedWorkspace],
   );
 
-  const scopeOptions = useMemo(
-    () => [
-      {
-        value: "current" as const,
-        label: selectedWorkspace?.workspaceName ?? "No workspace",
-        disabled: selectedWorkspace === null,
-      },
-      { value: "all" as const, label: "All workspaces" },
-    ],
-    [selectedWorkspace],
-  );
   const header = useMemo(
-    () => (
-      <>
-        <ConnectionBanner />
-        {/* As on desktop, the control shows for any number of workspaces. */}
-        <View style={styles.scope}>
-          {workspaceListLoading ? (
-            <SessionScopePlaceholder />
-          ) : (
-            <SegmentedControl
-              label="Session list scope"
-              options={scopeOptions}
-              value={scope}
-              onChange={changeScope}
-            />
-          )}
-        </View>
-      </>
-    ),
-    [changeScope, scope, scopeOptions, workspaceListLoading],
+    () => <SessionsListHeader scope={scope} onScopeChange={changeScope} />,
+    [changeScope, scope],
   );
 
   const hostUnavailable = useHostUnavailable();
@@ -516,6 +544,7 @@ export function SessionsScreen(): ReactElement {
   });
   const sessionsReady =
     connected && workspaceId !== null && (state === "list" || state === "no_sessions");
+  const { skeletonShows, markListDrawn } = useSkeletonCover(state);
   const searching = query.trim().length > 0;
   return (
     <Screen background="sidebar" banner={false}>
@@ -524,52 +553,61 @@ export function SessionsScreen(): ReactElement {
       {/* A wide window, such as a phone in landscape, keeps the rows at a readable width. */}
       <View style={styles.column}>
         {Platform.OS === "ios" ? <SessionsSearch query={query} onChangeQuery={setQuery} /> : null}
-        {state === "list" ? (
-          <SessionCommandsProvider>
-            <SessionsList
-              data={items}
-              keyExtractor={keyOf}
-              getItemType={typeOf}
-              renderItem={renderItem}
-              // A row holds its swipe, menu, and press gestures, so it takes a moment to render. The
-              // list renders about one screen ahead, so a fast fling does not show empty space.
-              drawDistance={Platform.OS === "android" ? 400 : SESSION_LIST_DRAW_DISTANCE}
-              extraData={rowState}
-              ListHeaderComponent={header}
-              contentInsetAdjustmentBehavior="automatic"
-              contentContainerStyle={[styles.listContent, { paddingBottom: tabBarSpace }]}
-              // New rows above show at once while the list is at the top, and keep their place below.
-              maintainVisibleContentPosition={KEEP_TOP_VISIBLE}
-              keyboardDismissMode="on-drag"
-              keyboardShouldPersistTaps="handled"
-              onScrollBeginDrag={startDrag}
-              onScrollEndDrag={onListDragEnd}
-              onMomentumScrollEnd={onListMomentumEnd}
-              refreshControl={<ListRefreshControl refreshing={pulling} onRefresh={pull} />}
-              ListEmptyComponent={
-                searching ? (
-                  <EmptyState
-                    icon="search-x"
-                    title="No Results"
-                    message={`No session matches “${query.trim()}”. Search by title, workspace, role, or task ID.`}
-                  />
-                ) : null
-              }
-              ListFooterComponent={
-                <SessionListFooter loading={model.isLoading} showsUnlisted={scope === "all"} />
-              }
+        <View style={styles.body}>
+          {state === "list" ? (
+            <SessionCommandsProvider>
+              <SessionsList
+                onFirstDraw={markListDrawn}
+                data={items}
+                keyExtractor={keyOf}
+                getItemType={typeOf}
+                renderItem={renderItem}
+                // A row holds its swipe, menu, and press gestures, so it takes a moment to render. The
+                // list renders about one screen ahead, so a fast fling does not show empty space.
+                drawDistance={Platform.OS === "android" ? 400 : SESSION_LIST_DRAW_DISTANCE}
+                extraData={rowState}
+                ListHeaderComponent={header}
+                contentInsetAdjustmentBehavior="automatic"
+                contentContainerStyle={[styles.listContent, { paddingBottom: tabBarSpace }]}
+                // New rows above show at once while the list is at the top, and keep their place below.
+                maintainVisibleContentPosition={KEEP_TOP_VISIBLE}
+                keyboardDismissMode="on-drag"
+                keyboardShouldPersistTaps="handled"
+                onScrollBeginDrag={startDrag}
+                onScrollEndDrag={onListDragEnd}
+                onMomentumScrollEnd={onListMomentumEnd}
+                refreshControl={<ListRefreshControl refreshing={pulling} onRefresh={pull} />}
+                ListEmptyComponent={
+                  searching ? (
+                    <EmptyState
+                      icon="search-x"
+                      title="No Results"
+                      message={`No session matches “${query.trim()}”. Search by title, workspace, role, or task ID.`}
+                    />
+                  ) : null
+                }
+                ListFooterComponent={
+                  <SessionListFooter loading={model.isLoading} showsUnlisted={scope === "all"} />
+                }
+              />
+            </SessionCommandsProvider>
+          ) : state === "loading" ? null : (
+            <SessionsScreenStateView
+              state={state}
+              header={header}
+              workspaceId={workspaceId}
+              workspacesError={error}
+              onRetryWorkspaces={refreshWorkspaces}
+              refresh={{ pulling, pull }}
             />
-          </SessionCommandsProvider>
-        ) : (
-          <SessionsScreenStateView
-            state={state}
-            header={header}
-            workspaceId={workspaceId}
-            workspacesError={error}
-            onRetryWorkspaces={refreshWorkspaces}
-            refresh={{ pulling, pull }}
-          />
-        )}
+          )}
+          {/* One place in the tree, so the skeleton stays mounted while the list mounts under it. */}
+          {skeletonShows ? (
+            <View style={styles.skeleton}>
+              <SessionListSkeleton header={header} />
+            </View>
+          ) : null}
+        </View>
       </View>
       <CustomSnoozeSheet target={customSnooze} onClose={closeCustomSnooze} />
     </Screen>
@@ -585,7 +623,7 @@ function SessionsScreenStateView({
   onRetryWorkspaces,
   refresh,
 }: {
-  state: Exclude<SessionsScreenState, "list">;
+  state: Exclude<SessionsScreenState, "list" | "loading">;
   /** The scope control above the list. */
   header: ReactElement | null;
   workspaceId: string | null;
@@ -597,8 +635,6 @@ function SessionsScreenStateView({
   switch (state) {
     case "host_unavailable":
       return <HostConnectionState />;
-    case "loading":
-      return <SessionListSkeleton header={header} />;
     case "no_workspace":
       return (
         <ScrollView contentContainerStyle={styles.grow} contentInsetAdjustmentBehavior="automatic">
@@ -697,6 +733,8 @@ const SESSION_LIST_DRAW_DISTANCE = 1000;
 
 const styles = StyleSheet.create((theme) => ({
   column: { flex: 1, width: "100%", maxWidth: 760, alignSelf: "center" },
+  body: { flex: 1 },
+  skeleton: { ...StyleSheet.absoluteFillObject, backgroundColor: theme.desktop.sidebar },
   grow: { flexGrow: 1 },
   search: {
     flexDirection: "row",

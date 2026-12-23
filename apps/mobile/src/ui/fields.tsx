@@ -32,7 +32,6 @@ import {
 } from "@/theme/tokens";
 import { haptics } from "./haptics";
 import { Icon } from "./icon";
-import { TextPlaceholder } from "./placeholders";
 import { Text } from "./text";
 import { useAnnounce } from "./use-announce";
 
@@ -261,12 +260,18 @@ export function SegmentedControl<Value extends string>({
   value,
   onChange,
   disabled = false,
+  singleLineLabels = false,
 }: {
   label: string;
   options: readonly SegmentOption<Value>[];
   value: Value;
   onChange: (value: Value) => void;
   disabled?: boolean | undefined;
+  /**
+   * Keeps each label on one line, with an ellipsis, so the control has the height of its
+   * placeholder for any label. The radio keeps the full label for assistive technology.
+   */
+  singleLineLabels?: boolean | undefined;
 }): ReactElement {
   const index = Math.max(
     0,
@@ -309,6 +314,7 @@ export function SegmentedControl<Value extends string>({
             <Text
               variant="subhead"
               weight="medium"
+              numberOfLines={singleLineLabels ? 1 : undefined}
               style={[
                 styles.segmentLabel,
                 selected ? styles.segmentLabelSelected : styles.segmentLabelIdle,
@@ -324,8 +330,9 @@ export function SegmentedControl<Value extends string>({
 }
 
 /**
- * A segmented control for a first load, with a text bar in each segment. It has the size of the
- * loaded control, so the control takes its place without a move. Put it in a `SkeletonFrame`.
+ * A segmented control for a first load, with a text bar in each segment. Each segment takes its
+ * height from an unseen line of label text, so it has the height of a loaded control with
+ * `singleLineLabels` at each text size. Put it in a `SkeletonFrame`.
  */
 export function SegmentedControlPlaceholder({
   options,
@@ -337,11 +344,17 @@ export function SegmentedControlPlaceholder({
     <View style={styles.segments}>
       {options.map((option) => (
         <View key={option.value} style={styles.segment}>
-          <TextPlaceholder
+          <Text
             variant="subhead"
-            width={option.labelWidth}
-            style={styles.segmentPlaceholder}
-          />
+            weight="medium"
+            numberOfLines={1}
+            style={styles.segmentSizer}
+            accessibilityElementsHidden
+            importantForAccessibility="no"
+          >
+            {" "}
+          </Text>
+          <View style={[styles.segmentBar, { width: option.labelWidth }]} />
         </View>
       ))}
     </View>
@@ -449,5 +462,12 @@ const styles = StyleSheet.create((theme) => ({
   },
   segmentLabelSelected: { color: theme.desktop.segmentedSelectedForeground },
   segmentLabelIdle: { color: theme.desktop.mutedForeground },
-  segmentPlaceholder: { flex: 1, alignItems: "center" },
+  segmentSizer: { opacity: 0 },
+  // The bar of `TextPlaceholder`: half the line height of the label.
+  segmentBar: {
+    position: "absolute",
+    height: Math.round(theme.type.subhead.lineHeight / 2),
+    borderRadius: theme.type.subhead.lineHeight / 4,
+    backgroundColor: theme.colors.fill,
+  },
 }));
