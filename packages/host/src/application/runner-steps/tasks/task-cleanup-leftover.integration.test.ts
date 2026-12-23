@@ -47,10 +47,13 @@ beforeEach(async () => {
 
 afterEach(() => removeTestDirectory(root));
 
-/** Leaves the task worktree as a removal that failed after Git dropped it. */
-const leaveDirectory = async () => {
+/** Leaves the task worktree as a removal that failed after Git dropped it, with `files` in it. */
+const leaveDirectory = async (files: readonly string[] = []) => {
   await Effect.runPromise(git.removeWorktree(repoPath, worktreePath, true));
-  await mkdir(worktreePath);
+  await mkdir(join(worktreePath, "src"), { recursive: true });
+  // Git can leave the link of the worktree, and its administrative folder is gone.
+  await writeFile(join(worktreePath, ".git"), `gitdir: ${join(repoPath, ".git/worktrees/task-1")}`);
+  for (const file of files) await writeFile(join(worktreePath, file), "keep");
 };
 
 const createCleanup = () =>
@@ -81,6 +84,15 @@ const inspect = (worktrees: Worktrees) =>
 const inspectionError = async (worktrees: Worktrees) =>
   (await Effect.runPromise(Effect.flip(inspect(worktrees)))).message;
 
+const findMergedCloseTarget = () =>
+  createCleanup().findMergedCloseTarget({
+    ...workspace,
+    repoPath,
+    checkoutRepoPath: repoPath,
+    sessionDirectories: [],
+    sourceBranch: "odt/task-1",
+  });
+
 const removeMergedCloseState = () =>
   createCleanup().removeMergedCloseState({
     workspaceId: workspace.workspaceId,
@@ -97,63 +109,89 @@ const managedWorktrees = (operationLabel: "delete" | "reset task"): Worktrees =>
   sessionDirectories: [worktreePath],
 });
 
+const removeWorktrees = (operation: "task_close" | "task_delete" | "task_reset") =>
+  createCleanup().removeWorktrees(
+    {
+      ...workspace,
+      repoPath,
+      worktreePaths: [worktreePath],
+      force: true,
+      beforeWorktreeRemoval: ["make clean"],
+      operation,
+    },
+    { onGitRemoved: () => {}, onFinished: () => {} },
+  );
+
 describe("task cleanup after an incomplete worktree removal", () => {
   test.each([
     {
       operation: "task_close" as const,
       worktrees: (): Worktrees => ({ kind: "close", sessionDirectories: [worktreePath] }),
+      files: [],
     },
-    { operation: "task_delete" as const, worktrees: () => managedWorktrees("delete") },
+    {
+      operation: "task_close" as const,
+      worktrees: (): Worktrees => ({ kind: "close", sessionDirectories: [worktreePath] }),
+      files: ["notes.txt", "src/main.ts"],
+    },
+    {
+      operation: "task_delete" as const,
+      worktrees: () => managedWorktrees("delete"),
+      files: ["notes.txt"],
+    },
     {
       operation: "task_reset" as const,
       worktrees: () => managedWorktrees("reset task"),
+      files: ["notes.txt"],
     },
-  ])("$operation removes the empty directory", async ({ operation, worktrees }) => {
-    await leaveDirectory();
+  ])("$operation removes the folder with the files $files", async (row) => {
+    await leaveDirectory(row.files);
 
-    const { worktreePaths, relatedBranches } = await Effect.runPromise(inspect(worktrees()));
+    const { worktreePaths, relatedBranches } = await Effect.runPromise(inspect(row.worktrees()));
     expect(worktreePaths).toEqual([worktreePath]);
     expect(relatedBranches).toEqual([{ name: "odt/task-1", worktreePath: null }]);
 
-    await Effect.runPromise(
-      createCleanup().removeWorktrees(
-        {
-          ...workspace,
-          repoPath,
-          worktreePaths,
-          force: true,
-          beforeWorktreeRemoval: ["make clean"],
-          operation,
-        },
-        { onGitRemoved: () => {}, onFinished: () => {} },
-      ),
-    );
+    await Effect.runPromise(removeWorktrees(row.operation));
 
     expect(existsSync(worktreePath)).toBe(false);
     // The script ran before the removal that failed.
     expect(hookCalls).toEqual([]);
   });
 
-  test("a merged close removes the empty directory and the source branch", async () => {
+  test("the preview counts the files, so the confirmation can name them", async () => {
+    await leaveDirectory(["notes.txt", "src/main.ts"]);
+    const preview = createCleanup().previewRemovedWorktrees({
+      workspaceId: workspace.workspaceId,
+      repoPath,
+      removal: { kind: "delete", tasks: [{ taskId: "task-1", sessionDirectories: [] }] },
+    });
+
+    expect(await Effect.runPromise(preview)).toEqual([
+      { path: worktreePath, exists: true, leftoverFileCount: 2 },
+    ]);
+  });
+
+  test("a merged close removes a folder without files and the source branch", async () => {
     await leaveDirectory();
-    const cleanup = createCleanup();
 
-    const target = await Effect.runPromise(
-      cleanup.findMergedCloseTarget({
-        ...workspace,
-        repoPath,
-        checkoutRepoPath: repoPath,
-        sessionDirectories: [],
-        sourceBranch: "odt/task-1",
-      }),
-    );
+    const target = await Effect.runPromise(findMergedCloseTarget());
     expect(target).toEqual({ cleanupTarget: worktreePath, removesTarget: true });
-
     await Effect.runPromise(removeMergedCloseState());
 
     expect(existsSync(worktreePath)).toBe(false);
     const branches = await Effect.runPromise(git.listBranches(repoPath));
     expect(branches.map(({ name }) => name)).toEqual(["main"]);
+  });
+
+  test("a merged close keeps the files of the folder and names the action that can delete them", async () => {
+    await leaveDirectory(["notes.txt"]);
+
+    const target = await Effect.runPromise(findMergedCloseTarget());
+    expect(target).toEqual({ cleanupTarget: worktreePath, removesTarget: true });
+    const error = await Effect.runPromise(Effect.flip(removeMergedCloseState()));
+
+    expect(error.message).toContain("Use Close Task to delete the folder or to keep it.");
+    expect(existsSync(join(worktreePath, "notes.txt"))).toBe(true);
   });
 
   test("a merged close keeps a worktree with uncommitted files", async () => {
@@ -183,7 +221,7 @@ describe("task cleanup after an incomplete worktree removal", () => {
     }
   });
 
-  test("Reset Implementation refuses the empty directory, because it keeps the worktree", async () => {
+  test("Reset Implementation refuses the folder, because it keeps the worktree", async () => {
     await leaveDirectory();
 
     const error = await Effect.runPromise(
@@ -203,21 +241,23 @@ describe("task cleanup after an incomplete worktree removal", () => {
     expect(existsSync(worktreePath)).toBe(true);
   });
 
-  test("refuses a directory with files and tells the user what to do", async () => {
-    await leaveDirectory();
-    await writeFile(join(worktreePath, "notes.txt"), "keep");
+  test("refuses another repository at the path of the task worktree", async () => {
+    await rm(worktreePath, { recursive: true });
+    await mkdir(worktreePath);
+    initGitRepository(worktreePath);
 
     expect(await inspectionError(managedWorktrees("delete"))).toContain(
-      "is not a Git worktree owned by the repository. Move or delete this folder, then try again.",
+      "is not a registered worktree",
     );
-    expect(existsSync(join(worktreePath, "notes.txt"))).toBe(true);
   });
 
   test("refuses an empty directory that Git still lists as a worktree", async () => {
     await rm(worktreePath, { recursive: true });
     await mkdir(worktreePath);
 
-    expect(await inspectionError(managedWorktrees("delete"))).toContain("is not a Git worktree");
+    expect(await inspectionError(managedWorktrees("delete"))).toContain(
+      "is not a Git worktree owned by the repository. Move or delete this folder, then try again.",
+    );
   });
 
   test("refuses an empty session directory outside the task worktree", async () => {

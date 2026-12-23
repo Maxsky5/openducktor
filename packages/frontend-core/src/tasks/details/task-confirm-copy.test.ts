@@ -14,6 +14,7 @@ const impact = (overrides: Partial<TaskConfirmImpact> = {}): TaskConfirmImpact =
   isLoadingStopImpact: false,
   hasManagedSessionCleanup: false,
   managedWorktreeCount: 0,
+  leftoverFileCount: 0,
   terminalCount: 0,
   activeSessionCount: 0,
   activeSessionCountError: null,
@@ -30,6 +31,7 @@ test("reset separates the kept task from removed work and names worktree loss", 
       activeSessionCount: 1,
       hasManagedSessionCleanup: true,
       managedWorktreeCount: 1,
+      leftoverFileCount: 0,
     }),
   );
   expect(copy.subject).toEqual({ id: "ODT-2", title: "Fix login" });
@@ -52,6 +54,22 @@ test("delete lists only task and history removal when there is nothing to stop o
     "Remove linked sessions and task history",
   ]);
   expect(copy.warning).toBe("This cannot be undone.");
+});
+
+test("delete and reset name the files of a task folder that Git no longer tracks", () => {
+  const leftover = impact({
+    hasManagedSessionCleanup: true,
+    managedWorktreeCount: 1,
+    leftoverFileCount: 1,
+  });
+  const line = "Git no longer tracks the task folder. Its 1 file will be permanently deleted.";
+
+  expect(buildTaskDeleteConfirmCopy({ id: "ODT-3", title: null }, leftover).warning).toBe(
+    `This cannot be undone. ${line}`,
+  );
+  expect(buildTaskResetConfirmCopy({ id: "ODT-3", title: null }, leftover).warning).toBe(
+    `Artifacts and session history cannot be recovered. ${line}`,
+  );
 });
 
 test("failed impact reads keep their errors and do not claim that cleanup is known", () => {

@@ -64,27 +64,26 @@ const isStableManagedCleanupPath = (
     canonicalPathsEqual(current.canonicalPath, initial.canonicalPath, canonicalPathPlatform));
 
 /**
- * True when an existing directory is the rest of an incomplete worktree removal: it is empty and
- * Git no longer lists it. On Windows, a process that holds the directory can keep it after Git
- * drops the worktree.
+ * Reads the rest of an incomplete worktree removal: an existing folder that Git no longer lists and
+ * that is no other checkout. On Windows, a process that holds a file can keep the folder after Git
+ * drops the worktree. Returns null when the folder is not such a rest.
  */
-export const isWorktreeRemovalLeftover = (
+export const readWorktreeLeftover = (
   {
     gitPort,
-    filesystem,
+    worktreeFiles,
   }: {
     gitPort: Pick<MachineGitPort, "canonicalizePath" | "isRegisteredWorktree">;
-    filesystem: Pick<FilesystemPort, "readDirectory">;
+    worktreeFiles: Pick<MachineWorktreeFilePort, "countLeftoverFiles">;
   },
   repoPath: string,
   directory: string,
 ) =>
   Effect.gen(function* () {
-    if ((yield* filesystem.readDirectory(directory)).length > 0) return false;
-    return !(yield* gitPort.isRegisteredWorktree(
-      repoPath,
-      yield* gitPort.canonicalizePath(directory),
-    ));
+    const fileCount = yield* worktreeFiles.countLeftoverFiles(directory);
+    if (fileCount === null) return null;
+    const canonicalPath = yield* gitPort.canonicalizePath(directory);
+    return (yield* gitPort.isRegisteredWorktree(repoPath, canonicalPath)) ? null : { fileCount };
   });
 
 export const removeWorktreeAndFilesystemPath = (

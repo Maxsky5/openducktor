@@ -1,5 +1,6 @@
 import { plural } from "../../lib/plural";
 import type { TaskWorktreeOwnersRead } from "../../queries/use-task-worktree-owners";
+import { leftoverFilesLine } from "./task-close-copy";
 import type { TaskConfirmImpact } from "./task-confirm-dialog-types";
 import {
   isConfirmBlockedByImpact,
@@ -58,9 +59,7 @@ export function buildTaskResetConfirmCopy(
     ],
     kept: ["Task title, description and labels"],
     warning: withOwnerWarnings(
-      impact.hasManagedSessionCleanup || impact.error
-        ? "Artifacts and session history cannot be recovered. Uncommitted work in deleted worktrees will be lost."
-        : "Artifacts and session history cannot be recovered.",
+      lossWarning("Artifacts and session history cannot be recovered.", impact),
       impact.worktreeOwners,
     ),
     errors: [
@@ -88,9 +87,7 @@ export function buildTaskDeleteConfirmCopy(
     ],
     kept: [],
     warning: withOwnerWarnings(
-      impact.hasManagedSessionCleanup || impact.error
-        ? "This cannot be undone. Uncommitted work in deleted worktrees will be lost."
-        : "This cannot be undone.",
+      lossWarning("This cannot be undone.", impact),
       impact.worktreeOwners,
     ),
     errors: [
@@ -100,6 +97,15 @@ export function buildTaskDeleteConfirmCopy(
     confirmLabel: { idle: "Delete task", pending: "Deleting…", checking: "Checking…" },
   };
 }
+
+/** The warning of a removal, with the files that its worktree cleanup loses. */
+const lossWarning = (warning: string, impact: TaskConfirmImpact): string => {
+  const parts = [warning];
+  if (impact.leftoverFileCount > 0) parts.push(leftoverFilesLine(impact.leftoverFileCount, true));
+  else if (impact.hasManagedSessionCleanup || impact.error)
+    parts.push("Uncommitted work in deleted worktrees will be lost.");
+  return parts.join(" ");
+};
 
 /** "A", "A and B", or "A, B, and C". Hermes on mobile has no `Intl.ListFormat`. */
 const listLabels = (labels: readonly string[]): string =>

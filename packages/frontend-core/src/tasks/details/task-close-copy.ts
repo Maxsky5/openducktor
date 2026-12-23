@@ -1,3 +1,4 @@
+import { LEFTOVER_FILE_COUNT_LIMIT } from "@openducktor/contracts";
 import { plural } from "../../lib/plural";
 import { formatActiveSessionStopMessage } from "./task-cleanup-impact-model";
 import type { TaskCloseImpact, TaskWorktreeImpact } from "./use-task-close-impact";
@@ -9,6 +10,7 @@ export const TASK_CLOSE_COPY = {
   failureTitle: "Close failed",
   removeWorktreeLabel: "Remove worktree and branch",
   noCleanupTargets: "No task worktree or local branch remains.",
+  noUncommittedChanges: "No uncommitted changes.",
   changesLabel: "Changes",
   checkAgain: "Check again",
   retry: "Retry",
@@ -33,7 +35,31 @@ export const cleanupTargetLabel = (kind: "worktree" | "branch", count: number): 
   return count === 1 ? "Branch" : "Branches";
 };
 
-export const uncommittedFilesText = (count: number): string => plural(count, "uncommitted file");
+/** What a cleanup does with the files of a task folder that Git no longer tracks. */
+export const leftoverFilesLine = (count: number, removes: boolean): string => {
+  const files =
+    count < LEFTOVER_FILE_COUNT_LIMIT
+      ? plural(count, "file")
+      : `${LEFTOVER_FILE_COUNT_LIMIT} or more files`;
+  return `Git no longer tracks the task folder. Its ${files} will be ${removes ? "permanently deleted" : "kept"}.`;
+};
+
+/** What a cleanup does with the files that no commit holds. Empty when no file is at risk. */
+export const cleanupFileLines = (
+  impact: Pick<TaskWorktreeImpact, "uncommittedFileCount" | "leftoverFileCount">,
+  removes: boolean,
+): string[] => {
+  const { leftoverFileCount } = impact;
+  const uncommittedCount = impact.uncommittedFileCount - leftoverFileCount;
+  const lines: string[] = [];
+  if (leftoverFileCount > 0) lines.push(leftoverFilesLine(leftoverFileCount, removes));
+  if (uncommittedCount > 0) {
+    lines.push(
+      `${plural(uncommittedCount, "uncommitted file")} will be ${removes ? "lost" : "kept"}.`,
+    );
+  }
+  return lines;
+};
 
 /** The running terminals and sessions that a close stops. */
 export const taskCloseEffectLines = (

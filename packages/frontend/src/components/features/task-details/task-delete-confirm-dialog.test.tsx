@@ -21,6 +21,7 @@ const renderDialog = (
         isLoadingStopImpact,
         hasManagedSessionCleanup: false,
         managedWorktreeCount: 0,
+        leftoverFileCount: 0,
         terminalCount,
         activeSessionCount,
         activeSessionCountError,

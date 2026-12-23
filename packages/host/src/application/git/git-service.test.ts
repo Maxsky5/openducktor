@@ -578,6 +578,7 @@ const createFakeSettingsConfig = (config: ServerConfig): SettingsConfigPort =>
   });
 const createFakeWorktreeFiles = (calls: string[] = []): MachineWorktreeFilePort => ({
   prepareWorktreeAliasRemoval: () => Effect.die(new Error("Unexpected alias removal")),
+  countLeftoverFiles: () => Effect.succeed(null),
   resolveWorktreeRemovalPath: () => Effect.die(new Error("Unexpected removal path resolution")),
   ensureDirectory(path) {
     return Effect.tryPromise({

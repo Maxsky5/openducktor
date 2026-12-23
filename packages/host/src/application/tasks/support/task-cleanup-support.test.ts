@@ -1,4 +1,7 @@
-import { createExistingPathsFilesystemTestDouble } from "../../../test-support/service-test-doubles";
+import {
+  createExistingPathsFilesystemTestDouble,
+  createWorktreeFilePortTestDouble,
+} from "../../../test-support/service-test-doubles";
 import { describe, expect, test } from "bun:test";
 import { Effect } from "effect";
 import { HostOperationError } from "../../../effect/host-errors";
@@ -32,6 +35,7 @@ describe("task cleanup support", () => {
         {
           gitPort: createDirectMergeGitPort({ calls: [] }),
           filesystem: createExistingPathsFilesystemTestDouble(new Set(["/repo", legacyWorktree])),
+          worktreeFiles: createWorktreeFilePortTestDouble({}),
         },
         "/repo",
         [

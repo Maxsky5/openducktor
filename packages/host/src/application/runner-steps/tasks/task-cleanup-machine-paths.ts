@@ -5,8 +5,9 @@ import { HostValidationError } from "../../../effect/host-errors";
 import type { TaskRecord } from "../../../ports/task-repository-ports";
 import type { MachineGitPort } from "../../../ports/git-port";
 import type { FilesystemPort } from "../../../ports/filesystem-port";
+import type { MachineWorktreeFilePort } from "../../../ports/worktree-file-port";
 import { classifyWorkspaceCheckout } from "../../git/workspace-checkout";
-import { isWorktreeRemovalLeftover } from "../../git/worktree-removal";
+import { readWorktreeLeftover } from "../../git/worktree-removal";
 
 // The path and Git reads of task cleanup on the machine of the checkout. Only the runner calls
 // them, inside its `taskCleanup.*` operations: each one takes the Git port of the machine, which
@@ -15,7 +16,8 @@ import { isWorktreeRemovalLeftover } from "../../git/worktree-removal";
 /** The machine ports of the path reads of a task cleanup. */
 type MachinePaths = {
   gitPort: MachineGitPort;
-  filesystem: Pick<FilesystemPort, "exists" | "readDirectory">;
+  filesystem: Pick<FilesystemPort, "exists">;
+  worktreeFiles: Pick<MachineWorktreeFilePort, "countLeftoverFiles">;
 };
 
 /**
@@ -72,7 +74,7 @@ const collectExistingWorktree = (
     taskId: string;
     operationLabel: string;
     worktreePath: string;
-    /** True when the cleanup can remove the empty rest of an incomplete removal. */
+    /** True when the cleanup can remove the rest of an incomplete removal. */
     acceptsLeftover: boolean;
   },
 ) =>
@@ -89,7 +91,8 @@ const collectExistingWorktree = (
       checkout === "local_worktree" ||
       (acceptsLeftover &&
         checkout !== "local_repo_root" &&
-        (yield* isWorktreeRemovalLeftover(dependencies, canonicalRepoPath, canonicalWorktreePath)))
+        (yield* readWorktreeLeftover(dependencies, canonicalRepoPath, canonicalWorktreePath)) !==
+          null)
     ) {
       seen.add(normalizedWorktree);
       paths.push(canonicalWorktreePath);
@@ -283,7 +286,7 @@ export const findCleanupTargetIn = (
       if (!(yield* dependencies.filesystem.exists(workingDirectory))) {
         return workingDirectory;
       }
-      if (yield* isWorktreeRemovalLeftover(dependencies, repoPath, workingDirectory)) {
+      if ((yield* readWorktreeLeftover(dependencies, repoPath, workingDirectory)) !== null) {
         return workingDirectory;
       }
       const currentBranch = yield* dependencies.gitPort.getCurrentBranch(workingDirectory);

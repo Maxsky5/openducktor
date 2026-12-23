@@ -149,6 +149,7 @@ const createTaskCleanupImpactHookMock = () =>
     hasCanonicalWorktree: false,
     hasManagedSessionCleanup: false,
     managedWorktreeCount: 0,
+    leftoverFileCount: 0,
     legacyWorktreeCount: 0,
     impactError: null,
     isLoadingImpact: false,
@@ -159,6 +160,7 @@ const createTaskStopImpactHookMock = () =>
   mock((_args: Parameters<typeof useTaskStopImpact>[0]) => ({
     stoppableSessionCount: null,
     removedWorktreeCount: null,
+    leftoverFileCount: 0,
     isLoading: false,
     error: null,
     retry: () => {},
@@ -286,6 +288,7 @@ describe("TaskDetailsSheet", () => {
     const loadingStopImpact: TaskStopImpactState = {
       stoppableSessionCount: null,
       removedWorktreeCount: null,
+      leftoverFileCount: 0,
       isLoading: true,
       error: null,
       retry: () => {},
@@ -318,6 +321,7 @@ describe("TaskDetailsSheet", () => {
         (_args: Parameters<typeof useTaskStopImpact>[0]) => ({
           stoppableSessionCount: 0,
           removedWorktreeCount: null,
+          leftoverFileCount: 0,
           isLoading: false,
           error: null,
           retry: () => {},
@@ -348,6 +352,7 @@ describe("TaskDetailsSheet", () => {
       taskStopImpactHook: () => ({
         stoppableSessionCount: null,
         removedWorktreeCount: null,
+        leftoverFileCount: 0,
         isLoading: false,
         error: "host unavailable",
         retry: () => {},
@@ -530,6 +535,7 @@ describe("TaskDetailsSheet", () => {
         worktreePaths: ["/worktrees/TASK-1"],
         branchNames: ["odt/TASK-1"],
         uncommittedFileCount: 0,
+        leftoverFileCount: 0,
         mergeCandidate: false,
         branchOid: null,
       };

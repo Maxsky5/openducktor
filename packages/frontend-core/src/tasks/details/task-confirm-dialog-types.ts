@@ -6,6 +6,8 @@ export type TaskConfirmImpact = {
   isLoadingStopImpact: boolean;
   hasManagedSessionCleanup: boolean;
   managedWorktreeCount: number;
+  /** The files that the action deletes in task folders that Git no longer tracks. */
+  leftoverFileCount: number;
   terminalCount: number;
   activeSessionCount: number | null;
   activeSessionCountError: string | null;

@@ -57,6 +57,7 @@ const createCleanupHarness = ({
   const filesystem = { exists: () => Effect.sync(pathExists) };
   const worktreeFiles: MachineWorktreeFilePort = {
     prepareWorktreeAliasRemoval: () => Effect.die(new Error("Unexpected alias removal")),
+    countLeftoverFiles: () => Effect.succeed(null),
     resolveWorktreeRemovalPath: () => Effect.die(new Error("Unexpected removal path resolution")),
     ensureDirectory: () => Effect.void,
     copyConfiguredPaths: () => Effect.void,

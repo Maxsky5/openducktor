@@ -13,6 +13,7 @@ import type { MachineWorktreeFilePort, WorktreeFileError } from "../../ports/wor
 import { hasErrorCode } from "./filesystem-error-code";
 import { retryWhilePathIsHeld } from "./held-path-retry";
 import { ensureCopiedLinkStaysInWorktree, validateSourceTree } from "./worktree-copy-checks";
+import { countLeftoverFiles } from "./worktree-leftover-files";
 
 const normalizeMissingPath = (inputPath: string): string => path.resolve(inputPath);
 const resolvePathThroughExistingAncestor = (
@@ -328,6 +329,13 @@ export const createWorktreeFileAdapter = (): MachineWorktreeFilePort => ({
       }
       // A link can point to a file that a later copy path adds, so the check runs after all copies.
       for (const link of links) yield* ensureCopiedLinkStaysInWorktree(worktreeRoot, link);
+    });
+  },
+  countLeftoverFiles(directory) {
+    return Effect.tryPromise({
+      try: () => countLeftoverFiles(directory),
+      catch: (cause) =>
+        toHostOperationError(cause, "worktreeFile.countLeftoverFiles", { path: directory }),
     });
   },
   removePathIfPresent(inputPath) {

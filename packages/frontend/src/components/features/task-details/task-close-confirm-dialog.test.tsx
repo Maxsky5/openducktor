@@ -14,6 +14,7 @@ const buildImpact = (overrides: Partial<TaskCloseImpact> = {}): TaskCloseImpact 
   worktreePaths: ["/worktrees/TASK-1"],
   branchNames: ["odt/TASK-1"],
   uncommittedFileCount: 3,
+  leftoverFileCount: 0,
   terminalCount: 2,
   worktreeOwners: worktreeOwnersRead(),
   activeSessionCount: 1,
@@ -116,7 +117,7 @@ describe("TaskCloseConfirmDialog", () => {
     fireEvent.click(screen.getByRole("button", { name: "Worktree details" }));
     expect(screen.getByText("/worktrees/TASK-1")).toBeDefined();
     expect(screen.getByText("odt/TASK-1")).toBeDefined();
-    expect(screen.getByText("3 uncommitted files")).toBeDefined();
+    expect(screen.getByText("3 uncommitted files will be lost.")).toBeDefined();
     expect(
       screen.getByText("2 task terminals, including action terminals, will be stopped."),
     ).toBeDefined();
@@ -146,6 +147,24 @@ describe("TaskCloseConfirmDialog", () => {
     expect(document.activeElement).toBe(dialog);
 
     unmount();
+  });
+
+  test("names the files of a folder that Git no longer tracks, and lets the user keep them", () => {
+    const impact = buildImpact({ uncommittedFileCount: 12, leftoverFileCount: 12 });
+    const removed = renderDialog({ impact, removeWorktree: true });
+    expect(
+      screen.getByText(
+        "Git no longer tracks the task folder. Its 12 files will be permanently deleted.",
+      ),
+    ).toBeDefined();
+    expect(screen.queryByText(/uncommitted/)).toBeNull();
+    removed.unmount();
+
+    const kept = renderDialog({ impact, removeWorktree: false });
+    expect(
+      screen.getByText("Git no longer tracks the task folder. Its 12 files will be kept."),
+    ).toBeDefined();
+    kept.unmount();
   });
 
   test("keeps the same cleanup rows when the choice changes", () => {

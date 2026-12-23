@@ -79,28 +79,34 @@ export const collectRemovedWorktreePaths = (...args: Parameters<typeof collectRe
     Effect.map((worktrees) => worktrees.map(({ path }) => path)),
   );
 
-/** Reads the paths of the existing worktrees of a cleanup and counts their uncommitted files. */
+/**
+ * Sums the files in the folders that Git no longer tracks. Undefined when Git tracks each folder.
+ */
+export const sumLeftoverFiles = (removed: readonly RemovedWorktree[]): number | undefined => {
+  const counts = removed.flatMap(({ leftoverFileCount }) => leftoverFileCount ?? []);
+  return counts.length === 0 ? undefined : counts.reduce((sum, count) => sum + count, 0);
+};
+
+/** Reads the paths of the existing worktrees of a cleanup and counts the files that it loses. */
 export const readExistingWorktreeChanges = (
-  gitPort: Pick<GitPort, "getStatus" | "isRegisteredWorktree">,
-  repoPath: string,
+  gitPort: Pick<GitPort, "getStatus">,
   removed: readonly RemovedWorktree[],
 ) =>
   Effect.gen(function* () {
-    const worktreePaths = removed.filter(({ exists }) => exists).map(({ path }) => path);
+    const existing = removed.filter(({ exists }) => exists);
     const changeCounts = yield* Effect.forEach(
-      worktreePaths,
-      (path) =>
-        Effect.gen(function* () {
-          // The empty rest of an incomplete removal is no longer a checkout, so Git has no status
-          // for it.
-          if (!(yield* gitPort.isRegisteredWorktree(repoPath, path))) return 0;
-          return (yield* gitPort.getStatus(path)).length;
-        }),
+      existing,
+      ({ path, leftoverFileCount }) =>
+        // Git has no status for a folder that it no longer tracks.
+        leftoverFileCount === undefined
+          ? gitPort.getStatus(path).pipe(Effect.map((statuses) => statuses.length))
+          : Effect.succeed(leftoverFileCount),
       { concurrency: "unbounded" },
     );
     return {
-      worktreePaths,
+      worktreePaths: existing.map(({ path }) => path),
       uncommittedFileCount: changeCounts.reduce((sum, count) => sum + count, 0),
+      leftoverFileCount: sumLeftoverFiles(existing),
     };
   });
 

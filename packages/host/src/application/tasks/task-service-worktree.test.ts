@@ -12,7 +12,6 @@ import type { TaskActivityGuardPort } from "../../ports/task-activity-guard-port
 import type { TaskWorktreeOwnerReader } from "../../ports/task-worktree-owner-port";
 import {
   createFilesystemPortTestDouble,
-  readCheckoutDirectory,
   createGitPortTestDouble,
   createWorkspaceSettingsServiceTestDouble,
   createWorktreeFilePortTestDouble,
@@ -76,7 +75,7 @@ const createService = ({
   current = task(),
   metadata = {},
   worktreeExists = true,
-  isLeftover = false,
+  leftoverFileCount = null,
   otherExistingPaths = [],
   calls = [],
   worktreeOwners = noWorktreeOwners,
@@ -88,8 +87,8 @@ const createService = ({
   current?: StoredTaskCard;
   metadata?: Partial<TaskMetadataPayload>;
   worktreeExists?: boolean;
-  /** The task worktree path is the empty directory of an incomplete removal. */
-  isLeftover?: boolean;
+  /** The files in the task folder after an incomplete removal. Null while Git tracks it. */
+  leftoverFileCount?: number | null;
   otherExistingPaths?: string[];
   calls?: string[];
   worktreeOwners?: TaskWorktreeOwnerReader;
@@ -143,11 +142,11 @@ const createService = ({
       isGitRepository: () => Effect.succeed(true),
       readCheckout: (path: string) =>
         Effect.succeed(
-          isLeftover && path === worktreePath
+          leftoverFileCount !== null && path === worktreePath
             ? null
             : { root: path, commonDirectory: "/repo/.git" },
         ),
-      isRegisteredWorktree: () => Effect.succeed(!isLeftover),
+      isRegisteredWorktree: () => Effect.succeed(leftoverFileCount === null),
       listBranches: () => Effect.succeed(branches),
       listRefTips: () =>
         Effect.succeed([tip("odt/task-1", worktreePath), tip("odt/task-10", null)]),
@@ -171,8 +170,6 @@ const createService = ({
     filesystem: createFilesystemPortTestDouble({
       canonicalize: (value: string) => Effect.succeed(value),
       exists: (value: string) => Effect.succeed(existing.has(value)),
-      readDirectory: (path: string) =>
-        isLeftover ? Effect.succeed([]) : readCheckoutDirectory(path),
       join: (...parts: string[]) => parts.join("/"),
     }),
     settingsConfig: createSettingsConfigTestDouble({}),
@@ -189,6 +186,7 @@ const createService = ({
     worktreeOwners,
     worktreeFiles: createWorktreeFilePortTestDouble({
       resolveWorktreePath: (_repoPath: string, path: string) => path,
+      countLeftoverFiles: () => Effect.succeed(leftoverFileCount),
       resolvePathWithinRoot: (root: string, candidate: string) =>
         Effect.succeed({
           canonicalPath: candidate,
@@ -259,19 +257,23 @@ describe("task worktree cleanup impact", () => {
   });
 
   test.each(["human_review", "closed"] as const)(
-    "reads no Git status of the rest of an incomplete removal for a %s task",
+    "counts the files of a folder that Git no longer tracks for a %s task",
     async (status) => {
       const calls: string[] = [];
       const impact = await Effect.runPromise(
         createService({
           current: task({ status }),
-          isLeftover: true,
+          leftoverFileCount: 12,
           calls,
         }).getTaskWorktreeCleanupImpact(input),
       );
 
-      expect(impact).toMatchObject({ worktreePaths: [worktreePath], uncommittedFileCount: 0 });
-      // Git fails a status read in a directory that is not a checkout.
+      expect(impact).toMatchObject({
+        worktreePaths: [worktreePath],
+        uncommittedFileCount: 12,
+        leftoverFileCount: 12,
+      });
+      // Git fails a status read in a folder that is not a checkout.
       expect(calls).toEqual([]);
     },
   );

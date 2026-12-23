@@ -3,10 +3,10 @@ import {
   useMergeStatusDuringCheck,
 } from "@openducktor/frontend-core/tasks/approval/use-task-approval-merge-check";
 import {
+  cleanupFileLines,
   cleanupTargetLabel,
   TASK_CLOSE_COPY as COPY,
   taskCloseEffectLines,
-  uncommittedFilesText,
 } from "@openducktor/frontend-core/tasks/details/task-close-copy";
 import {
   type TaskCloseImpact,
@@ -139,7 +139,8 @@ export function TaskCleanupTargets({
 }): ReactElement | null {
   const theme = useAppTheme();
   const [expanded, setExpanded] = useState(false);
-  const { worktreePaths, branchNames, uncommittedFileCount } = impact;
+  const { worktreePaths, branchNames } = impact;
+  const fileLines = cleanupFileLines(impact, removes);
   if (impact.error) return null;
   if (worktreePaths.length === 0 && branchNames.length === 0) {
     return (
@@ -153,20 +154,20 @@ export function TaskCleanupTargets({
   }
   return (
     <>
-      <Text
-        variant="footnote"
-        style={{
-          color:
-            removes && uncommittedFileCount > 0
-              ? theme.desktop.warningMuted
-              : theme.desktop.mutedForeground,
-        }}
-      >
-        {uncommittedFileCount > 0
-          ? uncommittedFilesText(uncommittedFileCount) +
-            (removes ? " will be lost." : " will be kept.")
-          : "No uncommitted changes."}
-      </Text>
+      {fileLines.map((line) => (
+        <Text
+          key={line}
+          variant="footnote"
+          style={{ color: removes ? theme.desktop.warningMuted : theme.desktop.mutedForeground }}
+        >
+          {line}
+        </Text>
+      ))}
+      {fileLines.length === 0 ? (
+        <Text variant="footnote" style={styles.muted}>
+          {COPY.noUncommittedChanges}
+        </Text>
+      ) : null}
       <TaskCleanupOwners owners={impact.worktreeOwners} removes={removes} />
       <Button
         label={expanded ? "Hide worktree details" : "Worktree details"}

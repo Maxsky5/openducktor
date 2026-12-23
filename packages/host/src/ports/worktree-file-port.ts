@@ -34,6 +34,11 @@ export type MachineWorktreeFilePort = {
     worktreePath: string,
     relativePaths: string[],
   ): Effect.Effect<void, WorktreeFileError>;
+  /**
+   * Counts the files in a folder that Git no longer tracks, up to `LEFTOVER_FILE_COUNT_LIMIT`.
+   * Null when the folder is a checkout.
+   */
+  countLeftoverFiles(directory: string): Effect.Effect<number | null, HostOperationErrorAggregate>;
   removePathIfPresent(path: string): Effect.Effect<void, HostOperationErrorAggregate>;
   resolveWorktreePath(repoPath: string, worktreePath: string): string;
   resolvePathWithinRoot(

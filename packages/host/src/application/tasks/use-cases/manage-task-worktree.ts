@@ -94,16 +94,11 @@ export const createTaskWorktreeUseCases = ({
           },
         ],
       );
-      const { worktreePaths, uncommittedFileCount } = yield* readExistingWorktreeChanges(
-        dependencies.gitPort,
-        effectiveRepoPath,
-        removed,
-      );
+      const changes = yield* readExistingWorktreeChanges(dependencies.gitPort, removed);
       const taskBranch = findTaskBranch(relatedTips, taskWorktreePath);
       return {
-        worktreePaths,
+        ...changes,
         branchNames: relatedTips.map((tip) => localBranchName(tip.ref)).sort(),
-        uncommittedFileCount,
         mergeCandidate:
           taskWorkflows.forTask(task).detectsMerge(task.status) &&
           hasCheckableTaskBranch({

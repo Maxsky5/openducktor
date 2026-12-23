@@ -125,7 +125,12 @@ const removedWorktreesRequestSchema = z.strictObject({
 /** The request of the worktrees that a task cleanup removes, for its preview. */
 export type RemovedWorktreesRequest = z.infer<typeof removedWorktreesRequestSchema>;
 
-const removedWorktreeSchema = z.object({ path: z.string(), exists: z.boolean() });
+const removedWorktreeSchema = z.object({
+  path: z.string(),
+  exists: z.boolean(),
+  /** The files of a folder that Git no longer tracks. Omitted for a worktree. */
+  leftoverFileCount: z.number().int().nonnegative().optional(),
+});
 /** A worktree that a task cleanup removes, and whether it exists. */
 export type RemovedWorktree = z.infer<typeof removedWorktreeSchema>;
 

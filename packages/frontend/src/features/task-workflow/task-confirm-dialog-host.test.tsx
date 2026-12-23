@@ -153,6 +153,7 @@ describe("TaskConfirmDialogHost", () => {
       const stopImpactSpy = spyOn(taskStopImpactModule, "useTaskStopImpact").mockReturnValue({
         stoppableSessionCount: 0,
         removedWorktreeCount: null,
+        leftoverFileCount: 0,
         isLoading: false,
         error: null,
         retry: () => {},
@@ -211,6 +212,7 @@ describe("TaskConfirmDialogHost", () => {
     const stopImpactSpy = spyOn(taskStopImpactModule, "useTaskStopImpact").mockReturnValue({
       stoppableSessionCount: 0,
       removedWorktreeCount: null,
+      leftoverFileCount: 0,
       isLoading: false,
       error: null,
       retry: () => {},
@@ -228,7 +230,7 @@ describe("TaskConfirmDialogHost", () => {
         name: "Remove worktree and branch",
       });
       await waitFor(() => expect(checkbox.getAttribute("data-state")).toBe("checked"));
-      expect(screen.getByText("2 uncommitted files")).toBeTruthy();
+      expect(screen.getByText(/^2 uncommitted files will be/)).toBeTruthy();
 
       fireEvent.click(checkbox);
       expect(checkbox.getAttribute("data-state")).toBe("unchecked");
@@ -250,6 +252,7 @@ describe("TaskConfirmDialogHost", () => {
     const stopImpactSpy = spyOn(taskStopImpactModule, "useTaskStopImpact").mockReturnValue({
       stoppableSessionCount: 0,
       removedWorktreeCount: null,
+      leftoverFileCount: 0,
       isLoading: false,
       error: null,
       retry: () => {},
@@ -279,6 +282,7 @@ describe("TaskConfirmDialogHost", () => {
     const stopImpactSpy = spyOn(taskStopImpactModule, "useTaskStopImpact").mockReturnValue({
       stoppableSessionCount: 0,
       removedWorktreeCount: null,
+      leftoverFileCount: 0,
       isLoading: false,
       error: null,
       retry: () => {},

@@ -30,6 +30,7 @@ export const buildTaskConfirmImpact = (
     hasManagedSessionCleanup:
       removedWorktreeCount === null ? cleanup.hasManagedSessionCleanup : removedWorktreeCount > 0,
     managedWorktreeCount: removedWorktreeCount ?? cleanup.managedWorktreeCount,
+    leftoverFileCount: stop.leftoverFileCount,
     terminalCount: cleanup.terminalCount,
     activeSessionCount: stop.stoppableSessionCount,
     activeSessionCountError: stop.error,
