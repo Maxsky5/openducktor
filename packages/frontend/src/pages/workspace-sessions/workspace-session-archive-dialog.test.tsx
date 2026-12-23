@@ -403,7 +403,8 @@ test("a failed saved history check blocks removal but allows keeping the worktre
     expect(submit.hasAttribute("disabled")).toBe(true);
     fireEvent.click(toggle);
     expect(toggle.getAttribute("aria-checked")).toBe("false");
-    expect(view.getByRole("alert").textContent).toContain("Cannot check saved chat history.");
+    // An archive that keeps the worktree does not need the check, so its error goes.
+    expect(view.queryByRole("alert")).toBeNull();
     expect(submit.hasAttribute("disabled")).toBe(false);
     fireEvent.click(submit);
     expect(requests).toEqual([false]);

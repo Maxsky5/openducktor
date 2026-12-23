@@ -239,7 +239,8 @@ function ArchiveChatForm({
           onChange={setWantsWorktreeRemoval}
         />
         <ArchiveProblems
-          checkError={preview.error}
+          // An archive that keeps the worktree does not need the check.
+          checkError={form.removeWorktree ? preview.error : null}
           onCheckAgain={() => {
             void preview.refetch();
           }}

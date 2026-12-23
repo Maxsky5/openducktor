@@ -210,7 +210,7 @@ Close, Delete, Reset Task, and Remove worktree delete this folder and finish. Wh
 
 Merged task cleanup deletes the folder only when it has no files. With files, the close fails and tells the user to use Close Task, because no confirmation named these files. Reset Implementation refuses the folder, because it keeps the task worktree.
 
-A Workspace Session archive follows the same rules for its worktree. It deletes such a folder only in the managed worktree base, because a session can also use a worktree that the user made. An archive that keeps the worktree does not check the folder, so the folder cannot block it.
+A Workspace Session archive follows the same rules for its worktree. It deletes such a folder only in the managed worktree base, because a session can also use a worktree that the user made. An archive that keeps the worktree does not check the folder, so the folder cannot block it. An archive after a merge does not fail when the folder has files. It archives the session and keeps the folder and its branch.
 
 The host refuses a folder that is another repository or that Git still lists as a worktree. The user must move or delete that folder, or close the task without the removal.
 
