@@ -32,6 +32,7 @@ import {
 } from "@/theme/tokens";
 import { haptics } from "./haptics";
 import { Icon } from "./icon";
+import { TextBar } from "./placeholders";
 import { Text } from "./text";
 import { useAnnounce } from "./use-announce";
 
@@ -354,7 +355,7 @@ export function SegmentedControlPlaceholder({
           >
             {" "}
           </Text>
-          <View style={[styles.segmentBar, { width: option.labelWidth }]} />
+          <TextBar variant="subhead" width={option.labelWidth} style={styles.segmentBar} />
         </View>
       ))}
     </View>
@@ -463,11 +464,5 @@ const styles = StyleSheet.create((theme) => ({
   segmentLabelSelected: { color: theme.desktop.segmentedSelectedForeground },
   segmentLabelIdle: { color: theme.desktop.mutedForeground },
   segmentSizer: { opacity: 0 },
-  // The bar of `TextPlaceholder`: half the line height of the label.
-  segmentBar: {
-    position: "absolute",
-    height: Math.round(theme.type.subhead.lineHeight / 2),
-    borderRadius: theme.type.subhead.lineHeight / 4,
-    backgroundColor: theme.colors.fill,
-  },
+  segmentBar: { position: "absolute" },
 }));

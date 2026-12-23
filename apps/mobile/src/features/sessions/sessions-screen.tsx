@@ -77,6 +77,7 @@ import { SessionRow } from "./session-row";
 import { useSwipeRowGroup } from "./swipe-row";
 import { useSessionActions } from "./use-session-actions";
 import { useSessionPreload } from "./use-session-preload";
+import { useSkeletonCover } from "./use-skeleton-cover";
 import { useAllSessionNavigation, useSessionListGrouping } from "./session-navigation-provider";
 import { readSessionScope, type SessionScope, saveSessionScope } from "./session-scope";
 
@@ -323,21 +324,6 @@ function SessionsListHeader({
     </>
   );
 }
-
-/**
- * Whether the skeleton shows. It stays over a list that replaces it until the list shows its first
- * rows, so no frame shows the header and the footer without rows.
- */
-const useSkeletonCover = (state: SessionsScreenState) => {
-  const [previousState, setPreviousState] = useState(state);
-  const [coveringList, setCoveringList] = useState(false);
-  if (state !== previousState) {
-    setPreviousState(state);
-    setCoveringList(previousState === "loading" && state === "list");
-  }
-  const markListDrawn = useCallback(() => setCoveringList(false), []);
-  return { skeletonShows: state === "loading" || coveringList, markListDrawn };
-};
 
 /**
  * The first screen: the session list of the desktop sidebar. Needs you, Running, Recent, and

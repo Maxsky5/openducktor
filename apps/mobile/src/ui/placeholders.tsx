@@ -48,9 +48,22 @@ export function TextPlaceholder({
   const scale = maxFontScale === undefined ? fontScale : Math.min(fontScale, maxFontScale);
   return (
     <View style={[styles.line(variant, scale), style]}>
-      <View style={[styles.bar(variant), { width }]} />
+      <TextBar variant={variant} width={width} />
     </View>
   );
+}
+
+/** The bar of a `TextPlaceholder`: half the line height of `variant`, with no line box. */
+export function TextBar({
+  variant = "body",
+  width,
+  style,
+}: {
+  variant?: TextVariant | undefined;
+  width: DimensionValue;
+  style?: StyleProp<ViewStyle>;
+}): ReactElement {
+  return <View style={[styles.bar(variant), { width }, style]} />;
 }
 
 type SansVariant = Exclude<TextVariant, "mono" | "monoSmall">;
