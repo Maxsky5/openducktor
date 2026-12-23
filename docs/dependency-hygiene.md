@@ -29,9 +29,9 @@ The workflow is `.github/workflows/dependency-hygiene.yml`.
 
 ## Security checks
 
-`bun run deps:audit` fails when one `bun audit --json` response reports a high or critical advisory. It also fails if GHSA-`xh87-mx6m-69f3` or GHSA-`v8w9-8mx6-g223` returns. `hono` must resolve to `>=4.12.7`.
+`bun run deps:audit` fails when one `bun audit --json` response reports a high or critical advisory that the guard does not accept. It also fails if GHSA-`xh87-mx6m-69f3` or GHSA-`v8w9-8mx6-g223` returns. `hono` must resolve to `>=4.12.7`.
 
-The audit ignores GHSA-`86w9-cpqp-85rv`, because `node-forge` has no fixed release and only the Expo CLI uses it to build the mobile app. `scripts/audit-high-severity-guard.ts` lists this exception. Remove it when a fixed `node-forge` exists.
+`ACCEPTED_ADVISORY_IDS` in [`scripts/audit-high-severity-guard.ts`](../scripts/audit-high-severity-guard.ts) lists each accepted advisory and the reason. Remove an entry when the repository can use a fixed release.
 
 The audit request fails with a transport error after 30 seconds instead of waiting for Bun's default idle timeout.
 
