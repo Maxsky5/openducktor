@@ -14,6 +14,7 @@ import {
 import { createMachinePathsTestDouble } from "../../../test-support/worktree-bases";
 import {
   createFilesystemPortTestDouble,
+  readCheckoutDirectory,
   createGitPortTestDouble,
   createWorktreeFilePortTestDouble,
 } from "../../../test-support/service-test-doubles";
@@ -41,6 +42,7 @@ const runnerPaths = createMachinePathsTestDouble({
 const machinePaths = (existing: Set<string>) =>
   createFilesystemPortTestDouble({
     exists: (path: string) => Effect.succeed(existing.has(path)),
+    readDirectory: readCheckoutDirectory,
     canonicalize: (path: string) => Effect.succeed(path),
     join: (...parts: string[]) => parts.join("/"),
   });

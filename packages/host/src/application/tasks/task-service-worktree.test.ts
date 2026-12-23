@@ -12,6 +12,7 @@ import type { TaskActivityGuardPort } from "../../ports/task-activity-guard-port
 import type { TaskWorktreeOwnerReader } from "../../ports/task-worktree-owner-port";
 import {
   createFilesystemPortTestDouble,
+  readCheckoutDirectory,
   createGitPortTestDouble,
   createWorkspaceSettingsServiceTestDouble,
   createWorktreeFilePortTestDouble,
@@ -162,6 +163,7 @@ const createService = ({
     filesystem: createFilesystemPortTestDouble({
       canonicalize: (value: string) => Effect.succeed(value),
       exists: (value: string) => Effect.succeed(existing.has(value)),
+      readDirectory: readCheckoutDirectory,
       join: (...parts: string[]) => parts.join("/"),
     }),
     settingsConfig: createSettingsConfigTestDouble({}),

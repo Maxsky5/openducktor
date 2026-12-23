@@ -39,6 +39,7 @@ import {
   createSettingsConfigTestDouble,
   createWorkspaceSettingsServiceTestDouble,
   createWorktreeFilePortTestDouble,
+  readCheckoutDirectory,
 } from "../../test-support/service-test-doubles";
 import {
   createWorkspaceActivityInspector,
@@ -344,6 +345,7 @@ const createService = ({
       filesystem: createFilesystemPortTestDouble({
         canonicalize: canonicalizePath,
         exists: pathExists,
+        readDirectory: readCheckoutDirectory,
         join: paths.join,
       }),
       paths,

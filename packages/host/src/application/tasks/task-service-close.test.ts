@@ -23,6 +23,7 @@ import type { MachineWorktreeFilePort } from "../../ports/worktree-file-port";
 import type { TaskWorktreeOwnerReader } from "../../ports/task-worktree-owner-port";
 import {
   createFilesystemPortTestDouble,
+  readCheckoutDirectory,
   createGitPortTestDouble,
   createSettingsConfigTestDouble,
   createWorkspaceSettingsServiceTestDouble,
@@ -158,6 +159,7 @@ const createPathPorts = (existingPaths = new Set<string>()) => ({
   filesystem: createFilesystemPortTestDouble({
     canonicalize: (path: string) => Effect.succeed(path),
     exists: (path: string) => Effect.succeed(existingPaths.has(path)),
+    readDirectory: readCheckoutDirectory,
     join: (...paths: string[]) => paths.join("/"),
   }),
 });

@@ -11,6 +11,7 @@ import {
 } from "../../effect/host-errors";
 import type { MachineWorktreeFilePort, WorktreeFileError } from "../../ports/worktree-file-port";
 import { hasErrorCode } from "./filesystem-error-code";
+import { retryWhilePathIsHeld } from "./held-path-retry";
 import { ensureCopiedLinkStaysInWorktree, validateSourceTree } from "./worktree-copy-checks";
 
 const normalizeMissingPath = (inputPath: string): string => path.resolve(inputPath);
@@ -330,11 +331,13 @@ export const createWorktreeFileAdapter = (): MachineWorktreeFilePort => ({
     });
   },
   removePathIfPresent(inputPath) {
-    return Effect.tryPromise({
-      try: () => rm(inputPath, { force: true, recursive: true }),
-      catch: (cause) =>
-        toHostOperationError(cause, "worktreeFile.removePathIfPresent", { path: inputPath }),
-    });
+    return retryWhilePathIsHeld(
+      Effect.tryPromise({
+        try: () => rm(inputPath, { force: true, recursive: true }),
+        catch: (cause) =>
+          toHostOperationError(cause, "worktreeFile.removePathIfPresent", { path: inputPath }),
+      }),
+    );
   },
   resolveWorktreePath,
   resolvePathWithinRoot(root, candidate) {

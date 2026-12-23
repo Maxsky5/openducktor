@@ -29,6 +29,7 @@ import {
   collectCloseWorktreePaths,
   collectManagedTaskWorktreePaths,
   findCleanupTargetIn,
+  isWorktreeRemovalLeftover,
   removesCleanupTarget,
 } from "./task-cleanup-machine-paths";
 import { runBeforeWorktreeRemovalScript } from "./workflow-hooks";
@@ -101,7 +102,7 @@ const previewRemovedWorktreePaths = (
 /** The machine ports of a task cleanup: the ports of the runner of the checkout. */
 export type TaskCleanupMachinePorts = {
   gitPort: MachineGitPort;
-  filesystem: Pick<FilesystemPort, "canonicalize" | "exists" | "join">;
+  filesystem: Pick<FilesystemPort, "canonicalize" | "exists" | "join" | "readDirectory">;
   worktreeFiles: MachineWorktreeFilePort;
   /** Runs the before worktree removal commands. */
   worktreeHooks: WorktreeHooksPort;
@@ -126,7 +127,9 @@ export const createLocalTaskCleanup = ({
   /**
    * Removes one task worktree. Each task cleanup removes a worktree here, so the before worktree
    * removal script runs in every existing worktree right before its removal. A failed command keeps
-   * the worktree and fails the cleanup.
+   * the worktree and fails the cleanup. The empty rest of an incomplete removal gets no script,
+   * because the script ran before that removal. Git refuses to remove it, so `force` lets the
+   * removal delete the directory.
    */
   const removeTaskWorktree = (
     commands: readonly string[],
@@ -135,6 +138,12 @@ export const createLocalTaskCleanup = ({
     Effect.gen(function* () {
       const worktreePath = worktreeFiles.resolveWorktreePath(input.repoPath, input.worktreePath);
       if (yield* filesystem.exists(worktreePath)) {
+        if (yield* isWorktreeRemovalLeftover(machinePaths, input.repoPath, worktreePath)) {
+          return yield* removeWorktreeAndFilesystemPath(
+            { gitPort, filesystem, worktreeFiles },
+            { ...input, force: true },
+          );
+        }
         yield* runBeforeWorktreeRemovalScript({ commands, worktreeHooks }, worktreePath);
       }
       return yield* removeWorktreeAndFilesystemPath({ gitPort, filesystem, worktreeFiles }, input);

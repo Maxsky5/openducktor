@@ -31,7 +31,7 @@ import { cleanupSessionDirectories } from "../../tasks/support/task-cleanup-role
 /** The machine ports of the reads of Reset Implementation. */
 export type ImplementationResetMachinePorts = {
   gitPort: MachineGitPort;
-  filesystem: Pick<FilesystemPort, "exists">;
+  filesystem: Pick<FilesystemPort, "exists" | "readDirectory">;
   branchClaims: Pick<RunnerTaskBranchClaimsPort, "readTask">;
   /** Resolves the task worktree of the reset on this runner. */
   locations: Pick<WorktreeLocations, "taskWorktree" | "canonicalTaskWorktreeOf">;

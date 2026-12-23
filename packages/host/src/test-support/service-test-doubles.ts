@@ -160,6 +160,10 @@ export const createFilesystemPortTestDouble = (
   ...overrides,
 });
 
+/** The directory read of a checkout, which is never empty. */
+export const readCheckoutDirectory: FilesystemPort["readDirectory"] = (path) =>
+  Effect.succeed([{ name: ".git", path: `${path}/.git` }]);
+
 /** A filesystem with only `existingPaths`. Each existing path is its own canonical path. */
 export const createExistingPathsFilesystemTestDouble = (
   existingPaths: ReadonlySet<string>,
@@ -176,6 +180,7 @@ export const createExistingPathsFilesystemTestDouble = (
             }),
           ),
     exists: (path: string) => Effect.succeed(existingPaths.has(path)),
+    readDirectory: readCheckoutDirectory,
     join: (...paths: string[]) => paths.join("/").replaceAll(/\/+/g, "/"),
   });
 
