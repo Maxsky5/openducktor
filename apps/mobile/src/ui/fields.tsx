@@ -229,6 +229,8 @@ const THUMB_DURATION = motion.base;
 const SEGMENT_HEIGHT = 34;
 /** A segment keeps the desktop height and gets a touch area of the platform minimum. */
 const SEGMENT_SLOP = verticalTouchSlop(SEGMENT_HEIGHT);
+/** The type of a segment label. The placeholder sizes its segments with the same type. */
+const SEGMENT_LABEL_TYPE = { variant: "subhead", weight: "medium" } as const;
 
 /**
  * The thumb takes its size and place in percent of the segment row, so it shows in the first
@@ -313,8 +315,7 @@ export function SegmentedControl<Value extends string>({
           >
             {option.leading}
             <Text
-              variant="subhead"
-              weight="medium"
+              {...SEGMENT_LABEL_TYPE}
               numberOfLines={singleLineLabels ? 1 : undefined}
               style={[
                 styles.segmentLabel,
@@ -346,8 +347,7 @@ export function SegmentedControlPlaceholder({
       {options.map((option) => (
         <View key={option.value} style={styles.segment}>
           <Text
-            variant="subhead"
-            weight="medium"
+            {...SEGMENT_LABEL_TYPE}
             numberOfLines={1}
             style={styles.segmentSizer}
             accessibilityElementsHidden
@@ -355,7 +355,11 @@ export function SegmentedControlPlaceholder({
           >
             {" "}
           </Text>
-          <TextBar variant="subhead" width={option.labelWidth} style={styles.segmentBar} />
+          <TextBar
+            variant={SEGMENT_LABEL_TYPE.variant}
+            width={option.labelWidth}
+            style={styles.segmentBar}
+          />
         </View>
       ))}
     </View>

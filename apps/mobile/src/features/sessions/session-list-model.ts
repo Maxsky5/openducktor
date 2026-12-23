@@ -32,6 +32,8 @@ import {
   sessionEntrySnoozeAction,
   sessionSnoozeChoices,
 } from "@openducktor/frontend-core/sessions/navigation/session-snooze";
+import type { SidebarSessionGrouping } from "@openducktor/contracts";
+import type { SessionGrouping } from "@openducktor/frontend-core/sessions/navigation/use-session-grouping";
 import { type SessionRouteParams, sessionParams, workspaceSessionRoute } from "@/navigation/routes";
 import type { desktopColors } from "@/theme/desktop-colors";
 import type { ActionMenuItem } from "@/ui/action-menu";
@@ -52,19 +54,31 @@ const isSessionNavigationLoading = (
 ): boolean => model.entryCount === 0 && model.isLoading && model.issues.length === 0;
 
 /**
- * True when every source that decides the rows of the list, their order, and their group has
- * answered: the saved sessions, the tasks and their sessions, the side chats, the snoozes, the
- * subagents, and the live status of each workspace. A failed source counts as answered.
+ * True when the first Sessions list can show: the workspace list, the grouping setting, and every
+ * source of the model answered, and the model uses that grouping. The README gives the rule.
  */
-export const isSessionNavigationComplete = (
-  model: Pick<SessionNavigationModel, "isLoading" | "liveLoadingWorkspaceIds">,
-): boolean => !model.isLoading && model.liveLoadingWorkspaceIds.length === 0;
+export const isSessionsFirstLoadComplete = ({
+  workspacesLoading,
+  grouping,
+  listGrouping,
+  model,
+}: {
+  workspacesLoading: boolean;
+  grouping: Pick<SessionGrouping, "grouping" | "pending">;
+  /** The grouping that built the model. */
+  listGrouping: SidebarSessionGrouping;
+  model: Pick<SessionNavigationModel, "isLoading" | "liveLoadingWorkspaceIds">;
+}): boolean =>
+  !workspacesLoading &&
+  !grouping.pending &&
+  listGrouping === grouping.grouping &&
+  !model.isLoading &&
+  model.liveLoadingWorkspaceIds.length === 0;
 
 /**
  * The state of the Sessions screen. The connection state explains an empty list while the host
- * is unavailable. Until the first load ends (`loaded`), the skeleton shows, so no row comes,
- * moves, or changes its group after the list shows. Then a list that has entries or source
- * issues shows them.
+ * is unavailable. The skeleton shows until the first load ends (`loaded`). Then a list that has
+ * entries or source issues shows them.
  */
 export const sessionsScreenState = ({
   hostUnavailable,

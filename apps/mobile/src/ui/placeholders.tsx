@@ -55,11 +55,11 @@ export function TextPlaceholder({
 
 /** The bar of a `TextPlaceholder`: half the line height of `variant`, with no line box. */
 export function TextBar({
-  variant = "body",
+  variant,
   width,
   style,
 }: {
-  variant?: TextVariant | undefined;
+  variant: TextVariant;
   width: DimensionValue;
   style?: StyleProp<ViewStyle>;
 }): ReactElement {

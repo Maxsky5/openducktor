@@ -39,10 +39,30 @@ describe("useSessionGrouping", () => {
       await harness.mount();
       expect(harness.getLatest().grouping).toBe("task");
       expect(harness.getLatest().disabled).toBe(true);
+      expect(harness.getLatest().pending).toBe(true);
       await harness.run((state) => state.changeGrouping("none"));
       expect(workspaceUpdateSidebarSessionGrouping).not.toHaveBeenCalled();
       read.resolve(saved);
       await harness.waitFor((state) => !state.disabled);
+      expect(harness.getLatest().pending).toBe(false);
+    } finally {
+      await harness.unmount();
+    }
+  });
+
+  test("ends pending with the default grouping when the settings read fails", async () => {
+    const harness = createHookHarness(() => useSessionGrouping(), undefined, {
+      wrapper: createWrapper({
+        workspaceGetSettingsSnapshot: async () => {
+          throw new Error("Settings are locked.");
+        },
+        workspaceUpdateSidebarSessionGrouping: mock(async (grouping: "task" | "none") => grouping),
+      }),
+    });
+    try {
+      await harness.mount();
+      await harness.waitFor((state) => !state.pending);
+      expect(harness.getLatest()).toMatchObject({ grouping: "task", disabled: true });
     } finally {
       await harness.unmount();
     }

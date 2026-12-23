@@ -25,7 +25,7 @@ import type {
 } from "@openducktor/frontend-core/workspace-activity/workspace-activity-state";
 import {
   buildSessionListItems,
-  isSessionNavigationComplete,
+  isSessionsFirstLoadComplete,
   isSessionSnoozeMenuAction,
   parseSessionMenuAction,
   sessionEntryDestination,
@@ -594,16 +594,32 @@ describe("sessionMenuItems", () => {
   });
 });
 
-describe("isSessionNavigationComplete", () => {
-  test("waits for every source and for the live status of every workspace", () => {
-    expect(isSessionNavigationComplete({ isLoading: false, liveLoadingWorkspaceIds: [] })).toBe(
-      true,
-    );
-    expect(isSessionNavigationComplete({ isLoading: true, liveLoadingWorkspaceIds: [] })).toBe(
-      false,
-    );
+describe("isSessionsFirstLoadComplete", () => {
+  const ready = {
+    workspacesLoading: false,
+    grouping: { grouping: "task" as const, pending: false },
+    listGrouping: "task" as const,
+    model: { isLoading: false, liveLoadingWorkspaceIds: [] },
+  };
+
+  test("waits for the workspaces, the grouping setting, every source, and every live status", () => {
+    expect(isSessionsFirstLoadComplete(ready)).toBe(true);
+    expect(isSessionsFirstLoadComplete({ ...ready, workspacesLoading: true })).toBe(false);
     expect(
-      isSessionNavigationComplete({ isLoading: false, liveLoadingWorkspaceIds: ["alpha"] }),
+      isSessionsFirstLoadComplete({ ...ready, grouping: { grouping: "task", pending: true } }),
+    ).toBe(false);
+    expect(isSessionsFirstLoadComplete({ ...ready, listGrouping: "none" })).toBe(false);
+    expect(
+      isSessionsFirstLoadComplete({
+        ...ready,
+        model: { isLoading: true, liveLoadingWorkspaceIds: [] },
+      }),
+    ).toBe(false);
+    expect(
+      isSessionsFirstLoadComplete({
+        ...ready,
+        model: { isLoading: false, liveLoadingWorkspaceIds: ["alpha"] },
+      }),
     ).toBe(false);
   });
 });

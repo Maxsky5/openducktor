@@ -87,22 +87,16 @@ const typeOf = (item: SessionListItem): string => item.type;
 function SessionsList({
   onFirstDraw,
   ...props
-}: Omit<FlashListProps<SessionListItem>, "onCommitLayoutEffect"> & {
-  /** Runs when the list shows its first rows. */
-  onFirstDraw: () => void;
-}): ReactElement {
+}: FlashListProps<SessionListItem> & { onFirstDraw: () => void }): ReactElement {
   const [drawnKey, setDrawnKey] = useState<number | null>(null);
   // Until its first layout commits, FlashList can reuse item positions from a different row
-  // count, so a new count mounts the list again. FlashList also keeps its rows invisible until
-  // then. `onLoad` does not mark that point: FlashList calls it only at a later render of the
-  // list, and an idle list makes none.
+  // count, so a new count mounts the list again.
   const key = drawnKey ?? props.data?.length ?? 0;
-  const onCommitLayoutEffect = useCallback(() => {
-    if (drawnKey !== null) return;
+  const onFirstLayout = useCallback(() => {
     setDrawnKey(key);
     onFirstDraw();
-  }, [drawnKey, key, onFirstDraw]);
-  return <FlashList {...props} key={key} onCommitLayoutEffect={onCommitLayoutEffect} />;
+  }, [key, onFirstDraw]);
+  return <FlashList {...props} key={key} onFirstLayout={onFirstLayout} />;
 }
 
 function SourceIssue({
@@ -289,10 +283,8 @@ function SessionCommandsProvider({ children }: PropsWithChildren): ReactElement 
 }
 
 /**
- * The top of the list: the connection banner and the scope control. As on desktop, the control
- * shows for any number of workspaces. While the workspace list loads, the skeleton holds its place.
- * During the first load, the skeleton stands for the connection too, so no banner comes and goes
- * above it. A failed connection shows the connection state instead of the skeleton.
+ * The top of the list: the connection banner, after the first load, and the scope control. As on
+ * desktop, the control shows for any number of workspaces.
  */
 function SessionsListHeader({
   scope,

@@ -15,6 +15,8 @@ export type SessionGrouping = {
   grouping: SidebarSessionGrouping;
   /** True until the host settings load. */
   disabled: boolean;
+  /** True until the read of the host settings ends. A failed read leaves the default grouping. */
+  pending: boolean;
   changeGrouping: (grouping: SidebarSessionGrouping) => void;
 };
 
@@ -54,6 +56,7 @@ export function useSessionGrouping(): SessionGrouping {
   });
   const { isPending, mutate } = mutation;
   const disabled = !settings.data;
+  const pending = settings.isPending;
   const changeGrouping = useCallback(
     (grouping: SidebarSessionGrouping): void => {
       if (!disabled) mutate(grouping);
@@ -65,7 +68,7 @@ export function useSessionGrouping(): SessionGrouping {
     settings.data?.appearance.sidebarSessionGrouping ??
     DEFAULT_APPEARANCE_SETTINGS.sidebarSessionGrouping;
   return useMemo(
-    () => ({ grouping, disabled, changeGrouping }),
-    [changeGrouping, disabled, grouping],
+    () => ({ grouping, disabled, pending, changeGrouping }),
+    [changeGrouping, disabled, grouping, pending],
   );
 }

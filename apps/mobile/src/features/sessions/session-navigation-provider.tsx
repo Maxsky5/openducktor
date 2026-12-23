@@ -7,6 +7,7 @@ import {
   type SessionNavigationModelResult,
   useSessionNavigationModel,
 } from "@openducktor/frontend-core/sessions/navigation/use-session-navigation-model";
+import { buildSessionNavigationModel } from "@openducktor/frontend-core/sessions/navigation/session-navigation-read-model";
 import {
   createContext,
   type PropsWithChildren,
@@ -14,23 +15,21 @@ import {
   use,
   useDeferredValue,
   useMemo,
-  useState,
 } from "react";
-import { settingsSnapshotQueryOptions } from "@openducktor/frontend-core/queries/workspace";
-import { useQuery } from "@tanstack/react-query";
 import { useMobileWorkspaces } from "@/composition/workspace-selection";
+import { useOpenedOnce } from "@/ui/use-opened-once";
 import { usePublishNeedsYouCount } from "./needs-you-count";
-import { isSessionNavigationComplete, sessionsNeedsYouCount } from "./session-list-model";
+import { isSessionsFirstLoadComplete, sessionsNeedsYouCount } from "./session-list-model";
 
 export type SessionNavigation = SessionNavigationModelResult & {
-  /**
-   * True after the first model in which the workspace list and every source of every workspace
-   * answered (`isSessionNavigationComplete`). It stays true for the connection.
-   */
+  /** True after the first load (`isSessionsFirstLoadComplete`), for the whole connection. */
   loaded: boolean;
   /** The number of workspaces that built the model. */
   workspaceCount: number;
 };
+
+/** The model that the Sessions stack reads until the first load ends. */
+const LOADING_MODEL = buildSessionNavigationModel([]);
 
 const SessionNavigationContext = createContext<SessionNavigation | null>(null);
 const SessionGroupingContext = createContext<SessionGrouping | null>(null);
@@ -53,31 +52,22 @@ export function SessionNavigationProvider({ children }: PropsWithChildren): Reac
     deferTaskSessionResults: true,
   });
   useWatchSessionBlockers(model);
-  // The list and the badge show the first model in which every source answered, so no row comes,
-  // moves, or changes its group after the first list shows. The host setting of the grouping
-  // decides the rows too: a failed read leaves the default grouping. Later changes show as they
-  // come.
-  const settingsPending = useQuery(settingsSnapshotQueryOptions()).isPending;
-  const [loaded, setLoaded] = useState(false);
-  if (
-    !loaded &&
-    !workspacesLoading &&
-    !settingsPending &&
-    listGrouping === grouping.grouping &&
-    isSessionNavigationComplete(model)
-  ) {
-    setLoaded(true);
-  }
+  const loaded = useOpenedOnce(
+    isSessionsFirstLoadComplete({ workspacesLoading, grouping, listGrouping, model }),
+  );
+  // Until the first load ends, the screen and the badge read one model that does not change with
+  // each source that answers.
+  const shownModel = loaded ? model : LOADING_MODEL;
   const workspaceCount = workspaces.length;
   const value = useMemo(
-    () => ({ model, retrySource, refresh, loaded, workspaceCount }),
-    [loaded, model, refresh, retrySource, workspaceCount],
+    () => ({ model: shownModel, retrySource, refresh, loaded, workspaceCount }),
+    [loaded, refresh, retrySource, shownModel, workspaceCount],
   );
   // Show the first complete model at once. Defer live changes so list and badge updates give way
   // to touches and frames, including during a swipe back.
   const deferred = useDeferredValue(value);
   const shown = deferred.loaded ? deferred : value;
-  usePublishNeedsYouCount(shown.loaded ? sessionsNeedsYouCount(shown.model) : 0);
+  usePublishNeedsYouCount(sessionsNeedsYouCount(shown.model));
   return (
     <SessionGroupingContext value={grouping}>
       <SessionNavigationContext value={shown}>{children}</SessionNavigationContext>
