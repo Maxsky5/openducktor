@@ -29,8 +29,8 @@ The package holds the animated copies of the product UI. The website, the app to
 5. Name a controller for the part that it moves, such as `cards.ts`, `cursor.ts`, or `nav-list.ts`. Its name must differ from every component name in its folder in more than letter case, because macOS and Windows file systems ignore case.
 6. Each stylesheet opens with `@layer <product|replica|views> {` and then `:where(.stage) {`, so its rules apply only inside a scene and keep their specificity. Put `@keyframes` and `@property` after the scoped block. Write a dark rule as `:where([data-theme="dark"]) & .x`, so it follows the page root or the `theme` of the scene. `src/styles.test.ts` checks this.
 7. Build a view from the replicas of the product areas. Add a replica only for a part of the product that no replica shows yet, and copy the markup and the classes of the product.
-8. Keep each file at 400 lines or fewer. The `max-lines` rule of oxlint checks the code files, and `src/styles.test.ts` checks the stylesheets. Use explicit return types, no barrel files, and ASD-STE100 comments.
-9. A scene imports only from its own folder, `src/replicas`, `src/sample`, `src/motion`, and `src/frame`. Move the code that two scenes share to a replica or to `src/sample`. The `no-restricted-imports` rule of oxlint checks this.
+8. Keep each file at 400 lines or fewer. The `max-lines` lint rule checks the code files, and `src/styles.test.ts` checks the stylesheets. Use explicit return types, no barrel files, and ASD-STE100 comments.
+9. A scene imports only from its own folder, `src/replicas`, `src/sample`, `src/motion`, and `src/frame`. Move the code that two scenes share to a replica or to `src/sample`. The `no-restricted-imports` lint rule checks this.
 10. Use the stage widths of the replicas for a layout change: `width <= 500px` for a phone stage, `width <= 959px` for a tablet stage, and `width <= 699px` and `700px <= width <= 1100px` for the one-column and the tablet layouts of `StudioWindow.css`. Some stylesheets of the website scenes keep other widths, because a change moves their layout. Do not add a new width.
 
 ## Shared parts

@@ -249,7 +249,7 @@ describe("editor autosave", () => {
     store.getState().change((document) => renameLabel(document, "A"));
     const saved = store.getState().saveNow();
     saves[0]!.reject(new Error("Host is offline."));
-    expect(saved).rejects.toThrow("The draft did not save. Host is offline.");
+    await expect(saved).rejects.toThrow("The draft did not save. Host is offline.");
   });
 
   test("a failed save keeps the document and Retry saves it again", async () => {

@@ -1,8 +1,7 @@
-import { RuleTester } from "oxlint/plugins-dev";
+import { testRule } from "../../test-support/rule-tester.ts";
 
 import { noThemedColorsOnUnboundComponentsRule } from "./no-themed-colors-on-unbound-components.ts";
 
-const tester = new RuleTester();
 const filename = "src/screen.tsx";
 const options = [
   { boundModules: ["react-native", "react-native-reanimated"], appPrefixes: ["@/"] },
@@ -28,7 +27,7 @@ const styles = StyleSheet.create((theme, rt) => ({
   raised: { boxShadow: theme.shadows.card },
 }));`;
 
-tester.run("unistyles/no-themed-colors-on-unbound-components", noThemedColorsOnUnboundComponentsRule, {
+testRule("unistyles/no-themed-colors-on-unbound-components", noThemedColorsOnUnboundComponentsRule, {
   valid: [
     { code: `${sheet}\nconst a = <FlashList contentContainerStyle={styles.content} />;`, options, filename },
     { code: `${sheet}\nconst a = <FlashList style={styles.fixed} />;`, options, filename },
@@ -74,21 +73,11 @@ tester.run("unistyles/no-themed-colors-on-unbound-components", noThemedColorsOnU
       filename,
       errors: [forwarded],
     },
+    {
+      name: "a rule entry without options, so a config mistake cannot turn the rule off",
+      code: `${sheet}\nconst a = <FlashList style={styles.page} />;`,
+      filename,
+      errors: [{ thrown: "needs the boundModules and appPrefixes options" }],
+    },
   ],
 });
-
-// A rule entry without options must fail the run, so a config mistake cannot turn the rule off.
-const missingOptionsMessage = (() => {
-  try {
-    tester.run("unistyles/no-themed-colors-on-unbound-components", noThemedColorsOnUnboundComponentsRule, {
-      valid: [{ code: `${sheet}\nconst a = <FlashList style={styles.page} />;`, filename }],
-      invalid: [],
-    });
-  } catch (error) {
-    return error instanceof Error ? error.message : String(error);
-  }
-  return "no error";
-})();
-if (!missingOptionsMessage.includes("needs the boundModules and appPrefixes options")) {
-  throw new Error(`The rule must fail without its options, but it gave: ${missingOptionsMessage}`);
-}

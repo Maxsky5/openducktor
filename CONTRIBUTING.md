@@ -93,7 +93,7 @@ Browser mode for UI validation against the real backend:
 bun run browser:dev
 ```
 
-The browser command starts the TypeScript host on `127.0.0.1`, serves the shared frontend with Vite, and requires the web shell to use the explicit local-host channel bridge. Shared frontend code must use the shell bridge instead of importing shell internals directly. `bun run lint` checks this boundary with oxlint `no-restricted-imports`.
+The browser command starts the TypeScript host on `127.0.0.1`, serves the shared frontend with Vite, and requires the web shell to use the explicit local-host channel bridge. Shared frontend code must use the shell bridge instead of importing shell internals directly. `bun run lint` checks this boundary with the `no-restricted-imports` rule.
 
 Run the standalone frontend without starting a host:
 
@@ -130,9 +130,11 @@ bun run test
 bun run build
 ```
 
-Use `bun run format` to apply Oxfmt formatting across the repository. The `format:check` command is intentionally repo-wide and runs before linting in both CI and the local pre-commit hook. Oxfmt honors Git ignore files, so generated outputs such as `dist`, `build`, `coverage`, and `.vite` are excluded from this gate. Oxlint checks JavaScript and TypeScript files in one repo-wide process; Oxfmt checks supported data and style files such as JSON and CSS. Neither tool checks SVG files. `bun run lint` also runs `cargo fmt --check`, `cargo clippy`, and `cargo test` for the Rust code of `packages/process-native`, so the `Platform Checks` CI jobs check it on Linux, macOS, and Windows.
+Use `bun run format` to format the repository with `bun fmt`. The `format:check` command is intentionally repo-wide and runs before linting in both CI and the local pre-commit hook. `bun fmt` honors Git ignore files, so generated outputs such as `dist`, `build`, `coverage`, and `.vite` are excluded from this gate. `bun lint` checks JavaScript and TypeScript files in one repo-wide process. `bun fmt` also checks supported data and style files such as JSON and CSS. Neither tool checks SVG files. `bun run lint` also runs `cargo fmt --check`, `cargo clippy`, and `cargo test` for the Rust code of `packages/process-native`, so the `Platform Checks` CI jobs check it on Linux, macOS, and Windows.
 
-`bun run typecheck` runs `bun check -p tsconfig.json` in each standalone TypeScript workspace and both configurations in MCP. The marketing website keeps `astro check --minimumFailingSeverity warning` and its local TypeScript 6 dependency. TypeScript `7.0.2` remains available for declaration builds and editors. See [Type checking](docs/typechecking.md) for configuration coverage, Bun compiler limits, cache behavior, and upgrade checks.
+`bun lint` reads `.oxlintrc.json`, and `bun fmt` reads `.oxfmtrc.json`. Pass `--no-script` to both commands, and pass `--threads=4` to `bun lint` to limit its memory use. To lint one folder, run `bun lint --no-script --threads=4 packages/host/src` from the repository root. `scripts/toolchain-contract.test.ts` rejects retired tools, nested configurations, missing flags, and other Bun version pins.
+
+`bun run typecheck` runs `bun check -p tsconfig.json` in each standalone TypeScript workspace and both configurations in MCP. The marketing website keeps `astro check --minimumFailingSeverity warning` and its local TypeScript 6 dependency. TypeScript `7.1.2` remains available for declaration builds and editors. See [Type checking](docs/typechecking.md) for configuration coverage, Bun compiler limits, cache behavior, and upgrade checks.
 
 Useful focused commands:
 
@@ -140,7 +142,7 @@ Useful focused commands:
 bun run --filter @openducktor/core test
 bun run --filter @openducktor/electron test
 bun run --filter @openducktor/electron typecheck
-bun run --filter @openducktor/electron lint
+bun lint --no-script --threads=4 apps/electron/src apps/electron/scripts apps/electron/vite.config.ts
 bun run --filter @openducktor/frontend test
 bun run --filter @openducktor/host test
 ```

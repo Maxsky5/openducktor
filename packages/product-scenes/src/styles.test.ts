@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 const PACKAGE = fileURLToPath(new URL("..", import.meta.url));
 const DIRECTORIES = ["src", "styles", "scripts"];
 /**
- * A longer stylesheet mixes more than one job, so it gets split. The `max-lines` rule of oxlint
+ * A longer stylesheet mixes more than one job, so it gets split. The `max-lines` lint rule
  * checks the code files.
  */
 const MAX_LINES = 400;

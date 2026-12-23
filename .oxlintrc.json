@@ -1,5 +1,5 @@
 {
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "$schema": "https://unpkg.com/oxlint@1.87.0/configuration_schema.json",
   "ignorePatterns": [
     ".agent/**",
     ".agents/**",
@@ -34,6 +34,10 @@
     {
       "name": "expo-router",
       "specifier": "./tools/oxlint/anti-slop/src/expo-router/index.ts"
+    },
+    {
+      "name": "lint-gaps",
+      "specifier": "./tools/oxlint/anti-slop/src/lint-gaps/index.ts"
     }
   ],
   "rules": {
@@ -53,7 +57,11 @@
     "anti-slop/no-unknown-type-aliases": "error",
     "anti-slop/no-unsafe-dictionary-type": "error",
     "anti-slop/no-widen-then-assert": "error",
-    "anti-slop/require-safety-comment-for-type-assertion": "error"
+    "anti-slop/require-safety-comment-for-type-assertion": "error",
+    "lint-gaps/no-descriptor-setter-return": "warn",
+    "lint-gaps/no-length-check-before-loop": "warn",
+    "lint-gaps/no-unread-accumulators": "warn",
+    "typescript/no-unused-private-class-members": "warn"
   },
   "overrides": [
     {

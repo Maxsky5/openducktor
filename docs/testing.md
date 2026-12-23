@@ -23,6 +23,7 @@ Read this guide before you change behavior or tests.
 - Do not load the real module through the mocked specifier while the mock is active.
 - Do not use process-wide `mock.restore()` to clean up `mock.module(...)`.
 - Do not leave a module mock active after its test scope.
+- Do not mock a module that a spied module imports. After `mock.module(...)`, Bun 1.5 gives the next test files new copies of the modules that import the mocked one. A component that `React.lazy` already loaded keeps the old copy, so a later `spyOn` on the module has no effect on it.
 
 Bun can interleave test files in one process. A file-wide module mock or process-wide restore can change another test.
 
@@ -61,7 +62,7 @@ Use [withViteTestServer](../packages/openducktor-web/src/vite-test-server.ts) fo
 
 ## Parallel runs
 
-- `bun run test` runs the complete local suite without sharding. It runs the root script tests and then runs the workspaces in sequence. Each suite streams its logs, warnings, errors, and timeouts and prints its own counts. Bun's `--only-failures` hides passing case names. The oxlint rule tests use Node's built-in `spec` reporter and a five-second timeout.
+- `bun run test` runs the complete local suite without sharding. It runs the root script tests and then runs the workspaces in sequence. Each suite streams its logs, warnings, errors, and timeouts and prints its own counts. Bun's `--only-failures` hides passing case names. The tests of the custom lint rules run each rule through `bun lint`, with a five-second timeout.
 - To see every case in a Bun suite, run `bun test` from its workspace directory. Keep the flags from that workspace's test script, except `--only-failures`.
 - Use `bun run --filter <workspace> test <file>` to run a selected workspace test file. A file selection that matches no tests returns an error.
 - `bun run test:scripts` discovers tests in `scripts/`. Pass a file path to run one of them. Run `bun run test:post-build` after a build to check the built SQLite import workers.
@@ -101,6 +102,8 @@ Run a slow file directly to see its case durations. Use the same command and wor
 - Use Bun fake timers when a test must wait for an app deadline. For a test file that uses Testing Library queries, `setupTestingLibraryFakeTimers()` lets `waitFor` and `findBy` advance the same clock. Use `act` when you advance the clock directly to check rendered output.
 - Wait for a subprocess to signal readiness before you inspect it. Use real subprocesses for tests that check process discovery or cleanup.
 - Await a hook harness call or another `act()` flow directly. Do not wrap it in `expect(...).resolves`, because Bun can then delay the end of `act()` by hundreds of milliseconds.
+- Always `await` an `expect(...).resolves` or `expect(...).rejects` assertion. Bun 1.5 returns a Promise, so without `await` the test can pass before the check runs.
+- Do not depend on an assertion or on fake timers to run pending microtasks. Await the operation, or a signal from the fake that receives the call.
 - Await a Promise that waits for a timer before you assert its result. Do not use `expect(promise).rejects` or `.resolves` for it: on Windows, Bun can stop timers while the matcher waits, and the test hangs.
 - Use the global `setImmediate` in tests and test support, not the one of `node:timers/promises`. On Windows, Bun can sleep until the next timer instead of running a `setImmediate` callback. The test preload wakes the event loop for the global function through [wakeImmediatesOnWindows](../tools/wake-immediates.ts).
 - Run flake checks in sequence.

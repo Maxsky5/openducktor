@@ -29,7 +29,6 @@
     "build": "bun run scripts/build.ts",
     "typecheck": "bun check -p tsconfig.json && bun check -p tsconfig.scripts.json",
     "test": "bun test --only-failures --timeout 1000 --parallel",
-    "lint": "oxlint -c ../../.oxlintrc.json src scripts",
     "publish:dry-run": "bun publish --dry-run"
   },
   "devDependencies": {
@@ -37,7 +36,7 @@
     "@openducktor/build-tools": "workspace:*",
     "@openducktor/contracts": "workspace:*",
     "@openducktor/path-support": "workspace:*",
-    "bun-types": "^1.4.5",
+    "bun-types": "^1.5.0",
     "zod": "^4.6.7"
   }
 }

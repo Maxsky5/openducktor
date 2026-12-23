@@ -61,7 +61,6 @@ function DayColumns({ tokens, cost }: { tokens: Busiest; cost: Busiest }): React
         return (
           <span
             // The days keep their order, so the index is a stable key.
-            // oxlint-disable-next-line react/no-array-index-key
             key={index}
             data-busiest-tokens={flag(index === tokens.index)}
             data-busiest-cost={flag(index === cost.index)}
@@ -111,7 +110,6 @@ export function UsageHighlights({ report }: { report: UsageReport }): ReactEleme
           chart={
             <div className="usage-strip">
               {tokens.average.active.map((on, index) => (
-                // oxlint-disable-next-line react/no-array-index-key
                 <span key={index} data-on={flag(on)} />
               ))}
             </div>

@@ -1,11 +1,10 @@
-import { RuleTester } from "oxlint/plugins-dev";
+import { testRule } from "../test-support/rule-tester.ts";
 
 import { noTestImportsInScriptsRule } from "./no-test-imports-in-scripts.ts";
 
-const tester = new RuleTester({ languageOptions: { parserOptions: { lang: "ts" } } });
 const error = { messageId: "testImport" };
 
-tester.run("anti-slop/no-test-imports-in-scripts", noTestImportsInScriptsRule, {
+testRule("anti-slop/no-test-imports-in-scripts", noTestImportsInScriptsRule, {
   valid: [
     {
       filename: "/repo/scripts/build.ts",
@@ -102,4 +101,4 @@ tester.run("anti-slop/no-test-imports-in-scripts", noTestImportsInScriptsRule, {
       errors: [error],
     },
   ],
-});
+}, { extension: "ts" });

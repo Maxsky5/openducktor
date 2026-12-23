@@ -12,13 +12,13 @@ Some workspaces need different compiler settings for different inputs. The mobil
 
 Use the Bun version in the root manifest's `packageManager` field. GitHub Actions reads the same field. [Root package manifest](../package.json)
 
-Bun `1.4.5` uses TypeScript `7.0.2` and its standard library declarations. The root pins the same TypeScript version for declaration builds and editor tooling.
+Bun `1.5.0` uses TypeScript `7.1.2` and its standard library declarations. The root pins the same TypeScript version for declaration builds and editor tooling.
 
-Bun `1.4.5` includes fixes for stalled inference, missed loop diagnostics, and false errors. Use a stable Bun release for repository checks. [Bun PR #45217](https://github.com/oven-sh/bun/pull/45217)
+Bun `1.4.5` and later include fixes for stalled inference, missed loop diagnostics, and false errors. Use a stable Bun release for repository checks. [Bun PR #45217](https://github.com/oven-sh/bun/pull/45217)
 
 When a compiler hangs, crashes, or disagrees with the matching TypeScript version, keep the failure visible. Record the failing configuration and a small reproduction for upstream. A temporary `tsc -p <config> --noEmit` comparison can help diagnose it. It is not a second required standalone gate.
 
-The [Bun checker contract](https://bun.com/docs/runtime/check) states that `bun check` only checks types. It does not emit JavaScript, declarations, source maps, or `.tsbuildinfo`. It does not read or reuse TypeScript's `.tsbuildinfo` caches. Each run checks the whole project. Use `tsc` to generate declarations for packages that export a library API.
+The [Bun checker contract](https://bun.com/docs/runtime/check) states that `bun check` only checks types. It does not emit JavaScript, declarations, source maps, or `.tsbuildinfo`. It does not read or reuse TypeScript's `.tsbuildinfo` caches. Bun `1.5.0` saves its own results in `dist/tsconfig.bun-check.tsbuildinfo` for a project with `composite`, and reuses them in the next run. Pass `--force` to check the whole project. Use `tsc` to generate declarations for packages that export a library API.
 
 Bun upgrades can change compiler behavior even when the installed `typescript` package does not change. After an upgrade, inspect `bun -p process.versions.typescript` and align the root TypeScript version. Run all five repository checks, compare all standalone configurations when compiler behavior changes, and check published declaration output. Editors must continue to use a TypeScript 7 language service as described in [Contributing](../CONTRIBUTING.md#local-tooling-reference).
 

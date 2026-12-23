@@ -1,12 +1,11 @@
-import { RuleTester } from "oxlint/plugins-dev";
+import { testRule } from "../../test-support/rule-tester.ts";
 
 import { noQueuedBackRule } from "./no-queued-back.ts";
 
-const tester = new RuleTester({ languageOptions: { parserOptions: { lang: "ts" } } });
 const options = [{ closeHelper: "@/navigation/close-screen" }];
 const error = { messageId: "queuedBack" };
 
-tester.run("expo-router/no-queued-back", noQueuedBackRule, {
+testRule("expo-router/no-queued-back", noQueuedBackRule, {
   valid: [
     { code: "closeScreen(navigation);", options },
     { code: "navigation.dispatchSync(StackActions.pop());", options },
@@ -28,4 +27,4 @@ tester.run("expo-router/no-queued-back", noQueuedBackRule, {
     { code: "navigation.dispatch(StackActions.popTo('work/terminals'));", options, errors: [error] },
     { code: "navigation.dispatch(CommonActions.goBack());", options, errors: [error] },
   ],
-});
+}, { extension: "ts" });

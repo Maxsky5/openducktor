@@ -9,8 +9,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "bun check -p tsconfig.json && bun check -p tsconfig.test.json && bun check -p expo-compat/tsconfig.json",
-    "test": "bun test --only-failures --parallel --timeout 1000",
-    "lint": "oxlint -c ../../.oxlintrc.json src expo-compat"
+    "test": "bun test --only-failures --parallel --timeout 1000"
   },
   "dependencies": {
     "@openducktor/contracts": "workspace:*",
@@ -37,7 +36,7 @@
     "@types/mdast": "4.0.4",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
-    "bun-types": "^1.4.5",
+    "bun-types": "^1.5.0",
     "pele": "1.13.0",
     "react-dom": "^19.3.1"
   }

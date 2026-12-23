@@ -25,8 +25,7 @@
     "release:artifact": "bun run scripts/package-build.ts --stage-release-artifacts",
     "preview": "electron dist/main.js",
     "typecheck": "bun check -p tsconfig.json && bun check -p tsconfig.test.json",
-    "test": "bun test --only-failures --timeout 1000",
-    "lint": "oxlint -c ../../.oxlintrc.json src scripts vite.config.ts"
+    "test": "bun test --only-failures --timeout 1000"
   },
   "dependencies": {
     "@azure/msal-node-extensions": "^5.6.4",
@@ -51,7 +50,7 @@
     "@types/semver": "^7.7.1",
     "@types/ws": "^8.18.1",
     "@vitejs/plugin-react": "^6.3.1",
-    "bun-types": "^1.4.5",
+    "bun-types": "^1.5.0",
     "effect": "4.2.1",
     "electron": "45.8.1",
     "electron-builder": "^26.18.0",

@@ -1,9 +1,9 @@
-import { RuleTester } from "oxlint/plugins-dev";
+import { testRule } from "../../test-support/rule-tester.ts";
 
 import { noServiceConstructorImportsRule } from "./no-service-constructor-imports.ts";
 
-new RuleTester().run(
-	"no-service-constructor-imports",
+testRule(
+	"anti-slop-effect/no-service-constructor-imports",
 	noServiceConstructorImportsRule,
 	{
 		valid: [
@@ -38,7 +38,6 @@ new RuleTester().run(
 						data: { name: "makeIssueService" },
 					},
 				],
-				output: null,
 			},
 			{
 				filename: "src/runtime.ts",
@@ -49,7 +48,6 @@ new RuleTester().run(
 						data: { name: "makeIssueService" },
 					},
 				],
-				output: null,
 			},
 		],
 	},

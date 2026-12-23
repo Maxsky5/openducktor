@@ -1,16 +1,15 @@
-import { RuleTester } from "oxlint/plugins-dev";
+import { testRule } from "../test-support/rule-tester.ts";
 
 import { noConditionalEmptyObjectSpreadRule } from "./no-conditional-empty-object-spread.ts";
 
-const tester = new RuleTester({ languageOptions: { parserOptions: { lang: "ts" } } });
 const error = { messageId: "avoid" };
 
 if (noConditionalEmptyObjectSpreadRule.meta?.fixable !== undefined) {
   throw new Error("The rule must not offer an unsafe semantics-changing fix.");
 }
 
-tester.run(
-  "anti-slop/no-conditional-empty-object-spread",
+testRule(
+	"anti-slop/no-conditional-empty-object-spread",
   noConditionalEmptyObjectSpreadRule,
   {
     valid: [
@@ -41,5 +40,4 @@ tester.run(
         errors: [error],
       },
     ],
-  },
-);
+  }, { extension: "ts" });

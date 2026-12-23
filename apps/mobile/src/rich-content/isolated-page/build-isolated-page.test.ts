@@ -84,7 +84,8 @@ describe("buildIsolatedPages", () => {
     );
     expect(styleText(html)).not.toContain("font/woff;");
     // Text in the script cannot close the script element or open an HTML comment.
-    expect(html).toContain("\\x3C/script>\\x3C!-- x");
+    expect(html.match(/<\/script/giu)).toHaveLength(1);
+    expect(html).not.toContain("<!--");
   });
 
   test("fails when the page CSS would load a file or a remote resource", async () => {

@@ -1,11 +1,10 @@
-import { RuleTester } from "oxlint/plugins-dev";
+import { testRule } from "../../test-support/rule-tester.ts";
 
 import { noStylesheetDependencyAliasesRule } from "./no-stylesheet-dependency-aliases.ts";
 
-const tester = new RuleTester({ languageOptions: { parserOptions: { lang: "ts" } } });
 const error = { messageId: "indirectStyles" };
 
-tester.run("unistyles/no-stylesheet-dependency-aliases", noStylesheetDependencyAliasesRule, {
+testRule("unistyles/no-stylesheet-dependency-aliases", noStylesheetDependencyAliasesRule, {
   valid: [
     "const styles = StyleSheet.create((theme) => ({ text: { color: theme.colors.label } }));",
     "const styles = StyleSheet.create({ text: { color: 'red' } });",
@@ -30,4 +29,4 @@ tester.run("unistyles/no-stylesheet-dependency-aliases", noStylesheetDependencyA
       errors: [error],
     },
   ],
-});
+}, { extension: "ts" });

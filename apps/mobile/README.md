@@ -322,7 +322,6 @@ Run these commands in `apps/mobile`. `bun run ios`, `bun run android`, and `bun 
 | `bun run native` | Generates `ios/` and `android/` from the app config. The name is not `prebuild`, because `bun run build` would run a `prebuild` script first. |
 | `bun run build` | Builds the isolated pages and exports the iOS and Android JavaScript bundles |
 | `bun run typecheck` | Checks the app and test TypeScript projects |
-| `bun run lint` | Runs oxlint with the repository rules |
 | `bun run test` | Runs the unit and integration tests |
 | `bun run scripts/desktop-theme-tokens.ts` | Regenerates `src/theme/desktop-colors.ts` after a desktop theme change |
 | `bun run scripts/lucide-glyphs.ts` | Regenerates `src/ui/lucide-glyphs.ts` after a change to `src/ui/icon-names.ts` |

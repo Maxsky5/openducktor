@@ -74,21 +74,18 @@ describe("shared terminal binding", () => {
   });
 
   test("reports a WebGL constructor failure while keeping the standard terminal usable", async () => {
-    const NativeWebglAddon = WebglAddon;
     const failure = new Error("Webgl2 is only supported on Safari 16 and above");
     const report = mock((_cause: Error) => undefined);
+    // The addon constructor registers its events first, so this makes the constructor throw.
+    const register = spyOn(Object.getPrototypeOf(WebglAddon.prototype), "_register");
+    register.mockImplementationOnce(() => {
+      throw failure;
+    });
     let binding: ReturnType<typeof createTerminalBinding>;
-    mock.module("@xterm/addon-webgl", () => ({
-      WebglAddon: class {
-        constructor() {
-          throw failure;
-        }
-      },
-    }));
     try {
       binding = createTerminalBinding(document.createElement("div"), {}, report);
     } finally {
-      mock.module("@xterm/addon-webgl", () => ({ WebglAddon: NativeWebglAddon }));
+      register.mockRestore();
     }
     try {
       expect(report).toHaveBeenCalledTimes(1);

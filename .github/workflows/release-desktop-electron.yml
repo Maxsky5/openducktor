@@ -86,7 +86,7 @@ jobs:
         run: bun run release:version:check "${{ steps.release_meta.outputs.version }}"
 
       - name: Lint Electron workspace
-        run: bun run --filter @openducktor/electron lint
+        run: bun lint --no-script --threads=4 apps/electron/src apps/electron/scripts apps/electron/vite.config.ts
 
       - name: Typecheck Electron workspace
         run: bun run --filter @openducktor/electron typecheck

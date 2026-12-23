@@ -16,8 +16,9 @@ const clampContentHeight = (height: number): number =>
     Math.max(HTML_PREVIEW_MIN_CONTENT_HEIGHT, Math.ceil(height)),
   );
 
-export const readMeasuredHtmlPreviewHeight = (contentKey: string | undefined): number | undefined =>
-  contentKey ? measuredContentHeights.get(contentKey) : undefined;
+export const readMeasuredHtmlPreviewHeight = (
+  contentKey: string | undefined,
+): number | undefined => (contentKey ? measuredContentHeights.get(contentKey) : undefined);
 
 /** The height a preview holds while loading or starting, so a remount does not collapse it. */
 export const readHtmlPreviewPlaceholderHeight = (contentKey: string | undefined): number => {
