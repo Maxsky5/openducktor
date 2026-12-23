@@ -2,11 +2,13 @@
 import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+// The CLI checks its arguments before it loads the host, so a wrong argument fails fast. Import
+// only the light config modules of the host here.
+import { validateDevelopmentInstanceId } from "@openducktor/host/development-instance";
 import {
   ALLOW_PRODUCTION_CONFIG_FLAG,
   admitConfigDirScope,
-  validateDevelopmentInstanceId,
-} from "@openducktor/host";
+} from "@openducktor/host/openducktor-config-dir";
 import { Effect } from "effect";
 import { parseBasePathEffect } from "./browser-url-validation";
 import {
@@ -17,8 +19,8 @@ import {
   WebResourceError,
   WebValidationError,
 } from "@openducktor/remote-host/effect/web-errors";
-import { type LauncherOptions, resolveWebConfigDirScope, runLauncherEffect } from "./launcher";
-import { createWebLogger, type WebLogger, writeWebLogEffect } from "./logger";
+import type { LauncherOptions } from "./launcher";
+import type { WebLogger } from "./logger";
 import { parseHostEffect, parseHttpOriginEffect } from "@openducktor/remote-host/http-origin";
 
 type CliOptions = {
@@ -227,7 +229,11 @@ export const parseCliArgsEffect = (
     return { _tag: "Launch", options } as const;
   });
 
-const runCliEffect = (cliOptions: CliOptions, logger: WebLogger): Effect.Effect<number, WebError> =>
+const runCliEffect = (
+  cliOptions: CliOptions,
+  logger: WebLogger,
+  runLauncherEffect: typeof import("./launcher").runLauncherEffect,
+): Effect.Effect<number, WebError> =>
   Effect.gen(function* () {
     const __filename = fileURLToPath(import.meta.url);
     const packageRoot = path.resolve(path.dirname(__filename), "..");
@@ -249,6 +255,8 @@ const runCli = async (): Promise<void> => {
     return;
   }
 
+  const { resolveWebConfigDirScope, runLauncherEffect } = await import("./launcher");
+  const { createWebLogger, writeWebLogEffect } = await import("./logger");
   let logger: WebLogger;
   try {
     const options = invocation._tag === "Launch" ? invocation.options : undefined;
@@ -280,7 +288,7 @@ const runCli = async (): Promise<void> => {
   }
   let exitCode: number;
   try {
-    exitCode = await runWebBoundary(runCliEffect(invocation.options, logger));
+    exitCode = await runWebBoundary(runCliEffect(invocation.options, logger, runLauncherEffect));
   } catch (cause) {
     await reportFailure(cause);
     exitCode = 1;

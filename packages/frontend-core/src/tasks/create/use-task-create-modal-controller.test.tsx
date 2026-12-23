@@ -491,6 +491,30 @@ describe("useTaskCreateModalController", () => {
     }
   });
 
+  test("keeps the prefilled title of a failed new task in a normal opening of New task", async () => {
+    const connection = createTestClientConnection();
+    const first = renderController({
+      connection,
+      initialTitle: "Write release notes",
+      createTask: async () => {
+        throw new Error("Save failed");
+      },
+    });
+    act(() => first.getController().selectCreateIssueType("task"));
+    await act(async () => {
+      await first.getController().submit();
+    });
+    first.unmount();
+
+    const second = renderController({ connection });
+    try {
+      expect(second.getController().state.title).toBe("Write release notes");
+      expect(second.getController().footerError).toBe("Save failed");
+    } finally {
+      second.unmount();
+    }
+  });
+
   test("keeps the failure of a reopened draft after its editor unmounts without a close", async () => {
     const connection = createTestClientConnection();
     const task = createTaskCardFixture({ id: "task-1", title: "Saved" });

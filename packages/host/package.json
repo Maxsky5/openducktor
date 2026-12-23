@@ -6,6 +6,8 @@
   "types": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
+    "./openducktor-config-dir": "./src/config/openducktor-config-dir.ts",
+    "./development-instance": "./src/config/development-instance.ts",
     "./claude-transcript-worker": "./src/adapters/claude/claude-transcript-worker.ts",
     "./claude-sdk-helper-worker": "./src/adapters/claude/claude-sdk-helper-worker.ts",
     "./usage-index-worker": "./src/adapters/usage/usage-index-worker.ts",

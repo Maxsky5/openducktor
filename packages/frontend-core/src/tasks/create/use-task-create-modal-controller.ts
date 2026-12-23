@@ -741,7 +741,8 @@ export function useTaskCreateModalController<F extends TaskDescriptionImageFile>
     const save: BackgroundTaskSave = {
       draftKey,
       drafts: retainedDrafts,
-      draft: { composer, baseline: startComposer(task, initialTitle), ...draftExtras },
+      // A prefilled title of a new task counts as an edit, so another opening keeps it.
+      draft: { composer, baseline: startComposer(task, ""), ...draftExtras },
       referencedAssetIds: collectAssetIds(composer.description),
       staged: descriptionAssetDraft.handOff(),
       send,
