@@ -468,6 +468,24 @@ describe("scopeSessionNavigationModel", () => {
   });
 });
 
+describe("live status readiness", () => {
+  test("names the workspaces whose live status has not arrived yet", () => {
+    const beta = workspace("beta");
+    const model = buildSessionNavigationModel(
+      [
+        sources({ chats: [chat("alpha-idle")], live: { kind: "unknown" } }),
+        sources({ owner: beta, chats: [chat("beta-idle")] }),
+      ],
+      "none",
+    );
+
+    expect(model.liveLoadingWorkspaceIds).toEqual(["alpha"]);
+    expect(model.isLoading).toBe(false);
+    expect(scopeSessionNavigationModel(model, "alpha").liveLoadingWorkspaceIds).toEqual(["alpha"]);
+    expect(scopeSessionNavigationModel(model, "beta").liveLoadingWorkspaceIds).toEqual([]);
+  });
+});
+
 describe("buildSessionNavigationModel", () => {
   test.each(["task", "none"] as const)(
     "keeps running task and workspace sessions in start order as activity changes: %s",

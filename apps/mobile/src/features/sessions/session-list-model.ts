@@ -47,30 +47,39 @@ export type SessionsScreenState =
   | "no_sessions"
   | "list";
 
-export const isSessionNavigationLoading = (
+const isSessionNavigationLoading = (
   model: Pick<SessionNavigationModel, "entryCount" | "isLoading" | "issues">,
 ): boolean => model.entryCount === 0 && model.isLoading && model.issues.length === 0;
 
 /**
+ * True when every source that decides the rows of the list, their order, and their group has
+ * answered: the saved sessions, the tasks and their sessions, the side chats, the snoozes, the
+ * subagents, and the live status of each workspace. A failed source counts as answered.
+ */
+export const isSessionNavigationComplete = (
+  model: Pick<SessionNavigationModel, "isLoading" | "liveLoadingWorkspaceIds">,
+): boolean => !model.isLoading && model.liveLoadingWorkspaceIds.length === 0;
+
+/**
  * The state of the Sessions screen. The connection state explains an empty list while the host
- * is unavailable. A list that has entries or source issues shows them.
+ * is unavailable. Until the first load ends (`loaded`), the skeleton shows, so no row comes,
+ * moves, or changes its group after the list shows. Then a list that has entries or source
+ * issues shows them.
  */
 export const sessionsScreenState = ({
   hostUnavailable,
-  workspacesLoading,
+  loaded,
   workspaceCount,
   model,
 }: {
   hostUnavailable: boolean;
-  workspacesLoading: boolean;
+  loaded: boolean;
   workspaceCount: number;
   model: Pick<SessionNavigationModel, "entryCount" | "isLoading" | "issues">;
 }): SessionsScreenState => {
   const empty = model.entryCount === 0;
   if (hostUnavailable && (workspaceCount === 0 || empty)) return "host_unavailable";
-  if (workspacesLoading || isSessionNavigationLoading(model)) {
-    return "loading";
-  }
+  if (!loaded || isSessionNavigationLoading(model)) return "loading";
   if (workspaceCount === 0) return "no_workspace";
   return empty && model.issues.length === 0 ? "no_sessions" : "list";
 };

@@ -207,6 +207,11 @@ export type SessionNavigationModel = {
   isLoading: boolean;
   /** The workspaces with a source that has not answered yet. */
   loadingWorkspaceIds: string[];
+  /**
+   * The workspaces whose live session status has not arrived yet. Their sessions show `checking`,
+   * and the status can move them to another group when it arrives.
+   */
+  liveLoadingWorkspaceIds: string[];
   issues: SessionNavigationSourceIssue[];
   /** Confirmed task state before grouping can hide its row. */
   taskBlocks: TaskBlockSnapshot[];
@@ -272,6 +277,9 @@ export const buildSessionNavigationModel = (
     loadingWorkspaceIds: workspaces
       .filter(isWorkspaceLoading)
       .map((sources) => sources.workspace.workspaceId),
+    liveLoadingWorkspaceIds: workspaces
+      .filter((sources) => sources.live.kind === "unknown")
+      .map((sources) => sources.workspace.workspaceId),
     issues: workspaces.flatMap(workspaceIssues),
     taskBlocks: workspaces.flatMap(taskBlockSnapshot),
   };
@@ -295,6 +303,7 @@ export const scopeSessionNavigationModel = (
     entryCount: groups.reduce((count, group) => count + group.entries.length, 0),
     isLoading: workspaceId !== null && model.loadingWorkspaceIds.includes(workspaceId),
     loadingWorkspaceIds: model.loadingWorkspaceIds.filter((id) => id === workspaceId),
+    liveLoadingWorkspaceIds: model.liveLoadingWorkspaceIds.filter((id) => id === workspaceId),
     issues: model.issues.filter((issue) => issue.workspace.workspaceId === workspaceId),
     taskBlocks: model.taskBlocks.filter((block) => block.workspaceId === workspaceId),
   };

@@ -14,17 +14,21 @@ import {
   use,
   useDeferredValue,
   useMemo,
+  useState,
 } from "react";
+import { settingsSnapshotQueryOptions } from "@openducktor/frontend-core/queries/workspace";
+import { useQuery } from "@tanstack/react-query";
 import { useMobileWorkspaces } from "@/composition/workspace-selection";
 import { usePublishNeedsYouCount } from "./needs-you-count";
-import { isSessionNavigationLoading, sessionsNeedsYouCount } from "./session-list-model";
+import { isSessionNavigationComplete, sessionsNeedsYouCount } from "./session-list-model";
 
 export type SessionNavigation = SessionNavigationModelResult & {
   /**
-   * The workspace list that built the model. A screen that reads the model reads these too, so
-   * an empty model of a list that has not loaded never shows as a list with no sessions.
+   * True after the first model in which the workspace list and every source of every workspace
+   * answered (`isSessionNavigationComplete`). It stays true for the connection.
    */
-  workspacesLoading: boolean;
+  loaded: boolean;
+  /** The number of workspaces that built the model. */
   workspaceCount: number;
 };
 
@@ -49,17 +53,31 @@ export function SessionNavigationProvider({ children }: PropsWithChildren): Reac
     deferTaskSessionResults: true,
   });
   useWatchSessionBlockers(model);
+  // The list and the badge show the first model in which every source answered, so no row comes,
+  // moves, or changes its group after the first list shows. The host setting of the grouping
+  // decides the rows too: a failed read leaves the default grouping. Later changes show as they
+  // come.
+  const settingsPending = useQuery(settingsSnapshotQueryOptions()).isPending;
+  const [loaded, setLoaded] = useState(false);
+  if (
+    !loaded &&
+    !workspacesLoading &&
+    !settingsPending &&
+    listGrouping === grouping.grouping &&
+    isSessionNavigationComplete(model)
+  ) {
+    setLoaded(true);
+  }
   const workspaceCount = workspaces.length;
   const value = useMemo(
-    () => ({ model, retrySource, refresh, workspacesLoading, workspaceCount }),
-    [model, refresh, retrySource, workspaceCount, workspacesLoading],
+    () => ({ model, retrySource, refresh, loaded, workspaceCount }),
+    [loaded, model, refresh, retrySource, workspaceCount],
   );
-  // Show the first usable model as soon as its reads finish. Defer live changes so list and badge
-  // updates give way to touches and frames, including during a swipe back.
+  // Show the first complete model at once. Defer live changes so list and badge updates give way
+  // to touches and frames, including during a swipe back.
   const deferred = useDeferredValue(value);
-  const shown =
-    deferred.workspacesLoading || isSessionNavigationLoading(deferred.model) ? value : deferred;
-  usePublishNeedsYouCount(sessionsNeedsYouCount(shown.model));
+  const shown = deferred.loaded ? deferred : value;
+  usePublishNeedsYouCount(shown.loaded ? sessionsNeedsYouCount(shown.model) : 0);
   return (
     <SessionGroupingContext value={grouping}>
       <SessionNavigationContext value={shown}>{children}</SessionNavigationContext>

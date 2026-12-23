@@ -291,13 +291,17 @@ function SessionCommandsProvider({ children }: PropsWithChildren): ReactElement 
 /**
  * The top of the list: the connection banner and the scope control. As on desktop, the control
  * shows for any number of workspaces. While the workspace list loads, the skeleton holds its place.
+ * During the first load, the skeleton stands for the connection too, so no banner comes and goes
+ * above it. A failed connection shows the connection state instead of the skeleton.
  */
 function SessionsListHeader({
   scope,
   onScopeChange,
+  loaded,
 }: {
   scope: SessionScope;
   onScopeChange: (scope: SessionScope) => void;
+  loaded: boolean;
 }): ReactElement {
   const { selectedWorkspace, isLoading } = useMobileWorkspaces();
   const options = [
@@ -310,7 +314,7 @@ function SessionsListHeader({
   ];
   return (
     <>
-      <ConnectionBanner />
+      {loaded ? <ConnectionBanner /> : null}
       <View style={styles.scope}>
         {isLoading ? (
           <SessionScopePlaceholder />
@@ -354,7 +358,7 @@ export function SessionsScreen(): ReactElement {
     model: everyModel,
     retrySource,
     refresh,
-    workspacesLoading,
+    loaded,
     workspaceCount,
   } = useAllSessionNavigation();
   const grouping = useSessionListGrouping();
@@ -520,17 +524,12 @@ export function SessionsScreen(): ReactElement {
   );
 
   const header = useMemo(
-    () => <SessionsListHeader scope={scope} onScopeChange={changeScope} />,
-    [changeScope, scope],
+    () => <SessionsListHeader scope={scope} onScopeChange={changeScope} loaded={loaded} />,
+    [changeScope, loaded, scope],
   );
 
   const hostUnavailable = useHostUnavailable();
-  const state = sessionsScreenState({
-    hostUnavailable,
-    workspacesLoading,
-    workspaceCount,
-    model,
-  });
+  const state = sessionsScreenState({ hostUnavailable, loaded, workspaceCount, model });
   const sessionsReady =
     connected && workspaceId !== null && (state === "list" || state === "no_sessions");
   const { skeletonShows, markListDrawn } = useSkeletonCover(state);

@@ -25,6 +25,7 @@ import type {
 } from "@openducktor/frontend-core/workspace-activity/workspace-activity-state";
 import {
   buildSessionListItems,
+  isSessionNavigationComplete,
   isSessionSnoozeMenuAction,
   parseSessionMenuAction,
   sessionEntryDestination,
@@ -593,6 +594,20 @@ describe("sessionMenuItems", () => {
   });
 });
 
+describe("isSessionNavigationComplete", () => {
+  test("waits for every source and for the live status of every workspace", () => {
+    expect(isSessionNavigationComplete({ isLoading: false, liveLoadingWorkspaceIds: [] })).toBe(
+      true,
+    );
+    expect(isSessionNavigationComplete({ isLoading: true, liveLoadingWorkspaceIds: [] })).toBe(
+      false,
+    );
+    expect(
+      isSessionNavigationComplete({ isLoading: false, liveLoadingWorkspaceIds: ["alpha"] }),
+    ).toBe(false);
+  });
+});
+
 describe("sessionsScreenState", () => {
   const model = (patch: Partial<{ entryCount: number; isLoading: boolean; issues: never[] }>) => ({
     entryCount: 0,
@@ -605,7 +620,7 @@ describe("sessionsScreenState", () => {
   ): ReturnType<typeof sessionsScreenState> =>
     sessionsScreenState({
       hostUnavailable: false,
-      workspacesLoading: false,
+      loaded: true,
       workspaceCount: 1,
       model: model({ entryCount: 2 }),
       ...patch,
@@ -620,8 +635,13 @@ describe("sessionsScreenState", () => {
     expect(state({ hostUnavailable: true })).toBe("list");
   });
 
-  test("loads while the workspaces or the first sessions load", () => {
-    expect(state({ workspacesLoading: true })).toBe("loading");
+  test("shows the skeleton until the first load ends, also with the rows that came first", () => {
+    expect(state({ loaded: false })).toBe("loading");
+    expect(state({ loaded: false, model: model({}) })).toBe("loading");
+  });
+
+  test("keeps a loaded list while more sources load", () => {
+    expect(state({ model: model({ entryCount: 2, isLoading: true }) })).toBe("list");
     expect(state({ model: model({ isLoading: true }) })).toBe("loading");
   });
 
