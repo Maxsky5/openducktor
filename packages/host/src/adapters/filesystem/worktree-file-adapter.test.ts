@@ -12,6 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Effect } from "effect";
+import { removeTestDirectory } from "../../test-support/temp-directory";
 import { createWorktreeFileAdapter } from "./worktree-file-adapter";
 
 const createTempRoot = (): Promise<string> => mkdtemp(path.join(tmpdir(), "odt-worktree-file-"));
@@ -45,7 +46,7 @@ describe("createWorktreeFileAdapter", () => {
       } finally {
         holder.kill();
         await holder.exited;
-        await rm(root, { force: true, recursive: true });
+        await removeTestDirectory(root);
       }
     },
   );

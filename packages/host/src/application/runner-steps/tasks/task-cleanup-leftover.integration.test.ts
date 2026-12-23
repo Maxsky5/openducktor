@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -50,10 +49,7 @@ afterEach(() => removeTestDirectory(root));
 
 /** Leaves the task worktree as a removal that failed after Git dropped it. */
 const leaveDirectory = async () => {
-  execFileSync(gitFixtureCommand, ["worktree", "remove", "--force", worktreePath], {
-    cwd: repoPath,
-    env: gitFixtureEnv,
-  });
+  await Effect.runPromise(git.removeWorktree(repoPath, worktreePath, true));
   await mkdir(worktreePath);
 };
 
@@ -84,6 +80,16 @@ const inspect = (worktrees: Worktrees) =>
 
 const inspectionError = async (worktrees: Worktrees) =>
   (await Effect.runPromise(Effect.flip(inspect(worktrees)))).message;
+
+const removeMergedCloseState = () =>
+  createCleanup().removeMergedCloseState({
+    workspaceId: workspace.workspaceId,
+    repoPath,
+    worktreePath,
+    beforeWorktreeRemoval: [],
+    sourceBranch: "odt/task-1",
+    targetBranch: "main",
+  });
 
 const deleteWorktrees = (): Worktrees => ({
   kind: "managed",
@@ -139,16 +145,7 @@ describe("task cleanup after an incomplete worktree removal", () => {
     );
     expect(target).toEqual({ cleanupTarget: worktreePath, removesTarget: true });
 
-    await Effect.runPromise(
-      cleanup.removeMergedCloseState({
-        workspaceId: workspace.workspaceId,
-        repoPath,
-        worktreePath,
-        beforeWorktreeRemoval: [],
-        sourceBranch: "odt/task-1",
-        targetBranch: "main",
-      }),
-    );
+    await Effect.runPromise(removeMergedCloseState());
 
     expect(existsSync(worktreePath)).toBe(false);
     const branches = await Effect.runPromise(git.listBranches(repoPath));
@@ -158,18 +155,7 @@ describe("task cleanup after an incomplete worktree removal", () => {
   test("a merged close keeps a worktree with uncommitted files", async () => {
     await writeFile(join(worktreePath, "notes.txt"), "keep");
 
-    const error = await Effect.runPromise(
-      Effect.flip(
-        createCleanup().removeMergedCloseState({
-          workspaceId: workspace.workspaceId,
-          repoPath,
-          worktreePath,
-          beforeWorktreeRemoval: [],
-          sourceBranch: "odt/task-1",
-          targetBranch: "main",
-        }),
-      ),
-    );
+    const error = await Effect.runPromise(Effect.flip(removeMergedCloseState()));
 
     expect(error.message).toContain("contains modified or untracked files");
     expect(existsSync(join(worktreePath, "notes.txt"))).toBe(true);

@@ -24,7 +24,7 @@ type MachinePaths = {
  * the real path of the canonical task worktree when it exists.
  */
 export const collectSessionsUsingCanonicalWorktree = (
-  { gitPort, filesystem }: { gitPort: MachineGitPort; filesystem: Pick<FilesystemPort, "exists"> },
+  { gitPort, filesystem }: MachinePaths,
   resetRoles: readonly string[],
   sessions: ReadonlyArray<Pick<AgentSessionRecord, "role" | "workingDirectory">>,
   canonicalWorktreePath: string,
@@ -311,7 +311,7 @@ export const findCleanupTargetIn = (
 
 /** True when a merged close removes `target`: it exists and is not the repository checkout. */
 export const removesCleanupTarget = (
-  dependencies: { gitPort: MachineGitPort; filesystem: Pick<FilesystemPort, "exists"> },
+  dependencies: MachinePaths,
   repoPath: string,
   target: string | null,
 ) =>

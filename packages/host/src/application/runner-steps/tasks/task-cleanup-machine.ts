@@ -11,7 +11,6 @@ import {
   isWorktreeRemovalLeftover,
   type RemoveWorktreeAndFilesystemPathInput,
   removeWorktreeAndFilesystemPath,
-  removeWorktreeLeftover,
 } from "../../git/worktree-removal";
 import { createWorktreeOwnerPaths } from "./worktree-owner-paths";
 import type { WorktreeLocations } from "../worktrees/worktree-locations";
@@ -129,7 +128,8 @@ export const createLocalTaskCleanup = ({
    * Removes one task worktree. Each task cleanup removes a worktree here, so the before worktree
    * removal script runs in every existing worktree right before its removal. A failed command keeps
    * the worktree and fails the cleanup. The empty rest of an incomplete removal gets no script,
-   * because the script ran before that removal.
+   * because the script ran before that removal. Git cannot remove it, so `force` lets the shared
+   * removal delete the directory.
    */
   const removeTaskWorktree = (
     commands: readonly string[],
@@ -137,13 +137,16 @@ export const createLocalTaskCleanup = ({
   ) =>
     Effect.gen(function* () {
       const worktreePath = worktreeFiles.resolveWorktreePath(input.repoPath, input.worktreePath);
-      if (yield* filesystem.exists(worktreePath)) {
-        if (yield* isWorktreeRemovalLeftover(machinePaths, input.repoPath, worktreePath)) {
-          return yield* removeWorktreeLeftover({ filesystem, worktreeFiles }, input);
-        }
+      const exists = yield* filesystem.exists(worktreePath);
+      const isLeftover =
+        exists && (yield* isWorktreeRemovalLeftover(machinePaths, input.repoPath, worktreePath));
+      if (exists && !isLeftover) {
         yield* runBeforeWorktreeRemovalScript({ commands, worktreeHooks }, worktreePath);
       }
-      return yield* removeWorktreeAndFilesystemPath({ gitPort, filesystem, worktreeFiles }, input);
+      return yield* removeWorktreeAndFilesystemPath(
+        { gitPort, filesystem, worktreeFiles },
+        { ...input, force: input.force || isLeftover },
+      );
     });
   return {
     ...createLocalTaskWorktreeReads(filesystem, locations),

@@ -132,10 +132,11 @@ describe("removeWorktreeAndFilesystemPath", () => {
     expect(harness.calls).not.toContain("removePathIfPresent:/real/worktrees/task-1");
   });
   test.each([
-    { name: "finishes a removal that Git started", before: true, after: false, finishes: true },
+    { name: "finishes a removal that Git started", before: true, after: false },
     { name: "keeps a worktree that Git refuses to remove", before: true, after: true },
     { name: "keeps a directory that was not a worktree", before: false, after: false },
-  ])("without force, $name", async ({ before, after, finishes = false }) => {
+  ])("without force, $name", async ({ before, after }) => {
+    const finishes = before && !after;
     const worktreePath = "/managed/worktrees/task-1";
     const removalError = new Error("failed to delete");
     let registrationReads = 0;

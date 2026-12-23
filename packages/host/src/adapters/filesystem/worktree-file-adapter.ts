@@ -331,13 +331,13 @@ export const createWorktreeFileAdapter = (): MachineWorktreeFilePort => ({
     });
   },
   removePathIfPresent(inputPath) {
-    return retryWhilePathIsHeld(
-      Effect.tryPromise({
-        try: () => rm(inputPath, { force: true, recursive: true }),
-        catch: (cause) =>
-          toHostOperationError(cause, "worktreeFile.removePathIfPresent", { path: inputPath }),
-      }),
-    );
+    const removal = Effect.tryPromise({
+      try: () => rm(inputPath, { force: true, recursive: true }),
+      catch: (cause) =>
+        toHostOperationError(cause, "worktreeFile.removePathIfPresent", { path: inputPath }),
+    });
+    // On other platforms, the same error codes report a permanent permission failure.
+    return process.platform === "win32" ? retryWhilePathIsHeld(removal) : removal;
   },
   resolveWorktreePath,
   resolvePathWithinRoot(root, candidate) {
