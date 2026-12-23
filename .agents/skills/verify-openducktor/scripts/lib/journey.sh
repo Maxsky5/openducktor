@@ -61,6 +61,25 @@ open_board() {
   wait_for "the board of '$1' shows" --fn "!!($JS_ENABLED_BUTTON)($(js_string "New task in $1"))"
 }
 
+# Opens New task in workspace $1 and goes to its details step with the Task type. A workspace with
+# more than one workflow asks for one first, and the default stays.
+open_new_task_details() {
+  press "New task in $1"
+  press "Task Standard implementation work item."
+  wait_for "the workflow or the details step shows" --fn "!!document.querySelector('[role=radiogroup][aria-label=Workflows], [contenteditable=true]')"
+  if [[ $(ab eval "!!document.querySelector('[role=radiogroup][aria-label=Workflows]')") == true ]]; then
+    press "Continue"
+  fi
+  wait_for "the description editor shows" '[contenteditable="true"]'
+}
+
+# Opens Edit task for the task titled $1 from its card on the board.
+open_edit_task() {
+  press "Open details for $1"
+  press "Edit"
+  wait_for "the Edit task dialog shows" --fn "[...document.querySelectorAll('h2')].some((h) => h.textContent === 'Edit task')"
+}
+
 # The session page shows a host error of the session as an error card.
 expect_no_error_card() {
   local errors

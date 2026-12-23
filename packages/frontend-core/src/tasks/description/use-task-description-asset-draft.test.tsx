@@ -63,7 +63,7 @@ describe("useTaskDescriptionAssetDraft", () => {
       await upload;
     });
     expect(harness.getLatest().isUploading).toBe(false);
-    expect(harness.getLatest().stagedAssetIds()).toEqual([staged.assetId]);
+    expect([...harness.getLatest().previews.keys()]).toEqual([staged.assetId]);
     await harness.unmount();
   });
 
@@ -98,18 +98,18 @@ describe("useTaskDescriptionAssetDraft", () => {
     deferred.resolve({ ...staged, originalName: "late.png" });
     await expect(upload).rejects.toThrow("draft changed");
     expect(discardStaged).toHaveBeenCalledWith(workspaceId, [staged.assetId]);
-    expect(harness.getLatest().stagedAssetIds()).toEqual([]);
+    expect(harness.getLatest().previews.size).toBe(0);
     await harness.unmount();
   });
 
-  test("retains successful staging on save failure and clears it after reconciliation", async () => {
+  test("hands the staged images to a save and keeps them through the close of the draft", async () => {
     const stageImage = mock(async () => staged);
     const discardStaged = mock(async () => {});
     const revokePreview = mock((_url: string) => {});
     const harness = createHookHarness(
-      () =>
+      ({ active }: { active: boolean }) =>
         useTaskDescriptionAssetDraft({
-          active: true,
+          active,
           draftKey: "task-1",
           workspaceId,
           readReferencedAssetIds: readNoReferencedAssets,
@@ -119,7 +119,7 @@ describe("useTaskDescriptionAssetDraft", () => {
           createPreviewUrl,
           revokePreviewUrl: revokePreview,
         }),
-      {},
+      { active: true },
     );
 
     try {
@@ -127,16 +127,19 @@ describe("useTaskDescriptionAssetDraft", () => {
       await harness.run(async (value) => {
         await value.stage(imageFile("diagram.png"));
       });
-
-      expect(harness.getLatest().stagedAssetIds()).toEqual([staged.assetId]);
       expect(harness.getLatest().previews.get(staged.assetId)).toBe("preview:diagram.png");
 
-      await harness.run(async (value) => {
-        await value.reconcileSuccessfulSave(new Set([staged.assetId]));
+      let handedOff: ReturnType<ReturnType<typeof harness.getLatest>["handOff"]> | undefined;
+      // A save hands the images off and closes the form in one event.
+      await act(async () => {
+        handedOff = harness.getLatest().handOff();
+        await harness.update({ active: false });
       });
+      expect([...(handedOff?.keys() ?? [])]).toEqual([staged.assetId]);
+      // The closing editor keeps showing the image during its exit.
+      expect(harness.getLatest().previews.get(staged.assetId)).toBe("preview:diagram.png");
       expect(discardStaged).not.toHaveBeenCalled();
-      expect(harness.getLatest().stagedAssetIds()).toEqual([]);
-      expect(revokePreview).toHaveBeenCalledWith("preview:diagram.png");
+      expect(revokePreview).not.toHaveBeenCalled();
     } finally {
       await harness.unmount();
     }

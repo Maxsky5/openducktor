@@ -2,11 +2,12 @@ import type { BackgroundOperationInvocation } from "@openducktor/host-client";
 import type { WorkspaceRef } from "@openducktor/contracts";
 import { useCallback } from "react";
 import { useClientConnection } from "../../connection/client-connection-react";
-import { errorMessage } from "../../lib/errors";
+import type { ClientFeedbackOptions } from "../../platform/client-feedback";
 import type { BackgroundOperationAction } from "../../operations/background-operation-presentation";
-import { formatTaskAssetFailure, taskAssetFailureFromError } from "./task-asset-failure-recovery";
+import { taskMutationErrorMessage } from "./task-asset-failure-recovery";
 import { requireWorkspaceRef } from "./task-operations-model";
 import { refreshTaskWorktreeAfterOperation } from "./task-worktree-settlement";
+import type { TaskSaveFailureAction } from "../../types/state-slices";
 
 type RunTaskMutationOptions<Result> =
   | {
@@ -19,6 +20,8 @@ type RunTaskMutationOptions<Result> =
       successTitle?: string;
       successDescription: string;
       failureTitle: string;
+      /** An action of the failure message, such as Reopen. */
+      failureAction?: TaskSaveFailureAction | undefined;
     };
 
 type UseTaskMutationRunnerArgs = {
@@ -55,9 +58,10 @@ export function useTaskMutationRunner({
         }
         return result;
       } catch (error) {
-        const failure = taskAssetFailureFromError(error);
-        const description = failure ? formatTaskAssetFailure(failure) : errorMessage(error);
-        feedback.show("error", options.failureTitle, { description });
+        const description = taskMutationErrorMessage(error);
+        const failureOptions: ClientFeedbackOptions = { description };
+        if (options.failureAction) failureOptions.action = options.failureAction;
+        feedback.show("error", options.failureTitle, failureOptions);
         throw error;
       }
     },

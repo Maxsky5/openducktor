@@ -73,7 +73,8 @@ export function useTaskWorkflowActionsController(): TaskWorkflowActionsControlle
     [openExternalUrl],
   );
   const navigate = useNavigate();
-  const { activeWorkspace, branches, saveAgentModelFavorites } = useWorkspaceState();
+  const { activeWorkspace, branches, saveAgentModelFavorites, selectWorkspace } =
+    useWorkspaceState();
   const favoriteState = useAgentModelFavorites({ saveAgentModelFavorites });
   const activeWorkspaceId = activeWorkspace?.workspaceId ?? null;
   const workspaceCheckout = useWorkspaceCheckout(activeWorkspace);
@@ -204,7 +205,11 @@ export function useTaskWorkflowActionsController(): TaskWorkflowActionsControlle
     showGitProviderContextLoadFailure: showGitProviderContextLoadFailureToast,
   });
 
-  const { onCreateTask, onEdit, composer } = useTaskWorkflowComposer({ activeWorkspace, tasks });
+  const { onCreateTask, onEdit, composer } = useTaskWorkflowComposer({
+    activeWorkspace,
+    tasks,
+    selectWorkspace,
+  });
   const { onOpenTaskDetails, taskDetailsSheet } = useTaskWorkflowDetailsSheet({
     activeWorkspace,
     tasks,

@@ -48,6 +48,8 @@ type TaskCreateModalProps = {
   /** The workflow that a new task starts with. */
   initialWorkflowId?: string | null;
   initialEditSection?: EditTaskSection;
+  /** Opens this form again after a failed background save. The failure message offers it. */
+  onReopen?: () => void;
 };
 
 type TaskCreateModalController = ReturnType<typeof useTaskCreateModalController>;
@@ -186,11 +188,9 @@ function TaskSubmitFooterActions({
 }: {
   controller: TaskCreateModalController;
 }): ReactElement {
+  // The form closes as the save starts, so the button shows no pending state.
   const SubmitIcon = controller.mode === "create" ? Flag : Save;
-  let submitLabel = controller.mode === "create" ? "Create task" : "Save changes";
-  if (controller.isSubmitting) {
-    submitLabel = controller.mode === "create" ? "Creating…" : "Saving…";
-  }
+  const submitLabel = controller.mode === "create" ? "Create task" : "Save changes";
 
   return (
     <>
@@ -215,11 +215,7 @@ function TaskSubmitFooterActions({
           !controller.state.title.trim()
         }
       >
-        {controller.isSubmitting ? (
-          <Loader2 className="size-4 animate-spin" />
-        ) : (
-          <SubmitIcon className="size-4" />
-        )}
+        <SubmitIcon className="size-4" />
         {submitLabel}
       </Button>
     </>
@@ -364,6 +360,7 @@ export function TaskCreateModal({
   initialTitle = "",
   initialWorkflowId = null,
   initialEditSection = "details",
+  onReopen,
 }: TaskCreateModalProps): ReactElement {
   const openerRef = useRef<HTMLElement | null>(null);
   const hintId = useId();
@@ -376,6 +373,7 @@ export function TaskCreateModal({
     initialTitle,
     initialWorkflowId,
     initialEditSection,
+    onReopen,
   });
   return (
     <>

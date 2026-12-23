@@ -137,7 +137,11 @@ describe("workflow artifact editor shortcuts", () => {
         return null;
       };
       const EditorFlow = (): ReactElement => {
-        const workflow = useTaskWorkflowComposer({ activeWorkspace: workspace, tasks });
+        const workflow = useTaskWorkflowComposer({
+          activeWorkspace: workspace,
+          tasks,
+          selectWorkspace: async () => {},
+        });
         return (
           <TaskWorkflowActionsContext.Provider value={createTaskWorkflowActionsFixture(workflow)}>
             <TooltipProvider>
@@ -228,7 +232,11 @@ describe("task workflow editor save ownership", () => {
         return null;
       };
       const ComposerProbe = ({ workspace, task }: ProbeProps): ReactElement | null => {
-        workflowComposer = useTaskWorkflowComposer({ activeWorkspace: workspace, tasks: [task] });
+        workflowComposer = useTaskWorkflowComposer({
+          activeWorkspace: workspace,
+          tasks: [task],
+          selectWorkspace: async () => {},
+        });
         return workflowComposer.composer.open ? (
           <EditorProbe editor={workflowComposer.composer} />
         ) : null;
@@ -261,22 +269,22 @@ describe("task workflow editor save ownership", () => {
         act(() => {
           submission = getController().submit();
         });
-        expect(getController().isSubmitting).toBe(true);
+        // The form closes at once and the save runs in the background.
+        expect(getComposer().composer.open).toBe(false);
         expect(updateTask).toHaveBeenCalledWith(
           taskA.id,
           expect.objectContaining({ title: "Saved A" }),
           undefined,
+          expect.objectContaining({ label: "Reopen" }),
         );
 
         view.rerender(tree(workspaceB, taskB));
-        expect(getComposer().composer.open).toBe(true);
-        expect(getComposer().composer.destination?.workspaceId).toBe(workspaceA.workspaceId);
-        expect(getController().state.title).toBe("Saved A");
         const nextTask = replacement === "another workspace" ? taskB : taskA;
         if (replacement !== "another workspace") {
           view.rerender(tree(workspaceA, taskA));
         }
         act(() => getComposer().onEdit(nextTask.id));
+        expect(getController().state.title).toBe(nextTask.title);
         act(() => getController().updateState({ title: "Unsaved replacement" }));
         await act(async () => {
           resolveSave();
@@ -284,7 +292,6 @@ describe("task workflow editor save ownership", () => {
         });
         expect(getComposer().composer.task?.id).toBe(nextTask.id);
         expect(getController().state.title).toBe("Unsaved replacement");
-        expect(getController().isSubmitting).toBe(false);
 
         await act(async () => {
           await getController().submit();
@@ -293,6 +300,7 @@ describe("task workflow editor save ownership", () => {
           nextTask.id,
           expect.objectContaining({ title: "Unsaved replacement" }),
           undefined,
+          expect.objectContaining({ label: "Reopen" }),
         );
         expect(getComposer().composer.open).toBe(false);
       } finally {

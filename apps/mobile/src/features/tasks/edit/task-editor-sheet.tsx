@@ -18,7 +18,7 @@ import {
 } from "@openducktor/frontend-core/tasks/create/task-composer-options";
 import type { TaskWorkflowSummary } from "@openducktor/frontend-core/tasks/create/task-composer-types";
 import { taskDescriptionImageError } from "@openducktor/frontend-core/tasks/operations/use-task-description-asset-operations";
-import { usePreventRemove, useNavigation } from "expo-router";
+import { usePreventRemove, useNavigation, useRouter } from "expo-router";
 import {
   memo,
   type ReactElement,
@@ -34,6 +34,8 @@ import { View } from "react-native";
 import type { KeyboardAwareScrollViewRef } from "react-native-keyboard-controller";
 import { StyleSheet } from "react-native-unistyles";
 import { useCommandGate } from "@/host-session/active-session-context";
+import { useMobileWorkspaces } from "@/composition/workspace-selection";
+import { routes } from "@/navigation/routes";
 import { SheetScreen } from "@/navigation/sheet-screen";
 import { readPickedFileBase64 } from "@/platform/attachment-stager";
 import { pickDocuments, pickLibraryImages } from "@/platform/device-files";
@@ -214,9 +216,8 @@ const primaryActionLabel = (controller: EditorController): string | null => {
     const label = artifact?.shortLabel ?? artifact?.label ?? controller.activeDocumentSection;
     return `${controller.isSavingDocument ? "Saving" : "Save"} ${label}`;
   }
-  if (controller.mode === "create")
-    return controller.isSubmitting ? "Creating task…" : "Create task";
-  return controller.isSubmitting ? "Saving changes…" : "Save changes";
+  // The sheet closes as the task save starts, so the button shows no pending state.
+  return controller.mode === "create" ? "Create task" : "Save changes";
 };
 
 /**
@@ -232,6 +233,8 @@ export function TaskEditorSheet({
   task: TaskCard | null;
 }): ReactElement {
   const navigation = useNavigation();
+  const router = useRouter();
+  const { selectWorkspace } = useMobileWorkspaces();
   const gate = useCommandGate();
   const confirmDiscard = useConfirmDiscard();
   const { tasks } = useRequiredContext(TasksStateContext, "TaskEditorSheet");
@@ -242,16 +245,19 @@ export function TaskEditorSheet({
   );
   // The back guard of `useEditorClose` must let a save or a confirmed discard close the sheet.
   const allowRemovalRef = useRef<() => void>(() => {});
+  // The sheet stays mounted while it leaves, so the form learns that it closed from this state.
+  const [closing, setClosing] = useState(false);
   const onOpenChange = useCallback(
     (open: boolean) => {
       if (open) return;
+      setClosing(true);
       allowRemovalRef.current();
       closeScreen(navigation);
     },
     [navigation],
   );
   const controller = useTaskCreateModalController<DeviceFileReference>({
-    open: true,
+    open: !closing,
     onOpenChange,
     tasks,
     task,
@@ -262,6 +268,16 @@ export function TaskEditorSheet({
     revokePreviewUrl: releasePickedImagePreview,
     collectAssetIds: collectDescriptionAssetIds,
     removeAssetImages: removeDescriptionAssetImages,
+    // The sheet is gone when a background save fails, so Reopen opens its route again. Both
+    // routes show only the selected workspace, which can have changed since the save.
+    onReopen: () => {
+      selectWorkspace(workspace.workspaceId);
+      router.push(
+        task
+          ? routes.editTask(workspace.workspaceId, task.id)
+          : routes.newTask(workspace.workspaceId),
+      );
+    },
   });
   const { mode, editSection, step, isFormDisabled, isBusy } = controller;
   const scrollRef = useRef<KeyboardAwareScrollViewRef>(null);
@@ -358,7 +374,7 @@ function EditorSaveButton({
       label={label}
       icon={controller.mode === "create" && isTaskSection ? "flag" : "save"}
       size="lg"
-      loading={isTaskSection ? controller.isSubmitting : controller.isSavingDocument !== null}
+      loading={!isTaskSection && controller.isSavingDocument !== null}
       command
       disabled={saveDisabled || (!isTaskSection && documentSaveBlocked)}
       onPress={() => void (isTaskSection ? controller.submit() : controller.saveActiveDocument())}

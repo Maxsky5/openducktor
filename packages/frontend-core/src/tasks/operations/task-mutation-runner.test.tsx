@@ -3,6 +3,10 @@ import "../../test-support/dom-environment";
 import { describe, expect, mock, test } from "bun:test";
 import type { WorkspaceRef } from "@openducktor/contracts";
 import { useQueryClient } from "@tanstack/react-query";
+import { createElement, type PropsWithChildren } from "react";
+import { ClientConnectionProvider } from "../../connection/client-connection-react";
+import { createFeedbackFake } from "../../test-support/feedback-fake";
+import { createTestClientConnection } from "../../test-support/test-client-connection";
 import { IsolatedQueryWrapper } from "../../test-support/isolated-query-wrapper";
 import { createHookHarness } from "../../test-support/react-hook-harness";
 import { documentQueryKeys } from "../../queries/documents";
@@ -38,6 +42,43 @@ describe("task mutation runner", () => {
       expect(queryClient.getQueryState(taskKey)?.isInvalidated).toBe(false);
       expect(queryClient.getQueryState(taskKey)?.error).toBeNull();
       expect(queryClient.getQueryState(docKey)?.isInvalidated).toBe(false);
+    } finally {
+      await harness.unmount();
+    }
+  });
+
+  test("offers the failure action in the failure message", async () => {
+    const feedback = createFeedbackFake();
+    const connection = createTestClientConnection({ feedback });
+    const wrapper = ({ children }: PropsWithChildren) =>
+      createElement(ClientConnectionProvider, { connection }, children);
+    const harness = createHookHarness(
+      () => useTaskMutationRunner({ activeWorkspaceId: "workspace-1" }),
+      undefined,
+      { wrapper },
+    );
+    const reopen = { label: "Reopen", onClick: () => {} };
+    try {
+      await harness.mount();
+      await harness.run(async (runner) => {
+        await expect(
+          runner.runTaskMutation({
+            run: async () => {
+              throw new Error("The host rejected the task.");
+            },
+            successDescription: "Saved",
+            failureTitle: "Could not create task",
+            failureAction: reopen,
+          }),
+        ).rejects.toThrow("The host rejected the task.");
+      });
+      expect(feedback.shownOf("error")).toEqual([
+        {
+          kind: "error",
+          message: "Could not create task",
+          options: { description: "The host rejected the task.", action: reopen },
+        },
+      ]);
     } finally {
       await harness.unmount();
     }

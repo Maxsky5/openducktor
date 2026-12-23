@@ -46,7 +46,10 @@ import {
   releaseStartupPreparations,
 } from "../sessions/startup/startup-prepared-handoff";
 import { releaseStartupTerminalOutput } from "../terminals/use-startup-terminal-output";
-import { createTaskEditorDraftState } from "../tasks/create/task-editor-drafts";
+import {
+  createTaskEditorDraftState,
+  type TaskEditorDrafts,
+} from "../tasks/create/task-editor-drafts";
 
 export type ClientConnectionOptions = {
   host: HostConnection;
@@ -75,7 +78,7 @@ export type ClientConnectionOptions = {
 
 /** Drafts that belong to one host connection. Repository paths alone never identify a host. */
 type ClientDrafts = {
-  readonly taskEditors: ReturnType<typeof createTaskEditorDraftState>;
+  readonly taskEditors: TaskEditorDrafts;
   readonly settings: { retained: { baseline: SettingsSnapshot; draft: SettingsSnapshot } | null };
   readonly chat: AgentChatDraftStore;
   readonly newWorkspaceSessions: NewWorkspaceSessionDraftStore;

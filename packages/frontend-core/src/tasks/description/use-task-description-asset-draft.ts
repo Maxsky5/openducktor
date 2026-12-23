@@ -4,6 +4,11 @@ import {
 } from "@openducktor/contracts";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { errorMessage } from "../../lib/errors";
+import {
+  type DraftAsset,
+  type DraftDescriptionAssets,
+  discardStagedDescriptionAssets,
+} from "./task-description-assets";
 
 export type TaskDescriptionAssetUpload = {
   id: string;
@@ -15,8 +20,7 @@ export type TaskDescriptionAssetUpload = {
 /** A picked image file. The platform reads it and shows its preview. */
 export type TaskDescriptionAssetDraftFile = { name: string };
 
-type DraftAsset = { previewUrl: string; workspaceId: string; revokePreviewUrl(url: string): void };
-export type RetainedDescriptionAssets = Map<string, Map<string, DraftAsset>>;
+export type RetainedDescriptionAssets = Map<string, DraftDescriptionAssets>;
 type DescriptionAssetRetention = {
   drafts: RetainedDescriptionAssets;
   referencedAssetIds(draftKey: string): ReadonlySet<string>;
@@ -43,11 +47,12 @@ export type TaskDescriptionAssetDraftControls = {
   uploads: TaskDescriptionAssetUpload[];
   previews: ReadonlyMap<string, string>;
   isUploading: boolean;
-  /** The assets that this draft staged and did not save or discard yet. */
-  stagedAssetIds(): string[];
   discardAll(): Promise<void>;
-  /** Discards the staged assets that the saved description does not reference. */
-  reconcileSuccessfulSave(referencedAssetIds: ReadonlySet<string>): Promise<void>;
+  /**
+   * Gives the staged images to a save that outlives the editor. The draft then owns no image, and
+   * the drafts store releases the images when the save ends.
+   */
+  handOff(): DraftDescriptionAssets;
 };
 
 export type TaskDescriptionAssetDraft<F> = TaskDescriptionAssetDraftControls & {
@@ -118,19 +123,8 @@ export const useTaskDescriptionAssetDraft = <F extends TaskDescriptionAssetDraft
   }, [clearAssetRefs]);
 
   const discardAssetSnapshot = useCallback(
-    async (snapshot: Array<[string, DraftAsset]>): Promise<void> => {
-      const idsByWorkspace = new Map<string, string[]>();
-      for (const [assetId, asset] of snapshot) {
-        const ids = idsByWorkspace.get(asset.workspaceId) ?? [];
-        ids.push(assetId);
-        idsByWorkspace.set(asset.workspaceId, ids);
-      }
-      await Promise.all(
-        Array.from(idsByWorkspace, ([assetWorkspaceId, assetIds]) =>
-          discardStaged(assetWorkspaceId, assetIds),
-        ),
-      );
-    },
+    (snapshot: Array<[string, DraftAsset]>): Promise<void> =>
+      discardStagedDescriptionAssets(snapshot, discardStaged),
     [discardStaged],
   );
 
@@ -294,8 +288,6 @@ export const useTaskDescriptionAssetDraft = <F extends TaskDescriptionAssetDraft
     [discardStaged, readReferencedAssetIds, stageImage],
   );
 
-  const stagedAssetIds = useCallback((): string[] => Array.from(assets.current.keys()), []);
-
   const discardAll = useCallback(async (): Promise<void> => {
     const snapshot = Array.from(assets.current.entries());
     await discardAssetSnapshot(snapshot);
@@ -303,20 +295,13 @@ export const useTaskDescriptionAssetDraft = <F extends TaskDescriptionAssetDraft
     retention?.drafts.delete(draftKey);
   }, [clearLocalAssets, discardAssetSnapshot, retention, draftKey]);
 
-  const reconcileSuccessfulSave = useCallback(
-    async (referencedAssetIds: ReadonlySet<string>): Promise<void> => {
-      const unreferenced = Array.from(assets.current.entries()).filter(
-        ([assetId]) => !referencedAssetIds.has(assetId),
-      );
-      try {
-        await discardAssetSnapshot(unreferenced);
-      } finally {
-        clearLocalAssets();
-        retention?.drafts.delete(draftKey);
-      }
-    },
-    [clearLocalAssets, discardAssetSnapshot, retention, draftKey],
-  );
+  const handOff = useCallback((): DraftDescriptionAssets => {
+    const handedOff = assets.current;
+    assets.current = new Map();
+    retention?.drafts.delete(draftKey);
+    setDraftState((current) => emptyDraftState(current.contextKey));
+    return handedOff;
+  }, [retention, draftKey]);
 
   const retainedAssets = active ? retention?.drafts.get(draftKey) : undefined;
   const retainedPreviews = useMemo(
@@ -324,13 +309,18 @@ export const useTaskDescriptionAssetDraft = <F extends TaskDescriptionAssetDraft
     [retainedAssets],
   );
 
+  const previews = draftState.previews.size ? draftState.previews : retainedPreviews;
+  // A closing editor keeps the previews that it showed, so its images stay during its exit after a
+  // save took them.
+  const [shownPreviews, setShownPreviews] = useState(previews);
+  if (active && shownPreviews !== previews) setShownPreviews(previews);
+
   return {
     uploads: draftState.uploads,
-    previews: draftState.previews.size ? draftState.previews : retainedPreviews,
+    previews: active ? previews : shownPreviews,
     isUploading: draftState.uploads.some((upload) => upload.status === "uploading"),
     stage,
-    stagedAssetIds,
     discardAll,
-    reconcileSuccessfulSave,
+    handOff,
   };
 };

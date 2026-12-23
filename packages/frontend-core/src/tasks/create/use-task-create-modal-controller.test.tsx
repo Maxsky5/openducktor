@@ -33,6 +33,36 @@ import {
   specSavedAt,
 } from "./use-task-create-modal-controller.test-harness";
 
+const stagedAssetId = "550e8400-e29b-41d4-a716-446655440000";
+/** A host client that stages one image, and a reader of the asset IDs of a description. */
+const stagedImageHost = () => ({
+  taskAssetStage: mock(async () => ({
+    assetId: stagedAssetId,
+    scope: "description" as const,
+    originalName: "diagram.png",
+    verifiedMediaType: "image/png" as const,
+    byteSize: 3,
+  })),
+  taskAssetDiscardStaged: mock(async () => {}),
+});
+const readStagedAssetIds = (markdown: string) =>
+  new Set(markdown.includes(stagedAssetId) ? [stagedAssetId] : []);
+/** Stages the image and references it in the description. */
+const stageReferencedImage = async (
+  harness: ReturnType<typeof renderController>,
+): Promise<void> => {
+  await act(async () => {
+    await harness
+      .getController()
+      .stageDescriptionImage({ name: "diagram.png", type: "image/png", size: 3 });
+  });
+  act(() =>
+    harness
+      .getController()
+      .updateState({ description: `![Diagram](odt-asset://${stagedAssetId})` }),
+  );
+};
+
 /** A repository that enables the built-in workflow, its default, and a custom review workflow. */
 const twoWorkflowWorkspace = (repositoryReview = false): WorkspaceWorkflows => {
   const review = createReviewTaskWorkflow();
@@ -108,7 +138,37 @@ describe("useTaskCreateModalController workflow choice", () => {
         expect.objectContaining({ workspaceId: "workspace-1" }),
         expect.objectContaining({ title: "Draft", issueType: "bug", workflowId: "review" }),
         undefined,
+        undefined,
       );
+    } finally {
+      harness.unmount();
+    }
+  });
+
+  test("reopens a failed new task on its details step with its type and workflow", async () => {
+    const harness = renderController({
+      createTask: async () => {
+        throw new Error("Save failed");
+      },
+      offerWorkflowChoice: true,
+      workspace: twoWorkflowWorkspace(),
+    });
+    try {
+      // Only the built-in workflow takes a task, so the form goes on to the details.
+      act(() => harness.getController().selectCreateIssueType("task"));
+      expect(harness.getController().step).toBe("details");
+      act(() => harness.getController().updateState({ title: "Draft" }));
+      await act(async () => {
+        await harness.getController().submit();
+      });
+      act(() => harness.setOpen(true));
+
+      const controller = harness.getController();
+      expect(controller.step).toBe("details");
+      expect(controller.selectedCreateIssueType).toBe("task");
+      expect(controller.taskWorkflow?.reference.id).toBe(specPlanBuildWorkflow.reference.id);
+      expect(controller.state.title).toBe("Draft");
+      expect(controller.footerError).toBe("Save failed");
     } finally {
       harness.unmount();
     }
@@ -237,6 +297,7 @@ describe("useTaskCreateModalController workflow choice", () => {
         expect.objectContaining({ workspaceId: "workspace-1" }),
         expect.objectContaining({ workflowId: specPlanBuildWorkflow.reference.id }),
         undefined,
+        undefined,
       );
     } finally {
       harness.unmount();
@@ -265,7 +326,7 @@ describe("useTaskCreateModalController workflow choice", () => {
 
 describe("useTaskCreateModalController", () => {
   test.each(["create", "edit"])(
-    "locks a held %s request and restores the draft after failure",
+    "closes at once for a held %s request and restores the draft after failure",
     async (mode) => {
       let rejectRequest: ((reason: Error) => void) | undefined;
       const pendingRequest = new Promise<void>((_resolve, reject) => {
@@ -283,13 +344,14 @@ describe("useTaskCreateModalController", () => {
         act(() => {
           submission = harness.getController().submit();
         });
-        expect(harness.getController().isFormDisabled).toBe(true);
+        expect(harness.isOpen()).toBe(false);
         expect(mode === "create" ? createTask : updateTask).toHaveBeenCalledTimes(1);
 
         await act(async () => {
           rejectRequest?.(new Error("Save failed"));
           await submission;
         });
+        act(() => harness.setOpen(true));
         expect(harness.getController().isFormDisabled).toBe(false);
         expect(harness.getController().state.description).toBe("Draft body");
         expect(harness.getController().footerError).toBe("Save failed");
@@ -298,6 +360,40 @@ describe("useTaskCreateModalController", () => {
       }
     },
   );
+
+  test("keeps a newer form of the same draft when a held save fails", async () => {
+    let rejectRequest: ((reason: Error) => void) | undefined;
+    const createTask = mock(
+      async () =>
+        new Promise<void>((_resolve, reject) => {
+          rejectRequest = reject;
+        }),
+    );
+    const harness = renderController({ createTask });
+    try {
+      act(() => harness.getController().updateState({ title: "First" }));
+      let submission: Promise<void> | undefined;
+      act(() => {
+        submission = harness.getController().submit();
+      });
+      act(() => harness.setOpen(true));
+      expect(harness.getController().state.title).toBe("");
+      act(() => harness.getController().updateState({ title: "Second" }));
+
+      await act(async () => {
+        rejectRequest?.(new Error("Save failed"));
+        await submission;
+      });
+      expect(harness.getController().state.title).toBe("Second");
+      expect(harness.getController().footerError).toBeNull();
+      act(() => harness.setOpen(false));
+      act(() => harness.setOpen(true));
+      expect(harness.getController().state.title).toBe("Second");
+      expect(harness.getController().footerError).toBeNull();
+    } finally {
+      harness.unmount();
+    }
+  });
 
   test("creates one task for a double tap that comes before the busy state renders", async () => {
     const createTask = mock(async () => {});
@@ -313,6 +409,136 @@ describe("useTaskCreateModalController", () => {
       expect(createTask).toHaveBeenCalledTimes(1);
     } finally {
       harness.unmount();
+    }
+  });
+
+  test("saves once when the closing form takes a second press", async () => {
+    const createTask = mock(async () => {});
+    const harness = renderController({ createTask });
+    try {
+      act(() => harness.getController().updateState({ title: "Draft" }));
+      await act(async () => {
+        await harness.getController().submit();
+      });
+      await act(async () => {
+        await harness.getController().submit();
+        await harness.getController().close();
+      });
+
+      expect(createTask).toHaveBeenCalledTimes(1);
+    } finally {
+      harness.unmount();
+    }
+  });
+
+  test.each(["create", "edit"])(
+    "offers Reopen on the failure message of a %s save with a draft to come back to",
+    async (mode) => {
+      const reopen = mock(() => {});
+      const fail = async (): Promise<void> => {
+        throw new Error("Save failed");
+      };
+      const createTask = mock<TasksStateContextValue["createTask"]>(fail);
+      const updateTask = mock<TasksStateContextValue["updateTask"]>(fail);
+      const task = mode === "edit" ? createTaskCardFixture({ id: "task-1" }) : null;
+      const harness = renderController({
+        task,
+        createTask,
+        updateTask,
+        onReopen: reopen,
+      });
+      try {
+        act(() => harness.getController().updateState({ title: "Draft" }));
+        await act(async () => {
+          await harness.getController().submit();
+        });
+        const action =
+          mode === "create" ? createTask.mock.calls[0]?.[3] : updateTask.mock.calls[0]?.[3];
+        expect(action?.label).toBe("Reopen");
+        action?.onClick();
+        expect(reopen).toHaveBeenCalledTimes(1);
+      } finally {
+        harness.unmount();
+      }
+    },
+  );
+
+  test("keeps a failed save for the next opening when a newer empty form of its draft closes", async () => {
+    const save = Promise.withResolvers<void>();
+    const createTask = mock(async () => save.promise);
+    const harness = renderController({ createTask });
+    try {
+      act(() => harness.getController().updateState({ title: "First" }));
+      let submission: Promise<void> | undefined;
+      act(() => {
+        submission = harness.getController().submit();
+      });
+      act(() => harness.setOpen(true));
+      await act(async () => {
+        save.reject(new Error("Save failed"));
+        await submission;
+      });
+      expect(harness.getController().state.title).toBe("");
+      await act(async () => {
+        await harness.getController().close();
+      });
+      act(() => harness.setOpen(true));
+
+      expect(harness.getController().state.title).toBe("First");
+      expect(harness.getController().footerError).toBe("Save failed");
+    } finally {
+      harness.unmount();
+    }
+  });
+
+  test("keeps the prefilled title of a failed new task in a normal opening of New task", async () => {
+    const connection = createTestClientConnection();
+    const first = renderController({
+      connection,
+      initialTitle: "Write release notes",
+      createTask: async () => {
+        throw new Error("Save failed");
+      },
+    });
+    act(() => first.getController().selectCreateIssueType("task"));
+    await act(async () => {
+      await first.getController().submit();
+    });
+    first.unmount();
+
+    const second = renderController({ connection });
+    try {
+      expect(second.getController().state.title).toBe("Write release notes");
+      expect(second.getController().footerError).toBe("Save failed");
+    } finally {
+      second.unmount();
+    }
+  });
+
+  test("keeps the failure of a reopened draft after its editor unmounts without a close", async () => {
+    const connection = createTestClientConnection();
+    const task = createTaskCardFixture({ id: "task-1", title: "Saved" });
+    const first = renderController({
+      task,
+      connection,
+      updateTask: async () => {
+        throw new Error("Save failed");
+      },
+    });
+    act(() => first.getController().updateState({ title: "Local" }));
+    await act(async () => {
+      await first.getController().submit();
+    });
+    act(() => first.setOpen(true));
+    act(() => first.getController().updateState({ title: "Local edit" }));
+    first.unmount();
+
+    const second = renderController({ task, connection });
+    try {
+      expect(second.getController().state.title).toBe("Local edit");
+      expect(second.getController().footerError).toBe("Save failed");
+    } finally {
+      second.unmount();
     }
   });
 
@@ -451,6 +677,7 @@ describe("useTaskCreateModalController", () => {
       await act(async () => {
         await harness.getController().submit();
       });
+      act(() => harness.setOpen(true));
       expect(harness.getController().state.title).toBe("Local title");
       expect(harness.getController().footerErrorOutcomeUnknown).toBe(true);
       expect(harness.getController().footerError).toBe(
@@ -619,6 +846,7 @@ describe("useTaskCreateModalController", () => {
             task.id,
             expect.objectContaining({ description: expect.stringContaining(assetId) }),
             { stagedAssetIds: [assetId] },
+            undefined,
           );
           expect(restored.getController().footerError).toBeNull();
           expect(bytes.has(assetId)).toBe(true);
@@ -634,6 +862,105 @@ describe("useTaskCreateModalController", () => {
       expect(releasePreview).toHaveBeenCalledTimes(1);
     },
   );
+
+  test("keeps the staged images of a held save through the close and gives them back after a failure", async () => {
+    const assetId = stagedAssetId;
+    const { taskAssetStage, taskAssetDiscardStaged } = stagedImageHost();
+    const releasePreview = mock((_url: string) => {});
+    const saves: Array<PromiseWithResolvers<void>> = [];
+    const updateTask = mock(async () => {
+      const save = Promise.withResolvers<void>();
+      saves.push(save);
+      await save.promise;
+    });
+    const harness = renderController({
+      task: createTaskCardFixture({ id: "task-1" }),
+      updateTask,
+      client: { taskAssetStage, taskAssetDiscardStaged },
+      collectAssetIds: readStagedAssetIds,
+      revokePreviewUrl: releasePreview,
+    });
+    try {
+      await stageReferencedImage(harness);
+      let submission: Promise<void> | undefined;
+      act(() => {
+        submission = harness.getController().submit();
+      });
+      expect(harness.isOpen()).toBe(false);
+      expect(updateTask).toHaveBeenLastCalledWith(
+        "task-1",
+        expect.objectContaining({ description: expect.stringContaining(assetId) }),
+        { stagedAssetIds: [assetId] },
+        undefined,
+      );
+      expect(taskAssetDiscardStaged).not.toHaveBeenCalled();
+      expect(releasePreview).not.toHaveBeenCalled();
+
+      await act(async () => {
+        saves[0]!.reject(new Error("Save failed"));
+        await submission;
+      });
+      expect(taskAssetDiscardStaged).not.toHaveBeenCalled();
+      act(() => harness.setOpen(true));
+      expect(harness.getController().footerError).toBe("Save failed");
+      expect(harness.getController().descriptionAssetPreviews.get(assetId)).toBe(
+        "preview:diagram.png",
+      );
+
+      act(() => {
+        submission = harness.getController().submit();
+      });
+      expect(updateTask).toHaveBeenLastCalledWith(
+        "task-1",
+        expect.objectContaining({ description: expect.stringContaining(assetId) }),
+        { stagedAssetIds: [assetId] },
+        undefined,
+      );
+      await act(async () => {
+        saves[1]!.resolve();
+        await submission;
+      });
+      expect(taskAssetDiscardStaged).not.toHaveBeenCalled();
+      expect(releasePreview).toHaveBeenCalledTimes(1);
+    } finally {
+      harness.unmount();
+    }
+  });
+
+  test("gives a failed save its staged images back after its editor unmounts", async () => {
+    const assetId = stagedAssetId;
+    const { taskAssetStage, taskAssetDiscardStaged } = stagedImageHost();
+    const connection = createTestClientConnection({
+      client: { taskAssetStage, taskAssetDiscardStaged },
+    });
+    const task = createTaskCardFixture({ id: "task-1" });
+    const collectAssetIds = readStagedAssetIds;
+    const sheet = renderController({
+      task,
+      connection,
+      collectAssetIds,
+      updateTask: async () => {
+        throw new Error("Save failed");
+      },
+    });
+    await stageReferencedImage(sheet);
+    await act(async () => {
+      await sheet.getController().submit();
+    });
+    sheet.unmount();
+
+    const reopened = renderController({ task, connection, collectAssetIds });
+    try {
+      expect(taskAssetDiscardStaged).not.toHaveBeenCalled();
+      expect(reopened.getController().footerError).toBe("Save failed");
+      expect(reopened.getController().state.description).toContain(assetId);
+      expect(reopened.getController().descriptionAssetPreviews.get(assetId)).toBe(
+        "preview:diagram.png",
+      );
+    } finally {
+      reopened.unmount();
+    }
+  });
 
   test("shows a failed image discard on a document section and clears the discard request", async () => {
     const taskAssetStage = mock(async () => ({
@@ -944,6 +1271,7 @@ describe("useTaskCreateModalController", () => {
       await act(async () => {
         await harness.getController().submit();
       });
+      act(() => harness.setOpen(true));
       expect(harness.getController().isRecoveryBlocked).toBe(true);
       expect(harness.getController().footerError).toContain("Could not commit description images.");
 

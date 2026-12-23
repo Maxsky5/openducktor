@@ -114,6 +114,31 @@ describe("createTaskMutationCommands", () => {
     );
   });
 
+  test("gives the failure action of a create and an update to the failure message", async () => {
+    const received: Parameters<TaskMutationRunner["runTaskMutation"]>[0][] = [];
+    const commands = createTaskMutationCommands({
+      activeWorkspaceId: "workspace-1",
+      runTaskMutation: createRunTaskMutation(received),
+      hostPort: createHostPort(),
+      queryClient: createQueryClient(),
+      taskChatDraftCleanup: { runMutation: (input) => input.mutation() },
+    });
+    const reopen = { label: "Reopen", onClick: () => {} };
+
+    await commands.createTask(
+      { workspaceId: "workspace-1", workspaceName: "Workspace" },
+      { title: "Draft", issueType: "task", priority: 2 },
+      undefined,
+      reopen,
+    );
+    await commands.updateTask("task-1", { title: "Draft" }, undefined, reopen);
+
+    expect(received.map((mutation) => !mutation.background && mutation.failureAction)).toEqual([
+      reopen,
+      reopen,
+    ]);
+  });
+
   test("does nothing for a blank title", async () => {
     const received: Parameters<TaskMutationRunner["runTaskMutation"]>[0][] = [];
     const taskCreate = mock(async () => createTaskCardFixture());

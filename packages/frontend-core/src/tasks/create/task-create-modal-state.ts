@@ -1,11 +1,15 @@
-import type { TaskAssetFailure } from "@openducktor/contracts";
 import type {
   WorkflowIssueTypeId as IssueType,
   ResolvedTaskCard as TaskCard,
 } from "@openducktor/workflows";
 import { toComposerState } from "./task-composer-options";
 import type { ComposerState, ComposerStep, EditTaskSection } from "./task-composer-types";
-import type { RetainedTaskWorkspace } from "./task-editor-drafts";
+import type {
+  RetainedCreateChoice,
+  RetainedTaskWorkspace,
+  TaskCreateModalError,
+  TaskSaveFailure,
+} from "./task-editor-drafts";
 import type { TaskDocumentSection } from "./use-task-document-editor-state";
 
 // The state of the New task and Edit task form, and its reducer.
@@ -16,9 +20,6 @@ export type PendingDiscardIntent =
   | { type: "close-modal" }
   | { type: "switch-section"; next: EditTaskSection };
 
-/** A save error. `outcomeUnknown` is true when the connection lost the result of the save. */
-export type TaskCreateModalError = { message: string; outcomeUnknown: boolean };
-
 export type TaskCreateModalState = {
   step: ComposerStep;
   editSection: EditTaskSection;
@@ -26,12 +27,13 @@ export type TaskCreateModalState = {
   selectedCreateIssueType: IssueType | null;
   /** The workflow that a new task uses. Null selects the default workflow of the repository. */
   selectedWorkflowId: string | null;
+  /** A check of the form that blocked the save. */
   error: TaskCreateModalError | null;
   documentError: TaskCreateModalError | null;
-  isSubmitting: boolean;
   isSavingDocument: DocumentSection | null;
   pendingDiscardIntent: PendingDiscardIntent | null;
-  taskAssetFailure: TaskAssetFailure | null;
+  /** The failed background save that the form shows. A change that clears `error` clears it. */
+  saveFailure: TaskSaveFailure | null;
   /** The workspace that the user picked for a new task, or null for its destination. */
   workspacePick: RetainedTaskWorkspace | null;
 };
@@ -45,6 +47,10 @@ export type TaskCreateModalAction =
       initialWorkflowId: string | null;
       composer?: ComposerState;
       workspacePick: RetainedTaskWorkspace | null;
+      /** The failure of the last background save of the retained draft. */
+      failure: TaskSaveFailure | null;
+      /** The step and choice of a retained New task draft. */
+      createChoice: RetainedCreateChoice | null;
     }
   | { type: "externalTaskApplied"; composer: ComposerState; preserveFailure?: boolean }
   | { type: "composerPatched"; patch: Partial<ComposerState> }
@@ -70,13 +76,6 @@ export type TaskCreateModalAction =
   | { type: "discardIntentSet"; intent: PendingDiscardIntent }
   | { type: "sectionChanged"; section: EditTaskSection }
   | { type: "submitBlocked"; error: string }
-  | { type: "submitStarted" }
-  | {
-      type: "submitFailed";
-      error: TaskCreateModalError;
-      taskAssetFailure: TaskAssetFailure | null;
-    }
-  | { type: "submitFinished" }
   | { type: "documentSaveStarted"; section: DocumentSection }
   | { type: "documentSaveFailed"; error: TaskCreateModalError }
   | { type: "documentSaveFinished" }
@@ -99,10 +98,9 @@ export const initialTaskCreateModalState = (
   selectedWorkflowId: task ? null : initialWorkflowId,
   error: null,
   documentError: null,
-  isSubmitting: false,
   isSavingDocument: null,
   pendingDiscardIntent: null,
-  taskAssetFailure: null,
+  saveFailure: null,
   workspacePick: null,
 });
 
@@ -123,24 +121,34 @@ export const taskCreateModalReducer = (
   action: TaskCreateModalAction,
 ): TaskCreateModalState => {
   switch (action.type) {
-    case "resetForOpenTask":
-      return {
-        ...initialTaskCreateModalState(
-          action.task,
-          action.initialTitle,
-          action.initialEditSection,
-          action.initialWorkflowId,
-        ),
+    case "resetForOpenTask": {
+      const initial = initialTaskCreateModalState(
+        action.task,
+        action.initialTitle,
+        action.initialEditSection,
+        action.initialWorkflowId,
+      );
+      const next: TaskCreateModalState = {
+        ...initial,
         composer: action.composer ?? startComposer(action.task, action.initialTitle),
         workspacePick: action.workspacePick,
+        saveFailure: action.failure,
       };
+      // A New task draft opens again on its step once it chose a type.
+      if (action.createChoice) {
+        next.step = action.createChoice.step;
+        next.selectedCreateIssueType = action.createChoice.issueType;
+        next.selectedWorkflowId = action.createChoice.workflowId;
+      }
+      return next;
+    }
     case "externalTaskApplied":
       return {
         ...state,
         composer: action.composer,
         selectedCreateIssueType: action.composer.issueType,
         error: action.preserveFailure ? state.error : null,
-        taskAssetFailure: action.preserveFailure ? state.taskAssetFailure : null,
+        saveFailure: action.preserveFailure ? state.saveFailure : null,
       };
     case "composerPatched":
       return { ...state, composer: { ...state.composer, ...action.patch } };
@@ -166,6 +174,7 @@ export const taskCreateModalReducer = (
           workspacePick: action.workspace,
           step: action.nextStep ?? state.step,
           error: null,
+          saveFailure: null,
         };
       return {
         ...state,
@@ -174,6 +183,7 @@ export const taskCreateModalReducer = (
         selectedCreateIssueType: null,
         selectedWorkflowId: null,
         error: null,
+        saveFailure: null,
       };
     case "documentErrorCleared":
       return { ...state, documentError: null };
@@ -182,21 +192,19 @@ export const taskCreateModalReducer = (
     case "sectionChanged":
       return { ...state, editSection: action.section, documentError: null };
     case "submitBlocked":
-      return { ...state, error: { message: action.error, outcomeUnknown: false } };
-    case "submitStarted":
+      return {
+        ...state,
+        error: { message: action.error, outcomeUnknown: false },
+        saveFailure: null,
+      };
+    case "documentSaveStarted":
       return {
         ...state,
         error: null,
         documentError: null,
-        taskAssetFailure: null,
-        isSubmitting: true,
+        saveFailure: null,
+        isSavingDocument: action.section,
       };
-    case "submitFailed":
-      return { ...state, error: action.error, taskAssetFailure: action.taskAssetFailure };
-    case "submitFinished":
-      return { ...state, isSubmitting: false };
-    case "documentSaveStarted":
-      return { ...state, error: null, documentError: null, isSavingDocument: action.section };
     case "documentSaveFailed":
       return { ...state, documentError: action.error };
     case "documentSaveFinished":

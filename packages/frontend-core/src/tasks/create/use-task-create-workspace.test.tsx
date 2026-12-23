@@ -28,6 +28,7 @@ describe("New task workspace", () => {
         { workspaceId: "workspace-2", workspaceName: "Other workspace" },
         expect.objectContaining({ title: "Draft" }),
         undefined,
+        undefined,
       );
     } finally {
       harness.unmount();
@@ -58,6 +59,7 @@ describe("New task workspace", () => {
       expect(createTask).toHaveBeenCalledWith(
         { workspaceId: "workspace-2", workspaceName: "Other workspace" },
         expect.objectContaining({ title: "Draft", description: "Body", issueType: "bug" }),
+        undefined,
         undefined,
       );
     } finally {
@@ -108,6 +110,7 @@ describe("New task workspace", () => {
       expect(createTask).toHaveBeenCalledWith(
         { workspaceId: "workspace-1", workspaceName: "Workspace" },
         expect.objectContaining({ title: "Draft", description: "Body" }),
+        undefined,
         undefined,
       );
     } finally {
@@ -316,6 +319,7 @@ describe("New task workspace", () => {
           { workspaceId: "workspace-1", workspaceName: "Workspace" },
           expect.objectContaining({ title: "Draft", description: "Intro\nEnd" }),
           undefined,
+          undefined,
         );
       } finally {
         harness.unmount();
@@ -382,6 +386,8 @@ describe("New task workspace", () => {
         await act(async () => {
           await harness.getController().submit();
         });
+        // The form closed for the save. Its next opening shows the draft and the failure.
+        act(() => harness.setOpen(true));
         const recoveryError = harness.getController().footerError;
         expect(recoveryError).toContain("created-task");
         expect(harness.getController().workspacePicker?.isLocked).toBe(true);
@@ -426,6 +432,7 @@ describe("New task workspace", () => {
           { workspaceId: "workspace-2", workspaceName: "Other workspace" },
           expect.objectContaining({ description: imageMarkdown }),
           { stagedAssetIds: [assetId] },
+          undefined,
         );
       } finally {
         reopened.unmount();
