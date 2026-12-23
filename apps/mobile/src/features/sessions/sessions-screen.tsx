@@ -259,7 +259,10 @@ function SessionsSearch({
   );
 }
 
-/** Mount the iOS board after Sessions can show its actions. */
+/**
+ * Mount the task board after Sessions can show its actions, when the app is idle. A board that
+ * mounts with the first screen slows the first load of Sessions.
+ */
 function PreloadTaskBoard({ ready }: { ready: boolean }): null {
   const router = useRouter();
   const requested = useRef(false);
@@ -534,7 +537,7 @@ export function SessionsScreen(): ReactElement {
   const searching = query.trim().length > 0;
   return (
     <Screen background="sidebar" banner={false}>
-      {Platform.OS === "ios" ? <PreloadTaskBoard ready={sessionsReady} /> : null}
+      <PreloadTaskBoard ready={sessionsReady} />
       <Stack.Screen options={options} />
       {/* A wide window, such as a phone in landscape, keeps the rows at a readable width. */}
       <View style={styles.column}>
