@@ -8,8 +8,10 @@ import type { TaskCleanupPort } from "../../../ports/task-cleanup-port";
 import type { MachineWorktreeFilePort } from "../../../ports/worktree-file-port";
 import type { WorktreeHooksPort } from "../../../ports/worktree-hooks-port";
 import {
+  isWorktreeRemovalLeftover,
   type RemoveWorktreeAndFilesystemPathInput,
   removeWorktreeAndFilesystemPath,
+  removeWorktreeLeftover,
 } from "../../git/worktree-removal";
 import { createWorktreeOwnerPaths } from "./worktree-owner-paths";
 import type { WorktreeLocations } from "../worktrees/worktree-locations";
@@ -29,7 +31,6 @@ import {
   collectCloseWorktreePaths,
   collectManagedTaskWorktreePaths,
   findCleanupTargetIn,
-  isWorktreeRemovalLeftover,
   removesCleanupTarget,
 } from "./task-cleanup-machine-paths";
 import { runBeforeWorktreeRemovalScript } from "./workflow-hooks";
@@ -128,8 +129,7 @@ export const createLocalTaskCleanup = ({
    * Removes one task worktree. Each task cleanup removes a worktree here, so the before worktree
    * removal script runs in every existing worktree right before its removal. A failed command keeps
    * the worktree and fails the cleanup. The empty rest of an incomplete removal gets no script,
-   * because the script ran before that removal. Git refuses to remove it, so `force` lets the
-   * removal delete the directory.
+   * because the script ran before that removal.
    */
   const removeTaskWorktree = (
     commands: readonly string[],
@@ -139,10 +139,7 @@ export const createLocalTaskCleanup = ({
       const worktreePath = worktreeFiles.resolveWorktreePath(input.repoPath, input.worktreePath);
       if (yield* filesystem.exists(worktreePath)) {
         if (yield* isWorktreeRemovalLeftover(machinePaths, input.repoPath, worktreePath)) {
-          return yield* removeWorktreeAndFilesystemPath(
-            { gitPort, filesystem, worktreeFiles },
-            { ...input, force: true },
-          );
+          return yield* removeWorktreeLeftover({ filesystem, worktreeFiles }, input);
         }
         yield* runBeforeWorktreeRemovalScript({ commands, worktreeHooks }, worktreePath);
       }

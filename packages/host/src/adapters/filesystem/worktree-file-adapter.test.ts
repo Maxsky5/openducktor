@@ -16,6 +16,39 @@ import { createWorktreeFileAdapter } from "./worktree-file-adapter";
 
 const createTempRoot = (): Promise<string> => mkdtemp(path.join(tmpdir(), "odt-worktree-file-"));
 describe("createWorktreeFileAdapter", () => {
+  test.skipIf(process.platform !== "win32")(
+    "removes a directory after the process that works in it stops",
+    async () => {
+      const root = await createTempRoot();
+      const worktree = path.join(root, "worktree");
+      await mkdir(worktree);
+      // Windows keeps the working directory of a live process.
+      const holder = Bun.spawn(
+        [process.execPath, "-e", "console.log('ready'); setInterval(() => {}, 1000);"],
+        { cwd: worktree, stdout: "pipe", stderr: "ignore" },
+      );
+      try {
+        await holder.stdout.getReader().read();
+        const firstAttempt = await rm(worktree, { force: true, recursive: true }).then(
+          () => "removed",
+          () => "held",
+        );
+        expect(firstAttempt).toBe("held");
+
+        const removal = Effect.runPromise(
+          createWorktreeFileAdapter().removePathIfPresent(worktree),
+        );
+        holder.kill();
+        await removal;
+
+        expect(await lstat(worktree).catch(() => null)).toBeNull();
+      } finally {
+        holder.kill();
+        await holder.exited;
+        await rm(root, { force: true, recursive: true });
+      }
+    },
+  );
   test("copies configured repository paths into a worktree", async () => {
     const root = await createTempRoot();
     const repo = path.join(root, "repo");

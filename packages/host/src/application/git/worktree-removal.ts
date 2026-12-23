@@ -21,8 +21,16 @@ export type RemoveWorktreeAndFilesystemPathDependencies = {
     "pathIsWithinRoot" | "removePathIfPresent" | "resolvePathWithinRoot" | "resolveWorktreePath"
   >;
 };
+type RemovalPathPorts = Pick<
+  RemoveWorktreeAndFilesystemPathDependencies,
+  "filesystem" | "worktreeFiles"
+>;
+type RemovalTarget = Pick<
+  RemoveWorktreeAndFilesystemPathInput,
+  "managedWorktreeBasePath" | "repoPath" | "worktreePath"
+>;
 const inspectFilesystemCleanup = (
-  { filesystem, worktreeFiles }: RemoveWorktreeAndFilesystemPathDependencies,
+  { filesystem, worktreeFiles }: RemovalPathPorts,
   input: Pick<RemoveWorktreeAndFilesystemPathInput, "managedWorktreeBasePath">,
   effectiveWorktreePath: string,
 ) =>
@@ -62,13 +70,15 @@ const isStableManagedCleanupPath = (
   canonicalPathsEqual(current.cleanupPath, initial.cleanupPath, canonicalPathPlatform) &&
   (!current.targetExists ||
     canonicalPathsEqual(current.canonicalPath, initial.canonicalPath, canonicalPathPlatform));
-export const removeWorktreeAndFilesystemPath = (
-  dependencies: RemoveWorktreeAndFilesystemPathDependencies,
-  input: RemoveWorktreeAndFilesystemPathInput,
-) =>
+
+/**
+ * Resolves the path of a removal. Refuses the repository root, the managed base and its parents, and
+ * a symbolic link.
+ */
+const inspectRemovalTarget = (dependencies: RemovalPathPorts, input: RemovalTarget) =>
   Effect.gen(function* () {
-    const { gitPort, worktreeFiles } = dependencies;
-    const { repoPath, worktreePath, force } = input;
+    const { worktreeFiles } = dependencies;
+    const { repoPath, worktreePath } = input;
     yield* validateWorktreePathSegments(worktreePath);
     const effectiveWorktreePath = worktreeFiles.resolveWorktreePath(repoPath, worktreePath);
     if (yield* worktreeFiles.pathIsWithinRoot(effectiveWorktreePath, repoPath)) {
@@ -78,19 +88,79 @@ export const removeWorktreeAndFilesystemPath = (
         }),
       );
     }
-    const initialCleanup = yield* inspectFilesystemCleanup(
-      dependencies,
-      input,
-      effectiveWorktreePath,
-    );
+    const cleanup = yield* inspectFilesystemCleanup(dependencies, input, effectiveWorktreePath);
     if (
-      yield* worktreeFiles.pathIsWithinRoot(effectiveWorktreePath, initialCleanup.managedBasePath)
+      cleanup.isSymlink ||
+      (yield* worktreeFiles.pathIsWithinRoot(effectiveWorktreePath, cleanup.managedBasePath))
     ) {
       return yield* Effect.fail(cleanupRefused(effectiveWorktreePath));
     }
-    if (initialCleanup.isSymlink) {
+    return { cleanup, effectiveWorktreePath };
+  });
+
+const removeCleanupPath = (
+  worktreeFiles: Pick<MachineWorktreeFilePort, "removePathIfPresent">,
+  worktreePath: string,
+  { canonicalPath, cleanupPath }: { canonicalPath: string; cleanupPath: string },
+) =>
+  worktreeFiles.removePathIfPresent(cleanupPath).pipe(
+    Effect.mapError(
+      (error) =>
+        new HostOperationError({
+          operation: "git.remove_worktree.cleanup_path",
+          message: `git worktree removal left filesystem path cleanup incomplete for ${worktreePath} (canonical cleanup path: ${cleanupPath})`,
+          cause: error,
+          details: { canonicalPath, cleanupPath, worktreePath },
+        }),
+    ),
+  );
+
+/**
+ * True when an existing directory is the rest of an incomplete worktree removal: it is empty and
+ * Git no longer lists it. On Windows, a process that holds the directory can keep it after Git
+ * drops the worktree.
+ */
+export const isWorktreeRemovalLeftover = (
+  {
+    gitPort,
+    filesystem,
+  }: {
+    gitPort: Pick<MachineGitPort, "canonicalizePath" | "isRegisteredWorktree">;
+    filesystem: Pick<FilesystemPort, "readDirectory">;
+  },
+  repoPath: string,
+  directory: string,
+) =>
+  Effect.gen(function* () {
+    if ((yield* filesystem.readDirectory(directory)).length > 0) return false;
+    return !(yield* gitPort.isRegisteredWorktree(
+      repoPath,
+      yield* gitPort.canonicalizePath(directory),
+    ));
+  });
+
+/** Removes a directory that `isWorktreeRemovalLeftover` accepts. Git has nothing to remove. */
+export const removeWorktreeLeftover = (dependencies: RemovalPathPorts, input: RemovalTarget) =>
+  Effect.gen(function* () {
+    const { cleanup, effectiveWorktreePath } = yield* inspectRemovalTarget(dependencies, input);
+    if (cleanup.kind === "outside") {
       return yield* Effect.fail(cleanupRefused(effectiveWorktreePath));
     }
+    yield* removeCleanupPath(dependencies.worktreeFiles, input.worktreePath, cleanup);
+    return cleanup.targetExists;
+  });
+
+export const removeWorktreeAndFilesystemPath = (
+  dependencies: RemoveWorktreeAndFilesystemPathDependencies,
+  input: RemoveWorktreeAndFilesystemPathInput,
+) =>
+  Effect.gen(function* () {
+    const { gitPort, worktreeFiles } = dependencies;
+    const { repoPath, worktreePath, force } = input;
+    const { cleanup: initialCleanup, effectiveWorktreePath } = yield* inspectRemovalTarget(
+      dependencies,
+      input,
+    );
     if (initialCleanup.kind === "outside" && initialCleanup.targetExists) {
       const registered = yield* gitPort.isRegisteredWorktree(
         repoPath,
@@ -104,10 +174,16 @@ export const removeWorktreeAndFilesystemPath = (
       initialCleanup.kind === "outside" && initialCleanup.targetExists
         ? initialCleanup.canonicalPath
         : worktreePath;
+    // Git checks for uncommitted files before it drops a worktree. Without force, only a worktree
+    // that Git drops in this removal passed that check, so only then can the cleanup finish.
+    const canFinishAfterFailure =
+      force ||
+      (initialCleanup.targetExists &&
+        (yield* gitPort.isRegisteredWorktree(repoPath, initialCleanup.canonicalPath)));
     const removalResult = yield* Effect.result(
       gitPort.removeWorktree(repoPath, gitWorktreePath, force),
     );
-    if (removalResult._tag === "Failure" && !force) {
+    if (removalResult._tag === "Failure" && !canFinishAfterFailure) {
       return yield* Effect.fail(removalResult.failure);
     }
     if (removalResult._tag === "Success") input.onGitRemoved?.();
@@ -159,20 +235,6 @@ export const removeWorktreeAndFilesystemPath = (
           : cleanupIdentityChanged(effectiveWorktreePath),
       );
     }
-    yield* worktreeFiles.removePathIfPresent(currentCleanup.cleanupPath).pipe(
-      Effect.mapError(
-        (error) =>
-          new HostOperationError({
-            operation: "git.remove_worktree.cleanup_path",
-            message: `git worktree removal left filesystem path cleanup incomplete for ${worktreePath} (canonical cleanup path: ${currentCleanup.cleanupPath})`,
-            cause: error,
-            details: {
-              canonicalPath: currentCleanup.canonicalPath,
-              cleanupPath: currentCleanup.cleanupPath,
-              worktreePath,
-            },
-          }),
-      ),
-    );
+    yield* removeCleanupPath(worktreeFiles, worktreePath, currentCleanup);
     return removalResult._tag === "Success" || currentCleanup.targetExists;
   });

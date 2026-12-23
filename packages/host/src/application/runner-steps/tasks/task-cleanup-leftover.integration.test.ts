@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect } from "effect";
@@ -153,6 +153,44 @@ describe("task cleanup after an incomplete worktree removal", () => {
     expect(existsSync(worktreePath)).toBe(false);
     const branches = await Effect.runPromise(git.listBranches(repoPath));
     expect(branches.map(({ name }) => name)).toEqual(["main"]);
+  });
+
+  test("a merged close keeps a worktree with uncommitted files", async () => {
+    await writeFile(join(worktreePath, "notes.txt"), "keep");
+
+    const error = await Effect.runPromise(
+      Effect.flip(
+        createCleanup().removeMergedCloseState({
+          workspaceId: workspace.workspaceId,
+          repoPath,
+          worktreePath,
+          beforeWorktreeRemoval: [],
+          sourceBranch: "odt/task-1",
+          targetBranch: "main",
+        }),
+      ),
+    );
+
+    expect(error.message).toContain("contains modified or untracked files");
+    expect(existsSync(join(worktreePath, "notes.txt"))).toBe(true);
+  });
+
+  test("accepts a session directory that is an alias of the task worktree", async () => {
+    await leaveDirectory();
+    const alias = join(root, "worktrees-alias");
+    await symlink(join(root, "worktrees"), alias, "junction");
+
+    for (const kind of ["close", "managed"] as const) {
+      const sessionDirectories = [join(alias, "task-1")];
+      const { worktreePaths } = await Effect.runPromise(
+        inspect(
+          kind === "close"
+            ? { kind, sessionDirectories }
+            : { kind, operationLabel: "delete", sessionDirectories },
+        ),
+      );
+      expect(worktreePaths).toEqual([worktreePath]);
+    }
   });
 
   test("refuses a directory with files and tells the user what to do", async () => {
