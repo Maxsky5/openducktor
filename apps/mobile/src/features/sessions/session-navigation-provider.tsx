@@ -19,9 +19,6 @@ import { useMobileWorkspaces } from "@/composition/workspace-selection";
 import { usePublishNeedsYouCount } from "./needs-you-count";
 import { isSessionNavigationLoading, sessionsNeedsYouCount } from "./session-list-model";
 
-/** The desktop session list scope: the selected workspace, or every open workspace. */
-export type SessionScope = "current" | "all";
-
 export type SessionNavigation = SessionNavigationModelResult & {
   /**
    * The workspace list that built the model. A screen that reads the model reads these too, so

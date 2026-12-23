@@ -81,6 +81,8 @@ flowchart TD
 - The app draws edge to edge. A scroll view that ends at the bottom edge of a pushed screen pads its end with `useScreenEndSpace` of `src/ui/screen.tsx`, so its last rows scroll clear of the Android navigation buttons. A tab screen uses `useTabBarSpace`.
 - Stack headers are opaque by default, so fixed controls and composite screens stay below them. A root screen with a collapsing large title opts into a transparent header and gives its scroll view `contentInsetAdjustmentBehavior="automatic"`. Tasks uses a stable native search button on iOS so a growing search field cannot cover fixed controls. Sessions keeps its iOS search field below the native header and above the list. The field shows its outline at touch-down and takes focus in place. Files places its iOS search field in the scrolling list header. `useHeaderSearchOptions` disables toolbar integration so the custom bottom navigation cannot cover search.
 - Tasks uses its workspace picker as the native header on both platforms, with no extra page title or workspace row. Task-card actions center their wrapped rows within their minimum height.
+- Sessions shows its scope control, the selected workspace or All workspaces, for any number of workspaces, as the desktop sidebar does. The app keeps the last choice for each saved host. While the workspace list loads, the skeleton holds the place of the control (`SessionScopePlaceholder`).
+- A control that a first load shows draws in full in its first frame. `SegmentedControl` sizes and places its thumb in percent of the segment row, so it needs no measure. A part that waits for a measure shows a frame without it, and each new mount of the control shows that frame again.
 - Empty and error content stays in the screen's bounded scroll view so text and actions remain reachable at large text sizes.
 - Pending requests and the composer share one bounded input scroll view. The transcript keeps its own virtualized list, and the input scroll reveals focused fields within the keyboard viewport.
 - `src/ui/haptics.ts` gives one haptic for each user action. A haptic never carries meaning alone.
@@ -89,7 +91,7 @@ flowchart TD
 
 - The app saves a host only after discovery, negotiation, and the first synchronization succeed.
 - One `ClientConnection` exists for the active saved host. A host switch saves drafts, unmounts the connection tree, disposes the connection, and creates a new one.
-- Each saved host has its own MMKV instance for drafts, the selected workspace, and UI state. Credentials use Expo SecureStore. Host removal waits for both stores to be cleared and reports a failure before removing the saved entry.
+- Each saved host has its own MMKV instance for drafts, the selected workspace, the scope of the Sessions list, and UI state. Credentials use Expo SecureStore. Host removal waits for both stores to be cleared and reports a failure before removing the saved entry.
 - A saved host keeps the scoped `hostId` after authorization. Pairing at a known address replaces a legacy host ID while retaining its device-local ID, label, and drafts. A legacy global ID never merges hosts.
 - After secure pairing at a new address, the app can move a saved host with the same scoped `hostId` to that address. It keeps its name and its MMKV instance, and the app adds no second entry.
 - If drafts cannot be saved during Add Host, the same attempt keeps its approved connection while the user confirms draft loss. Consent continues the switch without another code. Cancel keeps the current host and removes the temporary candidate.
@@ -140,6 +142,7 @@ Follow these rules, or sheets and screens open and close late. React Native show
 - Close a screen or a sheet with `closeScreen(navigation)` from `src/navigation/close-screen.ts`. `goBack`, `router.back`, the `pop` helpers, and a `dispatch` of a back action go through the routing queue of Expo Router, which adds a render and a scan of the whole tree. The `expo-router/no-queued-back` lint rule finds them.
 - Give each endless CSS animation its style from `useEndlessAnimation`.
 - Render a list with the `FlashList` of `src/ui/flash-list.tsx`. It renders the first screen of rows in one or two passes. The `no-restricted-imports` lint rule blocks the `FlashList` of `@shopify/flash-list`.
+- To know that a FlashList drew its first rows, use `onCommitLayoutEffect`, as the Sessions list does. FlashList calls `onLoad` only at a later render of the list, and an idle list makes none. The Sessions list mounts again for a new row count only until its first layout commits, so rows that arrive later do not mount the list again.
 - Do not read a shared value with `get()` on the JavaScript thread on a tap path.
 - Measure a speed change on a release build with `atrace`, from the finger release to the first frame that shows the result.
 

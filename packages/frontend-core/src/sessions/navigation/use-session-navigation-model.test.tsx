@@ -18,10 +18,12 @@ import type { WorkspaceSessionLiveFacts } from "../../workspace-activity/workspa
 import { sideChatIdentity } from "../side-chat-model";
 import { agentSessionIdentityKey } from "../../lib/agent-session-identity";
 import { agentSessionQueryKeys } from "../../queries/agent-sessions";
+import { taskQueryKeys } from "../../queries/tasks";
 import { workspaceSessionQueryKeys } from "../../queries/workspace-sessions";
 import type { SessionNavigationWorkspace } from "./session-navigation-read-model";
 import { WorkspaceActivityContext } from "../../workspace-activity/workspace-activity-context";
 import {
+  createTaskCardFixture,
   createWireTaskCardFixture,
   createWorkspaceActivityObserverStub,
 } from "../../test-support/shared-test-fixtures";
@@ -760,4 +762,53 @@ test("keeps a stable listKey across draft handoff and prunes it after the sessio
   });
   await waitFor(() => expect(savedEntry()).toBeDefined());
   expect(savedEntry()?.listKey).toBeUndefined();
+});
+
+test("reads the task session lists when the task data arrives, before the model renders it", async () => {
+  const readSessions = mock(
+    async (_workspace: import("@openducktor/contracts").WorkspaceRef, taskIds: string[]) =>
+      taskIds.map((taskId) => ({ taskId, agentSessions: [] })),
+  );
+  const connection = createTestClientConnection({
+    client: {
+      sideChatsList: async () => [],
+      sessionSnoozesList: async () => [],
+      subagentsList: async () => [],
+      // The test gives the task data itself, so this read never ends.
+      tasksList: () => new Promise(() => {}),
+      agentSessionsListForTasks: readSessions,
+      workspaceSessionListActive: async () => [],
+    },
+  });
+  const { queryClient } = connection;
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <ClientConnectionProvider connection={connection}>
+      <WorkspaceActivityContext.Provider value={createWorkspaceActivityObserverStub()}>
+        {children}
+      </WorkspaceActivityContext.Provider>
+    </ClientConnectionProvider>
+  );
+  const workspaces = [alpha];
+  renderHook(() => useSessionNavigationModel(workspaces, "none"), { wrapper });
+
+  act(() => {
+    queryClient.setQueryData(taskQueryKeys.repoData(alpha), {
+      tasks: [
+        createTaskCardFixture({ id: "build", status: "in_progress" }),
+        createTaskCardFixture({ id: "done", status: "closed" }),
+      ],
+    });
+    // React renders the new tasks only after this update.
+    expect(queryClient.getQueryState(agentSessionQueryKeys.list(alpha, "build"))?.fetchStatus).toBe(
+      "fetching",
+    );
+    expect(queryClient.getQueryState(agentSessionQueryKeys.list(alpha, "done"))).toBeUndefined();
+  });
+
+  await waitFor(() =>
+    expect(queryClient.getQueryState(agentSessionQueryKeys.list(alpha, "build"))?.status).toBe(
+      "success",
+    ),
+  );
+  expect(readSessions.mock.calls.map(([, taskIds]) => taskIds)).toEqual([["build"]]);
 });

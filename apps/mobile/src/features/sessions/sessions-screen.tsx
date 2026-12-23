@@ -9,6 +9,7 @@ import {
 } from "@openducktor/frontend-core/sessions/navigation/session-navigation-read-model";
 import { useSessionSnooze } from "@openducktor/frontend-core/sessions/navigation/use-session-snooze";
 import { workspaceCatalogQueryOptions } from "@openducktor/frontend-core/queries/workspace";
+import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import { useTerminalTransport } from "@openducktor/frontend-core/terminals/use-terminal-transport";
 import type { FlashListProps } from "@shopify/flash-list";
 import { FlashList } from "@/ui/flash-list";
@@ -64,7 +65,7 @@ import { type PullRefresh, usePullRefresh } from "@/ui/use-pull-refresh";
 import { type CustomSnoozeTarget, CustomSnoozeSheet } from "./custom-snooze-sheet";
 import { SessionCommandsContext } from "./session-commands";
 import { SessionGroupHeader } from "./session-group-header";
-import { SessionListSkeleton } from "./session-list-skeleton";
+import { SessionListSkeleton, SessionScopePlaceholder } from "./session-list-skeleton";
 import {
   buildSessionListItems,
   type SessionListItem,
@@ -76,21 +77,24 @@ import { SessionRow } from "./session-row";
 import { useSwipeRowGroup } from "./swipe-row";
 import { useSessionActions } from "./use-session-actions";
 import { useSessionPreload } from "./use-session-preload";
-import {
-  type SessionScope,
-  useAllSessionNavigation,
-  useSessionListGrouping,
-} from "./session-navigation-provider";
+import { useAllSessionNavigation, useSessionListGrouping } from "./session-navigation-provider";
+import { readSessionScope, type SessionScope, saveSessionScope } from "./session-scope";
 
 const keyOf = (item: SessionListItem): string => item.key;
 const typeOf = (item: SessionListItem): string => item.type;
 
-function SessionsList(props: Omit<FlashListProps<SessionListItem>, "onLoad">): ReactElement {
-  const [loadedKey, setLoadedKey] = useState<number | null>(null);
-  // During the first draw, FlashList can reuse item positions from a different row count.
-  const key = loadedKey ?? props.data?.length ?? 0;
-  const onLoad = useCallback(() => setLoadedKey(key), [key]);
-  return <FlashList {...props} key={key} onLoad={onLoad} />;
+function SessionsList(
+  props: Omit<FlashListProps<SessionListItem>, "onCommitLayoutEffect">,
+): ReactElement {
+  const [drawnKey, setDrawnKey] = useState<number | null>(null);
+  // Until its first layout commits, FlashList can reuse item positions from a different row
+  // count, so a new count mounts the list again. `onLoad` does not mark that point: FlashList
+  // calls it only at a later render of the list, and an idle list makes none.
+  const key = drawnKey ?? props.data?.length ?? 0;
+  const onCommitLayoutEffect = useCallback(() => {
+    if (drawnKey === null) setDrawnKey(key);
+  }, [drawnKey, key]);
+  return <FlashList {...props} key={key} onCommitLayoutEffect={onCommitLayoutEffect} />;
 }
 
 function SourceIssue({
@@ -282,8 +286,21 @@ export function SessionsScreen(): ReactElement {
   const navigation = useNavigation();
   const router = useRouter();
   const tabBarSpace = useTabBarSpace({ automaticInsets: true });
-  const { workspaces, selectedWorkspace, error, refreshWorkspaces } = useMobileWorkspaces();
-  const [scope, setScope] = useState<SessionScope>("all");
+  const {
+    selectedWorkspace,
+    isLoading: workspaceListLoading,
+    error,
+    refreshWorkspaces,
+  } = useMobileWorkspaces();
+  const { storage } = useClientConnection();
+  const [scope, setScope] = useState(() => readSessionScope(storage));
+  const changeScope = useCallback(
+    (next: SessionScope) => {
+      saveSessionScope(storage, next);
+      setScope(next);
+    },
+    [storage],
+  );
   const [query, setQuery] = useState("");
   const [collapsed, setCollapsed] = useState(SESSION_NAVIGATION_GROUPS_FOLDED_AT_START);
   // The model renders at background priority, so the screen state reads the workspace list that
@@ -472,19 +489,22 @@ export function SessionsScreen(): ReactElement {
     () => (
       <>
         <ConnectionBanner />
-        {workspaces.length > 1 ? (
-          <View style={styles.scope}>
+        {/* As on desktop, the control shows for any number of workspaces. */}
+        <View style={styles.scope}>
+          {workspaceListLoading ? (
+            <SessionScopePlaceholder />
+          ) : (
             <SegmentedControl
               label="Session list scope"
               options={scopeOptions}
               value={scope}
-              onChange={setScope}
+              onChange={changeScope}
             />
-          </View>
-        ) : null}
+          )}
+        </View>
       </>
     ),
-    [scope, scopeOptions, workspaces.length],
+    [changeScope, scope, scopeOptions, workspaceListLoading],
   );
 
   const hostUnavailable = useHostUnavailable();

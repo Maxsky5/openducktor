@@ -2,6 +2,7 @@ import { SESSION_GROUP_LABELS } from "@openducktor/frontend-core/sessions/naviga
 import type { SessionNavigationGroupId } from "@openducktor/frontend-core/sessions/navigation/session-navigation-read-model";
 import { Fragment, type ReactElement } from "react";
 import { type DimensionValue, ScrollView } from "react-native";
+import { SegmentedControlPlaceholder } from "@/ui/fields";
 import { SkeletonFrame } from "@/ui/placeholders";
 import { SessionGroupHeaderPlaceholder } from "./session-group-header";
 import { SessionRowPlaceholder } from "./session-row";
@@ -32,6 +33,24 @@ const GROUPS: readonly { id: SessionNavigationGroupId; rows: readonly Placeholde
     ],
   },
 ];
+
+/** The options of the scope control: the workspace name and All workspaces. */
+const SCOPE_OPTIONS = [
+  { value: "current", labelWidth: "44%" },
+  { value: "all", labelWidth: "64%" },
+] as const;
+
+/**
+ * The scope control while the workspace list loads. It fades in and pulses with the skeleton of
+ * the list, and the control takes its place without a move.
+ */
+export function SessionScopePlaceholder(): ReactElement {
+  return (
+    <SkeletonFrame label="Loading workspaces">
+      <SegmentedControlPlaceholder options={SCOPE_OPTIONS} />
+    </SkeletonFrame>
+  );
+}
 
 /**
  * The Sessions list for its first load, in the layout of the loaded list: the scope control, the

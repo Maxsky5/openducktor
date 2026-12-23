@@ -19,6 +19,8 @@ import type {
   WorkspaceSession,
 } from "@openducktor/contracts";
 import {
+  hashKey,
+  type QueryClient,
   type QueryObserverResult,
   replaceEqualDeep,
   useQueries,
@@ -46,6 +48,8 @@ import { sessionNavigationTargetKey } from "./session-navigation-target";
 import { startupIsPending } from "../startup/startup-navigation";
 import { useStartupAttempts } from "../startup/use-startup-attempts";
 import {
+  type AgentSessionReadPort,
+  agentSessionListQueryOptions,
   loadAgentSessionListsFromQuery,
   normalizeAgentSessionTaskIds,
   retryAgentSessionListQueries,
@@ -56,7 +60,7 @@ import {
   agentSessionListTargetKey,
   useAgentSessionListQueries,
 } from "../../queries/use-agent-session-lists";
-import { repoTaskDataQueryOptions, taskQueryKeys } from "../../queries/tasks";
+import { type RepoTaskData, repoTaskDataQueryOptions, taskQueryKeys } from "../../queries/tasks";
 import {
   workspaceSessionListQueryOptions,
   workspaceSessionQueryKeys,
@@ -103,6 +107,7 @@ export function useSessionNavigationModel(
     includeUntouchedDraftId,
   );
 
+  useFirstTaskSessionListReads(queryClient, workspaces, host.client);
   const taskReads = useQueries({
     queries: workspaces.map((workspace) => repoTaskDataQueryOptions(workspace)),
     combine: combineTaskReads,
@@ -388,6 +393,39 @@ const toRead = <Data>(result: ReadResult<Data>): SessionNavigationRead<Data> => 
 export const toSessionNavigationReads = <Data>(
   results: ReadResult<Data>[],
 ): SessionNavigationRead<Data>[] => results.map(toRead);
+
+/**
+ * Starts the first read of the task session lists of a workspace when its task data arrives. The
+ * model reads these lists only after React commits the tasks. On a slow device, that large first
+ * commit and the list layout after it hold the reads back for hundreds of milliseconds, while the
+ * host could answer them. A list that has a read already keeps it, so a failed list still waits
+ * for a task event or a retry.
+ */
+const useFirstTaskSessionListReads = (
+  queryClient: QueryClient,
+  workspaces: readonly SessionNavigationWorkspace[],
+  readPort: AgentSessionReadPort,
+): void => {
+  useLayoutEffect(() => {
+    const workspaceIds = new Map(
+      workspaces.map((workspace) => [
+        hashKey(taskQueryKeys.repoData(workspace)),
+        workspace.workspaceId,
+      ]),
+    );
+    return queryClient.getQueryCache().subscribe((event) => {
+      if (event.type !== "updated" || event.action.type !== "success") return;
+      const workspaceId = workspaceIds.get(event.query.queryHash);
+      if (workspaceId === undefined) return;
+      const tasks = queryClient.getQueryData<RepoTaskData>(event.query.queryKey)?.tasks ?? [];
+      const taskIds = tasks.filter((task) => taskHasSessionPage(task)).map((task) => task.id);
+      for (const taskId of normalizeAgentSessionTaskIds(taskIds)) {
+        const options = agentSessionListQueryOptions({ workspaceId }, taskId, readPort);
+        if (!queryClient.getQueryState(options.queryKey)) void queryClient.prefetchQuery(options);
+      }
+    });
+  }, [queryClient, readPort, workspaces]);
+};
 
 const combineTaskReads = (
   results: ReadResult<{ tasks: TaskCard[] }>[],

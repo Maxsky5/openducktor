@@ -6,7 +6,14 @@ import {
   useEffect,
   useState,
 } from "react";
-import { Pressable, TextInput, type TextInputProps, View, type ViewStyle } from "react-native";
+import {
+  type DimensionValue,
+  Pressable,
+  TextInput,
+  type TextInputProps,
+  View,
+  type ViewStyle,
+} from "react-native";
 import Animated, {
   type CSSStyle,
   interpolateColor,
@@ -25,6 +32,7 @@ import {
 } from "@/theme/tokens";
 import { haptics } from "./haptics";
 import { Icon } from "./icon";
+import { TextPlaceholder } from "./placeholders";
 import { Text } from "./text";
 import { useAnnounce } from "./use-announce";
 
@@ -222,9 +230,13 @@ const SEGMENT_HEIGHT = 34;
 /** A segment keeps the desktop height and gets a touch area of the platform minimum. */
 const SEGMENT_SLOP = verticalTouchSlop(SEGMENT_HEIGHT);
 
-const thumbPosition = (width: number, index: number): CSSStyle<ViewStyle> => ({
-  width,
-  transform: [{ translateX: index * width }],
+/**
+ * The thumb takes its size and place in percent of the segment row, so it shows in the first
+ * frame of the control, without a measure.
+ */
+const thumbPosition = (count: number, index: number): CSSStyle<ViewStyle> => ({
+  width: `${100 / count}%`,
+  transform: [{ translateX: `${index * 100}%` }],
   transitionProperty: "transform",
   transitionDuration: THUMB_DURATION,
   transitionTimingFunction: motion.easeOut,
@@ -256,12 +268,10 @@ export function SegmentedControl<Value extends string>({
   onChange: (value: Value) => void;
   disabled?: boolean | undefined;
 }): ReactElement {
-  const [width, setWidth] = useState(0);
   const index = Math.max(
     0,
     options.findIndex((option) => option.value === value),
   );
-  const segmentWidth = options.length > 0 ? (width - 8) / options.length : 0;
   // The change runs at once: the thumb moves on the UI thread while the screen renders it.
   const select = (next: Value): void => {
     if (next === value) return;
@@ -274,12 +284,13 @@ export function SegmentedControl<Value extends string>({
       style={[styles.segments, disabled && styles.segmentsDisabled]}
       accessibilityRole="radiogroup"
       accessibilityLabel={label}
-      onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
     >
-      {width > 0 ? (
-        <Animated.View style={[styles.thumb, thumbPosition(segmentWidth, index)]}>
-          <View pointerEvents="none" style={styles.thumbSurface} />
-        </Animated.View>
+      {options.length > 0 ? (
+        <View pointerEvents="none" style={styles.thumbTrack}>
+          <Animated.View style={[styles.thumb, thumbPosition(options.length, index)]}>
+            <View style={styles.thumbSurface} />
+          </Animated.View>
+        </View>
       ) : null}
       {options.map((option) => {
         const selected = option.value === value;
@@ -308,6 +319,31 @@ export function SegmentedControl<Value extends string>({
           </Pressable>
         );
       })}
+    </View>
+  );
+}
+
+/**
+ * A segmented control for a first load, with a text bar in each segment. It has the size of the
+ * loaded control, so the control takes its place without a move. Put it in a `SkeletonFrame`.
+ */
+export function SegmentedControlPlaceholder({
+  options,
+}: {
+  /** The options of the loaded control, each with the width of its label bar. */
+  options: readonly { value: string; labelWidth: DimensionValue }[];
+}): ReactElement {
+  return (
+    <View style={styles.segments}>
+      {options.map((option) => (
+        <View key={option.value} style={styles.segment}>
+          <TextPlaceholder
+            variant="subhead"
+            width={option.labelWidth}
+            style={styles.segmentPlaceholder}
+          />
+        </View>
+      ))}
     </View>
   );
 }
@@ -378,12 +414,15 @@ const styles = StyleSheet.create((theme) => ({
     padding: 3,
   },
   segmentsDisabled: { opacity: 0.5 },
-  thumb: {
+  // The row of the segments, inside the padding of the track.
+  thumbTrack: {
     position: "absolute",
     top: 3,
+    right: 3,
     bottom: 3,
     left: 3,
   },
+  thumb: { height: "100%" },
   thumbSurface: {
     ...StyleSheet.absoluteFillObject,
     borderRadius: theme.radius.md,
@@ -410,4 +449,5 @@ const styles = StyleSheet.create((theme) => ({
   },
   segmentLabelSelected: { color: theme.desktop.segmentedSelectedForeground },
   segmentLabelIdle: { color: theme.desktop.mutedForeground },
+  segmentPlaceholder: { flex: 1, alignItems: "center" },
 }));
