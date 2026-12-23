@@ -56,13 +56,14 @@ test("delete lists only task and history removal when there is nothing to stop o
   expect(copy.warning).toBe("This cannot be undone.");
 });
 
-test("delete and reset name the files of a task folder that Git no longer tracks", () => {
+test("delete and reset name the files that Git no longer tracks and keep the worktree warning", () => {
   const leftover = impact({
     hasManagedSessionCleanup: true,
-    managedWorktreeCount: 1,
+    managedWorktreeCount: 2,
     leftoverFileCount: 1,
   });
-  const line = "Git no longer tracks the task folder. Its 1 file will be permanently deleted.";
+  const line =
+    "Uncommitted work in deleted worktrees will be lost. Git no longer tracks the task folder. Its 1 file will be permanently deleted.";
 
   expect(buildTaskDeleteConfirmCopy({ id: "ODT-3", title: null }, leftover).warning).toBe(
     `This cannot be undone. ${line}`,

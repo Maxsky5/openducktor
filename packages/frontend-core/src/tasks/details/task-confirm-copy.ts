@@ -101,9 +101,9 @@ export function buildTaskDeleteConfirmCopy(
 /** The warning of a removal, with the files that its worktree cleanup loses. */
 const lossWarning = (warning: string, impact: TaskConfirmImpact): string => {
   const parts = [warning];
-  if (impact.leftoverFileCount > 0) parts.push(leftoverFilesLine(impact.leftoverFileCount, true));
-  else if (impact.hasManagedSessionCleanup || impact.error)
+  if (impact.hasManagedSessionCleanup || impact.error)
     parts.push("Uncommitted work in deleted worktrees will be lost.");
+  if (impact.leftoverFileCount > 0) parts.push(leftoverFilesLine(impact.leftoverFileCount, true));
   return parts.join(" ");
 };
 
