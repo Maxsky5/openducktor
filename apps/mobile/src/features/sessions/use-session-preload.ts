@@ -3,10 +3,11 @@ import type { SessionNavigationEntry } from "@openducktor/frontend-core/sessions
 import { findWorkspaceSessionStartupAttempt } from "@openducktor/frontend-core/sessions/startup/startup-navigation";
 import { useNavigation } from "expo-router";
 import { CommonActions } from "expo-router/react-navigation";
-import { useMemo, useRef } from "react";
-import { Platform } from "react-native";
+import { useMemo, useRef, useState } from "react";
+import { type NativeScrollEvent, type NativeSyntheticEvent, Platform } from "react-native";
 import { dropSessionPreloadAction, SESSION_SCREEN } from "@/navigation/android-task-stack";
 import { findAncestorStack } from "@/navigation/pushed-screens";
+import { createListMotion } from "./list-motion";
 import { sessionPreloadParams } from "./session-list-model";
 
 /**
@@ -18,12 +19,12 @@ import { sessionPreloadParams } from "./session-list-model";
 export const useSessionPreload = () => {
   const navigation = useNavigation();
   const { startupAttempts } = useClientConnection();
-  const listMoves = useRef(false);
+  const [listMotion] = useState(createListMotion);
   const preloaded = useRef(false);
   return useMemo(
     () => ({
       onPressIn: (entry: SessionNavigationEntry): void => {
-        if (Platform.OS !== "android" || listMoves.current || !navigation.isFocused()) return;
+        if (Platform.OS !== "android" || listMotion.isMoving() || !navigation.isFocused()) return;
         const params = sessionPreloadParams(entry);
         if (!params) return;
         // A session that starts opens with its startup attempt, through `openChat`.
@@ -47,13 +48,11 @@ export const useSessionPreload = () => {
         preloaded.current = false;
         findAncestorStack(navigation, SESSION_SCREEN).dispatchSync(dropSessionPreloadAction);
       },
-      onListMove: (): void => {
-        listMoves.current = true;
-      },
-      onListRest: (): void => {
-        listMoves.current = false;
-      },
+      onListDragStart: listMotion.dragStarted,
+      onListDragEnd: (event: NativeSyntheticEvent<NativeScrollEvent>): void =>
+        listMotion.dragEnded(event.nativeEvent.velocity?.y ?? 0),
+      onListMomentumEnd: listMotion.momentumEnded,
     }),
-    [navigation, startupAttempts],
+    [listMotion, navigation, startupAttempts],
   );
 };

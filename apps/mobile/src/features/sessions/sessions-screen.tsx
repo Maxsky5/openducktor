@@ -338,11 +338,12 @@ export function SessionsScreen(): ReactElement {
       return next;
     });
   }, []);
-  const { onPressIn, onPressCancel, onListMove, onListRest } = useSessionPreload();
+  const { onPressIn, onPressCancel, onListDragStart, onListDragEnd, onListMomentumEnd } =
+    useSessionPreload();
   const startDrag = useCallback(() => {
-    onListMove();
+    onListDragStart();
     swipeGroup.closeOpenRow();
-  }, [onListMove, swipeGroup]);
+  }, [onListDragStart, swipeGroup]);
   const open = useCallback(
     (entry: SessionNavigationEntry) => {
       const destination = sessionEntryDestination(entry);
@@ -522,7 +523,8 @@ export function SessionsScreen(): ReactElement {
               keyboardDismissMode="on-drag"
               keyboardShouldPersistTaps="handled"
               onScrollBeginDrag={startDrag}
-              onMomentumScrollEnd={onListRest}
+              onScrollEndDrag={onListDragEnd}
+              onMomentumScrollEnd={onListMomentumEnd}
               refreshControl={<ListRefreshControl refreshing={pulling} onRefresh={pull} />}
               ListEmptyComponent={
                 searching ? (

@@ -1,7 +1,6 @@
 import { liveSessionRefKey, toLiveSessionRef } from "./live-session-ref";
 import {
   type AgentSessionActivity,
-  type AgentSessionContextUsage,
   type RuntimeSessionScope,
   type AgentSessionLiveRef,
   type AgentSessionLiveSnapshot,
@@ -10,6 +9,7 @@ import {
 import type { AgentEvent } from "@openducktor/core";
 import type { z } from "zod";
 import { HostValidationError } from "../../effect/host-errors";
+import type { OpenCodeEarlyContext } from "./opencode-live-session-early-context";
 import { refsEqual } from "./opencode-live-session-normalization";
 
 export type OpenCodeLiveSession = {
@@ -41,13 +41,13 @@ export const requireOpenCodeEventSession = ({
   event,
   runtimeId,
   sessionsByRef,
-  contextUsageBySessionId,
+  earlyContext,
 }: {
   ownerRef: AgentSessionLiveRef;
   event: AgentEvent;
   runtimeId: string;
   sessionsByRef: ReadonlyMap<string, OpenCodeLiveSession>;
-  contextUsageBySessionId: ReadonlyMap<string, AgentSessionContextUsage>;
+  earlyContext: Pick<OpenCodeEarlyContext, "get">;
 }): OpenCodeLiveSession => {
   const childExternalSessionId = openCodeEventChildId(event);
   const parentExternalSessionId = openCodeEventParentId(event);
@@ -102,7 +102,7 @@ export const requireOpenCodeEventSession = ({
       parentExternalSessionId: parentExternalSessionId,
       pendingApprovals: [],
       pendingQuestions: [],
-      contextUsage: contextUsageBySessionId.get(childExternalSessionId) ?? null,
+      contextUsage: earlyContext.get(childRef),
     },
     "opencode-live-session.create-child-event-state",
   );
