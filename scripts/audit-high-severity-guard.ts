@@ -8,11 +8,9 @@ import {
 const HIGH_SEVERITY_LEVELS = new Set(["high", "critical"]);
 
 // Advisories that have no fixed release, in tools that never ship. Remove each one when a fix exists.
-// GHSA-86w9-cpqp-85rv: only the Expo CLI uses node-forge, to build the mobile app.
-// The tar advisories: every tar 7 release is affected, and the fix is in the new API of tar 8.
+// All of them concern tar. They affect the latest tar 7 release, and only tar 8 has the fix.
 // Only electron-builder uses tar 7, to package the desktop app. Remove them when it uses tar 8.
 const ACCEPTED_ADVISORY_IDS = [
-  "GHSA-86w9-cpqp-85rv",
   "GHSA-25mm-r35j-6hgm",
   "GHSA-343g-5v7x-x325",
   "GHSA-3wwj-8j6r-q339",
@@ -30,7 +28,6 @@ const ACCEPTED_ADVISORY_IDS = [
   "GHSA-jmj2-9c5q-vw73",
   "GHSA-mhqm-9wj8-w7r4",
   "GHSA-mpg7-vg3p-wc3m",
-  "GHSA-ph3c-p786-j4rp",
   "GHSA-qv2w-fc3h-pm27",
   "GHSA-rgjp-p5j7-w36x",
   "GHSA-wpwg-r92p-fjjh",

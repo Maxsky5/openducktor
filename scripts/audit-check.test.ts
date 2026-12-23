@@ -55,12 +55,12 @@ describe("dependency audit checks", () => {
     const exitCode = runDependencyAuditChecks(
       () => ({
         parsed: {
-          "node-forge": [
+          tar: [
             {
               severity: "high",
-              title: "RSA signature verification accepts extra elements",
-              url: "https://github.com/advisories/GHSA-86w9-cpqp-85rv",
-              vulnerable_versions: "<=1.4.0",
+              title: "Incomplete NUL-byte truncation in archive names",
+              url: "https://github.com/advisories/GHSA-wpwg-r92p-fjjh",
+              vulnerable_versions: "<8.0.0",
             },
           ],
         },
