@@ -91,9 +91,9 @@ const removeMergedCloseState = () =>
     targetBranch: "main",
   });
 
-const deleteWorktrees = (): Worktrees => ({
+const managedWorktrees = (operationLabel: "delete" | "reset task"): Worktrees => ({
   kind: "managed",
-  operationLabel: "delete",
+  operationLabel,
   sessionDirectories: [worktreePath],
 });
 
@@ -103,7 +103,11 @@ describe("task cleanup after an incomplete worktree removal", () => {
       operation: "task_close" as const,
       worktrees: (): Worktrees => ({ kind: "close", sessionDirectories: [worktreePath] }),
     },
-    { operation: "task_delete" as const, worktrees: deleteWorktrees },
+    { operation: "task_delete" as const, worktrees: () => managedWorktrees("delete") },
+    {
+      operation: "task_reset" as const,
+      worktrees: () => managedWorktrees("reset task"),
+    },
   ])("$operation removes the empty directory", async ({ operation, worktrees }) => {
     await leaveDirectory();
 
@@ -179,11 +183,31 @@ describe("task cleanup after an incomplete worktree removal", () => {
     }
   });
 
+  test("Reset Implementation refuses the empty directory, because it keeps the worktree", async () => {
+    await leaveDirectory();
+
+    const error = await Effect.runPromise(
+      Effect.flip(
+        createCleanup().previewRemovedWorktrees({
+          workspaceId: workspace.workspaceId,
+          repoPath,
+          removal: {
+            kind: "reset_implementation",
+            tasks: [{ ...workspace, resetRoles: ["build"], sessions: [] }],
+          },
+        }),
+      ),
+    );
+
+    expect(error.message).toContain("Cannot reset implementation task task-1");
+    expect(existsSync(worktreePath)).toBe(true);
+  });
+
   test("refuses a directory with files and tells the user what to do", async () => {
     await leaveDirectory();
     await writeFile(join(worktreePath, "notes.txt"), "keep");
 
-    expect(await inspectionError(deleteWorktrees())).toContain(
+    expect(await inspectionError(managedWorktrees("delete"))).toContain(
       "is not a Git worktree owned by the repository. Move or delete this folder, then try again.",
     );
     expect(existsSync(join(worktreePath, "notes.txt"))).toBe(true);
@@ -193,7 +217,7 @@ describe("task cleanup after an incomplete worktree removal", () => {
     await rm(worktreePath, { recursive: true });
     await mkdir(worktreePath);
 
-    expect(await inspectionError(deleteWorktrees())).toContain("is not a Git worktree");
+    expect(await inspectionError(managedWorktrees("delete"))).toContain("is not a Git worktree");
   });
 
   test("refuses an empty session directory outside the task worktree", async () => {

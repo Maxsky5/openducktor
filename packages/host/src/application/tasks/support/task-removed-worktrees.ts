@@ -8,6 +8,7 @@ import type { RemovedWorktree } from "@openducktor/contracts/runner-link";
 import type { TaskWorkflow } from "@openducktor/workflows";
 import { Effect } from "effect";
 import { normalizePathForComparison } from "../../../domain/path-comparison";
+import type { GitPort } from "../../../ports/git-port";
 import type { TaskCleanupPort } from "../../../ports/task-cleanup-port";
 import type { TaskRecord } from "../../../ports/task-repository-ports";
 import type { TaskWorktreeService } from "../worktrees/task-worktree-service";
@@ -77,6 +78,31 @@ export const collectRemovedWorktreePaths = (...args: Parameters<typeof collectRe
   collectRemovedWorktrees(...args).pipe(
     Effect.map((worktrees) => worktrees.map(({ path }) => path)),
   );
+
+/** Reads the paths of the existing worktrees of a cleanup and counts their uncommitted files. */
+export const readExistingWorktreeChanges = (
+  gitPort: Pick<GitPort, "getStatus" | "isRegisteredWorktree">,
+  repoPath: string,
+  removed: readonly RemovedWorktree[],
+) =>
+  Effect.gen(function* () {
+    const worktreePaths = removed.filter(({ exists }) => exists).map(({ path }) => path);
+    const changeCounts = yield* Effect.forEach(
+      worktreePaths,
+      (path) =>
+        Effect.gen(function* () {
+          // The empty rest of an incomplete removal is no longer a checkout, so Git has no status
+          // for it.
+          if (!(yield* gitPort.isRegisteredWorktree(repoPath, path))) return 0;
+          return (yield* gitPort.getStatus(path)).length;
+        }),
+      { concurrency: "unbounded" },
+    );
+    return {
+      worktreePaths,
+      uncommittedFileCount: changeCounts.reduce((sum, count) => sum + count, 0),
+    };
+  });
 
 /**
  * Counts the existing task worktrees of a cleanup. A worktree that the workflow or the user

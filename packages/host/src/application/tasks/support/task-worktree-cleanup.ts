@@ -33,8 +33,8 @@ const newestSessionDirectories = (sessions: readonly AgentSessionRecord[]) =>
 
 /**
  * Finds the worktree that a merged close removes: the newest task worktree or session folder that
- * is missing, or that has the source branch checked out. The runner of the checkout reads the
- * candidates in one call.
+ * is missing, that is the empty rest of an incomplete removal, or that has the source branch
+ * checked out. The runner of the checkout reads the candidates in one call.
  */
 export const findMergedCloseTarget = (
   dependencies: { taskCleanup: Pick<TaskCleanupPort, "findMergedCloseTarget"> },
@@ -127,7 +127,7 @@ export const cleanupKeptTaskWorktree = (
 /** The cleanup choice and commands of a merged close, read before the close changes anything. */
 type MergedCloseCleanup = {
   readonly removeWorktree: boolean;
-  /** The worktree that has the source branch checked out, or null. */
+  /** The target that `findMergedCloseTarget` finds, or null. */
   readonly cleanupTarget: string | null;
   readonly beforeWorktreeRemoval: readonly string[];
 };
@@ -192,7 +192,7 @@ export type SyncedMergedTaskClose = {
 /**
  * The cleanup of a pull request sync that closes a merged task. No user confirms it, so it follows
  * the task value, else the global setting. It removes only the task worktree that has the source
- * branch checked out, and that branch. It keeps both when the branch has a commit that the merged
+ * branch checked out, or the empty rest of its incomplete removal, and that branch. It keeps both when the branch has a commit that the merged
  * pull request does not have. A dirty worktree fails the close. A confirmed merge close uses
  * `cleanupConfirmedMergeClose` instead.
  */

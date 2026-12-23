@@ -51,38 +51,48 @@ export const collectSessionsUsingCanonicalWorktree = (
     return { canonicalRealPath, stoppedSessions };
   });
 
-/** Fails when an existing directory is not a worktree that the cleanup can remove. */
-const requireRemovableWorktree = (
+/** The paths that a cleanup removes, and their normalized form, which finds duplicates. */
+type CollectedPaths = { seen: Set<string>; paths: string[] };
+
+/**
+ * Adds the real path of an existing directory. Skips an alias of a collected path before the check,
+ * and fails when the cleanup cannot remove the directory.
+ */
+const collectExistingWorktree = (
   dependencies: MachinePaths,
+  { seen, paths }: CollectedPaths,
   {
     repoPath,
     taskId,
     operationLabel,
     worktreePath,
-    canonicalWorktreePath,
     acceptsLeftover,
   }: {
     repoPath: string;
     taskId: string;
     operationLabel: string;
     worktreePath: string;
-    canonicalWorktreePath: string;
     /** True when the cleanup can remove the empty rest of an incomplete removal. */
     acceptsLeftover: boolean;
   },
 ) =>
   Effect.gen(function* () {
+    const canonicalWorktreePath = yield* dependencies.gitPort.canonicalizePath(worktreePath);
+    const normalizedWorktree = normalizePathForComparison(canonicalWorktreePath);
+    if (seen.has(normalizedWorktree)) return;
     const canonicalRepoPath = yield* dependencies.gitPort.canonicalizePath(repoPath);
     const checkout = yield* classifyWorkspaceCheckout(dependencies.gitPort, {
       canonicalRepoPath,
       canonicalDirectory: canonicalWorktreePath,
     });
-    if (checkout === "local_worktree") return;
     if (
-      acceptsLeftover &&
-      checkout !== "local_repo_root" &&
-      (yield* isWorktreeRemovalLeftover(dependencies, canonicalRepoPath, canonicalWorktreePath))
+      checkout === "local_worktree" ||
+      (acceptsLeftover &&
+        checkout !== "local_repo_root" &&
+        (yield* isWorktreeRemovalLeftover(dependencies, canonicalRepoPath, canonicalWorktreePath)))
     ) {
+      seen.add(normalizedWorktree);
+      paths.push(canonicalWorktreePath);
       return;
     }
     const reason = {
@@ -136,8 +146,8 @@ export const collectCloseWorktreePaths = <E>(
       ...(taskWorktree ? [{ path: taskWorktree, source: "task_worktree" as const }] : []),
       ...collectCloseManagedSessionWorktreePaths(sessions),
     ];
-    const seen = new Set<string>();
-    const paths: string[] = [];
+    const collected: CollectedPaths = { seen: new Set(), paths: [] };
+    const { seen, paths } = collected;
 
     for (const candidate of candidatePaths) {
       const worktreePath = candidate.path;
@@ -158,28 +168,20 @@ export const collectCloseWorktreePaths = <E>(
       if (seen.has(normalizedWorktree)) {
         continue;
       }
-      seen.add(normalizedWorktree);
       if (yield* dependencies.filesystem.exists(worktreePath)) {
-        const canonicalWorktreePath = yield* dependencies.gitPort.canonicalizePath(worktreePath);
-        const normalizedCanonical = normalizePathForComparison(canonicalWorktreePath);
-        if (normalizedCanonical !== normalizedWorktree && seen.has(normalizedCanonical)) {
-          continue;
-        }
-        yield* requireRemovableWorktree(dependencies, {
+        yield* collectExistingWorktree(dependencies, collected, {
           repoPath,
           taskId: task.id,
           operationLabel: "close",
           worktreePath,
-          canonicalWorktreePath,
           // A session folder can be outside the managed base, where the cleanup deletes no folder.
           acceptsLeftover: candidate.source === "task_worktree",
         });
-        seen.add(normalizedCanonical);
-        paths.push(canonicalWorktreePath);
         continue;
       }
       // Missing candidates stay in the list so shared local cleanup can apply
       // its explicit missing-path policy while preserving dependency checks.
+      seen.add(normalizedWorktree);
       paths.push(worktreePath);
     }
 
@@ -204,8 +206,8 @@ export const collectManagedTaskWorktreePaths = (
 ) =>
   Effect.gen(function* () {
     const normalizedRepo = normalizePathForComparison(repoPath);
-    const seen = new Set<string>();
-    const paths: string[] = [];
+    const collected: CollectedPaths = { seen: new Set(), paths: [] };
+    const { seen, paths } = collected;
     for (const { taskId, taskWorktreePath: canonicalWorktree, sessionDirectories } of targets) {
       const normalizedCanonical = normalizePathForComparison(canonicalWorktree);
       if (normalizedCanonical === normalizedRepo) {
@@ -218,19 +220,14 @@ export const collectManagedTaskWorktreePaths = (
         );
       }
       if (yield* dependencies.filesystem.exists(canonicalWorktree)) {
-        const canonicalWorktreePath =
-          yield* dependencies.gitPort.canonicalizePath(canonicalWorktree);
-        yield* requireRemovableWorktree(dependencies, {
+        yield* collectExistingWorktree(dependencies, collected, {
           repoPath,
           taskId,
           operationLabel,
           worktreePath: canonicalWorktree,
-          canonicalWorktreePath,
           // Reset Implementation keeps the task worktree, so it needs a real one.
           acceptsLeftover: operationLabel !== "reset implementation",
         });
-        seen.add(normalizePathForComparison(canonicalWorktreePath));
-        paths.push(canonicalWorktreePath);
       }
       for (const sessionDirectory of sessionDirectories) {
         const workingDirectory = sessionDirectory.trim();
@@ -245,20 +242,13 @@ export const collectManagedTaskWorktreePaths = (
           continue;
         }
         if (yield* dependencies.filesystem.exists(workingDirectory)) {
-          const canonicalWorktreePath =
-            yield* dependencies.gitPort.canonicalizePath(workingDirectory);
-          const normalizedCanonicalPath = normalizePathForComparison(canonicalWorktreePath);
-          if (seen.has(normalizedCanonicalPath)) continue;
-          yield* requireRemovableWorktree(dependencies, {
+          yield* collectExistingWorktree(dependencies, collected, {
             repoPath,
             taskId,
             operationLabel,
             worktreePath: workingDirectory,
-            canonicalWorktreePath,
             acceptsLeftover: false,
           });
-          seen.add(normalizedCanonicalPath);
-          paths.push(canonicalWorktreePath);
           continue;
         }
         seen.add(normalizedWorktree);
