@@ -1,4 +1,4 @@
-import { LEFTOVER_FILE_COUNT_LIMIT } from "@openducktor/contracts";
+import { leftoverFilesLine } from "../../lib/leftover-files-line";
 import { plural } from "../../lib/plural";
 import { formatActiveSessionStopMessage } from "./task-cleanup-impact-model";
 import type { TaskCloseImpact, TaskWorktreeImpact } from "./use-task-close-impact";
@@ -35,15 +35,6 @@ export const cleanupTargetLabel = (kind: "worktree" | "branch", count: number): 
   return count === 1 ? "Branch" : "Branches";
 };
 
-/** What a cleanup does with the files of a task folder that Git no longer tracks. */
-export const leftoverFilesLine = (count: number, removes: boolean): string => {
-  const files =
-    count < LEFTOVER_FILE_COUNT_LIMIT
-      ? plural(count, "file")
-      : `${LEFTOVER_FILE_COUNT_LIMIT} or more files`;
-  return `Git no longer tracks the task folder. Its ${files} will be ${removes ? "permanently deleted" : "kept"}.`;
-};
-
 /** What a cleanup does with the files that no commit holds. Empty when no file is at risk. */
 export const cleanupFileLines = (
   impact: Pick<TaskWorktreeImpact, "uncommittedFileCount" | "leftoverFileCount">,
@@ -52,7 +43,7 @@ export const cleanupFileLines = (
   const { leftoverFileCount } = impact;
   const uncommittedCount = impact.uncommittedFileCount - leftoverFileCount;
   const lines: string[] = [];
-  if (leftoverFileCount > 0) lines.push(leftoverFilesLine(leftoverFileCount, removes));
+  if (leftoverFileCount > 0) lines.push(leftoverFilesLine("task", leftoverFileCount, removes));
   if (uncommittedCount > 0) {
     lines.push(
       `${plural(uncommittedCount, "uncommitted file")} will be ${removes ? "lost" : "kept"}.`,

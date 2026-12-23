@@ -35,7 +35,8 @@ type MergedWorktreePlan =
  * Decides if the archive after a merge can remove the worktree and its local branch. No user
  * confirms this removal, so it runs only when it loses no commit: the worktree is on the branch of
  * the session, and the merged pull request has every commit of that branch. Otherwise the archive
- * keeps both. Uncommitted changes on the branch wait for the user.
+ * keeps both. Uncommitted changes on the branch wait for the user. A folder that an earlier removal
+ * left goes only when it has no files.
  */
 export const planMergedWorktreeRemoval = (
   dependencies: MergedWorktreePlanDependencies,
@@ -49,8 +50,17 @@ export const planMergedWorktreeRemoval = (
     const branchName = workspaceSessionWorktreeBranch(session);
     if (target.kind !== "local_worktree" || branchName === null) return { kind: "keep" };
     if (!(yield* dependencies.filesystem.exists(target.workingDirectory))) return { kind: "keep" };
-    const current = yield* dependencies.git.getCurrentBranch(target.workingDirectory);
-    if (current.detached || current.name !== branchName) return { kind: "keep" };
+    const leftover = yield* dependencies.sessionWorktrees.readLeftover({
+      workspaceId: ref.workspaceId,
+      repoPath: ref.repoPath,
+      workingDirectory: target.workingDirectory,
+    });
+    if (leftover === null) {
+      const current = yield* dependencies.git.getCurrentBranch(target.workingDirectory);
+      if (current.detached || current.name !== branchName) return { kind: "keep" };
+    } else if (!leftover.isManaged || leftover.fileCount > 0) {
+      return { kind: "keep" };
+    }
     const config = yield* requireShared(
       yield* dependencies.settings.readRepoSettings(ref.workspaceId),
       DEFAULT_TARGET_SETTINGS,

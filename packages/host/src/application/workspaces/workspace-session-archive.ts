@@ -147,12 +147,6 @@ export const createWorkspaceSessionArchive = (
               });
             }
             target = { ...target, branchName: preview.branchName };
-          } else if (session.externalSessionId !== null) {
-            if (
-              target.kind !== "local_worktree" ||
-              (yield* dependencies.filesystem.exists(target.workingDirectory))
-            )
-              yield* dependencies.checkoutReads.validateSessionTarget(ref.repoPath, target);
           }
           const agents = yield* releaseWorkspaceSessionAgents(
             dependencies,

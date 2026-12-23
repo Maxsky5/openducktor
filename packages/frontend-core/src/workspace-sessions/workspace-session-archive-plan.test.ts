@@ -135,6 +135,21 @@ describe("worktreeArchiveNotice", () => {
 });
 
 describe("worktreeArchiveWarnings", () => {
+  test("names the files of a folder that Git no longer tracks", () => {
+    const leftover = { hasUncommittedChanges: true, leftoverFileCount: 12 };
+
+    expect(worktreeArchiveWarnings(true, previewData(leftover))).toEqual([
+      {
+        kind: "local_changes",
+        text: "Git no longer tracks the session folder. Its 12 files will be permanently deleted.",
+      },
+    ]);
+    expect(worktreeArchiveNotice(false, settled(leftover))).toEqual({
+      kind: "keep",
+      text: "Git no longer tracks the session folder. Its 12 files will be kept.",
+    });
+  });
+
   test("warns about local changes and a missing worktree only when removal is on", () => {
     expect(
       worktreeArchiveWarnings(true, previewData({ hasUncommittedChanges: true })).map(

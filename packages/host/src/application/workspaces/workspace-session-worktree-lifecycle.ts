@@ -21,7 +21,9 @@ type WorktreeTarget = Extract<WorkspaceSessionExecutionTarget, { kind: "local_wo
  * The settings of an archive that removes a worktree: the default target is protected.
  * `repoPath` is the canonical checkout folder of the workspace.
  */
-type ArchiveConfig = Pick<RepoConfig, "defaultTargetBranch"> & { repoPath: string };
+type ArchiveConfig = Pick<RepoConfig, "workspaceId" | "defaultTargetBranch"> & {
+  repoPath: string;
+};
 /** The settings of a worktree that a restore creates again. A failed restore removes it again. */
 type RestoreConfig = ArchiveConfig & Pick<RepoConfig, "worktreeCopyPaths" | "actions">;
 
@@ -47,13 +49,38 @@ export const readWorkspaceSessionArchivePreview = (
         message: "Cannot remove the repository checkout as a session worktree.",
       });
     }
-    const worktreeExists = yield* filesystem.exists(target.workingDirectory);
+    const [worktreeExists, leftover] = yield* Effect.all(
+      [
+        filesystem.exists(target.workingDirectory),
+        dependencies.sessionWorktrees.readLeftover({
+          workspaceId: config.workspaceId,
+          repoPath: config.repoPath,
+          workingDirectory: target.workingDirectory,
+        }),
+      ],
+      { concurrency: 2 },
+    );
     if (!worktreeExists) {
       yield* validateRemovableBranch(git, protectedBranchOf(config), target.branchName);
       return {
         branchName: target.branchName,
         worktreeExists: false,
         hasUncommittedChanges: false,
+      };
+    }
+    if (leftover !== null) {
+      if (!leftover.isManaged) {
+        return yield* new HostValidationError({
+          field: "removeWorktree",
+          message: `Git no longer tracks ${target.workingDirectory}, and the folder is outside the worktree folder of this workspace. Turn off worktree removal to archive this session.`,
+        });
+      }
+      yield* validateRemovableBranch(git, protectedBranchOf(config), target.branchName);
+      return {
+        branchName: target.branchName,
+        worktreeExists: true,
+        hasUncommittedChanges: leftover.fileCount > 0,
+        leftoverFileCount: leftover.fileCount,
       };
     }
     yield* dependencies.checkoutReads.validateSessionTarget(config.repoPath, target);
@@ -91,6 +118,7 @@ export const removeWorkspaceSessionWorktree = (
         message: "Cannot remove a detached worktree. Turn off worktree removal.",
       });
     yield* dependencies.sessionWorktrees.removeSessionWorktree({
+      workspaceId: config.workspaceId,
       ...protectedBranchOf(config),
       workingDirectory: target.workingDirectory,
       worktreePath,

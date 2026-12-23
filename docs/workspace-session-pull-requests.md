@@ -62,6 +62,8 @@ No user confirms this removal, so it runs only when no commit is lost. `workspac
 3. The merged pull request has every commit of the local branch. Otherwise the archive keeps the worktree and branch.
 4. No other saved session or open task needs the worktree. Otherwise the archive keeps the worktree and branch.
 
+An earlier removal can fail after Git drops the worktree, and its folder then stays. The archive deletes this folder only when it has no files and is in the managed worktree base. Otherwise it archives the session and keeps the folder and branch.
+
 The provider gives the last commit of the pull request in `ProviderPullRequest.headOid`. The refresh that sees the merge already has it. A later pass reads it once for each host run, because it does not change after a merge. `mergedPullRequestHasBranch` in `packages/host/src/application/pull-requests/merged-pull-request-branch.ts` holds this rule for sessions and for merged tasks. The runner compares the commit with the local branch in `git.isBranchIncluded`. A local branch with fewer commits than the pull request passes the check. The check fails when the provider sends no commit, when Git never fetched the commit, when the link is of another provider, and when the runner does not have `git.branch_included.v1`.
 
 ## Restore

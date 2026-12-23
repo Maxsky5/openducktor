@@ -3,6 +3,7 @@ import type {
   WorkspaceSessionArchiveInput,
   WorkspaceSessionArchivePreview,
 } from "@openducktor/contracts";
+import { leftoverFilesLine } from "../lib/leftover-files-line";
 
 /**
  * Archive rules for a chat. The archive form itself is the consent to stop the running work of
@@ -126,6 +127,8 @@ export const worktreeArchiveNotice = (
           ? "The worktree is missing. Restore the worktree at this path before restoring the session."
           : "The worktree is missing. Restoring this session creates a new worktree from its target branch.";
     }
+    const leftoverFileCount = preview.data?.leftoverFileCount ?? 0;
+    if (leftoverFileCount > 0) text = leftoverFilesLine("session", leftoverFileCount, false);
     return { kind: "keep", text };
   }
   if (preview.isSuccess && preview.data?.branchName === null) {
@@ -157,7 +160,10 @@ export const worktreeArchiveWarnings = (
   if (preview.hasUncommittedChanges) {
     warnings.push({
       kind: "local_changes",
-      text: "This worktree has local changes. Removing it will permanently discard them, including untracked files.",
+      text:
+        preview.leftoverFileCount === undefined
+          ? "This worktree has local changes. Removing it will permanently discard them, including untracked files."
+          : leftoverFilesLine("session", preview.leftoverFileCount, true),
     });
   }
   if (!preview.worktreeExists) {

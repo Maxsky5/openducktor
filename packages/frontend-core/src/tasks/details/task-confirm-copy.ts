@@ -1,6 +1,6 @@
+import { leftoverFilesLine } from "../../lib/leftover-files-line";
 import { plural } from "../../lib/plural";
 import type { TaskWorktreeOwnersRead } from "../../queries/use-task-worktree-owners";
-import { leftoverFilesLine } from "./task-close-copy";
 import type { TaskConfirmImpact } from "./task-confirm-dialog-types";
 import {
   isConfirmBlockedByImpact,
@@ -103,7 +103,8 @@ const lossWarning = (warning: string, impact: TaskConfirmImpact): string => {
   const parts = [warning];
   if (impact.hasManagedSessionCleanup || impact.error)
     parts.push("Uncommitted work in deleted worktrees will be lost.");
-  if (impact.leftoverFileCount > 0) parts.push(leftoverFilesLine(impact.leftoverFileCount, true));
+  if (impact.leftoverFileCount > 0)
+    parts.push(leftoverFilesLine("task", impact.leftoverFileCount, true));
   return parts.join(" ");
 };
 

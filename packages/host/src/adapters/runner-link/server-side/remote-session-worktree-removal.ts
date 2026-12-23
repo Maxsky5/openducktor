@@ -1,3 +1,4 @@
+import { RUNNER_SESSION_LEFTOVER_CAPABILITY } from "@openducktor/contracts/runner-link";
 import { Effect } from "effect";
 import {
   applyRelayedBackgroundSteps,
@@ -14,9 +15,15 @@ import { runnerCaller } from "../link-caller";
  */
 export const createRemoteSessionWorktreeRemoval = (
   runner: RunnerPort,
+  capabilities: ReadonlySet<string>,
 ): SessionWorktreeRemovalPort => {
   const call = runnerCaller(runner, HOST_ERRORS);
   return {
+    // Without the read, the checks of the checkout refuse such a folder.
+    readLeftover: (request) =>
+      capabilities.has(RUNNER_SESSION_LEFTOVER_CAPABILITY)
+        ? call("sessionWorktree.readLeftover", request)
+        : Effect.succeed(null),
     removeSessionWorktree: (removal) =>
       Effect.gen(function* () {
         const progress = yield* CurrentBackgroundOperation;
