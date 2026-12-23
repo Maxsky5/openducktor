@@ -198,6 +198,7 @@ export const navigationModel = (
     entryCount: orderedGroups.reduce((count, group) => count + group.entries.length, 0),
     isLoading: false,
     loadingWorkspaceIds: [],
+    liveLoadingWorkspaceIds: [],
     issues: [],
     taskBlocks: [],
     ...overrides,

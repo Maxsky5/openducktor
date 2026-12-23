@@ -451,6 +451,10 @@ const shareSessionNavigationModel = (
     entryCount: next.entryCount,
     isLoading: next.isLoading,
     loadingWorkspaceIds: replaceEqualDeep(previous.loadingWorkspaceIds, next.loadingWorkspaceIds),
+    liveLoadingWorkspaceIds: replaceEqualDeep(
+      previous.liveLoadingWorkspaceIds,
+      next.liveLoadingWorkspaceIds,
+    ),
     issues: replaceEqualDeep(previous.issues, next.issues),
     taskBlocks: replaceEqualDeep(previous.taskBlocks, next.taskBlocks),
   };
@@ -459,6 +463,7 @@ const shareSessionNavigationModel = (
     shared.entryCount === previous.entryCount &&
     shared.isLoading === previous.isLoading &&
     shared.loadingWorkspaceIds === previous.loadingWorkspaceIds &&
+    shared.liveLoadingWorkspaceIds === previous.liveLoadingWorkspaceIds &&
     shared.issues === previous.issues &&
     shared.taskBlocks === previous.taskBlocks;
   return unchanged ? previous : shared;

@@ -32,6 +32,8 @@ import {
   sessionEntrySnoozeAction,
   sessionSnoozeChoices,
 } from "@openducktor/frontend-core/sessions/navigation/session-snooze";
+import type { SidebarSessionGrouping } from "@openducktor/contracts";
+import type { SessionGrouping } from "@openducktor/frontend-core/sessions/navigation/use-session-grouping";
 import { type SessionRouteParams, sessionParams, workspaceSessionRoute } from "@/navigation/routes";
 import type { desktopColors } from "@/theme/desktop-colors";
 import type { ActionMenuItem } from "@/ui/action-menu";
@@ -47,30 +49,51 @@ export type SessionsScreenState =
   | "no_sessions"
   | "list";
 
-export const isSessionNavigationLoading = (
+const isSessionNavigationLoading = (
   model: Pick<SessionNavigationModel, "entryCount" | "isLoading" | "issues">,
 ): boolean => model.entryCount === 0 && model.isLoading && model.issues.length === 0;
 
 /**
+ * True when the first Sessions list can show: the workspace list, the grouping setting, and every
+ * source of the model answered, and the model uses that grouping. The README gives the rule.
+ */
+export const isSessionsFirstLoadComplete = ({
+  workspacesLoading,
+  grouping,
+  listGrouping,
+  model,
+}: {
+  workspacesLoading: boolean;
+  grouping: Pick<SessionGrouping, "grouping" | "pending">;
+  /** The grouping that built the model. */
+  listGrouping: SidebarSessionGrouping;
+  model: Pick<SessionNavigationModel, "isLoading" | "liveLoadingWorkspaceIds">;
+}): boolean =>
+  !workspacesLoading &&
+  !grouping.pending &&
+  listGrouping === grouping.grouping &&
+  !model.isLoading &&
+  model.liveLoadingWorkspaceIds.length === 0;
+
+/**
  * The state of the Sessions screen. The connection state explains an empty list while the host
- * is unavailable. A list that has entries or source issues shows them.
+ * is unavailable. The skeleton shows until the first load ends (`loaded`). Then a list that has
+ * entries or source issues shows them.
  */
 export const sessionsScreenState = ({
   hostUnavailable,
-  workspacesLoading,
+  loaded,
   workspaceCount,
   model,
 }: {
   hostUnavailable: boolean;
-  workspacesLoading: boolean;
+  loaded: boolean;
   workspaceCount: number;
   model: Pick<SessionNavigationModel, "entryCount" | "isLoading" | "issues">;
 }): SessionsScreenState => {
   const empty = model.entryCount === 0;
   if (hostUnavailable && (workspaceCount === 0 || empty)) return "host_unavailable";
-  if (workspacesLoading || isSessionNavigationLoading(model)) {
-    return "loading";
-  }
+  if (!loaded || isSessionNavigationLoading(model)) return "loading";
   if (workspaceCount === 0) return "no_workspace";
   return empty && model.issues.length === 0 ? "no_sessions" : "list";
 };

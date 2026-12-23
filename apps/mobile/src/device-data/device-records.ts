@@ -7,6 +7,8 @@ export const SAVED_HOSTS_KEY = "openducktor:mobile:hosts:v1";
 export const DEVICE_PREFERENCES_KEY = "openducktor:mobile:preferences:v1";
 /** Stored in the storage of each saved host. */
 export const SELECTED_WORKSPACE_KEY = "openducktor:mobile:selected-workspace:v1";
+/** Stored in the storage of each saved host: `current` or `all`. */
+export const SESSION_SCOPE_KEY = "openducktor:mobile:session-scope:v1";
 
 const savedHostSchema = z.object({
   /** A random device-local ID. The app never sends it to a host. */

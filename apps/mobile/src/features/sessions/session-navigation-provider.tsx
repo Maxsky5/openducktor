@@ -7,6 +7,7 @@ import {
   type SessionNavigationModelResult,
   useSessionNavigationModel,
 } from "@openducktor/frontend-core/sessions/navigation/use-session-navigation-model";
+import { buildSessionNavigationModel } from "@openducktor/frontend-core/sessions/navigation/session-navigation-read-model";
 import {
   createContext,
   type PropsWithChildren,
@@ -16,20 +17,19 @@ import {
   useMemo,
 } from "react";
 import { useMobileWorkspaces } from "@/composition/workspace-selection";
+import { useOpenedOnce } from "@/ui/use-opened-once";
 import { usePublishNeedsYouCount } from "./needs-you-count";
-import { isSessionNavigationLoading, sessionsNeedsYouCount } from "./session-list-model";
-
-/** The desktop session list scope: the selected workspace, or every open workspace. */
-export type SessionScope = "current" | "all";
+import { isSessionsFirstLoadComplete, sessionsNeedsYouCount } from "./session-list-model";
 
 export type SessionNavigation = SessionNavigationModelResult & {
-  /**
-   * The workspace list that built the model. A screen that reads the model reads these too, so
-   * an empty model of a list that has not loaded never shows as a list with no sessions.
-   */
-  workspacesLoading: boolean;
+  /** True after the first load (`isSessionsFirstLoadComplete`), for the whole connection. */
+  loaded: boolean;
+  /** The number of workspaces that built the model. */
   workspaceCount: number;
 };
+
+/** The model that the Sessions stack reads until the first load ends. */
+const LOADING_MODEL = buildSessionNavigationModel([]);
 
 const SessionNavigationContext = createContext<SessionNavigation | null>(null);
 const SessionGroupingContext = createContext<SessionGrouping | null>(null);
@@ -52,16 +52,21 @@ export function SessionNavigationProvider({ children }: PropsWithChildren): Reac
     deferTaskSessionResults: true,
   });
   useWatchSessionBlockers(model);
+  const loaded = useOpenedOnce(
+    isSessionsFirstLoadComplete({ workspacesLoading, grouping, listGrouping, model }),
+  );
+  // Until the first load ends, the screen and the badge read one model that does not change with
+  // each source that answers.
+  const shownModel = loaded ? model : LOADING_MODEL;
   const workspaceCount = workspaces.length;
   const value = useMemo(
-    () => ({ model, retrySource, refresh, workspacesLoading, workspaceCount }),
-    [model, refresh, retrySource, workspaceCount, workspacesLoading],
+    () => ({ model: shownModel, retrySource, refresh, loaded, workspaceCount }),
+    [loaded, refresh, retrySource, shownModel, workspaceCount],
   );
-  // Show the first usable model as soon as its reads finish. Defer live changes so list and badge
-  // updates give way to touches and frames, including during a swipe back.
+  // Show the first complete model at once. Defer live changes so list and badge updates give way
+  // to touches and frames, including during a swipe back.
   const deferred = useDeferredValue(value);
-  const shown =
-    deferred.workspacesLoading || isSessionNavigationLoading(deferred.model) ? value : deferred;
+  const shown = deferred.loaded ? deferred : value;
   usePublishNeedsYouCount(sessionsNeedsYouCount(shown.model));
   return (
     <SessionGroupingContext value={grouping}>

@@ -9,6 +9,7 @@ import {
 } from "@openducktor/frontend-core/sessions/navigation/session-navigation-read-model";
 import { useSessionSnooze } from "@openducktor/frontend-core/sessions/navigation/use-session-snooze";
 import { workspaceCatalogQueryOptions } from "@openducktor/frontend-core/queries/workspace";
+import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import { useTerminalTransport } from "@openducktor/frontend-core/terminals/use-terminal-transport";
 import type { FlashListProps } from "@shopify/flash-list";
 import { FlashList } from "@/ui/flash-list";
@@ -64,7 +65,7 @@ import { type PullRefresh, usePullRefresh } from "@/ui/use-pull-refresh";
 import { type CustomSnoozeTarget, CustomSnoozeSheet } from "./custom-snooze-sheet";
 import { SessionCommandsContext } from "./session-commands";
 import { SessionGroupHeader } from "./session-group-header";
-import { SessionListSkeleton } from "./session-list-skeleton";
+import { SessionListSkeleton, SessionScopePlaceholder } from "./session-list-skeleton";
 import {
   buildSessionListItems,
   type SessionListItem,
@@ -76,21 +77,26 @@ import { SessionRow } from "./session-row";
 import { useSwipeRowGroup } from "./swipe-row";
 import { useSessionActions } from "./use-session-actions";
 import { useSessionPreload } from "./use-session-preload";
-import {
-  type SessionScope,
-  useAllSessionNavigation,
-  useSessionListGrouping,
-} from "./session-navigation-provider";
+import { useSkeletonCover } from "./use-skeleton-cover";
+import { useAllSessionNavigation, useSessionListGrouping } from "./session-navigation-provider";
+import { readSessionScope, type SessionScope, saveSessionScope } from "./session-scope";
 
 const keyOf = (item: SessionListItem): string => item.key;
 const typeOf = (item: SessionListItem): string => item.type;
 
-function SessionsList(props: Omit<FlashListProps<SessionListItem>, "onLoad">): ReactElement {
-  const [loadedKey, setLoadedKey] = useState<number | null>(null);
-  // During the first draw, FlashList can reuse item positions from a different row count.
-  const key = loadedKey ?? props.data?.length ?? 0;
-  const onLoad = useCallback(() => setLoadedKey(key), [key]);
-  return <FlashList {...props} key={key} onLoad={onLoad} />;
+function SessionsList({
+  onFirstDraw,
+  ...props
+}: FlashListProps<SessionListItem> & { onFirstDraw: () => void }): ReactElement {
+  const [drawnKey, setDrawnKey] = useState<number | null>(null);
+  // Until its first layout commits, FlashList can reuse item positions from a different row
+  // count, so a new count mounts the list again.
+  const key = drawnKey ?? props.data?.length ?? 0;
+  const onFirstLayout = useCallback(() => {
+    setDrawnKey(key);
+    onFirstDraw();
+  }, [key, onFirstDraw]);
+  return <FlashList {...props} key={key} onFirstLayout={onFirstLayout} />;
 }
 
 function SourceIssue({
@@ -247,7 +253,10 @@ function SessionsSearch({
   );
 }
 
-/** Mount the iOS board after Sessions can show its actions. */
+/**
+ * Mount the task board after Sessions can show its actions, when the app is idle. A board that
+ * mounts with the first screen slows the first load of Sessions.
+ */
 function PreloadTaskBoard({ ready }: { ready: boolean }): null {
   const router = useRouter();
   const requested = useRef(false);
@@ -274,6 +283,48 @@ function SessionCommandsProvider({ children }: PropsWithChildren): ReactElement 
 }
 
 /**
+ * The top of the list: the connection banner, after the first load, and the scope control. As on
+ * desktop, the control shows for any number of workspaces.
+ */
+function SessionsListHeader({
+  scope,
+  onScopeChange,
+  loaded,
+}: {
+  scope: SessionScope;
+  onScopeChange: (scope: SessionScope) => void;
+  loaded: boolean;
+}): ReactElement {
+  const { selectedWorkspace, isLoading } = useMobileWorkspaces();
+  const options = [
+    {
+      value: "current" as const,
+      label: selectedWorkspace?.workspaceName ?? "No workspace",
+      disabled: selectedWorkspace === null,
+    },
+    { value: "all" as const, label: "All workspaces" },
+  ];
+  return (
+    <>
+      {loaded ? <ConnectionBanner /> : null}
+      <View style={styles.scope}>
+        {isLoading ? (
+          <SessionScopePlaceholder />
+        ) : (
+          <SegmentedControl
+            label="Session list scope"
+            options={options}
+            value={scope}
+            onChange={onScopeChange}
+            singleLineLabels
+          />
+        )}
+      </View>
+    </>
+  );
+}
+
+/**
  * The first screen: the session list of the desktop sidebar. Needs you, Running, Recent, and
  * Snoozed hold the task sessions and chats of the selected workspace or of every open workspace.
  * A group folds with a tap on its header.
@@ -282,8 +333,15 @@ export function SessionsScreen(): ReactElement {
   const navigation = useNavigation();
   const router = useRouter();
   const tabBarSpace = useTabBarSpace({ automaticInsets: true });
-  const { workspaces, selectedWorkspace, error, refreshWorkspaces } = useMobileWorkspaces();
-  const [scope, setScope] = useState<SessionScope>("all");
+  const { selectedWorkspace, error, refreshWorkspaces } = useMobileWorkspaces();
+  const { storage, feedback } = useClientConnection();
+  const [scope, setScope] = useState(() => readSessionScope(storage));
+  const changeScope = useCallback(
+    (next: SessionScope) => {
+      if (saveSessionScope(storage, feedback, next)) setScope(next);
+    },
+    [feedback, storage],
+  );
   const [query, setQuery] = useState("");
   const [collapsed, setCollapsed] = useState(SESSION_NAVIGATION_GROUPS_FOLDED_AT_START);
   // The model renders at background priority, so the screen state reads the workspace list that
@@ -292,7 +350,7 @@ export function SessionsScreen(): ReactElement {
     model: everyModel,
     retrySource,
     refresh,
-    workspacesLoading,
+    loaded,
     workspaceCount,
   } = useAllSessionNavigation();
   const grouping = useSessionListGrouping();
@@ -457,99 +515,79 @@ export function SessionsScreen(): ReactElement {
     [changeGrouping, demo, grouped, groupingDisabled, searchOptions, selectedWorkspace],
   );
 
-  const scopeOptions = useMemo(
-    () => [
-      {
-        value: "current" as const,
-        label: selectedWorkspace?.workspaceName ?? "No workspace",
-        disabled: selectedWorkspace === null,
-      },
-      { value: "all" as const, label: "All workspaces" },
-    ],
-    [selectedWorkspace],
-  );
   const header = useMemo(
-    () => (
-      <>
-        <ConnectionBanner />
-        {workspaces.length > 1 ? (
-          <View style={styles.scope}>
-            <SegmentedControl
-              label="Session list scope"
-              options={scopeOptions}
-              value={scope}
-              onChange={setScope}
-            />
-          </View>
-        ) : null}
-      </>
-    ),
-    [scope, scopeOptions, workspaces.length],
+    () => <SessionsListHeader scope={scope} onScopeChange={changeScope} loaded={loaded} />,
+    [changeScope, loaded, scope],
   );
 
   const hostUnavailable = useHostUnavailable();
-  const state = sessionsScreenState({
-    hostUnavailable,
-    workspacesLoading,
-    workspaceCount,
-    model,
-  });
+  const state = sessionsScreenState({ hostUnavailable, loaded, workspaceCount, model });
   const sessionsReady =
     connected && workspaceId !== null && (state === "list" || state === "no_sessions");
+  const { skeletonShows, markListDrawn } = useSkeletonCover(state);
   const searching = query.trim().length > 0;
   return (
     <Screen background="sidebar" banner={false}>
-      {Platform.OS === "ios" ? <PreloadTaskBoard ready={sessionsReady} /> : null}
+      <PreloadTaskBoard ready={sessionsReady} />
       <Stack.Screen options={options} />
       {/* A wide window, such as a phone in landscape, keeps the rows at a readable width. */}
       <View style={styles.column}>
         {Platform.OS === "ios" ? <SessionsSearch query={query} onChangeQuery={setQuery} /> : null}
-        {state === "list" ? (
-          <SessionCommandsProvider>
-            <SessionsList
-              data={items}
-              keyExtractor={keyOf}
-              getItemType={typeOf}
-              renderItem={renderItem}
-              // A row holds its swipe, menu, and press gestures, so it takes a moment to render. The
-              // list renders about one screen ahead, so a fast fling does not show empty space.
-              drawDistance={Platform.OS === "android" ? 400 : SESSION_LIST_DRAW_DISTANCE}
-              extraData={rowState}
-              ListHeaderComponent={header}
-              contentInsetAdjustmentBehavior="automatic"
-              contentContainerStyle={[styles.listContent, { paddingBottom: tabBarSpace }]}
-              // New rows above show at once while the list is at the top, and keep their place below.
-              maintainVisibleContentPosition={KEEP_TOP_VISIBLE}
-              keyboardDismissMode="on-drag"
-              keyboardShouldPersistTaps="handled"
-              onScrollBeginDrag={startDrag}
-              onScrollEndDrag={onListDragEnd}
-              onMomentumScrollEnd={onListMomentumEnd}
-              refreshControl={<ListRefreshControl refreshing={pulling} onRefresh={pull} />}
-              ListEmptyComponent={
-                searching ? (
-                  <EmptyState
-                    icon="search-x"
-                    title="No Results"
-                    message={`No session matches “${query.trim()}”. Search by title, workspace, role, or task ID.`}
-                  />
-                ) : null
-              }
-              ListFooterComponent={
-                <SessionListFooter loading={model.isLoading} showsUnlisted={scope === "all"} />
-              }
+        <View style={styles.body}>
+          {state === "list" ? (
+            <SessionCommandsProvider>
+              <SessionsList
+                onFirstDraw={markListDrawn}
+                data={items}
+                keyExtractor={keyOf}
+                getItemType={typeOf}
+                renderItem={renderItem}
+                // A row holds its swipe, menu, and press gestures, so it takes a moment to render. The
+                // list renders about one screen ahead, so a fast fling does not show empty space.
+                drawDistance={Platform.OS === "android" ? 400 : SESSION_LIST_DRAW_DISTANCE}
+                extraData={rowState}
+                ListHeaderComponent={header}
+                contentInsetAdjustmentBehavior="automatic"
+                contentContainerStyle={[styles.listContent, { paddingBottom: tabBarSpace }]}
+                // New rows above show at once while the list is at the top, and keep their place below.
+                maintainVisibleContentPosition={KEEP_TOP_VISIBLE}
+                keyboardDismissMode="on-drag"
+                keyboardShouldPersistTaps="handled"
+                onScrollBeginDrag={startDrag}
+                onScrollEndDrag={onListDragEnd}
+                onMomentumScrollEnd={onListMomentumEnd}
+                refreshControl={<ListRefreshControl refreshing={pulling} onRefresh={pull} />}
+                ListEmptyComponent={
+                  searching ? (
+                    <EmptyState
+                      icon="search-x"
+                      title="No Results"
+                      message={`No session matches “${query.trim()}”. Search by title, workspace, role, or task ID.`}
+                    />
+                  ) : null
+                }
+                ListFooterComponent={
+                  <SessionListFooter loading={model.isLoading} showsUnlisted={scope === "all"} />
+                }
+              />
+            </SessionCommandsProvider>
+          ) : state === "loading" ? null : (
+            <SessionsScreenStateView
+              state={state}
+              header={header}
+              workspaceId={workspaceId}
+              workspacesError={error}
+              onRetryWorkspaces={refreshWorkspaces}
+              refresh={{ pulling, pull }}
             />
-          </SessionCommandsProvider>
-        ) : (
-          <SessionsScreenStateView
-            state={state}
-            header={header}
-            workspaceId={workspaceId}
-            workspacesError={error}
-            onRetryWorkspaces={refreshWorkspaces}
-            refresh={{ pulling, pull }}
-          />
-        )}
+          )}
+          {/* One place in the tree, so the skeleton stays mounted while the list mounts under it. */}
+          {skeletonShows ? (
+            <View style={styles.skeleton}>
+              <SessionListSkeleton header={header} />
+            </View>
+          ) : null}
+        </View>
       </View>
       <CustomSnoozeSheet target={customSnooze} onClose={closeCustomSnooze} />
     </Screen>
@@ -565,7 +603,7 @@ function SessionsScreenStateView({
   onRetryWorkspaces,
   refresh,
 }: {
-  state: Exclude<SessionsScreenState, "list">;
+  state: Exclude<SessionsScreenState, "list" | "loading">;
   /** The scope control above the list. */
   header: ReactElement | null;
   workspaceId: string | null;
@@ -577,8 +615,6 @@ function SessionsScreenStateView({
   switch (state) {
     case "host_unavailable":
       return <HostConnectionState />;
-    case "loading":
-      return <SessionListSkeleton header={header} />;
     case "no_workspace":
       return (
         <ScrollView contentContainerStyle={styles.grow} contentInsetAdjustmentBehavior="automatic">
@@ -677,6 +713,8 @@ const SESSION_LIST_DRAW_DISTANCE = 1000;
 
 const styles = StyleSheet.create((theme) => ({
   column: { flex: 1, width: "100%", maxWidth: 760, alignSelf: "center" },
+  body: { flex: 1 },
+  skeleton: { ...StyleSheet.absoluteFillObject, backgroundColor: theme.desktop.sidebar },
   grow: { flexGrow: 1 },
   search: {
     flexDirection: "row",

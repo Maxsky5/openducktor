@@ -1,6 +1,5 @@
 import { Tabs } from "expo-router/js-tabs";
 import type { ReactElement } from "react";
-import { Platform } from "react-native";
 import { NeedsYouCountProvider } from "@/features/sessions/needs-you-count";
 import { AttachedBackContext } from "@/navigation/swipe-back";
 import { AppTabBar } from "@/navigation/tab-bar/app-tab-bar";
@@ -36,8 +35,8 @@ export default function TabsLayout(): ReactElement {
             }}
           >
             <Tabs.Screen name="(sessions)" options={{ title: "Sessions" }} />
-            {/* iOS preloads Tasks after Sessions shows. Android mounts Tasks early for its first tab switch. */}
-            <Tabs.Screen name="(tasks)" options={{ title: "Tasks", lazy: Platform.OS === "ios" }} />
+            {/* Sessions preloads Tasks after it shows its list, so the first tab switch is instant. */}
+            <Tabs.Screen name="(tasks)" options={{ title: "Tasks" }} />
             <Tabs.Screen name="(host)" options={{ title: "Host" }} />
             <Tabs.Screen name="(settings)" options={{ title: "Settings" }} />
           </Tabs>
