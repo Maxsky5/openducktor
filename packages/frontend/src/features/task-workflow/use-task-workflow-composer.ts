@@ -1,6 +1,6 @@
 import { unfilteredRepoTaskDataQueryOptions } from "@openducktor/frontend-core/queries/tasks";
 import { useQuery } from "@tanstack/react-query";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useDialogPresence } from "@/components/ui/dialog";
 import type { TaskCreateDestination } from "@openducktor/frontend-core/tasks/create/use-task-create-workspace";
@@ -61,9 +61,12 @@ type TaskWorkflowComposer = {
 export function useTaskWorkflowComposer({
   activeWorkspace,
   tasks,
+  selectWorkspace,
 }: {
   activeWorkspace: ActiveWorkspace | null;
   tasks: TaskCard[];
+  /** Selects a workspace, so Reopen can show an Edit task of a workspace that is not active. */
+  selectWorkspace: (workspaceId: string) => Promise<void>;
 }): TaskWorkflowComposer {
   // A state object is one opening of the form. A task refresh keeps it, so the close handler that
   // a save captured still closes the form.
@@ -100,12 +103,22 @@ export function useTaskWorkflowComposer({
   const editTask =
     savedEditTask ?? (lastSavedEditTask?.opening === shown ? lastSavedEditTask.task : null);
 
+  // The failure message keeps the Reopen of its save, so Reopen reads the workspace that is active
+  // when the user selects it.
+  const activeWorkspaceId = useRef(workspaceId);
+  useLayoutEffect(() => {
+    activeWorkspaceId.current = workspaceId;
+  }, [workspaceId]);
   const onReopen = useCallback((): void => {
-    // A copy is a new opening, so the close handler of the failed form cannot close it. A task
-    // save runs from Details, so Edit task opens there to show the fields and the failure.
-    if (shown.kind === "edit") setState({ ...shown, section: "details" });
-    else if (shown.kind === "create") setState({ ...shown });
-  }, [shown]);
+    // A copy is a new opening, so the close handler of the failed form cannot close it.
+    if (shown.kind === "create") setState({ ...shown });
+    if (shown.kind !== "edit") return;
+    // A task save runs from Details, so Edit task opens there to show the fields and the failure.
+    setState({ ...shown, section: "details" });
+    // Edit task shows only a task of the active workspace. Selection reports its failures.
+    if (shown.workspaceId !== activeWorkspaceId.current)
+      void selectWorkspace(shown.workspaceId).catch(() => {});
+  }, [selectWorkspace, shown]);
 
   const onCreateTask = useCallback(
     (options?: CreateTaskOptions): void => {

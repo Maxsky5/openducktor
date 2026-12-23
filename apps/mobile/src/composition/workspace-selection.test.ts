@@ -71,6 +71,11 @@ describe("WorkspaceSelectionProvider", () => {
         selected: "b",
         active: "b",
       });
+
+      // A Reopen keeps the function of an earlier render. The selected workspace renders nothing.
+      renders.length = 0;
+      act(() => result.current.selectWorkspace("b"));
+      expect(renders).toEqual([]);
     } finally {
       unmount();
       await connection.dispose();

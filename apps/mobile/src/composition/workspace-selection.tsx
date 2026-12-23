@@ -112,6 +112,9 @@ export function WorkspaceSelectionProvider({ children }: PropsWithChildren): Rea
 
   const selectWorkspace = useCallback(
     (workspaceId: string) => {
+      // The selected workspace needs no update. Storage holds the current selection, also for a
+      // caller that kept this function from an earlier render.
+      if (storage.getItem(SELECTED_WORKSPACE_KEY) === workspaceId) return;
       storage.setItem(SELECTED_WORKSPACE_KEY, workspaceId);
       const workspace = workspaces.find((entry) => entry.workspaceId === workspaceId);
       // A new workspace renders every open screen again. As a transition, that render waits for

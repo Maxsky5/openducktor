@@ -1,7 +1,8 @@
 # Journey task-dialog-close: create a task, save it through Edit task, and close a New task form,
 # three times each in verify-scratch, while a sampler reads the dialog every few milliseconds.
-# Proves that Create task and Save changes close the dialog without a wait for the host, and that
-# no closing dialog shows a footer error or another title or description.
+# Proves that Create task and Save changes close the dialog within 100 ms of the click, and that no
+# closing dialog shows a footer error or another title or description. The 100 ms limit does not
+# prove that the close does not wait for the host: the tests with a held host reply prove that.
 ensure_scratch_workspace
 W=$WORKSPACE_NAME
 stamp=$(date +%s)
@@ -46,7 +47,9 @@ JS_SAMPLER_RESULT="(() => {
 check_samples() {
   local flow=$1 title=$2 description=$3 result delay closed titles descriptions errors
   wait_for "the $flow dialog closes" --fn "window.__odtSamples.at(-1)?.state === 'removed'"
-  eval_text "JSON.stringify(window.__odtSamples.filter((s) => s.t >= window.__odtClick - 10 && s.state !== 'removed').map((s) => [Math.round(s.t - window.__odtClick), s.state, s.title, s.description, s.error]))" \
+  # `ab eval` prints the JSON text as a JSON string, so decode it once.
+  ab eval "JSON.stringify(window.__odtSamples.filter((s) => s.t >= window.__odtClick - 10 && s.state !== 'removed').map((s) => [Math.round(s.t - window.__odtClick), s.state, s.title, s.description, s.error]))" |
+    python3 -c 'import json, sys; print(json.loads(sys.stdin.read()))' \
     >"$E/timeline-${flow// /-}.json" || fail "Could not save the timeline of $flow."
   result=$(eval_text "$JS_SAMPLER_RESULT") || fail "Could not read the samples of $flow."
   printf '%s\n' "$result" >>"$E/samples.txt"

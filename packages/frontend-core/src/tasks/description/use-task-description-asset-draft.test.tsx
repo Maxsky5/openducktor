@@ -130,12 +130,14 @@ describe("useTaskDescriptionAssetDraft", () => {
       expect(harness.getLatest().previews.get(staged.assetId)).toBe("preview:diagram.png");
 
       let handedOff: ReturnType<ReturnType<typeof harness.getLatest>["handOff"]> | undefined;
-      await harness.run((value) => {
-        handedOff = value.handOff();
+      // A save hands the images off and closes the form in one event.
+      await act(async () => {
+        handedOff = harness.getLatest().handOff();
+        await harness.update({ active: false });
       });
-      await harness.update({ active: false });
       expect([...(handedOff?.keys() ?? [])]).toEqual([staged.assetId]);
-      expect(harness.getLatest().previews.size).toBe(0);
+      // The closing editor keeps showing the image during its exit.
+      expect(harness.getLatest().previews.get(staged.assetId)).toBe("preview:diagram.png");
       expect(discardStaged).not.toHaveBeenCalled();
       expect(revokePreview).not.toHaveBeenCalled();
     } finally {

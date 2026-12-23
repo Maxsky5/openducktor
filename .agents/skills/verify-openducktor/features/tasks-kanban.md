@@ -47,7 +47,7 @@ Evidence goes to `evidence/kanban-label-filter/`. `01-cards.txt` gives the label
 
 Run `$V journey <run> task-dialog-close` (`scripts/journeys/task-dialog-close.sh`) for the close of the task dialog. It works in `verify-scratch` and adds it when it is missing. Three times, it creates a task, saves a title change through `Edit task`, and closes a new form with the footer `Close`. A sampler reads the dialog every 4 ms from the click until the dialog leaves the page. It checks:
 
-- `Create task` and `Save changes` close the dialog within 100 ms of the click, before the host replies.
+- `Create task` and `Save changes` close the dialog within 100 ms of the click. A fast host can reply within this time too, so the tests with a held host reply in `task-create-modal-exit.test.tsx` prove that the close does not wait for the host.
 - The closing dialog keeps its title and description, and its footer shows no error.
 - The task rows have the new title and the changed title, and the closed form creates no task.
 

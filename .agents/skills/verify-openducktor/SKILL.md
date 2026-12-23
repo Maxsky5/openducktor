@@ -114,9 +114,11 @@ count_tasks() { db_value "select count(*) from tasks t join workspaces w using (
 before=$(count_tasks)
 open_board "$W"
 open_new_task_details "$W"                 # New task, the Task type, the default workflow
-fill_field "Title *" "Verify $(date +%s)"
+title="Verify $(date +%s)"
+fill_field "Title *" "$title"
 press "Create task"
-wait_for "the dialog closes" --fn "!document.querySelector('[role=dialog]')"
+# The dialog closes before the host saves the task, so wait for its card.
+wait_for "the card of '$title' shows" --fn "[...document.querySelectorAll('article')].some((a) => a.textContent.includes($(js_string "$title")))"
 ab screenshot "$E/01-after.png" >/dev/null
 expect_equal "tasks of '$W'" "$((before + 1))" "$(count_tasks)"
 ```

@@ -309,9 +309,15 @@ export const useTaskDescriptionAssetDraft = <F extends TaskDescriptionAssetDraft
     [retainedAssets],
   );
 
+  const previews = draftState.previews.size ? draftState.previews : retainedPreviews;
+  // A closing editor keeps the previews that it showed, so its images stay during its exit after a
+  // save took them.
+  const [shownPreviews, setShownPreviews] = useState(previews);
+  if (active && shownPreviews !== previews) setShownPreviews(previews);
+
   return {
     uploads: draftState.uploads,
-    previews: draftState.previews.size ? draftState.previews : retainedPreviews,
+    previews: active ? previews : shownPreviews,
     isUploading: draftState.uploads.some((upload) => upload.status === "uploading"),
     stage,
     discardAll,

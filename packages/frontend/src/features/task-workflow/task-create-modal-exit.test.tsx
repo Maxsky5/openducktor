@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
+import { expect, mock, spyOn, test } from "bun:test";
 import {
   ActiveWorkspaceContext,
   DocumentStateContext,
@@ -14,6 +14,7 @@ import {
   createTasksStateFixture,
   createWorkspaceRecordFixture,
 } from "@/test-utils/shared-test-fixtures";
+import { restoreAfterTestBody } from "@/test-utils/restore-after-test-body";
 import { WorkflowTestProvider } from "@/test-utils/workflow-provider";
 import { useTaskWorkflowComposer } from "./use-task-workflow-composer";
 
@@ -38,6 +39,7 @@ function ComposerFlow(): ReactElement {
   const { onCreateTask, onEdit, composer } = useTaskWorkflowComposer({
     activeWorkspace: workspace,
     tasks,
+    selectWorkspace: async () => {},
   });
   const { present, ...modal } = composer;
   return (
@@ -53,26 +55,11 @@ function ComposerFlow(): ReactElement {
   );
 }
 
-const renderComposerFlow = (state = tasksState) =>
-  render(
-    <WorkflowTestProvider>
-      <WorkspaceScopeContext value={{ workspaces: [workspace], activeWorkspace: workspace }}>
-        <ActiveWorkspaceContext
-          value={{ activeWorkspace: workspace, setActiveWorkspace: () => {} }}
-        >
-          <TasksStateContext value={state}>
-            <DocumentStateContext value={documentState}>
-              <ComposerFlow />
-            </DocumentStateContext>
-          </TasksStateContext>
-        </ActiveWorkspaceContext>
-      </WorkspaceScopeContext>
-    </WorkflowTestProvider>,
-  );
-
-let restoreSpies: (() => void) | null = null;
-
-beforeEach(() => {
+/**
+ * Renders the composer flow with its fakes, runs `body`, then removes them. The fakes stay until the
+ * body ends, also when the body times out.
+ */
+const withComposerFlow = async (body: () => Promise<void>, state = tasksState): Promise<void> => {
   const form = spyOn(taskDetailsFormModule, "TaskDetailsForm").mockImplementation(() => (
     <div>Task details</div>
   ));
@@ -91,17 +78,33 @@ beforeEach(() => {
       getPropertyValue: { value: style.getPropertyValue.bind(style) },
     });
   });
-  restoreSpies = () => {
+  const view = render(
+    <WorkflowTestProvider>
+      <WorkspaceScopeContext value={{ workspaces: [workspace], activeWorkspace: workspace }}>
+        <ActiveWorkspaceContext
+          value={{ activeWorkspace: workspace, setActiveWorkspace: () => {} }}
+        >
+          <TasksStateContext value={state}>
+            <DocumentStateContext value={documentState}>
+              <ComposerFlow />
+            </DocumentStateContext>
+          </TasksStateContext>
+        </ActiveWorkspaceContext>
+      </WorkspaceScopeContext>
+    </WorkflowTestProvider>,
+  );
+  const restore = restoreAfterTestBody(() => {
+    view.unmount();
     form.mockRestore();
     computedStyle.mockRestore();
     document.documentElement.style.removeProperty("--modal-close-dur");
-  };
-});
-
-afterEach(() => {
-  restoreSpies?.();
-  restoreSpies = null;
-});
+  });
+  try {
+    await body();
+  } finally {
+    restore();
+  }
+};
 
 const MODES = [
   {
@@ -130,40 +133,44 @@ const closingDialog = (): HTMLElement =>
 
 test.each(MODES)(
   "keeps the $mode form unchanged and without an error while the saved dialog closes",
-  async (form) => {
-    renderComposerFlow();
-    const submit = openForm(form);
-    await act(async () => {
-      fireEvent.click(submit);
-    });
+  (form) =>
+    withComposerFlow(async () => {
+      const submit = openForm(form);
+      await act(async () => {
+        fireEvent.click(submit);
+      });
 
-    // The dialog stays on screen for its exit animation after a successful save.
-    const closing = closingDialog();
-    expect(closing.getAttribute("data-state")).toBe("closed");
-    expect({
-      title: closing.querySelector('[data-slot="dialog-header"] h2')?.textContent,
-      description: closing.querySelector('[data-slot="dialog-header"] p')?.textContent,
-      footerError: closing.querySelector('[data-slot="dialog-footer"] p')?.textContent ?? null,
-    }).toEqual({ title: form.title, description: form.description, footerError: null });
-  },
+      // The dialog stays on screen for its exit animation after a successful save.
+      const closing = closingDialog();
+      expect(closing.getAttribute("data-state")).toBe("closed");
+      expect({
+        title: closing.querySelector('[data-slot="dialog-header"] h2')?.textContent,
+        description: closing.querySelector('[data-slot="dialog-header"] p')?.textContent,
+        footerError: closing.querySelector('[data-slot="dialog-footer"] p')?.textContent ?? null,
+      }).toEqual({ title: form.title, description: form.description, footerError: null });
+    }),
 );
 
 test.each(MODES)("closes the $mode dialog before the host replies", async (form) => {
   const reply = Promise.withResolvers<void>();
   const save = mock(async () => reply.promise);
-  renderComposerFlow({ ...tasksState, createTask: save, updateTask: save });
-  const submit = openForm(form);
-  act(() => {
-    fireEvent.click(submit);
-  });
+  await withComposerFlow(
+    async () => {
+      const submit = openForm(form);
+      act(() => {
+        fireEvent.click(submit);
+      });
 
-  expect(save).toHaveBeenCalledTimes(1);
-  expect(closingDialog().getAttribute("data-state")).toBe("closed");
-  expect(closingDialog().querySelector('[data-slot="dialog-footer"] p')).toBeNull();
-  await act(async () => {
-    reply.resolve();
-    await reply.promise;
-  });
+      expect(save).toHaveBeenCalledTimes(1);
+      expect(closingDialog().getAttribute("data-state")).toBe("closed");
+      expect(closingDialog().querySelector('[data-slot="dialog-footer"] p')).toBeNull();
+      await act(async () => {
+        reply.resolve();
+        await reply.promise;
+      });
+    },
+    { ...tasksState, createTask: save, updateTask: save },
+  );
 });
 
 test("reopens a failed new task with its error from the Reopen action of the failure message", async () => {
@@ -174,20 +181,24 @@ test("reopens a failed new task with its error from the Reopen action of the fai
       throw new Error("Save failed");
     },
   );
-  renderComposerFlow({ ...tasksState, createTask });
-  const submit = openForm(MODES[0]);
-  await act(async () => {
-    fireEvent.click(submit);
-  });
-  expect(closingDialog().getAttribute("data-state")).toBe("closed");
+  await withComposerFlow(
+    async () => {
+      const submit = openForm(MODES[0]);
+      await act(async () => {
+        fireEvent.click(submit);
+      });
+      expect(closingDialog().getAttribute("data-state")).toBe("closed");
 
-  // The reopened form reads its workflows again.
-  await act(async () => {
-    reopen?.();
-    await Promise.resolve();
-  });
+      // The reopened form reads its workflows again.
+      await act(async () => {
+        reopen?.();
+        await Promise.resolve();
+      });
 
-  const reopened = within(screen.getByRole("dialog", { name: "Create task" }));
-  expect(reopened.getByText("Task details", { selector: "div" })).toBeTruthy();
-  expect(reopened.getByText("Save failed")).toBeTruthy();
+      const reopened = within(screen.getByRole("dialog", { name: "Create task" }));
+      expect(reopened.getByText("Task details", { selector: "div" })).toBeTruthy();
+      expect(reopened.getByText("Save failed")).toBeTruthy();
+    },
+    { ...tasksState, createTask },
+  );
 });

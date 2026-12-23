@@ -137,7 +137,11 @@ describe("workflow artifact editor shortcuts", () => {
         return null;
       };
       const EditorFlow = (): ReactElement => {
-        const workflow = useTaskWorkflowComposer({ activeWorkspace: workspace, tasks });
+        const workflow = useTaskWorkflowComposer({
+          activeWorkspace: workspace,
+          tasks,
+          selectWorkspace: async () => {},
+        });
         return (
           <TaskWorkflowActionsContext.Provider value={createTaskWorkflowActionsFixture(workflow)}>
             <TooltipProvider>
@@ -228,7 +232,11 @@ describe("task workflow editor save ownership", () => {
         return null;
       };
       const ComposerProbe = ({ workspace, task }: ProbeProps): ReactElement | null => {
-        workflowComposer = useTaskWorkflowComposer({ activeWorkspace: workspace, tasks: [task] });
+        workflowComposer = useTaskWorkflowComposer({
+          activeWorkspace: workspace,
+          tasks: [task],
+          selectWorkspace: async () => {},
+        });
         return workflowComposer.composer.open ? (
           <EditorProbe editor={workflowComposer.composer} />
         ) : null;
