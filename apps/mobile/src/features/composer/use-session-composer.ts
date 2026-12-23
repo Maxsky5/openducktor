@@ -359,6 +359,7 @@ export function useSessionComposer({ onSent }: { onSent: () => void }) {
     model: {
       isSessionWorking: facts.isWorking,
       foregroundTurnActive: facts.foregroundTurnActive,
+      typedGoalIsCommand: delivery.typedGoalIsCommand,
       onSend: sendDraft,
       draftScope,
       steerBlockedReason: delivery.steerBlockedReason,

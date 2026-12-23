@@ -1,4 +1,5 @@
 import {
+  type HostRuntimeStatus,
   isDefaultRuntimeProfileId,
   resolveRuntimeProfileId,
   type RuntimeDescriptor,
@@ -51,6 +52,25 @@ export type RuntimeStatusReadinessInput = Pick<
   HostRuntimeStatusContextValue,
   "statusByKind" | "statusByProfileId" | "profilesById" | "isCurrent" | "readError" | "streamError"
 >;
+
+/**
+ * The host status of a runtime profile, or undefined when the host reports none. The status of the
+ * kind belongs to its default profile, so a named profile never takes it.
+ */
+export const readRuntimeProfileStatus = (
+  {
+    statusByKind,
+    statusByProfileId,
+  }: Pick<RuntimeStatusReadinessInput, "statusByKind" | "statusByProfileId">,
+  runtimeKind: RuntimeKind,
+  runtimeProfileId: RuntimeProfileId | null | undefined,
+): HostRuntimeStatus | undefined => {
+  const profileId = resolveRuntimeProfileId(runtimeKind, runtimeProfileId);
+  return (
+    statusByProfileId?.[profileId] ??
+    (isDefaultRuntimeProfileId(runtimeKind, profileId) ? statusByKind[runtimeKind] : undefined)
+  );
+};
 
 type DeriveRuntimeReadinessArgs = {
   hasWorkspace: boolean;
@@ -151,11 +171,7 @@ export const readRuntimeProfileReadiness = (
     };
   }
   const status =
-    profileEntry?.status ??
-    runtimeStatus.statusByProfileId?.[profileId] ??
-    (isDefaultRuntimeProfileId(runtime.kind, profileId)
-      ? runtimeStatus.statusByKind[runtime.kind]
-      : undefined);
+    profileEntry?.status ?? readRuntimeProfileStatus(runtimeStatus, runtime.kind, profileId);
   if (status === undefined || !runtimeStatus.isCurrent) {
     return { state: "checking", message: "Loading runtime status..." };
   }

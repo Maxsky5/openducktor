@@ -125,8 +125,15 @@ const renderChatSend = (
   initialProps: Partial<HookProps> = {},
   {
     runtimeVersion = "2.0.24",
+    workProfileVersion,
     stageAttachment,
-  }: { runtimeVersion?: string | null; stageAttachment?: AttachmentStager } = {},
+  }: {
+    /** The version of the default profile. */
+    runtimeVersion?: string | null;
+    /** The version of the named profile "work". Without it, the host has no such profile. */
+    workProfileVersion?: string | null | undefined;
+    stageAttachment?: AttachmentStager;
+  } = {},
 ) => {
   const manageAgentMessageQueue = mock(
     async (_session: AgentSessionIdentity, _action: AgentMessageQueueAction) => {},
@@ -140,6 +147,10 @@ const renderChatSend = (
     statusByKind: {
       opencode: createHostRuntimeStatusFixture({ kind: "opencode", version: runtimeVersion }),
     },
+    statusByProfileId:
+      workProfileVersion === undefined
+        ? {}
+        : { work: createHostRuntimeStatusFixture({ version: workProfileVersion }) },
   });
   const queues = createAgentMessageQueuesStore();
   const connection = createTestClientConnection(stageAttachment ? { stageAttachment } : {});
@@ -563,6 +574,20 @@ describe("useAgentChatSend", () => {
         } finally {
           view.unmount();
         }
+      },
+    );
+
+    test.each([
+      { runtimeVersion: "2.0.24", workProfileVersion: "2.2.1", isCommand: true },
+      { runtimeVersion: "2.2.1", workProfileVersion: "2.0.24", isCommand: false },
+      { runtimeVersion: "2.2.1", workProfileVersion: null, isCommand: false },
+      { runtimeVersion: "2.2.1", workProfileVersion: undefined, isCommand: false },
+    ])(
+      "reads goals from the profile of the session: $workProfileVersion, default $runtimeVersion",
+      ({ isCommand, ...versions }) => {
+        const { view } = renderChatSend({ runtimeProfileId: "work" }, versions);
+        expect(view.result.current.typedGoalIsCommand).toBe(isCommand);
+        view.unmount();
       },
     );
 

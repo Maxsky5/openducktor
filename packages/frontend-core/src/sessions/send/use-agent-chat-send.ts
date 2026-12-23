@@ -1,8 +1,7 @@
-import {
-  resolveRuntimeProfileId,
-  type AgentMessageSubmitMode,
-  type RuntimeDescriptor,
-  type RuntimeProfileId,
+import type {
+  AgentMessageSubmitMode,
+  RuntimeDescriptor,
+  RuntimeProfileId,
 } from "@openducktor/contracts";
 import {
   type AgentModelCatalog,
@@ -33,6 +32,7 @@ import {
   createAgentChatSendAttachmentStager,
   resolveAgentChatSendDraftParts,
 } from "./agent-chat-send-draft";
+import { readRuntimeProfileStatus } from "../../lib/runtime-readiness";
 import { useClientConnection } from "../../connection/client-connection-react";
 import { resolveDraftSessionReferences } from "../../drafts/session-link-paste";
 import type { SessionMentionScope } from "../composer/session-mentions";
@@ -75,7 +75,8 @@ export type AgentChatSendTarget = {
 
 type UseAgentChatSendArgs = {
   identity: AgentSessionIdentity | null;
-  runtimeProfileId?: RuntimeProfileId | null | undefined;
+  /** The runtime profile of the session. Its version decides on goals and steering. */
+  runtimeProfileId: RuntimeProfileId | null | undefined;
   workspaceId: string | null;
   runtimeDescriptor: RuntimeDescriptor | null;
   /** Resolves the model of the running turn. */
@@ -146,7 +147,7 @@ export function useAgentChatSend({
     [queryClient, sessionMentionScope, literal],
   );
   const { manageAgentMessageQueue } = useAgentOperationsContext();
-  const { statusByKind, statusByProfileId } = useHostRuntimeStatusContext();
+  const runtimeStatus = useHostRuntimeStatusContext();
   const sessionRef = useMemo(
     () =>
       identity && workspaceId
@@ -161,12 +162,8 @@ export function useAgentChatSend({
     [workspaceId, identity],
   );
   const queue = useAgentMessageQueue(sessionRef);
-  const resolvedProfileId = identity
-    ? resolveRuntimeProfileId(identity.runtimeKind, runtimeProfileId ?? undefined)
-    : null;
   const runtimeVersion = identity
-    ? ((resolvedProfileId ? statusByProfileId?.[resolvedProfileId]?.version : undefined) ??
-      statusByKind[identity.runtimeKind]?.version ??
+    ? (readRuntimeProfileStatus(runtimeStatus, identity.runtimeKind, runtimeProfileId)?.version ??
       null)
     : null;
 

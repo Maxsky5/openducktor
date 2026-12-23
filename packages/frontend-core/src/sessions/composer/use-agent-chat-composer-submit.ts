@@ -12,6 +12,7 @@ import {
   hasForegroundTurn,
   steersRunningTurn,
 } from "../send/agent-chat-steering";
+import { promoteTypedGoalCommand } from "../goals/goal-send-rules";
 import type { AgentChatSend } from "../send/agent-chat.types";
 import { type ComposerFailure, describeComposerFailure } from "./composer-failure";
 import type { ComposerPredictionModel } from "./composer-prediction";
@@ -22,6 +23,8 @@ export type ComposerSubmitModel = {
   isSessionWorking: boolean;
   /** True while the session runs a turn in the foreground. */
   foregroundTurnActive?: boolean | undefined;
+  /** A typed `/goal` runs as the command, so it cannot steer a running turn. */
+  typedGoalIsCommand?: boolean | undefined;
   onSend: AgentChatSend["onSend"];
   draftScope: { key: string };
   steerBlockedReason: string | null;
@@ -136,7 +139,12 @@ export function useAgentChatComposerSubmit({
       }
       const submitDraft = modelRef.current.onSend;
       const steerBlockedReason = steersTurn
-        ? draftSteerBlockedReason(submittedDraft, modelRef.current)
+        ? draftSteerBlockedReason(
+            modelRef.current.typedGoalIsCommand
+              ? promoteTypedGoalCommand(submittedDraft)
+              : submittedDraft,
+            modelRef.current,
+          )
         : null;
       if (steerBlockedReason) {
         reportError({

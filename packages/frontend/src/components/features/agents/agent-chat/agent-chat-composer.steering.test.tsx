@@ -129,6 +129,45 @@ describe("AgentChatComposer steering", () => {
     },
   );
 
+  test.each([
+    { steerMessagesByDefault: false, typedGoalIsCommand: true },
+    { steerMessagesByDefault: true, typedGoalIsCommand: true },
+    { steerMessagesByDefault: false, typedGoalIsCommand: false },
+    { steerMessagesByDefault: true, typedGoalIsCommand: false },
+  ])(
+    "steers a typed /goal only as regular text: %o",
+    async ({ steerMessagesByDefault, typedGoalIsCommand }) => {
+      const onSend = mock(
+        async (_draft: AgentChatComposerDraft, _mode: AgentMessageSubmitMode) => true,
+      );
+      const failure = spyOn(toast, "error").mockImplementation(() => "failure");
+      const { container, unmount } = render(
+        <AgentChatComposer
+          settings={{ ...DEFAULT_CHAT_SETTINGS, steerMessagesByDefault }}
+          model={{ ...buildModel(), isSessionWorking: true, typedGoalIsCommand, onSend }}
+        />,
+      );
+      try {
+        typeIntoComposer(container, "/goal finish the tests");
+        if (steerMessagesByDefault) fireEvent.keyDown(getEditorRoot(container), { key: "Enter" });
+        else pressAlternateShortcut(container);
+        if (typedGoalIsCommand) {
+          expect(failure).toHaveBeenCalledWith("Cannot steer this message", {
+            description: "A slash command cannot join running work.",
+          });
+          expect(onSend).not.toHaveBeenCalled();
+          expect(getEditorRoot(container).textContent).toBe("/goal finish the tests");
+        } else {
+          await waitFor(() => expect(onSend).toHaveBeenCalledTimes(1));
+          expect(onSend.mock.calls[0]?.[1]).toBe("steer");
+        }
+      } finally {
+        unmount();
+        failure.mockRestore();
+      }
+    },
+  );
+
   test.each([false, true])(
     "maps Enter, Send, and the alternate shortcut with default steering %s",
     async (steerMessagesByDefault) => {
