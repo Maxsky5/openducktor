@@ -6,7 +6,10 @@ import type { DiffScope } from "@openducktor/frontend-core/git/contracts";
 import { applyPendingChanges } from "@openducktor/frontend-core/git/model/pending-local-changes";
 import { GitConflictStrip } from "@/features/git-conflict-resolution";
 import { GitNotice } from "@/features/git-notices/git-notice";
-import { useEndReadFailureDismissal } from "@/features/git-notices/read-failure-dismissals";
+import {
+  useEndReadFailureDismissal,
+  useIsReadFailureDismissed,
+} from "@/features/git-notices/read-failure-dismissals";
 import { ReadFailureNotice } from "@/features/git-notices/read-failure-notice";
 import { CommitComposer } from "./commit-composer";
 import type { GitPanelTab } from "./constants";
@@ -194,9 +197,21 @@ function PanelNotices({
   view: GitPanelView;
 }): ReactElement {
   useEndListFailureDismissals(model, view.contextKey);
-  const failure = view.activeTab === "history" ? null : readFailures(model)[view.activeTab];
-  // The header shows the result of a manual Refresh.
-  const isShownInHeader = model.isRefreshing || failure === model.refreshError;
+  const failures = readFailures(model);
+  // Each tab shows that Branch changes failed, because the comparison and History need them.
+  const reads: DiffScope[] =
+    view.activeTab === "uncommitted" ? ["uncommitted", "target"] : ["target"];
+  // The header shows the result of a manual Refresh, until the user closes it there.
+  const isRefreshDismissed = useIsReadFailureDismissed(view.contextKey, "refresh");
+  const headerFailure = isRefreshDismissed ? null : model.refreshError;
+  const shownReads = model.isRefreshing
+    ? []
+    : reads.filter(
+        (read, index) =>
+          failures[read] !== headerFailure &&
+          // One cause can fail both reads.
+          !reads.slice(0, index).some((other) => failures[other] === failures[read]),
+      );
   return (
     <>
       {model.changeError ? (
@@ -207,15 +222,18 @@ function PanelNotices({
           onDismiss={() => model.dismissActionError("change")}
         />
       ) : null}
-      {failure !== null && !isShownInHeader ? (
-        <ReadFailureNotice
-          key={view.activeTab}
-          scope={view.contextKey}
-          read={view.activeTab}
-          text={failure}
-          testId="agent-studio-git-read-error"
-        />
-      ) : null}
+      {shownReads.map((read) => {
+        const text = failures[read];
+        return text === null ? null : (
+          <ReadFailureNotice
+            key={read}
+            scope={view.contextKey}
+            read={read}
+            text={text}
+            testId="agent-studio-git-read-error"
+          />
+        );
+      })}
       {view.conflict.active && view.conflict.stripActions ? (
         <GitConflictStrip
           conflict={view.conflict.active}

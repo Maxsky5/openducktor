@@ -31,6 +31,7 @@ export type WorkspaceSessionGitSource = {
    */
   savedTarget: GitTargetBranch | null;
   targetError: string | null;
+  targetReadFailed?: boolean;
   retryTarget: () => Promise<void>;
 };
 
@@ -59,6 +60,7 @@ export function useWorkspaceSessionGitPanel({
 }: WorkspaceSessionGitPanelInput) {
   const { workspaceId } = repo;
   const { workingDirectory, branchError, target, savedTarget, targetError, retryTarget } = git;
+  const { targetReadFailed = false } = git;
   const { branchKey, currentBranch, branchReady, readBranch } = git.branch;
   const sessionKey = JSON.stringify([workspaceId, sessionId]);
   const commentOwner = useMemo<Extract<InlineCommentOwner, { kind: "workspace_session" }>>(
@@ -73,6 +75,7 @@ export function useWorkspaceSessionGitPanel({
     workingDirectory,
     target,
     targetError,
+    targetReadFailed,
     branchKey,
     checkoutIdentity,
     branchReady,

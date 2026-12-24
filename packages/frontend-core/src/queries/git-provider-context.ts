@@ -42,6 +42,22 @@ export const repositoryGitProviderContextQueryOptionsOrSkip = (scope: WorkspaceR
     : repositoryGitProviderContextQueryOptions(scope);
 
 /**
+ * Reads the provider contexts again after a change of a credential, for one workspace or for all.
+ * An invalidation joins a running read that has no data yet, and that read can hold the old
+ * credential. So the change cancels it first.
+ */
+export const invalidateGitProviderContexts = async (
+  queryClient: QueryClient,
+  scope?: WorkspaceRef,
+): Promise<void> => {
+  const queryKey = scope
+    ? repositoryGitProviderContextQueryKeys.repo(scope)
+    : repositoryGitProviderContextQueryKeys.all;
+  await queryClient.cancelQueries({ queryKey });
+  await queryClient.invalidateQueries({ queryKey });
+};
+
+/**
  * Reads the shown provider contexts again when their read failed or their provider is unavailable.
  * The host sends no event when a provider works again, for example after the network returns.
  */

@@ -15,7 +15,7 @@ import {
   invalidateGitlabQueries,
   singleGitlabAccountId,
 } from "@openducktor/frontend-core/queries/gitlab";
-import { repositoryGitProviderContextQueryKeys } from "@openducktor/frontend-core/queries/git-provider-context";
+import { invalidateGitProviderContexts } from "@openducktor/frontend-core/queries/git-provider-context";
 import {
   type GitlabDraft,
   gitlabDraftInstanceUrl,
@@ -134,7 +134,7 @@ export function useGitlabAccountController({
 
   const connected = async (account: GitlabAccount) => {
     // Every repository of this account can have a new provider state. The form does not wait for it.
-    void queryClient.invalidateQueries({ queryKey: repositoryGitProviderContextQueryKeys.all });
+    void invalidateGitProviderContexts(queryClient);
     await invalidateGitlabQueries(queryClient);
     closeConnect();
     // The account belongs to the instance that saved it, not to a later draft instance.

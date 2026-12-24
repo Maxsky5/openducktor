@@ -2366,11 +2366,11 @@ describe("AgentStudioGitPanel", () => {
     expect(notice.textContent).toBe("Stage failed: the index is locked.");
   });
 
-  test("shows a failed Branch changes read once, with its actions, on its own tab", async () => {
+  test("shows a failed Branch changes read once and hides it on every tab after a dismissal", async () => {
     const error = "fatal: bad object refs/remotes/origin/main";
     const model = baseModel({
       diffScope: "target",
-      error,
+      comparisonReadError: error,
       comparisonUnavailableReason: error,
     });
     await act(async () => {
@@ -2382,6 +2382,39 @@ describe("AgentStudioGitPanel", () => {
     expect(screen.getAllByText(error)).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
     expect(screen.queryByText(error)).toBeNull();
+
+    // The other tabs show the same failure, so one dismissal hides it on all of them.
+    await act(async () => {
+      fireEvent.mouseDown(screen.getByTestId("agent-studio-git-diff-scope-uncommitted"), {
+        button: 0,
+      });
+      await flush();
+    });
+    expect(screen.queryByText(error)).toBeNull();
+  });
+
+  test("shows a new read failure after the user closed an equal Refresh failure", async () => {
+    const error = "fatal: index.lock exists";
+    const withError = (text: string | null) => ({
+      ...baseModel({ subjectKey: "closed-refresh", diffScope: "target", refreshError: error }),
+      comparisonReadError: text,
+    });
+    let renderer: RenderResult | null = null;
+    await act(async () => {
+      renderer = render(renderAgentStudioGitPanelElement(withError(error)));
+      await flush();
+    });
+    // The header shows the failure of the Refresh, so the list does not repeat it.
+    expect(screen.queryByTestId("agent-studio-git-read-error")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+
+    for (const text of [null, error]) {
+      await act(async () => {
+        ensureRenderer(renderer).rerender(renderAgentStudioGitPanelElement(withError(text)));
+        await flush();
+      });
+    }
+    expect(screen.getByTestId("agent-studio-git-read-error").textContent).toBe(error);
   });
 
   test("shows a Branch changes failure again when the read recovered behind another tab", async () => {

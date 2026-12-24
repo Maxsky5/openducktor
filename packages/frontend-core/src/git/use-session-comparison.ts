@@ -32,6 +32,8 @@ export type SessionComparisonInput = {
   workingDirectory: string | null;
   target: GitTargetBranch | null;
   targetError: string | null;
+  /** True when the target error is a failed read. Otherwise it explains the settings. */
+  targetReadFailed?: boolean;
   branchKey: string;
   /** The checkout of the branch key. A rebase step continues the shown comparison. */
   checkoutIdentity: string | null;
@@ -166,8 +168,8 @@ function comparisonFailure(
   comparison: UseQueryResult<GitComparisonTarget, Error>,
 ): string | null {
   if (!input.workingDirectory) return null;
-  const inputFailure = input.branchError || input.targetError;
-  if (inputFailure) return inputFailure;
+  if (input.branchError) return input.branchError;
+  if (input.targetError) return input.targetReadFailed ? input.targetError : null;
   const isChecked = input.branchReady && input.target !== null;
   return isChecked && comparison.isError ? errorMessage(comparison.error) : null;
 }
@@ -180,6 +182,7 @@ function comparisonUnavailableReason(
   if (!input.workingDirectory)
     return "The selected working directory is unavailable. Restore the session worktree to use Git tools.";
   if (failure) return failure;
+  if (input.targetError) return input.targetError;
   if (!input.branchReady || !input.target || comparison.isPending)
     return input.target
       ? `Checking comparison ${targetBranchSelectionValue(input.target)}...`

@@ -1058,17 +1058,24 @@ describe("KanbanPage session start modal flow", () => {
       expect(renderer.getComposerModel()?.open).toBe(true);
       expect(renderer.getComposerModel()?.task?.id).toBe(currentTaskFixture.id);
 
+      // The closed form keeps its task until its exit ends. This exit does not end in the test.
+      document.documentElement.style.setProperty("--modal-close-dur", "60s");
       await act(async () => {
         renderer.getComposerModel()?.onOpenChange(false);
       });
       expect(renderer.getComposerModel()?.open).toBe(false);
-      // The closed form keeps its task until its exit ends. happy-dom reads no exit time.
       expect(renderer.getComposerModel()?.task?.id).toBe(currentTaskFixture.id);
+
+      document.documentElement.style.removeProperty("--modal-close-dur");
       await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 0));
+        actions.onEdit(currentTaskFixture.id);
       });
-      expect(renderer.getComposerModel()?.task).toBeNull();
+      await act(async () => {
+        renderer.getComposerModel()?.onOpenChange(false);
+      });
+      await waitFor(() => expect(renderer.getComposerModel()?.task).toBeNull());
     } finally {
+      document.documentElement.style.removeProperty("--modal-close-dur");
       await unmountPageIfRendered(renderer);
     }
   });

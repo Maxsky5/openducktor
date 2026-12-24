@@ -16,6 +16,10 @@ export const useReadFailureDismissalStore = create<{
 /** Names a read in its owner, such as one Git context or one workspace. */
 export const readFailureId = (scope: string, read: string): string => JSON.stringify([scope, read]);
 
+/** True while the user keeps the failure of this read closed. */
+export const useIsReadFailureDismissed = (scope: string, read: string): boolean =>
+  useReadFailureDismissalStore((store) => store.texts[readFailureId(scope, read)] !== undefined);
+
 /** The read of the Git provider state. Its owner is the workspace. */
 export const GIT_PROVIDER_READ = "git-provider";
 

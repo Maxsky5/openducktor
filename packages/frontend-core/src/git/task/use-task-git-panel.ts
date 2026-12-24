@@ -223,7 +223,7 @@ function useTaskSessionComparison(input: TaskComparisonInput) {
     staleTime: Infinity,
     refetchOnMount: false,
   });
-  const { target, targetError, needsDefault } = taskComparisonTarget(input);
+  const { target, targetError, targetReadFailed, needsDefault } = taskComparisonTarget(input);
   const { loadRepoSettings } = input;
   const loadDefault = useCallback(async () => {
     await loadRepoSettings();
@@ -235,6 +235,7 @@ function useTaskSessionComparison(input: TaskComparisonInput) {
     workingDirectory: directory,
     target,
     targetError,
+    targetReadFailed,
     branchError: branch.isError ? errorMessage(branch.error) : null,
     // A commit keeps the read keys, so the panel shows its data while it reads again.
     branchKey: JSON.stringify([input.branchKey, checkoutReadIdentity(branch.data)]),
@@ -269,12 +270,18 @@ const UPSTREAM_TARGET: GitTargetBranch = { branch: UPSTREAM_TARGET_BRANCH };
 
 function taskComparisonTarget(input: TaskComparisonInput) {
   if (input.contextMode === "repository") {
-    return { target: UPSTREAM_TARGET, targetError: null, needsDefault: false };
+    return {
+      target: UPSTREAM_TARGET,
+      targetError: null,
+      targetReadFailed: false,
+      needsDefault: false,
+    };
   }
   if (input.savedTarget || input.repoSettings !== null) {
     return {
       target: input.targetState.effectiveTargetBranch,
       targetError: input.targetState.validationError,
+      targetReadFailed: false,
       needsDefault: false,
     };
   }
@@ -283,6 +290,7 @@ function taskComparisonTarget(input: TaskComparisonInput) {
     targetError:
       input.targetState.validationError ??
       (input.repoSettingsError ? errorMessage(input.repoSettingsError) : null),
+    targetReadFailed: !input.targetState.validationError && input.repoSettingsError !== null,
     needsDefault: true,
   };
 }

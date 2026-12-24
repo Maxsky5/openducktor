@@ -198,3 +198,22 @@ test("an upstream branch switch gets its own fetch, so it does not reuse the old
     client.clear();
   }
 });
+
+test("reports a target error as a failure only when its read failed", () => {
+  const connection = createTestClientConnection({});
+  const wrapper = ({ children }: PropsWithChildren) => (
+    <ClientConnectionProvider connection={connection}>{children}</ClientConnectionProvider>
+  );
+  const targetError = "Choose a target branch.";
+  const hook = renderHook(useSessionComparison, {
+    initialProps: { ...initial, target: null, targetError },
+    wrapper,
+  });
+  expect(hook.result.current).toMatchObject({ unavailableReason: targetError, failure: null });
+  hook.rerender({ ...initial, target: null, targetError, targetReadFailed: true });
+  expect(hook.result.current).toMatchObject({
+    unavailableReason: targetError,
+    failure: targetError,
+  });
+  hook.unmount();
+});
