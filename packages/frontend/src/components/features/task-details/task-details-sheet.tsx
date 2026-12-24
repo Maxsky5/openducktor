@@ -135,6 +135,7 @@ export function TaskDetailsSheetContent(
       <SheetHeader className="border-b border-border bg-dialog px-5 py-4">
         <TaskDetailsSheetHeader
           task={task}
+          workspaceId={activeWorkspace?.workspaceId ?? null}
           taskLabels={viewModel.taskLabels}
           gitProviderContext={workflowActions?.gitProviderContext}
           gitProviderReadError={workflowActions?.gitProviderReadError ?? null}

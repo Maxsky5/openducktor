@@ -1,3 +1,4 @@
+import type { SetGitActionError } from "./use-agent-studio-git-action-errors";
 import type { RunnerWorkspaceRef } from "@openducktor/contracts";
 import { useCallback, useState } from "react";
 import { toast } from "sonner";
@@ -20,7 +21,7 @@ type UseAgentStudioGitPushActionsArgs = {
   refreshDiffData: RefreshGitDiffData;
   clearActionErrors: () => void;
   ensureGitActionsUnlocked: (kind: GitActionKind) => boolean;
-  setPushError: (message: string | null) => void;
+  setActionError: SetGitActionError;
 };
 
 type GitPushTarget = {
@@ -38,7 +39,7 @@ export function useAgentStudioGitPushActions({
   refreshDiffData,
   clearActionErrors,
   ensureGitActionsUnlocked,
-  setPushError,
+  setActionError,
 }: UseAgentStudioGitPushActionsArgs) {
   const host = useHostClient();
   const [isPushing, setIsPushing] = useState(false);
@@ -61,18 +62,18 @@ export function useAgentStudioGitPushActions({
       const resolvedWorkingDir = options?.target?.workingDir ?? workingDir;
 
       if (!resolvedRepo) {
-        setPushError("Cannot push because no repository is selected.");
+        setActionError("push", "Cannot push because no repository is selected.");
         return;
       }
 
       if (!resolvedBranch) {
-        setPushError("Cannot push because current branch is unavailable.");
+        setActionError("push", "Cannot push because current branch is unavailable.");
         return;
       }
 
       const forceWithLease = options?.forceWithLease ?? false;
       setIsPushing(true);
-      setPushError(null);
+      setActionError("push", null);
       try {
         const pushOptions: Parameters<typeof host.gitPushBranch>[2] = {
           setUpstream: true,
@@ -90,7 +91,7 @@ export function useAgentStudioGitPushActions({
         if (pushResult.outcome === "rejected_non_fast_forward") {
           if (forceWithLease) {
             const message = pushResult.output.trim() || "Force push was rejected.";
-            setPushError(message);
+            setActionError("push", message);
             toast.error("Force push rejected", { description: message });
             return;
           }
@@ -118,14 +119,14 @@ export function useAgentStudioGitPushActions({
           refreshDiffData,
           `Pushed ${pushResult.branch}`,
         );
-        if (updateFailure && isCurrentContext()) setPushError(updateFailure);
+        if (updateFailure && isCurrentContext()) setActionError("push", updateFailure);
       } catch (error) {
         if (!isCurrentContext()) return;
         const message = toErrorMessage(
           error,
           forceWithLease ? "Force push failed." : "Push failed.",
         );
-        setPushError(message);
+        setActionError("push", message);
         toast.error(forceWithLease ? "Force push failed" : "Push failed", {
           description: message,
         });
@@ -143,7 +144,7 @@ export function useAgentStudioGitPushActions({
       refreshDiffData,
       checkout,
       directoryKey,
-      setPushError,
+      setActionError,
       workingDir,
     ],
   );
@@ -173,8 +174,8 @@ export function useAgentStudioGitPushActions({
 
   const cancelForcePush = useCallback((): void => {
     setPendingForcePush(null);
-    setPushError(null);
-  }, [setPushError]);
+    setActionError("push", null);
+  }, [setActionError]);
 
   return {
     isPushing,

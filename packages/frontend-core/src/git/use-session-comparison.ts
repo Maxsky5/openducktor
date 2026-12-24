@@ -143,8 +143,10 @@ function comparisonState(
   input: SessionComparisonInput,
   comparison: UseQueryResult<GitComparisonTarget, Error>,
 ) {
-  const unavailableReason = comparisonUnavailableReason(input, comparison);
+  const failure = comparisonFailure(input, comparison);
+  const unavailableReason = comparisonUnavailableReason(input, comparison, failure);
   return {
+    failure,
     isPending:
       input.workingDirectory !== null &&
       !input.branchError &&
@@ -158,18 +160,29 @@ function comparisonState(
   };
 }
 
-function comparisonUnavailableReason(
+/** The failed read that blocks the comparison, or null when a known state blocks it. */
+function comparisonFailure(
   input: SessionComparisonInput,
   comparison: UseQueryResult<GitComparisonTarget, Error>,
 ): string | null {
+  if (!input.workingDirectory) return null;
+  const inputFailure = input.branchError || input.targetError;
+  if (inputFailure) return inputFailure;
+  const isChecked = input.branchReady && input.target !== null;
+  return isChecked && comparison.isError ? errorMessage(comparison.error) : null;
+}
+
+function comparisonUnavailableReason(
+  input: SessionComparisonInput,
+  comparison: UseQueryResult<GitComparisonTarget, Error>,
+  failure: string | null,
+): string | null {
   if (!input.workingDirectory)
     return "The selected working directory is unavailable. Restore the session worktree to use Git tools.";
-  if (input.branchError) return input.branchError;
-  if (input.targetError) return input.targetError;
+  if (failure) return failure;
   if (!input.branchReady || !input.target || comparison.isPending)
     return input.target
       ? `Checking comparison ${targetBranchSelectionValue(input.target)}...`
       : "Reading the default comparison target...";
-  if (comparison.isError) return errorMessage(comparison.error);
   return comparison.data?.kind === "unavailable" ? comparison.data.reason : null;
 }

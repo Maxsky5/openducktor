@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { Effect } from "effect";
 import {
   createStalledProviderResponse,
   interruptStalledRequest,
@@ -53,5 +54,44 @@ describe("GitLab HTTP", () => {
     } finally {
       await probe.close();
     }
+  });
+
+  test.each([
+    {
+      name: "a message in a long JSON body",
+      body: JSON.stringify({ message: "Title is too long.", trace: "x".repeat(2_000) }),
+      detail: "HTTP 422: Title is too long",
+    },
+    {
+      name: "the messages of each field",
+      body: JSON.stringify({ message: { title: ["is too long"], base: ["is locked", "is old"] } }),
+      detail: "HTTP 422: title is too long; base is locked, is old",
+    },
+    {
+      name: "a list of messages",
+      body: JSON.stringify({ message: ["Another open merge request exists"] }),
+      detail: "HTTP 422: Another open merge request exists",
+    },
+    {
+      name: "an OAuth error",
+      body: JSON.stringify({ error: "invalid_grant", error_description: "The grant expired" }),
+      detail: "HTTP 422: The grant expired",
+    },
+    { name: "a plain text body", body: "Busy", detail: "HTTP 422: Busy" },
+    { name: "no HTML page", body: "<html><body>Proxy</body></html>", detail: "HTTP 422" },
+    {
+      name: "an unknown JSON body, which holds the only reason",
+      body: JSON.stringify({ reason: "Quota exceeded" }),
+      detail: 'HTTP 422: {"reason":"Quota exceeded"}',
+    },
+    {
+      name: "a message beside a field of an unknown type",
+      body: JSON.stringify({ message: "Title is taken", error: 42 }),
+      detail: "HTTP 422: Title is taken",
+    },
+  ])("shows $name", async ({ body, detail }) => {
+    const http = createGitlabHttp(async () => new Response(body, { status: 422 }));
+    const failure = await Effect.runPromise(Effect.flip(http.send(request)));
+    expect(failure.message).toStartWith(`GitLab answered read user with ${detail}. Retry.`);
   });
 });

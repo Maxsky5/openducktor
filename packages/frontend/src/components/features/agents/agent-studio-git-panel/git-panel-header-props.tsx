@@ -14,8 +14,16 @@ export function getGitInfoHeaderProps(
   const local = model.scopeStatesByScope.uncommitted;
   const counts = gitPanelTabCounts(model);
   const props: ComponentProps<typeof GitInfoHeader> = {
+    contextKey: view.contextKey,
+    workspaceId: model.gitProviderWorkspaceId ?? null,
+    onDismissActionError: model.dismissActionError,
+    upstreamKnown: model.loadedScopesByScope.uncommitted && local.error === null,
     contextMode: model.contextMode ?? "worktree",
-    comparisonUnavailableReason: model.comparisonUnavailableReason ?? null,
+    // The Branch changes tab shows its own failed read.
+    comparisonUnavailableReason:
+      view.activeTab === "target" && model.comparisonReadError
+        ? null
+        : (model.comparisonUnavailableReason ?? null),
     comparisonPending: model.comparisonPending ?? false,
     branchKnown: model.branchKnown ?? true,
     pullRequest: model.pullRequest ?? null,

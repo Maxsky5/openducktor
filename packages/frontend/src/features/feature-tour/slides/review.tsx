@@ -129,6 +129,10 @@ function TourDiffPanel(): ReactElement {
     <div className="flex h-full min-h-0 flex-col bg-card">
       <TourPanelTabs selected="diffs" />
       <GitInfoHeader
+        contextKey="feature-tour"
+        workspaceId={null}
+        onDismissActionError={noop}
+        upstreamKnown
         targetBranchEditable={false}
         targetBranchHelpText={undefined}
         targetBranchesPending={false}

@@ -3,6 +3,8 @@ import type { PullRequest } from "@openducktor/contracts";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { act, type ComponentProps, type ReactElement } from "react";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { SettingsModalContext } from "@/components/features/settings/settings-modal-context";
+import type { SettingsModalOpenRequest } from "@/components/features/settings/use-settings-modal-requests";
 import { QueryProvider } from "@/test-utils/query-provider";
 import type { GitPanelTab } from "./constants";
 import { GitInfoHeader } from "./git-info-header";
@@ -21,6 +23,10 @@ type GitInfoHeaderTestProps = ComponentProps<typeof GitInfoHeader>;
 const createGitInfoHeaderProps = (
   overrides: Partial<GitInfoHeaderTestProps> = {},
 ): GitInfoHeaderTestProps => ({
+  contextKey: "context-1",
+  workspaceId: "workspace-1",
+  onDismissActionError: () => {},
+  upstreamKnown: true,
   contextMode: "worktree",
   pullRequest: null,
   branch: "feature/task-24",
@@ -55,11 +61,16 @@ const createGitInfoHeaderProps = (
   ...overrides,
 });
 
+const openSettings = mock((_request?: SettingsModalOpenRequest) => {});
+const settingsModal = { openSettings };
+
 const header = (props: GitInfoHeaderTestProps): ReactElement => (
   <QueryProvider>
-    <TooltipProvider>
-      <GitInfoHeader {...props} />
-    </TooltipProvider>
+    <SettingsModalContext value={settingsModal}>
+      <TooltipProvider>
+        <GitInfoHeader {...props} />
+      </TooltipProvider>
+    </SettingsModalContext>
   </QueryProvider>
 );
 
@@ -221,6 +232,106 @@ describe("GitInfoHeader", () => {
     const error = screen.getByText("Sign in to GitHub CLI.");
     expect(button.hasAttribute("disabled")).toBe(true);
     expect(button.getAttribute("aria-describedby")).toBe(error.id);
+  });
+
+  test("hides a dismissed read failure until it ends and shows the next one", async () => {
+    const props = createGitInfoHeaderProps({
+      contextKey: "dismiss-context",
+      refreshError: "Network is unreachable.",
+    });
+    rendered = renderGitInfoHeader(props);
+    const update = async (overrides: Partial<GitInfoHeaderTestProps>) =>
+      act(async () => rendered?.rerender(header({ ...props, ...overrides })));
+
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByTestId("agent-studio-git-refresh-error")).toBeNull();
+
+    // The next Refresh clears the failure, and then fails in the same way.
+    await update({ refreshError: null });
+    await update({});
+    expect(screen.getByTestId("agent-studio-git-refresh-error").textContent).toBe(
+      "Refresh failed: Network is unreachable.",
+    );
+  });
+
+  test.each([
+    ["push", { pushError: "Remote rejected the push." }],
+    ["rebase", { rebaseError: "Could not abort the rebase." }],
+  ] as const)("asks the owner of a failed %s to clear it", (action, failure) => {
+    const onDismissActionError = mock(() => {});
+    rendered = renderGitInfoHeader(createGitInfoHeaderProps({ ...failure, onDismissActionError }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+
+    expect(onDismissActionError).toHaveBeenCalledWith(action);
+    // The header keeps no dismissal of its own, so an equal later failure cannot stay hidden.
+    expect(screen.getByTestId(`agent-studio-git-${action}-error`)).toBeDefined();
+  });
+
+  test("opens the Git settings of the workspace from a provider failure", () => {
+    openSettings.mockClear();
+    rendered = renderGitInfoHeader(
+      createGitInfoHeaderProps({
+        workspaceId: "settings-workspace",
+        onDetectPullRequest: () => {},
+        detectPullRequestDisabledReason: "Replace the PAT.",
+      }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Open Git settings" }));
+
+    expect(openSettings).toHaveBeenCalledWith({
+      deepLink: { kind: "repository-git", workspaceId: "settings-workspace" },
+    });
+  });
+
+  test("keeps a dismissed provider failure hidden in the other tasks of the workspace", async () => {
+    const reason = "Azure DevOps rejected the credential (HTTP 401).";
+    const taskProps = (task: string, overrides: Partial<GitInfoHeaderTestProps> = {}) =>
+      createGitInfoHeaderProps({
+        contextKey: task,
+        workspaceId: "provider-workspace",
+        onDetectPullRequest: () => {},
+        detectPullRequestDisabledReason: reason,
+        ...overrides,
+      });
+    rendered = renderGitInfoHeader(taskProps("task-1"));
+    const show = async (props: GitInfoHeaderTestProps) =>
+      act(async () => rendered?.rerender(header(props)));
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+
+    // A task with a linked pull request has no Detect PR, so it says nothing about the provider.
+    await show(taskProps("task-2", { onDetectPullRequest: null, pullRequest }));
+    await show(taskProps("task-3"));
+    expect(screen.queryByText(reason)).toBeNull();
+    const button = screen.getByTestId("agent-studio-git-detect-pr-button");
+    expect(button.hasAttribute("disabled")).toBe(true);
+    expect(button.getAttribute("title")).toBe(reason);
+  });
+
+  test("opens the full text of a long failure and keeps a state notice in place", async () => {
+    const props = createGitInfoHeaderProps({
+      pushError: "Push failed.",
+      isGitActionsLocked: true,
+      gitActionsLockReason: "Resolve the conflict first.",
+      showLockReasonBanner: true,
+    });
+    rendered = renderGitInfoHeader(props);
+    const error = screen.getByTestId("agent-studio-git-push-error");
+    expect(screen.queryByRole("button", { name: "Show full message" })).toBeNull();
+
+    // The test DOM has no layout, so the test gives the height of the long text.
+    Object.defineProperty(error, "scrollHeight", { configurable: true, value: 200 });
+    const output = "error: failed to push some refs\nhint: Updates were rejected";
+    await act(async () => rendered?.rerender(header({ ...props, pushError: output })));
+    const toggle = screen.getByRole("button", { name: "Show full message" });
+    expect(error.className).toContain("line-clamp-3");
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(error.className).not.toContain("line-clamp-3");
+    // Only the push failure can be dismissed. The lock stays while the conflict exists.
+    expect(screen.getAllByRole("button", { name: "Dismiss" })).toHaveLength(1);
+    expect(screen.getByTestId("agent-studio-git-lock-reason")).toBeDefined();
   });
 
   test("counts the commits to push for a branch without a remote branch yet", () => {

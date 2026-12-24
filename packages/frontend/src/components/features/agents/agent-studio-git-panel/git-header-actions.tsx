@@ -11,7 +11,7 @@ import { useRef, type ReactElement } from "react";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import { DETECT_PR_ERROR_ID } from "./git-header-notice-items";
+import { DETECT_PR_ERROR_ID } from "./constants";
 
 type GitActionIconButtonProps = {
   shortcutId: ShortcutActionId;
@@ -138,6 +138,8 @@ function DetectPullRequestAction({
       className="text-muted-foreground hover:bg-muted hover:text-foreground disabled:pointer-events-auto disabled:cursor-not-allowed"
       onClick={() => void onDetect?.()}
       disabled={isDetecting || disabledReason !== null}
+      // The title keeps the reason when the user dismissed the notice.
+      title={disabledReason ?? undefined}
       aria-describedby={disabledReason ? DETECT_PR_ERROR_ID : undefined}
       data-testid="agent-studio-git-detect-pr-button"
     >

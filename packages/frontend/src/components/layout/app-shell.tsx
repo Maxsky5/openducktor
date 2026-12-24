@@ -44,7 +44,7 @@ import {
 } from "@/state/app-state-provider";
 import { usePruneRemovedWorkspaceDrafts } from "@openducktor/frontend-core/drafts/use-new-workspace-session-drafts";
 import { repoConfigQueryOptionsOrSkip } from "@openducktor/frontend-core/queries/workspace";
-import { useRefetchFailedRuntimeQueries } from "@openducktor/frontend-core/queries/use-refetch-failed-runtime-queries";
+import { useRefetchFailedQueries } from "@openducktor/frontend-core/queries/use-refetch-failed-queries";
 import { windowReturnVisibility } from "@/lib/window-return-visibility";
 import { useShellPlatform } from "@/lib/shell-platform";
 
@@ -129,7 +129,7 @@ function OpenRepositoryModalWhenEmpty({ onEmpty }: { onEmpty: () => void }): nul
 const WorkspaceAppShell = memo(function WorkspaceAppShell(): ReactElement {
   const { run: guardWorkspaceChange } = useWorkspacePreviewTransitionGuard();
   const { systemWake } = useShellPlatform();
-  useRefetchFailedRuntimeQueries(windowReturnVisibility, systemWake);
+  useRefetchFailedQueries(windowReturnVisibility, systemWake);
   const [repositoryModal, setRepositoryModal] = useState<RepositoryModalRequest>({
     open: false,
     view: undefined,

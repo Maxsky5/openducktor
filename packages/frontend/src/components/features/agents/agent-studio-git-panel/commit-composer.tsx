@@ -9,7 +9,8 @@ import { useLocalShortcuts } from "@/features/shortcuts/use-local-shortcuts";
 import { useRef, type KeyboardEvent, memo, type ReactElement, useId } from "react";
 import { Input } from "@/components/ui/input";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import type { GitCommitMode } from "@openducktor/frontend-core/git/contracts";
+import type { GitActionErrorKind, GitCommitMode } from "@openducktor/frontend-core/git/contracts";
+import { GitNotice } from "@/features/git-notices/git-notice";
 import { isApplePlatform } from "@/lib/device-platform";
 import { plural } from "@openducktor/frontend-core/lib/plural";
 import { cn } from "@/lib/utils";
@@ -29,6 +30,7 @@ export type CommitComposerProps = {
   /** Why no Git write can start now, or null when one can. */
   blockedReason: string | null;
   commitError: string | null;
+  onDismissError: (action: GitActionErrorKind) => void;
   commit: ((mode: GitCommitMode, message: string) => Promise<boolean>) | null;
 };
 
@@ -50,6 +52,7 @@ export const CommitComposer = memo(function CommitComposer({
   committingMode,
   blockedReason,
   commitError,
+  onDismissError,
   commit,
 }: CommitComposerProps): ReactElement {
   // The composer reads only its draft, so other view changes do not render it.
@@ -180,13 +183,13 @@ export const CommitComposer = memo(function CommitComposer({
           {committingMode ? PENDING_STATUS[committingMode] : ""}
         </span>
         {commitError ? (
-          <p
-            role="alert"
-            className="mt-1.5 px-0.5 text-xs text-destructive"
-            data-testid="agent-studio-git-commit-error"
-          >
-            {commitError}
-          </p>
+          <GitNotice
+            tone="error"
+            text={commitError}
+            testId="agent-studio-git-commit-error"
+            className="mt-1.5 rounded-md border-b-0 px-2"
+            onDismiss={() => onDismissError("commit")}
+          />
         ) : null}
       </div>
     </ShortcutScope>

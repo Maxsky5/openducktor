@@ -3,6 +3,7 @@ import { azureDevOpsCollectionUrl } from "@openducktor/core";
 import { Effect } from "effect";
 import { HostOperationError, HostValidationError } from "../../../effect/host-errors";
 import { PROVIDER_REQUEST_TIMEOUT, runProviderRequest } from "../git-provider-fetch";
+import { readAzureDevOpsError } from "./error-response";
 import { azureDevOpsJsonSchema } from "./json";
 import { parseAzureRepository } from "./models";
 import type { AzureDevOpsFetch } from "./rest-client";
@@ -28,10 +29,11 @@ export const validatePat = (
         );
       }
       if (!response.ok) {
+        const { message } = yield* readAzureDevOpsError(response);
         return yield* Effect.fail(
           new HostOperationError({
             operation: "azureDevOps.connection.validatePat",
-            message: `Azure DevOps rejected the replacement PAT with HTTP ${response.status}. The prior connection remains active.`,
+            message: `Azure DevOps rejected the replacement PAT with HTTP ${response.status}${message ? `: ${message}` : ""}. The prior connection remains active.`,
             details: { status: response.status },
           }),
         );

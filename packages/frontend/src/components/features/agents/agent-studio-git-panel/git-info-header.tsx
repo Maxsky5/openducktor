@@ -1,12 +1,12 @@
 import { ArrowDown, ArrowRight, ArrowUp, GitBranch } from "lucide-react";
 import { memo, type ReactElement, type ReactNode } from "react";
+import type { GitActionErrorKind } from "@openducktor/frontend-core/git/contracts";
+import { gitHeaderNotices } from "@openducktor/frontend-core/git/model/git-panel-header";
 import { cn } from "@/lib/utils";
 import { BRANCH_CHIP_CLASS_NAME } from "@/components/features/repository/branch-chip-classnames";
-import { InlineCodeText } from "@/components/ui/inline-code-text";
 import type { GitPanelTab } from "./constants";
 import { GitActionRow } from "./git-header-actions";
-import { headerNotices } from "./git-header-notice-items";
-import { HeaderNotice } from "./git-header-notices";
+import { GitHeaderNotices } from "./git-header-notices";
 import { getGitInfoHeaderState } from "./git-info-header-state";
 import { GitPanelTabs } from "./git-panel-tabs";
 import { GitTargetBranchChip, GitTargetBranchSelector } from "./git-target-branch-control";
@@ -46,6 +46,13 @@ export type GitInfoHeaderProps = Pick<
   | "targetBranchSelectionValue"
   | "onUpdateTargetBranch"
 > & {
+  /** The Git context of the panel. It owns the dismissed notices. */
+  contextKey: string;
+  /** The workspace that owns the Git provider, or null without one. */
+  workspaceId: string | null;
+  onDismissActionError: (action: GitActionErrorKind) => void;
+  /** False until the local changes load. They hold the upstream status. */
+  upstreamKnown: boolean;
   activeTab: GitPanelTab;
   onTabChange: (tab: GitPanelTab) => void;
   /** The file count of the Uncommitted changes tab, or null for none. */
@@ -119,11 +126,13 @@ export const GitInfoHeader = memo(function GitInfoHeader(props: GitInfoHeaderPro
         rebaseOntoTarget={props.rebaseOntoTarget}
         rebaseTooltip={view.rebaseTooltip}
       />
-      {view.notices.map(({ key, children, ...notice }) => (
-        <HeaderNotice key={key} {...notice}>
-          <InlineCodeText text={children} />
-        </HeaderNotice>
-      ))}
+      <GitHeaderNotices
+        notices={view.notices}
+        contextKey={props.contextKey}
+        workspaceId={props.workspaceId}
+        upstreamKnown={props.upstreamKnown}
+        onDismissActionError={props.onDismissActionError}
+      />
       <GitPanelTabs
         activeTab={props.activeTab}
         onTabChange={props.onTabChange}
@@ -187,7 +196,7 @@ function getGitInfoHeaderView(props: GitInfoHeaderProps) {
       showDetectPullRequest: state.showDetectPullRequest,
       detectPullRequestDisabledReason,
     },
-    notices: headerNotices({
+    notices: gitHeaderNotices({
       detectPullRequestError: state.showDetectPullRequest ? detectPullRequestDisabledReason : null,
       lockReason:
         props.showLockReasonBanner && props.isGitActionsLocked

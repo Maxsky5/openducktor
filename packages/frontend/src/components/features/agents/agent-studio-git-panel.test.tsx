@@ -2365,6 +2365,60 @@ describe("AgentStudioGitPanel", () => {
     expect(notice.getAttribute("role")).toBe("alert");
     expect(notice.textContent).toBe("Stage failed: the index is locked.");
   });
+
+  test("shows a failed Branch changes read once, with its actions, on its own tab", async () => {
+    const error = "fatal: bad object refs/remotes/origin/main";
+    const model = baseModel({
+      diffScope: "target",
+      error,
+      comparisonUnavailableReason: error,
+    });
+    await act(async () => {
+      render(createElement(AgentStudioGitPanel, { model }));
+      await flush();
+    });
+
+    expect(screen.getByTestId("agent-studio-git-read-error").textContent).toBe(error);
+    expect(screen.getAllByText(error)).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByText(error)).toBeNull();
+  });
+
+  test("shows a Branch changes failure again when the read recovered behind another tab", async () => {
+    const error = "fatal: bad object refs/remotes/origin/main";
+    const withError = (text: string | null) =>
+      baseModel({
+        subjectKey: "hidden-tab-recovery",
+        diffScope: "target",
+        comparisonReadError: text,
+        comparisonUnavailableReason: text,
+      });
+    let renderer: RenderResult | null = null;
+    await act(async () => {
+      renderer = render(renderAgentStudioGitPanelElement(withError(error)));
+      await flush();
+    });
+    const show = async (text: string | null) =>
+      act(async () => {
+        ensureRenderer(renderer).rerender(renderAgentStudioGitPanelElement(withError(text)));
+        await flush();
+      });
+    const openTab = (scope: "uncommitted" | "target") =>
+      act(async () => {
+        fireEvent.mouseDown(screen.getByTestId(`agent-studio-git-diff-scope-${scope}`), {
+          button: 0,
+        });
+        await flush();
+      });
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+
+    await openTab("uncommitted");
+    await show(null);
+    await show(error);
+    await openTab("target");
+
+    expect(screen.getByTestId("agent-studio-git-read-error").textContent).toBe(error);
+  });
 });
 
 test("disables a discard confirmation until a pending push completes", async () => {

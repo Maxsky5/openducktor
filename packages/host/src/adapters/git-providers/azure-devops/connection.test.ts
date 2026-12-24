@@ -146,9 +146,9 @@ describe("Azure DevOps connection", () => {
     };
     const fetchImplementation = mock(async (_input: string | URL | Request, init?: RequestInit) => {
       const header = new Headers(init?.headers).get("Authorization");
-      return Response.json(repositoryResponse(), {
-        status: header === `Basic ${btoa(":working")}` ? 200 : 401,
-      });
+      return header === `Basic ${btoa(":working")}`
+        ? Response.json(repositoryResponse())
+        : Response.json({ message: "Access Denied: The token has expired." }, { status: 401 });
     });
     const connection = createAzureDevOpsConnectionAdapter({
       clientId: undefined,
@@ -160,7 +160,9 @@ describe("Azure DevOps connection", () => {
     await Effect.runPromise(connection.replacePat(repoConfig, repository, "working"));
     await expect(
       Effect.runPromise(connection.replacePat(repoConfig, repository, "rejected")),
-    ).rejects.toThrow("prior connection remains active");
+    ).rejects.toThrow(
+      "HTTP 401: Access Denied: The token has expired. The prior connection remains active.",
+    );
     await expect(
       Effect.runPromise(connection.getAuthorization(repoConfig, repository)),
     ).resolves.toEqual({

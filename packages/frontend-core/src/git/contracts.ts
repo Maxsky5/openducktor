@@ -52,6 +52,8 @@ export type DiffDataState = {
   comparisonReference?: string | null;
   comparisonPending?: boolean;
   comparisonUnavailableReason?: string | null;
+  /** The failed read that blocks Branch changes: the branch, the target, its check, or the diff. */
+  comparisonReadError?: string | null;
   gitConflict?: GitConflict | null;
   scopeStatesByScope: Record<DiffScope, DiffScopeState>;
   loadedScopesByScope: Record<DiffScope, boolean>;
@@ -116,3 +118,6 @@ export type AgentStudioPendingDiscard = {
 
 /** Staged commits only the index. All stages every eligible change first. */
 export type GitCommitMode = "staged" | "all";
+
+/** The Git actions that keep their last failure in the panel. */
+export type GitActionErrorKind = "commit" | "push" | "rebase" | "change";

@@ -62,3 +62,6 @@ export const fileListRowStyle = (viewMode: FileListViewMode, depth: number) => (
   minHeight: `${FILE_LIST_ROW_HEIGHT[viewMode]}px`,
   paddingLeft: `${0.75 + depth}rem`,
 });
+
+/** The ID of the provider failure text, which says why Detect PR is disabled. */
+export const DETECT_PR_ERROR_ID = "agent-studio-git-detect-pr-error";

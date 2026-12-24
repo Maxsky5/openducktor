@@ -18,6 +18,8 @@ import {
   createTestClientConnection,
   createTestHostConnection,
 } from "@openducktor/frontend-core/test-support/test-client-connection";
+import { QueryObserver } from "@tanstack/react-query";
+import { repositoryGitProviderContextQueryOptions } from "@openducktor/frontend-core/queries/git-provider-context";
 import { settingsSnapshotQueryOptions } from "@openducktor/frontend-core/queries/workspace";
 import { createSettingsSnapshotFixture } from "@/test-utils/shared-test-fixtures";
 import { SettingsGitSection } from "./settings-git-section";
@@ -1825,7 +1827,7 @@ describe("settings git sections", () => {
     }
   });
 
-  test("shows a saved PAT connection before a slow connection refresh finishes", async () => {
+  test("shows a saved PAT and checks the provider again before a slow connection refresh finishes", async () => {
     const azureRepoConfig: SettingsRepoConfig = {
       ...baseRepoConfig,
       git: {
@@ -1850,14 +1852,21 @@ describe("settings git sections", () => {
       patSaved = true;
       return { status: "connected" as const, account: null };
     });
+    const readProviderContext = mock(async () => null);
     const connection = createTestClientConnection({
       client: {
+        workspaceGetGitProviderContext: readProviderContext,
         workspaceGetAzureDevOpsConnection: mock(() =>
           patSaved ? slowRefresh.promise : Promise.resolve({ status: "disconnected" as const }),
         ),
         workspaceReplaceAzureDevOpsPat: replacePat,
       },
     });
+    // Another view, such as the Git panel, shows the provider state of this workspace.
+    const stopProviderView = new QueryObserver(
+      connection.queryClient,
+      repositoryGitProviderContextQueryOptions({ workspaceId: baseRepoConfig.workspaceId }),
+    ).subscribe(() => {});
     const rendered = render(
       createElement(
         QueryProvider,
@@ -1897,8 +1906,10 @@ describe("settings git sections", () => {
       await waitFor(() => expect(replacePat).toHaveBeenCalledTimes(1));
       expect(screen.getByText("Connected with a personal access token.")).toBeTruthy();
       expect(screen.getByRole("region", { name: "Azure DevOps setup" })).toBe(setupCard);
+      await waitFor(() => expect(readProviderContext).toHaveBeenCalledTimes(2));
     } finally {
       slowRefresh.resolve({ status: "connected", account: null });
+      stopProviderView();
       rendered.unmount();
     }
   });

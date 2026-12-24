@@ -1,3 +1,4 @@
+import type { SetGitActionError } from "./use-agent-studio-git-action-errors";
 import { testRunnerWorkspace } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { createAgentMessageSendReceipt } from "@openducktor/frontend-core/test-support/agent-message-send-fixture";
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
@@ -43,7 +44,7 @@ const createBaseArgs = (overrides: Partial<HookArgs> = {}): HookArgs => {
     worktreeStatusSnapshotKey: null,
     refreshDiffData: async () => {},
     clearActionErrors: () => {},
-    setRebaseError: () => {},
+    setActionError: () => {},
     ...overrides,
   };
 };
@@ -501,7 +502,7 @@ describe("useAgentStudioGitConflictController", () => {
   });
 
   test("reports ask-builder failures and resets the transient action state", async () => {
-    const setRebaseError = mock((_message: string | null) => {});
+    const setActionError = mock<SetGitActionError>(() => {});
     const onResolveGitConflict = mock(async () => {
       throw new Error("Builder is offline");
     });
@@ -512,7 +513,7 @@ describe("useAgentStudioGitConflictController", () => {
         detectedConflictedFiles: ["AGENTS.md"],
         workingDir: "/tmp/worktree/task-10",
         onResolveGitConflict,
-        setRebaseError,
+        setActionError,
       }),
     );
 
@@ -523,7 +524,7 @@ describe("useAgentStudioGitConflictController", () => {
         await state.askBuilderToResolveGitConflict();
       });
 
-      expect(setRebaseError).toHaveBeenCalledWith("Builder is offline");
+      expect(setActionError).toHaveBeenCalledWith("rebase", "Builder is offline");
       expect(harness.getLatest().gitConflictAction).toBeNull();
       expect(harness.getLatest().isHandlingGitConflict).toBe(false);
       expect(toastErrorMock).toHaveBeenCalledWith("Failed to contact Builder", {

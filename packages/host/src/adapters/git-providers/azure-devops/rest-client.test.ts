@@ -82,6 +82,69 @@ describe("Azure DevOps REST client", () => {
     expect(urls[1]).toContain("continuationToken=next");
   });
 
+  test.each([
+    {
+      name: "the server message of a JSON error body",
+      status: 401,
+      body: JSON.stringify({
+        $id: "1",
+        customProperties: { Descriptor: null, RequestedPermissions: 0 },
+        innerException: null,
+        message: "Access Denied: The Personal Access Token used has expired.",
+        typeKey: "AccessCheckException",
+      }),
+      message:
+        "Azure DevOps rejected the credential (HTTP 401): Access Denied: The Personal Access Token used has expired. Sign in again or replace the PAT in the repository settings.",
+      details: { status: 401, typeKey: "AccessCheckException" },
+    },
+    {
+      name: "a plain text error body",
+      status: 403,
+      body: "Blocked by the proxy.",
+      message:
+        "Azure DevOps read repository failed with HTTP 403: Blocked by the proxy. The account lacks permission for this operation. Check repository, build, and policy access.",
+      details: { status: 403 },
+    },
+    {
+      name: "no markup of an HTML error page",
+      status: 404,
+      body: "<!DOCTYPE html><html><body>Not found</body></html>",
+      message:
+        "Azure DevOps read repository failed with HTTP 404. The repository is missing or inaccessible to this account.",
+      details: { status: 404 },
+    },
+    {
+      name: "the server message of an ASP.NET error body",
+      status: 400,
+      body: JSON.stringify({ Message: "The request is invalid.", typeKey: null }),
+      message:
+        "Azure DevOps read repository failed with HTTP 400: The request is invalid. Check the configured Azure DevOps address and Server 2022 compatibility.",
+      details: { status: 400 },
+    },
+    {
+      name: "an unknown JSON body, which holds the only reason",
+      status: 404,
+      body: JSON.stringify({ value: { Message: "No such project" } }),
+      message:
+        'Azure DevOps read repository failed with HTTP 404: {"value":{"Message":"No such project"}}. The repository is missing or inaccessible to this account.',
+      details: { status: 404 },
+    },
+  ])("shows $name", async ({ status, body, message, details }) => {
+    const client = createAzureDevOpsRestClient({
+      connection,
+      fetchImplementation: async () => new Response(body, { status }),
+    });
+    const error = await Effect.runPromise(
+      Effect.flip(
+        client.request(repoConfig, repository, {
+          operation: "read repository",
+          path: "git/repositories/app",
+        }),
+      ),
+    );
+    expect(error).toMatchObject({ message, details });
+  });
+
   test("rejects redirects without forwarding authorization", async () => {
     const client = createAzureDevOpsRestClient({
       connection,

@@ -8,6 +8,7 @@ import type {
   AgentStudioPendingForcePush,
   AgentStudioPendingPullRebase,
   DiffDataState,
+  GitActionErrorKind,
   GitChangeIntent,
   GitCommitMode,
   GitConflict,
@@ -56,11 +57,15 @@ export type AgentStudioGitPanelModel = DiffDataState & {
   pushError?: string | null;
   rebaseError?: string | null;
   changeError?: string | null;
+  /** Clears the failure of one action, so its next failure shows again. */
+  dismissActionError: (action: GitActionErrorKind) => void;
   conflictRecipientLabel?: string;
   conflictAssistanceBlockedReason?: string | null;
   conflictAssistanceIsStarting?: boolean;
   isDetectingPullRequest?: boolean;
   detectPullRequestDisabledReason?: string | null;
+  /** The workspace that owns the Git provider. */
+  gitProviderWorkspaceId?: string | null;
   commit?: (mode: GitCommitMode, message: string) => Promise<boolean>;
   changeSelection?: (intent: GitChangeIntent) => void;
   /** Opens the file preview of a path in the Git working directory, or null when no preview exists. */

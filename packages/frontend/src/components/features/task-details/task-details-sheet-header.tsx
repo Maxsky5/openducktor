@@ -8,7 +8,7 @@ import { useRef, type ReactElement } from "react";
 import { TaskHeaderBadges } from "@/components/features/tasks/task-header-badges";
 import { TaskIdBadge } from "@/components/features/tasks/task-id-badge";
 import { Badge } from "@/components/ui/badge";
-import { InlineCodeText } from "@/components/ui/inline-code-text";
+import { ProviderFailureNotice } from "@/features/git-notices/provider-failure-notice";
 import { SheetTitle } from "@/components/ui/sheet";
 import { TaskLabelChip } from "@/components/ui/task-label-chip";
 import {
@@ -23,6 +23,8 @@ import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 
 type TaskDetailsSheetHeaderProps = {
   task: TaskCard;
+  /** The workspace that owns the Git provider. */
+  workspaceId: string | null;
   taskLabels: string[];
   onDetectPullRequest?: () => void;
   gitProviderContext?: RepositoryGitProviderContext | undefined;
@@ -31,6 +33,8 @@ type TaskDetailsSheetHeaderProps = {
   isDetectingPullRequest?: boolean;
   isUnlinkingPullRequest?: boolean;
 };
+
+const DETECT_PR_ERROR_ID = "task-details-detect-pr-error";
 
 function TaskPullRequestActions({
   disabledReason,
@@ -64,7 +68,6 @@ function TaskPullRequestActions({
     ],
     '[role="dialog"]',
   );
-  const errorId = disabledReason ? "task-details-detect-pr-error" : undefined;
   return (
     <ShortcutScope owners={[shortcutOwner]}>
       <div
@@ -72,29 +75,24 @@ function TaskPullRequestActions({
         className="ml-auto flex w-full flex-wrap items-center justify-end gap-1 sm:w-auto"
       >
         {onDetect ? (
-          <div className="flex flex-col items-end gap-1">
-            <ShortcutButton
-              shortcutId="task-detect-pr"
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="font-semibold text-muted-foreground hover:text-foreground"
-              onClick={onDetect}
-              disabled={isDetecting || disabledReason !== null}
-              aria-describedby={errorId}
-              data-testid="task-details-detect-pr-button"
-            >
-              <Link2 data-icon="inline-start" />
-              {isDetecting
-                ? TASK_PULL_REQUEST_ACTION_LABELS.detecting
-                : TASK_PULL_REQUEST_ACTION_LABELS.detect}
-            </ShortcutButton>
-            {disabledReason ? (
-              <p id={errorId} className="max-w-72 text-right text-xs text-destructive">
-                <InlineCodeText text={disabledReason} />
-              </p>
-            ) : null}
-          </div>
+          <ShortcutButton
+            shortcutId="task-detect-pr"
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="font-semibold text-muted-foreground hover:text-foreground disabled:pointer-events-auto disabled:cursor-not-allowed"
+            onClick={onDetect}
+            disabled={isDetecting || disabledReason !== null}
+            // The title keeps the reason when the user dismissed the notice.
+            title={disabledReason ?? undefined}
+            aria-describedby={disabledReason ? DETECT_PR_ERROR_ID : undefined}
+            data-testid="task-details-detect-pr-button"
+          >
+            <Link2 data-icon="inline-start" />
+            {isDetecting
+              ? TASK_PULL_REQUEST_ACTION_LABELS.detecting
+              : TASK_PULL_REQUEST_ACTION_LABELS.detect}
+          </ShortcutButton>
         ) : null}
         {onUnlink ? (
           <ShortcutButton
@@ -156,6 +154,7 @@ function TaskDates({
 
 export function TaskDetailsSheetHeader({
   task,
+  workspaceId,
   taskLabels,
   onDetectPullRequest,
   gitProviderContext,
@@ -208,6 +207,15 @@ export function TaskDetailsSheetHeader({
           />
         ) : null}
       </div>
+
+      {showDetectPullRequest && workspaceId !== null && detectPullRequestDisabledReason ? (
+        <ProviderFailureNotice
+          workspaceId={workspaceId}
+          text={detectPullRequestDisabledReason}
+          id={DETECT_PR_ERROR_ID}
+          className="rounded-md border-b-0"
+        />
+      ) : null}
 
       {taskLabels.length > 0 ? (
         <div className="flex flex-wrap items-center gap-1.5">

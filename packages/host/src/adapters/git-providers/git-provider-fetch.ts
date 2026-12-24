@@ -3,6 +3,26 @@ import { Effect } from "effect";
 /** The fetch that REST provider adapters use. Electron passes `net.fetch`, which uses the OS trust store. */
 export type GitProviderFetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 
+const MAX_SERVER_TEXT_LENGTH = 500;
+
+/**
+ * The part of a server error text that helps the user, without its last period, so it fits inside
+ * a sentence. A proxy or a wrong address can answer with an HTML page, which gives no text.
+ */
+export const serverErrorText = (text: string): string =>
+  text.trimStart().startsWith("<")
+    ? ""
+    : text.trim().slice(0, MAX_SERVER_TEXT_LENGTH).replace(/\.$/u, "");
+
+/** The JSON value of a body, or null when it is not JSON. Callers check it with a schema. */
+export const parseJsonText = (text: string) => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+};
+
 /** The deadline for one complete provider exchange: fetch plus the response body read. */
 export const PROVIDER_REQUEST_TIMEOUT = "30 seconds";
 

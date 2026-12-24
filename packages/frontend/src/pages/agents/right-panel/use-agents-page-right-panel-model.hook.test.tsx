@@ -4,6 +4,9 @@ import type { ToolTabKind } from "@/features/session-panels";
 import type { TaskExecutionSelectedFile } from "@/components/features/agents/task-execution-file-explorer-model";
 import { createSessionPanelFixture } from "@/test-utils/session-panel-fixtures";
 import type { PullRequest } from "@openducktor/contracts";
+import { QueryObserver } from "@tanstack/react-query";
+import { repositoryGitProviderContextQueryOptions } from "@openducktor/frontend-core/queries/git-provider-context";
+import { createGitProviderContextFixture } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import { toAgentSessionIdentity } from "@openducktor/frontend-core/lib/agent-session-identity";
 import { createClientQueryClient } from "@openducktor/frontend-core/connection/client-query-client";
 import * as gitFileRefresh from "@openducktor/frontend-core/git/refresh/git-file-refresh";
@@ -484,6 +487,39 @@ describe("useAgentsPageRightPanelModel", () => {
       expect(queryClient.getQueryState(treeKey)).toBeUndefined();
       expect(queryClient.getQueryState(textKey)?.isInvalidated).toBe(true);
     } finally {
+      await harness.unmount();
+      queryClient.clear();
+    }
+  });
+
+  test("manual Git refresh checks an unavailable provider again", async () => {
+    const readProviderContext = mock(async () =>
+      createGitProviderContextFixture({ available: false }),
+    );
+    const connection = createTestClientConnection({
+      client: { workspaceGetGitProviderContext: readProviderContext },
+    });
+    const { queryClient } = connection;
+    const stopProviderView = new QueryObserver(
+      queryClient,
+      repositoryGitProviderContextQueryOptions({ workspaceId: "workspace-repo" }),
+    ).subscribe(() => {});
+    const harness = createHookHarness(
+      useAgentsPageRightPanelModel,
+      createHookArgs({ panel: rightPanel("diffs", true) }),
+      { connection },
+    );
+
+    try {
+      await harness.mount();
+      await harness.waitFor(() => queryClient.isFetching() === 0);
+      expect(readProviderContext).toHaveBeenCalledTimes(1);
+      await harness.run(async (state) => {
+        await state.toolsModel.gitModel.refresh();
+      });
+      expect(readProviderContext).toHaveBeenCalledTimes(2);
+    } finally {
+      stopProviderView();
       await harness.unmount();
       queryClient.clear();
     }

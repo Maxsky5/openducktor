@@ -122,6 +122,7 @@ const emptyDiffScopeState: DiffScopeState = {
 };
 
 const diffModel: AgentStudioGitPanelModel = {
+  dismissActionError: () => {},
   subjectKey: "task-12",
   contextMode: "worktree",
   branch: "feature/task-12",

@@ -1,7 +1,6 @@
 import { type AzureDevOpsRepository } from "@openducktor/contracts";
 import { azureDevOpsCollectionUrl } from "@openducktor/core";
 import { Effect } from "effect";
-import { z } from "zod";
 import { type HostError, HostOperationError } from "../../../effect/host-errors";
 import type { AzureDevOpsConnectionPort } from "../../../ports/azure-devops-connection-port";
 import {
@@ -9,6 +8,7 @@ import {
   type GitProviderFetch,
   runProviderRequest,
 } from "../git-provider-fetch";
+import { readAzureDevOpsError } from "./error-response";
 import { azureDevOpsJsonListSchema, azureDevOpsJsonSchema, type AzureDevOpsJson } from "./json";
 import type { GitProviderWorkspace } from "../../../ports/git-provider-workspace";
 
@@ -89,14 +89,11 @@ export const createAzureDevOpsRestClient = ({
             );
           }
           if (!response.ok) {
-            const errorText = yield* readErrorDetail(response);
-            const detail = errorText.slice(0, 1_000);
-            const guidance = failureGuidance(response.status);
-            const typeKey = errorTypeKey(errorText);
+            const { message: serverMessage, typeKey } = yield* readAzureDevOpsError(response);
             return yield* Effect.fail(
               new HostOperationError<{ status: number; typeKey?: string }>({
                 operation: input.operation,
-                message: `Azure DevOps ${input.operation} failed with HTTP ${response.status}. ${guidance}${detail ? ` Server response: ${detail}` : ""}`,
+                message: failureMessage(input.operation, response.status, serverMessage),
                 details:
                   typeKey === undefined
                     ? { status: response.status }
@@ -228,28 +225,15 @@ const readList = (body: AzureDevOpsJson, operation: string) => {
       );
 };
 
-const readErrorDetail = (response: Response) =>
-  Effect.tryPromise({
-    try: () => response.text(),
-    catch: () => new HostOperationError({ operation: "azureDevOps.readError", message: "" }),
-  }).pipe(Effect.catch(() => Effect.succeed("")));
-
-const errorBodySchema = z.object({ typeKey: z.string() });
-
-/** The server error type, such as `GitPullRequestNotFoundException`, of a JSON error body. */
-const errorTypeKey = (text: string): string | undefined => {
-  try {
-    return errorBodySchema.safeParse(JSON.parse(text)).data?.typeKey;
-  } catch {
-    // A proxy or an old server can answer with HTML or plain text, which has no error type.
-    return undefined;
+const failureMessage = (operation: string, status: number, serverMessage: string): string => {
+  const detail = serverMessage ? `: ${serverMessage}` : "";
+  if (status === 401) {
+    return `Azure DevOps rejected the credential (HTTP 401)${detail}. Sign in again or replace the PAT in the repository settings.`;
   }
+  return `Azure DevOps ${operation} failed with HTTP ${status}${detail}. ${failureGuidance(status)}`;
 };
 
 const failureGuidance = (status: number): string => {
-  if (status === 401) {
-    return "The credential was rejected or expired. Sign in again or replace the PAT.";
-  }
   if (status === 403) {
     return "The account lacks permission for this operation. Check repository, build, and policy access.";
   }

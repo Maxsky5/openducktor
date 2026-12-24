@@ -54,6 +54,7 @@ test("does not restore stale comparison results after a session or target change
     await waitFor(() =>
       expect(hook.result.current.unavailableReason).toContain("Fetch origin/main"),
     );
+    expect(hook.result.current.failure).toBeNull();
     expect(hook.result.current.resolvedTarget).toBeNull();
   } finally {
     hook.unmount();
@@ -97,6 +98,7 @@ test("keeps a checked comparison during a same-context check and removes it if t
     });
     await waitFor(() => expect(hook.result.current.comparison.resolvedTarget).toBeNull());
     expect(hook.result.current.comparison.unavailableReason).toBe("Check repository permissions.");
+    expect(hook.result.current.comparison.failure).toBe("Check repository permissions.");
   } finally {
     pending.resolve({ kind: "available", reference: "refs/remotes/origin/main" });
     await running;
@@ -162,6 +164,7 @@ test("reports a missing worktree without a pending comparison or host read", () 
   try {
     expect(hook.result.current.isPending).toBe(false);
     expect(hook.result.current.unavailableReason).toContain("Restore the session worktree");
+    expect(hook.result.current.failure).toBeNull();
     expect(read).not.toHaveBeenCalled();
   } finally {
     hook.unmount();

@@ -267,10 +267,11 @@ export const useAzureDevOpsConnectionController = ({
       try {
         const result = await operation();
         onResult?.(result);
-        await queryClient.invalidateQueries({
-          queryKey: connectionKey(configurationFingerprint),
-        });
-        await invalidateProviderContext();
+        // A slow connection read must not keep an old provider failure on the screen.
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: connectionKey(configurationFingerprint) }),
+          invalidateProviderContext(),
+        ]);
       } catch (error) {
         setActionError(errorMessage(error));
       } finally {

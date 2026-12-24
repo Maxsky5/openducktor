@@ -5,7 +5,9 @@ import { type HostError, HostOperationError } from "../../../effect/host-errors"
 import {
   PROVIDER_REQUEST_TIMEOUT,
   type GitProviderFetch,
+  parseJsonText,
   runProviderRequest,
+  serverErrorText,
 } from "../git-provider-fetch";
 
 const gitlabFailureDetailsSchema = z.object({
@@ -125,32 +127,32 @@ const retryAfterOf = (headers: Headers): string | null => {
   return Number.isFinite(reset) && reset > 0 ? new Date(reset * 1_000).toISOString() : null;
 };
 
+const gitlabMessagesSchema = z.array(z.string()).transform((messages) => messages.join(", "));
 const gitlabErrorBodySchema = z.object({
-  message: z.json().optional(),
-  error_description: z.string().optional(),
-  error: z.string().optional(),
+  message: z
+    .union([
+      z.string(),
+      gitlabMessagesSchema,
+      // Each field of an invalid request has its own messages.
+      z.record(z.string(), gitlabMessagesSchema).transform((fields) =>
+        Object.entries(fields)
+          .map(([field, messages]) => `${field} ${messages}`)
+          .join("; "),
+      ),
+    ])
+    .optional()
+    .catch(undefined),
+  error_description: z.string().optional().catch(undefined),
+  error: z.string().optional().catch(undefined),
 });
 
 /** GitLab errors use `message` (a string or field errors) or the OAuth `error` fields. */
 const readErrorText = (body: ArrayBuffer): string => {
-  const text = new TextDecoder().decode(body).slice(0, 500);
-  const json = parseJsonText(text);
-  const plainMessage = z.object({ message: z.string() }).safeParse(json);
-  if (plainMessage.success) return plainMessage.data.message;
-  const parsed = gitlabErrorBodySchema.safeParse(json);
-  if (!parsed.success) return text;
-  const { message, error_description: description, error } = parsed.data;
-  if (message !== undefined) return JSON.stringify(message);
-  return description ?? error ?? text;
-};
-
-/** The JSON value of a body, or null when it is not JSON. Callers check it with a schema. */
-export const parseJsonText = (text: string) => {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return null;
-  }
+  const text = new TextDecoder().decode(body);
+  const { message, error_description, error } =
+    gitlabErrorBodySchema.safeParse(parseJsonText(text)).data ?? {};
+  // An unknown body, such as plain text, still holds the only reason of the failure.
+  return serverErrorText(message ?? error_description ?? error ?? text);
 };
 
 export const createGitlabHttp = (fetchImplementation: GitProviderFetch = fetch): GitlabHttp => {

@@ -3,14 +3,20 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createTaskCardFixture } from "@/pages/agents/agent-studio-test-utils";
 import { createGitProviderContextFixture } from "@/test-utils/shared-test-fixtures";
+import { SettingsModalContext } from "@/components/features/settings/settings-modal-context";
 import { Sheet } from "@/components/ui/sheet";
 import { TaskDetailsSheetHeader as ProductionTaskDetailsSheetHeader } from "./task-details-sheet-header";
 
+type HeaderProps = Parameters<typeof ProductionTaskDetailsSheetHeader>[0];
+const settingsModal = { openSettings: () => {} };
+
 /** The header in the sheet that gives its title the dialog context. */
-const TaskDetailsSheetHeader = (props: Parameters<typeof ProductionTaskDetailsSheetHeader>[0]) => (
-  <Sheet>
-    <ProductionTaskDetailsSheetHeader {...props} />
-  </Sheet>
+const TaskDetailsSheetHeader = (props: Omit<HeaderProps, "workspaceId">) => (
+  <SettingsModalContext value={settingsModal}>
+    <Sheet>
+      <ProductionTaskDetailsSheetHeader workspaceId="workspace-1" {...props} />
+    </Sheet>
+  </SettingsModalContext>
 );
 
 describe("TaskDetailsSheetHeader", () => {
@@ -62,6 +68,10 @@ describe("TaskDetailsSheetHeader", () => {
     expect(html).toContain("disabled");
     expect(html).toContain("Sign in to GitHub CLI.");
     expect(html).toContain('aria-describedby="task-details-detect-pr-error"');
+    expect(html).toContain('aria-label="Dismiss"');
+    expect(html).toContain('aria-label="Open Git settings"');
+    // The disabled button keeps pointer events, so its title shows the reason after a dismissal.
+    expect(html).toMatch(/disabled:pointer-events-auto[^>]*title="Sign in to GitHub CLI\."/);
   });
 
   test("disables Detect PR and shows the provider read error", () => {
