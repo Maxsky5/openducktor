@@ -137,6 +137,7 @@ export type AgentChatSend = {
   canSend?: boolean;
   /** True when a typed `/goal` runs as the command. When false, it goes to the agent as text. */
   typedGoalIsCommand: boolean;
+  /** Sends the draft as it is. The composer submit turns a typed `/goal` into the command first. */
   onSend: (
     draft: OutgoingComposerDraft,
     mode: AgentMessageSubmitMode,

@@ -257,7 +257,7 @@ export function useAgentChatSend({
         const resolvedDraft = await resolveReferences(draft);
         const resolvedParts = await resolveAgentChatSendDraftParts({
           literal,
-          draft: typedGoalIsCommand ? promoteTypedGoalCommand(resolvedDraft) : resolvedDraft,
+          draft: resolvedDraft,
           reusablePrompts,
           // A steer joins the running turn, so the model of that turn checks the content.
           modelDescriptor:
@@ -298,7 +298,6 @@ export function useAgentChatSend({
     [
       decorateParts,
       literal,
-      typedGoalIsCommand,
       hasActiveForegroundTurn,
       identity,
       isWaitingInput,

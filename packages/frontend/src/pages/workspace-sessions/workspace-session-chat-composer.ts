@@ -70,7 +70,6 @@ export function useWorkspaceSessionChatDelivery({
     owner,
     citationOwner: { workspaceId: workspace.workspaceId, workspaceSessionId: record.id },
     workingDirectory: record.executionTarget.workingDirectory,
-    typedGoalIsCommand: messageDelivery.typedGoalIsCommand,
     onSend: messageDelivery.onSend,
     visibility: documentVisibility,
   });
@@ -177,6 +176,8 @@ export function useNewDraftComposerModel({
       readOnlyReason,
       externalSendBlockedReason: showingTranscript ? null : composerError,
       draftScope: { key: draftPersistence.targetKey, persistence: draftPersistence },
+      // The launch turns a typed `/goal` into the command, and refuses it without goals.
+      typedGoalIsCommand: true,
       onSend,
       isSending: isStarting,
       isStarting,

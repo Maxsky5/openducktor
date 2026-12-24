@@ -23,8 +23,8 @@ export type ComposerSubmitModel = {
   isSessionWorking: boolean;
   /** True while the session runs a turn in the foreground. */
   foregroundTurnActive?: boolean | undefined;
-  /** A typed `/goal` runs as the command, so it cannot steer a running turn. */
-  typedGoalIsCommand?: boolean | undefined;
+  /** True when a typed `/goal` runs as the command. The submit then sends it as the command. */
+  typedGoalIsCommand: boolean;
   onSend: AgentChatSend["onSend"];
   draftScope: { key: string };
   steerBlockedReason: string | null;
@@ -138,13 +138,13 @@ export function useAgentChatComposerSubmit({
         return;
       }
       const submitDraft = modelRef.current.onSend;
+      // The pending items, such as review comments, join only a regular message. So a typed `/goal`
+      // becomes the command before `onSend` adds them. A failed send restores the typed text.
+      const outgoingDraft = modelRef.current.typedGoalIsCommand
+        ? promoteTypedGoalCommand(submittedDraft)
+        : submittedDraft;
       const steerBlockedReason = steersTurn
-        ? draftSteerBlockedReason(
-            modelRef.current.typedGoalIsCommand
-              ? promoteTypedGoalCommand(submittedDraft)
-              : submittedDraft,
-            modelRef.current,
-          )
+        ? draftSteerBlockedReason(outgoingDraft, modelRef.current)
         : null;
       if (steerBlockedReason) {
         reportError({
@@ -175,7 +175,7 @@ export function useAgentChatComposerSubmit({
         );
       };
       try {
-        const result = await submitDraft(submittedDraft, mode);
+        const result = await submitDraft(outgoingDraft, mode);
         if (isHandoff) {
           const settleDraft = (committed: boolean) => {
             if (!committed) return;

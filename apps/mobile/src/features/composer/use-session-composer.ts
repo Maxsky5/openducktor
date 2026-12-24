@@ -280,7 +280,6 @@ export function useSessionComposer({ onSent }: { onSent: () => void }) {
     commentOwner: inlineCommentOwner,
     // The phone cannot cite passages, so no citations go with its messages.
     citationOwner: null,
-    typedGoalIsCommand: delivery.typedGoalIsCommand,
     onSend: delivery.onSend,
     visibility: draftFlushVisibility,
   });

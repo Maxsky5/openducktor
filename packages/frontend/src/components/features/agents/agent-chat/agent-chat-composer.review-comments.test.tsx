@@ -107,7 +107,6 @@ describe("AgentChatComposer review comments", () => {
         const review = useChatPendingItems({
           commentOwner: selectedOwner,
           citationOwner: null,
-          typedGoalIsCommand: false,
           onSend: send,
           // The test page never hides.
           visibility: VISIBLE_APP,

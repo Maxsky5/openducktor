@@ -555,27 +555,13 @@ describe("useAgentChatSend", () => {
     });
 
     test.each([
-      { runtimeVersion: "2.2.1", isCommand: true, part: { kind: "slash_command" } },
-      {
-        runtimeVersion: "2.0.24",
-        isCommand: false,
-        part: { kind: "text", text: "/goal finish the tests" },
-      },
-    ])(
-      "sends a typed /goal as the command only with goals, on OpenCode $runtimeVersion",
-      async ({ runtimeVersion, isCommand, part }) => {
-        const { view, sendAgentMessage } = renderChatSend({}, { runtimeVersion });
-        try {
-          expect(view.result.current.typedGoalIsCommand).toBe(isCommand);
-          await act(async () => {
-            await view.result.current.onSend(textDraft("/goal finish the tests"), "default");
-          });
-          expect(sendAgentMessage.mock.calls[0]?.[1]).toContainEqual(expect.objectContaining(part));
-        } finally {
-          view.unmount();
-        }
-      },
-    );
+      { runtimeVersion: "2.2.1", isCommand: true },
+      { runtimeVersion: "2.0.24", isCommand: false },
+    ])("a typed /goal is the command only with goals, on OpenCode $runtimeVersion", (input) => {
+      const { view } = renderChatSend({}, input);
+      expect(view.result.current.typedGoalIsCommand).toBe(input.isCommand);
+      view.unmount();
+    });
 
     test.each([
       { runtimeVersion: "2.0.24", workProfileVersion: "2.2.1", isCommand: true },

@@ -490,7 +490,6 @@ export function useAgentStudioChatModel({
     owner: resolvePendingSendOwner(composer.workspaceId, selectedSession.taskId),
     citationOwner: toCitationOwner(composer.workspaceId, draftSession),
     workingDirectory: selectedSessionIdentity?.workingDirectory ?? null,
-    typedGoalIsCommand: sessionActions.messageDelivery.typedGoalIsCommand,
     onSend: sessionActions.messageDelivery.onSend,
     visibility: documentVisibility,
   });

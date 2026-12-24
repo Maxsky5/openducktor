@@ -24,6 +24,7 @@ const model = (overrides: Partial<ComposerPolicyModel> = {}): ComposerPolicyMode
   speed: null,
   supportsAttachments: true,
   steerBlockedReason: null,
+  typedGoalIsCommand: false,
   supportsFileSearch: true,
   supportsSubagentReferences: true,
   supportsSlashCommands: true,

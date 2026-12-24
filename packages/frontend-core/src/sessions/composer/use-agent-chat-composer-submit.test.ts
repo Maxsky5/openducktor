@@ -2,12 +2,16 @@ import "../../test-support/dom-environment";
 import { describe, expect, mock, test } from "bun:test";
 import { VISIBLE_APP } from "../../test-support/app-visibility-fake";
 import type { AgentMessageSubmitMode } from "@openducktor/contracts";
+import { classifySystemSlashCommandInvocation } from "@openducktor/core";
 import { useLayoutEffect, useRef } from "react";
 import {
   type AgentChatComposerDraft,
   createTextSegment,
 } from "../../drafts/agent-chat-composer-draft";
-import { draftToSerializedText } from "../../drafts/agent-chat-composer-message-parts";
+import {
+  draftToSerializedText,
+  draftToUserMessageParts,
+} from "../../drafts/agent-chat-composer-message-parts";
 import { createHookHarness } from "../../test-support/react-hook-harness";
 import { remoteError } from "@openducktor/host-client/remote";
 import type { AgentChatSendResult } from "../send/agent-chat-send-result";
@@ -26,6 +30,7 @@ const draftWith = (text: string): AgentChatComposerDraft => ({
 type Props = {
   onSend: ComposerSubmitModel["onSend"];
   isSessionWorking?: boolean;
+  typedGoalIsCommand?: boolean;
   steerBlockedReason?: string | null;
   reportError: (failure: ComposerFailure) => void;
 };
@@ -33,6 +38,7 @@ type Props = {
 const useComposer = ({
   onSend,
   isSessionWorking = false,
+  typedGoalIsCommand = false,
   steerBlockedReason = null,
   reportError,
 }: Props) => {
@@ -48,6 +54,7 @@ const useComposer = ({
   const submit = useAgentChatComposerSubmit({
     model: {
       isSessionWorking,
+      typedGoalIsCommand,
       onSend,
       draftScope: { key: "chat-1" },
       steerBlockedReason,
@@ -91,6 +98,33 @@ const mountComposer = async (props: Props) => {
 };
 
 describe("useAgentChatComposerSubmit", () => {
+  test.each([true, false])(
+    "sends a typed /goal as the command only with goals (%s), and restores the typed text",
+    async (typedGoalIsCommand) => {
+      const { onSend, settle } = deferredSend();
+      const harness = await mountComposer({ onSend, typedGoalIsCommand, reportError: () => {} });
+      const typed = draftWith("/goal finish the tests");
+      await harness.run((state) => state.draftState.commitDraft(typed));
+      let sending: Promise<void> = Promise.resolve();
+      await harness.run((state) => {
+        sending = state.submit("default");
+      });
+
+      const sent = draftToUserMessageParts(onSend.mock.calls[0]?.[0] ?? draftWith(""));
+      expect(classifySystemSlashCommandInvocation(sent)).toEqual(
+        typedGoalIsCommand
+          ? { kind: "goal", command: { kind: "set", objective: "finish the tests" } }
+          : { kind: "not_system" },
+      );
+      await harness.run(async () => {
+        settle(() => false);
+        await sending;
+      });
+      expect(harness.getLatest().draftState.draft.segments).toEqual(typed.segments);
+      await harness.unmount();
+    },
+  );
+
   test("clears the draft at once and keeps it cleared after a send", async () => {
     let finishSend: (result: AgentChatSendResult) => void = () => {};
     const onSend = mock(

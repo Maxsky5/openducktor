@@ -16,7 +16,6 @@ export function usePendingSendContext({
   owner,
   citationOwner,
   workingDirectory,
-  typedGoalIsCommand,
   onSend,
   visibility,
 }: {
@@ -25,8 +24,6 @@ export function usePendingSendContext({
   citationOwner: ChatCitationOwner | null;
   /** Source paths inside this directory show relative to it. */
   workingDirectory: string | null;
-  /** True when a typed `/goal` runs as the command, which carries no pending item. */
-  typedGoalIsCommand: boolean;
   onSend: AgentChatComposerModel["onSend"];
   /** The review comments and citations are written when the app hides. */
   visibility: AppVisibility;
@@ -40,7 +37,6 @@ export function usePendingSendContext({
   const chatItems = useChatPendingItems({
     commentOwner: owner,
     citationOwner,
-    typedGoalIsCommand,
     onSend: annotations.onSend,
     visibility,
   });

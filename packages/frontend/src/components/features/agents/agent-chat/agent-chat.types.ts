@@ -91,7 +91,7 @@ export type AgentChatComposerModel = {
   externalSendBlockedReason?: string | null;
   pendingSendItems?: readonly AgentChatPendingSendGroup[];
   /** True when a typed `/goal` runs as the command. When false, it goes to the agent as text. */
-  typedGoalIsCommand?: boolean;
+  typedGoalIsCommand: boolean;
   /**
    * The key of the pending citations that the next message carries. Null without a chat, and
    * while the chat is read-only, because only a chat that can send takes new citations.

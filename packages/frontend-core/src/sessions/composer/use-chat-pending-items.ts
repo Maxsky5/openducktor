@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from "react";
+import { useMemo } from "react";
 import { formatCitationsBlock } from "../../citations/chat-citation-block";
 import type { ChatCitationOwner } from "../../citations/chat-citation-storage";
 import {
@@ -13,7 +13,6 @@ import {
 import type { InlineCommentOwner } from "../../drafts/inline-comment-owner";
 import { formatReviewCommentsBlock } from "../../drafts/review-comment-message";
 import type { AppVisibility } from "../../platform/app-visibility";
-import { promoteTypedGoalCommand } from "../goals/goal-send-rules";
 import type { AgentChatPendingSendGroup, AgentChatSend } from "../send/agent-chat.types";
 import {
   type PendingSendCopy,
@@ -87,22 +86,16 @@ const reviewCommentSendSource = (store: InlineCommentDraftStoreApi): PendingSend
  * Adds the pending review comments of the owner and the pending citations of the chat to the next
  * regular message. The review comments wrap the citations, so the message text has the user text,
  * the review comments, and the citations block, in this order. `onSend` sends the result.
- *
- * A typed `/goal` that runs as the command becomes the command before the items join the text, so
- * it carries none of them, like a `/goal` from the menu. This also covers the items that the given
- * `onSend` adds.
  */
 export function useChatPendingItems({
   commentOwner,
   citationOwner,
-  typedGoalIsCommand,
   onSend,
   visibility,
 }: {
   commentOwner: InlineCommentOwner | null;
   /** The chat whose next message carries the citations, or null for a chat without a session. */
   citationOwner: ChatCitationOwner | null;
-  typedGoalIsCommand: AgentChatSend["typedGoalIsCommand"];
   onSend: AgentChatSend["onSend"];
   /** The review comments and citations are written when the app hides, and also on unmount. */
   visibility: AppVisibility;
@@ -145,14 +138,8 @@ export function useChatPendingItems({
       ),
     [citationGroup, reviewGroup],
   );
-  const sendWithItems = reviewComments.onSend;
-  const sendDraft = useCallback<AgentChatSend["onSend"]>(
-    (draft, mode) =>
-      sendWithItems(typedGoalIsCommand ? promoteTypedGoalCommand(draft) : draft, mode),
-    [sendWithItems, typedGoalIsCommand],
-  );
   return useMemo(
-    () => ({ pendingSendItems, citationOwnerKey, commentOwnerKey, onSend: sendDraft }),
-    [citationOwnerKey, commentOwnerKey, pendingSendItems, sendDraft],
+    () => ({ pendingSendItems, citationOwnerKey, commentOwnerKey, onSend: reviewComments.onSend }),
+    [citationOwnerKey, commentOwnerKey, pendingSendItems, reviewComments.onSend],
   );
 }
