@@ -161,6 +161,7 @@ Only open workspaces get new reads and live work. When a workspace closes, its r
 |---|---:|
 | PATH check | 5 min |
 | Git check | 5 min |
+| Git provider context | 30 sec, read again while the provider is unavailable |
 | Task store check | 60 sec |
 | Directory listing | 1 sec |
 | Branches | 60 sec |
@@ -170,13 +171,15 @@ Only open workspaces get new reads and live work. When a workspace closes, its r
 | Git History pages | Infinity, invalidated by refresh and Git actions |
 | Shared files review | 0, because Git changes the shared files and sends no event |
 
+The Git provider context includes the provider health. The host sends no event when a provider works again. While the read failed or the provider is unavailable, a return to the app, a system wake, and a manual Refresh of the task Git panel read the shown context again, through `refetchUnavailableGitProviders`. A connection change in the settings invalidates it.
+
 History uses one infinite query for each directory, checkout, and target reference. A new revision of the same branch shows the previous graph as placeholder data until its own first page loads. Each later page sends the branch tips of the first page, so a moved tip fails the page instead of mixing two graphs. Refresh and Git actions invalidate History for the directory.
 
 Use a zero stale time for general worktree status reads. Session Git panels key local changes and Branch changes by directory, branch name or detached HEAD, and target, not by commit, so a new commit keeps the shown data while it reads again. They observe these reads with an infinite stale time, so a return to the same repository, directory, branch, target, and scope shows the cached result. Session activation does not refresh these reads. Manual refresh, file events, Git actions, and focus refresh check Git and read again or invalidate the cache. A task operation that can change a worktree, such as Reset Implementation, reads the Git data of every directory of its workspace again when it ends. On mobile, a screen that shows changes runs a soft refresh each time it gets navigation focus, because the host sends no file event for an edit in a terminal or an editor. When a session of an open workspace ends a turn, its working directory loses the freshness of its Git reads and file reads, also when no view shows that session. A tool call that edits files or runs a command does the same during the turn, once each burst of calls settles for one second. A shown view reads again at once, and a hidden view reads when it shows. A refresh that cannot read a hidden or changed view marks the reads of that view stale, so the view reads when it shows again. Stage, Unstage, and Discard return the local changes after the write. The panel cancels an older unfinished local read, stores the result with `setQueryData`, and invalidates Branch changes, because the index can change how they list a file. These changes keep History, because they make no commit. Cancel unfinished status reads when their context ends. A closed panel keeps them. Keep view guards separate from cache keys so late reads cannot enter a new view. An unknown branch shows a pending or unavailable label. Only a completed read can show a detached branch.
 
 A branch read that finds a new commit on the same checkout reads the shown local changes, Branch changes, and comparison check again, because their keys do not change. A rebase detaches HEAD and attaches it again, which changes these keys. A read under the new key shows the result that it continues as placeholder data until its own result arrives, when the new or the previous checkout is a detached HEAD. A branch read that finds another checkout removes the inactive reads of an earlier visit to that checkout, because they predate the change. A change to another named branch starts without data.
 
-Query modules: `checks.ts`, `filesystem.ts`, `git.ts`, and `shared-repo-files.ts`.
+Query modules: `checks.ts`, `filesystem.ts`, `git.ts`, `git-provider-context.ts`, and `shared-repo-files.ts`.
 
 `shared-repo-files.ts` owns the reads and the writes of the shared files of a checkout. Each view that shows the shared files reads them again when it opens. A save of the settings file, a trust change, and a workflow file save or removal read the review and the repository config again. The Workflows page reads one review for each open workspace, in parallel, and reads them again when Save in repositories opens. It also reads the export of each published workflow that a repository has, to find a file that differs from the latest published version. A save names the file revision of the review, so a file that changed since stops the save.
 

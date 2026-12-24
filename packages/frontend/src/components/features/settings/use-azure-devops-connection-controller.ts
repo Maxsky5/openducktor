@@ -10,7 +10,7 @@ import {
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
-import { repositoryGitProviderContextQueryKeys } from "@openducktor/frontend-core/queries/git-provider-context";
+import { invalidateGitProviderContexts } from "@openducktor/frontend-core/queries/git-provider-context";
 import { settingsSnapshotQueryOptions } from "@openducktor/frontend-core/queries/workspace";
 import {
   azureDevOpsHttpConsentCollectionUrl,
@@ -234,11 +234,7 @@ export const useAzureDevOpsConnectionController = ({
     ? { status: "error", reason: errorMessage(connectionQuery.error) }
     : (connectionQuery.data ?? disconnectedConnectionState);
   const invalidateProviderContext = useCallback(
-    () =>
-      queryClient.invalidateQueries({
-        queryKey: repositoryGitProviderContextQueryKeys.repo({ workspaceId }),
-        exact: true,
-      }),
+    () => invalidateGitProviderContexts(queryClient, { workspaceId }),
     [queryClient, workspaceId],
   );
 
@@ -267,10 +263,11 @@ export const useAzureDevOpsConnectionController = ({
       try {
         const result = await operation();
         onResult?.(result);
-        await queryClient.invalidateQueries({
-          queryKey: connectionKey(configurationFingerprint),
-        });
-        await invalidateProviderContext();
+        // A slow connection read must not keep an old provider failure on the screen.
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: connectionKey(configurationFingerprint) }),
+          invalidateProviderContext(),
+        ]);
       } catch (error) {
         setActionError(errorMessage(error));
       } finally {

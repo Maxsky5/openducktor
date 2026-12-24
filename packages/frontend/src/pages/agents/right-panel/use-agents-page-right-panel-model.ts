@@ -19,6 +19,7 @@ import type { AgentStudioBuildToolsWorktreeSnapshot } from "@/features/agent-stu
 import type { GitDiffRefresh } from "@openducktor/frontend-core/git/contracts";
 import { withFileQueries } from "@openducktor/frontend-core/git/refresh/git-file-refresh";
 import type { SessionPanelFiles, SessionPanelModel } from "@/features/session-panels";
+import { refetchUnavailableGitProviders } from "@openducktor/frontend-core/queries/git-provider-context";
 import { pullRequestHealthError } from "@openducktor/frontend-core/review/git-provider-health";
 import { canDetectTaskPullRequest } from "@openducktor/frontend-core/tasks/presentation/task-display";
 import type { useTasksState } from "@/state";
@@ -56,6 +57,7 @@ type BuildAgentsPageDiffModelSnapshot = Pick<
 >;
 
 type BuildAgentsPageDiffModelArgs<GitActions extends object> = {
+  workspaceId: string | null;
   subjectKey: string;
   buildToolsSnapshot: BuildAgentsPageDiffModelSnapshot;
   gitActions: GitActions;
@@ -93,6 +95,7 @@ function toGitPanelSubjectKey({
 }
 
 export function buildAgentsPageDiffModel<GitActions extends object>({
+  workspaceId,
   subjectKey,
   buildToolsSnapshot,
   gitActions,
@@ -135,6 +138,7 @@ export function buildAgentsPageDiffModel<GitActions extends object>({
   return {
     ...diffData,
     subjectKey,
+    gitProviderWorkspaceId: workspaceId,
     contextMode: gitPanelContextMode,
     commentOwner,
     branch: resolvedGitPanelBranch,
@@ -166,6 +170,7 @@ export function useAgentsPageRightPanelModel({
   // A tool view is active while its tab is selected in the shown right panel.
   const isActive = useSessionViewActive();
   const activeKind = isActive ? panel.activeKind : null;
+  const activeWorkspaceId = activeWorkspace?.workspaceId ?? null;
   const selectedTaskId = selectedView.selectedTask?.id ?? null;
   const applyTaskTarget = useCallback(
     async (target: GitTargetBranch) => {
@@ -305,14 +310,16 @@ export function useAgentsPageRightPanelModel({
     [refreshBuildToolsWorktree, withFiles],
   );
   // Git feedback ends with the Git reads. File views show their own refresh and errors.
-  const refreshManually = useCallback(
-    () => refreshBuildToolsWorktree("hard", withFiles),
-    [refreshBuildToolsWorktree, withFiles],
-  );
+  const refreshManually = useCallback(() => {
+    // Refresh also checks an unavailable provider, which blocks Detect PR.
+    void refetchUnavailableGitProviders(queryClient);
+    return refreshBuildToolsWorktree("hard", withFiles);
+  }, [queryClient, refreshBuildToolsWorktree, withFiles]);
   const { manualRefresh } = buildToolsSnapshot;
 
   const diffModel = useMemo(() => {
     const input: BuildAgentsPageDiffModelArgs<typeof gitActions> = {
+      workspaceId: activeWorkspaceId,
       subjectKey: gitPanelSubjectKey,
       buildToolsSnapshot,
       gitActions,
@@ -338,6 +345,7 @@ export function useAgentsPageRightPanelModel({
       onViewFile: viewFile,
     };
   }, [
+    activeWorkspaceId,
     viewFile,
     buildToolsSnapshot,
     diffData.comparisonReference,

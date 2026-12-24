@@ -2,8 +2,15 @@ import type { GitChangeGroup } from "@openducktor/contracts";
 import { memo, type ReactElement, useCallback, useId, useMemo, useState } from "react";
 import type { PierreDiffStyle } from "@/components/features/agents/pierre-diff-viewer";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import type { DiffScope } from "@openducktor/frontend-core/git/contracts";
 import { applyPendingChanges } from "@openducktor/frontend-core/git/model/pending-local-changes";
 import { GitConflictStrip } from "@/features/git-conflict-resolution";
+import { GitNotice } from "@/features/git-notices/git-notice";
+import {
+  useEndReadFailureDismissal,
+  useIsReadFailureDismissed,
+} from "@/features/git-notices/read-failure-dismissals";
+import { ReadFailureNotice } from "@/features/git-notices/read-failure-notice";
 import { CommitComposer } from "./commit-composer";
 import type { GitPanelTab } from "./constants";
 import { AgentStudioGitPanelDialogs } from "./git-panel-dialogs";
@@ -126,6 +133,7 @@ function AgentStudioGitPanelContent({
           committingMode={model.committingMode ?? null}
           blockedReason={writeBlockedReason(model)}
           commitError={model.commitError ?? null}
+          onDismissError={model.dismissActionError}
           commit={model.commit ?? null}
         />
       ) : null}
@@ -157,6 +165,30 @@ function writeBlockedReason(model: AgentStudioGitPanelModel): string | null {
   return null;
 }
 
+/** The failed read of each list. */
+const readFailures = (model: AgentStudioGitPanelModel) =>
+  ({
+    uncommitted: model.scopeStatesByScope.uncommitted.error,
+    target: model.comparisonReadError ?? null,
+  }) satisfies Record<DiffScope, string | null>;
+
+/** Follows both list reads on every tab, so a failure that ends on a hidden tab ends there too. */
+function useEndListFailureDismissals(model: AgentStudioGitPanelModel, scope: string): void {
+  const failures = readFailures(model);
+  useEndReadFailureDismissal({
+    scope,
+    read: "uncommitted",
+    text: failures.uncommitted,
+    isReading: !model.loadedScopesByScope.uncommitted,
+  });
+  useEndReadFailureDismissal({
+    scope,
+    read: "target",
+    text: failures.target,
+    isReading: model.comparisonPending ?? false,
+  });
+}
+
 function PanelNotices({
   model,
   view,
@@ -164,27 +196,44 @@ function PanelNotices({
   model: AgentStudioGitPanelModel;
   view: GitPanelView;
 }): ReactElement {
-  const scopeError =
-    view.activeTab === "history" ? null : model.scopeStatesByScope[view.activeTab].error;
+  useEndListFailureDismissals(model, view.contextKey);
+  const failures = readFailures(model);
+  // Each tab shows that Branch changes failed, because the comparison and History need them.
+  const reads: DiffScope[] =
+    view.activeTab === "uncommitted" ? ["uncommitted", "target"] : ["target"];
+  // The header shows the result of a manual Refresh, until the user closes it there.
+  const isRefreshDismissed = useIsReadFailureDismissed(view.contextKey, "refresh");
+  const headerFailure = isRefreshDismissed ? null : model.refreshError;
+  const shownReads = model.isRefreshing
+    ? []
+    : reads.filter(
+        (read, index) =>
+          failures[read] !== headerFailure &&
+          // One cause can fail both reads.
+          !reads.slice(0, index).some((other) => failures[other] === failures[read]),
+      );
   return (
     <>
       {model.changeError ? (
-        <p
-          role="alert"
-          className="border-b border-border bg-destructive/10 px-3 py-1.5 text-xs text-destructive"
-          data-testid="agent-studio-git-change-error"
-        >
-          {model.changeError}
-        </p>
+        <GitNotice
+          tone="error"
+          text={model.changeError}
+          testId="agent-studio-git-change-error"
+          onDismiss={() => model.dismissActionError("change")}
+        />
       ) : null}
-      {scopeError ? (
-        <p
-          role="alert"
-          className="border-b border-border bg-destructive/10 px-3 py-1.5 text-xs text-destructive"
-        >
-          {scopeError}
-        </p>
-      ) : null}
+      {shownReads.map((read) => {
+        const text = failures[read];
+        return text === null ? null : (
+          <ReadFailureNotice
+            key={read}
+            scope={view.contextKey}
+            read={read}
+            text={text}
+            testId="agent-studio-git-read-error"
+          />
+        );
+      })}
       {view.conflict.active && view.conflict.stripActions ? (
         <GitConflictStrip
           conflict={view.conflict.active}

@@ -1,3 +1,4 @@
+import type { SetGitActionError } from "./use-agent-studio-git-action-errors";
 import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import type {
   GitChangeGroup,
@@ -46,7 +47,7 @@ type UseAgentStudioGitChangeActionsArgs = {
   /** Shows the local changes that a change returned. */
   applyLocalChanges: (changes: GitLocalChanges) => Promise<void>;
   clearActionErrors: () => void;
-  setChangeError: (message: string | null) => void;
+  setActionError: SetGitActionError;
 };
 
 const UNAVAILABLE_REASON = "The changes are unavailable. Refresh and try again.";
@@ -89,7 +90,7 @@ export function useAgentStudioGitChangeActions({
   refreshDiffData,
   applyLocalChanges,
   clearActionErrors,
-  setChangeError,
+  setActionError,
 }: UseAgentStudioGitChangeActionsArgs) {
   const host = useHostClient();
   const queryClient = useQueryClient();
@@ -195,7 +196,7 @@ export function useAgentStudioGitChangeActions({
         } catch (readError) {
           failure = `${failure} The panel could not update: ${toErrorMessage(readError, "The read failed.")}`;
         }
-        if (isCurrentContext()) setChangeError(failure);
+        if (isCurrentContext()) setActionError("change", failure);
         // Later changes of this directory assumed this result, so they leave the queue.
         if (generation.current === writtenIn) endQueuedChanges();
         return null;
@@ -211,7 +212,7 @@ export function useAgentStudioGitChangeActions({
       isCurrentContext,
       queryClient,
       refreshDiffData,
-      setChangeError,
+      setActionError,
       checkout,
     ],
   );
@@ -219,7 +220,7 @@ export function useAgentStudioGitChangeActions({
   const stageOrUnstage = useCallback(
     (intent: GitChangeIntent, reviewedDiff: string | undefined): void => {
       const id = nextId.current++;
-      setChangeError(null);
+      setActionError("change", null);
       // A shown result needs no row of its own any more.
       setQueued((entries) => [
         ...entries.filter((entry) => entry.settledAt === undefined),
@@ -227,13 +228,13 @@ export function useAgentStudioGitChangeActions({
       ]);
       void enqueue(async () => {
         if (chunkMoved(intent, reviewedDiff)) {
-          setChangeError(MOVED_CHUNK_REASON);
+          setActionError("change", MOVED_CHUNK_REASON);
           setQueued((entries) => entries.filter((entry) => entry.id !== id));
           return;
         }
         const request = buildRequest(intent);
         if (!request) {
-          setChangeError(UNAVAILABLE_REASON);
+          setActionError("change", UNAVAILABLE_REASON);
           endQueuedChanges();
           return;
         }
@@ -245,14 +246,14 @@ export function useAgentStudioGitChangeActions({
         );
       });
     },
-    [buildRequest, chunkMoved, endQueuedChanges, enqueue, setChangeError, write],
+    [buildRequest, chunkMoved, endQueuedChanges, enqueue, setActionError, write],
   );
 
   /** Stage and Unstage run at once. Discard asks for confirmation after the earlier changes. */
   const changeSelection = useCallback(
     async (intent: GitChangeIntent): Promise<void> => {
       if (changeDisabledReason !== null) {
-        setChangeError(changeDisabledReason);
+        setActionError("change", changeDisabledReason);
         return;
       }
       const { selection } = intent;
@@ -264,16 +265,16 @@ export function useAgentStudioGitChangeActions({
         stageOrUnstage(intent, reviewedDiff);
         return;
       }
-      setChangeError(null);
+      setActionError("change", null);
       // The dialog keeps the content that Git shows after the earlier changes.
       await enqueue(async () => {
         if (chunkMoved(intent, reviewedDiff)) {
-          setChangeError(MOVED_CHUNK_REASON);
+          setActionError("change", MOVED_CHUNK_REASON);
           return;
         }
         const request = buildRequest(intent);
         if (!request) {
-          setChangeError(UNAVAILABLE_REASON);
+          setActionError("change", UNAVAILABLE_REASON);
           return;
         }
         const status = latest.current?.[intent.group].fileStatuses.find(
@@ -294,7 +295,7 @@ export function useAgentStudioGitChangeActions({
       chunkMoved,
       enqueue,
       scopeKey,
-      setChangeError,
+      setActionError,
       stageOrUnstage,
     ],
   );
@@ -303,14 +304,14 @@ export function useAgentStudioGitChangeActions({
     if (!pendingDiscard) return;
     setPending(null);
     if (changeDisabledReason !== null) {
-      setChangeError(changeDisabledReason);
+      setActionError("change", changeDisabledReason);
       return;
     }
     // Send the snapshot that the user reviewed. The host rejects it when the content moved.
     await enqueue(async () => {
       await write(pendingDiscard.request);
     });
-  }, [changeDisabledReason, enqueue, pendingDiscard, setChangeError, write]);
+  }, [changeDisabledReason, enqueue, pendingDiscard, setActionError, write]);
 
   const cancelDiscard = useCallback((): void => {
     setPending(null);

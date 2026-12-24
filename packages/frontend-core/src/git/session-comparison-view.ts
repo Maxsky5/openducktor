@@ -25,18 +25,19 @@ export function useComparisonView(
   input: ComparisonViewInput,
 ): DiffDataState {
   const { scopeStatesByScope, loadedScopesByScope, isLoading } = reads;
-  const { target, resolvedTarget, isPending, unavailableReason } = comparison;
+  const { target, resolvedTarget, isPending, unavailableReason, failure } = comparison;
   const { repo, worktreePath, label, checkout } = input;
   // A stable view keeps the memoized Git panel from drawing again for an unrelated render.
   return useMemo(
     () =>
       buildComparisonView(
         { scopeStatesByScope, loadedScopesByScope, isLoading },
-        { target, resolvedTarget, isPending, unavailableReason },
+        { target, resolvedTarget, isPending, unavailableReason, failure },
         { repo, worktreePath, label, checkout },
       ),
     [
       checkout,
+      failure,
       isLoading,
       isPending,
       label,
@@ -55,7 +56,7 @@ function buildComparisonView(
   reads: Pick<GitPanelReads, "scopeStatesByScope" | "loadedScopesByScope" | "isLoading">,
   comparison: Pick<
     ReturnType<typeof useSessionComparison>,
-    "target" | "resolvedTarget" | "isPending" | "unavailableReason"
+    "target" | "resolvedTarget" | "isPending" | "unavailableReason" | "failure"
   >,
   { repo, worktreePath, label, checkout }: ComparisonViewInput,
 ): DiffDataState {
@@ -87,6 +88,7 @@ function buildComparisonView(
     comparisonReference: reference,
     comparisonPending,
     comparisonUnavailableReason: unavailableReason,
+    comparisonReadError: comparison.failure ?? target.error,
     gitConflict: local.gitConflict ?? null,
     scopeStatesByScope: {
       uncommitted: local,

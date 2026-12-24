@@ -1,3 +1,4 @@
+import type { SetGitActionError } from "./use-agent-studio-git-action-errors";
 import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import type { CommitsAheadBehind } from "@openducktor/contracts";
 import { useCallback, useState } from "react";
@@ -28,7 +29,7 @@ type UseAgentStudioGitRebaseActionsArgs = {
   refreshDiffData: RefreshGitDiffData;
   clearActionErrors: () => void;
   ensureGitActionsUnlocked: (kind: GitActionKind) => boolean;
-  setRebaseError: (message: string | null) => void;
+  setActionError: SetGitActionError;
   captureFreshConflict: (conflict: GitConflict) => void;
 };
 
@@ -44,7 +45,7 @@ export function useAgentStudioGitRebaseActions({
   refreshDiffData,
   clearActionErrors,
   ensureGitActionsUnlocked,
-  setRebaseError,
+  setActionError,
   captureFreshConflict,
 }: UseAgentStudioGitRebaseActionsArgs) {
   const host = useHostClient();
@@ -70,12 +71,12 @@ export function useAgentStudioGitRebaseActions({
       }
 
       if (!checkout) {
-        setRebaseError("Cannot pull because no repository is selected.");
+        setActionError("rebase", "Cannot pull because no repository is selected.");
         return;
       }
 
       if (!branch || branch.trim().length === 0) {
-        setRebaseError("Cannot pull because current branch is unavailable.");
+        setActionError("rebase", "Cannot pull because current branch is unavailable.");
         return;
       }
 
@@ -94,7 +95,7 @@ export function useAgentStudioGitRebaseActions({
       }
 
       setIsRebasing(true);
-      setRebaseError(null);
+      setActionError("rebase", null);
       try {
         const result = await host.gitPullBranch(checkout, workingDir ?? undefined);
 
@@ -121,7 +122,7 @@ export function useAgentStudioGitRebaseActions({
             refreshDiffData,
             "Git stopped the pull at conflicts",
           );
-          if (updateFailure && isCurrentContext()) setRebaseError(updateFailure);
+          if (updateFailure && isCurrentContext()) setActionError("rebase", updateFailure);
           return;
         }
 
@@ -139,11 +140,11 @@ export function useAgentStudioGitRebaseActions({
           toast.success("Pulled from upstream");
         }
         const updateFailure = await refreshAfterGitAction(refreshDiffData, "The pull succeeded");
-        if (updateFailure && isCurrentContext()) setRebaseError(updateFailure);
+        if (updateFailure && isCurrentContext()) setActionError("rebase", updateFailure);
       } catch (error) {
         const message = toErrorMessage(error, "Pull failed.");
         if (!isCurrentContext()) return;
-        setRebaseError(message);
+        setActionError("rebase", message);
         setPending(null);
         toast.error("Pull failed", { description: message });
       } finally {
@@ -161,7 +162,7 @@ export function useAgentStudioGitRebaseActions({
       refreshDiffData,
       checkout,
       scopeKey,
-      setRebaseError,
+      setActionError,
       upstreamAheadBehind?.ahead,
       upstreamAheadBehind?.behind,
       workingDir,
@@ -178,18 +179,18 @@ export function useAgentStudioGitRebaseActions({
       }
 
       if (!checkout) {
-        setRebaseError("Cannot rebase because no repository is selected.");
+        setActionError("rebase", "Cannot rebase because no repository is selected.");
         return;
       }
 
       const trimmedTarget = target.trim();
       if (trimmedTarget.length === 0) {
-        setRebaseError(missingTargetError);
+        setActionError("rebase", missingTargetError);
         return;
       }
 
       setIsRebasing(true);
-      setRebaseError(null);
+      setActionError("rebase", null);
       try {
         const result = await host.gitRebaseBranch(checkout, trimmedTarget, workingDir ?? undefined);
         if (!isCurrentContext()) {
@@ -212,15 +213,15 @@ export function useAgentStudioGitRebaseActions({
             refreshDiffData,
             "Git stopped the rebase at conflicts",
           );
-          if (updateFailure && isCurrentContext()) setRebaseError(updateFailure);
+          if (updateFailure && isCurrentContext()) setActionError("rebase", updateFailure);
           return;
         }
 
         clearActionErrors();
         const updateFailure = await refreshAfterGitAction(refreshDiffData, "The rebase succeeded");
-        if (updateFailure && isCurrentContext()) setRebaseError(updateFailure);
+        if (updateFailure && isCurrentContext()) setActionError("rebase", updateFailure);
       } catch (error) {
-        if (isCurrentContext()) setRebaseError(toErrorMessage(error, fallbackError));
+        if (isCurrentContext()) setActionError("rebase", toErrorMessage(error, fallbackError));
       } finally {
         setIsRebasing(false);
       }
@@ -235,7 +236,7 @@ export function useAgentStudioGitRebaseActions({
       isRebasing,
       refreshDiffData,
       checkout,
-      setRebaseError,
+      setActionError,
       workingDir,
     ],
   );
@@ -258,8 +259,8 @@ export function useAgentStudioGitRebaseActions({
 
   const cancelPullRebase = useCallback((): void => {
     setPending(null);
-    setRebaseError(null);
-  }, [setRebaseError]);
+    setActionError("rebase", null);
+  }, [setActionError]);
 
   const rebaseOntoTarget = useCallback(async (): Promise<void> => {
     await runRebase(

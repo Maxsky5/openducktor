@@ -4,6 +4,11 @@ import { createTestClientConnection } from "@openducktor/frontend-core/test-supp
 import { createHookHarness as createSharedHookHarness } from "@openducktor/frontend-core/test-support/react-hook-harness";
 import { createGitProviderContextFixture } from "@/test-utils/shared-test-fixtures";
 import { QueryProvider } from "@/test-utils/query-provider";
+import {
+  GIT_PROVIDER_READ,
+  readFailureId,
+  useReadFailureDismissalStore,
+} from "@/features/git-notices/read-failure-dismissals";
 import { useWorkspaceRepositorySettings } from "./use-workspace-repository-settings";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
@@ -272,6 +277,58 @@ describe("useWorkspaceRepositorySettings", () => {
     expect(hostClient.workspaceGetRepoConfig).toHaveBeenCalledWith("workspace-b");
     expect(harness.getLatest().repoSettings?.worktreeBasePath).toBe("/worktrees/b");
 
+    await harness.unmount();
+  });
+
+  test("keeps a failed provider read on screen while it runs again, only for its workspace", async () => {
+    const retry = Promise.withResolvers<RepositoryGitProviderContext>();
+    let reads = 0;
+    const hostClient = createRepoConfigHost(undefined, async ({ workspaceId }) => {
+      if (workspaceId === "workspace-b") return new Promise(() => {});
+      reads += 1;
+      if (reads === 1) throw new Error("Timed out after 15000ms");
+      return retry.promise;
+    });
+    const harness = createHookHarness({ activeWorkspaceId: "workspace-a" }, hostClient);
+    await harness.mount();
+    await harness.waitFor((state) => state.gitProvider.error !== null);
+
+    await harness.run((state) => state.gitProvider.retry());
+    await harness.waitFor(() => reads === 2);
+    expect(harness.getLatest().gitProvider.error?.message).toBe("Timed out after 15000ms");
+
+    await harness.update({ activeWorkspaceId: "workspace-b" });
+    expect(harness.getLatest().gitProvider.error).toBeNull();
+
+    await harness.update({ activeWorkspaceId: "workspace-a" });
+    await harness.run(() => retry.resolve(createGitProviderContextFixture()));
+    await harness.waitFor((state) => state.gitProvider.context != null);
+    expect(harness.getLatest().gitProvider.error).toBeNull();
+    await harness.unmount();
+  });
+
+  test("ends the dismissal of a provider failure when the provider works again", async () => {
+    const workspaceId = "workspace-dismissal";
+    const id = readFailureId(workspaceId, GIT_PROVIDER_READ);
+    const dismissedText = () => useReadFailureDismissalStore.getState().texts[id];
+    let available = false;
+    const hostClient = createRepoConfigHost(undefined, async () =>
+      createGitProviderContextFixture({ available }),
+    );
+    const harness = createHookHarness({ activeWorkspaceId: workspaceId }, hostClient);
+    await harness.mount();
+    await harness.waitFor((state) => state.gitProvider.context != null);
+    await harness.run(() =>
+      useReadFailureDismissalStore.getState().setDismissed(id, "Sign in to GitHub CLI."),
+    );
+
+    await harness.run(async (state) => void (await state.gitProvider.load()));
+    expect(dismissedText()).toBe("Sign in to GitHub CLI.");
+
+    available = true;
+    await harness.run(async (state) => void (await state.gitProvider.load()));
+    await harness.waitFor((state) => state.gitProvider.context?.health.available === true);
+    expect(dismissedText()).toBeUndefined();
     await harness.unmount();
   });
 });

@@ -19,6 +19,7 @@ import {
 import { List } from "react-window";
 import { Button } from "@/components/ui/button";
 import { useOnSessionViewHide } from "@openducktor/frontend-core/sessions/navigation/session-view-context";
+import { useEndReadFailureDismissal } from "@/features/git-notices/read-failure-dismissals";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import {
   gitHistoryQueryOptions,
@@ -35,6 +36,7 @@ import { HistoryColumnsHeader } from "./git-history-header";
 import { type GraphLayout, layoutHistoryGraph } from "./git-history-graph-model";
 import { type HistoryFooter, historyFooter } from "./git-history-footer";
 import {
+  HISTORY_READ,
   HistoryLoading,
   HistoryMessage,
   HistoryRefreshFailure,
@@ -117,7 +119,13 @@ export const GitHistoryView = memo(function GitHistoryView(
   const inputs = ready ?? (props.pending ? shown : null);
   // The loader shows only while History has no graph to show.
   if (!inputs) return <HistoryLoading label="Loading History..." />;
-  return <GitHistoryComparisonView {...inputs} targetLabel={props.targetLabel} />;
+  return (
+    <GitHistoryComparisonView
+      {...inputs}
+      contextKey={props.contextKey}
+      targetLabel={props.targetLabel}
+    />
+  );
 });
 
 function GitHistoryComparisonView({
@@ -125,8 +133,9 @@ function GitHistoryComparisonView({
   workingDir,
   checkout,
   targetReference,
+  contextKey,
   targetLabel,
-}: HistoryInputs & { targetLabel: string }): ReactElement {
+}: HistoryInputs & { contextKey: string; targetLabel: string }): ReactElement {
   const history = useInfiniteQuery(
     gitHistoryQueryOptions({ repo, workingDir, checkout, targetReference }),
   );
@@ -181,6 +190,17 @@ function GitHistoryComparisonView({
     ],
   );
 
+  const refreshFailureText = history.isRefetchError
+    ? `Refresh failed: ${errorMessage(history.error)}`
+    : null;
+  // History reads only while its tab shows, so this view sees each end of a failure.
+  useEndReadFailureDismissal({
+    scope: contextKey,
+    read: HISTORY_READ,
+    text: refreshFailureText,
+    isReading: history.isPending,
+  });
+
   if (history.isPending) return <HistoryLoading label="Loading History..." />;
   if (history.isError && !firstPage) {
     return (
@@ -193,13 +213,15 @@ function GitHistoryComparisonView({
     );
   }
   // A failed refresh keeps the last loaded result, so the view marks that result as old.
-  const refreshFailure = history.isRefetchError ? (
-    <HistoryRefreshFailure
-      message={errorMessage(history.error)}
-      isRefreshing={history.isRefetching}
-      onRefresh={retry}
-    />
-  ) : null;
+  const refreshFailure =
+    refreshFailureText === null ? null : (
+      <HistoryRefreshFailure
+        contextKey={contextKey}
+        message={refreshFailureText}
+        isRefreshing={history.isRefetching}
+        onRefresh={retry}
+      />
+    );
   if (!firstPage || firstPage.outcome === "no_commits") {
     return (
       <RetainedHistoryMessage refreshFailure={refreshFailure}>

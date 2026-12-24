@@ -83,6 +83,8 @@ export function useWorkspaceSessionGit({
     target,
     savedTarget: record.targetBranch,
     targetError,
+    /** The default target did not load. Another target error explains the settings. */
+    targetReadFailed: record.targetBranch === null && repoConfig.isError,
     applyTarget,
     retryTarget,
   };

@@ -1,6 +1,6 @@
 import { workspaceScopeValue } from "./workspace-scope";
 import type { RepositoryGitProviderContext, WorkspaceRef } from "@openducktor/contracts";
-import { type QueryKey, queryOptions } from "@tanstack/react-query";
+import { type QueryClient, type QueryKey, queryOptions } from "@tanstack/react-query";
 import { scheduleTask, type ScheduleTask } from "../lib/scheduling";
 import { connectionHost } from "../connection/client-connection";
 import { withDiagnosticsQueryTimeout } from "./checks";
@@ -40,3 +40,38 @@ export const repositoryGitProviderContextQueryOptionsOrSkip = (scope: WorkspaceR
         staleTime: REPOSITORY_GIT_PROVIDER_CONTEXT_STALE_TIME_MS,
       })
     : repositoryGitProviderContextQueryOptions(scope);
+
+/**
+ * Reads the provider contexts again after a change of a credential, for one workspace or for all.
+ * An invalidation joins a running read that has no data yet, and that read can hold the old
+ * credential. So the change cancels it first.
+ */
+export const invalidateGitProviderContexts = async (
+  queryClient: QueryClient,
+  scope?: WorkspaceRef,
+): Promise<void> => {
+  const queryKey = scope
+    ? repositoryGitProviderContextQueryKeys.repo(scope)
+    : repositoryGitProviderContextQueryKeys.all;
+  await queryClient.cancelQueries({ queryKey });
+  await queryClient.invalidateQueries({ queryKey });
+};
+
+/**
+ * Reads the shown provider contexts again when their read failed or their provider is unavailable.
+ * The host sends no event when a provider works again, for example after the network returns.
+ */
+export const refetchUnavailableGitProviders = (queryClient: QueryClient): Promise<void> =>
+  queryClient.refetchQueries(
+    {
+      queryKey: repositoryGitProviderContextQueryKeys.all,
+      type: "active",
+      predicate: ({ queryKey, state }) => {
+        if (state.status === "error") return true;
+        const context = queryClient.getQueryData<RepositoryGitProviderContext>(queryKey);
+        return context != null && context.health.enabled && !context.health.available;
+      },
+    },
+    // One return to the app can report a focus and a visibility change, so they share one read.
+    { cancelRefetch: false },
+  );

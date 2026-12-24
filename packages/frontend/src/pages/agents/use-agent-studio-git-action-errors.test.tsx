@@ -12,8 +12,8 @@ describe("useAgentStudioGitActionErrors", () => {
     await harness.mount();
 
     await harness.run((state) => {
-      state.setCommitError("commit failed");
-      state.setPushError("push failed");
+      state.setActionError("commit", "commit failed");
+      state.setActionError("push", "push failed");
     });
 
     expect(harness.getLatest()).toMatchObject({
@@ -24,8 +24,8 @@ describe("useAgentStudioGitActionErrors", () => {
     });
 
     await harness.run((state) => {
-      state.setRebaseError("rebase failed");
-      state.setChangeError("change failed");
+      state.setActionError("rebase", "rebase failed");
+      state.setActionError("change", "change failed");
     });
 
     expect(harness.getLatest()).toMatchObject({
@@ -47,7 +47,7 @@ describe("useAgentStudioGitActionErrors", () => {
     });
 
     await harness.run((state) => {
-      state.setPushError("push failed again");
+      state.setActionError("push", "push failed again");
     });
 
     expect(harness.getLatest()).toMatchObject({
@@ -57,6 +57,23 @@ describe("useAgentStudioGitActionErrors", () => {
       changeError: null,
     });
 
+    await harness.unmount();
+  });
+
+  test("dismisses one failure and shows an equal failure that follows", async () => {
+    const harness = createHookHarness();
+    await harness.mount();
+    // An abort of a conflict sets its failure without clearing the earlier one.
+    await harness.run((state) => {
+      state.setActionError("rebase", "Could not abort.");
+      state.setActionError("push", "Push failed.");
+    });
+
+    await harness.run((state) => state.setActionError("rebase", null));
+    expect(harness.getLatest()).toMatchObject({ rebaseError: null, pushError: "Push failed." });
+
+    await harness.run((state) => state.setActionError("rebase", "Could not abort."));
+    expect(harness.getLatest().rebaseError).toBe("Could not abort.");
     await harness.unmount();
   });
 });

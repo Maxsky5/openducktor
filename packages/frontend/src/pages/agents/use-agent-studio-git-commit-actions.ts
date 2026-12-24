@@ -1,3 +1,4 @@
+import type { SetGitActionError } from "./use-agent-studio-git-action-errors";
 import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import type {
   GitCommitAllResult,
@@ -22,7 +23,7 @@ type UseAgentStudioGitCommitActionsArgs = {
   refreshDiffData: RefreshGitDiffData;
   clearActionErrors: () => void;
   ensureGitActionsUnlocked: (kind: GitActionKind) => boolean;
-  setCommitError: (message: string | null) => void;
+  setActionError: SetGitActionError;
 };
 
 const NO_CHANGES_MESSAGE = {
@@ -38,7 +39,7 @@ export function useAgentStudioGitCommitActions({
   refreshDiffData,
   clearActionErrors,
   ensureGitActionsUnlocked,
-  setCommitError,
+  setActionError,
 }: UseAgentStudioGitCommitActionsArgs) {
   const host = useHostClient();
   const [committingMode, setCommittingMode] = useState<GitCommitMode | null>(null);
@@ -49,18 +50,21 @@ export function useAgentStudioGitCommitActions({
       if (committingMode !== null) return false;
       if (!ensureGitActionsUnlocked("commit")) return false;
       if (!checkout || !localChanges) {
-        setCommitError("Cannot commit because the changes are unavailable. Refresh and try again.");
+        setActionError(
+          "commit",
+          "Cannot commit because the changes are unavailable. Refresh and try again.",
+        );
         return false;
       }
       const trimmedMessage = message.trim();
       if (trimmedMessage.length === 0) {
-        setCommitError("Commit message cannot be empty.");
+        setActionError("commit", "Commit message cannot be empty.");
         return false;
       }
 
       const expectedBranch = localChanges.currentBranch;
       setCommittingMode(mode);
-      setCommitError(null);
+      setActionError("commit", null);
       const stagedRequest: GitCommitStagedRequest = {
         runnerId: checkout.runnerId,
         workspaceId: checkout.workspaceId,
@@ -83,14 +87,14 @@ export function useAgentStudioGitCommitActions({
                   expectedBranch,
                 );
         } catch (error) {
-          if (isCurrentContext()) setCommitError(toErrorMessage(error, "Commit failed."));
+          if (isCurrentContext()) setActionError("commit", toErrorMessage(error, "Commit failed."));
           // Commit all can stage content, and a commit hook can change files, before a commit
           // fails. Show the actual state. The refresh path reports its own failure.
           await refreshDiffData("soft").catch(() => undefined);
           return false;
         }
         if (result.outcome === "no_changes") {
-          if (isCurrentContext()) setCommitError(NO_CHANGES_MESSAGE[mode]);
+          if (isCurrentContext()) setActionError("commit", NO_CHANGES_MESSAGE[mode]);
           await refreshDiffData("soft").catch(() => undefined);
           return false;
         }
@@ -99,7 +103,7 @@ export function useAgentStudioGitCommitActions({
           refreshDiffData,
           `Commit ${result.commitHash.slice(0, 7)} succeeded`,
         );
-        if (updateFailure && isCurrentContext()) setCommitError(updateFailure);
+        if (updateFailure && isCurrentContext()) setActionError("commit", updateFailure);
         return true;
       } finally {
         setCommittingMode(null);
@@ -114,7 +118,7 @@ export function useAgentStudioGitCommitActions({
       localChanges,
       refreshDiffData,
       checkout,
-      setCommitError,
+      setActionError,
       workingDir,
     ],
   );

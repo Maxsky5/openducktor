@@ -1,11 +1,13 @@
 import type {
+  GitActionErrorKind,
   GitConflictOperation,
   GitDiffRefresh,
 } from "@openducktor/frontend-core/git/contracts";
 import { getGitConflictCopy } from "@openducktor/frontend-core/git/conflicts/conflict-copy";
 import { z } from "zod";
 
-export type GitActionKind = "commit" | "push" | "rebase";
+/** The actions that a conflict locks. */
+export type GitActionKind = Exclude<GitActionErrorKind, "change">;
 
 export type RefreshGitDiffData = GitDiffRefresh;
 

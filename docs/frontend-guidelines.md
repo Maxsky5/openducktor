@@ -37,6 +37,7 @@ Each `HostConnection` carries one connection state in `connectionState`: `connec
 - Disable the full form during an async submission.
 - Show loading in the submit button.
 - Keep pending, error, or success feedback visible.
+- Show a Git failure with a notice from `packages/frontend/src/features/git-notices`. A notice limits long Git output to three lines, and the user can open, copy, and dismiss it. Use `ReadFailureNotice` for a failed read and `ProviderFailureNotice` for an unavailable Git provider. Their dismissal lasts until the failure ends or its text changes. Call `useEndReadFailureDismissal` where the state of the read is always known, not in a view that can hide while the read runs. For the failure of an action, use `GitNotice` and clear the failure at its source on dismiss, so an equal later failure shows again. Keep a notice that explains a current state, such as a conflict lock, without a dismiss action.
 - Replace nested ternaries with named booleans, helper functions, lookup maps, or explicit `if` and `else` statements.
 
 ## Components and themes

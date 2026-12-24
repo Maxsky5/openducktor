@@ -2,6 +2,7 @@ import { useDismissibleNotice } from "@openducktor/frontend-core/lib/use-dismiss
 import { X } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
 import { Button } from "@/components/ui/button";
+import { NOTICE_TONES, type NoticeTone } from "@/components/ui/notice-tones";
 import { cn } from "@/lib/utils";
 
 /** A small icon button that closes a terminal notice or message. */
@@ -28,12 +29,6 @@ export function DismissButton({
   );
 }
 
-const TONES = {
-  error: "bg-destructive/10 text-destructive",
-  warning: "bg-warning-surface text-warning-surface-foreground",
-  muted: "bg-muted text-muted-foreground",
-} as const;
-
 /**
  * A full-width terminal notice with optional actions and a Dismiss button. `error` is a failure,
  * `warning` needs attention, and `muted` informs. Only the message is a live region, so screen
@@ -49,7 +44,7 @@ export function TerminalNoticeStrip({
   dismissLabel,
   onDismiss,
 }: {
-  tone: keyof typeof TONES;
+  tone: NoticeTone;
   role: "alert" | "status";
   label?: string;
   className?: string;
@@ -62,7 +57,7 @@ export function TerminalNoticeStrip({
     <div
       className={cn(
         "flex shrink-0 items-center gap-2 py-1 pr-1.5 pl-3 text-xs",
-        TONES[tone],
+        NOTICE_TONES[tone],
         className,
       )}
     >

@@ -1,3 +1,4 @@
+import type { SetGitActionError } from "./use-agent-studio-git-action-errors";
 import type { RunnerWorkspaceRef } from "@openducktor/contracts";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef } from "react";
 import { toast } from "sonner";
@@ -79,7 +80,7 @@ type UseAgentStudioGitConflictControllerArgs = {
   worktreeStatusSnapshotKey: string | null;
   refreshDiffData: RefreshGitDiffData;
   clearActionErrors: () => void;
-  setRebaseError: (message: string | null) => void;
+  setActionError: SetGitActionError;
   onResolveGitConflict?: ResolveGitConflict;
   assistanceContextKey?: string;
   conflictRecipientLabel?: string;
@@ -98,7 +99,7 @@ export function useAgentStudioGitConflictController({
   worktreeStatusSnapshotKey,
   refreshDiffData,
   clearActionErrors,
-  setRebaseError,
+  setActionError,
   onResolveGitConflict,
   assistanceContextKey = "",
   conflictRecipientLabel = "agent",
@@ -223,12 +224,12 @@ export function useAgentStudioGitConflictController({
     }
 
     if (!checkout) {
-      setRebaseError("Cannot abort the git conflict because no repository is selected.");
+      setActionError("rebase", "Cannot abort the git conflict because no repository is selected.");
       return;
     }
 
     if (!isAbortableGitConflict(activeGitConflict)) {
-      setRebaseError(CONFLICT_ABORT_UNAVAILABLE_MESSAGE);
+      setActionError("rebase", CONFLICT_ABORT_UNAVAILABLE_MESSAGE);
       return;
     }
     reservation.current = true;
@@ -242,7 +243,7 @@ export function useAgentStudioGitConflictController({
         if (!isCurrentContext()) return;
         const message = toErrorMessage(result.error, "Failed to abort the git conflict.");
         if (isCurrentSelection()) {
-          setRebaseError(message);
+          setActionError("rebase", message);
           toast.error(result.title, { description: message });
         }
         return;
@@ -259,7 +260,7 @@ export function useAgentStudioGitConflictController({
         if (!isCurrentContext()) return;
         const message = toErrorMessage(error, "Git conflict was aborted, but diff refresh failed.");
         if (isCurrentSelection()) {
-          setRebaseError(message);
+          setActionError("rebase", message);
           toast.error(CONFLICT_ABORT_REFRESH_FAILED_TITLE, { description: message });
         }
       }
@@ -274,7 +275,7 @@ export function useAgentStudioGitConflictController({
     clearActionErrors,
     refreshDiffData,
     checkout,
-    setRebaseError,
+    setActionError,
   ]);
 
   const askForHelp = useCallback(async (): Promise<void> => {
@@ -283,7 +284,8 @@ export function useAgentStudioGitConflictController({
     }
 
     if (!onResolveGitConflict) {
-      setRebaseError(
+      setActionError(
+        "rebase",
         `Cannot contact ${conflictRecipientLabel}. Select a saved session and try again.`,
       );
       return;
@@ -294,7 +296,8 @@ export function useAgentStudioGitConflictController({
       !activeGitConflict.operation ||
       !activeGitConflict.workingDir
     ) {
-      setRebaseError(
+      setActionError(
+        "rebase",
         conflictAssistanceBlockedReason ??
           "Restore the Git conflict operation and directory before asking for assistance.",
       );
@@ -318,10 +321,10 @@ export function useAgentStudioGitConflictController({
       clearActionErrors();
       const outcome = describeConflictRequestReceipt(receipt, conflictRecipientLabel);
       if (outcome.kind === "host_step_failed") {
-        setRebaseError(outcome.message);
+        setActionError("rebase", outcome.message);
         toast.error(outcome.title, { description: outcome.message });
       } else if (outcome.kind === "uncertain") {
-        setRebaseError(outcome.message);
+        setActionError("rebase", outcome.message);
         toast.error(outcome.title, { description: outcome.message });
       } else {
         toast.success(outcome.title);
@@ -338,7 +341,7 @@ export function useAgentStudioGitConflictController({
         error,
         `Failed to contact ${conflictRecipientLabel}. Reopen the session and try again.`,
       );
-      setRebaseError(message);
+      setActionError("rebase", message);
       toast.error(`Failed to contact ${conflictRecipientLabel}`, { description: message });
     } finally {
       reservation.current = false;
@@ -351,7 +354,7 @@ export function useAgentStudioGitConflictController({
     onResolveGitConflict,
     conflictAssistanceBlockedReason,
     conflictRecipientLabel,
-    setRebaseError,
+    setActionError,
   ]);
 
   return {

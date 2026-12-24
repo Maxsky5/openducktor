@@ -115,6 +115,7 @@ export const createGitActionsFixture = (
   pushError: null,
   rebaseError: null,
   changeError: null,
+  dismissActionError: () => {},
   commit: async () => true,
   changeSelection: () => {},
   confirmDiscard: async () => {},

@@ -1,3 +1,4 @@
+import { parseJsonText } from "../git-provider-fetch";
 import { GITLAB_MINIMUM_VERSION, type GitlabAuthKind } from "@openducktor/contracts";
 import type { GitlabAccountFields } from "../../sqlite/sqlite-gitlab-account-store";
 import { Effect } from "effect";
@@ -8,7 +9,6 @@ import {
   type GitlabRequestError,
   gitlabFailure,
   parseGitlabJson,
-  parseJsonText,
 } from "./http";
 
 const metadataSchema = z.object({ version: z.string().min(1) });

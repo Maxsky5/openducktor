@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 import type { SystemWake } from "../platform/system-wake";
 import { createAppVisibilityFake } from "../test-support/app-visibility-fake";
 import { waitForExpectation } from "../test-support/wait-for-expectation";
-import { useRefetchFailedRuntimeQueries } from "./use-refetch-failed-runtime-queries";
+import { useRefetchFailedQueries } from "./use-refetch-failed-queries";
 import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 
 const todosKey = [
@@ -46,7 +46,7 @@ const renderWithFailingRead = async (systemWake?: SystemWake) => {
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
   );
-  const hook = renderHook(() => useRefetchFailedRuntimeQueries(visibility, systemWake), {
+  const hook = renderHook(() => useRefetchFailedQueries(visibility, systemWake), {
     wrapper,
   });
   const settle = () =>
@@ -120,7 +120,7 @@ test("a return reads a failed read again while a slow read from the wake still r
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
   );
-  renderHook(() => useRefetchFailedRuntimeQueries(visibility, systemWake.wake), { wrapper });
+  renderHook(() => useRefetchFailedQueries(visibility, systemWake.wake), { wrapper });
 
   // The wake reads todos again while the network is still down, and waits for the catalog.
   act(() => systemWake.fire());

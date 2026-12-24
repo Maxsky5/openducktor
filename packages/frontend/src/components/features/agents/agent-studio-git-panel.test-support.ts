@@ -167,6 +167,8 @@ export const baseModel = ({
     commitError: null,
     pushError: null,
     rebaseError: null,
+    dismissActionError: () => {},
+    comparisonReadError: error,
     commit: async () => true,
     changeSelection: () => {},
     pushBranch: async () => {},

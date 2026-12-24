@@ -8,6 +8,7 @@ import type {
   AgentStudioPendingDiscard,
   AgentStudioPendingForcePush,
   AgentStudioPendingPullRebase,
+  GitActionErrorKind,
   GitChangeIntent,
   GitCommitMode,
   GitConflict,
@@ -50,6 +51,8 @@ type AgentStudioGitActionState = {
   pushError: string | null;
   rebaseError: string | null;
   changeError: string | null;
+  /** Clears the failure of one action, so its next failure shows again. */
+  dismissActionError: (action: GitActionErrorKind) => void;
   commit: (mode: GitCommitMode, message: string) => Promise<boolean>;
   changeSelection: (intent: GitChangeIntent) => void;
   confirmDiscard: () => Promise<void>;
@@ -145,17 +148,12 @@ export function useAgentStudioGitActions({
   }, []);
   const confirmationKey = useRef(key);
   const isConfirmationCurrent = confirmationKey.current === key;
-  const {
-    commitError,
-    pushError,
-    rebaseError,
-    changeError,
-    setCommitError,
-    setPushError,
-    setRebaseError,
-    setChangeError,
-    clearActionErrors,
-  } = useAgentStudioGitActionErrors(directoryKey);
+  const { commitError, pushError, rebaseError, changeError, setActionError, clearActionErrors } =
+    useAgentStudioGitActionErrors(directoryKey);
+  const dismissActionError = useCallback(
+    (action: GitActionErrorKind) => setActionError(action, null),
+    [setActionError],
+  );
   const conflictControllerInput: Parameters<typeof useAgentStudioGitConflictController>[0] = {
     contextKey: key,
     isCurrentContext,
@@ -168,7 +166,7 @@ export function useAgentStudioGitActions({
     worktreeStatusSnapshotKey,
     refreshDiffData,
     clearActionErrors,
-    setRebaseError,
+    setActionError,
     assistanceContextKey,
     conflictRecipientLabel,
     conflictAssistanceBlockedReason,
@@ -199,16 +197,10 @@ export function useAgentStudioGitActions({
 
       const lockReason = gitActionsLockReason ?? CONFLICT_LOCK_REASON;
 
-      if (kind === "commit") {
-        setCommitError(lockReason);
-      } else if (kind === "push") {
-        setPushError(lockReason);
-      } else {
-        setRebaseError(lockReason);
-      }
+      setActionError(kind, lockReason);
       return false;
     },
-    [gitActionsLockReason, isGitActionsLocked, setCommitError, setPushError, setRebaseError],
+    [gitActionsLockReason, isGitActionsLocked, setActionError],
   );
 
   const { committingMode, commit } = useAgentStudioGitCommitActions({
@@ -219,7 +211,7 @@ export function useAgentStudioGitActions({
     refreshDiffData,
     clearActionErrors,
     ensureGitActionsUnlocked,
-    setCommitError,
+    setActionError,
   });
 
   const { isPushing, pendingForcePush, pushBranch, confirmForcePush, cancelForcePush } =
@@ -232,7 +224,7 @@ export function useAgentStudioGitActions({
       refreshDiffData,
       clearActionErrors,
       ensureGitActionsUnlocked,
-      setPushError,
+      setActionError,
     });
 
   const {
@@ -254,7 +246,7 @@ export function useAgentStudioGitActions({
     refreshDiffData,
     clearActionErrors,
     ensureGitActionsUnlocked,
-    setRebaseError,
+    setActionError,
     captureFreshConflict,
   });
 
@@ -283,7 +275,7 @@ export function useAgentStudioGitActions({
     refreshDiffData,
     applyLocalChanges,
     clearActionErrors,
-    setChangeError,
+    setActionError,
   });
 
   useEffect(() => {
@@ -326,6 +318,7 @@ export function useAgentStudioGitActions({
       pushError,
       rebaseError,
       changeError,
+      dismissActionError,
       commit: async (mode: GitCommitMode, message: string) =>
         (await runAction(() => commit(mode, message))) ?? false,
       // Changes run in their own queue, so a click during another change waits instead of failing.
@@ -377,6 +370,7 @@ export function useAgentStudioGitActions({
       pushError,
       rebaseError,
       changeError,
+      dismissActionError,
       commit,
       changeSelection,
       confirmDiscard,

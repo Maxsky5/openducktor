@@ -1,9 +1,13 @@
 import { describe, expect, mock, test } from "bun:test";
+import { QueryObserver } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { createElement, type PropsWithChildren } from "react";
+import type { HostClient } from "@openducktor/host-client";
+import { repositoryGitProviderContextQueryOptions } from "@openducktor/frontend-core/queries/git-provider-context";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { createShellBridgeFixture, withShellPlatform } from "@/test-utils/focused-fixture";
 import { QueryProvider } from "@/test-utils/query-provider";
+import { createGitProviderContextFixture } from "@/test-utils/shared-test-fixtures";
 import { gitlabDraftFromConfig } from "./gitlab-provider-model";
 import { useGitlabAccountController } from "./use-gitlab-account-controller";
 
@@ -31,12 +35,15 @@ const deviceCode = {
 const renderController = (
   fromSavedSettings: boolean,
   shellPlatform = createShellBridgeFixture(),
+  readProviderContext: HostClient["workspaceGetGitProviderContext"] = async () => null,
 ) => {
   const onLink = mock((_accountId: string | null, _instanceUrl: string) => undefined);
   const connection = createTestClientConnection({
     client: {
       gitlabAccountsList: async () => [account],
       gitlabSignInStart: async () => deviceCode,
+      gitlabAccountAddToken: async () => account,
+      workspaceGetGitProviderContext: readProviderContext,
     },
   });
   const wrapper = ({ children }: PropsWithChildren) =>
@@ -51,7 +58,7 @@ const renderController = (
       }),
     { wrapper },
   );
-  return { result, onLink };
+  return { result, onLink, connection };
 };
 
 describe("GitLab account auto-link", () => {
@@ -88,4 +95,30 @@ describe("GitLab browser sign-in", () => {
     );
     expect(result.current.deviceCode).toEqual(deviceCode);
   });
+});
+
+test("a new token replaces a provider read that started with the old token", async () => {
+  const oldRead = Promise.withResolvers<ReturnType<typeof createGitProviderContextFixture>>();
+  const available = createGitProviderContextFixture();
+  const readProviderContext = mock<HostClient["workspaceGetGitProviderContext"]>(
+    async () => available,
+  ).mockImplementationOnce(() => oldRead.promise);
+  const { result, connection } = renderController(true, undefined, readProviderContext);
+  // The Git panel of another repository with the same account shows its provider state.
+  const provider = new QueryObserver(
+    connection.queryClient,
+    repositoryGitProviderContextQueryOptions({ workspaceId: "other-workspace" }),
+  );
+  const stopProviderView = provider.subscribe(() => {});
+  try {
+    await waitFor(() => expect(readProviderContext).toHaveBeenCalledTimes(1));
+    act(() => result.current.setToken("new-token"));
+    await act(async () => result.current.addToken());
+    await waitFor(() => expect(readProviderContext).toHaveBeenCalledTimes(2));
+
+    await act(async () => oldRead.resolve(createGitProviderContextFixture({ available: false })));
+    await waitFor(() => expect(provider.getCurrentResult().data).toEqual(available));
+  } finally {
+    stopProviderView();
+  }
 });

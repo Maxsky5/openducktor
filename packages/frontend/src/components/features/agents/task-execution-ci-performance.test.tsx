@@ -97,6 +97,7 @@ const createLoadedCiContext = (
 });
 
 const gitModel: AgentStudioGitPanelModel = {
+  dismissActionError: () => {},
   subjectKey: "task-12",
   contextMode: "worktree",
   branch: "feature/task-12",

@@ -57,6 +57,7 @@ const createGitActions = (overrides: Partial<TestGitActions> = {}): TestGitActio
 
 describe("buildAgentsPageDiffModel", () => {
   const createPullRequestDetectionArgs = () => ({
+    workspaceId: "workspace-1",
     subjectKey: "task-24",
     buildToolsSnapshot: {
       diffData: createDiffData(),
@@ -156,6 +157,7 @@ describe("buildAgentsPageDiffModel", () => {
   test("keeps unrelated Git actions available for invalid comparison metadata", () => {
     const validationError = "Invalid openducktor.targetBranch metadata: missing field `branch`.";
     const diffModel = buildAgentsPageDiffModel({
+      workspaceId: "workspace-1",
       subjectKey: "task-24",
       buildToolsSnapshot: {
         diffData: createDiffData(),

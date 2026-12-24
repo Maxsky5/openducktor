@@ -1,6 +1,14 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import type { RepositoryGitProviderContext } from "@openducktor/contracts";
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
+import {
+  gitProviderReadError,
+  pullRequestHealthError,
+} from "@openducktor/frontend-core/review/git-provider-health";
+import {
+  GIT_PROVIDER_READ,
+  useEndReadFailureDismissal,
+} from "@/features/git-notices/read-failure-dismissals";
 import {
   repositoryGitProviderContextQueryOptions,
   repositoryGitProviderContextQueryOptionsOrSkip,
@@ -11,6 +19,23 @@ import {
   toRepoSettingsInput,
 } from "@openducktor/frontend-core/queries/workspace";
 import type { RepoSettingsInput } from "@/types/state-slices";
+
+/**
+ * The error of a read, also while the read runs again. Query clears the error of a read without
+ * data when it starts again, so its notices would close and open on each return to the app.
+ */
+function useLastReadError(
+  workspaceId: string | null,
+  read: Pick<UseQueryResult<unknown, Error>, "error" | "isPending">,
+): Error | null {
+  const [last, setLast] = useState<{ workspaceId: string | null; error: Error } | null>(null);
+  const isRetry = read.isPending && last?.workspaceId === workspaceId;
+  const error = workspaceId === null ? null : (read.error ?? (isRetry ? last.error : null));
+  if (error !== (last?.error ?? null)) {
+    setLast(error === null ? null : { workspaceId, error });
+  }
+  return error;
+}
 
 export function useWorkspaceRepositorySettings(args: { activeWorkspaceId: string | null }) {
   const { activeWorkspaceId } = args;
@@ -38,8 +63,15 @@ export function useWorkspaceRepositorySettings(args: { activeWorkspaceId: string
     [activeWorkspaceId, repoConfig],
   );
   const gitProviderContext = activeScope !== null ? providerContextQuery.data : undefined;
-  const gitProviderContextError =
-    activeScope !== null && providerContextQuery.isError ? providerContextQuery.error : null;
+  const gitProviderContextError = useLastReadError(activeWorkspaceId, providerContextQuery);
+  // This hook follows the provider on each page that can show its failure.
+  useEndReadFailureDismissal({
+    scope: activeWorkspaceId ?? "",
+    read: GIT_PROVIDER_READ,
+    text:
+      gitProviderReadError(gitProviderContextError) ?? pullRequestHealthError(gitProviderContext),
+    isReading: providerContextQuery.isPending,
+  });
   const refetchGitProviderContext = providerContextQuery.refetch;
   const loadGitProviderContext = useCallback((): Promise<RepositoryGitProviderContext> => {
     if (activeScope === null) {

@@ -10,6 +10,7 @@ import {
   skippedWorktreeStatusQueryOptions,
   worktreeStatusQueryOptions,
 } from "../../queries/git";
+import { errorMessage } from "../../lib/errors";
 import type { DiffScope, DiffScopeState } from "../contracts";
 import { toLocalScopeSnapshot, toScopeSnapshot } from "../model/normalization";
 import { createEmptyScopeState, toFailedScopeState } from "../model/scope-state";
@@ -59,8 +60,7 @@ const NO_COMPARISON = createEmptyScopeState();
 
 const toScopeState = (data: DiffScopeState | undefined, error: Error | null): DiffScopeState => {
   const state = data ?? createEmptyScopeState();
-  // The text format matches the host error that the panel shows.
-  return error ? toFailedScopeState(state, String(error)) : state;
+  return error ? toFailedScopeState(state, errorMessage(error)) : state;
 };
 
 /**

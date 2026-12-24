@@ -32,6 +32,8 @@ export type SessionComparisonInput = {
   workingDirectory: string | null;
   target: GitTargetBranch | null;
   targetError: string | null;
+  /** True when the target error is a failed read. Otherwise it explains the settings. */
+  targetReadFailed?: boolean;
   branchKey: string;
   /** The checkout of the branch key. A rebase step continues the shown comparison. */
   checkoutIdentity: string | null;
@@ -143,8 +145,10 @@ function comparisonState(
   input: SessionComparisonInput,
   comparison: UseQueryResult<GitComparisonTarget, Error>,
 ) {
-  const unavailableReason = comparisonUnavailableReason(input, comparison);
+  const failure = comparisonFailure(input, comparison);
+  const unavailableReason = comparisonUnavailableReason(input, comparison, failure);
   return {
+    failure,
     isPending:
       input.workingDirectory !== null &&
       !input.branchError &&
@@ -158,18 +162,30 @@ function comparisonState(
   };
 }
 
-function comparisonUnavailableReason(
+/** The failed read that blocks the comparison, or null when a known state blocks it. */
+function comparisonFailure(
   input: SessionComparisonInput,
   comparison: UseQueryResult<GitComparisonTarget, Error>,
 ): string | null {
+  if (!input.workingDirectory) return null;
+  if (input.branchError) return input.branchError;
+  if (input.targetError) return input.targetReadFailed ? input.targetError : null;
+  const isChecked = input.branchReady && input.target !== null;
+  return isChecked && comparison.isError ? errorMessage(comparison.error) : null;
+}
+
+function comparisonUnavailableReason(
+  input: SessionComparisonInput,
+  comparison: UseQueryResult<GitComparisonTarget, Error>,
+  failure: string | null,
+): string | null {
   if (!input.workingDirectory)
     return "The selected working directory is unavailable. Restore the session worktree to use Git tools.";
-  if (input.branchError) return input.branchError;
+  if (failure) return failure;
   if (input.targetError) return input.targetError;
   if (!input.branchReady || !input.target || comparison.isPending)
     return input.target
       ? `Checking comparison ${targetBranchSelectionValue(input.target)}...`
       : "Reading the default comparison target...";
-  if (comparison.isError) return errorMessage(comparison.error);
   return comparison.data?.kind === "unavailable" ? comparison.data.reason : null;
 }
