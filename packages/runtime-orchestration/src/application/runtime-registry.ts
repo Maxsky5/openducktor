@@ -53,8 +53,7 @@ export const createRuntimeRegistry = <E>({
       ),
     ]),
   );
-  /** The profiles that a lifecycle action owns, each with the end of that action. */
-  const reservations = new Map<RuntimeProfileId, Deferred.Deferred<void>>();
+  const reservedProfileIds = new Set<RuntimeProfileId>();
   const removedProfiles = new Map<
     RuntimeProfileId,
     { name: string; runtimeKind: RuntimeKind; revision: number }
@@ -68,7 +67,7 @@ export const createRuntimeRegistry = <E>({
     describeUnavailableRuntime(profileLabel(slot), slot.state, slot.failure, shuttingDown);
   /** A ready runtime accepts work unless a lifecycle action or shutdown owns it. */
   const accepting = (slot: Slot) =>
-    slot.state === "ready" && !reservations.has(slot.profileId) && !shuttingDown;
+    slot.state === "ready" && !reservedProfileIds.has(slot.profileId) && !shuttingDown;
   const syncAdmission = (slot: Slot) => {
     if (accepting(slot)) {
       admission.open(slot.profileId, slot.kind);
@@ -157,12 +156,9 @@ export const createRuntimeRegistry = <E>({
   const releaseProfiles = (profileIds: ReadonlyArray<RuntimeProfileId>) =>
     Effect.sync(() => {
       for (const profileId of profileIds) {
-        const ended = reservations.get(profileId);
-        if (!ended) continue;
-        reservations.delete(profileId);
+        if (!reservedProfileIds.delete(profileId)) continue;
         const slot = slots.get(profileId);
         if (slot) syncAdmission(slot);
-        Deferred.doneUnsafe(ended, Effect.void);
       }
     });
 
@@ -295,7 +291,7 @@ export const createRuntimeRegistry = <E>({
               message: "OpenDucktor is shutting down. Runtime actions are unavailable.",
             });
           }
-          const busyId = uniqueIds.find((id) => reservations.has(id));
+          const busyId = uniqueIds.find((id) => reservedProfileIds.has(id));
           if (busyId) {
             const busySlot = slots.get(busyId);
             return new RuntimeLifecycleBusyError({
@@ -306,7 +302,7 @@ export const createRuntimeRegistry = <E>({
           }
           const existing: Slot[] = [];
           for (const id of uniqueIds) {
-            reservations.set(id, Deferred.makeUnsafe<void>());
+            reservedProfileIds.add(id);
             const slot = slots.get(id);
             if (slot) {
               syncAdmission(slot);
@@ -330,7 +326,7 @@ export const createRuntimeRegistry = <E>({
           profileIds: uniqueIds,
           apply: (profileId, request) =>
             Effect.suspend(() => {
-              if (!uniqueIds.includes(profileId) || !reservations.has(profileId)) {
+              if (!uniqueIds.includes(profileId) || !reservedProfileIds.has(profileId)) {
                 return Effect.die(
                   new Error(
                     `The ${profileId} runtime profile is not part of this lifecycle reservation.`,
@@ -371,11 +367,6 @@ export const createRuntimeRegistry = <E>({
           release: () => releaseProfiles(uniqueIds),
         };
         return reservation;
-      }),
-    awaitLifecycle: (profileId) =>
-      Effect.suspend(() => {
-        const ended = reservations.get(profileId);
-        return ended ? Deferred.await(ended) : Effect.void;
       }),
     requireReady: (profileId) =>
       Effect.suspend(() => {

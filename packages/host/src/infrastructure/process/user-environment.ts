@@ -28,7 +28,6 @@ export const createUserEnvironment = (
 
   return {
     current: Effect.suspend(() => (state === null ? resolveAndStore : Effect.succeed(state))),
-    isPending: () => state === null,
     refresh: () => Effect.asVoid(resolveAndStore),
   };
 };

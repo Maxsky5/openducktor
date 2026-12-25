@@ -45,8 +45,6 @@ export type RuntimeRegistry<E> = {
   reserve(
     profileIds: ReadonlyArray<RuntimeProfileId>,
   ): Effect.Effect<RuntimeLifecycleReservation, RuntimeLifecycleBusyError>;
-  /** Waits until the lifecycle action that owns the profile ends, such as its start. */
-  awaitLifecycle(profileId: RuntimeProfileId): Effect.Effect<void>;
   /** Returns the ready runtime of the profile, or why it is unavailable. It does not admit work. */
   requireReady(
     profileId: RuntimeProfileId,

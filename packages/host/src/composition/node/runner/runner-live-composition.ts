@@ -58,7 +58,7 @@ export const createNodeRunnerLive =
     const runtimeAdmissionGate = createRuntimeAdmissionGate();
     const waitForStart = createRuntimeStartWait(
       runner.environment.userEnvironment,
-      (runtimeProfileId) => runtimes.awaitLifecycle(runtimeProfileId),
+      (runtimeProfileId) => runtimes.awaitFirstStart(runtimeProfileId),
     );
     const runtimeAdmission = guardRuntimeAdmission(
       createRuntimeAdmissionPort(runtimeAdmissionGate),

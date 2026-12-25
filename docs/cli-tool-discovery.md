@@ -53,7 +53,7 @@ Use `@openducktor/path-support` to parse a user path. Supply home directory and 
 
 Electron, the published web package, and web workspace mode use this setup.
 
-The database, the settings, the first window, and the task board do not need `PATH`, so they do not wait for the probe. `readEnv` is an Effect that waits until the probe ends. Each process start gets its environment from this Effect, so a command that the user starts during the probe waits and then gets the user `PATH`. A call that needs a ready runtime, such as a session launch, waits during the probe for the start of that runtime. After the probe, such a call fails while its runtime starts. A stop of the host ends a probe that still runs.
+The database, the settings, the first window, and the task board do not need `PATH`, so they do not wait for the probe. `readEnv` is an Effect that waits until the probe ends. Each process start gets its environment from this Effect, so a command that the user starts during the probe waits and then gets the user `PATH`. A call that needs a ready runtime, such as a session launch, waits for the probe and for the first start of that runtime. During a later start, such as a restart, such a call fails at once. A stop of the host ends a probe that still runs.
 
 The POSIX probe uses a login-style `argv0`, interactive login command flags, and a minimal environment. It uses `-ilc` for common shells and `-ic` for csh and tcsh because those shells reject `-ilc`. A marker separates startup output from the environment payload. The host puts the resolved shell `PATH` before inherited GUI entries. The probe has a 15 second limit, because interactive shell startup files can be slow. Windows uses its normalized inherited environment and does not run a shell probe.
 

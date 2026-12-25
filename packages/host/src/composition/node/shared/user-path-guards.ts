@@ -48,20 +48,17 @@ export const guardRuntimeStart = (
 type RuntimeStartWait = (runtimeProfileId: RuntimeProfileId) => Effect.Effect<void>;
 
 /**
- * The runtimes start when the first login shell probe ends. A call during the probe waits for that
- * start. A later call does not wait, so it fails while its runtime starts.
+ * The runtimes start when the first login shell probe ends. A call waits for the probe and for that
+ * first start. Earlier work of a call, such as a Git check, can also wait for the probe, so the end
+ * of the probe does not end the wait. A call fails at once during a later start, such as a restart.
  */
 export const createRuntimeStartWait =
   (
-    userEnvironment: Pick<UserEnvironmentPort, "current" | "isPending">,
-    awaitLifecycle: RuntimeStartWait,
+    userEnvironment: Pick<UserEnvironmentPort, "current">,
+    awaitFirstStart: RuntimeStartWait,
   ): RuntimeStartWait =>
   (runtimeProfileId) =>
-    Effect.suspend(() =>
-      userEnvironment.isPending()
-        ? Effect.andThen(userEnvironment.current, awaitLifecycle(runtimeProfileId))
-        : Effect.void,
-    );
+    Effect.andThen(userEnvironment.current, awaitFirstStart(runtimeProfileId));
 
 export const guardRuntimeRegistry = (
   registry: RuntimeRegistryPort,
