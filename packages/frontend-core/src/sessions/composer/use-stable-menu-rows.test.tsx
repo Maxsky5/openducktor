@@ -25,4 +25,29 @@ describe("useStableMenuRows", () => {
     rerender({ items: rows("a", "b", "bb", "c"), menu: null });
     expect(ids()).toEqual(["a", "b", "bb", "c"]);
   });
+
+  test("a caller can give a new array at each render", () => {
+    let renders = 0;
+    const { result, rerender } = renderHook(
+      ({ ids, menu }: { ids: string[]; menu: string | null }) => {
+        renders += 1;
+        return useStableMenuRows(rows(...ids), menu);
+      },
+      { initialProps: { ids: ["a", "c"], menu: "/" } },
+    );
+    rerender({ ids: ["a", "b", "c"], menu: "/" });
+    expect(result.current.map(({ id }) => id)).toEqual(["a", "c", "b"]);
+    rerender({ ids: ["b"], menu: "@" });
+    rerender({ ids: [], menu: "@" });
+    expect(result.current).toEqual([]);
+    expect(renders).toBeLessThan(15);
+  });
+
+  test("keeps the array of the caller while its order stays", () => {
+    const items = rows("a", "b");
+    const { result, rerender } = renderHook(() => useStableMenuRows(items, "/"));
+    const first = result.current;
+    rerender();
+    expect(result.current).toBe(first);
+  });
 });

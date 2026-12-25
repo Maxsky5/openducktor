@@ -7,7 +7,7 @@ import {
   AgentChatComposerMenuEmptyState,
   AgentChatComposerMenuRow,
 } from "./agent-chat-composer-menu";
-import { getComposerPopupOptionId } from "./agent-chat-composer-menu-state";
+import { catalogLoadingText, getComposerPopupOptionId } from "./agent-chat-composer-menu-state";
 
 type AgentChatComposerSkillMenuProps = {
   listboxId: string;
@@ -15,6 +15,8 @@ type AgentChatComposerSkillMenuProps = {
   activeIndex: number;
   skillsError: string | null;
   isSkillsLoading: boolean;
+  /** The rows show, and only prompts of MCP servers still load. */
+  isMcpPromptsLoading?: boolean;
   onRetry: (() => void) | null;
   onSelectSkill: (skill: AgentSkillReference) => void;
 };
@@ -25,6 +27,7 @@ export function AgentChatComposerSkillMenu({
   activeIndex,
   skillsError,
   isSkillsLoading,
+  isMcpPromptsLoading = false,
   onRetry,
   onSelectSkill,
 }: AgentChatComposerSkillMenuProps): ReactElement {
@@ -34,8 +37,8 @@ export function AgentChatComposerSkillMenu({
       label="Skills"
       activeIndex={activeIndex}
       items={skills}
-      keepsHeight
-      loading={isSkillsLoading ? "Loading skills" : null}
+      loadsLateRows={isMcpPromptsLoading}
+      loading={catalogLoadingText(isMcpPromptsLoading, isSkillsLoading, "skills")}
       feedback={
         <>
           {skillsError ? (

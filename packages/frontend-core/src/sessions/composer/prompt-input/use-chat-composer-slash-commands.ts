@@ -192,12 +192,13 @@ export const useChatComposerSlashCommands = ({
   );
   let slashCommandsError: string | null = null;
   let isSlashCommandsLoading = false;
+  let isMcpPromptsLoading = false;
   if (runtimeSupportsSlashCommands && promptInputRuntime.state === "unavailable") {
     slashCommandsError = promptInputRuntime.error;
   } else if (runtimeSupportsSlashCommands && promptInputRuntime.state === "available") {
     slashCommandsError = resolved.error;
-    isSlashCommandsLoading =
-      slashCommandsQuery.isLoading || isMcpPromptReadRunning(slashCommandsQuery);
+    isMcpPromptsLoading = isMcpPromptReadRunning(slashCommandsQuery);
+    isSlashCommandsLoading = slashCommandsQuery.isLoading || isMcpPromptsLoading;
   }
   const runtimeRef =
     promptInputRuntime.state === "available" ? promptInputRuntime.runtimeRef : null;
@@ -225,10 +226,12 @@ export const useChatComposerSlashCommands = ({
       slashCommands,
       slashCommandsError,
       isSlashCommandsLoading,
+      isMcpPromptsLoading,
       retrySlashCommands,
     }),
     [
       isSlashCommandsLoading,
+      isMcpPromptsLoading,
       retrySlashCommands,
       slashCommandCatalog,
       slashCommands,
@@ -241,6 +244,8 @@ export const useChatComposerSlashCommands = ({
     slashCommands: AgentSlashCommandCatalog["commands"];
     slashCommandsError: string | null;
     isSlashCommandsLoading: boolean;
+    /** The lists show, and only prompts of MCP servers still load. */
+    isMcpPromptsLoading: boolean;
     retrySlashCommands: (() => void) | null;
   };
 };

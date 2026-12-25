@@ -201,35 +201,35 @@ export function useComposerSuggestions(
   const commandCatalog = slashCommands.slashCommands;
   const skillCatalog = skills.skills;
   const subagentCatalog = subagents.subagents;
-  const matches = useMemo(
+  const catalogRows = useMemo(
+    () => catalogSuggestionItems(trigger, commandCatalog, skillCatalog),
+    [commandCatalog, skillCatalog, trigger],
+  );
+  const isCatalogMenu = trigger?.kind === "slash" || trigger?.kind === "skill";
+  const stableCatalogRows = useStableMenuRows(
+    catalogRows,
+    isCatalogMenu ? JSON.stringify([trigger.kind, trigger.query]) : null,
+  );
+  const referenceRows = useMemo(
     (): ComposerSuggestion[] =>
-      trigger && trigger.kind !== "pull_request"
-        ? suggestionItems(trigger, {
-            commands: commandCatalog,
-            skills: skillCatalog,
+      referenceQuery === null
+        ? []
+        : referenceSuggestionItems(referenceQuery, {
             subagents: supportsSubagentReferences ? subagentCatalog : null,
             files: current?.results ?? [],
             sessions: sessions.entries,
             models: models.items,
-          })
-        : [],
+          }),
     [
-      commandCatalog,
       current,
-      sessions,
       models.items,
-      skillCatalog,
+      referenceQuery,
+      sessions.entries,
       subagentCatalog,
       supportsSubagentReferences,
-      trigger,
     ],
   );
-  // The other lists change their order with each result of a search.
-  const isCatalogMenu = trigger?.kind === "slash" || trigger?.kind === "skill";
-  const items = useStableMenuRows(
-    matches,
-    isCatalogMenu ? JSON.stringify([trigger.kind, trigger.query]) : null,
-  );
+  const items = isCatalogMenu ? stableCatalogRows : referenceRows;
 
   if (!trigger || trigger.kind === "pull_request") return NONE;
   const status = triggerStatus(trigger, promptInput, { files: current, sessions, models });
@@ -302,42 +302,43 @@ const referenceFailure = (
   };
 };
 
-/** The rows of a trigger. */
-const suggestionItems = (
-  trigger: ComposerTrigger,
-  catalogs: {
-    commands: SessionPromptInput["slashCommands"]["slashCommands"];
-    skills: SessionPromptInput["skills"]["skills"];
+/** The rows of the `/` and `$` triggers. */
+const catalogSuggestionItems = (
+  trigger: ComposerTrigger | null,
+  commands: SessionPromptInput["slashCommands"]["slashCommands"],
+  skills: SessionPromptInput["skills"]["skills"],
+): ComposerSuggestion[] => {
+  if (trigger?.kind === "slash") {
+    return filterSlashCommands(commands, trigger.query)
+      .slice(0, MAX_SUGGESTIONS)
+      .map((command) => ({ kind: "slash_command", id: `command:${command.id}`, command }));
+  }
+  if (trigger?.kind === "skill") {
+    return filterSkills(skills, trigger.query)
+      .slice(0, MAX_SUGGESTIONS)
+      .map((skill) => ({ kind: "skill", id: `skill:${skill.id}`, skill }));
+  }
+  return [];
+};
+
+/** The rows of the `@` trigger. */
+const referenceSuggestionItems = (
+  query: string,
+  sources: {
     /** Null when the runtime has no subagent references. */
     subagents: SessionPromptInput["subagents"]["subagents"] | null;
     files: AgentFileSearchResult[];
     sessions: readonly SessionDirectoryEntry[];
     models: ModelMentionResults["items"];
   },
-): ComposerSuggestion[] => {
-  if (trigger.kind === "slash") {
-    return filterSlashCommands(catalogs.commands, trigger.query)
-      .slice(0, MAX_SUGGESTIONS)
-      .map((command) => ({ kind: "slash_command", id: `command:${command.id}`, command }));
-  }
-  if (trigger.kind === "skill") {
-    return filterSkills(catalogs.skills, trigger.query)
-      .slice(0, MAX_SUGGESTIONS)
-      .map((skill) => ({ kind: "skill", id: `skill:${skill.id}`, skill }));
-  }
-  const subagentMatches = catalogs.subagents
-    ? filterSubagents(catalogs.subagents, trigger.query)
-    : [];
-  return buildReferenceMenuItems({
-    sessions: catalogs.sessions,
-    models: catalogs.models,
-    subagents: subagentMatches,
-    files: catalogs.files,
-    query: trigger.query,
+): ComposerSuggestion[] =>
+  buildReferenceMenuItems({
+    ...sources,
+    subagents: sources.subagents ? filterSubagents(sources.subagents, query) : [],
+    query,
   })
     .map(toReferenceSuggestion)
     .slice(0, MAX_SUGGESTIONS);
-};
 
 /** The `#` pull request picker of a trigger, or null for a trigger of another kind. */
 export function usePullRequestSuggestions(

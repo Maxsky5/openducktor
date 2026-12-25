@@ -1,5 +1,5 @@
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, jest, mock, test } from "bun:test";
 import type {
   AgentInfo,
   ModelInfo,
@@ -531,7 +531,10 @@ describe("loadClaudeRuntimeCatalog", () => {
     const stream = async function* (messages: SDKMessage[]) {
       yield* messages;
     };
-    const setup = (messages: SDKMessage[]) => {
+    const setup = (
+      messages: SDKMessage[],
+      status: "pending" | "connected" | "failed" = "pending",
+    ) => {
       let commands = commandFixtures;
       const close = mock(() => {});
       const prompts: SDKUserMessage[] = [];
@@ -540,7 +543,7 @@ describe("loadClaudeRuntimeCatalog", () => {
         return Object.assign(
           createClaudeQueryFixture({
             close,
-            mcpServerStatus: async () => [{ name: "docs", status: "pending" }],
+            mcpServerStatus: async () => [{ name: "docs", status }],
             supportedAgents: async () => agentFixtures,
             supportedCommands: async () => commands,
             supportedModels: async () => [modelFixture],
@@ -599,6 +602,55 @@ describe("loadClaudeRuntimeCatalog", () => {
         loadClaudeRuntimeCatalog(catalogInput, undefined, process.execPath, createQuery),
       ).rejects.toThrow("Claude ended before its MCP servers started.");
       expect(close).toHaveBeenCalledTimes(1);
+    });
+
+    test("a server that connected before the status read still gives its prompts", async () => {
+      const { createQuery } = setup([resultMessage], "connected");
+      const onPartialCatalog = mock(() => {});
+      const { slashCommands } = await loadClaudeRuntimeCatalog(
+        { ...catalogInput, onPartialCatalog },
+        undefined,
+        process.execPath,
+        createQuery,
+      );
+      expect(JSON.stringify(slashCommands)).toContain(mcpPrompt.name);
+      expect(onPartialCatalog).not.toHaveBeenCalled();
+    });
+
+    test("a server that failed needs no wait", async () => {
+      const { createQuery, prompts } = setup([resultMessage], "failed");
+      await loadClaudeRuntimeCatalog(catalogInput, undefined, process.execPath, createQuery);
+      expect(prompts).toEqual([]);
+    });
+
+    test("without an answer to the wait, only the command and skill lists fail", async () => {
+      jest.useFakeTimers();
+      try {
+        const { close, createQuery } = setup([]);
+        const waiting = Promise.withResolvers<void>();
+        const read = loadClaudeRuntimeCatalog(
+          { ...catalogInput, onPartialCatalog: () => waiting.resolve() },
+          undefined,
+          process.execPath,
+          (input) =>
+            Object.assign(createQuery(input), {
+              next: () => new Promise<IteratorResult<SDKMessage, void>>(() => {}),
+            }),
+        );
+        await waiting.promise;
+        await Promise.resolve();
+        jest.advanceTimersByTime(8_000);
+        const catalog = await read;
+        expect(catalog.models?.status).toBe("available");
+        expect(catalog.subagents?.status).toBe("available");
+        for (const surface of [catalog.slashCommands, catalog.skills]) {
+          const cause = surface?.status === "failed" ? surface.cause : null;
+          expect(String(cause)).toContain("MCP prompts can be missing");
+        }
+        expect(close).toHaveBeenCalledTimes(1);
+      } finally {
+        jest.useRealTimers();
+      }
     });
 
     test("a subagent read keeps its options and does not wait", async () => {

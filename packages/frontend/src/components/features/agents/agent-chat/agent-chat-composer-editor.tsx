@@ -475,6 +475,7 @@ export type AgentChatComposerEditorCatalog = {
   slashCommands: AgentSlashCommand[];
   slashCommandsError: string | null;
   isSlashCommandsLoading: boolean;
+  isMcpPromptsLoading: boolean;
   skills: AgentSkillReference[];
   skillsError: string | null;
   isSkillsLoading: boolean;
@@ -782,6 +783,7 @@ function ComposerEditorBody({
     slashCommands,
     slashCommandsError,
     isSlashCommandsLoading,
+    isMcpPromptsLoading,
     skills,
     skillsError,
     isSkillsLoading,
@@ -942,6 +944,7 @@ function ComposerEditorBody({
           activeIndex={activeSlashIndex}
           slashCommandsError={slashCommandsError}
           isSlashCommandsLoading={isSlashCommandsLoading}
+          isMcpPromptsLoading={isMcpPromptsLoading}
           onRetry={retryWhenErrored(slashCommandsError, retrySlashCommands)}
           onSelectCommand={selectSlashCommand}
         />
@@ -965,6 +968,7 @@ function ComposerEditorBody({
           activeIndex={activeSkillIndex}
           skillsError={skillsError}
           isSkillsLoading={isSkillsLoading}
+          isMcpPromptsLoading={isMcpPromptsLoading}
           onRetry={retryWhenErrored(skillsError, retrySkills)}
           onSelectSkill={selectSkillReference}
         />

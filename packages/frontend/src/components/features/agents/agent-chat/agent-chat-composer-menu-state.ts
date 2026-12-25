@@ -30,6 +30,16 @@ export const getComposerPopupOptionId = (listboxId: string, index: number): stri
   return `${listboxId}-option-${index}`;
 };
 
+/** What a menu of catalog rows reads now, for its header. */
+export const catalogLoadingText = (
+  isMcpPromptsLoading: boolean,
+  isLoading: boolean,
+  rows: "slash commands" | "skills",
+): string | null => {
+  if (isMcpPromptsLoading) return "Loading MCP prompts";
+  return isLoading ? `Loading ${rows}` : null;
+};
+
 export const resolveAgentChatComposerReferenceMenuVisibility = ({
   itemCount,
   modelResults,

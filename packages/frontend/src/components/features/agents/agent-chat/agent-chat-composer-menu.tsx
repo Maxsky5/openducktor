@@ -1,5 +1,5 @@
 import { LoaderCircle, Search } from "lucide-react";
-import { type ReactElement, type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { type ReactElement, type ReactNode, useLayoutEffect, useRef } from "react";
 import { cn } from "@/lib/utils";
 
 type AgentChatComposerMenuProps = {
@@ -12,8 +12,8 @@ type AgentChatComposerMenuProps = {
    * rows of the menu never move while a read runs.
    */
   loading?: string | null | undefined;
-  /** Rows can load after others show, so the menu then keeps one height until it closes. */
-  keepsHeight?: boolean;
+  /** More rows load after the shown rows. */
+  loadsLateRows?: boolean;
   feedback: ReactNode;
   children: ReactNode;
 };
@@ -24,14 +24,24 @@ export function AgentChatComposerMenu({
   activeIndex,
   items,
   loading = null,
-  keepsHeight = false,
+  loadsLateRows = false,
   feedback,
   children,
 }: AgentChatComposerMenuProps): ReactElement {
   const listRef = useRef<HTMLDivElement>(null);
   const itemCount = items.length;
-  const [hasLateRows, setHasLateRows] = useState(false);
-  if (keepsHeight && loading !== null && itemCount > 0 && !hasLateRows) setHasLateRows(true);
+  const lastListRef = useRef({ loadsLateRows: false, itemCount: 0, height: 0 });
+
+  // The menu grows upward from the composer. When late rows arrive, the list keeps its height, so
+  // no shown row moves. The user scrolls to the late rows. Other rows use the normal height again.
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (!list) return;
+    const last = lastListRef.current;
+    const hasLateRows = last.loadsLateRows && !loadsLateRows && itemCount > last.itemCount;
+    list.style.height = hasLateRows && last.itemCount > 0 ? `${last.height}px` : "";
+    lastListRef.current = { loadsLateRows, itemCount, height: list.getBoundingClientRect().height };
+  }, [itemCount, items, loadsLateRows]);
 
   useLayoutEffect(() => {
     const list = listRef.current;
@@ -84,10 +94,7 @@ export function AgentChatComposerMenu({
         role="listbox"
         aria-label={label}
         aria-busy={loading !== null || undefined}
-        className={cn(
-          "hide-scrollbar flex max-h-[min(16rem,40vh)] flex-col overflow-y-auto overscroll-contain scroll-auto",
-          hasLateRows && "min-h-[min(16rem,40vh)]",
-        )}
+        className="hide-scrollbar flex max-h-[min(16rem,40vh)] flex-col overflow-y-auto overscroll-contain scroll-auto"
       >
         {children}
       </div>

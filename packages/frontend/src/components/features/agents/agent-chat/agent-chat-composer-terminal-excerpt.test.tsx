@@ -34,6 +34,7 @@ const EMPTY_CATALOG: AgentChatComposerEditorCatalog = {
   slashCommands: [],
   slashCommandsError: null,
   isSlashCommandsLoading: false,
+  isMcpPromptsLoading: false,
   skills: [],
   skillsError: null,
   isSkillsLoading: false,

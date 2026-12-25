@@ -1,27 +1,25 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
 type MenuRow = { readonly id: string };
 
-/** Keeps the shown rows in their order and puts new rows after them. */
-const keepShownOrder = <Row extends MenuRow>(shown: readonly Row[], rows: Row[]): Row[] => {
-  const newRows = new Map(rows.map((row) => [row.id, row]));
-  const kept: Row[] = [];
-  for (const { id } of shown) {
-    const row = newRows.get(id);
-    if (row) kept.push(row);
-    newRows.delete(id);
-  }
-  return [...kept, ...newRows.values()];
-};
-
 /**
- * Keeps the rows of an open menu in place when more rows load, so the highlighted row stays the
- * same. `menu` names the open menu with its query, or is null while the menu is closed.
+ * Keeps the rows of an open menu in place when more rows load: the shown rows keep their order, and
+ * new rows come after them. So the highlighted row stays the same. `menu` names the open menu with
+ * its query, or is null while the menu is closed.
+ *
+ * Only the row IDs count, so a caller can give a new array at each render.
  */
 export const useStableMenuRows = <Row extends MenuRow>(rows: Row[], menu: string | null): Row[] => {
-  const [shown, setShown] = useState({ menu, source: rows, rows });
-  if (shown.menu === menu && shown.source === rows) return shown.rows;
-  const stableRows = menu !== null && shown.menu === menu ? keepShownOrder(shown.rows, rows) : rows;
-  setShown({ menu, source: rows, rows: stableRows });
+  const [shown, setShown] = useState<{ menu: string | null; ids: string }>({ menu, ids: "" });
+  const shownIds = menu !== null && shown.menu === menu ? shown.ids : "";
+  const stableRows = useMemo(() => {
+    if (shownIds === "") return rows;
+    const parsed: string[] = JSON.parse(shownIds);
+    const positions = new Map(parsed.map((id, index) => [id, index]));
+    const positionOf = ({ id }: Row): number => positions.get(id) ?? positions.size;
+    return rows.toSorted((left, right) => positionOf(left) - positionOf(right));
+  }, [rows, shownIds]);
+  const ids = menu === null ? "" : JSON.stringify(stableRows.map(({ id }) => id));
+  if (shown.menu !== menu || shown.ids !== ids) setShown({ menu, ids });
   return stableRows;
 };

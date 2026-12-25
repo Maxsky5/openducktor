@@ -116,7 +116,7 @@ export const loadClaudeRuntimeCatalog = async (
             // Zero selects the default wait. The first turn then waits for them, 5 seconds at most.
             MCP_CONNECTION_NONBLOCKING: "1",
             MCP_CONNECT_TIMEOUT_MS: "1",
-            CLAUDE_CODE_MCP_STARTUP_WAIT_MS: "5000",
+            CLAUDE_CODE_MCP_STARTUP_WAIT_MS: String(MCP_STARTUP_WAIT_MS),
           },
     claudeExecutablePath,
     createQuery,
@@ -131,19 +131,20 @@ export const loadClaudeRuntimeCatalog = async (
   try {
     if (input.modelsOnly)
       return { runtime: CLAUDE_RUNTIME_DESCRIPTOR, models: await readClaudeModelSurface(session) };
-    const catalog = await readClaudeCatalogSurfaces(session);
-    if (input.forSubagent) return catalog;
+    if (input.forSubagent) return await readClaudeCatalogSurfaces(session);
+    // Read the status first. A server can connect before the list is read, and the list then has
+    // its prompts only after the wait.
     const servers = await session.sdkQuery.mcpServerStatus();
-    if (!servers.some(({ status }) => status === "pending")) return catalog;
-    // Only the prompts of these servers are missing.
-    input.onPartialCatalog?.(catalog);
-    await withTimeout(
-      waitForClaudeMcpServers(session),
-      INIT_TIMEOUT_MS,
-      `${launchOptions?.profileLabel ?? "Claude"} did not finish its MCP server startup. Retry the catalog read.`,
-      catalogTimeout,
-    );
-    return await readClaudeCatalogSurfaces(session);
+    const isPending = servers.some(({ status }) => status === "pending");
+    if (!isPending && !servers.some(({ status }) => status === "connected"))
+      return await readClaudeCatalogSurfaces(session);
+    if (isPending) input.onPartialCatalog?.(await readClaudeCatalogSurfaces(session));
+    const hasStarted = await waitForClaudeMcpServers(session);
+    const catalog = await readClaudeCatalogSurfaces(session);
+    if (hasStarted) return catalog;
+    // The lists can miss MCP prompts, so they fail. The models and subagents do not need the wait.
+    const failed = { status: "failed", cause: new Error(MCP_STARTUP_NOT_CONFIRMED) } as const;
+    return { ...catalog, slashCommands: failed, skills: failed };
   } catch (error) {
     throw formatClaudeCatalogError(error, launchOptions);
   } finally {
@@ -222,25 +223,49 @@ const closeClaudeCatalogSession = ({ queue, sdkQuery }: ClaudeCatalogSession): v
   sdkQuery.close();
 };
 
+/** The startup wait of Claude for MCP servers, and the time that its answer can need after it. */
+const MCP_STARTUP_WAIT_MS = 5_000;
+const MCP_STARTUP_ANSWER_MS = 3_000;
+const MCP_STARTUP_NOT_CONFIRMED =
+  "Claude did not confirm that its MCP servers started, so MCP prompts can be missing. Remove CLAUDE_CODE_MCP_STARTUP_WAIT_MS from the Claude settings if it is set, or update OpenDucktor.";
+
 /**
  * Claude ends the first turn after its MCP servers connected or failed, or after the startup wait.
  * A message with `shouldQuery: false` makes a turn without a model request.
  * https://code.claude.com/docs/en/agent-sdk/mcp#connection-timing
+ *
+ * Two parts are not documented: this turn ends with a `result`, and the prompts of a server come in
+ * `commands_changed` before it. Returns false when no `result` comes in time.
  */
 const waitForClaudeMcpServers = async ({
   queue,
   sdkQuery,
-}: ClaudeCatalogSession): Promise<void> => {
+}: ClaudeCatalogSession): Promise<boolean> => {
   queue.push({
     type: "user",
     shouldQuery: false,
     message: { role: "user", content: "Wait for the MCP servers." },
     parent_tool_use_id: null,
   });
-  while (true) {
-    const next = await sdkQuery.next();
-    if (next.done) throw new Error("Claude ended before its MCP servers started. Retry the read.");
-    if (next.value.type === "result") return;
+  const readResult = async (): Promise<true> => {
+    while (true) {
+      const next = await sdkQuery.next();
+      if (next.done)
+        throw new Error("Claude ended before its MCP servers started. Retry the read.");
+      if (next.value.type === "result") return true;
+    }
+  };
+  const result = readResult();
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<false>((resolve) => {
+    timeout = setTimeout(() => resolve(false), MCP_STARTUP_WAIT_MS + MCP_STARTUP_ANSWER_MS);
+  });
+  try {
+    return await Promise.race([result, limit]);
+  } finally {
+    clearTimeout(timeout);
+    // After the limit, the closed session ends this read.
+    void result.catch(() => {});
   }
 };
 
