@@ -1,5 +1,9 @@
 import { AgentRuntimeQueryError } from "@openducktor/core";
-import type { CodexAppServerThreadListParams, CodexAppServerTurn } from "@openducktor/contracts";
+import type {
+  CodexAppServerThreadItem,
+  CodexAppServerThreadListParams,
+  CodexAppServerTurn,
+} from "@openducktor/contracts";
 import {
   type CodexThreadInventory,
   type CodexThreadSnapshot,
@@ -15,8 +19,6 @@ import type {
 
 type CodexThreadReadOptions = {
   expectedThreadCwd?: string | undefined;
-  /** Reads only the turn of this item, with only this item. A legacy thread reads all turns. */
-  itemId?: string | undefined;
 };
 
 /** How many turns one step of an item search asks at the same time. */
@@ -130,11 +132,9 @@ export class CodexThreadInventoryReader {
       externalSessionId: string;
       workingDirectory: string;
     },
-    itemId?: string,
   ): Promise<CodexThreadHistoryReadResponse> {
     return this.readThreadWithTurns(client, input.externalSessionId, {
       expectedThreadCwd: input.workingDirectory,
-      itemId,
     });
   }
 
@@ -143,8 +143,73 @@ export class CodexThreadInventoryReader {
     threadId: string,
     options: CodexThreadReadOptions = {},
   ): Promise<CodexThreadHistoryReadResponse> {
+    const response = await this.readThread(client, threadId, options);
+    const pagedTurns = await this.fetchThreadTurns(client, threadId, "full");
+    return { ...response, thread: { ...response.thread, turns: pagedTurns } };
+  }
+
+  /**
+   * Finds one item without the other items of the thread. Codex has no lookup of an item without its
+   * turn, and turns can repeat an item ID, because a model provider chooses the tool call IDs. So this
+   * asks each turn, oldest first, and gives each turn that has the item, with only this item.
+   * Returns null for a legacy thread, from which Codex cannot read single items.
+   */
+  async readThreadItem(
+    client: CodexAppServerClient,
+    input: {
+      externalSessionId: string;
+      workingDirectory: string;
+    },
+    itemId: string,
+    readRunningItems: (turnId: string) => CodexAppServerThreadItem[],
+  ): Promise<AsyncIterable<CodexThreadHistoryReadResponse> | null> {
+    const response = await this.readThread(client, input.externalSessionId, {
+      expectedThreadCwd: input.workingDirectory,
+    });
+    if (response.thread.historyMode !== "paginated") return null;
+    return this.searchThreadItem(client, response, itemId, readRunningItems);
+  }
+
+  private async *searchThreadItem(
+    client: CodexAppServerClient,
+    { thread }: CodexThreadHistoryReadResponse,
+    itemId: string,
+    readRunningItems: (turnId: string) => CodexAppServerThreadItem[],
+  ): AsyncGenerator<CodexThreadHistoryReadResponse> {
+    for await (const turns of this.turnPages(client, thread.id, "notLoaded")) {
+      // Codex can omit an unfinished item. Read the running items before Codex answers for their
+      // turn, so an item that ends in between is still in one of the two.
+      const newest = turns.at(-1);
+      const running =
+        newest?.status === "inProgress"
+          ? readRunningItems(newest.id).find((item) => item.id === itemId)
+          : undefined;
+      for (let start = 0; start < turns.length; start += ITEM_SEARCH_CONCURRENCY) {
+        const found = await Promise.all(
+          turns.slice(start, start + ITEM_SEARCH_CONCURRENCY).map(async (turn) => {
+            const { data } = await client.threadItemsRead({
+              threadId: thread.id,
+              turnId: turn.id,
+              itemIds: [itemId],
+            });
+            const items = data.map(({ item }) => item);
+            if (items.length === 0 && turn === newest && running) items.push(running);
+            return { ...turn, items };
+          }),
+        );
+        for (const turn of found) {
+          if (turn.items.length > 0) yield { thread: { ...thread, turns: [turn] } };
+        }
+      }
+    }
+  }
+
+  private async readThread(
+    client: CodexAppServerClient,
+    threadId: string,
+    { expectedThreadCwd }: CodexThreadReadOptions,
+  ): Promise<CodexThreadHistoryReadResponse> {
     const response = await client.threadRead({ threadId, includeTurns: false });
-    const { expectedThreadCwd, itemId } = options;
     if (
       expectedThreadCwd !== undefined &&
       (response.thread.id !== threadId ||
@@ -155,12 +220,7 @@ export class CodexThreadInventoryReader {
         "The native session does not match the selected session and working directory. Select the matching session.",
       );
     }
-    // Codex reads single items only from paginated threads.
-    const pagedTurns =
-      itemId !== undefined && response.thread.historyMode === "paginated"
-        ? await this.fetchItemTurn(client, threadId, itemId)
-        : await this.fetchThreadTurns(client, threadId, "full");
-    return { ...response, thread: { ...response.thread, turns: pagedTurns } };
+    return response;
   }
 
   async readThreadTurnIds(client: CodexAppServerClient, threadId: string): Promise<Set<string>> {
@@ -298,53 +358,19 @@ export class CodexThreadInventoryReader {
     return threads;
   }
 
-  /**
-   * Codex has no lookup of an item without its turn, so this asks each turn for the item, newest
-   * first. Without a match it returns the newest turn without items, because Codex can omit an
-   * unfinished item of that turn.
-   */
-  private async fetchItemTurn(
-    client: CodexAppServerClient,
-    threadId: string,
-    itemId: string,
-  ): Promise<CodexAppServerTurn[]> {
-    let newest: CodexAppServerTurn | undefined;
-    for await (const turns of this.turnPages(client, threadId, "desc", "notLoaded")) {
-      newest ??= turns[0];
-      for (let start = 0; start < turns.length; start += ITEM_SEARCH_CONCURRENCY) {
-        const found = await Promise.all(
-          turns.slice(start, start + ITEM_SEARCH_CONCURRENCY).map(async (turn) => {
-            const { data } = await client.threadItemsRead({
-              threadId,
-              turnId: turn.id,
-              itemIds: [itemId],
-            });
-            return { ...turn, items: data.map(({ item }) => item) };
-          }),
-        );
-        const match = found.find((turn) => turn.items.length > 0);
-        if (match) return [match];
-      }
-    }
-    return newest ? [{ ...newest, items: [] }] : [];
-  }
-
   private async fetchThreadTurns(
     client: CodexAppServerClient,
     threadId: string,
     itemsView: "full" | "summary",
   ): Promise<CodexAppServerTurn[]> {
     const turns: CodexAppServerTurn[] = [];
-    for await (const page of this.turnPages(client, threadId, "asc", itemsView)) {
-      turns.push(...page);
-    }
+    for await (const page of this.turnPages(client, threadId, itemsView)) turns.push(...page);
     return turns;
   }
 
   private async *turnPages(
     client: CodexAppServerClient,
     threadId: string,
-    sortDirection: "asc" | "desc",
     itemsView: "full" | "summary" | "notLoaded",
   ): AsyncGenerator<CodexAppServerTurn[]> {
     let cursor: string | null = null;
@@ -357,7 +383,7 @@ export class CodexThreadInventoryReader {
         threadId,
         cursor,
         limit: 100,
-        sortDirection,
+        sortDirection: "asc",
         itemsView,
       });
       yield response.data;

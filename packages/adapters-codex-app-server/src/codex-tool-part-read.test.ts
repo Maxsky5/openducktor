@@ -1,18 +1,24 @@
-import { describe, expect, test } from "bun:test";
-import type { CodexAppServerTurn } from "@openducktor/contracts";
+import { describe, expect, mock, test } from "bun:test";
+import type {
+  CodexAppServerThread,
+  CodexAppServerThreadItem,
+  CodexAppServerTurn,
+} from "@openducktor/contracts";
 import type { AgentSessionHistoryMessage } from "@openducktor/core";
 import {
   codexSessionRuntimeRef,
   codexThreadFixture,
   codexTurnFixture,
-  codexUserMessageInput,
   createAdapterWithTransport,
   createRuntimeStreamSubscription,
   flushCodexAdapterWork,
   RecordingTransport,
 } from "./codex-app-server-adapter.test-harness";
 import {
+  codexAgentMessageItemFixture,
+  codexCollabAgentToolCallFixture,
   codexCommandExecutionItemFixture,
+  codexSubAgentActivityItemFixture,
   codexUserMessageItemFixture,
 } from "./test-fixtures/codex-protocol";
 import type { CodexAppServerAdapterOptions, CodexJsonRpcRequest } from "./types";
@@ -46,10 +52,16 @@ const createReader = (
   {
     historyMode = "paginated",
     itemsReadError,
+    beforeItemsRead,
+    threads = {},
     ...options
   }: Partial<CodexAppServerAdapterOptions> & {
     historyMode?: "paginated" | "legacy";
     itemsReadError?: Error;
+    /** Runs before Codex answers an item read of this turn. */
+    beforeItemsRead?: (turnId: string) => Promise<void>;
+    /** Fields of the read thread and of other threads. */
+    threads?: Record<string, Partial<CodexAppServerThread>>;
   } = {},
 ) => {
   const base = new RecordingTransport("runtime-live", false);
@@ -61,12 +73,18 @@ const createReader = (
         if (request.method === "thread/read") {
           const { threadId } = request.params;
           return {
-            thread: codexThreadFixture({ id: threadId, status: { type: "idle" }, historyMode }),
+            thread: codexThreadFixture({
+              id: threadId,
+              status: { type: "idle" },
+              historyMode,
+              ...threads[threadId],
+            }),
           };
         }
         if (request.method === "thread/turns/list") {
-          const { cursor, limit, sortDirection, itemsView } = request.params;
-          const ordered = sortDirection === "desc" ? turns.toReversed() : turns;
+          const { threadId, cursor, limit, sortDirection, itemsView } = request.params;
+          const saved = threads[threadId]?.turns ?? turns;
+          const ordered = sortDirection === "desc" ? saved.toReversed() : saved;
           const start = Number(cursor ?? 0);
           const end = start + (limit ?? 100);
           return {
@@ -82,6 +100,7 @@ const createReader = (
         if (request.method === "thread/items/read") {
           if (itemsReadError) throw itemsReadError;
           const { turnId, itemIds } = request.params;
+          await beforeItemsRead?.(turnId);
           const items = turns.find((turn) => turn.id === turnId)?.items ?? [];
           return {
             data: items
@@ -119,7 +138,7 @@ describe("Codex tool part reads", () => {
     expect(fullReads()).toBe(0);
   });
 
-  test("asks the newest turns first and stops at the match", async () => {
+  test("asks the oldest turns first and stops at the match", async () => {
     const { adapter, calls, count } = createReader(threadTurns(150));
     const read = async (id: string) => {
       calls.length = 0;
@@ -130,9 +149,9 @@ describe("Codex tool part reads", () => {
       return toolPartsOf(history).map(({ partId }) => partId);
     };
 
-    expect(await read("command-149")).toEqual(["command-149"]);
-    expect([count("thread/turns/list"), count("thread/items/read")]).toEqual([1, 16]);
     expect(await read("command-0")).toEqual(["command-0"]);
+    expect([count("thread/turns/list"), count("thread/items/read")]).toEqual([1, 16]);
+    expect(await read("command-149")).toEqual(["command-149"]);
     expect([count("thread/turns/list"), count("thread/items/read")]).toEqual([2, 150]);
   });
 
@@ -154,51 +173,163 @@ describe("Codex tool part reads", () => {
     expect(fullReads()).toBe(1);
   });
 
-  test("finds a running command that Codex has not saved", async () => {
+  test("returns the first tool part when turns repeat a call ID", async () => {
+    // A model provider chooses the call IDs, and Codex keeps an equal ID in each turn.
+    const id = "call_0";
+    const items: CodexAppServerThreadItem[] = [
+      codexCollabAgentToolCallFixture({
+        id,
+        tool: "spawnAgent",
+        status: "completed",
+        senderThreadId: ref.externalSessionId,
+      }),
+      codexCommandExecutionItemFixture({ id, aggregatedOutput: "First" }),
+      codexCommandExecutionItemFixture({ id, aggregatedOutput: "Second" }),
+    ];
+    const turns = items.map((item, index) =>
+      codexTurnFixture({ id: `turn-${index}`, status: "completed", items: [item] }),
+    );
+    const { adapter } = createReader(turns);
+
+    const [first] = toolPartsOf(await adapter.loadSessionHistory(ref));
+    expect(first).toMatchObject({ partId: id, output: "First" });
+    const history = await adapter.loadSessionHistory({
+      ...ref,
+      toolPart: { partId: id, callId: id },
+    });
+    expect(toolPartsOf(history)[0]).toEqual(first!);
+  });
+
+  test("reads a legacy fork with the owners of its inherited subagents", async () => {
+    const parent = "parent";
+    const child = "child";
+    const inherited = codexTurnFixture({
+      id: "inherited",
+      status: "completed",
+      startedAt: 1,
+      completedAt: 2,
+      items: [
+        codexSubAgentActivityItemFixture({ id: "spawn", kind: "started", agentThreadId: child }),
+        codexCommandExecutionItemFixture({ id: "command" }),
+      ],
+    });
+    const { adapter, fullReads } = createReader([inherited], {
+      historyMode: "legacy",
+      threads: {
+        [ref.externalSessionId]: { forkedFromId: parent, createdAt: 5 },
+        [parent]: { turns: [inherited] },
+        [child]: { parentThreadId: parent },
+      },
+    });
+
+    const parts = toolPartsOf(await adapter.loadSessionHistory(ref));
+    expect(parts).toMatchObject([{ partId: "command" }]);
+    const history = await adapter.loadSessionHistory({
+      ...ref,
+      toolPart: { partId: "command", callId: "command" },
+    });
+    expect(toolPartsOf(history)).toEqual(parts);
+    expect(fullReads()).toBe(2);
+  });
+
+  test("restores background questions from a full history read of one part", async () => {
+    const question = codexAgentMessageItemFixture({
+      id: "question",
+      text: "Which one?",
+      delivery: "async",
+      questions: [{ title: "Which one?", options: ["A", "B"] }],
+    });
+    const turns = [
+      codexTurnFixture({
+        id: "turn",
+        status: "completed",
+        items: [question, codexCommandExecutionItemFixture({ id: "command" })],
+      }),
+    ];
+    const mutation = mock(async () => {});
+    const { adapter } = createReader(turns, {
+      historyMode: "legacy",
+      onLiveSessionMutation: mutation,
+    });
+    await adapter.resumeSession(ref);
+    mutation.mockClear();
+
+    await adapter.loadSessionHistory({
+      ...ref,
+      toolPart: { partId: "command", callId: "command" },
+    });
+
+    expect(mutation).toHaveBeenCalledTimes(1);
+  });
+
+  /** Starts a turn with one running command that Codex has not saved. */
+  const startRunningCommand = async (
+    options: Pick<NonNullable<Parameters<typeof createReader>[1]>, "beforeItemsRead"> = {},
+  ) => {
     const stream = createRuntimeStreamSubscription();
     const turn = codexTurnFixture({ id: "active", status: "inProgress", items: [] });
-    const { adapter } = createReader([...threadTurns(1), turn], {
+    const reader = createReader([...threadTurns(1), turn], {
+      ...options,
       subscribeEvents: stream.subscribeEvents,
     });
-    try {
-      await adapter.resumeSession(ref);
-      const sent = adapter.sendUserMessage(
-        codexUserMessageInput({
+    const { adapter } = reader;
+    await adapter.resumeSession(ref);
+    const ids = { threadId: ref.externalSessionId, turnId: turn.id };
+    stream.emitNotification({ method: "turn/started", params: { ...ids, turn } });
+    const item = codexCommandExecutionItemFixture({
+      id: "running",
+      status: "inProgress",
+      aggregatedOutput: "Before",
+      exitCode: null,
+    });
+    stream.emitNotification({
+      method: "item/started",
+      params: { ...ids, item, startedAtMs: 1000 },
+    });
+    await flushCodexAdapterWork();
+    const complete = async () => {
+      const done = codexCommandExecutionItemFixture({ id: item.id, aggregatedOutput: "Done" });
+      stream.emitNotification({
+        method: "item/completed",
+        params: { ...ids, item: done, completedAtMs: 2000 },
+      });
+      await flushCodexAdapterWork();
+      return () => turn.items.push(done);
+    };
+    const read = async () =>
+      toolPartsOf(
+        await adapter.loadSessionHistory({
           ...ref,
-          parts: [{ kind: "text", text: "Run" }],
-          model: { providerId: "openai", modelId: "gpt-5" },
+          toolPart: { partId: item.id, callId: item.id },
         }),
       );
-      await flushCodexAdapterWork();
-      stream.emitNotification({
-        method: "turn/started",
-        params: { threadId: ref.externalSessionId, turn },
-      });
-      stream.emitNotification({
-        method: "item/started",
-        params: {
-          threadId: ref.externalSessionId,
-          turnId: turn.id,
-          item: codexCommandExecutionItemFixture({
-            id: "running",
-            status: "inProgress",
-            aggregatedOutput: "Before",
-            exitCode: null,
-          }),
-          startedAtMs: 1000,
-        },
-      });
-      await flushCodexAdapterWork();
-      const history = await adapter.loadSessionHistory({
-        ...ref,
-        toolPart: { partId: "running", callId: "running" },
-      });
-      expect(toolPartsOf(history)).toMatchObject([
+    return { adapter, complete, read };
+  };
+
+  test("finds a running command that Codex has not saved", async () => {
+    const { adapter, read } = await startRunningCommand();
+    try {
+      expect(await read()).toMatchObject([
         { partId: "running", status: "running", output: "Before" },
       ]);
-      void sent.catch(() => undefined);
     } finally {
       await adapter.releaseRuntime("runtime-live");
+    }
+  });
+
+  test("keeps a command that ends while Codex answers the search", async () => {
+    let complete: (() => Promise<() => void>) | undefined;
+    const running = await startRunningCommand({
+      beforeItemsRead: async (turnId) => {
+        // Codex reads its store for the active turn, then the command ends, then the answer arrives.
+        if (turnId === "active") await complete?.();
+      },
+    });
+    complete = running.complete;
+    try {
+      expect(await running.read()).toMatchObject([{ partId: "running", output: "Before" }]);
+    } finally {
+      await running.adapter.releaseRuntime("runtime-live");
     }
   });
 

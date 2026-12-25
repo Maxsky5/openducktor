@@ -49,26 +49,8 @@ type CodexHistoryOwnership = {
   inheritedThreadIdsByTurnId: ReadonlyMap<string, string>;
 };
 
-/** Codex adds `thread/items/read` in this version. */
-const CODEX_THREAD_ITEMS_READ_MINIMUM_VERSION = "0.163.0";
-
-/**
- * The item that holds the tool part of a read. The part and call IDs of an item are the item ID. An
- * answered question has a call ID of its own and no item, so its read needs the full history.
- */
-export const codexToolPartItemId = (
-  toolPart: LoadAgentSessionHistoryInput["toolPart"],
-  runtimeVersion: string | null,
-): string | undefined => {
-  if (!toolPart || toolPart.partId !== toolPart.callId) return undefined;
-  const version = compareRuntimeVersion(runtimeVersion, CODEX_THREAD_ITEMS_READ_MINIMUM_VERSION);
-  return version?.supported ? toolPart.partId : undefined;
-};
-
 type CodexSessionHistoryInput = {
   input: LoadAgentSessionHistoryInput;
-  /** Reads only this item. The history then has no fork boundary and no inherited owners. */
-  itemId?: string | undefined;
   session: CodexSessionState | undefined;
   runtime: CodexSessionHistoryRuntime;
   prepareImageGenerations?: CodexImageGenerationPreparer | undefined;
@@ -80,7 +62,6 @@ type CodexSessionHistoryInput = {
 
 export const loadCodexSessionHistory = async ({
   input,
-  itemId,
   session,
   runtime,
   threadInventory,
@@ -95,7 +76,7 @@ export const loadCodexSessionHistory = async ({
     return promptMessage ? [promptMessage, ...history] : history;
   }
   const { client, runtimeId } = runtime;
-  const response = await threadInventory.readThreadHistory(client, input, itemId);
+  const response = await threadInventory.readThreadHistory(client, input);
   // Paginated Codex history can omit unfinished items until they complete.
   const active = response.thread.turns.at(-1);
   if (active?.status === "inProgress") {
@@ -104,10 +85,7 @@ export const loadCodexSessionHistory = async ({
       if (!saved.has(item.id)) active.items.push(item);
     }
   }
-  const historyOwnership =
-    itemId === undefined
-      ? await loadHistoryOwnership(client, threadInventory, response)
-      : { forkBoundary: null, inheritedThreadIdsByTurnId: new Map<string, string>() };
+  const historyOwnership = await loadHistoryOwnership(client, threadInventory, response);
   let preparedImages: Map<CodexImageGenerationItem, AgentImageGenerationPart> | undefined;
   if (prepareImageGenerations) {
     const images = codexTurnItemsFromThreadRead(response).flatMap(({ item, turn }) =>
@@ -161,6 +139,52 @@ export const loadCodexSessionHistory = async ({
     readRunningTurnModel,
     subagentProfiles,
   });
+};
+
+/** Codex adds `thread/items/read` in this version. */
+const CODEX_THREAD_ITEMS_READ_MINIMUM_VERSION = "0.163.0";
+
+/**
+ * Loads only the message of one tool part, or no message when the thread does not have the part.
+ * Returns null when only the full history can show the part.
+ */
+export const loadCodexToolPartHistory = async ({
+  input,
+  toolPart: { partId, callId },
+  runtimeVersion,
+  session,
+  runtime: { client, runtimeId },
+  threadInventory,
+  readRunningItems,
+  readRunningTurnModel,
+}: Pick<
+  CodexSessionHistoryInput,
+  "input" | "session" | "runtime" | "readRunningItems" | "readRunningTurnModel"
+> & {
+  toolPart: { partId: string; callId: string };
+  runtimeVersion: string | null;
+  threadInventory: Pick<CodexThreadInventoryReader, "readThreadItem">;
+}): Promise<AgentSessionHistoryMessage[] | null> => {
+  // The part and call IDs of an item are the item ID. An answered question has no such item.
+  if (partId !== callId || session?.firstTurnHistory) return null;
+  const version = compareRuntimeVersion(runtimeVersion, CODEX_THREAD_ITEMS_READ_MINIMUM_VERSION);
+  if (!version?.supported) return null;
+  const responses = await threadInventory.readThreadItem(client, input, partId, readRunningItems);
+  if (!responses) return null;
+  for await (const response of responses) {
+    const message = toHistory({
+      input,
+      session,
+      response,
+      runtimeId,
+      historyOwnership: { forkBoundary: null, inheritedThreadIdsByTurnId: new Map() },
+      preparedImages: undefined,
+      readRunningTurnModel,
+      subagentProfiles: new Map(),
+    }).find(({ parts }) => parts.some((part) => part.kind === "tool" && part.partId === partId));
+    if (message) return [message];
+  }
+  return [];
 };
 
 const loadHistoryOwnership = async (
