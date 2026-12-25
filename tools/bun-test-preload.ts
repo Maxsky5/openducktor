@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { trackTimers } from "./leftover-timers";
 import { setStandardsMode } from "../packages/frontend-core/src/test-support/standards-mode";
 
 const repoRoot = path.resolve(import.meta.dir, "..");
@@ -85,6 +86,7 @@ if (testRoot === hostRoot) {
 }
 
 if (testRoot === frontendRoot) {
+  const stopLeftoverTimers = trackTimers();
   const frontendRequire = createRequire(
     new URL("../packages/frontend/package.json", import.meta.url),
   );
@@ -136,18 +138,16 @@ if (testRoot === frontendRoot) {
   const libraryPath = frontendRequire.resolve("@testing-library/react");
   const pureLibraryPath = frontendRequire.resolve("@testing-library/react/pure");
   const sonnerPath = Bun.resolveSync("sonner", frontendRoot);
-  const { clearQueryTimers } =
-    await import("../packages/frontend-core/src/test-support/query-timers");
 
   // Run cleanup on each Bun repeat without loading Testing Library for files that do not use it.
   afterEach((): void => {
     const library = frontendRequire.cache[libraryPath] ?? frontendRequire.cache[pureLibraryPath];
     library?.exports.cleanup();
-    clearQueryTimers();
     document.body.replaceChildren();
     // Sonner replays active toasts to the next mounted toaster.
     frontendRequire.cache[sonnerPath]?.exports.toast.dismiss();
     localStorage.clear();
     sessionStorage.clear();
+    stopLeftoverTimers();
   }, 5_000);
 }
