@@ -54,6 +54,29 @@ const browserEvent = (limit: number): HostEventEnvelope => ({
     notice: { kind: "popup_limit", limit },
   },
 });
+/** The event that a runtime adapter sends for one streamed piece of assistant text. */
+const tokenEvent = (sequence: number, delta: string): HostEventEnvelope => ({
+  channel: "openducktor://agent-session-live-event",
+  payload: {
+    type: "transcript_event",
+    sequence,
+    event: {
+      type: "assistant_delta",
+      externalSessionId: "session",
+      sessionRef: {
+        workspaceId: "repo",
+        runnerId: TEST_RUNNER_ID,
+        runtimeKind: "claude",
+        externalSessionId: "session",
+        workingDirectory: "/repo",
+      },
+      timestamp: "2026-07-23T12:00:00.000Z",
+      channel: "text",
+      messageId: "message",
+      delta,
+    },
+  },
+});
 const startupEvent: HostEventEnvelope = {
   channel: "openducktor://session-startup-progress",
   payload: {
@@ -738,6 +761,35 @@ test("sends a heartbeat at its interval and stops it when the socket closes", ()
     expect(socket.ofType("heartbeat")).toHaveLength(1);
     socket.disconnect();
     expect(heartbeats.held.size).toBe(0);
+  } finally {
+    heartbeats.restore();
+  }
+});
+
+test("compresses each streamed token event and its replay, and sends tiny frames as they are", async () => {
+  const heartbeats = holdIntervals(HOST_CHANNEL_HEARTBEAT_INTERVAL_MS);
+  try {
+    const host = createHost();
+    const live = host.connect();
+    live.request({ method: "events.open", cursor: null, notificationCursor: null });
+    host.emit(tokenEvent(1, "a"));
+    host.emit(tokenEvent(2, " b"));
+    const command = live.request({ method: "invoke", command: "small", args: {} });
+    await waitFor(() => live.reply(command) !== undefined, "the command reply");
+    for (const beat of heartbeats.held.values()) beat();
+    const resumed = host.connect();
+    resumed.request({
+      method: "events.open",
+      cursor: { hostEpoch: host.hostEvents.hostEpoch, hostEventId: 1 },
+      notificationCursor: null,
+    });
+
+    const compression = (socket: FakeChannelSocket) =>
+      socket.ofType("host_event").map(({ compressed }) => compressed);
+    expect(compression(live)).toEqual([true, true]);
+    expect(compression(resumed)).toEqual([true]);
+    expect(live.sent.find((message) => message === live.reply(command))?.compressed).toBe(false);
+    expect(live.ofType("heartbeat").map(({ compressed }) => compressed)).toEqual([false]);
   } finally {
     heartbeats.restore();
   }

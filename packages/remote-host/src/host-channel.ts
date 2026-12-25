@@ -43,8 +43,13 @@ type HostChannelResult =
 /** The reply of a command: its result, or why it has none. */
 export type HostChannelReply = HostChannelReplyOf<HostCommandResult | CompactTaskList>;
 
-/** Frames of at least this size use per-message deflate when the client negotiated it. */
-const COMPRESS_MIN_BYTES = 1024;
+/**
+ * Frames of at least this size use per-message deflate when the client negotiated it. The frame of
+ * a streamed token is about 500 to 800 bytes. It repeats the IDs and paths of the frame before it,
+ * so deflate removes most of it. A smaller frame, such as a heartbeat, saves less than the packet
+ * header that carries it.
+ */
+const COMPRESS_MIN_BYTES = 256;
 /** Task frames wait while the socket buffers this many bytes, and resume on drain. */
 const TASK_FRAME_BUFFER_BYTES = 1024 * 1024;
 /** A client that lets this many bytes of events queue up cannot keep up, so its channel closes. */
