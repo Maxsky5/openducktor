@@ -386,8 +386,8 @@ export const createOpenCodeLiveSessionState = ({
   };
 
   return {
-    currentSessions: (scope: RunnerWorkspaceRef): ReadonlySet<string> =>
-      current.list(scope, sessionsByRef.values()),
+    shownSessions: (scope: RunnerWorkspaceRef) =>
+      current.shown(scope, sessionsByRef.values(), pendingRequests.nativeRequestId),
     resolvePendingApproval: (input: AgentSessionLiveRef & { requestId: string }) =>
       resolveOpenCodePendingApproval(input, requirePendingRoute, requireSession, (id) =>
         refsByExternalSessionId.find(id),

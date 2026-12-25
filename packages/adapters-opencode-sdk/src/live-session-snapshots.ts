@@ -26,13 +26,20 @@ export type OpencodeRuntimeSnapshotFailure = {
   runtimeOperationFailure?: RuntimeOperationFailure;
 };
 /**
- * A conversation that a read kept, because native events keep its snapshot current. No signal
+ * A conversation that a read kept, because the caller has its current snapshot. No signal
  * reports a native title, and history has no parked user input, so each read gives them.
  */
 export type OpencodeKeptSession = Pick<
   OpencodeRuntimeSnapshotSource,
   "runnerId" | "workspaceId" | "externalSessionId" | "workingDirectory" | "title"
 > & { queuedMessages: Extract<AgentEvent, { type: "user_message" }>[] };
+/** What the caller of a read shows for a conversation. */
+export type OpencodeShownSession = {
+  /** The conversation runs, also while a pending approval or question hides that. */
+  running: boolean;
+  /** The native IDs of the pending approvals. */
+  approvals: readonly string[];
+};
 export type OpencodeRuntimeSnapshotRead = {
   sources: OpencodeRuntimeSnapshotSource[];
   failures: OpencodeRuntimeSnapshotFailure[];

@@ -1,0 +1,305 @@
+import { expect, test } from "bun:test";
+import {
+  createPrepareOpencodeSessionRuntime,
+  type OpencodeStreamEventLog,
+} from "@openducktor/adapters-opencode-sdk";
+import type { AgentSessionActivity } from "@openducktor/contracts";
+import { Effect } from "effect";
+import { builtinWorkflowRolePolicy } from "../../test-support/workflow-role-policy";
+import {
+  createLifecycle,
+  createTestOpenCodeLiveSessionAdapterPreparer,
+  ref,
+  runtime,
+} from "./opencode-live-session-adapter.test-support";
+
+type NativeEvent = OpencodeStreamEventLog["event"];
+
+const model = { providerID: "test", id: "test-model" };
+const childCard = (childID: string) => ({
+  type: "tool",
+  id: `call_${childID}`,
+  name: "subagent",
+  time: { created: 3, ran: 3, completed: 4 },
+  state: {
+    status: "completed",
+    input: { agent: "research", description: childID, prompt: "Look", background: true },
+    content: [{ type: "text", text: "Started" }],
+    metadata: { sessionID: childID, status: "running" },
+  },
+});
+
+/** The native state of a server. A test changes it, and publishes the native events that it wants. */
+const createNativeServer = (ids: string[]) => {
+  const parents = new Map<string, string>();
+  const messages = new Map<string, unknown[]>();
+  const forms = new Map<string, unknown[]>();
+  const approvals = new Map<string, unknown[]>();
+  const active = new Set<string>();
+  const requests: string[] = [];
+  let stream: ReadableStreamDefaultController<Uint8Array> | undefined;
+  const push = (event: NativeEvent): void => {
+    stream?.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(event)}\n\n`));
+  };
+  const page = (data: unknown[]) => Response.json({ data, cursor: { next: null, prev: null } });
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch(request) {
+      const url = new URL(request.url);
+      const path = url.pathname;
+      if (path === "/api/event")
+        return new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              stream = controller;
+              push({ id: "connected", type: "server.connected", data: {} });
+            },
+          }),
+          { headers: { "Content-Type": "text/event-stream" } },
+        );
+      if (path === "/api/info")
+        return Response.json({ version: "2.0.24", pid: 42, urls: [], paths: { tmp: "/tmp" } });
+      requests.push(path);
+      if (path.endsWith("/migration/v1")) return Response.json({ status: "completed" });
+      if (path === "/api/location")
+        return Response.json({
+          directory: ref.workingDirectory,
+          project: { id: "project-1", directory: "/repo", canonical: "/repo" },
+        });
+      if (path === "/api/permission/request")
+        return Response.json({
+          location: { directory: ref.workingDirectory },
+          data: [...approvals.values()].flat(),
+        });
+      if (path === "/api/session/active")
+        return Response.json({ data: Object.fromEntries([...active].map((id) => [id, {}])) });
+      if (path === "/api/session")
+        return page(
+          [...parents]
+            .filter(([, parent]) => parent === url.searchParams.get("parentID"))
+            .map(([id]) => detail(id)),
+        );
+      const [, id = "", rest] = /^\/api\/session\/([^/]+)(?:\/(.+))?$/.exec(path) ?? [];
+      if (rest === "message") return page(messages.get(id) ?? []);
+      if (rest === "form") return Response.json({ data: forms.get(id) ?? [] });
+      if (rest === "permission") return Response.json({ data: approvals.get(id) ?? [] });
+      if (rest === undefined && (ids.includes(id) || parents.has(id)))
+        return Response.json({ data: detail(id) });
+      if (path.endsWith("/log"))
+        return new Response(
+          `data: ${JSON.stringify({ type: "log.synced", aggregateID: id })}\n\n`,
+          {
+            headers: { "Content-Type": "text/event-stream" },
+          },
+        );
+      return Response.json({ data: [] });
+    },
+  });
+  const detail = (id: string) => ({
+    id,
+    title: `Title of ${id}`,
+    projectID: "project-1",
+    parentID: parents.get(id),
+    location: { directory: ref.workingDirectory },
+    time: { created: 1, updated: 2 },
+    cost: 0,
+    tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+    model,
+  });
+  return { server, push, parents, messages, forms, approvals, active, requests };
+};
+
+const prepareHost = async (native: ReturnType<typeof createNativeServer>, ids: string[]) => {
+  let settled: (() => void) | undefined;
+  const prepareRuntime = createPrepareOpencodeSessionRuntime({
+    resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
+    resolveCreationSettings: async () => ({ defaults: [], role: [] }),
+    globalConfigDirectory: "/home/user/.config/opencode",
+    resolveMcpServerConfig: async () => ({ command: ["test-bridge"], environment: {} }),
+    readDirectory: async (_directory, read) => read(),
+    directoryExists: async () => true,
+  });
+  const prepared = await Effect.runPromise(
+    createTestOpenCodeLiveSessionAdapterPreparer({
+      resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
+      liveSessionLifecycle: createLifecycle([]),
+      prepareRuntime: async (input) => {
+        const connection = await prepareRuntime(input);
+        return {
+          ...connection,
+          startForwarding: (listener) =>
+            connection.startForwarding(async (signal) => {
+              await listener(signal);
+              if (signal.type === "runtime_notice") settled?.();
+            }),
+        };
+      },
+    })({ ...runtime, runtimeRoute: { type: "local_http", endpoint: native.server.url.origin } }),
+  );
+  await Effect.runPromise(prepared.startForwarding());
+  let notices = 0;
+  return {
+    /** Refreshes the saved roots, and returns the native requests of the refresh. */
+    refresh: async () => {
+      native.requests.length = 0;
+      await Effect.runPromise(
+        prepared.adapter.refreshSnapshots!(
+          { runnerId: ref.runnerId, workspaceId: ref.workspaceId },
+          ids.map((externalSessionId) => ({
+            ...ref,
+            externalSessionId,
+            sessionScope: { kind: "repository", workspaceId: ref.workspaceId },
+          })),
+        ),
+      );
+      return [...native.requests];
+    },
+    activities: async (): Promise<Record<string, AgentSessionActivity>> =>
+      Object.fromEntries(
+        (await Effect.runPromise(prepared.adapter.listSnapshots())).map((snapshot) => [
+          snapshot.ref.externalSessionId,
+          snapshot.activity,
+        ]),
+      ),
+    /** Waits until the host applied every earlier event. */
+    settle: async () => {
+      const done = Promise.withResolvers<void>();
+      settled = done.resolve;
+      native.push({
+        id: `settled_${++notices}`,
+        created: 1,
+        type: "tui.toast.show",
+        data: { message: "Settled", variant: "warning" },
+      });
+      await done.promise;
+    },
+    release: async () => {
+      await Effect.runPromise(prepared.discard());
+      await native.server.stop(true);
+    },
+  };
+};
+
+const execution = (sessionID: string, type: "started" | "succeeded", seq: number): NativeEvent => ({
+  id: `evt_${sessionID}_${seq}`,
+  created: 10 + seq,
+  type: `session.execution.${type}`,
+  durable: { aggregateID: sessionID, seq, version: 1 },
+  data: { sessionID },
+});
+/** The completion notice of a background child in the inbox of its parent. */
+const childNotice = (childID: string, seq: number): NativeEvent => ({
+  id: `evt_notice_${childID}`,
+  created: 20 + seq,
+  type: "session.inbox.enqueued",
+  durable: { aggregateID: "root", seq, version: 1 },
+  data: {
+    sessionID: "root",
+    inboxID: `msg_notice_${childID}`,
+    item: {
+      type: "synthetic",
+      delivery: "steer",
+      payload: {
+        text: `<background-result kind="subagent" sessionID="${childID}" state="completed" description="${childID}">\nDone\n</background-result>`,
+        description: childID,
+        metadata: { source: "subagent", childID, state: "completed" },
+      },
+    },
+  },
+});
+
+test("corrects a running child that a repeated card of its parent shows as idle", async () => {
+  const native = createNativeServer(["root"]);
+  native.parents.set("child_a", "root").set("child_b", "root");
+  native.messages.set("root", [
+    {
+      id: "msg_launch",
+      type: "assistant",
+      time: { created: 2, completed: 5 },
+      agent: "build",
+      model,
+      content: [childCard("child_a"), childCard("child_b")],
+    },
+  ]);
+  for (const id of ["child_a", "child_b"]) native.active.add(id);
+  const host = await prepareHost(native, ["root"]);
+  try {
+    await host.refresh();
+    native.push(execution("child_a", "succeeded", 1));
+    native.push(childNotice("child_a", 1));
+    // The child starts another round. Then the notice of the other child publishes both cards again.
+    native.push(execution("child_a", "started", 2));
+    native.active.delete("child_b");
+    native.push(execution("child_b", "succeeded", 1));
+    native.push(childNotice("child_b", 2));
+    await host.settle();
+    expect(await host.activities()).toMatchObject({ child_a: "idle", child_b: "idle" });
+
+    await host.refresh();
+    expect(await host.activities()).toMatchObject({ child_a: "running", child_b: "idle" });
+    expect(await host.refresh()).toEqual(["/api/session/active"]);
+  } finally {
+    await host.release();
+  }
+});
+
+test("reads a session once after the end event of its turn is missing", async () => {
+  const native = createNativeServer(["root"]);
+  const host = await prepareHost(native, ["root"]);
+  try {
+    await host.refresh();
+    native.active.add("root");
+    native.push(execution("root", "started", 1));
+    await host.settle();
+    native.active.delete("root");
+    expect(await host.activities()).toEqual({ root: "running" });
+
+    await host.refresh();
+    expect(await host.activities()).toEqual({ root: "idle" });
+    expect(await host.refresh()).toEqual(["/api/session/active"]);
+  } finally {
+    await host.release();
+  }
+});
+
+test("costs the same two requests for each refresh of a stable workspace", async () => {
+  const ids = Array.from({ length: 55 }, (_, index) => `root_${index}`);
+  const native = createNativeServer(ids);
+  const expected: Record<string, AgentSessionActivity> = {};
+  for (const [index, id] of ids.entries()) {
+    expected[id] = "idle";
+    if (index % 5 !== 0) continue;
+    native.active.add(id);
+    expected[id] = "running";
+    if (index % 15 === 5) {
+      native.approvals.set(id, [
+        { id: `per_${id}`, sessionID: id, action: "shell", resources: ["ls"] },
+      ]);
+      expected[id] = "waiting_for_permission";
+    }
+    if (index % 15 === 10) {
+      native.forms.set(id, [
+        {
+          id: `frm_${id}`,
+          sessionID: id,
+          title: "Continue?",
+          fields: [{ key: "answer", type: "string", title: "Answer" }],
+        },
+      ]);
+      expected[id] = "waiting_for_question";
+    }
+  }
+  const host = await prepareHost(native, ids);
+  try {
+    await host.refresh();
+    expect(new Set(Object.values(expected)).size).toBe(4);
+    for (let count = 0; count < 10; count++) {
+      // The second one lists the approvals of the only directory with a waiting session.
+      expect(await host.refresh()).toEqual(["/api/session/active", "/api/permission/request"]);
+      expect(await host.activities()).toEqual(expected);
+    }
+  } finally {
+    await host.release();
+  }
+});

@@ -10,7 +10,7 @@ type CreateOpenCodeSnapshotRefreshInput = {
   readonly connection: Pick<OpencodeSessionRuntimeConnection, "readSessionSources">;
   readonly state: Pick<
     ReturnType<typeof createOpenCodeLiveSessionState>,
-    "readStart" | "currentSessions" | "applySessionSources"
+    "readStart" | "shownSessions" | "applySessionSources"
   >;
   /** The lane that applies the runtime signals in order. */
   readonly serializeRuntime: <Success>(
@@ -23,8 +23,8 @@ type CreateOpenCodeSnapshotRefreshInput = {
 };
 
 /**
- * Reads the sessions of a workspace checkout again. The read keeps each root whose tree is current,
- * so one new session does not read the transcript of every other session.
+ * Reads the sessions of a workspace checkout again. The read keeps each root whose tree the host
+ * shows as OpenCode reports it, so one new session does not read every other transcript.
  */
 export const createOpenCodeSnapshotRefresh =
   ({
@@ -40,9 +40,9 @@ export const createOpenCodeSnapshotRefresh =
   ): Effect.Effect<void, HostError> => {
     const readSources = Effect.suspend(() => {
       const readStart = state.readStart();
-      const currentSessions = state.currentSessions(scope);
+      const shown = state.shownSessions(scope);
       return Effect.tryPromise({
-        try: () => connection.readSessionSources(scope, roots, currentSessions),
+        try: () => connection.readSessionSources(scope, roots, shown),
         catch: (cause) =>
           toHostOperationError(cause, "opencode-live-session.refresh-snapshots", {
             runtimeId,

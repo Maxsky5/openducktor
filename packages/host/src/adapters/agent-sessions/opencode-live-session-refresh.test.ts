@@ -55,11 +55,15 @@ const prepareRefresh = async (
   reads: OpencodeRuntimeSnapshotRead[],
   beforeResult: () => Promise<void> = async () => undefined,
 ) => {
-  const currentSessions: string[][] = [];
+  const shown: string[][] = [];
   const changes: AgentSessionLiveAdapterChange[] = [];
   const harness = createRuntimeHarness({
-    readSessionSources: async (_workspace, _roots, current) => {
-      currentSessions.push([...(current ?? [])]);
+    readSessionSources: async (_workspace, _roots, sessions) => {
+      shown.push(
+        [...(sessions ?? [])].map(([id, { running, approvals }]) =>
+          [id, ...(running ? ["runs"] : []), ...approvals].join(" "),
+        ),
+      );
       const read = reads.shift();
       if (!read) throw new Error("Unexpected native read");
       await beforeResult();
@@ -78,7 +82,7 @@ const prepareRefresh = async (
   return {
     adapter,
     changes,
-    currentSessions,
+    shown,
     emit: harness.emit,
     refresh: (...ids: string[]) => {
       const roots: AgentSessionAuthorizedRoot[] = ids.map((externalSessionId) => ({
@@ -135,7 +139,7 @@ test("keeps the snapshots and the queues of the roots that a refresh did not rea
     await native.refresh("root", "other");
     native.changes.length = 0;
     await native.refresh("root", "new");
-    expect(native.currentSessions).toEqual([[], ["root", "child", "other"]]);
+    expect(native.shown).toEqual([[], ["root runs", "child", "other"]]);
     // `other` left the saved list.
     expect([...(await native.sessions()).keys()]).toEqual(["root", "child", "new"]);
     expect((await native.sessions()).get("root")).toMatchObject({
@@ -216,9 +220,8 @@ test("applies an event of a new session after the source that its read returned"
       activity: "waiting_for_permission",
       pendingApprovals: [{ title: "Edit a file" }],
     });
-    // OpenCode can end an approval without an event, so the next refresh reads this root.
     await native.refresh("new");
-    expect(native.currentSessions).toEqual([[], []]);
+    expect(native.shown).toEqual([[], ["new permission_native"]]);
     expect((await native.sessions()).get("new")).toEqual(waiting!);
   } finally {
     await native.release();
@@ -250,7 +253,7 @@ test("reads a root again after a child lost its status, until a full read restor
     });
     await native.refresh("root");
     await native.refresh("root");
-    expect(native.currentSessions).toEqual([[], [], ["root", "child"]]);
+    expect(native.shown).toEqual([[], ["root"], ["root", "child"]]);
   } finally {
     await native.release();
   }
@@ -279,7 +282,7 @@ test("reads a root again after its read failed", async () => {
       "The directory is missing.",
     );
     await native.refresh("root");
-    expect(native.currentSessions).toEqual([[], ["root"], []]);
+    expect(native.shown).toEqual([[], ["root"], []]);
     expect((await native.sessions()).get("root")?.statusUnavailableReason).toBeUndefined();
   } finally {
     await native.release();
@@ -307,7 +310,7 @@ test("reads a started and an imported session with the next refresh", async () =
     );
     await native.refresh("imported", "controlled-session");
     await native.refresh("imported", "controlled-session");
-    expect(native.currentSessions).toEqual([[], [], ["imported", "controlled-session"]]);
+    expect(native.shown).toEqual([[], [], ["imported", "controlled-session"]]);
     expect([...(await native.sessions()).keys()]).toEqual(["imported", "controlled-session"]);
   } finally {
     await native.release();
@@ -321,8 +324,46 @@ test("lets the second of two refreshes keep the root that the first one read", a
   ]);
   try {
     await Promise.all([native.refresh("new"), native.refresh("new")]);
-    expect(native.currentSessions).toEqual([[], ["new"]]);
+    expect(native.shown).toEqual([[], ["new"]]);
     expect([...(await native.sessions()).keys()]).toEqual(["new"]);
+  } finally {
+    await native.release();
+  }
+});
+
+test("shows the question of a kept session that also waits for an approval, as a source does", async () => {
+  const question = {
+    requestId: "form_native",
+    questions: [{ header: "Check", question: "Continue?", options: [] }],
+  };
+  const waiting = source("root", {
+    runtimeActivity: "running",
+    pendingApprovals: [approval],
+    pendingQuestions: [question],
+  });
+  const native = await prepareRefresh([
+    { sources: [source("root", { ...waiting, pendingApprovals: [] })], failures: [] },
+    { sources: [], failures: [], kept: [kept("root")] },
+    { sources: [waiting], failures: [] },
+  ]);
+  try {
+    await native.refresh("root");
+    await native.emit({
+      type: "session_event",
+      externalSessionId: "root",
+      event: {
+        type: "approval_required",
+        externalSessionId: "root",
+        timestamp: "2026-07-16T10:01:00.000Z",
+        ...approval,
+      },
+    });
+    await native.refresh("root");
+    const refreshed = (await native.sessions()).get("root");
+    expect(refreshed?.activity).toBe("waiting_for_question");
+    // A full source gives the same snapshot.
+    await native.refresh("root");
+    expect((await native.sessions()).get("root")).toEqual(refreshed!);
   } finally {
     await native.release();
   }

@@ -121,6 +121,9 @@ export const createOpenCodePendingRequestRouter = ({
       }
       return routesByOccurrenceId.get(occurrenceId) ?? null;
     },
+    /** The native ID of a request. A request that lost its route keeps its occurrence ID. */
+    nativeRequestId: (occurrenceId: string): string =>
+      routesByOccurrenceId.get(occurrenceId)?.nativeRequestId ?? occurrenceId,
     require: (
       ref: AgentSessionLiveRef,
       occurrenceId: string,

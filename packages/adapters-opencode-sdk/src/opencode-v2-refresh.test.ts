@@ -1,12 +1,16 @@
 import type { SessionInboxInfo, SessionInfo, V2Event } from "@opencode/client";
+import { AgentSessionTurnActiveError } from "@openducktor/core";
 import { expect, test } from "bun:test";
 import type { OpencodeSessionRuntimeSignal } from "./opencode-session-runtime-signals";
 import { type FixtureDirectories, prepareFixture } from "./opencode-v2-live.test-support";
-import { ref, response, session, type NativeRequest } from "./opencode-v2.test-support";
+import { location, ref, response, session, type NativeRequest } from "./opencode-v2.test-support";
 
 const sessionScope = { kind: "repository" as const, workspaceId: "repo" };
 const root = (externalSessionId: string) => ({ ...ref, externalSessionId, sessionScope });
-const current = (...ids: string[]) => new Set(ids);
+const idle = { running: false, approvals: [] };
+const running = { running: true, approvals: [] };
+/** The conversations that the caller shows as idle. */
+const current = (...ids: string[]) => new Map(ids.map((id) => [id, idle] as const));
 
 /** A native server with the listed conversations. A test changes them between reads. */
 const createNative = (
@@ -710,20 +714,29 @@ const execution = (
   data: { sessionID },
 });
 
-type ActiveAnswers = { hold?: Promise<void>; taken?: () => void };
+/** An answer that the server made, but that the client gets later. */
+type HeldAnswer = { taken: () => void; until: Promise<void> };
 
 /** A server whose `active` list a test changes on its own. OpenCode clears it after the end event. */
 const createActiveNative = (details: SessionInfo[]) => {
   const active = new Set<string>();
-  const answers: ActiveAnswers = {};
-  const native = createNative(details, ({ url }) => {
+  const held = new Map<string, HeldAnswer>();
+  const sessions = new Map(details.map((detail) => [detail.id, detail] as const));
+  const answer = ({ url, method }: NativeRequest): Response | undefined => {
     if (url.pathname.endsWith("/interrupt")) return Response.json({ interrupted: false });
-    if (url.pathname !== "/api/session/active") return undefined;
-    const answer = response(Object.fromEntries([...active].map((id) => [id, {}])));
-    answers.taken?.();
-    return answers.hold ? answers.hold.then(() => answer) : answer;
+    if (url.pathname === "/api/session/active")
+      return response(Object.fromEntries([...active].map((id) => [id, {}])));
+    const detail = sessions.get(/^\/api\/session\/([^/]+)$/.exec(url.pathname)?.[1] ?? "");
+    return method === "GET" && detail ? response(detail) : undefined;
+  };
+  const native = createNative(details, (request) => {
+    const result = answer(request);
+    const hold = held.get(request.url.pathname);
+    if (!result || !hold) return result;
+    hold.taken();
+    return hold.until.then(() => result);
   });
-  return { ...native, active, answers };
+  return { ...native, sessions, active, held };
 };
 
 test.each(["resume", "resume and stop"] as const)(
@@ -747,7 +760,11 @@ test.each(["resume", "resume and stop"] as const)(
       native.active.clear();
       native.readSessions();
 
-      const read = await runtime.connection.readSessionSources(ref, roots, current("ses_a"));
+      const read = await runtime.connection.readSessionSources(
+        ref,
+        roots,
+        new Map([["ses_a", running]]),
+      );
       expect(read.sources).toMatchObject([{ externalSessionId: "ses_a", runtimeActivity: "idle" }]);
       native.readSessions();
       await runtime.connection.readSessionSources(ref, roots, current("ses_a"));
@@ -769,14 +786,13 @@ test("reads a root again after a resume missed the start of a turn", async () =>
     await runtime.connection.readSessionSources(ref, roots);
     const taken = Promise.withResolvers<void>();
     const hold = Promise.withResolvers<void>();
-    native.answers.taken = taken.resolve;
-    native.answers.hold = hold.promise;
+    native.held.set("/api/session/active", { taken: taken.resolve, until: hold.promise });
     const resuming = runtime.connection.resumeSession(input);
     await taken.promise;
     native.active.add("ses_a");
     native.channel.push(execution("ses_a", "session.execution.started", 1));
     await settle();
-    delete native.answers.hold;
+    native.held.clear();
     hold.resolve();
     expect(await resuming).toMatchObject({ status: "idle" });
     const read = await runtime.connection.readSessionSources(ref, roots, current("ses_a"));
@@ -786,58 +802,256 @@ test("reads a root again after a resume missed the start of a turn", async () =>
   }
 });
 
-test("reads a running root again until an event of its turn confirms it", async () => {
-  const native = createActiveNative([session({ id: "ses_a" })]);
+test.each([
+  { name: "a running turn", state: running, active: true, kept: true },
+  { name: "a missed end event", state: running, active: false, kept: false },
+  { name: "a missed start event", state: idle, active: true, kept: false },
+])("compares $name of a child with the active list", async ({ state, active, kept }) => {
+  const native = createActiveNative([
+    session({ id: "ses_a" }),
+    session({ id: "ses_a_child", parentID: "ses_a" }),
+  ]);
   const runtime = await native.prepare();
-  const held = current("ses_a");
   try {
-    const { settle } = await observe(native, runtime);
     const roots = [root("ses_a")];
-    // The first read can also find a turn that already published its end.
-    native.active.add("ses_a");
-    const first = await runtime.connection.readSessionSources(ref, roots);
-    expect(first.sources).toMatchObject([{ runtimeActivity: "running" }]);
-    native.active.clear();
-    const second = await runtime.connection.readSessionSources(ref, roots, held);
-    expect(second.sources).toMatchObject([{ runtimeActivity: "idle" }]);
-
-    native.active.add("ses_a");
-    native.channel.push(execution("ses_a", "session.execution.started", 1));
-    await settle();
-    const third = await runtime.connection.readSessionSources(ref, roots, held);
-    expect(third.kept?.map((kept) => kept.externalSessionId)).toEqual(["ses_a"]);
-
-    // The end event of this turn is lost with the connection.
-    native.channel.push({ id: "connected-2", type: "server.connected", data: {} });
-    await settle();
-    native.active.clear();
-    const fourth = await runtime.connection.readSessionSources(ref, roots, held);
-    expect(fourth.sources).toMatchObject([{ runtimeActivity: "idle" }]);
-
-    // A step belongs to a running turn, so the end event of that turn is still to come.
-    native.active.add("ses_a");
-    native.channel.push({ id: "connected-3", type: "server.connected", data: {} });
-    native.channel.push({
-      id: "evt_step",
-      created: 30,
-      type: "session.step.started",
-      durable: { aggregateID: "ses_a", seq: 2, version: 1 },
-      data: {
-        sessionID: "ses_a",
-        assistantMessageID: "msg_step",
-        agent: "build",
-        model: { providerID: "test", id: "test-model" },
-      },
-    });
-    await settle();
-    const fifth = await runtime.connection.readSessionSources(ref, roots, held);
-    expect(fifth.kept?.map((kept) => kept.externalSessionId)).toEqual(["ses_a"]);
+    await runtime.connection.readSessionSources(ref, roots);
+    if (active) native.active.add("ses_a_child");
+    const shown = new Map([
+      ["ses_a", idle],
+      ["ses_a_child", state],
+    ]);
+    const read = await runtime.connection.readSessionSources(ref, roots, shown);
+    expect(read.kept !== undefined).toBe(kept);
+    expect(read.sources).toHaveLength(kept ? 0 : 2);
   } finally {
     await runtime.release();
   }
 });
 
-test("reads a root again after a continuation, which can stop before it starts", async () => {
+test("lists the approvals of a directory once, and reads a root with an approval that ended", async () => {
+  const ids = ["ses_a", "ses_b", "ses_c"];
+  let pending = ids;
+  const native = createNative(
+    ids.map((id) => session({ id })),
+    ({ url }) =>
+      url.pathname === "/api/permission/request"
+        ? Response.json({
+            location,
+            data: pending.map((sessionID) => ({
+              id: `per_${sessionID}`,
+              sessionID,
+              action: "shell",
+              resources: ["ls"],
+            })),
+          })
+        : undefined,
+  );
+  const runtime = await native.prepare();
+  try {
+    const roots = ids.map(root);
+    await runtime.connection.readSessionSources(ref, roots);
+    const shown = new Map([
+      ["ses_a", { running: false, approvals: ["per_ses_a"] }],
+      ["ses_b", { running: false, approvals: ["per_ses_b"] }],
+      ["ses_c", { running: false, approvals: [] }],
+    ]);
+    native.requests.length = 0;
+    const waiting = await runtime.connection.readSessionSources(ref, roots, shown);
+    expect(waiting.kept).toHaveLength(3);
+    expect(native.requests.map(({ url }) => url.pathname)).toEqual([
+      "/api/session/active",
+      "/api/permission/request",
+    ]);
+    // The script or the plugin that asked can end without an event of the approval.
+    pending = ["ses_b"];
+    const ended = await runtime.connection.readSessionSources(ref, roots, shown);
+    expect(ended.sources.map((source) => source.externalSessionId)).toEqual(["ses_a"]);
+    expect(ended.kept?.map((kept) => kept.externalSessionId)).toEqual(["ses_b", "ses_c"]);
+  } finally {
+    await runtime.release();
+  }
+});
+
+test("reads the active list once for any number of kept roots", async () => {
+  const ids = Array.from({ length: 20 }, (_, index) => `ses_${index}`);
+  const native = createNative(ids.map((id) => session({ id })));
+  const runtime = await native.prepare();
+  try {
+    await runtime.connection.readSessionSources(ref, ids.map(root));
+    native.requests.length = 0;
+    const read = await runtime.connection.readSessionSources(ref, ids.map(root), current(...ids));
+    expect(read.kept).toHaveLength(ids.length);
+    expect(native.requests.map(({ url }) => url.pathname)).toEqual(["/api/session/active"]);
+  } finally {
+    await runtime.release();
+  }
+});
+
+test("reports a failed active list for each root that needs it", async () => {
+  let failures = 0;
+  const native = createNative(
+    ["ses_a", "ses_b", "ses_new"].map((id) => session({ id })),
+    ({ url }) =>
+      url.pathname === "/api/session/active" && failures-- > 0
+        ? Response.json({ message: "Active list failed" }, { status: 503 })
+        : undefined,
+  );
+  const runtime = await native.prepare();
+  try {
+    const roots = [root("ses_a"), root("ses_b")];
+    const held = current("ses_a", "ses_b");
+    await runtime.connection.readSessionSources(ref, roots);
+    failures = 1;
+    const read = await runtime.connection.readSessionSources(
+      ref,
+      [...roots, root("ses_new")],
+      held,
+    );
+    expect(read.kept).toBeUndefined();
+    expect(read.sources.map((source) => source.externalSessionId)).toEqual(["ses_new"]);
+    expect(
+      read.failures.map((failure) => [
+        failure.externalSessionId,
+        failure.runtimeOperationFailure?.operation,
+        failure.runtimeOperationFailure?.code,
+      ]),
+    ).toEqual([
+      ["ses_a", "read the conversation", "request_failed"],
+      ["ses_b", "read the conversation", "request_failed"],
+    ]);
+    const recovered = await runtime.connection.readSessionSources(ref, roots, held);
+    expect(recovered.failures).toEqual([]);
+    expect(recovered.sources).toHaveLength(2);
+  } finally {
+    await runtime.release();
+  }
+});
+
+test("keeps a root while OpenCode has not started the turn of a sent message", async () => {
+  const native = createNative([session({ id: "ses_a" })], ({ url, method, body }) =>
+    method === "POST" && url.pathname === "/api/session/ses_a/prompt"
+      ? response({
+          id: body.id,
+          sessionID: "ses_a",
+          type: "user",
+          payload: { text: body.text },
+          delivery: body.delivery,
+          time: { created: 20 },
+        })
+      : undefined,
+  );
+  const runtime = await native.prepare();
+  try {
+    const roots = [root("ses_a")];
+    const input = { ...root("ses_a"), runtimePolicy: { kind: "opencode" as const } };
+    await runtime.connection.resumeSession(input);
+    await runtime.connection.readSessionSources(ref, roots);
+    await runtime.connection.sendUserMessage({ ...input, parts: [{ kind: "text", text: "Go" }] });
+    const read = await runtime.connection.readSessionSources(
+      ref,
+      roots,
+      new Map([["ses_a", running]]),
+    );
+    expect(read.kept).toHaveLength(1);
+  } finally {
+    await runtime.release();
+  }
+});
+
+test("keeps a root whose message is sent while the refresh checks the active list", async () => {
+  const native = createActiveNative([session({ id: "ses_a" })]);
+  const runtime = await native.prepare();
+  try {
+    const roots = [root("ses_a")];
+    const input = { ...root("ses_a"), runtimePolicy: { kind: "opencode" as const } };
+    await runtime.connection.resumeSession(input);
+    await runtime.connection.readSessionSources(ref, roots);
+    const taken = Promise.withResolvers<void>();
+    const hold = Promise.withResolvers<void>();
+    native.held.set("/api/session/active", { taken: taken.resolve, until: hold.promise });
+    const refreshing = runtime.connection.readSessionSources(ref, roots, current("ses_a"));
+    await taken.promise;
+    const sending = runtime.connection
+      .sendUserMessage({ ...input, parts: [{ kind: "text", text: "Go" }] })
+      .catch(() => undefined);
+    hold.resolve();
+    expect((await refreshing).kept).toHaveLength(1);
+    await sending;
+  } finally {
+    await runtime.release();
+  }
+});
+
+test("takes a new turn after a refresh when a resume brought an ended turn back", async () => {
+  const native = createActiveNative([session({ id: "ses_a" })]);
+  const runtime = await native.prepare();
+  try {
+    const { settle } = await observe(native, runtime);
+    const roots = [root("ses_a")];
+    const input = { ...root("ses_a"), runtimePolicy: { kind: "opencode" as const } };
+    await runtime.connection.resumeSession(input);
+    await runtime.connection.readSessionSources(ref, roots);
+    native.active.add("ses_a");
+    await runtime.connection.resumeSession(input);
+    native.active.clear();
+    // The end event reached the caller after the resume, so the caller already shows the truth.
+    const read = await runtime.connection.readSessionSources(ref, roots, current("ses_a"));
+    expect(read.kept).toHaveLength(1);
+    await settle();
+    const refusal = await runtime.connection
+      .sendUserMessage({ ...input, delivery: "new_turn", parts: [{ kind: "text", text: "Next" }] })
+      .catch((cause: unknown) => cause);
+    expect(refusal).not.toBeInstanceOf(AgentSessionTurnActiveError);
+  } finally {
+    await runtime.release();
+  }
+});
+
+test.each([
+  { change: "a rename", title: "New title", kept: false },
+  { change: "its new permissions", title: "Old title", kept: true },
+])("compares a resume with $change during it", async ({ title, kept }) => {
+  const native = createActiveNative([session({ id: "ses_a", title: "Old title" })]);
+  const runtime = await native.prepare();
+  try {
+    const { settle } = await observe(native, runtime);
+    const roots = [root("ses_a")];
+    const input = { ...root("ses_a"), runtimePolicy: { kind: "opencode" as const } };
+    await runtime.connection.resumeSession(input);
+    await runtime.connection.readSessionSources(ref, roots);
+    const taken = Promise.withResolvers<void>();
+    const hold = Promise.withResolvers<void>();
+    native.held.set("/api/session/ses_a", { taken: taken.resolve, until: hold.promise });
+    const resuming = runtime.connection.resumeSession(input);
+    await taken.promise;
+    native.sessions.set("ses_a", session({ id: "ses_a", title }));
+    const envelope = {
+      id: "evt_changed",
+      created: 5,
+      durable: { aggregateID: "ses_a", seq: 1, version: 1 as const },
+    };
+    native.channel.push(
+      kept
+        ? {
+            ...envelope,
+            type: "session.permissions",
+            data: { sessionID: "ses_a", permissions: [] },
+          }
+        : { ...envelope, type: "session.renamed", data: { sessionID: "ses_a", title } },
+    );
+    await settle();
+    native.held.clear();
+    hold.resolve();
+    expect(await resuming).toMatchObject({ title: "Old title" });
+    const read = await runtime.connection.readSessionSources(ref, roots, current("ses_a"));
+    expect(read.kept ?? []).toHaveLength(kept ? 1 : 0);
+    expect(read.sources.map((source) => source.title)).toEqual(kept ? [] : ["New title"]);
+  } finally {
+    await runtime.release();
+  }
+});
+
+test("corrects a continuation that stopped before its turn started", async () => {
   const native = createNative([session({ id: "ses_a" })], ({ url, method, body }) => {
     if (url.pathname === "/api/session/ses_a/message")
       return Response.json({
@@ -864,7 +1078,11 @@ test("reads a root again after a continuation, which can stop before it starts",
     expect(await runtime.connection.continueInterruptedTurn(input)).toMatchObject({
       status: "running",
     });
-    const read = await runtime.connection.readSessionSources(ref, roots, current("ses_a"));
+    const read = await runtime.connection.readSessionSources(
+      ref,
+      roots,
+      new Map([["ses_a", running]]),
+    );
     expect(read.sources).toMatchObject([{ externalSessionId: "ses_a", runtimeActivity: "idle" }]);
   } finally {
     await runtime.release();

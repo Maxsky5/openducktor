@@ -175,11 +175,11 @@ export const createRuntimeHarness = (
     generateJson: async () => {
       throw new Error("Unexpected JSON generation");
     },
-    readSessionSources: async (workspace, roots, currentSessions) => {
+    readSessionSources: async (workspace, roots, shown) => {
       sessionSourceReadCalls += 1;
       sessionSourceReadWorkspaces.push(workspace.workspaceId);
       if (options.readSessionSources) {
-        return options.readSessionSources(workspace, roots, currentSessions);
+        return options.readSessionSources(workspace, roots, shown);
       }
       return {
         sources: options.sessionSources ?? [],

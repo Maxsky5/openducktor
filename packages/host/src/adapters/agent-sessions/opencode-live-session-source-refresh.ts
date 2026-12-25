@@ -235,9 +235,11 @@ export const applyOpenCodeSessionSources = ({
     const current = sessions.get(liveSessionRefKey(ref));
     // An import does not hold back a removal that commits during its read.
     if (!current) continue;
-    if (current.snapshot.title !== title) {
+    // With an approval and a question, an event shows the last one, and a source shows the question.
+    const activity = openCodeActivityForPending(current);
+    if (current.snapshot.title !== title || current.snapshot.activity !== activity) {
       const snapshot = parseOpenCodeLiveSnapshot(
-        { ...current.snapshot, title },
+        { ...current.snapshot, title, activity },
         "opencode-live-session.refresh-kept",
       );
       changes.push(...commitSnapshot({ ...current, snapshot }));
