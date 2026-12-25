@@ -1,6 +1,6 @@
 {
   "name": "@openducktor/mcp-server",
-  "version": "1.4.1",
+  "version": "1.5.0",
   "private": true,
   "type": "module",
   "main": "./src/index.ts",
@@ -11,7 +11,7 @@
     "test": "bun test --only-failures --timeout 1000 --parallel"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "@openducktor/contracts": "workspace:*",
     "@openducktor/path-support": "workspace:*",
     "zod": "^4.6.7"
