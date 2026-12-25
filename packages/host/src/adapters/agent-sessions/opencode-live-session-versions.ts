@@ -42,7 +42,7 @@ export class OpenCodeSessionVersions {
     if (live) increment(this.releases, liveSessionRefKey(ref));
   }
 
-  /** Counts each result of a user command: a start, a fork, an open, a rename, or an answer. */
+  /** Counts each change by a call of the host, such as a start, a rename, or a context load. */
   commanded(ref: AgentSessionLiveRef): void {
     increment(this.commands, liveSessionRefKey(ref));
   }

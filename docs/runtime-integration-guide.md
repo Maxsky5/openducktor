@@ -442,7 +442,7 @@ A refresh of the OpenCode sessions reads each linked session tree in full, becau
 
 Only a live change after the start of a turn wins over the read of that turn. The start is the moment when the adapter begins to read, after the host applied every earlier signal. A read that starts after an event has the newer values, also for a change that OpenCode does not report.
 
-A user command needs the request of the turn. The start of a turn waits for the earlier signals, so it can come after the native read began. A start, a fork, an open, a rename, or an answer between the two is not in the read, and a new session is not in the list of the linked sessions. `OpenCodeSessionVersions` counts these commands, and a command after the request of the turn wins over the read.
+A change by a call of the host needs the request of the turn. The start of a turn waits for the earlier signals, so it can come after the native read began. The result of a start, a fork, an open, a rename, an answer, or a context load between the two is not in the read, and a new session is not in the list of the linked sessions. Such a change wins over the read. The `commit` of the host adapter counts each of these changes in `OpenCodeSessionVersions`. Use `commitNative` only for a native signal or a native read.
 
 Three facts need the start of the refresh, because OpenCode still returns the old state for a moment after their event:
 

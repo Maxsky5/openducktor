@@ -115,7 +115,7 @@ export const createOpenCodeLiveSessionAdapterPreparer = ({
         }
       };
 
-      const commit = <Value>(
+      const commitNative = <Value>(
         operation: string,
         mutation: () => AgentSessionLiveAdapterMutation<Value>,
       ): Effect.Effect<Value, HostError> =>
@@ -130,6 +130,18 @@ export const createOpenCodeLiveSessionAdapterPreparer = ({
           ),
         );
 
+      /**
+       * Commits the result of a call of the host. The change is newer than each native read that
+       * the runtime began before it. Only signals and native reads use `commitNative`.
+       */
+      const commit: typeof commitNative = (operation, mutation) =>
+        commitNative(operation, () => {
+          const result = mutation();
+          for (const change of result.changes)
+            if (change.type === "session_upsert") state.commanded(change.snapshot.ref);
+          return result;
+        });
+
       const controls = createOpenCodeSessionControlAdapter({
         runtime,
         connection: prepared.connection,
@@ -143,7 +155,7 @@ export const createOpenCodeLiveSessionAdapterPreparer = ({
         runtimeId: runtime.runtimeId,
         connection: prepared.connection,
         state,
-        commit: (operation, mutation) => serializeRuntime(commit(operation, mutation)),
+        commit: (operation, mutation) => serializeRuntime(commitNative(operation, mutation)),
       });
 
       const handleSignal = (
@@ -153,14 +165,14 @@ export const createOpenCodeLiveSessionAdapterPreparer = ({
         switch (signal.type) {
           case "observation_reset":
             return serializeRuntime(
-              commit("opencode-live-session.invalidate-pending", () => {
+              commitNative("opencode-live-session.invalidate-pending", () => {
                 state.invalidatePendingRequests();
                 return { value: undefined, changes: [] };
               }),
             );
           case "session_source":
             return serializeRuntime(
-              commit("opencode-live-session.admit-source", () => ({
+              commitNative("opencode-live-session.admit-source", () => ({
                 value: undefined,
                 changes: state.admitSource(signal.source),
               })),
@@ -168,14 +180,14 @@ export const createOpenCodeLiveSessionAdapterPreparer = ({
           case "catalog_invalidated":
           case "runtime_notice":
             return serializeRuntime(
-              commit("opencode-live-session.runtime-change", () => ({
+              commitNative("opencode-live-session.runtime-change", () => ({
                 value: undefined,
                 changes: toRuntimeSignalChanges(signal, state.listSnapshots(), catalogDirectories),
               })),
             );
           case "context_updated":
             return serializeRuntime(
-              commit("opencode-live-session.commit-context", () => ({
+              commitNative("opencode-live-session.commit-context", () => ({
                 value: undefined,
                 changes: state.setContext(signal.externalSessionId, signal.contextUsage),
               })),
@@ -183,14 +195,14 @@ export const createOpenCodeLiveSessionAdapterPreparer = ({
           case "goal_updated":
           case "background_updated":
             return serializeRuntime(
-              commit(`opencode-live-session.commit-${signal.type}`, () => ({
+              commitNative(`opencode-live-session.commit-${signal.type}`, () => ({
                 value: undefined,
                 changes: state.applyReport(signal),
               })),
             );
           case "session_event":
             return serializeRuntime(
-              commit("opencode-live-session.commit-transcript-event", () => {
+              commitNative("opencode-live-session.commit-transcript-event", () => {
                 const ref = state.refForExternalSession(signal.externalSessionId);
                 if (!ref) return { value: undefined, changes: [] };
                 const stateChanges =
@@ -215,7 +227,7 @@ export const createOpenCodeLiveSessionAdapterPreparer = ({
           case "session_removed":
           case "session_fault":
             return serializeRuntime(
-              commit("opencode-live-session.commit-session-signal", () =>
+              commitNative("opencode-live-session.commit-session-signal", () =>
                 state.applySessionSignal(signal),
               ),
             );
@@ -224,7 +236,7 @@ export const createOpenCodeLiveSessionAdapterPreparer = ({
             // their status; a restart sends it again. The runtime status reports the fault too.
             observer.onObservationLost(signal.message);
             return serializeRuntime(
-              commit("opencode-live-session.commit-fault", () => ({
+              commitNative("opencode-live-session.commit-fault", () => ({
                 value: undefined,
                 changes: state.listSnapshots().map(({ ref }) => {
                   const change = {

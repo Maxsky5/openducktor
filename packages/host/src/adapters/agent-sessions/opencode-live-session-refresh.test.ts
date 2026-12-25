@@ -162,15 +162,18 @@ const createNativeServer = (sessions: Record<string, NativeSession>) => {
                 { status: 404 },
               );
         const hold = holds.get(id);
+        holds.delete(id);
         hold?.taken();
         await hold?.until;
         return answer;
       }
       if (rest === "message") {
+        const answer = page(sessions[id] ? messages(id) : []);
         const hold = holds.get(`${id}/message`);
+        holds.delete(`${id}/message`);
         hold?.taken();
         await hold?.until;
-        return page(sessions[id] ? messages(id) : []);
+        return answer;
       }
       if (request.method === "PATCH") {
         const { title } = z.object({ title: z.string().optional() }).parse(await request.json());
@@ -905,6 +908,11 @@ test.each(turns)(
 );
 
 const commands = {
+  "context load": async ({ adapter }: Host, native: ReturnType<typeof createNativeServer>) => {
+    native.sessions.b!.tokens = 123;
+    const loaded = await Effect.runPromise(adapter.loadContext(root("b")));
+    expect(loaded?.totalTokens).toBe(123);
+  },
   rename: async ({ adapter }: Host) => {
     const session = { ...ref, externalSessionId: "b" };
     await Effect.runPromise(adapter.updateSessionTitle({ ...session, title: "Renamed" }));
@@ -917,6 +925,11 @@ const commands = {
 };
 
 test.each([
+  {
+    command: "context load",
+    heldRead: "b/message",
+    expected: { contextUsage: { totalTokens: 123 } },
+  },
   { command: "rename", heldRead: "b", expected: { title: "Renamed" } },
   {
     command: "answer",
@@ -933,7 +946,7 @@ test.each([
     const host = await prepareHost(native);
     try {
       // OpenCode already answered the read of the title or of the approvals.
-      await changeInTurn(native, host, "later", () => commands[command](host), heldRead);
+      await changeInTurn(native, host, "later", () => commands[command](host, native), heldRead);
       expect((await host.snapshots()).b).toMatchObject(expected);
     } finally {
       await host.release();
