@@ -21,7 +21,10 @@ export const createClientRuntimeQueries = (
   queries: AgentRuntimeQueryPort,
   runtimeRegistry: Pick<RuntimeRegistryPort, "requireReady">,
 ): AgentRuntimeQueryPort => {
-  /** The first start of these profiles is over, so a later read makes no readiness call. */
+  /**
+   * These profiles were ready once, so a later read makes no readiness call. A read of another
+   * profile makes one each time.
+   */
   const started = new Set<RuntimeProfileId>();
   const waitForFirstStart = ({ runtimeKind, runtimeProfileId }: RuntimeInput) =>
     Effect.suspend(() => {
