@@ -32,18 +32,24 @@ export const createOpenCodeSnapshotRefresh = ({
     roots?: AgentSessionAuthorizedRoot[],
   ): Effect.Effect<void, HostError> =>
     Effect.gen(function* () {
-      // A live change of a session after this start wins over each read of the refresh.
-      const startedAt = performance.now();
-      const readStart = state.readStart();
-      const done = new Set<string>();
+      const refreshStartedAt = performance.now();
+      const refreshStart = state.readStart();
+      const read = new Set<string>();
+      const failed = new Set<string>();
       let failure: HostError | undefined;
       const readTurn = (
         reads: OpencodeRefreshTurn["reads"],
         linked?: AgentSessionAuthorizedRoot[],
       ) =>
         Effect.gen(function* () {
-          const read = yield* Effect.tryPromise({
-            try: () => connection.readSessionSources(scope, linked, { reads, startedAt }),
+          // Only a live change after the start of the turn is newer than the read.
+          let turnStart = state.readStart();
+          const onStart = () => {
+            turnStart = state.readStart();
+          };
+          const turn = { reads, read, failed, refreshStartedAt, onStart };
+          const result = yield* Effect.tryPromise({
+            try: () => connection.readSessionSources(scope, linked, turn),
             catch: (cause) =>
               toHostOperationError(cause, "opencode-live-session.refresh-snapshots", {
                 runtimeId,
@@ -51,12 +57,12 @@ export const createOpenCodeSnapshotRefresh = ({
                 workspaceId: scope.workspaceId,
               }),
           });
-          for (const { externalSessionId } of [...read.sources, ...read.failures])
-            done.add(externalSessionId);
+          for (const { externalSessionId } of result.sources) read.add(externalSessionId);
+          for (const { externalSessionId } of result.failures) failed.add(externalSessionId);
           // The other sessions still get their turn after a failed publication.
           yield* commit("opencode-live-session.commit-refreshed-snapshots", () => ({
             value: undefined,
-            changes: state.applySessionSources(scope, read, readStart),
+            changes: state.applySessionSources(scope, result, turnStart, refreshStart),
           })).pipe(
             Effect.catch((cause) =>
               Effect.sync(() => {
@@ -64,13 +70,13 @@ export const createOpenCodeSnapshotRefresh = ({
               }),
             ),
           );
-          return read.unread ?? [];
+          return result.unread ?? [];
         });
       // The sessions that no client shows yet come first. A first restore has only such sessions.
       const unread = yield* readTurn((root) => state.readSnapshot(root).type === "missing", roots);
       for (const { externalSessionId } of unread) {
         // The turn of a parent also reads its children.
-        if (done.has(externalSessionId)) continue;
+        if (read.has(externalSessionId) || failed.has(externalSessionId)) continue;
         yield* readTurn((root) => root.externalSessionId === externalSessionId);
       }
       if (failure) return yield* Effect.fail(failure);

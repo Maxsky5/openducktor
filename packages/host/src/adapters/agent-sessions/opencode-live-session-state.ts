@@ -374,7 +374,7 @@ export const createOpenCodeLiveSessionState = ({
     return commitSnapshot(next);
   };
 
-  const dropSession = (ref: AgentSessionLiveRef): AgentSessionLiveAdapterChange[] => {
+  const dropSession = (ref: AgentSessionLiveRef, live = false): AgentSessionLiveAdapterChange[] => {
     const key = liveSessionRefKey(ref);
     const session = sessionsByRef.get(key);
     if (!session || !refsEqual(session.snapshot.ref, ref)) {
@@ -382,7 +382,7 @@ export const createOpenCodeLiveSessionState = ({
     }
     sessionsByRef.delete(key);
     refsByExternalSessionId.delete(ref);
-    versions.removed(ref);
+    versions.removed(ref, live);
     earlyContext.remove(ref);
     goals.set(ref.externalSessionId, null);
     published.remove(key);
@@ -394,7 +394,7 @@ export const createOpenCodeLiveSessionState = ({
   const removeSession = (ref: AgentSessionLiveRef): AgentSessionLiveAdapterChange[] =>
     openCodeSessionTreeRefs(sessionsByRef.values(), ref)
       .reverse()
-      .flatMap((candidate) => dropSession(candidate));
+      .flatMap((candidate) => dropSession(candidate, true));
 
   return {
     resolvePendingApproval: (input: AgentSessionLiveRef & { requestId: string }) =>
@@ -431,7 +431,8 @@ export const createOpenCodeLiveSessionState = ({
     applySessionSources: (
       scope: RunnerWorkspaceRef,
       read: OpencodeRuntimeSnapshotRead,
-      readStart: OpenCodeSessionReadStart,
+      turnStart: OpenCodeSessionReadStart,
+      refreshStart = turnStart,
     ): AgentSessionLiveAdapterChange[] =>
       applyOpenCodeSessionSources({
         scope,
@@ -443,7 +444,7 @@ export const createOpenCodeLiveSessionState = ({
         earlyContext,
         goals,
         pendingRequests,
-        readScope: (ref) => versions.readScope(ref, readStart),
+        readScope: (ref) => versions.readScope(ref, turnStart, refreshStart),
         commitStatus,
         commitSnapshot,
         removeSession: dropSession,
@@ -484,7 +485,7 @@ export const createOpenCodeLiveSessionState = ({
         toLiveSessionRef(snapshot.ref),
       );
       for (const ref of refs) {
-        versions.removed(ref);
+        versions.removed(ref, true);
       }
       sessionsByRef.clear();
       published.clear();

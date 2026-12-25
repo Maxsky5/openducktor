@@ -440,9 +440,19 @@ On reload, the host reads exact root references from durable task session record
 
 A refresh of the OpenCode sessions reads each linked session tree in full, because OpenCode has no event or list that proves that a shown session is current. It reads the sessions that the host does not show yet in one turn, and publishes them. Then it reads each other tree in its own turn, so the live events of all sessions pass between two turns. A turn holds only the native events, not the signal lane of the host. A failed publication does not stop the later turns, and the refresh returns the first error at the end. A native stream reconnect still restores all sessions in one turn, because the events between the two connections are lost.
 
-A live change of a session after the start of the refresh wins over the read of that session, also when the change comes before its turn. OpenCode publishes the end of a turn before it removes the session from `session.active`, and a released child is still in the child list of its parent. The host compares the session versions from the start of the refresh, and the adapter compares the time of the last end event. Pass the same start to each turn.
+Only a live change after the start of a turn wins over the read of that turn. The start is the moment when the adapter begins to read, after the host applied every earlier signal. A read that starts after an event has the newer values, also for a change that OpenCode does not report.
 
-A turn removes a session only when no linked session of another turn owns it. A session that was released before its turn is not read. The tree of a linked parent also reads a linked child.
+Three facts need the start of the refresh, because OpenCode still returns the old state for a moment after their event:
+
+- **An ended turn:** `session.active` lists it until OpenCode settles the execution.
+- **An answered approval or question:** OpenCode publishes the answer, then saves a grant, then removes the request.
+- **A released child:** OpenCode does not know about the release, so the child list of its parent still has it.
+
+The projector of each session keeps the first two in `ended`, with the time of the event. A new turn removes its entry, and a read removes each entry from before its refresh. `OpenCodeSessionVersions` counts the releases for the lifetime of the runtime, as it counts the other changes.
+
+No other field of the snapshot can be older than its event. OpenCode commits these values before it publishes the event: the title, the start time, the parent, a new or a deleted child, the revert, the messages with the context use, the queued inputs, and the goal. It adds a new turn, approval, or question before it publishes the event. The background work comes only from live signals. Before you add a field, check this order in the OpenCode source.
+
+A turn removes a session only when no linked session of another turn owns it. A session that was released before its turn is not read. A linked child is read with the tree of its linked parent, so the parent comes first. A session that failed in one turn is not read again in the same refresh.
 
 Prompt submission keeps a running lease through preparation and native admission. An old native idle event cannot mark it idle before OpenCode confirms work or a terminal outcome. An empty conversation stays idle.
 

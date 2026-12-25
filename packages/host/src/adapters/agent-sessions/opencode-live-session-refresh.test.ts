@@ -26,6 +26,11 @@ type NativeSession = {
   /** The context use of the last reply. */
   tokens?: number;
   parked?: string;
+  /** The IDs of the approvals and the questions that wait. */
+  approvals?: string[];
+  questions?: string[];
+  /** Each read of the session fails. */
+  failing?: boolean;
 };
 
 const model = { providerID: "test", id: "test-model" };
@@ -135,12 +140,32 @@ const createNativeServer = (sessions: Record<string, NativeSession>) => {
         const hold = holds.get(id);
         hold?.taken();
         await hold?.until;
+        if (sessions[id]?.failing)
+          return Response.json({ message: "Not available" }, { status: 503 });
         return sessions[id]
           ? Response.json({ data: detail(id) })
           : Response.json({ _tag: "SessionNotFoundError", message: "Not found" }, { status: 404 });
       }
       if (rest === "message") return page(sessions[id] ? messages(id) : []);
       if (rest === "inbox") return Response.json({ data: sessions[id] ? inbox(id) : [] });
+      if (rest === "permission")
+        return Response.json({
+          data: (sessions[id]?.approvals ?? []).map((approval) => ({
+            id: approval,
+            sessionID: id,
+            action: "shell",
+            resources: ["ls"],
+          })),
+        });
+      if (rest === "form")
+        return Response.json({
+          data: (sessions[id]?.questions ?? []).map((question) => ({
+            id: question,
+            sessionID: id,
+            title: "Continue?",
+            fields: [{ key: "answer", type: "string", title: "Answer" }],
+          })),
+        });
       if (rest === "prompt") {
         const { id: messageID } = z.object({ id: z.string() }).parse(await request.json());
         return Response.json({
@@ -710,26 +735,155 @@ test("does not bring back a child that was released during the refresh", async (
   }
 });
 
+/** The sessions between the first one and the changed one. The turn after the event has its own case. */
+const between = [
+  { place: "in the next turn", middle: [] },
+  { place: "in a later turn", middle: ["middle"] },
+];
+
+test.each(between)(
+  "reads an approval that an interruption removed without an event, $place",
+  async ({ middle }) => {
+    const native = createNativeServer({
+      a: { title: "A" },
+      middle: { title: "Middle" },
+      b: { title: "B", running: true, approvals: ["per_1"], tokens: 9_000 },
+    });
+    const roots = ["a", ...middle, "b"];
+    const host = await prepareHost(native);
+    try {
+      await host.refresh(roots);
+      expect((await host.snapshots()).b?.activity).toBe("waiting_for_permission");
+      const held = native.hold("a");
+      const refreshing = host.refresh(roots);
+      await held.taken;
+      native.sessions.b = { title: "Renamed elsewhere", tokens: 100, parked: "msg_parked" };
+      // This event needs a native read, so the next turn waits behind it and the interruption.
+      native.push({
+        id: "evt_asked",
+        created: 10,
+        type: "permission.asked",
+        data: { id: "per_a", sessionID: "a", action: "shell", resources: ["ls"] },
+      });
+      native.push({
+        ...native.durable("b", 1),
+        type: "session.execution.interrupted",
+        data: { sessionID: "b", reason: "user" },
+      });
+      await Bun.sleep(5);
+      held.release();
+      await refreshing;
+      const { b } = await host.snapshots();
+      expect(b).toMatchObject({
+        activity: "idle",
+        pendingApprovals: [],
+        title: "Renamed elsewhere",
+      });
+      expect(b?.contextUsage?.totalTokens).toBe(100);
+      expect(
+        host.changes.filter(
+          (change) => change.type === "transcript_event" && change.event.type === "user_message",
+        ),
+      ).toHaveLength(1);
+    } finally {
+      await host.release();
+    }
+  },
+);
+
+test.each(between)(
+  "does not bring back an answered approval or question that OpenCode still lists, $place",
+  async ({ middle }) => {
+    const native = createNativeServer({
+      a: { title: "A" },
+      middle: { title: "Middle" },
+      b: { title: "B", running: true, approvals: ["per_1"], questions: ["frm_1"] },
+    });
+    const roots = ["a", ...middle, "b"];
+    const host = await prepareHost(native);
+    try {
+      await host.refresh(roots);
+      const held = native.hold("a");
+      const refreshing = host.refresh(roots);
+      await held.taken;
+      // OpenCode publishes an answer before it removes the request.
+      native.push({
+        id: "evt_replied",
+        created: 20,
+        type: "permission.replied",
+        data: { sessionID: "b", requestID: "per_1", reply: "always" },
+      });
+      native.push({
+        id: "evt_answered",
+        created: 20,
+        type: "form.replied",
+        data: { sessionID: "b", id: "frm_1", answer: {} },
+      });
+      await Bun.sleep(5);
+      held.release();
+      await refreshing;
+      expect((await host.snapshots()).b).toMatchObject({
+        activity: "running",
+        pendingApprovals: [],
+        pendingQuestions: [],
+      });
+      // An approval that OpenCode could not save still waits. The next refresh shows it again.
+      native.sessions.b!.questions = [];
+      await host.refresh(roots);
+      expect((await host.snapshots()).b?.pendingApprovals).toHaveLength(1);
+    } finally {
+      await host.release();
+    }
+  },
+);
+
 test.each([
-  { name: "shown", known: true },
-  { name: "new", known: false },
-])("reads a $name linked child once, with a parent that is listed after it", async ({ known }) => {
+  { linked: ["parent", "child"], failing: false },
+  { linked: ["child", "parent"], failing: false },
+  { linked: ["parent", "child"], failing: true },
+  { linked: ["child", "parent"], failing: true },
+])(
+  "reads a linked child once, listed as $linked, failing=$failing",
+  async ({ linked, failing }) => {
+    const native = createNativeServer({
+      parent: { title: "Parent" },
+      child: { title: "Child", parentID: "parent" },
+    });
+    const host = await prepareHost(native);
+    try {
+      await host.refresh(["parent"]);
+      native.sessions.child = { title: "Child again", parentID: "parent", failing };
+      host.changes.length = 0;
+      native.reads.length = 0;
+      await host.refresh(linked);
+      expect(native.reads).toEqual(["parent", "child"]);
+      expect((await host.snapshots()).child?.parentExternalSessionId).toBe("parent");
+      expect(host.changes.filter((change) => change.type === "fault")).toHaveLength(
+        failing ? 1 : 0,
+      );
+    } finally {
+      await host.release();
+    }
+  },
+);
+
+test("reports a linked child once at each refresh when no read of it succeeds", async () => {
   const native = createNativeServer({
     parent: { title: "Parent" },
     child: { title: "Child", parentID: "parent" },
   });
   const host = await prepareHost(native);
   try {
-    if (known) await host.refresh(["parent"]);
-    native.sessions.child!.title = "Child again";
-    host.changes.length = 0;
-    await host.refresh(["child", "parent"]);
-    const child = host.changes.flatMap((change) =>
-      change.type === "session_upsert" && change.snapshot.ref.externalSessionId === "child"
-        ? [change.snapshot]
-        : [],
-    );
-    expect(child).toMatchObject([{ title: "Child again", parentExternalSessionId: "parent" }]);
+    await host.refresh(["parent"]);
+    await Effect.runPromise(host.adapter.releaseSession({ ...ref, externalSessionId: "child" }));
+    native.sessions.child!.failing = true;
+    for (let count = 0; count < 2; count++) {
+      host.changes.length = 0;
+      native.reads.length = 0;
+      await host.refresh(["child", "parent"]);
+      expect(native.reads).toEqual(["child", "parent"]);
+      expect(host.changes.filter((change) => change.type === "fault")).toHaveLength(1);
+    }
   } finally {
     await host.release();
   }
@@ -747,7 +901,9 @@ test.each([{ linked: ["parent", "child"] }, { linked: ["child", "parent"] }])(
       await host.refresh(linked);
       delete native.sessions.child;
       host.changes.length = 0;
+      native.reads.length = 0;
       await host.refresh(linked);
+      expect(native.reads).toEqual(["parent", "child"]);
       expect(host.changes.filter((change) => change.type === "fault")).toMatchObject([
         { ref: { externalSessionId: "child" } },
       ]);

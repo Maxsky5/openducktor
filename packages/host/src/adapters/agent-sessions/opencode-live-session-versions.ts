@@ -5,6 +5,7 @@ import type { AgentSessionLiveRef } from "@openducktor/contracts";
 export type OpenCodeSessionReadStart = {
   readonly snapshots: ReadonlyMap<string, number>;
   readonly statuses: ReadonlyMap<string, number>;
+  readonly releases: ReadonlyMap<string, number>;
 };
 
 /**
@@ -18,6 +19,7 @@ export type OpenCodeReadScope = "session" | "status" | "none";
 export class OpenCodeSessionVersions {
   private readonly snapshots = new Map<string, number>();
   private readonly statuses = new Map<string, number>();
+  private readonly releases = new Map<string, number>();
 
   snapshotChanged(ref: AgentSessionLiveRef): void {
     increment(this.snapshots, liveSessionRefKey(ref));
@@ -28,19 +30,34 @@ export class OpenCodeSessionVersions {
     increment(this.statuses, liveSessionRefKey(ref));
   }
 
-  /** A removed session makes every read in progress outdated for that session. */
-  removed(ref: AgentSessionLiveRef): void {
+  /**
+   * A removed session makes every read in progress outdated for that session. A live removal, such
+   * as a release, also counts for the later turns of a refresh: OpenCode still lists the child.
+   */
+  removed(ref: AgentSessionLiveRef, live: boolean): void {
     increment(this.snapshots, liveSessionRefKey(ref));
     increment(this.statuses, liveSessionRefKey(ref));
+    if (live) increment(this.releases, liveSessionRefKey(ref));
   }
 
   readStart(): OpenCodeSessionReadStart {
-    return { snapshots: new Map(this.snapshots), statuses: new Map(this.statuses) };
+    return {
+      snapshots: new Map(this.snapshots),
+      statuses: new Map(this.statuses),
+      releases: new Map(this.releases),
+    };
   }
 
-  readScope(ref: AgentSessionLiveRef, start: OpenCodeSessionReadStart): OpenCodeReadScope {
+  readScope(
+    ref: AgentSessionLiveRef,
+    start: OpenCodeSessionReadStart,
+    refreshStart = start,
+  ): OpenCodeReadScope {
     const key = liveSessionRefKey(ref);
-    if (changedSince(start.statuses, this.statuses, key)) {
+    if (
+      changedSince(start.statuses, this.statuses, key) ||
+      changedSince(refreshStart.releases, this.releases, key)
+    ) {
       return "none";
     }
     return changedSince(start.snapshots, this.snapshots, key) ? "status" : "session";
