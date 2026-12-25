@@ -10,7 +10,6 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import {
-  lazy,
   type ReactElement,
   Suspense,
   useLayoutEffect,
@@ -27,6 +26,7 @@ import {
 } from "@openducktor/frontend-core/sessions/startup/startup-navigation";
 import { terminalCommandSucceeded } from "@openducktor/frontend-core/terminals/terminal-command-result";
 import { Button } from "@/components/ui/button";
+import { createCachedLoader, createLazyView } from "@/lib/lazy-view";
 import { cn } from "@/lib/utils";
 import { actionResultText } from "./action-result-text";
 import { startupPresentation, type StartupPresentation } from "./startup-presentation";
@@ -50,10 +50,10 @@ import {
   type StartupStepDisplayState,
 } from "@openducktor/frontend-core/sessions/startup/startup-trace";
 
-const loadStartupActionOutput = () =>
-  import("./startup-action-output").then((module) => ({ default: module.StartupActionOutput }));
-
-const StartupActionOutput = lazy(loadStartupActionOutput);
+const startupActionOutputLoader = createCachedLoader("command output", () =>
+  import("./startup-action-output").then((module) => ({ default: module.StartupActionOutput })),
+);
+const StartupActionOutput = createLazyView(startupActionOutputLoader);
 
 const stepStates = {
   pending: { label: "Pending", icon: Circle },
@@ -367,11 +367,7 @@ function StartupStepRow({
     step.state === "running" && "bg-info-surface/65",
     warned && "bg-warning-surface/50",
   );
-  const preloadActionOutput = step.action?.terminal
-    ? () => {
-        void loadStartupActionOutput();
-      }
-    : undefined;
+  const preloadActionOutput = step.action?.terminal ? startupActionOutputLoader.preload : undefined;
   const handleOpenChange = (next: boolean) => {
     if (next) {
       onExpandStep?.();

@@ -11,6 +11,7 @@ export function PanelToggleButton({
   disabled,
   shortcut,
   onToggle,
+  onIntent,
 }: {
   label: string;
   icon: LucideIcon;
@@ -18,6 +19,8 @@ export function PanelToggleButton({
   disabled: boolean;
   shortcut: string | null;
   onToggle: () => void;
+  /** Runs when the pointer or the focus reaches the button, before a press. */
+  onIntent?: () => void;
 }): ReactElement {
   return (
     <Tooltip>
@@ -32,6 +35,8 @@ export function PanelToggleButton({
             aria-pressed={isOpen}
             disabled={disabled}
             onClick={onToggle}
+            onPointerEnter={onIntent}
+            onFocus={onIntent}
           >
             <Icon className="size-4" aria-hidden="true" />
           </Button>

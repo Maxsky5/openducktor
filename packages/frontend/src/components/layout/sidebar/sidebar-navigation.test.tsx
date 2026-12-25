@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { lazy, type MouseEvent, type ReactElement, Suspense } from "react";
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router";
@@ -7,6 +7,7 @@ import {
   createTestHostConnection,
 } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { QueryProvider } from "@/test-utils/query-provider";
+import { agentAssetsPageLoader, usagePageLoader } from "@/pages";
 import { SidebarFooterLinks, SidebarNavigation } from "./sidebar-navigation";
 
 /** The footer links on a host that serves the given optional capabilities. */
@@ -135,6 +136,25 @@ describe("SidebarNavigation", () => {
       "Agent assets",
     ]);
     expect(links.map((link) => link.textContent)).toEqual(["", "", ""]);
+  });
+
+  test("loads the code of a page when the pointer or the focus reaches its link", () => {
+    const usage = spyOn(usagePageLoader, "preload").mockImplementation(() => {});
+    const agentAssets = spyOn(agentAssetsPageLoader, "preload").mockImplementation(() => {});
+    try {
+      render(<MemoryRouter initialEntries={["/kanban"]}>{footerLinks()}</MemoryRouter>);
+      expect(usage).not.toHaveBeenCalled();
+
+      fireEvent.pointerEnter(screen.getByRole("link", { name: "Usage" }));
+      expect(usage).toHaveBeenCalledTimes(1);
+      expect(agentAssets).not.toHaveBeenCalled();
+
+      fireEvent.focus(screen.getByRole("link", { name: "Agent assets" }));
+      expect(agentAssets).toHaveBeenCalledTimes(1);
+    } finally {
+      usage.mockRestore();
+      agentAssets.mockRestore();
+    }
   });
 
   test("leaves out Agent assets on a remote host that does not serve them", () => {

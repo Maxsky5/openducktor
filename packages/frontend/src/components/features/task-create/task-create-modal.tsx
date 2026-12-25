@@ -1,8 +1,10 @@
 import { ArrowLeft, ArrowRight, Flag, Loader2, RotateCcw, SquarePlus, Save } from "lucide-react";
-import { lazy, type ReactElement, Suspense, useId, useRef } from "react";
+import { type ReactElement, useEffect, useId, useRef } from "react";
+import { preloadVisualEditor } from "@/components/features/task-description-editor/task-description-editor";
 import { IssueTypeGrid } from "@/components/features/task-composer/issue-type-grid";
 import { TaskComposerStepper } from "@/components/features/task-composer/task-composer-stepper";
 import { TaskDetailsForm } from "@/components/features/task-composer/task-details-form";
+import { TaskDocumentEditor } from "@/components/features/task-composer/task-document-editor";
 import { TaskEditSectionSwitcher } from "@/components/features/task-composer/task-edit-section-switcher";
 import { TaskCreateDiscardDialog } from "@/components/features/task-create/task-create-discard-dialog";
 import {
@@ -33,11 +35,6 @@ import {
   type ResolvedTaskCard as TaskCard,
 } from "@openducktor/workflows";
 
-const TaskDocumentEditor = lazy(async () => {
-  const module = await import("@/components/features/task-composer/task-document-editor");
-  return { default: module.TaskDocumentEditor };
-});
-
 type TaskCreateModalProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -53,41 +50,6 @@ type TaskCreateModalProps = {
 };
 
 type TaskCreateModalController = ReturnType<typeof useTaskCreateModalController>;
-
-function TaskDocumentEditorFallback(): ReactElement {
-  return (
-    <div className="space-y-3">
-      <div className="rounded-xl border border-border bg-muted/70 px-4 py-3">
-        <div className="space-y-2">
-          <div className="h-4 w-32 animate-pulse rounded bg-card" />
-          <div className="h-3 w-64 animate-pulse rounded bg-card" />
-        </div>
-      </div>
-      <div className="grid gap-3 md:grid-cols-2">
-        <div className="space-y-2">
-          <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-            Markdown
-          </p>
-          <div className="min-h-[52vh] space-y-3 rounded-md border border-border bg-muted p-3">
-            <div className="h-3 w-2/5 animate-pulse rounded bg-card" />
-            <div className="h-3 w-full animate-pulse rounded bg-card" />
-            <div className="h-3 w-5/6 animate-pulse rounded bg-card" />
-          </div>
-        </div>
-        <div className="space-y-2 max-md:hidden">
-          <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-            Preview
-          </p>
-          <div className="min-h-[52vh] space-y-3 rounded-md border border-border bg-muted p-3">
-            <div className="h-3 w-1/3 animate-pulse rounded bg-card" />
-            <div className="h-3 w-full animate-pulse rounded bg-card" />
-            <div className="h-3 w-4/5 animate-pulse rounded bg-card" />
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
 
 function TaskCreateModalFooterActions({
   controller,
@@ -296,26 +258,24 @@ function TaskCreateModalSectionContent({
   const section = controller.activeDocumentSection;
   if (controller.mode === "edit" && section) {
     return (
-      <Suspense fallback={<TaskDocumentEditorFallback />}>
-        <TaskDocumentEditor
-          key={section}
-          title={workflowArtifactLabel(section, controller.taskWorkflow!)}
-          subtitle={`Edit the ${workflowArtifactLabel(section, controller.taskWorkflow!).toLowerCase()} markdown for this task.`}
-          placeholder={workflowDocumentPlaceholder(section, controller.taskWorkflow!)}
-          markdown={controller.activeDraft}
-          view={controller.views[section] ?? "split"}
-          onViewChange={(nextView) => controller.setDocumentView(section, nextView)}
-          updatedAt={controller.activeDocument?.updatedAt ?? null}
-          isLoading={controller.activeDocument?.isLoading ?? false}
-          isSaving={controller.isSavingDocument === section}
-          error={controller.activeDocument?.error ?? null}
-          hasUnsavedChanges={controller.isActiveDocumentDirty}
-          onMarkdownChange={(value) => controller.updateDocumentDraft(section, value)}
-          onRetryLoad={() => {
-            void controller.loadDocumentSection(section, true);
-          }}
-        />
-      </Suspense>
+      <TaskDocumentEditor
+        key={section}
+        title={workflowArtifactLabel(section, controller.taskWorkflow!)}
+        subtitle={`Edit the ${workflowArtifactLabel(section, controller.taskWorkflow!).toLowerCase()} markdown for this task.`}
+        placeholder={workflowDocumentPlaceholder(section, controller.taskWorkflow!)}
+        markdown={controller.activeDraft}
+        view={controller.views[section] ?? "split"}
+        onViewChange={(nextView) => controller.setDocumentView(section, nextView)}
+        updatedAt={controller.activeDocument?.updatedAt ?? null}
+        isLoading={controller.activeDocument?.isLoading ?? false}
+        isSaving={controller.isSavingDocument === section}
+        error={controller.activeDocument?.error ?? null}
+        hasUnsavedChanges={controller.isActiveDocumentDirty}
+        onMarkdownChange={(value) => controller.updateDocumentDraft(section, value)}
+        onRetryLoad={() => {
+          void controller.loadDocumentSection(section, true);
+        }}
+      />
     );
   }
   return (
@@ -364,6 +324,8 @@ export function TaskCreateModal({
 }: TaskCreateModalProps): ReactElement {
   const openerRef = useRef<HTMLElement | null>(null);
   const hintId = useId();
+  // The details step shows the Visual editor, so its code loads while the user picks a type.
+  useEffect(preloadVisualEditor, []);
   const controller = useTaskCreateModalController({
     open,
     onOpenChange,

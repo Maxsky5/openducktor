@@ -288,7 +288,7 @@ function renderChatTaskTool(
   );
 }
 
-test("Open shows a sheet during lazy loading and closing it keeps it closed", async () => {
+test("Open shows a sheet while the tasks load and closing it keeps it closed", async () => {
   const h = renderChatTaskTool();
   try {
     fireEvent.click(h.getByRole("button", { name: "Open task details" }));

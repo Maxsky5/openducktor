@@ -1,6 +1,6 @@
 import { createShortcutLabelStore } from "@/features/shortcuts/shortcut-label-store";
 import { CommandPaletteRegistryContext } from "@/features/command-palette/command-palette-registry-context";
-import { expect, mock, test } from "bun:test";
+import { expect, mock, spyOn, test } from "bun:test";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import type { ReactElement } from "react";
 import {
@@ -9,6 +9,7 @@ import {
 } from "@/features/command-palette/command-palette-context";
 import type { CommandPalettePageCommand } from "@/features/command-palette/command-palette-types";
 import { SessionViewContext } from "@openducktor/frontend-core/sessions/navigation/session-view-context";
+import * as terminalLayer from "@/features/terminals/terminal-layer";
 import { SessionViewControls } from "./session-view-controls";
 
 /** A palette that keeps the page commands that are registered now. */
@@ -72,6 +73,28 @@ test("updates panel toggle tooltips after remap or clear and hides inactive assi
   label = "Ctrl+J";
   view.rerender(controls(false));
   expect(screen.getByRole("tooltip").textContent).toBe("Show bottom panel");
+});
+
+test("loads the terminal code when the pointer reaches the bottom panel toggle", () => {
+  const preload = spyOn(terminalLayer, "preloadTerminalViewport").mockImplementation(() => {});
+  try {
+    const { wrap } = recordingPalette();
+    render(
+      wrap(
+        <SessionViewControls
+          bottom={{ isAvailable: true, isOpen: false, onToggle: () => {} }}
+          right={{ isOpen: false, onToggle: () => {} }}
+        />,
+      ),
+    );
+
+    fireEvent.pointerEnter(screen.getByRole("button", { name: "Show right panel" }));
+    expect(preload).not.toHaveBeenCalled();
+    fireEvent.pointerEnter(screen.getByRole("button", { name: "Show bottom panel" }));
+    expect(preload).toHaveBeenCalledTimes(1);
+  } finally {
+    preload.mockRestore();
+  }
 });
 
 test("toggles the bottom panel and the right panel from the session top bar", () => {

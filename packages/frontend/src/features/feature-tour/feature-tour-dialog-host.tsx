@@ -1,11 +1,10 @@
-import { lazy, type ReactElement, Suspense } from "react";
+import { type ReactElement, Suspense } from "react";
 import { useDialogPresence } from "@/components/ui/dialog";
+import { createLazyView } from "@/lib/lazy-view";
 import { useFeatureTourState } from "./feature-tour-context";
-import { loadFeatureTourDialog } from "./feature-tour-dialog-loader";
+import { featureTourDialogLoader } from "./feature-tour-dialog-loader";
 
-const FeatureTourDialog = lazy(() =>
-  loadFeatureTourDialog().then((module) => ({ default: module.FeatureTourDialog })),
-);
+const FeatureTourDialog = createLazyView(featureTourDialogLoader);
 
 /** Mounts the tour while it is open or closing. Mount it inside `TaskWorkflowActionsProvider`. */
 export function FeatureTourDialogHost(): ReactElement | null {

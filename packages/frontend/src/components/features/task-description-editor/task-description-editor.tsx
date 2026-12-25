@@ -1,15 +1,7 @@
 import type { TaskAssetStageResult } from "@openducktor/contracts";
 import { AlertCircle, Code2, Eye, Info } from "lucide-react";
-import {
-  lazy,
-  type ReactElement,
-  type Ref,
-  Suspense,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { type ReactElement, type Ref, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { createCachedLoader, createLazyView } from "@/lib/lazy-view";
 import type { EditorFocus } from "@/types/editor-focus";
 import { Button } from "@/components/ui/button";
 import type { IssueImageContext } from "@/components/features/issue-source/github-issue-image";
@@ -21,9 +13,27 @@ import { TaskDescriptionMarkdownSource } from "./task-description-markdown-sourc
 import type { VisualMarkdownCompatibility } from "./task-description-markdown-compatibility";
 import type { TaskDescriptionAssetUpload } from "@openducktor/frontend-core/tasks/description/use-task-description-asset-draft";
 
-const loadTaskDescriptionMarkdown = () => import("./task-description-markdown");
-const loadTaskDescriptionVisualEditor = () => import("./task-description-visual-editor");
-const TaskDescriptionVisualEditor = lazy(loadTaskDescriptionVisualEditor);
+const markdownLoader = createCachedLoader(
+  "Visual editor Markdown check",
+  () => import("./task-description-markdown"),
+);
+const visualEditorLoader = createCachedLoader(
+  "Visual editor",
+  () => import("./task-description-visual-editor"),
+);
+const TaskDescriptionVisualEditor = createLazyView(visualEditorLoader);
+
+/** Loads the code of Visual mode before a form shows its description. */
+export const preloadVisualEditor = (): void => {
+  markdownLoader.preload();
+  visualEditorLoader.preload();
+};
+
+/** The check of a text when the code of Visual mode is ready, so the editor shows at once. */
+const readyCompatibility = (markdown: string): VisualMarkdownCompatibility | null =>
+  visualEditorLoader.loaded()
+    ? (markdownLoader.loaded()?.assessVisualMarkdownCompatibility(markdown) ?? null)
+    : null;
 
 type TaskDescriptionEditorProps = {
   markdown: string;
@@ -44,7 +54,7 @@ function useVisualMarkdownCompatibility(markdown: string, mode: "auto" | "visual
   const [state, setState] = useState<{
     markdown: string;
     result: VisualMarkdownCompatibility | null;
-  }>({ markdown, result: null });
+  }>(() => ({ markdown, result: readyCompatibility(markdown) }));
   const lastVisualChange = useRef<string | null>(null);
   const isCurrent = state.markdown === markdown && state.result !== null;
 
@@ -66,8 +76,8 @@ function useVisualMarkdownCompatibility(markdown: string, mode: "auto" | "visual
     void (async () => {
       try {
         const [{ assessVisualMarkdownCompatibility }] = await Promise.all([
-          loadTaskDescriptionMarkdown(),
-          loadTaskDescriptionVisualEditor(),
+          markdownLoader.load(),
+          visualEditorLoader.load(),
         ]);
         const result = assessVisualMarkdownCompatibility(markdown);
         if (active) setState({ markdown, result });

@@ -162,7 +162,8 @@ export default function TaskDescriptionVisualEditor({
     if (!editor || editor.isDestroyed || editor.isEditable === canEdit) {
       return;
     }
-    editor.setEditable(canEdit);
+    // The update event reports a text change, and a lock or unlock changes no text.
+    editor.setEditable(canEdit, false);
   }, [canEdit, editor]);
 
   const uploadFiles = useCallback(

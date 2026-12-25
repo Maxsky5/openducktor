@@ -133,7 +133,7 @@ const clickNext = async (tour: TourQueries, times: number): Promise<void> => {
 
 // The host loads the dialog and its scenes lazily. Load them here, so no test pays for the first
 // load.
-await (await import("./feature-tour-dialog-loader")).loadFeatureTourDialog();
+await (await import("./feature-tour-dialog-loader")).featureTourDialogLoader.load();
 
 describe("FeatureTourDialog", () => {
   test("moves with Next and Back, and Back gives its focus to Next on the first slide", async () => {

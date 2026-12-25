@@ -31,7 +31,7 @@ import { WorkflowRolesSection } from "@/features/workflows/library/workflow-role
 import { useDuplicateWorkflow } from "@/features/workflows/use-duplicate-workflow";
 import { useSetDefaultWorkflow } from "@/features/workflows/use-workflow-library-commands";
 import { workflowPath } from "@/features/workflows/workflow-routes";
-import { preloadWorkflowEditorPage } from "@/pages";
+import { workflowEditorPageLoader } from "@/pages";
 
 /** The title, what the page sets, Import, and New workflow. */
 function WorkflowsPageHeader({
@@ -128,7 +128,7 @@ export function WorkflowsPage(): ReactElement {
   const query = useQuery(workflowLibraryQueryOptions());
   const library = query.data;
   // A user here opens a workflow next, so its editor code and catalog load now.
-  useEffect(preloadWorkflowEditorPage, []);
+  useEffect(() => workflowEditorPageLoader.preload(), []);
   useQuery(workflowCatalogQueryOptions());
   // An older remote host cannot read or write the shared files of a checkout.
   const sharingAvailable = useHostCapability(REMOTE_SHARED_REPO_FILES_CAPABILITY);
