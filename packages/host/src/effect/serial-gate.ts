@@ -11,8 +11,6 @@ export type SerialLane = {
 /** Runs operations one at a time for each key, in arrival order. Keys do not wait for each other. */
 export type SerialGate = {
   run<A, E, R>(key: string, operation: Effect.Effect<A, E, R>): Effect.Effect<A, E, R>;
-  /** Runs alone: after each earlier operation of every key, and before each later one. */
-  runAlone<A, E, R>(operation: Effect.Effect<A, E, R>): Effect.Effect<A, E, R>;
   /** Reports whether an operation holds or waits for the key. Never waits. */
   isActive(key: string): boolean;
   /** Waits until every operation that holds or waits for a key now has left. */
@@ -65,30 +63,6 @@ const runInLane = <A, E, R>(
     return restore(run).pipe(Effect.ensuring(leave));
   });
 
-/**
- * Joins a lane like `runInLane`. At its turn, the operation also waits for the operations that
- * the `earlier` lanes had when it joined.
- */
-const runInLaneAfter = <A, E, R>(
-  selectLane: () => { lane: Lane; earlier: readonly Lane[] },
-  operation: Effect.Effect<A, E, R>,
-  onIdle: (lane: Lane) => void,
-): Effect.Effect<A, E, R> =>
-  Effect.suspend(() => {
-    let waits: Deferred.Deferred<void>[] = [];
-    return runInLane(
-      () => {
-        const { lane, earlier } = selectLane();
-        waits = earlier.flatMap(({ last }) => last ?? []);
-        return lane;
-      },
-      Effect.suspend(() => Effect.forEach(waits, Deferred.await, { discard: true })).pipe(
-        Effect.andThen(operation),
-      ),
-      onIdle,
-    );
-  });
-
 export const createSerialLane = (): SerialLane => {
   const lane: Lane = { last: null, users: 0 };
   return {
@@ -104,16 +78,15 @@ export const createSerialLane = (): SerialLane => {
 /** Keeps one serial lane for each key and forgets a lane when it has no operation. */
 export const createSerialGate = (): SerialGate => {
   const lanes = new Map<string, Lane>();
-  const alone: Lane = { last: null, users: 0 };
   const run: SerialGate["run"] = (key, operation) =>
-    runInLaneAfter(
+    runInLane(
       () => {
         let lane = lanes.get(key);
         if (!lane) {
           lane = { last: null, users: 0 };
           lanes.set(key, lane);
         }
-        return { lane, earlier: [alone] };
+        return lane;
       },
       operation,
       (lane) => {
@@ -123,12 +96,6 @@ export const createSerialGate = (): SerialGate => {
 
   return {
     run,
-    runAlone: (operation) =>
-      runInLaneAfter(
-        () => ({ lane: alone, earlier: [...lanes.values()] }),
-        operation,
-        () => {},
-      ),
     isActive: (key) => (lanes.get(key)?.users ?? 0) > 0,
     drain: () =>
       Effect.suspend(() =>

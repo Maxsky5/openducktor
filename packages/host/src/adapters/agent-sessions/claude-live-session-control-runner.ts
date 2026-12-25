@@ -40,16 +40,15 @@ type CommitMutation = <Value>(
 type EventCoordinator = ReturnType<typeof createClaudeLiveSessionEventCoordinator>;
 
 export const createClaudeControlRunner = ({
-  runControlMutation,
-  runNativeControl,
+  coordinator: { hasNativeControl, runControlMutation, runNativeControl, runSessionClosure },
+  isAttached,
   commit,
   applyControlSummary,
   reportProjectionFailure,
-  runSessionClosure,
   removeSession,
 }: {
-  runControlMutation: EventCoordinator["runControlMutation"];
-  runNativeControl: EventCoordinator["runNativeControl"];
+  coordinator: EventCoordinator;
+  isAttached: (externalSessionId: string) => boolean;
   commit: CommitMutation;
   applyControlSummary: ReturnType<typeof createClaudeLiveSessionState>["applyControlSummary"];
   reportProjectionFailure: (
@@ -57,7 +56,6 @@ export const createClaudeControlRunner = ({
     scope: RunnerWorkspaceRef,
     failure: HostError,
   ) => Effect.Effect<void, HostError>;
-  runSessionClosure: EventCoordinator["runSessionClosure"];
   removeSession: ReturnType<typeof createClaudeLiveSessionState>["removeSession"];
 }) => {
   const retainSummary = (
@@ -114,6 +112,19 @@ export const createClaudeControlRunner = ({
             toAgentSessionControlLaunchSummary(retained, scope.runnerId, operation),
           ),
         ),
+      ),
+    /**
+     * A model change attaches a session that is not attached, so it is a native control then. An
+     * earlier start or stop can still change this, so the change is native behind one too.
+     */
+    runModelUpdate: (
+      externalSessionId: string,
+      update: Effect.Effect<void, HostError>,
+    ): Effect.Effect<void, HostError> =>
+      Effect.suspend(() =>
+        isAttached(externalSessionId) && !hasNativeControl(externalSessionId)
+          ? runControlMutation(externalSessionId, update)
+          : runNativeControl({ externalSessionId }, () => update, Effect.succeed),
       ),
     runTitleUpdate: (
       operation: string,

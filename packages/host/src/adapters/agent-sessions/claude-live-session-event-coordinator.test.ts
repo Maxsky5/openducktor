@@ -400,7 +400,7 @@ describe("Claude live-session event coordinator", () => {
       expect(steps).toEqual(["session-2 event 1", "start", "commit"]);
     });
 
-    test("releases the runtime after the starts in flight and starts nothing later", async () => {
+    test("releases the runtime after the earlier controls and starts nothing later", async () => {
       const { coordinator, step, steps, slow } = await createRecorder();
       const release = gate();
       const start = (name: string) =>
@@ -413,23 +413,161 @@ describe("Claude live-session event coordinator", () => {
       await settle();
       const shutdown = Effect.runFork(coordinator.shutdown(step("release")));
       await settle();
-      const late = Effect.runPromiseExit(start("late"));
+      const late = [
+        Effect.runPromiseExit(start("late start")),
+        Effect.runPromiseExit(coordinator.runControlMutation("session-2", step("late send"))),
+      ];
       await settle();
-      expect(steps).toEqual(["first begins", "second begins"]);
+      expect(steps).toEqual(["first begins"]);
 
       await open(release);
       for (const fiber of starts) await Effect.runPromise(Fiber.join(fiber));
       await Effect.runPromise(Fiber.join(shutdown));
-      expect(steps.slice(2, -1).toSorted()).toEqual([
-        "first commits",
+      expect(steps.slice(1)).toEqual([
         "first ends",
-        "second commits",
+        "first commits",
+        "second begins",
         "second ends",
+        "second commits",
+        "release",
       ]);
-      expect(steps.at(-1)).toBe("release");
-      expect(await late).toMatchObject({
-        cause: { reasons: [{ error: { message: expect.stringContaining("already released") } }] },
-      });
+      for (const exit of await Promise.all(late))
+        expect(exit).toMatchObject({
+          cause: { reasons: [{ error: { message: expect.stringContaining("already released") } }] },
+        });
     });
+
+    test("keeps a control of a new session behind its start from the moment of its name", async () => {
+      const { coordinator, step, steps, slow } = await createRecorder();
+      const release = gate();
+      const start = Effect.runFork(
+        coordinator.runNativeControl(
+          { externalSessionId: null },
+          (onSessionId) =>
+            Effect.sync(() => onSessionId("session-1")).pipe(
+              Effect.andThen(slow("start", release)),
+            ),
+          () => step("commit"),
+        ),
+      );
+      await settle();
+      const later = [
+        Effect.runFork(coordinator.runControlMutation("session-1", step("send"))),
+        Effect.runFork(
+          coordinator.runSessionClosure("session-1", step("stop"), () => step("removed")),
+        ),
+        Effect.runFork(coordinator.runControlMutation("session-1", step("late send"))),
+      ];
+      await settle();
+      expect(steps).toEqual(["start begins"]);
+
+      await open(release);
+      for (const fiber of [start, ...later]) await Effect.runPromise(Fiber.join(fiber));
+      expect(steps.slice(1)).toEqual([
+        "start ends",
+        "commit",
+        "send",
+        "stop",
+        "removed",
+        "late send",
+      ]);
+    });
+
+    test("keeps a send behind an earlier stop that still waits for its turn", async () => {
+      const { coordinator, step, steps, slow } = await createRecorder();
+      const release = gate();
+      const start = Effect.runFork(
+        coordinator.runNativeControl(
+          { externalSessionId: null },
+          () => slow("start", release),
+          () => step("commit"),
+        ),
+      );
+      await settle();
+      const stop = Effect.runFork(
+        coordinator.runSessionClosure("session-1", step("stop"), () => step("removed")),
+      );
+      const send = Effect.runFork(coordinator.runControlMutation("session-1", step("send")));
+      const other = Effect.runFork(coordinator.runControlMutation("session-2", step("other send")));
+      await settle();
+      expect(steps).toEqual(["start begins", "other send"]);
+
+      await open(release);
+      for (const fiber of [start, stop, send, other]) await Effect.runPromise(Fiber.join(fiber));
+      expect(steps.slice(2)).toEqual(["start ends", "commit", "stop", "removed", "send"]);
+    });
+
+    test("starts nothing for a control that is interrupted before its turn", async () => {
+      const { coordinator, step, steps, slow } = await createRecorder();
+      const release = gate();
+      const sending = Effect.runFork(
+        coordinator.runControlMutation("session-2", slow("send", release)),
+      );
+      await settle();
+      const start = (name: string) =>
+        Effect.runFork(
+          coordinator.runNativeControl(
+            { externalSessionId: null },
+            () => step(name),
+            () => step(`${name} commits`),
+          ),
+        );
+      // The first start waits for the event lane, and the second one waits for the first one.
+      const starts = [start("first"), start("second")];
+      await settle();
+      for (const fiber of starts) await Effect.runPromise(Fiber.interrupt(fiber));
+      await open(release);
+      await Effect.runPromise(Fiber.join(sending));
+      await Effect.runPromise(Fiber.join(start("third")));
+      expect(steps).toEqual(["send begins", "send ends", "third", "third commits"]);
+    });
+
+    test("commits a finished start when an interruption comes before its commit", async () => {
+      const { coordinator, step, steps, slow } = await createRecorder();
+      const started = gate();
+      const sent = gate();
+      const start = Effect.runFork(
+        coordinator.runNativeControl(
+          { externalSessionId: "session-1" },
+          () => slow("start", started),
+          () => step("commit"),
+        ),
+      );
+      await settle();
+      const send = Effect.runFork(coordinator.runControlMutation("session-2", slow("send", sent)));
+      await settle();
+      await open(started);
+      await settle();
+      const interruption = Effect.runPromise(Fiber.interrupt(start));
+      await settle();
+      expect(steps).toEqual(["start begins", "send begins", "start ends"]);
+
+      await open(sent);
+      await interruption;
+      await Effect.runPromise(Fiber.join(send));
+      expect(steps.slice(3)).toEqual(["send ends", "commit"]);
+    });
+  });
+
+  test("delivers an event whose processing meets an interruption", async () => {
+    const processing = Deferred.makeUnsafe<void>();
+    const release = Deferred.makeUnsafe<void>();
+    const processed: string[] = [];
+    const coordinator = createClaudeLiveSessionEventCoordinator({
+      runtimeId: "runtime-1",
+      acceptsEvent: () => true,
+      processEvent: (_session, event) =>
+        Deferred.succeed(processing, undefined).pipe(
+          Effect.andThen(Deferred.await(release)),
+          Effect.andThen(Effect.sync(() => void processed.push(event.timestamp))),
+        ),
+    });
+    coordinator.enqueueEvent(session, statusEvent("2026-07-17T10:01:00.000Z"));
+    const forwarding = Effect.runFork(coordinator.startForwarding());
+    await Effect.runPromise(Deferred.await(processing));
+    const interruption = Effect.runPromise(Fiber.interrupt(forwarding));
+    await Effect.runPromise(Deferred.succeed(release, undefined));
+    await interruption;
+    expect(processed).toEqual(["2026-07-17T10:01:00.000Z"]);
   });
 });

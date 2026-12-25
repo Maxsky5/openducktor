@@ -181,15 +181,15 @@ export const createClaudeLiveSessionAdapterPreparer =
           const retained = sessionStore.get(externalSessionId);
           if (retained) await beginClaudeGoalRestore(retained).catch(() => {});
         });
-      const { runSummary, runTitleUpdate, runClosure } = createClaudeControlRunner({
-        runControlMutation: eventCoordinator.runControlMutation,
-        runNativeControl: eventCoordinator.runNativeControl,
-        runSessionClosure: eventCoordinator.runSessionClosure,
+      const controls = createClaudeControlRunner({
+        coordinator: eventCoordinator,
+        isAttached: (externalSessionId) => sessionStore.get(externalSessionId) !== undefined,
         removeSession: state.removeSession,
         commit,
         applyControlSummary: state.applyControlSummary,
         reportProjectionFailure: createClaudeProjectionFailureReporter({ commit }),
       });
+      const { runSummary, runModelUpdate, runTitleUpdate, runClosure } = controls;
 
       const requireSessionWorkingDirectory = (
         input: RuntimeWorkingDirectoryInput & { runtimeKind: RuntimeKind },
@@ -451,7 +451,7 @@ export const createClaudeLiveSessionAdapterPreparer =
             Effect.andThen(messages.controlGoal(input, options)),
           ),
         updateSessionModel: (input) =>
-          eventCoordinator.runControlMutation(
+          runModelUpdate(
             input.externalSessionId,
             service
               .updateSessionModel(input, runtime.runtimeId)

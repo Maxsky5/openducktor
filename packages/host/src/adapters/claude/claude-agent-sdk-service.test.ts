@@ -900,66 +900,42 @@ describe("createClaudeAgentSdkService", () => {
     expect([...sessionStore.values()]).toEqual([]);
   });
 
-  test("limits the Claude processes that start at once and lets an attached session pass", async () => {
-    const attached = createSession();
-    const requested = 6;
-    const launches = Array.from({ length: requested }, () => ({
-      entered: Promise.withResolvers<void>(),
-      release: Promise.withResolvers<void>(),
-    }));
-    let entered = 0;
-    const create = spyOn(sessionFactory, "createClaudeAgentSdkSession").mockImplementation(
-      async () => createSession().summary,
-    );
-    const service = createService(attached, undefined, undefined, {
-      launchPolicy: {
-        // A launch reads its policy first.
-        resolve: () =>
-          Effect.promise(async () => {
-            const launch = launches[entered++];
-            launch?.entered.resolve();
-            await launch?.release.promise;
-            return {};
-          }),
-      },
-      resolveMcpBridgeConnection: () =>
-        Effect.succeed({
-          workspaceId: "workspace-1",
-          hostUrl: "http://127.0.0.1:1",
-          hostToken: "test-token",
-        }),
-    });
-    const input = {
+  test("attaches an import to a session that was reopened after its inspection", async () => {
+    const ref = {
       ...claudeRepoScope,
       workingDirectory: "/repo/worktree/",
-      runtimePolicy: { kind: "claude" as const },
-      sessionScope: attached.input.sessionScope,
-      systemPrompt: "Build",
+      externalSessionId: "session-1",
     };
+    const sessionScope = { kind: "repository" as const, workspaceId: "repo" };
+    const reopened = createSession({
+      input: { ...ref, runtimePolicy: { kind: "claude" }, sessionScope },
+      query: createClaudeQueryFixture({
+        mcpServerStatus: async () => [{ name: "openducktor", status: "connected" }],
+      }),
+    });
+    const store = createClaudeAgentSdkSessionStore();
+    const metadata = spyOn(nativeSessions, "getClaudeSessionMetadata").mockResolvedValue({
+      ...ref,
+      title: "Native title",
+      updatedAt: 1,
+    });
+    const model = spyOn(nativeSessions, "loadClaudeSessionModel").mockReturnValue(
+      Effect.succeed(null),
+    );
+    const create = spyOn(sessionFactory, "createClaudeAgentSdkSession");
+    const service = createService(null, undefined, store);
     try {
-      const sessions = Array.from({ length: requested }, () =>
-        Effect.runPromise(service.startSession(input, "runtime-1", () => {})),
+      const source = await Effect.runPromise(
+        service.inspectSessionForImport({ ...ref, sessionScope }, "runtime-1"),
       );
-      for (let turn = 0; turn < 20; turn++) await Effect.runPromise(Effect.yieldNow);
-      const limit = entered;
-      expect(limit).toBeGreaterThanOrEqual(1);
-      expect(limit).toBeLessThanOrEqual(2);
-
-      // An attached session starts no process, so it does not wait for the others.
-      await Effect.runPromise(
-        service.resumeSession({ ...input, externalSessionId: "session-1" }, "runtime-1"),
-      );
-      expect(entered).toBe(limit);
-
-      for (let index = 0; index < requested; index++) {
-        launches[index]?.release.resolve();
-        await launches[index + limit]?.entered.promise;
-        expect(entered).toBe(Math.min(requested, index + 1 + limit));
-      }
-      await Promise.all(sessions);
-      expect(create).toHaveBeenCalledTimes(requested);
+      store.set(reopened);
+      expect((await Effect.runPromise(source.attach)).externalSessionId).toBe("session-1");
+      expect(create).not.toHaveBeenCalled();
+      expect(store.get("session-1")).toBe(reopened);
     } finally {
       create.mockRestore();
+      model.mockRestore();
+      metadata.mockRestore();
       await Effect.runPromise(service.dispose());
     }
   });

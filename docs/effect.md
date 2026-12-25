@@ -225,7 +225,7 @@ Add a named helper when a repeated pattern hides what the code does. Keep one cl
 - Use `Effect.context` and `Effect.runForkWith` when a callback must start a fiber with the services and references of its caller.
 - Use `Schedule` with `Effect.retry` or `Effect.repeat` for a product retry or polling rule.
 
-An Effect `Semaphore` does not keep the arrival order of its waiters: a new caller can take a released permit before a waiting caller resumes. Do not use a `Semaphore` as a lock for ordered operations. Use `createSerialLane` from `packages/host/src/effect/serial-gate.ts` for one queue, or `createSerialGate` for one queue per key. Its `runAlone` waits for the earlier operations of every key and blocks the later ones.
+An Effect `Semaphore` does not keep the arrival order of its waiters: a new caller can take a released permit before a waiting caller resumes. Do not use a `Semaphore` as a lock for ordered operations. Use `createSerialLane` from `packages/host/src/effect/serial-gate.ts` for one queue, or `createSerialGate` for one queue per key.
 
 For single-flight startup, reserve the in-flight slot synchronously before the first yield. Then fork the work and complete a `Deferred` with the full `Exit`. Every caller then gets the same success or failure.
 

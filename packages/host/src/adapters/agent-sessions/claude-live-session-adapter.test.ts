@@ -1411,6 +1411,50 @@ describe("Claude host live-session adapter", () => {
     },
   );
 
+  test.each(["attached", "not attached"] as const)(
+    "changes the model of a session that is %s in the correct queue",
+    async (attachment) => {
+      const attached = attachment === "attached";
+      const harness = await createHarness(workingDirectoryDependencies, {
+        get: (id) => (id === "session-1" || attached ? sessionsById.get(id) : undefined),
+        isLatest: () => true,
+        stopBackgroundTask: () => Effect.die(new Error("unexpected background task stop")),
+      });
+      const entered = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      const steps: string[] = [];
+      harness.setResumeSession(() =>
+        Effect.promise(async () => {
+          entered.resolve();
+          await release.promise;
+          steps.push("resumed");
+          return summary;
+        }),
+      );
+      harness.setUpdateSessionModel(() => Effect.sync(() => void steps.push("model changed")));
+      const resume = Effect.runPromise(
+        harness.adapter.resumeSession({
+          ...sessionRef,
+          sessionScope: startInput.sessionScope,
+          resumeMode: "reattach",
+        }),
+      );
+      await entered.promise;
+      const change = Effect.runPromise(
+        harness.adapter.updateSessionModel({
+          ...otherSessionRef,
+          sessionScope: otherStartInput.sessionScope,
+          model: null,
+        }),
+      );
+      for (let turn = 0; turn < 20; turn++) await Effect.runPromise(Effect.yieldNow);
+      release.resolve();
+      await Promise.all([resume, change]);
+      // A change that must attach its session starts a process, so it waits for the other start.
+      expect(steps).toEqual(attached ? ["model changed", "resumed"] : ["resumed", "model changed"]);
+    },
+  );
+
   test("closes a session that still starts when the runtime release begins", async () => {
     const store = createClaudeAgentSdkSessionStore({
       emit: (source, event) => harness.eventHub.emit(source, event),

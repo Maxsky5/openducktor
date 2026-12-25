@@ -62,13 +62,14 @@ import {
   prepareClaudeApprovalReply,
   prepareClaudeQuestionReply,
 } from "./claude-agent-sdk-pending-input";
-import { createStartLimit, launchClaudeServiceSession } from "./claude-agent-sdk-service-launch";
+import { launchClaudeServiceSession } from "./claude-agent-sdk-service-launch";
 import { sendClaudeUserMessage } from "./claude-agent-sdk-session-io";
 import {
   type ClaudeSessionLaunchInput,
   continuedClaudeSessionLaunch,
   forkedClaudeSessionLaunch,
   freshClaudeSessionLaunch,
+  importedClaudeSessionLaunch,
   requireClaudeSessionScope,
   resumedClaudeSessionLaunch,
 } from "./claude-agent-sdk-session-policy";
@@ -104,7 +105,6 @@ class ClaudeAgentSdkServiceImpl implements ClaudeAgentSdkService {
   private readonly untrackFileSearchSessions: () => void;
   private readonly historyReader: ClaudeTranscriptReadOwner;
   private readonly transcriptReader: ManagedClaudeTranscriptReader;
-  private readonly startLimit = createStartLimit();
 
   constructor(
     private readonly input: CreateClaudeAgentSdkServiceInput,
@@ -335,6 +335,7 @@ class ClaudeAgentSdkServiceImpl implements ClaudeAgentSdkService {
   }
 
   inspectSessionForImport(request: RuntimeSessionImportRequest, runtimeId: string) {
+    const { externalSessionId } = request;
     return Effect.gen({ self: this }, function* () {
       const metadata = yield* fromPromise("claudeRuntime.getSessionMetadata", () =>
         getClaudeSessionMetadata(request, this.input.sdkHelpers),
@@ -353,12 +354,12 @@ class ClaudeAgentSdkServiceImpl implements ClaudeAgentSdkService {
       return {
         metadata,
         selectedModel,
-        attach: this.createSession(input, runtimeId, {
-          externalSessionId: request.externalSessionId,
-          options: { resume: request.externalSessionId },
-          preserveNativeSettings: true,
-          startedMessage: "Imported session",
-        }),
+        // The user can reopen the saved session before this attach. It then has a process.
+        attach: Effect.suspend(() =>
+          this.sessionStore.get(externalSessionId)
+            ? this.resumeSession({ ...input, externalSessionId }, runtimeId)
+            : this.createSession(input, runtimeId, importedClaudeSessionLaunch(externalSessionId)),
+        ),
       };
     });
   }
@@ -483,7 +484,7 @@ class ClaudeAgentSdkServiceImpl implements ClaudeAgentSdkService {
     if (onContinuationAdmission) {
       launchInput.onContinuationAdmission = onContinuationAdmission;
     }
-    return this.startLimit.withPermit(launchClaudeServiceSession(launchInput));
+    return launchClaudeServiceSession(launchInput);
   }
 
   private emit(session: ClaudeSessionContext, event: ClaudeLiveEvent): void {
