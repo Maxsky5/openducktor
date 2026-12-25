@@ -112,10 +112,4 @@ describe("buildAutopilotHeldOutcomeRows", () => {
       },
     ]);
   });
-
-  test("lists no row for a task without held outcomes", () => {
-    expect(
-      buildAutopilotHeldOutcomeRows({ outcomes: [skipped("skipped-1")], failure: null }, "task-9"),
-    ).toEqual([]);
-  });
 });

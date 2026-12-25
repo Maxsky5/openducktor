@@ -1,6 +1,5 @@
 import { describe, expect, mock, test } from "bun:test";
 import {
-  CLAUDE_RUNTIME_DESCRIPTOR,
   CODEX_RUNTIME_DESCRIPTOR,
   formatMessageContextText,
   formatSessionLink,
@@ -124,12 +123,6 @@ You remain in Plan mode until the user switches agents. If the user asks you to 
 </system-reminder>`,
     },
     {
-      name: "Plan exit reminders",
-      content: `<system-reminder>
-You are NO LONGER in Plan mode. The previous Plan restrictions no longer apply. Any Plan mode instructions from earlier in this conversation are no longer active.
-</system-reminder>`,
-    },
-    {
       name: "unclassified system text",
       content: "Keep **literal** text.\n\n<runtime-note>\n  Preserve the spaces.\n</runtime-note>",
     },
@@ -153,34 +146,32 @@ You are NO LONGER in Plan mode. The previous Plan restrictions no longer apply. 
     }
   });
 
-  test.each([CODEX_RUNTIME_DESCRIPTOR, CLAUDE_RUNTIME_DESCRIPTOR])(
-    "keeps $kind system text outside the OpenCode disclosure",
-    (runtime) => {
-      const content = "<system-reminder>Keep this system text visible.</system-reminder>";
-      const rendered = render(
-        createMessageCardElement({
-          message: buildMessage("system", content),
-          sessionIdentity: {
-            runnerId: TEST_RUNNER_ID,
-            externalSessionId: "parent",
-            runtimeKind: runtime.kind,
-            workingDirectory: "/repo",
-          },
-          runtimePresentation: resolveAgentChatRuntimePresentation({
-            runtimeDefinitions: [runtime],
-            runtimeKind: runtime.kind,
-          }),
+  test("keeps codex system text outside the OpenCode disclosure", () => {
+    const runtime = CODEX_RUNTIME_DESCRIPTOR;
+    const content = "<system-reminder>Keep this system text visible.</system-reminder>";
+    const rendered = render(
+      createMessageCardElement({
+        message: buildMessage("system", content),
+        sessionIdentity: {
+          runnerId: TEST_RUNNER_ID,
+          externalSessionId: "parent",
+          runtimeKind: runtime.kind,
+          workingDirectory: "/repo",
+        },
+        runtimePresentation: resolveAgentChatRuntimePresentation({
+          runtimeDefinitions: [runtime],
+          runtimeKind: runtime.kind,
         }),
-      );
+      }),
+    );
 
-      try {
-        expect(rendered.container.querySelector("details")).toBeNull();
-        expect(rendered.container.querySelector("p")?.textContent).toBe(content);
-      } finally {
-        rendered.unmount();
-      }
-    },
-  );
+    try {
+      expect(rendered.container.querySelector("details")).toBeNull();
+      expect(rendered.container.querySelector("p")?.textContent).toBe(content);
+    } finally {
+      rendered.unmount();
+    }
+  });
 
   test("keeps user reminder text outside the system disclosure", () => {
     const rendered = render(

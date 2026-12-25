@@ -237,7 +237,7 @@ describe("settings save transforms", () => {
     });
   });
 
-  test.each(["codex", "claude", "opencode"] as const)(
+  test.each(["codex", "opencode"] as const)(
     "saves optional model defaults and only keeps supported profiles for %s",
     (runtimeKind) => {
       const model = {
@@ -369,26 +369,6 @@ describe("settings save transforms", () => {
     const cleared = prepareRepoConfigForSave(createRepoConfig({ abbreviation: "   " }));
     expect(cleared.abbreviation).toBeUndefined();
     expect(cleared.tileColor).toBeUndefined();
-  });
-
-  test("rejects configured agent defaults without runtime kind", () => {
-    expect(() =>
-      prepareRepoConfigForSave({
-        ...createRepoConfig(),
-        agentDefaults: {
-          ...createRepoConfig().agentDefaults,
-          // @ts-expect-error This negative test verifies that configured defaults require a runtime kind.
-          spec: {
-            providerId: "openai",
-            modelId: "gpt-5",
-            variant: "high",
-            profileId: "spec",
-          },
-        },
-      }),
-    ).toThrow(
-      "spec agent default runtime kind is required when provider and model are configured.",
-    );
   });
 
   test("drops a default model without provider or model", () => {

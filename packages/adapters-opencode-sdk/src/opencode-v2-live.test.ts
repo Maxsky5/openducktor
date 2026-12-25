@@ -87,18 +87,14 @@ describe("OpenCode V2 cleanup status", () => {
       inbox: [],
       live: true,
     },
-    ...(
-      [
+    {
+      label: "queued user",
+      active: {},
+      inbox: [
         { ...inboxBase, type: "user", payload: { text: "Follow-up" } },
-        { ...inboxBase, type: "synthetic", payload: { text: "Native follow-up" } },
-        { ...inboxBase, type: "compaction", payload: {} },
-        {
-          ...inboxBase,
-          type: "move",
-          payload: { projectID: "project-1", location: { directory: "/next" } },
-        },
-      ] satisfies SessionInboxInfo[]
-    ).map((item) => ({ label: `queued ${item.type}`, active: {}, inbox: [item], live: true })),
+      ] satisfies SessionInboxInfo[],
+      live: true,
+    },
   ])("reports native cleanup status for $label", async ({ active, inbox, live }) => {
     let pending = inbox;
     const probe = fixture((url) => {
@@ -904,97 +900,85 @@ describe("OpenCode V2 live observation", () => {
     },
   );
 
-  test.each(["failed", "pending", "missing"] as const)(
-    "allows native decisions, form replies, and compaction while the MCP bridge is %s",
-    async (bridgeStatus) => {
-      let bridgeFailed = false;
-      const fixture = prepareFixture(({ url, method }) => {
-        if (bridgeFailed && url.pathname === "/api/mcp")
-          return Response.json({
-            location: { directory: "/repo" },
-            data:
-              bridgeStatus === "missing"
-                ? []
-                : [
-                    {
-                      name: "openducktor",
-                      status:
-                        bridgeStatus === "failed"
-                          ? { status: "failed", error: "Bridge unavailable" }
-                          : { status: "pending" },
-                    },
-                  ],
-          });
-        if (
-          method === "POST" &&
-          /\/(permission\/permission_native\/reply|form\/form_native\/reply)$/.test(url.pathname)
-        )
-          return noContent();
-        if (url.pathname.endsWith("/form/form_native"))
-          return response({
-            id: "form_native",
-            sessionID: ref.externalSessionId,
-            title: "Choose",
-            fields: [{ key: "answer", type: "string", title: "Answer" }],
-          });
-        if (url.pathname.endsWith("/compact"))
-          return response({
-            id: "msg_compact",
-            sessionID: ref.externalSessionId,
-            type: "compaction",
-            payload: {},
-            delivery: "prompt",
-            time: { created: 10 },
-          });
-        return undefined;
+  test("allows native decisions, form replies, and compaction while the MCP bridge is failed", async () => {
+    let bridgeFailed = false;
+    const fixture = prepareFixture(({ url, method }) => {
+      if (bridgeFailed && url.pathname === "/api/mcp")
+        return Response.json({
+          location: { directory: "/repo" },
+          data: [
+            { name: "openducktor", status: { status: "failed", error: "Bridge unavailable" } },
+          ],
+        });
+      if (
+        method === "POST" &&
+        /\/(permission\/permission_native\/reply|form\/form_native\/reply)$/.test(url.pathname)
+      )
+        return noContent();
+      if (url.pathname.endsWith("/form/form_native"))
+        return response({
+          id: "form_native",
+          sessionID: ref.externalSessionId,
+          title: "Choose",
+          fields: [{ key: "answer", type: "string", title: "Answer" }],
+        });
+      if (url.pathname.endsWith("/compact"))
+        return response({
+          id: "msg_compact",
+          sessionID: ref.externalSessionId,
+          type: "compaction",
+          payload: {},
+          delivery: "prompt",
+          time: { created: 10 },
+        });
+      return undefined;
+    });
+    const runtime = await fixture.prepare();
+    try {
+      await runtime.connection.resumeSession({
+        ...ref,
+        runtimePolicy: { kind: "opencode" },
+        sessionScope: { kind: "repository", workspaceId: "repo" },
       });
-      const runtime = await fixture.prepare();
-      try {
-        await runtime.connection.resumeSession({
+      bridgeFailed = true;
+      fixture.requests.length = 0;
+      for (const outcome of ["approve_once", "approve_always", "reject"] as const)
+        await runtime.connection.replyApproval({
+          ref,
+          nativeRequestId: "permission_native",
+          outcome,
+        });
+      await runtime.connection.replyQuestion({
+        ref,
+        nativeRequestId: "form_native",
+        answers: [["Keep this answer"]],
+      });
+      await expect(
+        runtime.connection.sendUserMessage({
           ...ref,
           runtimePolicy: { kind: "opencode" },
           sessionScope: { kind: "repository", workspaceId: "repo" },
-        });
-        bridgeFailed = true;
-        fixture.requests.length = 0;
-        for (const outcome of ["approve_once", "approve_always", "reject"] as const)
-          await runtime.connection.replyApproval({
-            ref,
-            nativeRequestId: "permission_native",
-            outcome,
-          });
-        await runtime.connection.replyQuestion({
-          ref,
-          nativeRequestId: "form_native",
-          answers: [["Keep this answer"]],
-        });
-        await expect(
-          runtime.connection.sendUserMessage({
-            ...ref,
-            runtimePolicy: { kind: "opencode" },
-            sessionScope: { kind: "repository", workspaceId: "repo" },
-            parts: [{ kind: "slash_command", command: MANUAL_SESSION_COMPACTION_SLASH_COMMAND }],
-          }),
-        ).resolves.toEqual({
-          type: "command_accepted",
-          commandName: "compact",
-          inputId: "msg_compact",
-        });
-        expect(
-          fixture.requests.filter(({ method }) => method === "POST").map(({ body }) => body),
-        ).toEqual([
-          { decision: "once" },
-          { decision: "always" },
-          { decision: "reject" },
-          { answer: { answer: "Keep this answer" } },
-          { delivery: "queue" },
-        ]);
-        expect(fixture.requests.some(({ url }) => url.pathname === "/api/mcp")).toBe(false);
-      } finally {
-        await runtime.release();
-      }
-    },
-  );
+          parts: [{ kind: "slash_command", command: MANUAL_SESSION_COMPACTION_SLASH_COMMAND }],
+        }),
+      ).resolves.toEqual({
+        type: "command_accepted",
+        commandName: "compact",
+        inputId: "msg_compact",
+      });
+      expect(
+        fixture.requests.filter(({ method }) => method === "POST").map(({ body }) => body),
+      ).toEqual([
+        { decision: "once" },
+        { decision: "always" },
+        { decision: "reject" },
+        { answer: { answer: "Keep this answer" } },
+        { delivery: "queue" },
+      ]);
+      expect(fixture.requests.some(({ url }) => url.pathname === "/api/mcp")).toBe(false);
+    } finally {
+      await runtime.release();
+    }
+  });
 
   test.each([
     {
@@ -1910,84 +1894,81 @@ describe("OpenCode V2 live observation", () => {
     }
   });
 
-  test.each(["spec", "planner", "build", "qa"] as const)(
-    "reattaches migrated %s conversations without instructions and installs them on the next turn",
-    async (role) => {
-      const fixture = prepareFixture(({ url, method }) => {
-        if (url.pathname === "/api/session" && url.searchParams.get("parentID") === "ses_saved")
-          return cursorPage([session({ id: "ses_child", parentID: "ses_saved" })]);
-        if (url.pathname === "/api/session/ses_child")
-          return response(session({ id: "ses_child", parentID: "ses_saved" }));
-        if (url.pathname.endsWith("/instructions/entries")) return response([]);
-        if (method === "PUT" && url.pathname.endsWith("/instructions/entries/openducktor.workflow"))
-          return noContent();
-        if (url.pathname.endsWith("/prompt"))
-          return response({
-            id: "msg_migrated",
-            sessionID: ref.externalSessionId,
-            type: "user",
-            payload: { text: "Continue the workflow" },
-            delivery: "queue",
-            time: { created: 10 },
-          });
-        return undefined;
-      });
-      const runtime = await fixture.prepare();
-      const sessionScope = {
-        kind: "workflow" as const,
-        workspaceId: "repo",
-        taskId: "task-1",
-        role,
-      };
-      const input = { ...ref, runtimePolicy: { kind: "opencode" as const }, sessionScope };
-      try {
-        const read = await runtime.connection.readSessionSources(ref, [input]);
-        expect(read.failures).toEqual([]);
-        expect(read.sources).toMatchObject([
-          { externalSessionId: "ses_saved", sessionAssociation: sessionScope },
-          {
-            externalSessionId: "ses_child",
-            parentExternalSessionId: "ses_saved",
-            sessionAssociation: sessionScope,
-          },
-        ]);
-        expect(fixture.requests.every(({ method }) => method === "GET")).toBe(true);
-        // The host sends no workflow prompt when it reattaches a conversation.
-        await expect(runtime.connection.resumeSession(input)).resolves.toMatchObject({
-          externalSessionId: "ses_saved",
-          sessionAssociation: sessionScope,
+  test("reattaches migrated spec conversations without instructions and installs them on the next turn", async () => {
+    const fixture = prepareFixture(({ url, method }) => {
+      if (url.pathname === "/api/session" && url.searchParams.get("parentID") === "ses_saved")
+        return cursorPage([session({ id: "ses_child", parentID: "ses_saved" })]);
+      if (url.pathname === "/api/session/ses_child")
+        return response(session({ id: "ses_child", parentID: "ses_saved" }));
+      if (url.pathname.endsWith("/instructions/entries")) return response([]);
+      if (method === "PUT" && url.pathname.endsWith("/instructions/entries/openducktor.workflow"))
+        return noContent();
+      if (url.pathname.endsWith("/prompt"))
+        return response({
+          id: "msg_migrated",
+          sessionID: ref.externalSessionId,
+          type: "user",
+          payload: { text: "Continue the workflow" },
+          delivery: "queue",
+          time: { created: 10 },
         });
-        const writes = () =>
-          fixture.requests
-            .filter(
-              ({ url, method }) => method !== "GET" && /\/(entries\/.+|prompt)$/.test(url.pathname),
-            )
-            .map(({ url, body }) => ({ path: url.pathname, body }));
-        expect(writes()).toEqual([]);
-        const systemPrompt = `Resolved ${role} workflow instructions for task-1.`;
-        await expect(
-          runtime.connection.sendUserMessage({
-            ...input,
-            delivery: "new_turn",
-            systemPrompt,
-            parts: [{ kind: "text", text: "Continue the workflow" }],
-          }),
-        ).resolves.toMatchObject({ type: "user_message" });
-        expect(writes()).toEqual([
-          {
-            path: "/api/experimental/session/ses_saved/instructions/entries/openducktor.workflow",
-            body: { value: systemPrompt },
-          },
-          {
-            path: "/api/session/ses_saved/prompt",
-            body: expect.objectContaining({ text: "Continue the workflow" }),
-          },
-        ]);
-      } finally {
-        await runtime.release();
-      }
-    },
-  );
+      return undefined;
+    });
+    const runtime = await fixture.prepare();
+    const sessionScope = {
+      kind: "workflow" as const,
+      workspaceId: "repo",
+      taskId: "task-1",
+      role: "spec" as const,
+    };
+    const input = { ...ref, runtimePolicy: { kind: "opencode" as const }, sessionScope };
+    try {
+      const read = await runtime.connection.readSessionSources(ref, [input]);
+      expect(read.failures).toEqual([]);
+      expect(read.sources).toMatchObject([
+        { externalSessionId: "ses_saved", sessionAssociation: sessionScope },
+        {
+          externalSessionId: "ses_child",
+          parentExternalSessionId: "ses_saved",
+          sessionAssociation: sessionScope,
+        },
+      ]);
+      expect(fixture.requests.every(({ method }) => method === "GET")).toBe(true);
+      // The host sends no workflow prompt when it reattaches a conversation.
+      await expect(runtime.connection.resumeSession(input)).resolves.toMatchObject({
+        externalSessionId: "ses_saved",
+        sessionAssociation: sessionScope,
+      });
+      const writes = () =>
+        fixture.requests
+          .filter(
+            ({ url, method }) => method !== "GET" && /\/(entries\/.+|prompt)$/.test(url.pathname),
+          )
+          .map(({ url, body }) => ({ path: url.pathname, body }));
+      expect(writes()).toEqual([]);
+      const systemPrompt = "Resolved spec workflow instructions for task-1.";
+      await expect(
+        runtime.connection.sendUserMessage({
+          ...input,
+          delivery: "new_turn",
+          systemPrompt,
+          parts: [{ kind: "text", text: "Continue the workflow" }],
+        }),
+      ).resolves.toMatchObject({ type: "user_message" });
+      expect(writes()).toEqual([
+        {
+          path: "/api/experimental/session/ses_saved/instructions/entries/openducktor.workflow",
+          body: { value: systemPrompt },
+        },
+        {
+          path: "/api/session/ses_saved/prompt",
+          body: expect.objectContaining({ text: "Continue the workflow" }),
+        },
+      ]);
+    } finally {
+      await runtime.release();
+    }
+  });
 
   test.each(["ended", "failed"] as const)(
     "restores paged context usage and updates it through native %s steps, reversion, and compaction",
@@ -3304,7 +3285,7 @@ describe("OpenCode V2 live observation", () => {
           )
             return;
           if (reconnecting) restored.resolve(signal);
-          else if (signal.event.part.inputStreaming === !settled) prepared.resolve();
+          else if (signal.event.part.inputStreaming === false) prepared.resolve();
         });
         fixture.channel.push({
           id: "evt_input_delta",
@@ -3317,7 +3298,8 @@ describe("OpenCode V2 live observation", () => {
             delta,
           },
         });
-        if (settled)
+        // A delta sends no event. The runtime applies it before the reconnect.
+        if (settled) {
           fixture.channel.push({
             id: "evt_input_ended",
             created: 5,
@@ -3330,7 +3312,8 @@ describe("OpenCode V2 live observation", () => {
               text: delta,
             },
           });
-        await prepared.promise;
+          await prepared.promise;
+        }
         reconnecting = true;
         fixture.channel.push({ id: "connected-2", type: "server.connected", data: {} });
         const signal = await restored.promise;
@@ -3965,6 +3948,11 @@ describe("OpenCode V2 live observation", () => {
       const partIds = kind === "tool.input" ? ["call_next:subagent"] : [`msg_native:${kind}:1`];
       for (const [index, update] of updates.entries()) {
         const events = projector.apply(update);
+        if (kind === "tool.input" && index === 1) {
+          // The card shows no partial input, so a delta does not change it.
+          expect(events).toEqual([]);
+          continue;
+        }
         expect(events.map((event) => event.type)).toEqual(partIds.map(() => "assistant_part"));
         expect(events.map((event) => event.type === "assistant_part" && event.part.partId)).toEqual(
           partIds,
@@ -4266,7 +4254,13 @@ describe("OpenCode V2 live observation", () => {
         delta: inputText.slice(0, 10),
       },
     });
-    expect(delta[0]).toMatchObject({ part: { inputStreaming: true, status: "pending" } });
+    expect(delta).toEqual([]);
+    expect(projector.messages.get("msg_native")).toMatchObject({
+      content: [{}, { state: { status: "streaming", input: inputText.slice(0, 10) } }],
+    });
+    expect(projectMessage(projector.messages.get("msg_native")!).parts[1]).toMatchObject({
+      status: "pending",
+    });
     const ended = projector.apply({
       id: "evt_ended",
       type: "session.tool.input.ended",

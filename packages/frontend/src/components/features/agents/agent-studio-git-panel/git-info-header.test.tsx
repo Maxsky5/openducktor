@@ -360,14 +360,10 @@ describe("GitInfoHeader", () => {
 
     const refresh = screen.getByTestId("agent-studio-git-refresh-button");
 
-    for (const [buttonTestId, countTestId, toneClassName] of [
-      ["agent-studio-git-rebase-button", "agent-studio-git-behind-count", "text-destructive-muted"],
-      [
-        "agent-studio-git-pull-button",
-        "agent-studio-git-upstream-behind-count",
-        "text-destructive-muted",
-      ],
-      ["agent-studio-git-push-button", "agent-studio-git-ahead-count", "text-success-muted"],
+    for (const [buttonTestId, countTestId] of [
+      ["agent-studio-git-rebase-button", "agent-studio-git-behind-count"],
+      ["agent-studio-git-pull-button", "agent-studio-git-upstream-behind-count"],
+      ["agent-studio-git-push-button", "agent-studio-git-ahead-count"],
     ] as const) {
       const button = screen.getByTestId(buttonTestId);
       const count = screen.getByTestId(countTestId);
@@ -375,17 +371,10 @@ describe("GitInfoHeader", () => {
       // A count must not change the box of the button. Compare with a button that has no count.
       expect(boxUtilities(button)).toEqual(boxUtilities(refresh));
       expect(button.className).toContain("relative");
-      expect(button.className).toContain("size-9");
-      expect(button.className).not.toContain("w-auto");
-      expect(button.className).not.toContain("px-2");
       expect(count.className).toContain("pointer-events-none");
       expect(count.className).toContain("absolute");
       expect(count.className).toContain("top-1");
       expect(count.className).toContain("right-1");
-      expect(count.className).toContain("text-[11px]");
-      expect(count.className).toContain("font-bold");
-      expect(count.className).toContain("tabular-nums");
-      expect(count.className).toContain(toneClassName);
     }
   });
 

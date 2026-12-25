@@ -224,9 +224,7 @@ describe("SessionStartModal", () => {
       expect(view.queryByRole("button", { name: "Start session" })).toBeNull();
       expect(view.getByRole("list", { name: "Session startup steps" })).toBeDefined();
       expect(view.getByText("Create worktree")).toBeDefined();
-      const continueInBackground = view.getByRole("button", { name: "Continue in background" });
-      expect(continueInBackground.className).toContain("self-end");
-      expect(continueInBackground.className).toContain("sm:self-auto");
+      expect(view.getByRole("button", { name: "Continue in background" })).toBeDefined();
     } finally {
       view.unmount();
       await connection.dispose();
@@ -257,9 +255,7 @@ describe("SessionStartModal", () => {
       expect(view.getByRole("alert").textContent).toContain("The start request failed. Retry it.");
       const footer = view.baseElement.querySelector<HTMLElement>('[data-slot="dialog-footer"]');
       if (!footer) throw new Error("Expected the dialog footer.");
-      const close = within(footer).getByRole("button", { name: "Close" });
-      expect(close.className).toContain("self-start");
-      expect(close.className).toContain("sm:self-auto");
+      expect(within(footer).getByRole("button", { name: "Close" })).toBeDefined();
       expect(view.queryByRole("button", { name: "Edit choices" })).toBeNull();
       await act(async () => {
         await connection.startupAttempts.operation(startupAttemptId, async (context) => ({
@@ -970,14 +966,11 @@ describe("kickoff customization", () => {
     }
   });
 
-  test.each([undefined, "", " \n "])(
-    "hides customization for absent prompt %j",
-    (kickoffPrompt) => {
-      const view = render(<SessionStartModal model={createModel({ kickoffPrompt })} />);
-      expect(screen.queryByRole("switch", { name: "Customize first message" })).toBeNull();
-      view.unmount();
-    },
-  );
+  test.each([undefined, " \n "])("hides customization for absent prompt %j", (kickoffPrompt) => {
+    const view = render(<SessionStartModal model={createModel({ kickoffPrompt })} />);
+    expect(screen.queryByRole("switch", { name: "Customize first message" })).toBeNull();
+    view.unmount();
+  });
   test("keeps edits across toggles and defaults, validates both buttons, resets for a new request", async () => {
     const onConfirm = mock(() => {});
     const model = createModel({ requestId: "one", kickoffPrompt: "Default\ntext", onConfirm });

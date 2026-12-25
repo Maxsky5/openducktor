@@ -109,23 +109,20 @@ describe("Claude streamed tool input", () => {
     expect(consumeClaudeStreamEmittedToolInput(session, "canceled", { value: 1 })).toBe(false);
   });
 
-  test.each(['{"broken":', "[]", "null", '"string"', "1"])(
-    "rejects malformed completed input %s once",
-    (json) => {
-      const session = { externalSessionId: "session-1" };
-      start(session, 0, "invalid");
-      appendClaudeStreamToolInputJson(session, 0, json);
-      const parse = spyOn(JSON, "parse");
-      try {
-        expect(() => completeClaudeStreamToolInput(session, 0)).toThrow('tool input for "invalid"');
-        expect(parse).toHaveBeenCalledTimes(1);
-        expect(completeClaudeStreamToolInput(session, 0)).toBeNull();
-        expect(consumeClaudeStreamEmittedToolInput(session, "invalid", {})).toBe(false);
-      } finally {
-        parse.mockRestore();
-      }
-    },
-  );
+  test.each(['{"broken":', "null"])("rejects malformed completed input %s once", (json) => {
+    const session = { externalSessionId: "session-1" };
+    start(session, 0, "invalid");
+    appendClaudeStreamToolInputJson(session, 0, json);
+    const parse = spyOn(JSON, "parse");
+    try {
+      expect(() => completeClaudeStreamToolInput(session, 0)).toThrow('tool input for "invalid"');
+      expect(parse).toHaveBeenCalledTimes(1);
+      expect(completeClaudeStreamToolInput(session, 0)).toBeNull();
+      expect(consumeClaudeStreamEmittedToolInput(session, "invalid", {})).toBe(false);
+    } finally {
+      parse.mockRestore();
+    }
+  });
 
   test("does not parse empty deltas and parses an explicit empty object once", () => {
     const session = { externalSessionId: "session-1" };

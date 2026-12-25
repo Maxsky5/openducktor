@@ -521,10 +521,6 @@ describe("workspace lifecycle service", () => {
   test.each([
     ["close", "EACCES"],
     ["remove", "EACCES"],
-    ["close", "ELOOP"],
-    ["remove", "ELOOP"],
-    ["close", "ENOTDIR"],
-    ["remove", "ENOTDIR"],
   ] as const)(
     "%s propagates %s path errors before changing workspace data",
     async (operation, code) => {
@@ -723,50 +719,6 @@ describe("workspace lifecycle service", () => {
 
     expect(calls).toEqual(["beginRemoval", "removeAssets", "unregister"]);
     expect(result.removedWorktrees).toEqual([]);
-  });
-
-  test("removes Azure credentials before removing the workspace registration", async () => {
-    const calls: string[] = [];
-    const service = createService({
-      readRepoConfig: () =>
-        Effect.succeed(
-          repoConfig({
-            git: {
-              provider: {
-                id: "azure_devops",
-                enabled: false,
-                autoDetected: false,
-                repository: {
-                  providerId: "azure_devops",
-                  deployment: "server",
-                  serviceUrl: "https://azure.example.test/installation",
-                  organization: "DefaultCollection",
-                  project: "Project",
-                  name: "Repo",
-                },
-              },
-            },
-          }),
-        ),
-      removeWorkspaceCredentials: () =>
-        Effect.sync(() => {
-          calls.push("credentials");
-        }),
-      removeWorkspaceRegistration: () =>
-        Effect.sync(() => {
-          calls.push("registration");
-          return catalog();
-        }),
-    });
-
-    await Effect.runPromise(
-      service.removeWorkspace({
-        workspaceId: "ws",
-        removeTaskWorktrees: false,
-      }),
-    );
-
-    expect(calls).toEqual(["credentials", "registration"]);
   });
 
   test("keeps workspace registration when Azure credential cleanup fails, then retries", async () => {

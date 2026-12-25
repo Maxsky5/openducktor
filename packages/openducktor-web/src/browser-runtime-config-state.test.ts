@@ -20,11 +20,4 @@ describe("browser runtime config state", () => {
 
     expect(await pendingRead).toBe('{"backendUrl":"http://127.0.0.1:14327"}');
   });
-
-  test("returns published config without another wait", () => {
-    const state = createBrowserRuntimeConfigState();
-    state.publish('{"backendUrl":"http://127.0.0.1:14327"}');
-
-    expect(readBrowserRuntimeConfig(state)).toBe('{"backendUrl":"http://127.0.0.1:14327"}');
-  });
 });

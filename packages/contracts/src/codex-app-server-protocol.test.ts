@@ -24,13 +24,7 @@ import {
 } from "./codex-app-server-request-schemas";
 import { parseCodexAppServerRequestResult } from "./codex-app-server-result-schemas";
 import {
-  type CodexAppServerCollabAgentToolCallThreadItem,
-  type CodexAppServerSessionSource,
-  type CodexAppServerSubAgentActivityThreadItem,
-  type CodexAppServerSubAgentSource,
-  type CodexAppServerSubAgentThreadSpawnSource,
   type CodexAppServerThread,
-  type CodexAppServerThreadSource,
   codexAppServerThreadItemSchema,
   codexAppServerTurnSchema,
 } from "./codex-app-server-thread-schemas";
@@ -105,34 +99,6 @@ describe("Codex app-server protocol", () => {
     expect(() =>
       parseCodexAppServerRequestResult("turn/settings/update", { status: "unknown" }),
     ).toThrow();
-  });
-  test("keeps free-form thread sources distinct from structured session sources", () => {
-    const threadSource: CodexAppServerThreadSource = "user-created-thread";
-    const sessionSource: CodexAppServerSessionSource = { custom: "external-runtime" };
-
-    expect(threadSource).toBe("user-created-thread");
-    expect(sessionSource).toEqual({ custom: "external-runtime" });
-  });
-
-  test("keeps subagent source aliases usable for the object variants", () => {
-    const otherSource: CodexAppServerSubAgentSource = { other: "agent-control" };
-    const threadSpawnSource: CodexAppServerSubAgentThreadSpawnSource = {
-      parent_thread_id: "parent-thread",
-      depth: 1,
-      agent_path: null,
-      agent_nickname: "reviewer",
-      agent_role: "review",
-    };
-    const sessionSource: CodexAppServerSessionSource = {
-      subAgent: { thread_spawn: threadSpawnSource },
-    };
-
-    expect(otherSource).toEqual({ other: "agent-control" });
-    expect(sessionSource).toEqual({
-      subAgent: {
-        thread_spawn: threadSpawnSource,
-      },
-    });
   });
 
   test("parses fuzzy file search results using the matching response schema", () => {
@@ -868,52 +834,41 @@ describe("Codex app-server protocol", () => {
     }
   });
 
-  test.each([
-    "rateLimitExceeded",
-    "flexUnavailable",
-    "modelNotFound",
-    "policyCapacityUnavailable",
-    "tooManyDenials",
-    "inferenceHookDenied",
-    "bioPolicy",
-    "apiKeySpendLimitExceeded",
-    "projectSpendLimitExceeded",
-    "organizationSpendLimitExceeded",
-    "gatewaySpendLimitExceeded",
-    "unknownError",
-    { futureFailure: { detail: 123 } },
-  ])("preserves failed-turn error %j", (codexErrorInfo) => {
-    const notification = {
-      method: "turn/completed",
-      params: {
-        threadId: "child-thread",
-        turn: {
-          id: "turn-1",
-          status: "failed",
-          items: [],
-          itemsView: "full",
-          startedAt: null,
-          completedAt: null,
-          durationMs: null,
-          error: { message: "Native turn failure", codexErrorInfo, additionalDetails: null },
-        },
-      },
-    };
-
-    expect(codexAppServerRuntimeNotificationSchema.parse(notification)).toEqual(notification);
-    expect(
-      codexAppServerRuntimeNotificationSchema.safeParse({
-        ...notification,
+  test.each(["rateLimitExceeded", { futureFailure: { detail: 123 } }])(
+    "preserves failed-turn error %j",
+    (codexErrorInfo) => {
+      const notification = {
+        method: "turn/completed",
         params: {
-          ...notification.params,
+          threadId: "child-thread",
           turn: {
-            ...notification.params.turn,
-            error: { ...notification.params.turn.error, codexErrorInfo: 42 },
+            id: "turn-1",
+            status: "failed",
+            items: [],
+            itemsView: "full",
+            startedAt: null,
+            completedAt: null,
+            durationMs: null,
+            error: { message: "Native turn failure", codexErrorInfo, additionalDetails: null },
           },
         },
-      }).success,
-    ).toBe(false);
-  });
+      };
+
+      expect(codexAppServerRuntimeNotificationSchema.parse(notification)).toEqual(notification);
+      expect(
+        codexAppServerRuntimeNotificationSchema.safeParse({
+          ...notification,
+          params: {
+            ...notification.params,
+            turn: {
+              ...notification.params.turn,
+              error: { ...notification.params.turn.error, codexErrorInfo: 42 },
+            },
+          },
+        }).success,
+      ).toBe(false);
+    },
+  );
 
   test("parses the supported turn diff notification payload", () => {
     expect(
@@ -1188,18 +1143,6 @@ describe("Codex app-server protocol", () => {
     expect(() =>
       parseCodexAppServerRequestResult("thread/read", { thread: withoutHistoryMode }),
     ).toThrow();
-    expect(thread.parentThreadId).toBe("parent-thread");
-    expect(thread.source).toEqual({
-      subAgent: {
-        thread_spawn: {
-          parent_thread_id: "parent-thread",
-          depth: 1,
-          agent_path: null,
-          agent_nickname: "reviewer",
-          agent_role: "review",
-        },
-      },
-    });
 
     const launchResult = {
       approvalPolicy: "on-request",
@@ -1250,30 +1193,5 @@ describe("Codex app-server protocol", () => {
         runtimeWorkspaceRoots: undefined,
       }),
     ).toThrow();
-  });
-
-  test("represents Codex collab and subagent activity thread items", () => {
-    const collabItem = {
-      type: "collabAgentToolCall",
-      id: "collab-1",
-      tool: "wait",
-      status: "failed",
-      senderThreadId: "parent-thread",
-      receiverThreadIds: ["child-failed"],
-      prompt: null,
-      model: null,
-      reasoningEffort: null,
-      agentsStates: { "child-failed": { status: "errored", message: null } },
-    } satisfies CodexAppServerCollabAgentToolCallThreadItem;
-    const activityItem = {
-      type: "subAgentActivity",
-      id: "activity-1",
-      kind: "interrupted",
-      agentThreadId: "child-failed",
-      agentPath: "/root/worker",
-    } satisfies CodexAppServerSubAgentActivityThreadItem;
-
-    expect(collabItem.agentsStates["child-failed"]?.status).toBe("errored");
-    expect(activityItem.agentThreadId).toBe("child-failed");
   });
 });

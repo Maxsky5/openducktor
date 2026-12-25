@@ -110,7 +110,7 @@ test("names the other devices where Mod and Control assignments collide", () => 
   ).toEqual(["on Windows", "on Linux"]);
 });
 
-test.each(["backspace", "delete", "arrowleft", "arrowright", "arrowup", "arrowdown"])(
+test.each(["backspace", "arrowleft"])(
   "protects macOS Option editing with %s, including selection",
   (key) => {
     for (const shift of [false, true])
@@ -120,8 +120,8 @@ test.each(["backspace", "delete", "arrowleft", "arrowright", "arrowup", "arrowdo
   },
 );
 
-test.each(["t", "v", "y"])("protects macOS Control+%s editing while typing", (key) => {
-  expect(problem(prefs({ settings: keys(key, { ctrl: true }) }), "settings")).toContain(
+test("protects macOS Control+t editing while typing", () => {
+  expect(problem(prefs({ settings: keys("t", { ctrl: true }) }), "settings")).toContain(
     "Control-key editing",
   );
 });

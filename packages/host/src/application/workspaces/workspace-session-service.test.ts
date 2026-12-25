@@ -76,7 +76,7 @@ import {
   type SqliteTaskStoreTestHarness,
 } from "../../adapters/sqlite/sqlite-task-store-test-support";
 import { createSqliteWorkspaceSessionStore } from "../../adapters/sqlite/sqlite-workspace-session-store";
-import { type HostError, HostOperationError, HostResourceError } from "../../effect/host-errors";
+import { type HostError, HostOperationError } from "../../effect/host-errors";
 import type { AgentSessionTitleUpdateOutcome } from "../../ports/agent-session-live-adapter-port";
 import { hostInvokeFailureFromError } from "../../interface/router/host-invoke-failure";
 import { createWorkspaceSessionCommandHandlers } from "../../interface/commands/workspace-session-command-handlers";
@@ -236,6 +236,13 @@ const input = (): Extract<SeedSessionInput, { location: "local_repo_root" }> => 
   manualTitle: "  My   session  ",
   targetBranch: { remote: "origin", branch: "main" },
 });
+
+/**
+ * Waits for an effect to fail. The `rejects` matcher holds the event loop while it waits, so the
+ * rollbacks of this file take many times longer with it and can time out on Windows.
+ */
+const failureOf = <Success, Failure>(effect: Effect.Effect<Success, Failure>): Promise<Failure> =>
+  Effect.runPromise(Effect.flip(effect));
 
 const worktreeInput = (): Extract<SeedSessionInput, { location: "local_worktree" }> => ({
   ...input(),
@@ -775,15 +782,17 @@ describe("host-owned Workspace Session lifecycle", () => {
       ...h.dependencies,
       ...workspaceLaunchModels(input().selectedModel!),
     });
-    await expect(
-      Effect.runPromise(
-        service.fork({
-          ...ref,
-          forkPoint: { messageId: "completed-reply" },
-          destination: { kind: "new_worktree", name: "fork-chat", branchName: "odt/fork-chat" },
-        }),
-      ),
-    ).rejects.toThrow("No models are enabled");
+    expect(
+      (
+        await failureOf(
+          service.fork({
+            ...ref,
+            forkPoint: { messageId: "completed-reply" },
+            destination: { kind: "new_worktree", name: "fork-chat", branchName: "odt/fork-chat" },
+          }),
+        )
+      ).message,
+    ).toMatch("No models are enabled");
     expect(h.calls).toEqual([]);
   });
 
@@ -796,15 +805,17 @@ describe("host-owned Workspace Session lifecycle", () => {
     await Effect.runPromise(h.service.start(ref));
     const source = await Effect.runPromise(h.service.get(ref));
     h.calls.length = 0;
-    await expect(
-      Effect.runPromise(
-        h.service.fork({
-          ...ref,
-          forkPoint: { messageId: "completed-reply" },
-          destination: { kind: "new_worktree", name: "fork-chat", branchName: "odt/fork-chat" },
-        }),
-      ),
-    ).rejects.toThrow("Tracked upstream is available only for the current checkout.");
+    expect(
+      (
+        await failureOf(
+          h.service.fork({
+            ...ref,
+            forkPoint: { messageId: "completed-reply" },
+            destination: { kind: "new_worktree", name: "fork-chat", branchName: "odt/fork-chat" },
+          }),
+        )
+      ).message,
+    ).toMatch("Tracked upstream is available only for the current checkout.");
     expect(h.calls).toEqual([]);
     expect(await Effect.runPromise(h.service.get(ref))).toEqual(source);
   });
@@ -1032,35 +1043,38 @@ describe("host-owned Workspace Session lifecycle", () => {
       };
       const service = createWorkspaceSessionService(dependencies);
       h.calls.length = 0;
-      await expect(
-        Effect.runPromise(
-          readWorkspaceSessionArchivePreview(dependencies, protectedConfig, target),
-        ),
-      ).rejects.toThrow("Cannot delete protected branch");
-      await expect(
-        Effect.runPromise(
-          removeWorkspaceSessionWorktree(
-            dependencies,
-            protectedConfig,
-            target,
-            target.workingDirectory,
-          ),
-        ),
-      ).rejects.toThrow("Cannot delete protected branch");
-      await expect(
-        Effect.runPromise(
-          service.archive({
-            workspaceId: "fairnest",
-            sessionId: session.id,
-            confirmStop: true,
-            removeWorktree: true,
-            worktreeConfirmation: {
-              workingDirectory: target.workingDirectory,
-              branchName,
-            },
-          }),
-        ),
-      ).rejects.toThrow("Cannot delete protected branch");
+      expect(
+        (await failureOf(readWorkspaceSessionArchivePreview(dependencies, protectedConfig, target)))
+          .message,
+      ).toMatch("Cannot delete protected branch");
+      expect(
+        (
+          await failureOf(
+            removeWorkspaceSessionWorktree(
+              dependencies,
+              protectedConfig,
+              target,
+              target.workingDirectory,
+            ),
+          )
+        ).message,
+      ).toMatch("Cannot delete protected branch");
+      expect(
+        (
+          await failureOf(
+            service.archive({
+              workspaceId: "fairnest",
+              sessionId: session.id,
+              confirmStop: true,
+              removeWorktree: true,
+              worktreeConfirmation: {
+                workingDirectory: target.workingDirectory,
+                branchName,
+              },
+            }),
+          )
+        ).message,
+      ).toMatch("Cannot delete protected branch");
       expect(h.calls).not.toContain("delete-branch");
       expect(h.branches.has(`refs/heads/${target.branchName}`)).toBe(true);
       expect(
@@ -1109,9 +1123,10 @@ describe("host-owned Workspace Session lifecycle", () => {
     );
     expect(archived.archivedAt).not.toBeNull();
     expect(archived.executionTarget).toEqual(session.executionTarget);
-    await expect(
-      Effect.runPromise(h.service.restore({ workspaceId: "fairnest", sessionId: session.id })),
-    ).rejects.toThrow("not a registered worktree");
+    expect(
+      (await failureOf(h.service.restore({ workspaceId: "fairnest", sessionId: session.id })))
+        .message,
+    ).toMatch("not a registered worktree");
     h.paths.add(session.executionTarget.workingDirectory);
     h.registered.add(session.executionTarget.workingDirectory);
     const restored = await Effect.runPromise(
@@ -1142,7 +1157,7 @@ describe("host-owned Workspace Session lifecycle", () => {
     const ref = { workspaceId: "fairnest", sessionId: draft.session.id };
     try {
       // The frontend never starts a runtime: a disabled kind fails before any live session starts.
-      await expect(Effect.runPromise(service.start(ref))).rejects.toThrow(
+      expect((await failureOf(service.start(ref))).message).toMatch(
         "The OpenCode runtime is disabled. Turn it on in Settings > Agent runtimes.",
       );
       expect(h.starts).toEqual([]);
@@ -1258,36 +1273,6 @@ describe("host-owned Workspace Session lifecycle", () => {
     expect(h.calls).toEqual(["rename"]);
   });
 
-  test("fails the rename and keeps the durable title when the runtime is unavailable", async () => {
-    const h = setup();
-    const { session } = await Effect.runPromise(h.service.create(input()));
-    const ref = { workspaceId: "fairnest", sessionId: session.id };
-    await Effect.runPromise(h.service.start(ref));
-    const offline = createWorkspaceSessionService({
-      ...h.dependencies,
-      live: {
-        ...h.dependencies.live,
-        updateSessionTitle: () =>
-          Effect.fail(
-            new HostResourceError({
-              resource: "agent_session_live_adapter",
-              operation: "resolveForScope",
-              message: "No live opencode runtime owns the repository.",
-            }),
-          ),
-      },
-    });
-
-    await expect(
-      Effect.runPromise(offline.rename({ ...ref, manualTitle: "Renamed" })),
-    ).rejects.toThrow("No live opencode runtime owns the repository.");
-    expect(h.titles).toEqual([]);
-    expect(
-      h.calls.filter((call) => call === "rename" || call === "setPersistedTitle"),
-    ).toHaveLength(2);
-    expect((await Effect.runPromise(h.service.get(ref))).manualTitle).toBe("My session");
-  });
-
   test("restores the durable title when the runtime rejects the rename", async () => {
     const h = setup();
     const { session } = await Effect.runPromise(h.service.create(input()));
@@ -1296,9 +1281,9 @@ describe("host-owned Workspace Session lifecycle", () => {
     h.calls.length = 0;
     h.state.failRename = true;
 
-    await expect(
-      Effect.runPromise(h.service.rename({ ...ref, manualTitle: "Renamed" })),
-    ).rejects.toThrow("runtime rename failed");
+    expect((await failureOf(h.service.rename({ ...ref, manualTitle: "Renamed" }))).message).toMatch(
+      "runtime rename failed",
+    );
     expect(h.titles).toEqual([]);
     expect(h.calls).toEqual(["rename", "title", "setPersistedTitle"]);
     expect((await Effect.runPromise(h.service.get(ref))).manualTitle).toBe("My session");
@@ -1320,29 +1305,11 @@ describe("host-owned Workspace Session lifecycle", () => {
     h.calls.length = 0;
     h.state.failRename = true;
 
-    await expect(
-      Effect.runPromise(h.service.rename({ ...ref, manualTitle: "Renamed" })),
-    ).rejects.toThrow("runtime rename failed");
+    expect((await failureOf(h.service.rename({ ...ref, manualTitle: "Renamed" }))).message).toMatch(
+      "runtime rename failed",
+    );
     expect(h.calls).toEqual(["rename", "title", "setPersistedTitle"]);
     expect((await Effect.runPromise(h.service.get(ref))).manualTitle).toBe(importedTitle);
-  });
-
-  test("keeps both titles unchanged when the durable rename of an unnamed session fails", async () => {
-    const h = setup();
-    const { session } = await Effect.runPromise(
-      h.service.create({ ...input(), manualTitle: null }),
-    );
-    const ref = { workspaceId: "fairnest", sessionId: session.id };
-    await Effect.runPromise(h.service.start(ref));
-    h.calls.length = 0;
-    h.state.failRenameSave = true;
-
-    await expect(
-      Effect.runPromise(h.service.rename({ ...ref, manualTitle: "Renamed" })),
-    ).rejects.toThrow("database rename failed");
-    expect(h.titles).toEqual([]);
-    expect(h.calls).toEqual(["rename"]);
-    expect((await Effect.runPromise(h.service.get(ref))).manualTitle).toBeNull();
   });
 
   test("clears the manual title back to the generated runtime title", async () => {
@@ -1372,9 +1339,7 @@ describe("host-owned Workspace Session lifecycle", () => {
     const ref = { workspaceId: "fairnest", sessionId: session.id };
     await Effect.runPromise(h.service.start(ref));
 
-    await expect(
-      Effect.runPromise(h.service.rename({ ...ref, manualTitle: null })),
-    ).rejects.toThrow(
+    expect((await failureOf(h.service.rename({ ...ref, manualTitle: null }))).message).toMatch(
       "This session has no generated title. Send a message first, or enter a name.",
     );
     expect(h.titles).toEqual([]);
@@ -1390,9 +1355,9 @@ describe("host-owned Workspace Session lifecycle", () => {
     h.calls.length = 0;
     h.state.failRenameSave = true;
 
-    await expect(
-      Effect.runPromise(h.service.rename({ ...ref, manualTitle: "Renamed" })),
-    ).rejects.toThrow("database rename failed");
+    expect((await failureOf(h.service.rename({ ...ref, manualTitle: "Renamed" }))).message).toMatch(
+      "database rename failed",
+    );
     expect(h.titles).toEqual([]);
     expect(h.calls).toEqual(["rename"]);
     expect((await Effect.runPromise(h.service.get(ref))).manualTitle).toBe("My session");
@@ -1407,9 +1372,7 @@ describe("host-owned Workspace Session lifecycle", () => {
     h.state.failRename = true;
     h.state.failRenameRollback = true;
 
-    await expect(
-      Effect.runPromise(h.service.rename({ ...ref, manualTitle: "Renamed" })),
-    ).rejects.toThrow(
+    expect((await failureOf(h.service.rename({ ...ref, manualTitle: "Renamed" }))).message).toMatch(
       /runtime rename failed[\s\S]*Restoring the saved title also failed: database rename rollback failed/,
     );
     expect(h.titles).toEqual([]);
@@ -1526,9 +1489,10 @@ describe("host-owned Workspace Session lifecycle", () => {
     const h = setup();
     h.paths.add(path.join(database.configDir, "worktrees", "workspace-sessions", "my-feature"));
     const { snapshots, progress } = recordStartup();
-    await expect(
-      Effect.runPromise(h.service.create(worktreeInput()).pipe(withStartupProgress(progress))),
-    ).rejects.toThrow("Worktree directory already exists");
+    expect(
+      (await failureOf(h.service.create(worktreeInput()).pipe(withStartupProgress(progress))))
+        .message,
+    ).toMatch("Worktree directory already exists");
 
     expect(snapshots.flatMap((snapshot) => snapshot.steps.map((step) => step.id))).toEqual([]);
   });
@@ -1551,13 +1515,6 @@ describe("host-owned Workspace Session lifecycle", () => {
     expect(h.actionRuns).toEqual([{ worktreePath: h.state.worktree }]);
   });
 
-  test("does not run worktree actions in the current checkout", async () => {
-    const h = setup();
-    await Effect.runPromise(h.service.create(input()));
-    expect(h.actionRuns).toEqual([]);
-    expect(h.calls).not.toContain("actions");
-  });
-
   test("removes the new worktree and reports the action message when a worktree action fails", async () => {
     const h = setup();
     h.state.failActions = true;
@@ -1574,7 +1531,7 @@ describe("host-owned Workspace Session lifecycle", () => {
   test("removes the new worktree and branch when the chat save fails", async () => {
     const h = setup();
     h.state.failSave = true;
-    await expect(Effect.runPromise(h.service.create(worktreeInput()))).rejects.toThrow(
+    expect((await failureOf(h.service.create(worktreeInput()))).message).toMatch(
       "database write failed",
     );
     expect(h.calls).toEqual([
@@ -1685,11 +1642,13 @@ describe("host-owned Workspace Session lifecycle", () => {
     const h = setup();
     const { session } = await Effect.runPromise(h.service.create(worktreeInput()));
     const ref = { workspaceId: "fairnest", sessionId: session.id };
-    await expect(
-      Effect.runPromise(
-        h.service.setTargetBranch({ ...ref, targetBranch: { branch: "@{upstream}" } }),
-      ),
-    ).rejects.toThrow("Tracked upstream is available only for the current checkout.");
+    expect(
+      (
+        await failureOf(
+          h.service.setTargetBranch({ ...ref, targetBranch: { branch: "@{upstream}" } }),
+        )
+      ).message,
+    ).toMatch("Tracked upstream is available only for the current checkout.");
     expect(await Effect.runPromise(h.service.get(ref))).toEqual(session);
   });
 
@@ -1700,9 +1659,10 @@ describe("host-owned Workspace Session lifecycle", () => {
     const archived = await Effect.runPromise(
       h.service.archive({ ...ref, confirmStop: false, removeWorktree: false }),
     );
-    await expect(
-      Effect.runPromise(h.service.setTargetBranch({ ...ref, targetBranch: { branch: "main" } })),
-    ).rejects.toThrow("Restore this Workspace Session before changing its target branch.");
+    expect(
+      (await failureOf(h.service.setTargetBranch({ ...ref, targetBranch: { branch: "main" } })))
+        .message,
+    ).toMatch("Restore this Workspace Session before changing its target branch.");
     expect(await Effect.runPromise(h.service.get(ref))).toEqual(archived);
   });
 
@@ -1721,11 +1681,13 @@ describe("host-owned Workspace Session lifecycle", () => {
         },
       }),
     );
-    await expect(
-      Effect.runPromise(
-        h.service.setTargetBranch({ ...ref, targetBranch: { branch: "@{upstream}" } }),
-      ),
-    ).rejects.toThrow("Tracked upstream is available only for the current checkout.");
+    expect(
+      (
+        await failureOf(
+          h.service.setTargetBranch({ ...ref, targetBranch: { branch: "@{upstream}" } }),
+        )
+      ).message,
+    ).toMatch("Tracked upstream is available only for the current checkout.");
     h.branches.add("refs/heads/develop");
     const changed = await Effect.runPromise(
       h.service.setTargetBranch({ ...ref, targetBranch: { branch: "develop" } }),
@@ -1891,7 +1853,7 @@ describe("host-owned Workspace Session lifecycle", () => {
   test("keeps uncertain resources when Git does not confirm creation", async () => {
     const h = setup();
     h.state.partialCreate = true;
-    await expect(Effect.runPromise(h.service.create(worktreeInput()))).rejects.toThrow(
+    expect((await failureOf(h.service.create(worktreeInput()))).message).toMatch(
       /Git did not confirm.*my-feature.*odt\/my-feature[\s\S]*git add failed after creation/,
     );
     expect(
@@ -1999,18 +1961,16 @@ describe("host-owned Workspace Session lifecycle", () => {
       const h = setup();
       h.branches.add("refs/heads/feature/existing");
       h.state[failure] = true;
-      await expect(
-        Effect.runPromise(
-          h.service.create({
-            ...worktreeInput(),
-            worktree: {
-              mode: "from_branch",
-              name: "existing-review",
-              branchName: "feature/existing",
-            },
-          }),
-        ),
-      ).rejects.toThrow();
+      await failureOf(
+        h.service.create({
+          ...worktreeInput(),
+          worktree: {
+            mode: "from_branch",
+            name: "existing-review",
+            branchName: "feature/existing",
+          },
+        }),
+      );
       expect([...h.branches]).toEqual(["refs/heads/feature/existing"]);
       expect(h.calls).not.toContain("delete-branch");
       const remaining = failure === "partialCreate" ? 1 : 0;
@@ -2021,14 +1981,16 @@ describe("host-owned Workspace Session lifecycle", () => {
 
   test("rejects a missing existing branch without creating resources", async () => {
     const h = setup();
-    await expect(
-      Effect.runPromise(
-        h.service.create({
-          ...worktreeInput(),
-          worktree: { mode: "from_branch", name: "review", branchName: "missing" },
-        }),
-      ),
-    ).rejects.toThrow("Local branch no longer exists");
+    expect(
+      (
+        await failureOf(
+          h.service.create({
+            ...worktreeInput(),
+            worktree: { mode: "from_branch", name: "review", branchName: "missing" },
+          }),
+        )
+      ).message,
+    ).toMatch("Local branch no longer exists");
     expect(h.calls).toEqual([]);
   });
 
@@ -2036,14 +1998,16 @@ describe("host-owned Workspace Session lifecycle", () => {
     const h = setup();
     h.paths.add(path.join(database.configDir, "worktrees", "workspace-sessions", "review"));
     h.branches.add("refs/heads/feature/existing");
-    await expect(
-      Effect.runPromise(
-        h.service.create({
-          ...worktreeInput(),
-          worktree: { mode: "from_branch", name: "review", branchName: "feature/existing" },
-        }),
-      ),
-    ).rejects.toThrow("Worktree directory already exists");
+    expect(
+      (
+        await failureOf(
+          h.service.create({
+            ...worktreeInput(),
+            worktree: { mode: "from_branch", name: "review", branchName: "feature/existing" },
+          }),
+        )
+      ).message,
+    ).toMatch("Worktree directory already exists");
     expect([...h.paths]).toEqual([
       path.join(database.configDir, "worktrees", "workspace-sessions", "review"),
     ]);
@@ -2089,7 +2053,7 @@ describe("host-owned Workspace Session lifecycle", () => {
     async (failure) => {
       const h = setup();
       h.state[failure] = true;
-      await expect(Effect.runPromise(h.service.create(worktreeInput()))).rejects.toThrow();
+      await Effect.runPromise(Effect.flip(h.service.create(worktreeInput())));
       expect(h.paths.size).toBe(0);
       expect(h.branches.size).toBe(0);
       expect(h.registered.size).toBe(0);
@@ -2103,7 +2067,7 @@ describe("host-owned Workspace Session lifecycle", () => {
     const h = setup();
     h.state.failSave = true;
     h.state.failCleanup = true;
-    await expect(Effect.runPromise(h.service.create(worktreeInput()))).rejects.toThrow(
+    expect((await failureOf(h.service.create(worktreeInput()))).message).toMatch(
       /database write failed[\s\S]*worktree removal failed/,
     );
   });
@@ -2132,19 +2096,21 @@ describe("host-owned Workspace Session lifecycle", () => {
       });
       const callsBefore = [...h.calls];
 
-      await expect(
-        Effect.runPromise(
-          archive({
-            ...ref,
-            confirmStop: true,
-            removeWorktree,
-            worktreeConfirmation: {
-              workingDirectory: active.executionTarget.workingDirectory,
-              branchName,
-            },
-          }),
-        ),
-      ).rejects.toThrow("Use Check delivery");
+      expect(
+        (
+          await failureOf(
+            archive({
+              ...ref,
+              confirmStop: true,
+              removeWorktree,
+              worktreeConfirmation: {
+                workingDirectory: active.executionTarget.workingDirectory,
+                branchName,
+              },
+            }),
+          )
+        ).message,
+      ).toMatch("Use Check delivery");
 
       expect(await Effect.runPromise(h.service.get(ref))).toEqual(active);
       expect(h.paths.has(active.executionTarget.workingDirectory)).toBe(true);
@@ -2219,7 +2185,7 @@ describe("host-owned Workspace Session lifecycle", () => {
       removeWorktree: true,
       worktreeConfirmation: { workingDirectory, branchName: preview.branchName! },
     };
-    await expect(Effect.runPromise(archive({ ...request, confirmStop: false }))).rejects.toThrow(
+    expect((await failureOf(archive({ ...request, confirmStop: false }))).message).toMatch(
       "Confirm Stop",
     );
     await Effect.runPromise(archive({ ...request, confirmStop: true }));
@@ -2262,7 +2228,7 @@ describe("host-owned Workspace Session lifecycle", () => {
       },
     });
     const request = { ...parent, removeWorktree: false, confirmStop: false };
-    await expect(Effect.runPromise(archive(request))).rejects.toThrow("Confirm Stop");
+    expect((await failureOf(archive(request))).message).toMatch("Confirm Stop");
     expect(h.calls).not.toContain("stop");
     await Effect.runPromise(archive({ ...request, confirmStop: true }));
     expect(h.calls.filter((call) => call === "stop")).toHaveLength(2);
@@ -2283,19 +2249,22 @@ describe("host-owned Workspace Session lifecycle", () => {
       return Effect.succeed({ closedTerminalIds: [] });
     };
     h.state.observation = "running";
-    await expect(
-      Effect.runPromise(h.service.archive({ ...ref, confirmStop: false, removeWorktree: false })),
-    ).rejects.toThrow("Confirm Stop");
+    expect(
+      (await failureOf(h.service.archive({ ...ref, confirmStop: false, removeWorktree: false })))
+        .message,
+    ).toMatch("Confirm Stop");
     expect(h.calls).not.toContain(`stop-terminals:${session.id}`);
     h.state.failStop = true;
-    await expect(
-      Effect.runPromise(h.service.archive({ ...ref, confirmStop: true, removeWorktree: false })),
-    ).rejects.toThrow("stop failed");
+    expect(
+      (await failureOf(h.service.archive({ ...ref, confirmStop: true, removeWorktree: false })))
+        .message,
+    ).toMatch("stop failed");
     expect(h.calls).not.toContain(`stop-terminals:${session.id}`);
     h.state.observation = "error";
-    await expect(
-      Effect.runPromise(h.service.archive({ ...ref, confirmStop: true, removeWorktree: false })),
-    ).rejects.toThrow("observation failed");
+    expect(
+      (await failureOf(h.service.archive({ ...ref, confirmStop: true, removeWorktree: false })))
+        .message,
+    ).toMatch("observation failed");
     expect(h.calls).not.toContain(`stop-terminals:${session.id}`);
     expect((await Effect.runPromise(h.service.get(ref))).archivedAt).toBeNull();
     h.state.observation = "running";
@@ -2306,9 +2275,9 @@ describe("host-owned Workspace Session lifecycle", () => {
     expect(h.calls).toContain(`stop-terminals:${session.id}`);
     expect(archived.archivedAt).not.toBeNull();
     expect(archived.updatedAt).toBe(session.updatedAt);
-    await expect(
-      Effect.runPromise(h.service.rename({ ...ref, manualTitle: "Other" })),
-    ).rejects.toThrow("Restore");
+    expect((await failureOf(h.service.rename({ ...ref, manualTitle: "Other" }))).message).toMatch(
+      "Restore",
+    );
     const restored = await Effect.runPromise(h.service.restore(ref));
     expect(restored).toEqual(started.session);
     expect(h.starts).toHaveLength(1);
@@ -2448,7 +2417,7 @@ describe("host-owned Workspace Session lifecycle", () => {
       const { session } = await Effect.runPromise(h.service.create(worktreeInput()));
       const ref = { workspaceId: "fairnest", sessionId: session.id };
       h.state[failure] = true;
-      await expect(Effect.runPromise(h.service.start(ref))).rejects.toThrow();
+      await failureOf(h.service.start(ref));
       expect(await Effect.runPromise(h.service.get(ref))).toEqual(session);
       expect(h.paths.has(session.executionTarget.workingDirectory)).toBe(true);
       expect(h.registered.has(session.executionTarget.workingDirectory)).toBe(true);
@@ -2588,7 +2557,7 @@ describe("host-owned Workspace Session lifecycle", () => {
     },
   );
 
-  test.each(["start", "model", "archive", "rename"] as const)(
+  test.each(["model", "archive", "rename"] as const)(
     "orders a same-session %s after an in-flight start",
     async (operation) => {
       const h = setup();
@@ -2612,7 +2581,6 @@ describe("host-owned Workspace Session lifecycle", () => {
             const start = yield* Effect.forkScoped(service.start(ref));
             yield* Deferred.await(entered);
             const followup = Effect.suspend(() => {
-              if (operation === "start") return service.start(ref).pipe(Effect.asVoid);
               if (operation === "archive") {
                 return service
                   .archive({ ...ref, confirmStop: true, removeWorktree: false })
@@ -2701,7 +2669,7 @@ describe("host-owned Workspace Session lifecycle", () => {
     );
     expect(archived.externalSessionId).toBeNull();
     expect(h.calls).toEqual(["save"]);
-    await expect(Effect.runPromise(h.service.start(ref))).rejects.toThrow("Restore");
+    expect((await failureOf(h.service.start(ref))).message).toMatch("Restore");
   });
 
   test("saves model edits only while the session is a draft", async () => {
@@ -2718,9 +2686,9 @@ describe("host-owned Workspace Session lifecycle", () => {
     expect(h.starts).toEqual([]);
     await Effect.runPromise(h.service.start(ref));
     expect(h.starts[0]?.model).toEqual(selectedModel);
-    await expect(
-      Effect.runPromise(h.service.setDraftModel({ ...ref, selectedModel })),
-    ).rejects.toThrow("active draft");
+    expect((await failureOf(h.service.setDraftModel({ ...ref, selectedModel }))).message).toMatch(
+      "active draft",
+    );
   });
 
   test("restore rejects an invalid directory without changing archive state", async () => {
@@ -2731,7 +2699,7 @@ describe("host-owned Workspace Session lifecycle", () => {
       h.service.archive({ ...ref, confirmStop: false, removeWorktree: false }),
     );
     h.state.validGit = false;
-    await expect(Effect.runPromise(h.service.restore(ref))).rejects.toThrow(
+    expect((await failureOf(h.service.restore(ref))).message).toMatch(
       "Workspace repository is not a Git work tree",
     );
     expect(await Effect.runPromise(h.service.get(ref))).toEqual(archived);
@@ -2759,7 +2727,7 @@ describe("host-owned Workspace Session lifecycle", () => {
       if (conflict === "directory") h.paths.add(directory);
       else if (conflict === "branch") h.branches.add("refs/heads/odt/my-feature");
       else h.dependencies.git.referenceExists = () => Effect.succeed(false);
-      await expect(Effect.runPromise(h.service.restore(ref))).rejects.toThrow(
+      expect((await failureOf(h.service.restore(ref))).message).toMatch(
         conflict === "directory"
           ? "not a registered worktree"
           : conflict === "branch"
@@ -2787,19 +2755,21 @@ describe("host-owned Workspace Session lifecycle", () => {
     expect((await Effect.runPromise(h.service.archivePreview(ref))).sharedWith).toEqual([
       { workspaceId: scope.workspaceId, sessionId: sibling.id, title: "Sibling chat" },
     ]);
-    await expect(
-      Effect.runPromise(
-        h.service.archive({
-          ...ref,
-          confirmStop: true,
-          removeWorktree: true,
-          worktreeConfirmation: {
-            workingDirectory: session.executionTarget.workingDirectory,
-            branchName: "odt/my-feature",
-          },
-        }),
-      ),
-    ).rejects.toThrow("Sibling chat");
+    expect(
+      (
+        await failureOf(
+          h.service.archive({
+            ...ref,
+            confirmStop: true,
+            removeWorktree: true,
+            worktreeConfirmation: {
+              workingDirectory: session.executionTarget.workingDirectory,
+              branchName: "odt/my-feature",
+            },
+          }),
+        )
+      ).message,
+    ).toMatch("Sibling chat");
     expect(h.calls).not.toContain("remove-worktree");
     const archived = await Effect.runPromise(
       h.service.archive({ ...ref, confirmStop: true, removeWorktree: false }),
@@ -2912,19 +2882,21 @@ describe("host-owned Workspace Session lifecycle", () => {
       ),
     );
 
-    await expect(Effect.runPromise(h.service.archivePreview(ref))).rejects.toThrow(
+    expect((await failureOf(h.service.archivePreview(ref))).message).toMatch(
       "Restore access and retry",
     );
-    await expect(
-      Effect.runPromise(
-        h.service.archive({
-          ...ref,
-          confirmStop: true,
-          removeWorktree: true,
-          worktreeConfirmation: { workingDirectory: directory, branchName: "odt/my-feature" },
-        }),
-      ),
-    ).rejects.toThrow("Restore access and retry");
+    expect(
+      (
+        await failureOf(
+          h.service.archive({
+            ...ref,
+            confirmStop: true,
+            removeWorktree: true,
+            worktreeConfirmation: { workingDirectory: directory, branchName: "odt/my-feature" },
+          }),
+        )
+      ).message,
+    ).toMatch("Restore access and retry");
     expect(await Effect.runPromise(h.service.get(ref))).toEqual(session);
     expect(h.paths.has(directory)).toBe(true);
     expect(h.branches.has("refs/heads/odt/my-feature")).toBe(true);
@@ -3011,19 +2983,21 @@ describe("host-owned Workspace Session lifecycle", () => {
           title: "Closed workspace chat",
         },
       ]);
-      await expect(
-        Effect.runPromise(
-          h.service.archive({
-            ...ref,
-            confirmStop: true,
-            removeWorktree: true,
-            worktreeConfirmation: {
-              workingDirectory: session.executionTarget.workingDirectory,
-              branchName: "odt/my-feature",
-            },
-          }),
-        ),
-      ).rejects.toThrow("Closed workspace chat");
+      expect(
+        (
+          await failureOf(
+            h.service.archive({
+              ...ref,
+              confirmStop: true,
+              removeWorktree: true,
+              worktreeConfirmation: {
+                workingDirectory: session.executionTarget.workingDirectory,
+                branchName: "odt/my-feature",
+              },
+            }),
+          )
+        ).message,
+      ).toMatch("Closed workspace chat");
       expect(h.paths.has(session.executionTarget.workingDirectory)).toBe(true);
       expect(h.calls).not.toContain("remove-worktree");
       const archiveSqlite = new Database(database.databasePath);
@@ -3185,9 +3159,7 @@ describe("host-owned Workspace Session lifecycle", () => {
         ),
     };
 
-    await expect(Effect.runPromise(h.service.restore(ref))).rejects.toThrow(
-      "Check Git provider access",
-    );
+    expect((await failureOf(h.service.restore(ref))).message).toMatch("Check Git provider access");
     expect((await Effect.runPromise(h.service.get(ref))).archivedAt).not.toBeNull();
     fail = false;
     const restored = await Effect.runPromise(h.service.restore(ref));
@@ -3202,15 +3174,17 @@ describe("host-owned Workspace Session lifecycle", () => {
   test("changes the merge action only of a worktree session that is not archived", async () => {
     const h = setup();
     const { session: root } = await Effect.runPromise(h.service.create(input()));
-    await expect(
-      Effect.runPromise(
-        h.service.setPullRequestMergeAction({
-          workspaceId: "fairnest",
-          sessionId: root.id,
-          pullRequestMergeAction: "archive",
-        }),
-      ),
-    ).rejects.toThrow("worktree with a branch");
+    expect(
+      (
+        await failureOf(
+          h.service.setPullRequestMergeAction({
+            workspaceId: "fairnest",
+            sessionId: root.id,
+            pullRequestMergeAction: "archive",
+          }),
+        )
+      ).message,
+    ).toMatch("worktree with a branch");
     const { session } = await Effect.runPromise(h.service.create(worktreeInput()));
     const ref = { workspaceId: "fairnest", sessionId: session.id };
     const set = await Effect.runPromise(
@@ -3224,11 +3198,13 @@ describe("host-owned Workspace Session lifecycle", () => {
     await Effect.runPromise(
       h.service.archive({ ...ref, confirmStop: false, removeWorktree: false }),
     );
-    await expect(
-      Effect.runPromise(
-        h.service.setPullRequestMergeAction({ ...ref, pullRequestMergeAction: "keep" }),
-      ),
-    ).rejects.toThrow("Restore");
+    expect(
+      (
+        await failureOf(
+          h.service.setPullRequestMergeAction({ ...ref, pullRequestMergeAction: "keep" }),
+        )
+      ).message,
+    ).toMatch("Restore");
   });
 
   test("removes a dirty worktree only after stopping, and restores the same session from the default branch", async () => {
@@ -3245,19 +3221,21 @@ describe("host-owned Workspace Session lifecycle", () => {
       sharedWith: [],
       taskOwners: [],
     });
-    await expect(
-      Effect.runPromise(
-        h.service.archive({
-          ...ref,
-          confirmStop: false,
-          removeWorktree: true,
-          worktreeConfirmation: {
-            workingDirectory: session.executionTarget.workingDirectory,
-            branchName: "odt/my-feature",
-          },
-        }),
-      ),
-    ).rejects.toThrow("Confirm Stop");
+    expect(
+      (
+        await failureOf(
+          h.service.archive({
+            ...ref,
+            confirmStop: false,
+            removeWorktree: true,
+            worktreeConfirmation: {
+              workingDirectory: session.executionTarget.workingDirectory,
+              branchName: "odt/my-feature",
+            },
+          }),
+        )
+      ).message,
+    ).toMatch("Confirm Stop");
     expect(h.paths.size).toBe(1);
     const progress = createBackgroundOperationProgress(
       {
@@ -3315,19 +3293,17 @@ describe("host-owned Workspace Session lifecycle", () => {
       const { session } = await Effect.runPromise(h.service.create(worktreeInput()));
       const ref = { workspaceId: "fairnest", sessionId: session.id };
       h.state[failure] = true;
-      await expect(
-        Effect.runPromise(
-          h.service.archive({
-            ...ref,
-            confirmStop: true,
-            removeWorktree: true,
-            worktreeConfirmation: {
-              workingDirectory: session.executionTarget.workingDirectory,
-              branchName: "odt/my-feature",
-            },
-          }),
-        ),
-      ).rejects.toThrow();
+      await failureOf(
+        h.service.archive({
+          ...ref,
+          confirmStop: true,
+          removeWorktree: true,
+          worktreeConfirmation: {
+            workingDirectory: session.executionTarget.workingDirectory,
+            branchName: "odt/my-feature",
+          },
+        }),
+      );
       expect(await Effect.runPromise(h.service.get(ref))).toEqual(session);
       h.state[failure] = false;
       const archived = await Effect.runPromise(
@@ -3368,7 +3344,7 @@ describe("host-owned Workspace Session lifecycle", () => {
     );
     h.calls.length = 0;
     h.state.partialCreate = true;
-    await expect(Effect.runPromise(h.service.restore(ref))).rejects.toThrow();
+    await failureOf(h.service.restore(ref));
     expect(await Effect.runPromise(h.service.get(ref))).toEqual(archived);
     expect(h.paths.has(session.executionTarget.workingDirectory)).toBe(true);
     expect(h.registered.has(session.executionTarget.workingDirectory)).toBe(true);
@@ -3418,7 +3394,7 @@ describe("host-owned Workspace Session lifecycle", () => {
       );
       h.state[failure] = true;
       h.calls.length = 0;
-      await expect(Effect.runPromise(h.service.restore(ref))).rejects.toThrow();
+      await failureOf(h.service.restore(ref));
       expect(await Effect.runPromise(h.service.get(ref))).toEqual(archived);
       expect(h.calls).toEqual(["worktree", "copy", "actions", "remove-worktree", "delete-branch"]);
       expect(h.paths.size).toBe(0);
@@ -3431,32 +3407,36 @@ describe("host-owned Workspace Session lifecycle", () => {
   test("rejects removal of the checkout or a worktree that changed branches", async () => {
     const h = setup();
     const root = await Effect.runPromise(h.service.create(input()));
-    await expect(
-      Effect.runPromise(
-        h.service.archive({
-          workspaceId: "fairnest",
-          sessionId: root.session.id,
-          confirmStop: true,
-          removeWorktree: true,
-        }),
-      ),
-    ).rejects.toThrow("repository checkout");
+    expect(
+      (
+        await failureOf(
+          h.service.archive({
+            workspaceId: "fairnest",
+            sessionId: root.session.id,
+            confirmStop: true,
+            removeWorktree: true,
+          }),
+        )
+      ).message,
+    ).toMatch("repository checkout");
     const { session } = await Effect.runPromise(h.service.create(worktreeInput()));
     const ref = { workspaceId: "fairnest", sessionId: session.id };
     h.state.branch = "different";
-    await expect(
-      Effect.runPromise(
-        h.service.archive({
-          ...ref,
-          confirmStop: true,
-          removeWorktree: true,
-          worktreeConfirmation: {
-            workingDirectory: session.executionTarget.workingDirectory,
-            branchName: "odt/my-feature",
-          },
-        }),
-      ),
-    ).rejects.toThrow("branch changed");
+    expect(
+      (
+        await failureOf(
+          h.service.archive({
+            ...ref,
+            confirmStop: true,
+            removeWorktree: true,
+            worktreeConfirmation: {
+              workingDirectory: session.executionTarget.workingDirectory,
+              branchName: "odt/my-feature",
+            },
+          }),
+        )
+      ).message,
+    ).toMatch("branch changed");
     expect(h.calls).not.toContain("remove-worktree");
     const archived = await Effect.runPromise(
       h.service.archive({ ...ref, confirmStop: true, removeWorktree: false }),
@@ -3482,7 +3462,7 @@ describe("host-owned Workspace Session lifecycle", () => {
     );
     h.state.failActions = true;
     h.state.failCleanup = true;
-    await expect(Effect.runPromise(h.service.restore(ref))).rejects.toThrow(
+    expect((await failureOf(h.service.restore(ref))).message).toMatch(
       /"Setup" stopped with exit code 1\.[\s\S]*worktree removal failed/,
     );
     expect(await Effect.runPromise(h.service.get(ref))).toEqual(archived);

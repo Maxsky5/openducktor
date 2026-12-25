@@ -518,20 +518,6 @@ describe("areAgentChatTurnGroupPropsEqual", () => {
     ).toBe(false);
   });
 
-  test("rebuilt equal identities do not invalidate turn groups", () => {
-    const props = baseProps({});
-
-    expect(
-      areAgentChatTurnGroupPropsEqual(
-        props,
-        baseProps({
-          ...props,
-          transcriptTarget: createSessionIdentity(),
-        }),
-      ),
-    ).toBe(true);
-  });
-
   test("changed model catalogs invalidate turn groups", () => {
     const props = baseProps();
 

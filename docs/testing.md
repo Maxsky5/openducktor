@@ -55,7 +55,7 @@ Use [withViteTestServer](../packages/openducktor-web/src/vite-test-server.ts) fo
 - Inject native modules through their interfaces, such as the network module of `src/platform/native-remote-transport.ts`. Do not mock modules.
 - Use `apps/mobile/src/test-support/simulated-remote-host.ts` for flows that need a remote host: discovery, negotiation, the host channel, refusals, unreachable hosts, and release. Add a helper to it when a mobile test needs more host behavior.
 - `packages/openducktor-web/src/mobile-host-session.integration.test.ts` starts a real TypeScript host with Remote control on and connects the mobile host session owner to it. The test gives the host its own temporary config directory.
-- The `Checks` jobs of `ci.yml` bundle the JavaScript of the app with `expo export` on Linux, macOS, and Windows. They read and write the Metro transform cache through `EXPO_METRO_CACHE_RESTORE_DIR` and `EXPO_METRO_CACHE_OUTPUT_DIR`. Only pushes to `main` save that cache.
+- The `Platform Checks` jobs of `ci.yml` bundle the JavaScript of the app with `expo export` on Linux, macOS, and Windows. They read and write the Metro transform cache through `EXPO_METRO_CACHE_RESTORE_DIR` and `EXPO_METRO_CACHE_OUTPUT_DIR`. Only pushes to `main` save that cache.
 - The native CI jobs run only when a change reaches a native input that the `mobile-changes` job of `ci.yml` lists. On a pull request, `Mobile Native Projects` runs `expo prebuild` for both platforms, which runs the config plugins. After a merge to `main` and on each manual run, `Mobile iOS Build` and `Mobile Android Build` compile Debug builds of the iOS app for the simulator and of the Android app, for `arm64` only.
 - Check native behavior, gestures, layout, and performance on real iOS and Android devices with release builds against a real host. See [Device validation](../apps/mobile/README.md#device-validation).
 
@@ -66,9 +66,10 @@ Use [withViteTestServer](../packages/openducktor-web/src/vite-test-server.ts) fo
 - Use `bun run --filter <workspace> test <file>` to run a selected workspace test file. A file selection that matches no tests returns an error.
 - `bun run test:scripts` discovers tests in `scripts/`. Pass a file path to run one of them. Run `bun run test:post-build` after a build to check the built SQLite import workers.
 - Each CI test job runs the frontend, host, and root script suites in sequence with Bun's `--shard` flag. The first shard also runs the other workspaces in sequence, including the Node suite.
-- Linux and macOS use three shards, and Windows uses four. The macOS test jobs, the Checks job, and the Build job fit within the limit of five concurrent macOS jobs.
-- The `Build` jobs build only the workspaces that produce files: the desktop app, the web runner, the MCP server, and the native process module. The build script of the other workspaces only checks types, which the `Checks` jobs already do.
-- The `TypeScript Workspace Quality` job of a platform is its required check. It runs also when a run is cancelled, and it passes only when the `Checks`, `Build`, and `Tests` jobs of that platform pass.
+- Linux and macOS use three shards, and Windows uses four. The macOS test jobs, the Platform Checks job, and the Build job fit within the limit of five concurrent macOS jobs.
+- The `Checks (Linux)` job checks the format, the lint rules, and the types once, because they do not depend on the platform. The `Platform Checks` jobs lint and test the native process module and bundle the mobile app on each platform.
+- The `TypeScript Workspace Quality` job of a platform is its required check. It runs also when a run is cancelled, and it passes only when `Checks (Linux)` and the `Platform Checks`, `Build`, and `Tests` jobs of that platform pass.
+- The `Build` jobs build only the workspaces that produce files: the desktop app, the web runner, the MCP server, and the native process module. The build script of the other workspaces only checks types, which `Checks (Linux)` already does.
 - On Windows, CI puts `TMP` and `TEMP` on the `D:` drive, because temp trees there are faster than on `C:`.
 - The frontend suite runs serially with one DOM and module registry per run or CI shard. The preload enables React `act` diagnostics. It unmounts Testing Library views, dismisses notifications, and clears unmanaged body content and web storage after each test. The command uses `--bail=1` because a timed-out async test can continue and change the state of later tests.
 - `packages/host` runs with `bun test --parallel=2 --no-isolate`. Two workers limit process load on Windows CI.
@@ -101,6 +102,7 @@ Run a slow file directly to see its case durations. Use the same command and wor
 - Wait for a subprocess to signal readiness before you inspect it. Use real subprocesses for tests that check process discovery or cleanup.
 - Await a hook harness call or another `act()` flow directly. Do not wrap it in `expect(...).resolves`, because Bun can then delay the end of `act()` by hundreds of milliseconds.
 - Await a Promise that waits for a timer before you assert its result. Do not use `expect(promise).rejects` or `.resolves` for it: on Windows, Bun can stop timers while the matcher waits, and the test hangs.
+- Use the global `setImmediate` in tests and test support, not the one of `node:timers/promises`. On Windows, Bun can sleep until the next timer instead of running a `setImmediate` callback. The test preload wakes the event loop for the global function through [wakeImmediatesOnWindows](../tools/wake-immediates.ts).
 - Run flake checks in sequence.
 - Load each module of a test file when the file loads. A dynamic `import()` in a test body, or the first render of a `React.lazy` component, counts against the time limit of that test. Its time depends on the files that ran before it in the same worker, so it changes with the CI shard. Load a lazy module with a top-level `await import(...)`.
 - Bun starts the next test while the body of a timed-out test continues to run. The late steps of that body can overlap the `act()` calls of the next test and remove its spies and globals.
@@ -115,7 +117,7 @@ The web runner tab test uses `Bun.WebView` to check iframe sandbox support, focu
 bun run --filter @openducktor/web test src/browser-tabs/browser-tab-content.browser.test.ts
 ```
 
-The session list motion test uses `Bun.WebView` in the same way. It measures each frame of a row that moves between groups, of a move that turns back, of a move that a later commit keeps, of rows and groups that leave, of a row that comes back, and of a row that fades in. A test runs in `packages/openducktor-web`, because the DOM globals of the frontend tests replace the `Response` that `Bun.serve` needs.
+The session list motion test uses `Bun.WebView` in the same way. It measures each frame of a row that moves between groups, of a move that turns back, of a move that a later commit keeps, of rows and groups that leave, of a row that comes back, and of a row that fades in. It also checks that the number of forced layouts does not grow with the list. A test runs in `packages/openducktor-web`, because the DOM globals of the frontend tests replace the `Response` that `Bun.serve` needs.
 
 ```sh
 bun run --filter @openducktor/web test src/session-navigation/session-navigation-motion.browser.test.ts

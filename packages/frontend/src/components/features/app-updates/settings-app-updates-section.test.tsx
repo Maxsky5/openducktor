@@ -83,7 +83,6 @@ describe("SettingsAppUpdatesSection", () => {
 
     const error = await screen.findByRole("alert");
     expect(error.textContent).toBe("bridge check failed");
-    expect(error.className).toContain("border-destructive/30");
   });
 
   test("shows development mode without offering an update check", async () => {

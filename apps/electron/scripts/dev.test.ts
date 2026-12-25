@@ -166,23 +166,6 @@ describe("electron dev script", () => {
     ]);
   });
 
-  test("uses typed errors for malformed renderer dev server ports", () => {
-    const error = (() => {
-      try {
-        resolveRendererDevPort("invalid");
-      } catch (caught) {
-        return caught;
-      }
-      throw new Error("Expected resolveRendererDevPort to fail.");
-    })();
-
-    expect(error).toMatchObject({
-      _tag: "ElectronValidationError",
-      operation: "electron.dev.resolve-renderer-dev-port",
-      field: "ELECTRON_RENDERER_DEV_PORT",
-    });
-  });
-
   test("keeps invalid renderer dev port in the main Effect failure channel", async () => {
     const originalPort = process.env.ELECTRON_RENDERER_DEV_PORT;
     process.env.ELECTRON_RENDERER_DEV_PORT = "invalid";

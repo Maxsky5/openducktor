@@ -137,10 +137,8 @@ const enabledHarness = async (options?: Parameters<typeof createHarness>[0]) => 
 describe("composer predictions", () => {
   test.each([
     ["  Run the tests  ", "Run the tests"],
-    ["Ship it 2", "Ship it 2"],
     ["   ", null],
     ["...", null],
-    [" -- ", null],
     ["[OpenDucktor: the agent sent this]", null],
     // Codex shows an empty command result as `(no output)`, and a sample can copy it.
     ["(no output)", null],

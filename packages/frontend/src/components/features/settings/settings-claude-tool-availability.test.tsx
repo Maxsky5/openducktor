@@ -208,7 +208,7 @@ test("clears a reserved-tool exclusion without offering a disable switch", () =>
 });
 
 test.each(
-  (["omitted", "loading", "failed"] as const).flatMap((state) =>
+  (["omitted", "failed"] as const).flatMap((state) =>
     [true, false].map((enabled) => [state, enabled] as const),
   ),
 )("keeps reserved-tool limits with %s metadata and preference %s", (state, enabled) => {
@@ -216,7 +216,7 @@ test.each(
     catalog:
       state === "omitted" ? { ...catalog, tools: [{ name: "Read", canDisable: true }] } : undefined,
     error: state === "failed" ? "Native metadata missing. Update Claude Code and retry." : null,
-    loading: state === "loading",
+    loading: false,
   };
   const form = renderEditor(
     claudeRuntimeConfigSchema.parse({

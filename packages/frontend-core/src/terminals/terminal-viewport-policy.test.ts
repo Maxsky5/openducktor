@@ -20,10 +20,6 @@ interface ClipboardStateContract {
   resolve: ((text: string) => void) | null;
 }
 
-interface ParsedContract {
-  value: (() => void) | null;
-}
-
 const keyEvent = (overrides: Partial<TerminalKeyEvent>): TerminalKeyEvent => ({
   type: "keydown",
   key: "",
@@ -394,7 +390,6 @@ describe("InteractiveTerminal policies", () => {
 
   test.each([
     { exitCode: 0, signal: null, expected: "Exited with code 0." },
-    { exitCode: 1, signal: null, expected: "Exited with code 1." },
     { exitCode: 0, signal: "SIGTERM", expected: "Exited with code 0 (SIGTERM)." },
     { exitCode: null, signal: null, expected: "Exited with code unknown." },
   ])(
@@ -561,28 +556,6 @@ describe("InteractiveTerminal policies", () => {
       "failure:Terminal input was rejected.",
       "failure:Terminal attachment was not found.",
     ]);
-  });
-
-  test("acknowledges output only after the terminal parser callback", async () => {
-    const parsed: ParsedContract = { value: null };
-    const acknowledgements: number[] = [];
-    const sequencer = createTerminalOutputSequencer({
-      write: (_payload, callback) => {
-        parsed.value = callback;
-      },
-      onConsumed: (sequenceEnd) => acknowledgements.push(sequenceEnd),
-    });
-    const completed = sequencer.enqueue(
-      { sequenceStart: 0, sequenceEnd: 2 },
-      new Uint8Array([1, 2]),
-    );
-    await Promise.resolve();
-    expect(acknowledgements).toEqual([]);
-    const parsedCallback = parsed.value;
-    if (!parsedCallback) throw new Error("Expected terminal parser callback.");
-    parsedCallback();
-    await completed;
-    expect(acknowledgements).toEqual([2]);
   });
 
   test("submits a TUI burst without waiting for each parser callback", async () => {

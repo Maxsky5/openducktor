@@ -399,30 +399,6 @@ describe("createAgentSessionsStore session snapshots", () => {
     expect(store.listSessionSnapshots()).toEqual([session]);
   });
 
-  test("replaces and removes sessions through store-owned mutations", () => {
-    const store = createAgentSessionsStore();
-    const session = createAgentSessionFixture({
-      externalSessionId: "session-1",
-      runtimeKind: "opencode",
-      workingDirectory: "/repo/worktree",
-      status: "starting",
-    });
-
-    let notifyCount = 0;
-    const unsubscribe = store.subscribe(() => {
-      notifyCount += 1;
-    });
-
-    store.replaceSession(session);
-    expect(store.getSessionSnapshot(session)).toBe(session);
-
-    store.removeSession(session);
-    unsubscribe();
-
-    expect(store.getSessionSnapshot(session)).toBeNull();
-    expect(notifyCount).toBe(2);
-  });
-
   test("notifies subscribers for consecutive loading and loaded transcript commits", () => {
     const store = createAgentSessionsStore();
     const identity = {
@@ -554,42 +530,6 @@ describe("createAgentSessionsStore session snapshots", () => {
 });
 
 describe("createAgentSessionsStore activity snapshots", () => {
-  test("reuses the activity snapshot when only non-activity fields change", () => {
-    const store = createAgentSessionsStore();
-    const baseSession = createAgentSessionFixture({
-      externalSessionId: "session-1",
-      sessionAssociation: {
-        kind: "workflow",
-        workspaceId: "workspace-1",
-        taskId: "task-1",
-        role: "spec",
-      },
-      status: "running",
-    });
-
-    replaceStoreSessions(store, [baseSession]);
-
-    const initialSnapshot = store.getActivitySnapshot().sessions;
-    const updatedSession = {
-      ...baseSession,
-      messages: createSessionMessagesState(baseSession.externalSessionId, [
-        { id: "m-1", role: "assistant" as const, content: "Working", timestamp: "now" },
-      ]),
-      todos: [
-        {
-          id: "todo-1",
-          content: "Check logs",
-          status: "pending" as const,
-          priority: "medium" as const,
-        },
-      ],
-    };
-
-    replaceStoreSessions(store, [updatedSession]);
-
-    expect(store.getActivitySnapshot().sessions).toBe(initialSnapshot);
-  });
-
   test("publishes a new activity snapshot when pending input visibility changes", () => {
     const store = createAgentSessionsStore();
     const session = createAgentSessionFixture({

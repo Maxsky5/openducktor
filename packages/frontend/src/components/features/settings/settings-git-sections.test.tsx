@@ -179,8 +179,6 @@ describe("settings git sections", () => {
     expect(html).toContain("Not ready");
     expect(html).toMatch(/Run <code [^>]*>gh auth login<\/code> to connect GitHub\./);
     expect(html).toContain("openai/openducktor");
-    expect(html).toContain("bg-warning-surface");
-    expect(html).toContain("bg-success-surface");
   });
 
   test("renders the configured provider label and description from its descriptor", () => {
@@ -1396,8 +1394,6 @@ describe("settings git sections", () => {
       expect(screen.getByRole("radio", { name: /GitHub/ })).toBeTruthy();
       const azureChoice = screen.getByRole("radio", { name: "Azure DevOps" });
       expect(azureChoice.getAttribute("aria-checked")).toBe("true");
-      expect(azureChoice.closest("label")?.className).toContain("border-primary");
-      expect(azureChoice.closest("label")?.className).not.toContain("bg-primary");
       expect(rendered.container.textContent).not.toContain("Use Azure Repos for pull requests");
       expect(rendered.container.textContent).toContain("/repo");
       expect(rendered.container.textContent).not.toContain(

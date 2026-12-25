@@ -46,9 +46,11 @@ export const readHandoffDestination = (
     };
     if (targetProfileId === sourceProfileId)
       return yield* invalid("Choose a model on another runtime or runtime profile.");
-    const catalog = yield* queries.loadRuntimeCatalog(
-      forSubagent ? { ...target, forSubagent } : target,
-    );
+    const catalog = yield* queries.loadRuntimeCatalog({
+      ...target,
+      modelsOnly: true,
+      ...(forSubagent && { forSubagent }),
+    });
     const models = catalog.models?.status === "available" ? catalog.models.catalog : null;
     const disabled = disabledSelectionMessage(
       models,

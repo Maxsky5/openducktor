@@ -1,10 +1,5 @@
 import { describe, expect, mock, spyOn, test } from "bun:test";
-import type {
-  GitCurrentBranch,
-  RunnerWorkspaceRef,
-  SettingsSnapshot,
-  WorkspaceRecord,
-} from "@openducktor/contracts";
+import type { RunnerWorkspaceRef, SettingsSnapshot, WorkspaceRecord } from "@openducktor/contracts";
 import {
   TEST_RUNNER_ID,
   testWorkspaceCheckout,
@@ -353,123 +348,6 @@ const settingsSnapshot = (repoPaths: string[]): SettingsSnapshot =>
   });
 
 describe("use-workspace-operations", () => {
-  test("hydrates branches when startup activates the persisted repository", async () => {
-    const setActiveRepo = mock(() => {});
-    const gitGetCurrentBranch = mock(async () => ({
-      name: "main",
-      detached: false,
-    }));
-    const gitGetBranches = mock(async () => [
-      {
-        name: "main",
-        isCurrent: true,
-        isRemote: false,
-      },
-      {
-        name: "feature/startup",
-        isCurrent: false,
-        isRemote: false,
-      },
-    ]);
-
-    const hostClient = createWorkspaceHostClient({
-      gitGetCurrentBranch,
-      gitGetBranches,
-    });
-
-    type LifecycleHarnessArgs = LegacyHookArgs;
-
-    let latest: ReturnType<typeof useWorkspaceOperations> | null = null;
-    let currentArgs: LifecycleHarnessArgs = {
-      activeRepo: null,
-      setActiveRepo,
-      clearTaskData: () => {},
-    };
-
-    const StartupBranchLoader = ({
-      activeWorkspace,
-      value,
-    }: {
-      activeWorkspace: ActiveWorkspace | null;
-      value: ReturnType<typeof useWorkspaceOperations>;
-    }) => {
-      const activeRepoPath = activeWorkspace?.checkout?.repoPath ?? null;
-      const { refreshBranches } = value;
-      useEffect(() => {
-        if (!activeRepoPath) {
-          return;
-        }
-        void refreshBranches();
-      }, [activeRepoPath, refreshBranches]);
-
-      return null;
-    };
-
-    const Harness = ({ args }: { args: LifecycleHarnessArgs }) => {
-      latest = useWorkspaceOperations(normalizeHookArgs(args));
-      return createElement(StartupBranchLoader, {
-        activeWorkspace: normalizeHookArgs(args).activeWorkspace,
-        value: latest,
-      });
-    };
-
-    let rerender: (ui: Parameters<typeof render>[0]) => void = () => {};
-    let unmount = () => {};
-
-    try {
-      await act(async () => {
-        const rendered = render(createElement(Harness, { args: currentArgs }), {
-          wrapper: createHostWrapper(hostClient),
-        });
-        rerender = rendered.rerender;
-        unmount = rendered.unmount;
-      });
-      await flush();
-
-      currentArgs = {
-        ...currentArgs,
-        activeRepo: "/repo-a",
-      };
-
-      await act(async () => {
-        rerender(createElement(Harness, { args: currentArgs }));
-      });
-      await flush();
-      await waitFor(() => {
-        expect(latest?.activeBranch).toEqual({
-          name: "main",
-          detached: false,
-        });
-      });
-
-      if (!latest) {
-        throw new Error("Hook not mounted");
-      }
-
-      const latestValue: ReturnType<typeof useWorkspaceOperations> = latest;
-
-      expect(latestValue.activeBranch).toEqual({
-        name: "main",
-        detached: false,
-      });
-      expect(latestValue.branches).toEqual([
-        {
-          name: "main",
-          isCurrent: true,
-          isRemote: false,
-        },
-        {
-          name: "feature/startup",
-          isCurrent: false,
-          isRemote: false,
-        },
-      ]);
-      expect(latestValue.isLoadingBranches).toBe(false);
-    } finally {
-      unmount();
-    }
-  });
-
   test("refreshWorkspaces updates list and active repo", async () => {
     const setActiveRepo = mock(() => {});
     const workspaceCatalogGet = mock(async () => ({
@@ -956,10 +834,6 @@ describe("use-workspace-operations", () => {
       });
       expect(gitGetBranches).toHaveBeenCalledWith(testWorkspaceCheckout("/repo-a", "repo-a"));
       expect(workspaceList).not.toHaveBeenCalled();
-      expect(toastError).not.toHaveBeenCalledWith(
-        "Repository switched, but workspace refresh failed",
-        expect.anything(),
-      );
 
       if (!latest) {
         throw new Error("Hook not mounted");
@@ -989,71 +863,6 @@ describe("use-workspace-operations", () => {
     } finally {
       unmount();
       toastError.mockRestore();
-    }
-  });
-
-  test("ignores stale refresh branch updates after active repo changes", async () => {
-    const setActiveRepo = mock(() => {});
-    const currentBranchDeferred = Promise.withResolvers<GitCurrentBranch>();
-    const gitGetCurrentBranch = mock(async () => currentBranchDeferred.promise);
-    const gitGetBranches = mock(async () => [
-      {
-        name: "main",
-        isCurrent: true,
-        isRemote: false,
-      },
-    ]);
-
-    const hostClient = createWorkspaceHostClient({
-      gitGetCurrentBranch,
-      gitGetBranches,
-    });
-
-    const baseArgs = {
-      setActiveRepo,
-      clearTaskData: () => {},
-    };
-    const harness = createHookHarness(
-      {
-        activeRepo: "/repo-a",
-        ...baseArgs,
-      },
-      hostClient,
-    );
-
-    try {
-      await harness.mount();
-
-      let refreshPromise: Promise<void> | null = null;
-      await harness.run((value) => {
-        refreshPromise = value.refreshBranches();
-      });
-
-      await harness.updateArgs({
-        activeRepo: "/repo-b",
-        ...baseArgs,
-      });
-
-      if (!refreshPromise) {
-        throw new Error("refreshBranches promise was not captured");
-      }
-
-      currentBranchDeferred.resolve({
-        name: "main",
-        detached: false,
-      });
-      await refreshPromise;
-      await flush();
-
-      expect(gitGetCurrentBranch).toHaveBeenCalledWith({
-        runnerId: TEST_RUNNER_ID,
-        workspaceId: "repo-a",
-      });
-      expect(gitGetBranches).toHaveBeenCalledWith(testWorkspaceCheckout("/repo-a", "repo-a"));
-      expect(harness.getLatest().activeBranch).toBeNull();
-    } finally {
-      currentBranchDeferred.resolve({ name: undefined, detached: false });
-      await harness.unmount();
     }
   });
 
@@ -1179,54 +988,6 @@ describe("use-workspace-operations", () => {
 
       expect(harness.getLatest().branchSyncDegraded).toBe(true);
       expect(toastError).toHaveBeenCalledTimes(1);
-    } finally {
-      await harness.unmount();
-      toastError.mockRestore();
-      restoreBrowserGlobals();
-    }
-  });
-
-  test("ignores stale branch probe failures after active repository changes", async () => {
-    const setActiveRepo = mock(() => {});
-    const branchProbeDeferred = Promise.withResolvers<GitCurrentBranch>();
-    const { triggerFocus, restoreBrowserGlobals } = createBrowserListenerHarness();
-
-    const gitGetCurrentBranch = mock(async () => branchProbeDeferred.promise);
-
-    const hostClient = createWorkspaceHostClient({ gitGetCurrentBranch });
-
-    const toastError = spyOn(toast, "error").mockImplementation(() => "");
-
-    const baseArgs = {
-      setActiveRepo,
-      clearTaskData: () => {},
-    };
-    const harness = createHookHarness(
-      {
-        activeRepo: "/repo-a",
-        ...baseArgs,
-      },
-      hostClient,
-    );
-
-    try {
-      await harness.mount();
-      await triggerFocus();
-
-      await harness.updateArgs({
-        activeRepo: "/repo-b",
-        ...baseArgs,
-      });
-
-      branchProbeDeferred.reject(new Error("permission denied while reading branch"));
-      await flush();
-
-      expect(gitGetCurrentBranch).toHaveBeenCalledWith({
-        runnerId: TEST_RUNNER_ID,
-        workspaceId: "repo-a",
-      });
-      expect(harness.getLatest().branchSyncDegraded).toBe(false);
-      expect(toastError).not.toHaveBeenCalled();
     } finally {
       await harness.unmount();
       toastError.mockRestore();

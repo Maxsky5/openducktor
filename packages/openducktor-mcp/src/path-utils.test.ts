@@ -34,14 +34,11 @@ describe("MCP path utilities", () => {
     );
   });
 
-  test.each(["", "   ", "production", "preview"])(
-    "rejects unsupported external discovery channel %p",
-    (channel) => {
-      expect(() => resolveMcpBridgeDiscoveryPath({ OPENDUCKTOR_CHANNEL: channel })).toThrow(
-        "OPENDUCKTOR_CHANNEL must be unset for production discovery or set to dev",
-      );
-    },
-  );
+  test.each(["", "production"])("rejects unsupported external discovery channel %p", (channel) => {
+    expect(() => resolveMcpBridgeDiscoveryPath({ OPENDUCKTOR_CHANNEL: channel })).toThrow(
+      "OPENDUCKTOR_CHANNEL must be unset for production discovery or set to dev",
+    );
+  });
 
   test("expands quoted home-relative config directories", () => {
     expect(

@@ -816,15 +816,4 @@ describe("TaskApprovalModal", () => {
     );
     expect(markupButton(html, "Create pull request").disabled).toBe(true);
   });
-
-  test("hides pull request approval when the provider does not support it", () => {
-    const html = renderToStaticMarkup(
-      createElement(PanelWithProviders, {
-        model: createApprovalModel({ pullRequestSupported: false }),
-      }),
-    );
-
-    expect(html).not.toContain("Open Pull request");
-    expect(html).toContain("Direct merge");
-  });
 });

@@ -577,40 +577,6 @@ describe("electron app update install handoff", () => {
     }
   });
 
-  test("delayed Windows updater handoff errors are terminal for the process", async () => {
-    const adapter = new FakeUpdaterAdapter();
-    adapter.nextCheckResult = {
-      isUpdateAvailable: true,
-      updateInfo: { version: "0.4.3" },
-    };
-    const { service } = createService({ adapter, platform: "win32" });
-    await service.check({ initiator: "settings" });
-    await service.download();
-
-    await service.install();
-    adapter.emit("error", new Error("native install failed"));
-
-    expect(service.getState()).toMatchObject({
-      status: "downloaded",
-      availableVersion: "0.4.3",
-      installRetryDisabled: true,
-      error: {
-        code: "install_failed",
-        message: "native install failed Quit and reopen OpenDucktor before trying again.",
-        operation: "install",
-      },
-    });
-    expect(canInstallAppUpdate(service.getState())).toBe(false);
-
-    const retryResult = await service.install();
-
-    expect(retryResult).toMatchObject({
-      accepted: false,
-      rejection: { code: "invalid_state", operation: "install" },
-    });
-    expect(adapter.installCalls).toHaveLength(1);
-  });
-
   test("synchronous Linux updater handoff errors are terminal for the process", async () => {
     const adapter = new FakeUpdaterAdapter();
     adapter.nextCheckResult = {

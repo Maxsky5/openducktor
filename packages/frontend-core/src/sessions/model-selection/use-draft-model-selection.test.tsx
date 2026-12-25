@@ -103,13 +103,4 @@ describe("useDraftModelSelectionState", () => {
 
     await harness.unmount();
   });
-
-  test("does not expose an imperative catalog sync command", async () => {
-    const harness = createHookHarness(createBaseProps());
-
-    await harness.mount();
-    expect(harness.getLatest()).not.toHaveProperty("syncDraftSelection");
-
-    await harness.unmount();
-  });
 });

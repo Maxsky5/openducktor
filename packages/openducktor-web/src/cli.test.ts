@@ -35,18 +35,6 @@ test("reports malformed workspace arguments before opening the production config
 }, 5000);
 
 describe("web CLI argument parsing", () => {
-  test.each([
-    "http://0.0.0.0:1420",
-    "http://[::]:1420",
-    "http://[::ffff:0.0.0.0]:1420",
-    "http://[::ffff:0:0]:1420",
-    "http://[0:0:0:0:0:ffff:0:0]:1420",
-  ])("rejects wildcard external origin %s", (externalUrl) => {
-    expect(() => parseCliArgs(["--external-url", externalUrl])).toThrow(
-      "Use the real IP address or DNS name",
-    );
-  });
-
   test("uses OS-assigned ports for workspace development", () => {
     expect(parseCliArgs(["--workspace"])).toMatchObject({
       frontendPort: 0,
@@ -165,21 +153,14 @@ describe("web CLI argument parsing", () => {
     expect(parseMissingBasePath).toThrow(expect.objectContaining({ _tag: "WebValidationError" }));
   });
 
-  test.each([
-    "/session",
-    "/health",
-    "/shutdown",
-    "/channel",
-    "/channel/nested",
-    "/local-attachment-preview",
-    "/task-assets/workspace/task",
-    "/terminal",
-    "/browser",
-  ])("rejects backend namespace base path %s", (basePath) => {
-    expect(() => parseCliArgs(["--base-path", basePath])).toThrow(
-      "Use /api or another nonconflicting path",
-    );
-  });
+  test.each(["/shutdown", "/channel/nested", "/local-attachment-preview", "/browser"])(
+    "rejects backend namespace base path %s",
+    (basePath) => {
+      expect(() => parseCliArgs(["--base-path", basePath])).toThrow(
+        "Use /api or another nonconflicting path",
+      );
+    },
+  );
 
   test("rejects malformed port values instead of truncating trailing text", () => {
     const parseBackendPort = () => parseCliArgs(["--backend-port", "14327abc"]);

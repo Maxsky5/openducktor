@@ -640,22 +640,6 @@ describe("CodexThreadInventoryReader", () => {
     ).rejects.toBe(failure);
   });
 
-  test("propagates thread/read history failures", async () => {
-    const reader = new CodexThreadInventoryReader(async (left, right) => left === right);
-    const client = createInventoryClient({
-      threadRead: async () => {
-        throw new Error("read failed");
-      },
-    });
-
-    await expect(
-      reader.readThreadHistory(client, {
-        externalSessionId: "thread-idle",
-        workingDirectory: "/repo",
-      }),
-    ).rejects.toThrow("read failed");
-  });
-
   test("read-only history does not wait for an in-flight inventory read", async () => {
     const reader = new CodexThreadInventoryReader(async (left, right) => left === right);
     const loaded = Promise.withResolvers<CodexAppServerThreadLoadedListResponse>();

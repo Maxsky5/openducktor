@@ -164,10 +164,9 @@ describe("ElectronPageSurface", () => {
     const bounds = { x: 12, y: 24, width: 640, height: 480 };
 
     await shownSnapshot(SNAPSHOT);
+    // The page made way only after its snapshot showed in its place.
     await waitFor(() => expect(snapshotShownWhenCovered).toBe(true));
     expect(capturePage).toHaveBeenCalledTimes(1);
-    // The page made way only after its snapshot showed in its place.
-    expect(snapshotShownWhenCovered).toBe(true);
     expect(setSurface).toHaveBeenLastCalledWith({
       tabId: TAB_ID,
       visible: true,

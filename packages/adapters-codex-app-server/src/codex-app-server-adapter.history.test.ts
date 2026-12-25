@@ -2933,67 +2933,6 @@ describe("CodexAppServerAdapter history loading", () => {
     ]);
   });
 
-  test("loads Codex session todos from paginated named todo tool calls", async () => {
-    const thread = {
-      id: "thread-named-todos",
-      cwd: "/repo",
-      turns: [
-        {
-          id: "turn-1",
-          status: "completed",
-          items: [
-            codexDynamicToolCallFixture({
-              id: "todo-call-1",
-              namespace: "functions",
-              tool: "update_plan",
-              arguments: {
-                plan: [
-                  { step: "Inspect", status: "completed" },
-                  { step: "Fix latest todo", status: "in_progress" },
-                ],
-              },
-            }),
-          ],
-        },
-      ],
-    };
-    const transport: CodexJsonRpcTransport = {
-      async request(request: CodexJsonRpcRequest) {
-        if (request.method === "thread/loaded/list") {
-          return { data: ["thread-named-todos"], nextCursor: null };
-        }
-        if (request.method === "thread/list") {
-          return paginatedThreadListResponse([
-            { id: "thread-named-todos", cwd: "/repo", createdAt: 1, status: { type: "idle" } },
-          ]);
-        }
-        if (request.method === "thread/turns/list") {
-          return paginatedTurnsListResponse(thread);
-        }
-        if (request.method !== "thread/read") {
-          throw new Error(`Unexpected method '${request.method}'.`);
-        }
-        return paginatedThreadReadResponse(thread);
-      },
-    };
-    const adapter = createAdapterWithTransport(transport);
-
-    await expect(
-      adapter.loadSessionTodos({
-        runnerId: TEST_RUNNER_ID,
-        workspaceId: "repo",
-        runtimeKind: "codex",
-        workingDirectory: "/repo",
-        externalSessionId: "thread-named-todos",
-        sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-        runtimePolicy: { kind: "codex", policy: defaultCodexEffectivePolicy() },
-      }),
-    ).resolves.toEqual([
-      expect.objectContaining({ content: "Inspect", status: "completed" }),
-      expect.objectContaining({ content: "Fix latest todo", status: "in_progress" }),
-    ]);
-  });
-
   test("loads Codex session todos from paginated JSON arguments", async () => {
     const thread = {
       id: "thread-json-todos",

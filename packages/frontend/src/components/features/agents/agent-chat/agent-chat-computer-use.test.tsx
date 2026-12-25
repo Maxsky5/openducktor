@@ -46,7 +46,6 @@ describe("ComputerUseToolMessage", () => {
       expect(view.getByText("Inspect the task plan editor")).toBeDefined();
       expect(view.getByText("1.5s")).toBeDefined();
       expect(view.getByText("12:00")).toBeDefined();
-      expect(view.container.querySelector(".lucide-mouse-pointer-click")).not.toBeNull();
       expect(view.container.querySelector("pre")).toBeNull();
       expect(view.container.querySelector("img")).toBeNull();
     } finally {

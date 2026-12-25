@@ -4,6 +4,10 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { setStandardsMode } from "../packages/frontend-core/src/test-support/standards-mode";
+import { wakeImmediatesOnWindows } from "./wake-immediates";
+
+// Libraries read setImmediate when they load, so this runs first.
+wakeImmediatesOnWindows();
 
 const repoRoot = path.resolve(import.meta.dir, "..");
 const frontendRoot = path.join(repoRoot, "packages/frontend");

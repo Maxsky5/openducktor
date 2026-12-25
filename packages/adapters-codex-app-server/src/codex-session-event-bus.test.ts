@@ -27,6 +27,14 @@ describe("CodexSessionEventBus", () => {
     const secondEvents: AgentEvent[] = [];
 
     bus.emit(sessionRef, sessionErrorEvent("offline"));
+    bus.emit(sessionRef, {
+      type: "approval_required",
+      externalSessionId: "thread-1",
+      timestamp: "2026-06-13T00:00:00.000Z",
+      requestId: "approval-1",
+      requestType: "permission_grant",
+      title: "Approve read",
+    });
     bus.subscribe(sessionRef, (event) => firstEvents.push(event));
     bus.subscribe(sessionRef, (event) => secondEvents.push(event));
 
@@ -46,23 +54,6 @@ describe("CodexSessionEventBus", () => {
 
     expect(() => bus.emit(sessionRef, event)).toThrow("simulated subscriber failure");
     expect(deliveredEvents).toEqual([event]);
-  });
-
-  test("does not backlog pending input because runtime snapshot owns its current state", () => {
-    const bus = new CodexSessionEventBus();
-    const events: AgentEvent[] = [];
-
-    bus.emit(sessionRef, {
-      type: "approval_required",
-      externalSessionId: "thread-1",
-      timestamp: "2026-06-13T00:00:00.000Z",
-      requestId: "approval-1",
-      requestType: "permission_grant",
-      title: "Approve read",
-    });
-    bus.subscribe(sessionRef, (event) => events.push(event));
-
-    expect(events).toEqual([]);
   });
 
   test("does not deliver events to a listener for the same external id in another repo", () => {

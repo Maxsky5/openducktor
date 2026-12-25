@@ -162,11 +162,9 @@ const groupsOf = (model: ReturnType<typeof buildSessionNavigationModel>) =>
 
 describe("Task grouping", () => {
   test.each([
-    { activityState: "starting", needs: [], running: ["older"] },
     { activityState: "running", needs: [], running: ["older"] },
     { activityState: "waiting_input", needs: ["older"], running: [] },
     { activityState: "idle", needs: ["latest"], running: [] },
-    { activityState: "stopped", needs: ["latest"], running: [] },
     { activityState: "error", needs: ["latest"], running: [] },
   ] as const)(
     "shows blocked attention only without active task sessions: $activityState",

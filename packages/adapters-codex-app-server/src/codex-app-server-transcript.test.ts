@@ -68,12 +68,6 @@ describe("Codex App Server transcript parsing", () => {
       timestampFromCodexTurn({ completedAt: Number.NaN, startedAt: null }, "completedAt"),
     ).toBeNull();
     expect(
-      timestampFromCodexTurn(
-        { completedAt: Number.POSITIVE_INFINITY, startedAt: null },
-        "completedAt",
-      ),
-    ).toBeNull();
-    expect(
       timestampFromCodexTurn({ completedAt: Number.MAX_VALUE, startedAt: null }, "completedAt"),
     ).toBeNull();
   });

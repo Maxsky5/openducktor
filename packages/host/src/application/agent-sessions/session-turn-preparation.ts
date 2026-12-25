@@ -46,9 +46,11 @@ export const createSessionTurnPreparation = (deps: {
 }) => {
   const catalogFor = (target: PreparationTarget) =>
     Effect.gen(function* () {
-      const read = yield* deps.queries.loadRuntimeCatalog(
-        target.sessionScope.subagent ? { ...target, forSubagent: true } : target,
-      );
+      const read = yield* deps.queries.loadRuntimeCatalog({
+        ...target,
+        modelsOnly: true,
+        ...(target.sessionScope.subagent && { forSubagent: true }),
+      });
       if (read.models?.status !== "available")
         return yield* new HostValidationError({
           field: "model",

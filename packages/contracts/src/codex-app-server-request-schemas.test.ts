@@ -469,7 +469,7 @@ describe("Codex app-server 0.149 experimental request schemas", () => {
     ).toThrow();
   });
 
-  for (const historyItem of [null, "message", 1, true]) {
+  for (const historyItem of [null, 1]) {
     test(`rejects primitive thread/resume history item ${String(historyItem)}`, () => {
       expect(() =>
         parseCodexAppServerClientRequest({

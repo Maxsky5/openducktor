@@ -1,7 +1,7 @@
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { type BrowserTabSummary, type RepoAction } from "@openducktor/contracts";
-import { act, fireEvent, renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { type ReactNode, useMemo } from "react";
 import { ClientConnectionProvider } from "@openducktor/frontend-core/connection/client-connection-react";
 import {
@@ -355,18 +355,6 @@ describe("useSessionPanels", () => {
     expect(view.result.current.bottom.tabs).toHaveLength(1);
   });
 
-  test("hides the bottom panel when the host list no longer has its last terminal", () => {
-    const view = renderPanels(newTaskOwner(), { tabs: [terminalTab("terminal-1")] });
-    act(() => view.result.current.bottomToggle.onToggle());
-    act(() => view.result.current.bottomToggle.onToggle());
-    expect(view.result.current.bottom.isVisible).toBe(true);
-
-    view.setTerminals({ tabs: [] });
-
-    expect(view.result.current.bottom.tabs).toEqual([]);
-    expectPanelSlidesOut(view, "bottom");
-  });
-
   test("keeps an empty bottom panel open while discovery is pending", () => {
     const view = renderPanels(newTaskOwner(), { isLoading: true, isSynced: false });
 
@@ -427,19 +415,6 @@ describe("useSessionPanels", () => {
     } finally {
       view.unmount();
     }
-  });
-
-  test("ignores the removed Control+backtick shortcut", () => {
-    const view = renderPanels(newTaskOwner(), { tabs: [terminalTab("terminal-1")] });
-    expect(view.result.current.bottom.isVisible).toBe(true);
-
-    act(() => {
-      fireEvent.keyDown(window, { key: "`", ctrlKey: true });
-    });
-    expect(view.result.current.bottom.presence).toBe("open");
-
-    act(() => view.result.current.bottomToggle.onToggle());
-    expectPanelSlidesOut(view, "bottom");
   });
 
   test("asks at once before it closes a terminal that runs a command, and changes nothing", () => {

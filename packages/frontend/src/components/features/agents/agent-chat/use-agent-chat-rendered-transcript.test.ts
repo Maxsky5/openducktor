@@ -20,10 +20,7 @@ import {
   buildMessage,
   buildSession,
 } from "@openducktor/frontend-core/test-support/agent-chat-transcript-fixtures";
-import {
-  getTurnActiveStreamingAssistantMessageId,
-  useAgentChatRenderedTranscript,
-} from "./use-agent-chat-rendered-transcript";
+import { useAgentChatRenderedTranscript } from "./use-agent-chat-rendered-transcript";
 
 const actEnvironment: typeof globalThis & {
   IS_REACT_ACT_ENVIRONMENT?: boolean;
@@ -54,57 +51,6 @@ const settingsWrapper = ({ children }: PropsWithChildren) =>
   );
 
 describe("getTurnActiveStreamingAssistantMessageId", () => {
-  test("assigns the active streaming id only to the turn containing that message", () => {
-    const firstTurnRows = [
-      { kind: "message" as const, key: "session:user-1", message: buildMessage("user", "Q") },
-    ];
-    const secondTurnRows = [
-      {
-        kind: "message" as const,
-        key: "session:assistant-live",
-        message: buildMessage("assistant", "Working", {
-          id: "assistant-live",
-          meta: { kind: "assistant", isFinal: false },
-        }),
-      },
-    ];
-
-    expect(getTurnActiveStreamingAssistantMessageId(firstTurnRows, "assistant-live")).toBeNull();
-    expect(getTurnActiveStreamingAssistantMessageId(secondTurnRows, "assistant-live")).toBe(
-      "assistant-live",
-    );
-  });
-
-  test("ignores finalized duplicate assistant ids when selecting the streaming turn", () => {
-    const finalizedDuplicateRows = [
-      {
-        kind: "message" as const,
-        key: "session:assistant-live:older",
-        message: buildMessage("assistant", "Earlier answer", {
-          id: "assistant-live",
-          meta: { kind: "assistant", isFinal: true },
-        }),
-      },
-    ];
-    const streamingRows = [
-      {
-        kind: "message" as const,
-        key: "session:assistant-live:current",
-        message: buildMessage("assistant", "Working", {
-          id: "assistant-live",
-          meta: { kind: "assistant", isFinal: false },
-        }),
-      },
-    ];
-
-    expect(
-      getTurnActiveStreamingAssistantMessageId(finalizedDuplicateRows, "assistant-live"),
-    ).toBeNull();
-    expect(getTurnActiveStreamingAssistantMessageId(streamingRows, "assistant-live")).toBe(
-      "assistant-live",
-    );
-  });
-
   test("rendered transcript assigns the streaming id only to the containing turn", async () => {
     const session = buildSession({
       externalSessionId: "session-rendered-streaming-turn",

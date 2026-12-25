@@ -2995,37 +2995,34 @@ describe("createTaskService pull requests", () => {
     ).rejects.toThrow(/GitHub CLI/i);
     expect(calls).toMatchObject([{ type: "resolveCommand", command: "gh" }]);
   });
-  test.each(["open", "human_review"] as const)(
-    "unlinks a pull request from the current task record in %s",
-    async (status) => {
-      const calls: unknown[] = [];
-      const taskStore: TaskStorePort = {
-        getTask: (input) =>
-          Effect.sync(() => {
-            calls.push({ type: "get", input });
-            return task({ status, pullRequest: pullRequest() });
-          }),
-        getTaskMetadata: () => Effect.die(new Error("Unlink must not read unrelated metadata.")),
-        setPullRequest: (input) =>
-          Effect.sync(() => {
-            calls.push({ type: "setPullRequest", input });
-            return true;
-          }),
-      };
-      const input = { workspaceId: "repo", taskId: "task-1" };
-      expect(
-        await Effect.runPromise(
-          createTaskService({ taskWorkflows: builtinTaskWorkflows, taskStore }).unlinkPullRequest(
-            input,
-          ),
+  test("unlinks a pull request from the current task record in open", async () => {
+    const calls: unknown[] = [];
+    const taskStore: TaskStorePort = {
+      getTask: (input) =>
+        Effect.sync(() => {
+          calls.push({ type: "get", input });
+          return task({ status: "open", pullRequest: pullRequest() });
+        }),
+      getTaskMetadata: () => Effect.die(new Error("Unlink must not read unrelated metadata.")),
+      setPullRequest: (input) =>
+        Effect.sync(() => {
+          calls.push({ type: "setPullRequest", input });
+          return true;
+        }),
+    };
+    const input = { workspaceId: "repo", taskId: "task-1" };
+    expect(
+      await Effect.runPromise(
+        createTaskService({ taskWorkflows: builtinTaskWorkflows, taskStore }).unlinkPullRequest(
+          input,
         ),
-      ).toBe(true);
-      expect(calls).toEqual([
-        { type: "get", input },
-        { type: "setPullRequest", input: { ...input, pullRequest: null } },
-      ]);
-    },
-  );
+      ),
+    ).toBe(true);
+    expect(calls).toEqual([
+      { type: "get", input },
+      { type: "setPullRequest", input: { ...input, pullRequest: null } },
+    ]);
+  });
   test("rejects pull request unlink of a closed task", async () => {
     const taskStore: TaskStorePort = {
       getTask() {

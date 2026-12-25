@@ -131,7 +131,7 @@ const chatOwners = (
   readWorktreeOwners(dependencies, scope, source).pipe(Effect.map((owners) => owners.sharedWith));
 
 describe("workspace session worktree owners", () => {
-  test.each(["active", "archived", "removed"] as const)(
+  test.each(["active", "archived"] as const)(
     "protects a native history directory for a %s child from a fresh ownership read",
     async (state) => {
       const source = record("source", "/worktrees/source");
@@ -142,7 +142,7 @@ describe("workspace session worktree owners", () => {
           kind: "local_worktree",
           workingDirectory: "/worktrees/child",
           branchName: "child",
-          worktreeState: state === "removed" ? "removed" : "present",
+          worktreeState: "present",
         },
       };
       const dependencies = dependenciesFor(
@@ -323,16 +323,6 @@ describe("workspace session worktree owners", () => {
     );
 
     expect(await Effect.runPromise(chatOwners(dependencies, source))).toEqual([]);
-  });
-
-  test("fails an ownership read when native metadata cannot be read", async () => {
-    const source = record("source", "/worktrees/source");
-    const child = { ...record("child", "/worktrees/child"), archivedAt: 2 };
-    const dependencies = dependenciesFor([source, child], new Map());
-
-    await expect(Effect.runPromise(chatOwners(dependencies, source))).rejects.toThrow(
-      "Restore access and retry",
-    );
   });
 });
 

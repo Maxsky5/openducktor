@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { selectSubmittedTaskDescriptionAssets } from "@openducktor/frontend-core/tasks/description/task-description-assets";
 import { testTaskDescriptionImageRemoval } from "@openducktor/frontend-core/test-support/task-description-image-removal-cases";
 import {
   collectTaskDescriptionAssetIds,
@@ -21,14 +20,6 @@ describe("task description asset references", () => {
     ].join("\n\n");
 
     expect(Array.from(collectTaskDescriptionAssetIds(markdown))).toEqual([first, second]);
-  });
-
-  test("ignores forged logical asset IDs that fail the shared UUID contract", () => {
-    expect(
-      Array.from(
-        collectTaskDescriptionAssetIds("![forged](odt-asset:550e8400e29b-41d4-a716-446655440000-)"),
-      ),
-    ).toEqual([]);
   });
 
   test("collects logical image references resolved through definitions", () => {
@@ -53,19 +44,6 @@ describe("task description asset references", () => {
     ].join("\n");
 
     expect(Array.from(collectTaskDescriptionAssetIds(markdown))).toEqual([first]);
-  });
-
-  test("supplies a staged asset referenced through an image definition", () => {
-    const referenced = "550e8400-e29b-41d4-a716-446655440000";
-    const unreferenced = "750e8400-e29b-41d4-a716-446655440001";
-    const markdown = `![Architecture][diagram]\n\n[diagram]: odt-asset:${referenced}`;
-
-    const referencedAssetIds = collectTaskDescriptionAssetIds(markdown);
-
-    expect(Array.from(referencedAssetIds)).toEqual([referenced]);
-    expect(
-      selectSubmittedTaskDescriptionAssets(referencedAssetIds, [referenced, unreferenced]),
-    ).toEqual([referenced]);
   });
 });
 

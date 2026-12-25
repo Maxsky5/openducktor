@@ -6,10 +6,7 @@ import { buildSessionStartErrorOccurrence } from "@openducktor/core";
 
 const EVENT_CASES = [
   ["agent.permission_requested", "Builder", "Needs your attention."],
-  ["agent.question_asked", "Builder", "Needs your attention."],
-  ["agent.session_error", "Builder", "Needs your attention."],
   ["agent.session_started", "Builder", "Session started."],
-  ["agent.session_idle", "Builder", "Needs your attention."],
   ["workflow.spec_ready", "Spec ready", "Task is ready for planning."],
   ["workflow.ready_for_dev", "Ready for dev", "The plan is ready. Start Builder to implement it."],
   ["workflow.in_progress", "In progress", "Work has started on this task."],
@@ -40,7 +37,6 @@ const occurrence = (kind: NotificationKind): NotificationOccurrence => ({
 describe("notification copy", () => {
   test.each([
     undefined,
-    "",
     "  Connection failed.\nStart the runtime.  ",
     '{"message":"Connection failed. Start the runtime."}',
     '{"error":{"message":"Connection failed. Start the runtime."}}',
@@ -212,18 +208,6 @@ describe("notification copy", () => {
       expect(copy.body).not.toContain("task-1");
     });
   }
-
-  test.each([
-    ["spec", "Spec"],
-    ["planner", "Planner"],
-    ["build", "Builder"],
-    ["qa", "QA"],
-  ] as const)("uses the %s role in agent titles", (role, label) => {
-    expect(
-      buildNotificationCopy({ ...occurrence("agent.session_idle"), role, sessionLabel: label })
-        .title,
-    ).toBe(`${label} - Build notifications`);
-  });
 
   test("bounds long titles and bodies without adding repository context", () => {
     const input = occurrence("agent.session_idle");

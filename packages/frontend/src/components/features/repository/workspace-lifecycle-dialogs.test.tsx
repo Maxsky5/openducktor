@@ -44,21 +44,10 @@ test("workspace close uses the standard layout and eye-off icon", () => {
     within(dialog).getByText("Hide this workspace from the sidebar. You can reopen it later."),
   ).toBeTruthy();
 
-  const repositoryIconSurface = dialog.querySelector(".lucide-folder-git-2")?.parentElement;
-  const closeInfoIconSurface = within(dialog).getByText(
-    "Hide this workspace from the sidebar. You can reopen it later.",
-  ).parentElement?.previousElementSibling;
-  expect(repositoryIconSurface?.className).toContain("bg-muted");
-  expect(repositoryIconSurface?.className).toContain("text-foreground");
-  expect(closeInfoIconSurface?.className).toContain("bg-muted");
-  expect(closeInfoIconSurface?.className).toContain("text-foreground");
-
   const cancelButton = within(dialog).getByRole("button", { name: "Cancel" });
   const closeButton = within(dialog).getByRole("button", { name: "Close workspace" });
   expect(closeButton.querySelector(".lucide-eye-off")).not.toBeNull();
   expect(closeButton.parentElement).toBe(cancelButton.parentElement);
-  expect(closeButton.parentElement?.className).toContain("justify-between");
-  expect(closeButton.parentElement?.className).toContain("border-t");
 });
 
 test("workspace removal uses the destructive layout and trash icon", () => {
@@ -73,12 +62,7 @@ test("workspace removal uses the destructive layout and trash icon", () => {
 
   expect(within(dialog).getByText("Repository")).toBeTruthy();
   expect(within(dialog).getByText("/repos/openducktor")).toBeTruthy();
-  const worktreeCheckbox = within(dialog).getByRole("checkbox", {
-    name: "Remove task worktrees",
-  });
-  expect(worktreeCheckbox.className).toContain("size-5");
-  expect(worktreeCheckbox.className).toContain("border-2");
-  expect(worktreeCheckbox.parentElement?.className).toContain("items-center");
+  expect(within(dialog).getByRole("checkbox", { name: "Remove task worktrees" })).toBeTruthy();
   expect(
     within(dialog).getByText(
       "OpenDucktor will delete the workspace settings, all tasks, workflow documents, saved sessions, and managed attachments.",

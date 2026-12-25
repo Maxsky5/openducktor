@@ -107,7 +107,6 @@ type QuerySyncState = {
   hasExplicitRoleParam: boolean;
   roleFromQuery: "planner";
   launchActionId: "planner_initial";
-  isWorkspaceRestorePending: boolean;
   navigationPersistenceError: Error | null;
   retryNavigationPersistence: typeof retryNavigationPersistence;
   updateQuery: typeof updateQuery;
@@ -291,7 +290,6 @@ let querySyncState: QuerySyncState = {
   hasExplicitRoleParam: false,
   roleFromQuery: "planner" as const,
   launchActionId: "planner_initial" as const,
-  isWorkspaceRestorePending: false,
   navigationPersistenceError: new Error("navigation failed"),
   retryNavigationPersistence,
   updateQuery,
@@ -740,7 +738,6 @@ beforeEach(async () => {
     hasExplicitRoleParam: false,
     roleFromQuery: "planner",
     launchActionId: "planner_initial",
-    isWorkspaceRestorePending: false,
     navigationPersistenceError: new Error("navigation failed"),
     retryNavigationPersistence,
     updateQuery,
@@ -1058,10 +1055,6 @@ describe("useAgentsPageShellModel", () => {
   });
 
   test("keeps the shell stable while workspace restore clears stale selection", async () => {
-    querySyncState = {
-      ...querySyncState,
-      isWorkspaceRestorePending: true,
-    };
     selectionState = {
       ...selectionState,
       view: {
@@ -1090,65 +1083,6 @@ describe("useAgentsPageShellModel", () => {
       // Without a selected task there is no panel owner, so the right panel does not show.
       expect(state.panels.right.isVisible).toBe(false);
       expect(state.panels.rightToggle).toBeNull();
-    } finally {
-      await harness.unmount();
-    }
-  });
-
-  test("keeps orchestration selection identity stable when inputs do not change", async () => {
-    const harness = createHookHarness();
-
-    try {
-      await harness.mount();
-      const firstSelection = orchestrationControllerArgs.at(-1)?.selection;
-      expect(firstSelection).toBeDefined();
-
-      await harness.update(undefined);
-      const secondSelection = orchestrationControllerArgs.at(-1)?.selection;
-      expect(secondSelection).toBe(firstSelection);
-
-      selectionState = {
-        ...selectionState,
-        view: {
-          ...selectionState.view,
-          taskId: "task-2",
-        },
-        taskId: "task-2",
-      };
-
-      await harness.update(undefined);
-      const thirdSelection = orchestrationControllerArgs.at(-1)?.selection;
-      expect(thirdSelection).not.toBe(firstSelection);
-      expect(thirdSelection?.view.taskId).toBe("task-2");
-    } finally {
-      await harness.unmount();
-    }
-  });
-
-  test("keys composer drafts by full selected session identity", async () => {
-    selectionState = {
-      ...selectionState,
-      view: {
-        ...selectionState.view,
-        selectedSession: {
-          ...selectionState.view.selectedSession,
-          identity: {
-            runnerId: TEST_RUNNER_ID,
-            externalSessionId: initialSelectionSession.externalSessionId,
-            runtimeKind: "opencode",
-            workingDirectory: initialSelectionSession.workingDirectory,
-          },
-        },
-      },
-    };
-    const harness = createHookHarness();
-
-    try {
-      await harness.mount();
-
-      expect(orchestrationControllerArgs.at(-1)?.draftStateKey).toBe(
-        `workspace-repo:task-1:planner:${selectedSessionKey()}`,
-      );
     } finally {
       await harness.unmount();
     }

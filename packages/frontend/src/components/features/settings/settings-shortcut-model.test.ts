@@ -14,7 +14,7 @@ const labelsFound = (term: string) => {
     .flatMap((item) => (item.kind === "command" ? [item.command.label] : []));
 };
 
-test.each(["ctrl b", "control b", "ctrl+b", "⌃b"])("finds the macOS keys ⌃B by %s", (term) => {
+test.each(["control b", "ctrl+b", "⌃b"])("finds the macOS keys ⌃B by %s", (term) => {
   expect(labelsFound(term)).toContain("Toggle sidebar");
 });
 

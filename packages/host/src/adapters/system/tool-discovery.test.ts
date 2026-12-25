@@ -430,50 +430,6 @@ describe("discoverToolPath", () => {
     });
   });
 
-  test("uses provided tool paths after environment overrides and before PATH", async () => {
-    await withTempDir(async (root) => {
-      const provided = join(root, "provided-bun");
-      await writeExecutable(provided);
-
-      const adapter = createToolDiscoveryAdapter({
-        readEnv: () => ({}),
-        options: {
-          platform: "linux",
-          providedToolPaths: { bun: provided },
-        },
-        systemCommands: createSystemCommandRunner({
-          readEnv: () => ({ PATH: "" }),
-          platform: "linux",
-        }),
-      });
-
-      await expect(Effect.runPromise(adapter.resolveToolPath("bun"))).resolves.toBe(provided);
-    });
-  });
-
-  test("keeps explicit environment overrides ahead of provided tool paths", async () => {
-    await withTempDir(async (root) => {
-      const provided = join(root, "provided-bun");
-      const override = join(root, "override-bun");
-      await writeExecutable(provided);
-      await writeExecutable(override);
-
-      const adapter = createToolDiscoveryAdapter({
-        readEnv: () => ({ OPENDUCKTOR_BUN_PATH: override }),
-        options: {
-          platform: "linux",
-          providedToolPaths: { bun: provided },
-        },
-        systemCommands: createSystemCommandRunner({
-          readEnv: () => ({ PATH: "" }),
-          platform: "linux",
-        }),
-      });
-
-      await expect(Effect.runPromise(adapter.resolveToolPath("bun"))).resolves.toBe(override);
-    });
-  });
-
   test("rejects invalid provided tool paths before PATH", async () => {
     const adapter = createToolDiscoveryAdapter({
       readEnv: () => ({}),

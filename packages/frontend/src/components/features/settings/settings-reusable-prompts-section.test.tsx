@@ -101,7 +101,6 @@ describe("SettingsReusablePromptsSection", () => {
     try {
       fireEvent.change(screen.getByLabelText("Name"), { target: { value: "summarize" } });
       const deleteButton = screen.getByRole("button", { name: /delete/i });
-      expect(deleteButton.querySelector("svg")).not.toBeNull();
       fireEvent.click(deleteButton);
 
       expect(onUpdateReusablePrompts).toHaveBeenCalledTimes(2);

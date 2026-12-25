@@ -123,24 +123,19 @@ describe("buildFatalErrorReport", () => {
   });
 
   describe("unknown values", () => {
-    test("handles null", () => {
-      const report = buildFatalErrorReport(null, "boundary");
-
-      expect(report.title).toBe("Unknown error");
-      expect(report.message).toBe("null");
-    });
-
-    test("handles undefined", () => {
-      const report = buildFatalErrorReport(undefined, "boundary");
-
-      expect(report.title).toBe("Unknown error");
-    });
-
     test("handles objects", () => {
       const report = buildFatalErrorReport({ status: 500 }, "error");
 
       expect(report.title).toBe("Unknown error");
       expect(report.message).toBe('{"status":500}');
+      expect(buildFatalErrorReport(undefined, "boundary")).toMatchObject({
+        title: "Unknown error",
+        message: "undefined",
+      });
+      expect(buildFatalErrorReport(null, "boundary")).toMatchObject({
+        title: "Unknown error",
+        message: "null",
+      });
     });
 
     test("handles circular references gracefully", () => {

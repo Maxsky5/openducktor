@@ -280,16 +280,6 @@ describe("useKanbanVirtualization", () => {
       await harness.unmount();
     }
   });
-  test("returns a simple render model when virtualization threshold is not met", async () => {
-    const harness = createHarness({ tasks: createTasks(5) });
-    await harness.mount();
-
-    const state = harness.getLatest();
-    expect(state.renderModel.kind).toBe("simple");
-    expect(state.renderModel.visibleTasks).toHaveLength(5);
-
-    await harness.unmount();
-  });
 
   test("computes virtualized totals and visible task window for large columns", async () => {
     const harness = createHarness({ tasks: createTasks(30) });

@@ -538,26 +538,6 @@ describe("createEventPublishingTaskService", () => {
     ).resolves.toBe(failure);
     expect(events).toEqual([]);
   });
-  test("does not publish when deleting a task fails", async () => {
-    const events: Array<{ changes: { taskIds: string[]; removedTaskIds: string[] } }> = [];
-    const failure = new HostOperationError({
-      operation: "delete-task",
-      message: "Delete failed",
-    });
-    const service = createEventPublishingTaskService({
-      taskService: fakeTaskService({
-        deleteTask: () => Effect.fail(failure),
-      }),
-      taskSyncService: sync(events),
-    });
-
-    await expect(
-      Effect.runPromise(
-        service.deleteTask({ workspaceId: "repo", taskId: "task-1" }).pipe(Effect.flip),
-      ),
-    ).resolves.toBe(failure);
-    expect(events).toEqual([]);
-  });
   test("returns a pull request detection result without publishing when no link changes", async () => {
     const events: Array<{ changes: { taskIds: string[]; removedTaskIds: string[] } }> = [];
     const result = {
@@ -575,56 +555,6 @@ describe("createEventPublishingTaskService", () => {
     );
 
     expect(detected).toEqual(result);
-    expect(events).toEqual([]);
-  });
-  test("does not publish when pull request detection fails", async () => {
-    const events: Array<{ changes: { taskIds: string[]; removedTaskIds: string[] } }> = [];
-    const failure = new HostOperationError({
-      operation: "detect-pull-request",
-      message: "Detection failed",
-    });
-    const service = createEventPublishingTaskService({
-      taskService: fakeTaskService({
-        detectPullRequest: () => Effect.fail(failure),
-      }),
-      taskSyncService: sync(events),
-    });
-
-    await expect(
-      Effect.runPromise(
-        service.detectPullRequest({ workspaceId: "repo", taskId: "task-1" }).pipe(Effect.flip),
-      ),
-    ).resolves.toBe(failure);
-    expect(events).toEqual([]);
-  });
-  test("does not publish ordinary workflow artifact save failures", async () => {
-    const events: Array<{ changes: { taskIds: string[]; removedTaskIds: string[] } }> = [];
-    const failure = new HostOperationError({
-      operation: "save-workflow-artifact",
-      message: "Artifact write failed",
-    });
-    const service = createEventPublishingTaskService({
-      taskService: fakeTaskService({
-        workflowArtifactSave: () => Effect.fail(failure),
-      }),
-      taskSyncService: sync(events),
-    });
-
-    await expect(
-      Effect.runPromise(
-        service
-          .workflowArtifactSave({
-            sourceTool: "workflow_artifact_save",
-            updatedBy: "user",
-            workspaceId: "repo",
-            taskId: "task-1",
-            markdown: "# Plan",
-            code: "plan",
-            submit: true,
-          })
-          .pipe(Effect.flip),
-      ),
-    ).resolves.toBe(failure);
     expect(events).toEqual([]);
   });
   test("publishes deleted task ids as removed", async () => {

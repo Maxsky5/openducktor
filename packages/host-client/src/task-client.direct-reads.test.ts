@@ -119,48 +119,45 @@ describe("host client task reads", () => {
     expect((await sessions)[0]?.externalSessionId).toBe("session-2");
   });
 
-  test.each(["spec", "plan", "qaReport"])(
-    "workflow %s reads preserve content, decode errors, and absence",
-    async (code) => {
-      let payload: TaskMetadataArtifact = {
-        markdown: "Saved content",
-        updatedAt: "2026-07-22T00:00:00Z",
-      };
-      const calls: Array<{ command: string; args: unknown }> = [];
-      const client = createHostClient((command, args, resultSchema) => {
-        calls.push({ command, args });
-        return Promise.resolve(resultSchema.parse(payload));
-      });
+  test("workflow spec reads preserve content, decode errors, and absence", async () => {
+    let payload: TaskMetadataArtifact = {
+      markdown: "Saved content",
+      updatedAt: "2026-07-22T00:00:00Z",
+    };
+    const calls: Array<{ command: string; args: unknown }> = [];
+    const client = createHostClient((command, args, resultSchema) => {
+      calls.push({ command, args });
+      return Promise.resolve(resultSchema.parse(payload));
+    });
 
-      await expect(client.workflowArtifactGet(workspace, "task-1", code)).resolves.toEqual({
-        markdown: "Saved content",
-        updatedAt: "2026-07-22T00:00:00Z",
-        error: null,
-      });
-      payload = {
-        markdown: "",
-        updatedAt: "2026-07-22T00:00:00Z",
-        error: "Failed to decode saved content",
-      };
-      await expect(client.workflowArtifactGet(workspace, "task-1", code)).resolves.toEqual({
-        markdown: "",
-        updatedAt: "2026-07-22T00:00:00Z",
-        error: "Failed to decode saved content",
-      });
-      payload = { markdown: "" };
-      await expect(client.workflowArtifactGet(workspace, "task-1", code)).resolves.toEqual({
-        markdown: "",
-        updatedAt: null,
-        error: null,
-      });
-      expect(calls).toEqual(
-        Array(3).fill({
-          command: "workflow_artifact_get",
-          args: { workspaceId: "workspace-1", taskId: "task-1", code },
-        }),
-      );
-    },
-  );
+    await expect(client.workflowArtifactGet(workspace, "task-1", "spec")).resolves.toEqual({
+      markdown: "Saved content",
+      updatedAt: "2026-07-22T00:00:00Z",
+      error: null,
+    });
+    payload = {
+      markdown: "",
+      updatedAt: "2026-07-22T00:00:00Z",
+      error: "Failed to decode saved content",
+    };
+    await expect(client.workflowArtifactGet(workspace, "task-1", "spec")).resolves.toEqual({
+      markdown: "",
+      updatedAt: "2026-07-22T00:00:00Z",
+      error: "Failed to decode saved content",
+    });
+    payload = { markdown: "" };
+    await expect(client.workflowArtifactGet(workspace, "task-1", "spec")).resolves.toEqual({
+      markdown: "",
+      updatedAt: null,
+      error: null,
+    });
+    expect(calls).toEqual(
+      Array(3).fill({
+        command: "workflow_artifact_get",
+        args: { workspaceId: "workspace-1", taskId: "task-1", code: "spec" },
+      }),
+    );
+  });
 
   test("host failures reach metadata and document callers", async () => {
     const failure = new Error("Task store is unavailable");

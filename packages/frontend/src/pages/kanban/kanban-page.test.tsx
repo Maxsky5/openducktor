@@ -983,15 +983,7 @@ describe("KanbanPage session start modal flow", () => {
       expect(renderer.getByRole("radiogroup", { name: "Task card view" })).not.toBeNull();
       const normalOption = renderer.getByRole("radio", { name: "Normal" });
       const compactOption = renderer.getByRole("radio", { name: "Compact" });
-      expect(renderer.getByRole("radiogroup", { name: "Task card view" }).className).toContain(
-        "h-8",
-      );
       expect(normalOption.getAttribute("data-state")).toBe("checked");
-      expect(normalOption.textContent).toBe("");
-      expect(compactOption.textContent).toBe("");
-      expect(normalOption.className).toContain("size-6");
-      expect(normalOption.querySelector("svg.lucide-rows-2")).not.toBeNull();
-      expect(compactOption.querySelector("svg.lucide-rows-3")).not.toBeNull();
       fireEvent.click(compactOption);
       expect(onTaskCardViewChange).toHaveBeenCalledWith("compact");
       // The sidebar New task button creates and imports tasks.

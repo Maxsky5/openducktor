@@ -124,24 +124,6 @@ describe("useKanbanBoardData", () => {
     }
   });
 
-  test("names the default workflow when the board has tasks of several workflows", async () => {
-    const tasks = [
-      createTaskCardFixture({ id: "TASK-1" }),
-      createTaskCardFixture({ id: "TASK-2", workflow: { id: "bug-triage", revision: 1 } }),
-    ];
-    const { harness } = renderBoardData(tasks, async () => createSettingsSnapshotFixture());
-    try {
-      await harness.mount();
-      await harness.waitFor((board) => !board.isLoadingTasks);
-      // Each column names the workflows that use it.
-      expect(harness.getLatest().mixedBoard?.columnWorkflows.get("open")).toContain(
-        builtinWorkspaceWorkflowsFixture.newTaskWorkflow.definition.label,
-      );
-    } finally {
-      await harness.unmount();
-    }
-  });
-
   test("marks a repository copy of a workflow in the workflow names of a column", async () => {
     const builtin = builtinWorkspaceWorkflowsFixture.newTaskWorkflow;
     const repositoryWorkflow = {

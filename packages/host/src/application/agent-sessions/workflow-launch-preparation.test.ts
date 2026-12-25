@@ -585,7 +585,7 @@ test("Autopilot checks a saved alias against the fork source profile before crea
   expect(result.failure?.message).toContain(
     "“model-alias” from “provider” is disabled in profile “Team”",
   );
-  expect(h.catalogLoadProfileIds).toEqual(["codex-work"]);
+  expect(h.catalogLoadInputs).toMatchObject([{ runtimeProfileId: "codex-work", modelsOnly: true }]);
   expect(h.forks).toEqual([]);
   expect(h.sends).toEqual([]);
 });
@@ -1016,7 +1016,7 @@ test("automatic fresh launch loads the catalog and admits the runtime for the sa
     status: "completed",
     model: { ...modelFor("codex"), runtimeProfileId: "codex-work" },
   });
-  expect(h.catalogLoadProfileIds).toEqual(["codex-work"]);
+  expect(h.catalogLoadInputs).toMatchObject([{ runtimeProfileId: "codex-work", modelsOnly: true }]);
   expect(h.readyProfileIds).toEqual(["codex-work", "codex-work"]);
 });
 

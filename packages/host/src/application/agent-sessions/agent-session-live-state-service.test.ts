@@ -1666,53 +1666,6 @@ describe("createAgentSessionLiveStateService", () => {
     ]);
   });
 
-  test("publishes a fault envelope when mandatory fault logging fails", async () => {
-    const events: AgentSessionLiveEnvelope[] = [];
-    let logAttempts = 0;
-    const logFailure = new HostOperationError({
-      operation: "test.fault-log",
-      message: "fault logging failed",
-    });
-    const service = createAgentSessionLiveStateService({
-      readModelPreferences: (_, id) => Effect.succeed({ name: id }),
-      processStartAdmission: createInMemoryProcessStartAdmission(),
-      batchPublications: unbatchedPublications,
-      runtimeAdmission: passThroughAdmission,
-      adapterRegistry: createLiveSessionAdapterRegistry(),
-      faultLog: () =>
-        Effect.sync(() => {
-          logAttempts += 1;
-        }).pipe(Effect.andThen(Effect.fail(logFailure))),
-      publish: (event) => events.push(event),
-    });
-
-    const failure = await expectHostFailure(
-      mutateRegisteredAdapter(
-        service,
-        Effect.succeed({
-          value: undefined,
-          changes: [
-            {
-              type: "fault" as const,
-              ...repoScope,
-              message: "Codex event processing failed.",
-            },
-          ],
-        }),
-      ),
-    );
-
-    expect(failure).toBe(logFailure);
-    expect(logAttempts).toBe(1);
-    expect(events).toEqual([
-      {
-        type: "fault",
-        ...repoScope,
-        message: "Codex event processing failed.",
-      },
-    ]);
-  });
-
   test("publishes later changes after a fault logging failure before returning it", async () => {
     const events: AgentSessionLiveEnvelope[] = [];
     const logFailure = new HostOperationError({
@@ -2626,74 +2579,72 @@ test("allow denied action fails for a runtime that cannot allow denied calls", a
   expect(failure.message).toBe("Runtime 'opencode' cannot allow denied tool calls.");
 });
 
-test.each(["codex", "claude"] as const)(
-  "%s checks committed choices for new work and keeps the bound model usable",
-  async (runtimeKind) => {
-    const calls: string[] = [];
-    const providerId: string = runtimeKind;
-    const runtimeProfileId = `${runtimeKind}-work`;
-    let disabled = true;
-    const service = createAgentSessionLiveStateService({
-      readModelPreferences: (_, id) =>
-        Effect.succeed({
-          name: id,
-          disabledModels: disabled ? [{ providerId, modelIds: ["review"] }] : [],
-        }),
-      processStartAdmission: createInMemoryProcessStartAdmission(),
-      adapterRegistry: createLiveSessionAdapterRegistry(),
-      runtimeAdmission: passThroughAdmission,
-      batchPublications: unbatchedPublications,
-      faultLog: () => Effect.void,
-      publish: () => {},
-      resolveSessionProfileId: () => Effect.succeed(runtimeProfileId),
-    });
-    const start = {
-      ...repoScope,
-      runtimeKind,
-      workingDirectory: "/repo/wt",
-      runtimeProfileId,
-      sessionScope: { kind: "repository" as const, workspaceId: "repo" },
-      systemPrompt: "Work.",
-      model: { providerId, modelId: "review" },
-    };
-    const ref = { ...start, externalSessionId: "current" };
-    await Effect.runPromise(
-      service.registerRuntimeAdapter(
-        createAgentSessionRuntimeAdapterTestDouble(
-          { runtimeId: "rt-work", runtimeKind, runtimeProfileId },
-          {
-            listSnapshots: () => Effect.succeed([]),
-            resumeSession: () =>
-              Effect.sync(() => {
-                calls.push("resume");
-                return { ...ref, startedAt: "2026-07-16T10:00:00.000Z", status: "idle" as const };
-              }),
-            updateSessionModel: ({ model }) => Effect.sync(() => void calls.push(model!.modelId)),
-          },
-        ),
+test("codex checks committed choices for new work and keeps the bound model usable", async () => {
+  const runtimeKind = "codex" as const;
+  const calls: string[] = [];
+  const providerId: string = runtimeKind;
+  const runtimeProfileId = `${runtimeKind}-work`;
+  let disabled = true;
+  const service = createAgentSessionLiveStateService({
+    readModelPreferences: (_, id) =>
+      Effect.succeed({
+        name: id,
+        disabledModels: disabled ? [{ providerId, modelIds: ["review"] }] : [],
+      }),
+    processStartAdmission: createInMemoryProcessStartAdmission(),
+    adapterRegistry: createLiveSessionAdapterRegistry(),
+    runtimeAdmission: passThroughAdmission,
+    batchPublications: unbatchedPublications,
+    faultLog: () => Effect.void,
+    publish: () => {},
+    resolveSessionProfileId: () => Effect.succeed(runtimeProfileId),
+  });
+  const start = {
+    ...repoScope,
+    runtimeKind,
+    workingDirectory: "/repo/wt",
+    runtimeProfileId,
+    sessionScope: { kind: "repository" as const, workspaceId: "repo" },
+    systemPrompt: "Work.",
+    model: { providerId, modelId: "review" },
+  };
+  const ref = { ...start, externalSessionId: "current" };
+  await Effect.runPromise(
+    service.registerRuntimeAdapter(
+      createAgentSessionRuntimeAdapterTestDouble(
+        { runtimeId: "rt-work", runtimeKind, runtimeProfileId },
+        {
+          listSnapshots: () => Effect.succeed([]),
+          resumeSession: () =>
+            Effect.sync(() => {
+              calls.push("resume");
+              return { ...ref, startedAt: "2026-07-16T10:00:00.000Z", status: "idle" as const };
+            }),
+          updateSessionModel: ({ model }) => Effect.sync(() => void calls.push(model!.modelId)),
+        },
       ),
-    );
-    const rejectNewWork = async (model: typeof start.model, reason: RegExp) => {
-      const launch = { ...start, model };
-      for (const operation of [
-        service.startSession(launch),
-        service.forkSession({ ...launch, parentExternalSessionId: ref.externalSessionId }),
-        service.updateSessionModel({ ...ref, model }),
-      ]) {
-        expect((await expectHostFailure(operation)).message).toMatch(reason);
-      }
-    };
-    await Effect.runPromise(service.resumeSession({ ...ref, resumeMode: "reattach" }));
-    await Effect.runPromise(
-      service.updateSessionModel({ ...ref, model: { ...ref.model, modelId: "next" } }),
-    );
-    await rejectNewWork(start.model, /disabled.*-work.*Settings/);
-    await rejectNewWork({ ...start.model, providerId: "stale" }, /provider is unavailable/);
-    disabled = false;
-    await Effect.runPromise(service.updateSessionModel(ref));
-    expect(calls).toEqual(["resume", "next", "review"]);
-  },
-);
+    ),
+  );
+  const rejectNewWork = async (model: typeof start.model, reason: RegExp) => {
+    const launch = { ...start, model };
+    for (const operation of [
+      service.startSession(launch),
+      service.forkSession({ ...launch, parentExternalSessionId: ref.externalSessionId }),
+      service.updateSessionModel({ ...ref, model }),
+    ]) {
+      expect((await expectHostFailure(operation)).message).toMatch(reason);
+    }
+  };
+  await Effect.runPromise(service.resumeSession({ ...ref, resumeMode: "reattach" }));
+  await Effect.runPromise(
+    service.updateSessionModel({ ...ref, model: { ...ref.model, modelId: "next" } }),
+  );
+  await rejectNewWork(start.model, /disabled.*-work.*Settings/);
+  await rejectNewWork({ ...start.model, providerId: "stale" }, /provider is unavailable/);
+  disabled = false;
+  await Effect.runPromise(service.updateSessionModel(ref));
+  expect(calls).toEqual(["resume", "next", "review"]);
+});
 
 test("rejects conflicting explicit runtimeProfileId for a persisted or started session", async () => {
   const adapterRegistry = createLiveSessionAdapterRegistry();

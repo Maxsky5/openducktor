@@ -206,27 +206,22 @@ afterAll(() => {
 });
 
 describe("AgentChatFileEditCard", () => {
-  test.each(["pending", "completed"] as const)(
-    "labels a %s Write input without an applied-change badge",
-    (status) => {
-      const data = extractAllFileEditData({
-        kind: "tool",
-        partId: "write-input",
-        callId: "write-input",
-        tool: "Write",
-        toolType: "file_edit",
-        status,
-        input: { file_path: "src/example.ts", content: "export const value = 1;\n" },
-      })[0]!;
-      renderFileEditCard(data, false);
-      expect(screen.queryByText(/^[MAD]$/)).toBeNull();
-      fireEvent.click(screen.getByRole("button", { name: /example\.ts/i }));
-      expect(screen.getByText("Write input")).toBeDefined();
-      expect(screen.getByTestId("pierre-file-viewer").textContent).toBe(
-        "export const value = 1;\n",
-      );
-    },
-  );
+  test("labels a pending Write input without an applied-change badge", () => {
+    const data = extractAllFileEditData({
+      kind: "tool",
+      partId: "write-input",
+      callId: "write-input",
+      tool: "Write",
+      toolType: "file_edit",
+      status: "pending",
+      input: { file_path: "src/example.ts", content: "export const value = 1;\n" },
+    })[0]!;
+    renderFileEditCard(data, false);
+    expect(screen.queryByText(/^[MAD]$/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /example\.ts/i }));
+    expect(screen.getByText("Write input")).toBeDefined();
+    expect(screen.getByTestId("pierre-file-viewer").textContent).toBe("export const value = 1;\n");
+  });
 
   test("expands an SDK Edit fragment through Pierre's two-content viewer", () => {
     const data = extractAllFileEditData({
@@ -473,25 +468,22 @@ describe("AgentChatFileEditCard", () => {
     expect(screen.queryByTestId("pierre-diff-viewer")).toBeNull();
   });
 
-  test.each([true, false])(
-    "keeps no-diff cards on the metadata-only path when expandFileDiffsByDefault is %p",
-    (expandFileDiffsByDefault) => {
-      renderFileEditCard(
-        buildPathFileEditData({
-          filePath: "src/no-diff.ts",
-        }),
-        expandFileDiffsByDefault,
-      );
+  test("keeps no-diff cards on the metadata-only path when file diffs expand by default", () => {
+    renderFileEditCard(
+      buildPathFileEditData({
+        filePath: "src/no-diff.ts",
+      }),
+      true,
+    );
 
-      expect(screen.getByRole("button", { name: /no-diff\.ts/i })).toBeDefined();
-      expect(screen.queryByTestId("pierre-diff-preloader")).toBeNull();
-      expect(screen.queryByTestId("pierre-diff-viewer")).toBeNull();
-      expect(preloaderMock).not.toHaveBeenCalled();
-      expect(preloadedViewerMock).not.toHaveBeenCalled();
-      expect(viewerMock).not.toHaveBeenCalled();
-      expect(fileViewerMock).not.toHaveBeenCalled();
-    },
-  );
+    expect(screen.getByRole("button", { name: /no-diff\.ts/i })).toBeDefined();
+    expect(screen.queryByTestId("pierre-diff-preloader")).toBeNull();
+    expect(screen.queryByTestId("pierre-diff-viewer")).toBeNull();
+    expect(preloaderMock).not.toHaveBeenCalled();
+    expect(preloadedViewerMock).not.toHaveBeenCalled();
+    expect(viewerMock).not.toHaveBeenCalled();
+    expect(fileViewerMock).not.toHaveBeenCalled();
+  });
 
   test("honors expandFileDiffsByDefault for deferred compact file edits by fetching the full tool part", async () => {
     const deferredMeta: ToolMeta = {

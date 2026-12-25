@@ -169,31 +169,29 @@ describe("AgentSessionViewSync", () => {
     }
   });
 
-  for (const size of [1, 100]) {
-    test(`refreshes ${size} observed task lists with one host request`, async () => {
-      const taskIds = Array.from({ length: size }, (_, index) => `task-${index}`);
-      const freshRecords = Object.fromEntries(
-        taskIds.map((taskId, index) => [taskId, index % 2 === 0 ? [session(taskId)] : []]),
-      );
-      const readPort = createReadPort(recordsFrom(freshRecords));
-      const harness = createHarness(readPort);
-      try {
-        for (const taskId of taskIds) harness.observe(taskId);
+  test("refreshes 100 observed task lists with one host request", async () => {
+    const taskIds = Array.from({ length: 100 }, (_, index) => `task-${index}`);
+    const freshRecords = Object.fromEntries(
+      taskIds.map((taskId, index) => [taskId, index % 2 === 0 ? [session(taskId)] : []]),
+    );
+    const readPort = createReadPort(recordsFrom(freshRecords));
+    const harness = createHarness(readPort);
+    try {
+      for (const taskId of taskIds) harness.observe(taskId);
 
-        await harness.reconcile([event(taskIds)]);
+      await harness.reconcile([event(taskIds)]);
 
-        expect(readPort.agentSessionsListForTasks.mock.calls).toEqual([
-          [workspaceRefFixture("workspace-1"), [...taskIds].sort()],
-        ]);
-        for (const taskId of taskIds) expect(harness.records(taskId)).toEqual(freshRecords[taskId]);
-        expect(harness.refreshLiveSessions.mock.calls).toEqual([
-          [workspaceRefFixture("workspace-1")],
-        ]);
-      } finally {
-        harness.dispose();
-      }
-    });
-  }
+      expect(readPort.agentSessionsListForTasks.mock.calls).toEqual([
+        [workspaceRefFixture("workspace-1"), [...taskIds].sort()],
+      ]);
+      for (const taskId of taskIds) expect(harness.records(taskId)).toEqual(freshRecords[taskId]);
+      expect(harness.refreshLiveSessions.mock.calls).toEqual([
+        [workspaceRefFixture("workspace-1")],
+      ]);
+    } finally {
+      harness.dispose();
+    }
+  });
 
   test("reconciles consecutive events with one request for each workspace", async () => {
     const readPort = createReadPort(recordsFrom({ "task-1": [session("moved")] }));

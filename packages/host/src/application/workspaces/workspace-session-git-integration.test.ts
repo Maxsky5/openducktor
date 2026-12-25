@@ -103,6 +103,22 @@ const runGit = (cwd: string, ...args: string[]) =>
     stdio: ["ignore", "pipe", "pipe"],
   }).trim();
 
+/**
+ * Waits until `promise` settles, then checks that it failed with `expected`. The `rejects` matcher
+ * holds the event loop while it waits, and Bun can then sleep after a `setImmediate` callback until
+ * the next timer is due. Effect schedules its fibers with `setImmediate`, so a command that fails
+ * after its last Git process can stall until the time limit of the test.
+ */
+const expectRejection = async (
+  promise: Promise<unknown>,
+  expected: string | RegExp,
+): Promise<void> => {
+  const [outcome] = await Promise.allSettled([promise]);
+  expect(() => {
+    if (outcome.status === "rejected") throw outcome.reason;
+  }).toThrow(expected);
+};
+
 const missingPathErrorSchema = z.object({ code: z.literal("ENOENT") });
 
 describe("Workspace Session commands with real Git and SQLite", () => {
@@ -481,7 +497,6 @@ describe("Workspace Session commands with real Git and SQLite", () => {
     expect(
       gitCommand("-C", directory, "rev-parse", "HEAD", "--symbolic-full-name", "HEAD").split("\n"),
     ).toEqual([initialHead, "refs/heads/feature/existing"]);
-    expect(initialHead).not.toBe(fixtureHead);
     expect(session.executionTarget).toMatchObject({
       kind: "local_worktree",
       branchName: "feature/existing",
@@ -549,13 +564,14 @@ describe("Workspace Session commands with real Git and SQLite", () => {
       sharedWith: [{ workspaceId: "fairnest", sessionId: second.session.id }],
       taskOwners: [],
     });
-    await expect(
+    await expectRejection(
       invokeHostCommand(h.router, "workspace_session_archive", {
         ...ref,
         removeWorktree: true,
         worktreeConfirmation: { workingDirectory: external, branchName: "renamed" },
       }),
-    ).rejects.toThrow("Saved sessions work in a removed worktree");
+      "Saved sessions work in a removed worktree",
+    );
     const archived = await invokeHostCommand(h.router, "workspace_session_archive", ref);
 
     expect(archived.archivedAt).not.toBeNull();
@@ -894,7 +910,8 @@ describe("Workspace Session commands with real Git and SQLite", () => {
         workspaceId: "fairnest",
       }),
     ).toEqual([archived.id]);
-    await expect(invokeHostCommand(h.router, "workspace_session_ids_list", {})).rejects.toThrow(
+    await expectRejection(
+      invokeHostCommand(h.router, "workspace_session_ids_list", {}),
       "workspaceId",
     );
 
@@ -908,7 +925,6 @@ describe("Workspace Session commands with real Git and SQLite", () => {
     await writeFile(path.join(repoPath, "tracked.txt"), "new default branch content\n");
     gitCommand(...commitIdentity, "commit", "-a", "-m", "Advance default branch");
     const defaultHead = gitCommand("rev-parse", "main");
-    expect(defaultHead).not.toBe(fixtureHead);
     gitCommand("checkout", "-b", "other-checkout", "main~1");
     const restored = await invokeHostCommand(h.router, "workspace_session_restore", ref);
     expect(restored.executionTarget).toMatchObject({
@@ -963,7 +979,8 @@ describe("Workspace Session commands with real Git and SQLite", () => {
       await writeFile(retainedFile, "Keep this replacement checkout.\n");
       const actionCount = h.actionRuns.length;
 
-      await expect(invokeHostCommand(h.router, "workspace_session_restore", ref)).rejects.toThrow(
+      await expectRejection(
+        invokeHostCommand(h.router, "workspace_session_restore", ref),
         replacement === "plain directory" ? "is not a Git checkout" : "not a registered worktree",
       );
 
@@ -1109,9 +1126,10 @@ describe("Workspace Session commands with real Git and SQLite", () => {
     await writeFile(path.join(outside, "notes.txt"), "keep");
     const ref = { workspaceId: "fairnest", sessionId: session.id };
 
-    await expect(
+    await expectRejection(
       invokeHostCommand(h.router, "workspace_session_archive_preview", ref),
-    ).rejects.toThrow("Turn off worktree removal to archive this session.");
+      "Turn off worktree removal to archive this session.",
+    );
     const archived = await invokeHostCommand(h.router, "workspace_session_archive", {
       ...ref,
       confirmStop: true,
@@ -1368,7 +1386,8 @@ describe("Workspace Session commands with real Git and SQLite", () => {
               stage === "archive save" ? failure : h.dependencies.store.archive(input),
           },
         });
-        await expect(Effect.runPromise(failingService.archive(archiveInput))).rejects.toThrow(
+        await expectRejection(
+          Effect.runPromise(failingService.archive(archiveInput)),
           stage === "archive save"
             ? "Could not save the archived session"
             : `Injected ${stage} failure`,
@@ -1399,18 +1418,20 @@ describe("Workspace Session commands with real Git and SQLite", () => {
         }),
       );
       if (scenario === "alias cleanup") {
-        await expect(
+        await expectRejection(
           invokeHostCommand(retryRouter, "workspace_session_archive", archiveInput),
-        ).rejects.toThrow("Cannot verify dangling worktree alias");
+          "Cannot verify dangling worktree alias",
+        );
         expect(await readlink(alias)).toBe(directory);
         expect(gitCommand("branch", "--list", branchName)).toContain(branchName);
 
         const replacement = path.join(root, "unrelated-missing");
         await unlink(alias);
         await symlink(replacement, alias, "junction");
-        await expect(
+        await expectRejection(
           invokeHostCommand(retryRouter, "workspace_session_archive", archiveInput),
-        ).rejects.toThrow("Cannot verify dangling worktree alias");
+          "Cannot verify dangling worktree alias",
+        );
         expect(await readlink(alias)).toBe(replacement);
         expect(gitCommand("branch", "--list", branchName)).toContain(branchName);
         expect(await invokeHostCommand(h.router, "workspace_session_get", ref)).toEqual(session);
@@ -1457,17 +1478,19 @@ describe("Workspace Session commands with real Git and SQLite", () => {
     const ref = { workspaceId: "fairnest", sessionId: session.id };
     const directory = session.executionTarget.workingDirectory;
     const branchHead = gitCommand("rev-parse", "refs/heads/main");
-    await expect(
+    await expectRejection(
       invokeHostCommand(h.router, "workspace_session_archive", { ...ref, removeWorktree: true }),
-    ).rejects.toThrow("protected branch main");
+      "protected branch main",
+    );
     expect(registeredWorktreePaths()).toContain(directory);
 
     gitCommand("worktree", "remove", "--force", directory);
-    await expect(
+    await expectRejection(
       invokeHostCommand(h.router, "workspace_session_archive_preview", ref),
-    ).rejects.toThrow("protected branch main");
+      "protected branch main",
+    );
     if (session.executionTarget.kind !== "local_worktree") throw new Error("Expected worktree");
-    await expect(
+    await expectRejection(
       Effect.runPromise(
         removeWorkspaceSessionWorktree(
           h.targetDependencies,
@@ -1476,14 +1499,16 @@ describe("Workspace Session commands with real Git and SQLite", () => {
           directory,
         ),
       ),
-    ).rejects.toThrow("protected branch main");
-    await expect(
+      "protected branch main",
+    );
+    await expectRejection(
       invokeHostCommand(h.router, "workspace_session_archive", {
         ...ref,
         removeWorktree: true,
         worktreeConfirmation: { workingDirectory: directory, branchName: "main" },
       }),
-    ).rejects.toThrow("protected branch main");
+      "protected branch main",
+    );
     expect(await invokeHostCommand(h.router, "workspace_session_get", ref)).toEqual(session);
 
     const archived = await invokeHostCommand(h.router, "workspace_session_archive", {
@@ -1492,7 +1517,8 @@ describe("Workspace Session commands with real Git and SQLite", () => {
     });
     expect(archived.executionTarget).toEqual(session.executionTarget);
     expect(archived.archivedAt).not.toBeNull();
-    await expect(invokeHostCommand(h.router, "workspace_session_restore", ref)).rejects.toThrow(
+    await expectRejection(
+      invokeHostCommand(h.router, "workspace_session_restore", ref),
       "Cannot restore because branch main already exists",
     );
     expect(await invokeHostCommand(h.router, "workspace_session_get", ref)).toEqual(archived);

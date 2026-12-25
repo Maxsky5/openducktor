@@ -19,7 +19,7 @@ Start `Prepare Release` with `workflow_dispatch`. Set `version` and `release_cha
 The workflow:
 
 1. Checks the version and channel.
-2. Updates package manifests and `bun.lock`.
+2. Updates package manifests and `bun.lock`. Parallel jobs check, test, and build this version of one `main` commit.
 3. Creates and pushes the release commit and tag.
 4. Creates a draft GitHub release with generated notes. A beta is a GitHub prerelease.
 5. Starts the Electron, mobile, MCP, and web workflows after the draft exists.

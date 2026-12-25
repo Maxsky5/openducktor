@@ -112,11 +112,6 @@ test("settings show a naming model with no agent profile or speed, and creation 
     },
   });
   const card = namingCard();
-  expect(
-    within(card).getByText(
-      "Names chats, side chats and branches. Without a model, chats and side chats use the first message as the title. Task branches use the task title, and new chat worktrees need a name.",
-    ),
-  ).toBeTruthy();
   expect(within(card).getByRole("button", { name: "Clear" }).hasAttribute("disabled")).toBe(false);
   await act(async () => {
     fireEvent.click(within(card).getByRole("button", { name: /Select model, Codex, Codex model/ }));

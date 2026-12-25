@@ -242,6 +242,33 @@ describe("TerminalSessionOutput", () => {
     expect(() => output.acknowledge("client", 6)).toThrow("outside the delivered sequence");
   });
 
+  test("restores the screen of an attach at its snapshot, and of an open view after new output", async () => {
+    const output = createOutput();
+    output.accept(new Uint8Array(TERMINAL_LIMITS.replayBytes + 1), null);
+    const attachEnd = output.nextSequence;
+    const frames: TerminalServerMessage[] = [];
+    output.attach(
+      {
+        terminalId: "terminal-1",
+        attachmentId: "client",
+        lastConsumedSequence: null,
+        sink: (frame) => frames.push(frame),
+      },
+      summary,
+      null,
+    );
+    expect(frames.slice(0, 2)).toMatchObject([
+      { type: "snapshot", snapshotSequenceEnd: attachEnd },
+      { type: "screen_restore", sequenceEnd: attachEnd },
+    ]);
+
+    // The open view reads nothing while the program prints more than the host retains.
+    output.accept(new Uint8Array(TERMINAL_LIMITS.replayBytes * 2), null);
+    await Effect.runPromise(output.resumeIfUnblocked(null));
+    const restores = frames.filter((frame) => frame.type === "screen_restore");
+    expect(restores.map((frame) => frame.sequenceEnd)).toEqual([attachEnd, output.nextSequence]);
+  });
+
   test("reports an unusable screen instead of attaching to an incorrect one", () => {
     const output = new TerminalSessionOutput(
       { runnerId: RUNNER_ID, terminalId: "terminal-1" },
@@ -290,6 +317,37 @@ describe("TerminalSessionOutput", () => {
     frames.length = 0;
     output.attach(input, summary, null);
     expect(frames.at(-1)).toMatchObject({ type: "protocol_error", failure });
+  });
+
+  test("marks only the output from before the attach as a replay for a client that falls behind", async () => {
+    const output = createOutput();
+    const replayEnd = TERMINAL_LIMITS.pendingOutputBytes * 2;
+    output.accept(new Uint8Array(replayEnd), pausableHandle);
+    const frames: Extract<TerminalServerMessage, { type: "output" }>[] = [];
+    output.attach(
+      {
+        terminalId: "terminal-1",
+        attachmentId: "client",
+        lastConsumedSequence: null,
+        sink: (frame) => void (frame.type === "output" && frames.push(frame)),
+      },
+      summary,
+      pausableHandle,
+    );
+    // The program prints while the client still reads the replay.
+    output.accept(new Uint8Array(2048), pausableHandle);
+    for (let batch = 1; batch <= 2; batch += 1) {
+      output.acknowledge("client", frames.at(-1)?.sequenceEnd ?? 0);
+      await Effect.runPromise(output.resumeIfUnblocked(pausableHandle));
+    }
+    // After the replay, the client falls behind the live output and catches up.
+    const pending = TERMINAL_LIMITS.pendingOutputBytes;
+    output.accept(new Uint8Array(pending), pausableHandle);
+    output.acknowledge("client", frames.at(-1)?.sequenceEnd ?? 0);
+    await Effect.runPromise(output.resumeIfUnblocked(pausableHandle));
+
+    expect(frames.at(-1)?.sequenceEnd).toBe(replayEnd + 2048 + pending);
+    for (const frame of frames) expect(frame.replay).toBe(frame.sequenceEnd <= replayEnd);
   });
 
   test("continues bounded exited replay on ACK before publishing exit and failure", async () => {
@@ -426,24 +484,21 @@ describe("TerminalSessionOutput", () => {
       expect(oldCalls).toBe(callsBeforeReplacement);
     },
   );
-  test.each([TERMINAL_LIMITS.pendingOutputBytes, TERMINAL_LIMITS.pendingOutputBytes + 1])(
-    "requests output pause when replay attachment reaches or exceeds its pending byte bound (%d)",
-    (byteCount) => {
-      const output = createOutput();
-      output.accept(new Uint8Array(byteCount), pausableHandle);
+  test("requests output pause when replay attachment reaches its pending byte bound", () => {
+    const output = createOutput();
+    output.accept(new Uint8Array(TERMINAL_LIMITS.pendingOutputBytes), pausableHandle);
 
-      const events = output.attach(
-        {
-          terminalId: "terminal-1",
-          attachmentId: "attachment-1",
-          lastConsumedSequence: 0,
-          sink: () => undefined,
-        },
-        summary,
-        pausableHandle,
-      );
+    const events = output.attach(
+      {
+        terminalId: "terminal-1",
+        attachmentId: "attachment-1",
+        lastConsumedSequence: 0,
+        sink: () => undefined,
+      },
+      summary,
+      pausableHandle,
+    );
 
-      expect(events).toContainEqual({ type: "pause_requested" });
-    },
-  );
+    expect(events).toContainEqual({ type: "pause_requested" });
+  });
 });

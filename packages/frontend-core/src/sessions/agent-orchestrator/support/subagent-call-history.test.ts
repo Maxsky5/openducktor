@@ -6,12 +6,6 @@ import { createSessionMessagesState } from "./messages";
 import { historyToChatMessages } from "./session-history-chat-messages";
 import { mergeHistoryMessages } from "./history-message-merge";
 
-test("keeps a failed call and successful continuation as separate history cards", () => {
-  const messages = chat([call("first", "error", 2, 5), call("second", "completed", 8, 12)]);
-  expect(messages).toHaveLength(2);
-  expect(messages).toMatchObject(expected);
-});
-
 test("updates each live call without replacing another call to the same child", () => {
   let messages = createSessionMessagesState("parent");
   for (const history of [

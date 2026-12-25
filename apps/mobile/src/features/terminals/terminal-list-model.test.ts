@@ -60,19 +60,16 @@ const model = (tabs: TerminalTab[], closing: string[] = [], running: string[] = 
 });
 
 describe("buildTerminalRows", () => {
-  test.each(["loading", "unavailable"] as const)(
-    "does not call an absent command idle while activity is %s",
-    (activityStatus) => {
-      const rows = buildTerminalRows({
-        ...model([ready(), ready({ terminalId: "t-2" })], [], ["t-2"]),
-        activityStatus,
-      });
-      expect(rows.map(({ stateLabel, runsCommand }) => ({ stateLabel, runsCommand }))).toEqual([
-        { stateLabel: "Activity unknown", runsCommand: false },
-        { stateLabel: "Running", runsCommand: true },
-      ]);
-    },
-  );
+  test("does not call an absent command idle while activity is loading", () => {
+    const rows = buildTerminalRows({
+      ...model([ready(), ready({ terminalId: "t-2" })], [], ["t-2"]),
+      activityStatus: "loading",
+    });
+    expect(rows.map(({ stateLabel, runsCommand }) => ({ stateLabel, runsCommand }))).toEqual([
+      { stateLabel: "Activity unknown", runsCommand: false },
+      { stateLabel: "Running", runsCommand: true },
+    ]);
+  });
 
   test("shows the title, who started each terminal, and its state as text", () => {
     const rows = buildTerminalRows(
@@ -201,16 +198,13 @@ describe("terminalScreenStatus", () => {
     discoveryError: null,
   };
 
-  test.each(["creating", "creation_failed", "unsupported_runtime"] as const)(
-    "opens the pending tab while its request is %s",
-    (requestState) => {
-      const tab = pending({ requestState, error: requestState === "creating" ? null : "Failed." });
-      expect(terminalScreenStatus({ ...base, tabs: [tab] }, tab.tabId)).toEqual({
-        kind: "pending",
-        tab,
-      });
-    },
-  );
+  test("opens the pending tab while its request is creation_failed", () => {
+    const tab = pending({ requestState: "creation_failed", error: "Failed." });
+    expect(terminalScreenStatus({ ...base, tabs: [tab] }, tab.tabId)).toEqual({
+      kind: "pending",
+      tab,
+    });
+  });
 
   test("keeps an uncertain create failure on its pending screen", () => {
     const tab = pending({

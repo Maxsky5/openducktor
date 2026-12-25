@@ -1,6 +1,6 @@
 import type { WorkspaceRef } from "@openducktor/contracts";
 import { workspaceRefFixture } from "../test-support/workspace-ref-fixture";
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, mock, spyOn, test } from "bun:test";
 import type { AgentSessionRecord, TaskAgentSessions } from "@openducktor/contracts";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import {
@@ -519,6 +519,87 @@ describe("agent session list reads", () => {
     } finally {
       stopObserving();
     }
+  });
+
+  test("a refresh reads observed and fetching lists, and leaves the other lists stale", async () => {
+    const queryClient = createQueryClient();
+    const held = Promise.withResolvers<void>();
+    let failing = true;
+    const readPort = createReadPort(async (workspace, taskIds) => {
+      if (failing) throw new Error("Host failed");
+      await held.promise;
+      return emptyLists(workspace, taskIds);
+    });
+    const options = (taskId: string, workspaceId?: string) =>
+      agentSessionListQueryOptions(workspaceRefFixture(workspaceId), taskId, readPort);
+    await queryClient.prefetchQuery(options("failed"));
+    await queryClient.prefetchQuery(options("failed-observed"));
+    failing = false;
+    queryClient.setQueryData(listKey("observed"), [sessionFixture]);
+    queryClient.setQueryData(listKey("unobserved"), [sessionFixture]);
+    queryClient.setQueryData(listKey("observed", "other-workspace"), [sessionFixture]);
+    const stops = [
+      options("failed-observed"),
+      options("observed"),
+      options("observed", "other-workspace"),
+    ].map((query) => new QueryObserver(queryClient, query).subscribe(() => {}));
+    readPort.agentSessionsListForTasks.mockClear();
+    const reading = queryClient.fetchQuery(options("fetching"));
+    try {
+      const refresh = refreshAgentSessionLists(queryClient, workspaceRefFixture(), [
+        "failed",
+        "failed-observed",
+        "fetching",
+        "missing",
+        "observed",
+        "unobserved",
+      ]);
+      held.resolve();
+      expect(await refresh).toEqual(["observed"]);
+      expect(await reading).toEqual([]);
+
+      expect(readPort.agentSessionsListForTasks.mock.calls).toEqual([
+        [workspaceRefFixture(), ["failed-observed", "fetching", "observed"]],
+      ]);
+      const stateOf = (taskId: string, workspaceId?: string) => {
+        const state = queryClient.getQueryState(listKey(taskId, workspaceId));
+        return state && [state.status, state.isInvalidated, state.data];
+      };
+      expect(stateOf("failed")).toEqual(["error", true, undefined]);
+      expect(stateOf("failed-observed")).toEqual(["success", false, []]);
+      expect(stateOf("fetching")).toEqual(["success", false, []]);
+      expect(stateOf("missing")).toBeUndefined();
+      expect(stateOf("observed")).toEqual(["success", false, []]);
+      expect(stateOf("unobserved")).toEqual(["success", true, [sessionFixture]]);
+      expect(stateOf("observed", "other-workspace")).toEqual(["success", false, [sessionFixture]]);
+    } finally {
+      for (const stop of stops) stop();
+    }
+  });
+
+  test("a refresh of many lists does not visit the whole cache for each list", async () => {
+    const visitsOfRefresh = async (listCount: number): Promise<number> => {
+      const queryClient = createQueryClient();
+      const readPort = createReadPort();
+      const taskIds = Array.from({ length: listCount }, (_, index) => `task-${index}`);
+      const stops = taskIds.map((taskId) => {
+        queryClient.setQueryData(listKey(taskId), []);
+        return new QueryObserver(
+          queryClient,
+          agentSessionListQueryOptions(workspaceRefFixture(), taskId, readPort),
+        ).subscribe(() => {});
+      });
+      const cacheVisits = spyOn(queryClient.getQueryCache(), "getAll");
+      try {
+        await refreshAgentSessionLists(queryClient, workspaceRefFixture(), taskIds);
+        expect(readPort.agentSessionsListForTasks).toHaveBeenCalledTimes(1);
+        return cacheVisits.mock.calls.length;
+      } finally {
+        for (const stop of stops) stop();
+      }
+    };
+
+    expect(await visitsOfRefresh(20)).toBe(await visitsOfRefresh(1));
   });
 
   test("invalidates task session directory entries on structural changes and uncached first updates, but skips activity-only updates", () => {

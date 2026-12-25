@@ -1250,34 +1250,6 @@ describe("useSessionStartModalState", () => {
     await harness.unmount();
   });
 
-  test("uses role defaults for modal initialization", async () => {
-    const harness = createHookHarness(createBaseProps());
-
-    await harness.mount();
-
-    await harness.run(() => {
-      harness.getLatest().openStartModal({
-        source: "agent_studio",
-        taskWorkflow: specPlanBuildWorkflow,
-        taskId: "TASK-4",
-        role: "spec",
-        launchActionId: "spec_initial",
-        postStartAction: "none",
-        title: "Start Spec Session",
-      });
-    });
-
-    expect(harness.getLatest().selection).toEqual({
-      runtimeKind: "opencode",
-      providerId: "openai",
-      modelId: "gpt-5",
-      variant: "high",
-      profileId: "spec-agent",
-    });
-
-    await harness.unmount();
-  });
-
   test("falls back to repo default runtime when role runtime is missing", async () => {
     const harness = createHookHarness(
       createBaseProps({

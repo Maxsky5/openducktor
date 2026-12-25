@@ -27,6 +27,8 @@ type TerminalAttachment = {
   deliveredSequence: number;
   pendingBytes: number;
   restoredSequence: number;
+  /** The end of the output at the attach. Only output up to here is a replay. */
+  replaySequenceEnd: number;
   replaySummary: TerminalSummary | null;
 };
 
@@ -122,6 +124,7 @@ export class TerminalSessionOutput {
       deliveredSequence: requested,
       pendingBytes: 0,
       restoredSequence: 0,
+      replaySequenceEnd: this.sequence,
       replaySummary: summary,
     };
     const previous = this.attachments.get(input.attachmentId);
@@ -137,7 +140,7 @@ export class TerminalSessionOutput {
         title: summary.label,
         complete: requested >= this.earliestRetainedSequence,
       });
-      return this.flush(attachment, true, handle);
+      return this.flush(attachment, handle);
     } catch (cause) {
       if (previous) this.attachments.set(input.attachmentId, previous);
       else this.attachments.delete(input.attachmentId);
@@ -172,7 +175,7 @@ export class TerminalSessionOutput {
       const chunk = this.append(bytes);
       // oxlint-disable-next-line unicorn/no-useless-spread -- delivery can change attachments
       for (const attachment of [...this.attachments.values()]) {
-        const delivered = this.deliver(attachment, chunk, false, handle);
+        const delivered = this.deliver(attachment, chunk, handle);
         events = mergeEvents(events, delivered.events);
       }
       if (events.some((candidate) => candidate.type === "overflow")) return events;
@@ -283,10 +286,7 @@ export class TerminalSessionOutput {
       // oxlint-disable-next-line unicorn/no-useless-spread -- flushing can change attachments
       for (const attachment of [...this.attachments.values()]) {
         if (attachment.deliveredSequence < this.sequence || attachment.replaySummary) {
-          events = mergeEvents(
-            events,
-            this.flush(attachment, attachment.replaySummary !== null, handle),
-          );
+          events = mergeEvents(events, this.flush(attachment, handle));
         }
       }
       this.screenFlushPending = [...this.attachments.values()].some(
@@ -363,7 +363,6 @@ export class TerminalSessionOutput {
   private deliver(
     attachment: TerminalAttachment,
     chunk: ReplayChunk,
-    replay: boolean,
     handle: TerminalProducerHandle | null,
   ): TerminalDeliveryResult {
     if (chunk.sequenceEnd <= attachment.deliveredSequence) {
@@ -385,7 +384,7 @@ export class TerminalSessionOutput {
         ...this.ref,
         sequenceStart: start,
         sequenceEnd: chunk.sequenceEnd,
-        replay,
+        replay: chunk.sequenceEnd <= attachment.replaySequenceEnd,
       },
       payload,
     );
@@ -401,7 +400,6 @@ export class TerminalSessionOutput {
 
   private flush(
     attachment: TerminalAttachment,
-    replay: boolean,
     handle: TerminalProducerHandle | null = null,
   ): TerminalOutputEvents {
     let events: TerminalOutputEvents = [];
@@ -454,7 +452,7 @@ export class TerminalSessionOutput {
       attachment.pendingBytes = 0;
     }
     for (const chunk of this.replay) {
-      const delivered = this.deliver(attachment, chunk, replay, handle);
+      const delivered = this.deliver(attachment, chunk, handle);
       events = mergeEvents(events, delivered.events);
       if (!delivered.delivered) return events;
     }

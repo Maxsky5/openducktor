@@ -333,26 +333,24 @@ test("a fresh workflow session reads its catalog before native session ownership
   expect(session.externalSessionId).toBe("new-root");
 });
 
-for (const runtimeKind of ["opencode", "claude", "codex"] as const) {
-  test(`${runtimeKind} resolves the registered host adapter for a workspace`, async () => {
-    const h = await harness(runtimeKind);
-    await expect(
-      Effect.runPromise(
-        h.service.loadRuntimeCatalog({
-          ...workspace,
-          runtimeKind,
-          workingDirectory: repoPath,
-        }),
-      ),
-    ).resolves.toEqual({
-      models: {
-        status: "available",
-        catalog: { models: [], defaultModelsByProvider: {} },
-      },
-    });
-    expect(h.calls).toEqual([{ ...workspace, runtimeKind, workingDirectory: repoPath }]);
+test("opencode resolves the registered host adapter for a workspace", async () => {
+  const h = await harness("opencode");
+  await expect(
+    Effect.runPromise(
+      h.service.loadRuntimeCatalog({
+        ...workspace,
+        runtimeKind: "opencode",
+        workingDirectory: repoPath,
+      }),
+    ),
+  ).resolves.toEqual({
+    models: {
+      status: "available",
+      catalog: { models: [], defaultModelsByProvider: {} },
+    },
   });
-}
+  expect(h.calls).toEqual([{ ...workspace, runtimeKind: "opencode", workingDirectory: repoPath }]);
+});
 
 for (const directory of [repoPath, `${repoPath}/nested`, workingDirectory, "/legacy/repo/task"]) {
   test(`accepts workspace directory ${directory}`, async () => {

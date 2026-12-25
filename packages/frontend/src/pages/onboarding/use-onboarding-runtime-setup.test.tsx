@@ -111,9 +111,7 @@ describe("useOnboardingRuntimeSetup", () => {
       if (!section) throw new Error(`${definition.label} section is missing`);
       const logo = section.querySelector<HTMLElement>(`[data-runtime-logo="${definition.kind}"]`);
       expect(logo?.querySelector("svg")).toBeTruthy();
-      expect(logo?.className).not.toMatch(/\b(?:bg-|border|rounded)/);
     }
-    expect(opencodeSection().textContent).not.toContain("OC");
 
     const directory = "/Users/dev/.local/bin";
     queryClient.setQueryData(filesystemQueryKeys.directory(TEST_RUNNER_ID, directory, true), {

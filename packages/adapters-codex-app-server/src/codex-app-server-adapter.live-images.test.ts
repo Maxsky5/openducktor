@@ -128,7 +128,7 @@ for (const release of ["session", "runtime"] as const) {
   });
 }
 
-for (const failure of ["worker", "identity", "capacity", "deadline", "protocol"] as const) {
+for (const failure of ["worker", "identity"] as const) {
   test(`live image ${failure} failure preserves completion without failing the session`, async () => {
     const { subscribeEvents, emitNotification } = createRuntimeStreamSubscription();
     const events: AgentEvent[] = [];

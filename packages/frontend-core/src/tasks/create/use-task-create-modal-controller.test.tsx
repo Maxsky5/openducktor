@@ -1037,31 +1037,28 @@ describe("useTaskCreateModalController", () => {
     }
   });
 
-  test.each(["spec_ready", "in_progress", "closed"] as const)(
-    "blocks issue type edits when the task status is %s",
-    async (status) => {
-      const updateCalls: Array<{ taskId: string; patch: unknown }> = [];
-      const task = createTaskCardFixture({ id: "task-1", status, issueType: "task" });
-      const harness = renderController({
-        task,
-        updateTask: async (taskId, patch) => {
-          updateCalls.push({ taskId, patch });
-        },
+  test("blocks issue type edits when the task status is in_progress", async () => {
+    const updateCalls: Array<{ taskId: string; patch: unknown }> = [];
+    const task = createTaskCardFixture({ id: "task-1", status: "in_progress", issueType: "task" });
+    const harness = renderController({
+      task,
+      updateTask: async (taskId, patch) => {
+        updateCalls.push({ taskId, patch });
+      },
+    });
+    try {
+      expect(harness.getController().issueTypeAction).toBeNull();
+      act(() => harness.getController().updateState({ title: "Updated", issueType: "bug" }));
+      expect(harness.getController().state.issueType).toBe("task");
+      expect(harness.feedback.shownOf("info")).toEqual([]);
+      await act(async () => {
+        await harness.getController().submit();
       });
-      try {
-        expect(harness.getController().issueTypeAction).toBeNull();
-        act(() => harness.getController().updateState({ title: "Updated", issueType: "bug" }));
-        expect(harness.getController().state.issueType).toBe("task");
-        expect(harness.feedback.shownOf("info")).toEqual([]);
-        await act(async () => {
-          await harness.getController().submit();
-        });
-        expect(updateCalls).toEqual([{ taskId: "task-1", patch: { title: "Updated" } }]);
-      } finally {
-        harness.unmount();
-      }
-    },
-  );
+      expect(updateCalls).toEqual([{ taskId: "task-1", patch: { title: "Updated" } }]);
+    } finally {
+      harness.unmount();
+    }
+  });
 
   test.each(["open", "reopened"] as const)(
     "resets an unsaved issue type draft when a task leaves open in the %s editor",

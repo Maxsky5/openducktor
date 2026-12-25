@@ -122,6 +122,8 @@ export const RUNTIME_QUERY_OPERATIONS = {
         ...runtimeWorkingDirectoryRefSchema.shape,
         externalSessionId: nonEmptyStringSchema.optional(),
         forSubagent: z.literal(true).optional(),
+        // A runner that does not know this field returns every surface, with the same models.
+        modelsOnly: z.literal(true).optional(),
       }),
     ),
     result: agentRuntimeCatalogSchema,

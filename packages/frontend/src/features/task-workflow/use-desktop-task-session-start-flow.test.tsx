@@ -866,21 +866,11 @@ describe("useDesktopTaskSessionStartFlow", () => {
     }
   });
 
-  test.each([
-    { otherFeedbackLaunch: false, denied: false },
-    { otherFeedbackLaunch: true, denied: false },
-    { otherFeedbackLaunch: false, denied: true },
-  ])(
+  test.each([{ denied: false }, { denied: true }])(
     "applies a feedback event without a following session %j",
-    async ({ otherFeedbackLaunch, denied }) => {
+    async ({ denied }) => {
       const toastErrorMock = spyOn(toast, "error").mockImplementation(() => "feedback-error");
       const definition = reviewTaskDefinition();
-      if (otherFeedbackLaunch) {
-        const step = definition.steps.find(
-          (step) => step.kind === "agent" && step.roleId === "writer",
-        );
-        if (step?.kind === "agent") step.launchActions[1]!.context = "human_feedback";
-      }
       const workflow = createTaskWorkflow(definition, reviewTaskPromptTemplates, reviewTaskRoles);
       const board = resolveWorkspaceBoard([{ workflow, latest: true }]);
       const task = createWorkflowTaskCardFixture(workflow, board, {

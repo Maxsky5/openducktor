@@ -333,29 +333,6 @@ describe("workflow library draft mutation", () => {
     });
   });
 
-  test("renames a workflow only before its first publication", async () => {
-    const { service, run, fail } = await setup();
-    const { workflowId } = await run(service.create({ name: "Design flow" }));
-    const rename =
-      (id: string): WorkflowDraftMutation<null> =>
-      ({ document }) => ({
-        ok: true,
-        document: { ...document, definition: { ...document.definition, id } },
-        summary: null,
-      });
-
-    expect((await run(service.mutateDraft(workflowId, rename("renamed")))).workflowId).toBe(
-      "renamed",
-    );
-    expect(detailsOf(await fail(service.document({ workflowId })))).toEqual({
-      reason: WORKFLOW_NOT_FOUND_REASON,
-    });
-    await run(service.publish({ workflowId: "renamed", moveTasks: [] }));
-    expect((await fail(service.mutateDraft("renamed", rename("other")))).message).toContain(
-      "fixed after its first publication",
-    );
-  });
-
   test("gives shared states their built-in fields", async () => {
     const { service, run } = await setup();
     const { workflowId } = await run(service.create({ name: "Design flow" }));

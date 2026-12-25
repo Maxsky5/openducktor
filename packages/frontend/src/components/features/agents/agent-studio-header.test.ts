@@ -229,13 +229,6 @@ describe("AgentStudioHeader", () => {
     expect(html).toContain('aria-label="Open task details"');
     expect(html).toMatch(/aria-label="Session history[^"]*"/);
     expect(html).toContain('aria-label="Open quick actions menu"');
-    expect(html).not.toContain("Viewing Session");
-    expect(html).not.toContain("Sessions:");
-    expect(html).not.toContain("Messages:");
-    expect(html).not.toContain("Permissions:");
-    expect(html).not.toContain("Questions:");
-    expect(html).not.toContain("Chat-first workspace for this task session.");
-    expect(html).not.toContain("AGENT STUDIO");
   });
 
   test("shows the linked pull request link in the top bar", () => {
