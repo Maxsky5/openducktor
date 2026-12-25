@@ -276,8 +276,11 @@ describe("many untracked files", () => {
 
   test("reports a file that disappears before the read as a single read does", async () => {
     await withRepository(numbered(), async (root, files) => {
+      // The batch starts two commands at the same time. Windows rejects a second removal of a file
+      // while the first one is in progress, so all commands wait for one removal.
+      let removal: Promise<void> | undefined;
       const runner: GitCommandRunner = (directory, args, options) =>
-        Effect.promise(() => rm(path.join(root, files[2]!), { force: true })).pipe(
+        Effect.promise(() => (removal ??= rm(path.join(root, files[2]!)))).pipe(
           Effect.andThen(gitRunner(directory, args, options)),
         );
       const error = await read(runner, root, files).catch(String);
