@@ -100,6 +100,7 @@ Run a slow file directly to see its case durations. Use the same command and wor
 - Wait for a subprocess to signal readiness before you inspect it. Use real subprocesses for tests that check process discovery or cleanup.
 - Await a hook harness call or another `act()` flow directly. Do not wrap it in `expect(...).resolves`, because Bun can then delay the end of `act()` by hundreds of milliseconds.
 - Await a Promise that waits for a timer before you assert its result. Do not use `expect(promise).rejects` or `.resolves` for it: on Windows, Bun can stop timers while the matcher waits, and the test hangs.
+- Do not leave a timer running after a test. On Windows, Bun can sleep until the next timer instead of running a `setImmediate` callback, so one leftover timer adds up to a second to each later `act()` call. The frontend preload and `test-support/dom-environment` of `packages/frontend-core` stop the timers of TanStack Query after each test.
 - Run flake checks in sequence.
 - Load each module of a test file when the file loads. A dynamic `import()` in a test body, or the first render of a `React.lazy` component, counts against the time limit of that test. Its time depends on the files that ran before it in the same worker, so it changes with the CI shard. Load a lazy module with a top-level `await import(...)`.
 - Bun starts the next test while the body of a timed-out test continues to run. The late steps of that body can overlap the `act()` calls of the next test and remove its spies and globals.
