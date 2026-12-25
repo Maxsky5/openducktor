@@ -1,4 +1,4 @@
-import { stat } from "node:fs/promises";
+import { lstat, stat } from "node:fs/promises";
 import path from "node:path";
 import type { GitFileDiff } from "@openducktor/contracts";
 import { Effect } from "effect";
@@ -106,15 +106,22 @@ export const expandUntrackedStatusPaths = (
       return [];
     }
     const pathStats = yield* Effect.tryPromise({
-      try: () => stat(path.join(workingDirectory, statusPath)),
+      try: async () => {
+        const entryPath = path.join(workingDirectory, statusPath);
+        const entry = await lstat(entryPath);
+        // A diff shows the path that a link holds, so a link has no size of a file.
+        return entry.isSymbolicLink()
+          ? { isDirectory: (await stat(entryPath)).isDirectory(), size: null }
+          : { isDirectory: entry.isDirectory(), size: entry.isFile() ? entry.size : null };
+      },
       catch: (cause) =>
         toHostOperationError(cause, "git.expandUntrackedStatusPaths.stat", {
           statusPath,
           workingDirectory,
         }),
     }).pipe(Effect.catch(() => Effect.succeed(undefined)));
-    if (!pathStats?.isDirectory()) {
-      return [{ path: statusPath, size: pathStats?.isFile() ? pathStats.size : null }];
+    if (!pathStats?.isDirectory) {
+      return [{ path: statusPath, size: pathStats?.size ?? null }];
     }
     const result = yield* runGitAllowFailure(runner, workingDirectory, [
       "ls-files",

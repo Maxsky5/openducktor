@@ -515,4 +515,18 @@ describe("many untracked files", () => {
       expect(count("single")).toBe(1);
     });
   });
+
+  test("shows a link to a file that the user cannot read", async () => {
+    await withRepository(numbered(), async (root, files) => {
+      const target = path.join(root, ".git", "secret");
+      await writeFile(target, "secret\n");
+      await symlink(target, path.join(root, "link"));
+      const all = [...files, "link"];
+      await chmod(target, 0o000);
+      const { runner, count } = recordingRunner();
+      expect(await read(runner, root, all)).toEqual(await readEachAlone(root, all));
+      expect(count("batch")).toBe(1);
+      expect(count("single")).toBe(1);
+    });
+  });
 });
