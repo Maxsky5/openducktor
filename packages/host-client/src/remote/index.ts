@@ -102,12 +102,7 @@ export interface RemoteHostClient {
   retry(): Promise<void>;
   disconnect(): Promise<void>;
   setActive(active: boolean): void;
-  /**
-   * Tells the client that the device has a network again. A reconnect that waits for its backoff
-   * then starts one attempt after the first backoff step, because the device can report its network
-   * before the route works. The backoff timer stays, so a failed attempt does not delay the next
-   * one. Without a waiting reconnect, this call does nothing.
-   */
+  /** Restarts the backoff of a waiting reconnect, because the device has a network again. */
   networkReturned(): void;
   /**
    * Resolves true when the host channel delivers a message within the time that its heartbeat
@@ -174,17 +169,9 @@ export const createRemoteHostClient = (
   });
   let selected = false;
   let active = true;
-  /**
-   * The attempt that owns the connection. `endOwner` clears it when the attempt fails, although its
-   * operation can still release an admission. So a loss leaves no attempt that blocks the next one.
-   */
   let pending: Promise<void> | null = null;
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
-  /** Starts the attempt of a network return. It exists only while `reconnectTimer` waits. */
-  let networkReturnTimer: ReturnType<typeof setTimeout> | null = null;
   let attempts = 0;
-  /** The host answered the discovery request of the current attempt. */
-  let hostAnswered = false;
   let pendingHostChanged = false;
   const pendingReplayGaps = new Set<string>();
   const cursors: HostChannelCursors = { hostEvents: null, notifications: null };
@@ -285,7 +272,7 @@ export const createRemoteHostClient = (
             admitted &&
             ["connection_expired", "authorization_rejected"].includes(refusal.failure.code)
           )
-            void lost(requestGeneration, refusal);
+            lost(requestGeneration, refusal);
           throw refusal;
         }
         const hostError = readWire(hostErrorResponseSchema, payload);
@@ -353,46 +340,26 @@ export const createRemoteHostClient = (
       );
     }
   };
-  const cancelReconnect = () => {
-    if (reconnectTimer) clearTimeout(reconnectTimer);
-    if (networkReturnTimer) clearTimeout(networkReturnTimer);
-    reconnectTimer = null;
-    networkReturnTimer = null;
-  };
   const schedule = () => {
     if (!selected || !active || reconnectTimer) return;
     reconnectTimer = setTimeout(
       () => {
-        cancelReconnect();
-        // Only the attempt of a network return can run here. It can hang on a route that does not
-        // work yet, so this attempt replaces it. If the host answered, its end plans the next one.
-        if (pending && hostAnswered) return;
-        void startAttempt({}).catch(() => {});
+        reconnectTimer = null;
+        void connect().catch(() => {});
       },
-      Math.min(FIRST_RECONNECT_DELAY_MS * 2 ** attempts++, 15_000),
+      Math.min(500 * 2 ** attempts++, 15_000),
     );
   };
-  /** Ends the current attempt or connection, and resolves after the release of its admission. */
-  const endOwner = (cause?: unknown): Promise<void> => {
-    const ending = admission;
-    admission = null;
-    pending = null;
-    owner?.abort(cause);
-    return ending ? release(ending) : Promise.resolve();
-  };
-  /**
-   * Ends a failed attempt or a lost connection, and plans the next attempt. The plan comes before
-   * the listeners, so a listener that retries or disconnects replaces it.
-   */
-  const lost = (current: number, cause: unknown): Promise<void> => {
-    if (generation !== current || owner?.signal.aborted) return Promise.resolve();
+  const lost = (current: number, cause: unknown) => {
+    if (generation !== current || owner?.signal.aborted) return;
     const error = connectionError(cause);
+    const previousAdmission = admission;
     if (error.failure.code === "authorization_rejected") clientAdmission.refuseCurrent();
-    const released = endOwner(error);
-    if (canRetry(error)) schedule();
-    else cancelReconnect();
+    owner?.abort(error);
+    admission = null;
+    if (previousAdmission) void release(previousAdmission);
     publish(canRetry(error) ? "disconnected" : "failed", error.failure);
-    return released;
+    if (canRetry(error)) schedule();
   };
   /** The remote error of a lost host channel. */
   const channelLossError = (loss: HostChannelLoss): RemoteConnectionError => {
@@ -477,12 +444,12 @@ export const createRemoteHostClient = (
               try {
                 value = JSON.parse(event.body());
               } catch {
-                void lost(current, invalidFrame());
+                lost(current, invalidFrame());
                 return;
               }
               const parsed = readWire(hostEventEnvelopeSchema, value);
               if (parsed.status === "invalid") {
-                void lost(current, invalidFrame());
+                lost(current, invalidFrame());
                 return;
               }
               // A newer host can send an event that this client does not know. The client skips it.
@@ -500,7 +467,7 @@ export const createRemoteHostClient = (
             eventStreamBytesAt = Date.now();
             for (const listener of eventStreamListeners) listener();
           },
-          onLost: (loss) => void lost(current, channelLossError(loss)),
+          onLost: (loss) => lost(current, channelLossError(loss)),
         }),
         setupSignal,
       ).catch(throwChannelRequestError);
@@ -518,27 +485,17 @@ export const createRemoteHostClient = (
     if (!active) return Promise.resolve();
     if (pending) return pending;
     if (state.status === "connected") return Promise.resolve();
-    cancelReconnect();
-    return startAttempt(input);
-  };
-  /** Replaces the current attempt. The caller decides whether a waiting reconnect stays. */
-  const startAttempt = (input: RemoteConnectInput): Promise<void> => {
-    void endOwner(
-      remoteError(
-        "transport_failure",
-        "The host did not answer.",
-        "Check the host and proxy, then retry.",
-      ),
-    );
+    if (reconnectTimer) clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+    owner?.abort();
     const current = ++generation;
-    hostAnswered = false;
     const abort = new AbortController();
     owner = abort;
+    admission = null;
     const cancelled = () => {
       if (owner !== abort) return;
       selected = false;
-      cancelReconnect();
-      void endOwner(input.signal?.reason);
+      abort.abort(input.signal?.reason);
       publish("idle");
     };
     if (input.signal?.aborted) {
@@ -554,7 +511,6 @@ export const createRemoteHostClient = (
           remoteHostDescriptorSchema,
           await json("GET", "", abort.signal, undefined, { auth: "none" }),
         );
-        if (generation === current) hostAnswered = true;
         if (discoveredResult.status === "newer")
           throw newerHostError("The host is newer than this app.");
         if (discoveredResult.status === "invalid")
@@ -636,14 +592,17 @@ export const createRemoteHostClient = (
         pendingReplayGaps.clear();
         pendingHostChanged = false;
         attempts = 0;
-        cancelReconnect();
         publish("connected");
       } catch (cause) {
-        const failed = generation === current && selected && active;
-        // The next attempt is planned before the release, which a slow host can hold.
-        if (failed) await lost(current, cause);
         if (pendingAdmission) await release(pendingAdmission);
-        throw failed ? connectionError(cause) : cause;
+        if (admission && owner === abort) {
+          const previousAdmission = admission;
+          admission = null;
+          await release(previousAdmission);
+        }
+        if (generation !== current || !selected || !active) throw cause;
+        if (!abort.signal.aborted) lost(current, cause);
+        throw connectionError(cause);
       }
     })();
     pending = operation;
@@ -756,7 +715,7 @@ export const createRemoteHostClient = (
           // starts the reconnect, so the refusal itself is not retried.
           throw new RemoteRefusalError(error.failure);
         }
-        void lost(current, cause);
+        lost(current, cause);
         if (read) {
           if (Date.now() < deadline) continue;
           throw connectionError(cause);
@@ -798,13 +757,18 @@ export const createRemoteHostClient = (
   };
   /** Stop local delivery at once and finish bounded host cleanup before returning. */
   const stop = async () => {
-    cancelReconnect();
+    if (reconnectTimer) clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+    const previousAdmission = admission;
     const attempt = pending;
+    const oldOwner = owner;
     ++generation;
-    const released = endOwner();
     owner = null;
+    admission = null;
+    pending = null;
+    oldOwner?.abort();
     publish("idle");
-    await released;
+    if (previousAdmission) await release(previousAdmission);
     await attempt?.catch(() => {});
   };
   const release = async (ending: RemoteAdmission) => {
@@ -849,11 +813,11 @@ export const createRemoteHostClient = (
       else if (selected) void connect().catch(() => {});
     },
     networkReturned() {
-      if (!reconnectTimer || pending || networkReturnTimer) return;
-      networkReturnTimer = setTimeout(() => {
-        networkReturnTimer = null;
-        void startAttempt({}).catch(() => {});
-      }, FIRST_RECONNECT_DELAY_MS);
+      if (!reconnectTimer) return;
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+      attempts = 0;
+      schedule();
     },
     confirmEventStream() {
       const connection = owner;
@@ -1092,8 +1056,6 @@ const outcomeUnknown = (command: string, reason: string): RemoteConnectionError 
     "Read current host state to check the outcome. Do not resend the operation automatically.",
   );
 const SETUP_TIMEOUT_MS = 10_000;
-/** The first backoff step, and the time that a returned network gets before an attempt. */
-const FIRST_RECONNECT_DELAY_MS = 500;
 /** How long a read waits for a reconnect before it fails with the connection failure. */
 const READ_RECONNECT_WAIT_MS = 30_000;
 /** How long a stream check waits at least for bytes that the stream delivers after a pause. */
