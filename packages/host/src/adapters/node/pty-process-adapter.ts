@@ -148,6 +148,7 @@ export const createNodePtyPort = ({
                 isClosed: processTreeClosed,
                 waitForExit,
                 stopTimeoutMs: 500,
+                hangUpShell: true,
               }).pipe(
                 Effect.mapError(
                   (cause) =>

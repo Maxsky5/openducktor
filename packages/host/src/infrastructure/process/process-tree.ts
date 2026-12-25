@@ -41,6 +41,7 @@ type ProcessTreeSignalTargets = {
   pid: number;
   platform: ProcessTreePlatform;
   processGroupIds: number[];
+  descendantIds: number[];
 };
 
 export type TerminateProcessTreeInput = {
@@ -49,6 +50,12 @@ export type TerminateProcessTreeInput = {
   isClosed: () => boolean;
   waitForExit: (timeoutMs: number) => Effect.Effect<boolean, HostOperationErrorAggregate>;
   stopTimeoutMs: number;
+  /**
+   * The root process is the shell of a terminal. An interactive shell ignores SIGTERM, so it gets
+   * SIGHUP, as when a terminal window closes. It gets it only when its programs have exited,
+   * because its exit sends SIGHUP to them, which would cut their SIGTERM cleanup short.
+   */
+  hangUpShell?: boolean;
   signalDependencies?: SignalProcessTreeDependencies;
 };
 
@@ -225,7 +232,7 @@ const inspectProcessTreeSignalTargets = (
 ): Effect.Effect<ProcessTreeSignalTargets, HostOperationErrorAggregate> =>
   Effect.gen(function* () {
     if (dependencies.platform === "win32") {
-      return { pid, platform: dependencies.platform, processGroupIds: [] };
+      return { pid, platform: dependencies.platform, processGroupIds: [], descendantIds: [] };
     }
 
     const result = yield* dependencies.runCommand("ps", ["-Ao", "pid=,ppid=,pgid="]);
@@ -279,8 +286,22 @@ const inspectProcessTreeSignalTargets = (
       pid,
       platform: dependencies.platform,
       processGroupIds: [...descendantGroupIds, rootProcessGroupId],
+      descendantIds: descendants.map(([processId]) => processId),
     };
   });
+
+const signalUnlessExited = (
+  target: number,
+  signal: NodeJS.Signals,
+  { kill, isAlive }: Pick<SignalProcessTreeDependencies, "kill" | "isAlive">,
+): void => {
+  try {
+    kill(target, signal);
+  } catch (cause) {
+    if (isAlreadyExitedError(cause) || !isAlive(target)) return;
+    throw cause;
+  }
+};
 
 const signalProcessTree = (
   targets: ProcessTreeSignalTargets,
@@ -305,14 +326,7 @@ const signalProcessTree = (
 
     for (const processGroupId of processGroupIds) {
       yield* Effect.try({
-        try: () => {
-          try {
-            kill(-processGroupId, signal);
-          } catch (cause) {
-            if (isAlreadyExitedError(cause) || !isAlive(-processGroupId)) return;
-            throw cause;
-          }
-        },
+        try: () => signalUnlessExited(-processGroupId, signal, { kill, isAlive }),
         catch: (cause) =>
           toHostOperationError(cause, "process-tree.signal", { pid, processGroupId, signal }),
       });
@@ -338,12 +352,9 @@ const signalTargetsAreClosed = (
   return targets.processGroupIds.every((processGroupId) => !dependencies.isAlive(-processGroupId));
 };
 
-const waitForSignalTargetsExit = (
-  targets: ProcessTreeSignalTargets,
-  dependencies: SignalProcessTreeDependencies,
-  timeoutMs: number,
-): Effect.Effect<boolean> => {
-  if (signalTargetsAreClosed(targets, dependencies)) return Effect.succeed(true);
+/** Checks `isComplete` each 10 ms, because the exit of another process gives no event. */
+const pollUntil = (isComplete: () => boolean, timeoutMs: number): Effect.Effect<boolean> => {
+  if (isComplete()) return Effect.succeed(true);
   return Effect.callback<boolean>((resume, signal) => {
     const deadline = Date.now() + timeoutMs;
     let timeout: ReturnType<typeof setTimeout> | null = null;
@@ -353,7 +364,7 @@ const waitForSignalTargetsExit = (
       resume(Effect.succeed(closed));
     };
     const check = (): void => {
-      if (signalTargetsAreClosed(targets, dependencies)) {
+      if (isComplete()) {
         finish(true);
         return;
       }
@@ -379,9 +390,36 @@ const waitForProcessTreeExit = (
   waitForExit: TerminateProcessTreeInput["waitForExit"],
   timeoutMs: number,
 ): Effect.Effect<boolean, HostOperationErrorAggregate> =>
-  Effect.all([waitForExit(timeoutMs), waitForSignalTargetsExit(targets, dependencies, timeoutMs)], {
-    concurrency: "unbounded",
-  }).pipe(Effect.map(([ownerClosed, targetsClosed]) => ownerClosed && targetsClosed));
+  Effect.all(
+    [
+      waitForExit(timeoutMs),
+      pollUntil(() => signalTargetsAreClosed(targets, dependencies), timeoutMs),
+    ],
+    { concurrency: "unbounded" },
+  ).pipe(Effect.map(([ownerClosed, targetsClosed]) => ownerClosed && targetsClosed));
+
+/** Sends SIGHUP to the shell when it is the last process of its terminal. */
+const hangUpShellWhenAlone = (
+  targets: ProcessTreeSignalTargets,
+  dependencies: SignalProcessTreeDependencies,
+  timeoutMs: number,
+): Effect.Effect<void, HostOperationErrorAggregate> => {
+  const { pid, processGroupIds, descendantIds } = targets;
+  // The root group comes last.
+  const programs = [...processGroupIds.slice(0, -1).map((groupId) => -groupId), ...descendantIds];
+  return pollUntil(() => !programs.some(dependencies.isAlive), timeoutMs).pipe(
+    Effect.flatMap((alone) =>
+      Effect.try({
+        try: () => {
+          if (alone && !signalTargetsAreClosed(targets, dependencies))
+            signalUnlessExited(pid, "SIGHUP", dependencies);
+        },
+        catch: (cause) =>
+          toHostOperationError(cause, "process-tree.signal", { pid, signal: "SIGHUP" }),
+      }),
+    ),
+  );
+};
 
 export const terminateProcessTree = ({
   pid,
@@ -389,6 +427,7 @@ export const terminateProcessTree = ({
   isClosed,
   waitForExit,
   stopTimeoutMs,
+  hangUpShell = false,
   signalDependencies,
 }: TerminateProcessTreeInput): Effect.Effect<void, HostOperationErrorAggregate> =>
   Effect.gen(function* () {
@@ -404,9 +443,16 @@ export const terminateProcessTree = ({
     const targets = yield* inspectProcessTreeSignalTargets(pid, dependencies);
 
     yield* signalProcessTreeEffect(targets, "SIGTERM", dependencies);
-    if (yield* waitForProcessTreeExit(targets, dependencies, waitForExit, stopTimeoutMs)) {
-      return;
-    }
+    const [stopped] = yield* Effect.all(
+      [
+        waitForProcessTreeExit(targets, dependencies, waitForExit, stopTimeoutMs),
+        hangUpShell && dependencies.platform !== "win32"
+          ? hangUpShellWhenAlone(targets, dependencies, stopTimeoutMs)
+          : Effect.void,
+      ],
+      { concurrency: "unbounded" },
+    );
+    if (stopped) return;
 
     yield* signalProcessTreeEffect(targets, "SIGKILL", dependencies);
     if (yield* waitForProcessTreeExit(targets, dependencies, waitForExit, stopTimeoutMs)) {

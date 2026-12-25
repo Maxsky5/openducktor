@@ -295,7 +295,7 @@ describe("createNodePtyPort", () => {
         }),
       processTreeTerminator: (input) =>
         Effect.sync(() => {
-          calls.push(`terminate-tree:${input.pid}`);
+          calls.push(`terminate-tree:${input.pid}:hang-up:${input.hangUpShell}`);
           exitListener({ exitCode: 0, signal: 15 });
         }),
       nodePty: {
@@ -359,7 +359,7 @@ describe("createNodePtyPort", () => {
       supportsOutputPause: handle.supportsOutputPause,
       expectedOutputPause: true,
     });
-    expect(calls).toContain("terminate-tree:42");
+    expect(calls).toContain("terminate-tree:42:hang-up:true");
   });
 
   test("resumes a paused PTY before waiting for process-tree termination", async () => {
