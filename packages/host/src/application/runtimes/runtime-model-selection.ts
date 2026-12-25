@@ -77,7 +77,7 @@ export const requireLaunchModel = (
     );
     if (!profile.disabledModels?.length) return;
     const { models } = yield* deps.queries
-      .loadRuntimeCatalog(input)
+      .loadRuntimeCatalog({ ...input, modelsOnly: true })
       .pipe(Effect.mapError((cause) => toHostOperationError(cause, "session.checkModel")));
     yield* validateCatalogChoice(input.runtimeKind, profile, selection, models);
   });

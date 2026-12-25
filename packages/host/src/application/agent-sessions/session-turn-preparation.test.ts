@@ -10,6 +10,7 @@ import {
   type AgentMessageTarget,
   type AgentSessionModelSelection,
 } from "@openducktor/contracts";
+import type { LoadAgentRuntimeCatalogInput } from "@openducktor/core";
 import { emptyArtifactSummary } from "@openducktor/workflows/test-support";
 import { Effect } from "effect";
 import { createSessionTurnPreparation } from "./session-turn-preparation";
@@ -53,6 +54,7 @@ const catalog = agentModelCatalogSchema.parse({
 /** `brokenSharedFile` blocks every shared setting, as a broken trusted file does. */
 const setup = (brokenSharedFile = false, supportsSubagents = true) => {
   let currentCatalog = catalog;
+  const catalogReads: LoadAgentRuntimeCatalogInput[] = [];
   let description = "First task context";
   const settings = createDefaultGlobalConfig();
   const readGlobalConfig = mock(() => Effect.succeed(settings));
@@ -71,8 +73,11 @@ const setup = (brokenSharedFile = false, supportsSubagents = true) => {
       getSettingsSnapshot,
     }),
     queries: {
-      loadRuntimeCatalog: () =>
-        Effect.succeed({ models: { status: "available", catalog: currentCatalog } }),
+      loadRuntimeCatalog: (input) =>
+        Effect.sync(() => {
+          catalogReads.push(input);
+          return { models: { status: "available", catalog: currentCatalog } };
+        }),
     },
     taskReader: {
       getTask: () =>
@@ -94,6 +99,7 @@ const setup = (brokenSharedFile = false, supportsSubagents = true) => {
   });
   return {
     preparation,
+    catalogReads,
     settingsReads: { global: readGlobalConfig, snapshot: getSettingsSnapshot },
     setDescription: (next: string) => {
       description = next;
@@ -199,6 +205,35 @@ describe("session turn preparation", () => {
       _tag: "Failure",
       failure: { message: expect.stringContaining("catalog is empty") },
     });
+  });
+
+  test("reads only the models to check a model, and keeps the subagent restrictions", async () => {
+    const { preparation, catalogReads } = setup();
+    const subagent = {
+      subagentId: "review",
+      binding: {
+        rolePolicy: { tools: ["odt_read_task" as const], readOnly: false },
+        native: [{ kind: "opencode" as const, policy: [] }],
+        mcpTools: ["odt_read_task" as const],
+      },
+    };
+    await Effect.runPromise(preparation.model(target, selected));
+    await Effect.runPromise(
+      preparation.model(target, selected, { kind: "change", previous: selected }),
+    );
+    await Effect.runPromise(
+      preparation.model(
+        { ...target, sessionScope: { ...target.sessionScope, subagent } },
+        selected,
+      ),
+    );
+    expect(
+      catalogReads.map(({ modelsOnly, forSubagent }) => ({ modelsOnly, forSubagent })),
+    ).toEqual([
+      { modelsOnly: true, forSubagent: undefined },
+      { modelsOnly: true, forSubagent: undefined },
+      { modelsOnly: true, forSubagent: true },
+    ]);
   });
 
   test("rejects an invalid explicit configuration without choosing a replacement", async () => {

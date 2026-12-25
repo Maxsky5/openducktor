@@ -28,6 +28,7 @@ import { createRuntimeRegistryPort } from "../../tasks/test-support/task-workflo
 import { createTestRuntimeAdmissionGate } from "../../../test-support/runtime-admission-test-gate";
 import {
   type AgentModelCatalog,
+  type LoadAgentRuntimeCatalogInput,
   agentSessionRefKey,
   withModelAvailability,
 } from "@openducktor/core";
@@ -512,7 +513,7 @@ export const createLaunchHarness = async (
   const lifecycle = createTaskSessionLifecycleCoordinator(createWorktreeGates());
   const descriptor = RUNTIME_DESCRIPTORS_BY_KIND[runtimeKind];
   const readyProfileIds: string[] = [];
-  const catalogLoadProfileIds: (string | undefined)[] = [];
+  const catalogLoadInputs: LoadAgentRuntimeCatalogInput[] = [];
   const registry = createRuntimeRegistryPort({
     status: () =>
       Effect.succeed({
@@ -666,7 +667,7 @@ export const createLaunchHarness = async (
       loadRuntimeCatalog: (input) =>
         Effect.sync(() => {
           catalogLoads += 1;
-          catalogLoadProfileIds.push(input.runtimeProfileId);
+          catalogLoadInputs.push(input);
           const catalog: AgentModelCatalog = {
             models: [
               {
@@ -857,7 +858,7 @@ export const createLaunchHarness = async (
     settingsReads: { global: readGlobalConfig, snapshot: getSettingsSnapshot },
     config,
     catalogLoads: () => catalogLoads,
-    catalogLoadProfileIds,
+    catalogLoadInputs,
     readyProfileIds,
     getTask: () => task,
     setTaskType: (issueType: typeof task.issueType) => {

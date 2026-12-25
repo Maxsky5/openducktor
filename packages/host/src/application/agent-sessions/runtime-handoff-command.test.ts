@@ -12,6 +12,7 @@ import {
   type AgentSessionScope,
   type HandoffLink,
 } from "@openducktor/contracts";
+import type { LoadAgentRuntimeCatalogInput } from "@openducktor/core";
 import { Effect } from "effect";
 import {
   createTaskSessionLifecycleCoordinator,
@@ -98,6 +99,7 @@ const setup = ({
   };
   let commitAttempts = 0;
   const released: string[] = [];
+  const catalogReads: LoadAgentRuntimeCatalogInput[] = [];
   const started: Parameters<
     Parameters<typeof createRuntimeHandoffCommands>[0]["creation"]["startSession"]
   >[0][] = [];
@@ -179,8 +181,9 @@ const setup = ({
       retainOperation: () => Effect.void,
     },
     queries: {
-      loadRuntimeCatalog: () =>
-        Effect.succeed({
+      loadRuntimeCatalog: (input) => {
+        catalogReads.push(input);
+        return Effect.succeed({
           runtime: RUNTIME_DESCRIPTORS_BY_KIND.opencode,
           models: {
             status: "available",
@@ -199,7 +202,8 @@ const setup = ({
               ],
             },
           },
-        }),
+        });
+      },
     },
     readHistory: () =>
       Effect.succeed([
@@ -297,15 +301,16 @@ const setup = ({
     digestPrefix: (bytes) => createHash("sha256").update(bytes).digest("hex"),
     admission: nativeHandoffAdmission,
   });
-  return { commands, sent, committed, started, events, released };
+  return { commands, sent, committed, started, events, released, catalogReads };
 };
 
 test("sends an attributed history and original draft exactly once to the selected runtime", async () => {
-  const { commands, sent, committed, started, released } = setup();
+  const { commands, sent, committed, started, released, catalogReads } = setup();
   try {
     const result = await Effect.runPromise(commands.send(input));
     expect(result.handoff.committed).toBe(true);
     expect(result.failure).toBeUndefined();
+    expect(catalogReads).toMatchObject([{ runtimeKind: "opencode", modelsOnly: true }]);
     // The commit makes the source a previous runtime, so its agent process ends.
     expect(released).toEqual([source.externalSessionId]);
     expect(await Effect.runPromise(commands.send(input))).toEqual(result);
