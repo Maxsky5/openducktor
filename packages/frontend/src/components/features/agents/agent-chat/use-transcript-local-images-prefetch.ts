@@ -106,15 +106,16 @@ const collectUniquePaths = (
   return collected;
 };
 
+const isImageSettled = (queryClient: QueryClient, runnerId: RunnerId, path: string): boolean => {
+  const state = queryClient.getQueryState(localImageQueryKeys.image(runnerId, path));
+  return state?.status === "success" || state?.status === "error";
+};
+
 const uncachedImages = (
   queryClient: QueryClient,
   runnerId: RunnerId,
   paths: readonly string[],
-): string[] =>
-  paths.filter((path) => {
-    const state = queryClient.getQueryState(localImageQueryKeys.image(runnerId, path));
-    return state?.status !== "success" && state?.status !== "error";
-  });
+): string[] => paths.filter((path) => !isImageSettled(queryClient, runnerId, path));
 
 type ImageRead = { readonly settled: Promise<void>; readonly leave: () => void };
 
@@ -128,13 +129,16 @@ const startImageRead = (queryClient: QueryClient, runnerId: RunnerId, path: stri
     ...localImageQueryOptions(runnerId, path),
     retry: false,
   });
-  const unsubscribe = observer.subscribe(({ fetchStatus }) => {
-    if (fetchStatus === "idle") leave();
-  });
+  let unsubscribe = () => {};
   const leave = () => {
     unsubscribe();
     resolve();
   };
+  unsubscribe = observer.subscribe(({ fetchStatus }) => {
+    if (fetchStatus === "idle") leave();
+  });
+  // An observer that starts no fetch gets no notification.
+  if (observer.getCurrentQuery().state.fetchStatus === "idle") leave();
   return { settled, leave };
 };
 
@@ -238,7 +242,8 @@ export function useTranscriptLocalImagesPrefetch({
     if (!queryClient || !effectiveRunnerId || loadKey === null) return;
     let stopped = false;
     const read = async (path: string): Promise<void> => {
-      if (stopped) return;
+      // A mounted image can settle a path while it waits for its turn here.
+      if (stopped || isImageSettled(queryClient, effectiveRunnerId, path)) return;
       const reads = readsRef.current;
       const running = reads.get(path) ?? startImageRead(queryClient, effectiveRunnerId, path);
       reads.set(path, running);

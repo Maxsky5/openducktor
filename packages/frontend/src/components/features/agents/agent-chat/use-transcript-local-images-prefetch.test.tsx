@@ -311,3 +311,43 @@ test("a pane in the wait keeps its reads when another user of the same images le
     host.connection.queryClient.clear();
   }
 });
+
+test.each(["finish", "fail"] as const)(
+  "reads all other earlier images after two mounted images %s first",
+  async (outcome) => {
+    const host = createImageHost();
+    const rows = buildImageRows(30);
+    const tree = (mounted: string[]) => (
+      <QueryProvider connection={host.connection}>
+        <PrefetchProbe windowRows={rows} loadKey="session-6" />
+        {mounted.map((path) => (
+          <MarkdownLocalImage key={path} path={path} runnerId={TEST_RUNNER_ID} alt="Shot" />
+        ))}
+      </QueryProvider>
+    );
+    const view = render(tree([]));
+
+    try {
+      for (let index = 29; index >= 10; index -= 1) await host.finish(`/repo/shots/${index}.png`);
+      expect(host.openPaths()).toEqual(shots(9, 8));
+      const mounted = shots(7, 6);
+      view.rerender(tree(mounted));
+      await flushReads();
+      expect(host.openPaths()).toEqual(shots(9, 8, 7, 6));
+      for (const path of mounted) await host[outcome](path);
+
+      for (const index of [9, 8, 5, 4, 3, 2, 1, 0]) await host.finish(`/repo/shots/${index}.png`);
+      expect(host.requested).toHaveLength(30);
+      expect(new Set(host.requested).size).toBe(30);
+      view.rerender(tree([]));
+      const queries = host.connection.queryClient
+        .getQueryCache()
+        .findAll({ queryKey: ["local-image"] });
+      expect(queries).toHaveLength(30);
+      expect(queries.filter((query) => query.getObserversCount() > 0)).toEqual([]);
+    } finally {
+      view.unmount();
+      host.connection.queryClient.clear();
+    }
+  },
+);
