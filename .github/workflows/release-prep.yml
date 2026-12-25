@@ -94,10 +94,13 @@ jobs:
             run: bun run format:check && bun run typecheck && bun run lint
           - name: frontend tests
             run: bun run --filter @openducktor/frontend test
+          - name: host and frontend core tests
+            run: >-
+              bun run --sequential --no-exit-on-error --filter @openducktor/host --filter @openducktor/frontend-core test
           - name: other tests
             run: >-
               bun run test:scripts &&
-              bun run --sequential --no-exit-on-error --filter '*' --filter '!@openducktor/frontend' test
+              bun run --sequential --no-exit-on-error --filter '*' --filter '!@openducktor/frontend' --filter '!@openducktor/host' --filter '!@openducktor/frontend-core' test
           - name: build
             run: bun run --filter '*' --filter '!@openducktor/mobile' build
           - name: mobile build
