@@ -70,82 +70,88 @@ test("on a phone, a longer workflow text moves the start line of the view below"
   await expect(runtimes).toHaveAttribute("data-motion", "paused");
 });
 
-test("each workflow step ends on its static frame, and the next step starts there", async ({
-  page,
-}, testInfo) => {
-  test.skip(testInfo.project.name !== "desktop-light", "One project plays the long scenes.");
-  // The fake clock plays the five steps and the return to the first step.
-  test.setTimeout(420_000);
-  // With reduced motion, a tab shows the static frame of its step.
-  const still = new Map<string, string>();
-  for (const [index, id] of steps.entries()) {
-    await page.getByRole("tab").nth(index).click();
-    still.set(id, await shownText(page, `#workflow-panel-${id} [data-stage]`));
-  }
-  await playOnFakeClock(page);
-  const chapters = page.locator(".chapters");
-  const cover = chapters.locator("[data-stage-cover]");
-  const stage = chapters.locator("[data-chapter-panel]:not([hidden]) [data-stage]");
-  await scrollIntoPlayZone(chapters);
-  for (const [index, id] of steps.entries()) {
-    const next = steps[(index + 1) % steps.length];
-    await runUntil(page, async () => (await cover.count()) > 0, 90);
-    await expect(page.getByRole("tab", { selected: true })).toHaveAttribute(
-      "data-chapter",
-      next ?? "",
-    );
-    // The cover holds the last frame of the step before. The stage holds the first frame.
-    expect(await shownText(page, ".chapters [data-stage-cover]"), `the last frame of ${id}`).toBe(
-      still.get(id),
-    );
-    const [last, first] = await chapters.evaluate((root) =>
-      ["[data-stage-cover]", "[data-chapter-panel]:not([hidden]) [data-stage]"].map((selector) => {
-        const frame = root.querySelector(selector);
-        if (!frame) throw new Error(`The chapter player has no ${selector}.`);
-        const rail = [...frame.querySelectorAll(".st-step[data-step]")];
-        return {
-          action: frame.querySelector("[data-action]")?.textContent,
-          model: frame.querySelector("[data-composer] [data-model-name]")?.textContent,
-          tones: rail.map((step) => step.getAttribute("data-tone")),
-          selected: rail.findIndex((step) => step.getAttribute("aria-pressed") === "true"),
-        };
-      }),
-    );
-    // A renamed hook would make both models undefined and the comparison empty.
-    expect(last?.model, `the model of ${next}`).toBeTruthy();
-    // The last step ends the story, and the first step starts a new task. The Review step opens
-    // after QA approves the fix.
-    if (next !== "spec" && next !== "review") {
-      expect(first, `the first frame of ${next}`).toEqual(last);
+test(
+  "each workflow step ends on its static frame, and the next step starts there",
+  { tag: "@story" },
+  async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== "desktop-light", "One project plays the long scenes.");
+    // The fake clock plays the five steps and the return to the first step.
+    test.setTimeout(420_000);
+    // With reduced motion, a tab shows the static frame of its step.
+    const still = new Map<string, string>();
+    for (const [index, id] of steps.entries()) {
+      await page.getByRole("tab").nth(index).click();
+      still.set(id, await shownText(page, `#workflow-panel-${id} [data-stage]`));
     }
-    await runUntil(page, async () => (await cover.count()) === 0, 2);
-    await expect(cover).toHaveCount(0);
-    if (next === "qa") {
-      // You start the QA review. No QA session exists yet, so only a fresh start is possible.
-      const dialog = stage.locator(".st-dialog");
-      await runUntil(page, async () => (await dialog.count()) > 0, 5);
-      await expect(dialog).toContainText("Start QA session");
-      await expect(stage.locator('[data-mode="reuse"]')).toHaveAttribute("data-disabled");
+    await playOnFakeClock(page);
+    const chapters = page.locator(".chapters");
+    const cover = chapters.locator("[data-stage-cover]");
+    const stage = chapters.locator("[data-chapter-panel]:not([hidden]) [data-stage]");
+    await scrollIntoPlayZone(chapters);
+    for (const [index, id] of steps.entries()) {
+      const next = steps[(index + 1) % steps.length];
+      await runUntil(page, async () => (await cover.count()) > 0, 90);
+      await expect(page.getByRole("tab", { selected: true })).toHaveAttribute(
+        "data-chapter",
+        next ?? "",
+      );
+      // The cover holds the last frame of the step before. The stage holds the first frame.
+      expect(await shownText(page, ".chapters [data-stage-cover]"), `the last frame of ${id}`).toBe(
+        still.get(id),
+      );
+      const [last, first] = await chapters.evaluate((root) =>
+        ["[data-stage-cover]", "[data-chapter-panel]:not([hidden]) [data-stage]"].map(
+          (selector) => {
+            const frame = root.querySelector(selector);
+            if (!frame) throw new Error(`The chapter player has no ${selector}.`);
+            const rail = [...frame.querySelectorAll(".st-step[data-step]")];
+            return {
+              action: frame.querySelector("[data-action]")?.textContent,
+              model: frame.querySelector("[data-composer] [data-model-name]")?.textContent,
+              tones: rail.map((step) => step.getAttribute("data-tone")),
+              selected: rail.findIndex((step) => step.getAttribute("aria-pressed") === "true"),
+            };
+          },
+        ),
+      );
+      // A renamed hook would make both models undefined and the comparison empty.
+      expect(last?.model, `the model of ${next}`).toBeTruthy();
+      // The last step ends the story, and the first step starts a new task. The Review step opens
+      // after QA approves the fix.
+      if (next !== "spec" && next !== "review") {
+        expect(first, `the first frame of ${next}`).toEqual(last);
+      }
+      await runUntil(page, async () => (await cover.count()) === 0, 2);
+      await expect(cover).toHaveCount(0);
+      if (next === "qa") {
+        // You start the QA review. No QA session exists yet, so only a fresh start is possible.
+        const dialog = stage.locator(".st-dialog");
+        await runUntil(page, async () => (await dialog.count()) > 0, 5);
+        await expect(dialog).toContainText("Start QA session");
+        await expect(stage.locator('[data-mode="reuse"]')).toHaveAttribute("data-disabled");
+      }
     }
-  }
-});
+  },
+);
 
-test("while the Spec agent waits for your answer, the sidebar and the workspace tile show it", async ({
-  page,
-}, testInfo) => {
-  test.skip(testInfo.project.name !== "desktop-light", "One project plays the long scenes.");
-  test.setTimeout(120_000);
-  await playOnFakeClock(page);
-  await scrollIntoPlayZone(page.locator(".chapters"));
-  const stage = page.locator("#workflow-panel-spec [data-stage]");
-  const input = stage.locator('[data-rail-tile="fieldnotes"] [data-rail-badge="input"]');
-  const waiting = stage.locator('[data-nav-count="needs_you"]');
-  // The question moves the session to Needs you, and the tile of its workspace shows a badge.
-  await runUntil(page, () => input.isVisible(), 30);
-  await expect(input).toBeVisible();
-  await expect(waiting).toHaveText("1");
-  // The answers send the session back to work.
-  await runUntil(page, async () => !(await input.isVisible()), 30);
-  await expect(input).toBeHidden();
-  await expect(waiting).toHaveText("0");
-});
+test(
+  "while the Spec agent waits for your answer, the sidebar and the workspace tile show it",
+  { tag: "@story" },
+  async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== "desktop-light", "One project plays the long scenes.");
+    test.setTimeout(120_000);
+    await playOnFakeClock(page);
+    await scrollIntoPlayZone(page.locator(".chapters"));
+    const stage = page.locator("#workflow-panel-spec [data-stage]");
+    const input = stage.locator('[data-rail-tile="fieldnotes"] [data-rail-badge="input"]');
+    const waiting = stage.locator('[data-nav-count="needs_you"]');
+    // The question moves the session to Needs you, and the tile of its workspace shows a badge.
+    await runUntil(page, () => input.isVisible(), 30);
+    await expect(input).toBeVisible();
+    await expect(waiting).toHaveText("1");
+    // The answers send the session back to work.
+    await runUntil(page, async () => !(await input.isVisible()), 30);
+    await expect(input).toBeHidden();
+    await expect(waiting).toHaveText("0");
+  },
+);

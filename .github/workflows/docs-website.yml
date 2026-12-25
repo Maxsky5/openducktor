@@ -101,24 +101,13 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
+        with:
+          workspaces: "@openducktor/docs-website"
       # The build fails when a page, a section link, the 404 page, the sitemap, or the search index
       # is missing from the export.
       - run: bun run --filter @openducktor/docs-website build
       # A dry run of both Worker configurations against the Cloudflare asset limits.
       - run: bun run --filter @openducktor/docs-website worker:check
-      - working-directory: apps/docs-website
-        run: |
-          bunx playwright install --with-deps chromium
-          bun run test:browser
-      - if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: docs-browser-report
-          path: |
-            apps/docs-website/playwright-report/
-            apps/docs-website/test-results/
-          if-no-files-found: ignore
-          retention-days: 7
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: docs-site
@@ -126,11 +115,52 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # Several runners share the Chromium tests of the built site.
+  browser:
+    name: browser (${{ matrix.shard }}/${{ strategy.job-total }})
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: docs-browser-${{ github.event.pull_request.number || github.ref }}-${{ matrix.shard }}
+      cancel-in-progress: true
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          workspaces: "@openducktor/docs-website"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: docs-site
+          path: apps/docs-website/out
+      # The runner image has the system libraries of Chromium, because it ships Chrome.
+      - working-directory: apps/docs-website
+        env:
+          SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+        run: |
+          bunx playwright install --only-shell chromium
+          bun run test:browser --shard="$SHARD"
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: docs-browser-report-${{ matrix.shard }}
+          path: |
+            apps/docs-website/playwright-report/
+            apps/docs-website/test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+
   # A separate job keeps the Cloudflare token away from the build scripts. It installs the locked
   # Wrangler without install scripts and uploads the built files. A run that Dependabot starts gets
   # no Cloudflare token, so it gets no preview.
   deploy:
-    needs: build
+    needs: [build, browser]
     if: >-
       github.ref == 'refs/heads/main' || (github.event_name == 'pull_request'
       && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository
