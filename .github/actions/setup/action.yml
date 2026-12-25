@@ -3,6 +3,12 @@ description: Install Node, Bun, and the workspace dependencies.
 
 # A cold install from the registry is faster than a restore of the Bun cache on every runner, and
 # the cache used most of the cache storage of the repository.
+inputs:
+  workspaces:
+    description: >-
+      Names of the workspaces that the job uses, separated by spaces. Bun then installs only these
+      workspaces and their dependencies. Without a value, Bun installs every workspace.
+    default: ""
 runs:
   using: composite
   steps:
@@ -19,7 +25,12 @@ runs:
       run: echo "BUN_INSTALL_CACHE_DIR=D:/bun-cache" >> "$GITHUB_ENV"
 
     - shell: bash
-      run: bun install --frozen-lockfile
+      env:
+        WORKSPACES: ${{ inputs.workspaces }}
+      run: |
+        filters=()
+        for workspace in $WORKSPACES; do filters+=(--filter "$workspace"); done
+        bun install --frozen-lockfile ${filters[@]+"${filters[@]}"}
 
     # The temp trees of the later steps, such as the Git repositories of the host tests, are about
     # a third faster on the D: drive than on the C: drive.
