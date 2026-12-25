@@ -1,4 +1,8 @@
-import type { RunnerOperationInput, RunnerOperationName } from "@openducktor/contracts/runner-link";
+import {
+  RUNNER_FIRST_START_WAIT_CAPABILITY,
+  type RunnerOperationInput,
+  type RunnerOperationName,
+} from "@openducktor/contracts/runner-link";
 import { Effect } from "effect";
 import type { WorktreeGates } from "../../../application/tasks/worktrees/task-session-lifecycle-coordinator";
 import { normalizePathForComparison } from "../../../domain/path-comparison";
@@ -18,14 +22,19 @@ import { runnerCaller } from "../link-caller";
 import { holdOverLink } from "../link-hold";
 
 /** The shared runtimes of the runner for the server. Each call is a `runtime.*` operation. */
-const createRemoteRuntimeRegistry = (runner: RunnerPort): RuntimeRegistryCallsPort => {
+const createRemoteRuntimeRegistry = (
+  runner: RunnerPort,
+  capabilities: ReadonlySet<string>,
+): RuntimeRegistryCallsPort => {
+  const canWait = capabilities.has(RUNNER_FIRST_START_WAIT_CAPABILITY);
   const call = runnerCaller(runner, HOST_ERRORS);
   return {
     // The port declares no failure, so a broken link is a defect here.
     status: (runtimeProfileId) =>
       runner.invoke("runtime.status", { runtimeProfileId }).pipe(Effect.orDie),
+    // Without the wait, the call fails at once while the runtime starts.
     requireReady: (runtimeProfileId, options) =>
-      runner.invoke("runtime.requireReady", { runtimeProfileId, ...options }).pipe(
+      runner.invoke("runtime.requireReady", { runtimeProfileId, ...(canWait && options) }).pipe(
         Effect.mapError(
           keepOr(
             HostResourceError,
@@ -159,8 +168,11 @@ export type ServerRuntimeLink = {
   readonly worktreeGates: WorktreeGates;
 };
 
-export const createServerRuntimeLink = (runner: RunnerPort): ServerRuntimeLink => ({
-  registry: createRemoteRuntimeRegistry(runner),
+export const createServerRuntimeLink = (
+  runner: RunnerPort,
+  capabilities: ReadonlySet<string>,
+): ServerRuntimeLink => ({
+  registry: createRemoteRuntimeRegistry(runner, capabilities),
   queryReads: createRemoteRuntimeQueryReads(runner),
   worktreeGates: createRemoteWorktreeGates(runner),
 });

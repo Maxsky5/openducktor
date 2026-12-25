@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { RUNTIME_DESCRIPTORS_BY_KIND } from "@openducktor/contracts";
+import { RUNNER_FIRST_START_WAIT_CAPABILITY } from "@openducktor/contracts/runner-link";
 import { Deferred, Effect, Fiber } from "effect";
 import { createWorktreeGates } from "../../../application/tasks/worktrees/task-session-lifecycle-coordinator";
 import { openTestRunnerLink } from "../../../test-support/test-runner-link";
@@ -23,7 +24,11 @@ import {
   createFilesystemPortTestDouble,
   createGitPortTestDouble,
 } from "../../../test-support/service-test-doubles";
-import { createRemoteRuntimeQueryReads, createRemoteWorktreeGates } from "./remote-runtime-ports";
+import {
+  createRemoteRuntimeQueryReads,
+  createRemoteWorktreeGates,
+  createServerRuntimeLink,
+} from "./remote-runtime-ports";
 
 const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
 const links: Array<{ close(): void }> = [];
@@ -207,6 +212,44 @@ describe("remote runtime ports", () => {
     expect(missing).toBeInstanceOf(RuntimeQueryError);
     expect(missing.failure).toMatchObject({ code: "scope_mismatch", operation: "loadFileStatus" });
   });
+});
+
+test("asks only a runner that supports it to wait for the first runtime start", async () => {
+  const requests: unknown[] = [];
+  const link = await openTestRunnerLink({
+    runnerId: TEST_RUNNER_ID,
+    appVersion: "1.0.0",
+    runnerSide: () => ({
+      operations: {
+        ...unservedRunnerOperations(),
+        "runtime.requireReady": (input) => {
+          requests.push(input);
+          return Effect.fail(new Error("The runtime is starting."));
+        },
+      },
+      invokeCommand: () => Promise.reject(new Error("The test relays no command.")),
+    }),
+    serverSide: () => ({
+      requests: unservedServerRequests(),
+      onHostEvent: () => {},
+      onHostEventBatch: () => {},
+      applySessionFact: ignoreSessionFacts,
+    }),
+    reportFailure: (cause) => {
+      throw cause;
+    },
+  });
+  links.push(link);
+  const { runner, capabilities } = link.serverEnd;
+  for (const supported of [capabilities, new Set<string>()]) {
+    const { registry } = createServerRuntimeLink(runner, supported);
+    await run(Effect.flip(registry.requireReady("codex", { waitForFirstStart: true })));
+  }
+  expect(capabilities.has(RUNNER_FIRST_START_WAIT_CAPABILITY)).toBe(true);
+  expect(requests).toEqual([
+    { runtimeProfileId: "codex", waitForFirstStart: true },
+    { runtimeProfileId: "codex" },
+  ]);
 });
 
 describe("remote worktree gates", () => {

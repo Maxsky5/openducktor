@@ -19,6 +19,8 @@ export const RUNNER_SIDE_CHATS_CAPABILITY = "live.side_chats.v1";
 export const RUNNER_BRANCH_INCLUDED_CAPABILITY = "git.branch_included.v1";
 /** The runner serves `sessionWorktree.readLeftover`. */
 export const RUNNER_SESSION_LEFTOVER_CAPABILITY = "session.worktree_leftover.v1";
+/** The runner reads `waitForFirstStart` of `runtime.requireReady`. */
+export const RUNNER_FIRST_START_WAIT_CAPABILITY = "runtime.first_start_wait.v1";
 
 /** A range of runner protocol versions, both ends included. */
 export const runnerProtocolRangeSchema = z

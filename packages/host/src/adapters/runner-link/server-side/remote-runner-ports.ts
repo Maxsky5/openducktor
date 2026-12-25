@@ -68,7 +68,7 @@ export const createServerRunnerPorts = ({
   /** The role policies that the live sessions of the runner keep. */
   rolePolicies: createRemoteRolePolicies(runner),
   /** The shared runtimes, the runtime reads, and the worktree gates of the runner. */
-  runtimes: createServerRuntimeLink(runner),
+  runtimes: createServerRuntimeLink(runner, capabilities),
   runtimeHost: {
     settingsChanges: createRemoteRuntimeSettingsChanges(runner),
     textGeneration: createRemoteTextGeneration(runner),
