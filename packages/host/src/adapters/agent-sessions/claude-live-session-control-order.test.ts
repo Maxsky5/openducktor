@@ -2,7 +2,10 @@ import { expect, test } from "bun:test";
 import { Effect, Exit, Fiber } from "effect";
 import { HostOperationError } from "../../effect/host-errors";
 import { createClaudePermissionTestSession } from "../claude/claude-agent-sdk-permissions.test-support";
+import type { ClaudeSessionContext } from "../claude/claude-agent-sdk-types";
 import { createClaudeLiveSessionEventCoordinator } from "./claude-live-session-event-coordinator";
+import { createClaudeMessageControls } from "./claude-live-session-message-controls";
+import { createClaudeLiveSessionState } from "./claude-live-session-state";
 
 const createRandom = (seed: number) => {
   let state = seed;
@@ -85,6 +88,70 @@ const runRound = async (seed: number) => {
       ),
     );
   };
+  /** The sessions with a stream. A send needs one, and its stream can end after the acceptance. */
+  const streams = new Map<string, ClaudeSessionContext>();
+  let endedStreams = 0;
+  const endStream = (sessionId: string): void => {
+    endedStreams += 1;
+    Effect.runFork(
+      Effect.yieldNow.pipe(
+        Effect.andThen(pause),
+        Effect.andThen(
+          Effect.sync(() => {
+            streams.delete(sessionId);
+            if (!coordinator.isReleased()) send(sessionId);
+          }),
+        ),
+      ),
+    );
+  };
+  /** Sends a message through the message controls of the adapter. */
+  const sendMessage = (
+    sessionId: string,
+    work: Effect.Effect<void, HostOperationError>,
+    commit: () => Effect.Effect<void>,
+  ) =>
+    createClaudeMessageControls({
+      runSessionControl: coordinator.runSessionControl,
+      requireSessionContext: (id) =>
+        Effect.suspend(() => {
+          const stream = streams.get(id);
+          return stream ? Effect.succeed(stream) : Effect.fail(fail("unknown session"));
+        }),
+      commit: (_operation, mutation) => commit().pipe(Effect.as(mutation().value)),
+      send: () =>
+        Effect.sync(() => {
+          streams.set(sessionId, { ...template, externalSessionId: sessionId });
+        }).pipe(
+          Effect.andThen(work),
+          Effect.andThen(
+            Effect.sync(() => {
+              if (chance(50)) endStream(sessionId);
+              return {
+                type: "user_message" as const,
+                externalSessionId: sessionId,
+                timestamp: "2026-07-17T10:00:00.000Z",
+                messageId: "message",
+                message: "Hello",
+                parts: [{ kind: "text" as const, text: "Hello" }],
+                state: "read" as const,
+              };
+            }),
+          ),
+        ),
+      state: createClaudeLiveSessionState(),
+    })
+      .sendUserMessage({
+        runnerId: template.input.runnerId,
+        workspaceId: template.input.workspaceId,
+        runtimeKind: "claude",
+        workingDirectory: template.input.workingDirectory,
+        externalSessionId: sessionId,
+        sessionScope: { kind: "repository", workspaceId: template.input.workspaceId },
+        parts: [{ kind: "text", text: "Hello" }],
+        delivery: "new_turn",
+      })
+      .pipe(Effect.asVoid);
   const issue = (sessionId: string, kind = next(6)): void => {
     const control = ++controlCount;
     const native = kind < 3;
@@ -141,7 +208,7 @@ const runRound = async (seed: number) => {
         coordinator.runControlMutation(sessionId, work.pipe(Effect.andThen(commit()))),
         control,
       );
-    else if (kind === 4) launch(coordinator.runSessionControl(sessionId, work, commit), control);
+    else if (kind === 4) launch(sendMessage(sessionId, work, commit), control);
     else launch(coordinator.flush(sessionId), control);
   };
 
@@ -161,7 +228,7 @@ const runRound = async (seed: number) => {
   issue("b");
   await release;
   for (const fiber of fibers) await Effect.runPromise(Fiber.await(fiber));
-  return { steps, sent, failingEvents, reportedFailures, passable };
+  return { steps, sent, failingEvents, reportedFailures, passable, endedStreams };
 };
 
 const problemsOf = ({
@@ -221,14 +288,17 @@ const problemsOf = ({
 test("keeps the order of random events, controls, failures, interruptions, and a release", async () => {
   let commits = 0;
   let begun = 0;
+  let endedStreams = 0;
   for (let seed = 1; seed <= 60; seed++) {
     const round = await runRound(seed);
     expect({ seed, problems: problemsOf(round) }).toEqual({ seed, problems: [] });
     const { steps } = round;
+    endedStreams += round.endedStreams;
     commits += steps.filter(({ type }) => type === "commit").length;
     begun += steps.filter(({ type }) => type === "begin").length;
   }
   // The rounds must reach the interesting states.
   expect(commits).toBeGreaterThan(300);
   expect(begun).toBeGreaterThan(commits);
+  expect(endedStreams).toBeGreaterThan(50);
 });

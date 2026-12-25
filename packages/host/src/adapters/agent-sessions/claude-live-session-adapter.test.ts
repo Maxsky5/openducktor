@@ -1416,6 +1416,82 @@ describe("Claude host live-session adapter", () => {
     },
   );
 
+  test("publishes an accepted message when the stream ends before its commit", async () => {
+    const store = createClaudeAgentSdkSessionStore({
+      emit: (source, event) => harness.eventHub.emit(source, event),
+    });
+    const current = createClaudeSession({
+      input: { ...session.input },
+      runtimeId: runtime.runtimeId,
+      summary: { ...summary },
+    });
+    const other = createClaudeSession({
+      externalSessionId: "session-2",
+      input: { ...otherSession.input },
+      runtimeId: runtime.runtimeId,
+      summary: { ...otherSummary },
+    });
+    store.set(current);
+    store.set(other);
+    const harness = await createHarness(workingDirectoryDependencies, store);
+    const entered = Promise.withResolvers<void>();
+    const accepted = Promise.withResolvers<void>();
+    harness.setSendUserMessage(() =>
+      Effect.promise(async () => {
+        entered.resolve();
+        await accepted.promise;
+        return {
+          type: "user_message",
+          externalSessionId: "session-1",
+          timestamp: "2026-07-17T10:02:00.000Z",
+          messageId: "message-1",
+          message: "Hello",
+          parts: [{ kind: "text", text: "Hello" }],
+          state: "read",
+        };
+      }),
+    );
+    const send = Effect.runPromise(
+      harness.adapter.sendUserMessage({
+        ...sessionRef,
+        sessionScope: startInput.sessionScope,
+        parts: [{ kind: "text", text: "Hello" }],
+        delivery: "new_turn",
+      }),
+    );
+    await entered.promise;
+    // The publication of another session holds the event lane, so the commit of the send waits.
+    const publication = harness.pauseNextMutation();
+    harness.eventHub.emit(other, {
+      type: "session_status",
+      externalSessionId: "session-2",
+      timestamp: "2026-07-17T10:02:01.000Z",
+      status: { type: "busy", message: null },
+    });
+    await publication.entered.promise;
+    accepted.resolve();
+    for (let turn = 0; turn < 20; turn++) await Effect.runPromise(Effect.yieldNow);
+    harness.eventHub.emit(current, {
+      type: "session_status",
+      externalSessionId: "session-1",
+      timestamp: "2026-07-17T10:02:02.000Z",
+      status: { type: "busy", message: null },
+    });
+    await Effect.runPromise(store.settle(current));
+    store.finish(current, "Claude ended");
+    publication.release.resolve();
+
+    await expect(send).resolves.toMatchObject({ messageId: "message-1" });
+    expect(
+      transcriptEventTypes(
+        harness.changes.filter(
+          (change) =>
+            change.type === "transcript_event" && change.event.externalSessionId === "session-1",
+        ),
+      ),
+    ).toEqual(["user_message", "session_status", "session_finished"]);
+  });
+
   test("keeps a send to the source of a fork behind the fork", async () => {
     const harness = await createHarness();
     const entered = Promise.withResolvers<void>();

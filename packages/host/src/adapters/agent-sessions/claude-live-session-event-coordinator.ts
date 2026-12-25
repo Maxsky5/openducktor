@@ -36,7 +36,8 @@ export type ClaudeControlTarget = {
  * control takes them only in this sequence, so they cannot wait for each other:
  *
  * 1. The control order: the controls of one session, by arrival.
- * 2. The native lane: one start or stop of a Claude process at a time.
+ * 2. The native lane: one start or stop of a Claude process at a time. A model change joins it only
+ *    when it starts a process, so it can pass an earlier stop that waits in the control order.
  * 3. The event lane: event deliveries and commits. Nothing in it waits for Claude.
  */
 export const createClaudeLiveSessionEventCoordinator = ({

@@ -79,32 +79,26 @@ export const createClaudeMessageControls = ({
       let acceptedMessage: AcceptedAgentUserMessage | null = null;
       return runSessionControl(
         input.externalSessionId,
-        Effect.suspend(() => send(input, options)).pipe(
-          Effect.flatMap((output) =>
-            parseClaudeLiveSessionOutput(
-              acceptedAgentUserMessageSchema,
-              output,
-              "claude-live-session.normalize-user-message",
-            ),
-          ),
-          Effect.tap((accepted) =>
-            Effect.sync(() => {
-              acceptedMessage = accepted;
-            }),
-          ),
-        ),
-        (accepted) =>
-          requireSessionContext(input.externalSessionId).pipe(
-            Effect.flatMap((session) =>
-              commit("claude-live-session.publish-user-message", () => {
-                state.reactivateSession(input);
-                return {
-                  value: accepted,
-                  changes: state.applyEvent(session, toClaudeRuntimeUserMessageEvent(accepted)),
-                };
-              }),
-            ),
-          ),
+        Effect.gen(function* () {
+          const output = yield* send(input, options);
+          const accepted = yield* parseClaudeLiveSessionOutput(
+            acceptedAgentUserMessageSchema,
+            output,
+            "claude-live-session.normalize-user-message",
+          );
+          acceptedMessage = accepted;
+          // The stream can end while the commit waits, and then the store has no session.
+          const session = yield* requireSessionContext(input.externalSessionId);
+          return { accepted, session };
+        }),
+        ({ accepted, session }) =>
+          commit("claude-live-session.publish-user-message", () => {
+            state.reactivateSession(input);
+            return {
+              value: accepted,
+              changes: state.applyEvent(session, toClaudeRuntimeUserMessageEvent(accepted)),
+            };
+          }),
       ).pipe(
         Effect.mapError((cause) =>
           acceptedMessage
