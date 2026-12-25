@@ -40,11 +40,12 @@ jobs:
           version: "0.9.14"
 
   # docs/testing.md describes the jobs of each platform and their required check.
+  # The format, the lint rules, and the types do not depend on the platform, so one job checks them.
   checks-linux:
     name: Checks (Linux)
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps: &checks-steps
+    timeout-minutes: 10
+    steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -54,10 +55,29 @@ jobs:
         run: bun run format:check
 
       - name: Lint workspaces
-        run: bun run lint
+        if: ${{ !cancelled() }}
+        run: bun run lint:js
 
       - name: Typecheck workspaces
+        if: ${{ !cancelled() }}
         run: bun run typecheck
+
+  # These checks can give a different result on each platform: the native process module has code for
+  # each one, and Metro resolves the files of the mobile app through the file system.
+  platform-linux:
+    name: Platform Checks (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps: &platform-steps
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: ./.github/actions/setup
+        with:
+          workspaces: "@openducktor/mobile @openducktor/process-native"
+
+      - name: Lint and test the native process module
+        run: bun run lint:rust
 
       # `expo export` bundles the JavaScript of the mobile app. Metro transforms each module only
       # once: a build reads the transforms of the last build on main and writes the transforms that
@@ -87,17 +107,17 @@ jobs:
           path: ${{ runner.temp }}/metro-cache
           key: metro-${{ runner.os }}-${{ github.sha }}
 
-  checks-macos:
-    name: Checks (macOS)
+  platform-macos:
+    name: Platform Checks (macOS)
     runs-on: macos-15
-    timeout-minutes: 20
-    steps: *checks-steps
+    timeout-minutes: 10
+    steps: *platform-steps
 
-  checks-windows:
-    name: Checks (Windows)
+  platform-windows:
+    name: Platform Checks (Windows)
     runs-on: windows-latest
-    timeout-minutes: 20
-    steps: *checks-steps
+    timeout-minutes: 10
+    steps: *platform-steps
 
   build-linux:
     name: Build (Linux)
@@ -110,7 +130,7 @@ jobs:
       - uses: ./.github/actions/setup
 
       # The Marketing website and Docs website workflows build their sites when their inputs change.
-      # The Checks job builds the mobile app.
+      # The Platform Checks job builds the mobile app.
       - name: Build workspaces
         run: bun run --filter '*' --filter '!@openducktor/marketing-website' --filter '!@openducktor/docs-website' --filter '!@openducktor/mobile' build
 
@@ -191,7 +211,7 @@ jobs:
 
   quality-linux:
     name: TypeScript Workspace Quality (Linux)
-    needs: [checks-linux, build-linux, tests-linux]
+    needs: [checks-linux, platform-linux, build-linux, tests-linux]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -210,7 +230,7 @@ jobs:
 
   quality-macos:
     name: TypeScript Workspace Quality (macOS)
-    needs: [checks-macos, build-macos, tests-macos]
+    needs: [checks-linux, platform-macos, build-macos, tests-macos]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -218,7 +238,7 @@ jobs:
 
   quality-windows:
     name: TypeScript Workspace Quality (Windows)
-    needs: [checks-windows, build-windows, tests-windows]
+    needs: [checks-linux, platform-windows, build-windows, tests-windows]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -237,7 +257,7 @@ jobs:
           fetch-depth: 0
 
       # Only native inputs can break a native build: the native modules, the config plugins, the app
-      # config and assets, the dependencies, and the CI files. The Checks jobs check the JavaScript
+      # config and assets, the dependencies, and the CI files. The Platform Checks jobs check the JavaScript
       # bundle. A manual run has no base commit, so it builds the app.
       - name: Compare the native inputs with the base commit
         id: diff
