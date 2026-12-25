@@ -144,7 +144,7 @@ import { releaseCodexRuntimeState } from "./codex-runtime-cleanup";
 import { CodexRuntimeClientResolver } from "./codex-runtime-client-resolver";
 import { CodexRuntimeSessionEvents } from "./codex-runtime-session-events";
 import { CodexSessionEventBus } from "./codex-session-event-bus";
-import { loadCodexSessionHistory } from "./codex-session-history";
+import { codexToolPartItemId, loadCodexSessionHistory } from "./codex-session-history";
 import { prepareCodexReplyForkChild, resolveCodexReplyForkBoundary } from "./codex-reply-fork";
 import {
   assertCodexSessionRef,
@@ -1767,6 +1767,7 @@ export class CodexAppServerAdapter
       : undefined;
     const nativeHistory = await loadCodexSessionHistory({
       input,
+      itemId: codexToolPartItemId(input.toolPart, this.options.readRuntimeVersion?.() ?? null),
       session,
       runtime,
       threadInventory: this.threadInventory,
@@ -1782,6 +1783,8 @@ export class CodexAppServerAdapter
       input.externalSessionId,
       nativeHistory,
     );
+    // One tool part does not show which background questions the session still has.
+    if (input.toolPart) return history;
     const questionsChanged = this.asyncQuestions.loadHistory(
       runtime.runtimeId,
       input.externalSessionId,

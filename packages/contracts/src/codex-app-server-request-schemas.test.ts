@@ -345,6 +345,25 @@ describe("Codex app-server 0.149 experimental request schemas", () => {
     expect(parseCodexAppServerRequestResult("thread/backgroundTerminals/clean", {})).toEqual({});
   });
 
+  test("parses an item read of one turn with 1 to 100 items", () => {
+    const read = (itemIds: string[]) => ({
+      method: "thread/items/read",
+      params: { threadId: "thread-1", turnId: "turn-1", itemIds },
+    });
+    expect(parseCodexAppServerClientRequest(read(["item-1"]))).toEqual(read(["item-1"]));
+    expect(() => parseCodexAppServerClientRequest(read([]))).toThrow();
+    expect(() =>
+      parseCodexAppServerClientRequest(read(Array.from({ length: 101 }, () => "item"))),
+    ).toThrow();
+    const item = { type: "imageView", id: "item-1", path: "/repo/image.png" };
+    expect(
+      parseCodexAppServerRequestResult("thread/items/read", {
+        data: [{ turnId: "turn-1", item, startedAtMs: 1, completedAtMs: 2 }],
+      }),
+    ).toEqual({ data: [{ turnId: "turn-1", item }] });
+    expect(() => parseCodexAppServerRequestResult("thread/items/read", {})).toThrow();
+  });
+
   test("parses the thread sample request and reads only its text", () => {
     const sample = {
       method: "thread/sample",

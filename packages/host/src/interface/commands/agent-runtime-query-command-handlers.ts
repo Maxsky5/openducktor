@@ -176,7 +176,7 @@ export const createAgentRuntimeQueryCommandHandlers = (
     agent_runtime_load_session_tool_part: createQueryHandler(
       AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS.loadSessionToolPart,
       ({ partId, callId, ...input }) =>
-        service.loadSessionHistory(input).pipe(
+        service.loadSessionHistory({ ...input, toolPart: { partId, callId } }).pipe(
           Effect.flatMap((history) => {
             const part = findSessionToolPart(history, { partId, callId });
             return part
