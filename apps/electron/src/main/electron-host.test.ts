@@ -791,15 +791,13 @@ describe("createElectronHostCommandRouter", () => {
     });
 
     const runnerId = await embeddedRunnerId(router);
-    await expect(
-      invokeHostCommand(router, "path_check", { runnerId, force: false }),
-    ).resolves.toMatchObject({
-      ok: false,
-      error: diagnostic.message,
-    });
-    await expect(
-      invokeHostCommand(router, "path_check", { runnerId, force: true }),
-    ).resolves.toMatchObject({
+    expect(await invokeHostCommand(router, "path_check", { runnerId, force: false })).toMatchObject(
+      {
+        ok: false,
+        error: diagnostic.message,
+      },
+    );
+    expect(await invokeHostCommand(router, "path_check", { runnerId, force: true })).toMatchObject({
       ok: true,
       error: null,
     });
