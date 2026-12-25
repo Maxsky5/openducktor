@@ -183,13 +183,12 @@ export const createClaudeLiveSessionAdapterPreparer =
         });
       const controls = createClaudeControlRunner({
         coordinator: eventCoordinator,
-        isAttached: (externalSessionId) => sessionStore.get(externalSessionId) !== undefined,
         removeSession: state.removeSession,
         commit,
         applyControlSummary: state.applyControlSummary,
         reportProjectionFailure: createClaudeProjectionFailureReporter({ commit }),
       });
-      const { runSummary, runModelUpdate, runTitleUpdate, runClosure } = controls;
+      const { runSummary, runTitleUpdate, runClosure } = controls;
 
       const requireSessionWorkingDirectory = (
         input: RuntimeWorkingDirectoryInput & { runtimeKind: RuntimeKind },
@@ -201,7 +200,7 @@ export const createClaudeLiveSessionAdapterPreparer =
 
       const messages = createClaudeMessageControls({
         commit,
-        runControlMutation: eventCoordinator.runControlMutation,
+        runSessionControl: eventCoordinator.runSessionControl,
         requireSessionContext,
         send: (input, options) =>
           service
@@ -451,15 +450,16 @@ export const createClaudeLiveSessionAdapterPreparer =
             Effect.andThen(messages.controlGoal(input, options)),
           ),
         updateSessionModel: (input) =>
-          runModelUpdate(
+          eventCoordinator.runSessionControl(
             input.externalSessionId,
             service
-              .updateSessionModel(input, runtime.runtimeId)
+              .updateSessionModel(input, runtime.runtimeId, eventCoordinator.runProcessStart)
               .pipe(
                 Effect.mapError(
                   sessionError("claude-live-session.update-session-model", input.externalSessionId),
                 ),
               ),
+            Effect.succeed,
           ),
         updateSessionTitle: (input) =>
           runTitleUpdate("claude-live-session.update-session-title", input, () =>

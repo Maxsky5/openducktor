@@ -40,15 +40,13 @@ type CommitMutation = <Value>(
 type EventCoordinator = ReturnType<typeof createClaudeLiveSessionEventCoordinator>;
 
 export const createClaudeControlRunner = ({
-  coordinator: { hasNativeControl, runControlMutation, runNativeControl, runSessionClosure },
-  isAttached,
+  coordinator: { runNativeControl, runSessionClosure, runSessionControl },
   commit,
   applyControlSummary,
   reportProjectionFailure,
   removeSession,
 }: {
   coordinator: EventCoordinator;
-  isAttached: (externalSessionId: string) => boolean;
   commit: CommitMutation;
   applyControlSummary: ReturnType<typeof createClaudeLiveSessionState>["applyControlSummary"];
   reportProjectionFailure: (
@@ -113,35 +111,17 @@ export const createClaudeControlRunner = ({
           ),
         ),
       ),
-    /**
-     * A model change attaches a session that is not attached, so it is a native control then. An
-     * earlier start or stop can still change this, so the change is native behind one too.
-     */
-    runModelUpdate: (
-      externalSessionId: string,
-      update: Effect.Effect<void, HostError>,
-    ): Effect.Effect<void, HostError> =>
-      Effect.suspend(() =>
-        isAttached(externalSessionId) && !hasNativeControl(externalSessionId)
-          ? runControlMutation(externalSessionId, update)
-          : runNativeControl({ externalSessionId }, () => update, Effect.succeed),
-      ),
     runTitleUpdate: (
       operation: string,
       ref: AgentSessionLiveRef,
       run: () => Effect.Effect<AgentSessionTitleUpdateResult, HostError>,
     ): Effect.Effect<AgentSessionTitleUpdateOutcome, HostError> => {
       const scope = runnerWorkspaceScopeOf(ref);
-      return runControlMutation(
-        ref.externalSessionId,
-        run().pipe(
-          Effect.flatMap((result) =>
-            commitTitleUpdate(
-              result,
-              (summary) => retainSummary(operation, scope, summary, { keepActivity: true }),
-              (failure) => reportProjectionFailure(operation, scope, failure),
-            ),
-          ),
+      return runSessionControl(ref.externalSessionId, Effect.suspend(run), (result) =>
+        commitTitleUpdate(
+          result,
+          (summary) => retainSummary(operation, scope, summary, { keepActivity: true }),
+          (failure) => reportProjectionFailure(operation, scope, failure),
         ),
       );
     },

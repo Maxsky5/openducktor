@@ -66,6 +66,8 @@ const createSession = (overrides: Partial<ClaudeSession> = {}): ClaudeSession =>
     ...overrides,
   });
 
+const startProcess = <Value, Failure>(start: Effect.Effect<Value, Failure>) => start;
+
 describe("createClaudeAgentSdkService", () => {
   for (const operation of ["start", "fork", "resume", "resume child"] as const) {
     test(`${operation} applies the current policy on fresh and delegated activations`, async () => {
@@ -1123,6 +1125,7 @@ describe("createClaudeAgentSdkService", () => {
             },
           },
           "runtime-1",
+          startProcess,
         ),
       ),
     ).resolves.toBeUndefined();
@@ -1163,6 +1166,7 @@ describe("createClaudeAgentSdkService", () => {
             model,
           },
           "runtime-1",
+          startProcess,
         ),
       );
 
@@ -1282,6 +1286,7 @@ describe("createClaudeAgentSdkService", () => {
           },
         },
         "runtime-1",
+        startProcess,
       ),
     );
 
@@ -1379,7 +1384,11 @@ describe("createClaudeAgentSdkService", () => {
           ? null
           : { providerId: "claude", modelId: "claude-opus-4-6", variant: "xhigh" };
         await Effect.runPromise(
-          service.updateSessionModel({ ...ref, model, systemPrompt }, "runtime-claude"),
+          service.updateSessionModel(
+            { ...ref, model, systemPrompt },
+            "runtime-claude",
+            startProcess,
+          ),
         );
         expect(operations).toEqual(["attach", "setModel"]);
         expect(inspect).toHaveBeenCalledWith(expect.objectContaining(ref));
@@ -1392,7 +1401,7 @@ describe("createClaudeAgentSdkService", () => {
         expect(store.get("session-1")?.summary.title).toBe("Native title");
         // The existing host save-failure compensation can restore the previous selection.
         await Effect.runPromise(
-          service.updateSessionModel({ ...ref, model: null }, "runtime-claude"),
+          service.updateSessionModel({ ...ref, model: null }, "runtime-claude", startProcess),
         );
         expect(attach).toHaveBeenCalledTimes(1);
         expect(setModel).toHaveBeenLastCalledWith(undefined);
@@ -1444,6 +1453,7 @@ describe("createClaudeAgentSdkService", () => {
             service.updateSessionModel(
               { ...ref, model: { providerId: "claude", modelId: "claude-opus-4-6" } },
               "runtime-claude",
+              startProcess,
             ),
           ),
         ).rejects.toThrow(

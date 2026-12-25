@@ -71,19 +71,33 @@ const runRound = async (seed: number) => {
     );
   };
   const fibers: Fiber.Fiber<void, unknown>[] = [];
-  const launch = (control: Effect.Effect<void, HostOperationError | Error>): void => {
+  /** The controls in progress. Only a native control can wait behind a send of its session. */
+  const pending = new Map<number, { sessions: string[]; canWaitForClaude: boolean }>();
+  /** Native controls that waited for a send. Later native controls can pass them. */
+  const passable = new Set<number>();
+  const launch = (control: Effect.Effect<void, HostOperationError | Error>, id = 0): void => {
     fibers.push(
       Effect.runFork(
         control.pipe(
           Effect.tapError((error) => Effect.sync(() => void reportedFailures.push(error.message))),
+          Effect.ensuring(Effect.sync(() => pending.delete(id))),
         ),
       ),
     );
   };
-  const issue = (sessionId: string, kind = next(5)): void => {
+  const issue = (sessionId: string, kind = next(6)): void => {
     const control = ++controlCount;
     const native = kind < 3;
     const target = kind === 1 || kind === 2 ? `new-${control}` : sessionId;
+    const waits = [...pending.values()].some(
+      ({ sessions, canWaitForClaude }) => canWaitForClaude && sessions.includes(sessionId),
+    );
+    const behind = kind !== 1 && waits;
+    if (native && behind) passable.add(control);
+    pending.set(control, {
+      sessions: native && kind !== 0 ? [target, ...(kind === 2 ? [sessionId] : [])] : [sessionId],
+      canWaitForClaude: !native || behind,
+    });
     const step = (type: "begin" | "commit" | "end" | "failed") =>
       Effect.sync(() => void steps.push({ type, sessionId: target, control, native }));
     const work = step("begin").pipe(
@@ -102,9 +116,12 @@ const runRound = async (seed: number) => {
     const commit = () => step("commit");
     if (kind === 0 && chance(50)) launch(coordinator.runSessionClosure(sessionId, work, commit));
     else if (kind === 0)
-      launch(coordinator.runNativeControl({ externalSessionId: sessionId }, () => work, commit));
+      launch(
+        coordinator.runNativeControl({ externalSessionId: sessionId }, () => work, commit),
+        control,
+      );
     else if (native) {
-      const fork = kind === 1 ? { forkSourceId: sessionId } : {};
+      const fork = kind === 2 ? { forkSourceId: sessionId } : {};
       launch(
         coordinator.runNativeControl(
           { externalSessionId: null, ...fork },
@@ -112,15 +129,20 @@ const runRound = async (seed: number) => {
             Effect.suspend(() => {
               onSessionId(target);
               // A control can name the new session while it starts.
-              if (chance(40)) issue(target, 3);
+              if (chance(40)) issue(target, 3 + next(2));
               return work;
             }),
           commit,
         ),
+        control,
       );
     } else if (kind === 3)
-      launch(coordinator.runControlMutation(sessionId, work.pipe(Effect.andThen(commit()))));
-    else launch(coordinator.flush(sessionId));
+      launch(
+        coordinator.runControlMutation(sessionId, work.pipe(Effect.andThen(commit()))),
+        control,
+      );
+    else if (kind === 4) launch(coordinator.runSessionControl(sessionId, work, commit), control);
+    else launch(coordinator.flush(sessionId), control);
   };
 
   const sessions = ["a", "b", "c"];
@@ -139,7 +161,7 @@ const runRound = async (seed: number) => {
   issue("b");
   await release;
   for (const fiber of fibers) await Effect.runPromise(Fiber.await(fiber));
-  return { steps, sent, failingEvents, reportedFailures };
+  return { steps, sent, failingEvents, reportedFailures, passable };
 };
 
 const problemsOf = ({
@@ -147,6 +169,7 @@ const problemsOf = ({
   sent,
   failingEvents,
   reportedFailures,
+  passable,
 }: Awaited<ReturnType<typeof runRound>>): string[] => {
   const problems: string[] = [];
   for (const [sessionId, numbers] of sent) {
@@ -175,10 +198,12 @@ const problemsOf = ({
       if (open.has(step.sessionId))
         problems.push(`${step.control} inside control ${open.get(step.sessionId)}`);
       if (step.native && native !== null) problems.push(`${step.control} beside ${native}`);
-      if (step.native && step.control < lastNative) problems.push(`${step.control} is too late`);
+      if (step.native && step.control < lastNative && !passable.has(step.control))
+        problems.push(`${step.control} is too late`);
       if (step.control < (lastControl.get(step.sessionId) ?? 0))
         problems.push(`${step.control} passed a later control of ${step.sessionId}`);
-      if (step.native) lastNative = native = step.control;
+      if (step.native) native = step.control;
+      if (step.native) lastNative = Math.max(lastNative, step.control);
       lastControl.set(step.sessionId, step.control);
       open.set(step.sessionId, step.control);
     } else if (step.type === "end") {

@@ -114,9 +114,13 @@ export type ClaudeAgentSdkService = {
   loadSessionContextUsage(
     input: LoadAgentSessionHistoryInput,
   ): Effect.Effect<AgentSessionContextUsage | null, ClaudeAgentSdkServiceError>;
+  /** Attaches the session first if it has no process. `runProcessStart` runs that start. */
   updateSessionModel(
     input: UpdateControlledAgentSessionModelInput,
     runtimeId: string,
+    runProcessStart: <Value, Failure>(
+      start: Effect.Effect<Value, Failure>,
+    ) => Effect.Effect<Value, Failure>,
   ): Effect.Effect<void, ClaudeAgentSdkServiceError>;
   updateSessionTitle(
     input: AgentSessionControlUpdateTitleInput,

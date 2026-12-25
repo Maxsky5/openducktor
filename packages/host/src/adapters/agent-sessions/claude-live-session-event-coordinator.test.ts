@@ -383,6 +383,27 @@ describe("Claude live-session event coordinator", () => {
       expect(steps.at(-1)).toBe("next control");
     });
 
+    test("applies the events that arrived before a control gets the event lane", async () => {
+      const { coordinator, step, steps, slow } = await createRecorder();
+      const reply = Effect.runFork(
+        coordinator.runControlMutation("session-2", slow("reply", gate())),
+      );
+      await settle();
+      const resume = Effect.runFork(
+        coordinator.runNativeControl(
+          { externalSessionId: "session-1" },
+          () => step("resume"),
+          () => step("commit"),
+        ),
+      );
+      await settle();
+      coordinator.enqueueEvent(session, textEvent("session-1", 1));
+      // An interrupted control does not apply the events that arrived during it.
+      await Effect.runPromise(Fiber.interrupt(reply));
+      await Effect.runPromise(Fiber.join(resume));
+      expect(steps).toEqual(["reply begins", "session-1 event 1", "resume", "commit"]);
+    });
+
     test("does not start a session while an earlier event failure is not reported", async () => {
       const { coordinator, step, steps } = await createRecorder(at(1));
       coordinator.enqueueEvent(otherSession, textEvent("session-2", 1));
@@ -548,28 +569,34 @@ describe("Claude live-session event coordinator", () => {
       expect(steps.slice(3)).toEqual(["send ends", "commit"]);
     });
 
-    test("ends a runtime stop that interrupts a finished start behind a send without an answer", async () => {
+    test("does not hold a start or another send for a send that waits for Claude", async () => {
       const { coordinator, step, steps, slow } = await createRecorder();
-      const started = gate();
-      const start = Effect.runFork(
+      const confirmed = gate();
+      const send = Effect.runFork(
+        coordinator.runSessionControl("session-1", slow("send", confirmed), () => step("sent")),
+      );
+      await settle();
+      // The stop waits for the send of its session. A later start must not wait for this stop.
+      const stop = Effect.runFork(
+        coordinator.runSessionClosure("session-1", step("stop"), () => step("removed")),
+      );
+      await settle();
+      await Effect.runPromise(
         coordinator.runNativeControl(
-          { externalSessionId: "session-1" },
-          () => slow("start", started),
-          () => step("commit"),
+          { externalSessionId: null },
+          () => step("start"),
+          () => step("started"),
         ),
       );
-      await settle();
-      // Claude never confirms this message, so the send holds the event lane.
-      const send = Effect.runFork(
-        coordinator.runControlMutation("session-2", slow("send", gate())),
+      await Effect.runPromise(
+        coordinator.runSessionControl("session-2", step("other send"), () => step("other sent")),
       );
-      await settle();
-      await open(started);
-      await settle();
-      // A runtime stop interrupts all controls together and then releases the runtime.
-      await Effect.runPromise(Fiber.interruptAll([start, send]));
-      await Effect.runPromise(coordinator.shutdown(step("release")));
-      expect(steps).toEqual(["start begins", "send begins", "start ends", "commit", "release"]);
+      expect(steps).toEqual(["send begins", "start", "started", "other send", "other sent"]);
+
+      await open(confirmed);
+      await Effect.runPromise(Fiber.join(send));
+      await Effect.runPromise(Fiber.join(stop));
+      expect(steps.slice(5)).toEqual(["send ends", "sent", "stop", "removed"]);
     });
   });
 });

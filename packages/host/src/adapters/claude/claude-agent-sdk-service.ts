@@ -236,18 +236,15 @@ class ClaudeAgentSdkServiceImpl implements ClaudeAgentSdkService {
             forkedClaudeSessionLaunch(scope, this.randomId(), input.parentExternalSessionId),
           );
         }
-        const forkInput: Parameters<typeof forkClaudeReply>[0] = {
+        return forkClaudeReply({
           input,
           scope,
           sessionStore: this.sessionStore,
           historyReader: this.historyReader,
           now: this.now,
           attach,
-        };
-        if (this.input.sdkHelpers) {
-          forkInput.sdkHelpers = this.input.sdkHelpers;
-        }
-        return forkClaudeReply(forkInput);
+          ...(this.input.sdkHelpers && { sdkHelpers: this.input.sdkHelpers }),
+        });
       }),
     );
   }
@@ -364,10 +361,14 @@ class ClaudeAgentSdkServiceImpl implements ClaudeAgentSdkService {
     });
   }
 
-  updateSessionModel(input: UpdateControlledAgentSessionModelInput, runtimeId: string) {
+  updateSessionModel(
+    input: UpdateControlledAgentSessionModelInput,
+    runtimeId: string,
+    runProcessStart: Parameters<ClaudeAgentSdkService["updateSessionModel"]>[2],
+  ) {
     return updateClaudeSessionModel(input, {
       sessionStore: this.sessionStore,
-      attach: (request, launch) => this.createSession(request, runtimeId, launch),
+      attach: (request, launch) => runProcessStart(this.createSession(request, runtimeId, launch)),
     });
   }
 
@@ -469,7 +470,7 @@ class ClaudeAgentSdkServiceImpl implements ClaudeAgentSdkService {
     sessionInput: ClaudeSessionLaunchInput,
     onContinuationAdmission?: () => void,
   ) {
-    const launchInput: Parameters<typeof launchClaudeServiceSession>[0] = {
+    return launchClaudeServiceSession({
       serviceInput: this.input,
       fileSearch: this.fileSearch,
       historyReader: this.historyReader,
@@ -480,11 +481,8 @@ class ClaudeAgentSdkServiceImpl implements ClaudeAgentSdkService {
       input,
       runtimeId,
       sessionInput,
-    };
-    if (onContinuationAdmission) {
-      launchInput.onContinuationAdmission = onContinuationAdmission;
-    }
-    return launchClaudeServiceSession(launchInput);
+      ...(onContinuationAdmission && { onContinuationAdmission }),
+    });
   }
 
   private emit(session: ClaudeSessionContext, event: ClaudeLiveEvent): void {
