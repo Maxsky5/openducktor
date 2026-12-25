@@ -1,24 +1,27 @@
-import type { PullRequest } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { normalizePathForComparison } from "../../../domain/path-comparison";
 import { localBranchName } from "../../../domain/task/task-branch-policy";
-import type {
-  PullRequestLinkCandidate,
-  TaskStoreError,
-} from "../../../ports/task-repository-ports";
 import type { WorkspacePullRequestPass } from "../../pull-requests/workspace-pull-request-pass";
 import { requireDependencies, requireTaskMergeGit } from "../support/required-task-dependencies";
 import type { TaskServiceUseCaseInput } from "../task-service";
 
-/** Finds the one open pull request of the worktree branch of each candidate task. */
-export const createTaskPullRequestMatcher =
-  (taskMergeGit: TaskServiceUseCaseInput["taskMergeGit"] | undefined) =>
-  (
-    pass: WorkspacePullRequestPass,
-    candidates: readonly PullRequestLinkCandidate[],
-    onMatch: (taskId: string, pullRequest: PullRequest) => Effect.Effect<void, TaskStoreError>,
-  ) =>
+/**
+ * Links each candidate task to the one open pull request of its worktree branch. The link keeps
+ * the task status. A merged pull request closes the task in a later refresh.
+ */
+export const createTaskPullRequestLinks =
+  ({
+    taskStore,
+    taskMergeGit,
+  }: {
+    taskStore: TaskServiceUseCaseInput["taskStore"];
+    taskMergeGit: TaskServiceUseCaseInput["taskMergeGit"] | undefined;
+  }) =>
+  (pass: WorkspacePullRequestPass, onLinked: (taskId: string) => void) =>
     Effect.gen(function* () {
+      const candidates = yield* taskStore.listPullRequestLinkCandidates({
+        workspaceId: pass.workspaceId,
+      });
       if (candidates.length === 0) return;
       const mergeGit = yield* requireDependencies(() => requireTaskMergeGit(taskMergeGit));
       const { taskWorktrees, branchTips } = yield* mergeGit.readWorkspace({
@@ -39,6 +42,11 @@ export const createTaskPullRequestMatcher =
         if (!task || branch === undefined) continue;
         const match = yield* pass.findOpenForBranch(branch, task.targetBranch);
         if (!match) continue;
-        yield* onMatch(taskId, match.record);
+        yield* taskStore.setPullRequest({
+          workspaceId: pass.workspaceId,
+          taskId,
+          pullRequest: match.record,
+        });
+        onLinked(taskId);
       }
     });

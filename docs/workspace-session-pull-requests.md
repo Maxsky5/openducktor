@@ -6,9 +6,11 @@ The pull request sync of each workspace links pull requests to Workspace Session
 
 `openWorkspacePullRequestPass` in `packages/host/src/application/pull-requests/workspace-pull-request-pass.ts` reads the settings and resolves the Git provider once for each pass. A provider that is not configured or is disabled skips the pass.
 
-The pass reads the open pull requests of the repository at most once, at the first use. `PullRequestProviderPort.listOpen` reads all pages and leaves out each pull request whose source branch is not in the repository of the workspace, such as a fork. Tasks and sessions use the same list to find a new link, so the search for links sends no provider request for each session or task. The refresh of the linked open tasks also uses the list when a workspace has five or more of them. With fewer, it reads each pull request alone, because the list has one page for each 100 open pull requests of the repository.
+The pass reads the open pull requests of the repository at most once, at the first use. `PullRequestProviderPort.listOpen` reads all pages and leaves out each pull request whose source branch is not in the repository of the workspace, such as a fork. Tasks and sessions use the same list to find a new link, so the search for links sends no provider request for each session or task. The refresh of the linked open tasks also uses the list when a workspace has five or more of them.
 
 `WorkspacePullRequestPass` answers three questions and hides its reads. `findOpenForBranch` finds the open pull request of a branch, and it reads the default target of the repository once. `refreshLinked` reads one linked pull request once for each URL. `refreshOpenLinked` first looks in the list, and it calls `refreshLinked` only when the link is not there, because it merged or closed. Sessions with the same link share that read.
+
+The task step holds the task mutation gate of the workspace, so other task changes wait for it. The refresh of the linked tasks therefore never waits for the list. `readOpenAhead` starts the list read, and the step reads the links one by one until the list is there. The step then takes each link that is in the list from the list, and reads each other link alone. A list row replaces a read only when it passes the repository identity checks of that read, which `PullRequestProviderPort.requireListedLink` runs. When the single reads end first, the step stops the list read, unless a new link needs the list.
 
 A failed provider read stops the sync of the workspace. Existing links stay.
 

@@ -59,7 +59,7 @@ type PullRequestSyncCandidate = {
   /** Null follows the global setting. */
   removeWorktreeOnClose: boolean | null;
 };
-export type PullRequestLinkCandidate = {
+type PullRequestLinkCandidate = {
   id: string;
   targetBranch: GitTargetBranch | null;
 };

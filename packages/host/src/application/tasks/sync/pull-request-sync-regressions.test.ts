@@ -1,0 +1,477 @@
+import { describe, expect, test } from "bun:test";
+import { GITHUB_PROVIDER_DESCRIPTOR, type PullRequest } from "@openducktor/contracts";
+import { azureDevOpsResolvedRepositoryIdentity } from "@openducktor/core";
+import { Effect } from "effect";
+import type {
+  ProviderPullRequest,
+  PullRequestProviderPort,
+} from "../../../ports/git-provider-port";
+import type { TaskCleanupPort } from "../../../ports/task-cleanup-port";
+import {
+  gitProviderTestDouble,
+  pullRequestProviderTestDouble,
+} from "../../../test-support/pull-request-sync-test-doubles";
+import { openWorkspacePullRequestPass } from "../../pull-requests/workspace-pull-request-pass";
+import { repoConfigFixture } from "../../../test-support/repo-config-fixture";
+import {
+  createWorkspaceSettingsServiceTestDouble,
+  noWorktreeOwners,
+} from "../../../test-support/service-test-doubles";
+import { savedRepoSettingsReads } from "../../../test-support/repo-settings-test-doubles";
+import {
+  createAgentSessionRecord,
+  createBuildSettingsConfig,
+  createDirectMergeGitPort,
+  createDirectMergeTaskWorktreeService,
+  createTaskService,
+  task,
+} from "../test-support/task-workflow-harness";
+import { createGitlabPullRequestPort } from "../../../adapters/git-providers/gitlab/pull-requests";
+import {
+  createFakeGitlab,
+  gitlabTestRepository,
+  PROJECT_ID,
+  PROJECT_IDENTITY,
+  PROJECT_WEB_URL,
+} from "../../../adapters/git-providers/gitlab/test-support";
+import { createAzureDevOpsPullRequestPort } from "../../../adapters/git-providers/azure-devops/pull-requests";
+import {
+  createEventBus,
+  createTaskSyncServiceForTest,
+  syncWorkspace,
+} from "./task-sync-service.test-support";
+
+const WORKSPACE = { workspaceId: "repo" };
+const NEWER = "2026-05-10T00:00:00Z";
+const linkedTo = (number: number): PullRequest => ({
+  providerId: "github",
+  number,
+  url: `https://github.com/openai/openducktor/pull/${number}`,
+  state: "open",
+  createdAt: "2026-05-01T00:00:00Z",
+  updatedAt: "2026-05-02T00:00:00Z",
+});
+const provided = (record: PullRequest): ProviderPullRequest => ({
+  record,
+  sourceBranch: `odt/task-${record.number}`,
+  targetBranch: "main",
+  headOid: "a",
+});
+const unused = (name: string) => () => Effect.die(new Error(`unexpected ${name}`));
+
+const unusedTaskCleanup: TaskCleanupPort = {
+  readTaskWorktree: unused("readTaskWorktree"),
+  resolveOwnerPaths: unused("resolveOwnerPaths"),
+  readTaskWorktrees: unused("readTaskWorktrees"),
+  readTaskCheckout: unused("readTaskCheckout"),
+  inspect: unused("inspect"),
+  inspectImplementationReset: unused("inspectImplementationReset"),
+  readResetSessions: unused("readResetSessions"),
+  previewRemovedWorktrees: unused("previewRemovedWorktrees"),
+  removeWorktrees: unused("removeWorktrees"),
+  restoreTaskWorktree: unused("restoreTaskWorktree"),
+  deleteBranches: unused("deleteBranches"),
+  restoreBranches: unused("restoreBranches"),
+  findMergedCloseTarget: unused("findMergedCloseTarget"),
+  removeMergedCloseState: unused("removeMergedCloseState"),
+};
+
+type StoredTask = {
+  status: string;
+  pullRequest: PullRequest | null;
+  sessions: string[];
+  hasWorktree: boolean;
+};
+
+/** One real sync service, task step, and mutation gate over an in-memory store of linked tasks. */
+const createRig = (
+  links: readonly PullRequest[],
+  provider: Pick<PullRequestProviderPort, "refresh"> & Partial<PullRequestProviderPort>,
+) => {
+  const tasks = new Map<string, StoredTask>(
+    links.map((pullRequest) => [
+      `task-${pullRequest.number}`,
+      {
+        status: "human_review",
+        pullRequest,
+        sessions: ["finished-session"],
+        hasWorktree: true,
+      },
+    ]),
+  );
+  const stored = (taskId: string) => {
+    const found = tasks.get(taskId);
+    if (!found) throw new Error(`Unknown task ${taskId}.`);
+    return found;
+  };
+  const settings = { cleanupCommands: ["docker compose down"] };
+  const stoppedSessions: string[] = [];
+  const removals: Parameters<TaskCleanupPort["removeMergedCloseState"]>[0][] = [];
+  const counts = { listOpen: 0, refresh: 0 };
+  const listOpen = provider.listOpen ?? (() => Effect.succeed([]));
+  const port = pullRequestProviderTestDouble({
+    ...provider,
+    listOpen: (input) => Effect.suspend(() => (counts.listOpen++, listOpen(input))),
+    refresh: (input) => Effect.suspend(() => (counts.refresh++, provider.refresh(input))),
+  });
+  const config = () =>
+    repoConfigFixture({
+      hooks: { beforeWorktreeRemoval: settings.cleanupCommands },
+    });
+  const workspaceSettingsService = createWorkspaceSettingsServiceTestDouble(
+    savedRepoSettingsReads(config),
+  );
+  const service = createTaskService({
+    gitPort: createDirectMergeGitPort({ calls: [], ancestorResults: {} }),
+    settingsConfig: createBuildSettingsConfig(),
+    taskActivityGuard: {
+      countLiveSessions: unused("live session count"),
+      ensureNoUnresolvedHandoff: () => Effect.void,
+      cleanupTaskSessions: ({ taskSessions }) =>
+        Effect.sync(() => {
+          for (const { sessions } of taskSessions)
+            stoppedSessions.push(...sessions.map(({ externalSessionId }) => externalSessionId));
+          return { stoppedSessionCount: taskSessions.length };
+        }),
+    },
+    taskMergeGit: {
+      readWorkspace: ({ taskIds }) =>
+        Effect.sync(() => {
+          const worktrees = taskIds.filter((taskId) => stored(taskId).hasWorktree);
+          return {
+            gitRepoPath: "/repo",
+            taskWorktrees: worktrees.map((taskId) => ({ taskId, worktreePath: `/w/${taskId}` })),
+            branchTips: worktrees.map((taskId) => ({
+              ref: `refs/heads/odt/${taskId}`,
+              oid: "a",
+              treeOid: "b",
+              worktreePath: `/w/${taskId}`,
+            })),
+            claims: [],
+          };
+        }),
+    },
+    taskCleanup: {
+      ...unusedTaskCleanup,
+      findMergedCloseTarget: ({ taskId }) =>
+        Effect.succeed({ cleanupTarget: `/w/${taskId}`, removesTarget: true }),
+      removeMergedCloseState: (input) =>
+        Effect.sync(() => {
+          removals.push(input);
+        }),
+    },
+    taskStore: {
+      listPullRequestSyncCandidates: () =>
+        Effect.sync(() =>
+          [...tasks].flatMap(([id, { status, pullRequest }]) =>
+            status !== "closed" &&
+            pullRequest &&
+            (pullRequest.state === "open" || pullRequest.state === "draft")
+              ? [{ id, status, pullRequest, removeWorktreeOnClose: true }]
+              : [],
+          ),
+        ),
+      listPullRequestLinkCandidates: () =>
+        Effect.sync(() =>
+          [...tasks].flatMap(([id, { status, pullRequest }]) =>
+            status !== "closed" && (!pullRequest || pullRequest.state === "closed_unmerged")
+              ? [{ id, targetBranch: null }]
+              : [],
+          ),
+        ),
+      setPullRequest: ({ taskId, pullRequest }) =>
+        Effect.sync(() => {
+          stored(taskId).pullRequest = pullRequest;
+          return true;
+        }),
+      getTask: ({ taskId }) =>
+        Effect.sync(() => task({ id: taskId, status: stored(taskId).status })),
+      getTaskMetadata: ({ taskId }) =>
+        Effect.sync(() => ({
+          artifacts: {},
+          agentSessions: stored(taskId).sessions.map((externalSessionId) =>
+            createAgentSessionRecord({
+              externalSessionId,
+              workingDirectory: `/w/${taskId}`,
+            }),
+          ),
+        })),
+      transitionTask: ({ taskId, status }) =>
+        Effect.sync(() => {
+          stored(taskId).status = status;
+          return task({ id: taskId, status });
+        }),
+    },
+    taskWorktreeService: createDirectMergeTaskWorktreeService("/w/task-1"),
+    worktreeOwners: noWorktreeOwners,
+    workspaceSettingsService,
+  });
+  const sync = createTaskSyncServiceForTest({
+    eventBus: createEventBus().eventBus,
+    openPullRequestPass: (workspaceId) =>
+      openWorkspacePullRequestPass(
+        {
+          gitProviderResolver: {
+            resolve: () =>
+              Effect.succeed({
+                ...gitProviderTestDouble(port),
+                getDescriptor: () => ({ ...GITHUB_PROVIDER_DESCRIPTOR, id: port.providerId }),
+              }),
+          },
+          workspaceSettingsService,
+        },
+        workspaceId,
+      ),
+    taskService: {
+      ...service,
+      listTasks: ({ taskIds = [] }) => Effect.succeed(taskIds.map((id) => task({ id }))),
+    },
+    workspaceSettingsService: {
+      listWorkspaces: () => Effect.succeed([syncWorkspace("/repo", WORKSPACE.workspaceId)]),
+    },
+  });
+  const changes: Promise<void>[] = [];
+  return {
+    tasks: { get: stored },
+    settings,
+    counts,
+    stoppedSessions,
+    removals,
+    /** Sends a task change of the user while the provider answers, and lets it run if it can. */
+    userChange: (change: () => void) =>
+      Effect.sync(() => {
+        changes.push(
+          Effect.runPromise(sync.runMutation(WORKSPACE.workspaceId, Effect.sync(change))),
+        );
+      }).pipe(Effect.andThen(Effect.sleep(5))),
+    gate: <A>(mutation: Effect.Effect<A>) =>
+      Effect.runPromise(sync.runMutation(WORKSPACE.workspaceId, mutation)),
+    sync: () => Effect.runPromise(Effect.result(sync.syncRepoPullRequests(WORKSPACE.workspaceId))),
+    settled: () => Promise.all(changes),
+  };
+};
+
+describe("task changes during a pull request sync", () => {
+  test.each(["an unlink", "a reset"] as const)("%s stays after the sync", async (change) => {
+    const rig = createRig([linkedTo(1)], {
+      listOpen: () => Effect.succeed([provided(linkedTo(1))]),
+      refresh: () =>
+        rig
+          .userChange(() => {
+            rig.tasks.get("task-1").pullRequest = null;
+            if (change === "a reset") rig.tasks.get("task-1").status = "open";
+          })
+          .pipe(Effect.as(provided(linkedTo(1)))),
+    });
+
+    expect(await rig.sync()).toMatchObject({ _tag: "Success" });
+    await rig.settled();
+    expect(rig.tasks.get("task-1").pullRequest).toBeNull();
+  });
+
+  test("a merged close runs the cleanup commands that the user saved before the sync started its writes", async () => {
+    const rig = createRig([linkedTo(1)], {
+      refresh: () => Effect.succeed(provided({ ...linkedTo(1), state: "merged", mergedAt: NEWER })),
+    });
+    const saved = rig.gate(
+      Effect.sleep(20).pipe(
+        Effect.andThen(
+          Effect.sync(() => {
+            rig.settings.cleanupCommands = [];
+          }),
+        ),
+      ),
+    );
+
+    expect(await rig.sync()).toMatchObject({ _tag: "Success" });
+    await saved;
+    expect(rig.removals.map(({ beforeWorktreeRemoval }) => beforeWorktreeRemoval)).toEqual([[]]);
+  });
+
+  test("a manual sync keeps its merge result when an older read of another sync ends first", async () => {
+    let reads = 0;
+    const rig = createRig([linkedTo(1)], {
+      refresh: () =>
+        Effect.suspend(() => {
+          reads += 1;
+          return reads === 1
+            ? Effect.sleep(20).pipe(
+                Effect.as(provided({ ...linkedTo(1), updatedAt: "2026-05-05T00:00:00Z" })),
+              )
+            : Effect.sleep(40).pipe(
+                Effect.as(
+                  provided({
+                    ...linkedTo(1),
+                    state: "merged",
+                    updatedAt: NEWER,
+                    mergedAt: NEWER,
+                  }),
+                ),
+              );
+        }),
+    });
+
+    const timed = rig.sync();
+    const manual = rig.sync();
+    expect((await timed)._tag).toBe("Success");
+    expect((await manual)._tag).toBe("Success");
+    expect(rig.tasks.get("task-1").pullRequest?.state).toBe("merged");
+    expect(rig.tasks.get("task-1").status).toBe("closed");
+  });
+
+  test("a merged close never stops work that started after the provider read", async () => {
+    const rig = createRig([linkedTo(1)], {
+      refresh: () =>
+        rig
+          .userChange(() => {
+            // The host starts no work on a closed task.
+            const current = rig.tasks.get("task-1");
+            if (current.status === "closed") return;
+            current.status = "in_progress";
+            current.sessions.push("new-builder-session");
+          })
+          .pipe(Effect.as(provided({ ...linkedTo(1), state: "merged", mergedAt: NEWER }))),
+    });
+
+    expect(await rig.sync()).toMatchObject({ _tag: "Success" });
+    await rig.settled();
+    expect(rig.stoppedSessions).toEqual(["finished-session"]);
+    expect(rig.removals).toHaveLength(1);
+  });
+});
+
+test("a closed pull request reads no open list when no task can get a link", async () => {
+  const rig = createRig([linkedTo(1)], {
+    refresh: () =>
+      Effect.succeed(
+        provided({ ...linkedTo(1), state: "closed_unmerged", updatedAt: NEWER, closedAt: NEWER }),
+      ),
+  });
+  rig.tasks.get("task-1").hasWorktree = false;
+
+  expect(await rig.sync()).toMatchObject({ _tag: "Success" });
+  expect(rig.tasks.get("task-1").pullRequest?.state).toBe("closed_unmerged");
+  expect(rig.counts).toEqual({ listOpen: 0, refresh: 1 });
+});
+
+describe("a link of another repository", () => {
+  const numbers = [1, 2, 3, 4, 5];
+  /** The single read is slower than the list, so the sync has the list after the first link. */
+  const withSlowReads = (port: PullRequestProviderPort): PullRequestProviderPort => ({
+    ...port,
+    refresh: (input) => Effect.sleep(10).pipe(Effect.andThen(port.refresh(input))),
+  });
+  const expectRejected = async (
+    links: PullRequest[],
+    port: PullRequestProviderPort,
+    message: string,
+  ) => {
+    const rig = createRig(links, withSlowReads(port));
+    const result = await rig.sync();
+    expect(result._tag === "Failure" && result.failure.message).toContain(message);
+    for (const link of links.slice(1))
+      expect(rig.tasks.get(`task-${link.number}`).pullRequest).toEqual(link);
+  };
+
+  test("GitLab: a new project with the same URL does not replace the stored identity", async () => {
+    const row = (iid: number) => ({
+      iid,
+      title: `Merge request ${iid}`,
+      description: "",
+      state: "opened",
+      draft: false,
+      source_branch: `odt/task-${iid}`,
+      target_branch: "main",
+      source_project_id: PROJECT_ID,
+      target_project_id: PROJECT_ID,
+      web_url: `${PROJECT_WEB_URL}/-/merge_requests/${iid}`,
+      created_at: "2026-05-01T00:00:00Z",
+      updated_at: NEWER,
+    });
+    const path = `GET /projects/${PROJECT_ID}/merge_requests`;
+    const { client } = createFakeGitlab({
+      [path]: { json: numbers.map(row) },
+      ...Object.fromEntries(numbers.map((iid) => [`${path}/${iid}`, { json: row(iid) }])),
+    });
+
+    await expectRejected(
+      numbers.map((number) => ({
+        ...linkedTo(number),
+        providerId: "gitlab",
+        url: `${PROJECT_WEB_URL}/-/merge_requests/${number}`,
+        // Only the first link belongs to the project that exists now.
+        repositoryIdentity: number === 1 ? PROJECT_IDENTITY : `${PROJECT_IDENTITY}0`,
+      })),
+      createGitlabPullRequestPort({
+        client,
+        repositoryPort: {
+          detectRepository: unused("detectRepository"),
+          getRepository: () => Effect.succeed(gitlabTestRepository),
+          getMapping: unused("getMapping"),
+        },
+      }),
+      "belongs to another project",
+    );
+  });
+
+  test("Azure DevOps: a link without a repository identity stays as it is", async () => {
+    const repository = {
+      providerId: "azure_devops" as const,
+      deployment: "services" as const,
+      serviceUrl: "https://dev.azure.com",
+      organization: "OpenDucktor",
+      project: "Desktop",
+      name: "app",
+    };
+    const resolved = {
+      id: "repository-1",
+      name: "app",
+      project: { id: "project-1", name: "Desktop" },
+    };
+    const row = (number: number) => ({
+      pullRequestId: number,
+      status: "active",
+      isDraft: false,
+      sourceRefName: `refs/heads/odt/task-${number}`,
+      targetRefName: "refs/heads/main",
+      creationDate: NEWER,
+      repository: resolved,
+    });
+    await expectRejected(
+      numbers.map((number) => {
+        const link: PullRequest = {
+          ...linkedTo(number),
+          providerId: "azure_devops",
+          url: `https://dev.azure.com/OpenDucktor/Desktop/_git/app/pullrequest/${number}`,
+        };
+        if (number === 1)
+          link.repositoryIdentity = azureDevOpsResolvedRepositoryIdentity({
+            ...repository,
+            projectId: "project-1",
+            repositoryId: "repository-1",
+          });
+        return link;
+      }),
+      createAzureDevOpsPullRequestPort({
+        client: {
+          request: (_workspace, _repository, { path }) => {
+            const number = /pullrequests\/(\d+)$/u.exec(path)?.[1];
+            return Effect.succeed({
+              body: number === undefined ? resolved : row(Number(number)),
+              continuationToken: null,
+            });
+          },
+          readOffsetPages: () => Effect.succeed(numbers.map(row)),
+          readOffsetPage: unused("readOffsetPage"),
+          readContinuationPages: unused("readContinuationPages"),
+        },
+        repositoryPort: {
+          detectRepository: unused("detectRepository"),
+          getRepository: () => Effect.succeed(repository),
+          getMapping: unused("getMapping"),
+        },
+      }),
+      "has no repository identity",
+    );
+  });
+});

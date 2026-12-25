@@ -178,6 +178,8 @@ export const createGitlabPullRequestPort = ({
         yield* requireGitlabLinkedPullRequest(input.linkedPullRequest, context.identity);
         return yield* readMergeRequest(client, context, input.linkedPullRequest.number);
       }),
+    requireListedLink: ({ linkedPullRequest, listed }) =>
+      requireGitlabLinkedPullRequest(linkedPullRequest, listed.record.repositoryIdentity),
     resolvePublishRemote: (input) =>
       repositoryPort.getMapping(input.repoConfig).pipe(Effect.map(({ remoteName }) => remoteName)),
     upsert: (input) =>

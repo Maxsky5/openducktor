@@ -46,7 +46,6 @@ import {
   GitProviderResolutionError,
 } from "../../ports/git-provider-errors";
 import type { GitPortError } from "../../ports/git-port";
-import type { ProviderPullRequest } from "../../ports/git-provider-port";
 import type { RuntimeRegistryError } from "../../ports/runtime-registry-port";
 import type { SettingsConfigError } from "../../ports/settings-config-port";
 import type { TaskReference, TaskStoreError } from "../../ports/task-repository-ports";
@@ -217,15 +216,9 @@ export type TaskService = {
   repoPullRequestSync(
     input: RepoPullRequestSyncRequest,
   ): Effect.Effect<RepoPullRequestSyncResponse, TaskServiceError>;
-  /** Reads the pull requests of the tasks from the provider. It writes nothing. */
-  readTaskPullRequests(pass: WorkspacePullRequestPass): Effect.Effect<TaskPullRequestReads>;
-  /**
-   * Writes the reads of `readTaskPullRequests` to the tasks, without a provider request. It skips a
-   * task that changed after its read.
-   */
+  /** Refreshes the linked pull requests of the tasks and links tasks to open pull requests. */
   repoPullRequestSyncDetailed(
     pass: WorkspacePullRequestPass,
-    reads: TaskPullRequestReads,
   ): Effect.Effect<TaskPullRequestSyncResult, RepoPullRequestSyncDetailedError>;
 };
 type TaskDeleteResult = {
@@ -283,15 +276,6 @@ export type TaskServiceWithMutationProgress = Omit<
 };
 /** A merged task that the pull request sync could not close. */
 export type AutoCloseFailure = { taskId: string; failure: TaskServiceError };
-/** What one pull request sync read from the provider for its tasks. */
-export type TaskPullRequestReads = {
-  /** The linked pull requests that merged or changed. `linked` is the record before the read. */
-  updates: { taskId: string; linked: PullRequest; current: ProviderPullRequest }[];
-  /** The tasks that can get a new link. The pass has the open pull requests when it is not empty. */
-  linkableTaskIds: ReadonlySet<string>;
-  /** The failure that stopped the reads. The sync first writes the earlier reads. */
-  failure: TaskServiceError | null;
-};
 /** The task step of one pull request sync. */
 export type TaskPullRequestSyncResult = {
   changedTaskIds: string[];
@@ -379,9 +363,8 @@ const createTaskServiceImplementation = (
     getTaskWorktreeOwners: (input) => mapTaskServiceErrors(service.getTaskWorktreeOwners(input)),
     removeTaskWorktree: (input) => mapTaskServiceErrors(service.removeTaskWorktree(input)),
     repoPullRequestSync: (input) => mapTaskServiceErrors(service.repoPullRequestSync(input)),
-    readTaskPullRequests: (pass) => service.readTaskPullRequests(pass),
-    repoPullRequestSyncDetailed: (pass, reads) =>
-      mapTaskMutationProgressErrors(service.repoPullRequestSyncDetailed(pass, reads)),
+    repoPullRequestSyncDetailed: (pass) =>
+      mapTaskMutationProgressErrors(service.repoPullRequestSyncDetailed(pass)),
     resetTask: (input) => mapTaskMutationProgressErrors(service.resetTask(input)),
     workflowArtifactGet: (input) => mapTaskServiceErrors(service.workflowArtifactGet(input)),
     workflowArtifactSave: (input) =>

@@ -1,5 +1,6 @@
 import { pullRequestRecordsMatch } from "../../pull-requests/pull-request-records";
 import { Effect } from "effect";
+import { requirePullRequestProviderMatch } from "../../pull-requests/pull-request-provider-match";
 import {
   requireDependencies,
   requireMergedTaskCleanupDependencies,
@@ -18,8 +19,13 @@ import type {
   TaskServiceUseCaseInput,
 } from "../task-service";
 import { openWorkspacePullRequestPass } from "../../pull-requests/workspace-pull-request-pass";
-import { createTaskPullRequestMatcher } from "./link-task-pull-requests";
-import { createTaskPullRequestReader } from "./read-task-pull-requests";
+import { createTaskPullRequestLinks } from "./link-task-pull-requests";
+
+/**
+ * The sync holds the task mutation gate, so it never waits for the open list: it reads the links one
+ * by one until the list is there. A sync of a few links is done before the list saves a request.
+ */
+const OPEN_LIST_MIN_LINKS = 5;
 
 export const createTaskPullRequestSyncUseCases = ({
   gitPort,
@@ -38,27 +44,37 @@ export const createTaskPullRequestSyncUseCases = ({
   taskMergeGit,
 }: TaskServiceUseCaseInput): Pick<
   TaskService,
-  "repoPullRequestSync" | "readTaskPullRequests" | "repoPullRequestSyncDetailed"
+  "repoPullRequestSync" | "repoPullRequestSyncDetailed"
 > => {
-  const matchTaskPullRequests = createTaskPullRequestMatcher(taskMergeGit);
+  const linkTaskPullRequests = createTaskPullRequestLinks({ taskStore, taskMergeGit });
 
-  const readTaskPullRequests = createTaskPullRequestReader({ taskStore, matchTaskPullRequests });
-
-  const repoPullRequestSyncDetailed: TaskService["repoPullRequestSyncDetailed"] = (pass, reads) => {
+  const repoPullRequestSyncDetailed: TaskService["repoPullRequestSyncDetailed"] = (pass) => {
     const changedTaskIds = new Set<string>();
     const sync: Effect.Effect<TaskPullRequestSyncResult, TaskServiceError> = Effect.gen(
       function* () {
-        const { workspaceId, repoSettings, repoConfig } = pass;
-        const { updates, linkableTaskIds } = reads;
+        const { workspaceId, repoSettings, repoConfig, pullRequests, providerId } = pass;
 
-        const tasks =
-          updates.length > 0 ? yield* taskStore.listPullRequestSyncCandidates({ workspaceId }) : [];
-        const tasksById = new Map(tasks.map((task) => [task.id, task]));
+        const tasks = yield* taskStore.listPullRequestSyncCandidates({ workspaceId });
+        const findOpen =
+          tasks.length >= OPEN_LIST_MIN_LINKS ? yield* pass.readOpenAhead : () => Effect.undefined;
         const closureFailures: AutoCloseFailure[] = [];
-        for (const { taskId, linked, current: updated } of updates) {
-          const task = tasksById.get(taskId);
-          // The task closed, or its link changed, after the read. The next sync reads it again.
-          if (!task || !pullRequestRecordsMatch(task.pullRequest, linked)) continue;
+        for (const task of tasks) {
+          const pullRequest = task.pullRequest;
+          if (!pullRequest) {
+            continue;
+          }
+
+          yield* requirePullRequestProviderMatch({
+            configuredProviderId: providerId,
+            linkedProviderId: pullRequest.providerId,
+          });
+          const updated =
+            (yield* findOpen(pullRequest)) ??
+            (yield* pullRequests.refresh({ repoConfig, linkedPullRequest: pullRequest }));
+          yield* requirePullRequestProviderMatch({
+            configuredProviderId: providerId,
+            linkedProviderId: updated.record.providerId,
+          });
 
           // Sync candidates exclude closed tasks.
           if (updated.record.state === "merged") {
@@ -103,7 +119,7 @@ export const createTaskPullRequestSyncUseCases = ({
             );
             if (closure._tag === "Failure")
               closureFailures.push({ taskId: task.id, failure: closure.failure });
-          } else {
+          } else if (!pullRequestRecordsMatch(updated.record, pullRequest)) {
             yield* taskStore.setPullRequest({
               workspaceId,
               taskId: task.id,
@@ -113,25 +129,14 @@ export const createTaskPullRequestSyncUseCases = ({
           }
         }
 
-        if (linkableTaskIds.size > 0) {
-          const candidates = yield* taskStore.listPullRequestLinkCandidates({ workspaceId });
-          yield* matchTaskPullRequests(
-            pass,
-            candidates.filter(({ id }) => linkableTaskIds.has(id)),
-            (taskId, pullRequest) =>
-              taskStore
-                .setPullRequest({ workspaceId, taskId, pullRequest })
-                .pipe(Effect.andThen(Effect.sync(() => changedTaskIds.add(taskId)))),
-          );
-        }
-        if (reads.failure) return yield* Effect.fail(reads.failure);
+        yield* linkTaskPullRequests(pass, (taskId) => changedTaskIds.add(taskId));
 
         return {
           changedTaskIds: [...changedTaskIds],
           autoCloseFailures: closureFailures,
         };
       },
-    );
+    ).pipe(Effect.scoped);
     return Effect.gen(function* () {
       const result = yield* Effect.result(sync);
       if (result._tag === "Success") {
@@ -159,8 +164,7 @@ export const createTaskPullRequestSyncUseCases = ({
         );
         const opening = yield* openWorkspacePullRequestPass(dependencies, input.workspaceId);
         if (!opening.ran) return { ok: false, reason: opening.reason, message: opening.message };
-        const reads = yield* readTaskPullRequests(opening.pass);
-        const result = yield* repoPullRequestSyncDetailed(opening.pass, reads).pipe(
+        const result = yield* repoPullRequestSyncDetailed(opening.pass).pipe(
           Effect.catchTag("TaskMutationProgressFailure", (partialFailure) =>
             Effect.fail(partialFailure.failure),
           ),
@@ -170,7 +174,6 @@ export const createTaskPullRequestSyncUseCases = ({
         return { ok: true };
       });
     },
-    readTaskPullRequests,
     repoPullRequestSyncDetailed,
   };
 };

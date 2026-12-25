@@ -82,7 +82,7 @@ export const parseAzurePullRequest = (
 
 export const requireAzureLinkedRepository = (
   pullRequest: PullRequest,
-  repository?: ResolvedAzureDevOpsRepository,
+  repositoryIdentity?: string,
 ): void => {
   if (pullRequest.providerId !== "azure_devops") {
     throw new HostValidationError({
@@ -97,10 +97,7 @@ export const requireAzureLinkedRepository = (
         "The linked Azure DevOps pull request has no repository identity. Unlink it and link it again before retrying.",
     });
   }
-  if (
-    repository &&
-    pullRequest.repositoryIdentity !== azureDevOpsResolvedRepositoryIdentity(repository)
-  ) {
+  if (repositoryIdentity !== undefined && pullRequest.repositoryIdentity !== repositoryIdentity) {
     throw new HostValidationError({
       field: "pullRequest.repositoryIdentity",
       message:

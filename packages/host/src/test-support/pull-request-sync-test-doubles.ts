@@ -27,6 +27,7 @@ export const pullRequestProviderTestDouble = (
   findLatestMergedForSourceBranch: unexpected("findLatestMergedForSourceBranch"),
   getByNumber: unexpected("getByNumber"),
   refresh: unexpected("refresh"),
+  requireListedLink: () => Effect.void,
   resolvePublishRemote: unexpected("resolvePublishRemote"),
   upsert: unexpected("upsert"),
   search: unexpected("search"),
@@ -70,10 +71,7 @@ export const workspacePullRequestPassFixture = (
 /** Opens the pull request pass of the harness and runs the task step, as the task sync does. */
 export const runTaskPullRequestSync = (
   service: Pick<CreateTaskSyncServiceInput, "openPullRequestPass"> &
-    Pick<
-      CreateTaskSyncServiceInput["taskService"],
-      "readTaskPullRequests" | "repoPullRequestSyncDetailed"
-    >,
+    Pick<CreateTaskSyncServiceInput["taskService"], "repoPullRequestSyncDetailed">,
   workspace: { workspaceId: string },
 ) =>
   service
@@ -81,11 +79,7 @@ export const runTaskPullRequestSync = (
     .pipe(
       Effect.flatMap((opening) =>
         opening.ran
-          ? service
-              .readTaskPullRequests(opening.pass)
-              .pipe(
-                Effect.flatMap((reads) => service.repoPullRequestSyncDetailed(opening.pass, reads)),
-              )
+          ? service.repoPullRequestSyncDetailed(opening.pass)
           : Effect.die(opening.message),
       ),
     );

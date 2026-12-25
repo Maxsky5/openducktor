@@ -4,6 +4,7 @@ import {
   PULL_REQUEST_SEARCH_LIMIT,
   type PullRequestSearchQuery,
 } from "@openducktor/contracts";
+import { azureDevOpsResolvedRepositoryIdentity } from "@openducktor/core";
 import { Effect } from "effect";
 import { checkoutBranch } from "../../../domain/task";
 import { HostValidationError } from "../../../effect/host-errors";
@@ -134,7 +135,11 @@ export const createAzureDevOpsPullRequestPort = ({
         });
         const repository = yield* resolve(input.repoConfig);
         yield* Effect.try({
-          try: () => requireAzureLinkedRepository(input.linkedPullRequest, repository),
+          try: () =>
+            requireAzureLinkedRepository(
+              input.linkedPullRequest,
+              azureDevOpsResolvedRepositoryIdentity(repository),
+            ),
           catch: asValidationError,
         });
         return yield* getPullRequest(
@@ -145,6 +150,12 @@ export const createAzureDevOpsPullRequestPort = ({
         );
       });
     },
+    requireListedLink: ({ linkedPullRequest, listed }) =>
+      Effect.try({
+        try: () =>
+          requireAzureLinkedRepository(linkedPullRequest, listed.record.repositoryIdentity),
+        catch: asValidationError,
+      }),
     resolvePublishRemote: (input) =>
       repositoryPort.getMapping(input.repoConfig).pipe(Effect.map(({ remoteName }) => remoteName)),
     upsert(input) {
@@ -162,7 +173,11 @@ export const createAzureDevOpsPullRequestPort = ({
         let intended: ProviderPullRequest | undefined;
         if (linkedPullRequest) {
           yield* Effect.try({
-            try: () => requireAzureLinkedRepository(linkedPullRequest, repository),
+            try: () =>
+              requireAzureLinkedRepository(
+                linkedPullRequest,
+                azureDevOpsResolvedRepositoryIdentity(repository),
+              ),
             catch: asValidationError,
           });
           intended = yield* getPullRequest(

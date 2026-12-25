@@ -3,6 +3,7 @@ import { Effect } from "effect";
 import {
   gitProviderTestDouble,
   pullRequestProviderTestDouble,
+  workspacePullRequestPassFixture,
 } from "../../test-support/pull-request-sync-test-doubles";
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";
 import {
@@ -48,4 +49,18 @@ test("a broken settings file fails only the match that needs the default target"
   );
   const failure = await Effect.runPromise(Effect.flip(pass.findOpenForBranch("odt/a", null)));
   expect(failure.message).toContain(".openducktor.json is not valid JSON.");
+});
+
+test("a stopped early read of the open list does not affect a later read", async () => {
+  let reads = 0;
+  const pullRequests = pullRequestProviderTestDouble({
+    listOpen: () => Effect.suspend(() => (++reads === 1 ? Effect.never : Effect.succeed([]))),
+  });
+  const pass = workspacePullRequestPassFixture(pullRequests);
+
+  await Effect.runPromise(Effect.scoped(pass.readOpenAhead.pipe(Effect.andThen(Effect.sleep(5)))));
+  expect(
+    await Effect.runPromise(pass.findOpenForBranch("odt/a", { branch: "main" })),
+  ).toBeUndefined();
+  expect(reads).toBe(2);
 });
