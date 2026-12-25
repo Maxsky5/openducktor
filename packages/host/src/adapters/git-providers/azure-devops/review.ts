@@ -6,7 +6,6 @@ import {
   type PullRequestReviewContext,
   type PullRequestReviewOutcome,
 } from "@openducktor/contracts";
-import { azureDevOpsResolvedRepositoryIdentity } from "@openducktor/core";
 import { Effect } from "effect";
 import {
   HostValidationError,
@@ -71,11 +70,7 @@ export const createAzureDevOpsReviewPort = ({
         catch: asValidationError,
       });
       yield* Effect.try({
-        try: () =>
-          requireAzureLinkedRepository(
-            input.linkedPullRequest,
-            azureDevOpsResolvedRepositoryIdentity(repository),
-          ),
+        try: () => requireAzureLinkedRepository(input.linkedPullRequest, repository),
         catch: asValidationError,
       });
       const number = input.linkedPullRequest.number;

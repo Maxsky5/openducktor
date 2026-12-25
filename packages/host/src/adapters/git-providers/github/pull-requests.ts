@@ -112,7 +112,6 @@ export const createGithubPullRequestProviderPort = ({
           input.linkedPullRequest.number,
         );
       }),
-    requireListedLink: (input) => checkPullRequestProvider(input.linkedPullRequest),
     resolvePublishRemote: (input) =>
       repositoryPort.getMapping(input.repoConfig).pipe(Effect.map(({ remoteName }) => remoteName)),
     upsert: (input) =>

@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { GITHUB_PROVIDER_DESCRIPTOR, type PullRequest } from "@openducktor/contracts";
 import { azureDevOpsResolvedRepositoryIdentity } from "@openducktor/core";
 import { Effect } from "effect";
+import { HostOperationError } from "../../../effect/host-errors";
 import type {
   ProviderPullRequest,
   PullRequestProviderPort,
@@ -35,6 +36,7 @@ import {
   PROJECT_WEB_URL,
 } from "../../../adapters/git-providers/gitlab/test-support";
 import { createAzureDevOpsPullRequestPort } from "../../../adapters/git-providers/azure-devops/pull-requests";
+import type { CreateTaskSyncServiceInput } from "./task-sync-service";
 import {
   createEventBus,
   createTaskSyncServiceForTest,
@@ -87,10 +89,15 @@ type StoredTask = {
 const createRig = (
   links: readonly PullRequest[],
   provider: Pick<PullRequestProviderPort, "refresh"> & Partial<PullRequestProviderPort>,
+  syncSessionPullRequests: CreateTaskSyncServiceInput["syncSessionPullRequests"] = () =>
+    Effect.void,
 ) => {
   const tasks = new Map<string, StoredTask>(
-    links.map((pullRequest) => [
-      `task-${pullRequest.number}`,
+    links.map((pullRequest, index) => [
+      // A second task of a pull request.
+      links.findIndex(({ number }) => number === pullRequest.number) < index
+        ? `task-${pullRequest.number}-again`
+        : `task-${pullRequest.number}`,
       {
         status: "human_review",
         pullRequest,
@@ -208,6 +215,7 @@ const createRig = (
   });
   const sync = createTaskSyncServiceForTest({
     eventBus: createEventBus().eventBus,
+    syncSessionPullRequests,
     openPullRequestPass: (workspaceId) =>
       openWorkspacePullRequestPass(
         {
@@ -356,7 +364,7 @@ test("a closed pull request reads no open list when no task can get a link", asy
 
 describe("a link of another repository", () => {
   const numbers = [1, 2, 3, 4, 5];
-  /** The single read is slower than the list, so the sync has the list after the first link. */
+  /** Slow single reads would let a sync use rows of the open list after the first link. */
   const withSlowReads = (port: PullRequestProviderPort): PullRequestProviderPort => ({
     ...port,
     refresh: (input) => Effect.sleep(10).pipe(Effect.andThen(port.refresh(input))),
@@ -474,4 +482,81 @@ describe("a link of another repository", () => {
       "has no repository identity",
     );
   });
+});
+
+test("two tasks of a pull request that closes during the sync both keep the closed state", async () => {
+  let state: PullRequest["state"] = "open";
+  const closing = (number: number): PullRequest =>
+    number === 3 && state !== "open"
+      ? { ...linkedTo(3), state, updatedAt: NEWER, closedAt: NEWER }
+      : linkedTo(number);
+  const rig = createRig([1, 2, 3, 4, 5, 3].map(linkedTo), {
+    // The list shows the state at its start, and it is slower than the single reads.
+    listOpen: () =>
+      Effect.suspend(() => {
+        const rows = [1, 2, 3, 4, 5]
+          .map(closing)
+          .filter((record) => record.state === "open")
+          .map(provided);
+        return Effect.sleep(60).pipe(Effect.as(rows));
+      }),
+    refresh: ({ linkedPullRequest }) =>
+      Effect.sleep(5).pipe(
+        Effect.andThen(
+          Effect.sync(() => {
+            state = "closed_unmerged";
+            return provided(closing(linkedPullRequest.number));
+          }),
+        ),
+      ),
+  });
+
+  expect(await rig.sync()).toMatchObject({ _tag: "Success" });
+  expect(rig.tasks.get("task-3").pullRequest?.state).toBe("closed_unmerged");
+  expect(rig.tasks.get("task-3-again").pullRequest?.state).toBe("closed_unmerged");
+});
+
+test.each([
+  ["just enough requests", 5, "Success"],
+  ["too few requests", 3, "Failure"],
+] as const)("with %s left, each request refreshes a link", async (_name, quota, result) => {
+  let left: number = quota;
+  const request = <A>(answer: A) =>
+    Effect.suspend(() => {
+      left -= 1;
+      return left < 0
+        ? Effect.fail(
+            new HostOperationError({ operation: "gh", message: "API rate limit exceeded" }),
+          )
+        : Effect.sleep(5).pipe(Effect.as(answer));
+    });
+  const rig = createRig([1, 2, 3, 4, 5].map(linkedTo), {
+    // Each of the three pages uses a request.
+    listOpen: () => request([]).pipe(Effect.andThen(request([])), Effect.andThen(request([]))),
+    refresh: ({ linkedPullRequest }) =>
+      request(provided({ ...linkedPullRequest, state: "draft", updatedAt: NEWER })),
+  });
+
+  const outcome = await rig.sync();
+  expect<string>(outcome._tag).toBe(result);
+  if (outcome._tag === "Failure") expect(outcome.failure.message).toBe("API rate limit exceeded");
+  const refreshed = [1, 2, 3, 4, 5].filter(
+    (number) => rig.tasks.get(`task-${number}`).pullRequest?.state === "draft",
+  );
+  expect(refreshed).toEqual([1, 2, 3, 4, 5].slice(0, quota));
+});
+
+test("the session step is the only reader of the open list when no task needs it", async () => {
+  const rig = createRig(
+    [1, 2, 3, 4, 5].map(linkedTo),
+    {
+      listOpen: () => Effect.sleep(60).pipe(Effect.as([])),
+      refresh: ({ linkedPullRequest }) =>
+        Effect.sleep(2).pipe(Effect.as(provided(linkedPullRequest))),
+    },
+    (pass) => pass.findOpenForBranch("odt/session", { branch: "main" }).pipe(Effect.asVoid),
+  );
+
+  expect(await rig.sync()).toMatchObject({ _tag: "Success" });
+  expect(rig.counts).toEqual({ listOpen: 1, refresh: 5 });
 });

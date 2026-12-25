@@ -27,7 +27,6 @@ export const pullRequestProviderTestDouble = (
   findLatestMergedForSourceBranch: unexpected("findLatestMergedForSourceBranch"),
   getByNumber: unexpected("getByNumber"),
   refresh: unexpected("refresh"),
-  requireListedLink: () => Effect.void,
   resolvePublishRemote: unexpected("resolvePublishRemote"),
   upsert: unexpected("upsert"),
   search: unexpected("search"),

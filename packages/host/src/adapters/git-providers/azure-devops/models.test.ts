@@ -113,14 +113,11 @@ describe("Azure DevOps pull request models", () => {
     };
 
     expect(() =>
-      requireAzureLinkedRepository(
-        linked,
-        azureDevOpsResolvedRepositoryIdentity({
-          ...repository,
-          projectId: "project-1",
-          repositoryId: "repository-1",
-        }),
-      ),
+      requireAzureLinkedRepository(linked, {
+        ...repository,
+        projectId: "project-1",
+        repositoryId: "repository-1",
+      }),
     ).toThrow("belongs to another repository");
   });
 });

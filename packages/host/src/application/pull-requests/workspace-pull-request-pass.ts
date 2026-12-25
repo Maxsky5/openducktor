@@ -1,5 +1,5 @@
 import type { GitProviderId, GitTargetBranch, PullRequest } from "@openducktor/contracts";
-import { Effect, Exit, type Scope } from "effect";
+import { Effect } from "effect";
 import { checkoutBranch } from "../../domain/task/task-branch-policy";
 import type { HostError } from "../../effect/host-errors";
 import type { GitProviderRepositoryError } from "../../ports/git-provider-errors";
@@ -44,16 +44,6 @@ export type WorkspacePullRequestPass = {
    * pull request stays open, because it first looks in the open pull requests of the pass.
    */
   refreshOpenLinked(linked: PullRequest): PassRead<ProviderPullRequest | null>;
-  /**
-   * Starts to read the open pull requests, and stops an unfinished read when the scope closes. The
-   * returned function never waits. It gives the open pull request of a link when the read is done
-   * and the row passes the identity checks of a single read, else undefined.
-   */
-  readOpenAhead: Effect.Effect<
-    (linked: PullRequest) => Effect.Effect<ProviderPullRequest | undefined>,
-    never,
-    Scope.Scope
-  >;
 };
 
 type PassRead<Value> = Effect.Effect<Value, HostError | GitProviderRepositoryError>;
@@ -123,23 +113,6 @@ export const openWorkspacePullRequestPass = (
           if (linked.providerId !== providerId) return null;
           return (yield* openPullRequests).byUrl(linked.url) ?? (yield* refreshLinked(linked));
         }),
-      readOpenAhead: Effect.acquireRelease(Effect.forkDetach(openPullRequests), (read) =>
-        // The caller can hold a gate, so it does not wait until the read stops.
-        Effect.sync(() => read.interruptUnsafe()),
-      ).pipe(
-        Effect.map(
-          (read) => (linked) =>
-            Effect.gen(function* () {
-              const exit = read.pollUnsafe();
-              const listed =
-                exit && Exit.isSuccess(exit) ? exit.value.byUrl(linked.url) : undefined;
-              if (!listed) return undefined;
-              // A single read reports the reason, so a row that fails the checks is only not used.
-              const checks = pullRequests.requireListedLink({ linkedPullRequest: linked, listed });
-              return (yield* Effect.result(checks))._tag === "Success" ? listed : undefined;
-            }),
-        ),
-      ),
     };
     return { ran: true, pass } satisfies WorkspacePullRequestPassOpening;
   });

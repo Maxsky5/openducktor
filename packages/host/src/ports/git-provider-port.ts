@@ -77,12 +77,6 @@ export type RefreshPullRequestInput = PullRequestProviderInput & {
   linkedPullRequest: PullRequest;
 };
 
-type ListedPullRequestInput = {
-  linkedPullRequest: PullRequest;
-  /** A row of `listOpen`. */
-  listed: ProviderPullRequest;
-};
-
 type SearchPullRequestsInput = PullRequestProviderInput & {
   query: PullRequestSearchQuery;
 };
@@ -108,8 +102,6 @@ export type PullRequestProviderPort = {
   refresh(
     input: RefreshPullRequestInput,
   ): Effect.Effect<ProviderPullRequest, HostError | GitProviderRepositoryError>;
-  /** Runs the identity checks of `refresh` before a list row replaces the read of a link. */
-  requireListedLink(input: ListedPullRequestInput): Effect.Effect<void, HostError>;
   resolvePublishRemote(
     input: PullRequestProviderInput,
   ): Effect.Effect<string, HostError | GitProviderRepositoryError>;

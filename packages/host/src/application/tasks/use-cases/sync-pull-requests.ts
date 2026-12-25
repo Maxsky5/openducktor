@@ -1,6 +1,5 @@
 import { pullRequestRecordsMatch } from "../../pull-requests/pull-request-records";
 import { Effect } from "effect";
-import { requirePullRequestProviderMatch } from "../../pull-requests/pull-request-provider-match";
 import {
   requireDependencies,
   requireMergedTaskCleanupDependencies,
@@ -20,12 +19,7 @@ import type {
 } from "../task-service";
 import { openWorkspacePullRequestPass } from "../../pull-requests/workspace-pull-request-pass";
 import { createTaskPullRequestLinks } from "./link-task-pull-requests";
-
-/**
- * The sync holds the task mutation gate, so it never waits for the open list: it reads the links one
- * by one until the list is there. A sync of a few links is done before the list saves a request.
- */
-const OPEN_LIST_MIN_LINKS = 5;
+import { readLinkedPullRequests } from "./read-linked-pull-requests";
 
 export const createTaskPullRequestSyncUseCases = ({
   gitPort,
@@ -52,29 +46,17 @@ export const createTaskPullRequestSyncUseCases = ({
     const changedTaskIds = new Set<string>();
     const sync: Effect.Effect<TaskPullRequestSyncResult, TaskServiceError> = Effect.gen(
       function* () {
-        const { workspaceId, repoSettings, repoConfig, pullRequests, providerId } = pass;
+        const { workspaceId, repoSettings, repoConfig } = pass;
 
         const tasks = yield* taskStore.listPullRequestSyncCandidates({ workspaceId });
-        const findOpen =
-          tasks.length >= OPEN_LIST_MIN_LINKS ? yield* pass.readOpenAhead : () => Effect.undefined;
         const closureFailures: AutoCloseFailure[] = [];
-        for (const task of tasks) {
+        const readLink = readLinkedPullRequests(
+          pass,
+          tasks.map((task) => task.pullRequest),
+        );
+        for (const [index, task] of tasks.entries()) {
           const pullRequest = task.pullRequest;
-          if (!pullRequest) {
-            continue;
-          }
-
-          yield* requirePullRequestProviderMatch({
-            configuredProviderId: providerId,
-            linkedProviderId: pullRequest.providerId,
-          });
-          const updated =
-            (yield* findOpen(pullRequest)) ??
-            (yield* pullRequests.refresh({ repoConfig, linkedPullRequest: pullRequest }));
-          yield* requirePullRequestProviderMatch({
-            configuredProviderId: providerId,
-            linkedProviderId: updated.record.providerId,
-          });
+          const updated = yield* readLink(index);
 
           // Sync candidates exclude closed tasks.
           if (updated.record.state === "merged") {
