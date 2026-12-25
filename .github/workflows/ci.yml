@@ -134,7 +134,7 @@ jobs:
     timeout-minutes: 20
     steps: *build-steps
 
-  # Every shard splits the large suites. The first shard runs the remaining workspaces.
+  # Every shard splits the large suites. The first shard of Linux and macOS runs the remaining workspaces.
   tests-linux:
     name: Tests (Linux, ${{ matrix.shard }}/${{ strategy.job-total }})
     runs-on: ubuntu-latest
@@ -165,9 +165,10 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: bun run test:scripts --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
+      # Windows has a job for these workspaces. macOS has none, because it runs five jobs at most.
       - name: Test remaining workspaces
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' && matrix.shard == 1 }}
-        run: bun run --sequential --no-exit-on-error --filter '*' --filter '!@openducktor/frontend' --filter '!@openducktor/host' test
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && matrix.shard == 1 && runner.os != 'Windows' }}
+        run: &test-remaining-workspaces bun run --sequential --no-exit-on-error --filter '*' --filter '!@openducktor/frontend' --filter '!@openducktor/host' test
 
   tests-macos:
     name: Tests (macOS, ${{ matrix.shard }}/${{ strategy.job-total }})
@@ -188,6 +189,20 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4]
     steps: *tests-steps
+
+  # These workspaces take longer than a shard, so a shard that also ran them ended last.
+  tests-workspaces-windows:
+    name: Tests (Windows, workspaces)
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: ./.github/actions/setup
+
+      - name: Test remaining workspaces
+        run: *test-remaining-workspaces
 
   quality-linux:
     name: TypeScript Workspace Quality (Linux)
@@ -218,7 +233,7 @@ jobs:
 
   quality-windows:
     name: TypeScript Workspace Quality (Windows)
-    needs: [checks-windows, build-windows, tests-windows]
+    needs: [checks-windows, build-windows, tests-windows, tests-workspaces-windows]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
