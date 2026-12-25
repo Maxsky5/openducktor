@@ -45,7 +45,7 @@ Core tooling:
 - Bun at the version in the `packageManager` field. [Root package manifest](package.json)
 - Node.js `24.14` or later
 - Xcode Command Line Tools
-- The stable Rust toolchain from [rustup](https://rustup.rs). It builds the native process module of `packages/process-native`.
+- The stable Rust toolchain from [rustup](https://rustup.rs). It builds the native process module of `packages/process-native` and the MCP relay of `packages/mcp-relay`.
 - `git`
 - `opencode`, `codex`, or `claude`
 
@@ -130,7 +130,7 @@ bun run test
 bun run build
 ```
 
-Use `bun run format` to format the repository with `bun fmt`. The `format:check` command is intentionally repo-wide and runs before linting in both CI and the local pre-commit hook. `bun fmt` honors Git ignore files, so generated outputs such as `dist`, `build`, `coverage`, and `.vite` are excluded from this gate. `bun lint` checks JavaScript and TypeScript files in one repo-wide process. `bun fmt` also checks supported data and style files such as JSON and CSS. Neither tool checks SVG files. `bun run lint` also runs `cargo fmt --check`, `cargo clippy`, and `cargo test` for the Rust code of `packages/process-native`, so the `Platform Checks` CI jobs check it on Linux, macOS, and Windows.
+Use `bun run format` to format the repository with `bun fmt`. The `format:check` command is intentionally repo-wide and runs before linting in both CI and the local pre-commit hook. `bun fmt` honors Git ignore files, so generated outputs such as `dist`, `build`, `coverage`, and `.vite` are excluded from this gate. `bun lint` checks JavaScript and TypeScript files in one repo-wide process. `bun fmt` also checks supported data and style files such as JSON and CSS. Neither tool checks SVG files. `bun run lint` also runs `cargo fmt --check`, `cargo clippy`, and `cargo test` for the Rust code of `packages/process-native` and `packages/mcp-relay`, so the `Platform Checks` CI jobs check it on Linux, macOS, and Windows.
 
 `bun lint` reads `.oxlintrc.json`, and `bun fmt` reads `.oxfmtrc.json`. Pass `--no-script` to both commands, and pass `--threads=4` to `bun lint` to limit its memory use. To lint one folder, run `bun lint --no-script --threads=4 packages/host/src` from the repository root. `scripts/toolchain-contract.test.ts` rejects retired tools, nested configurations, missing flags, and other Bun version pins.
 

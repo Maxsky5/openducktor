@@ -93,10 +93,18 @@ jobs:
           merge-multiple: true
           path: packages/process-native/native
 
+      - name: Download MCP relays
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: mcp-relay-*
+          merge-multiple: true
+          path: packages/mcp-relay/native
+
       - name: Build @openducktor/web
-        # The job downloaded the native process modules, so the build does not compile them.
+        # The job downloaded the native files, so the build does not compile them.
         env:
           OPENDUCKTOR_PROCESS_NATIVE: prebuilt
+          OPENDUCKTOR_MCP_RELAY: prebuilt
         run: bun run --filter @openducktor/web build
 
       - name: Verify web package contents

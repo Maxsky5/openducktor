@@ -17,6 +17,7 @@ export const buildProcessNative = (): string => {
   const packageDirectory = path.join(import.meta.dirname, "..");
   const result = Bun.spawnSync(["cargo", "build", "--release", "--locked"], {
     cwd: packageDirectory,
+    env: { ...process.env, CARGO_TARGET_DIR: path.join(packageDirectory, "target") },
     stdout: "inherit",
     stderr: "inherit",
   });

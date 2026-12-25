@@ -15,7 +15,7 @@ const packageManifestSchema: z.ZodType<PackageManifest> = z.object({
 const readPackageManifest = (manifestPath: string): PackageManifest =>
   packageManifestSchema.parse(JSON.parse(readFileSync(manifestPath, "utf8")));
 
-// The native process modules of `.github/workflows/build-process-native.yml`.
+// The native process modules and MCP relays of `.github/workflows/build-process-native.yml`.
 const expectedPackageFiles = [
   "dist/cli.js",
   "dist/openducktor-mcp.js",
@@ -26,6 +26,12 @@ const expectedPackageFiles = [
   "dist/native/process-native.linux-x64.node",
   "dist/native/process-native.win32-arm64.node",
   "dist/native/process-native.win32-x64.node",
+  "dist/native/openducktor-mcp.darwin-arm64",
+  "dist/native/openducktor-mcp.darwin-x64",
+  "dist/native/openducktor-mcp.linux-arm64",
+  "dist/native/openducktor-mcp.linux-x64",
+  "dist/native/openducktor-mcp.win32-arm64.exe",
+  "dist/native/openducktor-mcp.win32-x64.exe",
 ] as const;
 
 const version = process.argv[2]?.trim();

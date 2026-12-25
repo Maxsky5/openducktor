@@ -1,8 +1,9 @@
 name: Build Native Process Module
 
-# Builds the native module of the Processes view for each released platform. The release
-# workflows download the artifacts into `packages/process-native/native` before they build a shell.
-# `scripts/prepare-web-publish-packages.ts` lists the same targets.
+# Builds the native module of the Processes view and the MCP relay for each released platform. The
+# release workflows download the artifacts into the `native` directory of `packages/process-native`
+# and `packages/mcp-relay` before they build a shell. `scripts/prepare-web-publish-packages.ts` and
+# `packages/mcp-relay/src/index.ts` list the same targets.
 
 on:
   workflow_call:
@@ -31,36 +32,42 @@ jobs:
             runner: ubuntu-latest
             container: rust:1-bullseye
             rust_target: x86_64-unknown-linux-gnu
+            relay_target: x86_64-unknown-linux-musl
             library: libopenducktor_process_native.so
           - platform: linux
             arch: arm64
             runner: ubuntu-24.04-arm
             container: rust:1-bullseye
             rust_target: aarch64-unknown-linux-gnu
+            relay_target: aarch64-unknown-linux-musl
             library: libopenducktor_process_native.so
           - platform: darwin
             arch: arm64
             runner: macos-15
             container: ""
             rust_target: aarch64-apple-darwin
+            relay_target: aarch64-apple-darwin
             library: libopenducktor_process_native.dylib
           - platform: darwin
             arch: x64
             runner: macos-15-intel
             container: ""
             rust_target: x86_64-apple-darwin
+            relay_target: x86_64-apple-darwin
             library: libopenducktor_process_native.dylib
           - platform: win32
             arch: x64
             runner: windows-latest
             container: ""
             rust_target: x86_64-pc-windows-msvc
+            relay_target: x86_64-pc-windows-msvc
             library: openducktor_process_native.dll
           - platform: win32
             arch: arm64
             runner: windows-latest
             container: ""
             rust_target: aarch64-pc-windows-msvc
+            relay_target: aarch64-pc-windows-msvc
             library: openducktor_process_native.dll
 
     steps:
@@ -88,4 +95,32 @@ jobs:
         with:
           name: process-native-${{ matrix.platform }}-${{ matrix.arch }}
           path: packages/process-native/out/*.node
+          if-no-files-found: error
+
+      # The Linux relay is static, so it runs on every distribution. The Windows runner cannot run
+      # the arm64 tests.
+      - name: Test and build the MCP relay
+        shell: bash
+        working-directory: packages/mcp-relay
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "12.0"
+          RELAY_TARGET: ${{ matrix.relay_target }}
+          RELAY_FILE: openducktor-mcp.${{ matrix.platform }}-${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          rustup target add "$RELAY_TARGET"
+          if [[ "$RELAY_TARGET" != aarch64-pc-windows-msvc ]]; then
+            cargo test --release --locked --target "$RELAY_TARGET"
+          fi
+          cargo build --release --locked --target "$RELAY_TARGET"
+          mkdir -p out
+          suffix=""
+          if [[ "$RELAY_TARGET" == *windows* ]]; then suffix=".exe"; fi
+          cp "target/$RELAY_TARGET/release/openducktor-mcp$suffix" "out/$RELAY_FILE$suffix"
+
+      - name: Upload the MCP relay
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mcp-relay-${{ matrix.platform }}-${{ matrix.arch }}
+          path: packages/mcp-relay/out/*
           if-no-files-found: error

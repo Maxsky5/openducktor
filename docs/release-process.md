@@ -53,7 +53,7 @@ Public store release stays manual. After the device checks, promote the builds i
 
 `@openducktor/web` starts a loopback TypeScript host, waits for it, serves the built frontend, and stops the host through the protected `/shutdown` route.
 
-`Publish Web Package` downloads the native process modules of all platforms, builds the standalone package, runs `scripts/prepare-web-publish-packages.ts`, runs `npm publish --dry-run`, checks the npm tag, and publishes the package.
+`Publish Web Package` downloads the native process modules and the MCP relays of all platforms, builds the standalone package, runs `scripts/prepare-web-publish-packages.ts`, runs `npm publish --dry-run`, checks the npm tag, and publishes the package.
 
 `bun run browser:dev` uses the same launcher in workspace mode with Vite. A published install contains the frontend and host. It does not need published internal workspace packages.
 
