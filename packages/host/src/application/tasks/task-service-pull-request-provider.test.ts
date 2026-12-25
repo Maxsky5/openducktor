@@ -9,6 +9,7 @@ import {
 import { requireShared } from "../workspaces/shared-repo-settings-reads";
 import { SHARED_SETTING_NAMES } from "@openducktor/contracts";
 import { savedRepoSettingsReads } from "../../test-support/repo-settings-test-doubles";
+import { runWithTestClock } from "../../test-support/test-clock";
 import { BUILTIN_TASK_ASSIGNMENT } from "./task-workflows";
 import { builtinTaskWorkflows } from "../../test-support/task-workflows";
 import { describe, expect, mock, test } from "bun:test";
@@ -850,7 +851,7 @@ describe("linked pull request reads of the task sync", () => {
       workspaceSettingsService,
     });
     const run = () =>
-      Effect.runPromise(Effect.result(runTaskPullRequestSync(service, { workspaceId: "repo" })));
+      runWithTestClock(Effect.result(runTaskPullRequestSync(service, { workspaceId: "repo" })));
     return { started, running, writes, run };
   };
 

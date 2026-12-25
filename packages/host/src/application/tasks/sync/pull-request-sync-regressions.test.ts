@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { GITHUB_PROVIDER_DESCRIPTOR, type PullRequest } from "@openducktor/contracts";
 import { azureDevOpsResolvedRepositoryIdentity } from "@openducktor/core";
-import { Effect } from "effect";
+import { Deferred, Effect, Fiber } from "effect";
 import { HostOperationError } from "../../../effect/host-errors";
 import type {
   ProviderPullRequest,
@@ -19,6 +19,7 @@ import {
   noWorktreeOwners,
 } from "../../../test-support/service-test-doubles";
 import { savedRepoSettingsReads } from "../../../test-support/repo-settings-test-doubles";
+import { runWithTestClock } from "../../../test-support/test-clock";
 import {
   createAgentSessionRecord,
   createBuildSettingsConfig,
@@ -238,7 +239,8 @@ const createRig = (
       listWorkspaces: () => Effect.succeed([syncWorkspace("/repo", WORKSPACE.workspaceId)]),
     },
   });
-  const changes: Promise<void>[] = [];
+  const changes: Fiber.Fiber<void>[] = [];
+  const syncOnce = Effect.result(sync.syncRepoPullRequests(WORKSPACE.workspaceId));
   return {
     tasks: { get: stored },
     settings,
@@ -247,15 +249,17 @@ const createRig = (
     removals,
     /** Sends a task change of the user while the provider answers, and lets it run if it can. */
     userChange: (change: () => void) =>
-      Effect.sync(() => {
-        changes.push(
-          Effect.runPromise(sync.runMutation(WORKSPACE.workspaceId, Effect.sync(change))),
-        );
-      }).pipe(Effect.andThen(Effect.sleep(5))),
-    gate: <A>(mutation: Effect.Effect<A>) =>
-      Effect.runPromise(sync.runMutation(WORKSPACE.workspaceId, mutation)),
-    sync: () => Effect.runPromise(Effect.result(sync.syncRepoPullRequests(WORKSPACE.workspaceId))),
-    settled: () => Promise.all(changes),
+      Effect.forkDetach(sync.runMutation(WORKSPACE.workspaceId, Effect.sync(change))).pipe(
+        Effect.map((running) => changes.push(running)),
+        Effect.andThen(Effect.sleep(5)),
+      ),
+    /** Starts a sync at the same time as another sync or a task change of the user. */
+    syncDuring: <A>(other: Effect.Effect<A>) =>
+      runWithTestClock(Effect.all([other, syncOnce], { concurrency: "unbounded" })),
+    syncOnce,
+    gate: <A>(mutation: Effect.Effect<A>) => sync.runMutation(WORKSPACE.workspaceId, mutation),
+    sync: () => runWithTestClock(syncOnce),
+    settled: () => Effect.runPromise(Fiber.joinAll(changes)),
   };
 };
 
@@ -281,7 +285,7 @@ describe("task changes during a pull request sync", () => {
     const rig = createRig([linkedTo(1)], {
       refresh: () => Effect.succeed(provided({ ...linkedTo(1), state: "merged", mergedAt: NEWER })),
     });
-    const saved = rig.gate(
+    const save = rig.gate(
       Effect.sleep(20).pipe(
         Effect.andThen(
           Effect.sync(() => {
@@ -291,8 +295,8 @@ describe("task changes during a pull request sync", () => {
       ),
     );
 
-    expect(await rig.sync()).toMatchObject({ _tag: "Success" });
-    await saved;
+    const [, result] = await rig.syncDuring(save);
+    expect(result._tag).toBe("Success");
     expect(rig.removals.map(({ beforeWorktreeRemoval }) => beforeWorktreeRemoval)).toEqual([[]]);
   });
 
@@ -319,10 +323,9 @@ describe("task changes during a pull request sync", () => {
         }),
     });
 
-    const timed = rig.sync();
-    const manual = rig.sync();
-    expect((await timed)._tag).toBe("Success");
-    expect((await manual)._tag).toBe("Success");
+    const [timed, manual] = await rig.syncDuring(rig.syncOnce);
+    expect(timed._tag).toBe("Success");
+    expect(manual._tag).toBe("Success");
     expect(rig.tasks.get("task-1").pullRequest?.state).toBe("merged");
     expect(rig.tasks.get("task-1").status).toBe("closed");
   });
@@ -364,11 +367,28 @@ test("a closed pull request reads no open list when no task can get a link", asy
 
 describe("a link of another repository", () => {
   const numbers = [1, 2, 3, 4, 5];
-  /** Slow single reads would let a sync use rows of the open list after the first link. */
-  const withSlowReads = (port: PullRequestProviderPort): PullRequestProviderPort => ({
-    ...port,
-    refresh: (input) => Effect.sleep(10).pipe(Effect.andThen(port.refresh(input))),
-  });
+  /**
+   * A single read starts only after the open list that the sync reads has ended. A sync that uses
+   * rows of the open list after the first link then has them first.
+   */
+  const withSlowReads = (port: PullRequestProviderPort): PullRequestProviderPort => {
+    const openLists: Deferred.Deferred<void>[] = [];
+    return {
+      ...port,
+      listOpen: (input) =>
+        Effect.suspend(() => {
+          const ended = Deferred.makeUnsafe<void>();
+          openLists.push(ended);
+          return port.listOpen(input).pipe(Effect.ensuring(Deferred.succeed(ended, undefined)));
+        }),
+      refresh: (input) =>
+        // The yield lets a list that starts together with this read count too.
+        Effect.yieldNow.pipe(
+          Effect.andThen(Effect.suspend(() => Effect.forEach(openLists, Deferred.await))),
+          Effect.andThen(port.refresh(input)),
+        ),
+    };
+  };
   const expectRejected = async (
     links: PullRequest[],
     port: PullRequestProviderPort,
