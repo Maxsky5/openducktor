@@ -6,6 +6,10 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { Effect } from "effect";
 import { createGitCliAdapter } from "../../adapters/git/git-cli-adapter";
+import {
+  createDefaultGitRunner,
+  type GitCommandRunner,
+} from "../../infrastructure/git/git-command-runner";
 import { STALE_SELECTION_MESSAGE } from "../../infrastructure/git/git-local-changes";
 import { gitFixtureCommand, gitFixtureEnv } from "../../test-support/git-repository-fixture";
 import { createCheckoutGitService, gitTestCheckout } from "./test-support/git-service";
@@ -32,6 +36,27 @@ const service = createCheckoutGitService(
   }),
   () => repo,
 );
+/** Gives `new3.txt` a filter only while Git reads a batch, as an attribute edit at that moment does. */
+const createServiceWithLateFilter = () => {
+  const runner = createDefaultGitRunner(() => gitFixtureEnv, { command: gitFixtureCommand });
+  const attributes = () => path.join(repo, ".git", "info", "attributes");
+  let batches = 0;
+  const lateFilterRunner: GitCommandRunner = (directory, args, options) => {
+    if (!options?.env?.["GIT_INDEX_FILE"] || !args.includes("diff")) {
+      return runner(directory, args, options);
+    }
+    batches += 1;
+    return Effect.promise(() => writeFile(attributes(), "new3.txt filter=late\n")).pipe(
+      Effect.andThen(runner(directory, args, options)),
+      Effect.ensuring(Effect.promise(() => rm(attributes()))),
+    );
+  };
+  const lateFilterService = createCheckoutGitService(
+    createGitCliAdapter({ runner: lateFilterRunner }),
+    () => repo,
+  );
+  return { service: lateFilterService, batchCount: () => batches };
+};
 const localChanges = () => Effect.runPromise(service.getLocalChanges(gitTestCheckout));
 
 const initRepository = async (directory: string) => {
@@ -122,6 +147,39 @@ describe("many untracked files", () => {
         GIT_TEST_TIMEOUT_MS,
       );
     }
+  }
+
+  for (const action of ["stage", "discard"] as const) {
+    test(
+      `rejects ${action} of an unseen edit when a filter that keeps the size appears during the read`,
+      async () => {
+        await initRepository(repo);
+        await writeUntracked();
+        await mkdir(path.join(repo, ".git", "info"), { recursive: true });
+        // The text of the filter is as long as the first text and as the edit.
+        git("config", "filter.late.clean", "echo hide");
+        const late = createServiceWithLateFilter();
+        const shown = await Effect.runPromise(late.service.getLocalChanges(gitTestCheckout));
+        expect(late.batchCount()).toBe(1);
+
+        await writeFile(path.join(repo, "new3.txt"), "edit\n");
+        const result = Effect.runPromise(
+          late.service.changeSelection({
+            ...gitTestCheckout,
+            action,
+            group: "unstaged",
+            selection: { kind: "file", filePath: "new3.txt" },
+            expectedBranch: shown.currentBranch,
+            snapshots: { unstaged: shown.unstaged.snapshot, staged: shown.staged.snapshot },
+          }),
+        );
+
+        expect(await result.then(() => "accepted", String)).toContain(STALE_SELECTION_MESSAGE);
+        expect(await readFile(path.join(repo, "new3.txt"), "utf8")).toBe("edit\n");
+        expect(git("diff", "--cached", "--name-only")).toBe("");
+      },
+      GIT_TEST_TIMEOUT_MS,
+    );
   }
 
   test(

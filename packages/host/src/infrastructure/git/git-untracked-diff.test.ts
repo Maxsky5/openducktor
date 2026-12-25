@@ -97,6 +97,7 @@ describe("many untracked files", () => {
           "plus.txt": "+a\n++b\n\n+\n",
           "looks-like-a-patch.txt":
             "diff --git a/plain.txt b/plain.txt\n\\ No newline\n@@ -1 +1 @@\n",
+          "binary.bin": Buffer.from([0, 1, 2]),
           "separators.txt": "a\u2028b\u2029c\rd\n+e\n",
           "bom.txt": "\ufefftext\n",
           "with space/a b.txt": "x\n",
@@ -113,7 +114,6 @@ describe("many untracked files", () => {
           "a.u16": Buffer.from("hi\n", "utf16le"),
           "a.conv": "one\ntwo\n",
           "a.nodiff": "text\n",
-          "binary.bin": Buffer.from([0, 1, 2]),
           "latin1.txt": Buffer.from([0xe9, 0x0a]),
         };
         await withRepository(
@@ -127,7 +127,7 @@ describe("many untracked files", () => {
             const result = await read(runner, root, files, fullIndex);
             expect(result).toEqual(await readEachAlone(root, files, fullIndex));
             expect(count("batch")).toBe(1);
-            // Only these files hold something else than plain text.
+            // Git changes the content of only these files, or a program can.
             expect(count("single")).toBe(Object.keys(special).length);
           },
           [`--object-format=${objectFormat}`],
@@ -241,6 +241,37 @@ describe("many untracked files", () => {
       );
       expect(await read(runner, root, files)).toEqual(await readEachAlone(root, files));
       expect(count("single")).toBe(1);
+    });
+  });
+
+  test("rejects a binary file with an object ID that is not the content on the disk", async () => {
+    const contents = { ...numbered(), "binary.bin": Buffer.from([0, 1, 2]) };
+    await withRepository(contents, async (root, files) => {
+      const { runner, count } = recordingRunner((directory, args, options) =>
+        gitRunner(directory, args, options).pipe(
+          Effect.tap(() =>
+            Effect.promise(() => writeFile(path.join(root, "binary.bin"), Buffer.from([0, 1, 3]))),
+          ),
+        ),
+      );
+      expect(await read(runner, root, files)).toEqual(await readEachAlone(root, files));
+      expect(count("single")).toBe(1);
+    });
+  });
+
+  test("uses no batch when the environment names an external diff program", async () => {
+    await withRepository(numbered(), async (root, files) => {
+      const environmentRunner = createDefaultGitRunner(
+        () => ({ ...process.env, GIT_EXTERNAL_DIFF: "echo" }),
+        { command: "git" },
+      );
+      const commands: string[] = [];
+      const runner: GitCommandRunner = (directory, args, options) => {
+        commands.push(kindOf(args, options));
+        return environmentRunner(directory, args, options);
+      };
+      await expect(read(runner, root, files)).rejects.toThrow("no matching diff entry");
+      expect(commands).not.toContain("batch");
     });
   });
 

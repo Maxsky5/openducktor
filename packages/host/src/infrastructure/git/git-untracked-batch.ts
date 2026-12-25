@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { GitFileDiff } from "@openducktor/contracts";
@@ -14,26 +14,29 @@ import { DIFF_PREFIX_OPTIONS, parseDiffGitNewPath } from "./git-diff-header";
 import { encodeIntentToAddIndex, type GitObjectFormat } from "./git-intent-to-add-index";
 
 /**
- * Safety rule. A diff from a batch must equal the diff of the file read alone, because the user
- * stages and discards what the diff shows. A batch gives Git a temporary index, so a program that Git
- * starts can see another index than in a single read. A batch result is therefore used only when all
- * of this is true:
+ * Safety rule. The user stages and discards what a diff shows, so a batch must never hide an edit. A
+ * batch gives Git a temporary index, so a program that Git starts can see another index than in a
+ * single read. The host therefore reads each file from the disk and accepts its patch only when:
  *
- * 1. No program and no re-encoding is configured for the file: it has no `filter`, `diff`, `ident`,
- *    or `working-tree-encoding` attribute, and no `diff.default.*` or `diff.external` setting exists.
- *    The command also turns off external diff drivers, text conversion, and the file system monitor.
- * 2. The patch is a plain new-file text patch, and its text is the content of the object that its
- *    `index` line names.
- * 3. That content has as many bytes as the file on the disk. The one conversion that is left, of line
- *    endings, removes bytes, so it did not change this file.
+ * 1. The object ID in the patch is the ID of a blob with exactly the bytes on the disk. Git shortens
+ *    the ID when the caller wants the short form, and then the shown part must match.
+ * 2. The text in the patch, if Git shows text, is exactly these bytes.
  *
- * Git then showed the raw bytes of the file. With no conversion, a single read shows the same bytes
- * with the same patch code and the same settings. Every other file is read alone.
+ * The patch then shows the raw file, whatever filter, attribute, or setting exists or appears during
+ * the read. Every other file is read alone.
+ *
+ * A single read can still show something else than the raw file, when a clean filter, a diff driver,
+ * or an external diff program changes it. Files and repositories with one of these get no batch. That
+ * keeps the result equal to a single read, and no such program runs with the temporary index. Git
+ * does all other conversions itself, in the same way with each index.
  */
-const SINGLE_READ_ATTRIBUTES = new Set(["filter", "diff", "ident", "working-tree-encoding"]);
+const SINGLE_READ_ATTRIBUTES = new Set(["filter", "diff"]);
 const SINGLE_READ_SETTINGS = "^diff\\.(external$|default\\.)";
+const EXTERNAL_DIFF_VARIABLE = "GIT_EXTERNAL_DIFF";
 
 const BATCH_CONCURRENCY = 4;
+/** Files that the host reads from the disk at the same time for one batch. */
+const FILE_READ_CONCURRENCY = 8;
 
 /** The size is null when the path is not a file that `stat` can read. */
 export type UntrackedFile = { path: string; size: number | null };
@@ -49,14 +52,12 @@ const readObjectFormat = (runner: GitCommandRunner, workingDirectory: string) =>
     }),
   );
 
-/** `git config` exits with 1 when no setting matches. */
+/** `git config` exits with 1 when no setting matches. It has no exit code when it did not start. */
 const hasNoSingleReadSetting = (runner: GitCommandRunner, workingDirectory: string) =>
-  runGitAllowFailure(runner, workingDirectory, [
-    "config",
-    "--name-only",
-    "--get-regexp",
-    SINGLE_READ_SETTINGS,
-  ]).pipe(Effect.map((result) => !result.ok && result.exitCode === 1 && result.stdout === ""));
+  runner(workingDirectory, ["config", "--name-only", "--get-regexp", SINGLE_READ_SETTINGS], {
+    allowFailure: true,
+    unlessEnv: EXTERNAL_DIFF_VARIABLE,
+  }).pipe(Effect.map((result) => !result.ok && result.exitCode === 1 && result.stdout === ""));
 
 /**
  * The files without an attribute that needs a single read, or none when Git cannot tell. `--all`
@@ -116,61 +117,74 @@ const lineEnd = (text: string, start: number): number => {
 const PATCH_HEADER =
   /(diff --git [^\n]*)\nnew file mode \d+\nindex 0+\.\.([0-9a-f]+)\n(Binary files [^\n]*\n|--- \/dev\/null\n\+\+\+ [^\n]*\n@@ -0,0 \+1(?:,(\d+))? @@\n)?/y;
 
-/** Reads the diffs that follow the safety rule out of the patch of one batch. */
-const parseBatch = (
-  output: string,
-  files: SizedFile[],
-  objectFormat: GitObjectFormat,
-): GitFileDiff[] => {
-  const filesByPath = new Map(files.map((file) => [file.path, file]));
-  const diffs: GitFileDiff[] = [];
+type PatchSection = {
+  file: string;
+  /** The patch with its header. */
+  patch: string;
+  objectId: string;
+  additions: number;
+  /** The text that the patch shows, or null when it only names a binary file. */
+  text: string | null;
+};
+
+/** Splits the patch of one batch into the sections of its files. */
+const parseBatch = (output: string, files: SizedFile[]): PatchSection[] => {
+  // A path that is cut out of the output would keep the whole output in memory.
+  const paths = new Map(files.map((file) => [file.path, file.path]));
+  const sections: PatchSection[] = [];
   let start = 0;
   while (start < output.length) {
     PATCH_HEADER.lastIndex = start;
     const header = PATCH_HEADER.exec(output);
-    // The rest of the output has another shape, so no further file has a known patch.
-    if (!header) break;
-    const [headerText, diffLine = "", objectId = "", body, lineCount = "1"] = header;
-    const isText = body?.startsWith("---") ?? false;
-    const additions = isText ? Number(lineCount) : 0;
+    // After another shape, no further file has a known patch.
+    if (!header) return sections;
+    const [headerText, diffLine = "", objectId = "", body = "", lineCount = "1"] = header;
+    const additions = body.startsWith("---") ? Number(lineCount) : 0;
     const textStart = start + headerText.length;
     let end = textStart;
-    let isAdded = true;
     for (let line = 0; line < additions; line += 1) {
-      isAdded &&= output[end] === "+";
+      if (output[end] !== "+") return sections;
       end = lineEnd(output, end);
     }
-    let content = output.slice(textStart + 1, end).replaceAll("\n+", "\n");
-    if (isText && output.startsWith("\\ ", end)) {
-      content = content.slice(0, -1);
+    let text = output.slice(textStart + 1, end).replaceAll("\n+", "\n");
+    if (additions > 0 && output.startsWith("\\ ", end)) {
+      text = text.slice(0, -1);
       end = lineEnd(output, end);
     }
-    const file = filesByPath.get(parseDiffGitNewPath(diffLine) ?? "");
-    const bytes = Buffer.from(content);
-    if (
-      file &&
-      isAdded &&
-      (isText || body === undefined) &&
-      bytes.length === file.size &&
-      createHash(objectFormat)
-        .update(`blob ${bytes.length}\0`)
-        .update(bytes)
-        .digest("hex")
-        .startsWith(objectId)
-    ) {
-      diffs.push({
-        // A path or a patch that is cut out of the output would keep the whole output in memory.
-        file: file.path,
-        type: "added",
+    const file = paths.get(parseDiffGitNewPath(diffLine) ?? "");
+    if (file !== undefined) {
+      sections.push({
+        file,
+        patch: output.slice(start, end),
+        objectId,
         additions,
-        deletions: 0,
-        diff: untrackedDiffText(output.slice(start, end)),
+        text: body.startsWith("Binary") ? null : text,
       });
     }
     start = end;
   }
-  return diffs;
+  return sections;
 };
+
+/** Follows the safety rule: the diff of the section, or null when it is not the file on the disk. */
+const acceptSection = (
+  workingDirectory: string,
+  { file, patch, objectId, additions, text }: PatchSection,
+  objectFormat: GitObjectFormat,
+) =>
+  Effect.tryPromise(() => readFile(path.join(workingDirectory, file))).pipe(
+    Effect.map((content): GitFileDiff | null => {
+      const contentId = createHash(objectFormat)
+        .update(`blob ${content.length}\0`)
+        .update(content)
+        .digest("hex");
+      if (!contentId.startsWith(objectId)) return null;
+      if (text !== null && !content.equals(Buffer.from(text))) return null;
+      return { file, type: "added", additions, deletions: 0, diff: untrackedDiffText(patch) };
+    }),
+    // The single read reports the error of the file.
+    Effect.catch(() => Effect.succeed(null)),
+  );
 
 /** Keeps the line endings and the final blank line of the existing FileDiff contract. */
 export const untrackedDiffText = (patch: string): string => `${patch.replace(/\r?\n/g, "\n")}\n`;
@@ -210,7 +224,13 @@ const readBatch = (
       // Git before 2.45 ignores GIT_NO_LAZY_FETCH. The index names no object that Git can fetch.
       { allowFailure: true, env: { GIT_INDEX_FILE: indexFile, GIT_NO_LAZY_FETCH: "1" } },
     );
-    return result.ok ? parseBatch(result.stdout, files, objectFormat) : [];
+    if (!result.ok) return [];
+    const diffs = yield* Effect.forEach(
+      parseBatch(result.stdout, files),
+      (section) => acceptSection(workingDirectory, section, objectFormat),
+      { concurrency: FILE_READ_CONCURRENCY },
+    );
+    return diffs.filter((diff) => diff !== null);
   });
 
 const writeTemporaryIndex = (indexFile: string, content: Buffer) =>

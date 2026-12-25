@@ -45,6 +45,8 @@ export type GitCommandRunner = (
     strictUtf8?: boolean;
     /** Variables that override the host environment for this command. */
     env?: Readonly<Record<string, string>> | undefined;
+    /** Starts no command, and fails without an exit code, when the environment has this variable. */
+    unlessEnv?: string;
   },
 ) => Effect.Effect<
   GitCommandResult & {
@@ -236,6 +238,13 @@ export const createDefaultGitRunner = (
     Effect.gen(function* () {
       const platform = launchOptions.platform ?? process.platform;
       const commandEnv = { ...createGitEnvironment(readEnv(), platform), ...options?.env };
+      if (options?.unlessEnv !== undefined && commandEnv[options.unlessEnv] !== undefined) {
+        const stderr = `The environment variable ${options.unlessEnv} is set.`;
+        if (options.allowFailure) return { ok: false, stdout: "", stderr, exitCode: null };
+        return yield* Effect.fail(
+          new HostOperationError({ operation: "git.start", message: stderr, details: { args } }),
+        );
+      }
       const command = yield* resolveCommand();
       const spawned = options?.stdin !== undefined || options?.onStarted !== undefined;
       if (spawned && options?.strictUtf8) {
