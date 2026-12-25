@@ -31,6 +31,8 @@ type NativeSession = {
   questions?: string[];
   /** Each read of the session fails. */
   failing?: boolean;
+  /** Only the first read of the session succeeds. */
+  failsAgain?: boolean;
 };
 
 const model = { providerID: "test", id: "test-model" };
@@ -140,7 +142,8 @@ const createNativeServer = (sessions: Record<string, NativeSession>) => {
         const hold = holds.get(id);
         hold?.taken();
         await hold?.until;
-        if (sessions[id]?.failing)
+        const again = reads.filter((read) => read === id).length > 1;
+        if (sessions[id]?.failing || (sessions[id]?.failsAgain && again))
           return Response.json({ message: "Not available" }, { status: 503 });
         return sessions[id]
           ? Response.json({ data: detail(id) })
@@ -861,6 +864,37 @@ test.each([
       expect(host.changes.filter((change) => change.type === "fault")).toHaveLength(
         failing ? 1 : 0,
       );
+    } finally {
+      await host.release();
+    }
+  },
+);
+
+test.each([{ linked: ["parent", "child"] }, { linked: ["child", "parent"] }])(
+  "reads and publishes a linked child of a shown parent once when it is new, listed as $linked",
+  async ({ linked }) => {
+    const native = createNativeServer({ parent: { title: "Parent" } });
+    const host = await prepareHost(native);
+    try {
+      await host.refresh(["parent"]);
+      native.sessions.child = {
+        title: "Child",
+        parentID: "parent",
+        parked: "msg_parked",
+        failsAgain: true,
+      };
+      host.changes.length = 0;
+      native.reads.length = 0;
+      await host.refresh(linked);
+      expect(native.reads).toEqual(["child", "parent"]);
+      expect(host.changes).toMatchObject([
+        {
+          type: "session_upsert",
+          snapshot: { ref: { externalSessionId: "child" }, parentExternalSessionId: "parent" },
+        },
+        { type: "transcript_event", event: { type: "user_message", messageId: "msg_parked" } },
+      ]);
+      expect((await host.snapshots()).child?.statusUnavailableReason).toBeUndefined();
     } finally {
       await host.release();
     }

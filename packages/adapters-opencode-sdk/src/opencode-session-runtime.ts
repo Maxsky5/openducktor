@@ -611,13 +611,17 @@ export const createPrepareOpencodeSessionRuntime =
         if (inWorkspace(root)) selected.set(root.externalSessionId, root);
       const result: OpencodeRuntimeSnapshotRead = { sources: [], failures: [] };
       const seen = new Set<string>();
+      /** The top linked conversation of the tree, or the conversation itself. */
+      const ownerOf = (id: string): string =>
+        background.chain(id).findLast((above) => selected.has(above)) ?? id;
       const visit = async (
         ref: SessionRef,
         scope: AgentSessionAuthorizedRoot["sessionScope"],
         parent?: string,
       ): Promise<void> => {
-        if (seen.has(ref.externalSessionId) || turn?.failed.has(ref.externalSessionId)) return;
-        seen.add(ref.externalSessionId);
+        const id = ref.externalSessionId;
+        if (seen.has(id) || turn?.read.has(id) || turn?.failed.has(id)) return;
+        seen.add(id);
         try {
           const detail = await controller.readSession(ref, "restore the linked conversation");
           if (parent && detail.parentID !== parent)
@@ -628,7 +632,10 @@ export const createPrepareOpencodeSessionRuntime =
               "The native child belongs to another parent.",
             );
           const binding = controller.admit(ref, scope, detail);
-          result.sources.push(await source(binding, parent, turn?.refreshStartedAt));
+          // A new linked child can come before the turn of its linked parent.
+          const owned = ownerOf(id) !== id && controller.bindings.has(ownerOf(id));
+          const shownParent = parent ?? (owned ? detail.parentID : undefined);
+          result.sources.push(await source(binding, shownParent, turn?.refreshStartedAt));
           await requester.request(ref, "list child conversations", async () => {
             let cursor: string | undefined;
             const cursors = new Set<string>();
@@ -663,10 +670,9 @@ export const createPrepareOpencodeSessionRuntime =
       const picked = [...selected.values()].filter((root) => turn?.reads(root) ?? true);
       // The tree of a linked parent has its linked children, so it comes before them.
       const owners = picked.map(({ externalSessionId }) =>
-        selected.get(background.chain(externalSessionId).findLast((id) => selected.has(id))!),
+        selected.get(ownerOf(externalSessionId)),
       );
-      for (const root of [...owners, ...picked])
-        if (root && !turn?.read.has(root.externalSessionId)) await visit(root, root.sessionScope);
+      for (const root of [...owners, ...picked]) if (root) await visit(root, root.sessionScope);
       for (const id of seen) selected.delete(id);
       if (selected.size > 0) {
         const children = [...controller.bindings.values()].filter(({ detail }) => {

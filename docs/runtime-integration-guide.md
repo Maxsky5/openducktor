@@ -445,7 +445,7 @@ Only a live change after the start of a turn wins over the read of that turn. Th
 Three facts need the start of the refresh, because OpenCode still returns the old state for a moment after their event:
 
 - **An ended turn:** `session.active` lists it until OpenCode settles the execution.
-- **An answered approval or question:** OpenCode publishes the answer, then saves a grant, then removes the request.
+- **An answered approval or question:** OpenCode publishes the answer, then removes the request. For an approval with a grant, it saves the grant in between.
 - **A released child:** OpenCode does not know about the release, so the child list of its parent still has it.
 
 The projector of each session keeps the first two in `ended`, with the time of the event. A new turn removes its entry, and a read removes each entry from before its refresh. `OpenCodeSessionVersions` counts the releases for the lifetime of the runtime, as it counts the other changes.
