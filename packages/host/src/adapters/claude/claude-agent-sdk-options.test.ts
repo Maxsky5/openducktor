@@ -1054,6 +1054,14 @@ describe("buildClaudeAgentSdkOptions", () => {
     expect(options.pathToClaudeCodeExecutable).toBe(process.execPath);
   });
 
+  test("does not ask Claude for subagent progress summaries, which each cost a model request", async () => {
+    const session = createSession();
+    const options = await buildOptions(session);
+    session.abortController.abort();
+
+    expect(options.agentProgressSummaries).toBeUndefined();
+  });
+
   test("inherits Claude Code filesystem settings", async () => {
     const session = createSession();
 
