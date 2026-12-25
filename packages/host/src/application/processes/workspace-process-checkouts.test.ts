@@ -38,7 +38,7 @@ import {
 import { createTestWorktreeBases } from "../../test-support/worktree-bases";
 
 const git = createGitCliAdapter({
-  readEnv: () => gitFixtureEnv,
+  readEnv: Effect.sync(() => gitFixtureEnv),
   resolveCommand: () => Effect.succeed(gitFixtureCommand),
 });
 

@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { Cause, Effect, Exit, Option } from "effect";
+import type { ReadEnvironment } from "../../ports/user-environment-port";
 import {
   causeMessage,
   HostOperationError,
@@ -25,7 +26,7 @@ const COMMAND_STOP_TIMEOUT_MS = 500;
 
 export type CreateSystemCommandRunnerInput = {
   /** Reads the environment when a command runs, so it uses the latest user PATH. */
-  readEnv?: () => NodeJS.ProcessEnv;
+  readEnv?: ReadEnvironment;
   platform?: NodeJS.Platform;
 };
 
@@ -52,7 +53,7 @@ const firstNonEmptyLine = (value: string): string | null =>
     .find(Boolean) ?? null;
 
 export const createSystemCommandRunner = ({
-  readEnv = () => process.env,
+  readEnv = Effect.sync(() => process.env),
   platform = process.platform,
 }: CreateSystemCommandRunnerInput = {}): SystemCommandPort => {
   const runCommandAllowFailure: SystemCommandPort["runCommandAllowFailure"] = (
@@ -61,7 +62,10 @@ export const createSystemCommandRunner = ({
     options = {},
   ) =>
     Effect.gen(function* () {
-      const commandEnv = normalizeProcessEnvironment({ ...readEnv(), ...options.env }, platform);
+      const commandEnv = normalizeProcessEnvironment(
+        { ...(yield* readEnv), ...options.env },
+        platform,
+      );
       const resolvedCommand = yield* resolveCommandPath(
         command,
         { env: commandEnv },
@@ -285,11 +289,17 @@ export const createSystemCommandRunner = ({
 
   return {
     resolveCommandPath(command, options?: SystemCommandResolveOptions) {
-      const commandEnv = normalizeProcessEnvironment(options?.env ?? readEnv(), platform);
-      return resolveCommandPath(
-        command,
-        { env: commandEnv, searchPath: options?.searchPath },
-        platform,
+      return (options?.env ? Effect.succeed(options.env) : readEnv).pipe(
+        Effect.flatMap((env) =>
+          resolveCommandPath(
+            command,
+            {
+              env: normalizeProcessEnvironment(env, platform),
+              searchPath: options?.searchPath,
+            },
+            platform,
+          ),
+        ),
       );
     },
     versionCommand(command, args, options = {}) {

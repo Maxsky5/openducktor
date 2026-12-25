@@ -1,6 +1,7 @@
 import type { RuntimeDescriptor, RuntimeKind } from "@openducktor/contracts";
 import type { RuntimeDriver, RuntimeDrivers } from "@openducktor/runtime-orchestration";
 import { Effect } from "effect";
+import type { ReadEnvironment } from "../../ports/user-environment-port";
 import { buildProfileNonSecretLaunch } from "../../domain/runtimes/runtime-profile-launch-fields";
 import type { HostError } from "../../effect/host-errors";
 import type { RuntimeHealthPort } from "../../ports/runtime-health-port";
@@ -14,7 +15,7 @@ export type CreateRuntimeDriversInput = {
   sessionOperations: Readonly<Record<RuntimeKind, RuntimeSessionOperations>>;
   runtimeHealth: Pick<RuntimeHealthPort, "readVersion">;
   toolDiscovery: Pick<ToolDiscoveryPort, "validateToolPath">;
-  readEnv?: () => NodeJS.ProcessEnv;
+  readEnv?: ReadEnvironment;
 };
 
 /** Builds the runtime orchestration driver of each kind from its host adapters. */
@@ -24,7 +25,7 @@ export const createRuntimeDrivers = ({
   sessionOperations,
   runtimeHealth,
   toolDiscovery,
-  readEnv = () => process.env,
+  readEnv = Effect.sync(() => process.env),
 }: CreateRuntimeDriversInput): RuntimeDrivers<HostError> => {
   const driverFor = (kind: RuntimeKind): RuntimeDriver<HostError> => {
     const descriptor = descriptorFor(kind);
@@ -35,9 +36,13 @@ export const createRuntimeDrivers = ({
         starters[kind].startRuntime({ ...context, runtimeKind: kind, descriptor }),
       // The start already ran the runtime, so the version read must not start a second one.
       probeVersion: (profile) =>
-        runtimeHealth.readVersion(profile.executablePath, {
-          env: buildProfileNonSecretLaunch(readEnv(), profile).env,
-        }),
+        readEnv.pipe(
+          Effect.flatMap((env) =>
+            runtimeHealth.readVersion(profile.executablePath, {
+              env: buildProfileNonSecretLaunch(env, profile).env,
+            }),
+          ),
+        ),
       validateExecutable: (profile) =>
         toolDiscovery.validateToolPath(kind, profile.executablePath).pipe(Effect.asVoid),
       stopSession: (target, runtime) => operations.stopSession(target, runtime),

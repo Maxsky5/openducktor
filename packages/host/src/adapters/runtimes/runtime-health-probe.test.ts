@@ -65,7 +65,7 @@ const createProbe = (
 ) =>
   createRuntimeHealthProbe(
     systemCommands,
-    createToolDiscoveryAdapter({ readEnv: () => ({}), systemCommands }),
+    createToolDiscoveryAdapter({ readEnv: Effect.sync(() => ({})), systemCommands }),
     executableProbes,
   );
 

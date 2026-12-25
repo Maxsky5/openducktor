@@ -156,7 +156,7 @@ export const createRunnerRuntimeSettingsTestDouble = (
     readVersion: unexpectedEffectCall("runtime health", "readVersion"),
     getRuntimeHealth: unexpectedEffectCall("runtime health", "getRuntimeHealth"),
   },
-  readEnv: () => ({}),
+  readEnv: Effect.sync(() => ({})),
   clientVersion: "1.0.0",
   ...overrides,
 });
@@ -212,11 +212,11 @@ export const createRunnerWorkspaceToolsTestDouble = (
   return {
     terminalPty: { start: unexpectedEffectCall("terminal PTY", "start") },
     // A terminal on Windows starts the shell of ComSpec.
-    readEnv: () => ({
+    readEnv: Effect.sync(() => ({
       PATH: process.env.PATH,
       HOME: process.env.HOME,
       ComSpec: process.env.ComSpec,
-    }),
+    })),
     localAttachments: {
       ...createLocalAttachmentAdapter(),
       stageDirectory: () => {

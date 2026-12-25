@@ -14,7 +14,10 @@ const git = (cwd: string, ...args: string[]) =>
 describe("branch refs with real Git", () => {
   let root: string;
   let index = 0;
-  const runner = createDefaultGitRunner(() => gitFixtureEnv, { command: "git" });
+  const runner = createDefaultGitRunner(
+    Effect.sync(() => gitFixtureEnv),
+    { command: "git" },
+  );
   const read = (repoPath: string) => Effect.runPromise(readBranchRefs(runner, repoPath));
   const repository = async (initialBranch: string, commit = true) => {
     index += 1;

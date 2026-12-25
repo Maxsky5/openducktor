@@ -20,8 +20,7 @@ export const createOpenCodeExecutableProbe = (
       runtimeId: randomUUID(),
     };
     if (launch?.env) {
-      const launchEnv = launch.env;
-      standaloneInput.readEnv = () => launchEnv;
+      standaloneInput.readEnv = Effect.succeed(launch.env);
     }
     if (launch?.arguments) {
       standaloneInput.arguments = launch.arguments;

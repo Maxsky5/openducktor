@@ -1,4 +1,5 @@
 import type { UsageIndexProgress } from "@openducktor/contracts";
+import type { ReadEnvironment } from "../../../ports/user-environment-port";
 import {
   createServerAgentRuntimesReader,
   createServerSettingsConfigReads,
@@ -38,7 +39,7 @@ export type NodeRunnerRuntimeSettingsTools = {
   /** Builds the Usage index of the runtime history of this machine. */
   createUsageIndex(onProgress: (progress: UsageIndexProgress) => void): UsageIndexPort;
   runtimeHealth: RuntimeHealthPort;
-  readEnv: () => NodeJS.ProcessEnv;
+  readEnv: ReadEnvironment;
   clientVersion: string;
 };
 

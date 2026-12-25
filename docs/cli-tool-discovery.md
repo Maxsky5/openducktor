@@ -54,9 +54,9 @@ Electron, the published web package, and web workspace mode use this setup.
 
 The POSIX probe uses a login-style `argv0`, interactive login command flags, and a minimal environment. It uses `-ilc` for common shells and `-ic` for csh and tcsh because those shells reject `-ilc`. A marker separates startup output from the environment payload. The host puts the resolved shell `PATH` before inherited GUI entries. The probe has a 15 second limit, because interactive shell startup files can be slow. Windows uses its normalized inherited environment and does not run a shell probe.
 
-`UserEnvironmentPort` in `packages/host/src/ports/user-environment-port.ts` owns the current result. Runtime starts, tool discovery, Git, model catalog previews, and terminals read it through `readEnv` when they start a child process. Do not copy the environment when an adapter is created. A running runtime keeps the environment of its own start.
+`UserEnvironmentPort` in `packages/host/src/ports/user-environment-port.ts` owns the current result. Runtime starts, tool discovery, Git, model catalog previews, and terminals read it through the `readEnv` Effect when they start a child process. Do not copy the environment when an adapter is created, and do not pass `process.env` to a child process that needs the user `PATH`. A running runtime keeps the environment of its own start.
 
-Values that do not use `PATH` read `startupEnv`, the environment at host startup. Examples are the config directory, the MCP discovery path, and the Azure DevOps client ID.
+Reads that do not use `PATH` and start no process use `startupEnv`. Examples are the MCP discovery path and the Azure DevOps client ID. `StartupEnvironment` in `packages/host/src/config/startup-environment.ts` lists its variables. It has no `PATH` and no index signature, so TypeScript rejects it as the environment of a child process. Add a variable there when a new read needs it.
 
 The probe has no PTY. Shell startup lines that require a real tty can produce a different result in an integrated terminal.
 

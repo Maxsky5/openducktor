@@ -13,13 +13,13 @@ export async function checkSubmit({
   notifyTerminalChange,
 }: TerminalNativeFixture) {
   const environment = createTerminalLaunchEnvironment({
-    readEnv: () => ({
+    readEnv: Effect.sync(() => ({
       HOME: root,
       ZDOTDIR: root,
       PATH: process.env.PATH!,
       SHELL: shell,
       TERM: "xterm-256color",
-    }),
+    })),
     readUserShell: () => shell,
   });
   const engine = createTerminalSessionEngine({

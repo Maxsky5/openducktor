@@ -17,7 +17,7 @@ const GIT_TEST_TIMEOUT_MS = 30_000;
 const service = createCheckoutGitService(
   createGitCliAdapter({
     resolveCommand: () => Effect.succeed(gitFixtureCommand),
-    readEnv: () => gitFixtureEnv,
+    readEnv: Effect.sync(() => gitFixtureEnv),
   }),
   () => repo,
 );
@@ -210,7 +210,10 @@ describe("local changes", () => {
       await copyBaseRepository();
       await write("app.txt", lines(20, { 2: "reviewed edit" }));
       const changes = await localChanges();
-      const live = createDefaultGitRunner(() => gitFixtureEnv, { command: gitFixtureCommand });
+      const live = createDefaultGitRunner(
+        Effect.sync(() => gitFixtureEnv),
+        { command: gitFixtureCommand },
+      );
       // Another writer replaces the edit after the snapshot check and before the chunk read.
       const racing = createCheckoutGitService(
         createGitCliAdapter({

@@ -1,6 +1,7 @@
 import { homedir } from "node:os";
 import type { ClientCapabilities } from "@agentclientprotocol/sdk/unstable";
 import { Effect } from "effect";
+import type { ReadEnvironment } from "../../ports/user-environment-port";
 import {
   RuntimeExecutableIncompatibleError,
   type RuntimeExecutableProbeError,
@@ -78,18 +79,20 @@ export const createAntigravityExecutableProbe = ({
   readEnv,
   clientVersion = "0.0.0",
 }: {
-  readEnv: () => NodeJS.ProcessEnv;
+  readEnv: ReadEnvironment;
   clientVersion?: string;
 }): RuntimeExecutableProbePort => ({
   probeExecutable: (executablePath, launch) =>
     Effect.acquireUseRelease(
-      Effect.sync(() =>
-        spawnAntigravityAcp({
-          executablePath,
-          env: withoutOpenDucktorMcpEnvironment(launch?.env ?? readEnv()),
-          cwd: homedir(),
-          handlers: idleHandlers,
-        }),
+      (launch?.env ? Effect.succeed(launch.env) : readEnv).pipe(
+        Effect.map((env) =>
+          spawnAntigravityAcp({
+            executablePath,
+            env: withoutOpenDucktorMcpEnvironment(env),
+            cwd: homedir(),
+            handlers: idleHandlers,
+          }),
+        ),
       ),
       (acp) =>
         verifyAntigravityAcp(

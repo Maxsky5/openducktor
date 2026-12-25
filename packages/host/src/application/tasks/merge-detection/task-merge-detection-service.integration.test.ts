@@ -85,7 +85,7 @@ const commitFile = async (cwd: string, name: string, content: string) => {
 const createService = (tasks: TaskCard[]) => {
   const gitPort = createGitCliAdapter({
     resolveCommand: () => Effect.succeed(gitFixtureCommand),
-    readEnv: () => gitFixtureEnv,
+    readEnv: Effect.sync(() => gitFixtureEnv),
   });
   const snapshots: TaskMergeStatusSnapshot[] = [];
   const logs: string[] = [];

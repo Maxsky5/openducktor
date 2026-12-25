@@ -1,3 +1,5 @@
+import type { StartupEnvironment } from "../../../config/startup-environment";
+import type { ReadEnvironment } from "../../../ports/user-environment-port";
 import { createOpenCodeAgentAssetAdapter } from "../../../adapters/agent-assets/opencode-agent-asset-behavior";
 import type { ManagedMcpServerResolver, WorkflowRolePolicyResolver } from "@openducktor/core";
 import { createOpenCodeCreationSettings } from "../../../application/workspaces/opencode-creation-settings";
@@ -36,7 +38,8 @@ export type CreateOpenCodeRuntimeCompositionInput = {
   /** Process working directory of the shared OpenCode server, such as the user home directory. */
   launchDirectory: string;
   liveSessionLifecycle: RuntimeLiveSessionLifecyclePort;
-  readEnv: () => NodeJS.ProcessEnv;
+  readEnv: ReadEnvironment;
+  startupEnv: StartupEnvironment;
   resolveMcpServerConfig: OpenDucktorMcpServerConfigResolver;
   resolveWorkflowRolePolicy: WorkflowRolePolicyResolver;
   runtimeProfileService: Pick<RuntimeProfileService, "resolveLaunchSettings">;
@@ -57,6 +60,7 @@ export const createOpenCodeRuntimeComposition = ({
   launchDirectory,
   liveSessionLifecycle,
   readEnv,
+  startupEnv,
   resolveMcpServerConfig,
   resolveWorkflowRolePolicy,
   runtimeProfileService,
@@ -131,7 +135,7 @@ export const createOpenCodeRuntimeComposition = ({
         resolveCreationSettings: (scope) => Effect.runPromise(creationSettings.resolve(scope)),
         resolveMcpServerConfig: resolveOpencodeMcpServerConfig,
         resolveWorkflowRolePolicy,
-        globalConfigDirectory: resolveOpenCodeGlobalConfigDirectory(readEnv()),
+        globalConfigDirectory: resolveOpenCodeGlobalConfigDirectory(startupEnv),
       }),
     }),
   });

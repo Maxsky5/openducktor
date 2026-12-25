@@ -8,6 +8,7 @@ import {
   type RuntimeProfilesPatch,
 } from "@openducktor/contracts";
 import { Effect, Exit } from "effect";
+import type { ReadEnvironment } from "../../ports/user-environment-port";
 import { checkRuntimeProfileKindMatch } from "../../domain/runtimes/runtime-profile-launch-fields";
 import {
   HostValidationError,
@@ -102,7 +103,7 @@ export const createRuntimeProfileService = ({
 }: {
   profileStore: RuntimeProfileStorePort;
   secretStore: RuntimeProfileSecretStorePort;
-  readEnv: () => NodeJS.ProcessEnv;
+  readEnv: ReadEnvironment;
   checkDirectory: DirectoryCheck;
   now?: () => number;
   createId?: (runtimeKind: RuntimeKind) => RuntimeProfileId;

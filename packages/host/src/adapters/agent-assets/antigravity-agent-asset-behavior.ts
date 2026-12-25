@@ -1,3 +1,4 @@
+import type { ReadEnvironment } from "../../ports/user-environment-port";
 import { ANTIGRAVITY_NATIVE_FIELDS } from "./antigravity-native-fields";
 import { join } from "node:path";
 import type { AgentAssetKind, AgentAssetLevel, AgentAssetSource } from "@openducktor/contracts";
@@ -239,5 +240,5 @@ const behavior: RuntimeAssetBehavior<AntigravitySettings> = {
 };
 
 export const createAntigravityAgentAssetAdapter = (input: {
-  readEnv: () => NodeJS.ProcessEnv;
-}): RuntimeAgentAssetPort => createRuntimeAgentAssetAdapter({ behavior, env: input.readEnv });
+  readEnv: ReadEnvironment;
+}): RuntimeAgentAssetPort => createRuntimeAgentAssetAdapter({ behavior, readEnv: input.readEnv });

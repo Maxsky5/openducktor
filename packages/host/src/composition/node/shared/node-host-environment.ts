@@ -1,4 +1,5 @@
 import { Effect } from "effect";
+import type { ReadEnvironment } from "../../../ports/user-environment-port";
 import type { HostRuntimeDistribution } from "../../../adapters/runtimes/runtime-distribution";
 import { createSystemCommandRunner } from "../../../adapters/system/system-command-runner";
 import {
@@ -10,6 +11,10 @@ import {
   type OpenDucktorConfigDirScope,
   resolveOpenDucktorBaseDir,
 } from "../../../config/openducktor-config-dir";
+import {
+  createStartupEnvironment,
+  type StartupEnvironment,
+} from "../../../config/startup-environment";
 import {
   type CreateProcessEnvironmentInput,
   createProcessEnvironment,
@@ -27,10 +32,9 @@ export type NodeHostEnvironment = {
   configDir: OpenDucktorConfigDir;
   runtimeDistribution: HostRuntimeDistribution;
   userEnvironment: UserEnvironmentPort;
-  /** Reads the current environment. Call it when a child process starts. */
-  readEnv: () => NodeJS.ProcessEnv;
-  /** The environment at host startup. Use it only for values that do not depend on `PATH`. */
-  startupEnv: NodeJS.ProcessEnv;
+  readEnv: ReadEnvironment;
+  /** The variables at host startup for the reads that start no process. */
+  startupEnv: StartupEnvironment;
 };
 
 /** The inputs of the environment and of the command tools of the host process. */
@@ -54,7 +58,7 @@ export const createNodeCommandTools = (
     CreateNodeHostEnvironmentInput,
     "systemCommands" | "toolDiscovery" | "providedToolPaths" | "runtimeDistribution"
   >,
-  readEnv: () => NodeJS.ProcessEnv,
+  readEnv: ReadEnvironment,
 ) => {
   const systemCommands = input.systemCommands ?? createSystemCommandRunner({ readEnv });
   const bundledToolBinDirs =
@@ -102,14 +106,12 @@ export const createNodeHostEnvironment = (input: CreateNodeHostEnvironmentInput)
           withConfigDir(startupEnvironment),
           resolveEnvironment.pipe(Effect.map(withConfigDir)),
         );
-        const readEnv = () => userEnvironment.current().environment;
-        const startupEnv = readEnv();
         const environment: NodeHostEnvironment = {
           configDir,
           runtimeDistribution: input.runtimeDistribution,
           userEnvironment,
-          readEnv,
-          startupEnv,
+          readEnv: userEnvironment.current.pipe(Effect.map(({ environment }) => environment)),
+          startupEnv: createStartupEnvironment(startupEnvironment.environment, configDir.root),
         };
         return environment;
       },

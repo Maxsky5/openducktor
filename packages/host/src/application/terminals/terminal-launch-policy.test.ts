@@ -49,7 +49,7 @@ describe("terminal launch policy", () => {
         createTerminalLaunchPolicy({
           filesystem,
           environment: createTerminalLaunchEnvironment({
-            readEnv: () => processEnv,
+            readEnv: Effect.sync(() => processEnv),
             platform: "darwin",
             readUserShell: () => null,
           }),
@@ -78,7 +78,7 @@ describe("terminal launch policy", () => {
           createTerminalLaunchPolicy({
             filesystem: nonDirectory,
             environment: createTerminalLaunchEnvironment({
-              readEnv: () => ({ SHELL: shellPath }),
+              readEnv: Effect.sync(() => ({ SHELL: shellPath })),
               platform: "darwin",
             }),
           }).shell(

@@ -10,6 +10,7 @@ import { Effect } from "effect";
 import { z } from "zod";
 import { resolveDevelopmentInstanceIdFromEnvironment } from "../../config/development-instance";
 import { resolveOpenDucktorBaseDir } from "../../config/openducktor-config-dir";
+import type { StartupVariables } from "../../config/startup-environment";
 import {
   type HostOperationErrorAggregate,
   HostValidationError,
@@ -30,7 +31,7 @@ const isFsErrorCode = (cause: unknown, code: string): boolean => {
 
 export const resolveMcpBridgeDiscoveryPath = (
   mode: McpBridgeDiscoveryMode,
-  env: NodeJS.ProcessEnv = process.env,
+  env: StartupVariables = process.env,
 ): string => {
   const baseDirectory = resolveOpenDucktorBaseDir(
     mode === "production" ? "production" : "dev",

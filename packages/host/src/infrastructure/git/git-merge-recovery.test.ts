@@ -9,7 +9,11 @@ import { isMergeIncluded, mergeBranch } from "./git-merge";
 import { deleteLocalBranch, restoreDeletedBranch } from "./git-worktree";
 
 const runner = createDefaultGitRunner(
-  () => ({ ...gitFixtureEnv, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" }),
+  Effect.sync(() => ({
+    ...gitFixtureEnv,
+    GIT_CONFIG_NOSYSTEM: "1",
+    GIT_CONFIG_GLOBAL: "/dev/null",
+  })),
   { command: gitFixtureCommand },
 );
 const git = (repo: string, ...args: string[]) => Effect.runPromise(runner(repo, args));

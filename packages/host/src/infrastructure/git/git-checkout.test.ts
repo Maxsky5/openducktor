@@ -15,7 +15,10 @@ describe("checkout and worktree reads with real Git", () => {
   let root: string;
   let repository: string;
   let worktree: string;
-  const runner = createDefaultGitRunner(() => gitFixtureEnv, { command: "git" });
+  const runner = createDefaultGitRunner(
+    Effect.sync(() => gitFixtureEnv),
+    { command: "git" },
+  );
   const read = (directory: string) => Effect.runPromise(readGitCheckout(runner, directory));
 
   // One repository and one linked worktree need several Git processes on Windows.

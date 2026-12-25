@@ -34,13 +34,13 @@ export async function checkClose({
     }),
   });
   const environment = createTerminalLaunchEnvironment({
-    readEnv: () => ({
+    readEnv: Effect.sync(() => ({
       HOME: root,
       ZDOTDIR: root,
       PATH: process.env.PATH!,
       SHELL: shell,
       TERM: "xterm-256color",
-    }),
+    })),
     readUserShell: () => shell,
   });
   // The shell can stop on SIGTERM once the injected close failure is past.

@@ -19,7 +19,7 @@ export const createUserEnvironment = (
   );
 
   return {
-    current: () => current,
+    current: Effect.sync(() => current),
     refresh: () => flight.run(resolveAndStore),
   };
 };

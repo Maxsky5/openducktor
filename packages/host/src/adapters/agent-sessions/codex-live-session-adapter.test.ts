@@ -579,7 +579,7 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
     const prepared = await Effect.runPromise(
       createCodexLiveSessionAdapterPreparer({
         readRuntimeVersion: () => "0.171.0",
-        readEnv: () => ({}),
+        readEnv: Effect.sync(() => ({})),
         resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
         directoriesMatch: createCodexDirectoryMatcher({
           canonicalize: (path) => {
@@ -694,7 +694,7 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
       const prepared = await Effect.runPromise(
         createCodexLiveSessionAdapterPreparer({
           readRuntimeVersion: () => "0.171.0",
-          readEnv: () => ({}),
+          readEnv: Effect.sync(() => ({})),
           resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
           directoriesMatch,
           resolveMcpServerConfig,
@@ -757,7 +757,7 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
     const prepared = await Effect.runPromise(
       createCodexLiveSessionAdapterPreparer({
         readRuntimeVersion: () => "0.171.0",
-        readEnv: () => ({}),
+        readEnv: Effect.sync(() => ({})),
         resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
         directoriesMatch,
         resolveMcpServerConfig: (workspaceId) =>
@@ -799,7 +799,7 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
     const prepared = await Effect.runPromise(
       createCodexLiveSessionAdapterPreparer({
         readRuntimeVersion: () => "0.171.0",
-        readEnv: () => ({}),
+        readEnv: Effect.sync(() => ({})),
         resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
         directoriesMatch,
         resolveMcpServerConfig,
@@ -839,7 +839,7 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
     const histories: CodexAppServerAdapterOptions["questionHistory"][] = [];
     const prepare = createCodexLiveSessionAdapterPreparer({
       readRuntimeVersion: () => "0.171.0",
-      readEnv: () => ({}),
+      readEnv: Effect.sync(() => ({})),
       resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
       directoriesMatch,
       resolveMcpServerConfig,
@@ -885,7 +885,7 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
     const prepared = await Effect.runPromise(
       createCodexLiveSessionAdapterPreparer({
         readRuntimeVersion: () => "0.171.0",
-        readEnv: () => ({}),
+        readEnv: Effect.sync(() => ({})),
         resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
         directoriesMatch,
         resolveMcpServerConfig,
@@ -1009,7 +1009,7 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
     const prepared = await Effect.runPromise(
       createCodexLiveSessionAdapterPreparer({
         readRuntimeVersion: () => "0.171.0",
-        readEnv: () => ({}),
+        readEnv: Effect.sync(() => ({})),
         resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
         directoriesMatch,
         resolveMcpServerConfig,
@@ -1072,7 +1072,7 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
     const prepared = await Effect.runPromise(
       createCodexLiveSessionAdapterPreparer({
         readRuntimeVersion: () => "0.171.0",
-        readEnv: () => ({}),
+        readEnv: Effect.sync(() => ({})),
         resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
         directoriesMatch,
         resolveMcpServerConfig,
@@ -1137,7 +1137,7 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
       Effect.runPromise(
         createCodexLiveSessionAdapterPreparer({
           readRuntimeVersion: () => "0.171.0",
-          readEnv: () => ({}),
+          readEnv: Effect.sync(() => ({})),
           resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
           directoriesMatch,
           resolveMcpServerConfig,
@@ -1175,7 +1175,7 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
     const prepared = await Effect.runPromise(
       createCodexLiveSessionAdapterPreparer({
         readRuntimeVersion: () => "0.171.0",
-        readEnv: () => ({}),
+        readEnv: Effect.sync(() => ({})),
         resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
         directoriesMatch,
         resolveMcpServerConfig,
@@ -1223,7 +1223,7 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
       Effect.runPromise(
         createCodexLiveSessionAdapterPreparer({
           readRuntimeVersion: () => "0.171.0",
-          readEnv: () => ({}),
+          readEnv: Effect.sync(() => ({})),
           resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
           directoriesMatch,
           resolveMcpServerConfig,
@@ -1269,7 +1269,7 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
       Effect.runPromise(
         createCodexLiveSessionAdapterPreparer({
           readRuntimeVersion: () => "0.171.0",
-          readEnv: () => ({}),
+          readEnv: Effect.sync(() => ({})),
           resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
           directoriesMatch,
           resolveMcpServerConfig,
@@ -1309,7 +1309,7 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
     const prepared = await Effect.runPromise(
       createCodexLiveSessionAdapterPreparer({
         readRuntimeVersion: () => "0.171.0",
-        readEnv: () => ({}),
+        readEnv: Effect.sync(() => ({})),
         resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
         directoriesMatch,
         resolveMcpServerConfig,
@@ -1364,7 +1364,7 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
     const prepared = await Effect.runPromise(
       createCodexLiveSessionAdapterPreparer({
         readRuntimeVersion: () => "0.171.0",
-        readEnv: () => ({}),
+        readEnv: Effect.sync(() => ({})),
         resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
         directoriesMatch,
         resolveMcpServerConfig,
@@ -1433,7 +1433,7 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
     const prepared = await Effect.runPromise(
       createCodexLiveSessionAdapterPreparer({
         readRuntimeVersion: () => "0.171.0",
-        readEnv: () => ({}),
+        readEnv: Effect.sync(() => ({})),
         resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
         directoriesMatch,
         resolveMcpServerConfig,
@@ -1511,7 +1511,7 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
       const prepared = await Effect.runPromise(
         createCodexLiveSessionAdapterPreparer({
           readRuntimeVersion: () => "0.171.0",
-          readEnv: () => ({}),
+          readEnv: Effect.sync(() => ({})),
           resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
           directoriesMatch,
           resolveMcpServerConfig,
@@ -1566,7 +1566,7 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
     const prepared = await Effect.runPromise(
       createCodexLiveSessionAdapterPreparer({
         readRuntimeVersion: () => "0.171.0",
-        readEnv: () => ({}),
+        readEnv: Effect.sync(() => ({})),
         resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
         directoriesMatch,
         resolveMcpServerConfig,
@@ -1656,7 +1656,7 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
     const prepared = await Effect.runPromise(
       createCodexLiveSessionAdapterPreparer({
         readRuntimeVersion: () => "0.171.0",
-        readEnv: () => ({}),
+        readEnv: Effect.sync(() => ({})),
         resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
         directoriesMatch,
         resolveMcpServerConfig,
@@ -1694,7 +1694,7 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
     const prepared = await Effect.runPromise(
       createCodexLiveSessionAdapterPreparer({
         readRuntimeVersion: () => "0.171.0",
-        readEnv: () => ({}),
+        readEnv: Effect.sync(() => ({})),
         resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
         directoriesMatch,
         resolveMcpServerConfig,
@@ -1748,7 +1748,7 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
     const prepared = await Effect.runPromise(
       createCodexLiveSessionAdapterPreparer({
         readRuntimeVersion: () => "0.171.0",
-        readEnv: () => ({}),
+        readEnv: Effect.sync(() => ({})),
         resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
         directoriesMatch,
         resolveMcpServerConfig,
@@ -1801,7 +1801,7 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
     const prepared = await Effect.runPromise(
       createCodexLiveSessionAdapterPreparer({
         readRuntimeVersion: () => "0.171.0",
-        readEnv: () => ({}),
+        readEnv: Effect.sync(() => ({})),
         resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
         directoriesMatch,
         resolveMcpServerConfig,
@@ -1842,7 +1842,7 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
     const prepared = await Effect.runPromise(
       createCodexLiveSessionAdapterPreparer({
         readRuntimeVersion: () => "0.171.0",
-        readEnv: () => ({}),
+        readEnv: Effect.sync(() => ({})),
         resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
         directoriesMatch,
         resolveMcpServerConfig,
@@ -1899,7 +1899,7 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
     const prepared = await Effect.runPromise(
       createCodexLiveSessionAdapterPreparer({
         readRuntimeVersion: () => "0.171.0",
-        readEnv: () => ({}),
+        readEnv: Effect.sync(() => ({})),
         resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
         directoriesMatch,
         resolveMcpServerConfig,
@@ -1960,7 +1960,7 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
     const prepared = await Effect.runPromise(
       createCodexLiveSessionAdapterPreparer({
         readRuntimeVersion: () => "0.171.0",
-        readEnv: () => ({}),
+        readEnv: Effect.sync(() => ({})),
         resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
         directoriesMatch,
         resolveMcpServerConfig,
@@ -2005,7 +2005,7 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
     const prepared = await Effect.runPromise(
       createCodexLiveSessionAdapterPreparer({
         readRuntimeVersion: () => "0.171.0",
-        readEnv: () => ({}),
+        readEnv: Effect.sync(() => ({})),
         resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
         directoriesMatch,
         resolveMcpServerConfig,
@@ -2067,7 +2067,7 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
     const prepared = await Effect.runPromise(
       createCodexLiveSessionAdapterPreparer({
         readRuntimeVersion: () => "0.171.0",
-        readEnv: () => ({}),
+        readEnv: Effect.sync(() => ({})),
         resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
         directoriesMatch,
         resolveMcpServerConfig,
@@ -2129,7 +2129,7 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
     const prepared = await Effect.runPromise(
       createCodexLiveSessionAdapterPreparer({
         readRuntimeVersion: () => "0.171.0",
-        readEnv: () => ({}),
+        readEnv: Effect.sync(() => ({})),
         resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
         directoriesMatch,
         resolveMcpServerConfig,
@@ -2177,7 +2177,7 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
     const prepared = await Effect.runPromise(
       createCodexLiveSessionAdapterPreparer({
         readRuntimeVersion: () => "0.171.0",
-        readEnv: () => ({}),
+        readEnv: Effect.sync(() => ({})),
         resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
         directoriesMatch,
         resolveMcpServerConfig,
@@ -2258,7 +2258,7 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
     const prepared = await Effect.runPromise(
       createCodexLiveSessionAdapterPreparer({
         readRuntimeVersion: () => "0.171.0",
-        readEnv: () => ({}),
+        readEnv: Effect.sync(() => ({})),
         resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
         directoriesMatch,
         resolveMcpServerConfig,
@@ -2297,7 +2297,7 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
     const prepared = await Effect.runPromise(
       createCodexLiveSessionAdapterPreparer({
         readRuntimeVersion: () => "0.171.0",
-        readEnv: () => ({}),
+        readEnv: Effect.sync(() => ({})),
         resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
         directoriesMatch,
         resolveMcpServerConfig,
@@ -2357,7 +2357,7 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
     const prepared = await Effect.runPromise(
       createCodexLiveSessionAdapterPreparer({
         readRuntimeVersion: () => "0.171.0",
-        readEnv: () => ({}),
+        readEnv: Effect.sync(() => ({})),
         resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
         directoriesMatch,
         resolveMcpServerConfig,
@@ -2418,7 +2418,7 @@ for (const action of ["stop", "release", "runtime"] as const) {
     const prepared = await Effect.runPromise(
       createCodexLiveSessionAdapterPreparer({
         readRuntimeVersion: () => "0.171.0",
-        readEnv: () => ({}),
+        readEnv: Effect.sync(() => ({})),
         resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
         directoriesMatch,
         resolveMcpServerConfig,
@@ -2483,7 +2483,7 @@ for (const action of ["stop", "release"] as const) {
       const prepared = await Effect.runPromise(
         createCodexLiveSessionAdapterPreparer({
           readRuntimeVersion: () => "0.171.0",
-          readEnv: () => ({}),
+          readEnv: Effect.sync(() => ({})),
           resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
           directoriesMatch,
           resolveMcpServerConfig,
@@ -2557,7 +2557,7 @@ test("interrupting an image read aborts the controller's preparation signal", as
   const prepared = await Effect.runPromise(
     createCodexLiveSessionAdapterPreparer({
       readRuntimeVersion: () => "0.171.0",
-      readEnv: () => ({}),
+      readEnv: Effect.sync(() => ({})),
       resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
       directoriesMatch,
       resolveMcpServerConfig,
@@ -2607,7 +2607,7 @@ describe("Codex denied action Allow", () => {
         resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
         directoriesMatch,
         resolveMcpServerConfig,
-        readEnv: () => ({}),
+        readEnv: Effect.sync(() => ({})),
         prepareImageGenerations: async () => {
           throw new Error("Unexpected image preparation");
         },
@@ -2693,7 +2693,7 @@ describe("Codex denied action Allow", () => {
         resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
         directoriesMatch,
         resolveMcpServerConfig,
-        readEnv: () => ({}),
+        readEnv: Effect.sync(() => ({})),
         prepareImageGenerations: async () => {
           throw new Error("Unexpected image preparation");
         },

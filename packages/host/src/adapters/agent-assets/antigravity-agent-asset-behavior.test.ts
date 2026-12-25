@@ -26,7 +26,7 @@ const setup = async () => {
   await mkdir(home, { recursive: true });
   await mkdir(repo, { recursive: true });
   const config = join(home, ".gemini", "config");
-  const port = createAntigravityAgentAssetAdapter({ readEnv: () => ({}) });
+  const port = createAntigravityAgentAssetAdapter({ readEnv: Effect.sync(() => ({})) });
   return { home, repo, config, port, roots: { homeDir: home, repoRoot: repo } };
 };
 
@@ -316,7 +316,9 @@ describe("Antigravity agent assets", () => {
   });
 
   test("checks names with the Antigravity rules", () => {
-    const { validateName } = createAntigravityAgentAssetAdapter({ readEnv: () => ({}) });
+    const { validateName } = createAntigravityAgentAssetAdapter({
+      readEnv: Effect.sync(() => ({})),
+    });
     expect(validateName("skill", "lint-2")).toBeNull();
     expect(validateName("subagent", "Reviewer")).toBe(
       "Subagent names use lowercase letters, digits, and hyphens, up to 64 characters.",

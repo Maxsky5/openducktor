@@ -28,11 +28,15 @@ export type UserEnvironmentState = UserEnvironmentResolution & {
 };
 
 /**
- * Owns the environment that the host gives to child processes. Read `current()` when a process
- * starts, so a refresh reaches every later process start.
+ * Reads the environment of child processes. Read it for each process start, so a refresh reaches
+ * every later start.
  */
+export type ReadEnvironment = Effect.Effect<NodeJS.ProcessEnv>;
+
+/** Owns the environment that the host gives to child processes. */
 export type UserEnvironmentPort = {
-  current(): UserEnvironmentState;
+  /** The latest resolution. */
+  current: Effect.Effect<UserEnvironmentState>;
   /** Resolves the environment again. Concurrent calls share one resolution. */
   refresh(): Effect.Effect<void>;
 };

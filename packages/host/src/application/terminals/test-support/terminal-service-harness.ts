@@ -178,7 +178,7 @@ export const makeService = async (
     workspaceSessions: { settings: targets.settings, store: targets.store },
     ptyPort: pty.port,
     launchEnvironment: createTerminalLaunchEnvironment({
-      readEnv: () => ({ PATH: "/usr/bin" }),
+      readEnv: Effect.sync(() => ({ PATH: "/usr/bin" })),
       platform: "darwin",
       readUserShell: () => shellPath,
     }),

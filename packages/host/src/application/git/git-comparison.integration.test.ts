@@ -26,7 +26,7 @@ const gitAt = (cwd: string, ...args: string[]): string =>
 const createFixtureGit = () =>
   createGitCliAdapter({
     resolveCommand: () => Effect.succeed(gitFixtureCommand),
-    readEnv: () => gitFixtureEnv,
+    readEnv: Effect.sync(() => gitFixtureEnv),
   });
 
 // This test starts real Git processes to check ref resolution and status together.

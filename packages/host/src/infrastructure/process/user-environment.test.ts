@@ -26,9 +26,9 @@ describe("createUserEnvironment", () => {
   test("keeps the startup resolution until a refresh completes", async () => {
     const userEnvironment = createUserEnvironment(pathFailure, Effect.succeed(pathReady));
 
-    expect(userEnvironment.current()).toEqual(stateOf(pathFailure, 0));
+    expect(await Effect.runPromise(userEnvironment.current)).toEqual(stateOf(pathFailure, 0));
     await Effect.runPromise(userEnvironment.refresh());
-    expect(userEnvironment.current()).toEqual(stateOf(pathReady, 1));
+    expect(await Effect.runPromise(userEnvironment.current)).toEqual(stateOf(pathReady, 1));
   });
 
   test("shares one resolution between concurrent refreshes", async () => {
@@ -53,7 +53,7 @@ describe("createUserEnvironment", () => {
       yield* Deferred.succeed(gate, undefined);
       yield* Fiber.join(first);
       yield* Fiber.join(second);
-      const sharedState = userEnvironment.current();
+      const sharedState = yield* userEnvironment.current;
       // A refresh after the shared one completes starts a new resolution.
       yield* userEnvironment.refresh();
       return sharedState;
@@ -90,7 +90,7 @@ describe("createUserEnvironment", () => {
     await refreshWithin("1 second");
     await refreshWithin("1 second");
 
-    expect(userEnvironment.current()).toEqual(stateOf(pathFailure, 2));
+    expect(await Effect.runPromise(userEnvironment.current)).toEqual(stateOf(pathFailure, 2));
     expect(resolveCalls).toBe(2);
   });
 
@@ -99,6 +99,6 @@ describe("createUserEnvironment", () => {
 
     await Effect.runPromise(userEnvironment.refresh());
 
-    expect(userEnvironment.current()).toEqual(stateOf(pathFailure, 1));
+    expect(await Effect.runPromise(userEnvironment.current)).toEqual(stateOf(pathFailure, 1));
   });
 });

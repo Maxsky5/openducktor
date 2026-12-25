@@ -1,3 +1,4 @@
+import type { ReadEnvironment } from "../../../ports/user-environment-port";
 import type { RuntimeDefinitionsService } from "../../../application/runtimes/runtime-definitions-service";
 import { createRuntimeExecutableCheckService } from "../../../application/runtimes/runtime-executable-check-service";
 import { createRuntimeExecutableCommandHandlers } from "../../../interface/commands/runtime-executable-command-handlers";
@@ -14,7 +15,7 @@ export const createNodeRuntimeExecutableCommandHandlers = ({
   runtimeDefinitionsService: RuntimeDefinitionsService;
   runtimeHealth: RuntimeHealthPort;
   toolDiscovery: ToolDiscoveryPort;
-  readEnv: () => NodeJS.ProcessEnv;
+  readEnv: ReadEnvironment;
 }) =>
   createRuntimeExecutableCommandHandlers(
     createRuntimeExecutableCheckService({

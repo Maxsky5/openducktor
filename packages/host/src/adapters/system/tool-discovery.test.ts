@@ -71,7 +71,11 @@ const discoverBuiltInTool = ({
   systemCommands?: SystemCommandPort;
   toolId: ToolDiscoveryId;
 }) => {
-  const adapter = createToolDiscoveryAdapter({ readEnv: () => env, options, systemCommands });
+  const adapter = createToolDiscoveryAdapter({
+    readEnv: Effect.sync(() => env),
+    options,
+    systemCommands,
+  });
   return Effect.runPromise(adapter.resolveToolPath(toolId));
 };
 
@@ -86,7 +90,11 @@ const discoverBuiltInToolResult = ({
   systemCommands?: SystemCommandPort;
   toolId: ToolDiscoveryId;
 }): Promise<ResolvedTool> => {
-  const adapter = createToolDiscoveryAdapter({ readEnv: () => env, options, systemCommands });
+  const adapter = createToolDiscoveryAdapter({
+    readEnv: Effect.sync(() => env),
+    options,
+    systemCommands,
+  });
   return Effect.runPromise(adapter.resolveTool(toolId));
 };
 
@@ -105,7 +113,7 @@ describe("discoverToolPath", () => {
             platform: "linux",
           },
           systemCommands: createSystemCommandRunner({
-            readEnv: () => ({ PATH: "" }),
+            readEnv: Effect.sync(() => ({ PATH: "" })),
             platform: "linux",
           }),
           toolId: "opencode",
@@ -134,7 +142,7 @@ describe("discoverToolPath", () => {
           env: { OPENDUCKTOR_BUN_PATH: override },
           options: { homeDir: root, platform: "win32" },
           systemCommands: createSystemCommandRunner({
-            readEnv: () => ({ PATH: "" }),
+            readEnv: Effect.sync(() => ({ PATH: "" })),
             platform: "win32",
           }),
           toolId: "bun",
@@ -155,7 +163,7 @@ describe("discoverToolPath", () => {
       }
       const env = { PATH: pathDir };
       const systemCommands = createSystemCommandRunner({
-        readEnv: () => env,
+        readEnv: Effect.sync(() => env),
         platform: process.platform,
       });
       const resolve = spyOn(systemCommands, "resolveCommandPath");
@@ -251,7 +259,7 @@ describe("discoverToolPath", () => {
             providedToolPaths: { bun: provided },
           },
           systemCommands: createSystemCommandRunner({
-            readEnv: () => ({ PATH: "" }),
+            readEnv: Effect.sync(() => ({ PATH: "" })),
             platform: "linux",
           }),
           toolId: "bun",
@@ -269,7 +277,7 @@ describe("discoverToolPath", () => {
             providedToolPaths: { bun: provided },
           },
           systemCommands: createSystemCommandRunner({
-            readEnv: () => ({ PATH: "" }),
+            readEnv: Effect.sync(() => ({ PATH: "" })),
             platform: "linux",
           }),
           toolId: "bun",
@@ -319,7 +327,7 @@ describe("discoverToolPath", () => {
     const systemCommands = createSystemCommands({ available: ["opencode"] });
     const resolve = spyOn(systemCommands, "resolveCommandPath");
     const adapter = createToolDiscoveryAdapter({
-      readEnv: () => ({}),
+      readEnv: Effect.sync(() => ({})),
       options: {
         bundledToolBinDirs: { opencode: "/opt/OpenDucktor/bin" },
         platform: "linux",
@@ -359,7 +367,7 @@ describe("discoverToolPath", () => {
       await writeFile(bundled, "");
 
       const systemCommands = createSystemCommandRunner({
-        readEnv: () => ({ PATHEXT: ".CMD;.BAT", PATH: "" }),
+        readEnv: Effect.sync(() => ({ PATHEXT: ".CMD;.BAT", PATH: "" })),
         platform: "win32",
       });
 
@@ -387,7 +395,7 @@ describe("discoverToolPath", () => {
           env: { PATH: root },
           options: { homeDir: root, platform: "linux" },
           systemCommands: createSystemCommandRunner({
-            readEnv: () => ({ PATH: root }),
+            readEnv: Effect.sync(() => ({ PATH: root })),
             platform: "linux",
           }),
           toolId: "bun",
@@ -398,7 +406,7 @@ describe("discoverToolPath", () => {
 
   test("keeps artifact bundled tool directories scoped to their tool id", async () => {
     const adapter = createToolDiscoveryAdapter({
-      readEnv: () => ({}),
+      readEnv: Effect.sync(() => ({})),
       options: {
         bundledToolBinDirs: { opencode: "/opt/OpenDucktor/bin" },
         platform: "linux",
@@ -415,10 +423,10 @@ describe("discoverToolPath", () => {
         const executable = join(root, overrideCase.command);
         await writeExecutable(executable);
         const adapter = createToolDiscoveryAdapter({
-          readEnv: () => ({ [overrideCase.variable]: executable }),
+          readEnv: Effect.sync(() => ({ [overrideCase.variable]: executable })),
           options: { homeDir: root, platform: "linux" },
           systemCommands: createSystemCommandRunner({
-            readEnv: () => ({ PATH: "" }),
+            readEnv: Effect.sync(() => ({ PATH: "" })),
             platform: "linux",
           }),
         });
@@ -436,13 +444,13 @@ describe("discoverToolPath", () => {
       await writeExecutable(provided);
 
       const adapter = createToolDiscoveryAdapter({
-        readEnv: () => ({}),
+        readEnv: Effect.sync(() => ({})),
         options: {
           platform: "linux",
           providedToolPaths: { bun: provided },
         },
         systemCommands: createSystemCommandRunner({
-          readEnv: () => ({ PATH: "" }),
+          readEnv: Effect.sync(() => ({ PATH: "" })),
           platform: "linux",
         }),
       });
@@ -459,13 +467,13 @@ describe("discoverToolPath", () => {
       await writeExecutable(override);
 
       const adapter = createToolDiscoveryAdapter({
-        readEnv: () => ({ OPENDUCKTOR_BUN_PATH: override }),
+        readEnv: Effect.sync(() => ({ OPENDUCKTOR_BUN_PATH: override })),
         options: {
           platform: "linux",
           providedToolPaths: { bun: provided },
         },
         systemCommands: createSystemCommandRunner({
-          readEnv: () => ({ PATH: "" }),
+          readEnv: Effect.sync(() => ({ PATH: "" })),
           platform: "linux",
         }),
       });
@@ -476,7 +484,7 @@ describe("discoverToolPath", () => {
 
   test("rejects invalid provided tool paths before PATH", async () => {
     const adapter = createToolDiscoveryAdapter({
-      readEnv: () => ({}),
+      readEnv: Effect.sync(() => ({})),
       options: {
         platform: "linux",
         providedToolPaths: { bun: "/missing/provided-bun" },
@@ -491,7 +499,7 @@ describe("discoverToolPath", () => {
 
   test("reports descriptor override variables for PATH-resolved built-in tools", async () => {
     const adapter = createToolDiscoveryAdapter({
-      readEnv: () => ({}),
+      readEnv: Effect.sync(() => ({})),
       options: { platform: "linux" },
       systemCommands: createSystemCommands(),
     });
@@ -521,7 +529,7 @@ describe("discoverToolPath", () => {
       },
     };
     const adapter = createToolDiscoveryAdapter({
-      readEnv: () => ({}),
+      readEnv: Effect.sync(() => ({})),
       options: { platform: "linux" },
       systemCommands,
     });
@@ -548,7 +556,7 @@ describe("discoverToolPath", () => {
       return originalResolve(command, options);
     };
     const adapter = createToolDiscoveryAdapter({
-      readEnv: () => ({}),
+      readEnv: Effect.sync(() => ({})),
       options: { platform: "linux" },
       systemCommands,
     });
@@ -566,10 +574,10 @@ describe("discoverToolPath", () => {
       const executable = join(root, executableName);
       await writeExecutable(executable);
       const adapter = createToolDiscoveryAdapter({
-        readEnv: () => ({}),
+        readEnv: Effect.sync(() => ({})),
         options: { platform: process.platform },
         systemCommands: createSystemCommandRunner({
-          readEnv: () => ({ PATH: root }),
+          readEnv: Effect.sync(() => ({ PATH: root })),
           platform: process.platform,
         }),
       });
@@ -598,7 +606,7 @@ describe("discoverToolPath", () => {
       return originalResolve(command, options);
     };
     const adapter = createToolDiscoveryAdapter({
-      readEnv: () => ({ PATH: "/tools" }),
+      readEnv: Effect.sync(() => ({ PATH: "/tools" })),
       options: { platform: "linux" },
       systemCommands,
     });

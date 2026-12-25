@@ -156,7 +156,7 @@ describe("createCodexRuntimeStarter", () => {
           toolDiscovery: stubTools({ codex: codexBinary }),
           launchDirectory,
           // A host started from a workspace terminal can inherit workspace MCP values.
-          readEnv: () => ({
+          readEnv: Effect.sync(() => ({
             ...process.env,
             CODEX_CAPTURE_PATH: capturePath,
             ODT_WORKSPACE_ID: "inherited-workspace",
@@ -166,7 +166,7 @@ describe("createCodexRuntimeStarter", () => {
             ODT_ALLOWED_TOOLS: "odt_read_task",
             ODT_RUNTIME_KIND: "claude",
             ODT_RUNTIME_SESSION_ID: "inherited-session",
-          }),
+          })),
           clientVersion: "0.3.1-test",
           requestTimeoutMs: 4_000,
           now: () => new Date("2026-05-10T10:00:00.000Z"),
@@ -348,7 +348,10 @@ describe("createCodexRuntimeStarter", () => {
 
         const starter = createStarter({
           codexAppServer,
-          readEnv: () => ({ ...process.env, PATH: `${root}:${process.env.PATH ?? ""}` }),
+          readEnv: Effect.sync(() => ({
+            ...process.env,
+            PATH: `${root}:${process.env.PATH ?? ""}`,
+          })),
           prepareLiveSessionAdapter: (runtime) =>
             Effect.succeed({
               adapter: createAgentSessionRuntimeAdapterTestDouble(
@@ -441,20 +444,20 @@ describe("createCodexRuntimeStarter", () => {
         const localAppData = join(root, "local-app-data");
         const starter = createStarter({
           systemCommands: createSystemCommandRunner({
-            readEnv: () => ({
+            readEnv: Effect.sync(() => ({
               ...process.env,
               LOCALAPPDATA: localAppData,
               PATH: pathWithFakeRuntime,
               PATHEXT: ".CMD",
-            }),
+            })),
             platform: "win32",
           }),
-          readEnv: () => ({
+          readEnv: Effect.sync(() => ({
             ...process.env,
             LOCALAPPDATA: localAppData,
             PATH: pathWithFakeRuntime,
             PATHEXT: ".CMD",
-          }),
+          })),
           codexAppServer,
           clientVersion: "0.3.1-test",
           requestTimeoutMs: 4_000,

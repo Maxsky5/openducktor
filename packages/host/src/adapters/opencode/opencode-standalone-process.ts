@@ -14,10 +14,12 @@ import {
 } from "@openducktor/adapters-opencode-sdk";
 import { Effect } from "effect";
 import { z } from "zod";
+import type { ReadEnvironment } from "../../ports/user-environment-port";
 import {
   deleteEnvironmentVariable,
   setEnvironmentVariable,
 } from "../../domain/runtimes/child-process-environment";
+import type { StartupVariables } from "../../config/startup-environment";
 import { resolveOpenCodeConfigDirectory } from "../../domain/runtimes/runtime-directories";
 import { redactError } from "../../domain/runtimes/secret-redaction";
 import {
@@ -89,12 +91,12 @@ const buildOpenCodeServeArguments = (profileArguments: readonly string[] = []): 
  * `packages/util/src/global.ts` and `global-roots.ts`.
  */
 // OpenCode applies `OPENCODE_CONFIG_DIR` only when it is not empty (`packages/cli/src/server-process.ts`).
-export const resolveOpenCodeGlobalConfigDirectory = (env: NodeJS.ProcessEnv): string =>
+export const resolveOpenCodeGlobalConfigDirectory = (env: StartupVariables): string =>
   resolveOpenCodeConfigDirectory(env, homedir(), join);
 
 type StandaloneChild = ChildProcessByStdio<Writable, Readable, Readable>;
 export type OpenCodeStandaloneOptions = {
-  readEnv?: () => NodeJS.ProcessEnv;
+  readEnv?: ReadEnvironment;
   arguments?: readonly string[];
   redact?: (text: string) => string;
   platform?: ProcessTreePlatform;
@@ -126,11 +128,19 @@ export const acquireOpenCodeStandalone = (
     runtimeId: string;
   },
 ): Effect.Effect<OpenCodeStandaloneProcess, HostOperationErrorAggregate> =>
+  Effect.flatMap(input.readEnv ?? Effect.sync(() => process.env), (hostEnv) =>
+    startOpenCodeStandalone(input, hostEnv),
+  );
+
+const startOpenCodeStandalone = (
+  input: Parameters<typeof acquireOpenCodeStandalone>[0],
+  hostEnv: NodeJS.ProcessEnv,
+): Effect.Effect<OpenCodeStandaloneProcess, HostOperationErrorAggregate> =>
   Effect.try({
     try: () => {
       const platform = input.platform ?? process.platform;
       const password = randomBytes(32).toString("base64url");
-      const env = { ...(input.readEnv ?? (() => process.env))() };
+      const env = { ...hostEnv };
       deleteEnvironmentVariable(env, "OPENCODE_SERVER_PASSWORD", platform);
       deleteEnvironmentVariable(env, "OPENCODE_SERVER_USERNAME", platform);
       setEnvironmentVariable(env, "OPENCODE_PASSWORD", password, platform);

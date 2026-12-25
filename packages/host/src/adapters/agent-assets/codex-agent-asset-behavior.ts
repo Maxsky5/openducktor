@@ -1,3 +1,4 @@
+import type { ReadEnvironment } from "../../ports/user-environment-port";
 import { CODEX_NATIVE_FIELDS } from "./codex-native-fields";
 import { join } from "node:path";
 import type { AgentAssetLevel } from "@openducktor/contracts";
@@ -57,7 +58,7 @@ export const locateCodexStores: RuntimeAssetBehavior<CodexAssetSettings>["locate
 export const createCodexAgentAssets = (input: {
   controller: CodexAssetController;
   runtimeId: string;
-  readEnv: () => NodeJS.ProcessEnv;
+  readEnv: ReadEnvironment;
 }): RuntimeAgentAssetPort => {
   const { controller, runtimeId } = input;
   const call = createCodexCall(runtimeId);
@@ -205,6 +206,6 @@ export const createCodexAgentAssets = (input: {
 
   return createRuntimeAgentAssetAdapter({
     behavior,
-    env: input.readEnv,
+    readEnv: input.readEnv,
   });
 };

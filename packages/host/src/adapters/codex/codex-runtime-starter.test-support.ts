@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { RUNTIME_DESCRIPTORS_BY_KIND } from "@openducktor/contracts";
 import { Effect } from "effect";
+import type { ReadEnvironment } from "../../ports/user-environment-port";
 import { AgentSessionLiveRegistration } from "../../ports/agent-session-live-adapter-port";
 import type { RuntimeLiveSessionLifecyclePort } from "../../ports/runtime-live-session-lifecycle-port";
 import type { RuntimeStartInput, RuntimeStarterPort } from "../../ports/runtime-registry-port";
@@ -26,7 +27,7 @@ type Defaults = Pick<
   | "launchDirectory"
 >;
 type StarterInput = Omit<CreateCodexRuntimeStarterInput, keyof Defaults> &
-  Partial<Defaults> & { systemCommands?: SystemCommandPort };
+  Partial<Defaults> & { readEnv?: ReadEnvironment; systemCommands?: SystemCommandPort };
 
 /** Use the real starter with small port fakes around process startup and cleanup. */
 export const createStarter = (input: StarterInput): RuntimeStarterPort => {
@@ -54,7 +55,7 @@ export const createStarter = (input: StarterInput): RuntimeStarterPort => {
     discovery.readEnv = readEnv;
   }
   const tools = toolDiscovery ?? createToolDiscoveryAdapter(discovery);
-  const options: CreateCodexRuntimeStarterInput = {
+  return createCodexRuntimeStarter({
     launchDirectory: tmpdir(),
     toolDiscovery: tools,
     liveSessionLifecycle: liveSessionLifecycle ?? lifecycle,
@@ -77,11 +78,7 @@ export const createStarter = (input: StarterInput): RuntimeStarterPort => {
           discard: () => Effect.void,
         })),
     ...overrides,
-  };
-  if (readEnv !== undefined) {
-    options.readEnv = readEnv;
-  }
-  return createCodexRuntimeStarter(options);
+  });
 };
 
 /** Start input that records each reported runtime exit and the cleanup that the host owns. */

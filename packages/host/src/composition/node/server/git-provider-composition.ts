@@ -24,6 +24,7 @@ import type { AzureAreaPathsPort } from "../../../ports/azure-area-paths-port";
 import type { GitProviderRegistrationError } from "../../../ports/git-provider-errors";
 import type { SystemCommandPort } from "../../../ports/system-command-port";
 import type { ToolDiscoveryPort } from "../../../ports/tool-discovery-port";
+import type { StartupVariables } from "../../../config/startup-environment";
 import type { HostEventBusPort } from "../../../events/host-event-bus";
 
 export type NodeGitlabComposition = {
@@ -46,7 +47,7 @@ type CreateNodeGitProviderCompositionInput = {
   systemCommands: SystemCommandPort;
   toolDiscovery: ToolDiscoveryPort;
   configDir: string;
-  processEnv: NodeJS.ProcessEnv;
+  processEnv: StartupVariables;
   eventBus?: HostEventBusPort | undefined;
 };
 

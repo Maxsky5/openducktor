@@ -73,7 +73,10 @@ const openWorkspaceFiles = async () => {
   const link = await openRunnerCoreLink(
     {
       git: createGitCliAdapter({
-        runner: createDefaultGitRunner(() => gitFixtureEnv, { command: gitFixtureCommand }),
+        runner: createDefaultGitRunner(
+          Effect.sync(() => gitFixtureEnv),
+          { command: gitFixtureCommand },
+        ),
       }),
       store: createRunnerStoreTestPorts({
         checkouts: createWorkspaceCheckoutsTestDouble([

@@ -8,6 +8,7 @@ import {
 } from "@anthropic-ai/claude-agent-sdk";
 import { Effect } from "effect";
 import { z } from "zod";
+import type { ReadEnvironment } from "../../ports/user-environment-port";
 import { errorMessage, toHostOperationError } from "../../effect/host-errors";
 import {
   RuntimeExecutableIncompatibleError,
@@ -98,31 +99,34 @@ export const buildClaudeExecutableProbeOptions = ({
 
 export type CreateClaudeExecutableProbeInput = {
   initializationTimeoutMs?: number;
-  readEnv?: () => NodeJS.ProcessEnv;
+  readEnv?: ReadEnvironment;
   queryFactory?: ClaudeQueryFactory;
 };
 
 export const createClaudeExecutableProbe = ({
   initializationTimeoutMs = DEFAULT_INITIALIZATION_TIMEOUT_MS,
-  readEnv = () => process.env,
+  readEnv = Effect.sync(() => process.env),
   queryFactory = (input) => query(input),
 }: CreateClaudeExecutableProbeInput = {}): RuntimeExecutableProbePort => ({
   probeExecutable(executablePath, launch) {
     const abortController = new AbortController();
     return useRuntimeProbeResource({
-      acquire: Effect.try({
-        try: () =>
-          queryFactory({
-            prompt: createIdlePrompt(abortController.signal),
-            options: buildClaudeExecutableProbeOptions({
-              executablePath,
-              processEnv: launch?.env ?? readEnv(),
-              abortController,
-              profileArguments: launch?.arguments,
+      acquire: Effect.gen(function* () {
+        const processEnv = launch?.env ?? (yield* readEnv);
+        return yield* Effect.try({
+          try: () =>
+            queryFactory({
+              prompt: createIdlePrompt(abortController.signal),
+              options: buildClaudeExecutableProbeOptions({
+                executablePath,
+                processEnv,
+                abortController,
+                profileArguments: launch?.arguments,
+              }),
             }),
-          }),
-        catch: (cause) =>
-          toHostOperationError(cause, "claudeExecutableProbe.start", { executablePath }),
+          catch: (cause) =>
+            toHostOperationError(cause, "claudeExecutableProbe.start", { executablePath }),
+        });
       }),
       probe: (sdkQuery) =>
         Effect.tryPromise({

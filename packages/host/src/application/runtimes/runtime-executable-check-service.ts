@@ -7,6 +7,7 @@ import {
   type RuntimeProfileValidationInput,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
+import type { ReadEnvironment } from "../../ports/user-environment-port";
 import {
   errorMessage,
   HostOperationError,
@@ -78,7 +79,7 @@ const checkProfileExecutable = ({
 }: {
   profile: RuntimeProfileValidationInput;
   runtimeHealth: RuntimeHealthPort;
-  readEnv: () => NodeJS.ProcessEnv;
+  readEnv: ReadEnvironment;
 }): Effect.Effect<RuntimeExecutableCheckResult> => {
   const launchFieldError = validateRuntimeProfileLaunchFields({
     runtimeKind: profile.runtimeKind,
@@ -91,14 +92,15 @@ const checkProfileExecutable = ({
       invalidRow(profile.runtimeKind, profile.executablePath, launchFieldError.message, profile.id),
     );
   }
-  const launch = buildProfileNonSecretLaunch(readEnv(), profile);
-  return checkHealth(runtimeHealth, profile.runtimeKind, profile.executablePath, {
-    runtimeProfileId: profile.id,
-    launch: {
-      env: launch.env,
-      arguments: launch.arguments,
-    },
-  });
+  return readEnv.pipe(
+    Effect.flatMap((baseEnv) => {
+      const { env, arguments: launchArguments } = buildProfileNonSecretLaunch(baseEnv, profile);
+      return checkHealth(runtimeHealth, profile.runtimeKind, profile.executablePath, {
+        runtimeProfileId: profile.id,
+        launch: { env, arguments: launchArguments },
+      });
+    }),
+  );
 };
 
 const checkRuntimeExecutable = ({
@@ -128,12 +130,12 @@ export const createRuntimeExecutableCheckService = ({
   runtimeDefinitionsService,
   runtimeHealth,
   toolDiscovery,
-  readEnv = () => process.env,
+  readEnv = Effect.sync(() => process.env),
 }: {
   runtimeDefinitionsService: RuntimeDefinitionsService;
   runtimeHealth: RuntimeHealthPort;
   toolDiscovery: ToolDiscoveryPort;
-  readEnv?: () => NodeJS.ProcessEnv;
+  readEnv?: ReadEnvironment;
 }): RuntimeExecutableCheckService => ({
   check(input) {
     return Effect.gen(function* () {

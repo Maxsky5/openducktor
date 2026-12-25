@@ -1,5 +1,6 @@
 import { RUNTIME_DESCRIPTORS_BY_KIND, type RuntimeProfileSettings } from "@openducktor/contracts";
 import { Effect } from "effect";
+import type { ReadEnvironment } from "../../ports/user-environment-port";
 import { setEnvironmentVariable } from "../../domain/runtimes/child-process-environment";
 import {
   buildProfileNonSecretLaunch,
@@ -19,11 +20,11 @@ export const resolveRuntimeProfileLaunchSettings = ({
 }: {
   readonly profile: RuntimeProfileSettings;
   readonly includeSecrets: boolean;
-  readonly readEnv: () => NodeJS.ProcessEnv;
+  readonly readEnv: ReadEnvironment;
   readonly secretStore: RuntimeProfileSecretStorePort;
 }): Effect.Effect<RuntimeProfileLaunchSettings, HostOperationErrorAggregate> =>
   Effect.gen(function* () {
-    const baseLaunch = buildProfileNonSecretLaunch(readEnv(), profile);
+    const baseLaunch = buildProfileNonSecretLaunch(yield* readEnv, profile);
     const env = { ...baseLaunch.env };
     const secretVariables = profile.environment.filter((entry) => entry.secret);
     const resolvedSecrets: Record<string, string> = {};

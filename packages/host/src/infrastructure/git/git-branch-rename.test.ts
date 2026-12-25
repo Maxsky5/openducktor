@@ -16,7 +16,10 @@ const git = (cwd: string, ...args: string[]) =>
 
 let root: string;
 
-const runner = createDefaultGitRunner(() => gitFixtureEnv, { command: "git" });
+const runner = createDefaultGitRunner(
+  Effect.sync(() => gitFixtureEnv),
+  { command: "git" },
+);
 
 beforeAll(async () => {
   root = await realpath(await mkdtemp(path.join(tmpdir(), "odt-git-rename-")));

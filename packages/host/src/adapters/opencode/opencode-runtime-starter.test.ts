@@ -371,7 +371,7 @@ describe("createOpenCodeRuntimeStarter", () => {
       });
       const starter = createOpenCodeRuntimeStarter({
         systemCommands: createSystemCommands(),
-        readEnv: () => ({
+        readEnv: Effect.sync(() => ({
           // CI sets test switches such as ODT_OS_SECURE_STORE_TESTS. Keep only the ODT names below.
           ...Object.fromEntries(
             Object.entries(process.env).filter(([name]) => !name.startsWith("ODT_")),
@@ -387,7 +387,7 @@ describe("createOpenCodeRuntimeStarter", () => {
           ODT_ALLOWED_TOOLS: "odt_read_task",
           ODT_RUNTIME_KIND: "claude",
           ODT_RUNTIME_SESSION_ID: "inherited-session",
-        }),
+        })),
         launchDirectory,
         toolDiscovery: createFakeToolDiscovery({ opencode: opencodeBinary }),
         // The fake child can start slowly while the full suite runs in parallel.
@@ -1153,10 +1153,18 @@ describe("createOpenCodeRuntimeStarter", () => {
         const pathWithFakeRuntime = `${root};${process.env.PATH ?? ""}`;
         const starter = createOpenCodeRuntimeStarter({
           systemCommands: createSystemCommandRunner({
-            readEnv: () => ({ ...process.env, PATH: pathWithFakeRuntime, PATHEXT: ".CMD" }),
+            readEnv: Effect.sync(() => ({
+              ...process.env,
+              PATH: pathWithFakeRuntime,
+              PATHEXT: ".CMD",
+            })),
             platform: "win32",
           }),
-          readEnv: () => ({ ...process.env, PATH: pathWithFakeRuntime, PATHEXT: ".CMD" }),
+          readEnv: Effect.sync(() => ({
+            ...process.env,
+            PATH: pathWithFakeRuntime,
+            PATHEXT: ".CMD",
+          })),
           runtimeId: () => "runtime-path",
         });
 

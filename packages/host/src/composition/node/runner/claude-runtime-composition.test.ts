@@ -110,7 +110,6 @@ const createComposition = (options: {
     composerPredictionsEnabled: () => false,
     liveSessionLifecycle: createLiveSessionLifecycle(options.calls),
     onBackgroundFailure: () => Effect.void,
-    readEnv: () => process.env,
     resolveMcpBridgeConnection: () =>
       Effect.succeed({
         workspaceId: "workspace-1",

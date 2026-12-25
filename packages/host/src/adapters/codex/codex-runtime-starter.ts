@@ -41,7 +41,6 @@ export type CreateCodexRuntimeStarterInput = {
   runtimeProfileService: Pick<RuntimeProfileLaunchResolver, "resolveLaunchSettings">;
   /** Process working directory. The shared app-server belongs to no repository. */
   launchDirectory: string;
-  readEnv?: () => NodeJS.ProcessEnv;
   clientVersion?: string;
   requestTimeoutMs?: number;
   stopTimeoutMs?: number;
@@ -66,8 +65,7 @@ export const createCodexRuntimeStarter = ({
   prepareLiveSessionAdapter,
   runtimeProfileService,
   launchDirectory,
-  readEnv = () => process.env,
-  clientVersion = readEnv().npm_package_version ?? "0.0.0",
+  clientVersion = "0.0.0",
   requestTimeoutMs = DEFAULT_CODEX_REQUEST_TIMEOUT_MS,
   stopTimeoutMs = DEFAULT_STOP_TIMEOUT_MS,
   now = () => new Date(),

@@ -15,6 +15,7 @@ import {
   readCatalogSurface,
 } from "@openducktor/core";
 import { Effect } from "effect";
+import type { ReadEnvironment } from "../../ports/user-environment-port";
 import { toAgentSessionControlSummary } from "../../application/agent-sessions/agent-session-control-summary";
 import { redactError } from "../../domain/runtimes/secret-redaction";
 import {
@@ -86,7 +87,7 @@ export type CreateAntigravityLiveSessionAdapterPreparerInput = {
   readonly directoriesMatch: (left: string, right: string) => Effect.Effect<boolean, HostError>;
   readonly attachmentStageDirectory: string;
   readonly createFileSearch: () => WorkspaceFileSearch;
-  readonly readEnv: () => NodeJS.ProcessEnv;
+  readonly readEnv: ReadEnvironment;
   /** The sessions of every running Antigravity runtime of the host. */
   readonly runtimeSessions: AntigravityRuntimeSessions;
   /** The ready calls of `openducktor_workflows` servers, which designer sessions wait for. */
@@ -125,7 +126,8 @@ export const createAntigravityLiveSessionAdapterPreparer =
       );
     }
     const runtimeProfileId = runtime.runtimeProfileId;
-    return Effect.sync(() => {
+    const processEnv = options?.env ? Effect.succeed(options.env) : readEnv;
+    return Effect.map(processEnv, (env) => {
       const runtimeId = runtime.runtimeId;
       const binding = liveSessionLifecycle.createRuntimeRegistration({
         runtimeId,
@@ -222,7 +224,7 @@ export const createAntigravityLiveSessionAdapterPreparer =
           Effect.tryPromise(async () => {
             const modelCatalogInput: Parameters<typeof readAntigravityModelCatalog>[0] = {
               executablePath,
-              env: options?.env ?? readEnv(),
+              env,
               cwd: homedir(),
             };
             if (options?.redact) {

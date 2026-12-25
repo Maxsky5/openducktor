@@ -7,6 +7,7 @@ import {
   type RuntimeProfileSettings,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
+import type { ReadEnvironment } from "../ports/user-environment-port";
 import {
   createRuntimeProfileService,
   type RuntimeProfileService,
@@ -88,7 +89,7 @@ export const createTestRuntimeProfileService = (options?: {
   readAgentRuntimes?: () => AgentRuntimes;
   /** The runner values whose runtime machine settings the default profiles follow. */
   runnerValues?: Pick<RunnerSettingsPort, "readValues">;
-  readEnv?: () => NodeJS.ProcessEnv;
+  readEnv?: ReadEnvironment;
   secrets?: Record<string, RuntimeProfileSecretMap>;
 }): RuntimeProfileService => {
   const initialProfiles =
@@ -187,7 +188,7 @@ export const createTestRuntimeProfileService = (options?: {
   const base = createRuntimeProfileService({
     profileStore,
     secretStore: createInMemorySecretStore(options?.secrets),
-    readEnv: options?.readEnv ?? (() => process.env),
+    readEnv: options?.readEnv ?? Effect.sync(() => process.env),
     checkDirectory: () => Effect.succeed({ exists: true, isDirectory: true }),
   });
 

@@ -53,7 +53,7 @@ const adapterWith = (overrides: Partial<OpenCodeAgentAssets> = {}) =>
       startMcpSignIn: unexpected,
       ...overrides,
     },
-    readEnv: () => ({}),
+    readEnv: Effect.sync(() => ({})),
   });
 
 const list = (adapter: ReturnType<typeof adapterWith>) => Effect.runPromise(adapter.list(roots));

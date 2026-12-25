@@ -36,7 +36,6 @@ export type CreateAntigravityRuntimeStarterInput = {
   runtimeProfileService: Pick<RuntimeProfileLaunchResolver, "resolveLaunchSettings">;
   /** The shared process belongs to no repository, so it starts in the user home directory. */
   launchDirectory: string;
-  readEnv: () => NodeJS.ProcessEnv;
   /** The composer prediction setting. The process reads it once, when it starts. */
   composerPredictionsEnabled: () => boolean;
   clientVersion?: string;
@@ -54,9 +53,8 @@ export const createAntigravityRuntimeStarter = ({
   prepareLiveSessionAdapter,
   runtimeProfileService,
   launchDirectory,
-  readEnv,
   composerPredictionsEnabled,
-  clientVersion = readEnv().npm_package_version ?? "0.0.0",
+  clientVersion = "0.0.0",
   now = () => new Date(),
   runtimeId = () => randomUUID(),
 }: CreateAntigravityRuntimeStarterInput): RuntimeStarterPort => ({

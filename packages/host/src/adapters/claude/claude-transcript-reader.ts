@@ -380,10 +380,11 @@ export const createClaudeRuntimeTranscriptReader = (
     "processEnv" | "historyStorage" | "toolDiscovery" | "sdkHelpers"
   >,
 ): ManagedClaudeTranscriptReader => {
+  const processEnv = input.processEnv ?? process.env;
   const readerOptions: Parameters<typeof createClaudeTranscriptReader>[0] = {
-    processEnv: input.processEnv ?? process.env,
+    processEnv,
     storage: input.historyStorage ?? "memory",
-    gitRunner: createDefaultGitRunner(() => input.processEnv ?? process.env, {
+    gitRunner: createDefaultGitRunner(Effect.succeed(processEnv), {
       resolveCommand: () =>
         input.toolDiscovery
           .resolveToolPath("git")

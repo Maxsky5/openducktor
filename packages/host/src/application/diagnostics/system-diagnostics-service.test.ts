@@ -210,7 +210,8 @@ describe("createSystemDiagnosticsService", () => {
     );
     const systemCommands = {
       ...createSystemCommandPort(),
-      resolveCommandPath: () => Effect.succeed(`${userEnvironment.current().environment.PATH}/git`),
+      resolveCommandPath: () =>
+        userEnvironment.current.pipe(Effect.map(({ environment }) => `${environment.PATH}/git`)),
     };
     const toolDiscovery = createToolDiscoveryAdapter({ systemCommands });
     const service = createSystemDiagnosticsServiceForTest({

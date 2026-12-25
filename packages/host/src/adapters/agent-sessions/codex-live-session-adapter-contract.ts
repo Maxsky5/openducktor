@@ -1,4 +1,5 @@
 import type { WorkflowRolePolicyResolver } from "@openducktor/core";
+import type { ReadEnvironment } from "../../ports/user-environment-port";
 import type { CodexSessionHistoryPort } from "../../ports/codex-session-history-port";
 import type { CodexDirectoryMatcher } from "../codex/codex-directory-identity";
 import type {
@@ -123,5 +124,5 @@ export type CreateCodexLiveSessionAdapterPreparerInput = {
    * it. Stopping one background terminal needs a known version.
    */
   readonly readRuntimeVersion: (runtimeProfileId?: RuntimeProfileId) => string | null;
-  readonly readEnv: () => NodeJS.ProcessEnv;
+  readonly readEnv: ReadEnvironment;
 };

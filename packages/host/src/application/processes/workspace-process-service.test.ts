@@ -51,7 +51,7 @@ const stopOne = (service: WorkspaceProcessService, { processRef, ...request }: S
   );
 
 const git = createGitCliAdapter({
-  readEnv: () => gitFixtureEnv,
+  readEnv: Effect.sync(() => gitFixtureEnv),
   resolveCommand: () => Effect.succeed(gitFixtureCommand),
 });
 

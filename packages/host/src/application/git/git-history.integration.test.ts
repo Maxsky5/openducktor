@@ -16,7 +16,7 @@ const GIT_TEST_TIMEOUT_MS = 30_000;
 const service = createCheckoutGitService(
   createGitCliAdapter({
     resolveCommand: () => Effect.succeed(gitFixtureCommand),
-    readEnv: () => gitFixtureEnv,
+    readEnv: Effect.sync(() => gitFixtureEnv),
   }),
   () => repo,
 );

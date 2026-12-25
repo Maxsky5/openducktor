@@ -50,6 +50,7 @@ import { createCodexApprovalControls } from "./codex-live-session-approvals";
 import { createCodexQuestionControls } from "./codex-live-session-questions";
 import { requireCodexStdioRuntime } from "./codex-live-session-runtime-guards";
 import { toLiveSessionRef } from "./live-session-ref";
+import type { ReadEnvironment } from "../../ports/user-environment-port";
 export type {
   CodexLiveSessionAdapterPreparer,
   CreateCodexLiveSessionAdapterPreparerInput,
@@ -79,14 +80,16 @@ export const createCodexLiveSessionAdapterPreparer = ({
       const runtimeProfileId = runtime.runtimeProfileId;
       const profileLabel = options?.profile ? formatRuntimeProfileLabel(options.profile) : "Codex";
       const loginFolder = options?.loginFolder ?? null;
-      const readAgentAssetsEnv = (): NodeJS.ProcessEnv => {
-        if (options?.profileEnv) return options.profileEnv;
-        const baseEnv = readEnv();
-        if (!loginFolder) return baseEnv;
-        const env = { ...baseEnv };
-        setEnvironmentVariable(env, "CODEX_HOME", loginFolder);
-        return env;
-      };
+      const readAgentAssetsEnv: ReadEnvironment = options?.profileEnv
+        ? Effect.succeed(options.profileEnv)
+        : readEnv.pipe(
+            Effect.map((baseEnv) => {
+              if (!loginFolder) return baseEnv;
+              const env = { ...baseEnv };
+              setEnvironmentVariable(env, "CODEX_HOME", loginFolder);
+              return env;
+            }),
+          );
       let questionHistory = questionHistoriesByProfile.get(runtimeProfileId);
       if (!questionHistory) {
         questionHistory = new CodexQuestionHistory();

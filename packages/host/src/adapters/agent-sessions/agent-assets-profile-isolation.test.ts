@@ -92,7 +92,7 @@ describe("agentAssets profile isolation", () => {
         resolveMcpServerConfig: () => Effect.die("unused"),
         readRuntimeVersion: () => "1.0.0",
         createController,
-        readEnv: () => ({ HOME: homeDir }),
+        readEnv: Effect.sync(() => ({ HOME: homeDir })),
       });
 
       const prepared = await Effect.runPromise(
@@ -155,7 +155,7 @@ describe("agentAssets profile isolation", () => {
         createAgentAssets: (assets, options) =>
           createOpenCodeAgentAssetAdapter({
             assets,
-            readEnv: options?.readEnv ?? (() => ({ HOME: homeDir })),
+            readEnv: options?.readEnv ?? Effect.succeed({ HOME: homeDir }),
           }),
       });
 

@@ -104,7 +104,7 @@ export const createRunnerRuntimeComposition = ({
     runtimeHealth,
     toolDiscovery,
   } = machine;
-  const { runtimeDistribution, userEnvironment, readEnv } = environment;
+  const { runtimeDistribution, userEnvironment, readEnv, startupEnv } = environment;
   const { runtimeProfiles: runtimeProfileService, agentRuntimes } = runtimeInputs;
   const directoriesMatch = createCodexDirectoryMatcher(machine.filesystem);
   const mcpServerConfigFor = (runtimeKind: RuntimeKind) =>
@@ -120,7 +120,6 @@ export const createRunnerRuntimeComposition = ({
     launchPolicy: createClaudeLaunchPolicy(agentRuntimes),
     liveSessionLifecycle: liveState,
     onBackgroundFailure,
-    readEnv,
     readRuntimeVersion: (profileId) =>
       Effect.runSync(orchestrator.status(profileId ?? defaultRuntimeProfileId("claude")))
         ?.version ?? null,
@@ -169,7 +168,6 @@ export const createRunnerRuntimeComposition = ({
         ),
       resolveWorkflowRolePolicy,
     }),
-    readEnv,
     runtimeProfileService,
   };
   if (clientVersion) codexStarterInput.clientVersion = clientVersion;
@@ -180,6 +178,7 @@ export const createRunnerRuntimeComposition = ({
     launchDirectory,
     liveSessionLifecycle: liveState,
     readEnv,
+    startupEnv,
     resolveMcpServerConfig: mcpServerConfigFor("opencode"),
     resolveWorkflowRolePolicy,
     runtimeProfileService,

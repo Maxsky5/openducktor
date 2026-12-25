@@ -101,7 +101,7 @@ const prepareAdapter = async ({
         search: async () => [],
         dispose: () => undefined,
       }),
-      readEnv: () => ({}),
+      readEnv: Effect.sync(() => ({})),
       runtimeSessions,
     })(runtime, "/bin/agy", redact ? { redact } : undefined),
   );

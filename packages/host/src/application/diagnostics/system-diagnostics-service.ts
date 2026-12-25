@@ -43,7 +43,8 @@ export const createSystemDiagnosticsService = ({
   pathCheck(forceRefresh = false) {
     return Effect.gen(function* () {
       if (forceRefresh) yield* userEnvironment.refresh();
-      const error = userEnvironment.current().error?.message ?? null;
+      const { error: pathError } = yield* userEnvironment.current;
+      const error = pathError?.message ?? null;
       return { ok: error === null, error };
     });
   },

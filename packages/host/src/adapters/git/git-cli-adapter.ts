@@ -1,4 +1,5 @@
 import { Buffer } from "node:buffer";
+import type { ReadEnvironment } from "../../ports/user-environment-port";
 import {
   readPublicationTarget,
   inspectPublication,
@@ -82,7 +83,7 @@ export type CreateGitCliAdapterInput = (
   | { resolveCommand?: never; runner: GitCommandRunner }
   | { resolveCommand: ResolveGitCommand; runner?: never }
 ) & {
-  readEnv?: () => NodeJS.ProcessEnv;
+  readEnv?: ReadEnvironment;
 };
 
 const FILE_LIST_ARGS = ["ls-files", "-t", "-s", "-co", "-k", "--exclude-standard", "-z", "--"];
@@ -157,7 +158,7 @@ const parseMaterializedGitFiles = (
   });
 
 export const createGitCliAdapter = (input: CreateGitCliAdapterInput): Git.MachineGitPort => {
-  const readEnv = input.readEnv ?? (() => process.env);
+  const readEnv = input.readEnv ?? Effect.sync(() => process.env);
   const runner =
     input.runner ?? createDefaultGitRunner(readEnv, { resolveCommand: input.resolveCommand });
 

@@ -280,7 +280,7 @@ describe("createSystemCommandRunner", () => {
 
   test("returns binary stdout as base64 and stops oversized output", async () => {
     const port = createSystemCommandRunner({
-      readEnv: () => process.env,
+      readEnv: Effect.sync(() => process.env),
       platform: process.platform,
     });
     const args = ["-e", "process.stdout.write(Buffer.from([0, 255, 128, 1]))"];
@@ -297,7 +297,7 @@ describe("createSystemCommandRunner", () => {
 
   test("preserves a nonzero process exit code", async () => {
     const port = createSystemCommandRunner({
-      readEnv: () => process.env,
+      readEnv: Effect.sync(() => process.env),
       platform: process.platform,
     });
 
@@ -310,10 +310,10 @@ describe("createSystemCommandRunner", () => {
 
   test("passes the explicit environment to spawned commands", async () => {
     const port = createSystemCommandRunner({
-      readEnv: () => ({
+      readEnv: Effect.sync(() => ({
         PATH: process.env.PATH,
         OPENDUCKTOR_TEST_VALUE: "from-host-env",
-      }),
+      })),
       platform: process.platform,
     });
 
@@ -327,12 +327,12 @@ describe("createSystemCommandRunner", () => {
 
   test("per-command environment overrides inherited values", async () => {
     const port = createSystemCommandRunner({
-      readEnv: () => ({
+      readEnv: Effect.sync(() => ({
         PATH: process.env.PATH,
         FORCE_COLOR: "1",
         CLICOLOR_FORCE: "1",
         NO_COLOR: "0",
-      }),
+      })),
       platform: process.platform,
     });
 
@@ -359,13 +359,13 @@ describe("createSystemCommandRunner", () => {
 
   test("disables terminal color for version reads", async () => {
     const port = createSystemCommandRunner({
-      readEnv: () => ({
+      readEnv: Effect.sync(() => ({
         PATH: process.env.PATH,
         CLICOLOR: "1",
         CLICOLOR_FORCE: "1",
         FORCE_COLOR: "1",
         NO_COLOR: "0",
-      }),
+      })),
       platform: process.platform,
     });
 
@@ -390,7 +390,7 @@ describe("createSystemCommandRunner", () => {
 
   test("fails before spawn when command discovery cannot resolve the executable", async () => {
     const port = createSystemCommandRunner({
-      readEnv: () => ({ PATH: "" }),
+      readEnv: Effect.sync(() => ({ PATH: "" })),
       platform: "linux",
     });
 
@@ -403,7 +403,10 @@ describe("createSystemCommandRunner", () => {
     "reads the environment for each command, so a later PATH applies",
     async () => {
       let env: NodeJS.ProcessEnv = { PATH: "" };
-      const port = createSystemCommandRunner({ readEnv: () => env, platform: process.platform });
+      const port = createSystemCommandRunner({
+        readEnv: Effect.sync(() => env),
+        platform: process.platform,
+      });
 
       const before = await Effect.runPromise(port.resolveCommandPath("sh"));
       env = { PATH: "/bin:/usr/bin" };
@@ -428,7 +431,11 @@ describe("createSystemCommandRunner", () => {
       await writeFile(bat, "@echo off\r\necho bat:%~1:%~2\r\n");
 
       const port = createSystemCommandRunner({
-        readEnv: () => ({ PATH: toolDir, PATHEXT: ".CMD;.BAT", ComSpec: process.env.ComSpec }),
+        readEnv: Effect.sync(() => ({
+          PATH: toolDir,
+          PATHEXT: ".CMD;.BAT",
+          ComSpec: process.env.ComSpec,
+        })),
         platform: "win32",
       });
 
@@ -479,7 +486,7 @@ describe("createSystemCommandRunner", () => {
       );
 
       const port = createSystemCommandRunner({
-        readEnv: () => ({ PATH: root, PATHEXT: ".CMD", ComSpec: process.env.ComSpec }),
+        readEnv: Effect.sync(() => ({ PATH: root, PATHEXT: ".CMD", ComSpec: process.env.ComSpec })),
         platform: "win32",
       });
       const args = [

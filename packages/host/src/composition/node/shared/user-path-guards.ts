@@ -15,19 +15,20 @@ const requireUserPath = (
   operation: string,
   prefix = "",
 ): Effect.Effect<void, HostOperationError<Pick<UserPathError, "reason" | "shell">>> =>
-  Effect.suspend(() => {
-    const { error } = userEnvironment.current();
-    return error
-      ? Effect.fail(
-          new HostOperationError({
-            operation,
-            message: `${prefix}${error.message}`,
-            cause: error,
-            details: { reason: error.reason, shell: error.shell },
-          }),
-        )
-      : Effect.void;
-  });
+  userEnvironment.current.pipe(
+    Effect.flatMap(({ error }) =>
+      error
+        ? Effect.fail(
+            new HostOperationError({
+              operation,
+              message: `${prefix}${error.message}`,
+              cause: error,
+              details: { reason: error.reason, shell: error.shell },
+            }),
+          )
+        : Effect.void,
+    ),
+  );
 
 export const guardRuntimeStart = (
   starter: RuntimeStarterPort,

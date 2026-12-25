@@ -159,7 +159,11 @@ export const createNodeMachinePorts = (
               indexPath: path.join(configDir.root, "usage-index.sqlite"),
               // The history folders come from the environment of the login shell at each read.
               resolveSources: (profiles) =>
-                Effect.promise(() => resolveUsageSourcesAsync(readEnv(), homedir(), profiles)),
+                readEnv.pipe(
+                  Effect.flatMap((env) =>
+                    Effect.promise(() => resolveUsageSourcesAsync(env, homedir(), profiles)),
+                  ),
+                ),
               onProgress,
             }),
           codexAppServer,

@@ -10,11 +10,11 @@ describe("OpenCode V2 executable probe", () => {
     let child: ReturnType<typeof spawn> | undefined;
     try {
       const probe = createOpenCodeExecutableProbe({
-        readEnv: () => ({
+        readEnv: Effect.sync(() => ({
           ...process.env,
           OPENCODE_CONFIG_CONTENT: '{"custom":true}',
           ODT_TEST_MARKER: "inherited",
-        }),
+        })),
         spawnProcess: (command, args, options) => {
           const started = spawn(command, args, options);
           child = started;

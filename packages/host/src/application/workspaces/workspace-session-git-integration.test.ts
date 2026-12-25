@@ -197,7 +197,7 @@ describe("Workspace Session commands with real Git and SQLite", () => {
     });
     const git = createGitCliAdapter({
       resolveCommand: () => Effect.succeed(gitFixtureCommand),
-      readEnv: () => gitFixtureEnv,
+      readEnv: Effect.sync(() => gitFixtureEnv),
     });
     const worktreeFiles = createWorktreeFileAdapter();
     const filesystem = createFilesystemAdapter();

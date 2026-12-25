@@ -23,10 +23,10 @@ testIfPosixShellIsAvailable(
       await chmod(shellPath, 0o755);
 
       const environment = await resolveEnvironment({
-        readEnv: () => ({
+        readEnv: Effect.sync(() => ({
           PATH: "/already/resolved:/usr/bin",
           SHELL: shellPath,
-        }),
+        })),
         platform: "darwin",
         readUserShell: () => null,
       });
@@ -50,10 +50,10 @@ testIfPosixShellIsAvailable(
       await chmod(shellPath, 0o755);
 
       const environment = await resolveEnvironment({
-        readEnv: () => ({
+        readEnv: Effect.sync(() => ({
           PATH: "/usr/bin",
           SHELL: "/bin/bash",
-        }),
+        })),
         platform: "linux",
         readUserShell: () => shellPath,
       });
@@ -73,10 +73,10 @@ testIfPosixShellIsAvailable(
   "falls back to the inherited SHELL value when the account shell is unavailable",
   async () => {
     const environment = await resolveEnvironment({
-      readEnv: () => ({
+      readEnv: Effect.sync(() => ({
         PATH: "/usr/bin",
         SHELL: "/bin/bash",
-      }),
+      })),
       platform: "linux",
       readUserShell: () => null,
     });
@@ -90,10 +90,10 @@ testIfPosixShellIsAvailable(
   "falls back to the inherited SHELL value when the account shell is not absolute",
   async () => {
     const environment = await resolveEnvironment({
-      readEnv: () => ({
+      readEnv: Effect.sync(() => ({
         PATH: "/usr/bin",
         SHELL: "/bin/bash",
-      }),
+      })),
       platform: "linux",
       readUserShell: () => "zsh",
     });
@@ -107,10 +107,10 @@ testIfPosixShellIsAvailable("fails when neither shell value is absolute", async 
   const failure = await Effect.runPromise(
     Effect.flip(
       createTerminalLaunchEnvironment({
-        readEnv: () => ({
+        readEnv: Effect.sync(() => ({
           PATH: "/usr/bin",
           SHELL: "bash",
-        }),
+        })),
         platform: "linux",
         readUserShell: () => "zsh",
       }).shell(),
@@ -122,7 +122,10 @@ testIfPosixShellIsAvailable("fails when neither shell value is absolute", async 
 
 test("uses ComSpec for Windows terminals", async () => {
   const environment = await resolveEnvironment({
-    readEnv: () => ({ ComSpec: "/windows/system32/cmd.exe", Path: "/windows/system32" }),
+    readEnv: Effect.sync(() => ({
+      ComSpec: "/windows/system32/cmd.exe",
+      Path: "/windows/system32",
+    })),
     platform: "win32",
   });
 
@@ -132,7 +135,7 @@ test("uses ComSpec for Windows terminals", async () => {
 
 test("falls back to the account shell for Windows terminals", async () => {
   const environment = await resolveEnvironment({
-    readEnv: () => ({ Path: "/windows/system32" }),
+    readEnv: Effect.sync(() => ({ Path: "/windows/system32" })),
     platform: "win32",
     readUserShell: () => "/windows/system32/windows-powershell.exe",
   });
@@ -145,7 +148,7 @@ test("fails when Windows has no absolute shell", async () => {
   const failure = await Effect.runPromise(
     Effect.flip(
       createTerminalLaunchEnvironment({
-        readEnv: () => ({ Path: "/windows/system32" }),
+        readEnv: Effect.sync(() => ({ Path: "/windows/system32" })),
         platform: "win32",
         readUserShell: () => "powershell.exe",
       }).shell(),
@@ -168,7 +171,7 @@ testIfPosixShellIsAvailable(
         const launch = await Effect.runPromise(
           Effect.result(
             createTerminalLaunchEnvironment({
-              readEnv: () => ({ PATH: "/usr/bin" }),
+              readEnv: Effect.sync(() => ({ PATH: "/usr/bin" })),
               platform: "linux",
               readUserShell: () => shellPath,
             }).command(["bun install", "bun test"]),
@@ -200,9 +203,10 @@ testIfPosixShellIsAvailable(
 const runWindowsCommand = (environment: NodeJS.ProcessEnv, commandLines: TerminalCommandLines) =>
   Effect.runPromise(
     Effect.result(
-      createTerminalLaunchEnvironment({ readEnv: () => environment, platform: "win32" }).command(
-        commandLines,
-      ),
+      createTerminalLaunchEnvironment({
+        readEnv: Effect.sync(() => environment),
+        platform: "win32",
+      }).command(commandLines),
     ),
   );
 
@@ -245,7 +249,7 @@ const runCommandLines = async (
   commandLines: TerminalCommandLines,
 ) => {
   const environment = createTerminalLaunchEnvironment({
-    readEnv: () => ({ PATH: "/usr/bin:/bin", HOME: home }),
+    readEnv: Effect.sync(() => ({ PATH: "/usr/bin:/bin", HOME: home })),
     platform: "linux",
     readUserShell: () => accountShell,
   });
