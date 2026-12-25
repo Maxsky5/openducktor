@@ -78,6 +78,38 @@ const SAMPLER = `
   };
 `;
 
+// The number of times that a change reads a place or a style after a write that makes it stale.
+// Each of these reads forces the browser to lay out the list again.
+const FORCED_LAYOUT_COUNTER = `
+  window.countForcedLayouts = (change) => {
+    let stale = false;
+    let forced = 0;
+    const write = () => { stale = true; };
+    const read = () => { if (stale) forced += 1; stale = false; };
+    const restores = [];
+    const watch = (owner, name, before) => {
+      const original = Object.getOwnPropertyDescriptor(owner, name);
+      const key = original.get ? 'get' : 'value';
+      const run = original[key];
+      Object.defineProperty(owner, name, {
+        ...original,
+        [key](...args) { before(); return run.apply(this, args); },
+      });
+      restores.push(() => Object.defineProperty(owner, name, original));
+    };
+    watch(Element.prototype, 'animate', write);
+    watch(Element.prototype, 'remove', write);
+    watch(Element.prototype, 'append', write);
+    watch(Animation.prototype, 'cancel', write);
+    watch(Element.prototype, 'getBoundingClientRect', read);
+    watch(HTMLElement.prototype, 'offsetLeft', read);
+    watch(HTMLElement.prototype, 'offsetTop', read);
+    watch(window, 'getComputedStyle', read);
+    try { change(); } finally { for (const restore of restores) restore(); }
+    return forced;
+  };
+`;
+
 // The test measures the motion, so the browser starts before it.
 beforeAll(async () => {
   app = await serveFixturePage(
@@ -85,7 +117,7 @@ beforeAll(async () => {
       "../../../frontend/src/components/layout/sidebar/session-navigation-motion.fixture.tsx",
       import.meta.url,
     ),
-    `<style>${PAGE_STYLES}</style><script>${MOTION_PREFERENCE}${SAMPLER}</script>`,
+    `<style>${PAGE_STYLES}</style><script>${MOTION_PREFERENCE}${SAMPLER}${FORCED_LAYOUT_COUNTER}</script>`,
   );
   view = createTestWebView();
 }, 30_000);
@@ -434,3 +466,35 @@ test("the copy of a session that leaves shows no list marker", async () => {
   })()`);
   expect(marker).toBe("none");
 }, 20_000);
+
+test.each([
+  ["rows move", ""],
+  // The second change ends each running move and starts it again to another place.
+  ["rows move again during their move", "setSessionGroups({ running: ['last'], recent: rows });"],
+  ["rows come back while their copies fade out", "setSessionGroups({ recent: ['last'] });"],
+])(
+  "the number of forced layouts does not grow with the list when %s",
+  async (_case, prepare) => {
+    const forcedLayouts = async (size: number): Promise<{ forced: number; animated: number }> => {
+      const rows = Array.from({ length: size }, (_, index) => `row${index}`);
+      const url = new URL(app.url);
+      url.searchParams.set("groups", JSON.stringify({ recent: [...rows, "last"] }));
+      await view.navigate(url.href);
+      await view.scrollTo('section[aria-label="Needs you"]', { timeout: 3_000 });
+      return view.evaluate(`(() => {
+      const rows = ${JSON.stringify(rows)};
+      ${prepare}
+      const forced = countForcedLayouts(() => setSessionGroups({ running: ["last", "new"], recent: rows }));
+      const animated = new Set(document.getAnimations().map(({ effect }) => effect.target)).size;
+      return { forced, animated };
+    })()`);
+    };
+    const short = await forcedLayouts(4);
+    const long = await forcedLayouts(24);
+    // Each row of the list moves or shows again.
+    expect(short.animated).toBeGreaterThanOrEqual(4);
+    expect(long.animated).toBeGreaterThanOrEqual(24);
+    expect(long.forced).toBe(short.forced);
+  },
+  20_000,
+);

@@ -165,32 +165,41 @@ export class SessionMotionScope extends Component<ScopeProps> {
     const container = this.container.current;
     if (!snapshot || !container) return;
     const elements = [...container.querySelectorAll<HTMLElement>(`[${MOTION_ATTRIBUTE}]`)];
+    // Each group of reads comes before the writes that follow it. A read after `cancel`, `animate`,
+    // or `remove` forces a new layout, so a loop that mixes them lays out the list for each row.
+    // A transform does not change these offsets, so they stay correct when a move ends or starts.
+    const offsets = elements.map((element) => ({
+      left: element.offsetLeft,
+      top: element.offsetTop,
+    }));
     // A move that still ends at the layout place of its element keeps running. The compositor can
     // be ahead of the place that the page reads, so a restart would jump back. Another running move
     // ends here, and the new move starts from the place that it showed.
     const running = new Set<HTMLElement>();
-    for (const element of elements) {
+    elements.forEach((element, index) => {
       const move = this.moves.get(element);
-      if (!move) continue;
+      if (!move) return;
       const playing = move.animations[0]?.playState === "running";
-      if (playing && move.left === element.offsetLeft && move.top === element.offsetTop) {
+      const { left, top } = offsets[index]!;
+      if (playing && move.left === left && move.top === top) {
         running.add(element);
       } else {
         for (const animation of move.animations) animation.cancel();
         this.moves.delete(element);
       }
-    }
+    });
     const origin = container.getBoundingClientRect();
     const places = elements.map((element) => element.getBoundingClientRect());
     const groups = shownIds(this.props.groups, this.props.collapsedGroups);
     // An element that comes back while its copy fades out starts from that copy.
-    const returning = new Map<string, { place: DOMRect; opacity: number }>();
-    for (const [id, { copy, fade }] of this.copies) {
-      if (!groups.has(id)) continue;
-      returning.set(id, {
-        place: copy.getBoundingClientRect(),
-        opacity: Number(getComputedStyle(copy).opacity),
-      });
+    const replaced = [...this.copies].filter(([id]) => groups.has(id));
+    const returning = new Map(
+      replaced.map(([id, { copy }]) => [
+        id,
+        { place: copy.getBoundingClientRect(), opacity: Number(getComputedStyle(copy).opacity) },
+      ]),
+    );
+    for (const [id, { copy, fade }] of replaced) {
       fade.cancel();
       copy.remove();
       this.copies.delete(id);
@@ -240,7 +249,7 @@ export class SessionMotionScope extends Component<ScopeProps> {
       ];
       if (changesGroup) animations.push(element.animate(LIFT_KEYFRAMES, timing));
       else if (covers) animations.push(element.animate(COVER_KEYFRAMES, timing));
-      this.moves.set(element, { animations, left: element.offsetLeft, top: element.offsetTop });
+      this.moves.set(element, { animations, ...offsets[index]! });
     });
   }
 
