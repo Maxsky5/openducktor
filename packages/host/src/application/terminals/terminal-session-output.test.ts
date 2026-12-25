@@ -292,6 +292,37 @@ describe("TerminalSessionOutput", () => {
     expect(frames.at(-1)).toMatchObject({ type: "protocol_error", failure });
   });
 
+  test("marks only the output from before the attach as a replay for a client that falls behind", async () => {
+    const output = createOutput();
+    const replayEnd = TERMINAL_LIMITS.pendingOutputBytes * 2;
+    output.accept(new Uint8Array(replayEnd), pausableHandle);
+    const frames: Extract<TerminalServerMessage, { type: "output" }>[] = [];
+    output.attach(
+      {
+        terminalId: "terminal-1",
+        attachmentId: "client",
+        lastConsumedSequence: null,
+        sink: (frame) => void (frame.type === "output" && frames.push(frame)),
+      },
+      summary,
+      pausableHandle,
+    );
+    // The program prints while the client still reads the replay.
+    output.accept(new Uint8Array(2048), pausableHandle);
+    for (let batch = 1; batch <= 2; batch += 1) {
+      output.acknowledge("client", frames.at(-1)?.sequenceEnd ?? 0);
+      await Effect.runPromise(output.resumeIfUnblocked(pausableHandle));
+    }
+    // After the replay, the client falls behind the live output and catches up.
+    const pending = TERMINAL_LIMITS.pendingOutputBytes;
+    output.accept(new Uint8Array(pending), pausableHandle);
+    output.acknowledge("client", frames.at(-1)?.sequenceEnd ?? 0);
+    await Effect.runPromise(output.resumeIfUnblocked(pausableHandle));
+
+    expect(frames.at(-1)?.sequenceEnd).toBe(replayEnd + 2048 + pending);
+    for (const frame of frames) expect(frame.replay).toBe(frame.sequenceEnd <= replayEnd);
+  });
+
   test("continues bounded exited replay on ACK before publishing exit and failure", async () => {
     const output = createOutput();
     const bytes = new Uint8Array(TERMINAL_LIMITS.pendingOutputBytes * 2 + 1);
