@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { Effect } from "effect";
+import { removeTestDirectory } from "../../test-support/temp-directory";
 import { createGitCliAdapter } from "../../adapters/git/git-cli-adapter";
 import {
   createDefaultGitRunner,
@@ -90,7 +91,7 @@ beforeEach(async () => {
   repo = path.join(root, "repo");
 });
 afterEach(async () => {
-  await rm(root, { recursive: true, force: true });
+  await removeTestDirectory(root);
 });
 
 /**

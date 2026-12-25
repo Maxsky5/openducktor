@@ -1,10 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { FileStatus, GitFileDiff } from "@openducktor/contracts";
 import { Deferred, Effect, Fiber } from "effect";
 import fixtures from "./fixtures/no-index-diffs.json";
+import { removeTestDirectory } from "../../test-support/temp-directory";
 import { createDefaultGitRunner, type GitCommandRunner } from "./git-command-runner";
 import { buildFileDiffs } from "./git-diff";
 
@@ -18,7 +19,7 @@ const withFiles = async (files: string[], run: (root: string) => Promise<void>) 
     }
     await run(root);
   } finally {
-    await rm(root, { recursive: true, force: true });
+    await removeTestDirectory(root);
   }
 };
 

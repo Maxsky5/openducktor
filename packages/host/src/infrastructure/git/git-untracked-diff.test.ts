@@ -15,6 +15,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { FileStatus, GitFileDiff } from "@openducktor/contracts";
 import { Deferred, Effect, Fiber, Logger } from "effect";
+import { removeTestDirectory } from "../../test-support/temp-directory";
 import { createDefaultGitRunner, type GitCommandRunner } from "./git-command-runner";
 import { buildFileDiffs } from "./git-diff";
 
@@ -60,7 +61,7 @@ const withRepository = async (
     }
     await run(root, Object.keys(contents));
   } finally {
-    await rm(root, { recursive: true, force: true });
+    await removeTestDirectory(root);
   }
 };
 const read = (runner: GitCommandRunner, root: string, files: string[], fullIndex = true) =>
