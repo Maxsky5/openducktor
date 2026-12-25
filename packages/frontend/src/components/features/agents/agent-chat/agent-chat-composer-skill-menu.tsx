@@ -34,6 +34,7 @@ export function AgentChatComposerSkillMenu({
       label="Skills"
       activeIndex={activeIndex}
       items={skills}
+      keepsHeight
       loading={isSkillsLoading ? "Loading skills" : null}
       feedback={
         <>

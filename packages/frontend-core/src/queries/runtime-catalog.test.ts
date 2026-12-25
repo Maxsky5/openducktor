@@ -8,12 +8,17 @@ import type {
   AgentSlashCommandCatalog,
   RuntimeWorkingDirectoryRef,
 } from "@openducktor/core";
-import { QueryClient, skipToken } from "@tanstack/react-query";
+import { QueryClient, QueryObserver, skipToken } from "@tanstack/react-query";
 import { SKIPPED_QUERY_KEY_SEGMENT } from "./skipped-query";
 import {
+  type CachedRuntimeCatalog,
+  invalidateReportedRuntimeCatalog,
   RUNTIME_CATALOG_STALE_TIME_MS,
+  runtimeCatalogStaleTime,
+  showPartialRuntimeCatalog,
   repoRuntimeFileSearchQueryOptions,
   resolveRuntimeCatalogSurface,
+  resolveRuntimeModelCatalogSurface,
   retryRuntimeCatalog,
   runtimeCatalogQueryKeys,
   runtimeCatalogQueryOptions,
@@ -58,13 +63,12 @@ const fileSearchFixture: AgentFileSearchResult = {
 };
 
 describe("runtime catalog queries", () => {
-  test("keeps the catalog fresh for thirty minutes", () => {
+  test("keeps a complete catalog fresh for thirty minutes, and a partial one never", () => {
     expect(RUNTIME_CATALOG_STALE_TIME_MS).toBe(30 * 60_000);
-    const options = runtimeCatalogQueryOptions(
-      workingDirectoryRefFixture,
-      async () => runtimeCatalogFixture,
-    );
-    expect(options.staleTime).toBe(RUNTIME_CATALOG_STALE_TIME_MS);
+    const staleTime = (data: CachedRuntimeCatalog | undefined) =>
+      runtimeCatalogStaleTime({ state: { data } });
+    expect(staleTime(runtimeCatalogFixture)).toBe(RUNTIME_CATALOG_STALE_TIME_MS);
+    expect(staleTime({ ...runtimeCatalogFixture, mcpPromptsPending: true })).toBe(0);
   });
 
   test("keys the combined catalog read by repo path, runtime kind, runtime profile, and working directory", () => {
@@ -332,5 +336,115 @@ describe("runtime catalog queries", () => {
 
     rejectRetry?.(new Error("Runtime is unavailable."));
     await retryPromise;
+  });
+});
+
+describe("partial runtime catalog", () => {
+  const skill = (name: string) => ({ id: name, name, path: name, title: name });
+  const catalogWith = (...names: string[]): AgentRuntimeCatalog => ({
+    ...runtimeCatalogFixture,
+    skills: { status: "available", catalog: { skills: names.map(skill) } },
+  });
+  const partial = catalogWith("review");
+  const complete = catalogWith("review", "docs:ask (MCP)");
+  const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+  /** A view of the catalog. A test ends each read by hand. */
+  const setup = () => {
+    const queryClient = new QueryClient();
+    const reads: PromiseWithResolvers<AgentRuntimeCatalog>[] = [];
+    const options = runtimeCatalogQueryOptions(workingDirectoryRefFixture, () => {
+      const read = Promise.withResolvers<AgentRuntimeCatalog>();
+      reads.push(read);
+      return read.promise;
+    });
+    const view = () => new QueryObserver(queryClient, options).subscribe(() => {});
+    const show = () => showPartialRuntimeCatalog(queryClient, workingDirectoryRefFixture, partial);
+    const state = () => queryClient.getQueryState<CachedRuntimeCatalog>(options.queryKey);
+    return { queryClient, reads, view, show, state };
+  };
+
+  test("shows during the first read, and the answer replaces it", async () => {
+    const { reads, view, show, state } = setup();
+    const close = view();
+    show();
+    expect(state()).toMatchObject({
+      data: { ...partial, mcpPromptsPending: true },
+      fetchStatus: "fetching",
+    });
+    reads[0]?.resolve(complete);
+    await settle();
+    expect(state()?.data).toEqual(complete);
+    expect(reads).toHaveLength(1);
+    close();
+  });
+
+  test("never replaces a complete catalog or fills a catalog that nobody reads", async () => {
+    const { queryClient, reads, view, show, state } = setup();
+    show();
+    expect(state()).toBeUndefined();
+    const close = view();
+    reads[0]?.resolve(complete);
+    await settle();
+    show();
+    expect(state()?.data).toEqual(complete);
+    void queryClient.invalidateQueries();
+    show();
+    expect(state()?.data).toEqual(complete);
+    reads[1]?.reject(new Error("The read failed."));
+    await settle();
+    show();
+    expect(state()?.data).toEqual(complete);
+    close();
+  });
+
+  test("a report of a live session does not delay the complete catalog", async () => {
+    const { queryClient, reads, view, show, state } = setup();
+    const close = view();
+    show();
+    const reported = invalidateReportedRuntimeCatalog(queryClient, workingDirectoryRefFixture);
+    expect(reads).toHaveLength(1);
+    reads[0]?.resolve(complete);
+    await reported;
+    expect(state()?.data).toEqual(complete);
+    void invalidateReportedRuntimeCatalog(queryClient, workingDirectoryRefFixture);
+    expect(reads).toHaveLength(2);
+    close();
+  });
+
+  test("after a failed read, the error shows and the next view reads again", async () => {
+    const { reads, view, show, state } = setup();
+    const close = view();
+    show();
+    reads[0]?.reject(new Error("The read failed."));
+    await settle();
+    expect(state()).toMatchObject({ status: "error", fetchStatus: "idle" });
+    const { skills, models } = state()?.data ?? {};
+    const error = state()?.error ?? null;
+    expect(resolveRuntimeCatalogSurface(skills, error)).toEqual({
+      catalog: null,
+      error: "The read failed.",
+    });
+    expect(resolveRuntimeModelCatalogSurface(models, error).catalog).toEqual(modelCatalogFixture);
+    close();
+    const closeNext = view();
+    expect(reads).toHaveLength(2);
+    reads[1]?.resolve(complete);
+    await settle();
+    expect(state()?.data).toEqual(complete);
+    closeNext();
+  });
+
+  test("after a reconnect, the client reads the complete catalog", async () => {
+    const { queryClient, reads, view, show, state } = setup();
+    const close = view();
+    show();
+    void queryClient.invalidateQueries();
+    expect(reads).toHaveLength(2);
+    reads[0]?.reject(new Error("The connection closed."));
+    reads[1]?.resolve(complete);
+    await settle();
+    expect(state()?.data).toEqual(complete);
+    close();
   });
 });

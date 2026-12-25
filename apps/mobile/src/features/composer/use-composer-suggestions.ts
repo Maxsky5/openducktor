@@ -25,6 +25,7 @@ import {
   type SessionMentionScope,
   useSessionMentionResults,
 } from "@openducktor/frontend-core/sessions/composer/session-mentions";
+import { useStableMenuRows } from "@openducktor/frontend-core/sessions/composer/use-stable-menu-rows";
 import { useEffect, useMemo, useState } from "react";
 import { REPOSITORY_SETTINGS_ELSEWHERE } from "@/features/repository-settings-elsewhere";
 import {
@@ -200,7 +201,7 @@ export function useComposerSuggestions(
   const commandCatalog = slashCommands.slashCommands;
   const skillCatalog = skills.skills;
   const subagentCatalog = subagents.subagents;
-  const items = useMemo(
+  const matches = useMemo(
     (): ComposerSuggestion[] =>
       trigger && trigger.kind !== "pull_request"
         ? suggestionItems(trigger, {
@@ -222,6 +223,12 @@ export function useComposerSuggestions(
       supportsSubagentReferences,
       trigger,
     ],
+  );
+  // The other lists change their order with each result of a search.
+  const isCatalogMenu = trigger?.kind === "slash" || trigger?.kind === "skill";
+  const items = useStableMenuRows(
+    matches,
+    isCatalogMenu ? JSON.stringify([trigger.kind, trigger.query]) : null,
   );
 
   if (!trigger || trigger.kind === "pull_request") return NONE;

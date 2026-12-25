@@ -36,7 +36,13 @@ export type ClaudeCatalogQueryFactory = (input: {
   options: Options;
 }) => Pick<
   Query,
-  "close" | "initializationResult" | "supportedAgents" | "supportedCommands" | "supportedModels"
+  | "close"
+  | "initializationResult"
+  | "mcpServerStatus"
+  | "next"
+  | "supportedAgents"
+  | "supportedCommands"
+  | "supportedModels"
 >;
 
 type ClaudeCatalogQuery = ReturnType<ClaudeCatalogQueryFactory>;
@@ -102,23 +108,42 @@ export const loadClaudeRuntimeCatalog = async (
     input.modelsOnly
       ? // Startup also waits for each server with `alwaysLoad: true`. Zero selects the default wait.
         { ...processEnv, MCP_CONNECT_TIMEOUT_MS: "1" }
-      : {
-          ...processEnv,
-          // The SDK otherwise completes initialization while inherited MCP servers are
-          // still pending, which leaves their prompts out of supportedCommands().
-          // MCP_CONNECT_TIMEOUT_MS caps the blocking wait at 5 seconds.
-          MCP_CONNECTION_NONBLOCKING: "0",
-          MCP_CONNECT_TIMEOUT_MS: "5000",
-        },
+      : input.forSubagent
+        ? { ...processEnv, MCP_CONNECTION_NONBLOCKING: "0", MCP_CONNECT_TIMEOUT_MS: "5000" }
+        : {
+            ...processEnv,
+            // Initialization does not wait for MCP servers, also not for a server with `alwaysLoad`.
+            // Zero selects the default wait. The first turn then waits for them, 5 seconds at most.
+            MCP_CONNECTION_NONBLOCKING: "1",
+            MCP_CONNECT_TIMEOUT_MS: "1",
+            CLAUDE_CODE_MCP_STARTUP_WAIT_MS: "5000",
+          },
     claudeExecutablePath,
     createQuery,
     launchOptions,
-    input.forSubagent,
+    // The turn that waits for the MCP servers leaves no transcript.
+    input.forSubagent
+      ? { strictMcpConfig: true, skills: [] }
+      : input.modelsOnly
+        ? {}
+        : { persistSession: false },
   );
   try {
-    return input.modelsOnly
-      ? { runtime: CLAUDE_RUNTIME_DESCRIPTOR, models: await readClaudeModelSurface(session) }
-      : await readClaudeCatalogSurfaces(session);
+    if (input.modelsOnly)
+      return { runtime: CLAUDE_RUNTIME_DESCRIPTOR, models: await readClaudeModelSurface(session) };
+    const catalog = await readClaudeCatalogSurfaces(session);
+    if (input.forSubagent) return catalog;
+    const servers = await session.sdkQuery.mcpServerStatus();
+    if (!servers.some(({ status }) => status === "pending")) return catalog;
+    // Only the prompts of these servers are missing.
+    input.onPartialCatalog?.(catalog);
+    await withTimeout(
+      waitForClaudeMcpServers(session),
+      INIT_TIMEOUT_MS,
+      `${launchOptions?.profileLabel ?? "Claude"} did not finish its MCP server startup. Retry the catalog read.`,
+      catalogTimeout,
+    );
+    return await readClaudeCatalogSurfaces(session);
   } catch (error) {
     throw formatClaudeCatalogError(error, launchOptions);
   } finally {
@@ -154,7 +179,7 @@ const openClaudeCatalogSession = async (
   claudeExecutablePath: string,
   createQuery: ClaudeCatalogQueryFactory,
   launchOptions?: ClaudeCatalogLaunchOptions,
-  forSubagent = false,
+  readOptions: Partial<Options> = {},
 ): Promise<ClaudeCatalogSession> => {
   const queue = new AsyncInputQueue<SDKUserMessage>();
   const abortController = new AbortController();
@@ -166,7 +191,7 @@ const openClaudeCatalogSession = async (
       profileArguments: launchOptions?.profileArguments,
       redact: launchOptions?.redact,
     }),
-    ...(forSubagent && { strictMcpConfig: true, skills: [] }),
+    ...readOptions,
     abortController,
   } satisfies NonNullable<Parameters<typeof query>[0]>["options"];
   const sdkQuery = createQuery({
@@ -195,6 +220,28 @@ const openClaudeCatalogSession = async (
 const closeClaudeCatalogSession = ({ queue, sdkQuery }: ClaudeCatalogSession): void => {
   queue.close();
   sdkQuery.close();
+};
+
+/**
+ * Claude ends the first turn after its MCP servers connected or failed, or after the startup wait.
+ * A message with `shouldQuery: false` makes a turn without a model request.
+ * https://code.claude.com/docs/en/agent-sdk/mcp#connection-timing
+ */
+const waitForClaudeMcpServers = async ({
+  queue,
+  sdkQuery,
+}: ClaudeCatalogSession): Promise<void> => {
+  queue.push({
+    type: "user",
+    shouldQuery: false,
+    message: { role: "user", content: "Wait for the MCP servers." },
+    parent_tool_use_id: null,
+  });
+  while (true) {
+    const next = await sdkQuery.next();
+    if (next.done) throw new Error("Claude ended before its MCP servers started. Retry the read.");
+    if (next.value.type === "result") return;
+  }
 };
 
 const readClaudeModelSurface = ({ sdkQuery, speedAvailability }: ClaudeCatalogSession) =>

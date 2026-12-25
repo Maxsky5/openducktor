@@ -34,6 +34,7 @@ export function AgentChatComposerSlashMenu({
       label="Slash commands"
       activeIndex={activeIndex}
       items={commands}
+      keepsHeight
       loading={isSlashCommandsLoading ? "Loading slash commands" : null}
       feedback={
         <>

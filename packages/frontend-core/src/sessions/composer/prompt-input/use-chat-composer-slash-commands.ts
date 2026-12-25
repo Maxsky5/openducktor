@@ -19,6 +19,7 @@ import {
   resolveRuntimeCatalogSurface,
   retryRuntimeCatalog,
 } from "../../../queries/runtime-catalog";
+import { isMcpPromptReadRunning } from "../../../queries/use-runtime-catalog-query";
 import type { ChatComposerPromptInputRuntime } from "./chat-composer-prompt-input-runtime";
 import { useChatComposerRuntimeCatalogQuery } from "./use-chat-composer-runtime-catalog-query";
 
@@ -195,7 +196,8 @@ export const useChatComposerSlashCommands = ({
     slashCommandsError = promptInputRuntime.error;
   } else if (runtimeSupportsSlashCommands && promptInputRuntime.state === "available") {
     slashCommandsError = resolved.error;
-    isSlashCommandsLoading = slashCommandsQuery.isLoading;
+    isSlashCommandsLoading =
+      slashCommandsQuery.isLoading || isMcpPromptReadRunning(slashCommandsQuery);
   }
   const runtimeRef =
     promptInputRuntime.state === "available" ? promptInputRuntime.runtimeRef : null;

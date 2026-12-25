@@ -114,6 +114,8 @@ export type CachedModelSurface =
 
 export type CachedRuntimeCatalog = Omit<AgentRuntimeCatalog, "models"> & {
   models?: CachedModelSurface | undefined;
+  /** The first read still runs, and it waits for MCP servers. Only their prompts are missing. */
+  mcpPromptsPending?: true | undefined;
 };
 
 /** True when a catalog read returned a surface that failed, such as models that did not load. */
@@ -121,6 +123,41 @@ export const hasFailedCatalogSurface = (catalog: CachedRuntimeCatalog | undefine
   [catalog?.models, catalog?.slashCommands, catalog?.skills, catalog?.subagents].some(
     (surface) => surface?.status === "failed",
   );
+
+/** A partial catalog is always stale, so each new view reads the complete one. */
+export const runtimeCatalogStaleTime = (query: {
+  readonly state: { readonly data: CachedRuntimeCatalog | undefined };
+}): number => (query.state.data?.mcpPromptsPending ? 0 : RUNTIME_CATALOG_STALE_TIME_MS);
+
+/**
+ * Shows a partial catalog while the first read of its folder runs. The answer of that read replaces
+ * it. A complete catalog never changes here.
+ */
+export const showPartialRuntimeCatalog = (
+  queryClient: QueryClient,
+  runtimeRef: RuntimeCatalogRef,
+  catalog: AgentRuntimeCatalog,
+): void => {
+  const queryKey = runtimeCatalogQueryKeys.catalog(runtimeRef);
+  const state = queryClient.getQueryState<CachedRuntimeCatalog>(queryKey);
+  if (state?.fetchStatus !== "fetching" || state.data !== undefined) return;
+  queryClient.setQueryData<CachedRuntimeCatalog>(queryKey, { ...catalog, mcpPromptsPending: true });
+};
+
+/**
+ * Reads the catalog of one folder again after a report of a live session. A read that shows a
+ * partial catalog continues, like each first read, so a session that starts does not delay it.
+ */
+export const invalidateReportedRuntimeCatalog = (
+  queryClient: QueryClient,
+  runtimeRef: Parameters<typeof runtimeCatalogQueryKeys.runtimeCatalogScope>[0],
+): Promise<void> => {
+  const filters = { queryKey: runtimeCatalogQueryKeys.runtimeCatalogScope(runtimeRef) };
+  const state = queryClient.getQueryState<CachedRuntimeCatalog>(filters.queryKey);
+  return state?.data?.mcpPromptsPending
+    ? queryClient.invalidateQueries(filters, { cancelRefetch: false })
+    : queryClient.invalidateQueries(filters);
+};
 
 /** Previews need a time limit because they have no workspace close event. */
 export const catalogQueryOptions = (
@@ -131,7 +168,7 @@ export const catalogQueryOptions = (
     queryKey,
     queryFn: async ({ client }): Promise<CachedRuntimeCatalog> =>
       withLastModels(client.getQueryData<CachedRuntimeCatalog>(queryKey), await loadCatalog()),
-    staleTime: RUNTIME_CATALOG_STALE_TIME_MS,
+    staleTime: runtimeCatalogStaleTime,
     gcTime: 60 * 60_000,
     retry: false,
   });

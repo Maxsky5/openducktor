@@ -1,3 +1,4 @@
+import { createLiveSessionPublisher } from "../shared/runtime-lifecycle-publisher";
 import type { LocalAttachmentService } from "../../../application/attachments/local-attachment-service";
 import type { RelayedRunnerCommandName } from "@openducktor/contracts";
 import { RUNNER_OPERATIONS } from "@openducktor/contracts/runner-link";
@@ -241,6 +242,7 @@ export const createNodeRunnerCore = (
   const git = createGitRunnerServices(link.server, machine, checkoutReads, runnerId);
   const runtimeQueryReads = createRuntimeQueryReads({
     readModelPreferences: readModelPreferences(runtimeSettings.runtimeInputs.runtimeProfiles),
+    publishLive: createLiveSessionPublisher({ publish: link.publishHostEvent }),
     checkouts: machine.store.checkouts,
     checkoutReads,
     worktreeGates,
