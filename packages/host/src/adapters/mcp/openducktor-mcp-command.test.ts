@@ -39,6 +39,7 @@ const createWorkspaceRoot = async (): Promise<string> => {
   await writeFile(join(root, "bun.lock"), "");
   await writeFile(join(root, "package.json"), JSON.stringify({ name: "openducktor" }));
   await writeFile(join(root, "packages", "openducktor-mcp", "src", "index.ts"), "");
+  await mkdir(join(root, "packages", "mcp-relay", "native"), { recursive: true });
   return root;
 };
 const expectArtifactMcpCommandRejected = async (
@@ -217,13 +218,32 @@ describe("resolveOpenDucktorMcpCommand", () => {
       "Runtime artifact distribution MCP launcher points to a directory, not an executable file",
     );
   });
-  test("resolves the workspace MCP entrypoint from a source runtime distribution", async () => {
+  test("resolves the relay of a source runtime distribution", async () => {
+    const root = await createWorkspaceRoot();
+    const relay = join(root, "packages", "mcp-relay", "native", "openducktor-mcp");
+    const resolveCommand = () =>
+      Effect.runPromise(
+        resolveOpenDucktorMcpCommand({
+          runtimeDistribution: createSourceRuntimeDistribution(root),
+          toolDiscovery: createToolDiscovery(),
+          platform: "linux",
+          arch: "arm64",
+        }),
+      );
+    await expect(resolveCommand()).rejects.toThrow(
+      `Missing OpenDucktor MCP relay at ${relay}. Run \`bun run --filter @openducktor/mcp-relay build\`.`,
+    );
+    await writeFile(relay, "");
+    await expect(resolveCommand()).resolves.toEqual([relay]);
+  });
+  test("resolves the workspace MCP entrypoint on a platform without a relay", async () => {
     const root = await createWorkspaceRoot();
     await expect(
       Effect.runPromise(
         resolveOpenDucktorMcpCommand({
           runtimeDistribution: createSourceRuntimeDistribution(root),
           toolDiscovery: createToolDiscovery(),
+          platform: "freebsd",
         }),
       ),
     ).resolves.toEqual(["bun", join(root, "packages", "openducktor-mcp", "src", "index.ts")]);
@@ -234,6 +254,7 @@ describe("resolveOpenDucktorMcpCommand", () => {
       Effect.runPromise(
         resolveOpenDucktorMcpCommand({
           runtimeDistribution: createSourceRuntimeDistribution(root),
+          platform: "freebsd",
           toolDiscovery: createToolDiscovery(false),
         }),
       ),
@@ -245,6 +266,7 @@ describe("resolveOpenDucktorMcpCommand", () => {
       Effect.result(
         resolveOpenDucktorMcpCommand({
           runtimeDistribution: createSourceRuntimeDistribution(root),
+          platform: "freebsd",
           toolDiscovery: {
             discoverTool: () =>
               Effect.fail(
@@ -301,6 +323,7 @@ describe("createOpenDucktorMcpLaunchPaths", () => {
     });
     const launchPaths = createOpenDucktorMcpLaunchPaths({
       runtimeDistribution: createSourceRuntimeDistribution(root),
+      platform: "freebsd",
       toolDiscovery,
     });
 

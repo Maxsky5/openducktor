@@ -143,7 +143,7 @@ All package paths must come from the active app resources. Never use a developme
 
 ### Web package
 
-`npx @openducktor/web` passes an artifact distribution. It runs `dist/openducktor-mcp.js` with Node.js. Bun remains the package manager for repository development.
+`npx @openducktor/web` passes an artifact distribution. Its runtimes start the MCP relay in `dist/native`. On a platform without a relay, they run `dist/openducktor-mcp.js` with Node.js. Bun remains the package manager for repository development.
 
 The web package does not use Electron resources and has no bundled runtime CLI directory. It finds runtime CLIs through descriptor rules unless the shell supplies an exact path. A future bundled CLI must use an npm package path.
 

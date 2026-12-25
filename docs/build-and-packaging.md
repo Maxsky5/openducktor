@@ -8,11 +8,11 @@ Electron and the web runner bundle the shared frontend and host from workspace s
 | --- | --- | --- |
 | Electron | Main process, preload, workers, shared chunks | Bun, Node target |
 | Electron | Renderer | Vite |
-| Electron | Standalone MCP sidecar | Bun, compiled executable |
+| Electron | MCP relay, as the `openducktor-mcp` sidecar | Cargo |
 | Web runner | CLI, workers, shared chunks | Bun, Node target |
 | Web runner | Browser UI | Vite |
 | Web runner | MCP relays | Cargo |
-| Web runner | MCP entrypoint | Bun, Node target |
+| Web runner | MCP entrypoint for platforms without a relay | Bun, Node target |
 | MCP package | JavaScript entrypoint | Bun, Bun target |
 
 The standalone MCP package bundles the MCP SDK and Zod in `dist/index.js`. Its public entrypoint exports no library API, so the build copies the empty module declaration to `dist/index.d.ts`.
@@ -64,9 +64,9 @@ The Electron build copies the module of its own platform. The web build copies e
 
 `packages/mcp-relay` builds the program that connects a runtime to an MCP server in the host. It uses the Rust standard library, and `libc` on macOS and Linux to wait for a stream in non-blocking mode. The build follows the rules of the native process module: Cargo compiles the relay for the host platform first, a release job downloads the relays and sets `OPENDUCKTOR_MCP_RELAY=prebuilt`, and `.github/workflows/build-process-native.yml` builds and tests the release relays. The Linux relays are static, so they run on each distribution.
 
-`packages/mcp-relay/src/index.ts` lists the platforms that have a relay: macOS, Linux, and Windows on x64 and arm64. A release build of the web package copies every downloaded relay. A source build copies the relay of the machine, with the file name for the Node on `PATH`, because Bun and Node can have different architectures.
+`packages/mcp-relay/src/index.ts` lists the platforms that have a relay: macOS, Linux, and Windows on x64 and arm64. A release build of the web package copies every downloaded relay. A source build copies the relay of the machine, with the file name for the Node on `PATH`, because Bun and Node can have different architectures. The Electron build copies the relay to `Resources/bin/openducktor-mcp`. The development commands compile the relay first, as they do for the native process module.
 
-`.github/workflows/native-packages.yml` starts the packaged relay without a release. It runs when the relay or a script that packages it changes. On Linux x64, macOS arm64, and Windows x64, it packs the npm package, installs it in an empty folder, and completes an MCP initialization with its relay. The release build also runs the relay tests on Linux arm64 and macOS x64. No runner starts the relay of Windows on arm64.
+`.github/workflows/native-packages.yml` starts the packaged relay without a release. It runs when the relay or a script that packages it changes. On Linux x64, macOS arm64, and Windows x64, it packs the npm package, installs it in an empty folder, and completes an MCP initialization with its relay. It does the same with the relay of the desktop resources. The release build also runs the relay tests on Linux arm64 and macOS x64. No runner starts the relay of Windows on arm64.
 
 ## Measurements
 
@@ -105,8 +105,8 @@ bun run scripts/prepare-web-publish-packages.ts 1.0.0-beta.2
 
 Use the actual release version for the second command. Pack the web workspace with `bun pm pack --ignore-scripts`, install that tarball in an isolated directory, and verify its Node CLI and MCP startup. The isolated package must work without workspace source or workspace dependencies.
 
-The local macOS arm64 package check verifies the compiled MCP sidecar and native file search after packaging. The worker bundle tests cover the worker protocol under Node, Bun, and Electron. Windows, Linux, notarization, live agent sessions, and visual browser behavior still need their own platform or runtime checks.
+The local macOS arm64 package check starts the MCP relay and verifies native file search after packaging. The worker bundle tests cover the worker protocol under Node, Bun, and Electron. Windows, Linux, notarization, live agent sessions, and visual browser behavior still need their own platform or runtime checks.
 
 ## Remaining costs
 
-The shared frontend still includes syntax grammars for the supported file viewers, Mermaid diagram modules, and editor extensions. Removing those assets would need a separate decision about supported content. The desktop app also includes the Electron framework and a Bun runtime in its standalone MCP sidecar. Replacing the sidecar runtime would change its launch, signing, and platform contracts.
+The shared frontend still includes syntax grammars for the supported file viewers, Mermaid diagram modules, and editor extensions. Removing those assets would need a separate decision about supported content. The desktop app also includes the Electron framework.

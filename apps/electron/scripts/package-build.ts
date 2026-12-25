@@ -48,7 +48,6 @@ type ElectronPackageBuildOptions = {
   releaseVersion?: string | undefined;
   signed: boolean;
   stageReleaseArtifacts: boolean;
-  workspaceRoot: string;
 };
 
 type ElectronReleaseVersionMetadata = {
@@ -361,7 +360,6 @@ const buildElectronPackageEffect = ({
   releaseVersion,
   signed,
   stageReleaseArtifacts,
-  workspaceRoot,
 }: ElectronPackageBuildOptions): Effect.Effect<
   string[],
   ElectronOperationErrorAggregate | ElectronValidationErrorAggregate
@@ -388,7 +386,6 @@ const buildElectronPackageEffect = ({
       arch,
       electronPackageDirectory,
       platform,
-      workspaceRoot,
     });
 
     const electronBuildCommand: Parameters<typeof runCommand>[0] = {
@@ -509,7 +506,6 @@ const parseArch = (value: string | undefined): ElectronReleaseArch => {
 
 const scriptDirectory = dirname(fileURLToPath(import.meta.url));
 const electronPackageDirectory = dirname(scriptDirectory);
-const workspaceRoot = resolve(electronPackageDirectory, "../..");
 
 if (import.meta.main) {
   try {
@@ -530,7 +526,6 @@ if (import.meta.main) {
       releaseVersion,
       signed: hasFlag(args, "--signed"),
       stageReleaseArtifacts,
-      workspaceRoot,
     });
 
     if (stageReleaseArtifacts) {

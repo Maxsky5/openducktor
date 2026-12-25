@@ -26,6 +26,10 @@ import {
   createMcpServerRequestHandlers,
   type McpServerRequestHandlers,
 } from "../../../interface/runner-link/server/mcp-server-requests";
+import {
+  connectMcpProcess,
+  initializeMcpProcess,
+} from "../../../adapters/mcp/test-support/mcp-process-connection";
 import { requestJson } from "../../../adapters/mcp/test-support/mcp-host-bridge-test-support";
 import { createRemoteHtmlPreviews } from "../../../adapters/runner-link/server-side/remote-browser";
 import { createCallerChainResolver } from "../../../application/agent-sessions/caller-chain-resolver";
@@ -45,6 +49,7 @@ import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
 import { testRunnerLiveDeps } from "../../../test-support/runner-live-deps";
 import { createTestWorktreeBases } from "../../../test-support/worktree-bases";
 import { createWorkspaceCheckoutsTestDouble } from "../../../test-support/runner-store-test-doubles";
+import { workspaceRecordFixture } from "../../../test-support/workspace-record-fixture";
 import { taskCardFixture } from "../../../test-support/task-card-fixture";
 import { createTaskServiceTestDouble } from "../../../test-support/task-service-test-double";
 import { builtinTaskWorkflows, testWorkspaceWorkflows } from "../../../test-support/task-workflows";
@@ -109,7 +114,7 @@ const serverToolInput = (saved = owner) => ({
   }),
   workspaceSettingsService: {
     getLocalRepoConfig: () => Effect.succeed(repoConfig),
-    listWorkspaces: () => Effect.die(new Error("The test lists no workspaces.")),
+    listWorkspaces: () => Effect.succeed([workspaceRecordFixture()]),
   },
   sessionTools: {
     ...unexpectedSessionTools,
@@ -338,6 +343,43 @@ describe("MCP host bridge of the runner", () => {
     expect(denied.status).toBe(400);
     expect(JSON.stringify(denied.body)).toContain("subagent cannot change");
   });
+  test("keeps the relay caller on its runner and checkout when it lists sessions elsewhere", async () => {
+    const { discovery, forwarded } = await openBridgeRunner();
+    const connection = await connectMcpProcess(discovery.hostUrl, {
+      token: discovery.hostToken,
+      env: {
+        ODT_RUNTIME_KIND: CALLER.runtime,
+        ODT_WORKSPACE_ID: "repo",
+        ODT_FORBID_WORKSPACE_ID_INPUT: "true",
+        ODT_ALLOWED_TOOLS: "odt_list_sessions,odt_read_task",
+      },
+    });
+    expect(connection.status).toBe(101);
+    await initializeMcpProcess(connection);
+    const _meta = { "ai.opencode/sessionID": CALLER.runtimeSessionId };
+    const listed = await connection.request(1, "tools/call", {
+      name: "odt_list_sessions",
+      arguments: { workspaceId: "other" },
+      _meta,
+    });
+    expect(listed.result).toMatchObject({ structuredContent: { sessions: [] } });
+    expect(forwarded.at(-1)).toMatchObject({
+      toolName: "odt_list_sessions",
+      workspaceId: "repo",
+      body: { workspaceId: "other" },
+      caller: { runnerId: TEST_RUNNER_ID, nativeCaller: CALLER, sessionChain: ["ses-owner"] },
+    });
+
+    const count = forwarded.length;
+    const refused = await connection.request(2, "tools/call", {
+      name: "odt_read_task",
+      arguments: { workspaceId: "other", taskId: task.id },
+      _meta,
+    });
+    expect(refused.result).toMatchObject({ isError: true });
+    expect(forwarded).toHaveLength(count);
+  });
+
   test("publishes its status to the server and stops with the runner", async () => {
     const runner = await openBridgeRunner();
     const { hostUrl } = runner.discovery;

@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { chmod, link, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
+import { buildMcpRelay } from "@openducktor/mcp-relay/build";
 import { runElectronEffect } from "../src/effect/electron-boundary";
 import { resolveHostReleaseArch, resolveHostReleasePlatform } from "./electron-release-targets";
 import { prepareElectronSidecars } from "./prepare-electron-sidecars";
@@ -107,9 +108,13 @@ const writeRequiredPackagedSidecars = async ({
     })),
   );
 
+// Cargo builds the relay first, because a cold build is too slow for the time limit of a test. The
+// staging then runs Cargo again, which skips the work.
+buildMcpRelay();
+
 describe("verifyPackagedElectronSidecars", () => {
-  // This test compiles and starts the real MCP executable on the matching host.
-  test("initializes the compiled MCP sidecar from the package path", async () => {
+  // This test stages and starts the real MCP relay on the matching host.
+  test("initializes the MCP sidecar from the package path", async () => {
     const releaseDirectory = await makeReleaseDirectory();
     const electronPackageDirectory = await makeReleaseDirectory();
     const platform = resolveHostReleasePlatform(process.platform);
@@ -118,7 +123,6 @@ describe("verifyPackagedElectronSidecars", () => {
       arch,
       electronPackageDirectory,
       platform,
-      workspaceRoot: resolve(import.meta.dir, "../../.."),
     });
     const path = resolvePackagedElectronSidecarPath({
       arch,
@@ -127,9 +131,7 @@ describe("verifyPackagedElectronSidecars", () => {
       sidecarId: "openducktor-mcp",
     });
     await mkdir(dirname(path), { recursive: true });
-    // A link puts the 100 MB executable at the package path without a second copy on disk.
-    await link(prepared.sidecars[0]!.outputPath, path);
-    if (platform !== "windows") await chmod(path, 0o755);
+    await copyFile(prepared.sidecars[0]!.outputPath, path);
 
     await expect(
       verifyPackagedElectronSidecars({ arch, platform, releaseDirectory }),
@@ -139,11 +141,6 @@ describe("verifyPackagedElectronSidecars", () => {
         verifyPackagedMcpInitializationEffect({ path, platform, sidecarId: "openducktor-mcp" }),
       ),
     ).resolves.toBeUndefined();
-
-    // On Linux, the disk writes the executable and its deletion for seconds after this test, and
-    // the next tests stall on their own file writes. Wait for the disk inside this time limit.
-    await removeReleaseDirectories();
-    if (process.platform !== "win32") expect(Bun.spawnSync(["sync"]).exitCode).toBe(0);
   }, 30_000);
 
   test("rejects a packaged MCP sidecar that cannot initialize", async () => {

@@ -6,16 +6,26 @@ import {
 } from "./web-runtime-distribution";
 
 describe("resolveWebRuntimeDistribution", () => {
-  test("uses the Node MCP bundle for web dev mode", () => {
+  test("uses the relay of the build for web dev mode", () => {
     expect(
       resolveWebRuntimeDistribution({
         packageRoot: "/repo/packages/openducktor-web",
         workspaceMode: true,
         workspaceRoot: "/repo",
+        platform: "linux",
+        arch: "arm64",
       }),
     ).toMatchObject({
       mode: "artifact",
-      mcpLauncher: { kind: "toolScript", toolId: "node" },
+      mcpLauncher: {
+        kind: "executable",
+        executablePath: path.join(
+          "/repo/packages/openducktor-web",
+          "dist",
+          "native",
+          "openducktor-mcp.linux-arm64",
+        ),
+      },
     });
   });
 
@@ -41,7 +51,27 @@ describe("resolveWebRuntimeDistribution", () => {
     ).toThrow("workspaceRoot cannot be empty.");
   });
 
-  test("uses the self-contained package MCP entrypoint in npm package mode", () => {
+  test("uses the relay of the npm package on each listed platform", () => {
+    const distribution = resolveWebRuntimeDistribution({
+      packageRoot: "/tmp/npx/@openducktor/web",
+      workspaceMode: false,
+      platform: "win32",
+      arch: "x64",
+    });
+    expect(distribution).toMatchObject({
+      mcpLauncher: {
+        kind: "executable",
+        executablePath: path.join(
+          "/tmp/npx/@openducktor/web",
+          "dist",
+          "native",
+          "openducktor-mcp.win32-x64.exe",
+        ),
+      },
+    });
+  });
+
+  test("uses the package MCP entrypoint on a platform without a relay", () => {
     const mcpEntrypoint = path.join(
       "/tmp/npx/@openducktor/web",
       "dist",
@@ -52,6 +82,8 @@ describe("resolveWebRuntimeDistribution", () => {
       packageRoot: "/tmp/npx/@openducktor/web",
       workspaceMode: false,
       workspaceRoot: "/repo/that/must/not/be/used",
+      platform: "freebsd",
+      arch: "x64",
     });
 
     expect(distribution).toMatchObject({

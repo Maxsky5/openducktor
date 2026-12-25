@@ -83,6 +83,7 @@ test(
     expect(second.stderr).toContain("Choose another port with --port");
 
     expect(existsSync(path.join(root, "database.sqlite"))).toBe(true);
+    expect(existsSync(path.join(root, "runtime", "mcp-bridge.json"))).toBe(false);
     expect(existsSync(cli.base)).toBe(false);
 
     // Windows ends a process for each signal, so a clean stop shows only on macOS and Linux.

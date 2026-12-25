@@ -55,6 +55,8 @@ The runner starts the bridge and writes the discovery file during host startup. 
 
 Production discovery reads `runtime/mcp-bridge.json`. Development discovery requires both `OPENDUCKTOR_CHANNEL=dev` and `OPENDUCKTOR_DEV_INSTANCE`, then reads `runtime/dev-instances/<instanceId>/mcp-bridge.json`.
 
+For `openducktor runner`, set the external client's `OPENDUCKTOR_CONFIG_DIR` to the [runner directory](web-runner.md#register-from-the-cli). Each profile has its own production discovery file.
+
 An empty or unknown channel fails. The MCP process does not try another channel. OpenDucktor-managed runtime sessions get `ODT_HOST_URL` and `ODT_HOST_TOKEN` and do not use discovery files.
 
 A managed session gets its `ODT_WORKSPACE_ID` from the server configuration of that session or directory, not from the shared runtime process. The [runtime integration guide](runtime-integration-guide.md#workspace-binding-of-openducktor-tools) describes the binding for each runtime.
@@ -477,5 +479,6 @@ The host commits the event through the same workflow event commit as the other e
 - The workflows package defines workflow rules. The server applies them and owns SQLite readiness, task and artifact reads and writes, recovery, and the saved owners of tool callers.
 - The runner owns the bridge, its token and discovery file, the caller chains, the browser tools, and `odt_publish_html`.
 - The bridge mirrors MCP tool names so all MCP clients use one execution path.
-- The bridge can also run the MCP server of a process. The process connects to `/mcp` with `Upgrade: openducktor-mcp`, sends the variables of the connection in headers, and then copies its standard input and output to the connection. `packages/host/src/adapters/mcp/mcp-connection-endpoint.ts` owns this connection. The server ends with it.
+- The bridge runs the MCP servers of managed sessions. A runtime starts the relay of `packages/mcp-relay` for each server. The relay connects to `/mcp` with `Upgrade: openducktor-mcp`, sends [the variables of the connection](mcp-runtime-security.md#runner-and-server) in headers, and then copies its standard input and output to the connection. `packages/host/src/adapters/mcp/mcp-connection-endpoint.ts` owns this connection. The server ends with it. The answers to messages that arrive together can come in another order than from a server process. Each answer names its request.
+- A platform without a relay runs the server in the process that the runtime starts. A relay that is missing or that cannot connect is an error. OpenDucktor does not start the server process in its place.
 - The host bridge sends task images as a checked base64 DTO. Only the MCP adapter converts it to image blocks.

@@ -286,10 +286,10 @@ For a human action:
 
 For an agent tool:
 
-1. The session calls an `odt_*` tool on the local `openducktor` MCP server.
+1. The session calls an `odt_*` tool on the `openducktor` MCP server. The runner runs this server, and the relay of `packages/mcp-relay` connects the runtime to it.
 2. `packages/mcp-server` checks input with `ODT_TOOL_SCHEMAS`.
-3. `OdtTaskStore` forwards the call to the host bridge. For an external client, the host maps `workspaceId` to `repoPath`.
-4. The host decides the workflow event of the call and writes through the task store.
+3. `OdtTaskStore` sends the call to the bridge of the runner. The runner resolves the caller chain and forwards the workflow event through `mcp.toolInvoke`.
+4. The server checks the caller and the workspace, then writes through the task store.
 5. The tool result enters the session stream.
 6. The frontend sees the completed mutation tool and refreshes tasks.
 
