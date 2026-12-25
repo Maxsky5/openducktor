@@ -127,7 +127,10 @@ export type CreateTaskSyncServiceInput = Omit<
     "listWorkspaces" | "getWorkspaceCatalog"
   >;
 };
-/** The operations that can remove task worktrees and branches. They run one at a time. */
+/**
+ * The operations that take the cleanup gate, so they run one at a time in a workspace. Reset
+ * Implementation is an `apply-task-event`, so it can run while one of them removes worktrees.
+ */
 const CLEANUP_OPERATIONS: ReadonlySet<TaskMutationOperation> = new Set([
   "close-task",
   "complete-direct-merge",

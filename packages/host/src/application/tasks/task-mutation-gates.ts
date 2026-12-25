@@ -12,8 +12,9 @@ export type TaskMutationGates = {
     mutation: Effect.Effect<A, E, R>,
   ): Effect.Effect<A, E, R>;
   /**
-   * Runs a mutation that can remove worktrees. It waits for the other cleanups of the workspace. A
-   * cleanup of one task leaves the mutation gate during the removal. See `outsideMutationGate`.
+   * Runs a close, a reset, or another cleanup that can remove worktrees. These cleanups run one at a
+   * time in a workspace. A cleanup of one task leaves the mutation gate during the removal. See
+   * `outsideMutationGate`.
    */
   runCleanup<A, E, R>(
     scope: TaskMutationScope,
@@ -30,8 +31,9 @@ const CurrentCleanupPause = Context.Reference<PauseTurn | null>(
 /**
  * Lets the other tasks of the workspace change while a cleanup removes worktrees, which can take
  * minutes. The cleanup keeps its task gate, the cleanup gate, and its lifecycle locks, so nothing
- * else changes its task and no other cleanup runs. An operation that is no cleanup of one task runs
- * `work` in its turn.
+ * else changes its task, and no other operation of `runCleanup` runs. Reset Implementation of
+ * another task takes no cleanup gate, so it can remove worktrees at the same time. An operation that
+ * is no cleanup of one task runs `work` in its turn.
  */
 export const outsideMutationGate = <A, E, R>(
   work: Effect.Effect<A, E, R>,
@@ -41,9 +43,9 @@ export const outsideMutationGate = <A, E, R>(
 /**
  * The gates of the task mutations. The mutations of one workspace run in arrival order in the
  * mutation gate. A cleanup can leave that gate, so two more gates keep the rest of the order: the
- * other mutations of its task wait in the task gate, and the other cleanups wait in the cleanup
- * gate. A mutation takes them in the order task, cleanup, mutation. A holder of the mutation gate
- * never waits for the first two, so the gates cannot block each other.
+ * other mutations of its task wait in the task gate, and the other operations of `runCleanup` wait
+ * in the cleanup gate. A mutation takes them in the order task, cleanup, mutation. A holder of the
+ * mutation gate never waits for the first two, so the gates cannot block each other.
  */
 export const createTaskMutationGates = (): TaskMutationGates => {
   type Gate = Pick<SerialGate, "run" | "isActive">;
