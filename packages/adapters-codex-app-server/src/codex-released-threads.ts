@@ -90,9 +90,14 @@ export class CodexReleasedThreads {
     const subagents = this.subagentsByRoot.get(threadId);
     if (subagents) this.unsubscribedRoots.add(threadId);
     const client = this.deps.clientForRuntime(runtimeId);
-    await settleAll(
-      [...(subagents ?? []), threadId].filter((id) => !this.deps.sessions.has(id)),
-      (id) => client.threadUnsubscribe({ threadId: id }),
+    const unsubscribeClosed = async (id: string) => {
+      if (!this.deps.sessions.has(id)) await client.threadUnsubscribe({ threadId: id });
+    };
+    // The caller holds the lock of the root. A subagent can open as its own session meanwhile.
+    await settleAll([...(subagents ?? []), threadId], (id) =>
+      id === threadId
+        ? unsubscribeClosed(id)
+        : this.deps.sessions.openExclusively(id, () => unsubscribeClosed(id)),
     );
   }
 
