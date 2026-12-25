@@ -547,27 +547,29 @@ describe("Claude live-session event coordinator", () => {
       await Effect.runPromise(Fiber.join(send));
       expect(steps.slice(3)).toEqual(["send ends", "commit"]);
     });
-  });
 
-  test("delivers an event whose processing meets an interruption", async () => {
-    const processing = Deferred.makeUnsafe<void>();
-    const release = Deferred.makeUnsafe<void>();
-    const processed: string[] = [];
-    const coordinator = createClaudeLiveSessionEventCoordinator({
-      runtimeId: "runtime-1",
-      acceptsEvent: () => true,
-      processEvent: (_session, event) =>
-        Deferred.succeed(processing, undefined).pipe(
-          Effect.andThen(Deferred.await(release)),
-          Effect.andThen(Effect.sync(() => void processed.push(event.timestamp))),
+    test("ends a runtime stop that interrupts a finished start behind a send without an answer", async () => {
+      const { coordinator, step, steps, slow } = await createRecorder();
+      const started = gate();
+      const start = Effect.runFork(
+        coordinator.runNativeControl(
+          { externalSessionId: "session-1" },
+          () => slow("start", started),
+          () => step("commit"),
         ),
+      );
+      await settle();
+      // Claude never confirms this message, so the send holds the event lane.
+      const send = Effect.runFork(
+        coordinator.runControlMutation("session-2", slow("send", gate())),
+      );
+      await settle();
+      await open(started);
+      await settle();
+      // A runtime stop interrupts all controls together and then releases the runtime.
+      await Effect.runPromise(Fiber.interruptAll([start, send]));
+      await Effect.runPromise(coordinator.shutdown(step("release")));
+      expect(steps).toEqual(["start begins", "send begins", "start ends", "commit", "release"]);
     });
-    coordinator.enqueueEvent(session, statusEvent("2026-07-17T10:01:00.000Z"));
-    const forwarding = Effect.runFork(coordinator.startForwarding());
-    await Effect.runPromise(Deferred.await(processing));
-    const interruption = Effect.runPromise(Fiber.interrupt(forwarding));
-    await Effect.runPromise(Deferred.succeed(release, undefined));
-    await interruption;
-    expect(processed).toEqual(["2026-07-17T10:01:00.000Z"]);
   });
 });

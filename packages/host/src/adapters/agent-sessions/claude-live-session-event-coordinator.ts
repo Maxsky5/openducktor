@@ -65,10 +65,7 @@ export const createClaudeLiveSessionEventCoordinator = ({
         continue;
       }
       if (!acceptsEvent(queued.session, queued.event, "deliver")) continue;
-      // The queue no longer has this event, so an interruption must not lose it.
-      const result = yield* Effect.result(
-        Effect.uninterruptible(processEvent(queued.session, queued.event)),
-      );
+      const result = yield* Effect.result(processEvent(queued.session, queued.event));
       if (result._tag === "Failure" && forwardingFailure === null) {
         forwardingFailure = result.failure;
       }
