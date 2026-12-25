@@ -139,6 +139,7 @@ import { CodexFirstTurnHistory } from "./codex-first-turn-history";
 import { CodexPendingInputState } from "./codex-pending-input-state";
 import { CodexQuestionHistory } from "./codex-question-history";
 import { CodexAsyncQuestionState } from "./codex-async-questions";
+import { CodexReleasedThreads } from "./codex-released-threads";
 import { findRetainedSessionOwner } from "./codex-retained-session-owner";
 import { releaseCodexRuntimeState } from "./codex-runtime-cleanup";
 import { CodexRuntimeClientResolver } from "./codex-runtime-client-resolver";
@@ -370,6 +371,7 @@ export class CodexAppServerAdapter
   private readonly activeTurnsBySessionId = new Map<string, ActiveCodexTurn>();
   private readonly freshTitleState = new WeakMap<CodexSessionState, "pending" | "tried">();
   private readonly localSessions: CodexLocalSessionState;
+  private readonly releasedThreads: CodexReleasedThreads;
   private readonly runtimeEvents: CodexRuntimeSessionEvents;
   private readonly models = new CodexModels();
   private readonly threadInventory: CodexThreadInventoryReader;
@@ -471,6 +473,14 @@ export class CodexAppServerAdapter
       },
       runtimeEvents: this.runtimeEvents,
     });
+    this.releasedThreads = new CodexReleasedThreads({
+      sessions: this.localSessions,
+      clientForRuntime: (runtimeId) => this.runtimeClients.clientForRuntime(runtimeId),
+      readLoadedThreadIds: (runtimeId) =>
+        this.threadInventory.fetchLoadedThreadIds(this.runtimeClients.clientForRuntime(runtimeId)),
+      readRuntimeVersion: () => options.readRuntimeVersion?.() ?? null,
+      onFailure: options.onThreadUnloadFailure,
+    });
   }
 
   getRuntimeDefinition(): RuntimeDescriptor {
@@ -520,6 +530,7 @@ export class CodexAppServerAdapter
     this.generatedImages.releaseRuntime(runtimeId);
     releaseCodexRuntimeState(runtimeId, {
       releaseSessions: () => {
+        this.releasedThreads.clear();
         this.settleGeneratedImages(runtimeId);
         this.localSessions.releaseRuntime(runtimeId);
       },
@@ -783,7 +794,9 @@ export class CodexAppServerAdapter
         const response = await this.runtimeEvents.resumeReplay.withHold(
           input.externalSessionId,
           async (onResponse) => {
-            const resumed = await client.threadResume(
+            const resumed = await this.resumeThread(
+              client,
+              runtimeId,
               {
                 config,
                 threadId: input.externalSessionId,
@@ -897,7 +910,7 @@ export class CodexAppServerAdapter
     const { firstTurnCompleted, session } = await this.runtimeEvents.resumeReplay.withHold(
       input.externalSessionId,
       async (onResponse) => {
-        const response = await client.threadResume(threadResumeInput, onResponse);
+        const response = await this.resumeThread(client, runtimeId, threadResumeInput, onResponse);
         const session = sessionStateFromThreadResume(input, runtimeId, model, response);
         markAgentWorkAccepted(input);
         const firstTurnCompleted =
@@ -1105,7 +1118,7 @@ export class CodexAppServerAdapter
     const session = await this.runtimeEvents.resumeReplay.withHold(
       input.externalSessionId,
       async (onResponse) => {
-        const response = await client.threadResume(threadResumeInput, onResponse);
+        const response = await this.resumeThread(client, runtimeId, threadResumeInput, onResponse);
         const opened = sessionStateFromThreadResume(input, runtimeId, model, response);
         const repositoryTitle =
           sessionPolicy.kind === "repository" ? sessionPolicy.title : undefined;
@@ -2057,7 +2070,7 @@ export class CodexAppServerAdapter
     }
     assertAgentWorkStartCurrent(input);
     markAgentWorkIssued(input);
-    const response = await client.threadResume(threadResumeInput, onResponse);
+    const response = await this.resumeThread(client, runtimeId, threadResumeInput, onResponse);
     if (
       response.thread.id !== input.externalSessionId ||
       !(await this.options.directoriesMatch(response.cwd, input.workingDirectory))
@@ -2244,7 +2257,7 @@ export class CodexAppServerAdapter
     assertAgentWorkStartCurrent(input);
     markAgentWorkIssued(input);
     return this.runtimeEvents.resumeReplay.withHold(input.externalSessionId, async (onResponse) => {
-      const response = await client.threadResume(threadResumeInput, onResponse);
+      const response = await this.resumeThread(client, runtimeId, threadResumeInput, onResponse);
       const session = sessionStateFromExistingThread(input, runtimeId, model, response);
       if (sessionPolicy.kind === "repository") {
         session.preserveNativeSettings = preserveNativeSettings;
@@ -2260,6 +2273,18 @@ export class CodexAppServerAdapter
       this.localSessions.remember(existingThreadSession, response);
       return summary;
     });
+  }
+
+  /** Resumes a thread and follows its subagents again. The caller holds the open lock of it. */
+  private async resumeThread(
+    client: CodexAppServerClient,
+    runtimeId: string,
+    input: CodexAppServerThreadResumeParams,
+    onResponse: () => void,
+  ): Promise<CodexThreadResumeResult> {
+    const response = await client.threadResume(input, onResponse);
+    await this.releasedThreads.reopened(runtimeId, input.threadId);
+    return response;
   }
 
   private async readFirstTurnCompleted(
@@ -3041,6 +3066,17 @@ export class CodexAppServerAdapter
   }
 
   private releaseSessionTree(session: CodexSessionState): void {
+    const { runtimeId, threadId } = session;
+    // The release drops the route to the parent, so read the open owner first.
+    const parentRoute = this.subagents.routeForChild(threadId, runtimeId);
+    const openOwner =
+      parentRoute &&
+      findRetainedSessionOwner({
+        sessions: this.localSessions,
+        subagents: this.subagents,
+        runtimeId,
+        threadId: parentRoute.parentExternalSessionId,
+      });
     this.settleGeneratedImages(session.runtimeId, codexSessionRef(session));
     const descendants = this.subagents.descendantRoutesForParent(
       session.threadId,
@@ -3067,6 +3103,12 @@ export class CodexAppServerAdapter
       }
     }
     this.localSessions.release(session.threadId);
+    this.releasedThreads.release({
+      runtimeId,
+      threadId,
+      subagentThreadIds: descendants.map((route) => route.childExternalSessionId),
+      openOwnerThreadId: openOwner?.retainedSession.threadId,
+    });
   }
 
   private runtimeSnapshotReaderDeps() {

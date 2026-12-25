@@ -142,6 +142,18 @@ export const createCodexLiveSessionAdapterPreparer = ({
               );
               return undefined;
             },
+            onThreadUnloadFailure: ({ runtimeId, error }) => {
+              Effect.runFork(
+                onBackgroundFailure(
+                  new HostOperationError({
+                    operation: "codex-live-session.unload-released-threads",
+                    message: error.message,
+                    cause: error,
+                    details: { runtimeId },
+                  }),
+                ),
+              );
+            },
             onLiveSessionMutation: projection.enqueueMutation,
           }),
         catch: (cause) =>
