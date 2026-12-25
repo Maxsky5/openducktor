@@ -30,5 +30,20 @@ export const createBrowserAgentPageChecks = ({
       : Effect.void;
   };
 
-  return { checkCertificate };
+  /** Fails while a JS dialog is open. It blocks the page, so an action would only reach its limit. */
+  const checkDialog = (tabId: string, operation: string) => {
+    const dialog = prompts.find(tabId, "dialog");
+    return dialog
+      ? Effect.fail(
+          new BrowserServiceError({
+            code: "browser_action_failed",
+            operation,
+            message: `The action did not run, because a JS ${dialog.type} dialog blocks tab ${tabId}: ${JSON.stringify(dialog.message)}. Answer it with odt_browser_dialog, then try again.`,
+            tabId,
+          }),
+        )
+      : Effect.void;
+  };
+
+  return { checkCertificate, checkDialog };
 };

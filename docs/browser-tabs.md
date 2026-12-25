@@ -246,6 +246,7 @@ Every CDP client except the host session of a tab goes through the proxy. Each c
 - Each tab has one automation client, connected with playwright-core `connectOverCDP(transport, { noDefaults: true })`.
 - Element refs come from `page.ariaSnapshot({ mode: "ai" })`. A ref that matches nothing fails at once with `browser_ref_stale`. The snapshot adds `[required]` before the ref of a required form field.
 - One action runs at a time on each tab. An action keeps the page awake, sets the activity mark of the tab, and shows a marker at its target point. It returns as soon as a dialog or file chooser waits for an answer.
+- An open JS dialog blocks the page. An action that needs the page then fails at once, and its error names `odt_browser_dialog`.
 - Opening a tab and navigating are actions too, so a dialog that the first page opens is their result.
 - Each call ends within 30 seconds, with the install wait and the page start included. A call that reaches the limit says that its action can still complete. When the MCP client stops waiting, the host stops the call.
 - `odt_browser_wait` waits up to its `timeoutMs`, 10 seconds by default.

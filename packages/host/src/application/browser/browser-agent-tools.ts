@@ -73,7 +73,7 @@ export const createBrowserAgentTools = ({
       .map((record) => record.summary);
 
   const viewports = createBrowserAgentViewports({ engine, registry, tabs });
-  const { checkCertificate } = createBrowserAgentPageChecks({ engine, prompts });
+  const { checkCertificate, checkDialog } = createBrowserAgentPageChecks({ engine, prompts });
 
   /** Waits until the tab loads or closes, or until the time limit. It follows registry events. */
   const waitForLoad = (tabId: string): Effect.Effect<void> =>
@@ -168,7 +168,9 @@ export const createBrowserAgentTools = ({
     ) => Effect.Effect<OdtBrowserToolResult, BrowserAutomationError | BrowserServiceError>,
   ) =>
     Effect.gen(function* () {
-      const check = requirePage(owner, tabId, operation);
+      const check = requirePage(owner, tabId, operation).pipe(
+        Effect.andThen(Effect.suspend(() => checkDialog(tabId, operation))),
+      );
       yield* check;
       const outcome = yield* pages.act(tabId, check, (page) =>
         action(page).pipe(

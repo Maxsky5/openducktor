@@ -298,6 +298,61 @@ describe("browser service with a live page", () => {
     });
   });
 
+  test("an agent action does not start while a dialog blocks the page", async () => {
+    const page = createBrowserPageSessionTestDouble("http://localhost:3000/");
+    let snapshots = 0;
+    const unused = () => Effect.die(new Error("The test does not use this page call."));
+    const harness = createBrowserServiceHarness({
+      engine: { openSession: () => Effect.succeed(page.session) },
+      automation: {
+        connect: () =>
+          Effect.succeed({
+            snapshot: () => Effect.sync(() => `snapshot ${++snapshots}`),
+            elementPoint: unused,
+            click: unused,
+            hover: unused,
+            fill: unused,
+            press: unused,
+            selectOptions: unused,
+            scrollIntoView: unused,
+            scrollBy: unused,
+            screenshot: unused,
+            waitFor: unused,
+            close: () => Effect.void,
+          }),
+      },
+      savedTabs: [savedAgentTab],
+    });
+    const snapshot = () =>
+      harness.service.runAgentTool(taskOwner, "odt_browser_snapshot", { tabId: tabId(1) });
+    const first = run(snapshot());
+    await waitUntil(() => harness.engine.created.length === 1);
+    harness.engine.emit({ type: "tab_attached", tabId: tabId(1) });
+    await first;
+
+    page.emit("Page.javascriptDialogOpening", {
+      url: "http://localhost:3000/",
+      frameId: "T1",
+      message: "Session expired",
+      type: "alert",
+      hasBrowserHandler: true,
+    });
+    expect(await run(Effect.flip(snapshot()))).toMatchObject({
+      code: "browser_action_failed",
+      message: `The action did not run, because a JS alert dialog blocks tab ${tabId(1)}: "Session expired". Answer it with odt_browser_dialog, then try again.`,
+    });
+    expect(snapshots).toBe(1);
+
+    await run(
+      harness.service.runAgentTool(taskOwner, "odt_browser_dialog", {
+        tabId: tabId(1),
+        accept: true,
+      }),
+    );
+    await run(snapshot());
+    expect(snapshots).toBe(2);
+  });
+
   test("a text wait that reaches its limit tells the agent which text counts", async () => {
     const page = createBrowserPageSessionTestDouble("http://localhost:3000/");
     const unused = () => Effect.die(new Error("The test does not use this page call."));
