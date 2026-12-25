@@ -49,6 +49,8 @@ const openHost = async () => {
   const probe = Deferred.makeUnsafe<UserEnvironmentResolution>();
   const started = Deferred.makeUnsafe<void>();
   const starting = Deferred.makeUnsafe<void>();
+  const processWork = Deferred.makeUnsafe<void>();
+  const readinessCheck = Deferred.makeUnsafe<void>();
   const scope = Effect.runSync(Scope.make());
   const userEnvironment = createUserEnvironment(Deferred.await(probe), scope);
   const gate = createRuntimeAdmissionGate();
@@ -86,14 +88,27 @@ const openHost = async () => {
     admission: gate,
   });
   await Effect.runPromise(orchestrator.initialize());
-  const registry = createRuntimeRegistryPort(orchestrator);
+  const runtimeRegistry = createRuntimeRegistryPort(orchestrator);
+  const registry: typeof runtimeRegistry = {
+    ...runtimeRegistry,
+    requireReady: (profileId, options) =>
+      Effect.andThen(
+        Deferred.succeed(readinessCheck, undefined),
+        runtimeRegistry.requireReady(profileId, options),
+      ),
+  };
   stops.push(() => Effect.runPromise(Effect.asVoid(orchestrator.stopAll())));
   return {
     orchestrator,
-    userEnvironment,
+    /** Work of a call that starts a process, so it waits for the probe. */
+    startProcess: Effect.andThen(Deferred.succeed(processWork, undefined), userEnvironment.current),
     registry,
     admission: createRuntimeAdmissionPort(gate),
     starting: Deferred.await(starting),
+    /** Ends when a call reached `startProcess`. */
+    processWork: Deferred.await(processWork),
+    /** Ends when a call asks for the ready runtime. */
+    readinessCheck: Deferred.await(readinessCheck),
     launches: await createLaunchHarness("codex", { beforeReady: registry.requireReady }),
     endProbe: (resolution: UserEnvironmentResolution) =>
       Deferred.doneUnsafe(probe, Effect.succeed(resolution)),
@@ -116,9 +131,10 @@ describe.each(["user", "Autopilot"] as const)("a %s launch during the probe", (l
   test("waits for the runtime start without the task gate, then succeeds", async () => {
     const host = await openHost();
     const launch = Effect.runFork(launchers[launcher](host));
-    await Bun.sleep(20);
+    await Effect.runPromise(host.readinessCheck);
     host.endProbe(PATH_READY);
-    await Bun.sleep(20);
+    await Effect.runPromise(host.starting);
+    await settleFibers();
 
     expect(launch.pollUnsafe()).toBeUndefined();
     const { lifecycle } = host.launches;
@@ -134,7 +150,7 @@ describe.each(["user", "Autopilot"] as const)("a %s launch during the probe", (l
   test("gives the PATH error of the runtime when the probe fails", async () => {
     const host = await openHost();
     const launch = Effect.runFork(launchers[launcher](host));
-    await Bun.sleep(20);
+    await Effect.runPromise(host.readinessCheck);
     host.endProbe(PATH_FAILED);
 
     const result = await Effect.runPromise(Fiber.join(launch));
@@ -148,7 +164,7 @@ describe.each(["user", "Autopilot"] as const)("a %s launch during the probe", (l
   test("ends when the host stops the probe", async () => {
     const host = await openHost();
     const launch = Effect.runFork(launchers[launcher](host));
-    await Bun.sleep(20);
+    await Effect.runPromise(host.readinessCheck);
 
     await host.stopProbe();
 
@@ -173,7 +189,7 @@ const serviceReads = (host: Host, worktreeGates = createWorktreeGates()) =>
         Effect.succeed({ workspaceId, repoPath: "/repo", worktreeBasePath: null }),
     },
     checkoutReads: {
-      resolveRepository: (repoPath) => Effect.as(host.userEnvironment.current, repoPath),
+      resolveRepository: (repoPath) => Effect.as(host.startProcess, repoPath),
       requireRuntimeDirectory: () => Effect.void,
     },
     worktreeGates,
@@ -225,7 +241,7 @@ const callsAfterProcessWork = {
         policy: {
           kind: "automatic",
           actionId: "startBuilder",
-          startCheck: Effect.as(host.userEnvironment.current, { start: true as const }),
+          startCheck: Effect.as(host.startProcess, { start: true as const }),
         },
       })
       .pipe(Effect.map(({ status }) => status)),
@@ -237,9 +253,11 @@ describe("a call during the probe whose earlier work waits for the probe", () =>
   test.each(names)("%s waits for the runtime start", async (name) => {
     const host = await openHost();
     const call = Effect.runFork<string, unknown>(callsAfterProcessWork[name](host));
-    await settleFibers();
+    // A client read checks the runtime before its process work, so it waits there for the probe.
+    await Effect.runPromise(Effect.raceFirst(host.processWork, host.readinessCheck));
     host.endProbe(PATH_READY);
     await Effect.runPromise(host.starting);
+    await Effect.runPromise(host.readinessCheck);
     await settleFibers();
     expect(call.pollUnsafe()).toBeUndefined();
 
@@ -282,6 +300,7 @@ describe("work in a gate during a slow first start", () => {
     const read = Effect.runFork(readCatalog(host, worktreeGates));
     host.endProbe(PATH_READY);
     await Effect.runPromise(host.starting);
+    await Effect.runPromise(host.readinessCheck);
     await settleFibers();
 
     // A close, and the start of a session of another runtime, take this gate for the worktree.
