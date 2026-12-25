@@ -313,11 +313,15 @@ describe("TerminalScreenState", () => {
     restored.dispose();
   });
 
-  test("keeps the active character set after restoring a saved cursor", async () => {
+  test.each([
+    ["ESC 8", "\u001b7\u001b(0\u001b8"],
+    ["CSI u", "\u001b[s\u001b(0\u001b[u"],
+    ["an alternate screen", "\u001b[?1049h\u001b(0\u001b[?1049l"],
+  ])("keeps the active character set after %s restores a saved cursor", async (_name, output) => {
     const screen = new TerminalScreenState({ columns: 8, rows: 2 });
     const original = new Terminal({ cols: 8, rows: 2, allowProposedApi: true });
     const restored = new Terminal({ cols: 8, rows: 2, allowProposedApi: true });
-    const first = encoder.encode("\u001b7\u001b(0\u001b8");
+    const first = encoder.encode(output);
     await Promise.all([writeScreen(screen, first), write(original, first)]);
     await write(restored, screen.snapshot().payload);
     const continuation = encoder.encode("q\u001b(0q");
