@@ -1585,6 +1585,91 @@ test("a due reconnect or a disconnect replaces the early attempt of a network re
   expect(reconnects.waiting()).toBe(0);
 });
 
+/** Holds each admission release until `finish`, as a slow host does. */
+const holdReleases = ({ f }: ReturnType<typeof clientOnRoute>) => {
+  const finished = latch<void>();
+  const request = f.transport.request;
+  let releases = 0;
+  f.transport.request = async (method, url, headers, signal, body) => {
+    if (method === "DELETE") {
+      releases += 1;
+      await finished.promise;
+    }
+    return request(method, url, headers, signal, body);
+  };
+  onTestFinished(() => finished.resolve());
+  return { finish: () => finished.resolve(), releases: () => releases };
+};
+
+test.each([
+  ["the early attempt of a network return", "runNetworkReturn"],
+  ["an ordinary reconnect", "runBackoff"],
+] as const)("%s that fails during a slow release still reconnects", async (_name, start) => {
+  const reconnects = holdReconnects();
+  const host = clientOnRoute();
+  await dropConnection(host);
+  const releases = holdReleases(host);
+  host.synchronize.run = async () => {
+    throw new Error("A view could not restore its state.");
+  };
+  if (start === "runNetworkReturn") host.remote.networkReturned();
+  reconnects[start]();
+  await until(() => releases.releases() > 0);
+  expect(releases.releases()).toBe(1);
+  // The host ends the channel before its release reply arrives, and the backoff ends meanwhile.
+  host.f.channel.closeAll();
+  await waitForConnectionState(host.remote, "disconnected");
+  host.synchronize.run = async () => {};
+  expect(reconnects.waiting()).toBe(1);
+  reconnects.runBackoff();
+  releases.finish();
+  await until(() => host.remote.readState().status === "connected");
+  expect(host.remote.readState().status).toBe("connected");
+  expect(reconnects.waiting()).toBe(0);
+});
+
+test("a retry from a state listener keeps its attempt after a loss", async () => {
+  const reconnects = holdReconnects();
+  const host = clientOnRoute();
+  await host.remote.connect();
+  const route = latch<void>();
+  host.route.discover = () => route.promise;
+  const retried = Promise.withResolvers<void>();
+  const unsubscribe = host.remote.subscribeState((state) => {
+    if (state.status !== "disconnected") return;
+    unsubscribe();
+    retried.resolve(host.remote.retry());
+  });
+  host.f.channel.closeAll();
+  await until(() => host.discoveries() === 2);
+  // An automatic reconnect that is still planned must not end the retry.
+  while (reconnects.waiting() > 0) reconnects.runBackoff();
+  route.resolve();
+  await retried.promise;
+  expect(host.discoveries()).toBe(2);
+  expect(host.remote.readState().status).toBe("connected");
+});
+
+test("a connection starts at once while a canceled one still releases its admission", async () => {
+  const host = clientOnRoute();
+  const releases = holdReleases(host);
+  const restored = latch<void>();
+  host.synchronize.run = () => restored.promise;
+  const abort = new AbortController();
+  const canceled = host.remote.connect({ signal: abort.signal }).catch((cause: unknown) => cause);
+  await waitForConnectionState(host.remote, "synchronizing");
+  abort.abort(new Error("The user canceled."));
+  expect(host.remote.readState().status).toBe("idle");
+  host.synchronize.run = async () => {};
+  const connected = host.remote.connect();
+  await until(() => host.remote.readState().status === "connected");
+  releases.finish();
+  await connected;
+  expect(await canceled).toMatchObject({ message: "The user canceled." });
+  expect(host.remote.readState().status).toBe("connected");
+  expect(releases.releases()).toBe(1);
+});
+
 test("a permanent failure after a network return stops the waiting reconnect", async () => {
   const reconnects = holdReconnects();
   const host = clientOnRoute();
