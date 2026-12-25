@@ -541,10 +541,10 @@ describe("useAgentStudioSessionStartFlow", () => {
     await harness.waitFor((state) => state.isStarting);
     expect(harness.getLatest().isStarting).toBe(true);
 
-    await harness.run(() => {
+    await harness.run(async () => {
       startDeferred.resolve(sessionIdentity("session-new"));
+      await startPromise;
     });
-    await startPromise;
     await harness.waitFor((state) => !state.isStarting);
 
     await harness.unmount();

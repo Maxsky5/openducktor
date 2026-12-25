@@ -85,8 +85,10 @@ describe("useSettingsRuntimeExecutableSetup", () => {
       await harness.run((state) => {
         request = state.checkAgain();
       });
-      await harness.run(() => failed.reject(new Error("Runtime rediscovery failed")));
-      await request;
+      await harness.run(async () => {
+        failed.reject(new Error("Runtime rediscovery failed"));
+        await request;
+      });
       await harness.waitFor((state) => state.discoveryError === "Runtime rediscovery failed");
       expect(harness.getLatest().error).toBeNull();
 
@@ -94,8 +96,10 @@ describe("useSettingsRuntimeExecutableSetup", () => {
         request = state.checkAgain();
       });
       expect(harness.getLatest().discoveryError).toBe("Runtime rediscovery failed");
-      await harness.run(() => succeeded.resolve(discoveredRuntimes("new")));
-      await request;
+      await harness.run(async () => {
+        succeeded.resolve(discoveredRuntimes("new"));
+        await request;
+      });
       await harness.waitFor((state) => state.discoveryError === null);
 
       expect(harness.appliedRuntimes.at(-1)?.opencode.executablePath).toBe("/new/opencode");
@@ -120,8 +124,10 @@ describe("useSettingsRuntimeExecutableSetup", () => {
         ...current,
         opencode: { ...current.opencode, executablePath: "/typed/opencode" },
       }));
-      await harness.run(() => discovery.resolve(discoveredRuntimes("discovered")));
-      await request;
+      await harness.run(async () => {
+        discovery.resolve(discoveredRuntimes("discovered"));
+        await request;
+      });
 
       expect(harness.appliedRuntimes.at(-1)?.opencode.executablePath).toBe("/typed/opencode");
       expect(harness.appliedRuntimes.at(-1)?.codex.executablePath).toBe("/discovered/codex");
@@ -184,8 +190,10 @@ describe("useSettingsRuntimeExecutableSetup", () => {
       await harness.waitFor((state) => state.isCheckingDiscovery);
       await harness.update({ open: false });
       await harness.update({ open: true });
-      await harness.run(() => stale.resolve(discoveredRuntimes("stale")));
-      await request;
+      await harness.run(async () => {
+        stale.resolve(discoveredRuntimes("stale"));
+        await request;
+      });
 
       expect(harness.appliedRuntimes).toHaveLength(0);
       expect(harness.getLatest().discoveryError).toBeNull();
@@ -216,8 +224,10 @@ describe("useSettingsRuntimeExecutableSetup", () => {
       });
 
       expect(runtimeCheck).toHaveBeenCalledTimes(1);
-      await harness.run(() => discovery.resolve(discoveredRuntimes("shared")));
-      await Promise.all([firstRequest, secondRequest]);
+      await harness.run(async () => {
+        discovery.resolve(discoveredRuntimes("shared"));
+        await Promise.all([firstRequest, secondRequest]);
+      });
 
       expect(harness.appliedRuntimes.at(-1)?.opencode.executablePath).toBe("/shared/opencode");
     } finally {
@@ -238,8 +248,10 @@ describe("useSettingsRuntimeExecutableSetup", () => {
       await harness.waitFor((state) => state.isCheckingDiscovery);
       await harness.update({ open: false });
       await harness.update({ open: true });
-      await harness.run(() => stale.reject(new Error("Stale runtime discovery failed")));
-      await request;
+      await harness.run(async () => {
+        stale.reject(new Error("Stale runtime discovery failed"));
+        await request;
+      });
 
       expect(harness.getLatest().discoveryError).toBeNull();
       expect(harness.getLatest().error).toBeNull();
