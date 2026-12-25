@@ -26,7 +26,11 @@ test.each([
           ...unexpectedRuntimeQueries,
           loadRuntimeCatalog: (input) =>
             Effect.sync(() => {
-              expect(input).toMatchObject({ runtimeProfileId: "work", workingDirectory: "/repo" });
+              expect(input).toMatchObject({
+                runtimeProfileId: "work",
+                workingDirectory: "/repo",
+                modelsOnly: true,
+              });
               return {
                 models: {
                   status: "available" as const,

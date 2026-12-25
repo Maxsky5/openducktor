@@ -276,6 +276,11 @@ export type LoadAgentRuntimeCatalogInput =
   import("@openducktor/contracts").AgentRuntimeLoadCatalogInput & {
     /** Apply delegated checkout restrictions before starting a catalog process. */
     readonly forSubagent?: true | undefined;
+    /**
+     * The caller reads only `models`. The adapter can leave out the other surfaces and the work
+     * that only they need. It does not change `models`.
+     */
+    readonly modelsOnly?: true | undefined;
   };
 
 export type AgentRuntimeCatalogSurfaceRead<Catalog> =

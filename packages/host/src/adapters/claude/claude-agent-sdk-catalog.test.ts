@@ -514,6 +514,93 @@ describe("loadClaudeRuntimeCatalog", () => {
     expect(supportedAgents).toHaveBeenCalledTimes(1);
   });
 
+  test("a models-only read does not wait for MCP servers and returns the same models", async () => {
+    const received: Options[] = [];
+    const supportedAgents = mock(async () => agentFixtures);
+    const supportedCommands = mock(async () => commandFixtures);
+    const read = (modelsOnly?: true) =>
+      loadClaudeRuntimeCatalog(
+        { ...catalogInput, modelsOnly },
+        { PATH: "/bin" },
+        process.execPath,
+        ({ options }) => {
+          received.push(options);
+          return createClaudeQueryFixture({
+            supportedAgents,
+            supportedCommands,
+            supportedModels: async () => [modelFixture],
+          });
+        },
+        { profileArguments: ["--debug"] },
+      );
+    const full = await read();
+    supportedAgents.mockClear();
+    supportedCommands.mockClear();
+
+    expect(await read(true)).toEqual({ runtime: full.runtime!, models: full.models! });
+    expect(supportedAgents).not.toHaveBeenCalled();
+    expect(supportedCommands).not.toHaveBeenCalled();
+
+    // Only the wait differs. Claude Code exits on `strictMcpConfig` under a managed MCP file.
+    const [fullOptions, modelOptions] = received.map(
+      ({ abortController, env, spawnClaudeCodeProcess, ...options }) => {
+        const { MCP_CONNECTION_NONBLOCKING, MCP_CONNECT_TIMEOUT_MS, ...sharedEnv } = env ?? {};
+        return {
+          wait: [MCP_CONNECTION_NONBLOCKING, MCP_CONNECT_TIMEOUT_MS],
+          shared: {
+            ...options,
+            env: sharedEnv,
+            canAbort: abortController !== undefined,
+            hasSpawner: spawnClaudeCodeProcess !== undefined,
+          },
+        };
+      },
+    );
+    expect(fullOptions?.wait).toEqual(["0", "5000"]);
+    expect(modelOptions?.wait).toEqual([undefined, "1"]);
+    expect(modelOptions?.shared).toEqual(fullOptions!.shared);
+    expect(modelOptions?.shared).toMatchObject({ skills: "all", hasSpawner: true });
+    expect(modelOptions?.shared).not.toHaveProperty("strictMcpConfig");
+  });
+
+  test("a models-only read for a subagent keeps the delegated restrictions", async () => {
+    let receivedOptions: Options | undefined;
+    await loadClaudeRuntimeCatalog(
+      { ...catalogInput, modelsOnly: true, forSubagent: true },
+      undefined,
+      process.execPath,
+      ({ options }) => {
+        receivedOptions = options;
+        return createClaudeQueryFixture({ supportedModels: async () => [modelFixture] });
+      },
+    );
+    expect(receivedOptions).toMatchObject({ strictMcpConfig: true, skills: [] });
+  });
+
+  test.each([undefined, true] as const)(
+    "reports a failed model read as a failed surface and closes the session (models only: %p)",
+    async (modelsOnly) => {
+      const failure = new Error("Claude model list failed.");
+      const close = mock(() => {});
+      const catalog = await loadClaudeRuntimeCatalog(
+        { ...catalogInput, modelsOnly },
+        undefined,
+        process.execPath,
+        () =>
+          createClaudeQueryFixture({
+            close,
+            supportedAgents: async () => [],
+            supportedCommands: async () => [],
+            supportedModels: async () => {
+              throw failure;
+            },
+          }),
+      );
+      expect(catalog.models).toEqual({ status: "failed", cause: failure });
+      expect(close).toHaveBeenCalledTimes(1);
+    },
+  );
+
   test("fails the whole read and closes the session when initialization fails", async () => {
     const failure = new Error("Claude catalog initialization failed.");
     const close = mock(() => {});

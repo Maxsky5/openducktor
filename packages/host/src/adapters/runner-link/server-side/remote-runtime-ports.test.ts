@@ -48,13 +48,15 @@ describe("remote runtime ports", () => {
     let runtimeId = "runtime-1";
     const histories: boolean[] = [];
     const ownerLookups: string[] = [];
+    const catalogReads: unknown[] = [];
     const adapter = (): RuntimeQueryAdapter => ({
       binding: { runtimeKind: "opencode", runtimeProfileId: "opencode", runtimeId },
       readSnapshot: (input) => Effect.succeed({ type: "missing", ref: input }),
       queries: {
-        loadRuntimeCatalog: (_input, runtimeLabel) =>
-          Effect.succeed({
-            runtime: { ...RUNTIME_DESCRIPTORS_BY_KIND.opencode, label: runtimeLabel },
+        loadRuntimeCatalog: (input, runtimeLabel) =>
+          Effect.sync(() => {
+            catalogReads.push(input);
+            return { runtime: { ...RUNTIME_DESCRIPTORS_BY_KIND.opencode, label: runtimeLabel } };
           }),
         searchFiles: (input) =>
           Effect.fail(
@@ -157,6 +159,9 @@ describe("remote runtime ports", () => {
     });
     // A catalog read for a session reads the catalog of the profile that owns the session.
     expect(ownerLookups).toEqual(["session-1"]);
+    // A models-only read stays a models-only read on the runner.
+    await run(reads.loadRuntimeCatalog({ ...ref, modelsOnly: true }));
+    expect(catalogReads).toEqual([ref, { ...ref, modelsOnly: true }]);
 
     // The runner checks the session of a task read with the session records of the server.
     const taskRead = { ...policyBound, sessionScope: workflowScope };

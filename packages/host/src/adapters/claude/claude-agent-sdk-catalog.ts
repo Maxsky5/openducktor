@@ -99,21 +99,26 @@ export const loadClaudeRuntimeCatalog = async (
 ): Promise<AgentRuntimeCatalogRead> => {
   const session = await openClaudeCatalogSession(
     input.workingDirectory,
-    {
-      ...processEnv,
-      // The SDK otherwise completes initialization while inherited MCP servers are
-      // still pending, which leaves their prompts out of supportedCommands().
-      // MCP_CONNECT_TIMEOUT_MS caps the blocking wait at 5 seconds.
-      MCP_CONNECTION_NONBLOCKING: "0",
-      MCP_CONNECT_TIMEOUT_MS: "5000",
-    },
+    input.modelsOnly
+      ? // Startup also waits for each server with `alwaysLoad: true`. Zero selects the default wait.
+        { ...processEnv, MCP_CONNECT_TIMEOUT_MS: "1" }
+      : {
+          ...processEnv,
+          // The SDK otherwise completes initialization while inherited MCP servers are
+          // still pending, which leaves their prompts out of supportedCommands().
+          // MCP_CONNECT_TIMEOUT_MS caps the blocking wait at 5 seconds.
+          MCP_CONNECTION_NONBLOCKING: "0",
+          MCP_CONNECT_TIMEOUT_MS: "5000",
+        },
     claudeExecutablePath,
     createQuery,
     launchOptions,
     input.forSubagent,
   );
   try {
-    return await readClaudeCatalogSurfaces(session);
+    return input.modelsOnly
+      ? { runtime: CLAUDE_RUNTIME_DESCRIPTOR, models: await readClaudeModelSurface(session) }
+      : await readClaudeCatalogSurfaces(session);
   } catch (error) {
     throw formatClaudeCatalogError(error, launchOptions);
   } finally {
@@ -192,22 +197,22 @@ const closeClaudeCatalogSession = ({ queue, sdkQuery }: ClaudeCatalogSession): v
   sdkQuery.close();
 };
 
-const readClaudeCatalogSurfaces = async ({
-  sdkQuery,
-  speedAvailability,
-}: Pick<
-  ClaudeCatalogSession,
-  "sdkQuery" | "speedAvailability"
->): Promise<AgentRuntimeCatalogRead> => {
+const readClaudeModelSurface = ({ sdkQuery, speedAvailability }: ClaudeCatalogSession) =>
+  readCatalogSurface(async () =>
+    toClaudeModelCatalog(await sdkQuery.supportedModels(), speedAvailability),
+  );
+
+const readClaudeCatalogSurfaces = async (
+  session: ClaudeCatalogSession,
+): Promise<AgentRuntimeCatalogRead> => {
+  const { sdkQuery } = session;
   let commands: Promise<SlashCommand[]> | undefined;
   const readCommands = (): Promise<SlashCommand[]> => {
     commands ??= sdkQuery.supportedCommands();
     return commands;
   };
   const [models, slashCommands, skills, subagents] = await Promise.all([
-    readCatalogSurface(async () =>
-      toClaudeModelCatalog(await sdkQuery.supportedModels(), speedAvailability),
-    ),
+    readClaudeModelSurface(session),
     readCatalogSurface(async () => toClaudeSlashCommandCatalog(await readCommands())),
     readCatalogSurface(async () => toClaudeSkillCatalog(await readCommands())),
     readCatalogSurface(async () => toClaudeSubagentCatalog(await sdkQuery.supportedAgents())),
