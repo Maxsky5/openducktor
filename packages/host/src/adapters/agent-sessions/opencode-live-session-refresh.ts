@@ -1,11 +1,9 @@
-import type { OpencodeSessionRuntimeConnection } from "@openducktor/adapters-opencode-sdk";
 import type {
-  AgentSessionAuthorizedRoot,
-  AgentSessionLiveRef,
-  RunnerWorkspaceRef,
-} from "@openducktor/contracts";
+  OpencodeRefreshTurn,
+  OpencodeSessionRuntimeConnection,
+} from "@openducktor/adapters-opencode-sdk";
+import type { AgentSessionAuthorizedRoot, RunnerWorkspaceRef } from "@openducktor/contracts";
 import { Effect } from "effect";
-import { runnerWorkspaceScopeOf } from "../../application/agent-sessions/runner-workspace-scope";
 import { toHostOperationError, type HostError } from "../../effect/host-errors";
 import type { AgentSessionLiveAdapterMutation } from "../../ports/agent-session-live-adapter-port";
 import type { createOpenCodeLiveSessionState } from "./opencode-live-session-state";
@@ -28,57 +26,53 @@ export const createOpenCodeSnapshotRefresh = ({
     operation: string,
     mutation: () => AgentSessionLiveAdapterMutation<void>,
   ) => Effect.Effect<void, HostError>;
-}) => {
-  /** A live change of a session during the turn wins over the read of that session. */
-  const refreshTurn = (
-    scope: RunnerWorkspaceRef,
-    reads: (root: AgentSessionAuthorizedRoot) => boolean,
-    roots?: AgentSessionAuthorizedRoot[],
-  ) =>
-    Effect.gen(function* () {
-      const readStart = state.readStart();
-      const read = yield* Effect.tryPromise({
-        try: () => connection.readSessionSources(scope, roots, reads),
-        catch: (cause) =>
-          toHostOperationError(cause, "opencode-live-session.refresh-snapshots", {
-            runtimeId,
-            runnerId: scope.runnerId,
-            workspaceId: scope.workspaceId,
-          }),
-      });
-      yield* commit("opencode-live-session.commit-refreshed-snapshots", () => ({
-        value: undefined,
-        changes: state.applySessionSources(scope, read, readStart),
-      }));
-      return read;
-    });
-
-  /** Reads one linked session and its children. */
-  const refreshSession = (ref: AgentSessionLiveRef) =>
-    refreshTurn(
-      runnerWorkspaceScopeOf(ref),
-      (linked) => linked.externalSessionId === ref.externalSessionId,
-    );
-
-  const refreshSnapshots = (
+}) => ({
+  refreshSnapshots: (
     scope: RunnerWorkspaceRef,
     roots?: AgentSessionAuthorizedRoot[],
   ): Effect.Effect<void, HostError> =>
     Effect.gen(function* () {
+      // A live change of a session after this start wins over each read of the refresh.
+      const startedAt = performance.now();
+      const readStart = state.readStart();
+      const done = new Set<string>();
+      let failure: HostError | undefined;
+      const readTurn = (
+        reads: OpencodeRefreshTurn["reads"],
+        linked?: AgentSessionAuthorizedRoot[],
+      ) =>
+        Effect.gen(function* () {
+          const read = yield* Effect.tryPromise({
+            try: () => connection.readSessionSources(scope, linked, { reads, startedAt }),
+            catch: (cause) =>
+              toHostOperationError(cause, "opencode-live-session.refresh-snapshots", {
+                runtimeId,
+                runnerId: scope.runnerId,
+                workspaceId: scope.workspaceId,
+              }),
+          });
+          for (const { externalSessionId } of [...read.sources, ...read.failures])
+            done.add(externalSessionId);
+          // The other sessions still get their turn after a failed publication.
+          yield* commit("opencode-live-session.commit-refreshed-snapshots", () => ({
+            value: undefined,
+            changes: state.applySessionSources(scope, read, readStart),
+          })).pipe(
+            Effect.catch((cause) =>
+              Effect.sync(() => {
+                failure ??= cause;
+              }),
+            ),
+          );
+          return read.unread ?? [];
+        });
       // The sessions that no client shows yet come first. A first restore has only such sessions.
-      const { sources, unread = [] } = yield* refreshTurn(
-        scope,
-        (root) => state.readSnapshot(root).type === "missing",
-        roots,
-      );
-      const done = new Set(sources.map((source) => source.externalSessionId));
-      for (const ref of unread) {
+      const unread = yield* readTurn((root) => state.readSnapshot(root).type === "missing", roots);
+      for (const { externalSessionId } of unread) {
         // The turn of a parent also reads its children.
-        if (done.has(ref.externalSessionId)) continue;
-        const read = yield* refreshSession(ref);
-        for (const source of read.sources) done.add(source.externalSessionId);
+        if (done.has(externalSessionId)) continue;
+        yield* readTurn((root) => root.externalSessionId === externalSessionId);
       }
-    });
-
-  return { refreshSession, refreshSnapshots };
-};
+      if (failure) return yield* Effect.fail(failure);
+    }),
+});

@@ -36,8 +36,9 @@ export const createLiveChangePublisher =
     batchPublications,
     acceptComposerPrediction,
   }: LiveChangePublisherDependencies) =>
-  (changes: ReadonlyArray<AgentSessionLiveAdapterChange>): Effect.Effect<void, HostError> =>
-    batchPublications(
+  (changes: ReadonlyArray<AgentSessionLiveAdapterChange>): Effect.Effect<void, HostError> => {
+    if (changes.length === 0) return Effect.void;
+    return batchPublications(
       Effect.gen(function* () {
         let failure: HostError | null = null;
         // Release holds on removal even if an earlier publication fails.
@@ -68,3 +69,4 @@ export const createLiveChangePublisher =
         if (failure) return yield* Effect.fail(failure);
       }),
     );
+  };

@@ -4,7 +4,12 @@ import {
   type OpencodeStreamEventLog,
 } from "@openducktor/adapters-opencode-sdk";
 import { Effect } from "effect";
-import type { AgentSessionLiveAdapterChange } from "../../ports/agent-session-live-adapter-port";
+import { z } from "zod";
+import { HostOperationError } from "../../effect/host-errors";
+import {
+  AgentSessionLiveRegistration,
+  type AgentSessionLiveAdapterChange,
+} from "../../ports/agent-session-live-adapter-port";
 import { builtinWorkflowRolePolicy } from "../../test-support/workflow-role-policy";
 import {
   createLifecycle,
@@ -136,6 +141,19 @@ const createNativeServer = (sessions: Record<string, NativeSession>) => {
       }
       if (rest === "message") return page(sessions[id] ? messages(id) : []);
       if (rest === "inbox") return Response.json({ data: sessions[id] ? inbox(id) : [] });
+      if (rest === "prompt") {
+        const { id: messageID } = z.object({ id: z.string() }).parse(await request.json());
+        return Response.json({
+          data: {
+            id: messageID,
+            sessionID: id,
+            type: "user",
+            payload: { text: "Next" },
+            delivery: "queue",
+            time: { created: 20 },
+          },
+        });
+      }
       if (request.method !== "GET") return new Response(null, { status: 204 });
       return Response.json({ data: [] });
     },
@@ -164,7 +182,23 @@ const createNativeServer = (sessions: Record<string, NativeSession>) => {
 const prepareHost = async (native: ReturnType<typeof createNativeServer>) => {
   const changes: AgentSessionLiveAdapterChange[] = [];
   const listeners = new Set<() => void>();
-  const lifecycle = createLifecycle(changes);
+  const publication = { fails: (_change: AgentSessionLiveAdapterChange): boolean => false };
+  const lifecycle: ReturnType<typeof createLifecycle> = {
+    ...createLifecycle(changes),
+    createRuntimeRegistration: (binding) =>
+      new AgentSessionLiveRegistration(binding, (mutation) =>
+        mutation.pipe(
+          Effect.flatMap((result) => {
+            if (result.changes.some(publication.fails))
+              return Effect.fail(
+                new HostOperationError({ operation: "test.publish", message: "Cannot publish" }),
+              );
+            changes.push(...result.changes);
+            return Effect.succeed(result.value);
+          }),
+        ),
+      ),
+  };
   const prepared = await Effect.runPromise(
     createTestOpenCodeLiveSessionAdapterPreparer({
       resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
@@ -202,8 +236,10 @@ const prepareHost = async (native: ReturnType<typeof createNativeServer>) => {
   return {
     adapter,
     changes,
+    publication,
     snapshots,
-    refresh: (ids: string[]) => Effect.runPromise(adapter.refreshSnapshots!(scope, ids.map(root))),
+    refresh: (ids: readonly string[]) =>
+      Effect.runPromise(adapter.refreshSnapshots!(scope, ids.map(root))),
     titles: async () =>
       Object.fromEntries(
         Object.entries(await snapshots()).map(([id, snapshot]) => [id, snapshot.title]),
@@ -244,11 +280,11 @@ const prepareHost = async (native: ReturnType<typeof createNativeServer>) => {
   };
 };
 
-const started = (sessionID: string): NativeEvent => ({
-  id: `evt_started_${sessionID}`,
-  created: 10,
-  type: "session.execution.started",
-  durable: { aggregateID: sessionID, seq: 1, version: 1 },
+const execution = (sessionID: string, type: "started" | "succeeded", seq = 1): NativeEvent => ({
+  id: `evt_${type}_${sessionID}`,
+  created: 10 + seq,
+  type: `session.execution.${type}`,
+  durable: { aggregateID: sessionID, seq, version: 1 },
   data: { sessionID },
 });
 
@@ -283,7 +319,7 @@ test("publishes a live event between the reads of two sessions", async () => {
     const refreshing = host.refresh(["a", "b", "c"]);
     await first.taken;
     native.sessions.c!.running = true;
-    native.push(started("c"));
+    native.push(execution("c", "started"));
     // The event reaches the runtime while it reads the first session.
     await Bun.sleep(5);
     first.release();
@@ -564,20 +600,174 @@ test("reads a linked child once, with its parent", async () => {
   }
 });
 
-test("reads only the imported session when an import attaches it", async () => {
+test("shows an imported session first, and repairs the others at an import", async () => {
+  const native = createNativeServer({ a: { title: "A" }, new: { title: "New" } });
+  const host = await prepareHost(native);
+  try {
+    await host.refresh(["a"]);
+    const source = await Effect.runPromise(host.adapter.sessionImport.inspectSession(root("new")));
+    native.sessions.a!.title = "Renamed by another process";
+    const held = native.hold("a");
+    const attaching = Effect.runPromise(source.attach);
+    await held.taken;
+    expect(await host.titles()).toEqual({ a: "A", new: "New" });
+    held.release();
+    await attaching;
+    expect(await host.titles()).toEqual({ a: "Renamed by another process", new: "New" });
+  } finally {
+    await host.release();
+  }
+});
+
+test("keeps a turn ended that ends before the read of its session", async () => {
+  const native = createNativeServer({
+    a: { title: "A" },
+    b: { title: "B", running: true },
+    middle: { title: "Middle" },
+  });
+  const roots = ["a", "middle", "b"];
+  const host = await prepareHost(native);
+  try {
+    await Effect.runPromise(
+      host.adapter.resumeSession({ ...root("b"), resumeMode: "reattach", systemPrompt: "Go" }),
+    );
+    await host.refresh(roots);
+    expect((await host.snapshots()).b?.activity).toBe("running");
+    const first = native.hold("a");
+    const second = native.hold("middle");
+    const refreshing = host.refresh(roots);
+    await first.taken;
+    // OpenCode publishes the end before it removes the session from its active list.
+    native.push(execution("b", "succeeded"));
+    await Bun.sleep(5);
+    first.release();
+    await second.taken;
+    await host.until(async () => (await host.snapshots()).b?.activity === "idle");
+    second.release();
+    await refreshing;
+    expect((await host.snapshots()).b?.activity).toBe("idle");
+    // The runtime also takes the next turn.
+    native.sessions.b!.running = false;
+    await Effect.runPromise(
+      host.adapter.sendUserMessage({
+        ...root("b"),
+        delivery: "new_turn",
+        parts: [{ kind: "text", text: "Next" }],
+      }),
+    );
+  } finally {
+    await host.release();
+  }
+});
+
+test("starts a turn again that started after an end during the refresh", async () => {
+  const native = createNativeServer({ a: { title: "A" }, b: { title: "B", running: true } });
+  const host = await prepareHost(native);
+  try {
+    await host.refresh(["a", "b"]);
+    const held = native.hold("a");
+    const refreshing = host.refresh(["a", "b"]);
+    await held.taken;
+    native.push(execution("b", "succeeded"));
+    native.push(execution("b", "started", 2));
+    await Bun.sleep(5);
+    held.release();
+    await refreshing;
+    expect((await host.snapshots()).b?.activity).toBe("running");
+    const refusal = await Effect.runPromise(
+      host.adapter.sendUserMessage({
+        ...root("b"),
+        delivery: "new_turn",
+        parts: [{ kind: "text", text: "Next" }],
+      }),
+    ).catch(String);
+    expect(refusal).toContain("still working");
+  } finally {
+    await host.release();
+  }
+});
+
+test("does not bring back a child that was released during the refresh", async () => {
   const native = createNativeServer({
     a: { title: "A" },
     b: { title: "B" },
-    new: { title: "New" },
+    b_child: { title: "Child of B", parentID: "b" },
   });
   const host = await prepareHost(native);
   try {
     await host.refresh(["a", "b"]);
-    const source = await Effect.runPromise(host.adapter.sessionImport.inspectSession(root("new")));
-    native.reads.length = 0;
-    await Effect.runPromise(source.attach);
-    expect(new Set(native.reads)).toEqual(new Set(["new"]));
-    expect(await host.titles()).toEqual({ a: "A", b: "B", new: "New" });
+    host.changes.length = 0;
+    const held = native.hold("a");
+    const refreshing = host.refresh(["a", "b"]);
+    await held.taken;
+    await Effect.runPromise(host.adapter.releaseSession({ ...ref, externalSessionId: "b_child" }));
+    held.release();
+    await refreshing;
+    expect(await host.titles()).toEqual({ a: "A", b: "B" });
+    expect(host.changes.map((change) => change.type)).toEqual(["session_removed"]);
+  } finally {
+    await host.release();
+  }
+});
+
+test.each([
+  { name: "shown", known: true },
+  { name: "new", known: false },
+])("reads a $name linked child once, with a parent that is listed after it", async ({ known }) => {
+  const native = createNativeServer({
+    parent: { title: "Parent" },
+    child: { title: "Child", parentID: "parent" },
+  });
+  const host = await prepareHost(native);
+  try {
+    if (known) await host.refresh(["parent"]);
+    native.sessions.child!.title = "Child again";
+    host.changes.length = 0;
+    await host.refresh(["child", "parent"]);
+    const child = host.changes.flatMap((change) =>
+      change.type === "session_upsert" && change.snapshot.ref.externalSessionId === "child"
+        ? [change.snapshot]
+        : [],
+    );
+    expect(child).toMatchObject([{ title: "Child again", parentExternalSessionId: "parent" }]);
+  } finally {
+    await host.release();
+  }
+});
+
+test.each([{ linked: ["parent", "child"] }, { linked: ["child", "parent"] }])(
+  "reports a missing linked child once, listed as $linked",
+  async ({ linked }) => {
+    const native = createNativeServer({
+      parent: { title: "Parent" },
+      child: { title: "Child", parentID: "parent" },
+    });
+    const host = await prepareHost(native);
+    try {
+      await host.refresh(linked);
+      delete native.sessions.child;
+      host.changes.length = 0;
+      await host.refresh(linked);
+      expect(host.changes.filter((change) => change.type === "fault")).toMatchObject([
+        { ref: { externalSessionId: "child" } },
+      ]);
+    } finally {
+      await host.release();
+    }
+  },
+);
+
+test("reads the other sessions when the publication of one fails, and returns the error", async () => {
+  const native = createNativeServer({ a: { title: "A" }, b: { title: "B" }, c: { title: "C" } });
+  const host = await prepareHost(native);
+  try {
+    await host.refresh(["a", "b", "c"]);
+    for (const session of Object.values(native.sessions)) session.title += " again";
+    host.publication.fails = (change) =>
+      change.type === "session_upsert" && change.snapshot.ref.externalSessionId === "a";
+    const failure = await host.refresh(["a", "b", "c"]).catch(String);
+    expect(failure).toContain("Cannot publish");
+    expect(await host.titles()).toEqual({ a: "A again", b: "B again", c: "C again" });
   } finally {
     await host.release();
   }

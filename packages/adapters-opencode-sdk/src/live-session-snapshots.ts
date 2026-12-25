@@ -1,4 +1,5 @@
 import type {
+  AgentSessionAuthorizedRoot,
   AgentSessionGoal,
   AgentSessionLiveRef,
   RuntimeOperationFailure,
@@ -37,4 +38,11 @@ export type OpencodeRuntimeSnapshotRead = {
    * read has every linked conversation.
    */
   unread?: AgentSessionLiveRef[];
+};
+/** One turn of a refresh. The live events of all conversations pass between two turns. */
+export type OpencodeRefreshTurn = {
+  /** Picks the linked conversations of this turn. */
+  reads: (root: AgentSessionAuthorizedRoot) => boolean;
+  /** The start of the refresh, by `performance.now()`. A later live event wins over the read. */
+  startedAt: number;
 };

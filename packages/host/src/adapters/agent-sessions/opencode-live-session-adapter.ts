@@ -139,7 +139,7 @@ export const createOpenCodeLiveSessionAdapterPreparer = ({
         endDesignerApprovals: approvals.end,
       });
 
-      const { refreshSession, refreshSnapshots } = createOpenCodeSnapshotRefresh({
+      const { refreshSnapshots } = createOpenCodeSnapshotRefresh({
         runtimeId: runtime.runtimeId,
         connection: prepared.connection,
         state,
@@ -312,7 +312,7 @@ export const createOpenCodeLiveSessionAdapterPreparer = ({
               ...source,
               attach: async () => {
                 await source.attach();
-                await Effect.runPromise(refreshSession(ref));
+                await Effect.runPromise(refreshSnapshots(runnerWorkspaceScopeOf(ref)));
               },
             };
           },

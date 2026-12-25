@@ -72,6 +72,25 @@ const idle = (title: string, sessionRef = ref): AgentSessionLiveAdapterChange =>
   snapshot: { ...sessionState({ activity: "idle" }), ref: sessionRef, title },
 });
 
+test("opens no batch when nothing changed", async () => {
+  let batches = 0;
+  const publish = createLiveChangePublisher({
+    workflowLaunchHold: createWorkflowLaunchHold(),
+    executionEpisodes: createAgentSessionExecutionEpisodes(),
+    projectSnapshot: (snapshot) => snapshot,
+    acceptComposerPrediction: () => {},
+    batchPublications: (publications) => {
+      batches++;
+      return publications;
+    },
+    publishEnvelopeResult: () => Effect.succeed(null),
+  });
+  await Effect.runPromise(publish([]));
+  expect(batches).toBe(0);
+  await Effect.runPromise(publish([idle("Changed")]));
+  expect(batches).toBe(1);
+});
+
 describe("live change publication and queue pauses", () => {
   test("waits for the session reattach after an idle startup snapshot", async () => {
     const h = createHarness(
