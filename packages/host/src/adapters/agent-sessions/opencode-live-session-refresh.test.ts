@@ -33,6 +33,8 @@ type NativeSession = {
   failing?: boolean;
   /** Only the first read of the session succeeds. */
   failsAgain?: boolean;
+  /** The source of a fork. */
+  fork?: { sessionID: string };
 };
 
 const model = { providerID: "test", id: "test-model" };
@@ -55,6 +57,7 @@ const createNativeServer = (sessions: Record<string, NativeSession>) => {
     title: sessions[id]!.title,
     projectID: "project-1",
     parentID: sessions[id]!.parentID,
+    fork: sessions[id]!.fork,
     location: { directory: ref.workingDirectory },
     time: { created: 1, updated: 2 },
     cost: 0,
@@ -120,7 +123,7 @@ const createNativeServer = (sessions: Record<string, NativeSession>) => {
             Object.keys(sessions).flatMap((id) => (sessions[id]!.running ? [[id, {}]] : [])),
           ),
         });
-      if (path === "/api/session")
+      if (path === "/api/session" && request.method === "GET")
         return page(
           Object.keys(sessions)
             .filter((id) => sessions[id]!.parentID === url.searchParams.get("parentID"))
@@ -136,20 +139,44 @@ const createNativeServer = (sessions: Record<string, NativeSession>) => {
           location: { directory: ref.workingDirectory },
           data: mcpInstalled ? [{ name: "openducktor", status: { status: "connected" } }] : [],
         });
+      // OpenCode saves a new session or a fork before it answers.
+      const created = /^\/api\/session(?:\/([^/]+)\/fork)?$/.exec(path);
+      if (request.method === "POST" && created) {
+        const source = created[1];
+        sessions.ses_new = source
+          ? { title: "New", fork: { sessionID: source } }
+          : { title: "New" };
+        return Response.json({ data: detail("ses_new") });
+      }
       const [, id = "", rest] = /^\/api\/session\/([^/]+)(?:\/(.+))?$/.exec(path) ?? [];
       if (request.method === "GET" && id && rest === undefined) {
         reads.push(id);
+        const again = reads.filter((read) => read === id).length > 1;
+        const fails = sessions[id]?.failing || (sessions[id]?.failsAgain && again);
+        const answer = fails
+          ? Response.json({ message: "Not available" }, { status: 503 })
+          : sessions[id]
+            ? Response.json({ data: detail(id) })
+            : Response.json(
+                { _tag: "SessionNotFoundError", message: "Not found" },
+                { status: 404 },
+              );
         const hold = holds.get(id);
         hold?.taken();
         await hold?.until;
-        const again = reads.filter((read) => read === id).length > 1;
-        if (sessions[id]?.failing || (sessions[id]?.failsAgain && again))
-          return Response.json({ message: "Not available" }, { status: 503 });
-        return sessions[id]
-          ? Response.json({ data: detail(id) })
-          : Response.json({ _tag: "SessionNotFoundError", message: "Not found" }, { status: 404 });
+        return answer;
       }
-      if (rest === "message") return page(sessions[id] ? messages(id) : []);
+      if (rest === "message") {
+        const hold = holds.get(`${id}/message`);
+        hold?.taken();
+        await hold?.until;
+        return page(sessions[id] ? messages(id) : []);
+      }
+      if (request.method === "PATCH") {
+        const { title } = z.object({ title: z.string().optional() }).parse(await request.json());
+        if (title) sessions[id]!.title = title;
+      }
+      if (rest?.endsWith("/reply")) sessions[id]!.approvals = [];
       if (rest === "inbox") return Response.json({ data: sessions[id] ? inbox(id) : [] });
       if (rest === "permission")
         return Response.json({
@@ -210,12 +237,17 @@ const createNativeServer = (sessions: Record<string, NativeSession>) => {
 const prepareHost = async (native: ReturnType<typeof createNativeServer>) => {
   const changes: AgentSessionLiveAdapterChange[] = [];
   const listeners = new Set<() => void>();
-  const publication = { fails: (_change: AgentSessionLiveAdapterChange): boolean => false };
+  const publication = {
+    fails: (_change: AgentSessionLiveAdapterChange): boolean => false,
+    waits: (_changes: readonly AgentSessionLiveAdapterChange[]): Promise<void> | undefined =>
+      undefined,
+  };
   const lifecycle: ReturnType<typeof createLifecycle> = {
     ...createLifecycle(changes),
     createRuntimeRegistration: (binding) =>
       new AgentSessionLiveRegistration(binding, (mutation) =>
         mutation.pipe(
+          Effect.tap((result) => Effect.promise(async () => publication.waits(result.changes))),
           Effect.flatMap((result) => {
             if (result.changes.some(publication.fails))
               return Effect.fail(
@@ -266,6 +298,29 @@ const prepareHost = async (native: ReturnType<typeof createNativeServer>) => {
     changes,
     publication,
     snapshots,
+    /**
+     * Queues three signals. The commit of the second one waits until the test continues it, so the
+     * commits of new sessions come between two signals of the runtime.
+     */
+    holdSignals: () => {
+      const taken = Promise.withResolvers<void>();
+      const until = Promise.withResolvers<void>();
+      const isSecond = (change: AgentSessionLiveAdapterChange) =>
+        change.type === "runtime_notice" && change.message === "Notice 2";
+      publication.waits = (committed) => {
+        if (!committed.some(isSecond)) return undefined;
+        taken.resolve();
+        return until.promise;
+      };
+      for (const count of [1, 2, 3])
+        native.push({
+          id: `evt_notice_${count}`,
+          created: 1,
+          type: "tui.toast.show",
+          data: { message: `Notice ${count}`, variant: "warning" },
+        });
+      return { taken: taken.promise, release: until.resolve };
+    },
     refresh: (ids: readonly string[]) =>
       Effect.runPromise(adapter.refreshSnapshots!(scope, ids.map(root))),
     titles: async () =>
@@ -715,6 +770,225 @@ test("starts a turn again that started after an end during the refresh", async (
       }),
     ).catch(String);
     expect(refusal).toContain("still working");
+  } finally {
+    await host.release();
+  }
+});
+
+type Host = Awaited<ReturnType<typeof prepareHost>>;
+const launch = { ...root("ses_new"), systemPrompt: "Go" };
+/** The ways in which the live list gets a session during a refresh. */
+const additions = {
+  start: async ({ adapter }: Host) => {
+    await Effect.runPromise(adapter.startSession(launch));
+  },
+  fork: async ({ adapter }: Host) => {
+    await Effect.runPromise(adapter.forkSession({ ...launch, parentExternalSessionId: "a" }));
+  },
+  open: async ({ adapter }: Host) => {
+    await Effect.runPromise(adapter.resumeSession({ ...launch, resumeMode: "reattach" }));
+  },
+  import: async ({ adapter }: Host) => {
+    const source = await Effect.runPromise(adapter.sessionImport.inspectSession(root("ses_new")));
+    await Effect.runPromise(source.attach);
+  },
+};
+const added = ["start", "fork", "open", "import"] as const;
+const turns = ["first", "later"] as const;
+
+/** Refreshes a workspace, and runs the change after the runtime listed the links of one turn. */
+const changeInTurn = async (
+  native: ReturnType<typeof createNativeServer>,
+  host: Host,
+  turn: (typeof turns)[number],
+  change: () => Promise<void>,
+  heldRead = turn === "later" ? "b" : "fresh",
+) => {
+  await host.refresh(["a", "b"]);
+  host.changes.length = 0;
+  const before = turn === "later" ? native.hold("a") : undefined;
+  const during = native.hold(heldRead);
+  let refreshing: Promise<void> | undefined;
+  if (before) {
+    refreshing = host.refresh(["a", "b"]);
+    await before.taken;
+  }
+  const signals = host.holdSignals();
+  if (!before) await signals.taken;
+  await Bun.sleep(5);
+  before?.release();
+  refreshing ??= host.refresh(["a", "b", "fresh"]);
+  await during.taken;
+  await signals.taken;
+  const changing = change();
+  await Bun.sleep(5);
+  signals.release();
+  await Bun.sleep(5);
+  during.release();
+  await Promise.all([refreshing, changing]);
+  await host.settle();
+};
+
+test.each(added.flatMap((way) => turns.map((turn) => ({ way, turn }))))(
+  "keeps a session that a $way adds during the $turn turn, also with a slow commit",
+  async ({ way, turn }) => {
+    const native = createNativeServer({
+      a: { title: "A" },
+      b: { title: "B" },
+      fresh: { title: "Fresh" },
+      ses_new: { title: "New" },
+    });
+    const host = await prepareHost(native);
+    try {
+      await changeInTurn(native, host, turn, () => additions[way](host));
+      expect((await host.titles()).ses_new).toBe("New");
+      expect(host.changes.filter((change) => change.type === "session_removed")).toEqual([]);
+    } finally {
+      await host.release();
+    }
+  },
+);
+
+test.each(turns)("keeps a child that starts during the %s turn", async (turn) => {
+  const native = createNativeServer({
+    a: { title: "A" },
+    b: { title: "B" },
+    fresh: { title: "Fresh" },
+  });
+  const host = await prepareHost(native);
+  try {
+    await changeInTurn(native, host, turn, async () => {
+      native.sessions.child = { title: "Child", parentID: "a" };
+      native.push({
+        ...native.durable("child", 1),
+        type: "session.created",
+        data: {
+          sessionID: "child",
+          projectID: "project-1",
+          parentID: "a",
+          location: { directory: ref.workingDirectory },
+          slug: "child",
+          version: "2.0.24",
+        },
+      });
+    });
+    expect((await host.snapshots()).child?.parentExternalSessionId).toBe("a");
+    expect(host.changes.filter((change) => change.type === "session_removed")).toEqual([]);
+  } finally {
+    await host.release();
+  }
+});
+
+test.each(turns)(
+  "removes a session that starts during the %s turn and is then released",
+  async (turn) => {
+    const native = createNativeServer({
+      a: { title: "A" },
+      b: { title: "B" },
+      fresh: { title: "Fresh" },
+      ses_new: { title: "New" },
+    });
+    const host = await prepareHost(native);
+    try {
+      await changeInTurn(native, host, turn, async () => {
+        await additions.start(host);
+        await Effect.runPromise(
+          host.adapter.releaseSession({ ...ref, externalSessionId: "ses_new" }),
+        );
+      });
+      expect((await host.titles()).ses_new).toBeUndefined();
+      expect(host.changes.filter((change) => change.type === "session_removed")).toHaveLength(1);
+    } finally {
+      await host.release();
+    }
+  },
+);
+
+const commands = {
+  rename: async ({ adapter }: Host) => {
+    const session = { ...ref, externalSessionId: "b" };
+    await Effect.runPromise(adapter.updateSessionTitle({ ...session, title: "Renamed" }));
+  },
+  answer: async ({ adapter, snapshots }: Host) => {
+    const [approval] = (await snapshots()).b!.pendingApprovals;
+    const request = { ...ref, externalSessionId: "b", requestId: approval!.requestId };
+    await Effect.runPromise(adapter.replyApproval({ ...request, outcome: "approve_once" }));
+  },
+};
+
+test.each([
+  { command: "rename", heldRead: "b", expected: { title: "Renamed" } },
+  {
+    command: "answer",
+    heldRead: "b/message",
+    expected: { activity: "running", pendingApprovals: [] },
+  },
+] as const)(
+  "keeps the result of a $command that comes after the native read of its session",
+  async ({ command, heldRead, expected }) => {
+    const native = createNativeServer({
+      a: { title: "A" },
+      b: { title: "B", running: true, approvals: ["per_1"] },
+    });
+    const host = await prepareHost(native);
+    try {
+      // OpenCode already answered the read of the title or of the approvals.
+      await changeInTurn(native, host, "later", () => commands[command](host), heldRead);
+      expect((await host.snapshots()).b).toMatchObject(expected);
+    } finally {
+      await host.release();
+    }
+  },
+);
+
+test("removes a child that another process deleted after a live event of it", async () => {
+  const native = createNativeServer({
+    a: { title: "A" },
+    b: { title: "B" },
+    child: { title: "Child", parentID: "b" },
+  });
+  const host = await prepareHost(native);
+  try {
+    await host.refresh(["a", "b"]);
+    const held = native.hold("a");
+    const refreshing = host.refresh(["a", "b"]);
+    await held.taken;
+    // The approval needs a native read, so the turn of the parent waits behind both events.
+    native.push({
+      id: "evt_asked",
+      created: 10,
+      type: "permission.asked",
+      data: { id: "per_a", sessionID: "a", action: "shell", resources: ["ls"] },
+    });
+    native.push(execution("child", "started"));
+    delete native.sessions.child;
+    await Bun.sleep(5);
+    held.release();
+    await refreshing;
+    expect(Object.keys(await host.snapshots()).sort()).toEqual(["a", "b"]);
+  } finally {
+    await host.release();
+  }
+});
+
+test("removes an unlinked session in a later turn when it changed before the first one", async () => {
+  const native = createNativeServer({
+    a: { title: "A" },
+    b: { title: "B" },
+    unlinked: { title: "Unlinked" },
+  });
+  const host = await prepareHost(native);
+  try {
+    await host.refresh(["a", "b", "unlinked"]);
+    const signals = host.holdSignals();
+    await signals.taken;
+    native.push(execution("unlinked", "started"));
+    await Bun.sleep(5);
+    const refreshing = host.refresh(["a", "b"]);
+    await Bun.sleep(5);
+    signals.release();
+    await refreshing;
+    expect(await host.titles()).toEqual({ a: "A", b: "B" });
   } finally {
     await host.release();
   }

@@ -169,6 +169,7 @@ export const createOpenCodeLiveSessionState = ({
       earlyUsage: earlyContext.get(ref),
       keepActivity,
     });
+    versions.commanded(ref);
     return keepActivity ? commitSnapshot(session) : commitStatus(session);
   };
 
@@ -368,9 +369,8 @@ export const createOpenCodeLiveSessionState = ({
       { ...next.snapshot, activity: openCodeActivityForPending(next) },
       "opencode-live-session.complete-pending-activity",
     );
-    if (!pendingRequests.complete(route)) {
-      return [];
-    }
+    if (!pendingRequests.complete(route)) return [];
+    versions.commanded(route.ref);
     return commitSnapshot(next);
   };
 
@@ -413,7 +413,6 @@ export const createOpenCodeLiveSessionState = ({
         runtimeId: runtime.runtimeId,
         sources: [source],
         failures: [],
-        unread: [],
         sessions: sessionsByRef,
         earlyContext,
         goals,
@@ -433,18 +432,17 @@ export const createOpenCodeLiveSessionState = ({
       read: OpencodeRuntimeSnapshotRead,
       turnStart: OpenCodeSessionReadStart,
       refreshStart = turnStart,
+      requested = turnStart,
     ): AgentSessionLiveAdapterChange[] =>
       applyOpenCodeSessionSources({
         scope,
         runtimeId: runtime.runtimeId,
-        sources: read.sources,
-        failures: read.failures,
-        unread: read.unread ?? [],
+        ...read,
         sessions: sessionsByRef,
         earlyContext,
         goals,
         pendingRequests,
-        readScope: (ref) => versions.readScope(ref, turnStart, refreshStart),
+        readScope: (ref) => versions.readScope(ref, turnStart, refreshStart, requested),
         commitStatus,
         commitSnapshot,
         removeSession: dropSession,

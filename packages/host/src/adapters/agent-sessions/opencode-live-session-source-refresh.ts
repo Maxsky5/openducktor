@@ -37,7 +37,7 @@ type ApplyOpenCodeSessionSourcesInput = {
   sources: ReadonlyArray<OpencodeRuntimeSnapshotSource>;
   failures: ReadonlyArray<OpencodeRuntimeSnapshotFailure>;
   /** The sessions that the read left out. They and their children stay unchanged. */
-  unread: ReadonlyArray<AgentSessionLiveRef>;
+  unread?: ReadonlyArray<AgentSessionLiveRef>;
   sessions: ReadonlyMap<string, OpenCodeLiveSession>;
   earlyContext: Pick<OpenCodeEarlyContext, "get">;
   /** A full session read replaces the goal, because no newer goal change arrived during it. */
@@ -67,7 +67,7 @@ export const applyOpenCodeSessionSources = ({
   runtimeId,
   sources,
   failures,
-  unread,
+  unread = [],
   sessions,
   earlyContext,
   goals,

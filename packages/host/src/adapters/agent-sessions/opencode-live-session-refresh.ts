@@ -42,8 +42,10 @@ export const createOpenCodeSnapshotRefresh = ({
         linked?: AgentSessionAuthorizedRoot[],
       ) =>
         Effect.gen(function* () {
-          // Only a live change after the start of the turn is newer than the read.
-          let turnStart = state.readStart();
+          // A command after this can be newer than the read, or add a session that is not in it.
+          const requested = state.readStart();
+          // Only a live event after the start of the turn is newer than the read.
+          let turnStart = requested;
           const onStart = () => {
             turnStart = state.readStart();
           };
@@ -62,7 +64,7 @@ export const createOpenCodeSnapshotRefresh = ({
           // The other sessions still get their turn after a failed publication.
           yield* commit("opencode-live-session.commit-refreshed-snapshots", () => ({
             value: undefined,
-            changes: state.applySessionSources(scope, result, turnStart, refreshStart),
+            changes: state.applySessionSources(scope, result, turnStart, refreshStart, requested),
           })).pipe(
             Effect.catch((cause) =>
               Effect.sync(() => {

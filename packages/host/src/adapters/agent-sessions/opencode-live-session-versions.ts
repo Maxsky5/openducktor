@@ -6,6 +6,7 @@ export type OpenCodeSessionReadStart = {
   readonly snapshots: ReadonlyMap<string, number>;
   readonly statuses: ReadonlyMap<string, number>;
   readonly releases: ReadonlyMap<string, number>;
+  readonly commands: ReadonlyMap<string, number>;
 };
 
 /**
@@ -20,6 +21,7 @@ export class OpenCodeSessionVersions {
   private readonly snapshots = new Map<string, number>();
   private readonly statuses = new Map<string, number>();
   private readonly releases = new Map<string, number>();
+  private readonly commands = new Map<string, number>();
 
   snapshotChanged(ref: AgentSessionLiveRef): void {
     increment(this.snapshots, liveSessionRefKey(ref));
@@ -40,23 +42,35 @@ export class OpenCodeSessionVersions {
     if (live) increment(this.releases, liveSessionRefKey(ref));
   }
 
+  /** Counts each result of a user command: a start, a fork, an open, a rename, or an answer. */
+  commanded(ref: AgentSessionLiveRef): void {
+    increment(this.commands, liveSessionRefKey(ref));
+  }
+
   readStart(): OpenCodeSessionReadStart {
     return {
       snapshots: new Map(this.snapshots),
       statuses: new Map(this.statuses),
       releases: new Map(this.releases),
+      commands: new Map(this.commands),
     };
   }
 
+  /**
+   * `start` comes after the signals from before the read, so it can come after the begin of the
+   * read. A command between the request of the read and `start` can then be newer than the read.
+   */
   readScope(
     ref: AgentSessionLiveRef,
     start: OpenCodeSessionReadStart,
     refreshStart = start,
+    requested = start,
   ): OpenCodeReadScope {
     const key = liveSessionRefKey(ref);
     if (
       changedSince(start.statuses, this.statuses, key) ||
-      changedSince(refreshStart.releases, this.releases, key)
+      changedSince(refreshStart.releases, this.releases, key) ||
+      changedSince(requested.commands, start.commands, key)
     ) {
       return "none";
     }
