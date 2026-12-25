@@ -22,7 +22,10 @@ import {
   HostValidationError,
 } from "../../effect/host-errors";
 import { createSerialLane } from "../../effect/serial-gate";
-import type { AgentRuntimeQueryAdapterPort } from "../../ports/agent-runtime-query-port";
+import type {
+  AgentRuntimeQueryAdapterPort,
+  ReadLatestUsageLimitStop,
+} from "../../ports/agent-runtime-query-port";
 import type { RuntimeQueryError } from "../../ports/runtime-query-error";
 import type { AgentSessionLiveAdapterPort } from "../../ports/agent-session-live-adapter-port";
 import { SessionOperationError } from "../../ports/session-operation-error";
@@ -48,7 +51,7 @@ type RegisteredAdapter = {
   readonly binding: Pick<AgentSessionLiveAdapterPort["binding"], "runtimeKind"> & {
     readonly runtimeProfileId?: RuntimeProfileId | undefined;
   };
-  readonly queries: Pick<AgentRuntimeQueryAdapterPort, "readLatestUsageLimitStop">;
+  readonly queries: Pick<AgentRuntimeQueryAdapterPort, "createUsageLimitStopReader">;
 };
 
 export type UsageLimitAutoResumeServiceDependencies = {
@@ -215,7 +218,7 @@ export const createUsageLimitAutoResumeService = (
 
   /** Reads the history of one root. The rebuild listed the root, so its stop needs no root check. */
   const restore = (
-    adapter: RegisteredAdapter,
+    readStop: ReadLatestUsageLimitStop,
     root: AgentSessionAuthorizedRoot,
   ): Effect.Effect<void, HostError> =>
     Effect.gen(function* () {
@@ -223,7 +226,7 @@ export const createUsageLimitAutoResumeService = (
       if (stops.hasStop(ref)) return;
       const pending = stops.beginRestore(ref);
       yield* Effect.gen(function* () {
-        const read = yield* Effect.result(adapter.queries.readLatestUsageLimitStop(root));
+        const read = yield* Effect.result(readStop(root));
         if (read._tag === "Failure")
           return yield* deps.logReadFailure(
             `Auto-resume cannot read the usage limit of session '${root.externalSessionId}': ${causeChainMessage(read.failure)}`,
@@ -244,6 +247,7 @@ export const createUsageLimitAutoResumeService = (
         adapter.binding.runtimeKind,
         adapter.binding.runtimeProfileId,
       );
+      const readStop = adapter.queries.createUsageLimitStopReader();
       yield* Effect.forEach(
         roots.flat().filter(
           (root) =>
@@ -252,7 +256,7 @@ export const createUsageLimitAutoResumeService = (
             root.runtimeKind === adapter.binding.runtimeKind &&
             resolveRuntimeProfileId(root.runtimeKind, root.runtimeProfileId) === adapterProfileId,
         ),
-        (root) => restore(adapter, root),
+        (root) => restore(readStop, root),
         { concurrency: REBUILD_CONCURRENCY, discard: true },
       );
     });

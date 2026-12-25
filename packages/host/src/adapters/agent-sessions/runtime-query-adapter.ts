@@ -6,6 +6,7 @@ import {
 } from "@openducktor/core";
 import { Effect } from "effect";
 import { ZodError } from "zod";
+import type { ClaudeAgentSdkService } from "../../application/runtimes/claude-agent-sdk-service";
 import { HostOperationError, readRuntimeOperationFailure } from "../../effect/host-errors";
 import type {
   AgentRuntimeQueryAdapterPort,
@@ -21,7 +22,6 @@ import {
 type NativeQueries = NativeAgentRuntimeQueries & AgentSessionQueryParentPort;
 type QueryMethods = NativeQueries & AgentUsageLimitPort;
 type QueryMethod = keyof QueryMethods;
-type UsageLimitMethod = keyof AgentUsageLimitPort;
 type QuerySourceKind = "promise" | "effect";
 type QueryResult<Source extends QuerySourceKind, Result> = Source extends "promise"
   ? Promise<Result>
@@ -35,6 +35,13 @@ type RuntimeQuerySource<
     input: Parameters<QueryMethods[Method]>[0],
   ) => QueryResult<Source, Awaited<ReturnType<QueryMethods[Method]>>>;
 };
+
+type UsageLimitSource<Source extends QuerySourceKind> = {
+  readonly createStopReader: () => RuntimeQuerySource<
+    Source,
+    "readLatestUsageLimitStop"
+  >["readLatestUsageLimitStop"];
+} & RuntimeQuerySource<Source, "readUsageLimitRecovery">;
 
 const queryLabels = {
   resolveSessionParent: "read session parent",
@@ -50,7 +57,7 @@ const queryLabels = {
 } satisfies Record<QueryMethod, string>;
 
 const unsupportedUsageLimitRead = (
-  method: UsageLimitMethod,
+  method: keyof AgentUsageLimitPort,
   input: RuntimeQueryIdentity,
 ): RuntimeQueryError =>
   runtimeQueryError(
@@ -66,24 +73,27 @@ const createQueryAdapter = <Source extends QuerySourceKind>(
     run: () => QueryResult<Source, Result>,
     mapError: (cause: unknown) => RuntimeQueryError,
   ) => Effect.Effect<Result, RuntimeQueryError>,
-  usageLimits?: RuntimeQuerySource<Source, UsageLimitMethod>,
+  usageLimits?: UsageLimitSource<Source>,
 ): AgentRuntimeQueryAdapterPort => {
   const read = <Result>(
     method: QueryMethod,
     input: RuntimeQueryIdentity,
     run: () => QueryResult<Source, Result>,
   ) => runQuery(run, (cause) => toRuntimeQueryError(method, input, cause));
-  const usageLimitQueries: Pick<AgentRuntimeQueryAdapterPort, UsageLimitMethod> = usageLimits
+  const usageLimitQueries: Pick<
+    AgentRuntimeQueryAdapterPort,
+    "createUsageLimitStopReader" | "readUsageLimitRecovery"
+  > = usageLimits
     ? {
-        readLatestUsageLimitStop: (input) =>
-          read("readLatestUsageLimitStop", input, () =>
-            usageLimits.readLatestUsageLimitStop(input),
-          ),
+        createUsageLimitStopReader: () => {
+          const readStop = usageLimits.createStopReader();
+          return (input) => read("readLatestUsageLimitStop", input, () => readStop(input));
+        },
         readUsageLimitRecovery: (input) =>
           read("readUsageLimitRecovery", input, () => usageLimits.readUsageLimitRecovery(input)),
       }
     : {
-        readLatestUsageLimitStop: (input) =>
+        createUsageLimitStopReader: () => (input) =>
           Effect.fail(unsupportedUsageLimitRead("readLatestUsageLimitStop", input)),
         readUsageLimitRecovery: (input) =>
           Effect.fail(unsupportedUsageLimitRead("readUsageLimitRecovery", input)),
@@ -113,7 +123,10 @@ export const createRuntimeQueryAdapter = (
   createQueryAdapter<"promise">(
     native,
     (run, mapError) => Effect.tryPromise({ try: run, catch: mapError }),
-    usageLimits,
+    usageLimits && {
+      createStopReader: () => (input) => usageLimits.readLatestUsageLimitStop(input),
+      readUsageLimitRecovery: (input) => usageLimits.readUsageLimitRecovery(input),
+    },
   );
 
 const runEffectQuery = <Result>(
@@ -130,10 +143,10 @@ export const createEffectRuntimeQueryAdapter = (
 ): AgentRuntimeQueryAdapterPort => createQueryAdapter<"effect">(native, runEffectQuery);
 
 export const createClaudeRuntimeQueryAdapter = (
-  native: RuntimeQuerySource<"effect", keyof NativeQueries | "readLatestUsageLimitStop">,
+  native: RuntimeQuerySource<"effect"> & Pick<ClaudeAgentSdkService, "createUsageLimitStopReader">,
 ): AgentRuntimeQueryAdapterPort =>
   createQueryAdapter<"effect">(native, runEffectQuery, {
-    readLatestUsageLimitStop: (input) => native.readLatestUsageLimitStop(input),
+    createStopReader: () => native.createUsageLimitStopReader(),
     // Claude reports the exact reset time of the stopped turn, and the resume waits until then.
     readUsageLimitRecovery: () => Effect.succeed({ kind: "recovered" }),
   });

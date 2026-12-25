@@ -103,7 +103,18 @@ const findTranscripts = async (
   const folders = (await readdir(directory, { withFileTypes: true })).filter((entry) =>
     entry.isDirectory(),
   );
-  return (await Promise.all(folders.map((entry) => visit(join(directory, entry.name))))).flat();
+  const visitFolder = async (path: string): Promise<string[]> => {
+    try {
+      return await visit(path);
+    } catch (cause) {
+      // A folder that Claude removes during the scan has no transcripts. The others still count.
+      if (isMissingFile(cause)) return [];
+      throw cause;
+    }
+  };
+  return (
+    await Promise.all(folders.map((entry) => visitFolder(join(directory, entry.name))))
+  ).flat();
 };
 
 /** The Claude folder that a Claude process with this environment uses. */
@@ -137,18 +148,21 @@ const findClaudeSessionTranscripts = (
 ): Promise<string[]> =>
   findRootTranscripts(environment, (filename) => filename === `${sessionId}.jsonl`);
 
-/** The root transcript of one Claude session, or `null` when Claude has not written it yet. */
-export const findClaudeRootTranscript = async (
-  environment: NodeJS.ProcessEnv,
-  sessionId: string,
-): Promise<string | null> => {
-  const roots = await findClaudeSessionTranscripts(environment, sessionId);
+/** The one root transcript of a Claude session, or `null` when Claude has not written it yet. */
+export const singleClaudeRootTranscript = (roots: readonly string[]): string | null => {
   if (roots.length > 1)
     throw new Error(
       "Multiple Claude transcripts have this session ID. Remove the duplicate native transcript.",
     );
   return roots[0] ?? null;
 };
+
+/** Finds the root transcript of one Claude session. */
+export const findClaudeRootTranscript = async (
+  environment: NodeJS.ProcessEnv,
+  sessionId: string,
+): Promise<string | null> =>
+  singleClaudeRootTranscript(await findClaudeSessionTranscripts(environment, sessionId));
 
 /**
  * Lists the root transcripts in the Claude folder by session ID. One scan serves the metadata

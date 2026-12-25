@@ -145,7 +145,7 @@ describe("usage-limit auto-resume", () => {
     const adapter = {
       binding: { runtimeKind: "claude" as const },
       queries: {
-        readLatestUsageLimitStop: () =>
+        createUsageLimitStopReader: () => () =>
           Effect.succeed({ stopId: "limit-1", occurredAtEpochMs: BASE, resetsAtEpochMs: RESET }),
       },
     };
@@ -430,7 +430,7 @@ describe("usage-limit auto-resume", () => {
         h.service.runtimeRegistered({
           binding: { runtimeKind: "claude" },
           queries: {
-            readLatestUsageLimitStop: () =>
+            createUsageLimitStopReader: () => () =>
               Effect.succeed({
                 stopId: "limit",
                 occurredAtEpochMs: BASE - 60_000,
@@ -454,7 +454,7 @@ describe("usage-limit auto-resume", () => {
     const adapter = {
       binding: { runtimeKind: "claude" as const },
       queries: {
-        readLatestUsageLimitStop: () => Effect.succeed(reads.shift() ?? null),
+        createUsageLimitStopReader: () => () => Effect.succeed(reads.shift() ?? null),
       },
     };
     await h.run(
@@ -502,7 +502,7 @@ describe("usage-limit auto-resume", () => {
     const read = Deferred.makeUnsafe<UsageLimitStop | null>();
     const adapter = {
       binding: { runtimeKind: "claude" as const },
-      queries: { readLatestUsageLimitStop: () => Deferred.await(read) },
+      queries: { createUsageLimitStopReader: () => () => Deferred.await(read) },
     };
     await h.run(
       Effect.gen(function* () {
@@ -521,12 +521,46 @@ describe("usage-limit auto-resume", () => {
     );
   });
 
+  test("each rebuild reads all its roots through one new reader", async () => {
+    const roots = ["session-1", "session-2", "session-3"].map((externalSessionId) => ({
+      ...claudeRef,
+      externalSessionId,
+      sessionScope,
+    }));
+    const h = createHarness({ roots });
+    const readers: string[][] = [];
+    const adapter = {
+      binding: { runtimeKind: "claude" as const },
+      queries: {
+        createUsageLimitStopReader: () => {
+          const reads: string[] = [];
+          readers.push(reads);
+          return (ref: AgentSessionLiveRef) =>
+            Effect.sync(() => {
+              reads.push(ref.externalSessionId);
+              return null;
+            });
+        },
+      },
+    };
+    await h.run(
+      Effect.gen(function* () {
+        h.service.runtimeRegistered(adapter);
+        yield* flush;
+        h.service.runtimeRegistered(adapter);
+        yield* flush;
+        const all = roots.map((root) => root.externalSessionId);
+        expect(readers).toEqual([all, all]);
+      }),
+    );
+  });
+
   test("does not rebuild a stop whose reset passed while the host was off", async () => {
     const h = createHarness();
     const adapter = {
       binding: { runtimeKind: "claude" as const },
       queries: {
-        readLatestUsageLimitStop: () =>
+        createUsageLimitStopReader: () => () =>
           Effect.succeed({
             stopId: "limit-1",
             occurredAtEpochMs: BASE - 120_000,
@@ -555,7 +589,7 @@ describe("usage-limit auto-resume", () => {
     const adapter = {
       binding: { runtimeKind: "claude" as const },
       queries: {
-        readLatestUsageLimitStop: (ref: AgentSessionLiveRef) =>
+        createUsageLimitStopReader: () => (ref: AgentSessionLiveRef) =>
           ref.externalSessionId === failingRef.externalSessionId
             ? Effect.fail(
                 runtimeQueryError(

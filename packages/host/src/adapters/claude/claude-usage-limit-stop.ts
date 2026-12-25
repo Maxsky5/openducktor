@@ -12,7 +12,11 @@ import { scanClaudeTranscriptForMark } from "./claude-transcript-mark-scan";
 import { toAssistantErrorNotice } from "./claude-agent-sdk-history-assistant";
 import { parseClaudeTranscriptTarget } from "./claude-agent-sdk-subagent-transcripts";
 import { readStringProp, toClaudeServiceError } from "./claude-agent-sdk-utils";
-import { findClaudeRootTranscript, type ClaudeTranscriptReader } from "./claude-transcript-reader";
+import {
+  type ClaudeTranscriptReader,
+  listClaudeSessionTranscripts,
+  singleClaudeRootTranscript,
+} from "./claude-transcript-reader";
 
 /**
  * The usage-limit stop that ends the latest main-chain turn, or `null`. A later user prompt or
@@ -49,33 +53,43 @@ const RATE_LIMIT_MARK = Buffer.from('"rate_limit"');
  */
 export const USAGE_LIMIT_SCAN_TAIL_BYTES = 256 * 1024;
 
-/** Reads the usage-limit stop that ends the latest turn of a root Claude session. */
-export const readClaudeLatestUsageLimitStop = (
-  ref: SessionRef,
+/**
+ * Creates a read of the usage-limit stop that ends the latest turn of a root Claude session. The
+ * first read lists the transcripts, and the other reads use that list. A session that Claude saves
+ * after the listing is live, so the live stream reports its stop.
+ */
+export const createClaudeUsageLimitStopReader = (
   reader: ClaudeTranscriptReader,
   processEnv: NodeJS.ProcessEnv = process.env,
-): Effect.Effect<UsageLimitStop | null, ClaudeAgentSdkServiceError> =>
-  Effect.gen(function* () {
-    const target = parseClaudeTranscriptTarget(ref.externalSessionId);
-    if (target.subpath) return null;
-    const scan = yield* Effect.tryPromise({
-      try: async () => {
-        const path = await findClaudeRootTranscript(processEnv, target.sessionId);
-        if (!path) return null;
-        const { size } = await stat(path);
-        const start = Math.max(0, size - USAGE_LIMIT_SCAN_TAIL_BYTES);
-        return scanClaudeTranscriptForMark(path, start, RATE_LIMIT_MARK);
-      },
-      catch: (cause) => toHostOperationError(cause, "claude.transcript.scan-usage-limit"),
-    });
-    if (!scan?.found) return null;
-    const messages = yield* loadClaudeSessionMessages(
-      { ...ref, runtimeKind: "claude", runtimePolicy: { kind: "claude" } },
-      { reader },
+) => {
+  let listing: ReturnType<typeof listClaudeSessionTranscripts> | undefined;
+  const findTranscript = async (sessionId: string): Promise<string | null> => {
+    listing ??= listClaudeSessionTranscripts(processEnv);
+    return singleClaudeRootTranscript((await listing).get(sessionId) ?? []);
+  };
+  return (ref: SessionRef): Effect.Effect<UsageLimitStop | null, ClaudeAgentSdkServiceError> =>
+    Effect.gen(function* () {
+      const target = parseClaudeTranscriptTarget(ref.externalSessionId);
+      if (target.subpath) return null;
+      const scan = yield* Effect.tryPromise({
+        try: async () => {
+          const path = await findTranscript(target.sessionId);
+          if (!path) return null;
+          const { size } = await stat(path);
+          const start = Math.max(0, size - USAGE_LIMIT_SCAN_TAIL_BYTES);
+          return scanClaudeTranscriptForMark(path, start, RATE_LIMIT_MARK);
+        },
+        catch: (cause) => toHostOperationError(cause, "claude.transcript.scan-usage-limit"),
+      });
+      if (!scan?.found) return null;
+      const messages = yield* loadClaudeSessionMessages(
+        { ...ref, runtimeKind: "claude", runtimePolicy: { kind: "claude" } },
+        { reader },
+      );
+      return latestClaudeUsageLimitStop(messages);
+    }).pipe(
+      Effect.mapError((cause) =>
+        toClaudeServiceError("claudeRuntime.readLatestUsageLimitStop", cause),
+      ),
     );
-    return latestClaudeUsageLimitStop(messages);
-  }).pipe(
-    Effect.mapError((cause) =>
-      toClaudeServiceError("claudeRuntime.readLatestUsageLimitStop", cause),
-    ),
-  );
+};

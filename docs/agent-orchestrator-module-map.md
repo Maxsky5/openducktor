@@ -194,7 +194,7 @@ The host owns every auto-resume decision. All its state stays in host memory, so
 - The due time is the reset plus 30 seconds. One scheduler fiber waits for the earliest due time, at most 60 seconds at a time, so a computer that wakes resumes within a minute.
 - At the due time, the service reads the roots again, the live snapshot, and the recovery read of the runtime. A missing root, blocking input, or an `unknown` recovery ends the stop. A `waiting` recovery moves the due time to the next reset and uses no attempt. Otherwise the service calls `AgentSessionCommandService.resumeSession` with `continue_interrupted_turn`, once.
 - The service publishes `usage_limit_auto_resume_updated` through `publishUsageLimitAutoResume`. The live service retains the entries and puts them in each repository snapshot as `usageLimitAutoResumes`.
-- When a runtime adapter registers, the service reads `readLatestUsageLimitStop` of each root of that runtime in the background and plans only resets in the future.
+- When a runtime adapter registers, the service creates one reader with `createUsageLimitStopReader`, reads the latest stop of each root of that runtime in the background, and plans only resets in the future. The Claude reader lists the project folders once for all roots.
 - `chat.autoResumeAfterUsageLimits` is a host preference. The config commit hook applies a save at once.
 - `buildInterruptedTurnNotice` maps the usage limit, the entry, the local Resume state, and the time to the notice of both clients. `useUsageLimitAutoResumeCancel` runs Cancel auto-resume for both clients and keeps its state for one stop.
 - A failed auto-resume shows its reason in the resume notice and, as for a failed manual Resume, as the session operation error in the transcript.
