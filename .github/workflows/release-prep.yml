@@ -24,18 +24,21 @@ env:
   DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
 
 jobs:
-  prepare-release:
-    name: Bump, commit, tag, and draft
+  # The jobs below use one commit, so the release commit holds exactly the code that they verified.
+  resolve:
+    name: Resolve the release state
     permissions:
-      actions: write
-      contents: write
+      contents: read
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 5
+    outputs:
+      commit: ${{ steps.release_state.outputs.commit }}
+      tag: ${{ steps.release_state.outputs.tag }}
+      tag_exists: ${{ steps.release_state.outputs.tag_exists }}
     steps:
       - name: Checkout default branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           ref: ${{ env.DEFAULT_BRANCH }}
           persist-credentials: false
 
@@ -48,12 +51,6 @@ jobs:
             echo "Missing RELEASE_AUTOMATION_TOKEN. Release prep refuses to push with the default GitHub token." >&2
             exit 1
           fi
-
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
 
       - name: Resolve release state
         id: release_state
@@ -74,22 +71,91 @@ jobs:
             exit 1
           fi
 
-          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>&1; then
-            echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-            echo "tag_exists=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          if git rev-parse "$TAG" >/dev/null 2>&1; then
-            echo "Tag $TAG already exists locally without a matching remote tag." >&2
-            exit 1
-          fi
-
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          echo "tag_exists=false" >> "$GITHUB_OUTPUT"
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>&1; then
+            echo "tag_exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag_exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  verify:
+    name: Verify (${{ matrix.name }})
+    needs: resolve
+    if: needs.resolve.outputs.tag_exists != 'true'
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      matrix:
+        include:
+          - name: checks
+            run: bun run format:check && bun run typecheck && bun run lint
+          - name: frontend tests
+            run: bun run --filter @openducktor/frontend test
+          - name: host and frontend core tests
+            run: >-
+              bun run --sequential --no-exit-on-error --filter @openducktor/host --filter @openducktor/frontend-core test
+          - name: other tests
+            run: >-
+              bun run test:scripts &&
+              bun run --sequential --no-exit-on-error --filter '*' --filter '!@openducktor/frontend' --filter '!@openducktor/host' --filter '!@openducktor/frontend-core' test
+          - name: build
+            run: bun run --filter '*' --filter '!@openducktor/mobile' build
+          - name: mobile build
+            run: bun run --filter @openducktor/mobile build
+    steps:
+      - name: Checkout the release source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.resolve.outputs.commit }}
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup
 
       - name: Apply version bump
-        if: steps.release_state.outputs.tag_exists != 'true'
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          bun run release:version:set "$VERSION"
+          bun install
+
+      - name: Verify the release changes
+        env:
+          # The website header reads the latest release from the GitHub API.
+          GITHUB_TOKEN: ${{ github.token }}
+        run: ${{ matrix.run }}
+
+  prepare-release:
+    name: Bump, commit, tag, and draft
+    needs: [resolve, verify]
+    # An existing tag skips the verification, and the job then only repairs the draft and dispatches.
+    if: >-
+      !cancelled() && needs.resolve.result == 'success'
+      && (needs.verify.result == 'success' || needs.resolve.outputs.tag_exists == 'true')
+    permissions:
+      actions: write
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout the release source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          ref: ${{ needs.resolve.outputs.commit }}
+          persist-credentials: false
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Apply version bump
+        if: needs.resolve.outputs.tag_exists != 'true'
         env:
           VERSION: ${{ inputs.version }}
         run: |
@@ -98,26 +164,12 @@ jobs:
           bun install
           bun run release:version:check "$VERSION"
 
-      - name: Verify release changes before commit/tag
-        if: steps.release_state.outputs.tag_exists != 'true'
-        run: |
-          set -euo pipefail
-          bun run format:check
-          bun run typecheck
-          bun run lint
-          bun run test
-
-      - name: Build release changes before commit/tag
-        if: steps.release_state.outputs.tag_exists != 'true'
-        env:
-          # The website header reads the latest release from the GitHub API.
-          GITHUB_TOKEN: ${{ github.token }}
-        run: bun run build
-
       - name: Commit release bump
-        if: steps.release_state.outputs.tag_exists != 'true'
+        if: needs.resolve.outputs.tag_exists != 'true'
         env:
           VERSION: ${{ inputs.version }}
+          # The verify jobs ran every check of the pre-commit hook on these changes.
+          HUSKY: "0"
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
@@ -130,7 +182,7 @@ jobs:
           git commit -m "chore(release): v$VERSION"
 
       - name: Create release tags
-        if: steps.release_state.outputs.tag_exists != 'true'
+        if: needs.resolve.outputs.tag_exists != 'true'
         env:
           VERSION: ${{ inputs.version }}
         run: |
@@ -138,7 +190,7 @@ jobs:
           git tag -a "v$VERSION" -m "OpenDucktor v$VERSION"
 
       - name: Push release commit and tags
-        if: steps.release_state.outputs.tag_exists != 'true'
+        if: needs.resolve.outputs.tag_exists != 'true'
         env:
           DEFAULT_BRANCH: ${{ env.DEFAULT_BRANCH }}
           RELEASE_AUTOMATION_TOKEN: ${{ secrets.RELEASE_AUTOMATION_TOKEN }}
@@ -152,7 +204,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.RELEASE_AUTOMATION_TOKEN }}
           VERSION: ${{ inputs.version }}
-          TAG: ${{ steps.release_state.outputs.tag }}
+          TAG: ${{ needs.resolve.outputs.tag }}
           RELEASE_CHANNEL: ${{ inputs.release_channel }}
         run: |
           set -euo pipefail
