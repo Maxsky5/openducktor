@@ -1,18 +1,21 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { hostRuntimeSnapshotSchema } from "@openducktor/contracts";
+import { type HostRuntimeStatus, hostRuntimeSnapshotSchema } from "@openducktor/contracts";
 import { Deferred, Effect, Exit, Fiber } from "effect";
 import { createSourceRuntimeDistribution } from "../../adapters/runtimes/runtime-distribution";
 import { createDefaultGlobalConfig } from "../../config/global-config";
 import { ProcessEnvironmentError } from "../../infrastructure/process/process-environment-error";
 import type { CreateProcessEnvironmentInput } from "../../infrastructure/process/process-environment";
+import * as userEnvironments from "../../infrastructure/process/user-environment";
 import type { RuntimeStarterPort } from "../../ports/runtime-registry-port";
 import { createBrowserEngineTestDouble } from "../../test-support/browser-engine-test-double";
 import { embeddedRunnerId } from "../../test-support/embedded-runner";
 import { invokeHostCommand } from "../../test-support/invoke-host-command";
+import { createRuntimeStatusWatch } from "../../test-support/runtime-status-watch";
 import { createTaskStoreTestDouble } from "../../test-support/task-store-test-double";
+import { createTestSignal } from "../../test-support/test-signal";
 import { createNodeEffectHostCommandRouter } from "./create-node-effect-host-command-router";
 import type { EffectNodeHostCommandRouter } from "./node-host-command-router-types";
 
@@ -23,6 +26,30 @@ afterEach(async () => {
 });
 
 const unexpected = (name: string) => () => Effect.die(`${name} is not expected in this test.`);
+
+/** Counts the reads of the user environment by the next host. Each read waits for the probe. */
+const watchEnvironmentReads = () => {
+  let reads = 0;
+  const signal = createTestSignal();
+  const { createUserEnvironment } = userEnvironments;
+  const spy = spyOn(userEnvironments, "createUserEnvironment").mockImplementation(
+    (resolve, scope) => {
+      const environment = createUserEnvironment(resolve, scope);
+      const recordRead = Effect.sync(() => {
+        reads += 1;
+        signal.notify();
+      });
+      return { ...environment, current: Effect.andThen(recordRead, environment.current) };
+    },
+  );
+  /** Waits until the host, its OpenCode start, and each of the `calls` read the environment. */
+  const untilCallsRead = (calls: number) =>
+    signal.until(() => reads === calls + 2, {
+      limitMs: 1_000,
+      failure: () => `Expected ${calls + 2} reads of the user environment, and got ${reads}.`,
+    });
+  return { untilCallsRead, restore: () => spy.mockRestore() };
+};
 
 /** Starts a host whose login shell probe waits until the test ends it. OpenCode is enabled. */
 const startHost = async (platform: NodeJS.Platform) => {
@@ -72,9 +99,12 @@ const startHost = async (platform: NodeJS.Platform) => {
         };
       }),
   };
+  const { eventBus, statuses, untilState } = createRuntimeStatusWatch();
+  const environmentReads = watchEnvironmentReads();
   const router = await Effect.runPromise(
     createNodeEffectHostCommandRouter({
       configDirScope: "test",
+      eventBus,
       lifecycleLogger: { error: () => Effect.void, info: () => Effect.void },
       mcpBridgeDiscoveryMode: "production",
       onBackgroundFailure: () => Effect.void,
@@ -93,27 +123,27 @@ const startHost = async (platform: NodeJS.Platform) => {
       processNativeDirectory: "/missing-process-native",
       browserEngine: () => Effect.succeed(createBrowserEngineTestDouble().engine),
     }),
-  );
+  ).finally(environmentReads.restore);
   await Effect.runPromise(router.initialize());
-  return { root, router, probe, runtimeStarts, runnerId: await embeddedRunnerId(router) };
+  return {
+    root,
+    router,
+    probe,
+    runtimeStarts,
+    runnerId: await embeddedRunnerId(router),
+    untilCallsRead: environmentReads.untilCallsRead,
+    /** Waits until OpenCode has the state, and gives its status. */
+    untilRuntime: (state: HostRuntimeStatus["state"]) =>
+      Effect.runPromise(
+        Effect.map(untilState(["opencode"], state), () => statuses.get("opencode")),
+      ),
+  };
 };
 
 const readRuntime = async (router: EffectNodeHostCommandRouter, runnerId: string) =>
   hostRuntimeSnapshotSchema
     .parse(await Effect.runPromise(invokeHostCommand(router, "runtime_status", { runnerId })))
     .runtimes.find(({ kind }) => kind === "opencode");
-
-const waitForRuntime = async (
-  router: EffectNodeHostCommandRouter,
-  runnerId: string,
-  state: string,
-) => {
-  for (;;) {
-    const status = await readRuntime(router, runnerId);
-    if (status?.state === state) return status;
-    await Bun.sleep(5);
-  }
-};
 
 /** Writes a `git` that only the login shell PATH has. It records each start with its PATH. */
 const writeUserGit = async (root: string) => {
@@ -138,7 +168,8 @@ describe("host start during the login shell probe", () => {
   test.skipIf(process.platform === "win32").each(["darwin", "linux"] as const)(
     "serves reads on %s, and each process start waits for the user PATH",
     async (platform) => {
-      const { root, router, probe, runtimeStarts, runnerId } = await startHost(platform);
+      const host = await startHost(platform);
+      const { root, router, probe, runtimeStarts, runnerId } = host;
       const git = await writeUserGit(root);
       try {
         // These reads start no process, so they end while the probe runs.
@@ -148,7 +179,7 @@ describe("host start during the login shell probe", () => {
         const pathCheck = Effect.runFork(
           invokeHostCommand(router, "path_check", { runnerId, force: false }),
         );
-        await Bun.sleep(50);
+        await Effect.runPromise(host.untilCallsRead(2));
         expect([gitCheck.pollUnsafe(), pathCheck.pollUnsafe()]).toEqual([undefined, undefined]);
         expect((await readRuntime(router, runnerId))?.state).toBe("starting");
         expect(runtimeStarts).toEqual([]);
@@ -164,7 +195,7 @@ describe("host start during the login shell probe", () => {
         const starts = await git.readStarts();
         expect(starts.length).toBeGreaterThan(0);
         for (const start of starts) expect(start.split(":")[0]).toBe(git.directory);
-        await waitForRuntime(router, runnerId, "ready");
+        await host.untilRuntime("ready");
         expect(runtimeStarts).toEqual(["opencode"]);
         expect(probe.calls).toBe(1);
       } finally {
@@ -174,7 +205,8 @@ describe("host start during the login shell probe", () => {
   );
 
   test("reports a probe that fails after the host started, and starts no runtime", async () => {
-    const { router, probe, runtimeStarts, runnerId } = await startHost("linux");
+    const host = await startHost("linux");
+    const { router, probe, runtimeStarts, runnerId } = host;
     const error = new ProcessEnvironmentError({
       message: "Failed to resolve PATH from interactive login shell /bin/zsh: the probe timed out.",
       reason: "timed_out",
@@ -184,14 +216,15 @@ describe("host start during the login shell probe", () => {
       const pathCheck = Effect.runFork(
         invokeHostCommand(router, "path_check", { runnerId, force: false }),
       );
+      await Effect.runPromise(host.untilCallsRead(1));
       Deferred.doneUnsafe(probe.result, Exit.fail(error));
 
       expect(await Effect.runPromise(Fiber.join(pathCheck))).toEqual({
         ok: false,
         error: error.message,
       });
-      const runtime = await waitForRuntime(router, runnerId, "error");
-      expect(runtime.failure?.message).toContain(
+      const runtime = await host.untilRuntime("error");
+      expect(runtime?.failure?.message).toContain(
         `Failed to start opencode runtime because the user PATH is unavailable. ${error.message}`,
       );
       expect(runtimeStarts).toEqual([]);
@@ -201,11 +234,13 @@ describe("host start during the login shell probe", () => {
   });
 
   test("a stop during the probe ends the probe and each waiting process start", async () => {
-    const { router, probe, runtimeStarts, runnerId } = await startHost("linux");
+    const host = await startHost("linux");
+    const { router, probe, runtimeStarts, runnerId } = host;
     const gitCheck = Effect.runFork(invokeHostCommand(router, "git_check", { runnerId }));
-    await Bun.sleep(20);
-
-    await Effect.runPromise(router.dispose());
+    // A failed wait must not keep the host open.
+    await Effect.runPromise(host.untilCallsRead(1)).finally(() =>
+      Effect.runPromise(router.dispose()),
+    );
 
     expect(probe).toMatchObject({ calls: 1, interrupted: 1 });
     expect(Exit.isFailure(await Effect.runPromise(Fiber.await(gitCheck)))).toBe(true);
@@ -213,9 +248,9 @@ describe("host start during the login shell probe", () => {
   });
 
   test("Windows starts no login shell", async () => {
-    const { router, probe, runtimeStarts, runnerId } = await startHost("win32");
+    const { router, probe, runtimeStarts, untilRuntime } = await startHost("win32");
     try {
-      await waitForRuntime(router, runnerId, "ready");
+      await untilRuntime("ready");
       expect(runtimeStarts).toEqual(["opencode"]);
       expect(probe.calls).toBe(0);
     } finally {

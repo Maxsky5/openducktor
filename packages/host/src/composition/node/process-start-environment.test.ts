@@ -15,12 +15,12 @@ import { knownRuntimeKindValues } from "@openducktor/contracts";
 import { Deferred, Effect } from "effect";
 import { createSourceRuntimeDistribution } from "../../adapters/runtimes/runtime-distribution";
 import { createDefaultGlobalConfig } from "../../config/global-config";
-import { createHostEventBus } from "../../events/host-event-bus";
 import { MACHINE_OUTPUT_ENV } from "../../infrastructure/process/process-environment";
 import { TerminalPtyError } from "../../ports/terminal-pty-port";
 import { createBrowserEngineTestDouble } from "../../test-support/browser-engine-test-double";
 import { embeddedRunnerId } from "../../test-support/embedded-runner";
 import { invokeHostCommand } from "../../test-support/invoke-host-command";
+import { createRuntimeStatusWatch } from "../../test-support/runtime-status-watch";
 import { createTaskStoreTestDouble } from "../../test-support/task-store-test-double";
 import { createNodeEffectHostCommandRouter } from "./create-node-effect-host-command-router";
 
@@ -87,32 +87,6 @@ const writeUserCommands = async (root: string) => {
   return { bin, takeStarts };
 };
 
-/** Must stay below the time limit of the test, so the test can dispose its host. */
-const RUNTIME_WAIT_MS = 3_000;
-
-/** Gives an Effect that waits until the host reported a failed start of every runtime. */
-const watchRuntimeFailures = () => {
-  const starting = new Set<string>(knownRuntimeKindValues);
-  const failed = Deferred.makeUnsafe<void>();
-  const eventBus = createHostEventBus({
-    report: ({ cause }) => {
-      throw new Error("Host event delivery failed.", { cause });
-    },
-  });
-  eventBus.subscribe("openducktor://runtime-changed", ({ channel, payload }) => {
-    if (channel !== "openducktor://runtime-changed" || payload.type !== "runtime_changed") return;
-    if (payload.status.state === "error") starting.delete(payload.status.kind);
-    if (starting.size === 0) Deferred.doneUnsafe(failed, Effect.void);
-  });
-  const runtimesFailed = Deferred.await(failed).pipe(
-    Effect.timeoutOrElse({
-      duration: RUNTIME_WAIT_MS,
-      orElse: () => Effect.fail(new Error(`No failed start of: ${[...starting].join(", ")}.`)),
-    }),
-  );
-  return { eventBus, runtimesFailed };
-};
-
 /** A host with every runtime enabled. The test gives the result of each login shell probe. */
 const createHost = async () => {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "odt-process-env-")));
@@ -138,7 +112,7 @@ const createHost = async () => {
     Effect.succeed(`${commands.bin}:/refreshed/bin`),
   ];
   const terminals: Record<string, string>[] = [];
-  const { eventBus, runtimesFailed } = watchRuntimeFailures();
+  const { eventBus, untilState } = createRuntimeStatusWatch();
   const opening = Effect.runPromise(
     createNodeEffectHostCommandRouter({
       configDirScope: "test",
@@ -189,7 +163,7 @@ const createHost = async () => {
     commands,
     paths,
     opening,
-    runtimesFailed,
+    runtimesFailed: untilState(knownRuntimeKindValues, "error"),
     terminals,
     environmentWith,
     firstShellPath,
