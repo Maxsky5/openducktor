@@ -146,11 +146,9 @@ When preparing a PR that needs a visual explanation, follow [pr-spotlight](.agen
 Run every full repository check before you complete any change:
 
 ```sh
-bun run format:check
-bun run lint
-bun run typecheck
-bun run test
-bun run build
+bun run check
 ```
+
+This command runs `format:check`, `lint`, `typecheck`, and `deps:check` at the same time, then `build`, then `test`. It runs every check, also after a failure. Do not run these checks again one by one. To repeat a check that failed, run only that script.
 
 Use a Conventional Commit.

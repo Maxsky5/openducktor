@@ -120,15 +120,13 @@ OPENDUCKTOR_CHANNEL=dev OPENDUCKTOR_DEV_INSTANCE=<instance-id> bunx @openducktor
 
 ## Verification Commands
 
-Run the main workspace checks from the repository root:
+Run all workspace checks from the repository root:
 
 ```sh
-bun run format:check
-bun run lint
-bun run typecheck
-bun run test
-bun run build
+bun run check
 ```
+
+It runs `format:check`, `lint`, `typecheck`, and `deps:check` at the same time, then `build`, then `test`. A failure does not stop the other checks. Run one of these scripts alone to repeat only that check.
 
 Use `bun run format` to apply Oxfmt formatting across the repository. The `format:check` command is intentionally repo-wide and runs before linting in both CI and the local pre-commit hook. Oxfmt honors Git ignore files, so generated outputs such as `dist`, `build`, `coverage`, and `.vite` are excluded from this gate. Oxlint checks JavaScript and TypeScript files in one repo-wide process; Oxfmt checks supported data and style files such as JSON and CSS. Neither tool checks SVG files. `bun run lint` also runs `cargo fmt --check`, `cargo clippy`, and `cargo test` for the Rust code of `packages/process-native`, so the CI check jobs check it on Linux, macOS, and Windows.
 

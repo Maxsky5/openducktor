@@ -41,6 +41,8 @@
     "test:host": "bun run --filter @openducktor/host test",
     "test:web": "bun run --filter @openducktor/web test",
     "test:workspaces": "bun run --sequential --no-exit-on-error --filter '*' --filter '!@openducktor/frontend' --filter '!@openducktor/host' --filter '!@openducktor/web' test",
+    "check": "bun run --sequential --no-exit-on-error check:static build test",
+    "check:static": "bun run --parallel --no-exit-on-error format:check lint typecheck deps:check",
     "format": "oxfmt . && bun run --filter @openducktor/marketing-website format",
     "format:check": "oxfmt --check . && bun run --filter @openducktor/marketing-website format:check",
     "lint": "oxlint . && bun run --filter @openducktor/process-native lint:rust",
