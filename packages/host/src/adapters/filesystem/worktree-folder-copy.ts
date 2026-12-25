@@ -1,4 +1,15 @@
-import { chmod, copyFile, cp, lstat, mkdir, readdir, stat, utimes } from "node:fs/promises";
+import {
+  chmod,
+  copyFile,
+  cp,
+  lstat,
+  mkdir,
+  readdir,
+  readlink,
+  stat,
+  symlink,
+  utimes,
+} from "node:fs/promises";
 import path from "node:path";
 import { Effect } from "effect";
 import { toHostOperationError } from "../../effect/host-errors";
@@ -48,6 +59,21 @@ const copyNewFile = async (source: string, destination: string) => {
 };
 
 /**
+ * Copies a link after all folders. Windows needs the type of a new link. The target can be another
+ * link that the worktree does not have yet, so the type comes from the source.
+ */
+const copyLink = async ({ source, destination }: Entry) => {
+  const type = (await stat(source)).isDirectory() ? "dir" : "file";
+  try {
+    await symlink(await readlink(source), destination, type);
+  } catch (cause) {
+    if (!hasErrorCode(cause, "EEXIST")) throw cause;
+    // `cp` replaces a link of the worktree, or fails when the entry has another type.
+    await cp(source, destination, copyOptions);
+  }
+};
+
+/**
  * Copies the files of one folder, one after the other, and returns its folders. An abort stops the
  * copy before the next file.
  */
@@ -84,7 +110,8 @@ const copyFolderFiles = async (
     return folders;
   }
   const { mode } = await lstat(source);
-  await mkdir(destination);
+  // Other users get no more access during the copy than the source gives them.
+  await mkdir(destination, { mode: (mode & 0o777) | 0o700 });
   remaining.createdFolders.push({ destination, mode });
   for (const file of files) {
     signal.throwIfAborted();
@@ -101,14 +128,18 @@ export const copyFolder = (
   source: string,
   destination: string,
 ): Effect.Effect<void, WorktreeFileError> => {
+  // An interruption waits for the running file call, so nothing writes while the caller rolls back.
   const attempt = <Result>(run: (signal: AbortSignal) => Promise<Result>) =>
-    Effect.tryPromise({
-      try: (signal) => run(signal),
-      catch: (cause) =>
-        toHostOperationError(cause, "worktreeFile.copyDirectory", {
-          sourcePath: source,
-          destinationPath: destination,
-        }),
+    Effect.suspend(() => {
+      let running: Promise<Result> | undefined;
+      return Effect.tryPromise({
+        try: (signal) => (running = run(signal)),
+        catch: (cause) =>
+          toHostOperationError(cause, "worktreeFile.copyDirectory", {
+            sourcePath: source,
+            destinationPath: destination,
+          }),
+      }).pipe(Effect.onInterrupt(() => Effect.promise(() => Promise.allSettled([running]))));
     });
   return Effect.gen(function* () {
     yield* attempt(() => mkdir(path.dirname(destination), { recursive: true }));
@@ -122,12 +153,10 @@ export const copyFolder = (
       );
       level = next.flat();
     }
-    // Windows reads the target of a new link to learn its type, so the links follow all folders.
-    yield* Effect.forEach(
-      remaining.links,
-      (link) => attempt(() => cp(link.source, link.destination, copyOptions)),
-      { concurrency: FOLDERS_AT_ONCE, discard: true },
-    );
+    yield* Effect.forEach(remaining.links, (link) => attempt(() => copyLink(link)), {
+      concurrency: FOLDERS_AT_ONCE,
+      discard: true,
+    });
     // A folder can be read-only, so it gets its mode after its content.
     for (const folder of remaining.createdFolders.reverse())
       yield* attempt(() => chmod(folder.destination, folder.mode));

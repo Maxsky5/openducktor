@@ -42,6 +42,36 @@ const write = async (file: string, content: string, mode = 0o644) => {
 };
 const copy = (...paths: string[]) =>
   createWorktreeFileAdapter().copyConfiguredPaths(repo, worktree, paths);
+/**
+ * Holds each file copy that `hold` selects until the copy aborts, and records the source of each
+ * held file that ended.
+ */
+const holdUntilAbort = (hold: (source: string) => boolean | Promise<boolean>) => {
+  const finished: string[] = [];
+  const { promise: aborted, resolve: finishAbort } = Promise.withResolvers<void>();
+  const originalAbort = AbortController.prototype.abort;
+  const abort = spyOn(AbortController.prototype, "abort").mockImplementation(function (
+    this: AbortController,
+    ...input
+  ) {
+    originalAbort.apply(this, input);
+    finishAbort();
+  });
+  const originalCopyFile = fsp.copyFile;
+  const spy = spyOn(fsp, "copyFile").mockImplementation(async (...input) => {
+    const source = String(input[0]);
+    if (await hold(source)) await aborted;
+    // A copy that does not wait for this file returns during these turns of the event loop.
+    for (let turn = 0; turn < 20; turn += 1) await new Promise((resolve) => setImmediate(resolve));
+    await originalCopyFile(...input);
+    finished.push(source);
+  });
+  const restore = () => {
+    abort.mockRestore();
+    spy.mockRestore();
+  };
+  return { spy, finished, restore };
+};
 /** The path, type, mode, modification time, and content of each entry below a folder. */
 const describeTree = async (folder: string): Promise<string[]> => {
   const names = await readdir(folder, { recursive: true });
@@ -168,29 +198,93 @@ describe("the copy of a configured folder", () => {
     }
   });
 
-  test("starts no file after an interruption", async () => {
+  test("starts no file after an interruption and waits for the running file", async () => {
     for (let index = 0; index < 20; index += 1)
       await write(path.join(repo, "deps", `file-${index}`), "content");
-    const { promise: firstStarted, resolve: startFirst } = Promise.withResolvers<void>();
-    const { promise: interrupted, resolve: finishInterruption } = Promise.withResolvers<void>();
-    const originalCopyFile = fsp.copyFile;
-    const copyFile = spyOn(fsp, "copyFile").mockImplementation(async (...input) => {
-      startFirst();
-      await interrupted;
-      await originalCopyFile(...input);
+    const { promise: started, resolve: start } = Promise.withResolvers<void>();
+    const copyFile = holdUntilAbort(() => {
+      start();
+      return true;
     });
     try {
       const fiber = Effect.runFork(copy("deps"));
-      await firstStarted;
+      await started;
       await Effect.runPromise(Fiber.interrupt(fiber));
-      finishInterruption();
-      await copyFile.mock.results[0]?.value;
-      // The copy of the first file still sets its times.
-      await Bun.sleep(50);
 
-      expect(copyFile).toHaveBeenCalledTimes(1);
+      expect(copyFile.finished).toHaveLength(1);
+      expect(copyFile.spy).toHaveBeenCalledTimes(1);
+    } finally {
+      copyFile.restore();
+    }
+  });
+
+  test("returns a failure after the running files of the other folders end", async () => {
+    await write(path.join(repo, "deps", "broken", "file"), "broken");
+    await write(path.join(repo, "deps", "slow", "file"), "slow");
+    const { promise: slowStarted, resolve: startSlow } = Promise.withResolvers<void>();
+    const copyFile = holdUntilAbort(async (source) => {
+      if (source.includes("slow")) {
+        startSlow();
+        return true;
+      }
+      await slowStarted;
+      throw new Error("The disk is full.");
+    });
+    try {
+      const failure = await Effect.runPromise(Effect.flip(copy("deps")));
+
+      expect(failure.message).toContain("The disk is full.");
+      expect(copyFile.finished).toEqual([path.join(repo, "deps", "slow", "file")]);
+    } finally {
+      copyFile.restore();
+    }
+  });
+
+  test.skipIf(isWindows)("keeps a private folder private during the copy", async () => {
+    await write(path.join(repo, "deps", "private", "key"), "key");
+    await chmod(path.join(repo, "deps", "private"), 0o700);
+    const modes: string[] = [];
+    const originalCopyFile = fsp.copyFile;
+    const copyFile = spyOn(fsp, "copyFile").mockImplementation(async (...input) => {
+      const { mode } = await lstat(path.dirname(String(input[1])));
+      modes.push((mode & 0o777).toString(8));
+      await originalCopyFile(...input);
+    });
+    try {
+      await Effect.runPromise(copy("deps"));
+
+      expect(modes).toEqual(["700"]);
     } finally {
       copyFile.mockRestore();
+    }
+  });
+
+  test("copies links to folders and links to other links", async () => {
+    const source = path.join(repo, "deps");
+    await write(path.join(source, "lib", "v2", "index.js"), "v2");
+    // Each link points to a link that the copy can create later.
+    await symlink("lib/latest", path.join(source, "current"));
+    await symlink("current/index.js", path.join(source, "entry"));
+    await symlink("v2", path.join(source, "lib", "latest"));
+    const symlinkSpy = spyOn(fsp, "symlink");
+    try {
+      await Effect.runPromise(copy("deps"));
+
+      const target = path.join(worktree, "deps");
+      for (const file of ["current/index.js", "entry", "lib/latest/index.js"])
+        expect(await readFile(path.join(target, file), "utf8")).toBe("v2");
+      const types = symlinkSpy.mock.calls.map(([, link, type]) => [
+        path.relative(target, String(link)),
+        type,
+      ]);
+      // Windows cannot open a folder through a link of the type "file".
+      expect(Object.fromEntries(types)).toEqual({
+        current: "dir",
+        entry: "file",
+        [path.join("lib", "latest")]: "dir",
+      });
+    } finally {
+      symlinkSpy.mockRestore();
     }
   });
 });
