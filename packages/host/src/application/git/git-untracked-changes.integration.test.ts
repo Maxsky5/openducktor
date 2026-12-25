@@ -43,7 +43,7 @@ const createServiceWithLateFilter = () => {
   const attributes = () => path.join(repo, ".git", "info", "attributes");
   let batches = 0;
   const lateFilterRunner: GitCommandRunner = (directory, args, options) => {
-    if (!options?.env?.["GIT_INDEX_FILE"] || !args.includes("diff")) {
+    if (args[0] !== "hash-object") {
       return runner(directory, args, options);
     }
     batches += 1;

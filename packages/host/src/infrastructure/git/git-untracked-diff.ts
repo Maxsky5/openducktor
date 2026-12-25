@@ -12,7 +12,7 @@ import {
 } from "../../effect/host-errors";
 import { combineOutput, type GitCommandRunner, runGitAllowFailure } from "./git-command-runner";
 import { DIFF_PREFIX_OPTIONS } from "./git-diff-header";
-import { loadUntrackedBatches, type UntrackedFile, untrackedDiffText } from "./git-untracked-batch";
+import { loadUntrackedBatch, type UntrackedFile, untrackedDiffText } from "./git-untracked-batch";
 
 export type GitDiffError =
   | HostOperationErrorAggregate
@@ -109,10 +109,10 @@ export const expandUntrackedStatusPaths = (
       try: async () => {
         const entryPath = path.join(workingDirectory, statusPath);
         const entry = await lstat(entryPath);
-        // A diff shows the path that a link holds, so a link has no size of a file.
+        // A diff shows the path that a link holds, so a link is no file here.
         return entry.isSymbolicLink()
-          ? { isDirectory: (await stat(entryPath)).isDirectory(), size: null }
-          : { isDirectory: entry.isDirectory(), size: entry.isFile() ? entry.size : null };
+          ? { isDirectory: (await stat(entryPath)).isDirectory(), isFile: false }
+          : { isDirectory: entry.isDirectory(), isFile: entry.isFile() };
       },
       catch: (cause) =>
         toHostOperationError(cause, "git.expandUntrackedStatusPaths.stat", {
@@ -121,7 +121,7 @@ export const expandUntrackedStatusPaths = (
         }),
     }).pipe(Effect.catch(() => Effect.succeed(undefined)));
     if (!pathStats?.isDirectory) {
-      return [{ path: statusPath, size: pathStats?.size ?? null }];
+      return [{ path: statusPath, isFile: pathStats?.isFile ?? false }];
     }
     const result = yield* runGitAllowFailure(runner, workingDirectory, [
       "ls-files",
@@ -149,7 +149,7 @@ export const expandUntrackedStatusPaths = (
         ),
       );
     }
-    return filePaths.map((filePath) => ({ path: filePath, size: null }));
+    return filePaths.map((filePath) => ({ path: filePath, isFile: false }));
   });
 
 export const loadUntrackedDiffs = (
@@ -161,7 +161,7 @@ export const loadUntrackedDiffs = (
   Effect.gen(function* () {
     const batched =
       files.size > SINGLE_READ_LIMIT
-        ? yield* loadUntrackedBatches(runner, workingDirectory, files.values(), fullIndex)
+        ? yield* loadUntrackedBatch(runner, workingDirectory, files.values(), fullIndex)
         : new Map<string, GitFileDiff>();
     return yield* Effect.forEach(
       files.keys(),
