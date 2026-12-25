@@ -323,6 +323,12 @@ export const createPrepareOpencodeSessionRuntime =
     const readTreeAgain = (sessionID: string): void => {
       for (const id of background.chain(sessionID)) observed.delete(id);
     };
+    /**
+     * The conversations with a failed approval reply. OpenCode publishes a reply before it saves the
+     * grant, so the event can remove an approval that still waits, also after a later read. No event
+     * tells when that is over, so each refresh reads the tree.
+     */
+    const failedReplies = new Set<string>();
     const failSession = (externalSessionId: string, cause: unknown) => {
       readTreeAgain(externalSessionId);
       const redacted = toRedactedFault(cause);
@@ -663,10 +669,12 @@ export const createPrepareOpencodeSessionRuntime =
       for (const root of admittedRoots.values())
         if (inWorkspace(root)) selected.set(root.externalSessionId, root);
       const result: OpencodeRuntimeSnapshotRead = { sources: [], failures: [] };
+      const uncertainRoots = new Set([...failedReplies].map(rootOf));
       const canKeep = (root: AgentSessionAuthorizedRoot): boolean => {
         const binding = controller.bindings.get(root.externalSessionId);
         return (
           observed.has(root.externalSessionId) &&
+          !uncertainRoots.has(root.externalSessionId) &&
           binding !== undefined &&
           agentSessionRefsEqual(binding.ref, root) &&
           isDeepStrictEqual(binding.scope, root.sessionScope)
@@ -1053,6 +1061,7 @@ export const createPrepareOpencodeSessionRuntime =
         });
         cancelRateRead(externalSessionId);
         observed.delete(externalSessionId);
+        failedReplies.delete(externalSessionId);
         projectors.delete(externalSessionId);
         faulted.delete(externalSessionId);
         awaitingTurns.delete(externalSessionId);
@@ -1611,6 +1620,7 @@ export const createPrepareOpencodeSessionRuntime =
           cancelPendingSends(releasedRef);
           cancelRateRead(releasedRef.externalSessionId);
           observed.delete(releasedRef.externalSessionId);
+          failedReplies.delete(releasedRef.externalSessionId);
           projectors.delete(releasedRef.externalSessionId);
           awaitingTurns.delete(releasedRef.externalSessionId);
           nativeRunning.delete(releasedRef.externalSessionId);
@@ -1653,8 +1663,7 @@ export const createPrepareOpencodeSessionRuntime =
               ?.recordRoleReject(requestInput.nativeRequestId);
           requestInput.onIssued?.();
           await client.permission.reply(reply).catch((cause: unknown) => {
-            // OpenCode publishes the reply before it saves a grant. The approval can still wait.
-            readTreeAgain(requestInput.ref.externalSessionId);
+            failedReplies.add(requestInput.ref.externalSessionId);
             throw cause;
           });
         });
@@ -1774,6 +1783,7 @@ export const createPrepareOpencodeSessionRuntime =
         mcpActivations.close();
         admittedRoots.clear();
         observed.clear();
+        failedReplies.clear();
         authorizedByWorkspace.clear();
       },
     };

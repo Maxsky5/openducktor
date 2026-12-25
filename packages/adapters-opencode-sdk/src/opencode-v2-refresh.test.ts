@@ -1135,26 +1135,48 @@ test("takes a new turn after a refresh whose directory check failed before the a
 });
 
 test.each(["an error answer", "a lost connection"] as const)(
-  "reads a root again after an approval reply with %s",
+  "reads a tree at each refresh after an approval reply of a child with %s, until its release",
   async (failure) => {
-    const native = createNative([session({ id: "ses_a" })], ({ url, method }) => {
-      if (method !== "POST" || !url.pathname.endsWith("/reply")) return undefined;
-      if (failure === "a lost connection") throw new TypeError("fetch failed");
-      return Response.json({ message: "The grant is not saved" }, { status: 500 });
-    });
+    const native = createNative(
+      [
+        session({ id: "ses_a" }),
+        session({ id: "ses_a_child", parentID: "ses_a" }),
+        session({ id: "ses_b" }),
+      ],
+      ({ url, method }) => {
+        if (method !== "POST" || !url.pathname.endsWith("/reply")) return undefined;
+        if (failure === "a lost connection") throw new TypeError("fetch failed");
+        return Response.json({ message: "The grant is not saved" }, { status: 500 });
+      },
+    );
     const runtime = await native.prepare();
+    const roots = [root("ses_a"), root("ses_b")];
+    const held = current("ses_a", "ses_a_child", "ses_b");
+    const refresh = async () => {
+      native.readSessions();
+      await runtime.connection.readSessionSources(ref, roots, held);
+      return native.readSessions();
+    };
     try {
-      const roots = [root("ses_a")];
+      const { settle } = await observe(native, runtime);
       await runtime.connection.readSessionSources(ref, roots);
       await expect(
         runtime.connection.replyApproval({
-          ref: root("ses_a"),
+          ref: root("ses_a_child"),
           nativeRequestId: "per_1",
           outcome: "approve_always",
         }),
       ).rejects.toThrow("OpenCode could not answer approval");
-      const read = await runtime.connection.readSessionSources(ref, roots, current("ses_a"));
-      expect(read.sources).toHaveLength(1);
+      expect(await refresh()).toEqual(["ses_a", "ses_a_child"]);
+      expect(await refresh()).toEqual(["ses_a", "ses_a_child"]);
+      // After a lost connection, OpenCode can still publish the reply on the next stream.
+      native.channel.push({ id: "connected-2", type: "server.connected", data: {} });
+      await settle();
+      expect(await refresh()).toEqual(["ses_a", "ses_a_child"]);
+
+      await runtime.connection.releaseSession(root("ses_a"));
+      expect(await refresh()).toEqual(["ses_a", "ses_a_child"]);
+      expect(await refresh()).toEqual([]);
     } finally {
       await runtime.release();
     }
