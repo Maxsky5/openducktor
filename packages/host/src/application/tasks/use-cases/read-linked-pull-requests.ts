@@ -1,10 +1,13 @@
 import type { PullRequest } from "@openducktor/contracts";
-import { Effect, Fiber, type Scope } from "effect";
+import { Effect, Fiber } from "effect";
 import { requirePullRequestProviderMatch } from "../../pull-requests/pull-request-provider-match";
 import type { WorkspacePullRequestPass } from "../../pull-requests/workspace-pull-request-pass";
 
-/** Each GitHub read is one `gh` process, so a slow machine must not run many of them at once. */
-const LINK_READ_CONCURRENCY = 6;
+/**
+ * GitHub allows 100 requests at the same time but recommends serial requests, and each read is one
+ * `gh` process. Three reads keep both small.
+ */
+const LINK_READ_CONCURRENCY = 3;
 
 const readLinkedPullRequest = (
   { repoConfig, pullRequests, providerId }: WorkspacePullRequestPass,
@@ -23,49 +26,35 @@ const readLinkedPullRequest = (
     return updated;
   });
 
-type LinkedPullRequestRead = ReturnType<typeof readLinkedPullRequest>;
-type LinkedPullRequestFiber = Fiber.Fiber<
-  Effect.Success<LinkedPullRequestRead>,
-  Effect.Error<LinkedPullRequestRead>
->;
+/** The caller holds the task mutation gate, so the end of its scope does not wait for the stop. */
+const startRead = (pass: WorkspacePullRequestPass, link: PullRequest) =>
+  Effect.acquireRelease(Effect.forkDetach(readLinkedPullRequest(pass, link)), (read) =>
+    Effect.sync(() => read.interruptUnsafe()),
+  );
 
 /**
  * Reads linked pull requests a few at a time for a caller that takes the results in order. The
- * returned function waits for the read of one link, and a failed read fails only there. It starts
- * the reads of the next links, so a read never starts many links before the caller takes it.
- * Equal links share one read, so two tasks of a pull request get the same state.
+ * returned function waits for the read of one link, and a failed read fails only there.
+ *
+ * The first read runs alone. It fills the caches of the provider once, and a provider that refuses
+ * or does not answer gets one request. A merged task can close slowly, so the links after it are
+ * read again when the caller asks for them.
  */
 export const readLinkedPullRequests = (
   pass: WorkspacePullRequestPass,
   links: readonly PullRequest[],
-): ((
-  index: number,
-) => Effect.Effect<
-  Effect.Success<LinkedPullRequestRead>,
-  Effect.Error<LinkedPullRequestRead>,
-  Scope.Scope
->) => {
-  const started: LinkedPullRequestFiber[] = [];
-  const byLink = new Map<string, LinkedPullRequestFiber>();
-  return (index) =>
+) => {
+  const reads: Effect.Success<ReturnType<typeof startRead>>[] = [];
+  let runsAlone = true;
+  return (index: number) =>
     Effect.gen(function* () {
-      // The first read runs alone. It fills the caches of the provider once, and a provider that
-      // refuses or does not answer gets one request.
-      const end = index === 0 ? 1 : index + LINK_READ_CONCURRENCY;
-      for (const link of links.slice(started.length, end)) {
-        const key = JSON.stringify([
-          link.providerId,
-          link.repositoryIdentity,
-          link.number,
-          link.url,
-        ]);
-        const read =
-          byLink.get(key) ?? (yield* Effect.forkScoped(readLinkedPullRequest(pass, link)));
-        byLink.set(key, read);
-        started.push(read);
-      }
-      const read = started[index];
+      const end = index + (runsAlone ? 1 : LINK_READ_CONCURRENCY);
+      for (const link of links.slice(reads.length, end)) reads.push(yield* startRead(pass, link));
+      const read = reads[index];
       if (!read) return yield* Effect.die(new Error(`No linked pull request at ${index}.`));
-      return yield* Fiber.join(read);
+      const updated = yield* Fiber.join(read);
+      runsAlone = updated.record.state === "merged";
+      if (runsAlone) for (const older of reads.splice(index + 1)) older.interruptUnsafe();
+      return updated;
     });
 };

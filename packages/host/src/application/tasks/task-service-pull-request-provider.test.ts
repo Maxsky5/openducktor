@@ -854,7 +854,7 @@ describe("linked pull request reads of the task sync", () => {
     return { started, running, writes, run };
   };
 
-  test("reads at most six links at the same time and writes in the order of the tasks", async () => {
+  test("reads at most three links at the same time and writes in the order of the tasks", async () => {
     const all = links(14);
     const sync = createSync(all, ({ linkedPullRequest: record }) =>
       // A later read of a group ends first.
@@ -862,7 +862,7 @@ describe("linked pull request reads of the task sync", () => {
     );
 
     expect(await sync.run()).toMatchObject({ _tag: "Success" });
-    expect(sync.running.most).toBe(6);
+    expect(sync.running.most).toBe(3);
     expect(sync.writes).toEqual(all.map((_, index) => `task-${index + 1}`));
   });
 
@@ -881,8 +881,8 @@ describe("linked pull request reads of the task sync", () => {
     );
 
     expect(await sync.run()).toMatchObject({ _tag: "Success" });
-    // The first read runs alone. Then up to five reads are ahead of the task that the sync writes.
-    expect(startedAtWrite.slice(0, 3)).toEqual([1, 7, 8]);
+    // The first read runs alone. Then up to two reads are ahead of the task that the sync writes.
+    expect(startedAtWrite.slice(0, 3)).toEqual([1, 4, 5]);
   });
 
   test("a failed read waits for the earlier tasks, then stops the sync and the other reads", async () => {
@@ -898,8 +898,8 @@ describe("linked pull request reads of the task sync", () => {
       failure: { changes: { taskIds: ["task-1", "task-2"] }, failure: offline },
     });
     expect(sync.writes).toEqual(["task-1", "task-2"]);
-    // Task 3 is the last one that starts reads, up to five links after it.
-    expect(sync.started.length).toBeLessThanOrEqual(8);
+    // Task 3 is the last one that starts reads, up to two links after it.
+    expect(sync.started.length).toBeLessThanOrEqual(5);
     expect(sync.running.now).toBe(0);
   });
 
@@ -929,15 +929,22 @@ describe("linked pull request reads of the task sync", () => {
     expect(sync.started).not.toContain(2);
   });
 
-  test("tasks share the read of an equal link, but not of a link with another identity", async () => {
-    const own = { repositoryIdentity: "gitea::1" };
-    const sync = createSync(
-      [linked(1, own), linked(1, own), linked(1, { repositoryIdentity: "gitea::2" })],
-      ({ linkedPullRequest: record }) => Effect.succeed(draft(record)),
-    );
+  test("the end of the sync does not wait until a read has stopped", async () => {
+    const stopped = Promise.withResolvers<void>();
+    const sync = createSync(links(4), ({ linkedPullRequest: record }) => {
+      if (record.number === 1) return Effect.succeed(draft(record));
+      if (record.number === 2)
+        return Effect.sleep(5).pipe(
+          Effect.andThen(
+            Effect.fail(new HostOperationError({ operation: "gh", message: "Not found." })),
+          ),
+        );
+      // A command that ignores the stop signal.
+      return Effect.never.pipe(Effect.onInterrupt(() => Effect.promise(() => stopped.promise)));
+    });
 
-    expect(await sync.run()).toMatchObject({ _tag: "Success" });
-    expect(sync.writes).toEqual(["task-1", "task-2", "task-3"]);
-    expect(sync.started).toEqual([1, 1]);
+    expect(await sync.run()).toMatchObject({ _tag: "Failure" });
+    expect(sync.running.now).toBe(2);
+    stopped.resolve();
   });
 });

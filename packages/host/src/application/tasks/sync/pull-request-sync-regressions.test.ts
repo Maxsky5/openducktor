@@ -593,3 +593,30 @@ test("a first link that fails costs one read", async () => {
   expect(await rig.sync()).toMatchObject({ _tag: "Failure" });
   expect(rig.counts.refresh).toBe(1);
 });
+
+test("the sync reads the links after a merged task again when that task is closed", async () => {
+  // Pull request 4 becomes a draft while the sync removes the worktree of task 2.
+  let worktreeRemoved = false;
+  const rig = createRig([1, 2, 3, 4, 5].map(linkedTo), {
+    refresh: ({ linkedPullRequest }) =>
+      // The merge answers last, so the reads after it are done before the close starts.
+      Effect.sleep(linkedPullRequest.number === 2 ? 20 : 5).pipe(
+        Effect.andThen(
+          Effect.sync(() => {
+            worktreeRemoved ||= rig.removals.length > 0;
+            if (linkedPullRequest.number === 2)
+              return provided({ ...linkedPullRequest, state: "merged", mergedAt: NEWER });
+            return provided(
+              linkedPullRequest.number === 4 && worktreeRemoved
+                ? { ...linkedPullRequest, state: "draft", updatedAt: NEWER }
+                : linkedPullRequest,
+            );
+          }),
+        ),
+      ),
+  });
+
+  expect(await rig.sync()).toMatchObject({ _tag: "Success" });
+  expect(rig.tasks.get("task-2").status).toBe("closed");
+  expect(rig.tasks.get("task-4").pullRequest?.state).toBe("draft");
+});
