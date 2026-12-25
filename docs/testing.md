@@ -67,6 +67,7 @@ Use [withViteTestServer](../packages/openducktor-web/src/vite-test-server.ts) fo
 - `bun run test:scripts` discovers tests in `scripts/`. Pass a file path to run one of them. Run `bun run test:post-build` after a build to check the built SQLite import workers.
 - Each CI test job runs the frontend, host, and root script suites in sequence with Bun's `--shard` flag. The first shard also runs the other workspaces in sequence, including the Node suite.
 - Linux and macOS use three shards, and Windows uses four. The macOS test jobs, the Checks job, and the Build job fit within the limit of five concurrent macOS jobs.
+- The `Build` jobs build only the workspaces that produce files: the desktop app, the web runner, the MCP server, and the native process module. The build script of the other workspaces only checks types, which the `Checks` jobs already do.
 - The `TypeScript Workspace Quality` job of a platform is its required check. It runs also when a run is cancelled, and it passes only when the `Checks`, `Build`, and `Tests` jobs of that platform pass.
 - On Windows, CI puts `TMP` and `TEMP` on the `D:` drive, because temp trees there are faster than on `C:`.
 - The frontend suite runs serially with one DOM and module registry per run or CI shard. The preload enables React `act` diagnostics. It unmounts Testing Library views, dismisses notifications, and clears unmanaged body content and web storage after each test. The command uses `--bail=1` because a timed-out async test can continue and change the state of later tests.
