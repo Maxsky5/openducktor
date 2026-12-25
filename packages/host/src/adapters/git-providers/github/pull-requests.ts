@@ -33,6 +33,8 @@ import {
 } from "./pull-request-model";
 
 const GITHUB_PROVIDER_ID = GITHUB_PROVIDER_DESCRIPTOR.id;
+/** One `gh` run reads all pages of the open list, so it needs more time than one request. */
+const OPEN_LIST_TIMEOUT_MS = 60_000;
 
 export const createGithubPullRequestProviderPort = ({
   githubCli,
@@ -82,19 +84,25 @@ export const createGithubPullRequestProviderPort = ({
     listOpen: (input) =>
       Effect.gen(function* () {
         const repository = yield* repositoryPort.getRepository(input.repoConfig);
-        const rows = yield* runGithubApi(githubCli, input.repoConfig.repoPath, repository.host, [
-          "api",
-          "--paginate",
-          "--method",
-          "GET",
-          `repos/${repository.owner}/${repository.name}/pulls`,
-          "-f",
-          "state=open",
-          "-f",
-          "per_page=100",
-          "--jq",
-          GITHUB_PULL_LIST_FILTER,
-        ]);
+        const rows = yield* runGithubApi(
+          githubCli,
+          input.repoConfig.repoPath,
+          repository.host,
+          [
+            "api",
+            "--paginate",
+            "--method",
+            "GET",
+            `repos/${repository.owner}/${repository.name}/pulls`,
+            "-f",
+            "state=open",
+            "-f",
+            "per_page=100",
+            "--jq",
+            GITHUB_PULL_LIST_FILTER,
+          ],
+          { timeoutMs: OPEN_LIST_TIMEOUT_MS },
+        );
         return yield* Effect.try({
           try: () => parseGithubSameRepositoryPullRows(rows),
           catch: toPullRequestValidationError,

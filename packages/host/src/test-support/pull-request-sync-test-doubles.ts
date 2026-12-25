@@ -70,7 +70,10 @@ export const workspacePullRequestPassFixture = (
 /** Opens the pull request pass of the harness and runs the task step, as the task sync does. */
 export const runTaskPullRequestSync = (
   service: Pick<CreateTaskSyncServiceInput, "openPullRequestPass"> &
-    Pick<CreateTaskSyncServiceInput["taskService"], "repoPullRequestSyncDetailed">,
+    Pick<
+      CreateTaskSyncServiceInput["taskService"],
+      "readTaskPullRequests" | "repoPullRequestSyncDetailed"
+    >,
   workspace: { workspaceId: string },
 ) =>
   service
@@ -78,7 +81,11 @@ export const runTaskPullRequestSync = (
     .pipe(
       Effect.flatMap((opening) =>
         opening.ran
-          ? service.repoPullRequestSyncDetailed(opening.pass)
+          ? service
+              .readTaskPullRequests(opening.pass)
+              .pipe(
+                Effect.flatMap((reads) => service.repoPullRequestSyncDetailed(opening.pass, reads)),
+              )
           : Effect.die(opening.message),
       ),
     );

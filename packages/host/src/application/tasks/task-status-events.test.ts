@@ -5,7 +5,11 @@ import { specPlanBuildReference } from "@openducktor/workflows/test-support";
 import { specPlanBuildWorkflow, type TransitionCause } from "@openducktor/workflows";
 import { builtinTaskWorkflows } from "../../test-support/task-workflows";
 import { createDefaultGlobalConfig } from "../../config/global-config";
-import { noMergeDetection, syncWorkspace } from "./sync/task-sync-service.test-support";
+import {
+  noMergeDetection,
+  noTaskPullRequestReads,
+  syncWorkspace,
+} from "./sync/task-sync-service.test-support";
 import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import type { ExternalTaskSyncEvent, WorkspaceRef } from "@openducktor/contracts";
@@ -200,6 +204,7 @@ test.each([false, true])(
         }),
       );
       const { service, sync, events, failures } = createServices(harness, {
+        readTaskPullRequests: noTaskPullRequestReads,
         repoPullRequestSyncDetailed: () =>
           transition(store, {
             workspaceId,
@@ -405,6 +410,7 @@ test("captures transitions made by pull request synchronization", async () => {
       }),
     );
     const { sync, events, failures } = createServices(harness, {
+      readTaskPullRequests: noTaskPullRequestReads,
       repoPullRequestSyncDetailed: () =>
         transition(store, { workspaceId, taskId: task.id, status: "closed" }).pipe(
           Effect.as({ changedTaskIds: [task.id], autoCloseFailures: [] }),

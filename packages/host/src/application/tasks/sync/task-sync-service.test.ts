@@ -8,6 +8,7 @@ import {
   createTaskSyncServiceForTest,
   createEventBus,
   noMergeDetection,
+  noTaskPullRequestReads,
   syncWorkspace,
   task,
 } from "./task-sync-service.test-support";
@@ -56,6 +57,63 @@ describe("task mutation gate and pull request sync", () => {
     expect(order).toEqual(["tasks:repo", "sessions:repo"]);
     expect(notified).toEqual(["task-1"]);
     expect(failure).toBe(sessionFailure);
+  });
+
+  test.each(["provider resolution", "pull request read"] as const)(
+    "a task change does not wait for a %s that does not answer",
+    async (step) => {
+      const hang = Promise.withResolvers<void>();
+      const service = createTaskSyncServiceForTest({
+        eventBus: createEventBus().eventBus,
+        taskService: {
+          readTaskPullRequests: () =>
+            Effect.sync(() => hang.resolve()).pipe(Effect.andThen(Effect.never)),
+          repoPullRequestSyncDetailed: () => Effect.die("unexpected task step"),
+        },
+        ...(step === "provider resolution" && {
+          openPullRequestPass: () =>
+            Effect.sync(() => hang.resolve()).pipe(Effect.andThen(Effect.never)),
+        }),
+        workspaceSettingsService: { listWorkspaces: () => Effect.succeed([workspace("/repo")]) },
+      });
+
+      const sync = Effect.runFork(service.syncRepoPullRequests("repo"));
+      await hang.promise;
+      expect(await Effect.runPromise(service.runMutation("repo", Effect.succeed("saved")))).toBe(
+        "saved",
+      );
+      await Effect.runPromise(Fiber.interrupt(sync));
+    },
+  );
+
+  test("writes nothing to a workspace that closed during the provider reads", async () => {
+    let open = true;
+    const service = createTaskSyncServiceForTest({
+      eventBus: createEventBus().eventBus,
+      taskService: {
+        readTaskPullRequests: () =>
+          Effect.sync(() => {
+            open = false;
+          }).pipe(Effect.andThen(noTaskPullRequestReads())),
+        repoPullRequestSyncDetailed: () => Effect.die("unexpected task step"),
+      },
+      syncSessionPullRequests: () => Effect.die("unexpected session step"),
+      workspaceSettingsService: {
+        listWorkspaces: () => Effect.succeed([workspace("/repo")]),
+        getWorkspaceCatalog: () =>
+          Effect.sync(() => ({
+            catalogRevision: 0,
+            openWorkspaces: open ? [workspace("/repo")] : [],
+            closedWorkspaces: open ? [] : [workspace("/repo")],
+            incompleteRemovals: [],
+          })),
+      },
+    });
+
+    expect(await Effect.runPromise(service.syncRepoPullRequests("repo"))).toMatchObject({
+      ran: false,
+      reason: "workspace_closed",
+    });
   });
 
   test("runs no task or session step when the provider is not configured", async () => {

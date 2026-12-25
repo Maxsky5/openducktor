@@ -49,8 +49,11 @@ type TaskSyncServiceTestInput = Omit<
         >
       >;
     eventBus: { publish(event: ExternalTaskSyncEvent): void };
-    taskService: Omit<Parameters<typeof createTaskSyncService>[0]["taskService"], "listTasks"> &
-      Partial<Pick<Parameters<typeof createTaskSyncService>[0]["taskService"], "listTasks">>;
+    taskService: Pick<
+      Parameters<typeof createTaskSyncService>[0]["taskService"],
+      "repoPullRequestSyncDetailed"
+    > &
+      Partial<Parameters<typeof createTaskSyncService>[0]["taskService"]>;
   };
 
 /** A merge detection pass that finds no candidates. */
@@ -75,6 +78,10 @@ export const syncWorkspace = (repoPath = "/repo", workspaceId = "repo"): Workspa
     effectiveWorktreeBasePath: null,
   },
 });
+
+/** The reads of a sync that finds no change. */
+export const noTaskPullRequestReads = () =>
+  Effect.succeed({ updates: [], linkableTaskIds: new Set<string>(), failure: null });
 
 export const createTaskSyncServiceForTest = (input: TaskSyncServiceTestInput) => {
   const stream = createTaskEventStream({ reporter: { report: () => {} } });
@@ -104,6 +111,7 @@ export const createTaskSyncServiceForTest = (input: TaskSyncServiceTestInput) =>
     },
     taskService: {
       listTasks: () => Effect.succeed([task(), task({ id: "task-2", title: "Task 2" })]),
+      readTaskPullRequests: noTaskPullRequestReads,
       ...input.taskService,
     },
     mergeDetection: input.mergeDetection ?? noMergeDetection,

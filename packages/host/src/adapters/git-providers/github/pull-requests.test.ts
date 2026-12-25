@@ -27,14 +27,19 @@ const githubPullResponse = {
   base: { ref: "main" },
 };
 
-const githubCliForPayload = (payload: string, calls: string[][] = []) =>
+const githubCliForPayload = (
+  payload: string,
+  calls: string[][] = [],
+  timeouts: (number | undefined)[] = [],
+) =>
   createGithubCli({
     systemCommands: {
       resolveCommandPath: (command) => Effect.succeed(command),
       versionCommand: () => Effect.succeed("gh version 2.95.0"),
-      runCommandAllowFailure: (_command, args) =>
+      runCommandAllowFailure: (_command, args, options) =>
         Effect.sync(() => {
           calls.push(args);
+          timeouts.push(options?.timeoutMs);
           return { ok: true, stdout: payload, stderr: "", exitCode: 0 };
         }),
     },
@@ -673,6 +678,17 @@ describe("GitHub pull request search", () => {
   });
 
   describe("GitHub open pull request list", () => {
+    test("gives the run that reads all pages more time than a run of one request", async () => {
+      const timeouts: (number | undefined)[] = [];
+      const port = createGithubPullRequestProviderPort({
+        githubCli: githubCliForPayload("", [], timeouts),
+        repositoryPort,
+      });
+
+      expect(await Effect.runPromise(port.listOpen({ repoConfig }))).toEqual([]);
+      expect(timeouts).toEqual([60_000]);
+    });
+
     test("reads every page and leaves out pull requests from forks", async () => {
       const calls: string[][] = [];
       const sameRepository = { id: 1 };

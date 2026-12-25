@@ -260,7 +260,9 @@ Pull request sync records the merged pull request. A merged pull request closes 
 
 Pull request sync also links a task to a pull request when the task has none, or has one that closed without a merge. The task must be open, have no recorded direct merge, and have a task worktree on a named branch that is not its target branch. The sync links the one open or draft pull request whose source branch has that name in the repository of the workspace. A pull request from a fork never matches. When more than one open pull request uses the branch, the sync links none. A new link keeps the task status. When the linked pull request merges, a later sync closes the task as above. Detect PR keeps its behavior.
 
-The sync reads the open pull requests of the repository once for each workspace. Tasks and Workspace Sessions share that read. [Workspace Session pull requests](workspace-session-pull-requests.md) gives the rules of the sessions.
+The sync reads the open pull requests of the repository at most once for each workspace. Tasks and Workspace Sessions share that read. [Workspace Session pull requests](workspace-session-pull-requests.md) gives the rules of the sessions.
+
+The sync reads the provider before it enters the task mutation gate of the workspace, so a slow provider does not delay other task changes. In the gate, it reads the tasks again and writes only to a task whose link did not change after the provider read. It leaves a changed task to the next sync.
 
 ## UI rules
 

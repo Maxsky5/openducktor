@@ -91,11 +91,12 @@ export const runGithubApi = (
   repoPath: string,
   host: string,
   args: string[],
+  options?: GithubCliRunOptions,
 ) =>
   Effect.gen(function* () {
     const command = yield* githubCli.resolve();
     const hostArgs = host.trim() ? ["api", "--hostname", host.trim(), ...args.slice(1)] : args;
-    const result = yield* command.run(hostArgs);
+    const result = yield* command.run(hostArgs, options);
     if (result.ok) {
       return result.stdout;
     }

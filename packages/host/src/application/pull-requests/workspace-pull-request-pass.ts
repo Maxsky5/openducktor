@@ -34,6 +34,8 @@ export type WorkspacePullRequestPass = {
     branch: string,
     ownTarget: GitTargetBranch | null,
   ): PassRead<ProviderPullRequest | undefined>;
+  /** Reads the open pull requests, once in the pass. A later match then needs no request. */
+  loadOpen: PassRead<void>;
   /**
    * Reads one linked pull request from the provider, once in the pass for each URL. Null for a
    * link of another provider, or when the number now belongs to another repository.
@@ -107,6 +109,7 @@ export const openWorkspacePullRequestPass = (
           if (checkoutBranch(target) === branch) return undefined;
           return (yield* openPullRequests).forBranch(branch);
         }),
+      loadOpen: Effect.asVoid(openPullRequests),
       refreshLinked,
       refreshOpenLinked: (linked) =>
         Effect.gen(function* () {

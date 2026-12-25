@@ -78,11 +78,6 @@ export type TaskSyncService = TaskSyncLoop & {
     workspaceId: string,
   ): Effect.Effect<RepoPullRequestSyncResult, TaskServiceError>;
 };
-type SkippedSync = Extract<RepoPullRequestSyncResult, { ran: false }>;
-/** The task step of a sync, with the pass that the session step uses next. */
-type SyncedTasks = Extract<RepoPullRequestSyncResult, { ran: true }> & {
-  pass: WorkspacePullRequestPass;
-};
 type TaskEventPublicationFailureBase = {
   operation: string;
   workspaceId: string;
@@ -120,7 +115,10 @@ export type CreateTaskSyncServiceInput = Omit<
   observeStatusChanges?: CommittedTaskStatusChangeObserver | undefined;
   publicationReporter: TaskEventPublicationReporter;
   taskEventStream: TaskEventStreamPort;
-  taskService: Pick<TaskService, "listTasks" | "repoPullRequestSyncDetailed">;
+  taskService: Pick<
+    TaskService,
+    "listTasks" | "readTaskPullRequests" | "repoPullRequestSyncDetailed"
+  >;
   settingsConfig: Pick<SettingsConfigPort, "readGlobalConfig">;
   workspaceSettingsService: Pick<
     WorkspaceSettingsService,
@@ -321,25 +319,27 @@ export const createTaskSyncService = ({
   ): Effect.Effect<RepoPullRequestSyncResult, TaskServiceError> =>
     Effect.gen(function* () {
       const workspace = { workspaceId: expectedWorkspaceId };
+      const readSkip = workspaceSettingsService
+        .getWorkspaceCatalog()
+        .pipe(Effect.map((catalog) => workspaceSyncSkip(catalog, expectedWorkspaceId)));
+      const skipBeforeReads = yield* readSkip;
+      if (skipBeforeReads) return skipBeforeReads;
+      const opening = yield* openPullRequestPass(expectedWorkspaceId);
+      if (!opening.ran) return { ...opening, changedTaskIds: [] };
+      const { pass } = opening;
+      // A provider can be slow or not answer, and task changes wait for the task gate. The sync
+      // reads outside the gate, and the write step checks each task again.
+      const reads = yield* taskService.readTaskPullRequests(pass);
       const result = yield* runStatusMutation(
         workspace,
         "repo-pull-request-sync",
         Effect.gen(function* () {
-          const catalog = yield* workspaceSettingsService.getWorkspaceCatalog();
-          const skip = workspaceSyncSkip(catalog, expectedWorkspaceId);
+          const skip = yield* readSkip;
           if (skip) return skip;
-          const opening = yield* openPullRequestPass(expectedWorkspaceId);
-          if (!opening.ran) {
-            const skipped: SkippedSync = { ...opening, changedTaskIds: [] };
-            return skipped;
-          }
-          const { pass } = opening;
-          const synced: SyncedTasks = {
-            ran: true,
-            pass,
-            ...(yield* taskService.repoPullRequestSyncDetailed(pass)),
+          return {
+            ran: true as const,
+            ...(yield* taskService.repoPullRequestSyncDetailed(pass, reads)),
           };
-          return synced;
         }),
         ({ result: syncResult, statusChanges }) =>
           Effect.gen(function* () {
@@ -370,11 +370,10 @@ export const createTaskSyncService = ({
           }),
       );
       if (!result.ran) return result;
-      const { pass, ...synced } = result;
       // An archive can take long, so the session step runs outside the task gate. It runs also
       // when a merged task could not close.
       const sessions = yield* Effect.result(syncSessionPullRequests(pass));
-      const { autoCloseFailures } = synced;
+      const { autoCloseFailures } = result;
       const blocked = yield* mergeDetection.recordAutoCloseFailures(
         workspace,
         autoCloseFailures.map(({ taskId, failure }) => ({ taskId, message: failure.message })),
@@ -383,7 +382,7 @@ export const createTaskSyncService = ({
       if (sessions._tag === "Failure") return yield* Effect.fail(sessions.failure);
       const failure = syncedMergedTaskFailure(autoCloseFailures);
       if (failure) return yield* Effect.fail(failure);
-      return synced;
+      return result;
     });
   return {
     runMutation,

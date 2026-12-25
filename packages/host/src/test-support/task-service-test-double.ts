@@ -41,6 +41,7 @@ const createTaskServiceDefaults = () =>
     listKanbanTasks: unexpectedTaskServiceCall("listKanbanTasks"),
     listTaskIds: unexpectedTaskServiceCall("listTaskIds"),
     repoPullRequestSync: unexpectedTaskServiceCall("repoPullRequestSync"),
+    readTaskPullRequests: unexpectedTaskServiceCall("readTaskPullRequests"),
     repoPullRequestSyncDetailed: unexpectedTaskServiceCall("repoPullRequestSyncDetailed"),
     resetTask: unexpectedTaskServiceCall("resetTask"),
     applyTaskEvent: unexpectedTaskServiceCall("applyTaskEvent"),

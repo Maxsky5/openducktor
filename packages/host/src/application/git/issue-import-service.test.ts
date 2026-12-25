@@ -204,6 +204,7 @@ const createDatabaseSync = (
         harness.store
           .listTasks(input)
           .pipe(Effect.map((records) => enrichTasks(builtinTaskWorkflows, records))),
+      readTaskPullRequests: () => Effect.die("Unexpected pull request sync"),
       repoPullRequestSyncDetailed: () => Effect.die("Unexpected pull request sync"),
     },
     mergeDetection: noMergeDetection,
