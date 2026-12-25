@@ -8,6 +8,7 @@ import type {
 } from "@openducktor/contracts";
 import {
   CancelledError,
+  hashKey,
   isCancelledError,
   type QueryClient,
   queryOptions,
@@ -289,7 +290,11 @@ const refreshChangedList = async (
   const queryKey = agentSessionQueryKeys.list(workspace, taskId);
   // Public reads in progress read until they reflect this change. The change waits for them.
   const pendingReads = getAgentSessionListBatch(queryClient).pendingReads(workspace, taskId);
-  void queryClient.invalidateQueries({ queryKey, exact: true, refetchType: "none" });
+  // An exact filter visits the whole cache and hashes the key for each query. A refresh of every
+  // list would then grow with the square of the cache size, so get this list by its hash.
+  const queryCache = queryClient.getQueryCache();
+  const queryHash = hashKey(queryKey);
+  queryCache.get(queryHash)?.invalidate();
   if (readPort) {
     const query = agentSessionListQueryOptions(workspace, taskId, readPort);
     await Promise.all([
@@ -300,7 +305,7 @@ const refreshChangedList = async (
     ]);
     return;
   }
-  const query = queryClient.getQueryCache().find<AgentSessionRecord[]>({ queryKey, exact: true });
+  const query = queryCache.get<AgentSessionRecord[]>(queryHash);
   await Promise.all([
     // Joining a read in progress keeps its other callers free of cancellation.
     query && (query.isActive() || query.state.fetchStatus === "fetching")
