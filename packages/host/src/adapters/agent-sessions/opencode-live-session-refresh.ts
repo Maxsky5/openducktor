@@ -37,8 +37,9 @@ export const createOpenCodeSnapshotRefresh = ({
       const failed = new Set<string>();
       let failure: HostError | undefined;
       /** Reads the tree of one linked session, or first the sessions that no client shows yet. */
-      const readTurn = (root?: AgentSessionLiveRef) =>
-        Effect.gen(function* () {
+      const readTurn = (root?: AgentSessionLiveRef) => {
+        const applied = Promise.withResolvers<void>();
+        return Effect.gen(function* () {
           const reads = (linked: AgentSessionAuthorizedRoot) =>
             root
               ? linked.externalSessionId === root.externalSessionId
@@ -51,6 +52,7 @@ export const createOpenCodeSnapshotRefresh = ({
                 reads,
                 read,
                 failed,
+                applied: applied.promise,
               }),
             catch: (cause) =>
               toHostOperationError(cause, "opencode-live-session.refresh-snapshots", {
@@ -78,7 +80,8 @@ export const createOpenCodeSnapshotRefresh = ({
           if (!changed)
             for (const { externalSessionId } of result.sources) read.add(externalSessionId);
           return { changed, unread: result.unread ?? [] };
-        });
+        }).pipe(Effect.ensuring(Effect.sync(() => applied.resolve())));
+      };
       // A first restore has only sessions that no client shows yet, so it has one turn.
       const { unread } = yield* readTurn();
       const queue = unread.map((root) => ({ root, last: false }));

@@ -714,10 +714,11 @@ export const createPrepareOpencodeSessionRuntime =
           earlierSignals = delivery;
           return restoreSources(workspace, roots, turn);
         });
-        processing = reading.then(
-          () => undefined,
-          () => undefined,
-        );
+        // A signal of a new session needs the session, so it comes after the result.
+        const holdLaterSignals = () => {
+          if (turn) delivery = delivery.then(() => turn.applied);
+        };
+        processing = reading.then(holdLaterSignals, holdLaterSignals);
         return reading;
       });
       setAttachTail(

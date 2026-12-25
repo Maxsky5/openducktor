@@ -47,4 +47,6 @@ export type OpencodeRefreshTurn = {
   read: ReadonlySet<string>;
   /** The conversations that failed in an earlier turn. No later turn tries them again. */
   failed: ReadonlySet<string>;
+  /** Settles after the caller applied the result. The signals from after the read wait for it. */
+  applied: Promise<void>;
 };

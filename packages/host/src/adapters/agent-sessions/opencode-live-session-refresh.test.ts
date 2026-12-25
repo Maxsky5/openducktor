@@ -3,7 +3,7 @@ import {
   createPrepareOpencodeSessionRuntime,
   type OpencodeStreamEventLog,
 } from "@openducktor/adapters-opencode-sdk";
-import { Effect } from "effect";
+import { Effect, Fiber } from "effect";
 import { z } from "zod";
 import { HostOperationError } from "../../effect/host-errors";
 import {
@@ -1058,6 +1058,85 @@ test("applies the first read of a new child before the result of a later read", 
         : [],
     );
     expect(titles).toEqual(["New child", "Renamed elsewhere"]);
+  } finally {
+    await host.release();
+  }
+});
+
+test.each([
+  { shown: "root", id: "fresh", type: "started" },
+  { shown: "root", id: "fresh", type: "succeeded" },
+  { shown: "child", id: "child", type: "started" },
+  { shown: "child", id: "child", type: "succeeded" },
+] as const)(
+  "shows the status of a new $shown whose turn $type during its first read",
+  async ({ id, type }) => {
+    const running = type === "started";
+    const native = createNativeServer({
+      a: { title: "A" },
+      fresh: { title: "Fresh", running: !running },
+      child: { title: "Child", parentID: "fresh", running: !running },
+    });
+    const host = await prepareHost(native);
+    try {
+      await host.refresh(["a"]);
+      const held = native.hold(`${id}/message`);
+      const refreshing = host.refresh(["a", "fresh"]);
+      await held.taken;
+      // OpenCode already listed the running turns for this read.
+      await Bun.sleep(5);
+      Object.assign(native.sessions[id]!, { running, ended: !running });
+      native.push(execution(id, type));
+      await Bun.sleep(5);
+      held.release();
+      await refreshing;
+      await host.settle();
+      expect((await host.snapshots())[id]?.activity).toBe(running ? "running" : "idle");
+    } finally {
+      await host.release();
+    }
+  },
+);
+
+test("removes a new session that OpenCode deleted during its first read", async () => {
+  const native = createNativeServer({ a: { title: "A" }, fresh: { title: "Fresh" } });
+  const host = await prepareHost(native);
+  try {
+    await host.refresh(["a"]);
+    const held = native.hold("fresh/message");
+    const refreshing = host.refresh(["a", "fresh"]);
+    await held.taken;
+    delete native.sessions.fresh;
+    native.push({
+      ...native.durable("fresh", 1),
+      durable: { aggregateID: "fresh", seq: 1, version: 2 },
+      type: "session.deleted",
+      data: { sessionID: "fresh" },
+    });
+    await Bun.sleep(5);
+    held.release();
+    await refreshing;
+    await host.settle();
+    expect(await host.titles()).toEqual({ a: "A" });
+  } finally {
+    await host.release();
+  }
+});
+
+test("applies the later events after a refresh was canceled during its read", async () => {
+  const native = createNativeServer({ a: { title: "A" }, fresh: { title: "Fresh" } });
+  const host = await prepareHost(native);
+  try {
+    await host.refresh(["a"]);
+    const held = native.hold("fresh");
+    const roots = ["a", "fresh"].map(root);
+    const refreshing = Effect.runFork(host.adapter.refreshSnapshots!(scope, roots));
+    await held.taken;
+    await Effect.runPromise(Fiber.interrupt(refreshing));
+    native.push(execution("a", "started"));
+    held.release();
+    await host.settle();
+    expect((await host.snapshots()).a?.activity).toBe("running");
   } finally {
     await host.release();
   }
