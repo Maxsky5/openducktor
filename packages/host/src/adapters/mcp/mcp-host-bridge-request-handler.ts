@@ -1,4 +1,5 @@
-import type { IncomingMessage, ServerResponse } from "node:http";
+import type { IncomingHttpHeaders, IncomingMessage, ServerResponse } from "node:http";
+import type { Readable } from "node:stream";
 import {
   type ListWorkspacesResult,
   isOdtBrowserToolName,
@@ -100,85 +101,112 @@ const sendJson = (response: ServerResponse, { body, statusCode }: BridgeHttpResp
   response.end(body);
 };
 
+export const BRIDGE_ENDPOINT_NOT_FOUND = "MCP host bridge endpoint not found.";
+
+/** Why the bridge refuses a request without its token. */
+export const tokenRefusal = (headers: IncomingHttpHeaders, token: string) => {
+  const receivedToken = headers[APP_TOKEN_HEADER];
+  if (receivedToken === token) return undefined;
+  return receivedToken === undefined
+    ? { statusCode: 401, reason: "Missing OpenDucktor web host app token." }
+    : { statusCode: 403, reason: "Invalid OpenDucktor web host app token." };
+};
+
+/** The parts of a bridge request that the handler reads. */
+export type BridgeRequest = Readable & Pick<IncomingMessage, "headers" | "method" | "url">;
+
+/** Answers one bridge request. An abort of `signal` also stops the host work. */
+export type BridgeResponder = (
+  request: BridgeRequest,
+  signal: AbortSignal,
+) => Promise<BridgeHttpResponse>;
+
+const handleBridgeRequest = (
+  bridgeService: McpHostBridgeService,
+  workflowsService: McpHostWorkflowsService,
+  token: string,
+  request: BridgeRequest,
+) =>
+  Effect.gen(function* () {
+    if (request.method === "GET" && request.url === "/health") {
+      return bridgeHttpResponse(200, { ok: true });
+    }
+
+    if (request.method !== "POST" || !request.url?.startsWith("/invoke/")) {
+      return bridgeHttpResponse(404, bridgeMessagePayload(BRIDGE_ENDPOINT_NOT_FOUND));
+    }
+
+    const refusal = tokenRefusal(request.headers, token);
+    if (refusal)
+      return bridgeHttpResponse(refusal.statusCode, bridgeMessagePayload(refusal.reason));
+
+    const command = decodeURIComponent(request.url.slice("/invoke/".length));
+    const body = yield* readMcpBridgeRequestBody(request, command);
+    if (command === "odt_mcp_ready") {
+      return bridgeHttpResponse(200, yield* bridgeService.ready(body));
+    }
+    if (command === "odt_list_workspaces") {
+      return bridgeHttpResponse(200, yield* bridgeService.listWorkspaces(body));
+    }
+    // The `openducktor_workflows` server checks the bridge before it starts. After the MCP
+    // initialization, a server with a caller binding reports that it is connected.
+    if (command === ODT_WORKFLOWS_MCP_READY_COMMAND) {
+      return bridgeHttpResponse(200, yield* workflowsService.ready(body));
+    }
+    if (command === ODT_WORKFLOWS_MCP_CONNECTED_COMMAND) {
+      return bridgeHttpResponse(200, yield* workflowsService.connected(body));
+    }
+    // Workflow designer tools run only for a Workflow designer session.
+    if (isOdtWorkflowDesignerToolName(command)) {
+      return bridgeHttpResponse(200, yield* workflowsService.invoke(command, body));
+    }
+
+    // Browser tools resolve their task or Workspace Session from the calling session.
+    if (isOdtBrowserToolName(command)) {
+      return bridgeHttpResponse(200, yield* bridgeService.invokeBrowserTool(command, body));
+    }
+    if (isOdtSessionToolName(command) || isOdtSubagentToolName(command)) {
+      return bridgeHttpResponse(200, yield* bridgeService.invokeSessionTool(command, body));
+    }
+    if (!isTaskToolName(command)) {
+      return bridgeHttpResponse(
+        404,
+        bridgeMessagePayload(`Unknown MCP host bridge command: ${command}`),
+      );
+    }
+
+    return bridgeHttpResponse(200, yield* bridgeService.invoke(command, body));
+  });
+
 /** Serves `/health` and the `/invoke/<command>` routes of the MCP host bridge. */
+export const createBridgeResponder =
+  (
+    bridgeService: McpHostBridgeService,
+    workflowsService: McpHostWorkflowsService,
+    token: string,
+  ): BridgeResponder =>
+  async (request, signal) => {
+    const handle = handleBridgeRequest(bridgeService, workflowsService, token, request);
+    try {
+      const result = await Effect.runPromise(Effect.result(handle), { signal });
+      return result._tag === "Success" ? result.success : bridgeErrorResponse(result.failure);
+    } catch (error) {
+      signal.throwIfAborted();
+      return bridgeErrorResponse(toMcpHostBridgeError(error, "mcpHostBridge.serializeResponse"));
+    }
+  };
+
+/** Serves the bridge requests of the HTTP server. */
 export const createBridgeRequestHandler =
-  (bridgeService: McpHostBridgeService, workflowsService: McpHostWorkflowsService, token: string) =>
+  (respond: BridgeResponder) =>
   (request: IncomingMessage, response: ServerResponse): void => {
-    const handle = Effect.gen(function* () {
-      if (request.method === "GET" && request.url === "/health") {
-        return bridgeHttpResponse(200, { ok: true });
-      }
-
-      if (request.method !== "POST" || !request.url?.startsWith("/invoke/")) {
-        return bridgeHttpResponse(404, bridgeMessagePayload("MCP host bridge endpoint not found."));
-      }
-
-      const receivedToken = request.headers[APP_TOKEN_HEADER];
-      if (receivedToken !== token) {
-        return bridgeHttpResponse(
-          receivedToken === undefined ? 401 : 403,
-          bridgeMessagePayload(
-            receivedToken === undefined
-              ? "Missing OpenDucktor web host app token."
-              : "Invalid OpenDucktor web host app token.",
-          ),
-        );
-      }
-
-      const command = decodeURIComponent(request.url.slice("/invoke/".length));
-      const body = yield* readMcpBridgeRequestBody(request, command);
-      if (command === "odt_mcp_ready") {
-        return bridgeHttpResponse(200, yield* bridgeService.ready(body));
-      }
-      if (command === "odt_list_workspaces") {
-        return bridgeHttpResponse(200, yield* bridgeService.listWorkspaces(body));
-      }
-      // The `openducktor_workflows` server checks the bridge before it starts. After the MCP
-      // initialization, a server with a caller binding reports that it is connected.
-      if (command === ODT_WORKFLOWS_MCP_READY_COMMAND) {
-        return bridgeHttpResponse(200, yield* workflowsService.ready(body));
-      }
-      if (command === ODT_WORKFLOWS_MCP_CONNECTED_COMMAND) {
-        return bridgeHttpResponse(200, yield* workflowsService.connected(body));
-      }
-      // Workflow designer tools run only for a Workflow designer session.
-      if (isOdtWorkflowDesignerToolName(command)) {
-        return bridgeHttpResponse(200, yield* workflowsService.invoke(command, body));
-      }
-
-      // Browser tools resolve their task or Workspace Session from the calling session.
-      if (isOdtBrowserToolName(command)) {
-        return bridgeHttpResponse(200, yield* bridgeService.invokeBrowserTool(command, body));
-      }
-      if (isOdtSessionToolName(command) || isOdtSubagentToolName(command)) {
-        return bridgeHttpResponse(200, yield* bridgeService.invokeSessionTool(command, body));
-      }
-      if (!isTaskToolName(command)) {
-        return bridgeHttpResponse(
-          404,
-          bridgeMessagePayload(`Unknown MCP host bridge command: ${command}`),
-        );
-      }
-
-      return bridgeHttpResponse(200, yield* bridgeService.invoke(command, body));
-    });
     // A client that stops waiting, for example at its time limit, also stops the host work.
     const abandoned = new AbortController();
     response.once("close", () => {
       if (!response.writableFinished) abandoned.abort();
     });
-    Effect.runPromise(Effect.result(handle), { signal: abandoned.signal })
-      .then((result) => {
-        sendJson(
-          response,
-          result._tag === "Success" ? result.success : bridgeErrorResponse(result.failure),
-        );
-      })
-      .catch((error) => {
-        if (abandoned.signal.aborted) return;
-        sendJson(
-          response,
-          bridgeErrorResponse(toMcpHostBridgeError(error, "mcpHostBridge.serializeResponse")),
-        );
-      });
+    respond(request, abandoned.signal).then(
+      (result) => sendJson(response, result),
+      () => undefined,
+    );
   };

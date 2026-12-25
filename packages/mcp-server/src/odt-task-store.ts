@@ -15,13 +15,14 @@ import type { z } from "zod";
 import { requireRuntimeCaller, type RuntimeCallerResolver } from "./runtime-caller";
 import {
   OdtHostBridgeClient,
+  type OdtHostBridgeClientDeps,
   type OdtHostBridgeClientPort,
   type WorkspaceTaskToolName,
 } from "./host-bridge-client";
 import type { OdtStoreOptions } from "./store-context";
 import { OdtToolError } from "./tool-results";
 
-export type OdtTaskStoreDeps = {
+export type OdtTaskStoreDeps = OdtHostBridgeClientDeps & {
   client?: OdtHostBridgeClientPort;
 };
 
@@ -52,7 +53,10 @@ export class OdtTaskStore {
     this.supportsSubagents = options.supportsSubagents === true;
     this.client =
       deps.client ??
-      new OdtHostBridgeClient({ baseUrl: options.hostUrl, appToken: options.hostToken });
+      new OdtHostBridgeClient(
+        { baseUrl: options.hostUrl, appToken: options.hostToken },
+        { fetchImpl: deps.fetchImpl },
+      );
   }
 
   private resolveWorkspaceId(

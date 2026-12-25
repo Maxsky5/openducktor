@@ -9,6 +9,7 @@ import {
   HostOperationError,
   type HostOperationErrorAggregate,
 } from "../../effect/host-errors";
+import { createMcpConnectionEndpoint } from "./mcp-connection-endpoint";
 import type { OpenDucktorMcpBridgeConnection } from "./openducktor-mcp-environment";
 import {
   type McpBridgeDiscoveryFile,
@@ -17,6 +18,7 @@ import {
 } from "./mcp-bridge-discovery-file";
 import {
   createBridgeRequestHandler,
+  createBridgeResponder,
   type McpHostBridgeService,
   type McpHostWorkflowsService,
 } from "./mcp-host-bridge-request-handler";
@@ -162,6 +164,8 @@ export const createMcpHostBridgeServer = ({
   onStatusChanged,
   token = randomUUID(),
 }: CreateMcpHostBridgeServerInput): McpHostBridgeServer => {
+  const respond = createBridgeResponder(bridgeService, workflowsService, token);
+  const mcpConnections = createMcpConnectionEndpoint(respond, token);
   let server: Server | null = null;
   let baseUrl: string | null = null;
   let publishedDiscovery: McpBridgeDiscoveryFile | null = null;
@@ -188,9 +192,8 @@ export const createMcpHostBridgeServer = ({
 
   const startBridge = (): Effect.Effect<StartedMcpHostBridge, HostOperationErrorAggregate> =>
     Effect.gen(function* () {
-      const nextServer = createServer(
-        createBridgeRequestHandler(bridgeService, workflowsService, token),
-      );
+      const nextServer = createServer(createBridgeRequestHandler(respond));
+      nextServer.on("upgrade", mcpConnections.upgrade);
       const port = yield* listen(nextServer);
       const nextBaseUrl = `http://127.0.0.1:${port}`;
       const discovery: McpBridgeDiscoveryFile = {
@@ -351,6 +354,8 @@ export const createMcpHostBridgeServer = ({
         baseUrl = null;
         publishedDiscovery = null;
         if (current) {
+          // The server closes after its last connection.
+          yield* Effect.sync(mcpConnections.close);
           yield* closeServer(current);
           if (currentDiscovery !== null) {
             yield* removeMcpBridgeDiscoveryFile(discoveryPath, currentDiscovery).pipe(

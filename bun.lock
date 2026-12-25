@@ -393,6 +393,7 @@
         "@openducktor/adapters-opencode-sdk": "workspace:*",
         "@openducktor/contracts": "workspace:*",
         "@openducktor/core": "workspace:*",
+        "@openducktor/mcp-server": "workspace:*",
         "@openducktor/path-support": "workspace:*",
         "@openducktor/process-native": "workspace:*",
         "@openducktor/runtime-orchestration": "workspace:*",
@@ -455,9 +456,7 @@
         "openducktor-mcp": "dist/index.js",
       },
       "devDependencies": {
-        "@modelcontextprotocol/sdk": "^1.32.2",
         "@openducktor/build-tools": "workspace:*",
-        "@openducktor/contracts": "workspace:*",
         "@openducktor/mcp-server": "workspace:*",
         "bun-types": "^1.4.5",
       },

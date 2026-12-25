@@ -8,6 +8,7 @@ import {
   type RuntimeKind,
 } from "@openducktor/contracts";
 import { normalizeOptionalInput } from "./path-utils";
+import type { McpServerProcess } from "./server-process";
 import { OdtToolError } from "./tool-results";
 
 const RUNTIME_KIND_ENV = "ODT_RUNTIME_KIND";
@@ -27,8 +28,12 @@ export type ManagedRuntimeCaller = {
   readonly environmentCaller: OdtCaller | undefined;
 };
 
-const readRequiredEnvironmentId = (name: string, runtime: RuntimeKind): string => {
-  const parsed = odtCallerIdSchema.safeParse(normalizeOptionalInput(process.env[name]));
+const readRequiredEnvironmentId = (
+  env: McpServerProcess["env"],
+  name: string,
+  runtime: RuntimeKind,
+): string => {
+  const parsed = odtCallerIdSchema.safeParse(normalizeOptionalInput(env[name]));
   if (!parsed.success) {
     throw new Error(
       `${name} must name the calling session when ${RUNTIME_KIND_ENV} is ${runtime}.`,
@@ -44,8 +49,8 @@ const unmanagedCallerError = (reason: string): OdtToolError =>
   });
 
 /** The managed runtime that started this MCP process. External MCP clients set none. */
-const readManagedRuntime = (): RuntimeKind | undefined => {
-  const rawRuntime = normalizeOptionalInput(process.env[RUNTIME_KIND_ENV]);
+const readManagedRuntime = (env: McpServerProcess["env"]): RuntimeKind | undefined => {
+  const rawRuntime = normalizeOptionalInput(env[RUNTIME_KIND_ENV]);
   if (rawRuntime === undefined) {
     return undefined;
   }
@@ -60,17 +65,18 @@ const readManagedRuntime = (): RuntimeKind | undefined => {
 
 /** The caller in the process environment: the session, or the caller binding of the activation. */
 const readEnvironmentCaller = (
+  env: McpServerProcess["env"],
   runtime: RuntimeKind,
   source: "process_binding" | "process_session",
 ): OdtCaller =>
   source === "process_binding"
     ? {
         runtime,
-        callerBindingId: readRequiredEnvironmentId(RUNTIME_CALLER_BINDING_ID_ENV, runtime),
+        callerBindingId: readRequiredEnvironmentId(env, RUNTIME_CALLER_BINDING_ID_ENV, runtime),
       }
     : {
         runtime,
-        runtimeSessionId: readRequiredEnvironmentId(RUNTIME_SESSION_ID_ENV, runtime),
+        runtimeSessionId: readRequiredEnvironmentId(env, RUNTIME_SESSION_ID_ENV, runtime),
       };
 
 /**
@@ -79,14 +85,16 @@ const readEnvironmentCaller = (
  * as the session or as a host-issued caller binding, or in the `_meta` of each call. Tool input
  * never selects the caller. External MCP clients set no runtime.
  */
-export const readRuntimeCaller = (): ManagedRuntimeCaller | undefined => {
-  const runtime = readManagedRuntime();
+export const readRuntimeCaller = (
+  env: McpServerProcess["env"],
+): ManagedRuntimeCaller | undefined => {
+  const runtime = readManagedRuntime(env);
   if (runtime === undefined) {
     return undefined;
   }
   const source = RUNTIME_HOST_TRAITS_BY_KIND[runtime].mcpCaller;
   if (source.source !== "call_meta") {
-    const caller = readEnvironmentCaller(runtime, source.source);
+    const caller = readEnvironmentCaller(env, runtime, source.source);
     return { resolveCaller: () => caller, environmentCaller: caller };
   }
   return {
