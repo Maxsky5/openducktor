@@ -19,6 +19,7 @@ import {
   taskDelegation,
   taskHandoffMember,
 } from "./sqlite-subagent-owners";
+import { workspaceSideChat } from "./sqlite-side-chat-links";
 import { parseSavedRuntimeKind } from "./sqlite-runtime-session-owners";
 import type { SqliteTaskStoreDataError } from "./sqlite-task-store-errors";
 import {
@@ -57,13 +58,7 @@ export const readWorktreeOwnershipChats = (
             sideChatParentKey: sideChats.parentKey,
           })
           .from(workspaceSessions)
-          .leftJoin(
-            sideChats,
-            and(
-              eq(sideChats.workspaceId, workspaceSessions.workspaceId),
-              eq(sideChats.workspaceSessionId, workspaceSessions.id),
-            ),
-          )
+          .leftJoin(sideChats, workspaceSideChat)
           .where(inArray(workspaceSessions.workspaceId, sqliteValues(workspaceIds)))
           .orderBy(asc(workspaceSessions.workspaceId), desc(workspaceSessions.updatedAt)),
       "workspaceSessionStore.worktreeOwners",
