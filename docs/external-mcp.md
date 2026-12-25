@@ -467,7 +467,8 @@ The host commits the event through the same workflow event commit as the other e
 
 ## Ownership
 
-- `packages/openducktor-mcp` owns MCP transport, request and response checks, image-block conversion, the calling session of browser tools, and packaging.
+- `packages/mcp-server` owns request and response checks, image-block conversion, and the calling session of browser tools.
+- `packages/openducktor-mcp` owns the stdio process and its packaging.
 - The workflows package defines workflow rules. The server applies them and owns SQLite readiness, task and artifact reads and writes, recovery, and the saved owners of tool callers.
 - The runner owns the bridge, its token and discovery file, the caller chains, the browser tools, and `odt_publish_html`.
 - The bridge mirrors MCP tool names so all MCP clients use one execution path.

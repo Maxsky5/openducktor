@@ -603,7 +603,7 @@ test("stdio accepts a fully escaped 10 MiB artifact and encodes the bridge reque
     command: process.execPath,
     args: [
       "run",
-      fileURLToPath(new URL("./index.ts", import.meta.url)),
+      fileURLToPath(new URL("../../openducktor-mcp/src/index.ts", import.meta.url)),
       "--host-url",
       bridge.url,
       "--workspace-id",

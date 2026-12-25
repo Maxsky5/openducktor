@@ -65,7 +65,7 @@ Use [withViteTestServer](../packages/openducktor-web/src/vite-test-server.ts) fo
 - To see every case in a Bun suite, run `bun test` from its workspace directory. Keep the flags from that workspace's test script, except `--only-failures`.
 - Use `bun run --filter <workspace> test <file>` to run a selected workspace test file. A file selection that matches no tests returns an error.
 - `bun run test:scripts` discovers tests in `scripts/`. Pass a file path to run one of them. Run `bun run test:post-build` after a build to check the built SQLite import workers.
-- Each CI test job runs one suite and installs only the workspaces that the suite needs: the frontend, the host, `core` (the frontend core and the native process module), `shells` (the desktop app, the web runner, the remote host, the MCP server, and the worker bundle test of the host, which needs Electron), or `others` (the root scripts and every other workspace). A new workspace runs in `others`.
+- Each CI test job runs one suite and installs only the workspaces that the suite needs: the frontend, the host, `core` (the frontend core and the native process module), `shells` (the desktop app, the web runner, the remote host, the MCP servers, and the worker bundle test of the host, which needs Electron), or `others` (the root scripts and every other workspace). A new workspace runs in `others`.
 - Windows splits the frontend and host suites with Bun's `--shard` flag. Linux and macOS do not shard, and one of their jobs runs several of the small suites. The macOS test jobs, the Platform Checks job, and the Build job fit within the limit of five concurrent macOS jobs.
 - The `Checks (Linux)` job checks the format, the lint rules, and the types once, because they do not depend on the platform. The `Platform Checks` jobs lint and test the native process module and bundle the mobile app on each platform.
 - The `TypeScript Workspace Quality` job of a platform is its required check. It runs also when a run is cancelled, and it passes only when `Checks (Linux)` and the `Platform Checks`, `Build`, and `Tests` jobs of that platform pass.
@@ -76,7 +76,7 @@ Use [withViteTestServer](../packages/openducktor-web/src/vite-test-server.ts) fo
 - `packages/frontend-core` runs with `bun test --parallel`, so each file has its own global. Its tests run without DOM globals. A test file that renders React or reads browser APIs imports `test-support/dom-environment` first. Keep pure tests without it, so they prove that the package runs without a DOM.
 - The host worker bundle test runs under Node, Bun, and Electron. Its setup installs Electron from `apps/electron` only when the run includes a worker bundle test.
 - The SQLite task-store test helper gives each case its own copy of an empty migrated database. These disposable connections use WAL and foreign keys with synchronous disk flushes off. Migration tests still start with an empty file. Tests that check production connection setup use `openHostDatabaseConnection` directly.
-- `packages/openducktor-mcp` runs with `bun test --parallel`, so each test file gets an isolated worker process.
+- `packages/mcp-server` runs with `bun test --parallel`, so each test file gets an isolated worker process.
 - The other workspaces run serially in one process.
 - The preload gives every parallel worker its own temp directory and config directory.
 - Bun reads `bunfig.toml` only from the current directory. Run `bun test` from a folder that has one, or the preload does not run. A test that then resolves `~/.openducktor` stops with an error.

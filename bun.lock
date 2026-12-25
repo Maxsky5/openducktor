@@ -435,6 +435,19 @@
         "bun-types": "^1.4.5",
       },
     },
+    "packages/mcp-server": {
+      "name": "@openducktor/mcp-server",
+      "version": "1.4.1",
+      "dependencies": {
+        "@modelcontextprotocol/sdk": "^1.32.2",
+        "@openducktor/contracts": "workspace:*",
+        "@openducktor/path-support": "workspace:*",
+        "zod": "^4.6.7",
+      },
+      "devDependencies": {
+        "bun-types": "^1.4.5",
+      },
+    },
     "packages/openducktor-mcp": {
       "name": "@openducktor/mcp",
       "version": "1.4.1",
@@ -445,9 +458,8 @@
         "@modelcontextprotocol/sdk": "^1.32.2",
         "@openducktor/build-tools": "workspace:*",
         "@openducktor/contracts": "workspace:*",
-        "@openducktor/path-support": "workspace:*",
+        "@openducktor/mcp-server": "workspace:*",
         "bun-types": "^1.4.5",
-        "zod": "^4.6.7",
       },
     },
     "packages/openducktor-web": {
@@ -1341,6 +1353,8 @@
     "@openducktor/marketing-website": ["@openducktor/marketing-website@workspace:apps/marketing-website"],
 
     "@openducktor/mcp": ["@openducktor/mcp@workspace:packages/openducktor-mcp"],
+
+    "@openducktor/mcp-server": ["@openducktor/mcp-server@workspace:packages/mcp-server"],
 
     "@openducktor/mobile": ["@openducktor/mobile@workspace:apps/mobile"],
 
