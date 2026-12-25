@@ -1,7 +1,27 @@
 #!/bin/sh
 set -eu
 
-bun run format:check
-bun run lint
-bun run typecheck
-bun run react-doctor:staged
+# The checks only read the sources, so they run at the same time. The hook prints the output of each
+# check that fails, in this order.
+logs=$(mktemp -d)
+trap 'rm -rf "$logs"' EXIT
+trap 'exit 130' INT TERM
+
+bun run format:check >"$logs/format" 2>&1 & format=$!
+bun run lint >"$logs/lint" 2>&1 & lint=$!
+bun run typecheck >"$logs/typecheck" 2>&1 & typecheck=$!
+bun run react-doctor:staged >"$logs/react-doctor" 2>&1 & doctor=$!
+
+failed=0
+report() {
+  if ! wait "$2"; then
+    cat "$logs/$1" >&2
+    printf '%s\n' "The pre-commit check '$1' failed." >&2
+    failed=1
+  fi
+}
+report format "$format"
+report lint "$lint"
+report typecheck "$typecheck"
+report react-doctor "$doctor"
+exit "$failed"

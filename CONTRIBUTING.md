@@ -130,7 +130,7 @@ bun run test
 bun run build
 ```
 
-Use `bun run format` to apply Oxfmt formatting across the repository. The `format:check` command is intentionally repo-wide and runs before linting in both CI and the local pre-commit hook. Oxfmt honors Git ignore files, so generated outputs such as `dist`, `build`, `coverage`, and `.vite` are excluded from this gate. Oxlint checks JavaScript and TypeScript files in one repo-wide process; Oxfmt checks supported data and style files such as JSON and CSS. Neither tool checks SVG files. `bun run lint` also runs `cargo fmt --check`, `cargo clippy`, and `cargo test` for the Rust code of `packages/process-native`, so the CI check jobs check it on Linux, macOS, and Windows.
+Use `bun run format` to apply Oxfmt formatting across the repository. The `format:check` command is intentionally repo-wide and runs in both CI and the local pre-commit hook. Oxfmt honors Git ignore files, so generated outputs such as `dist`, `build`, `coverage`, and `.vite` are excluded from this gate. Oxlint checks JavaScript and TypeScript files in one repo-wide process; Oxfmt checks supported data and style files such as JSON and CSS. Neither tool checks SVG files. `bun run lint` also runs `cargo fmt --check`, `cargo clippy`, and `cargo test` for the Rust code of `packages/process-native`, so the CI check jobs check it on Linux, macOS, and Windows.
 
 `bun run typecheck` runs `bun check -p tsconfig.json` in each standalone TypeScript workspace and both configurations in MCP. The marketing website keeps `astro check --minimumFailingSeverity warning` and its local TypeScript 6 dependency. TypeScript `7.0.2` remains available for declaration builds and editors. See [Type checking](docs/typechecking.md) for configuration coverage, Bun compiler limits, cache behavior, and upgrade checks.
 
@@ -149,7 +149,7 @@ bun run --filter @openducktor/host test
 
 Shared local Git hooks run on every commit once you have run `bun install`.
 
-- `pre-commit` runs `bun run format:check`, `bun run lint`, `bun run typecheck`, and `bun run react-doctor:staged` in that order.
+- `pre-commit` runs `bun run format:check`, `bun run lint`, `bun run typecheck`, and `bun run react-doctor:staged` at the same time. It prints the output of each check that fails.
 - `react-doctor:staged` checks the staged files of the React projects that `doctor.config.json` lists.
 - `commit-msg` enforces Conventional Commits.
 - `bun run test` does not run during `pre-commit`.
