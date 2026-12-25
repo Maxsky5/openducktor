@@ -3,8 +3,7 @@ import { Effect } from "effect";
 import type { RuntimeConfigInitializer } from "../../../application/runtimes/runtime-config-initializer";
 import type { ModelCatalogPreviewReader } from "../../../application/runtimes/model-catalog-preview-service";
 import { HostOperationError } from "../../../effect/host-errors";
-import type { RunnerRuntimeAdmissionPort } from "../../../ports/runtime-admission-port";
-import type { RuntimeRegistryPort, RuntimeStarterPort } from "../../../ports/runtime-registry-port";
+import type { RuntimeStarterPort } from "../../../ports/runtime-registry-port";
 import type { UserEnvironmentPort, UserPathError } from "../../../ports/user-environment-port";
 
 /**
@@ -44,43 +43,20 @@ export const guardRuntimeStart = (
   },
 });
 
-/** Waits before a call that needs the ready runtime of a profile. */
-type RuntimeStartWait = (runtimeProfileId: RuntimeProfileId) => Effect.Effect<void>;
-
 /**
- * The runtimes start when the first login shell probe ends. A call waits for the probe and for that
- * first start. Earlier work of a call, such as a Git check, can also wait for the probe, so the end
- * of the probe does not end the wait. A call fails at once during a later start, such as a restart.
+ * The runtimes start when the first login shell probe ends. This waits for the probe and for the
+ * first start of a profile. It does not wait for a later start, such as a restart.
+ *
+ * A start can take 2 minutes, so wait before the call takes a gate or a lane. A readiness check
+ * inside a gate must fail at once, so that a close or a start of another runtime does not wait.
  */
 export const createRuntimeStartWait =
   (
     userEnvironment: Pick<UserEnvironmentPort, "current">,
-    awaitFirstStart: RuntimeStartWait,
-  ): RuntimeStartWait =>
-  (runtimeProfileId) =>
+    awaitFirstStart: (runtimeProfileId: RuntimeProfileId) => Effect.Effect<void>,
+  ) =>
+  (runtimeProfileId: RuntimeProfileId): Effect.Effect<void> =>
     Effect.andThen(userEnvironment.current, awaitFirstStart(runtimeProfileId));
-
-export const guardRuntimeRegistry = (
-  registry: RuntimeRegistryPort,
-  waitForStart: RuntimeStartWait,
-): RuntimeRegistryPort => ({
-  ...registry,
-  requireReady: (runtimeProfileId) =>
-    Effect.andThen(waitForStart(runtimeProfileId), registry.requireReady(runtimeProfileId)),
-});
-
-export const guardRuntimeAdmission = (
-  admission: RunnerRuntimeAdmissionPort,
-  waitForStart: RuntimeStartWait,
-): RunnerRuntimeAdmissionPort => ({
-  admit: (runtimeProfileId, effect) =>
-    Effect.andThen(waitForStart(runtimeProfileId), admission.admit(runtimeProfileId, effect)),
-  admitWithCancel: (runtimeProfileId, control) =>
-    Effect.andThen(
-      waitForStart(runtimeProfileId),
-      admission.admitWithCancel(runtimeProfileId, control),
-    ),
-});
 
 export const guardRuntimeConfigInitializer =
   (initialize: RuntimeConfigInitializer, userEnvironment: UserEnvironmentPort) =>

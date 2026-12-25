@@ -53,7 +53,7 @@ type Request = {
 };
 type Context = SessionLaunchContext<Request, SessionLaunchResult>;
 export type SubagentLaunchDependencies = RuntimeOwnershipScopeDependencies &
-  Pick<RuntimeHandoffCommandDependencies, "worktreeReads" | "policyFor"> & {
+  Pick<RuntimeHandoffCommandDependencies, "worktreeReads" | "policyFor" | "waitForRuntimeStart"> & {
     live: Pick<AgentSessionLiveControlPort, "startSession">;
     runtime: SessionLaunchRuntimePort;
     admission: RuntimeAdmissionPort;
@@ -328,6 +328,9 @@ export function createSubagentLauncher(deps: SubagentLaunchDependencies) {
     ): Effect.Effect<SubagentStartReply, HostError> =>
       Effect.uninterruptibleMask((restore) =>
         Effect.gen(function* () {
+          // The effort check reads the models inside the lane of the parent.
+          const { runtimeProfileId } = subagentModelSelection(parent.target, input.model);
+          yield* restore(deps.waitForRuntimeStart(runtimeProfileId));
           const admission = yield* gate.run(
             handoffChatKey(parent.chat),
             admit(parent, input, startedAt),

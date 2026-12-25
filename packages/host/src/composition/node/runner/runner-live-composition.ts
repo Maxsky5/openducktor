@@ -1,5 +1,6 @@
 import { createRuntimeAdmissionGate } from "@openducktor/runtime-orchestration";
-import type { Effect } from "effect";
+import { resolveRuntimeProfileId } from "@openducktor/contracts";
+import { Effect } from "effect";
 import {
   createServerSettingsConfigReads,
   type RunnerLocalValues,
@@ -13,11 +14,7 @@ import type { MachinePathsPort } from "../../../ports/machine-paths-port";
 import type { ServerLinkPort } from "../../../ports/server-request-port";
 import { createHostRuntimeDefinitionsService } from "../shared/create-host-runtime-definitions-service";
 import { createCheckoutPathResolver } from "../shared/node-checkout-path";
-import {
-  createRuntimeStartWait,
-  guardRuntimeAdmission,
-  guardRuntimeRegistry,
-} from "../shared/user-path-guards";
+import { createRuntimeStartWait } from "../shared/user-path-guards";
 import type { NodeRunnerLiveDeps } from "../../../interface/runner-link/runner/live-operation-handlers";
 import type { NodeRunnerLiveInputs } from "../../../adapters/runner-link/runner-side/server-live-inputs";
 import type { NodeRunnerMcpRuntimeParts } from "./mcp-bridge-runner-services";
@@ -56,14 +53,11 @@ export const createNodeRunnerLive =
   ({ link, inputs, worktreeGates, runtimeInputs, machine, mcpBridge, reportFailure }) => {
     const definitions = createHostRuntimeDefinitionsService();
     const runtimeAdmissionGate = createRuntimeAdmissionGate();
-    const waitForStart = createRuntimeStartWait(
+    const waitForRuntimeStart = createRuntimeStartWait(
       runner.environment.userEnvironment,
       (runtimeProfileId) => runtimes.awaitFirstStart(runtimeProfileId),
     );
-    const runtimeAdmission = guardRuntimeAdmission(
-      createRuntimeAdmissionPort(runtimeAdmissionGate),
-      waitForStart,
-    );
+    const runtimeAdmission = createRuntimeAdmissionPort(runtimeAdmissionGate);
     const liveState = createRunnerLiveState({
       readModelPreferences: readModelPreferences(runtimeInputs.runtimeProfiles),
       inputs,
@@ -88,8 +82,13 @@ export const createNodeRunnerLive =
       publishHostEvent: link.publishHostEvent,
       worktreeGates,
     });
-    const runtimeRegistry = guardRuntimeRegistry(runtimes.registry, waitForStart);
+    const runtimeRegistry = runtimes.registry;
     const adapterRegistry = liveState.liveSessionAdapterRegistry;
+    const textGeneration = createAgentTextGenerationService({
+      readModelPreferences: readModelPreferences(runtimeInputs.runtimeProfiles),
+      runtimeRegistry,
+      adapterRegistry,
+    });
     return {
       live: liveState.live,
       adapterRegistry,
@@ -101,14 +100,22 @@ export const createNodeRunnerLive =
       queryAdapters: liveState.queryAdapters,
       stopRuntimes: () => createStopRuntimesStep(runtimeRegistry, runner.lifecycleLogger).run(),
       runtimeRegistry,
+      waitForRuntimeStart,
       runtimeHost: {
         runtime: runtimes.runtime,
         settingsChanges: runtimes.settingsChanges,
-        textGeneration: createAgentTextGenerationService({
-          readModelPreferences: readModelPreferences(runtimeInputs.runtimeProfiles),
-          runtimeRegistry,
-          adapterRegistry,
-        }),
+        textGeneration: {
+          ...textGeneration,
+          // A user waits for this text. The names of `generateJson` have a fallback, and a start
+          // asks for them while it holds the task gate, so they do not wait.
+          generate: (input) =>
+            Effect.andThen(
+              waitForRuntimeStart(
+                resolveRuntimeProfileId(input.model.runtimeKind, input.model.runtimeProfileId),
+              ),
+              textGeneration.generate(input),
+            ),
+        },
         claudeToolCatalog: createClaudeToolCatalogService({
           runtimeRegistry,
           adapterRegistry,

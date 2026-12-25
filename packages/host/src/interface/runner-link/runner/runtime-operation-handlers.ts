@@ -1,3 +1,4 @@
+import type { RuntimeProfileId } from "@openducktor/contracts";
 import type {
   RUNTIME_OPERATIONS,
   RUNTIME_QUERY_OPERATIONS,
@@ -17,6 +18,8 @@ export type NodeRunnerRuntimes = {
     RuntimeRegistryPort,
     "status" | "requireReady" | "probeSessionStatus" | "stopSession"
   >;
+  /** Waits for the first start of a profile. Call it only without a gate or a lane. */
+  readonly waitForRuntimeStart: (runtimeProfileId: RuntimeProfileId) => Effect.Effect<void>;
   readonly queryAdapters: RuntimeQueryAdapterRegistry;
   /** Stops every shared runtime, in the host shutdown. */
   readonly stopRuntimes: () => Effect.Effect<void, Error>;
@@ -25,9 +28,17 @@ export type NodeRunnerRuntimes = {
 /** Runs the `runtime.*` operations of the server with the shared runtimes of the runner. */
 export const createRuntimeOperationHandlers = ({
   runtimeRegistry,
-}: Pick<NodeRunnerRuntimes, "runtimeRegistry">): OperationHandlers<typeof RUNTIME_OPERATIONS> => ({
+  waitForRuntimeStart,
+}: Pick<NodeRunnerRuntimes, "runtimeRegistry" | "waitForRuntimeStart">): OperationHandlers<
+  typeof RUNTIME_OPERATIONS
+> => ({
   "runtime.status": ({ runtimeProfileId }) => runtimeRegistry.status(runtimeProfileId),
-  "runtime.requireReady": ({ runtimeProfileId }) => runtimeRegistry.requireReady(runtimeProfileId),
+  // The server checks the readiness before a launch.
+  "runtime.requireReady": ({ runtimeProfileId }) =>
+    Effect.andThen(
+      waitForRuntimeStart(runtimeProfileId),
+      runtimeRegistry.requireReady(runtimeProfileId),
+    ),
   "runtime.probeSessionStatus": ({ target }) => runtimeRegistry.probeSessionStatus(target),
   "runtime.stopSession": ({ target }) => runtimeRegistry.stopSession(target),
 });

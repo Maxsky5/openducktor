@@ -39,7 +39,9 @@ export type RuntimeQueryReadDependencies = {
   checkouts: Pick<WorkspaceCheckoutsPort, "read">;
   checkoutReads: Pick<MachineCheckoutReadPort, "resolveRepository" | "requireRuntimeDirectory">;
   worktreeGates: Pick<WorktreeGates, "runWorktreeRead">;
+  /** Fails at once while the runtime starts, because a read asks it inside the worktree gate. */
   runtimeRegistry: Pick<RuntimeRegistryPort, "requireReady">;
+  waitForRuntimeStart: (runtimeProfileId: RuntimeProfileId) => Effect.Effect<void>;
   adapters: RuntimeQueryAdapterRegistry;
   /** The paths and file reads that find a removed managed worktree. */
   managedWorktrees: Pick<
@@ -57,7 +59,8 @@ const DIRECT: RuntimeQuerySessionAccess = { kind: "direct" };
  * The runtime query reads of a runner over its own checkouts, worktree gates, and runtime adapters.
  * Each read holds the worktree read gate of its directory until it checked the runtime again, so a
  * worktree change waits for it, and a replaced runtime does not supply data for its replacement.
- * The session check runs before the read, with the server data of `access`.
+ * The session check runs before the read, with the server data of `access`. The wait for a first
+ * runtime start comes before the gate, so it does not hold up a worktree change.
  */
 export const createRuntimeQueryReads = (
   dependencies: RuntimeQueryReadDependencies,
@@ -103,6 +106,9 @@ export const createRuntimeQueryReads = (
           "The working directory is missing, inaccessible, or outside the selected workspace. Select an existing workspace directory.",
           cause,
         );
+      // A wrong directory fails before a wrong profile, so the gate reports the failed profile.
+      const profile = yield* Effect.result(resolveProfileId(input, method));
+      if (profile._tag === "Success") yield* dependencies.waitForRuntimeStart(profile.success);
       return yield* dependencies.worktreeGates.runWorktreeRead(
         directory,
         Effect.gen(function* () {
@@ -124,7 +130,11 @@ export const createRuntimeQueryReads = (
               ),
               Effect.mapError(directoryFailure),
             );
-          const { runtime, adapter } = yield* resolveAdapter(input, method);
+          const { runtime, adapter } = yield* requireAdapterBinding(
+            input,
+            method,
+            yield* Effect.fromResult(profile),
+          );
           if (!supportsQuery(runtime.descriptor, method)) {
             return yield* runtimeQueryError(
               method,
@@ -250,10 +260,10 @@ export const createRuntimeQueryReads = (
   }
 
   /**
-   * The runtime and adapter of a read: the profile that owns its session, else the requested
-   * profile, else the default profile of the runtime kind.
+   * The runtime profile of a read: the profile that owns its session, else the requested profile,
+   * else the default profile of the runtime kind.
    */
-  function resolveAdapter(
+  function resolveProfileId(
     input: QueryInput & { runtimeProfileId?: RuntimeProfileId | undefined },
     operation: string,
   ) {
@@ -287,9 +297,7 @@ export const createRuntimeQueryReads = (
           "The selected session belongs to a different runtime profile. Select the matching session.",
         );
       }
-      const resolvedProfileId =
-        ownerProfileId ?? input.runtimeProfileId ?? defaultRuntimeProfileId(input.runtimeKind);
-      return yield* requireAdapterBinding(input, operation, resolvedProfileId);
+      return ownerProfileId ?? input.runtimeProfileId ?? defaultRuntimeProfileId(input.runtimeKind);
     });
   }
 };

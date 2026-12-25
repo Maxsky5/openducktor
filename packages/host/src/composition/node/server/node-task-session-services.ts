@@ -342,6 +342,9 @@ export const createNodeTaskSessionServices = ({
       prepareRolePolicy,
       settingsConfig: taskServiceInput.settingsConfig,
       runtimeStatus: taskServiceInput.runtimeRegistry.status,
+      // The handoff reports a runtime that did not start when it reads its models.
+      waitForRuntimeStart: (runtimeProfileId) =>
+        Effect.ignore(taskServiceInput.runtimeRegistry.requireReady(runtimeProfileId)),
       runtime: live,
       hasScheduledWork: (members) =>
         Effect.gen(function* () {

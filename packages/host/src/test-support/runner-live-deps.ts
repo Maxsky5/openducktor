@@ -1,4 +1,5 @@
 import type { NodeRunnerLiveDeps } from "../composition/node/runner/create-node-runner-core";
+import { Effect } from "effect";
 import { unexpectedEffectCall } from "./service-test-doubles";
 
 const unserved = (name: string) => unexpectedEffectCall("runner", name);
@@ -32,6 +33,7 @@ export const testRunnerLiveDeps = (
     probeSessionStatus: unserved("runtime.probeSessionStatus"),
     stopSession: unserved("runtime.stopSession"),
   },
+  waitForRuntimeStart: () => Effect.void,
   queryAdapters: {
     resolveForScope: unserved("runtimeQuery.resolveAdapter"),
     findOwnerProfileId: unserved("runtimeQuery.findOwnerProfileId"),
