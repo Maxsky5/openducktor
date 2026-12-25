@@ -25,6 +25,13 @@ import type { NodeServerSocket } from "../node-fetch-server";
 const OUTBOUND_QUEUE_LIMIT = TERMINAL_PROTOCOL_MAX_MESSAGE_BYTES * 2;
 const MAX_CLIENT_FRAME_BYTES =
   4 + TERMINAL_PROTOCOL_MAX_HEADER_BYTES + TERMINAL_PROTOCOL_MAX_INPUT_BYTES;
+/**
+ * Frames of at least this size that hold only output from before an attach use per-message deflate
+ * when the client negotiated it. All terminals of a client share one compression context, and other
+ * people can add text to live output, such as a server log. The size of a compressed live frame
+ * could then show if that text matches a secret in the context, so live output stays plain.
+ */
+const COMPRESS_MIN_BYTES = 1024;
 const EMPTY_PAYLOAD: Uint8Array = new Uint8Array(0);
 
 export type TerminalWebSocketService = Pick<
@@ -39,6 +46,8 @@ export type TerminalWebSocketService = Pick<
   | "observeList"
 >;
 
+type OutboundFrame = { bytes: Uint8Array; compress: boolean };
+
 export type TerminalWebSocketData = {
   kind: "terminal";
   connectionId: string;
@@ -49,11 +58,13 @@ export type TerminalWebSocketData = {
   backpressured: boolean;
   inFlightBytes: number;
   pendingBytes: number;
-  pendingFrames: Uint8Array[];
+  pendingFrames: OutboundFrame[];
   drainWaiters: Set<(writable: boolean) => void>;
   attachPermit: SerialLane;
   /** Runs the messages of each terminal in arrival order. */
   messageGate: SerialGate;
+  /** The terminal of the last attach, and the end of its output at that time. */
+  attached: { terminalId: string; sequenceEnd: number } | null;
   closed: boolean;
   logger: WebLogger;
   onBackgroundFailure(cause: unknown): void;
@@ -79,6 +90,7 @@ export const createSocketData = (
     drainWaiters: new Set(),
     attachPermit: createSerialLane(),
     messageGate: createSerialGate(),
+    attached: null,
     closed: false,
     logger: input.logger,
     onBackgroundFailure: input.onBackgroundFailure,
@@ -101,7 +113,7 @@ export const terminalWebSocketHandler = {
     while (data.pendingFrames.length > 0 && !data.backpressured) {
       const frame = data.pendingFrames.shift();
       if (!frame) break;
-      data.pendingBytes -= frame.byteLength;
+      data.pendingBytes -= frame.bytes.byteLength;
       if (!sendFrame(socket, frame)) return;
     }
     if (!data.backpressured) {
@@ -148,36 +160,55 @@ const closeForQueueOverflow = (socket: TerminalServerSocket): void => {
   beginClose(socket, 1013, "Terminal outbound queue limit exceeded.");
 };
 
-const sendFrame = (socket: TerminalServerSocket, frame: Uint8Array): boolean => {
+const sendFrame = (socket: TerminalServerSocket, frame: OutboundFrame): boolean => {
   const data = socket.data;
   if (data.closed) return false;
   const queuedBytes = data.inFlightBytes + data.pendingBytes;
-  if (queuedBytes + frame.byteLength > OUTBOUND_QUEUE_LIMIT) {
+  if (queuedBytes + frame.bytes.byteLength > OUTBOUND_QUEUE_LIMIT) {
     closeForQueueOverflow(socket);
     return false;
   }
   if (data.backpressured) {
     data.pendingFrames.push(frame);
-    data.pendingBytes += frame.byteLength;
+    data.pendingBytes += frame.bytes.byteLength;
     return true;
   }
-  const status = socket.send(frame);
+  const status = socket.send(frame.bytes, frame.compress);
   if (status === 0) {
     beginClose(socket, 1011, "Terminal connection could not send data.");
     return false;
   }
   if (status === -1) {
     data.backpressured = true;
-    data.inFlightBytes = frame.byteLength;
+    data.inFlightBytes = frame.bytes.byteLength;
   }
   return true;
 };
+
+/** True for a replay, and for a screen that holds no output from after the last attach. */
+const isOutputFromBeforeAttach = (
+  { attached }: TerminalWebSocketData,
+  message: TerminalServerMessage,
+): boolean =>
+  message.type === "output"
+    ? message.replay
+    : message.type === "screen_restore" &&
+      message.terminalId === attached?.terminalId &&
+      message.sequenceEnd === attached.sequenceEnd;
 
 const sendMessage = (
   socket: TerminalServerSocket,
   message: TerminalServerMessage,
   payload: Uint8Array = EMPTY_PAYLOAD,
-): boolean => sendFrame(socket, encodeTerminalProtocolFrame({ message, payload }));
+): boolean => {
+  const { data } = socket;
+  if (message.type === "snapshot")
+    data.attached = { terminalId: message.terminalId, sequenceEnd: message.snapshotSequenceEnd };
+  const bytes = encodeTerminalProtocolFrame({ message, payload });
+  const compress =
+    bytes.byteLength >= COMPRESS_MIN_BYTES && isOutputFromBeforeAttach(data, message);
+  return sendFrame(socket, { bytes, compress });
+};
 
 const waitForWritable = (socket: TerminalServerSocket): Effect.Effect<void> =>
   Effect.callback<void>((resume, signal) => {

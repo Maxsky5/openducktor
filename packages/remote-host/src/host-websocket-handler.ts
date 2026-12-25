@@ -32,8 +32,7 @@ const asTerminal = (socket: HostWebSocketServerSocket): TerminalServerSocket =>
   socket as TerminalServerSocket;
 
 /**
- * Routes each socket to its handler. The terminal handler enforces its own smaller frame limit, and
- * it sends its frames without compression.
+ * Routes each socket to its handler. The terminal handler enforces its own smaller frame limit.
  */
 export const hostWebSocketHandler: NodeWebSocketHandler<HostWebSocketData> = {
   perMessageDeflate: true,

@@ -44,6 +44,7 @@ const makeSocket = (
   sendStatus?: (frame: Uint8Array) => number,
 ) => {
   const sent: Uint8Array[] = [];
+  const compressed: boolean[] = [];
   const closed: Array<[number, string]> = [];
   const socketClosed = Promise.withResolvers<void>();
   const socket = {
@@ -57,8 +58,9 @@ const makeSocket = (
       },
       onBackgroundFailure: () => undefined,
     }),
-    send: (frame: Uint8Array) => {
+    send: (frame: Uint8Array, compress = false) => {
       sent.push(frame);
+      compressed.push(compress);
       return sendStatus?.(frame) ?? frame.byteLength;
     },
     close: (code: number, reason: string) => {
@@ -67,7 +69,7 @@ const makeSocket = (
     },
     bufferedAmount: () => 0,
   };
-  return { socket, sent, closed, socketClosed: socketClosed.promise };
+  return { socket, sent, compressed, closed, socketClosed: socketClosed.promise };
 };
 
 describe("terminalWebSocketHandler", () => {
@@ -109,6 +111,57 @@ describe("terminalWebSocketHandler", () => {
     terminalWebSocketHandler.close(harness.socket);
     await Bun.sleep(0);
     expect(stopped).toBe(2);
+  });
+
+  test("compresses only replayed output from 1 KiB, also after it waited for the socket", async () => {
+    const outputs = [
+      { size: 100, replay: true },
+      { size: 1024, replay: true },
+      { size: 64 * 1024, replay: false },
+      { size: 64 * 1024, replay: true },
+      { size: 1, replay: false },
+    ];
+    const service = createTerminalServiceFixture({
+      attach: (input) =>
+        Effect.sync(() => {
+          let sequence = 0;
+          for (const { size, replay } of outputs) {
+            input.sink(
+              {
+                version: TERMINAL_PROTOCOL_VERSION,
+                runnerId: TEST_RUNNER_ID,
+                type: "output",
+                terminalId: input.terminalId,
+                sequenceStart: sequence,
+                sequenceEnd: sequence + size,
+                replay,
+              },
+              new Uint8Array(size),
+            );
+            sequence += size;
+          }
+        }),
+    });
+    const harness = makeSocket(service, () => -1);
+    terminalWebSocketHandler.message(
+      harness.socket,
+      Buffer.from(
+        encodeTerminalProtocolFrame({
+          message: {
+            version: TERMINAL_PROTOCOL_VERSION,
+            runnerId: TEST_RUNNER_ID,
+            type: "attach",
+            terminalId: "terminal-1",
+            lastConsumedSequence: null,
+          },
+          payload: new Uint8Array(),
+        }),
+      ),
+    );
+    await Bun.sleep(0);
+    for (let frame = 1; frame < outputs.length; frame += 1)
+      terminalWebSocketHandler.drain(harness.socket);
+    expect(harness.compressed).toEqual([false, true, false, true, false]);
   });
 
   test("paces concurrent large restores while the socket is backpressured", async () => {
