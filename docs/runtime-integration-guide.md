@@ -452,7 +452,7 @@ A refresh checks that the directory of each kept root exists, and reports a miss
 
 A kept session gives its native title and its parked user input without a request. The adapter tracks both through native events, but no signal reports the title, and history omits the parked input. Before you add a field to the OpenCode snapshot, find the native event that keeps it current. If no event does, return the field with each kept session or read the root.
 
-A refresh holds the signal lane of the host adapter through its read and its commit. Signals of later events then apply after the sources, in order.
+A refresh holds the signal lane of the host adapter through its read and its commit. Signals of later events then apply after the sources, in order. The refresh after an import does not hold the lane, so a snapshot change that commits during its read wins.
 
 Restored transcript events carry `provenance: "baseline"`. They update the transcript without changing live activity or ending an execution episode.
 

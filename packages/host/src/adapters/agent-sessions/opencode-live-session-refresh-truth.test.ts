@@ -5,6 +5,8 @@ import {
 } from "@openducktor/adapters-opencode-sdk";
 import type { AgentSessionActivity } from "@openducktor/contracts";
 import { Effect } from "effect";
+import { z } from "zod";
+import type { AgentSessionLiveAdapterChange } from "../../ports/agent-session-live-adapter-port";
 import { builtinWorkflowRolePolicy } from "../../test-support/workflow-role-policy";
 import {
   createLifecycle,
@@ -35,6 +37,8 @@ const createNativeServer = (ids: string[]) => {
   const messages = new Map<string, unknown[]>();
   const forms = new Map<string, unknown[]>();
   const approvals = new Map<string, unknown[]>();
+  const inboxes = new Map<string, unknown[]>();
+  const titles = new Map<string, string>();
   const active = new Set<string>();
   const requests: string[] = [];
   let stream: ReadableStreamDefaultController<Uint8Array> | undefined;
@@ -45,7 +49,7 @@ const createNativeServer = (ids: string[]) => {
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
-    fetch(request) {
+    async fetch(request) {
       const url = new URL(request.url);
       const path = url.pathname;
       if (path === "/api/event")
@@ -83,6 +87,11 @@ const createNativeServer = (ids: string[]) => {
             .map(([id]) => detail(id)),
         );
       const [, id = "", rest] = /^\/api\/session\/([^/]+)(?:\/(.+))?$/.exec(path) ?? [];
+      if (request.method === "PATCH") {
+        titles.set(id, z.object({ title: z.string() }).parse(await request.json()).title);
+        return new Response(null, { status: 204 });
+      }
+      if (rest === "inbox") return Response.json({ data: inboxes.get(id) ?? [] });
       if (rest === "message") return page(messages.get(id) ?? []);
       if (rest === "form") return Response.json({ data: forms.get(id) ?? [] });
       if (rest === "permission") return Response.json({ data: approvals.get(id) ?? [] });
@@ -100,7 +109,7 @@ const createNativeServer = (ids: string[]) => {
   });
   const detail = (id: string) => ({
     id,
-    title: `Title of ${id}`,
+    title: titles.get(id) ?? `Title of ${id}`,
     projectID: "project-1",
     parentID: parents.get(id),
     location: { directory: ref.workingDirectory },
@@ -109,11 +118,13 @@ const createNativeServer = (ids: string[]) => {
     tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
     model,
   });
-  return { server, push, parents, messages, forms, approvals, active, requests };
+  return { server, push, parents, messages, forms, approvals, inboxes, active, requests };
 };
 
 const prepareHost = async (native: ReturnType<typeof createNativeServer>, ids: string[]) => {
   let settled: (() => void) | undefined;
+  let afterRead: (() => Promise<void>) | undefined;
+  const changes: AgentSessionLiveAdapterChange[] = [];
   const prepareRuntime = createPrepareOpencodeSessionRuntime({
     resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
     resolveCreationSettings: async () => ({ defaults: [], role: [] }),
@@ -125,13 +136,21 @@ const prepareHost = async (native: ReturnType<typeof createNativeServer>, ids: s
   const prepared = await Effect.runPromise(
     createTestOpenCodeLiveSessionAdapterPreparer({
       resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-      liveSessionLifecycle: createLifecycle([]),
+      liveSessionLifecycle: createLifecycle(changes),
       prepareRuntime: async (input) => {
-        const connection = await prepareRuntime(input);
+        const native = await prepareRuntime(input);
         return {
-          ...connection,
+          ...native,
+          connection: {
+            ...native.connection,
+            readSessionSources: async (...read) => {
+              const result = await native.connection.readSessionSources(...read);
+              await afterRead?.();
+              return result;
+            },
+          },
           startForwarding: (listener) =>
-            connection.startForwarding(async (signal) => {
+            native.startForwarding(async (signal) => {
               await listener(signal);
               if (signal.type === "runtime_notice") settled?.();
             }),
@@ -157,6 +176,38 @@ const prepareHost = async (native: ReturnType<typeof createNativeServer>, ids: s
       );
       return [...native.requests];
     },
+    /** Refreshes as an import does. The change commits between its read and its commit. */
+    refreshAfterImport: async (change: () => Promise<void>) => {
+      afterRead = change;
+      await Effect.runPromise(
+        prepared.adapter.refreshSnapshots!({
+          runnerId: ref.runnerId,
+          workspaceId: ref.workspaceId,
+        }),
+      );
+      afterRead = undefined;
+    },
+    rename: async (externalSessionId: string, title: string) => {
+      await Effect.runPromise(
+        prepared.adapter.updateSessionTitle({ ...ref, externalSessionId, title }),
+      );
+    },
+    title: async (externalSessionId: string) => {
+      const read = await Effect.runPromise(
+        prepared.adapter.readSnapshot({ ...ref, externalSessionId }),
+      );
+      return read.type === "live" ? read.session.title : undefined;
+    },
+    /** What the published events say last about a message. */
+    message: (messageId: string) =>
+      changes.reduce<string | undefined>((state, change) => {
+        if (change.type !== "transcript_event") return state;
+        const { event } = change;
+        if (event.type === "user_message" && event.messageId === messageId) return event.state;
+        if (event.type === "transcript_retracted" && event.messageIds.includes(messageId))
+          return "retracted";
+        return state;
+      }, undefined),
     /** Allows the first approval of the session for the project. */
     allowForProject: async (externalSessionId: string) => {
       const session = { ...ref, externalSessionId };
@@ -354,6 +405,62 @@ test.each(["before", "after"] as const)(
         await host.refresh();
         expect(await host.activities()).toEqual({ root: "waiting_for_permission" });
       }
+    } finally {
+      await host.release();
+    }
+  },
+);
+
+test("keeps a rename that commits during the read of an import", async () => {
+  const native = createNativeServer(["root"]);
+  const host = await prepareHost(native, ["root"]);
+  try {
+    await host.refresh();
+    await host.refreshAfterImport(() => host.rename("root", "Renamed by the user"));
+    expect(await host.title("root")).toBe("Renamed by the user");
+  } finally {
+    await host.release();
+  }
+});
+
+const inboxEvent = (type: "delivered" | "cancelled", seq: number): NativeEvent => ({
+  id: `evt_inbox_${seq}`,
+  created: 20 + seq,
+  type: `session.inbox.${type}`,
+  durable: { aggregateID: "root", seq, version: 1 },
+  data: { sessionID: "root", inboxID: "msg_parked" },
+});
+
+test.each([
+  { settle: "delivered", turn: "started", state: "read" },
+  { settle: "cancelled", turn: "succeeded", state: "retracted" },
+] as const)(
+  "does not queue a message again that was $settle during the read of an import",
+  async ({ settle, turn, state }) => {
+    const native = createNativeServer(["root"]);
+    native.inboxes.set("root", [
+      {
+        id: "msg_parked",
+        sessionID: "root",
+        type: "user",
+        delivery: "queue",
+        payload: { text: "Parked" },
+        time: { created: 4 },
+      },
+    ]);
+    if (turn === "succeeded") native.active.add("root");
+    const host = await prepareHost(native, ["root"]);
+    try {
+      await host.refresh();
+      expect(host.message("msg_parked")).toBe("queued");
+      await host.refreshAfterImport(async () => {
+        native.inboxes.delete("root");
+        native.push(inboxEvent(settle, 1));
+        native.push(execution("root", turn, 2));
+        await host.settle();
+        expect(host.message("msg_parked")).toBe(state);
+      });
+      expect(host.message("msg_parked")).toBe(state);
     } finally {
       await host.release();
     }

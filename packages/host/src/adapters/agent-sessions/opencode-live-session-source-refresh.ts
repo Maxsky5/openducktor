@@ -233,8 +233,8 @@ export const applyOpenCodeSessionSources = ({
   for (const { title, queuedMessages, ...session } of kept) {
     const ref = toRef(session);
     const current = sessions.get(liveSessionRefKey(ref));
-    // An import does not hold back a removal that commits during its read.
-    if (!current) continue;
+    // An import does not hold back a change that commits during its read. The change is newer.
+    if (!current || readScope(ref) !== "session") continue;
     // With an approval and a question, an event shows the last one, and a source shows the question.
     const activity = openCodeActivityForPending(current);
     if (current.snapshot.title !== title || current.snapshot.activity !== activity) {
