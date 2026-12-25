@@ -31,6 +31,7 @@ import { createTaskServiceWithMutationProgressTestDouble } from "../../test-supp
 import type { AutomaticLaunchInput } from "../agent-sessions/test-support/workflow-launch-harness";
 import { createSerialGate } from "../../effect/serial-gate";
 import { createEventPublishingTaskService } from "../tasks/event-publishing-task-service";
+import { outsideMutationGate } from "../tasks/task-mutation-gates";
 import { enrichTask, enrichTasks } from "../tasks/support/task-workflow-helpers";
 import { createTaskEventStream } from "../../events/task-event-stream";
 import {
@@ -1012,6 +1013,53 @@ describe("host Autopilot", () => {
       reason: "The task moved to AI Review before the action started.",
     });
     expect(actionsOf(h)).toEqual(["startQa"]);
+  });
+
+  test("an attempt waits for a close of its task that arrived first, then skips", async () => {
+    const h = await startedHarness();
+    const taskId = await h.createTask("alpha", "in_progress");
+    const scope = { workspaceId: "alpha", taskId };
+    const earlier = await run(Deferred.make<void>());
+    const removing = await run(Deferred.make<void>());
+    const removed = await run(Deferred.make<void>());
+    // An earlier change keeps the completion and the close in line, so the close arrives before
+    // the completion starts its attempt.
+    const line = [
+      h.sync.runMutation(scope, Deferred.await(earlier)),
+      h.tasks.applyAgentEvent({ ...scope, eventId: "build-completed" }),
+      h.sync.runStatusMutation(
+        scope,
+        "close-task",
+        outsideMutationGate(
+          Deferred.succeed(removing, undefined).pipe(Effect.andThen(Deferred.await(removed))),
+        ).pipe(
+          Effect.andThen(
+            h.stores.get("alpha")!.transitionTask({
+              ...scope,
+              decide: () =>
+                Result.succeed({ status: "closed", workflowId: "openducktor-spec-plan-build" }),
+            }),
+          ),
+        ),
+        () => Effect.void,
+      ),
+    ].map((change) => Effect.runFork(Effect.asVoid(change)));
+    await settleFibers();
+    await run(Deferred.succeed(earlier, undefined));
+    await run(Deferred.await(removing));
+    await settleFibers();
+    expect(h.launched).toEqual([]);
+    expect(h.outcomes()).toEqual([]);
+
+    await run(Deferred.succeed(removed, undefined));
+    for (const change of line) await run(Fiber.join(change));
+    await waitUntil(() => h.outcomes().length === 1, "the outcome");
+
+    expect(h.outcomes()[0]).toMatchObject({
+      kind: "skipped",
+      reason: "The task moved to Done before the action started.",
+    });
+    expect(h.launched).toEqual([]);
   });
 
   test.each(["this host", "another host"])(
