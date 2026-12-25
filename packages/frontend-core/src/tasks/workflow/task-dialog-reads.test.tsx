@@ -8,6 +8,7 @@ import type {
 import { onlineManager } from "@tanstack/react-query";
 import { act, waitFor } from "@testing-library/react";
 import { agentSessionQueryKeys } from "../../queries/agent-sessions";
+import { taskWorktreeQueryOptions } from "../../queries/build-runtime";
 import { taskMergeStatusQueryOptions } from "../../queries/task-merge-status";
 import { EARLY_DIALOG_READ_MS } from "../../queries/early-dialog-read";
 import { repositoryGitProviderContextQueryOptions } from "../../queries/git-provider-context";
@@ -217,6 +218,31 @@ describe("startTaskDialogReads", () => {
       await harness.unmount();
     },
   );
+
+  test("shows early content when the last opening found no task worktree", async () => {
+    const { host, wrapper, signal, settle, queryClient } = setup();
+    await queryClient.fetchQuery(
+      taskWorktreeQueryOptions({ workspaceId: TEST_ACTIVE_WORKSPACE.workspaceId, taskId: task.id }),
+    );
+    await signal({ kind: "delete" });
+    await settle();
+    const harness = createHookHarness(
+      useTaskConfirmDialog,
+      {
+        action: "delete" as const,
+        task,
+        enabled: true,
+        initiallyOpen: true,
+        run: async () => {},
+        onSucceeded: () => {},
+      },
+      { wrapper },
+    );
+    await harness.mount();
+    expect(harness.getLatest().dialog.impact.activeSessionCount).toBe(2);
+    expect(host.taskWorktreeGet).toHaveBeenCalledTimes(1);
+    await harness.unmount();
+  });
 
   test("starts its own read when an early read still runs", async () => {
     const { host, wrapper, signal, settle } = setup();

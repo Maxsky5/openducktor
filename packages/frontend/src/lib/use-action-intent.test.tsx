@@ -1,10 +1,23 @@
 import { afterEach, beforeEach, describe, expect, jest, mock, test } from "bun:test";
 import { fireEvent, render, screen } from "@testing-library/react";
 import type { ReactElement } from "react";
+import { Command, CommandItem, CommandList } from "@/components/ui/command";
 import { useActionIntent } from "./use-action-intent";
 
 function Action({ onIntent }: { onIntent: () => void }): ReactElement {
   return <button {...useActionIntent(onIntent)}>Delete</button>;
+}
+
+/** cmdk sets its own pointer handlers on an item. */
+function MenuAction({ onIntent }: { onIntent: () => void }): ReactElement {
+  return (
+    <Command>
+      <CommandList>
+        <CommandItem>Close</CommandItem>
+        <CommandItem {...useActionIntent(onIntent)}>Delete</CommandItem>
+      </CommandList>
+    </Command>
+  );
 }
 
 const setup = () => {
@@ -31,6 +44,21 @@ describe("useActionIntent", () => {
     fireEvent.pointerLeave(button);
     jest.advanceTimersByTime(1000);
     expect(onIntent).not.toHaveBeenCalled();
+  });
+
+  test("ignores a pointer that crosses an item of a command menu, which still selects it", () => {
+    const onIntent = mock(() => {});
+    render(<MenuAction onIntent={onIntent} />);
+    const item = screen.getByRole("option", { name: "Delete" });
+    fireEvent.pointerEnter(item);
+    for (let step = 0; step < 10; step += 1) {
+      jest.advanceTimersByTime(40);
+      fireEvent.pointerMove(item);
+    }
+    expect(onIntent).not.toHaveBeenCalled();
+    expect(item.getAttribute("aria-selected")).toBe("true");
+    jest.advanceTimersByTime(50);
+    expect(onIntent).toHaveBeenCalledTimes(1);
   });
 
   test("calls once for a pointer that rests, until it comes back", () => {

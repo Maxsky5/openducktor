@@ -162,9 +162,10 @@ export const earlyConfirmReads = (
   const terminals = earlyDialogResult(queryClient, reads.terminals);
   const stop = earlyDialogResult(queryClient, reads.stop);
   const owners = earlyDialogResult(queryClient, reads.owners);
-  const worktree =
-    currentWorktree(queryClient, workspace, task) ??
-    earlyDialogResult(queryClient, worktreeReads(workspace, task));
+  // A cached null is a result: the task has no worktree.
+  let worktree = currentWorktree(queryClient, workspace, task);
+  if (worktree === undefined)
+    worktree = earlyDialogResult(queryClient, worktreeReads(workspace, task));
   const sessions = queryClient.getQueryData(agentSessionQueryKeys.list(workspace, task.id));
   if (!terminals || !stop || !owners || worktree === undefined || !Array.isArray(sessions))
     return null;

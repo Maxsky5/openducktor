@@ -34,7 +34,8 @@ export function useActionIntent(onIntent: (() => void) | undefined) {
 
   return {
     onPointerEnter: waitForPointer,
-    onPointerMove: waitForPointer,
+    // cmdk replaces the `onPointerMove` of an item with its own handler.
+    onPointerMoveCapture: waitForPointer,
     onPointerLeave: leave,
     onPointerDown: (event: PointerEvent): void => {
       if (event.pointerType !== "touch" && event.button === 0) onIntent?.();
