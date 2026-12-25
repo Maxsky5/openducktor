@@ -1410,7 +1410,10 @@ test("retry connects again without waiting for the release of the old admission"
   }
 });
 
-/** Holds each reconnect until the test runs it. Other timers stay real. */
+/**
+ * Holds each reconnect until the test runs it. Other timers stay real. Declare it with `using`, so
+ * the next test waits for the body of a timed-out test before the real timers return.
+ */
 const holdReconnects = () => {
   const nativeSetTimeout = globalThis.setTimeout;
   const nativeClearTimeout = globalThis.clearTimeout;
@@ -1428,11 +1431,17 @@ const holdReconnects = () => {
     if (timer !== undefined) waiting.delete(timer);
     nativeClearTimeout(timer);
   });
-  onTestFinished(() => {
+  const bodyEnd = Promise.withResolvers<void>();
+  onTestFinished(async () => {
+    // A body that waits for a lost connection never ends.
+    const deadline = nativeSetTimeout(bodyEnd.resolve, 3_000);
+    await bodyEnd.promise;
+    nativeClearTimeout(deadline);
     timers.mockRestore();
     clears.mockRestore();
-  });
+  }, 4_000);
   return {
+    [Symbol.dispose]: () => bodyEnd.resolve(),
     /** The delay of each reconnect that the client planned. */
     delays,
     waiting: () => waiting.size,
@@ -1487,7 +1496,7 @@ const failReconnect = async (
 };
 
 test("a network return restarts the backoff of a waiting reconnect", async () => {
-  const reconnects = holdReconnects();
+  using reconnects = holdReconnects();
   const host = clientOnRoute();
   await dropConnection(host);
   host.route.discover = noRoute;
@@ -1517,7 +1526,7 @@ test("a network return restarts the backoff of a waiting reconnect", async () =>
 });
 
 test("a network return without a waiting reconnect changes nothing", async () => {
-  const reconnects = holdReconnects();
+  using reconnects = holdReconnects();
   const host = clientOnRoute();
   const returnNetwork = (status: ReturnType<typeof host.remote.readState>["status"]) => {
     const before = host.remote.readState();
@@ -1555,7 +1564,7 @@ test("a network return without a waiting reconnect changes nothing", async () =>
 });
 
 test("a network return does not reconnect after a permanent refusal", async () => {
-  const reconnects = holdReconnects();
+  using reconnects = holdReconnects();
   const host = clientOnRoute();
   await dropConnection(host);
   host.route.discover = async () => {
