@@ -60,6 +60,10 @@ const conformancePage = (pathname: string): { type: string; body: string } | nul
 <div style="height:3000px"></div><button id="target" style="height:40px">Target</button><div style="height:3000px"></div>`,
         ),
       };
+    case "/kid":
+      return { type: "text/html", body: html("Kid page", "<p>Saved</p>") };
+    case "/wait":
+      return { type: "text/html", body: html("Wait page", `<div id="root"></div>`) };
     case "/beforeunload":
       return {
         type: "text/html",

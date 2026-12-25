@@ -15,6 +15,7 @@ import {
 } from "../../../ports/browser-automation-port";
 import { StaleRefError, toAutomationError } from "./playwright-automation-errors";
 import { markRequiredSnapshotFields, snapshotFieldRefs } from "./playwright-snapshot-fields";
+import { waitForVisibleText } from "./playwright-text-wait";
 
 /**
  * Drives one page with playwright-core over the in-process CDP transport of a proxy client, so it
@@ -171,10 +172,7 @@ const createPage = (browser: Browser, page: Page): BrowserAutomationPage => {
     waitFor: (condition, timeoutMs) =>
       attempt("Wait", async () => {
         if ("text" in condition) {
-          await page
-            .getByText(condition.text)
-            .first()
-            .waitFor({ state: "visible", timeout: timeoutMs });
+          await waitForVisibleText(page, condition.text, timeoutMs);
         } else if ("ref" in condition) {
           // A wait for a ref must wait for an element that is not on the page yet, so it does not
           // use `locator`, which fails at once.

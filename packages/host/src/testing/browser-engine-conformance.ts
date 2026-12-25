@@ -1,11 +1,9 @@
 import { Effect, Exit, Scope } from "effect";
-import { createPlaywrightBrowserAutomation } from "../adapters/browser/playwright/playwright-browser-automation";
-import { type CdpProxyClient, openCdpProxyClient } from "../application/browser/browser-cdp-proxy";
-import type {
-  BrowserAutomationMessage,
-  BrowserAutomationPage,
-} from "../ports/browser-automation-port";
+import { openCdpProxyClient } from "../application/browser/browser-cdp-proxy";
+import type { BrowserAutomationMessage } from "../ports/browser-automation-port";
 import { evaluateResultSchema, targetInfoResultSchema } from "../ports/browser-cdp-schemas";
+import { connectAgent } from "./browser-agent-conformance-client";
+import { verifyAgentTextWait, verifyAgentTextWaitLimit } from "./browser-text-wait-conformance";
 import {
   verifyRevealAfterSmoothScroll,
   verifyViewport,
@@ -221,44 +219,6 @@ const openDevToolsClient = async (input: BrowserConformanceInput, tabId: string)
   };
 };
 
-/** An `agent` client of the CDP proxy that Playwright drives, as the agent browser tools do. */
-const connectAgent = async (
-  input: BrowserConformanceInput,
-  tabId: string,
-): Promise<{ page: BrowserAutomationPage; proxy: CdpProxyClient }> => {
-  let receiver: ((message: BrowserAutomationMessage) => void) | null = null;
-  let closeReceiver: ((reason: string) => void) | null = null;
-  const proxy = await run(
-    openCdpProxyClient({
-      kind: "agent",
-      tabId,
-      engine: input.engine,
-      send: (message) => receiver?.(message),
-      onEnded: () => closeReceiver?.("The page closed."),
-    }),
-  );
-  const page = await run(
-    createPlaywrightBrowserAutomation()
-      .connect(
-        {
-          send: (command) => proxy.receive(command),
-          receive: (listener) => {
-            receiver = listener;
-          },
-          onClose: (listener) => {
-            closeReceiver = listener;
-          },
-          close: () => {
-            Effect.runFork(proxy.close());
-          },
-        },
-        WAIT_TIMEOUT_MS,
-      )
-      .pipe(Effect.tapError(() => proxy.close())),
-  );
-  return { page, proxy };
-};
-
 /**
  * An agent drives the tab with Playwright through the CDP proxy while a DevTools client is
  * attached to the same tab. Each client has its own session, so both keep working.
@@ -391,6 +351,8 @@ export const BROWSER_ENGINE_CONFORMANCE_CHECKS: ReadonlyArray<
   ["an agent drives a tab while DevTools is attached", verifyAgentWithDevTools],
   ["an agent types before any click and sees required fields", verifyAgentTypesBeforeClick],
   ["an agent screenshot gives the viewport", verifyAgentScreenshot],
+  ["a text wait ends when any frame shows the text", verifyAgentTextWait],
+  ["a text wait does not end for text that the page does not show", verifyAgentTextWaitLimit],
   ["a DevTools client cannot read the target of another tab", verifyDevToolsTargetScope],
   ["a viewport sets the page size and stays after a cross-site navigation", verifyViewport],
   ["the page reports only the wheel deltas that it did not use", verifyWheelPanRule],
