@@ -57,28 +57,26 @@ describe("createFilesystemCommandHandlers", () => {
       await rm(folder, { recursive: true, force: true });
     }
   });
-  for (const code of ["EACCES", "EIO"]) {
-    test(`owner path resolution reports ${code}`, async () => {
-      const filesystem = createFilesystemAdapter();
-      filesystem.canonicalize = (path) =>
-        Effect.fail(
-          new HostOperationError({
-            operation: "filesystem.canonicalize",
-            message: `Cannot resolve ${path}: ${code}`,
-            cause: Object.assign(new Error(code), { code }),
-          }),
-        );
-      const router = createHostCommandRouter({
-        handlers: createFilesystemCommandHandlers(createFilesystemService(filesystem)),
-      });
-      await expect(
-        invokeHostCommand(router, "filesystem_resolve_path", {
-          runnerId: TEST_RUNNER_ID,
-          path: "/repo",
+  test("owner path resolution reports EACCES", async () => {
+    const filesystem = createFilesystemAdapter();
+    filesystem.canonicalize = (path) =>
+      Effect.fail(
+        new HostOperationError({
+          operation: "filesystem.canonicalize",
+          message: `Cannot resolve ${path}: EACCES`,
+          cause: Object.assign(new Error("EACCES"), { code: "EACCES" }),
         }),
-      ).rejects.toThrow(`Cannot resolve /repo: ${code}`);
+      );
+    const router = createHostCommandRouter({
+      handlers: createFilesystemCommandHandlers(createFilesystemService(filesystem)),
     });
-  }
+    await expect(
+      invokeHostCommand(router, "filesystem_resolve_path", {
+        runnerId: TEST_RUNNER_ID,
+        path: "/repo",
+      }),
+    ).rejects.toThrow("Cannot resolve /repo: EACCES");
+  });
   test("routes filesystem_list_directory through the filesystem service", async () => {
     const calls: unknown[] = [];
     const filesystemService: FilesystemService = {

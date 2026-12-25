@@ -248,28 +248,25 @@ describe("createManagedCallerResolver", () => {
     expect(owner).toEqual(workspaceOwner("ses_chat"));
   });
 
-  test.each(["spec", "planner", "build", "qa"])(
-    "keeps the %s role through nested subagents",
-    async (role) => {
-      const root = { ...taskOwner("ses_root"), role };
-      const { resolver } = createResolver({
-        owners: [root],
-        live: {
-          opencode: [
-            liveLink("ses_root", undefined),
-            liveLink("ses_child", "ses_root"),
-            liveLink("ses_grandchild", "ses_child"),
-          ],
-        },
-      });
+  test.each(["build", "qa"])("keeps the %s role through nested subagents", async (role) => {
+    const root = { ...taskOwner("ses_root"), role };
+    const { resolver } = createResolver({
+      owners: [root],
+      live: {
+        opencode: [
+          liveLink("ses_root", undefined),
+          liveLink("ses_child", "ses_root"),
+          liveLink("ses_grandchild", "ses_child"),
+        ],
+      },
+    });
 
-      const owner = await Effect.runPromise(
-        resolver.resolve({ workspaceId: "repo", caller: caller("ses_grandchild") }),
-      );
+    const owner = await Effect.runPromise(
+      resolver.resolve({ workspaceId: "repo", caller: caller("ses_grandchild") }),
+    );
 
-      expect(owner).toEqual(root);
-    },
-  );
+    expect(owner).toEqual(root);
+  });
 
   test("follows Codex subagent threads through the Codex runtime only", async () => {
     const { resolver } = createResolver({

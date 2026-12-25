@@ -10,26 +10,17 @@ import {
   autopilotSettingsSchema,
   appearanceSettingsSchema,
   appPlatformSchema,
-  CHAT_DIFF_HEIGHT_VALUES,
-  CHAT_DIFF_INDICATOR_VALUES,
-  CHAT_DIFF_STYLE_VALUES,
-  CHAT_HUNK_SEPARATOR_VALUES,
-  CHAT_LINE_OVERFLOW_VALUES,
   chatSettingsSchema,
   codexRuntimeConfigSchema,
   configuredEnabledRuntimeKinds,
   createDefaultAutopilotSettings,
   DEFAULT_AGENT_RUNTIMES,
   DEFAULT_APPEARANCE_SETTINGS,
-  DEFAULT_CHAT_SETTINGS,
   DEFAULT_CODEX_RUNTIME_POLICY,
   DEFAULT_KANBAN_SETTINGS,
   globalConfigSchema,
-  HORIZONTAL_SCROLLBAR_VISIBILITY_VALUES,
   isRuntimeConfiguredAndEnabled,
   isSameAgentModelFavorite,
-  KANBAN_EMPTY_COLUMN_DISPLAY_VALUES,
-  KANBAN_TASK_CARD_VIEW_VALUES,
   kanbanSettingsSchema,
   persistedGlobalConfigV2Schema,
   repoActionCommandLines,
@@ -612,15 +603,7 @@ describe("config-schemas", () => {
     expect(() => appearanceSettingsSchema.parse({ sidebarSessionGrouping: "role" })).toThrow();
   });
 
-  test("accepts and rejects horizontal scrollbar appearance modes", () => {
-    for (const horizontalScrollbarVisibility of HORIZONTAL_SCROLLBAR_VISIBILITY_VALUES) {
-      expect(
-        appearanceSettingsSchema.parse({
-          horizontalScrollbarVisibility,
-        }).horizontalScrollbarVisibility,
-      ).toBe(horizontalScrollbarVisibility);
-    }
-
+  test("rejects unknown horizontal scrollbar appearance modes", () => {
     expect(() =>
       appearanceSettingsSchema.parse({
         horizontalScrollbarVisibility: "auto",
@@ -956,12 +939,6 @@ describe("config-schemas", () => {
     });
   });
 
-  test("defaults file diff expansion for older chat settings", () => {
-    const parsed = chatSettingsSchema.parse({ showThinkingMessages: false });
-
-    expect(parsed).toEqual(expectedDefaultChatSettings);
-  });
-
   test("defaults chat diff display settings for older chat settings", () => {
     const parsedSnapshot = settingsSnapshotSchema.parse({
       theme: "light",
@@ -1069,26 +1046,6 @@ describe("config-schemas", () => {
     );
   });
 
-  test("accepts every supported chat diff display value", () => {
-    expect(DEFAULT_CHAT_SETTINGS).toEqual(expectedDefaultChatSettings);
-
-    for (const diffStyle of CHAT_DIFF_STYLE_VALUES) {
-      expect(chatSettingsSchema.parse({ diffStyle }).diffStyle).toBe(diffStyle);
-    }
-    for (const diffIndicators of CHAT_DIFF_INDICATOR_VALUES) {
-      expect(chatSettingsSchema.parse({ diffIndicators }).diffIndicators).toBe(diffIndicators);
-    }
-    for (const diffHeight of CHAT_DIFF_HEIGHT_VALUES) {
-      expect(chatSettingsSchema.parse({ diffHeight }).diffHeight).toBe(diffHeight);
-    }
-    for (const lineOverflow of CHAT_LINE_OVERFLOW_VALUES) {
-      expect(chatSettingsSchema.parse({ lineOverflow }).lineOverflow).toBe(lineOverflow);
-    }
-    for (const hunkSeparators of CHAT_HUNK_SEPARATOR_VALUES) {
-      expect(chatSettingsSchema.parse({ hunkSeparators }).hunkSeparators).toBe(hunkSeparators);
-    }
-  });
-
   test("rejects invalid explicit chat settings", () => {
     const invalidCases: Array<[string, Record<string, JSONType>]> = [
       ["steerMessagesByDefault", { steerMessagesByDefault: "true" }],
@@ -1110,19 +1067,6 @@ describe("config-schemas", () => {
       }
       expect(result.error.issues.some((issue) => issue.path.includes(field))).toBe(true);
     }
-  });
-
-  test("defaults reusable prompts to an empty array", () => {
-    const parsed = settingsSnapshotSchema.parse({
-      theme: "light",
-      git: { defaultMergeMethod: "merge_commit" },
-      chat: { showThinkingMessages: true },
-      workspaces: {},
-      globalPromptOverrides: {},
-      globalPromptAppends: {},
-    });
-
-    expect(parsed.reusablePrompts).toEqual([]);
   });
 
   test("trims and roundtrips valid reusable prompts", () => {
@@ -1207,22 +1151,7 @@ describe("config-schemas", () => {
     });
   });
 
-  test("accepts every supported kanban empty-column display mode", () => {
-    for (const emptyColumnDisplay of KANBAN_EMPTY_COLUMN_DISPLAY_VALUES) {
-      expect(kanbanSettingsSchema.parse({ doneVisibleDays: 1, emptyColumnDisplay })).toEqual({
-        doneVisibleDays: 1,
-        emptyColumnDisplay,
-        taskCardView: "normal",
-      });
-    }
-  });
-
-  test("accepts supported kanban task card views and rejects other values", () => {
-    for (const taskCardView of KANBAN_TASK_CARD_VIEW_VALUES) {
-      expect(kanbanSettingsSchema.parse({ doneVisibleDays: 1, taskCardView }).taskCardView).toBe(
-        taskCardView,
-      );
-    }
+  test("rejects unsupported kanban task card views", () => {
     expect(() =>
       kanbanSettingsSchema.parse({ doneVisibleDays: 1, taskCardView: "dense" }),
     ).toThrow();

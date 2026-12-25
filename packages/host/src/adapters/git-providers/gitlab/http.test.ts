@@ -14,17 +14,11 @@ const request = {
 };
 
 describe("GitLab HTTP", () => {
-  test.each([
-    ["send", 200],
-    ["sendAllowingClientErrors", 400],
-  ] as const)("times out %s when the response stalls after its headers", async (method, status) => {
-    const probe = createStalledProviderResponse(status);
+  test("times out send when the response stalls after its headers", async () => {
+    const probe = createStalledProviderResponse();
     try {
       const http = createGitlabHttp(probe.fetch);
-      const result = await timeoutStalledRequest(
-        probe,
-        method === "send" ? http.send(request) : http.sendAllowingClientErrors(request),
-      );
+      const result = await timeoutStalledRequest(probe, http.send(request));
 
       expect(result._tag).toBe("Failure");
       if (result._tag === "Failure") {

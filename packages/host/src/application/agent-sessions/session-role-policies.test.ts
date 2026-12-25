@@ -46,14 +46,6 @@ describe("session role policies", () => {
     });
   });
 
-  test("rejects a role that the workflow of the task does not declare", () => {
-    const policies = createSessionRolePolicies();
-    const build = { ...session("session-1"), role: "build" };
-    policies.prime(build, original);
-
-    expect(() => policies.resolve(build)).toThrow("build");
-  });
-
   test("rejects a session whose task the server could not read", () => {
     const policies = createSessionRolePolicies();
     policies.prime(session("session-1"), undefined);

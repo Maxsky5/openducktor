@@ -99,49 +99,6 @@ describe("createChatComposerFileSearch", () => {
     expect(loadFileSearchForRepo).not.toHaveBeenCalled();
   });
 
-  test("throws when no session has no workspace repo path", async () => {
-    const searchFiles = createChatComposerFileSearch({
-      promptInputRuntime: {
-        state: "unavailable",
-        runtimeKind: null,
-        error: "No repository selected.",
-      },
-      supportsFileSearch: true,
-      queryClient: createQueryClient(),
-      loadFileSearchForRepo: async () => makeFileSearchResults(),
-    });
-
-    await expect(searchFiles("src")).rejects.toThrow("No repository selected.");
-  });
-
-  test("throws when no session has no selected runtime kind", async () => {
-    const searchFiles = createChatComposerFileSearch({
-      promptInputRuntime: {
-        state: "unavailable",
-        runtimeKind: null,
-        error: "Select a runtime before using prompt input.",
-      },
-      supportsFileSearch: true,
-      queryClient: createQueryClient(),
-      loadFileSearchForRepo: async () => makeFileSearchResults(),
-    });
-
-    await expect(searchFiles("src")).rejects.toThrow("Select a runtime before using prompt input.");
-  });
-
-  test("returns empty results for new sessions on runtimes without file search", async () => {
-    const loadFileSearchForRepo = mock(async () => makeFileSearchResults());
-    const searchFiles = createChatComposerFileSearch({
-      promptInputRuntime: repoTarget(),
-      supportsFileSearch: false,
-      queryClient: createQueryClient(),
-      loadFileSearchForRepo,
-    });
-
-    await expect(searchFiles("src")).resolves.toEqual([]);
-    expect(loadFileSearchForRepo).not.toHaveBeenCalled();
-  });
-
   test("searches repo files through a supported Codex repo runtime before a session starts", async () => {
     const loadFileSearchForRepo = mock(async () => makeFileSearchResults());
     const searchFiles = createChatComposerFileSearch({

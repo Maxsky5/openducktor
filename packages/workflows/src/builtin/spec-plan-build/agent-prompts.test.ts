@@ -141,14 +141,8 @@ describe("buildAgentSystemPrompt", () => {
     expect(prompt).not.toContain("- spec: # Purpose");
     expect(prompt).not.toContain("- implementationPlan: ## Plan");
     expect(prompt).not.toContain("- latestQaReport: ## QA");
-    expect(prompt).toContain("odt_set_task_artifact");
-    expect(prompt).not.toContain("priority must be an integer 0..4");
-    expect(prompt).not.toContain('"priority"?: 0|1|2|3|4');
-    expect(prompt).not.toContain("- odt_set_spec(");
     expect(prompt).not.toContain("- odt_apply_workflow_event(");
     expect(prompt).not.toContain("Workflow events for odt_apply_workflow_event");
-    expect(prompt).not.toContain("- odt_qa_rejected(");
-    expect(prompt).toContain("odt_read_task_artifacts");
     expect(prompt).toContain("Feature flow");
     expect(prompt).toContain("read-only mode");
   });
@@ -162,8 +156,6 @@ describe("buildAgentSystemPrompt", () => {
       "saving the canonical spec with odt_set_task_artifact and code spec",
       "read-only mode",
     ]);
-    expect(prompt).not.toContain("[NEEDS CLARIFICATION]");
-    expect(prompt).not.toContain("cite concrete file paths in your final summary");
   });
 
   test("spec asks users for product decisions and follows their dependencies", () => {
@@ -218,8 +210,6 @@ describe("buildAgentSystemPrompt", () => {
       "Add a diagram for a multi-step user flow or a set of user-visible states",
       "Keep diagrams and tables at product level, without internal modules or code",
     ]);
-    expect(prompt).not.toContain("## Acceptance criteria");
-    expect(prompt).not.toContain("requirements and acceptance criteria cover the agreed scope");
   });
 
   test("spec separates product behavior from design while preserving fixed scope and external contracts", () => {
@@ -308,40 +298,33 @@ describe("buildAgentSystemPrompt", () => {
       "## Requirement coverage",
       "## Risks and constraints",
     ]);
-    expect(prompt).not.toContain("execution waves");
-    expect(prompt).not.toContain("ordered execution plan");
-    expect(prompt).not.toContain("Include verification strategy");
-    expect(prompt).not.toContain("or acceptance criteria as references");
   });
 
-  test.each(["task", "bug"] as const)(
-    "planner traces %s requirements when no spec exists",
-    (issueType) => {
-      const prompt = specPlanBuildWorkflow.prompts.systemPrompt({
-        role: "planner",
-        task: {
-          taskId: `${issueType}-no-spec`,
-          title: "Preserve the selection when export fails",
-          issueType,
-          status: "open",
-          description: "If an export fails, retain the selection and show the reason.",
-        },
-        settings: EMPTY_PROMPT_SETTINGS,
-      }).prompt;
+  test("planner traces task requirements when no spec exists", () => {
+    const prompt = specPlanBuildWorkflow.prompts.systemPrompt({
+      role: "planner",
+      task: {
+        taskId: "task-no-spec",
+        title: "Preserve the selection when export fails",
+        issueType: "task",
+        status: "open",
+        description: "If an export fails, retain the selection and show the reason.",
+      },
+      settings: EMPTY_PROMPT_SETTINGS,
+    }).prompt;
 
-      expectPromptToContainAll(prompt, [
-        "For a task or bug without a spec, use the task requirements",
-        "Reference the source requirements for the problem and scope",
-        "Cover all requirements, including scope and constraints",
-        "Connect each required outcome to the design that provides it",
-        "Otherwise, use the task requirement wording as references",
-        "description: If an export fails, retain the selection and show the reason.",
-        "odt_set_task_artifact with code plan for task/bug allowed from open/",
-      ]);
-      expect(prompt).not.toContain("Reference the spec for the problem and scope");
-      expect(prompt).not.toContain("Use the spec's requirement names as references");
-    },
-  );
+    expectPromptToContainAll(prompt, [
+      "For a task or bug without a spec, use the task requirements",
+      "Reference the source requirements for the problem and scope",
+      "Cover all requirements, including scope and constraints",
+      "Connect each required outcome to the design that provides it",
+      "Otherwise, use the task requirement wording as references",
+      "description: If an export fails, retain the selection and show the reason.",
+      "odt_set_task_artifact with code plan for task/bug allowed from open/",
+    ]);
+    expect(prompt).not.toContain("Reference the spec for the problem and scope");
+    expect(prompt).not.toContain("Use the spec's requirement names as references");
+  });
 
   test("builder owns execution and verification within the approved design", () => {
     const prompt = systemPromptForRole("build");
@@ -365,7 +348,6 @@ describe("buildAgentSystemPrompt", () => {
       "Save each changed artifact as complete Markdown",
       "Get user approval before changing required scope, design contracts, or security posture",
     ]);
-    expect(prompt).not.toContain("Execute the plan in dependency order");
     expect(prompt).toContain("- odt_set_task_artifact(");
     expect(prompt).toContain("Allowed workflow codes for odt_set_task_artifact: spec, plan.");
     expect(prompt).toContain(

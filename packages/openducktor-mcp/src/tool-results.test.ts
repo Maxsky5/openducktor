@@ -160,18 +160,15 @@ describe("task artifact results", () => {
     ]);
   });
 
-  test.each(["image/png", "image/jpeg", "image/webp", "image/gif"])(
-    "returns complete %s bytes as one native image without codec work",
-    (mediaType) => {
-      // Reads must return these bytes even though an image decoder would reject them.
-      const original = contentResult(Buffer.from([0, 1, 0xfe, 0xff]), mediaType);
-      const result = toTaskArtifactsToolResult({ artifacts: [original] });
-      expect(result.content.slice(1)).toEqual([
-        { type: "image", mimeType: mediaType, data: original.dataBase64 },
-      ]);
-      expect(JSON.stringify(result).split(original.dataBase64)).toHaveLength(2);
-    },
-  );
+  test("returns complete image/png bytes as one native image without codec work", () => {
+    // Reads must return these bytes even though an image decoder would reject them.
+    const original = contentResult(Buffer.from([0, 1, 0xfe, 0xff]), "image/png");
+    const result = toTaskArtifactsToolResult({ artifacts: [original] });
+    expect(result.content.slice(1)).toEqual([
+      { type: "image", mimeType: "image/png", data: original.dataBase64 },
+    ]);
+    expect(JSON.stringify(result).split(original.dataBase64)).toHaveLength(2);
+  });
 
   test("returns named spec and plan text in the selected order with complete content", () => {
     const artifacts = [

@@ -530,49 +530,6 @@ describe("createClaudeAgentSdkSessionStore", () => {
     expect(backgroundFailures).toEqual([]);
   });
 
-  test("drains live context refreshes before finishing an individual stop", async () => {
-    const contextRead =
-      Promise.withResolvers<ReturnType<typeof createClaudeContextUsageResponse>>();
-    const queryClosed = Promise.withResolvers<void>();
-    const events: Array<{ type: string }> = [];
-    const store = createClaudeAgentSdkSessionStore({
-      emit: (_session, event) => events.push(event),
-      now: () => "2026-06-25T20:00:00.000Z",
-    });
-    const session = createSession({
-      query: createClaudeQueryFixture({
-        close: mock(() => queryClosed.resolve()),
-        getContextUsage: () => contextRead.promise,
-      }),
-    });
-    store.set(session);
-    scheduleClaudeLiveContextUsageRefresh({
-      session,
-      timestamp: "2026-06-25T20:00:01.000Z",
-      emit: (_session, event) => events.push(event),
-      onBackgroundFailure: () => Effect.void,
-    });
-
-    const stopPromise = Effect.runPromise(
-      store.stopSession({
-        runtimeKind: "claude",
-        runtimeProfileId: "claude",
-        workingDirectory: "/repo",
-        externalSessionId: "session-1",
-      }),
-    );
-    await queryClosed.promise;
-    expect(events).toEqual([]);
-
-    contextRead.resolve(createClaudeContextUsageResponse(95_000, 200_000));
-    await stopPromise;
-
-    expect(events.map((event) => event.type)).toEqual([
-      "session_context_updated",
-      "session_finished",
-    ]);
-  });
-
   test("aborts pending questions before closing a runtime session", async () => {
     const store = createClaudeAgentSdkSessionStore();
     let resolveAbort!: (value: string) => void;

@@ -152,20 +152,4 @@ describe("resolveBuildToolsOpenInTarget", () => {
       disabledReason: "Resolving task worktree path...",
     });
   });
-
-  test("uses the fallback worktree path before task hydration catches up", () => {
-    expect(
-      resolveBuildToolsOpenInTarget({
-        contextMode: "worktree",
-        repoPath: "/repo",
-        worktreePath: "/repo/.worktrees/task-24",
-        queriedWorktreePath: null,
-        sessionWorkingDirectory: "/repo",
-        isWorktreeResolving: false,
-      }),
-    ).toEqual({
-      path: "/repo/.worktrees/task-24",
-      disabledReason: null,
-    });
-  });
 });

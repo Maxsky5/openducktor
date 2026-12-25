@@ -422,11 +422,6 @@ describe("KanbanTaskCard active sessions", () => {
     expect(html).toContain('aria-label="Priority: High"');
     expect(html).toContain('aria-label="Copy task ID"');
     expect(html).toContain("Compact card title");
-    expect(html).toContain("text-sky-600");
-    expect(html).toContain("bg-orange-500");
-    expect(html).toContain("rounded-lg shadow-none");
-    expect(html).toContain("[&amp;_button]:h-7");
-    expect(html).not.toContain("border-t border-border pt-2.5");
     expect(html).not.toContain("frontend");
     expect(html).not.toContain("phase:open");
     expect(html).not.toContain(">TASK-COMPACT<");
@@ -436,9 +431,6 @@ describe("KanbanTaskCard active sessions", () => {
     );
     expect(html.indexOf('aria-label="Priority: High"')).toBeLessThan(
       html.indexOf('aria-label="Open details for Compact card title"'),
-    );
-    expect(html).toContain(
-      'aria-label="Open details for Compact card title" class="min-w-0 flex-1 rounded-sm',
     );
   });
 

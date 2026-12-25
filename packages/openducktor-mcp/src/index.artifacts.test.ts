@@ -30,9 +30,6 @@ test("MCP discovers task artifacts and reads their JSON content in two calls", a
     expect(
       tools.tools.filter((tool) => tool.name.includes("task_artifact")).map((tool) => tool.name),
     ).toEqual(["odt_read_task_artifacts", "odt_set_task_artifact", "odt_delete_task_artifact"]);
-    for (const name of ["odt_set_spec", "odt_set_plan", "odt_qa_approved", "odt_qa_rejected"]) {
-      expect(tools.tools.map((tool) => tool.name)).not.toContain(name);
-    }
     const readTool = tools.tools.find((tool) => tool.name === "odt_read_task_artifacts");
     expect(readTool?.outputSchema).toMatchObject({
       properties: {

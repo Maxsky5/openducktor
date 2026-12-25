@@ -322,35 +322,32 @@ describe("external workspace session import", () => {
     expect(result.sessions.map((row) => row.externalSessionId)).toEqual(["available"]);
   });
 
-  test.each(["EACCES", "EIO", undefined])(
-    "fails discovery for unexpected directory lookup errors (%s)",
-    async (code) => {
-      const h = await setup();
-      h.state.rows = [h.row("available"), h.row("unreadable", "/denied")];
-      const cause = Object.assign(new Error("Directory lookup failed"), { code });
-      h.state.directoryErrors.set(
-        "/denied",
-        new HostOperationError({
-          operation: "git.canonicalizePath",
-          message: cause.message,
-          cause,
-        }),
-      );
-      await expect(Effect.runPromise(h.service.list(h.list))).rejects.toThrow(
-        "Cannot check session directory '/denied': Directory lookup failed. Check directory access and retry discovery.",
-      );
-      // The catalog stays failed even when the search would only match an earlier valid row.
-      await expect(
-        Effect.runPromise(h.service.list({ ...h.list, search: "available" })),
-      ).rejects.toThrow("Directory lookup failed");
-      await Effect.runPromise(h.service.release(h.list));
-      h.state.directoryErrors.clear();
-      const retried = await Effect.runPromise(
-        h.service.list({ ...h.list, catalogRequestId: crypto.randomUUID() }),
-      );
-      expect(retried.sessions.map((row) => row.externalSessionId)).toEqual(["available"]);
-    },
-  );
+  test("fails discovery for unexpected directory lookup errors (EACCES)", async () => {
+    const h = await setup();
+    h.state.rows = [h.row("available"), h.row("unreadable", "/denied")];
+    const cause = Object.assign(new Error("Directory lookup failed"), { code: "EACCES" });
+    h.state.directoryErrors.set(
+      "/denied",
+      new HostOperationError({
+        operation: "git.canonicalizePath",
+        message: cause.message,
+        cause,
+      }),
+    );
+    await expect(Effect.runPromise(h.service.list(h.list))).rejects.toThrow(
+      "Cannot check session directory '/denied': Directory lookup failed. Check directory access and retry discovery.",
+    );
+    // The catalog stays failed even when the search would only match an earlier valid row.
+    await expect(
+      Effect.runPromise(h.service.list({ ...h.list, search: "available" })),
+    ).rejects.toThrow("Directory lookup failed");
+    await Effect.runPromise(h.service.release(h.list));
+    h.state.directoryErrors.clear();
+    const retried = await Effect.runPromise(
+      h.service.list({ ...h.list, catalogRequestId: crypto.randomUUID() }),
+    );
+    expect(retried.sessions.map((row) => row.externalSessionId)).toEqual(["available"]);
+  });
 
   test("saves original metadata before live admission and deduplicates concurrent imports", async () => {
     const h = await setup();

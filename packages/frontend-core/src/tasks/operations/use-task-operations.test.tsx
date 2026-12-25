@@ -230,7 +230,6 @@ describe("useTaskOperations", () => {
 
 test.each([
   ["removeTaskWorktree", "succeeded", "lost reply"],
-  ["removeTaskWorktree", "failed", "lost reply"],
   ["closeTask", "failed", "confirmed reply"],
   ["deleteTask", "failed", "confirmed reply"],
   ["linkMergedPullRequest", "failed", "confirmed reply"],

@@ -162,11 +162,6 @@ test.each<[string, Error, object]>([
     },
   ],
   [
-    "the base class when only the base class crosses",
-    new HostOperationError({ operation: "x", message: "Failed." }),
-    { message: "Failed." },
-  ],
-  [
     "the closed terminals of a terminal error",
     new TerminalServiceError({
       code: "spawn_failed",

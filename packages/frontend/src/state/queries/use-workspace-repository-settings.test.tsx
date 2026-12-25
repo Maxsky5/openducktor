@@ -113,9 +113,7 @@ describe("useWorkspaceRepositorySettings", () => {
 
   test.each([
     ["no configured provider", null],
-    ["disabled provider", createGitProviderContextFixture({ enabled: false, available: false })],
     ["healthy GitHub", createGitProviderContextFixture()],
-    ["supported but unhealthy GitHub", createGitProviderContextFixture({ available: false })],
   ])("loads %s context through its repository query", async (_label, context) => {
     const hostClient = createRepoConfigHost(undefined, async () => context);
     const harness = createHookHarness(

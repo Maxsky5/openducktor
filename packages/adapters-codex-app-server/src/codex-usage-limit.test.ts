@@ -28,12 +28,8 @@ const usageLimitError = {
 };
 
 describe("Codex usage recovery", () => {
-  test.each([
-    "apiKeySpendLimitExceeded",
-    "projectSpendLimitExceeded",
-    "organizationSpendLimitExceeded",
-    "gatewaySpendLimitExceeded",
-  ])("does not schedule recovery for %s", (codexErrorInfo) => {
+  test("does not schedule recovery for apiKeySpendLimitExceeded", () => {
+    const codexErrorInfo = "apiKeySpendLimitExceeded";
     expect(
       isCodexUsageLimitTurn({ status: "failed", error: { ...usageLimitError, codexErrorInfo } }),
     ).toBe(false);

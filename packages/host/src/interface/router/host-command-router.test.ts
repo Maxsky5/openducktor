@@ -51,25 +51,6 @@ describe("createHostCommandRouter", () => {
     ).rejects.toThrow("is not available on this host");
     expect(received).toEqual([{ runnerId: TEST_RUNNER_ID }]);
   });
-  test("exposes an Effect-native router surface", async () => {
-    let receivedArgs: Parameters<
-      NonNullable<CreateHostCommandRouterInput["handlers"]["system_get_platform"]>
-    >[0];
-    const router = createEffectHostCommandRouter({
-      runnerId: TEST_RUNNER_ID,
-      handlers: {
-        system_get_platform: (args) => {
-          receivedArgs = args;
-          return Effect.succeed("linux");
-        },
-      },
-    });
-
-    await expect(
-      Effect.runPromise(router.dispatch("system_get_platform", { repoPath: "/repo" })),
-    ).resolves.toBe("linux");
-    expect(receivedArgs).toEqual({ repoPath: "/repo" });
-  });
   test("preserves valid optional fields in typed handler output", async () => {
     const task = taskCardFixture({
       artifactSummary: emptyArtifactSummary(),

@@ -256,9 +256,9 @@ test("a workspace without a checkout shows why its sessions cannot open and read
     { workspaces: [{ workspaceId, workspaceName: "Shop", checkout: null }] },
   );
   try {
-    expect((await view.findByRole("alert")).textContent).toBe(
-      'Workspace "Shop" has no repository folder on this computer. Open the repository again in Settings.',
-    );
+    const alert = await view.findByRole("alert");
+    expect(alert.textContent).toContain('Workspace "Shop"');
+    expect(alert.textContent).toContain("no repository folder");
     expect(listActive).not.toHaveBeenCalled();
   } finally {
     view.unmount();

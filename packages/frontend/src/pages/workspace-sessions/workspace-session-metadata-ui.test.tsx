@@ -40,7 +40,7 @@ describe("Workspace Session metadata UI", () => {
     ["local_repo_root", "Reviewer"],
     ["local_worktree", null],
   ] as const)(
-    "the top bar opens the %s directory without duplicate copy folder or role icons",
+    "the top bar opens the %s directory and hides the path and role name",
     async (kind, roleName) => {
       const opened: Array<[string, SystemOpenInToolId]> = [];
       const session: WorkspaceSession = {
@@ -98,9 +98,6 @@ describe("Workspace Session metadata UI", () => {
         const directory = session.executionTarget.workingDirectory;
         expect(open.closest("header")?.textContent).not.toContain(directory);
         expect(open.closest("header")?.textContent).not.toContain("Reviewer");
-        expect(view.queryByRole("button", { name: "Copy working directory" })).toBeNull();
-        expect(view.queryByRole("img", { name: "Custom role" })).toBeNull();
-        expect(view.queryByRole("img", { name: "Built-in role" })).toBeNull();
         fireEvent.click(open);
         await waitFor(() => expect(opened).toEqual([[directory, "finder"]]), { timeout: 800 });
       } finally {

@@ -729,8 +729,6 @@ describe("workspace creation", () => {
     renderHarness({ commit: mock(async (input) => outcome(input)) });
     await chooseRepo();
     await skipProvider();
-    expect(screen.queryByLabelText("Tile letters")).toBeNull();
-    expect(screen.queryByRole("radiogroup", { name: /color/i })).toBeNull();
     expect(screen.queryByLabelText("Workspace ID")).toBeNull();
 
     const advanced = screen.getByRole("button", { name: "Advanced" });

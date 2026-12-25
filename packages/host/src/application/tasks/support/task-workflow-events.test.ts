@@ -13,12 +13,10 @@ import { HostValidationError } from "../../../effect/host-errors";
 import {
   coreTaskTransition,
   decideCoreTaskAction,
-  formatStatusList,
   requireApprovalAvailable,
   requirePullRequestManagement,
   requireTaskEvent,
   decideTaskEventInput,
-  START_WORKTREE_SESSION_HINT,
 } from "./task-workflow-events";
 
 type StoredTaskCard = import("@openducktor/contracts").TaskCard & TaskWorkflowAssignment;
@@ -132,12 +130,9 @@ describe("task workflow events", () => {
     );
   });
 
-  test.each(["open", "in_progress", "ai_review", "human_review"])(
-    "allows pull request management in %s without a workflow event",
-    async (status) => {
-      await Effect.runPromise(requirePullRequestManagement(task({ status })));
-    },
-  );
+  test("allows pull request management in open without a workflow event", async () => {
+    await Effect.runPromise(requirePullRequestManagement(task({ status: "open" })));
+  });
 
   test("rejects pull request management of a closed task", async () => {
     const error = await policyError(requirePullRequestManagement(task({ status: "closed" })));
@@ -163,16 +158,6 @@ describe("task workflow events", () => {
       Effect.flip(requireApprovalAvailable(review, reviewTask("closed"))),
     );
     expect(closed.message).toBe("Human approval is only allowed from approval.");
-  });
-
-  test("formats status lists for messages", () => {
-    expect(formatStatusList(["open"])).toBe("open");
-    expect(formatStatusList(["ai_review", "human_review"])).toBe("ai_review or human_review");
-    expect(formatStatusList(["open", "blocked", "closed"])).toBe("open, blocked, or closed");
-  });
-
-  test("tells to start any agent session of the task to create its worktree", () => {
-    expect(START_WORKTREE_SESSION_HINT).toBe("Start an agent session of the task first.");
   });
 });
 

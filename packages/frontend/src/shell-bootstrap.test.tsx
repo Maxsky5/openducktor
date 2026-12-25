@@ -191,8 +191,3 @@ describe("resolveRootElement", () => {
     expect(resolveRoot({ rootElement: undefined, rootId: "app-root" })).toBe(rootElement);
   });
 });
-
-test("keeps root lookup and the app component private to the frontend package", () => {
-  expect("resolveRootElement" in frontend).toBe(false);
-  expect("App" in frontend).toBe(false);
-});

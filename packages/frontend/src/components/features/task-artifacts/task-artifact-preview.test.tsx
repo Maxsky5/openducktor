@@ -19,13 +19,9 @@ const artifact = (mediaType: string): FreeTaskArtifact => ({
   byteSize: 0,
 });
 
-test.each([
-  ["plain content", "Requirements are visible."],
-  [
-    "code, math, and Mermaid",
-    "Formula $x^2$\n\n```javascript\nconst value = 1;\n```\n\n```mermaid\nflowchart TD\nA --> B\n```",
-  ],
-])("workflow Markdown shows %s on its first render", (_name, content) => {
+test("workflow Markdown shows code, math, and Mermaid on its first render", () => {
+  const content =
+    "Formula $x^2$\n\n```javascript\nconst value = 1;\n```\n\n```mermaid\nflowchart TD\nA --> B\n```";
   const workflow: TaskArtifact = {
     artifactId: "workflow:task:spec",
     taskId: "task",

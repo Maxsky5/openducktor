@@ -245,17 +245,6 @@ describe("createGitCliAdapter", () => {
       { path: "src/typechanged.ts", status: "typechange", staged: false },
     ]);
   });
-  test("resolves the repository root for a nested working directory", async () => {
-    const git = createGitCliAdapter({
-      runner: createRunner({
-        "rev-parse --show-toplevel": "/repo\n",
-      }),
-    });
-
-    await expect(Effect.runPromise(git.getRepositoryRoot("/repo/packages/host"))).resolves.toBe(
-      "/repo",
-    );
-  });
 
   test("preserves repository root whitespace while removing the line terminator", async () => {
     const git = createGitCliAdapter({
@@ -266,6 +255,12 @@ describe("createGitCliAdapter", () => {
 
     await expect(Effect.runPromise(git.getRepositoryRoot(" /repo with spaces/ "))).resolves.toBe(
       " /repo with spaces/ ",
+    );
+    const posixGit = createGitCliAdapter({
+      runner: createRunner({ "rev-parse --show-toplevel": "/repo\n" }),
+    });
+    await expect(Effect.runPromise(posixGit.getRepositoryRoot("/repo/nested"))).resolves.toBe(
+      "/repo",
     );
   });
   test("uses the destination path for NUL-delimited rename status rows", async () => {

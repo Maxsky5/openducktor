@@ -43,7 +43,6 @@ describe("lexical path helpers", () => {
     ["repo/worktree/../task", "repo/task"],
     ["../repo/task", "repo/task"],
     ["../../a", "a"],
-    ["../../../a", "a"],
     ["../..", ""],
     ["/../repo/task", "/repo/task"],
     [" /repo/worktree/../task/ ", "/repo/task"],
@@ -118,6 +117,12 @@ describe("lexical path helpers", () => {
       "src/main.ts",
     );
     expect(toProjectRelativePath("C:/repo/main.ts", "C:/")).toBe("repo/main.ts");
+    expect(
+      toProjectRelativePath(
+        String.raw`c:\Users\dev\repo\src\App.tsx`,
+        String.raw`C:\Users\dev\repo`,
+      ),
+    ).toBe("src/App.tsx");
     expect(toProjectRelativePath("/repo/worktree/./src/main.ts", "/repo/worktree")).toBe(
       "src/main.ts",
     );

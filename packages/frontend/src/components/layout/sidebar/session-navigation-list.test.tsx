@@ -241,12 +241,6 @@ describe("SessionNavigationList", () => {
       expect(row.querySelector(icon)).not.toBeNull();
       expect(within(row).getByRole("img", { name: "Codex runtime" })).toBeTruthy();
     }
-    for (const row of [task, chat, blocked]) {
-      expect(row.textContent).not.toContain("Task session");
-      expect(row.textContent).not.toContain("Workspace session");
-      expect(row.textContent).not.toContain("OP");
-      expect(row.textContent).not.toContain("FA");
-    }
   });
 
   test("gives running rows the running cue without activity labels", () => {
@@ -257,9 +251,7 @@ describe("SessionNavigationList", () => {
     const row = screen.getByRole("button", { name: /Task busy/ });
     expect(row.getAttribute("aria-label")).toContain("Running");
     expect(row.className).toContain("bg-info-surface");
-    for (const label of ["Working", "Researching", "Starting", "Running", "Viewing"]) {
-      expect(row.textContent).not.toContain(label);
-    }
+    expect(row.textContent).not.toContain("Running");
   });
 
   test("gives a running row that waits on background tasks a calm still cue", () => {

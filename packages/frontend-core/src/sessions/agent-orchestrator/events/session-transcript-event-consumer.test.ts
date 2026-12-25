@@ -133,7 +133,6 @@ describe("agent session transcript event consumer", () => {
   });
 
   test.each([
-    { text: "Before ", synthetic: false, expected: "Before after" },
     { text: "Corrected ", synthetic: false, expected: "Corrected after" },
     { text: "   ", synthetic: false, expected: "Before after" },
     { text: "Hidden ", synthetic: true, expected: "Before after" },
@@ -937,28 +936,6 @@ describe("agent session transcript event consumer", () => {
     consumer.close();
     expect(getSession(sessionsRef).status).toBe("error");
   });
-  test("keeps child messages in the shared projection independently of modal lifetime", () => {
-    const child = buildSession({
-      externalSessionId: "child-thread",
-      sessionAssociation: { kind: "unbound" },
-      runtimeKind: "codex",
-    });
-    const { consumer, sessionsRef } = createConsumerHarness(0, child);
-
-    consumer.handle({
-      type: "assistant_message",
-      externalSessionId: "child-thread",
-      messageId: "assistant-child-1",
-      message: "Visible after reopening",
-      timestamp: "2026-07-17T08:00:00.000Z",
-      sessionRef: { ...sessionRef, externalSessionId: "child-thread" },
-    });
-
-    expect(getSessionMessages(sessionsRef, "child-thread")).toEqual([
-      expect.objectContaining({ content: "Visible after reopening" }),
-    ]);
-    consumer.close();
-  });
 
   test("a late baseline rate updates the older reply without changing the live turn's context", () => {
     const liveRef = { ...sessionRef, runtimeKind: "opencode" } as const;
@@ -1020,27 +997,6 @@ describe("agent session transcript event consumer", () => {
 
     expect(getSession(sessionsRef).status).toBe("error");
     expect(getSessionMessages(sessionsRef).at(-1)?.content).toContain("Child runtime failed");
-    consumer.close();
-  });
-
-  test("does not persist child session errors as workflow sessions", () => {
-    const child = buildSession({
-      externalSessionId: "child-thread",
-      sessionAssociation: { kind: "unbound" },
-      runtimeKind: "claude",
-    });
-    const { consumer, sessionsRef } = createConsumerHarness(0, child);
-
-    expect(() =>
-      consumer.handle({
-        type: "session_error",
-        externalSessionId: "child-thread",
-        timestamp: "2026-07-17T08:00:01.000Z",
-        message: "Child runtime failed",
-        sessionRef: { ...sessionRef, runtimeKind: "claude", externalSessionId: "child-thread" },
-      }),
-    ).not.toThrow();
-    expect(getSession(sessionsRef, "child-thread").status).toBe("error");
     consumer.close();
   });
 

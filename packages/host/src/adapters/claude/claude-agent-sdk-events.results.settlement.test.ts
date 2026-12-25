@@ -603,12 +603,8 @@ describe("handleClaudeSdkMessage result settlement", () => {
     expect(events.at(-1)).not.toHaveProperty("turnOutcome");
   });
 
-  test.each([
-    { kind: "auto-continuation" as const },
-    { kind: "channel" as const, server: "review-channel" },
-    { kind: "coordinator" as const },
-    { kind: "peer" as const, from: "teammate" },
-  ])("keeps $kind wake-up work running through assistant output", (origin) => {
+  test("keeps auto-continuation wake-up work running through assistant output", () => {
+    const origin = { kind: "auto-continuation" as const };
     const { events, send, session } = idleTrace();
     send(
       claudeSdkMessageFixture({

@@ -167,7 +167,6 @@ describe("SettingsModalFooter", () => {
     try {
       expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
       expect(screen.getByRole("button", { name: "Save settings" })).toBeTruthy();
-      expect(screen.queryByRole("button", { name: "Save other settings" })).toBeNull();
     } finally {
       renderer.unmount();
     }

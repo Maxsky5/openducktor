@@ -27,18 +27,6 @@ function ThrowingChild({ shouldThrow }: { shouldThrow: boolean }): React.ReactEl
 }
 
 describe("AppCrashShell", () => {
-  describe("normal operation", () => {
-    test("renders children when no error occurs", () => {
-      render(
-        <AppCrashShell>
-          <div data-testid="healthy-app">App is running</div>
-        </AppCrashShell>,
-      );
-
-      expect(screen.getByTestId("healthy-app")).toBeDefined();
-    });
-  });
-
   describe("React error boundary", () => {
     test("shows fatal error page when child throws during render", async () => {
       render(

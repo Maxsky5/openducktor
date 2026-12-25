@@ -165,6 +165,17 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: bun run test:scripts --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
+      # The first Chrome start on a fresh runner takes 4 to 14 seconds, and the next ones take less
+      # than 1 second. This start keeps that time out of the browser tests of the web package.
+      - name: Start Chrome once
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && matrix.shard == 1 && runner.os != 'macOS' }}
+        timeout-minutes: 2
+        shell: bash
+        run: |
+          chrome=google-chrome
+          if [[ "$RUNNER_OS" == Windows ]]; then chrome="/c/Program Files/Google/Chrome/Application/chrome.exe"; fi
+          "$chrome" --headless --disable-gpu --user-data-dir="$RUNNER_TEMP/chrome-start" --dump-dom about:blank
+
       - name: Test remaining workspaces
         if: ${{ !cancelled() && steps.setup.outcome == 'success' && matrix.shard == 1 }}
         run: bun run --sequential --no-exit-on-error --filter '*' --filter '!@openducktor/frontend' --filter '!@openducktor/host' test

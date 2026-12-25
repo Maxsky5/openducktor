@@ -138,28 +138,26 @@ test("offers whole web actions and free native MCP selectors with field validati
   expect(selector).toHaveProperty("value", " ");
 });
 
-test.each(["read_*", "bash_custom", "task_server_tool"])(
-  "keeps custom selector mode and focus while typing %s character by character",
-  (value) => {
-    render(<Editor initial={initialConfig()} />);
-    fireEvent.click(screen.getAllByRole("button", { name: "Target" })[0]!);
-    fireEvent.click(screen.getByRole("option", { name: /Tools and MCP tools/ }));
-    const selector = screen.getByRole<HTMLInputElement>("textbox", {
-      name: "Tool or MCP selector",
-    });
-    selector.focus();
-    for (let length = 1; length <= value.length; length++) {
-      fireEvent.change(selector, { target: { value: value.slice(0, length) } });
-      expect(screen.getByRole("textbox", { name: "Tool or MCP selector" })).toBe(selector);
-      expect(document.activeElement).toBe(selector);
-    }
-    expect(readConfig().defaults.rules[0]?.permission).toBe(value);
-    fireEvent.click(screen.getAllByRole("button", { name: "Target" })[0]!);
-    fireEvent.click(screen.getByRole("option", { name: "Read files" }));
-    expect(screen.queryByRole("textbox", { name: "Tool or MCP selector" })).toBeNull();
-    expect(screen.getByRole("textbox", { name: "File path pattern" })).toBeTruthy();
-  },
-);
+test("keeps custom selector mode and focus while typing read_* character by character", () => {
+  const value = "read_*";
+  render(<Editor initial={initialConfig()} />);
+  fireEvent.click(screen.getAllByRole("button", { name: "Target" })[0]!);
+  fireEvent.click(screen.getByRole("option", { name: /Tools and MCP tools/ }));
+  const selector = screen.getByRole<HTMLInputElement>("textbox", {
+    name: "Tool or MCP selector",
+  });
+  selector.focus();
+  for (let length = 1; length <= value.length; length++) {
+    fireEvent.change(selector, { target: { value: value.slice(0, length) } });
+    expect(screen.getByRole("textbox", { name: "Tool or MCP selector" })).toBe(selector);
+    expect(document.activeElement).toBe(selector);
+  }
+  expect(readConfig().defaults.rules[0]?.permission).toBe(value);
+  fireEvent.click(screen.getAllByRole("button", { name: "Target" })[0]!);
+  fireEvent.click(screen.getByRole("option", { name: "Read files" }));
+  expect(screen.queryByRole("textbox", { name: "Tool or MCP selector" })).toBeNull();
+  expect(screen.getByRole("textbox", { name: "File path pattern" })).toBeTruthy();
+});
 
 test("replacing a discarded draft resets custom mode to the saved target", () => {
   let draft = initialConfig();

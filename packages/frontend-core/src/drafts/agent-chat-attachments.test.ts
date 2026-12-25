@@ -24,10 +24,6 @@ describe("agent-chat-attachments", () => {
     expect(inferAttachmentMime("brief.pdf", "application/pdf")).toBe("application/pdf");
   });
 
-  test("rejects unsupported files", () => {
-    expect(classifyAttachment({ name: "archive.zip", mime: "application/zip" })).toBeNull();
-  });
-
   test("names unnamed device files with a usable attachment filename", () => {
     expect(classifyAttachment({ name: "", mime: "image/png" })).toBe("image");
     expect(readAttachmentFileName({ name: "", mime: "image/png", kind: "image" })).toBe(

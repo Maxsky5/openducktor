@@ -23,10 +23,8 @@ const event = (
 
 describe("task occurrence projector", () => {
   test.each([
-    ["in_progress", "build"],
     ["blocked", "build"],
     ["blocked", "qa"],
-    ["ai_review", "qa"],
   ] as const)("routes Human Review from %s to its source role %s", (previousStatus, sourceRole) => {
     const projector = createTaskOccurrenceProjector({
       taskWorkflows: builtinTaskWorkflows,

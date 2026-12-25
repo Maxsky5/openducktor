@@ -439,15 +439,10 @@ describe("use-inline-comment-draft-store", () => {
       }),
     );
 
-    expect(formatReviewCommentsBlock(drafts.getState().getPendingDrafts(OWNER))).toContain(
-      "Instruction: First line\nSecond line",
-    );
-    expect(formatReviewCommentsBlock(drafts.getState().getPendingDrafts(OWNER))).toContain(
-      ["Context:", "```ts", "5 | target", "```"].join("\n"),
-    );
-    expect(formatReviewCommentsBlock(drafts.getState().getPendingDrafts(OWNER))).toContain(
-      "Diff: branch changes",
-    );
+    const block = formatReviewCommentsBlock(drafts.getState().getPendingDrafts(OWNER));
+    expect(block).toContain("Instruction: First line\nSecond line");
+    expect(block).toContain(["Context:", "```ts", "5 | target", "```"].join("\n"));
+    expect(block).toContain("Diff: branch changes");
   });
 
   test("schedules a coalesced background write and persists on flush", () => {

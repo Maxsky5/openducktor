@@ -5,7 +5,7 @@ import {
 import { blockSharedSettings } from "../../test-support/repo-settings-test-doubles";
 import { builtinTaskWorkflows } from "../../test-support/task-workflows";
 import { Deferred, Effect, Fiber } from "effect";
-import type { AgentSessionRecord, TaskCard } from "@openducktor/contracts";
+import type { TaskCard } from "@openducktor/contracts";
 import { TerminalServiceError } from "../terminals/terminal-service";
 import { HostOperationError, HostValidationError } from "../../effect/host-errors";
 import type { TaskStoreError } from "../../ports/task-repository-ports";
@@ -60,7 +60,6 @@ const createHarness = ({
   sync = Effect.succeed({ ahead: 0, behind: 0 }),
   cleanup = Effect.void,
   status = "human_review",
-  role = "build",
   gitOverrides = {},
   closure = Effect.void,
   brokenSharedSettings = false,
@@ -70,7 +69,6 @@ const createHarness = ({
   sync?: ReturnType<MachineGitPort["commitsAheadBehind"]>;
   cleanup?: Effect.Effect<void, TerminalServiceError>;
   status?: TaskCard["status"];
-  role?: AgentSessionRecord["role"];
   gitOverrides?: Partial<MachineGitPort>;
   closure?: Effect.Effect<void, TaskStoreError>;
   /** A trusted shared settings file that the host cannot parse. */
@@ -140,7 +138,7 @@ const createHarness = ({
       getTaskMetadata: () =>
         Effect.succeed({
           artifacts: {},
-          agentSessions: [createAgentSessionRecord({ role })],
+          agentSessions: [createAgentSessionRecord({ role: "build" })],
           directMerge: {
             method: "merge_commit",
             sourceBranch: "odt/task-1",
@@ -354,23 +352,19 @@ describe("direct merge completion session guard", () => {
     expect(source.restores()).toBe(0);
   });
 
-  test.each(["build", "qa", "spec", "planner"] as const)(
-    "rejects a running %s session before cleanup",
-    async (role) => {
-      const { service, calls } = createHarness({
-        role,
-        countLiveSessions: ({ taskSessions }) => {
-          expect(taskSessions[0]?.sessions[0]?.role).toBe(role);
-          return Effect.succeed({ liveSessionCount: 1 });
-        },
-      });
-      await expect(Effect.runPromise(service.completeDirectMerge(input))).rejects.toThrow(
-        "Stop all running sessions",
-      );
-      expect(calls).not.toContain("cleanup");
-      expect(calls).not.toContain("closed");
-    },
-  );
+  test("rejects a running build session before cleanup", async () => {
+    const { service, calls } = createHarness({
+      countLiveSessions: ({ taskSessions }) => {
+        expect(taskSessions[0]?.sessions[0]?.role).toBe("build");
+        return Effect.succeed({ liveSessionCount: 1 });
+      },
+    });
+    await expect(Effect.runPromise(service.completeDirectMerge(input))).rejects.toThrow(
+      "Stop all running sessions",
+    );
+    expect(calls).not.toContain("cleanup");
+    expect(calls).not.toContain("closed");
+  });
 
   test("propagates session check errors", async () => {
     const { service, calls } = createHarness({

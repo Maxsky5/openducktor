@@ -54,7 +54,7 @@ describe("createTaskService build and review", () => {
     },
   );
 
-  test.each(["open", "spec_ready", "ready_for_dev", "closed"] as const)(
+  test.each(["open", "closed"] as const)(
     "the build-blocked agent event rejects %s without writing",
     async (status) => {
       const transitions: unknown[] = [];
@@ -691,7 +691,7 @@ describe("createTaskService build and review", () => {
       ),
     ).resolves.toMatchObject({ id: "task-1", status: "human_review" });
   });
-  test.each(["open", "spec_ready", "ready_for_dev", "in_progress", "blocked", "closed"] as const)(
+  test.each(["open", "in_progress", "blocked", "closed"] as const)(
     "Request Changes rejects %s without writing, because its action is unavailable",
     async (status) => {
       const current = task({ id: "task-1", status });

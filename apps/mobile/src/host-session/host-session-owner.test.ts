@@ -805,7 +805,7 @@ describe("host session owner", () => {
     const state = owner.getState();
     expect(state.status === "active" ? state.damagedHosts : null).toEqual([]);
     expect(activeSession(owner)).toBe(session);
-    expect(owner.removeDamagedHost("damaged-1")).rejects.toThrow(
+    await expect(owner.removeDamagedHost("damaged-1")).rejects.toThrow(
       "This damaged host is already removed.",
     );
   });

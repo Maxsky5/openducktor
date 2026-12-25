@@ -70,53 +70,35 @@ describe("MCP bridge discovery file", () => {
     ).toBe(path.resolve("./.openducktor-local", "runtime/mcp-bridge.json"));
   });
 
-  test("publishing and removing development discovery preserves production discovery", async () => {
-    const tempDir = await mkdtemp(path.join(tmpdir(), "openducktor-mcp-discovery-modes-"));
-    const env = {
-      OPENDUCKTOR_CONFIG_DIR: tempDir,
-      OPENDUCKTOR_DEV_INSTANCE: "browser-0123456789ab",
-    };
-    const productionPath = resolveMcpBridgeDiscoveryPath("production", env);
-    const developmentPath = resolveMcpBridgeDiscoveryPath("development", env);
-    const production = discovery({ hostToken: "production-token", pid: 123 });
-    const development = discovery({ hostToken: "development-token", pid: 456 });
-    const productionPayload = `${JSON.stringify(production, null, 2)}\n`;
+  test.each([
+    ["development", "production"],
+    ["production", "development"],
+  ] as const)(
+    "publishing and removing %s discovery preserves %s discovery",
+    async (changedMode, preservedMode) => {
+      const tempDir = await mkdtemp(path.join(tmpdir(), "openducktor-mcp-discovery-modes-"));
+      const env = {
+        OPENDUCKTOR_CONFIG_DIR: tempDir,
+        OPENDUCKTOR_DEV_INSTANCE: "browser-0123456789ab",
+      };
+      const changedPath = resolveMcpBridgeDiscoveryPath(changedMode, env);
+      const preservedPath = resolveMcpBridgeDiscoveryPath(preservedMode, env);
+      const changed = discovery({ hostToken: `${changedMode}-token`, pid: 456 });
+      const preserved = discovery({ hostToken: `${preservedMode}-token`, pid: 123 });
+      const preservedPayload = `${JSON.stringify(preserved, null, 2)}\n`;
 
-    try {
-      await Effect.runPromise(writeMcpBridgeDiscoveryFile(productionPath, production));
-      await Effect.runPromise(writeMcpBridgeDiscoveryFile(developmentPath, development));
-      await expect(readFile(productionPath, "utf8")).resolves.toBe(productionPayload);
+      try {
+        await Effect.runPromise(writeMcpBridgeDiscoveryFile(preservedPath, preserved));
+        await Effect.runPromise(writeMcpBridgeDiscoveryFile(changedPath, changed));
+        await expect(readFile(preservedPath, "utf8")).resolves.toBe(preservedPayload);
 
-      await Effect.runPromise(removeMcpBridgeDiscoveryFile(developmentPath, development));
-      await expect(readFile(productionPath, "utf8")).resolves.toBe(productionPayload);
-    } finally {
-      await rm(tempDir, { force: true, recursive: true });
-    }
-  });
-
-  test("publishing and removing production discovery preserves development discovery", async () => {
-    const tempDir = await mkdtemp(path.join(tmpdir(), "openducktor-mcp-discovery-modes-"));
-    const env = {
-      OPENDUCKTOR_CONFIG_DIR: tempDir,
-      OPENDUCKTOR_DEV_INSTANCE: "browser-0123456789ab",
-    };
-    const productionPath = resolveMcpBridgeDiscoveryPath("production", env);
-    const developmentPath = resolveMcpBridgeDiscoveryPath("development", env);
-    const production = discovery({ hostToken: "production-token", pid: 123 });
-    const development = discovery({ hostToken: "development-token", pid: 456 });
-    const developmentPayload = `${JSON.stringify(development, null, 2)}\n`;
-
-    try {
-      await Effect.runPromise(writeMcpBridgeDiscoveryFile(developmentPath, development));
-      await Effect.runPromise(writeMcpBridgeDiscoveryFile(productionPath, production));
-      await expect(readFile(developmentPath, "utf8")).resolves.toBe(developmentPayload);
-
-      await Effect.runPromise(removeMcpBridgeDiscoveryFile(productionPath, production));
-      await expect(readFile(developmentPath, "utf8")).resolves.toBe(developmentPayload);
-    } finally {
-      await rm(tempDir, { force: true, recursive: true });
-    }
-  });
+        await Effect.runPromise(removeMcpBridgeDiscoveryFile(changedPath, changed));
+        await expect(readFile(preservedPath, "utf8")).resolves.toBe(preservedPayload);
+      } finally {
+        await rm(tempDir, { force: true, recursive: true });
+      }
+    },
+  );
 
   test("removes the discovery file only when it still belongs to the current bridge", async () => {
     const { discoveryPath, tempDir } = await createTempDiscoveryPath();

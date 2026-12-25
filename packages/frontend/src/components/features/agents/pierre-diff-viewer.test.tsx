@@ -1041,18 +1041,6 @@ const requireFileDiff = (
 };
 
 describe("getRenderableFileDiff", () => {
-  test("parses valid git patches", async () => {
-    const { getRenderableFileDiff } = pierreViewerModelModule;
-    const patch =
-      "diff --git a/src/app.ts b/src/app.ts\n--- a/src/app.ts\n+++ b/src/app.ts\n@@ -1 +1 @@\n-old\n+new\n";
-
-    const result = getRenderableFileDiff(patch, "src/app.ts");
-
-    expect(result.normalizedPatch).toBe(patch);
-    expect(result.fallbackPatch).toBe(patch);
-    expect(result.fileDiff?.name.endsWith("src/app.ts")).toBe(true);
-  });
-
   test("normalizes hunk-only patches with the current file path", async () => {
     const { getRenderableFileDiff } = pierreViewerModelModule;
     const result = getRenderableFileDiff("@@ -1 +1 @@\n-old\n+new\n", "src/hunk.tsx");

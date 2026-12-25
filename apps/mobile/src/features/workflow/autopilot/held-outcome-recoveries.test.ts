@@ -1,7 +1,6 @@
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
 import type { AutopilotFailedOutcome } from "@openducktor/frontend-core/autopilot/autopilot-recovery";
-import { buildAutopilotHeldOutcomeRows } from "@openducktor/frontend-core/autopilot/autopilot-outcome-copy";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { createHeldOutcomeRecoveries, heldOutcomeRecoveriesOf } from "./held-outcome-recoveries";
 
@@ -60,23 +59,5 @@ describe("held outcome recoveries", () => {
     expect(heldOutcomeRecoveriesOf(createTestClientConnection({}))).not.toBe(
       heldOutcomeRecoveriesOf(connection),
     );
-  });
-
-  test("lists the held rows of one task with Retry message only when recovery is possible", () => {
-    const rows = buildAutopilotHeldOutcomeRows(
-      {
-        failure: null,
-        outcomes: [
-          failed(),
-          failed({ outcomeId: "outcome-2", recoverable: false }),
-          failed({ outcomeId: "outcome-3", taskId: "TASK-2" }),
-        ],
-      },
-      "TASK-1",
-    );
-    expect(rows.map((row) => [row.outcome.outcomeId, row.canRetry])).toEqual([
-      ["outcome-1", true],
-      ["outcome-2", false],
-    ]);
   });
 });

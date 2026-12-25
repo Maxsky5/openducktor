@@ -905,7 +905,7 @@ describe("useAppLifecycle open workspaces", () => {
       await waitFor(() =>
         expect(loadWorkspaceTasks).toHaveBeenCalledWith(lifecycleScope("/repo-a")),
       );
-      expect(loadWorkspaceTasks).not.toHaveBeenCalledWith("/repo-b");
+      expect(loadWorkspaceTasks).not.toHaveBeenCalledWith(lifecycleScope("/repo-b"));
     } finally {
       await harness.unmount();
       queryClient.clear();
@@ -950,7 +950,7 @@ describe("useAppLifecycle open workspaces", () => {
         expect(loadWorkspaceTasks).toHaveBeenCalledWith(lifecycleScope("/repo-a")),
       );
 
-      expect(loadWorkspaceTasks).not.toHaveBeenCalledWith("/repo-b");
+      expect(loadWorkspaceTasks).not.toHaveBeenCalledWith(lifecycleScope("/repo-b"));
     } finally {
       await harness.unmount();
       queryClient.clear();

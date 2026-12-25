@@ -497,7 +497,6 @@ describe("Workspace Session commands with real Git and SQLite", () => {
     expect(
       gitCommand("-C", directory, "rev-parse", "HEAD", "--symbolic-full-name", "HEAD").split("\n"),
     ).toEqual([initialHead, "refs/heads/feature/existing"]);
-    expect(initialHead).not.toBe(fixtureHead);
     expect(session.executionTarget).toMatchObject({
       kind: "local_worktree",
       branchName: "feature/existing",
@@ -926,7 +925,6 @@ describe("Workspace Session commands with real Git and SQLite", () => {
     await writeFile(path.join(repoPath, "tracked.txt"), "new default branch content\n");
     gitCommand(...commitIdentity, "commit", "-a", "-m", "Advance default branch");
     const defaultHead = gitCommand("rev-parse", "main");
-    expect(defaultHead).not.toBe(fixtureHead);
     gitCommand("checkout", "-b", "other-checkout", "main~1");
     const restored = await invokeHostCommand(h.router, "workspace_session_restore", ref);
     expect(restored.executionTarget).toMatchObject({

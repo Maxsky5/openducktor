@@ -92,27 +92,24 @@ test("a short drag leaves native scrolling available and cancels a long press", 
   expect(terminal.hasSelection()).toBe(false);
 });
 
-test.each(["start", "end"] as const)(
-  "a mouse press on the %s handle clears the old selection",
-  async (edge) => {
-    const { terminal, parent } = await openTerminal("hello world");
-    terminal.select(2, 0, 2);
-    const handle = parent.querySelector(`[data-edge="${edge}"]`);
-    if (!handle) throw new Error("The selection handle is missing.");
-    handle.dispatchEvent(
-      new MouseEvent("mousedown", {
-        bubbles: true,
-        cancelable: true,
-        button: 0,
-        detail: 1,
-        clientX: 25,
-        clientY: 10,
-      }),
-    );
-    document.dispatchEvent(new MouseEvent("mouseup", { button: 0 }));
-    expect(terminal.hasSelection()).toBe(false);
-  },
-);
+test("a mouse press on the start handle clears the old selection", async () => {
+  const { terminal, parent } = await openTerminal("hello world");
+  terminal.select(2, 0, 2);
+  const handle = parent.querySelector('[data-edge="start"]');
+  if (!handle) throw new Error("The selection handle is missing.");
+  handle.dispatchEvent(
+    new MouseEvent("mousedown", {
+      bubbles: true,
+      cancelable: true,
+      button: 0,
+      detail: 1,
+      clientX: 25,
+      clientY: 10,
+    }),
+  );
+  document.dispatchEvent(new MouseEvent("mouseup", { button: 0 }));
+  expect(terminal.hasSelection()).toBe(false);
+});
 
 test("keeps handles after a finger lifts and adjusts either end across lines without input", async () => {
   const { terminal, parent } = await openTerminal("hello world\r\nsecond line");

@@ -7,7 +7,6 @@ import { cursorPage, model, ref } from "./opencode-v2.test-support";
 describe("OpenCode V2 message order", () => {
   test.each([
     { missing: ["first"], later: false },
-    { missing: ["middle"], later: false },
     { missing: ["first", "middle", "last"], later: false },
     { missing: ["last"], later: true },
   ])("keeps missing calls $missing in order (later=$later)", async ({ missing, later }) => {

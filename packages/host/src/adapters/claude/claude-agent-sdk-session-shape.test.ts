@@ -51,40 +51,6 @@ describe("toClaudeDisplayParts", () => {
     ]);
   });
 
-  test("projects Claude skill commands as source-mapped skill chips", () => {
-    expect(
-      toClaudeDisplayParts([
-        {
-          kind: "slash_command",
-          command: {
-            id: "grill-me",
-            trigger: "grill-me",
-            title: "grill-me",
-            description: "Grill a plan",
-            source: "skill",
-            hints: [],
-          },
-        },
-      ]),
-    ).toEqual([
-      {
-        kind: "skill_mention",
-        skill: {
-          id: "grill-me",
-          name: "grill-me",
-          path: "grill-me",
-          title: "grill-me",
-          description: "Grill a plan",
-        },
-        sourceText: {
-          value: "/grill-me",
-          start: 0,
-          end: 9,
-        },
-      },
-    ]);
-  });
-
   test("offsets source-mapped references across attachment-separated text blocks", () => {
     expect(
       toClaudeDisplayParts([

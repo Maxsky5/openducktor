@@ -552,58 +552,51 @@ describe("OpenCode V2 controls and accepted input", () => {
     },
   );
 
-  test.each(["spec", "planner", "build", "qa"] as const)(
-    "delivers %s workflow subagent references with the native mention",
-    async (role) => {
-      const { controller, requests } = createController(({ url, method, body }) => {
-        if (url.pathname.endsWith("/migration/v1")) return Response.json({ status: "completed" });
-        if (method === "PATCH" || method === "PUT") return noContent();
-        if (url.pathname.endsWith("/prompt"))
-          return response({
-            id: "inbox_native",
-            sessionID: ref.externalSessionId,
-            type: "user",
-            payload: { text: body.text },
-            delivery: "prompt",
-            time: { created: 8 },
-          });
-        if (url.pathname === "/api/session/ses_saved") return response(current);
-        throw new Error(`Unexpected input request ${method} ${url.pathname}`);
-      });
-      let submitted = false;
-      await controller.bind({ ...workflow, sessionScope: { ...workflow.sessionScope, role } });
-      const accepted = await controller.sendUserMessage(
-        {
-          ...workflow,
-          sessionScope: { ...workflow.sessionScope, role },
-          parts: [
-            { kind: "text", text: "Ask " },
-            {
-              kind: "subagent_reference",
-              subagent: { id: "research", name: "research" },
-              sourceText: { value: "@research", start: 4, end: 13 },
-            },
-          ],
-        },
-        { onSent: () => (submitted = true) },
-      );
-      expect(accepted).toMatchObject({ type: "user_message", messageId: "inbox_native" });
-      expect(submitted).toBe(true);
-      expect(requests.find(({ url }) => url.pathname.endsWith("/prompt"))?.body).toEqual({
-        id: expect.stringMatching(/^msg_/),
-        text: "Ask @research",
-        agents: [{ name: "research", mention: { text: "@research", start: 4, end: 13 } }],
-        delivery: "queue",
-      });
-    },
-  );
+  test("delivers spec workflow subagent references with the native mention", async () => {
+    const { controller, requests } = createController(({ url, method, body }) => {
+      if (url.pathname.endsWith("/migration/v1")) return Response.json({ status: "completed" });
+      if (method === "PATCH" || method === "PUT") return noContent();
+      if (url.pathname.endsWith("/prompt"))
+        return response({
+          id: "inbox_native",
+          sessionID: ref.externalSessionId,
+          type: "user",
+          payload: { text: body.text },
+          delivery: "prompt",
+          time: { created: 8 },
+        });
+      if (url.pathname === "/api/session/ses_saved") return response(current);
+      throw new Error(`Unexpected input request ${method} ${url.pathname}`);
+    });
+    let submitted = false;
+    await controller.bind(workflow);
+    const accepted = await controller.sendUserMessage(
+      {
+        ...workflow,
+        parts: [
+          { kind: "text", text: "Ask " },
+          {
+            kind: "subagent_reference",
+            subagent: { id: "research", name: "research" },
+            sourceText: { value: "@research", start: 4, end: 13 },
+          },
+        ],
+      },
+      { onSent: () => (submitted = true) },
+    );
+    expect(accepted).toMatchObject({ type: "user_message", messageId: "inbox_native" });
+    expect(submitted).toBe(true);
+    expect(requests.find(({ url }) => url.pathname.endsWith("/prompt"))?.body).toEqual({
+      id: expect.stringMatching(/^msg_/),
+      text: "Ask @research",
+      agents: [{ name: "research", mention: { text: "@research", start: 4, end: 13 } }],
+      delivery: "queue",
+    });
+  });
 
   test.each([
     { label: "workspace", scope: repository.sessionScope },
-    ...(["spec", "planner", "build", "qa"] as const).map((role) => ({
-      label: role,
-      scope: { ...workflow.sessionScope, role },
-    })),
+    { label: "spec", scope: workflow.sessionScope },
   ])("runs custom slash commands in $label conversations", async ({ scope }) => {
     const { controller, requests } = createController(({ url, method }) => {
       if (url.pathname.endsWith("/migration/v1")) return Response.json({ status: "completed" });

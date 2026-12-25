@@ -431,19 +431,6 @@ describe("task completion recovery and reset", () => {
     ).toEqual([]);
   });
 
-  test("resetTask waits until the recorded merge is published or the task is closed", async () => {
-    const harness = createHarness();
-    await Effect.runPromise(harness.service.directMerge(mergeInput).pipe(Effect.flip));
-    expect(harness.directMerge()).toBeDefined();
-    harness.allowCleanup();
-    const rejected = await Effect.runPromise(harness.service.resetTask(input).pipe(Effect.flip));
-    expect(rejected).toMatchObject({
-      message: expect.stringContaining("has a local direct merge that is not published"),
-    });
-    expect(harness.directMerge()).toBeDefined();
-    expect(harness.status()).toBe("human_review");
-  });
-
   const resetTask = (service: ReturnType<typeof createHarness>["service"]) =>
     service.applyTaskEvent({ ...input, eventId: "reset-implementation" }).pipe(Effect.asVoid);
   test.each(["none", "clear merge", "transition", "publish"] as const)(

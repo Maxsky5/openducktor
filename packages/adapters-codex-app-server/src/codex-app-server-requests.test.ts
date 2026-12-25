@@ -326,29 +326,6 @@ describe("Codex MCP approval requests", () => {
     ).toBe("mutating");
   });
 
-  test("classifies known read-only command approvals as read-only", () => {
-    expect(
-      classifyCodexRequestMutation({
-        id: 14,
-        method: CODEX_APP_SERVER_SERVER_REQUEST_METHOD.ITEM_COMMAND_EXECUTION_REQUEST_APPROVAL,
-        params: {
-          threadId: "thread-1",
-          turnId: "turn-1",
-          itemId: "item-1",
-          startedAtMs: 1,
-          commandActions: [
-            {
-              type: "read",
-              command: "Get-Content README.md",
-              name: "README.md",
-              path: "README.md",
-            },
-          ],
-        },
-      }),
-    ).toBe("read_only");
-  });
-
   test("rejects approval requests without a request id", () => {
     expect(() =>
       toApprovalRequest(

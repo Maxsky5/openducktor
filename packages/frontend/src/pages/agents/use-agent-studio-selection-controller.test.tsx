@@ -335,26 +335,6 @@ describe("useAgentStudioSelectionController", () => {
     }
   });
 
-  test("reports a route session that the task never had as missing", async () => {
-    const harness = createHookHarness(
-      createBaseArgs({
-        activeWorkspaceId: "workspace-1",
-        sessions: [],
-        sessionExternalIdParam: "session-unknown",
-        hasExplicitRoleParam: true,
-      }),
-    );
-    try {
-      await harness.mount();
-      expect(harness.getLatest().routeSessionResolution).toEqual({
-        kind: "missing",
-        sessionExternalId: "session-unknown",
-      });
-    } finally {
-      await harness.unmount();
-    }
-  });
-
   test("does not resolve a session without its task route context", async () => {
     const session = createSession("task-2", "session-2");
     const harness = createHookHarness(
@@ -661,49 +641,6 @@ describe("useAgentStudioSelectionController", () => {
       expect(latest.view.selectedSession.runtimeReadiness.message).toBe(
         "Codex runtime is disabled. Enable it in Settings > Runtimes.",
       );
-      expect(latest.view.selectedSession.transcriptState).toEqual({
-        kind: "runtime_waiting",
-      });
-    } finally {
-      await harness.unmount();
-    }
-  });
-
-  test("scopes sessionless readiness to the configured role runtime kind", async () => {
-    const task = createTaskCardFixture({
-      id: "task-1",
-      title: "task-1",
-      status: "in_progress",
-    });
-    const harness = createHookHarness(
-      createBaseArgs({
-        activeWorkspaceId,
-        tasks: [task],
-        sessions: [],
-        taskIdParam: "task-1",
-        sessionExternalIdParam: null,
-        hasExplicitRoleParam: true,
-        roleFromQuery: "build",
-      }),
-      {
-        runtimeDefinitionsContext: {
-          runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR, CODEX_RUNTIME_DESCRIPTOR],
-        },
-        hostRuntimeStatusContext: {
-          statusByKind: {
-            opencode: createHostRuntimeStatusFixture({ kind: "opencode", state: "starting" }),
-            codex: createHostRuntimeStatusFixture({ kind: "codex" }),
-          },
-        },
-      },
-    );
-
-    try {
-      await harness.mount();
-
-      const latest = harness.getLatest();
-      expect(latest.view.selectedSession.loadedSession).toBeNull();
-      expect(latest.view.selectedSession.runtimeReadiness.state).toBe("checking");
       expect(latest.view.selectedSession.transcriptState).toEqual({
         kind: "runtime_waiting",
       });

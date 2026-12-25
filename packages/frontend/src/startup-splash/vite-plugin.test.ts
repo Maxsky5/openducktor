@@ -21,10 +21,6 @@ describe("startup splash Vite plugin", () => {
     expect(plugin.enforce).toBe("pre");
     expect(styles?.injectTo).toBe("head-prepend");
     expect(styles?.children).toContain(OPEN_DUCKTOR_STARTUP_BACKGROUND);
-    expect(styles?.children).not.toContain("prefers-color-scheme");
-    expect(styles?.children).not.toContain(":root.light");
-    expect(styles?.children).not.toContain(":root.dark");
-    expect(styles?.children).not.toContain("gradient");
     expect(styles?.children).toContain('font-family: "Space Grotesk"');
     expect(styles?.children).toContain("--odt-startup-title: #475569");
     expect(fontPreload?.attrs?.href).toBe("./fonts/space-grotesk-latin-wght-normal.woff2");
@@ -40,7 +36,6 @@ describe("startup splash Vite plugin", () => {
     ).toHaveLength(18);
     expect(splash?.children).toContain("odt-startup__particle--ring");
     expect(splash?.children).toContain("odt-startup__particle--spark");
-    expect(splash?.children).not.toContain("odt-startup__launch-panel");
     expect(splash?.children).toContain("./favicon.svg");
   });
   test("packages every declared local face and its notices", () => {

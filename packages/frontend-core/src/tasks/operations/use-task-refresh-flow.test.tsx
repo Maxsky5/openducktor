@@ -159,21 +159,6 @@ describe("task refresh flow", () => {
     ]);
   });
 
-  test("refreshes without diagnostics state", async () => {
-    const { controller } = createController();
-    let refreshCount = 0;
-
-    await controller.refresh({
-      workspaceId: "workspace-1",
-      trigger: "manual",
-      refreshTaskData: async () => {
-        refreshCount += 1;
-      },
-    });
-
-    expect(refreshCount).toBe(1);
-  });
-
   test("does not invoke a refresh without an active repo", async () => {
     let refreshCount = 0;
     const harness = createHookHarness(

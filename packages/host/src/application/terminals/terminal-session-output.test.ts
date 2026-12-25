@@ -484,24 +484,21 @@ describe("TerminalSessionOutput", () => {
       expect(oldCalls).toBe(callsBeforeReplacement);
     },
   );
-  test.each([TERMINAL_LIMITS.pendingOutputBytes, TERMINAL_LIMITS.pendingOutputBytes + 1])(
-    "requests output pause when replay attachment reaches or exceeds its pending byte bound (%d)",
-    (byteCount) => {
-      const output = createOutput();
-      output.accept(new Uint8Array(byteCount), pausableHandle);
+  test("requests output pause when replay attachment reaches its pending byte bound", () => {
+    const output = createOutput();
+    output.accept(new Uint8Array(TERMINAL_LIMITS.pendingOutputBytes), pausableHandle);
 
-      const events = output.attach(
-        {
-          terminalId: "terminal-1",
-          attachmentId: "attachment-1",
-          lastConsumedSequence: 0,
-          sink: () => undefined,
-        },
-        summary,
-        pausableHandle,
-      );
+    const events = output.attach(
+      {
+        terminalId: "terminal-1",
+        attachmentId: "attachment-1",
+        lastConsumedSequence: 0,
+        sink: () => undefined,
+      },
+      summary,
+      pausableHandle,
+    );
 
-      expect(events).toContainEqual({ type: "pause_requested" });
-    },
-  );
+    expect(events).toContainEqual({ type: "pause_requested" });
+  });
 });

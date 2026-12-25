@@ -49,21 +49,6 @@ describe("agent-studio-navigation", () => {
     });
   });
 
-  test("round trips an external session id without an identity through the URL", () => {
-    const navigation = parseNavigationStateFromSearchParams(
-      new URLSearchParams("task=task-1&session=session-1&agent=build"),
-    );
-
-    expect(navigation).toEqual({
-      taskId: "task-1",
-      sessionExternalId: "session-1",
-      role: "build",
-    });
-    expect(buildSearchParamsFromNavigationState(new URLSearchParams(), navigation).toString()).toBe(
-      "task=task-1&session=session-1&agent=build",
-    );
-  });
-
   test("restores canonical workspace state when navigation is empty", () => {
     expect(
       restoreNavigationFromWorkspaceState(

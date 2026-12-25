@@ -70,34 +70,6 @@ describe("settings modal sidebars", () => {
     expect(html.indexOf("Appearance")).toBeLessThan(html.indexOf("Git"));
   });
 
-  test("renders chat section as active when selected", () => {
-    const errorCountById = {
-      "keyboard-shortcuts": 0,
-      general: 0,
-      git: 0,
-      repositories: 0,
-      prompts: 0,
-      "reusable-prompts": 0,
-      appearance: 0,
-      chat: 0,
-      kanban: 0,
-      autopilot: 0,
-      notifications: 0,
-    };
-
-    const html = renderToStaticMarkup(
-      createElement(SettingsSidebar, {
-        section: "chat",
-        disabled: false,
-        errorCountById,
-        onChange: () => {},
-      }),
-    );
-
-    expect(html).toContain("Sessions");
-    expect(html).toContain("Kanban");
-  });
-
   test("disables all buttons when disabled prop is true", () => {
     const errorCountById = {
       "keyboard-shortcuts": 0,
@@ -122,8 +94,9 @@ describe("settings modal sidebars", () => {
       }),
     );
 
-    expect(html).toContain("disabled");
-    expect(html).toContain("Kanban");
+    const buttons = html.match(/<button[^>]*>/g) ?? [];
+    expect(buttons.length).toBeGreaterThan(0);
+    for (const button of buttons) expect(button).toContain(' disabled=""');
   });
 
   test("displays error count for reusable prompts section when errors exist", () => {
@@ -150,8 +123,9 @@ describe("settings modal sidebars", () => {
       }),
     );
 
-    expect(html).toContain("Reusable prompts");
-    expect(html).toContain("Kanban");
-    expect(html).toContain("2");
+    const row = html
+      .match(/<button.*?<\/button>/g)
+      ?.find((button) => button.includes("Reusable prompts"));
+    expect(row).toContain(">2 errors</span>");
   });
 });

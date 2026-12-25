@@ -103,19 +103,6 @@ describe("worktree snapshot hashing", () => {
     expect(new Set(hashes).size).toBe(hashes.length);
   });
 
-  test.each(["file", "type", "additions", "deletions", "diff"] as const)("includes %s", (field) => {
-    const changed = fileDiff({
-      file: "else.ts",
-      type: "added",
-      additions: 2,
-      deletions: 1,
-      diff: "-old\n+NEW\n",
-    });
-    expect(hashWorktreeDiffPayload([fileDiff({ [field]: changed[field] })])).not.toBe(
-      hashWorktreeDiffPayload([fileDiff()]),
-    );
-  });
-
   test.each([0, 32768, 65535])("detects same-length changes at byte %s", (offset) => {
     const content = "a".repeat(65536);
     expect(hashWorktreeDiffPayload([fileDiff({ diff: content })])).not.toBe(

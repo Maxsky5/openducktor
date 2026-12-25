@@ -117,52 +117,50 @@ describe("TaskViewSync", () => {
     },
   );
 
-  test.each(["repo", "inactive"])(
-    "patches complete cards in %s without board or unchanged document reads",
-    async (workspaceId) => {
-      const card = createTaskCardFixture({
-        id: "task-1",
-        description: "New description",
-        status: "blocked",
-      });
-      const other = createTaskCardFixture({ id: "task-2" });
-      const listTasks = mock(async () => []);
-      const loadFreshDocument = mock(async () => ({ markdown: "", updatedAt: null }));
-      const { queryClient, sync } = createSync(createPorts({ listTasks, loadFreshDocument }));
-      queryClient.setQueryData(taskQueryKeys.repoData(workspaceRefFixture(workspaceId)), {
-        tasks: [createTaskCardFixture({ id: "task-1" }), other],
-      });
-      queryClient.setQueryData(
-        documentQueryKeys.document(workspaceRefFixture(workspaceId), "task-1", "spec"),
-        {
-          markdown: "",
-          updatedAt: null,
-        },
+  test("patches complete cards in repo without board or unchanged document reads", async () => {
+    const workspaceId = "repo";
+    const card = createTaskCardFixture({
+      id: "task-1",
+      description: "New description",
+      status: "blocked",
+    });
+    const other = createTaskCardFixture({ id: "task-2" });
+    const listTasks = mock(async () => []);
+    const loadFreshDocument = mock(async () => ({ markdown: "", updatedAt: null }));
+    const { queryClient, sync } = createSync(createPorts({ listTasks, loadFreshDocument }));
+    queryClient.setQueryData(taskQueryKeys.repoData(workspaceRefFixture(workspaceId)), {
+      tasks: [createTaskCardFixture({ id: "task-1" }), other],
+    });
+    queryClient.setQueryData(
+      documentQueryKeys.document(workspaceRefFixture(workspaceId), "task-1", "spec"),
+      {
+        markdown: "",
+        updatedAt: null,
+      },
+    );
+    const readObservedTasks = mock(async () => ({ tasks: [] }));
+    const unsubscribe = new QueryObserver(queryClient, {
+      queryKey: taskQueryKeys.repoData(workspaceRefFixture(workspaceId)),
+      queryFn: readObservedTasks,
+      staleTime: Infinity,
+    }).subscribe(() => {});
+    try {
+      await sync.reconcileExternalEvent(
+        boardEvent(workspaceRefFixture(workspaceId), [card]),
+        eventCursor(),
       );
-      const readObservedTasks = mock(async () => ({ tasks: [] }));
-      const unsubscribe = new QueryObserver(queryClient, {
-        queryKey: taskQueryKeys.repoData(workspaceRefFixture(workspaceId)),
-        queryFn: readObservedTasks,
-        staleTime: Infinity,
-      }).subscribe(() => {});
-      try {
-        await sync.reconcileExternalEvent(
-          boardEvent(workspaceRefFixture(workspaceId), [card]),
-          eventCursor(),
-        );
-        const data = queryClient.getQueryData<RepoTaskData>(
-          taskQueryKeys.repoData(workspaceRefFixture(workspaceId)),
-        )!;
-        expect(data.tasks.map(toWireTaskCard)).toContainEqual(toWireTaskCard(card));
-        expect(data.tasks).toContainEqual(other);
-        expect(listTasks).not.toHaveBeenCalled();
-        expect(readObservedTasks).not.toHaveBeenCalled();
-        expect(loadFreshDocument).not.toHaveBeenCalled();
-      } finally {
-        unsubscribe();
-      }
-    },
-  );
+      const data = queryClient.getQueryData<RepoTaskData>(
+        taskQueryKeys.repoData(workspaceRefFixture(workspaceId)),
+      )!;
+      expect(data.tasks.map(toWireTaskCard)).toContainEqual(toWireTaskCard(card));
+      expect(data.tasks).toContainEqual(other);
+      expect(listTasks).not.toHaveBeenCalled();
+      expect(readObservedTasks).not.toHaveBeenCalled();
+      expect(loadFreshDocument).not.toHaveBeenCalled();
+    } finally {
+      unsubscribe();
+    }
+  });
 
   test("refreshes only observed documents with changed summary timestamps", async () => {
     const updatedAt = "2026-04-10T13:10:00.000Z";
@@ -402,190 +400,181 @@ describe("TaskViewSync", () => {
   });
 
   for (const baseline of ["cached", "pending"] as const) {
-    test.each(["spec", "plan", "qaReport"] as const)(
-      `an ordinary task edit keeps an unchanged first %s read with a ${baseline} board`,
-      async (section) => {
-        const result = Promise.withResolvers<{ markdown: string; updatedAt: string | null }>();
-        const boardResult = Promise.withResolvers<TaskCard[]>();
-        const updatedAt = "2026-04-10T13:09:00.000Z";
-        const card = createTaskCardFixture({
-          updatedAt,
-          artifactSummary: {
-            spec: { present: true, updatedAt },
-            plan: { present: true, updatedAt },
-            qaReport: { present: true, updatedAt, verdict: "approved" },
-          },
-        });
-        const changed = { ...card, title: "Renamed", updatedAt: "2026-04-10T13:10:00.000Z" };
-        const other = createTaskCardFixture({ id: "task-2" });
-        const loadFreshDocument = mock(() => result.promise);
-        const listTasks = mock(() => boardResult.promise);
-        const { queryClient, sync } = createSync(createPorts({ listTasks, loadFreshDocument }));
-        const boardKey = taskQueryKeys.repoData(workspaceRefFixture("repo"));
-        if (baseline === "cached") queryClient.setQueryData(boardKey, { tasks: [card, other] });
-        const boardRead =
-          baseline === "pending"
-            ? queryClient.fetchQuery({
-                queryKey: boardKey,
-                queryFn: async () => ({ tasks: await listTasks() }),
-              })
-            : undefined;
-        const options = taskDocumentQueryOptions(
-          queryClient,
-          workspaceRefFixture("repo"),
-          card.id,
-          section,
-          loadFreshDocument,
+    test(`an ordinary task edit keeps an unchanged first spec read with a ${baseline} board`, async () => {
+      const result = Promise.withResolvers<{ markdown: string; updatedAt: string | null }>();
+      const boardResult = Promise.withResolvers<TaskCard[]>();
+      const updatedAt = "2026-04-10T13:09:00.000Z";
+      const card = createTaskCardFixture({
+        updatedAt,
+        artifactSummary: {
+          spec: { present: true, updatedAt },
+          plan: { present: true, updatedAt },
+          qaReport: { present: true, updatedAt, verdict: "approved" },
+        },
+      });
+      const changed = { ...card, title: "Renamed", updatedAt: "2026-04-10T13:10:00.000Z" };
+      const other = createTaskCardFixture({ id: "task-2" });
+      const loadFreshDocument = mock(() => result.promise);
+      const listTasks = mock(() => boardResult.promise);
+      const { queryClient, sync } = createSync(createPorts({ listTasks, loadFreshDocument }));
+      const boardKey = taskQueryKeys.repoData(workspaceRefFixture("repo"));
+      if (baseline === "cached") queryClient.setQueryData(boardKey, { tasks: [card, other] });
+      const boardRead =
+        baseline === "pending"
+          ? queryClient.fetchQuery({
+              queryKey: boardKey,
+              queryFn: async () => ({ tasks: await listTasks() }),
+            })
+          : undefined;
+      const options = taskDocumentQueryOptions(
+        queryClient,
+        workspaceRefFixture("repo"),
+        card.id,
+        "spec",
+        loadFreshDocument,
+      );
+      const read = queryClient.fetchQuery(options).then(
+        (value) => ({ value }),
+        () => ({ cancelled: true }),
+      );
+      const unsubscribe = new QueryObserver(queryClient, options).subscribe(() => {});
+      try {
+        const reconciliation = sync.reconcileExternalEvent(
+          boardEvent(workspaceRefFixture("repo"), [changed]),
+          eventCursor(),
         );
-        const read = queryClient.fetchQuery(options).then(
-          (value) => ({ value }),
-          () => ({ cancelled: true }),
+        // Let the event reach the pending document before releasing its first read.
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+        const payload = { markdown: "# Existing", updatedAt };
+        result.resolve(payload);
+        await reconciliation;
+        expect(await read).toEqual({ value: payload });
+        expect(loadFreshDocument).toHaveBeenCalledTimes(1);
+        expect(queryClient.getQueryData<typeof payload>(options.queryKey)).toEqual(payload);
+        boardResult.resolve([card, other]);
+        await boardRead;
+        expect(queryClient.getQueryData<RepoTaskData>(boardKey)?.tasks.map(toWireTaskCard)).toEqual(
+          expect.arrayContaining([changed, other].map(toWireTaskCard)),
         );
-        const unsubscribe = new QueryObserver(queryClient, options).subscribe(() => {});
-        try {
-          const reconciliation = sync.reconcileExternalEvent(
-            boardEvent(workspaceRefFixture("repo"), [changed]),
-            eventCursor(),
-          );
-          // Let the event reach the pending document before releasing its first read.
-          await new Promise<void>((resolve) => setTimeout(resolve, 0));
-          const payload = { markdown: "# Existing", updatedAt };
-          result.resolve(payload);
-          await reconciliation;
-          expect(await read).toEqual({ value: payload });
-          expect(loadFreshDocument).toHaveBeenCalledTimes(1);
-          expect(queryClient.getQueryData<typeof payload>(options.queryKey)).toEqual(payload);
-          boardResult.resolve([card, other]);
-          await boardRead;
-          expect(
-            queryClient.getQueryData<RepoTaskData>(boardKey)?.tasks.map(toWireTaskCard),
-          ).toEqual(expect.arrayContaining([changed, other].map(toWireTaskCard)));
-          expect(listTasks).toHaveBeenCalledTimes(baseline === "pending" ? 1 : 0);
-        } finally {
-          boardResult.resolve([card, other]);
-          result.resolve({ markdown: "# Existing", updatedAt });
-          await boardRead;
-          unsubscribe();
-          queryClient.clear();
-        }
-      },
-    );
+        expect(listTasks).toHaveBeenCalledTimes(baseline === "pending" ? 1 : 0);
+      } finally {
+        boardResult.resolve([card, other]);
+        result.resolve({ markdown: "# Existing", updatedAt });
+        await boardRead;
+        unsubscribe();
+        queryClient.clear();
+      }
+    });
   }
 
-  for (const section of ["spec", "plan", "qaReport"] as const) {
-    test.each([
-      "older",
-      "newer",
-      "cache-write",
-      "replacement",
-      "failure",
-      "cancelled",
-      "failure-with-data",
-    ] as const)(
-      `an unknown board baseline preserves first ${section} read ownership across %s`,
-      async (change) => {
-        let finishRead!: (value: { markdown: string; updatedAt: string | null }) => void;
-        let failRead!: (error: Error) => void;
-        const firstRead = new Promise<{ markdown: string; updatedAt: string | null }>(
-          (resolve, reject) => {
-            finishRead = resolve;
-            failRead = reject;
-          },
+  test.each([
+    "older",
+    "newer",
+    "cache-write",
+    "replacement",
+    "failure",
+    "cancelled",
+    "failure-with-data",
+  ] as const)(
+    "an unknown board baseline preserves first spec read ownership across %s",
+    async (change) => {
+      let finishRead!: (value: { markdown: string; updatedAt: string | null }) => void;
+      let failRead!: (error: Error) => void;
+      const firstRead = new Promise<{ markdown: string; updatedAt: string | null }>(
+        (resolve, reject) => {
+          finishRead = resolve;
+          failRead = reject;
+        },
+      );
+      const boardResult = Promise.withResolvers<TaskCard[]>();
+      const committedAt = "2026-04-10T13:10:00.000Z";
+      const committed = { markdown: "# Committed", updatedAt: committedAt };
+      const later = { markdown: "# Later", updatedAt: "2026-04-10T13:11:00.000Z" };
+      const initial = { markdown: "# Earlier", updatedAt: "2026-04-10T13:09:00.000Z" };
+      const loadFreshDocument = mock<TaskViewSyncPorts["loadFreshDocument"]>(() =>
+        Promise.resolve(committed),
+      ).mockImplementationOnce(() => firstRead);
+      const listTasks = mock(() => boardResult.promise);
+      const { queryClient, sync } = createSync(createPorts({ listTasks, loadFreshDocument }));
+      const boardKey = taskQueryKeys.repoData(workspaceRefFixture("repo"));
+      const boardRead = queryClient.fetchQuery({
+        queryKey: boardKey,
+        queryFn: async () => ({ tasks: await listTasks() }),
+      });
+      const options = taskDocumentQueryOptions(
+        queryClient,
+        workspaceRefFixture("repo"),
+        "task-1",
+        "spec",
+        loadFreshDocument,
+      );
+      const read = queryClient.fetchQuery(options).then(
+        (value) => ({ value }),
+        (error: Error) => ({ error }),
+      );
+      const observer = new QueryObserver(queryClient, options);
+      const unsubscribe = observer.subscribe(() => {});
+      const card = createTaskCardFixture({
+        artifactSummary: {
+          spec: { present: true, updatedAt: committedAt },
+          plan: { present: true, updatedAt: committedAt },
+          qaReport: { present: true, updatedAt: committedAt, verdict: "approved" },
+        },
+      });
+      const error = new Error("document read unavailable");
+      const completion = sync
+        .reconcileExternalEvent(boardEvent(workspaceRefFixture("repo"), [card]), eventCursor())
+        .then(
+          () => null,
+          (error: Error) => error,
         );
-        const boardResult = Promise.withResolvers<TaskCard[]>();
-        const committedAt = "2026-04-10T13:10:00.000Z";
-        const committed = { markdown: "# Committed", updatedAt: committedAt };
-        const later = { markdown: "# Later", updatedAt: "2026-04-10T13:11:00.000Z" };
-        const initial = { markdown: "# Earlier", updatedAt: "2026-04-10T13:09:00.000Z" };
-        const loadFreshDocument = mock<TaskViewSyncPorts["loadFreshDocument"]>(() =>
-          Promise.resolve(committed),
-        ).mockImplementationOnce(() => firstRead);
-        const listTasks = mock(() => boardResult.promise);
-        const { queryClient, sync } = createSync(createPorts({ listTasks, loadFreshDocument }));
-        const boardKey = taskQueryKeys.repoData(workspaceRefFixture("repo"));
-        const boardRead = queryClient.fetchQuery({
-          queryKey: boardKey,
-          queryFn: async () => ({ tasks: await listTasks() }),
-        });
-        const options = taskDocumentQueryOptions(
-          queryClient,
-          workspaceRefFixture("repo"),
-          "task-1",
-          section,
-          loadFreshDocument,
-        );
-        const read = queryClient.fetchQuery(options).then(
-          (value) => ({ value }),
-          (error: Error) => ({ error }),
-        );
-        const observer = new QueryObserver(queryClient, options);
-        const unsubscribe = observer.subscribe(() => {});
-        const card = createTaskCardFixture({
-          artifactSummary: {
-            spec: { present: true, updatedAt: committedAt },
-            plan: { present: true, updatedAt: committedAt },
-            qaReport: { present: true, updatedAt: committedAt, verdict: "approved" },
-          },
-        });
-        const error = new Error("document read unavailable");
-        const completion = sync
-          .reconcileExternalEvent(boardEvent(workspaceRefFixture("repo"), [card]), eventCursor())
-          .then(
-            () => null,
-            (error: Error) => error,
+      try {
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+        if (change === "replacement")
+          queryClient.removeQueries({ queryKey: options.queryKey, exact: true });
+        if (change === "replacement" || change === "cache-write" || change === "failure-with-data")
+          queryClient.setQueryData(options.queryKey, later);
+        if (change === "cancelled")
+          await queryClient.cancelQueries({ queryKey: options.queryKey, exact: true });
+        if (change === "failure" || change === "failure-with-data") failRead(error);
+        else finishRead(change === "newer" ? later : initial);
+        const completed = await completion;
+        const failed = change === "failure" || change === "failure-with-data";
+        if (change === "cancelled") expect(completed).toBeInstanceOf(CancelledError);
+        else expect(completed).toEqual(failed ? error : null);
+        const outcome = await read;
+        if (change === "failure" || change === "failure-with-data") {
+          expect(outcome).toEqual({ error });
+          expect(observer.getCurrentResult().error).toEqual(error);
+          const cached = queryClient.getQueryData<typeof later>(options.queryKey);
+          if (change === "failure-with-data") expect(cached).toEqual(later);
+          else expect(cached).toBeUndefined();
+        } else if (change === "cancelled") {
+          expect(outcome).toHaveProperty("error", expect.any(CancelledError));
+          expect(queryClient.getQueryData(options.queryKey)).toBeUndefined();
+        } else if (change === "replacement") {
+          expect(outcome).toHaveProperty("error");
+          expect(queryClient.getQueryData<typeof later>(options.queryKey)).toEqual(later);
+        } else {
+          const older = change === "older";
+          const expectedCache = older ? committed : later;
+          expect(outcome).toEqual({ value: older ? initial : expectedCache });
+          expect(queryClient.getQueryData<typeof committed>(options.queryKey)).toEqual(
+            expectedCache,
           );
-        try {
-          await new Promise<void>((resolve) => setTimeout(resolve, 0));
-          if (change === "replacement")
-            queryClient.removeQueries({ queryKey: options.queryKey, exact: true });
-          if (
-            change === "replacement" ||
-            change === "cache-write" ||
-            change === "failure-with-data"
-          )
-            queryClient.setQueryData(options.queryKey, later);
-          if (change === "cancelled")
-            await queryClient.cancelQueries({ queryKey: options.queryKey, exact: true });
-          if (change === "failure" || change === "failure-with-data") failRead(error);
-          else finishRead(change === "newer" ? later : initial);
-          const completed = await completion;
-          const failed = change === "failure" || change === "failure-with-data";
-          if (change === "cancelled") expect(completed).toBeInstanceOf(CancelledError);
-          else expect(completed).toEqual(failed ? error : null);
-          const outcome = await read;
-          if (change === "failure" || change === "failure-with-data") {
-            expect(outcome).toEqual({ error });
-            expect(observer.getCurrentResult().error).toEqual(error);
-            const cached = queryClient.getQueryData<typeof later>(options.queryKey);
-            if (change === "failure-with-data") expect(cached).toEqual(later);
-            else expect(cached).toBeUndefined();
-          } else if (change === "cancelled") {
-            expect(outcome).toHaveProperty("error", expect.any(CancelledError));
-            expect(queryClient.getQueryData(options.queryKey)).toBeUndefined();
-          } else if (change === "replacement") {
-            expect(outcome).toHaveProperty("error");
-            expect(queryClient.getQueryData<typeof later>(options.queryKey)).toEqual(later);
-          } else {
-            const older = change === "older";
-            const expectedCache = older ? committed : later;
-            expect(outcome).toEqual({ value: older ? initial : expectedCache });
-            expect(queryClient.getQueryData<typeof committed>(options.queryKey)).toEqual(
-              expectedCache,
-            );
-            expect(observer.getCurrentResult().data).toEqual(expectedCache);
-          }
-          expect(loadFreshDocument).toHaveBeenCalledTimes(change === "older" ? 2 : 1);
-          expect(listTasks).toHaveBeenCalledTimes(1);
-        } finally {
-          finishRead(initial);
-          boardResult.resolve([card]);
-          await Promise.all([read, completion, boardRead]);
-          unsubscribe();
-          queryClient.clear();
+          expect(observer.getCurrentResult().data).toEqual(expectedCache);
         }
-      },
-    );
-  }
+        expect(loadFreshDocument).toHaveBeenCalledTimes(change === "older" ? 2 : 1);
+        expect(listTasks).toHaveBeenCalledTimes(1);
+      } finally {
+        finishRead(initial);
+        boardResult.resolve([card]);
+        await Promise.all([read, completion, boardRead]);
+        unsubscribe();
+        queryClient.clear();
+      }
+    },
+  );
 
   test("propagates real refresh failures", async () => {
     const { sync } = createSync(

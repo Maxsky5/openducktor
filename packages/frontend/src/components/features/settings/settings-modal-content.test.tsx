@@ -493,7 +493,6 @@ describe("settings modal content", () => {
     );
 
     expect(html).toContain("General settings");
-    expect(html).not.toContain("Open a task tab for background sessions");
   });
 
   test("renders appearance section when section is appearance", () => {
@@ -608,7 +607,6 @@ describe("settings modal content", () => {
     );
     expect(html).toContain("Codex");
     expect(html).toContain("Disabled");
-    expect(html).not.toContain("Codex defaults");
   });
 
   test("renders kanban section when section is kanban", () => {

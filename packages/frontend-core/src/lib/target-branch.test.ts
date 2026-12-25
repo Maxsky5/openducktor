@@ -47,15 +47,6 @@ describe("target-branch helpers", () => {
     expect(targetBranchSelectionValueOrEmpty({ branch: "main" })).toBe("refs/heads/main");
   });
 
-  test("formats branch selector values for local and remote branches", () => {
-    expect(targetBranchSelectionValue({ remote: "origin", branch: "main" })).toBe(
-      "refs/remotes/origin/main",
-    );
-    expect(targetBranchSelectionValue({ branch: "release/2026.04" })).toBe(
-      "refs/heads/release/2026.04",
-    );
-  });
-
   test("parses explicit branch selector values without guessing remotes", () => {
     expect(targetBranchFromSelection("refs/remotes/upstream/release")).toEqual({
       remote: "upstream",

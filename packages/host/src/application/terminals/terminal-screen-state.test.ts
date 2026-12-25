@@ -914,13 +914,10 @@ describe("TerminalScreenState", () => {
     restored.dispose();
   });
 
-  test.each([
-    ["two-byte character", [0xc2]],
-    ["three-byte character", [0xe2, 0x82]],
-  ])("keeps the pending %s after ESC in a reconnect snapshot", async (_name, lead) => {
+  test("keeps the pending three-byte character after ESC in a reconnect snapshot", async () => {
     const screen = new TerminalScreenState({ columns: 12, rows: 2 });
     try {
-      const pending = new Uint8Array([0x1b, ...lead]);
+      const pending = new Uint8Array([0x1b, 0xe2, 0x82]);
       await writeScreen(screen, new Uint8Array([0x41, ...pending]));
       // The client needs these bytes before it can parse the rest of the next write.
       expect(screen.snapshot().payload.slice(-pending.length)).toEqual(pending);

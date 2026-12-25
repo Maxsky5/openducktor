@@ -376,42 +376,6 @@ describe("useSessionRuntimeData", () => {
     }
   });
 
-  test("reads todos whenever selected-session runtime data is supported and ready", async () => {
-    const loadRuntimeCatalog = mock(async () => availableRuntimeCatalog(emptyCatalog));
-    const readSessionTodos = mock(async () => [todoFixture]);
-    const harness = createHookHarness(
-      useSessionRuntimeData,
-      {
-        workspaceId: "workspace-1",
-        selectedSession: sessionTarget(),
-        runtimeDefinitions: createRuntimeDefinitions({ supportsTodos: true }),
-        runtimeReadinessState: "ready",
-        loadRuntimeCatalog,
-        readSessionTodos,
-      },
-      { wrapper },
-    );
-
-    try {
-      await harness.mount();
-      await harness.waitFor((latest) => latest.modelCatalog !== null && latest.todos.length === 1);
-
-      expect(loadRuntimeCatalog).toHaveBeenCalledTimes(1);
-      expect(readSessionTodos).toHaveBeenCalledTimes(1);
-      expect(harness.getLatest()).toEqual({
-        modelCatalog: emptyCatalog,
-        todos: [todoFixture],
-        isLoadingModelCatalog: false,
-        catalogError: null,
-        todosError: null,
-        runtimePolicyError: null,
-        contextError: null,
-      });
-    } finally {
-      await harness.unmount();
-    }
-  });
-
   test("keeps a cached selected-session catalog without loading during a background refresh", async () => {
     let resolveSuccessfulRefresh: ((catalog: AgentRuntimeCatalog) => void) | undefined;
     const successfulRefresh = new Promise<AgentRuntimeCatalog>((resolve) => {

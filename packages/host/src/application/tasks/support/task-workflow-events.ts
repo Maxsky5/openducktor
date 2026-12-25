@@ -186,7 +186,7 @@ export const requireWorkflowRole = (
         }),
       );
 
-export const formatStatusList = (statuses: readonly string[]): string => {
+const formatStatusList = (statuses: readonly string[]): string => {
   if (statuses.length < 3) return statuses.join(" or ");
   return `${statuses.slice(0, -1).join(", ")}, or ${statuses.at(-1)}`;
 };

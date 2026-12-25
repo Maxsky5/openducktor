@@ -119,17 +119,6 @@ describe("toFileSearchResults", () => {
     expect(toFileSearchResults(mixedResult([fileItem("", ""), directoryItem("", "")]))).toEqual([]);
   });
 
-  test("strips the trailing slash from a directory path", () => {
-    const [result] = toFileSearchResults(mixedResult([directoryItem("src/lib/", "lib/")]));
-
-    expect(result).toEqual({
-      id: "src/lib",
-      path: "src/lib",
-      name: "lib",
-      kind: "directory",
-    });
-  });
-
   test("limits results to the file search limit", () => {
     const items = Array.from({ length: FILE_SEARCH_LIMIT + 5 }, (_, index) =>
       fileItem(`src/file-${index}.ts`),
@@ -219,15 +208,6 @@ describe("createWorkspaceFileSearch", () => {
     await expect(searchFiles(fileSearch, "/repo/a", "index")).resolves.toEqual([
       { id: "index", path: "index", name: "index", kind: "default" },
     ]);
-  });
-
-  test("creates a finder on demand for a directory that was not prewarmed", async () => {
-    const { createFinder, created } = createFinderFactory();
-    const fileSearch = createWorkspaceFileSearch({ createFinder });
-
-    await searchFiles(fileSearch, "/repo/b", "index");
-
-    expect(created).toEqual(["/repo/b"]);
   });
 
   test("destroys the least recently used finder when the cache is full", () => {

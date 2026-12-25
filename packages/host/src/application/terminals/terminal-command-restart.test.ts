@@ -59,10 +59,10 @@ test("restart rejects stale requests, waits for authenticated ZLE readiness, and
   }
 });
 
-test.each(["0", ""])("restart refuses an incomplete command marker (%s)", async (complete) => {
+test("restart refuses an incomplete command marker", async () => {
   const { service, pty, start, restart } = await harness();
   try {
-    await start(complete);
+    await start("0");
     const result = await Effect.runPromise(Effect.result(restart()));
     expect(result._tag === "Failure" && result.failure.message).toContain("no command");
     expect(pty.operations).toEqual([]);

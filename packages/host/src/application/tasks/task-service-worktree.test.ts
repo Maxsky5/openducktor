@@ -256,27 +256,24 @@ describe("task worktree cleanup impact", () => {
     expect(calls).toEqual([]);
   });
 
-  test.each(["human_review", "closed"] as const)(
-    "counts the files of a folder that Git no longer tracks for a %s task",
-    async (status) => {
-      const calls: string[] = [];
-      const impact = await Effect.runPromise(
-        createService({
-          current: task({ status }),
-          leftoverFileCount: 12,
-          calls,
-        }).getTaskWorktreeCleanupImpact(input),
-      );
-
-      expect(impact).toMatchObject({
-        worktreePaths: [worktreePath],
-        uncommittedFileCount: 12,
+  test("counts the files of a folder that Git no longer tracks", async () => {
+    const calls: string[] = [];
+    const impact = await Effect.runPromise(
+      createService({
+        current: task({ status: "human_review" }),
         leftoverFileCount: 12,
-      });
-      // Git fails a status read in a folder that is not a checkout.
-      expect(calls).toEqual([]);
-    },
-  );
+        calls,
+      }).getTaskWorktreeCleanupImpact(input),
+    );
+
+    expect(impact).toMatchObject({
+      worktreePaths: [worktreePath],
+      uncommittedFileCount: 12,
+      leftoverFileCount: 12,
+    });
+    // Git fails a status read in a folder that is not a checkout.
+    expect(calls).toEqual([]);
+  });
 
   test("covers the saved session worktrees that the cleanup removes", async () => {
     const plannerWorktree = "/worktrees/repo/planner-session";

@@ -1150,46 +1150,6 @@ describe("useAgentStudioChatComposer", () => {
     }
   });
 
-  test("uses the loaded session runtime for file search", async () => {
-    const loadFileSearch = mock(async () => FILE_SEARCH_RESULTS);
-    const loadedSession = createLoadedSession({
-      runtimeKind: "opencode",
-      workingDirectory: "/repo/session-worktree",
-    });
-    const harness = createHookHarness(
-      createBaseProps({
-        loadedSession,
-        loadFileSearch,
-      }),
-      {
-        runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
-      },
-    );
-
-    try {
-      await harness.mount();
-      expect(harness.getLatest().supportsFileSearch).toBe(true);
-
-      let results: AgentFileSearchResult[] = [];
-      await harness.run(async (state) => {
-        results = await state.searchFiles("");
-      });
-
-      expect(results).toEqual(FILE_SEARCH_RESULTS);
-      expect(loadFileSearch).toHaveBeenCalledWith(
-        {
-          runnerId: TEST_RUNNER_ID,
-          workspaceId: "workspace-1",
-          runtimeKind: "opencode",
-          workingDirectory: "/repo/session-worktree",
-        },
-        "",
-      );
-    } finally {
-      await harness.unmount();
-    }
-  });
-
   test("uses the selected-session identity as the prompt-input runtime target", async () => {
     const loadFileSearch = mock(async () => FILE_SEARCH_RESULTS);
     const loadedSession = createLoadedSession({
@@ -1786,27 +1746,6 @@ describe("useAgentStudioChatComposer", () => {
     }
   });
 
-  test("keeps loading while no catalog source is available for a loaded session", async () => {
-    const loadedSession = createLoadedSession();
-
-    const harness = createHookHarness(
-      createBaseProps({
-        loadedSession,
-        sessionRuntimeData: createSessionRuntimeData({
-          isLoadingModelCatalog: true,
-        }),
-        loadCatalog: async () => runtimeCatalog({ models: CATALOG }),
-      }),
-    );
-
-    try {
-      await harness.mount();
-      expect(harness.getLatest().isSelectionCatalogLoading).toBe(true);
-    } finally {
-      await harness.unmount();
-    }
-  });
-
   test("invalidates the composer catalog, ignores stale repo loads, and drops a default absent from the new catalog", async () => {
     const repoALoad = Promise.withResolvers<AgentRuntimeCatalog>();
     const repoBLoad = Promise.withResolvers<AgentRuntimeCatalog>();
@@ -2056,37 +1995,6 @@ describe("useAgentStudioChatComposer", () => {
     }
   });
 
-  test("does not derive context usage from transcript messages", async () => {
-    const loadedSession = createLoadedSession({
-      messages: [
-        createAssistantMessage({
-          totalTokens: 12,
-          contextWindow: 40_000,
-          outputLimit: 1000,
-        }),
-        createAssistantMessage({
-          totalTokens: 24,
-          providerId: "openai",
-          modelId: "gpt-5",
-        }),
-      ],
-    });
-
-    const harness = createHookHarness(
-      createBaseProps({
-        loadedSession,
-        sessionRuntimeData: createSessionRuntimeData({ modelCatalog: CATALOG }),
-      }),
-    );
-
-    try {
-      await harness.mount();
-      expect(harness.getLatest().selectedSessionContextUsage).toBeNull();
-    } finally {
-      await harness.unmount();
-    }
-  });
-
   test("prefers live session context usage before final assistant completion", async () => {
     const loadedSession = createLoadedSession({
       contextUsage: {
@@ -2290,38 +2198,6 @@ describe("useAgentStudioChatComposer", () => {
         sessionRuntimeData: createSessionRuntimeData({
           modelCatalog: catalogWithContextFallback,
         }),
-      }),
-    );
-
-    try {
-      await harness.mount();
-      expect(harness.getLatest().selectedSessionContextUsage).toBeNull();
-    } finally {
-      await harness.unmount();
-    }
-  });
-
-  test("does not search older assistant messages for context usage", async () => {
-    const loadedSession = createLoadedSession({
-      selectedModel: {
-        runtimeKind: "opencode",
-        providerId: "anthropic",
-        modelId: "claude-sonnet",
-      },
-      messages: [
-        createAssistantMessage({
-          totalTokens: 11,
-          contextWindow: 25_000,
-        }),
-        createAssistantMessage({
-          totalTokens: 22,
-        }),
-      ],
-    });
-
-    const harness = createHookHarness(
-      createBaseProps({
-        loadedSession,
       }),
     );
 

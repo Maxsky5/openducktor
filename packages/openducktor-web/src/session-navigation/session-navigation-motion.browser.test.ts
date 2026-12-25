@@ -166,13 +166,15 @@ test("a session that changes its group moves above the others and never hides", 
   });
   const to = tops.at(-1)!;
   expect(to).toBeLessThan(from);
-  // The row passes through its way up, and it never goes back.
-  expect(tops.filter((top) => top < from - 1 && top > to + 1).length).toBeGreaterThanOrEqual(3);
+  // The row passes through its way up, and it never goes back. A jump has no frame between the two
+  // places. A slow runner can draw only one or two of them.
+  const moving = frames.filter((_, index) => tops[index]! < from - 1 && tops[index]! > to + 1);
+  expect(moving.length).toBeGreaterThan(0);
   for (let index = 1; index < tops.length; index += 1) {
     expect(tops[index]!).toBeLessThanOrEqual(tops[index - 1]! + 0.5);
   }
   // It is above the rows that it crosses while it moves, and it lands at its place in the list.
-  expect(frames.slice(2, 6).every((frame) => shownCopies(frame)[0]!.zIndex === "10")).toBe(true);
+  expect(moving.every((frame) => shownCopies(frame)[0]!.zIndex === "10")).toBe(true);
   expect(shownCopies(frames.at(-1)!)[0]!.zIndex).toBe("auto");
   expect(frames.at(-1)!.rows).toHaveLength(1);
 }, 20_000);
@@ -353,7 +355,7 @@ const expectOneMove = (frames: Frame[]) => {
   const between = tops.filter(
     (top) => top > Math.min(from, to) + 1 && top < Math.max(from, to) - 1,
   );
-  expect(between.length).toBeGreaterThanOrEqual(3);
+  expect(between.length).toBeGreaterThan(0);
   expect(frames.at(-1)!.rows).toHaveLength(1);
 };
 

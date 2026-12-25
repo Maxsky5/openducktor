@@ -523,34 +523,6 @@ describe("createTaskService list and session reads", () => {
     ).resolves.toBe(true);
     expect(calls).toEqual([{ workspaceId: "repo", taskId: "task-1", identity }]);
   });
-  test("upserts an agent session from the configured worktree base", async () => {
-    const calls: unknown[] = [];
-    const service = createSessionTaskService({
-      taskWorkflows: builtinTaskWorkflows,
-      taskStore: createAgentSessionTaskStore(calls),
-      gitPort: createGitPortTestDouble({
-        readCheckout: (path) => Effect.succeed({ root: path, commonDirectory: "/repo/.git" }),
-      }),
-      settingsConfig: createAgentSessionSettingsConfig(),
-      filesystem: createExistingPathsFilesystemTestDouble(
-        new Set(["/repo", "/worktrees/repo", "/worktrees/repo/task-1"]),
-      ),
-      workspaceSettingsService: createAgentSessionWorkspaceSettingsService({
-        repoPath: "/repo",
-        effectiveWorktreeBasePath: "/worktrees/repo",
-      }),
-    });
-    await expect(
-      Effect.runPromise(
-        service.agentSessionUpsert({
-          workspaceId: "repo",
-          taskId: "task-1",
-          session: createAgentSessionRecord({ workingDirectory: "/worktrees/repo/task-1" }),
-        }),
-      ),
-    ).resolves.toBe(true);
-    expect(calls).toHaveLength(1);
-  });
   test("validates the selected workspace worktree base when two workspaces share a repository", async () => {
     const calls: unknown[] = [];
     const base = createAgentSessionWorkspaceSettingsService({

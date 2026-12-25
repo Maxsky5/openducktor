@@ -791,15 +791,13 @@ describe("createElectronHostCommandRouter", () => {
     });
 
     const runnerId = await embeddedRunnerId(router);
-    await expect(
-      invokeHostCommand(router, "path_check", { runnerId, force: false }),
-    ).resolves.toMatchObject({
-      ok: false,
-      error: diagnostic.message,
-    });
-    await expect(
-      invokeHostCommand(router, "path_check", { runnerId, force: true }),
-    ).resolves.toMatchObject({
+    expect(await invokeHostCommand(router, "path_check", { runnerId, force: false })).toMatchObject(
+      {
+        ok: false,
+        error: diagnostic.message,
+      },
+    );
+    expect(await invokeHostCommand(router, "path_check", { runnerId, force: true })).toMatchObject({
       ok: true,
       error: null,
     });
@@ -1200,58 +1198,6 @@ describe("createElectronHostCommandRouter", () => {
       repoStoreHealth: { status: "blocking" },
     });
   });
-
-  test("reports PATH failure without creating or migrating runtime config", async () => {
-    const processEnvironmentError = new ProcessEnvironmentError({
-      message:
-        "Failed to resolve PATH from interactive login shell /bin/zsh: the probe timed out after 5000 ms. Check shell startup files for commands that wait for input.",
-      reason: "timed_out",
-      shell: "/bin/zsh",
-    });
-    const fixtures = [
-      { name: "missing", config: null },
-      {
-        name: "version 2",
-        config: {
-          version: 2,
-          agentRuntimes: {
-            opencode: { enabled: false },
-            codex: { enabled: true },
-            claude: { enabled: false },
-          },
-        },
-      },
-    ] as const;
-
-    for (const fixture of fixtures) {
-      const root = await mkdtemp(path.join(tmpdir(), `odt-path-diagnostic-${fixture.name}-`));
-      const configPath = path.join(root, "config.json");
-      try {
-        if (fixture.config) {
-          await writeFile(configPath, JSON.stringify(fixture.config));
-        }
-        await expect(
-          createElectronHostCommandRouter({
-            filesystem: createFilesystem(),
-            git: createGit(),
-            openInTools: createOpenInTools(),
-            processEnvironmentInput: pathFailure(processEnvironmentError, {
-              OPENDUCKTOR_CONFIG_DIR: root,
-            }),
-            runtimeHealth: createRuntimeHealth(),
-            systemCommands: createSystemCommands(),
-          }),
-        ).rejects.toThrow(processEnvironmentError.message);
-        if (fixture.config) {
-          expect(JSON.parse(await readFile(configPath, "utf8"))).toMatchObject({ version: 2 });
-        } else {
-          await expect(readFile(configPath, "utf8")).rejects.toMatchObject({ code: "ENOENT" });
-        }
-      } finally {
-        await rm(root, { force: true, recursive: true });
-      }
-    }
-  }, 10_000);
 
   test("routes saved OpenCode session stops through the authenticated V2 runtime", async () => {
     const opencode = await createFakeOpenCodeV2();

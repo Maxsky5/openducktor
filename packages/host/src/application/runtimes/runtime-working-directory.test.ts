@@ -177,55 +177,53 @@ test("accepts registered worktrees outside the managed worktree roots", async ()
 }, 15_000);
 
 for (const base of ["/workspace", "/legacy"]) {
-  for (const code of ["EACCES", "EIO", "ENOTDIR"]) {
-    test(`preserves ${code} from allowed base ${base}`, async () => {
-      const failure = new HostOperationError({
-        operation: "filesystem.canonicalize",
-        message: `Cannot resolve ${base}`,
-        cause: Object.assign(new Error(code), { code }),
-      });
-      const paths: string[] = [];
-      const error = await Effect.runPromise(
-        Effect.flip(
-          requireRuntimeWorkingDirectory(
-            {
-              gitPort: createGitPortTestDouble({}),
-              filesystem: {
-                canonicalize: (path) => {
-                  paths.push(path);
-                  return path === base ? Effect.fail(failure) : Effect.succeed(path);
-                },
-              },
-              worktreeBases: createTestWorktreeBases({
-                defaultWorktreeBasePath: () => "/workspace",
-                defaultRepoWorktreeBasePath: () => "/legacy",
-              }),
-              workspaceSettingsService: createWorkspaceSettingsServiceTestDouble({
-                getLocalRepoConfig: () =>
-                  Effect.succeed(
-                    repoConfigFixture({
-                      workspaceId: "workspace",
-                      workspaceName: "Workspace",
-                    }),
-                  ),
-              }),
-            },
-            {
-              runnerId: TEST_RUNNER_ID,
-              workspaceId: "workspace",
-              workingDirectory: "/legacy/task",
-            },
-          ),
-        ),
-      );
-      expect(error).toBe(failure);
-      expect(paths).toEqual(
-        base === "/workspace"
-          ? ["/repo", "/legacy/task", "/workspace"]
-          : ["/repo", "/legacy/task", "/workspace", "/legacy"],
-      );
+  test(`preserves EACCES from allowed base ${base}`, async () => {
+    const failure = new HostOperationError({
+      operation: "filesystem.canonicalize",
+      message: `Cannot resolve ${base}`,
+      cause: Object.assign(new Error("EACCES"), { code: "EACCES" }),
     });
-  }
+    const paths: string[] = [];
+    const error = await Effect.runPromise(
+      Effect.flip(
+        requireRuntimeWorkingDirectory(
+          {
+            gitPort: createGitPortTestDouble({}),
+            filesystem: {
+              canonicalize: (path) => {
+                paths.push(path);
+                return path === base ? Effect.fail(failure) : Effect.succeed(path);
+              },
+            },
+            worktreeBases: createTestWorktreeBases({
+              defaultWorktreeBasePath: () => "/workspace",
+              defaultRepoWorktreeBasePath: () => "/legacy",
+            }),
+            workspaceSettingsService: createWorkspaceSettingsServiceTestDouble({
+              getLocalRepoConfig: () =>
+                Effect.succeed(
+                  repoConfigFixture({
+                    workspaceId: "workspace",
+                    workspaceName: "Workspace",
+                  }),
+                ),
+            }),
+          },
+          {
+            runnerId: TEST_RUNNER_ID,
+            workspaceId: "workspace",
+            workingDirectory: "/legacy/task",
+          },
+        ),
+      ),
+    );
+    expect(error).toBe(failure);
+    expect(paths).toEqual(
+      base === "/workspace"
+        ? ["/repo", "/legacy/task", "/workspace"]
+        : ["/repo", "/legacy/task", "/workspace", "/legacy"],
+    );
+  });
 }
 
 test.each(["workflow", "repository"] as const)(

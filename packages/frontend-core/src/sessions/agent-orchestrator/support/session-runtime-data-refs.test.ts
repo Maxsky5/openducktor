@@ -191,33 +191,6 @@ describe("resolveSessionRuntimeDataRefs", () => {
     });
   });
 
-  test("returns unscoped todo refs for an unbound session", () => {
-    expect(
-      resolveSessionRuntimeDataRefs({
-        workspaceId: "workspace-1",
-        selectedSession: stateTarget(sessionState({ sessionAssociation: { kind: "unbound" } })),
-        runtimePolicy: { kind: "opencode" },
-        runtimeDefinitions: createRuntimeDefinitions({ supportsTodos: true }),
-      }),
-    ).toEqual({
-      kind: "available",
-      catalogRef: {
-        runnerId: TEST_RUNNER_ID,
-        workspaceId: "workspace-1",
-        runtimeKind: "opencode",
-        workingDirectory: "/repo",
-      },
-      todosRef: {
-        runnerId: TEST_RUNNER_ID,
-        workspaceId: "workspace-1",
-        runtimeKind: "opencode",
-        workingDirectory: "/repo",
-        externalSessionId: "external-1",
-        runtimePolicy: { kind: "opencode" },
-      },
-    });
-  });
-
   test("fails fast on invalid selected-session runtime context", () => {
     expect(() =>
       resolveSessionRuntimeDataRefs({

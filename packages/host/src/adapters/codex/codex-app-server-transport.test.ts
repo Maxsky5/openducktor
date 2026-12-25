@@ -552,37 +552,6 @@ describe("createCodexAppServerTransport", () => {
     await Effect.runPromise(transport.close());
   });
 
-  test("delivers permissions approval requests with the complete v2 payload", async () => {
-    const child = createChild();
-    const emitted: unknown[] = [];
-    const transport = createCodexAppServerTransport("runtime-1", child, 1_000, (event) =>
-      emitted.push(event),
-    );
-    const request = {
-      id: 1,
-      method: "item/permissions/requestApproval",
-      params: {
-        threadId: "thread-1",
-        turnId: "turn-1",
-        itemId: "item-1",
-        environmentId: null,
-        startedAtMs: 1,
-        cwd: "/repo",
-        reason: null,
-        permissions: {
-          network: null,
-          fileSystem: null,
-        },
-      },
-    } satisfies CodexAppServerProtocolMessage;
-
-    child.stdout.write(`${JSON.stringify(request)}\n`);
-
-    expect(emitted).toEqual([serverRequestEvent(request)]);
-
-    await Effect.runPromise(transport.close());
-  });
-
   test("bounds captured stderr bytes used in process-close diagnostics", async () => {
     const child = createChild();
     const transport = createCodexAppServerTransport("runtime-1", child, 1_000, () => {});

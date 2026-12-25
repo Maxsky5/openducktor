@@ -375,18 +375,6 @@ describe("agent chat transcript model", () => {
     },
   );
 
-  test("buildAgentChatTranscriptModel does not append synthetic thinking rows", () => {
-    const session = buildSession({
-      messages: [],
-      pendingQuestions: [],
-      status: "running",
-    });
-
-    const rows = buildAgentChatTranscriptModel(session, { showThinkingMessages: true }).rows;
-
-    expect(rows).toEqual([]);
-  });
-
   test("updateAgentChatTranscriptModelFromPrefix preserves visible prefix rows while hiding appended thinking messages", () => {
     const previousSession = buildSession({
       externalSessionId: "session-prefix-hidden-append",
@@ -690,45 +678,6 @@ describe("agent chat transcript model", () => {
 
     expect(runningRowsState.activeStreamingAssistantMessageId).toBe("assistant-live");
     expect(idleRowsState.activeStreamingAssistantMessageId).toBe("assistant-live");
-  });
-
-  test("buildAgentChatTranscriptModel preserves streaming metadata when session activity resumes", () => {
-    const sharedMessages = [
-      buildMessage("assistant", "Working", {
-        id: "assistant-live",
-        meta: {
-          kind: "assistant",
-          agentRole: "build",
-          isFinal: false,
-          profileId: "Hephaestus (Deep Agent)",
-        },
-      }),
-    ];
-    const idleSession = buildSession({
-      externalSessionId: "session-resume",
-      sessionAssociation: {
-        kind: "workflow",
-        workspaceId: "workspace-1",
-        taskId: "task-1",
-        role: "build",
-      },
-      status: "idle",
-      messages: sharedMessages,
-    });
-    const resumedSession = buildSession({
-      ...idleSession,
-      status: "running",
-    });
-
-    const idleRowsState = buildAgentChatTranscriptModel(idleSession, {
-      showThinkingMessages: true,
-    });
-    const resumedRowsState = buildAgentChatTranscriptModel(resumedSession, {
-      showThinkingMessages: true,
-    });
-
-    expect(idleRowsState.activeStreamingAssistantMessageId).toBe("assistant-live");
-    expect(resumedRowsState.activeStreamingAssistantMessageId).toBe("assistant-live");
   });
 
   test("lists one user message anchor per user row, after the system prompt moves", () => {

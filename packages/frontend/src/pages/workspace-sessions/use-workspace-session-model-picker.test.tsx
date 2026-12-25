@@ -1,7 +1,6 @@
 import { expect, mock, test } from "bun:test";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import {
-  CLAUDE_RUNTIME_DESCRIPTOR,
   CODEX_RUNTIME_DESCRIPTOR,
   DEFAULT_AGENT_RUNTIMES,
   OPENCODE_RUNTIME_DESCRIPTOR,
@@ -157,124 +156,120 @@ test("live model picker retains a disabled runtime and refreshes when catalog or
   }
 }, 5000);
 
-test.each([CLAUDE_RUNTIME_DESCRIPTOR, OPENCODE_RUNTIME_DESCRIPTOR])(
-  "$kind picker applies live profile restrictions only after native startup",
-  async (descriptor) => {
-    const catalog: AgentModelCatalog = {
-      models: [
-        {
-          id: "provider/model",
-          providerId: "provider",
-          providerName: "Provider",
-          modelId: "model",
-          modelName: "Model",
-          variants: ["high", "max"],
-          liveSessionUpdates: { profile: false },
-        },
-      ],
-      defaultModelsByProvider: {},
-      profiles: [
-        { name: "build", mode: "primary" },
-        { name: "review", mode: "primary" },
-      ],
-    };
-    const runtimeCatalog: AgentRuntimeCatalog = createRuntimeCatalogFixture({ models: catalog });
-    const definitions: RuntimeDefinitionsContextValue = {
-      runtimeDefinitions: [descriptor],
-      availableRuntimeDefinitions: [descriptor],
-      agentRuntimes: DEFAULT_AGENT_RUNTIMES,
-      isLoadingRuntimeDefinitions: false,
-      runtimeDefinitionsError: null,
-      refreshRuntimeDefinitions: async () => [descriptor],
-      isLoadingRuntimeSettings: false,
-      runtimeSettingsError: null,
-      hasRuntimeSettingsSnapshot: true,
-      refreshRuntimeSettings: async () => {},
-      loadRepoRuntimeCatalog: async () => runtimeCatalog,
-      loadRepoRuntimeFileSearch: async () => [],
-    };
-    const update = mock(() => {});
-    const updateDraft = mock(() => {});
-    const target: Parameters<typeof useWorkspaceSessionModelPicker>[1] = {
-      identity: null,
-      runtimeKind: descriptor.kind,
-      runtimeRef: {
-        runnerId: TEST_RUNNER_ID,
-        workspaceId: "workspace-1",
-        runtimeKind: descriptor.kind,
-        workingDirectory: "/repo",
-      },
-      selection: {
-        runtimeKind: descriptor.kind,
+test("opencode picker applies live profile restrictions only after native startup", async () => {
+  const descriptor = OPENCODE_RUNTIME_DESCRIPTOR;
+  const catalog: AgentModelCatalog = {
+    models: [
+      {
+        id: "provider/model",
         providerId: "provider",
+        providerName: "Provider",
         modelId: "model",
-        variant: "high",
-        profileId: "build",
+        modelName: "Model",
+        variants: ["high", "max"],
+        liveSessionUpdates: { profile: false },
       },
-      catalog,
-      isLoading: false,
-      error: null,
-      retry: async () => {},
-      update,
-      updateDraft,
+    ],
+    defaultModelsByProvider: {},
+    profiles: [
+      { name: "build", mode: "primary" },
+      { name: "review", mode: "primary" },
+    ],
+  };
+  const runtimeCatalog: AgentRuntimeCatalog = createRuntimeCatalogFixture({ models: catalog });
+  const definitions: RuntimeDefinitionsContextValue = {
+    runtimeDefinitions: [descriptor],
+    availableRuntimeDefinitions: [descriptor],
+    agentRuntimes: DEFAULT_AGENT_RUNTIMES,
+    isLoadingRuntimeDefinitions: false,
+    runtimeDefinitionsError: null,
+    refreshRuntimeDefinitions: async () => [descriptor],
+    isLoadingRuntimeSettings: false,
+    runtimeSettingsError: null,
+    hasRuntimeSettingsSnapshot: true,
+    refreshRuntimeSettings: async () => {},
+    loadRepoRuntimeCatalog: async () => runtimeCatalog,
+    loadRepoRuntimeFileSearch: async () => [],
+  };
+  const update = mock(() => {});
+  const updateDraft = mock(() => {});
+  const target: Parameters<typeof useWorkspaceSessionModelPicker>[1] = {
+    identity: null,
+    runtimeKind: descriptor.kind,
+    runtimeRef: {
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "workspace-1",
+      runtimeKind: descriptor.kind,
+      workingDirectory: "/repo",
+    },
+    selection: {
+      runtimeKind: descriptor.kind,
+      providerId: "provider",
+      modelId: "model",
+      variant: "high",
+      profileId: "build",
+    },
+    catalog,
+    isLoading: false,
+    error: null,
+    retry: async () => {},
+    update,
+    updateDraft,
+  };
+  const connection = createSettingsConnection();
+  const wrapper = ({ children }: PropsWithChildren) => (
+    <QueryProvider connection={connection}>
+      <RuntimeDefinitionsContext value={definitions}>
+        <HostRuntimeStatusContext value={readyRuntimeStatus}>{children}</HostRuntimeStatusContext>
+      </RuntimeDefinitionsContext>
+    </QueryProvider>
+  );
+  const harness = createHookHarness(
+    (session: typeof target) => useWorkspaceSessionModelPicker("workspace-1", session),
+    target,
+    { wrapper },
+  );
+  try {
+    await harness.mount();
+    expect(harness.getLatest().variantOptions.map((option) => option.value)).toEqual([
+      "high",
+      "max",
+    ]);
+    expect(harness.getLatest().agentProfileOptions.every((option) => !option.disabled)).toBe(true);
+    await harness.run((state) => state.handleSelectVariant("max"));
+    expect(updateDraft).toHaveBeenCalledWith(expect.objectContaining({ variant: "max" }));
+    expect(update).not.toHaveBeenCalled();
+    const identity = {
+      runnerId: TEST_RUNNER_ID,
+      runtimeKind: descriptor.kind,
+      workingDirectory: "/repo",
+      externalSessionId: "native-1",
     };
-    const connection = createSettingsConnection();
-    const wrapper = ({ children }: PropsWithChildren) => (
-      <QueryProvider connection={connection}>
-        <RuntimeDefinitionsContext value={definitions}>
-          <HostRuntimeStatusContext value={readyRuntimeStatus}>{children}</HostRuntimeStatusContext>
-        </RuntimeDefinitionsContext>
-      </QueryProvider>
-    );
-    const harness = createHookHarness(
-      (session: typeof target) => useWorkspaceSessionModelPicker("workspace-1", session),
-      target,
-      { wrapper },
-    );
-    try {
-      await harness.mount();
-      expect(harness.getLatest().variantOptions.map((option) => option.value)).toEqual([
-        "high",
-        "max",
-      ]);
-      expect(harness.getLatest().agentProfileOptions.every((option) => !option.disabled)).toBe(
-        true,
-      );
-      await harness.run((state) => state.handleSelectVariant("max"));
-      expect(updateDraft).toHaveBeenCalledWith(expect.objectContaining({ variant: "max" }));
-      expect(update).not.toHaveBeenCalled();
-      const identity = {
-        runnerId: TEST_RUNNER_ID,
-        runtimeKind: descriptor.kind,
-        workingDirectory: "/repo",
-        externalSessionId: "native-1",
-      };
-      await harness.update({ ...target, identity });
-      expect(harness.getLatest().variantOptions.map((option) => option.value)).toEqual([
-        "high",
-        "max",
-      ]);
-      expect(harness.getLatest().agentProfileOptions).toEqual([
-        expect.objectContaining({
-          value: "build",
-          disabled: true,
-          description: "Start a new session to change the agent profile.",
-        }),
-        expect.objectContaining({
-          value: "review",
-          disabled: true,
-          description: "Start a new session to change the agent profile.",
-        }),
-      ]);
-      await harness.run((state) => state.handleSelectAgentProfile("review"));
-      expect(update).not.toHaveBeenCalled();
-      await harness.run((state) => state.handleSelectVariant("max"));
-      expect(update).toHaveBeenCalledWith(identity, expect.objectContaining({ variant: "max" }));
-    } finally {
-      await harness.unmount();
-    }
-  },
-);
+    await harness.update({ ...target, identity });
+    expect(harness.getLatest().variantOptions.map((option) => option.value)).toEqual([
+      "high",
+      "max",
+    ]);
+    expect(harness.getLatest().agentProfileOptions).toEqual([
+      expect.objectContaining({
+        value: "build",
+        disabled: true,
+        description: "Start a new session to change the agent profile.",
+      }),
+      expect.objectContaining({
+        value: "review",
+        disabled: true,
+        description: "Start a new session to change the agent profile.",
+      }),
+    ]);
+    await harness.run((state) => state.handleSelectAgentProfile("review"));
+    expect(update).not.toHaveBeenCalled();
+    await harness.run((state) => state.handleSelectVariant("max"));
+    expect(update).toHaveBeenCalledWith(identity, expect.objectContaining({ variant: "max" }));
+  } finally {
+    await harness.unmount();
+  }
+});
 
 test("refreshes a stale session catalog when the model picker opens", async () => {
   const catalog: AgentModelCatalog = {

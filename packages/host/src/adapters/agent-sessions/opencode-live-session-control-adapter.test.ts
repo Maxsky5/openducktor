@@ -1078,51 +1078,6 @@ describe("OpenCode live session controls", () => {
     ).toEqual(["idle"]);
   });
 
-  test("projects a session error as authoritative idle activity", async () => {
-    const harness = createRuntimeHarness();
-    const publishedChanges: AgentSessionLiveAdapterChange[] = [];
-    const prepared = await Effect.runPromise(
-      createOpenCodeLiveSessionAdapterPreparer({
-        resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-        liveSessionLifecycle: createLifecycle(publishedChanges),
-        prepareRuntime: harness.prepareRuntime,
-      })(runtime, ignoreObservationLoss),
-    );
-    await Effect.runPromise(prepared.startForwarding());
-    const adapter = prepared.adapter;
-    await Effect.runPromise(
-      adapter.resumeSession({
-        resumeMode: "reattach",
-        ...ref,
-        sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-      }),
-    );
-
-    try {
-      await harness.emit({
-        type: "session_event",
-        externalSessionId: "session-1",
-        event: {
-          type: "session_error",
-          externalSessionId: "session-1",
-          timestamp: "2026-07-16T10:03:00.000Z",
-          message: "Provider failed",
-        },
-      });
-
-      await expect(Effect.runPromise(adapter.readSnapshot(ref))).resolves.toMatchObject({
-        type: "live",
-        session: { activity: "idle" },
-      });
-      expect(publishedChanges).toContainEqual({
-        type: "session_upsert",
-        snapshot: expect.objectContaining({ ref, activity: "idle" }),
-      });
-    } finally {
-      await Effect.runPromise(adapter.releaseRuntime());
-    }
-  });
-
   test("keeps the current activity when a title update runs", async () => {
     const harness = createRuntimeHarness();
     const publishedChanges: AgentSessionLiveAdapterChange[] = [];

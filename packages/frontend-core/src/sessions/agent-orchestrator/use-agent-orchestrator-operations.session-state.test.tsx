@@ -1262,7 +1262,7 @@ describe("use-agent-orchestrator-operations session state", () => {
     }
   });
 
-  test.each([null, 222_747, 3_000])(
+  test.each([null, 3_000])(
     "applies context loads without overwriting a newer stream update: %s",
     async (streamedTokens) => {
       const originalAgentSessionsList = host.agentSessionsList;

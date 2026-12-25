@@ -439,7 +439,8 @@ describe("createOpenDucktorDailyLogWriter", () => {
       return;
     }
 
-    await expect(Effect.runPromise(Effect.flip(createWriter()))).resolves.toEqual(
+    const error = await Effect.runPromise(Effect.flip(createWriter()));
+    expect(error).toEqual(
       expect.objectContaining({
         _tag: "OpenDucktorLogPersistenceError",
         operation,
@@ -449,7 +450,6 @@ describe("createOpenDucktorDailyLogWriter", () => {
             : logDirectory,
       }),
     );
-    const error = await Effect.runPromise(Effect.flip(createWriter()));
     expect(error).toBeInstanceOf(OpenDucktorLogPersistenceError);
     expect(String(error)).toContain(failingDependency);
   });

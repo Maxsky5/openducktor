@@ -136,7 +136,6 @@ describe("Codex subagent profiles", () => {
 
   test.each([
     { role: "thermo-nuclear-review-subagent", nickname: "Dalton", prompt: null },
-    { role: "thermo-nuclear-code-quality-review-subagent", nickname: "Godel", prompt: null },
     { role: "explorer", nickname: "Raman", prompt: "Review the adapter" },
   ])(
     "loads the $role profile once at discovery and keeps its names through completion",

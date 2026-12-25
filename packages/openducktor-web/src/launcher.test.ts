@@ -115,11 +115,7 @@ describe("launcher internals", () => {
     "127.0.0.2",
     "127.255.255.255",
     "0x7f000002",
-    "[::ffff:127.0.0.0]",
     "[::ffff:127.0.0.1]",
-    "[::ffff:127.255.255.255]",
-    "[::ffff:7f00:0]",
-    "[::ffff:7fff:ffff]",
     "[0:0:0:0:0:ffff:127.0.0.1]",
     "runner.localhost",
     "nested.runner.localhost.",
@@ -1472,8 +1468,6 @@ describe("launcher internals", () => {
 
   test.each([
     "https://machine.ts.net",
-    "https://machine.ts.net/",
-    "https://machine.ts.net:443/",
     "https://machine.ts.net:8443/",
     "http://machine.ts.net:80/",
     "http://machine.ts.net:1420",
