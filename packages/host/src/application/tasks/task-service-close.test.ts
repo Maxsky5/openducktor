@@ -14,7 +14,7 @@ import type {
   TaskCard,
   TaskMetadataPayload,
 } from "@openducktor/contracts";
-import { Effect } from "effect";
+import { Deferred, Effect } from "effect";
 import { HostOperationError } from "../../effect/host-errors";
 import type { MachineGitPort } from "../../ports/git-port";
 import type { TaskActivityGuardPort } from "../../ports/task-activity-guard-port";
@@ -35,7 +35,13 @@ import type { WorkspaceSettingsService } from "../workspaces/workspace-settings-
 import {
   type CreateTaskServiceInput,
   createTaskService as createProductionTaskService,
+  createTaskServiceWithMutationProgress,
 } from "../../test-support/test-task-service";
+import { createEventPublishingTaskService } from "./event-publishing-task-service";
+import {
+  createEventBus,
+  createTaskSyncServiceForTest,
+} from "./sync/task-sync-service.test-support";
 import {
   createTaskSessionLifecycleCoordinator,
   createWorktreeGates,
@@ -449,6 +455,93 @@ describe("TaskService.closeTask", () => {
       "transition:task-1:closed",
     ]);
   });
+
+  test.each(["succeeds", "fails"] as const)(
+    "changes another task while the worktree removal runs, then %s",
+    async (outcome) => {
+      const calls: string[] = [];
+      const removing = Deferred.makeUnsafe<void>();
+      const finish = Deferred.makeUnsafe<void>();
+      const taskStore = createTaskStore([task(), task({ id: "task-2" })], calls);
+      const service = createEventPublishingTaskService({
+        taskService: createTaskServiceWithMutationProgress({
+          taskWorkflows: builtinTaskWorkflows,
+          workspaceWorkflows: testWorkspaceWorkflows(builtinTaskWorkflows),
+          taskStore: {
+            ...taskStore,
+            updateTask: ({ taskId }) =>
+              Effect.sync(() => {
+                calls.push(`update:${taskId}`);
+                return task({ id: taskId });
+              }),
+          },
+          gitPort: {
+            ...createGitPort({ calls }),
+            removeWorktree: () =>
+              Deferred.succeed(removing, undefined).pipe(
+                Effect.andThen(Deferred.await(finish)),
+                Effect.andThen(
+                  outcome === "succeeds"
+                    ? Effect.sync(() => void calls.push("remove-worktree"))
+                    : Effect.fail(
+                        new HostOperationError({
+                          operation: "git.remove_worktree",
+                          message: "A process holds a file.",
+                        }),
+                      ),
+                ),
+              ),
+          },
+          ...createPathPorts(new Set(["/worktrees/repo/task-1"])),
+          runnerId: TEST_RUNNER_ID,
+          taskWorktreeService: createTaskWorktreeService("/worktrees/repo/task-1"),
+          terminalService: {
+            acquireTaskCleanup: () => Effect.succeed({ closedTerminalIds: [] }),
+          },
+          workspaceSettingsService: createWorkspaceSettingsService(),
+          worktreeOwners: noWorktreeOwners,
+          worktreeFiles: createWorktreeFiles(),
+        }),
+        taskSyncService: createTaskSyncServiceForTest({
+          eventBus: createEventBus().eventBus,
+          taskService: {
+            repoPullRequestSyncDetailed: () => Effect.die("Unexpected pull request sync"),
+          },
+          workspaceSettingsService: { listWorkspaces: () => Effect.succeed([]) },
+        }),
+      });
+      const scope = { workspaceId: "workspace-1" };
+      const closing = run(
+        Effect.result(service.closeTask({ ...scope, taskId: "task-1", removeWorktree: true })),
+      );
+      await run(Deferred.await(removing));
+      const ownUpdate = run(
+        service.updateTask({ ...scope, taskId: "task-1", patch: { title: "Closing task" } }),
+      );
+      await run(service.updateTask({ ...scope, taskId: "task-2", patch: { title: "Other task" } }));
+      expect(calls).toEqual(["update:task-2"]);
+
+      await run(Deferred.succeed(finish, undefined));
+      const result = await closing;
+      await ownUpdate;
+
+      if (outcome === "succeeds") {
+        expect(result).toMatchObject({ _tag: "Success", success: { status: "closed" } });
+        expect(calls).toEqual([
+          "update:task-2",
+          "remove-worktree",
+          "transition:task-1:closed",
+          "update:task-1",
+        ]);
+      } else {
+        expect(result).toMatchObject({
+          _tag: "Failure",
+          failure: { message: "A process holds a file." },
+        });
+        expect(calls).toEqual(["update:task-2", "update:task-1"]);
+      }
+    },
+  );
 
   test("keeps the task open while others still need its worktree", async () => {
     const calls: string[] = [];

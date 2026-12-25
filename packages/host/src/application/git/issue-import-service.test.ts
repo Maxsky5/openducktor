@@ -296,7 +296,7 @@ describe("Issue import service", () => {
       if (!saved) throw new Error("Expected the committed imported task.");
       const updated = Effect.runPromise(
         sync.runMutation(
-          "repo",
+          { workspaceId: "repo" },
           Effect.gen(function* () {
             yield* harness.store.updateTask({
               workspaceId: "repo",
