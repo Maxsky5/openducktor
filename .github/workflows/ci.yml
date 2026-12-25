@@ -154,6 +154,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # A test of the web runner starts the host session owner of the mobile app, so the shells need it.
       - uses: ./.github/actions/setup
         id: setup
         with:
@@ -161,7 +162,7 @@ jobs:
             ${{ matrix.suite == 'frontend' && '@openducktor/frontend'
             || matrix.suite == 'host' && '@openducktor/host'
             || matrix.suite == 'core' && '@openducktor/frontend-core @openducktor/process-native'
-            || matrix.suite == 'shells' && '@openducktor/electron @openducktor/web @openducktor/remote-host @openducktor/mcp'
+            || matrix.suite == 'shells' && '@openducktor/electron @openducktor/web @openducktor/remote-host @openducktor/mcp @openducktor/mobile'
             || '' }}
 
       - name: Test the frontend
