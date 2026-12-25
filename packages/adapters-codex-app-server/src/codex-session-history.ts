@@ -22,6 +22,7 @@ import {
   resolveCodexForkBoundary,
 } from "./codex-fork-boundary";
 import { projectCodexCanonicalEventsToHistory } from "./codex-history-projector";
+import { codexHistoryAllowsUnload } from "./codex-thread-unload";
 import {
   type CodexSubagentProfile,
   type CodexSubagentScope,
@@ -79,6 +80,7 @@ export const loadCodexSessionHistory = async ({
   }
   const { client, runtimeId } = runtime;
   const response = await threadInventory.readThreadHistory(client, input, thread);
+  if (session) session.withoutSubagents ??= codexHistoryAllowsUnload(response);
   // Paginated Codex history can omit unfinished items until they complete.
   const active = response.thread.turns.at(-1);
   if (active?.status === "inProgress") {
