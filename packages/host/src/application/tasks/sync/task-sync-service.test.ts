@@ -181,7 +181,7 @@ describe("task mutation gate and pull request sync", () => {
           const release = yield* Deferred.make<void>();
           const mutation = yield* Effect.forkScoped(
             service.runMutation(
-              "repo",
+              { workspaceId: "repo" },
               Effect.gen(function* () {
                 yield* Deferred.succeed(entered, undefined);
                 yield* Deferred.await(release);
@@ -266,7 +266,7 @@ describe("task mutation gate and pull request sync", () => {
             const release = yield* Deferred.make<void>();
             const first = yield* Effect.forkScoped(
               sync.runMutation(
-                "repo",
+                { workspaceId: "repo" },
                 Effect.gen(function* () {
                   yield* Deferred.succeed(entered, undefined);
                   yield* Deferred.await(release);
@@ -276,11 +276,11 @@ describe("task mutation gate and pull request sync", () => {
             );
             yield* Deferred.await(entered);
             const queued = yield* Effect.forkScoped(
-              sync.runMutation("repo", Effect.succeed("next")),
+              sync.runMutation({ workspaceId: "repo" }, Effect.succeed("next")),
             );
-            expect(yield* sync.runMutation("other-repo", Effect.succeed("independent"))).toBe(
-              "independent",
-            );
+            expect(
+              yield* sync.runMutation({ workspaceId: "other-repo" }, Effect.succeed("independent")),
+            ).toBe("independent");
             if (outcome === "interruption") {
               yield* Fiber.interrupt(first);
             } else {

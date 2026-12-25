@@ -184,7 +184,7 @@ export const backgroundStep = <A, E, R>(
   });
 
 export const backgroundGate = <A, E, R>(
-  gate: SerialGate,
+  gate: Pick<SerialGate, "run" | "isActive">,
   key: string,
   work: Effect.Effect<A, E, R>,
   label: string,

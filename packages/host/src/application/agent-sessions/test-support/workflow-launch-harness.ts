@@ -414,7 +414,8 @@ export const createLaunchHarness = async (
         }),
     }),
     taskSyncService: {
-      runMutation: (_path, mutation) => mutation,
+      runMutation: (_scope, mutation) => mutation,
+      runCleanup: (_scope, cleanup) => cleanup,
       runStatusMutation: (_path, _operation, mutation, afterCommit) =>
         collectTaskStatusChanges(mutation).pipe(Effect.flatMap(afterCommit)),
       publishExternalTaskCreated: () => Effect.void,

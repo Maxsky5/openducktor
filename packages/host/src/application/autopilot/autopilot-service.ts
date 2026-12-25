@@ -253,9 +253,13 @@ export const createAutopilotService = (deps: AutopilotServiceDependencies) => {
 
   const runAttempt = (attempt: Attempt): Effect.Effect<void> =>
     Effect.gen(function* () {
-      // The gate keeps arrival order, so the attempt starts after the reporting mutation and its
-      // publication leave the gate. It holds nothing that the mutation waits for.
-      yield* deps.mutations.runMutation(attempt.gateKey, Effect.void);
+      // The gates keep arrival order, so the attempt starts after the reporting mutation and its
+      // publication leave them. The task gate also makes it wait for a cleanup of its task, which
+      // can leave the workspace gate. It holds nothing that a mutation waits for.
+      yield* deps.mutations.runMutation(
+        { workspaceId: attempt.gateKey, taskId: attempt.task.id },
+        Effect.void,
+      );
       // The launch lane of the task runs launches in arrival order. The start check makes an
       // attempt that waited behind a later change of its task skip.
       const result = yield* Effect.result(

@@ -114,6 +114,8 @@ The toast omits cleanup steps that made no changes. For example, Reset Task show
 
 If an action is already running for the task, another confirmation stays open and tells you to wait.
 
+Close Task, Delete Task, Reset Task, Remove Worktree, a direct merge, and Link Merged Pull Request can remove worktrees. While one of them runs the removal commands and deletes the files, the other tasks of the workspace can change, and their agents and sessions can start. The other changes of its own task wait for its end. These actions run one at a time in a workspace, and pull request sync waits for them. Reset Implementation is not one of these actions. It can run its own removal commands and remove worktrees of its task while one of them removes the worktrees of another task. Reset Implementation and pull request sync hold the changes of all tasks in the workspace until they end.
+
 A confirmed failure opens a result dialog after the current confirmation closes. The dialog lists the completed steps, the failure, and steps that did not run when the host knows them. If the result is unconfirmed, check the original task and give fresh consent before submitting again.
 
 ## Reset implementation

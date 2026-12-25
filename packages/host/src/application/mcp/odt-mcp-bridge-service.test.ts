@@ -544,8 +544,10 @@ describe("createOdtMcpBridgeService", () => {
       | "publishTasksUpdated"
       | "syncRepoPullRequests"
       | "runMutation"
+      | "runCleanup"
     > = {
-      runMutation: (_repoPath, mutation) => mutation,
+      runMutation: (_scope, mutation) => mutation,
+      runCleanup: (_scope, cleanup) => cleanup,
       runStatusMutation: (_repoPath, _operation, mutation, afterCommit) =>
         collectTaskStatusChanges(mutation).pipe(Effect.flatMap(afterCommit)),
       publishExternalTaskCreated(_repoPath, taskSnapshot) {

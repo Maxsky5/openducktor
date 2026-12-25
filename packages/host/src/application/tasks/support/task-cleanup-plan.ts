@@ -12,6 +12,7 @@ import {
   updateBackgroundOperation,
 } from "../../operation-progress/background-operation-progress";
 import type { CleanupConfig } from "../../workspaces/shared-setting-needs";
+import { outsideMutationGate } from "../task-mutation-gates";
 import type { TaskTerminalCleanupPort } from "../task-service";
 import type { TaskSessionLifecycleCoordinator } from "../worktrees/task-session-lifecycle-coordinator";
 import type { DeletedTaskBranch } from "./task-branch-ownership";
@@ -220,6 +221,7 @@ export const runTaskCleanup = (
                     `Git removed the worktree at ${gitRemovedPath}, but some of its files remain.`,
                   ),
             ),
+            outsideMutationGate,
           ),
         () => progress.removedWorktrees.length > 0 && {},
       );

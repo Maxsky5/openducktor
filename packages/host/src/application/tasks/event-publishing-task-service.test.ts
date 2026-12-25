@@ -60,8 +60,10 @@ const sync = (
   | "publishTasksUpdated"
   | "syncRepoPullRequests"
   | "runMutation"
+  | "runCleanup"
 > => ({
-  runMutation: (_workspaceId, mutation) => mutation,
+  runMutation: (_scope, mutation) => mutation,
+  runCleanup: (_scope, cleanup) => cleanup,
   runStatusMutation: (_workspace, _operation, mutation, afterCommit) =>
     collectTaskStatusChanges(mutation).pipe(Effect.flatMap(afterCommit)),
   publishExternalTaskCreated: () => Effect.void,
@@ -358,6 +360,7 @@ describe("createEventPublishingTaskService", () => {
       | "publishTasksUpdated"
       | "syncRepoPullRequests"
       | "runMutation"
+      | "runCleanup"
     > = {
       ...sync([]),
       publishExternalTaskCreated: () => Effect.void,
@@ -411,7 +414,8 @@ describe("createEventPublishingTaskService", () => {
           ),
       }),
       taskSyncService: {
-        runMutation: (_workspaceId, mutation) => mutation,
+        runMutation: (_scope, mutation) => mutation,
+        runCleanup: (_scope, cleanup) => cleanup,
         runStatusMutation: (_workspace, _operation, mutation, afterCommit) =>
           collectTaskStatusChanges(mutation).pipe(Effect.flatMap(afterCommit)),
         publishExternalTaskCreated: (_workspace, taskSnapshot) =>

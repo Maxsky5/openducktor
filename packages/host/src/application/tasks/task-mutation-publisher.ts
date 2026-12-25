@@ -8,12 +8,12 @@ import type {
   TaskArtifactChange,
   TaskEventCursor,
   TaskEventStatusChange,
-  WorkspaceRef,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { TaskMutationProgressFailure } from "./task-mutation-progress-failure";
 import type { TaskMutationOperation } from "./task-mutation-operation";
 import type { TaskServiceError } from "./task-service";
+import type { TaskMutationScope } from "./task-mutation-gates";
 import type { TaskSyncService } from "./sync/task-sync-service";
 
 const publicationStep = { id: "publish", label: "Refresh workspace task list" };
@@ -39,7 +39,7 @@ export const createMutationPublisher = ({
 }) => {
   const runMutation = <A, B>(
     operation: TaskMutationOperation,
-    workspace: WorkspaceRef,
+    workspace: TaskMutationScope,
     mutation: Effect.Effect<A, TaskServiceError | TaskMutationProgressFailure>,
     publishSuccess: (
       value: A,
@@ -82,7 +82,7 @@ export const createMutationPublisher = ({
   return {
     publish<A>(
       operation: TaskMutationOperation,
-      workspace: WorkspaceRef,
+      workspace: TaskMutationScope,
       changes: TaskChangeSet,
       mutation: Effect.Effect<A, TaskServiceError | TaskMutationProgressFailure>,
       options: {
@@ -107,7 +107,7 @@ export const createMutationPublisher = ({
     },
     publishWhen<A>(
       operation: TaskMutationOperation,
-      workspace: WorkspaceRef,
+      workspace: TaskMutationScope,
       changes: TaskChangeSet,
       mutation: Effect.Effect<A, TaskServiceError | TaskMutationProgressFailure>,
       mutated: (value: A) => boolean,

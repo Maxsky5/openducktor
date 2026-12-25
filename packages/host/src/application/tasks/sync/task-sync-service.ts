@@ -1,4 +1,3 @@
-import { backgroundGate } from "../../operation-progress/background-operation-progress";
 import {
   type ExternalTaskSyncEvent,
   type TaskAutoCloseFailure,
@@ -12,7 +11,6 @@ import {
   type TaskEventStatusChange,
 } from "@openducktor/contracts";
 import { Effect, type Result } from "effect";
-import { createSerialGate } from "../../../effect/serial-gate";
 import { HostOperationError, type HostOperationErrorAggregate } from "../../../effect/host-errors";
 import type { TaskEventStreamPort } from "../../../events/task-event-stream";
 import type { WorkspaceSettingsService } from "../../workspaces/workspace-settings-service";
@@ -21,6 +19,11 @@ import {
   collectTaskStatusChanges,
   collectTaskMutationChanges,
 } from "../../../ports/task-status-changes";
+import {
+  createTaskMutationGates,
+  type TaskMutationGates,
+  type TaskMutationScope,
+} from "../task-mutation-gates";
 import { TaskMutationProgressFailure } from "../task-mutation-progress-failure";
 import type {
   CommittedTaskStatusChange,
@@ -43,17 +46,15 @@ import {
 
 export type { TaskSyncLoopHandle } from "./task-sync-loop";
 export type TaskSyncService = TaskSyncLoop & {
-  runMutation<A, E, R>(
-    workspaceId: string,
-    mutation: Effect.Effect<A, E, R>,
-  ): Effect.Effect<A, E, R>;
+  runMutation: TaskMutationGates["runMutation"];
+  runCleanup: TaskMutationGates["runCleanup"];
   /**
    * Runs a task mutation in the repository mutation gate. It reports each status change when it
    * commits, so a later failure or interruption keeps the report. `afterCommit` runs next in the
    * same gate turn.
    */
   runStatusMutation<A, E, R, B, E2, R2>(
-    workspace: WorkspaceRef,
+    workspace: TaskMutationScope,
     operation: TaskMutationOperation,
     mutation: Effect.Effect<A, E, R>,
     afterCommit: (committed: {
@@ -126,6 +127,19 @@ export type CreateTaskSyncServiceInput = Omit<
     "listWorkspaces" | "getWorkspaceCatalog"
   >;
 };
+/**
+ * The operations that take the cleanup gate, so they run one at a time in a workspace. Reset
+ * Implementation is an `apply-task-event`, so it can run while one of them removes worktrees.
+ */
+const CLEANUP_OPERATIONS: ReadonlySet<TaskMutationOperation> = new Set([
+  "close-task",
+  "complete-direct-merge",
+  "delete-task",
+  "direct-merge",
+  "link-merged-pull-request",
+  "repo-pull-request-sync",
+  "reset-task",
+]);
 export const createTaskSyncService = ({
   eventIdFactory = () => crypto.randomUUID(),
   acceptNotificationInput,
@@ -143,10 +157,7 @@ export const createTaskSyncService = ({
   settingsConfig,
   workspaceSettingsService,
 }: CreateTaskSyncServiceInput): TaskSyncService => {
-  // Mutations of one workspace run in arrival order.
-  const mutationGate = createSerialGate();
-  const runMutation: TaskSyncService["runMutation"] = (workspaceId, mutation) =>
-    backgroundGate(mutationGate, workspaceId, mutation, "Wait for other task changes");
+  const { runMutation, runCleanup } = createTaskMutationGates();
   const runStatusMutation: TaskSyncService["runStatusMutation"] = (
     workspace,
     operation,
@@ -197,7 +208,9 @@ export const createTaskSyncService = ({
         observeStatusChanges?.(change);
       },
     ).pipe(Effect.flatMap(afterCommit));
-    return runMutation(workspace.workspaceId, commitAndPublish);
+    return CLEANUP_OPERATIONS.has(operation)
+      ? runCleanup(workspace, commitAndPublish)
+      : runMutation(workspace, commitAndPublish);
   };
   const publish = (
     event: ExternalTaskSyncEvent,
@@ -374,6 +387,7 @@ export const createTaskSyncService = ({
     });
   return {
     runMutation,
+    runCleanup,
     runStatusMutation,
     publishExternalTaskCreated,
     publishTasksUpdated,
