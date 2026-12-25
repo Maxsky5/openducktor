@@ -270,8 +270,9 @@ const verifyAgentTypesBeforeClick = (input: BrowserConformanceInput): Promise<vo
     try {
       const snapshot = await run(agent.page.snapshot(WAIT_TIMEOUT_MS));
       const nameRef = snapshot.match(/textbox "Name" \[required\] \[ref=(e\d+)\]/)?.[1];
-      if (nameRef === undefined || !/textbox "Note" \[ref=e\d+\]/.test(snapshot)) {
-        throw new Error(`The agent snapshot does not mark only the required field:\n${snapshot}`);
+      const marks = [/textbox "Note" \[ref=e\d+\]/, /radio "Yes" \[required\] \[ref=e\d+\]/];
+      if (nameRef === undefined || !marks.every((mark) => mark.test(snapshot))) {
+        throw new Error(`The agent snapshot does not mark each required field once:\n${snapshot}`);
       }
       await run(agent.page.fill(nameRef, "Ada", WAIT_TIMEOUT_MS));
       const value = await withSession(input, tabId, (session) =>

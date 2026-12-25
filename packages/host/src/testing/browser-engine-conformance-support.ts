@@ -36,7 +36,7 @@ const conformancePage = (pathname: string): { type: string; body: string } | nul
         type: "text/html",
         body: html(
           "Form page",
-          `<label>Name <input id="name" required></label><label>Note <input id="note"></label>`,
+          `<label>Name <input id="name" required></label><label>Note <input id="note"></label><label>Yes <input type="radio" required></label>`,
         ),
       };
     case "/wide":

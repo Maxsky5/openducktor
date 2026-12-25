@@ -244,7 +244,7 @@ Every CDP client except the host session of a tab goes through the proxy. Each c
 [External MCP](external-mcp.md#browser-tools) lists the tools and the rules for their callers.
 
 - Each tab has one automation client, connected with playwright-core `connectOverCDP(transport, { noDefaults: true })`.
-- Element refs come from `page.ariaSnapshot({ mode: "ai" })`. A ref that matches nothing fails at once with `browser_ref_stale`. The snapshot adds `[required]` before the ref of a required form field.
+- Element refs come from `page.ariaSnapshot({ mode: "ai" })`. A ref that matches nothing fails at once with `browser_ref_stale`. Each required form field has `[required]` before its ref. Playwright adds the mark, except on radio buttons and sliders, where the adapter adds it.
 - One action runs at a time on each tab. An action keeps the page awake, sets the activity mark of the tab, and shows a marker at its target point. It returns as soon as a dialog or file chooser waits for an answer.
 - An open JS dialog blocks the page. An action that needs the page then fails at once, and its error names `odt_browser_dialog`.
 - Opening a tab and navigating are actions too, so a dialog that the first page opens is their result.

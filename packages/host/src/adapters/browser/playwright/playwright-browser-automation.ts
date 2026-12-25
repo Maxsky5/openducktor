@@ -100,7 +100,7 @@ const isRequiredField = async (page: Page, ref: string): Promise<boolean> => {
   }
 };
 
-/** Marks the required fields of a snapshot. */
+/** Marks the required fields of a snapshot that Playwright does not mark. */
 const markRequiredFields = async (page: Page, snapshot: string): Promise<string> => {
   const refs = snapshotFieldRefs(snapshot);
   const required = await Promise.all(refs.map((ref) => isRequiredField(page, ref)));
