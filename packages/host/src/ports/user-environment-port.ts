@@ -38,6 +38,8 @@ export type ReadEnvironment = Effect.Effect<NodeJS.ProcessEnv>;
 export type UserEnvironmentPort = {
   /** The latest resolution. It waits until the first resolution ends. */
   current: Effect.Effect<UserEnvironmentState>;
+  /** True until the first resolution ends. */
+  isPending(): boolean;
   /** Resolves the environment again. Concurrent calls share one resolution. */
   refresh(): Effect.Effect<void>;
 };

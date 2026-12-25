@@ -77,6 +77,8 @@ export type RuntimeOrchestrator<E> = {
   statuses(): Effect.Effect<HostRuntimeStatus[]>;
   /** Entries of all active (non-removed) runtime profiles. */
   profileEntries(): Effect.Effect<RuntimeProfileEntry[]>;
+  /** Waits until the lifecycle action that owns the profile ends, such as its start. */
+  awaitLifecycle(profileId: RuntimeProfileId): Effect.Effect<void>;
   /** Returns the ready runtime of the profile, or why it is unavailable. It does not admit work. */
   requireReady(
     profileId: RuntimeProfileId,
@@ -331,6 +333,7 @@ export const createRuntimeOrchestrator = <E>({
     status: (profileId) => registry.status(profileId),
     statuses: () => registry.statuses(),
     profileEntries: () => registry.profileEntries(),
+    awaitLifecycle: (profileId) => registry.awaitLifecycle(profileId),
     requireReady: (profileId) => registry.requireReady(profileId),
     admit: (profileId, effect) => admission.admit(profileId, effect),
     restartImpact: (profileId) =>

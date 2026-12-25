@@ -1,4 +1,4 @@
-import { Effect, type Scope } from "effect";
+import { Effect, Exit, Scope } from "effect";
 import type { ReadEnvironment } from "../../../ports/user-environment-port";
 import type { HostRuntimeDistribution } from "../../../adapters/runtimes/runtime-distribution";
 import { createSystemCommandRunner } from "../../../adapters/system/system-command-runner";
@@ -36,6 +36,8 @@ export type NodeHostEnvironment = {
   readEnv: ReadEnvironment;
   /** The variables that a read can use before the login shell probe ends. */
   startupEnv: StartupEnvironment;
+  /** Stops a login shell probe that still runs, and ends each read that waits for it. */
+  stopPathProbe: () => Effect.Effect<void>;
 };
 
 /** The inputs of the environment and of the command tools of the host process. */
@@ -90,7 +92,7 @@ export const createNodeCommandTools = (
  */
 export const createNodeHostEnvironment = (
   input: CreateNodeHostEnvironmentInput,
-  scope: Scope.Scope,
+  scope: Scope.Closeable,
 ) =>
   Effect.gen(function* () {
     const environment = yield* Effect.try({
@@ -121,6 +123,7 @@ export const createNodeHostEnvironment = (
           userEnvironment,
           readEnv: userEnvironment.current.pipe(Effect.map(({ environment }) => environment)),
           startupEnv: createStartupEnvironment(hostEnv, configDir.root),
+          stopPathProbe: () => Scope.close(scope, Exit.void),
         };
       },
       catch: (cause) => cause,

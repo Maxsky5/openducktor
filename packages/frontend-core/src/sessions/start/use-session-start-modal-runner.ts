@@ -7,12 +7,7 @@ import {
 } from "./session-start-goal-generation";
 import { launchGoalObjective, supportsTaskTargetBranchSelection } from "@openducktor/workflows";
 import type { GitBranch, RuntimeKind } from "@openducktor/contracts";
-import {
-  type AgentDeliveryAvailability,
-  type AgentModelSelection,
-  STANDARD_SPEED,
-  withSpeed,
-} from "@openducktor/core";
+import { type AgentModelSelection, STANDARD_SPEED, withSpeed } from "@openducktor/core";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useClientConnection } from "../../connection/client-connection-react";
 import type { SessionStartGoalMode, SessionStartModalModel } from "./session-start-modal-model";
@@ -713,10 +708,10 @@ export const requireSourceSessionRuntimeKind = (
 
 /** Why the selected runtime cannot use Goal mode, or null. Without a runtime, none is chosen. */
 const goalModeUnavailableReason = (
-  availability: AgentDeliveryAvailability | null,
+  availability: ReturnType<typeof useRuntimeGoalAvailability>,
 ): string | null => {
   if (availability === null) return "Choose a model to use Goal mode.";
-  if (availability.available) return null;
+  if (availability.available || availability.versionPending) return null;
   return availability.reason;
 };
 

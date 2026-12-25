@@ -134,6 +134,7 @@ export type NodeRunnerMachinePorts = {
 /** The lifecycle log of the runner, and the resources that the process root opened for it. */
 export type NodeRunnerLifecyclePorts = {
   logger: HostLifecycleLogger;
+  stopPathProbe: () => Effect.Effect<void>;
   stopImageWorkers: () => Effect.Effect<void, HostError>;
   closeStore: () => Effect.Effect<void, HostOperationErrorAggregate>;
 };
@@ -354,6 +355,9 @@ export const createNodeRunnerCore = (
     // The work that gives results to the server. It stops after Autopilot. A stopped approval
     // policy approves nothing, so a pending request stays for the user.
     "lifecycle.quiesce": stopPhase([
+      // No later step waits for the login shell. Autopilot stopped before, so it reports no
+      // failure for a launch that waits for the shell.
+      { label: "login shell probe", run: machine.lifecycle.stopPathProbe },
       { label: "workspace file reads", run: workspaceFiles.dispose },
       // Auto-resume and the composer predictions stop before the runtimes that they use.
       { label: "usage limit auto-resume", run: () => live.autoResume.dispose() },

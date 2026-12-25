@@ -13,6 +13,11 @@ import type { MachinePathsPort } from "../../../ports/machine-paths-port";
 import type { ServerLinkPort } from "../../../ports/server-request-port";
 import { createHostRuntimeDefinitionsService } from "../shared/create-host-runtime-definitions-service";
 import { createCheckoutPathResolver } from "../shared/node-checkout-path";
+import {
+  createRuntimeStartWait,
+  guardRuntimeAdmission,
+  guardRuntimeRegistry,
+} from "../shared/user-path-guards";
 import type { NodeRunnerLiveDeps } from "../../../interface/runner-link/runner/live-operation-handlers";
 import type { NodeRunnerLiveInputs } from "../../../adapters/runner-link/runner-side/server-live-inputs";
 import type { NodeRunnerMcpRuntimeParts } from "./mcp-bridge-runner-services";
@@ -51,7 +56,14 @@ export const createNodeRunnerLive =
   ({ link, inputs, worktreeGates, runtimeInputs, machine, mcpBridge, reportFailure }) => {
     const definitions = createHostRuntimeDefinitionsService();
     const runtimeAdmissionGate = createRuntimeAdmissionGate();
-    const runtimeAdmission = createRuntimeAdmissionPort(runtimeAdmissionGate);
+    const waitForStart = createRuntimeStartWait(
+      runner.environment.userEnvironment,
+      (runtimeProfileId) => runtimes.awaitLifecycle(runtimeProfileId),
+    );
+    const runtimeAdmission = guardRuntimeAdmission(
+      createRuntimeAdmissionPort(runtimeAdmissionGate),
+      waitForStart,
+    );
     const liveState = createRunnerLiveState({
       readModelPreferences: readModelPreferences(runtimeInputs.runtimeProfiles),
       inputs,
@@ -76,6 +88,7 @@ export const createNodeRunnerLive =
       publishHostEvent: link.publishHostEvent,
       worktreeGates,
     });
+    const runtimeRegistry = guardRuntimeRegistry(runtimes.registry, waitForStart);
     const adapterRegistry = liveState.liveSessionAdapterRegistry;
     return {
       live: liveState.live,
@@ -86,18 +99,18 @@ export const createNodeRunnerLive =
       autoResume: liveState.autoResume,
       composerPredictions: liveState.composerPredictions,
       queryAdapters: liveState.queryAdapters,
-      stopRuntimes: () => createStopRuntimesStep(runtimes.registry, runner.lifecycleLogger).run(),
-      runtimeRegistry: runtimes.registry,
+      stopRuntimes: () => createStopRuntimesStep(runtimeRegistry, runner.lifecycleLogger).run(),
+      runtimeRegistry,
       runtimeHost: {
         runtime: runtimes.runtime,
         settingsChanges: runtimes.settingsChanges,
         textGeneration: createAgentTextGenerationService({
           readModelPreferences: readModelPreferences(runtimeInputs.runtimeProfiles),
-          runtimeRegistry: runtimes.registry,
+          runtimeRegistry,
           adapterRegistry,
         }),
         claudeToolCatalog: createClaudeToolCatalogService({
-          runtimeRegistry: runtimes.registry,
+          runtimeRegistry,
           adapterRegistry,
         }),
         checkoutPath: createCheckoutPathResolver(runtimeInputs.repoConfigs),

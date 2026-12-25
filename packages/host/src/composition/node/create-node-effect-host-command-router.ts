@@ -132,9 +132,7 @@ export const createNodeEffectHostCommandRouter = (input: CreateNodeHostCommandRo
       // The server shutdown calls the stop phases of the runner, so the link closes last.
       // The host stops once: a later dispose gets the result of the first one.
       const dispose = yield* Effect.cached(
-        // A probe that still runs ends first, so no shutdown step waits for the login shell.
-        Scope.close(environmentScope, Exit.void).pipe(
-          Effect.andThen(server.dispose()),
+        server.dispose().pipe(
           Effect.ensuring(
             Effect.sync(() => {
               link.close();

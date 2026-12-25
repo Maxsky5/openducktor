@@ -48,6 +48,7 @@ export const createRunnerLifecycleTestDouble = (
   overrides: Partial<NodeRunnerLifecyclePorts> = {},
 ): NodeRunnerLifecyclePorts => ({
   logger: silentLogger,
+  stopPathProbe: () => Effect.void,
   stopImageWorkers: () => Effect.void,
   closeStore: () => Effect.void,
   ...overrides,

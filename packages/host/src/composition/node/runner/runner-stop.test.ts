@@ -77,6 +77,7 @@ describe("runner stop phases", () => {
       });
 
     expect(logs.filter((line) => line.startsWith("Stopping "))).toEqual([
+      "Stopping login shell probe...",
       "Stopping workspace file reads...",
       "Stopping usage limit auto-resume...",
       "Stopping composer predictions...",

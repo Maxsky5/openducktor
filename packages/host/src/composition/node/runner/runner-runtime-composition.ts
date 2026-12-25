@@ -285,5 +285,6 @@ export const createRunnerRuntimeComposition = ({
     runtime: createRunnerRuntimeService({ hostInstanceId, orchestrator, runtimeProfileService }),
     settingsChanges: createRuntimeSettingsChanges(orchestrator),
     registry: createRuntimeRegistryPort(orchestrator),
+    awaitLifecycle: orchestrator.awaitLifecycle,
   };
 };

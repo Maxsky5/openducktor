@@ -81,7 +81,11 @@ import {
   AgentSessionMessageRejectedError,
   AgentSessionBusyError,
 } from "../../../ports/agent-session-send-error";
-import { HostOperationError, HostValidationError } from "../../../effect/host-errors";
+import {
+  HostOperationError,
+  type HostResourceErrorAggregate,
+  HostValidationError,
+} from "../../../effect/host-errors";
 import { taskCardFixture } from "../../../test-support/task-card-fixture";
 import { toSettingsSnapshot } from "../../workspaces/workspace-settings-model";
 import { repoConfigFixture } from "../../../test-support/repo-config-fixture";
@@ -100,6 +104,10 @@ export const createLaunchHarness = async (
     /** The version that the registry reads from the runtime executable. */
     runtimeVersion?: string | null;
     holdRelease?: Effect.Effect<void>;
+    /** Runs before the registry reports a ready runtime. */
+    beforeReady?: (
+      profileId: RuntimeProfileId,
+    ) => Effect.Effect<unknown, HostResourceErrorAggregate>;
     /** Pauses before the worktree preparation starts. */
     beforePrepare?: Effect.Effect<void>;
     beforeMessageOperation?: Effect.Effect<void>;
@@ -530,7 +538,8 @@ export const createLaunchHarness = async (
         revision: 1,
       }),
     requireReady: (profileId) =>
-      Effect.sync(() => {
+      Effect.gen(function* () {
+        if (gates.beforeReady) yield* gates.beforeReady(profileId);
         readyProfileIds.push(profileId);
         return {
           runtimeId: "runtime",
