@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import type { AgentSessionLiveSnapshot, SideChat, WorkspaceSession } from "@openducktor/contracts";
 import {
+  createAgentSessionCollection,
   emptyAgentSessionCollection,
   getAgentSession,
+  listAgentSessions,
   replaceAgentSession,
 } from "../../agent-session-collection";
 import {
@@ -10,6 +12,8 @@ import {
   buildAgentSessionLiveCollection,
 } from "./agent-session-live-projection";
 import { applySideChatRecords } from "./side-chat-records";
+import { createAgentSessionFixture } from "../../../test-support/shared-test-fixtures";
+import type { AgentSessionState } from "../../../types/agent-orchestrator";
 import {
   applyWorkspaceSessionRecords,
   workspaceSessionIdentity,
@@ -17,6 +21,7 @@ import {
   reconcileWorkspaceSessionTargetFaults,
   workspaceSessionTargetFaultKey,
 } from "./workspace-session-records";
+import { countMapCopies } from "../../../test-support/map-copy-count";
 import { TEST_RUNNER_ID } from "../../../test-support/runner-fixture";
 
 const record = (): WorkspaceSession => ({
@@ -288,5 +293,90 @@ describe("Workspace Session records in the shared read model", () => {
     expect(selected?.status).toBe("idle");
     expect(selected?.pendingApprovals).toHaveLength(1);
     expect(selected?.title).toBe("Renamed");
+  });
+
+  test("copies the collection once for any number of records", () => {
+    const records = Array.from({ length: 20 }, (_, index) => ({
+      ...record(),
+      id: `chat-${index}`,
+      externalSessionId: `native-${index}`,
+    }));
+    let collection = applyWorkspaceSessionRecords(
+      emptyAgentSessionCollection(),
+      records,
+      "workspace-1",
+    );
+    const renamed = records.map((entry) => ({ ...entry, manualTitle: "Renamed" }));
+    const copies = countMapCopies(() => {
+      collection = applyWorkspaceSessionRecords(collection, renamed, "workspace-1");
+    });
+    expect(copies).toBe(1);
+    expect(listAgentSessions(collection).map((session) => session.externalSessionId)).toEqual(
+      records.map((entry) => entry.externalSessionId),
+    );
+  });
+
+  describe("target faults", () => {
+    const liveIn = (workingDirectory: string, overrides: Partial<AgentSessionState> = {}) =>
+      createAgentSessionFixture({
+        ...workspaceSessionIdentity(record())!,
+        workingDirectory,
+        livePresence: "present",
+        ...overrides,
+      });
+    const faultMessage = (sessions: AgentSessionState[]) =>
+      reconcileWorkspaceSessionTargetFaults(
+        new Map(),
+        createAgentSessionCollection(sessions),
+        [record()],
+        "workspace-1",
+      ).get(workspaceSessionTargetFaultKey("workspace-1", workspaceSessionIdentity(record())!))
+        ?.message;
+
+    test.each([["/first", "/second"] as const, ["/second", "/first"] as const])(
+      "names the first live session with the same ID in another folder: %s before %s",
+      (first, second) => {
+        expect(faultMessage([liveIn("/repo"), liveIn(first), liveIn(second)])).toContain(
+          `'${first}' does not match stored target '/repo'`,
+        );
+      },
+    );
+
+    test("ignores a session that is not present, and one of another runtime kind", () => {
+      const absent = liveIn("/absent", { livePresence: "absent" });
+      const otherKind = liveIn("/other-kind", { runtimeKind: "opencode" });
+      expect(faultMessage([absent, otherKind])).toBeUndefined();
+      expect(faultMessage([absent, otherKind, liveIn("/live")])).toContain("'/live'");
+    });
+
+    test("reads each session a fixed number of times for any number of records", () => {
+      let reads = 0;
+      const sessions = Array.from({ length: 20 }, (_, index) => {
+        const session = liveIn("/repo", { externalSessionId: `native-${index}` });
+        return Object.defineProperty(session, "runtimeKind", {
+          enumerable: true,
+          get: () => {
+            reads += 1;
+            return "codex";
+          },
+        });
+      });
+      const collection = createAgentSessionCollection(sessions);
+      const readsFor = (count: number): number => {
+        reads = 0;
+        reconcileWorkspaceSessionTargetFaults(
+          new Map(),
+          collection,
+          sessions.slice(0, count).map(({ externalSessionId }) => ({
+            ...record(),
+            id: externalSessionId,
+            externalSessionId,
+          })),
+          "workspace-1",
+        );
+        return reads;
+      };
+      expect(readsFor(20)).toBe(readsFor(1));
+    });
   });
 });

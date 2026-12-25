@@ -16,9 +16,8 @@ import { replaceEqualDeep } from "@tanstack/react-query";
 import { agentSessionIdentityKey } from "../../../lib/agent-session-identity";
 import {
   type AgentSessionCollection,
+  editAgentSessionCollection,
   getAgentSession,
-  listAgentSessions,
-  removeAgentSession,
   replaceAgentSession,
 } from "../../agent-session-collection";
 import type {
@@ -631,20 +630,18 @@ export const buildAgentSessionLiveCollection = ({
   snapshots: readonly AgentSessionLiveSnapshot[];
 }): AgentSessionCollection => {
   const liveSnapshots = agentSessionLiveSnapshotsByIdentityKey(snapshots);
-  let collection = current;
-  for (const session of listAgentSessions(current)) {
-    const liveSnapshot = liveSnapshots.get(agentSessionIdentityKey(session));
-    if (!liveSnapshot && !isRetainedWithoutLiveSnapshot(session)) {
-      collection = removeAgentSession(collection, session);
-      continue;
+  const collection = editAgentSessionCollection(current, (draft) => {
+    for (const session of current.values()) {
+      const liveSnapshot = liveSnapshots.get(agentSessionIdentityKey(session));
+      if (!liveSnapshot && !isRetainedWithoutLiveSnapshot(session)) {
+        draft.remove(session);
+        continue;
+      }
+      // The activity before the snapshot shows whether the session worked when coverage ended.
+      const settled = settleUnverifiedSessionHistory(session, liveSnapshot);
+      draft.replace(resetSessionLiveStateForSnapshot(settled, liveSnapshot !== undefined));
     }
-    // The activity before the snapshot shows whether the session worked when coverage ended.
-    const settled = settleUnverifiedSessionHistory(session, liveSnapshot);
-    collection = replaceAgentSession(
-      collection,
-      resetSessionLiveStateForSnapshot(settled, liveSnapshot !== undefined),
-    );
-  }
+  });
   return rebuildProjectedPendingInput(placeLiveSnapshots(collection, snapshots));
 };
 
@@ -715,39 +712,38 @@ export const applyLiveSnapshotsToAddedSessions = ({
 const placeLiveSnapshots = (
   current: AgentSessionCollection,
   snapshots: readonly AgentSessionLiveSnapshot[],
-): AgentSessionCollection => {
-  let collection = current;
-  let remaining = [...snapshots];
-  while (remaining.length > 0) {
-    const deferred: AgentSessionLiveSnapshot[] = [];
-    let applied = 0;
-    for (const snapshot of remaining) {
-      const session = getAgentSession(collection, toSessionIdentity(snapshot.ref));
-      if (session) {
-        collection = replaceAgentSession(collection, applyDirectSnapshot(session, snapshot));
-        applied += 1;
-        continue;
+): AgentSessionCollection =>
+  editAgentSessionCollection(current, (draft) => {
+    let remaining = snapshots;
+    while (remaining.length > 0) {
+      const deferred: AgentSessionLiveSnapshot[] = [];
+      let applied = 0;
+      for (const snapshot of remaining) {
+        const session = draft.get(toSessionIdentity(snapshot.ref));
+        if (session) {
+          draft.replace(applyDirectSnapshot(session, snapshot));
+          applied += 1;
+          continue;
+        }
+        const parent = snapshot.parentExternalSessionId
+          ? draft.get({
+              ...toSessionIdentity(snapshot.ref),
+              externalSessionId: snapshot.parentExternalSessionId,
+            })
+          : null;
+        if (parent || snapshot.repositoryScope?.kind === "repository") {
+          draft.replace(createObservedSession(snapshot));
+          applied += 1;
+          continue;
+        }
+        deferred.push(snapshot);
       }
-      const parent = snapshot.parentExternalSessionId
-        ? getAgentSession(collection, {
-            ...toSessionIdentity(snapshot.ref),
-            externalSessionId: snapshot.parentExternalSessionId,
-          })
-        : null;
-      if (parent || snapshot.repositoryScope?.kind === "repository") {
-        collection = replaceAgentSession(collection, createObservedSession(snapshot));
-        applied += 1;
-        continue;
+      if (applied === 0) {
+        break;
       }
-      deferred.push(snapshot);
+      remaining = deferred;
     }
-    if (applied === 0) {
-      break;
-    }
-    remaining = deferred;
-  }
-  return collection;
-};
+  });
 
 export const applyAgentSessionLiveDelta = ({
   current,

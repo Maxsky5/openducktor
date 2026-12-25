@@ -1,8 +1,7 @@
 import { resolveRuntimeProfileId, type WorkspaceSession } from "@openducktor/contracts";
 import {
+  editAgentSessionCollection,
   getAgentSession,
-  listAgentSessions,
-  replaceAgentSession,
   type AgentSessionCollection,
 } from "../../agent-session-collection";
 import type { AgentSessionIdentity, AgentSessionState } from "../../../types/agent-orchestrator";
@@ -34,6 +33,27 @@ export const workspaceSessionTargetFaultKey = (
   identity: AgentSessionIdentity,
 ): string => `workspace-target:${agentSessionRefKey({ workspaceId, ...identity })}`;
 
+const nativeSessionKey = ({
+  runtimeKind,
+  externalSessionId,
+}: Pick<AgentSessionIdentity, "runtimeKind" | "externalSessionId">): string =>
+  `${runtimeKind}|${externalSessionId}`;
+
+/** Groups the live sessions by runtime kind and native ID. Each group keeps the collection order. */
+const presentSessionsByNativeKey = (
+  collection: AgentSessionCollection,
+): ReadonlyMap<string, readonly AgentSessionState[]> => {
+  const sessionsByKey = new Map<string, AgentSessionState[]>();
+  for (const session of collection.values()) {
+    if (session.livePresence !== "present") continue;
+    const key = nativeSessionKey(session);
+    const sessions = sessionsByKey.get(key);
+    if (sessions) sessions.push(session);
+    else sessionsByKey.set(key, [session]);
+  }
+  return sessionsByKey;
+};
+
 export const reconcileWorkspaceSessionTargetFaults = (
   current: ReadonlyMap<string, AgentSessionTransientFault>,
   collection: AgentSessionCollection,
@@ -41,17 +61,13 @@ export const reconcileWorkspaceSessionTargetFaults = (
   workspaceId: string,
 ): ReadonlyMap<string, AgentSessionTransientFault> => {
   const next = new Map([...current].filter(([, fault]) => fault.source !== "workspace-target"));
-  const sessions = listAgentSessions(collection);
+  const presentSessions = presentSessionsByNativeKey(collection);
   for (const record of records) {
     const identity = workspaceSessionIdentity(record);
     if (!identity) continue;
-    const wrongDirectory = sessions.find(
-      (entry) =>
-        entry.runtimeKind === record.runtimeKind &&
-        entry.externalSessionId === record.externalSessionId &&
-        entry.workingDirectory !== identity.workingDirectory &&
-        entry.livePresence === "present",
-    );
+    const wrongDirectory = presentSessions
+      .get(nativeSessionKey(identity))
+      ?.find((entry) => entry.workingDirectory !== identity.workingDirectory);
     if (wrongDirectory)
       next.set(workspaceSessionTargetFaultKey(workspaceId, identity), {
         source: "workspace-target",
@@ -130,11 +146,10 @@ export const applyWorkspaceSessionRecords = (
   records: readonly WorkspaceSession[],
   workspaceId: string,
   previous: AgentSessionCollection = projected,
-): AgentSessionCollection => {
-  let collection = projected;
-  for (const record of records) {
-    const session = projectWorkspaceSessionRecord(projected, record, workspaceId, previous);
-    if (session) collection = replaceAgentSession(collection, session);
-  }
-  return collection;
-};
+): AgentSessionCollection =>
+  editAgentSessionCollection(projected, (draft) => {
+    for (const record of records) {
+      const session = projectWorkspaceSessionRecord(projected, record, workspaceId, previous);
+      if (session) draft.replace(session);
+    }
+  });
