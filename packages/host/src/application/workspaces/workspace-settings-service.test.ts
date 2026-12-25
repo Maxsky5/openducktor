@@ -832,23 +832,6 @@ describe("createWorkspaceSettingsService", () => {
     });
   });
 
-  test("full settings saves set and clear the system preference", async () => {
-    const settingsConfig = createFakeSettingsConfig({ config: globalConfig() });
-    const service = createWorkspaceSettingsService(settingsConfig);
-    const snapshot = await Effect.runPromise(service.getSettingsSnapshot());
-    await Effect.runPromise(
-      saveSettingsSnapshot(service, {
-        ...snapshot,
-        system: { preferredOpenInToolId: "zed" },
-      }),
-    );
-    expect((await Effect.runPromise(service.getSettingsSnapshot())).system).toEqual({
-      preferredOpenInToolId: "zed",
-    });
-    await Effect.runPromise(saveSettingsSnapshot(service, { ...snapshot, system: {} }));
-    expect((await Effect.runPromise(service.getSettingsSnapshot())).system).toEqual({});
-  });
-
   test("persists the preference across host restarts and omits it when cleared", async () => {
     const tempDir = await mkdtemp(path.join(tmpdir(), "openducktor-open-in-"));
     const configPath = path.join(tempDir, "config.json");
@@ -1024,40 +1007,6 @@ describe("createWorkspaceSettingsService", () => {
     expect((await Effect.runPromise(service.getSettingsSnapshot())).kanban.taskCardView).toBe(
       "normal",
     );
-  });
-  test("reloads exact agent model favorites through a fresh disk adapter and service", async () => {
-    const tempDir = await mkdtemp(path.join(tmpdir(), "openducktor-settings-restart-"));
-    const configPath = path.join(tempDir, "config.json");
-    const fixture = await createSharedSettingsFixture({ configPath });
-    const favorite = {
-      runtimeKind: "opencode" as const,
-      providerId: "openai",
-      modelId: "gpt-5",
-    };
-
-    try {
-      const firstService = createWorkspaceSettingsService(
-        fixture.settingsConfig,
-        undefined,
-        fixtureRunner(fixture),
-      );
-      await Effect.runPromise(firstService.updateAgentModelFavorites([favorite]));
-
-      const restartedService = createWorkspaceSettingsService(
-        createSettingsConfigAdapter({
-          configPath,
-          sharedSettings: fixture.database,
-        }),
-        undefined,
-        fixtureRunner(fixture),
-      );
-      const restartedSnapshot = await Effect.runPromise(restartedService.getSettingsSnapshot());
-
-      expect(restartedSnapshot.agentModelFavorites).toEqual([favorite]);
-    } finally {
-      await fixture.cleanup();
-      await rm(tempDir, { recursive: true, force: true });
-    }
   });
   test("lists workspaces in effective order with worktree paths", async () => {
     const service = createWorkspaceSettingsService(

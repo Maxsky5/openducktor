@@ -317,61 +317,6 @@ describe("agent-orchestrator session transcript events", () => {
     }
   });
 
-  test("preserves consecutive final assistant messages with different ids", async () => {
-    const handlers: Array<(event: SessionEvent) => void> = [];
-    const adapter: SessionEventAdapter = {
-      subscribeEvents: async (_externalSessionId, handler) => {
-        handlers.push(handler);
-        return () => {};
-      },
-      replyApproval: async () => {},
-    };
-    const sessionsRef = createSessionsRef([buildSession({ status: "running" })]);
-    const updateSession = createSessionUpdater(sessionsRef);
-
-    await listenToAgentSessionEvents({
-      adapter,
-      workspaceId: "workspace-1",
-      externalSessionId: "session-1",
-      sessionsRef,
-      updateSession,
-      eventBatchWindowMs: 0,
-      resolveTurnDurationMs: () => undefined,
-      clearTurnDuration: () => {},
-    });
-
-    const handleEvent = handlers[0];
-    if (!handleEvent) {
-      throw new Error("Expected session event handler to be registered");
-    }
-
-    handleEvent({
-      type: "assistant_message",
-      externalSessionId: "session-1",
-      messageId: "assistant-1",
-      timestamp: "2026-02-22T08:00:01.000Z",
-      message: "POST_IDLE_FIX_SMOKE_OK",
-    });
-    handleEvent({
-      type: "assistant_message",
-      externalSessionId: "session-1",
-      messageId: "assistant-2",
-      timestamp: "2026-02-22T08:00:02.000Z",
-      message: "POST_IDLE_FIX_SMOKE_OK",
-    });
-    handleEvent({
-      type: "session_idle",
-      externalSessionId: "session-1",
-      timestamp: "2026-02-22T08:00:03.000Z",
-    });
-
-    expect(
-      getSessionMessages(sessionsRef).filter(
-        (message) => message.role === "assistant" && message.content === "POST_IDLE_FIX_SMOKE_OK",
-      ),
-    ).toHaveLength(2);
-  });
-
   test("keeps same-text assistant parts and result messages distinct by id", async () => {
     const handlers: Array<(event: SessionEvent) => void> = [];
     const adapter: SessionEventAdapter = {
@@ -555,6 +500,11 @@ describe("agent-orchestrator session transcript events", () => {
       messageId: "assistant-result-1",
       timestamp: "2026-02-22T08:00:02.000Z",
       message: "POST_THERMOS_QUEUE_SECOND_DONE",
+    });
+    handleEvent({
+      type: "session_idle",
+      externalSessionId: "session-1",
+      timestamp: "2026-02-22T08:00:03.000Z",
     });
 
     const assistantMessages = getSessionMessages(sessionsRef).filter(

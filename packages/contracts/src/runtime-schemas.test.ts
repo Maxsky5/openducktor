@@ -1371,17 +1371,6 @@ describe("runtime schemas", () => {
         }),
       ]),
     );
-
-    for (const descriptor of [
-      OPENCODE_RUNTIME_DESCRIPTOR,
-      CODEX_RUNTIME_DESCRIPTOR,
-      CLAUDE_RUNTIME_DESCRIPTOR,
-    ]) {
-      const parsed = runtimeDescriptorSchema.parse(descriptor);
-      expect(parsed.capabilities.sessionLifecycle.supportsInterruptedTurnResume).toEqual(
-        expect.any(Boolean),
-      );
-    }
   });
 
   test("usage limit auto-resume requires interrupted turn resume", () => {

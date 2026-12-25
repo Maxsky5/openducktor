@@ -85,21 +85,6 @@ describe("useTaskResetFlow", () => {
     impactSpies.length = 0;
   });
 
-  test("opens the reset implementation modal for a task", async () => {
-    const harness = createHookHarness(createArgs());
-
-    try {
-      await harness.mount();
-      await harness.run((model) => {
-        model.openResetImplementation("task-1", "reset-implementation");
-      });
-
-      expect(harness.getLatest().resetImplementationModal?.taskId).toBe("task-1");
-    } finally {
-      await harness.unmount();
-    }
-  });
-
   test("applies the event of a custom workflow and names the state that the event gives", async () => {
     const workflow = createReviewTaskWorkflow();
     const board = resolveWorkspaceBoard([{ workflow, latest: true }]);

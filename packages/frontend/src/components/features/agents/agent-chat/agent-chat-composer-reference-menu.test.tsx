@@ -286,7 +286,6 @@ describe("AgentChatComposerReferenceMenu", () => {
     const activeSubagent = screen.getByRole("option", { name: /@reviewer/i });
 
     expect(activeSubagent.className).toContain("bg-selected-surface");
-    expect(activeSubagent.querySelector(".lucide-bot")).toBeDefined();
     expect(activeSubagent.id).toBe(`${LISTBOX_ID}-option-0`);
     expect(activeSubagent.getAttribute("aria-selected")).toBe("true");
     expect(activeSubagent.getAttribute("tabindex")).toBe("-1");

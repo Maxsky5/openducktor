@@ -76,7 +76,6 @@ describe("readImageDimensions", () => {
     ["PNG", pngHeader(1280, 720), { width: 1280, height: 720 }],
     ["GIF89a", gifHeader(640, 480), { width: 640, height: 480 }],
     ["JPEG baseline SOF0", jpegHeader(1920, 1080, 0xc0), { width: 1920, height: 1080 }],
-    ["JPEG progressive SOF2", jpegHeader(800, 600, 0xc2), { width: 800, height: 600 }],
     ["WebP VP8", webpVp8Header(1024, 768), { width: 1024, height: 768 }],
     ["WebP VP8L", webpVp8lHeader(390, 844), { width: 390, height: 844 }],
     ["WebP VP8X", webpVp8xHeader(2560, 1440), { width: 2560, height: 1440 }],

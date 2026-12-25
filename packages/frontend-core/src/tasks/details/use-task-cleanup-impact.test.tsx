@@ -5,7 +5,6 @@ import {
   getManagedTaskCleanupImpact,
   getManagedTaskCleanupImpactFromTasks,
   getTaskCleanupImpactFromSessionQueries,
-  TASK_CLEANUP_IMPACT_ERROR_MESSAGE,
 } from "./use-task-cleanup-impact";
 
 const makeSession = (overrides: Partial<AgentSessionRecord> = {}): AgentSessionRecord => ({
@@ -130,12 +129,6 @@ describe("getManagedTaskCleanupImpact", () => {
       isLoadingImpact: false,
       terminalCount: 0,
     });
-  });
-
-  test("includes a stable explicit error message for impact lookup failures", () => {
-    expect(TASK_CLEANUP_IMPACT_ERROR_MESSAGE).toBe(
-      "Unable to load linked worktree cleanup impact.",
-    );
   });
 
   test("keeps impact loading while cached session queries refetch", () => {

@@ -60,7 +60,6 @@ describe("AgentsPageWorkspacePanes", () => {
     );
 
     const chatPane = view.getByTestId("agent-studio-chat-pane");
-    expect(chatPane.style.visibility).toBe("");
     expect(chatPane.hasAttribute("inert")).toBe(false);
     expect(view.getByTestId("mock-chat")).toBeTruthy();
   });

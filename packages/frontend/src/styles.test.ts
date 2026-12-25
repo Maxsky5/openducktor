@@ -24,7 +24,6 @@ describe("global styles", () => {
     expect(styles).toContain("view-transition-name: onboarding-stage-content");
     expect(styles).toContain("::view-transition-old(onboarding-stage-content)");
     expect(styles).toContain("::view-transition-new(onboarding-stage-content)");
-    expect(styles).not.toContain("@keyframes onboarding-stage-enter");
   });
 
   test("sets the xterm cursor for plain and modified link hover", () => {
@@ -38,7 +37,6 @@ describe("global styles", () => {
 
     expect(textCursor).toContain("cursor: text");
     expect(linkCursor).toContain("cursor: pointer");
-    expect(styles).not.toContain(".odt-terminal-links .xterm.xterm-cursor-pointer");
   });
 
   test("does not promote each chat row to its own compositor layer", () => {

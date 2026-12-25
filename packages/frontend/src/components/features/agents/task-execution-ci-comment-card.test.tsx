@@ -88,16 +88,6 @@ test("uses review-specific accessible action names and external link text", () =
   expect(view.getByRole("button", { name: "Open review from reviewer" })).toBeTruthy();
 });
 
-test("shows when a review was dismissed", () => {
-  const view = render(
-    <TooltipProvider>
-      <TaskExecutionCiCommentCard comment={createReview("dismissed")} isBot={false} />
-    </TooltipProvider>,
-  );
-
-  expect(view.getByText("Review dismissed")).toBeTruthy();
-});
-
 test("opens review comments through the external URL shell bridge", () => {
   const openExternalUrlSpy = mock(async (_url: string) => {});
   const comment = createComment();

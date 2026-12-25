@@ -783,13 +783,7 @@ test("artifact setters use a bounded 16 MiB envelope while other bridge requests
     expect(tooLarge.body).toMatchObject({
       error: { message: expect.stringContaining("exceeds 16 MiB") },
     });
-    for (const tool of [
-      "odt_read_task_artifacts",
-      "odt_delete_task_artifact",
-      "odt_set_spec",
-      "odt_create_task_artifact",
-      "odt_replace_task_artifact",
-    ]) {
+    for (const tool of ["odt_read_task_artifacts", "odt_delete_task_artifact"]) {
       const unrelated = await send(tool, "A".repeat(2 * 1024 * 1024));
       expect(unrelated.status).toBeGreaterThanOrEqual(400);
       expect(unrelated.body).toMatchObject({

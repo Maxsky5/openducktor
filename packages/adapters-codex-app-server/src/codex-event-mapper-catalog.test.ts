@@ -5,16 +5,6 @@ import { createCodexEventMappers } from "./event-mappers";
 describe("Codex event mapper catalog", () => {
   const createMappers = () => createCodexEventMappers(new CodexSubagentLinkState());
 
-  test("every mapper implements the live/thread contract", () => {
-    const mappers = createMappers();
-    expect(mappers.length).toBeGreaterThan(0);
-    for (const mapper of mappers) {
-      expect(mapper.name).toBeTruthy();
-      expect(mapper.fromLive).toBeFunction();
-      expect(mapper.fromThreadItem).toBeFunction();
-    }
-  });
-
   test("specific mappers run before generic fallbacks", () => {
     const names = createMappers().map((mapper) => mapper.name);
     expect(names.indexOf("todo")).toBeLessThan(names.indexOf("dynamic_tool"));

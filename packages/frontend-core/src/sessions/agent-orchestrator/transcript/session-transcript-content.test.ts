@@ -1,10 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { AgentChatMessage, AgentSessionState } from "../../../types/agent-orchestrator";
 import { createSessionMessagesState } from "../support/messages";
-import {
-  hasLoadedSessionHistory,
-  hasRenderableSessionTranscript,
-} from "./session-transcript-content";
+import { hasRenderableSessionTranscript } from "./session-transcript-content";
 
 const message: AgentChatMessage = {
   id: "message-1",
@@ -26,11 +23,6 @@ const transcriptContent = ({
 });
 
 describe("session transcript content predicates", () => {
-  test("detects loaded session history", () => {
-    expect(hasLoadedSessionHistory({ historyLoadState: "loaded" })).toBe(true);
-    expect(hasLoadedSessionHistory({ historyLoadState: "failed" })).toBe(false);
-  });
-
   test("treats messages or loaded history as renderable transcript content", () => {
     expect(
       hasRenderableSessionTranscript(

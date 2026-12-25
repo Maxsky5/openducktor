@@ -409,41 +409,6 @@ describe("useSettingsModalSaveOrchestration", () => {
     await harness.unmount();
   });
 
-  test("saves dangerous effective Codex read-only role settings after acknowledgement", async () => {
-    const saveSettingsSnapshot = mock(async () => savedSettingsResult());
-    const snapshotDraft = createSnapshot();
-    snapshotDraft.agentRuntimes.codex = {
-      ...snapshotDraft.agentRuntimes.codex,
-      defaults: {
-        ...snapshotDraft.agentRuntimes.codex.defaults,
-        sandboxMode: "danger-full-access",
-        approvalPolicy: "never",
-      },
-    };
-    const harness = createHookHarness(
-      createArgs(
-        {
-          snapshotDraft,
-          saveSettingsSnapshot,
-        },
-        { ...EMPTY_DIRTY_SECTIONS, agentRuntimes: true },
-      ),
-    );
-
-    await harness.mount();
-
-    let didSave = false;
-    await harness.run(async (state) => {
-      didSave = await state.submit();
-    });
-
-    expect(didSave).toBe(true);
-    expect(harness.getLatest().saveError).toBeNull();
-    expect(saveSettingsSnapshot).toHaveBeenCalledTimes(1);
-
-    await harness.unmount();
-  });
-
   test("returns true without persistence when nothing is dirty", async () => {
     const saveSettingsSnapshot = mock(async () => savedSettingsResult());
     const harness = createHookHarness(

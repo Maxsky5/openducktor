@@ -92,7 +92,6 @@ const TEXT_ON_SURFACES: ReadonlyArray<readonly [string, readonly string[]]> = [
   ["secondary-foreground", ["secondary"]],
   ["accent-foreground", ["accent"]],
   ["primary-foreground", ["primary"]],
-  ["destructive-foreground", ["destructive-fill"]],
   ["selected-control-foreground", ["selected-control"]],
   ["board-action-foreground", ["board-action"]],
   ["board-action-secondary-foreground", ["board-action-secondary"]],

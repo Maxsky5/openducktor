@@ -43,6 +43,7 @@ export const createAgentTextGenerationService = ({
           .loadRuntimeCatalog({
             ...scope,
             workingDirectory: input.repoPath,
+            modelsOnly: true,
           })
           .pipe(Effect.mapError((cause) => toHostOperationError(cause, "generation.checkModel")));
         const { models } = withModelAvailability(

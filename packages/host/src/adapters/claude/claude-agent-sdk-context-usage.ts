@@ -42,7 +42,7 @@ type LiveContextUsageRefreshInput = {
 
 type ClaudeContextUsageResponse = Pick<
   Awaited<ReturnType<ClaudeSession["query"]["getContextUsage"]>>,
-  "maxTokens" | "totalTokens"
+  "apiUsage" | "categories" | "maxTokens" | "totalTokens"
 >;
 
 const refreshStates = new WeakMap<ClaudeSession, ContextUsageRefreshState>();
@@ -54,18 +54,52 @@ const waitBeforeNextContextUsageRefresh = async (): Promise<void> => {
   await new Promise<void>((resolve) => setTimeout(resolve, CONTEXT_USAGE_REFRESH_MIN_INTERVAL_MS));
 };
 
+/**
+ * The count of the fixed content can be larger than its estimate, mostly for text that is not in a
+ * Latin script. In measurements with a dense tokenizer, it stayed below twice the estimate.
+ */
+const FIXED_CONTENT_ESTIMATE_MARGIN = 2;
+
+/**
+ * Claude reports the larger of the last measured request and the size of the current fixed
+ * content, such as tools and memory files. A summary estimates that size. The measured request
+ * decides the total only when it is larger than the fixed content can be.
+ */
+const isMeasuredContextUsage = ({
+  apiUsage,
+  categories,
+  totalTokens,
+}: ClaudeContextUsageResponse): boolean => {
+  if (!apiUsage) return false;
+  const measuredTokens =
+    apiUsage.input_tokens + apiUsage.cache_creation_input_tokens + apiUsage.cache_read_input_tokens;
+  const messageTokens = categories.find(({ id }) => id === "messages")?.tokens ?? 0;
+  const estimatedFixedTokens = totalTokens - messageTokens;
+  return measuredTokens >= FIXED_CONTENT_ESTIMATE_MARGIN * estimatedFixedTokens;
+};
+
+/**
+ * Reads the context usage of a session. Full detail sends a token count request for each tool,
+ * agent, and memory file, so the read uses it only when a summary has no exact total. A caller
+ * that accepts an estimate passes `summary`.
+ */
 export const readClaudeContextUsageFromQuery = async (
   sdkQuery: {
     getContextUsage(options?: { detail: "summary" }): Promise<ClaudeContextUsageResponse>;
   },
   detail?: "summary",
 ): Promise<{ usedTokens: number; maxTokens: number } | null> => {
-  const contextUsage = contextUsageFromClaudeControlResponse(
-    await withTimeout(
-      detail ? sdkQuery.getContextUsage({ detail }) : sdkQuery.getContextUsage(),
+  const read = (response: Promise<ClaudeContextUsageResponse>) =>
+    withTimeout(
+      response,
       CLAUDE_CONTEXT_USAGE_TIMEOUT_MS,
       "Claude Agent SDK context usage read timed out.",
-    ),
+    );
+  const summary = await read(sdkQuery.getContextUsage({ detail: "summary" }));
+  const contextUsage = contextUsageFromClaudeControlResponse(
+    detail === "summary" || isMeasuredContextUsage(summary)
+      ? summary
+      : await read(sdkQuery.getContextUsage()),
   );
   if (contextUsage.usedTokens === undefined || contextUsage.maxTokens === undefined) {
     return null;

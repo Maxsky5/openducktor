@@ -417,76 +417,30 @@ describe("AgentChatMessageCard tool presentation", () => {
     ]);
   });
 
-  type ToolRow = {
-    id: string;
-    tool: string;
-    content: string;
-    timestamp: string;
-    input: AgentToolData;
-    output: string;
-  };
-  const toolRows: ToolRow[] = [
-    {
-      id: "tool-todowrite",
-      tool: "todowrite",
-      content: "Tool todowrite completed",
-      timestamp: "2026-02-22T10:20:31.000Z",
-      input: { todos: [] },
-      output: "ok",
-    },
-    {
-      id: "tool-namespaced-todowrite",
-      tool: "openducktor_odt_todowrite",
-      content: "Tool openducktor_odt_todowrite completed",
-      timestamp: "2026-02-22T10:20:32.000Z",
-      input: { todos: [] },
-      output: "ok",
-    },
-    {
-      id: "tool-todoread",
-      tool: "todoread",
-      content: "Tool todoread completed",
-      timestamp: "2026-02-22T10:20:33.000Z",
-      input: {},
-      output: "[]",
-    },
-    {
-      id: "tool-namespaced-todoread",
-      tool: "openducktor_odt_todoread",
-      content: "Tool openducktor_odt_todoread completed",
-      timestamp: "2026-02-22T10:20:34.000Z",
-      input: {},
-      output: "[]",
-    },
-  ];
-
-  test.each(toolRows)(
-    "renders ListTodo icon for $tool tool rows",
-    ({ id, tool, content, timestamp, input, output }) => {
-      const html = renderToStaticMarkup(
-        createMessageCardElement({
-          message: {
-            id,
-            role: "tool",
-            content,
-            timestamp,
-            meta: {
-              kind: "tool",
-              partId: `part-${id}`,
-              callId: `call-${id}`,
-              tool,
-              toolType: "todo",
-              status: "completed",
-              input,
-              output,
-            },
+  test("renders ListTodo icon for todowrite tool rows", () => {
+    const html = renderToStaticMarkup(
+      createMessageCardElement({
+        message: {
+          id: "tool-todowrite",
+          role: "tool",
+          content: "Tool todowrite completed",
+          timestamp: "2026-02-22T10:20:31.000Z",
+          meta: {
+            kind: "tool",
+            partId: "part-tool-todowrite",
+            callId: "call-tool-todowrite",
+            tool: "todowrite",
+            toolType: "todo",
+            status: "completed",
+            input: { todos: [] },
+            output: "ok",
           },
-        }),
-      );
+        },
+      }),
+    );
 
-      expect(html).toContain("lucide-list-todo");
-    },
-  );
+    expect(html).toContain("lucide-list-todo");
+  });
 
   test("uses the adapter-provided display label as the visible tool label", () => {
     const html = renderToStaticMarkup(

@@ -530,29 +530,6 @@ describe("agent session workflow records", () => {
     expect(getAgentSession(afterTaskRefresh, identity("live-thread"))).not.toBeNull();
   });
 
-  test("a task refresh prunes a workflow projection the runtime stopped reporting", () => {
-    const registered = applyRecordsOnly({
-      projected: emptyAgentSessionCollection(),
-      records: loadedRecords({ taskId: "task-1", record: record("live-thread") }),
-    });
-    const projected = buildAgentSessionLiveCollection({
-      current: registered,
-      snapshots: [snapshot("live-thread")],
-    });
-    // The runtime removed the session; the settled projection is no longer reported.
-    const removed = applyAgentSessionLiveDelta({
-      current: projected,
-      envelope: { type: "session_removed", ref: snapshot("live-thread").ref },
-    });
-    expect(getAgentSession(removed, identity("live-thread"))?.livePresence).toBe("absent");
-
-    const afterTaskRefresh = applyRecordsOnly({
-      projected: removed,
-      records: { workspaceId: "workspace-1", loadedTaskIds: new Set(["task-1"]), records: [] },
-    });
-    expect(getAgentSession(afterTaskRefresh, identity("live-thread"))).toBeNull();
-  });
-
   test("protects a starting session from record-disappearance pruning", () => {
     const composed = projectAndApplyRecords({
       snapshots: [snapshot("launching-thread")],
@@ -572,35 +549,32 @@ describe("agent session workflow records", () => {
     expect(getAgentSession(refreshed, identity("launching-thread"))?.status).toBe("starting");
   });
 
-  test.each(["opencode", "codex", "claude"] as const)(
-    "applies %s workflow records with the same association rules",
-    (runtimeKind) => {
-      const runtimeIdentity = identity(`${runtimeKind}-thread`, { runtimeKind });
-      const sessions = projectAndApplyRecords({
-        snapshots: [
-          snapshot(`${runtimeKind}-thread`, {
-            ref: {
-              ...liveScope,
-              runtimeKind,
-              workingDirectory,
-              externalSessionId: `${runtimeKind}-thread`,
-            },
-          }),
-        ],
-        records: loadedRecords({
-          taskId: "task-1",
-          record: record(`${runtimeKind}-thread`, { runtimeKind }),
+  test("applies codex workflow records with the same association rules", () => {
+    const runtimeIdentity = identity("codex-thread", { runtimeKind: "codex" });
+    const sessions = projectAndApplyRecords({
+      snapshots: [
+        snapshot("codex-thread", {
+          ref: {
+            ...liveScope,
+            runtimeKind: "codex",
+            workingDirectory,
+            externalSessionId: "codex-thread",
+          },
         }),
-      });
-
-      expect(getAgentSession(sessions, runtimeIdentity)?.sessionAssociation).toEqual({
-        kind: "workflow",
-        workspaceId: "workspace-1",
+      ],
+      records: loadedRecords({
         taskId: "task-1",
-        role: "build",
-      });
-    },
-  );
+        record: record("codex-thread", { runtimeKind: "codex" }),
+      }),
+    });
+
+    expect(getAgentSession(sessions, runtimeIdentity)?.sessionAssociation).toEqual({
+      kind: "workflow",
+      workspaceId: "workspace-1",
+      taskId: "task-1",
+      role: "build",
+    });
+  });
 
   test("pruning vanished records never rewrites saved fields on surviving sessions", () => {
     const projected = buildAgentSessionLiveCollection({

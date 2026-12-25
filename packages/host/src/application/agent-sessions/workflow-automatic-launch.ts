@@ -184,6 +184,7 @@ const resolveConfiguredDefaultModel = (
       runtimeKind,
       runtimeProfileId,
       workingDirectory: repoPath,
+      modelsOnly: true,
     });
     if (models?.status !== "available")
       return yield* launchValidationError(

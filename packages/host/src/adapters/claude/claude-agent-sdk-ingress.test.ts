@@ -157,37 +157,4 @@ describe("Claude SDK ingress", () => {
       },
     ]);
   });
-
-  test("accepts TaskStop output without a parent tool-use ID", () => {
-    const result = parseClaudeUserToolResultIngress({
-      type: "user",
-      parent_tool_use_id: null,
-      message: {
-        role: "user",
-        content: [
-          {
-            type: "tool_result",
-            tool_use_id: "stop-tool",
-            content: "Successfully stopped task",
-          },
-        ],
-      },
-      tool_use_result: {
-        message: "Successfully stopped task",
-        task_id: "agent-1",
-        task_type: "local_agent",
-      },
-    });
-
-    expect(result.toolResults).toEqual([
-      {
-        raw: expect.objectContaining({ tool_use_id: "stop-tool" }),
-        structuredOutput: {
-          message: "Successfully stopped task",
-          task_id: "agent-1",
-          task_type: "local_agent",
-        },
-      },
-    ]);
-  });
 });

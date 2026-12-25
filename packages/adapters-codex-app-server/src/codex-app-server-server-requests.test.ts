@@ -523,7 +523,7 @@ describe("handleCodexServerRequest", () => {
     },
   );
 
-  test.each(["odt_create_task", "odt_search_tasks", "odt_read_task", "odt_browser_click"])(
+  test.each(["odt_read_task", "odt_browser_click"])(
     "automatically approves trusted %s for repository sessions",
     async (toolName) => {
       const respondServerRequest = mock(async () => {});

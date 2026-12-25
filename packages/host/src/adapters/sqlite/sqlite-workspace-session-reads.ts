@@ -182,7 +182,7 @@ export const readActiveWorkspaceSessions = (session: HostDatabaseSession, worksp
               and(
                 workspaceSessionScope(workspaceId),
                 isNull(workspaceSessions.archivedAt),
-                ordinaryWorkspaceSession,
+                ordinaryWorkspaceSession(workspaceId),
               ),
             )
             .orderBy(desc(workspaceSessions.updatedAt)),
@@ -231,7 +231,7 @@ export const readArchivedWorkspaceSessions = (session: HostDatabaseSession, work
             and(
               workspaceSessionScope(workspaceId),
               isNotNull(workspaceSessions.archivedAt),
-              ordinaryWorkspaceSession,
+              ordinaryWorkspaceSession(workspaceId),
             ),
           )
           .orderBy(desc(workspaceSessions.archivedAt))

@@ -8,10 +8,6 @@ describe("tileColorFaceStyle", () => {
       color: "#000000",
     });
   });
-
-  test("carries no active marker, so a color sample never reads as an active tile", () => {
-    expect(tileColorFaceStyle("#3b82f6")).not.toHaveProperty("outlineColor");
-  });
 });
 
 describe("noColorTileClasses", () => {

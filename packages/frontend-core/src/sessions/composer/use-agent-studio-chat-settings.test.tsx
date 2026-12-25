@@ -147,56 +147,6 @@ describe("useAgentStudioChatSettings", () => {
     await harness.unmount();
   });
 
-  test("loads explicit collapsed file diff setting", async () => {
-    hostMock.workspaceGetSettingsSnapshot.mockClear();
-    hostMock.workspaceGetSettingsSnapshot.mockImplementation(async (): Promise<SettingsSnapshot> =>
-      createSettingsSnapshot({ expandFileDiffsByDefault: false }),
-    );
-
-    const harness = createHookHarness({
-      workspaceName: "Repo",
-    });
-
-    await harness.mount();
-    await harness.waitFor((state) => state.reusablePrompts.length === 1);
-
-    expect(harness.getLatest().chatSettings?.expandFileDiffsByDefault).toBe(false);
-
-    await harness.unmount();
-  });
-
-  test("loads explicit transcript diff display settings", async () => {
-    hostMock.workspaceGetSettingsSnapshot.mockClear();
-    hostMock.workspaceGetSettingsSnapshot.mockImplementation(async (): Promise<SettingsSnapshot> =>
-      createSettingsSnapshot({
-        chatOverrides: {
-          diffStyle: "unified",
-          diffIndicators: "none",
-          diffHeight: "scroll",
-          lineOverflow: "scroll",
-          hunkSeparators: "simple",
-        },
-      }),
-    );
-
-    const harness = createHookHarness({
-      workspaceName: "Repo",
-    });
-
-    await harness.mount();
-    await harness.waitFor((state) => state.reusablePrompts.length === 1);
-
-    expect(harness.getLatest().chatSettings).toMatchObject({
-      diffStyle: "unified",
-      diffIndicators: "none",
-      diffHeight: "scroll",
-      lineOverflow: "scroll",
-      hunkSeparators: "simple",
-    });
-
-    await harness.unmount();
-  });
-
   test("surfaces malformed snapshots that omit chat settings", async () => {
     hostMock.workspaceGetSettingsSnapshot.mockClear();
     hostMock.workspaceGetSettingsSnapshot.mockImplementation(

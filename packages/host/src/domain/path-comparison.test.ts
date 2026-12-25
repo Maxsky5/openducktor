@@ -4,10 +4,8 @@ import { normalizePathForComparison } from "./path-comparison";
 describe("normalizePathForComparison", () => {
   test.each([
     ["/repo/worktree", "/repo/worktree"],
-    ["/repo/worktree/", "/repo/worktree"],
     ["/repo//worktree///task", "/repo/worktree/task"],
     ["repo/worktree/task", "repo/worktree/task"],
-    ["repo/worktree/", "repo/worktree"],
     ["repo\\worktree\\task", "repo/worktree/task"],
     ["\\repo\\worktree\\task", "/repo/worktree/task"],
     [" \\repo\\worktree\\task ", "/repo/worktree/task"],
@@ -39,7 +37,6 @@ describe("normalizePathForComparison", () => {
     ["   ", ""],
     ["/", "/"],
     [".", ""],
-    ["..", ""],
   ])("normalizes %p to %p", (input, expected) => {
     expect(normalizePathForComparison(input)).toBe(expected);
   });

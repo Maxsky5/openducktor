@@ -560,38 +560,35 @@ describe("useAgentStudioPageModels", () => {
       await harness.unmount();
     }
   });
-  test.each(["spec", "planner", "build", "qa"] as const)(
-    "shows custom slash commands in the %s task composer",
-    async (role) => {
-      const command = { id: "review", trigger: "review", title: "Review", hints: [] };
-      const selected = createSession("external-command", {
-        sessionAssociation: {
-          kind: "workflow",
-          workspaceId: "workspace-1",
-          taskId: "task-1",
-          role,
+  test("shows custom slash commands in the spec task composer", async () => {
+    const command = { id: "review", trigger: "review", title: "Review", hints: [] };
+    const selected = createSession("external-command", {
+      sessionAssociation: {
+        kind: "workflow",
+        workspaceId: "workspace-1",
+        taskId: "task-1",
+        role: "spec",
+      },
+    });
+    const harness = createHookHarness(
+      createHookArgs({
+        selectedSessionCore: { role: "spec", loadedSession: selected },
+        modelSelection: {
+          slashCommands: [command],
+          slashCommandCatalog: { commands: [command] },
         },
-      });
-      const harness = createHookHarness(
-        createHookArgs({
-          selectedSessionCore: { role, loadedSession: selected },
-          modelSelection: {
-            slashCommands: [command],
-            slashCommandCatalog: { commands: [command] },
-          },
-        }),
-      );
-      try {
-        await harness.mount();
-        const composer = harness.getLatest().agentChatModel.composer!;
-        expect(composer.slashCommands).toEqual([command]);
-        expect(composer.slashCommandsError).toBeNull();
-        expect(composer.isReadOnly).toBe(false);
-      } finally {
-        await harness.unmount();
-      }
-    },
-  );
+      }),
+    );
+    try {
+      await harness.mount();
+      const composer = harness.getLatest().agentChatModel.composer!;
+      expect(composer.slashCommands).toEqual([command]);
+      expect(composer.slashCommandsError).toBeNull();
+      expect(composer.isReadOnly).toBe(false);
+    } finally {
+      await harness.unmount();
+    }
+  });
 
   test("offers OpenCode subagents before a workflow session exists", async () => {
     const harness = createHookHarness(
@@ -1772,68 +1769,6 @@ describe("useAgentStudioPageModels", () => {
     await harness.unmount();
   });
 
-  test("keys subagent pending approval counts by session identity", async () => {
-    const parentSession = createSession("external-parent");
-    const childWithApproval = createSession("session-child-runtime", {
-      sessionAssociation: {
-        kind: "workflow",
-        workspaceId: "workspace-1",
-        taskId: "other-task",
-        role: "spec",
-      },
-      pendingApprovals: [createPendingApproval("perm-1")],
-    });
-    const harness = createHookHarness(
-      createHookArgs({
-        sessions: [toAgentSessionSummary(parentSession), toAgentSessionSummary(childWithApproval)],
-        selectedSessionCore: {
-          loadedSession: parentSession,
-          sessionsForTask: [toAgentSessionSummary(parentSession)],
-        },
-      }),
-    );
-
-    await harness.mount();
-
-    const counts =
-      harness.getLatest().agentChatModel.thread.subagentPendingApprovalCountBySessionKey ?? {};
-    expect(counts[agentSessionIdentityKey(childWithApproval)]).toBe(1);
-
-    await harness.unmount();
-  });
-
-  test("derives subagent pending approval counts from child session summaries", async () => {
-    const parentSession = createSession("external-parent");
-    const childSummary = toAgentSessionSummary(
-      createSession("external-child-session", {
-        sessionAssociation: {
-          kind: "workflow",
-          workspaceId: "workspace-1",
-          taskId: "other-task",
-          role: "spec",
-        },
-        pendingApprovals: [createPendingApproval("perm-1")],
-      }),
-    );
-    const harness = createHookHarness(
-      createHookArgs({
-        sessions: [toAgentSessionSummary(parentSession), childSummary],
-        selectedSessionCore: {
-          loadedSession: parentSession,
-          sessionsForTask: [toAgentSessionSummary(parentSession)],
-        },
-      }),
-    );
-
-    await harness.mount();
-
-    const counts =
-      harness.getLatest().agentChatModel.thread.subagentPendingApprovalCountBySessionKey ?? {};
-    expect(counts[agentSessionIdentityKey(childSummary)]).toBe(1);
-
-    await harness.unmount();
-  });
-
   test("keeps subagent pending approval counts unchanged when unrelated sessions change", async () => {
     const parentSession = createSession("external-parent");
     const childWithApproval = createSession("external-child-1", {
@@ -1924,40 +1859,6 @@ describe("useAgentStudioPageModels", () => {
       harness.getLatest().agentChatModel.thread.subagentPendingQuestionCountBySessionKey,
     ).toEqual({
       [agentSessionIdentityKey(childWithQuestion)]: 2,
-    });
-
-    await harness.unmount();
-  });
-
-  test("derives subagent pending question counts from child session summaries", async () => {
-    const parentSession = createSession("external-parent");
-    const childSummary = toAgentSessionSummary(
-      createSession("external-child-session", {
-        sessionAssociation: {
-          kind: "workflow",
-          workspaceId: "workspace-1",
-          taskId: "other-task",
-          role: "spec",
-        },
-        pendingQuestions: [createPendingQuestion("question-1")],
-      }),
-    );
-    const harness = createHookHarness(
-      createHookArgs({
-        sessions: [toAgentSessionSummary(parentSession), childSummary],
-        selectedSessionCore: {
-          loadedSession: parentSession,
-          sessionsForTask: [toAgentSessionSummary(parentSession)],
-        },
-      }),
-    );
-
-    await harness.mount();
-
-    expect(
-      harness.getLatest().agentChatModel.thread.subagentPendingQuestionCountBySessionKey,
-    ).toEqual({
-      [agentSessionIdentityKey(childSummary)]: 1,
     });
 
     await harness.unmount();

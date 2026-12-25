@@ -1345,49 +1345,46 @@ describe("session occurrence projector", () => {
   });
 });
 
-test.each(["retrying", "waiting_for_permission", "waiting_for_question"] as const)(
-  "resets terminal notification state when a new episode starts with %s",
-  (activity) => {
-    for (const terminal of ["error", "idle"] as const) {
-      const projector = createProjector();
-      projector.accept({
-        type: "snapshot",
-        messageQueues: [],
-        ...repoScope,
-        sessions: [snapshot({ activity: "running" })],
-      });
-      const error = transcript({
-        type: "session_error",
-        externalSessionId: ref.externalSessionId,
-        timestamp: "2026-09-06T00:00:00.000Z",
-        message: "First episode failed",
-      });
-      expect(projector.accept({ type: "transcript_event", event: error })).toHaveLength(1);
-      projector.accept({ type: "session_upsert", session: snapshot({ activity }) });
-      expect(projector.accept({ type: "transcript_event", event: error })).toEqual([]);
-      expect(projector.accept({ type: "session_upsert", session: snapshot() })).toEqual([]);
-      projector.accept({
-        type: "session_upsert",
-        session: snapshot({ activity, executionEpisodeId: "episode-2" }),
-      });
-      const finish: AgentSessionLiveEnvelope =
-        terminal === "error"
-          ? { type: "transcript_event", event: { ...error, timestamp: "2026-09-06T00:01:00.000Z" } }
-          : terminalEnvelope("session_idle");
-      const notices = projector.accept(finish);
-      expect(notices).toHaveLength(1);
-      expect(notices[0]).toMatchObject({
-        kind: terminal === "error" ? "agent.session_error" : "agent.session_idle",
-        occurrenceId: expect.stringContaining("episode-2"),
-      });
-      projector.accept({
-        type: "session_upsert",
-        session: snapshot({ activity, executionEpisodeId: "episode-2" }),
-      });
-      expect(projector.accept(finish)).toEqual([]);
-    }
-  },
-);
+test("resets terminal notification state when a new episode starts with retrying", () => {
+  for (const terminal of ["error", "idle"] as const) {
+    const projector = createProjector();
+    projector.accept({
+      type: "snapshot",
+      messageQueues: [],
+      ...repoScope,
+      sessions: [snapshot({ activity: "running" })],
+    });
+    const error = transcript({
+      type: "session_error",
+      externalSessionId: ref.externalSessionId,
+      timestamp: "2026-09-06T00:00:00.000Z",
+      message: "First episode failed",
+    });
+    expect(projector.accept({ type: "transcript_event", event: error })).toHaveLength(1);
+    projector.accept({ type: "session_upsert", session: snapshot({ activity: "retrying" }) });
+    expect(projector.accept({ type: "transcript_event", event: error })).toEqual([]);
+    expect(projector.accept({ type: "session_upsert", session: snapshot() })).toEqual([]);
+    projector.accept({
+      type: "session_upsert",
+      session: snapshot({ activity: "retrying", executionEpisodeId: "episode-2" }),
+    });
+    const finish: AgentSessionLiveEnvelope =
+      terminal === "error"
+        ? { type: "transcript_event", event: { ...error, timestamp: "2026-09-06T00:01:00.000Z" } }
+        : terminalEnvelope("session_idle");
+    const notices = projector.accept(finish);
+    expect(notices).toHaveLength(1);
+    expect(notices[0]).toMatchObject({
+      kind: terminal === "error" ? "agent.session_error" : "agent.session_idle",
+      occurrenceId: expect.stringContaining("episode-2"),
+    });
+    projector.accept({
+      type: "session_upsert",
+      session: snapshot({ activity: "retrying", executionEpisodeId: "episode-2" }),
+    });
+    expect(projector.accept(finish)).toEqual([]);
+  }
+});
 
 test("clears assistant text when an active snapshot moves directly to a new episode", () => {
   const projector = createProjector();

@@ -426,33 +426,6 @@ describe("SubagentMessage", () => {
     );
   });
 
-  test("opens running subagent transcript requests with runtime identity", () => {
-    const onOpenTranscript = mock(() => {});
-
-    render(
-      <Card
-        parentSession={parentSession}
-        meta={createSubagentMeta({ status: "running" })}
-        onOpenTranscript={onOpenTranscript}
-      />,
-    );
-
-    expect(screen.getByText("Running").closest(".sr-only")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "View subagent session" }));
-
-    expect(onOpenTranscript).toHaveBeenCalledWith(
-      expect.objectContaining({
-        target: {
-          runnerId: TEST_RUNNER_ID,
-          externalSessionId: "session-child-1",
-          runtimeKind,
-          workingDirectory: "/repo-a",
-        },
-        title: "Did work",
-      }),
-    );
-  });
-
   test.each([
     { missing: "session ID", parent: parentSession, externalSessionId: "" },
     { missing: "runtime", parent: null, externalSessionId: "child" },

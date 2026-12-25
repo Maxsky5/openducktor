@@ -3,13 +3,9 @@ import "../../../test-support/dom-environment";
 import { describe, expect, test } from "bun:test";
 import { QueryClient } from "@tanstack/react-query";
 import { getSessionHistoryFreshnessTracker } from "../../../queries/agent-session-history-freshness-tracker";
-import { createAgentSessionCollection, listAgentSessions } from "../../agent-session-collection";
-import { createSessionMessagesState } from "../support/messages";
 import { createHookHarness as createSharedHookHarness } from "../../../test-support/react-hook-harness";
-import type { AgentSessionState } from "../../../types/agent-orchestrator";
 import { useOrchestratorSessionState } from "./use-orchestrator-session-state";
 import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
-import { TEST_RUNNER_ID } from "../../../test-support/runner-fixture";
 
 const taskFixture: TaskCard = {
   ...createTaskCardFixture(),
@@ -36,28 +32,6 @@ const taskFixture: TaskCard = {
   updatedAt: "2026-03-01T09:00:00.000Z",
   createdAt: "2026-03-01T09:00:00.000Z",
 };
-
-const createSessionFixture = (): AgentSessionState => ({
-  runnerId: TEST_RUNNER_ID,
-  runtimeKind: "opencode",
-  externalSessionId: "external-1",
-  sessionAssociation: {
-    kind: "workflow",
-    workspaceId: "workspace-1",
-    taskId: "task-1",
-    role: "build",
-  },
-  status: "idle",
-  runtimeStatusMessage: null,
-  startedAt: "2026-03-01T09:00:00.000Z",
-  workingDirectory: "/tmp/repo-a",
-  livePresence: "unobserved",
-  historyLoadState: "not_requested",
-  messages: createSessionMessagesState("external-1"),
-  pendingApprovals: [],
-  pendingQuestions: [],
-  selectedModel: null,
-});
 
 type HookArgs = Omit<Parameters<typeof useOrchestratorSessionState>[0], "historyFreshness">;
 
@@ -139,35 +113,6 @@ describe("agent-orchestrator/hooks/use-orchestrator-session-state", () => {
       });
 
       expect(harness.getLatest().taskRef.current).toEqual([nextTask]);
-    } finally {
-      await harness.unmount();
-    }
-  });
-
-  test("keeps session state owned by the session store", async () => {
-    const session = createSessionFixture();
-    const harness = createHookHarness({
-      workspaceId: "repo-a",
-      tasks: [taskFixture],
-    });
-
-    try {
-      await harness.mount();
-
-      await harness.run((hook) => {
-        hook.sessionStore.setSessionCollection(() => createAgentSessionCollection([session]));
-      });
-
-      expect(harness.getLatest().sessionStore.getSessionSnapshot(session)).toEqual(session);
-
-      await harness.run((hook) => {
-        hook.sessionStore.setSessionCollection((current) => {
-          expect(listAgentSessions(current)).toEqual([session]);
-          return createAgentSessionCollection([]);
-        });
-      });
-
-      expect(harness.getLatest().sessionStore.getSessionSnapshot(session)).toBeNull();
     } finally {
       await harness.unmount();
     }

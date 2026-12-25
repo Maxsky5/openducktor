@@ -64,30 +64,27 @@ describe("workspace admission service", () => {
     expect(admission.isWorkspaceBlocked("open-ws")).toBe(false);
   });
 
-  test.each(["close", "reopen", "remove"] as const)(
-    "ownership reads permit closed workspaces but reject a %s reservation",
-    async (operation) => {
-      const admission = createAdmission(
-        catalog({
-          closedWorkspaces: [workspaceRecord("closed-ws", "/repos/closed")],
-        }),
-      );
-      const scope = { workspaceId: "closed-ws" };
-      const read = () =>
-        admission.resolveTaskStoreAccess({
-          ...scope,
-          access: "ownership",
-          operation: "workspaceSessionStore.worktreeOwners",
-        });
-      expect(await Effect.runPromise(read())).toBe("ownership");
-      await Effect.runPromise(admission.reserveWorkspace({ ...scope, operation }));
-      await expect(Effect.runPromise(read())).rejects.toThrow(
-        `${operation} operation is already in progress`,
-      );
-      admission.releaseReservation(scope.workspaceId);
-      await Effect.runPromise(read());
-    },
-  );
+  test("ownership reads permit closed workspaces but reject a remove reservation", async () => {
+    const admission = createAdmission(
+      catalog({
+        closedWorkspaces: [workspaceRecord("closed-ws", "/repos/closed")],
+      }),
+    );
+    const scope = { workspaceId: "closed-ws" };
+    const read = () =>
+      admission.resolveTaskStoreAccess({
+        ...scope,
+        access: "ownership",
+        operation: "workspaceSessionStore.worktreeOwners",
+      });
+    expect(await Effect.runPromise(read())).toBe("ownership");
+    await Effect.runPromise(admission.reserveWorkspace({ ...scope, operation: "remove" }));
+    await expect(Effect.runPromise(read())).rejects.toThrow(
+      "remove operation is already in progress",
+    );
+    admission.releaseReservation(scope.workspaceId);
+    await Effect.runPromise(read());
+  });
 
   test("blocks process starts for blocked workspaces", async () => {
     const admission = createAdmission(

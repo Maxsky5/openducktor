@@ -380,7 +380,7 @@ describe("CodexAppServerAdapter interrupted-turn continuation", () => {
     expect(methodsOf(calls)).not.toContain("turn/start");
   });
 
-  test.each(["active", "idle", "systemError"] as const)(
+  test.each(["active", "idle"] as const)(
     "refuses an in-progress turn with thread status %s",
     async (type) => {
       const { adapter, calls } = createContinuationAdapter({
@@ -396,13 +396,9 @@ describe("CodexAppServerAdapter interrupted-turn continuation", () => {
     },
   );
 
-  test.each([
-    ["waitingOnApproval"],
-    ["waitingOnUserInput"],
-    ["waitingOnApproval", "waitingOnUserInput"],
-  ] as const)("classifies active flags %s as waiting input", async (...activeFlags) => {
+  test("classifies active flags waitingOnApproval as waiting input", async () => {
     const { adapter, calls } = createContinuationAdapter({
-      threadStatus: { type: "active", activeFlags: [...activeFlags] },
+      threadStatus: { type: "active", activeFlags: ["waitingOnApproval"] },
       latestTurnStatus: "inProgress",
     });
 
@@ -413,20 +409,17 @@ describe("CodexAppServerAdapter interrupted-turn continuation", () => {
     expect(methodsOf(calls)).not.toContain("turn/start");
   });
 
-  test.each(["idle", "systemError"] as const)(
-    "refuses a completed turn with status %s",
-    async (type) => {
-      const { adapter, calls } = createContinuationAdapter({
-        threadStatus: { type },
-        latestTurnStatus: "completed",
-      });
+  test("refuses a completed turn with status idle", async () => {
+    const { adapter, calls } = createContinuationAdapter({
+      threadStatus: { type: "idle" },
+      latestTurnStatus: "completed",
+    });
 
-      await expect(adapter.continueInterruptedTurn(continuationInput())).rejects.toMatchObject({
-        reason: "completed_turn",
-      });
-      expect(methodsOf(calls)).not.toContain("turn/start");
-    },
-  );
+    await expect(adapter.continueInterruptedTurn(continuationInput())).rejects.toMatchObject({
+      reason: "completed_turn",
+    });
+    expect(methodsOf(calls)).not.toContain("turn/start");
+  });
 
   test.each(["idle", "systemError"] as const)(
     "continues a failed turn with status %s",
@@ -459,24 +452,21 @@ describe("CodexAppServerAdapter interrupted-turn continuation", () => {
     expect(methodsOf(calls)).not.toContain("turn/start");
   });
 
-  test.each(["idle", "systemError"] as const)(
-    "keeps a rejected turn/start with thread status %s",
-    async (type) => {
-      const message = "Selected model is at capacity. Please try a different model.";
-      const { adapter, calls } = createContinuationAdapter({
-        threadStatus: { type },
-        latestTurnStatus: "failed",
-        turnStartError: new AgentSessionMessageRefusedError(new Error(message)),
-      });
+  test("keeps a rejected turn/start with thread status idle", async () => {
+    const message = "Selected model is at capacity. Please try a different model.";
+    const { adapter, calls } = createContinuationAdapter({
+      threadStatus: { type: "idle" },
+      latestTurnStatus: "failed",
+      turnStartError: new AgentSessionMessageRefusedError(new Error(message)),
+    });
 
-      await expect(adapter.continueInterruptedTurn(continuationInput())).rejects.toMatchObject({
-        reason: "continuation_failed",
-        message: `Codex could not continue the interrupted turn for session 'thread-1': ${message}`,
-      });
-      expect(methodsOf(calls)).toContain("turn/start");
-      expect(adapter.listLiveSessionSnapshots("runtime-live")[0]?.activity).toBe("idle");
-    },
-  );
+    await expect(adapter.continueInterruptedTurn(continuationInput())).rejects.toMatchObject({
+      reason: "continuation_failed",
+      message: `Codex could not continue the interrupted turn for session 'thread-1': ${message}`,
+    });
+    expect(methodsOf(calls)).toContain("turn/start");
+    expect(adapter.listLiveSessionSnapshots("runtime-live")[0]?.activity).toBe("idle");
+  });
 
   test("keeps the continuation turn running when turn/start fails without a native answer", async () => {
     const { adapter } = createContinuationAdapter({

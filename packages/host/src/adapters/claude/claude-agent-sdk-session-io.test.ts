@@ -4,6 +4,7 @@ import { createClaudeAgentSdkSessionStore } from "./claude-agent-sdk-session-sto
 import { consumeClaudeSession } from "./claude-agent-sdk-session-io";
 import {
   claudeQueryWithMessages,
+  createClaudeContextUsageResponse,
   createClaudeSession,
   ignoreClaudeBackgroundFailure,
   openClaudeQueryWithMessages,
@@ -342,10 +343,7 @@ describe("sendClaudeUserMessage", () => {
       if (session.abortController.signal.aborted) {
         throw new Error("Query was closed before context usage was read.");
       }
-      return {
-        totalTokens: 42_000,
-        maxTokens: 1_000_000,
-      };
+      return createClaudeContextUsageResponse(42_000, 1_000_000);
     });
     const session = createClaudeSession({
       query: Object.assign(
@@ -457,10 +455,7 @@ describe("sendClaudeUserMessage", () => {
 
   test("refreshes current context usage while a live assistant message is still streaming", async () => {
     const events: AgentEvent[] = [];
-    const getContextUsage = mock(async () => ({
-      totalTokens: 95_000,
-      maxTokens: 200_000,
-    }));
+    const getContextUsage = mock(async () => createClaudeContextUsageResponse(95_000, 200_000));
     const { query, release } = openClaudeQueryWithMessages([
       claudeSdkMessageFixture({
         type: "assistant",

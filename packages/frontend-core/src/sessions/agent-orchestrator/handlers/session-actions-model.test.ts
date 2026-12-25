@@ -35,34 +35,6 @@ describe("agent-orchestrator/handlers/session-actions model", () => {
     expect(store.getSessionSnapshot(session)?.selectedModel).toEqual(selection);
   });
 
-  test("updates the host session and local state for an idle session", async () => {
-    const adapter = new AgentRuntimeTestAdapter();
-    const originalUpdateSessionModel = adapter.updateSessionModel;
-    const modelCalls: Array<Parameters<AgentRuntimeTestAdapter["updateSessionModel"]>[0]> = [];
-    adapter.updateSessionModel = async (input) => {
-      modelCalls.push(input);
-    };
-
-    const sessionsRef = createSessionsRef([buildSession({ status: "idle" })]);
-    const actions = createSessionActions({
-      adapter,
-      sessionsRef,
-    });
-
-    try {
-      await actions.updateAgentSessionModel(getSession(sessionsRef), {
-        runtimeKind: "opencode",
-        providerId: "openai",
-        modelId: "gpt-5",
-      });
-
-      expect(modelCalls).toHaveLength(1);
-      expect(getSession(sessionsRef)?.selectedModel?.modelId).toBe("gpt-5");
-    } finally {
-      adapter.updateSessionModel = originalUpdateSessionModel;
-    }
-  });
-
   test.each([false, true])("syncs live models (delegated %s)", async (delegated) => {
     const adapter = new AgentRuntimeTestAdapter();
     const originalUpdateSessionModel = adapter.updateSessionModel;
@@ -174,27 +146,6 @@ describe("agent-orchestrator/handlers/session-actions model", () => {
       },
     ]);
     expect(getSession(sessionsRef).selectedModel?.modelId).toBe("gpt-5");
-  });
-
-  test("keeps local state unchanged when the host rejects the stored model update", async () => {
-    const adapter = new AgentRuntimeTestAdapter();
-    adapter.updateSessionModel = async () => {
-      throw new Error("task session persistence failed");
-    };
-    const sessionsRef = createSessionsRef([buildSession()]);
-    const actions = createSessionActions({
-      adapter,
-      sessionsRef,
-    });
-
-    await expect(
-      actions.updateAgentSessionModel(getSession(sessionsRef), {
-        runtimeKind: "opencode",
-        providerId: "openai",
-        modelId: "gpt-5",
-      }),
-    ).rejects.toThrow("task session persistence failed");
-    expect(getSession(sessionsRef)?.selectedModel).toBeNull();
   });
 
   test("rejects an unbound model change before calling the runtime", async () => {

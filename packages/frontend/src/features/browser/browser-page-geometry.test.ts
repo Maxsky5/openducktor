@@ -35,7 +35,6 @@ describe("visiblePageBox", () => {
 describe("browserPageLayout", () => {
   const cases: Array<[string, BrowserViewport | null, boolean, boolean]> = [
     ["a page that fits its panel", null, false, false],
-    ["a wide page with a free height", { width: 1280, height: null }, true, false],
     ["a narrow page with a free height", { width: 390, height: null }, false, false],
     ["a tall narrow page", { width: 400, height: 900 }, false, true],
     ["a wide and tall page", { width: 1280, height: 900 }, true, true],

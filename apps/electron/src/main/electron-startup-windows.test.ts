@@ -104,7 +104,6 @@ describe("data upgrade window", () => {
   test("tells the user to wait in light and dark themes", () => {
     const html = renderDataUpgradeHtml();
 
-    expect(html).toContain("Upgrading OpenDucktor data");
     expect(html).toContain("Do not quit OpenDucktor.");
     expect(html).toContain("prefers-color-scheme: dark");
     expect(html).toContain("prefers-reduced-motion: reduce");

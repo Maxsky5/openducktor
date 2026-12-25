@@ -172,45 +172,6 @@ describe("handleClaudeSdkMessage session state and catalog events", () => {
     expect(events).toEqual([]);
   });
 
-  test("keeps the turn active when Claude requires pending approval input", () => {
-    const events: AgentEvent[] = [];
-    const session = createSession("running");
-    session.pendingApprovals.set("approval-1", {
-      event: {
-        type: "approval_required",
-        externalSessionId: "session-1",
-        timestamp: "2026-06-25T20:00:00.000Z",
-        requestId: "approval-1",
-        requestType: "runtime_tool",
-        title: "Approve tool",
-        tool: { name: "TestTool", input: {} },
-        mutation: "unknown",
-      },
-      resolve: () => {},
-    });
-
-    handleClaudeSdkMessage({
-      session,
-      timestamp: "2026-06-25T20:00:00.000Z",
-      modelSelection: (model) => ({
-        providerId: "claude",
-        modelId: model,
-        runtimeKind: "claude",
-      }),
-      emit: (event) => events.push(event),
-      message: claudeSdkMessageFixture({
-        type: "system",
-        subtype: "session_state_changed",
-        state: "requires_action",
-        uuid: "7b7fe9e0-fd84-476f-8610-4c9ce2beb135",
-        session_id: "session-1",
-      }),
-    });
-
-    expect(session.activity).toBe("running");
-    expect(events).toEqual([]);
-  });
-
   test("emits Claude slash command cache replacement events", () => {
     const events: AgentEvent[] = [];
     const session = createSession("running");

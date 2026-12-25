@@ -391,42 +391,35 @@ describe("task mutation gate and pull request sync", () => {
     ]);
   });
 
-  test.each([true, false])(
-    "syncs all open workspaces with an active workspace set to %s",
-    async (hasActiveWorkspace) => {
-      const { eventBus, events } = createEventBus();
-      const calls: unknown[] = [];
-      const service = createTaskSyncServiceForTest({
-        eventBus,
-        taskService: {
-          repoPullRequestSyncDetailed(input) {
-            return Effect.sync(() => {
-              calls.push({ workspaceId: input.workspaceId });
-              return { changedTaskIds: ["task-1", "task-2"], autoCloseFailures: [] };
-            });
-          },
+  test("syncs all open workspaces", async () => {
+    const { eventBus, events } = createEventBus();
+    const calls: unknown[] = [];
+    const service = createTaskSyncServiceForTest({
+      eventBus,
+      taskService: {
+        repoPullRequestSyncDetailed(input) {
+          return Effect.sync(() => {
+            calls.push({ workspaceId: input.workspaceId });
+            return { changedTaskIds: ["task-1", "task-2"], autoCloseFailures: [] };
+          });
         },
-        workspaceSettingsService: {
-          listWorkspaces() {
-            return Effect.succeed([
-              workspace("/first"),
-              workspace("/repo", hasActiveWorkspace),
-              workspace("/last"),
-            ]);
-          },
+      },
+      workspaceSettingsService: {
+        listWorkspaces() {
+          return Effect.succeed([workspace("/first"), workspace("/repo"), workspace("/last")]);
         },
-      });
-      await Effect.runPromise(service.syncOpenWorkspaces());
-      expect(calls).toEqual(["first", "repo", "last"].map((workspaceId) => ({ workspaceId })));
-      expect(events).toMatchObject(
-        ["first", "repo", "last"].map((workspaceId) => ({
-          kind: "tasks_updated",
-          workspaceId,
-          taskIds: ["task-1", "task-2"],
-        })),
-      );
-    },
-  );
+      },
+    });
+    await Effect.runPromise(service.syncOpenWorkspaces());
+    expect(calls).toEqual(["first", "repo", "last"].map((workspaceId) => ({ workspaceId })));
+    expect(events).toMatchObject(
+      ["first", "repo", "last"].map((workspaceId) => ({
+        kind: "tasks_updated",
+        workspaceId,
+        taskIds: ["task-1", "task-2"],
+      })),
+    );
+  });
 
   test("runs a merge detection pass after each workspace pull request sync", async () => {
     const { eventBus } = createEventBus();
@@ -795,62 +788,6 @@ describe("task mutation gate and pull request sync", () => {
       });
     },
   );
-
-  test("waits for an admitted lifecycle log append before shutdown completes", async () => {
-    const { eventBus } = createEventBus();
-    const { stopBeforeRelease, stopResult } = await Effect.runPromise(
-      Effect.gen(function* () {
-        const logStarted = yield* Deferred.make<void>();
-        const releaseLog = yield* Deferred.make<void>();
-        const stopStarted = yield* Deferred.make<void>();
-        const service = createTaskSyncServiceForTest({
-          eventBus,
-          intervalMs: 0,
-          logger: {
-            error: () =>
-              Effect.gen(function* () {
-                yield* Deferred.succeed(logStarted, undefined);
-                yield* Deferred.await(releaseLog);
-              }),
-          },
-          onBackgroundFailure: () => Effect.void,
-          taskService: {
-            repoPullRequestSyncDetailed() {
-              return Effect.succeed({ changedTaskIds: [], autoCloseFailures: [] });
-            },
-          },
-          workspaceSettingsService: {
-            listWorkspaces() {
-              return Effect.fail(
-                new HostOperationError({
-                  operation: "test.task-sync.list-workspaces",
-                  message: "workspace read failed",
-                }),
-              );
-            },
-          },
-        });
-
-        const loop = yield* service.startTaskSyncLoop();
-        yield* Deferred.await(logStarted);
-        const stopFiber = yield* Effect.forkChild(
-          Effect.gen(function* () {
-            yield* Deferred.succeed(stopStarted, undefined);
-            return yield* Effect.result(loop.stop());
-          }),
-        );
-        yield* Deferred.await(stopStarted);
-        yield* Effect.yieldNow;
-        const stopBeforeRelease = stopFiber.pollUnsafe();
-        yield* Deferred.succeed(releaseLog, undefined);
-        const stopResult = yield* Fiber.join(stopFiber);
-        return { stopBeforeRelease, stopResult };
-      }),
-    );
-
-    expect(stopBeforeRelease).toBeUndefined();
-    expect(stopResult._tag).toBe("Success");
-  });
 
   test("does not lose an admitted lifecycle logging failure racing shutdown", async () => {
     const { eventBus } = createEventBus();

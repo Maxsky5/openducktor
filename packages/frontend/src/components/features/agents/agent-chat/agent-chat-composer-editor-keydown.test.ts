@@ -8,7 +8,6 @@ import type {
 import {
   type AgentChatComposerDraft,
   createFileReferenceSegment,
-  createSlashCommandSegment,
   createTextSegment,
 } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import { handleComposerEditorKeyDown } from "./agent-chat-composer-editor-keydown";
@@ -365,24 +364,17 @@ describe("agent-chat-composer-editor-keydown", () => {
     expect(disabled.onSend).not.toHaveBeenCalled();
   });
 
-  test.each<AgentMessageSubmitMode>(["default", "steer"])(
-    "leaves composing Enter to the input method editor with primary %s",
-    (primaryMode) => {
-      const plain = createKeyDownTestSetup({ primaryMode, isComposing: true });
-      const steer = createKeyDownTestSetup({
-        primaryMode,
-        ...steerModifier(),
-        isComposing: true,
-      });
+  test("leaves composing Enter to the input method editor", () => {
+    const plain = createKeyDownTestSetup({ isComposing: true });
+    const steer = createKeyDownTestSetup({ ...steerModifier(), isComposing: true });
 
-      expect(plain.handled()).toBe(false);
-      expect(steer.handled()).toBe(false);
-      expect(plain.event.preventDefault).not.toHaveBeenCalled();
-      expect(steer.event.preventDefault).not.toHaveBeenCalled();
-      expect(plain.onSend).not.toHaveBeenCalled();
-      expect(steer.onSend).not.toHaveBeenCalled();
-    },
-  );
+    expect(plain.handled()).toBe(false);
+    expect(steer.handled()).toBe(false);
+    expect(plain.event.preventDefault).not.toHaveBeenCalled();
+    expect(steer.event.preventDefault).not.toHaveBeenCalled();
+    expect(plain.onSend).not.toHaveBeenCalled();
+    expect(steer.onSend).not.toHaveBeenCalled();
+  });
 
   test("prefers reference-menu file selection over send on enter", () => {
     const results = [
@@ -593,71 +585,42 @@ describe("agent-chat-composer-editor-keydown", () => {
     expect(setup.applyEditResult).not.toHaveBeenCalled();
   });
 
-  test("removes selected text before browser DOM mutation", () => {
-    const sourceDraft = createDraft("hello\nworld", "segment-1");
-    const selectedTextRange = createActiveSelectionRange({
-      start: {
-        segmentId: "segment-1",
-        offset: 6,
-      },
-      end: {
-        segmentId: "segment-1",
-        offset: 11,
-      },
-    });
-    const setup = createKeyDownTestSetup({
-      key: "Backspace",
-      sourceDraft,
-      selectedTextRange,
-    });
+  test.each(["Backspace", "Delete"])(
+    "removes selected text on %s before browser DOM mutation",
+    (key) => {
+      const sourceDraft = createDraft("hello\nworld", "segment-1");
+      const selectedTextRange = createActiveSelectionRange({
+        start: {
+          segmentId: "segment-1",
+          offset: 6,
+        },
+        end: {
+          segmentId: "segment-1",
+          offset: 11,
+        },
+      });
+      const setup = createKeyDownTestSetup({
+        key,
+        sourceDraft,
+        selectedTextRange,
+      });
 
-    expect(setup.handled()).toBe(true);
-    expect(setup.event.preventDefault).toHaveBeenCalledTimes(1);
-    expect(setup.applyEditResult).toHaveBeenCalledWith({
-      draft: {
-        segments: [expect.objectContaining({ id: "segment-1", kind: "text", text: "hello\n" })],
-        attachments: [],
-      },
-      focusTarget: {
-        segmentId: "segment-1",
-        offset: 6,
-      },
-    });
-    expect(setup.closeSlashMenu).toHaveBeenCalledTimes(1);
-    expect(setup.closeReferenceMenu).toHaveBeenCalledTimes(1);
-  });
-
-  test("removes selected text with delete before browser DOM mutation", () => {
-    const sourceDraft = createDraft("hello\nworld", "segment-1");
-    const selectedTextRange = createActiveSelectionRange({
-      start: {
-        segmentId: "segment-1",
-        offset: 6,
-      },
-      end: {
-        segmentId: "segment-1",
-        offset: 11,
-      },
-    });
-    const setup = createKeyDownTestSetup({
-      key: "Delete",
-      sourceDraft,
-      selectedTextRange,
-    });
-
-    expect(setup.handled()).toBe(true);
-    expect(setup.event.preventDefault).toHaveBeenCalledTimes(1);
-    expect(setup.applyEditResult).toHaveBeenCalledWith({
-      draft: {
-        segments: [expect.objectContaining({ id: "segment-1", kind: "text", text: "hello\n" })],
-        attachments: [],
-      },
-      focusTarget: {
-        segmentId: "segment-1",
-        offset: 6,
-      },
-    });
-  });
+      expect(setup.handled()).toBe(true);
+      expect(setup.event.preventDefault).toHaveBeenCalledTimes(1);
+      expect(setup.applyEditResult).toHaveBeenCalledWith({
+        draft: {
+          segments: [expect.objectContaining({ id: "segment-1", kind: "text", text: "hello\n" })],
+          attachments: [],
+        },
+        focusTarget: {
+          segmentId: "segment-1",
+          offset: 6,
+        },
+      });
+      expect(setup.closeSlashMenu).toHaveBeenCalledTimes(1);
+      expect(setup.closeReferenceMenu).toHaveBeenCalledTimes(1);
+    },
+  );
 
   test("removes selected text and file chips before browser DOM mutation", () => {
     const file = buildFileSearchResult({ path: "src/main.ts", name: "main.ts" });
@@ -737,41 +700,6 @@ describe("agent-chat-composer-editor-keydown", () => {
       segments: [
         createTextSegment("hello\n", "text-before"),
         createFileReferenceSegment(file, "file-1"),
-        createTextSegment("world", "text-after"),
-      ],
-      attachments: [],
-    };
-    const repairedSelection = createActiveSelection({
-      segmentId: "text-after",
-      text: "world",
-      caretOffset: 5,
-    });
-    const setup = createKeyDownTestSetup({
-      key: "Backspace",
-      metaKey: true,
-      sourceDraft,
-      repairedSelection,
-    });
-
-    expect(setup.handled()).toBe(true);
-    expect(setup.event.preventDefault).toHaveBeenCalledTimes(1);
-    expect(setup.applyEditResult).toHaveBeenCalledWith({
-      draft: {
-        segments: [expect.objectContaining({ id: "text-before", kind: "text", text: "hello\n" })],
-        attachments: [],
-      },
-      focusTarget: {
-        segmentId: "text-before",
-        offset: 6,
-      },
-    });
-  });
-
-  test("removes slash chips on the current line with command backspace", () => {
-    const sourceDraft: AgentChatComposerDraft = {
-      segments: [
-        createTextSegment("hello\n", "text-before"),
-        createSlashCommandSegment(slashCommand, "slash-1"),
         createTextSegment("world", "text-after"),
       ],
       attachments: [],

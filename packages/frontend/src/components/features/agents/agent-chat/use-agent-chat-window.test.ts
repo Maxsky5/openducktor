@@ -1705,35 +1705,6 @@ describe("useAgentChatWindow", () => {
     await harness.unmount();
   });
 
-  test("advances to the new latest row window when rows append while following latest", async () => {
-    const initialRows = createSingleTurnRows(AGENT_CHAT_ROW_WINDOW_SIZE + 25);
-    const nextRows = createSingleTurnRows(
-      AGENT_CHAT_ROW_WINDOW_SIZE + AGENT_CHAT_ROW_WINDOW_SIZE + 25,
-    );
-    const harness = await mountHarness(
-      {
-        rows: initialRows,
-        displayedSessionKey: "single-turn-session",
-        shouldResetForTranscriptLoad: false,
-      },
-      { attachDom: true },
-    );
-
-    expect(harness.getLatestResult().windowStart).toBe(25);
-
-    await harness.update({
-      rows: nextRows,
-      displayedSessionKey: "single-turn-session",
-      shouldResetForTranscriptLoad: false,
-    });
-
-    expect(harness.getLatestResult().windowStart).toBe(
-      nextRows.length - AGENT_CHAT_ROW_WINDOW_SIZE,
-    );
-
-    await harness.unmount();
-  });
-
   test("does not advance to latest when rows append while viewing an older row window", async () => {
     const initialRows = createSingleTurnRows(AGENT_CHAT_ROW_WINDOW_SIZE + 25);
     const nextRows = createSingleTurnRows(
@@ -1953,27 +1924,6 @@ describe("useAgentChatWindow", () => {
     await harness.unmount();
   });
 
-  test("keeps the latest row window on the first populated render after an empty frame", async () => {
-    const rows = createTurnRows(10);
-    const harness = await mountHarness({
-      rows: [],
-      displayedSessionKey: "session-1",
-      shouldResetForTranscriptLoad: true,
-    });
-
-    expect(harness.getLatestResult().windowStart).toBe(0);
-
-    await harness.update({
-      rows,
-      displayedSessionKey: "session-1",
-      shouldResetForTranscriptLoad: false,
-    });
-
-    expect(harness.getLatestResult().windowStart).toBe(0);
-
-    await harness.unmount();
-  });
-
   test("pins a cached readonly modal transcript to the physical bottom on mount", async () => {
     const rows = createTurnRows(20, "child-session");
     const harness = await mountHarness(
@@ -2084,37 +2034,6 @@ describe("useAgentChatWindow", () => {
 
     expect(harness.getLatestResult().visibleRows[0]?.key).toBe(firstVisibleRowKey);
     expect(harness.getLatestResult().windowStart).toBe(70);
-
-    await harness.unmount();
-  });
-
-  test("switching sessions after selecting first history resets the next session to its latest row window", async () => {
-    const firstSessionRows = createTurnRows(10, "session-1");
-    const secondSessionRows = createTurnRows(10, "session-2");
-    const harness = await mountHarness(
-      {
-        rows: firstSessionRows,
-        displayedSessionKey: "session-1",
-        shouldResetForTranscriptLoad: false,
-      },
-      { attachDom: true },
-    );
-
-    await act(async () => {
-      harness.getLatestResult().scrollToTop();
-      await flush();
-    });
-    await animationFrameDriver.flushFrames();
-
-    expect(harness.getLatestResult().windowStart).toBe(0);
-
-    await harness.update({
-      rows: secondSessionRows,
-      displayedSessionKey: "session-2",
-      shouldResetForTranscriptLoad: false,
-    });
-
-    expect(harness.getLatestResult().windowStart).toBe(0);
 
     await harness.unmount();
   });

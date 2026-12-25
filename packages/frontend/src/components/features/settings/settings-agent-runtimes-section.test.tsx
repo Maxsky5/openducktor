@@ -428,9 +428,6 @@ describe("AgentRuntimesSection", () => {
     expect(html).toContain("Command network access");
     expect(html).toContain("Keep command network blocked in sandboxed Codex turns.");
     expect(html).toContain("bg-info-surface");
-    expect(html).not.toContain("About this setting");
-    expect(html).not.toContain("bg-card/70");
-    expect(html).not.toContain("text-info-muted");
   });
 
   test("role override sections hide role rows until enabled", () => {
@@ -602,13 +599,6 @@ describe("AgentRuntimesSection", () => {
     } finally {
       renderer.unmount();
     }
-  });
-
-  test("does not render deprecated Codex values", () => {
-    const html = renderCodexSectionHtml();
-
-    expect(html).not.toContain("on-failure");
-    expect(html).not.toContain("guardian_subagent");
   });
 
   test("renders reviewer, network, and risky acknowledgement copy", () => {

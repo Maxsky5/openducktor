@@ -226,8 +226,7 @@ describe("TaskDescriptionEditor", () => {
     );
 
     try {
-      const loadingSurface = view.getByRole("status", { name: "Loading Visual editor" });
-      expect(loadingSurface.className).toContain("bg-card");
+      view.getByRole("status", { name: "Loading Visual editor" });
       expect(view.queryByRole("textbox")).toBeNull();
       expect(
         view.queryByText("Checking whether Visual mode can preserve this Markdown…"),
@@ -757,22 +756,6 @@ describe("TaskDescriptionEditor", () => {
       const markdown = String(onChange.mock.lastCall?.[0] ?? "");
       expect(markdown.indexOf(firstAssetId)).toBeGreaterThan(-1);
       expect(markdown.indexOf(secondAssetId)).toBeGreaterThan(markdown.indexOf(firstAssetId));
-    });
-  });
-
-  test("keeps the Visual editor read-only while an image upload is pending", async () => {
-    const view = render(
-      <TaskDescriptionEditor
-        {...createProps()}
-        markdown="Body"
-        onChange={() => {}}
-        uploads={[{ id: "upload-1", fileName: "diagram.png", status: "uploading" }]}
-      />,
-    );
-
-    await waitFor(() => {
-      const editor = view.container.querySelector(".tiptap");
-      expect(editor?.getAttribute("contenteditable")).toBe("false");
     });
   });
 

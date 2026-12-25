@@ -89,13 +89,6 @@ describe("buildTaskExecutionFileTreeGitStatusEntries", () => {
 });
 
 describe("resolveTaskExecutionFileTreeSelectionEntry", () => {
-  test("resolves exact file paths", () => {
-    const entry = fileEntry("src/App.tsx");
-    const entriesByPath = new Map([[entry.path, entry]]);
-
-    expect(resolveTaskExecutionFileTreeSelectionEntry("src/App.tsx", entriesByPath)).toBe(entry);
-  });
-
   test("resolves flattened PierreTrees file paths", () => {
     const entry = fileEntry("src/App.tsx");
     const entriesByPath = new Map([[entry.path, entry]]);

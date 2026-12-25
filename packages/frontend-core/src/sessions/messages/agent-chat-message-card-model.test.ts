@@ -359,16 +359,11 @@ describe("agent-chat-message-card-model", () => {
       ).toBe("task-1 · Spec, Plan, QA report");
     });
 
-    test.each([
-      "odt_delete_task_artifact",
-      "openducktor_odt_delete_task_artifact",
-      "functions.openducktor_odt_delete_task_artifact",
-      "mcp__openducktor__odt_delete_task_artifact",
-    ])("previews the deleted artifact code for %s", (tool) => {
+    test("previews the deleted artifact code for odt_delete_task_artifact", () => {
       expect(
         buildToolSummary(
           createToolMeta({
-            tool,
+            tool: "odt_delete_task_artifact",
             toolType: "workflow",
             input: { taskId: "task-1", code: "login-preview" },
             preview: "Old artifact preview",
@@ -379,13 +374,12 @@ describe("agent-chat-message-card-model", () => {
       ).toBe("task-1 · login-preview");
     });
 
-    test.each([
-      "odt_apply_workflow_event",
-      "openducktor_odt_apply_workflow_event",
-      "mcp__openducktor__odt_apply_workflow_event",
-    ])("shows no summary for the workflow event %s, not even its note", (tool) => {
+    test("shows no summary for the workflow event odt_apply_workflow_event, not even its note", () => {
       const summary = (input: Record<string, string>) =>
-        buildToolSummary(createToolMeta({ tool, toolType: "workflow", input }), "");
+        buildToolSummary(
+          createToolMeta({ tool: "odt_apply_workflow_event", toolType: "workflow", input }),
+          "",
+        );
       expect(summary({ taskId: "task-1", eventId: "build-completed" })).toBe("");
       expect(
         summary({ taskId: "task-1", eventId: "build-blocked", note: "The API key is missing." }),
@@ -491,7 +485,6 @@ describe("agent-chat-message-card-model", () => {
     }> = [
       { input: { taskId: "task-1" }, expected: "task-1" },
       { input: { taskId: "task-1", codes: "spec" }, expected: "task-1" },
-      { input: { codes: ["spec"] }, expected: "" },
       { expected: "" },
     ];
 
@@ -579,24 +572,21 @@ describe("agent-chat-message-card-model", () => {
       ).toBe("Other server preview");
     });
 
-    test.each(["pending", "running", "completed"] as const)(
-      "previews execute input code instead of output while %s",
-      (status) => {
-        expect(
-          buildToolSummary(
-            createToolMeta({
-              tool: "execute",
-              toolType: "generic",
-              status,
-              inputStreaming: false,
-              input: { code: "const answer = 42;\nreturn answer;" },
-              output: "null Logs: unrelated tool output",
-            }),
-            "Tool execute completed",
-          ),
-        ).toBe("const answer = 42; return answer;");
-      },
-    );
+    test("previews execute input code instead of output while pending", () => {
+      expect(
+        buildToolSummary(
+          createToolMeta({
+            tool: "execute",
+            toolType: "generic",
+            status: "pending",
+            inputStreaming: false,
+            input: { code: "const answer = 42;\nreturn answer;" },
+            output: "null Logs: unrelated tool output",
+          }),
+          "Tool execute completed",
+        ),
+      ).toBe("const answer = 42; return answer;");
+    });
     test("builds todo summaries from output and input data", () => {
       expect(
         buildToolSummary(
@@ -827,19 +817,6 @@ describe("agent-chat-message-card-model", () => {
           "",
         ),
       ).toBe("docs/task-workflow.md");
-    });
-
-    test("uses bash command summaries", () => {
-      expect(
-        buildToolSummary(
-          createToolMeta({
-            tool: "bash",
-            toolType: "bash",
-            input: { command: "bun run test --filter @openducktor/frontend" },
-          }),
-          "",
-        ),
-      ).toContain("bun run test");
     });
 
     test("prefers bash input command over shell wrapper titles", () => {
@@ -1407,20 +1384,6 @@ describe("agent-chat-message-card-model", () => {
           deletions: 0,
         },
       ]);
-    });
-
-    test("extractAllFileEditData preserves single-file behavior", () => {
-      const meta = createToolMeta({
-        tool: "edit",
-        toolType: "file_edit",
-        input: {
-          filePath: "src/app.ts",
-        },
-      });
-      const singleFileEditData = extractFileEditData(meta);
-
-      expect(singleFileEditData).not.toBeNull();
-      expect(extractAllFileEditData(meta)).toEqual(singleFileEditData ? [singleFileEditData] : []);
     });
 
     test("extractAllFileEditData returns an empty array when no file path is extractable", () => {

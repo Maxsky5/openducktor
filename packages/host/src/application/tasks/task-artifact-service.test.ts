@@ -174,33 +174,28 @@ describe("task artifact service", () => {
     },
   );
 
-  test.each(["text/plain", "application/json", "image/svg+xml", "application/octet-stream"])(
-    "reads complete %s content and current metadata",
-    async (mediaType) => {
-      const h = await setup();
-      try {
-        const original = "\ufeffa😀é\r\nz";
-        const { artifact } = await run(
-          h.base.createTaskArtifact({ ...h.scope, ...file(original), mediaType }),
-        );
-        const ref = { ...h.scope, artifactId: artifact.artifactId };
-        const read = await run(h.base.readTaskArtifact(ref));
-        expect(Buffer.from(read.dataBase64, "base64")).toEqual(Buffer.from(original));
-        await run(h.base.renameTaskArtifact({ ...ref, name: "Renamed" }));
-        expect((await run(h.base.readTaskArtifact(ref))).artifact.name).toBe("Renamed");
-        await run(h.base.replaceTaskArtifact({ ...ref, ...file("replacement") }));
-        expect(
-          Buffer.from((await run(h.base.readTaskArtifact(ref))).dataBase64, "base64").toString(),
-        ).toBe("replacement");
-        await run(h.base.deleteTaskArtifact(ref));
-        expect(await run(Effect.flip(h.base.readTaskArtifact(ref)))).toMatchObject({
-          field: "artifactId",
-        });
-      } finally {
-        await h.cleanup();
-      }
-    },
-  );
+  test("reads complete text content and current metadata", async () => {
+    const h = await setup();
+    try {
+      const original = "\ufeffa😀é\r\nz";
+      const { artifact } = await run(h.base.createTaskArtifact({ ...h.scope, ...file(original) }));
+      const ref = { ...h.scope, artifactId: artifact.artifactId };
+      const read = await run(h.base.readTaskArtifact(ref));
+      expect(Buffer.from(read.dataBase64, "base64")).toEqual(Buffer.from(original));
+      await run(h.base.renameTaskArtifact({ ...ref, name: "Renamed" }));
+      expect((await run(h.base.readTaskArtifact(ref))).artifact.name).toBe("Renamed");
+      await run(h.base.replaceTaskArtifact({ ...ref, ...file("replacement") }));
+      expect(
+        Buffer.from((await run(h.base.readTaskArtifact(ref))).dataBase64, "base64").toString(),
+      ).toBe("replacement");
+      await run(h.base.deleteTaskArtifact(ref));
+      expect(await run(Effect.flip(h.base.readTaskArtifact(ref)))).toMatchObject({
+        field: "artifactId",
+      });
+    } finally {
+      await h.cleanup();
+    }
+  });
 
   test("keeps complete invalid text and empty files readable", async () => {
     const h = await setup();

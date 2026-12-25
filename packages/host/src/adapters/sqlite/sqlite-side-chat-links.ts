@@ -58,10 +58,25 @@ export const storedSideChatCopy = (copy: SideChatCopy | undefined) =>
       }),
   });
 
-export const ordinaryWorkspaceSession = sql`not exists (
-  select 1 from ${sideChats} where ${sideChats.workspaceId} = ${workspaceSessions.workspaceId}
-    and ${sideChats.workspaceSessionId} = ${workspaceSessions.id}
+/** Keeps the chats of one workspace that are not side chats. SQLite reads the inner list once. */
+export const ordinaryWorkspaceSession = (workspaceId: string) =>
+  sql`${workspaceSessions.id} not in (
+  select ${sideChats.workspaceSessionId} from ${sideChats}
+  where ${sideChats.workspaceId} = ${workspaceId} and ${sideChats.workspaceSessionId} is not null
 )`;
+
+/**
+ * Matches a chat with its own side chat row. The key is the text of `handoffChatKey`, so the unique
+ * index on `child_key` finds the row. `workspace_session_id` has no index.
+ */
+export const workspaceSideChat = and(
+  eq(sideChats.workspaceId, workspaceSessions.workspaceId),
+  sql`${sideChats.childKey} = json_object(
+    'workspaceId', ${workspaceSessions.workspaceId},
+    'kind', 'workspace_session',
+    'sessionId', ${workspaceSessions.id}
+  )`,
+);
 
 export const sideChatScope = (ref: WorkspaceRef & { id: string }) =>
   and(eq(sideChats.workspaceId, ref.workspaceId), eq(sideChats.id, ref.id));
@@ -221,13 +236,7 @@ export const findSideChatBySession = (
         db
           .select({ key: sideChats.childKey })
           .from(workspaceSessions)
-          .innerJoin(
-            sideChats,
-            and(
-              eq(sideChats.workspaceId, workspaceSessions.workspaceId),
-              eq(sideChats.workspaceSessionId, workspaceSessions.id),
-            ),
-          )
+          .innerJoin(sideChats, workspaceSideChat)
           .where(matches(workspaceSessions)),
       "sideChats.workspaceOwner",
     );

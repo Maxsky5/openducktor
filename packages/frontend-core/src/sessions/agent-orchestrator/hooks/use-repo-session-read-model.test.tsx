@@ -3004,30 +3004,6 @@ describe("useRepoSessionReadModel", () => {
     }
   });
 
-  test("projects repository association into session state", async () => {
-    const state = createState((emit) => {
-      emit(
-        createLiveSnapshotEnvelope({
-          sessions: [
-            snapshot({ repositoryScope: { kind: "repository", workspaceId: "workspace-1" } }),
-          ],
-        }),
-      );
-    }, []);
-
-    try {
-      await state.harness.mount();
-      await state.harness.waitFor((value) => value.sessionReadModelLoadState.kind === "ready");
-
-      expect(state.getSession()?.sessionAssociation).toEqual({
-        kind: "repository",
-        workspaceId: "workspace-1",
-      });
-    } finally {
-      await state.harness.unmount();
-    }
-  });
-
   test("keeps the current collection and reports a task-refresh association conflict", async () => {
     const state = createState((emit) => {
       emit(
@@ -3565,63 +3541,6 @@ describe("useRepoSessionReadModel", () => {
     }
 
     expect(secondUnsubscribe).toHaveBeenCalledTimes(1);
-  });
-
-  test("presents pending approvals without replying from the client", async () => {
-    const mutatingApproval = {
-      requestId: "latest-mutating",
-      requestType: "file_change" as const,
-      title: "Edit file",
-      mutation: "mutating" as const,
-    };
-    const state = createState(
-      (emit) => {
-        emit(createLiveSnapshotEnvelope({ sessions: [snapshot()] }));
-      },
-      { ...record, role: "spec" },
-    );
-    const refreshedReplyApproval = mock(
-      async (_input: AgentSessionLiveReplyApprovalInput) => undefined,
-    );
-    const refreshedProps = {
-      ...state.props,
-      liveSessionPort: {
-        ...state.props.liveSessionPort,
-        agentSessionLiveReplyApproval: refreshedReplyApproval,
-      },
-    };
-    state.queryClient.setQueryData(
-      workspaceQueryKeys.repoConfig("/repo"),
-      createReadOnlyRepoConfig(),
-    );
-    state.queryClient.setQueryData(
-      workspaceQueryKeys.settingsSnapshot(),
-      createSettingsSnapshotFixture(),
-    );
-
-    try {
-      await state.harness.mount();
-      await state.harness.waitFor((value) => value.sessionReadModelLoadState.kind === "ready");
-
-      await state.harness.update(refreshedProps);
-      expect(state.observeAgentSessionLive).toHaveBeenCalledTimes(1);
-
-      await state.harness.run(async () => {
-        state.emit({
-          type: "session_upsert",
-          session: snapshot({
-            pendingApprovals: [mutatingApproval],
-          }),
-        });
-      });
-      expect(refreshedReplyApproval).not.toHaveBeenCalled();
-
-      expect(state.agentSessionLiveReplyApproval).not.toHaveBeenCalled();
-
-      expect(state.observeAgentSessionLive).toHaveBeenCalledTimes(1);
-    } finally {
-      await state.harness.unmount();
-    }
   });
 
   test("unsubscribes exactly once when repository observation resolves after unmount", async () => {

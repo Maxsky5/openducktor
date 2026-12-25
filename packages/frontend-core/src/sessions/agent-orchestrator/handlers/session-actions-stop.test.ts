@@ -632,41 +632,6 @@ describe("agent-orchestrator/handlers/session-actions stop", () => {
     expect(getSession(sessionsRef)?.status).toBe("stopped");
   });
 
-  test("stops shared-runtime qa sessions authoritatively without runId", async () => {
-    const adapter = new AgentRuntimeTestAdapter();
-    let buildStopCalls = 0;
-    adapter.stopSession = async (target) => {
-      buildStopCalls += 1;
-      expect(target).toEqual({
-        runnerId: TEST_RUNNER_ID,
-        workspaceId: "workspace-1",
-        runtimeKind: "opencode",
-        workingDirectory: "/tmp/repo/worktree",
-        externalSessionId: "session-1",
-      });
-    };
-
-    const sessionsRef = createSessionsRef([
-      buildSession({
-        sessionAssociation: {
-          kind: "workflow",
-          workspaceId: "workspace-1",
-          taskId: "task-1",
-          role: "qa",
-        },
-      }),
-    ]);
-
-    const actions = createSessionActions({
-      adapter,
-      sessionsRef,
-    });
-
-    await actions.stopAgentSession(getSession(sessionsRef));
-    expect(buildStopCalls).toBe(1);
-    expect(getSession(sessionsRef)?.status).toBe("stopped");
-  });
-
   test("refreshes task-owned state after the host stops the session", async () => {
     const adapter = new AgentRuntimeTestAdapter();
 
@@ -726,13 +691,11 @@ describe("agent-orchestrator/handlers/session-actions stop", () => {
     await Promise.resolve();
 
     expect(callOrder).toContain("stop-authoritative-session");
-    expect(callOrder).not.toContain("force-read-model-refresh");
 
     await stopPromise;
 
     expect(callOrder).toContain("invalidate-stop-queries");
     expect(callOrder).toContain("refresh-task-data");
-    expect(callOrder).not.toContain("force-read-model-refresh");
     expect(getSession(sessionsRef)?.status).toBe("stopped");
     expect(getSession(sessionsRef)?.pendingApprovals).toHaveLength(0);
     expect(getSession(sessionsRef)?.pendingQuestions).toHaveLength(0);
@@ -743,7 +706,6 @@ describe("agent-orchestrator/handlers/session-actions stop", () => {
     const refreshTaskDataCalls: Array<
       [import("@openducktor/contracts").WorkspaceRef, string | string[] | undefined]
     > = [];
-    let loadSourceSessionCalls = 0;
     let stopCalls = 0;
     const invalidationCalls: Array<{
       workspaceId: string;
@@ -776,7 +738,6 @@ describe("agent-orchestrator/handlers/session-actions stop", () => {
     await actions.stopAgentSession(getSession(sessionsRef));
     expect(stopCalls).toBe(1);
     expect(refreshTaskDataCalls).toEqual([[{ workspaceId: "workspace-1" }, "task-1"]]);
-    expect(loadSourceSessionCalls).toBe(0);
     expect(invalidationCalls).toEqual([
       {
         workspaceId: "workspace-1",

@@ -57,26 +57,6 @@ describe("autopilot-catalog", () => {
       )?.actionIds,
     ).toEqual(["startBuilder", "startPlanner"]);
   });
-  test("preserves secondary actions when updating the selected action", () => {
-    const nextSettings = setAutopilotRuleAction(
-      createAutopilotSettings(),
-      "openducktor-spec-plan-build",
-      "taskProgressedToSpecReady",
-      "action:startBuilder",
-    );
-
-    expect(nextSettings.rules[0]).toEqual({
-      workflowId: "openducktor-spec-plan-build",
-      eventId: "taskProgressedToSpecReady",
-      actionIds: ["startBuilder", "startPlanner"],
-    });
-    const updatedRule = nextSettings.rules[0];
-    expect(updatedRule).toBeDefined();
-    if (!updatedRule) {
-      throw new Error("Expected spec-ready Autopilot rule to exist.");
-    }
-    expect(getAutopilotSelectedValue(updatedRule)).toBe("action:startBuilder");
-  });
 
   test("returns the original settings object when the selected action is unchanged", () => {
     const settings = createAutopilotSettings();

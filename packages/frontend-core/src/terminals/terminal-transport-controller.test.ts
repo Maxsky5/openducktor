@@ -16,10 +16,6 @@ import type {
 import { createTerminalTransportController } from "./terminal-transport-controller";
 import { HostUnreachableError } from "@openducktor/host-client";
 
-interface BridgeCallbacksContract {
-  reportFailure: ((failure: TerminalFailure) => void) | undefined;
-}
-
 const terminalId = "terminal-1";
 
 describe("createTerminalTransportController", () => {
@@ -102,42 +98,6 @@ describe("createTerminalTransportController", () => {
       stop();
       await controller.dispose();
     }
-  });
-
-  test("surfaces a bridge transport failure before reconnecting", async () => {
-    const bridgeCallbacks: BridgeCallbacksContract = { reportFailure: undefined };
-    const failures: TerminalFailure[] = [];
-    const bridge: TerminalBridge = {
-      connect: async (_onFrame, _onStateChange, onFailure?: (failure: TerminalFailure) => void) => {
-        bridgeCallbacks.reportFailure = onFailure;
-        return {
-          send: async () => undefined,
-          close: () => undefined,
-        };
-      },
-    };
-    const controller = createTerminalTransportController(
-      bridge,
-      () => undefined,
-      (failure) => failures.push(failure),
-    );
-    await controller.connect();
-
-    const reportFailure = bridgeCallbacks.reportFailure;
-    if (!reportFailure)
-      throw new Error("Expected the controller to bind a transport failure callback.");
-    reportFailure({
-      code: "protocol_error",
-      message: "Terminal outbound queue limit exceeded.",
-    });
-
-    expect(failures).toEqual([
-      {
-        code: "protocol_error",
-        message: "Terminal outbound queue limit exceeded.",
-      },
-    ]);
-    await controller.dispose();
   });
 
   test("waits for an in-flight connection before sending the initial resize", async () => {

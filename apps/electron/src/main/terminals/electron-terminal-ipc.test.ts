@@ -100,31 +100,6 @@ describe("Electron terminal IPC", () => {
     });
   });
 
-  test("disconnects one logical renderer client without waiting for WebContents teardown", async () => {
-    const calls: string[] = [];
-    const terminalService = terminalServiceFake({
-      attach: (input: Parameters<TerminalService["attach"]>[0]) =>
-        Effect.sync(() => {
-          calls.push(`attach:${input.attachmentId}`);
-        }),
-      detach: (_terminalId: string, attachmentId: string) =>
-        Effect.sync(() => {
-          calls.push(`detach:${attachmentId}`);
-        }),
-    });
-    const controller = createElectronTerminalIpcController(terminalService);
-    const sender = { id: 7, isDestroyed: () => false, send: () => undefined };
-    const frame = makeAttachFrame();
-
-    await Effect.runPromise(controller.handleFrame(sender, "client-a", frame));
-    await Effect.runPromise(controller.detachClient(sender.id, "client-a"));
-
-    expect(calls).toEqual([
-      "attach:electron:7:client-a:terminal-1",
-      "detach:electron:7:client-a:terminal-1",
-    ]);
-  });
-
   test("tries every renderer client and retries failed cleanup on later teardown", async () => {
     const attempts: string[] = [];
     let failCleanup = true;

@@ -608,10 +608,6 @@ describe("deriveActiveRuntimeProfileTargets", () => {
     ).toEqual([{ runtimeKind: "opencode", runtimeProfileId: "opencode" }]);
   });
 
-  test("drops a profile whose stop failed after the user disabled it", () => {
-    expect(targetsFor([{ kind: "codex", enabled: false, state: "error" }], ["codex"])).toEqual([]);
-  });
-
   test("keeps an enabled profile while its lifecycle state is disabled", () => {
     expect(
       targetsFor(

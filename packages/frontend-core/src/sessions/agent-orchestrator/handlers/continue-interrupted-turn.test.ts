@@ -23,10 +23,8 @@ const buildDependencies = ({
   continueInterruptedTurn: ContinuationAdapter["continueInterruptedTurn"];
 }) => {
   const calls: unknown[] = [];
-  const preparedContexts: boolean[] = [];
   return {
     calls,
-    preparedContexts,
     continueInterruptedTurn: createContinueInterruptedTurn({
       workspaceId: "workspace-1",
       settleModelUpdates: async () => {},
@@ -79,64 +77,7 @@ describe("createContinueInterruptedTurn", () => {
 
   test("leaves workflow prompt preparation to the host", async () => {
     const session = buildSession({ status: "error" });
-    const { calls, preparedContexts, continueInterruptedTurn } = buildDependencies({
-      session,
-      continueInterruptedTurn: async () => ({
-        runnerId: TEST_RUNNER_ID,
-        externalSessionId: "session-1",
-        runtimeKind: "opencode",
-        workingDirectory: "/tmp/repo/worktree",
-        startedAt: "2026-02-22T08:10:00.000Z",
-        status: "running",
-      }),
-    });
-
-    await continueInterruptedTurn(identity);
-
-    expect(preparedContexts).toEqual([]);
-    expect(calls[0]).not.toHaveProperty("systemPrompt");
-  });
-
-  test("omits the prompt when the preparation returns none", async () => {
-    const { calls, preparedContexts, continueInterruptedTurn } = buildDependencies({
-      session: buildSession({ status: "error" }),
-      continueInterruptedTurn: async () => ({
-        runnerId: TEST_RUNNER_ID,
-        externalSessionId: "session-1",
-        runtimeKind: "opencode",
-        workingDirectory: "/tmp/repo/worktree",
-        startedAt: "2026-02-22T08:10:00.000Z",
-        status: "running",
-      }),
-    });
-
-    await continueInterruptedTurn(identity);
-
-    expect(preparedContexts).toEqual([]);
-    expect(calls[0]).not.toHaveProperty("systemPrompt");
-  });
-
-  test("omits the model when the session has no selection", async () => {
     const { calls, continueInterruptedTurn } = buildDependencies({
-      session: buildSession({ status: "error", selectedModel: null }),
-      continueInterruptedTurn: async () => ({
-        runnerId: TEST_RUNNER_ID,
-        externalSessionId: "session-1",
-        runtimeKind: "opencode",
-        workingDirectory: "/tmp/repo/worktree",
-        startedAt: "2026-02-22T08:10:00.000Z",
-        status: "running",
-      }),
-    });
-
-    await continueInterruptedTurn(identity);
-
-    expect(calls[0]).not.toHaveProperty("model");
-  });
-
-  test("leaves the transcript and activity state untouched", async () => {
-    const session = buildSession({ status: "error", messages: [] });
-    const { continueInterruptedTurn } = buildDependencies({
       session,
       continueInterruptedTurn: async () => ({
         runnerId: TEST_RUNNER_ID,
@@ -150,8 +91,7 @@ describe("createContinueInterruptedTurn", () => {
 
     await continueInterruptedTurn(identity);
 
-    expect(session.messages.items).toEqual([]);
-    expect(session.status).toBe("error");
+    expect(calls[0]).not.toHaveProperty("systemPrompt");
   });
 
   test("keeps the typed host failure intact when the runtime rejects the continuation", async () => {

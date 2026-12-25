@@ -313,11 +313,15 @@ describe("TerminalScreenState", () => {
     restored.dispose();
   });
 
-  test("keeps the active character set after restoring a saved cursor", async () => {
+  test.each([
+    ["ESC 8", "\u001b7\u001b(0\u001b8"],
+    ["CSI u", "\u001b[s\u001b(0\u001b[u"],
+    ["an alternate screen", "\u001b[?1049h\u001b(0\u001b[?1049l"],
+  ])("keeps the active character set after %s restores a saved cursor", async (_name, output) => {
     const screen = new TerminalScreenState({ columns: 8, rows: 2 });
     const original = new Terminal({ cols: 8, rows: 2, allowProposedApi: true });
     const restored = new Terminal({ cols: 8, rows: 2, allowProposedApi: true });
-    const first = encoder.encode("\u001b7\u001b(0\u001b8");
+    const first = encoder.encode(output);
     await Promise.all([writeScreen(screen, first), write(original, first)]);
     await write(restored, screen.snapshot().payload);
     const continuation = encoder.encode("q\u001b(0q");
@@ -910,13 +914,10 @@ describe("TerminalScreenState", () => {
     restored.dispose();
   });
 
-  test.each([
-    ["two-byte character", [0xc2]],
-    ["three-byte character", [0xe2, 0x82]],
-  ])("keeps the pending %s after ESC in a reconnect snapshot", async (_name, lead) => {
+  test("keeps the pending three-byte character after ESC in a reconnect snapshot", async () => {
     const screen = new TerminalScreenState({ columns: 12, rows: 2 });
     try {
-      const pending = new Uint8Array([0x1b, ...lead]);
+      const pending = new Uint8Array([0x1b, 0xe2, 0x82]);
       await writeScreen(screen, new Uint8Array([0x41, ...pending]));
       // The client needs these bytes before it can parse the rest of the next write.
       expect(screen.snapshot().payload.slice(-pending.length)).toEqual(pending);

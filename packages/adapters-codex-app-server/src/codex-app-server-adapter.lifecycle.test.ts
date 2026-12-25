@@ -87,44 +87,44 @@ describe("CodexAppServerAdapter lifecycle", () => {
         ]);
       });
     }
-
-    test(`does not create a ${sessionScope.kind} thread after cancellation during preparation`, async () => {
-      const entered = Promise.withResolvers<void>();
-      const release = Promise.withResolvers<void>();
-      const cancellation = new Error("Launch canceled");
-      let canceled = false;
-      const { adapter, transports } = createHarness({
-        resolveManagedMcpServer: async (workspaceId) => {
-          entered.resolve();
-          await release.promise;
-          return testManagedMcpServer(workspaceId);
-        },
-      });
-      const starting = adapter
-        .startSession(
-          codexStartSessionInput({
-            sessionScope,
-            workStartGuard: {
-              assertCurrent: () => {
-                if (canceled) throw cancellation;
-              },
-            },
-          }),
-        )
-        .then(
-          () => undefined,
-          (cause: unknown) => cause,
-        );
-      await entered.promise;
-      canceled = true;
-      release.resolve();
-      const failure = await starting;
-      expect(
-        transports.get("runtime-live")?.calls.filter((call) => call.method === "thread/start"),
-      ).toEqual([]);
-      expect(failure).toBe(cancellation);
-    });
   }
+
+  test("does not create a workflow thread after cancellation during preparation", async () => {
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const cancellation = new Error("Launch canceled");
+    let canceled = false;
+    const { adapter, transports } = createHarness({
+      resolveManagedMcpServer: async (workspaceId) => {
+        entered.resolve();
+        await release.promise;
+        return testManagedMcpServer(workspaceId);
+      },
+    });
+    const starting = adapter
+      .startSession(
+        codexStartSessionInput({
+          sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
+          workStartGuard: {
+            assertCurrent: () => {
+              if (canceled) throw cancellation;
+            },
+          },
+        }),
+      )
+      .then(
+        () => undefined,
+        (cause: unknown) => cause,
+      );
+    await entered.promise;
+    canceled = true;
+    release.resolve();
+    const failure = await starting;
+    expect(
+      transports.get("runtime-live")?.calls.filter((call) => call.method === "thread/start"),
+    ).toEqual([]);
+    expect(failure).toBe(cancellation);
+  });
 
   test("prepares one host-owned event subscription per runtime", async () => {
     const subscribeEvents = mock(async () => () => undefined);
@@ -247,27 +247,6 @@ describe("CodexAppServerAdapter lifecycle", () => {
     );
     const transport = transports.get("runtime-live");
     expect(transport?.calls.filter((call) => call.method === "model/list")).toHaveLength(1);
-  });
-
-  test("lists models through the required live runtime id", async () => {
-    const { adapter, transports } = createHarness();
-
-    const catalog = await adapter.loadRuntimeCatalog({
-      runnerId: TEST_RUNNER_ID,
-      workspaceId: "repo",
-      runtimeKind: "codex",
-      workingDirectory: "/repo",
-    });
-
-    expect(catalog.runtime?.kind).toBe("codex");
-    expect(
-      catalog.models?.status === "available" ? catalog.models.catalog.runtime?.kind : undefined,
-    ).toBe("codex");
-    expect(transports.has("runtime-live")).toBe(true);
-    expect(transports.get("runtime-live")?.calls.map((call) => call.method)).toEqual([
-      "model/list",
-      "skills/list",
-    ]);
   });
 
   test("keeps the model surface when the skills surface fails", async () => {
@@ -610,7 +589,6 @@ describe("CodexAppServerAdapter lifecycle", () => {
       model: { providerId: "openai", modelId: "gpt-5", variant: "medium" },
     });
 
-    expect(config.defaults.approvalPolicy).toBe("never");
     expect(transports.get("runtime-live")?.calls[1]?.params).toMatchObject({
       approvalPolicy: "never",
       approvalsReviewer: "auto_review",

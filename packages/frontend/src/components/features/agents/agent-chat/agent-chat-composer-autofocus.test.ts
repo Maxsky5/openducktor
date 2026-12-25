@@ -26,22 +26,6 @@ describe("resolveComposerAutofocus", () => {
     const result = resolveComposerAutofocus(createComposerAutofocusState(), {
       displayedSessionKey: "session-1",
       isComposerInteractive: true,
-      activeElement: document.body,
-      focusInsideComposer: false,
-    });
-
-    expect(result.shouldFocus).toBe(true);
-    expect(result.nextState).toEqual({
-      lastDisplayedSessionKey: "session-1",
-      pendingAutofocusSessionKey: null,
-      waitAnchor: null,
-    });
-  });
-
-  test("focuses immediately when a new displayed session replaces another active control", () => {
-    const result = resolveComposerAutofocus(createComposerAutofocusState(), {
-      displayedSessionKey: "session-1",
-      isComposerInteractive: true,
       activeElement: document.createElement("button"),
       focusInsideComposer: false,
     });

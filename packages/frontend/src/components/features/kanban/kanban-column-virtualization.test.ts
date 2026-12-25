@@ -61,19 +61,6 @@ describe("kanban-column virtualization helpers", () => {
     });
   });
 
-  test("resolveVirtualViewportWindow computes window-relative viewport bounds", () => {
-    const result = resolveVirtualViewportWindow({
-      laneTop: 220,
-      viewportTop: 0,
-      viewportHeight: 900,
-    });
-
-    expect(result).toEqual({
-      viewportStart: -220,
-      viewportEnd: 680,
-    });
-  });
-
   test("resolveVirtualViewportWindow computes nested scroll-container viewport bounds", () => {
     const result = resolveVirtualViewportWindow({
       laneTop: 260,

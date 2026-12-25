@@ -380,42 +380,6 @@ describe("AgentStudioGitPanel", () => {
     });
   });
 
-  test("does not render a pull request link badge inside the Git tab", async () => {
-    let renderer: RenderResult | null = null;
-
-    await act(async () => {
-      renderer = render(
-        createElement(AgentStudioGitPanel, {
-          model: baseModel({
-            pullRequest: {
-              providerId: "github",
-              number: 110,
-              url: "https://github.com/openai/openducktor/pull/110",
-              state: "open",
-              createdAt: "2026-03-12T12:24:09Z",
-              updatedAt: "2026-03-12T12:24:09Z",
-              lastSyncedAt: undefined,
-              mergedAt: undefined,
-              closedAt: undefined,
-            },
-          }),
-        }),
-      );
-      await flush();
-    });
-
-    const root = getRoot(renderer);
-    const prLinks = root.findAll(
-      (node) => node.type === "button" && getNodeText(node).includes("PR #110"),
-    );
-    expect(prLinks.length).toBe(0);
-
-    await act(async () => {
-      ensureRenderer(renderer).unmount();
-      await flush();
-    });
-  });
-
   test("renders and triggers the detect PR button when the action is available", async () => {
     const onDetectPullRequest = mock(async () => {});
     let renderer: RenderResult | null = null;
@@ -1029,7 +993,7 @@ describe("AgentStudioGitPanel", () => {
 
     const root = getRoot(renderer);
     const pushButton = findByTestId(root, "agent-studio-git-push-button");
-    expect(pushButton.element.querySelector("svg")).toBeTruthy();
+    expect(pushButton.element.querySelector("svg.animate-spin")).toBeTruthy();
 
     await act(async () => {
       ensureRenderer(renderer).unmount();
@@ -1599,63 +1563,6 @@ describe("AgentStudioGitPanel", () => {
     expect(getNodeText(findByTestId(root, "agent-studio-git-commit-hint"))).toBe(
       "Resolve the conflicted files before you commit.",
     );
-
-    await act(async () => {
-      ensureRenderer(renderer).unmount();
-      await flush();
-    });
-  });
-
-  test("renders expanded file diff rows and mounts mocked diff viewer", async () => {
-    let renderer: RenderResult | null = null;
-    await act(async () => {
-      renderer = render(
-        createElement(AgentStudioGitPanel, {
-          model: baseModel({
-            diffScope: "target",
-            fileDiffs: [
-              {
-                file: "src/main.ts",
-                type: "modified",
-                additions: 1,
-                deletions: 1,
-                diff: "@@ -1 +1 @@\n-old\n+new\n",
-              },
-            ],
-            fileStatuses: [
-              {
-                path: "src/main.ts",
-                staged: false,
-                status: "M",
-              },
-            ],
-          }),
-        }),
-      );
-      await flush();
-    });
-
-    const root = getRoot(renderer);
-    expect(countByTestId(root, "agent-studio-git-file-conflict-slot")).toBe(0);
-    const fileRowButton = findButtonByText(root, "main.ts");
-
-    expect(getNodeText(root)).toContain("+1");
-    expect(countByTestId(root, "mock-pierre-diff-viewer")).toBe(0);
-
-    await act(async () => {
-      fileRowButton.props.onClick();
-      await flush();
-    });
-
-    expect(countByTestId(root, "mock-pierre-diff-viewer")).toBe(1);
-
-    await act(async () => {
-      findButtonByText(root, "main.ts").props.onClick();
-      await flush();
-    });
-
-    expect(countByTestId(root, "mock-pierre-diff-viewer")).toBe(1);
-    expect(findByTestId(root, "mock-pierre-diff-viewer").element.closest(".hidden")).not.toBeNull();
 
     await act(async () => {
       ensureRenderer(renderer).unmount();

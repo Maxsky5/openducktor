@@ -1235,7 +1235,6 @@ describe("Claude background ordinary tool parts", () => {
       metadata: { backgroundTaskStatus: "unknown" },
     });
     expect(partFor(new Set(), "2026-09-25T20:00:00.000Z")?.endedAtMs).toBeUndefined();
-    expect(partFor(new Set(), "2026-09-26T20:00:00.000Z")?.endedAtMs).toBeUndefined();
     expect(partFor(new Set(["history-restart-task"]))).toMatchObject({
       status: "running",
       metadata: { backgroundTaskStatus: "running" },

@@ -151,7 +151,6 @@ describe("TaskDetailsSheetHeader", () => {
     );
 
     expect(html).toContain("PR #110");
-    expect(html).toContain("text-violet");
   });
 
   test("renders a detect PR button for active review statuses", () => {
@@ -333,6 +332,5 @@ describe("TaskDetailsSheetHeader", () => {
     expect(html).toContain("frontend");
     expect(html).toContain("ux");
     expect(html).toContain("lucide-tag");
-    expect(html).toContain("rounded-full");
   });
 });

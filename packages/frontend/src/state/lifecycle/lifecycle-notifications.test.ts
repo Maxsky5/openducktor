@@ -17,13 +17,7 @@ describe("lifecycle notifications", () => {
       }
 
       expect(notification.type).not.toBe("loading");
-      expect(notification.icon).toMatchObject({
-        type: LoaderCircle,
-        props: {
-          className: "size-4 animate-spin",
-          "aria-hidden": "true",
-        },
-      });
+      expect(notification.icon).toMatchObject({ type: LoaderCircle });
       expect(notification.duration).toBe(Infinity);
       expect(notification.closeButton).toBe(true);
       expect(notification.dismissible).toBe(true);

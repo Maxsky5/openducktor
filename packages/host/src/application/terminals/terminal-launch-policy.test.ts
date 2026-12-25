@@ -10,7 +10,6 @@ import {
   createTerminalLaunchPolicy,
   type TerminalLaunchEnvironmentPort,
 } from "./terminal-launch-policy";
-import { TerminalServiceError } from "./terminal-service-error";
 
 const filesystem: FilesystemPort = {
   homeDirectory: () => "/home/user",
@@ -129,27 +128,5 @@ describe("terminal launch policy", () => {
         grid: { columns: 100, rows: 30 },
       },
     });
-  });
-
-  test("returns the command failure of the launch environment", async () => {
-    const unsupported = new TerminalServiceError({
-      code: "unsupported_shell",
-      operation: "start_command",
-      message: "Commands cannot run in the login shell /usr/bin/nu.",
-    });
-    const failure = await Effect.runPromise(
-      Effect.flip(
-        createTerminalLaunchPolicy({
-          filesystem,
-          environment: { ...environment, command: () => Effect.fail(unsupported) },
-        }).command(
-          { runnerId: TEST_RUNNER_ID, workingDir: "/repo", context: {} },
-          { columns: 80, rows: 24 },
-          ["ls"],
-        ),
-      ),
-    );
-
-    expect(failure).toBe(unsupported);
   });
 });

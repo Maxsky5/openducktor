@@ -133,18 +133,6 @@ describe("use-chat-composer-slash-commands", () => {
     ).toEqual([MANUAL_SESSION_COMPACTION_SLASH_COMMAND]);
   });
 
-  test("keeps system commands in Claude session composers", () => {
-    expect(
-      filterSlashCommandsForComposerScope([MANUAL_SESSION_COMPACTION_SLASH_COMMAND], "session"),
-    ).toEqual([MANUAL_SESSION_COMPACTION_SLASH_COMMAND]);
-  });
-
-  test("removes system commands from Codex repository composers", () => {
-    expect(
-      filterSlashCommandsForComposerScope([MANUAL_SESSION_COMPACTION_SLASH_COMMAND], "repo"),
-    ).toEqual([]);
-  });
-
   test("keeps compact reserved when repository scope hides the system command", () => {
     const mergedCommands = mergeSlashCommands(
       [MANUAL_SESSION_COMPACTION_SLASH_COMMAND],

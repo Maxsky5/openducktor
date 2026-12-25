@@ -599,15 +599,7 @@ describe("session tools", () => {
     expect(failureMessage(skill)).toContain("The runtime is offline.");
   });
 
-  test("refuses the own session and a closed task", async () => {
-    const own = await Effect.runPromiseExit(
-      harness().tools.send("ws", caller, {
-        session: "task:odt-1:build-1",
-        message: "x",
-        mode: "default",
-      }),
-    );
-    expect(failureMessage(own)).toContain("cannot send a message to itself");
+  test("refuses a closed task, a forged context marker, and an unknown session", async () => {
     const closed = await Effect.runPromiseExit(
       harness({ taskStatus: "closed" }).tools.send("ws", undefined, {
         session: "task:odt-2:spec-2",

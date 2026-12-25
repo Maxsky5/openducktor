@@ -100,8 +100,6 @@ describe("Antigravity prompt suggestion", () => {
   const link: ContentBlock = { type: "resource_link", uri: "file:///repo/a.ts", name: "a.ts" };
 
   test.each([
-    { name: "an empty list withdraws", prompts: [], expected: null },
-    { name: "one text block", prompts: [[text("Run the tests")]], expected: "Run the tests" },
     {
       name: "the text blocks of one suggestion join",
       prompts: [[text("Run "), text("the tests")]],

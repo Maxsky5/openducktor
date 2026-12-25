@@ -560,7 +560,8 @@ export class OpenCodeLiveMessageProjector {
             !this.settledInput.has(tool.id)
           )
             tool.state.input += event.data.delta;
-          break;
+          // The card shows the input only when it is complete, so it did not change.
+          return [];
         case "session.tool.input.ended":
           if (tool?.type === "tool" && tool.state.status === "streaming") {
             tool.state.input = event.data.text;
@@ -650,7 +651,6 @@ export class OpenCodeLiveMessageProjector {
             this.settledInput,
           );
         case "session.tool.input.started":
-        case "session.tool.input.delta":
         case "session.tool.input.ended":
           return assistantPartEvents(
             sessionID,

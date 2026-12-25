@@ -1,20 +1,11 @@
 import type { SubagentActivation } from "@openducktor/contracts";
 import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { Effect } from "effect";
-import {
-  sideChats,
-  runtimeHandoffs,
-  taskSessions,
-  workspaceSessions,
-} from "./sqlite-host-database-schema";
-import { savedDelegationSchema } from "./sqlite-side-chat-links";
+import { sideChats, runtimeHandoffs, taskSessions } from "./sqlite-host-database-schema";
+import { savedDelegationSchema, workspaceSideChat } from "./sqlite-side-chat-links";
 import { SqliteTaskStoreDataError } from "./sqlite-task-store-errors";
 
-export const workspaceDelegation = and(
-  eq(sideChats.workspaceId, workspaceSessions.workspaceId),
-  eq(sideChats.workspaceSessionId, workspaceSessions.id),
-  isNotNull(sideChats.delegation),
-);
+export const workspaceDelegation = and(workspaceSideChat, isNotNull(sideChats.delegation));
 
 // Task handoffs store a separate row for each native member. Only the first owns the link.
 export const taskHandoffMember = and(
@@ -26,14 +17,21 @@ export const taskHandoffMember = and(
   eq(runtimeHandoffs.workingDirectory, taskSessions.workingDirectory),
 );
 
+// The key is the text of `handoffChatKey`, so the unique index on `child_key` finds the row.
 export const taskDelegation = and(
   eq(sideChats.workspaceId, taskSessions.workspaceId),
-  eq(sideChats.taskId, taskSessions.taskId),
-  eq(sideChats.taskRole, taskSessions.role),
+  sql`${sideChats.childKey} = json_object(
+    'workspaceId', ${taskSessions.workspaceId},
+    'kind', 'task_session',
+    'taskId', ${taskSessions.taskId},
+    'role', ${taskSessions.role},
+    'first', json_object(
+      'runtimeKind', coalesce(${runtimeHandoffs.firstRuntime}, ${taskSessions.runtimeKind}),
+      'workingDirectory', ${taskSessions.workingDirectory},
+      'externalSessionId', coalesce(${runtimeHandoffs.firstSessionId}, ${taskSessions.externalSessionId})
+    )
+  )`,
   isNotNull(sideChats.delegation),
-  sql`json_extract(${sideChats.childKey}, '$.first.runtimeKind') = coalesce(${runtimeHandoffs.firstRuntime}, ${taskSessions.runtimeKind})`,
-  sql`json_extract(${sideChats.childKey}, '$.first.externalSessionId') = coalesce(${runtimeHandoffs.firstSessionId}, ${taskSessions.externalSessionId})`,
-  sql`json_extract(${sideChats.childKey}, '$.first.workingDirectory') = ${taskSessions.workingDirectory}`,
 );
 
 export const delegatedOwner = sql<boolean>`${sideChats.id} is not null`.mapWith(Boolean);

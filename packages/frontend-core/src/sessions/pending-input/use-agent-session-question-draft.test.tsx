@@ -1,13 +1,11 @@
 import "../../test-support/dom-environment";
 import { enableReactActEnvironment } from "../../test-support/react-act-environment";
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { createHookHarness as createSharedHookHarness } from "../../test-support/react-hook-harness";
 import type { AgentQuestionRequest } from "../../types/agent-orchestrator";
 import { QUESTION_SUMMARY_TAB_ID, useQuestionDraft } from "./use-agent-session-question-draft";
 
 enableReactActEnvironment();
-
-const originalConsoleError = console.error;
 
 type QuestionOverride = Partial<AgentQuestionRequest["questions"][number]>;
 
@@ -39,16 +37,6 @@ const createHookHarness = (initialRequest: AgentQuestionRequest) => {
 };
 
 describe("useQuestionDraft", () => {
-  beforeEach(() => {
-    console.error = (...args: unknown[]): void => {
-      originalConsoleError(...args);
-    };
-  });
-
-  afterEach(() => {
-    console.error = originalConsoleError;
-  });
-
   test("tracks completion and builds answers for selected options", async () => {
     const harness = createHookHarness(buildRequest());
     await harness.mount();

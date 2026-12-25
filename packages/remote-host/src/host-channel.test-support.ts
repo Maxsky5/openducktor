@@ -18,13 +18,15 @@ import {
 } from "./host-channel";
 
 export type SentChannelMessage = { header: HostChannelMessage; body: string | null };
+/** A message of the fake socket, with the compression that the channel asked for. */
+export type FakeSentChannelMessage = SentChannelMessage & { compressed: boolean };
 
 /**
  * One host channel socket without a network. A stalled socket keeps each sent frame in its buffer
  * until `flush`, as a client that stops reading does.
  */
 export const createFakeChannelSocket = (options: HostChannelOptions) => {
-  const sent: SentChannelMessage[] = [];
+  const sent: FakeSentChannelMessage[] = [];
   const closes: { code: number; reason: string }[] = [];
   let buffered = 0;
   let stalled = false;
@@ -36,12 +38,13 @@ export const createFakeChannelSocket = (options: HostChannelOptions) => {
       closes.push({ code, reason });
       disconnect();
     },
-    send: (frame) => {
+    send: (frame, compress = false) => {
       if (!open) return 0;
       const { header, body } = splitHostChannelFrame(frame);
       sent.push({
         header: hostChannelMessageSchema.parse(JSON.parse(header)),
         body: body === null ? null : new TextDecoder().decode(body),
+        compressed: compress,
       });
       if (stalled) buffered += frame.byteLength;
       return stalled ? -1 : frame.byteLength;
@@ -96,6 +99,7 @@ export const createFakeChannelSocket = (options: HostChannelOptions) => {
         ): message is {
           header: Extract<HostChannelMessage, { type: Type }>;
           body: string | null;
+          compressed: boolean;
         } => message.header.type === type,
       );
     },

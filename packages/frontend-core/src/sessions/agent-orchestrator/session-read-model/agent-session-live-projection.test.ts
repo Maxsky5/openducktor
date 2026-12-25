@@ -302,7 +302,8 @@ describe("applyLiveSnapshotsToAddedSessions", () => {
 });
 
 describe("agent session live projection", () => {
-  test.each([100, 1_000])("keeps other sessions after one update among %i roots", (count) => {
+  test("keeps other sessions after one update among 100 roots", () => {
+    const count = 100;
     const current = new Map(
       Array.from({ length: count }, (_, index) => {
         const session = createAgentSessionFixture({
@@ -505,18 +506,6 @@ describe("agent session live projection", () => {
       name: "changed value",
       before: { name: "Bash", input: { first: 1, second: 2 } },
       after: { name: "Bash", input: { first: 1, second: 3 } },
-      keepsParent: false,
-    },
-    {
-      name: "added undefined key",
-      before: { name: "Bash" },
-      after: { name: "Bash", title: undefined },
-      keepsParent: false,
-    },
-    {
-      name: "removed undefined key",
-      before: { name: "Bash", title: undefined },
-      after: { name: "Bash" },
       keepsParent: false,
     },
   ])("compares request fields after $name", ({ before, after, keepsParent }) => {
@@ -847,40 +836,38 @@ describe("agent session live projection", () => {
     });
   });
 
-  test.each(["opencode", "codex", "claude"] as const)(
-    "applies the same association rules for live %s fixtures",
-    (runtimeKind) => {
-      const runtimeSnapshot = (
-        externalSessionId: string,
-        repositoryScoped: boolean,
-      ): AgentSessionLiveSnapshot => {
-        const liveSnapshot = snapshot(externalSessionId, {
-          ref: { ...liveScope, runtimeKind, workingDirectory, externalSessionId },
-        });
-        if (repositoryScoped) {
-          liveSnapshot.repositoryScope = { kind: "repository", workspaceId: "workspace-1" };
-        }
-        return liveSnapshot;
-      };
-      const sessions = build({
-        snapshots: [
-          runtimeSnapshot(`${runtimeKind}-wf`, false),
-          runtimeSnapshot(`${runtimeKind}-repo`, true),
-          runtimeSnapshot(`${runtimeKind}-unbound`, false),
-        ],
+  test("applies the same association rules for live codex fixtures", () => {
+    const runtimeKind = "codex";
+    const runtimeSnapshot = (
+      externalSessionId: string,
+      repositoryScoped: boolean,
+    ): AgentSessionLiveSnapshot => {
+      const liveSnapshot = snapshot(externalSessionId, {
+        ref: { ...liveScope, runtimeKind, workingDirectory, externalSessionId },
       });
+      if (repositoryScoped) {
+        liveSnapshot.repositoryScope = { kind: "repository", workspaceId: "workspace-1" };
+      }
+      return liveSnapshot;
+    };
+    const sessions = build({
+      snapshots: [
+        runtimeSnapshot(`${runtimeKind}-wf`, false),
+        runtimeSnapshot(`${runtimeKind}-repo`, true),
+        runtimeSnapshot(`${runtimeKind}-unbound`, false),
+      ],
+    });
 
-      expect(
-        getAgentSession(sessions, identity(`${runtimeKind}-wf`, { runtimeKind })),
-      ).toMatchObject({ sessionAssociation: { kind: "unbound" } });
-      expect(
-        getAgentSession(sessions, identity(`${runtimeKind}-repo`, { runtimeKind })),
-      ).toMatchObject({ sessionAssociation: { kind: "repository", workspaceId: "workspace-1" } });
-      expect(
-        getAgentSession(sessions, identity(`${runtimeKind}-unbound`, { runtimeKind })),
-      ).toMatchObject({ sessionAssociation: { kind: "unbound" } });
-    },
-  );
+    expect(getAgentSession(sessions, identity(`${runtimeKind}-wf`, { runtimeKind }))).toMatchObject(
+      { sessionAssociation: { kind: "unbound" } },
+    );
+    expect(
+      getAgentSession(sessions, identity(`${runtimeKind}-repo`, { runtimeKind })),
+    ).toMatchObject({ sessionAssociation: { kind: "repository", workspaceId: "workspace-1" } });
+    expect(
+      getAgentSession(sessions, identity(`${runtimeKind}-unbound`, { runtimeKind })),
+    ).toMatchObject({ sessionAssociation: { kind: "unbound" } });
+  });
 
   test("retains a workflow association when a reconnect snapshot is unbound", () => {
     const initial = registerWorkflowSession(

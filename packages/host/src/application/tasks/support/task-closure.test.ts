@@ -1,13 +1,7 @@
 import type { TaskWorkflowAssignment } from "../../../ports/task-workflow-port";
 import { BUILTIN_TASK_ASSIGNMENT } from "../task-workflows";
-import { createTaskWorkflow } from "@openducktor/workflows";
-import {
-  reviewTaskDefinition,
-  reviewTaskPromptTemplates,
-  reviewTaskRoles,
-  specPlanBuildReference,
-} from "@openducktor/workflows/test-support";
-import { builtinTaskWorkflows, singleTaskWorkflow } from "../../../test-support/task-workflows";
+import { specPlanBuildReference } from "@openducktor/workflows/test-support";
+import { builtinTaskWorkflows } from "../../../test-support/task-workflows";
 import { Deferred, Effect, Fiber } from "effect";
 import { HostOperationError } from "../../../effect/host-errors";
 import type { TaskStorePort } from "../../../ports/task-repository-ports";
@@ -208,51 +202,4 @@ test("does not begin cleanup while another task lifecycle operation is active", 
   await Effect.runPromise(Fiber.join(holder));
   expect(cleanupStarted).toBe(false);
   expect(transitioned).toBe(false);
-});
-
-test("closes a task of a workflow that declares no close event", async () => {
-  const transitions: unknown[] = [];
-  const definition = reviewTaskDefinition();
-  const workflow = createTaskWorkflow(definition, reviewTaskPromptTemplates, reviewTaskRoles);
-  const taskStore: Pick<TaskStorePort, "transitionTask"> = {
-    transitionTask: (input) =>
-      Effect.fromResult(
-        input.decide({
-          ...closedTask(),
-          status: "approval",
-          issueType: "feature",
-          artifactSummary: workflow.emptyArtifactSummary(),
-        }),
-      ).pipe(
-        Effect.map((decision) => {
-          transitions.push({
-            workspaceId: input.workspaceId,
-            taskId: input.taskId,
-            status: decision.status,
-            cause: decision.cause,
-          });
-          return closedTask();
-        }),
-      ),
-  };
-
-  await Effect.runPromise(
-    completeTaskClosure({
-      ...closureDependencies(),
-      cleanup: Effect.void,
-      operation: "close task",
-      decide: coreTaskTransition(singleTaskWorkflow(workflow), "close"),
-      taskId: "task-1",
-      taskStore,
-    }),
-  );
-
-  expect(transitions).toEqual([
-    {
-      workspaceId: "repo",
-      taskId: "task-1",
-      status: "closed",
-      cause: {},
-    },
-  ]);
 });

@@ -13,6 +13,8 @@ const C1_INTRODUCERS = new Map<number, number>([
   [0x9f, 0x5f],
 ]);
 const SEQUENCE_DECODER = new TextDecoder();
+/** The last bytes of the CSI sequences that `updateCharset` reads. Colors and cursor moves are not in it. */
+const TRACKED_CSI_FINAL_BYTES = new Set([..."hlpqsu"].map((final) => final.charCodeAt(0)));
 const CHARSET_FLAGS = new Set("0AB4C5RQKYE6ZH7=");
 const CHARSET_PREFIXES = ["(", ")", "*", "+"] as const;
 const CHARSET_LEVEL_BY_PREFIX = {
@@ -306,13 +308,7 @@ export class TerminalScreenTail {
     }
     if (this.state === "csi") {
       this.push(byte);
-      if (byte >= 0x40 && byte <= 0x7e) {
-        const sequence = SEQUENCE_DECODER.decode(new Uint8Array(this.pending));
-        if (sequence.startsWith("\u001b[") && /^\d* q$/.test(sequence.slice(2))) {
-          this.cursorStyle = sequence;
-        }
-        this.finish();
-      }
+      if (byte >= 0x40 && byte <= 0x7e) this.finish();
       return;
     }
     if (this.state === "osc" || this.state === "string") {
@@ -363,8 +359,14 @@ export class TerminalScreenTail {
 
   private updateCharset(): void {
     if (this.pending[0] !== ESC) return;
-    if (this.pending[1] !== 0x5b && this.pending.length > 3) return;
+    if (this.pending[1] === 0x5b) {
+      if (!TRACKED_CSI_FINAL_BYTES.has(this.pending.at(-1) ?? 0)) return;
+    } else if (this.pending.length > 3) return;
     const sequence = SEQUENCE_DECODER.decode(new Uint8Array(this.pending));
+    if (sequence.startsWith("\u001b[") && /^\d* q$/.test(sequence.slice(2))) {
+      this.cursorStyle = sequence;
+      return;
+    }
     if (sequence.length === 3 && CHARSET_FLAGS.has(sequence[2] ?? "")) {
       // SAFETY: An unknown prefix returns undefined, which the next guard rejects.
       const level = CHARSET_LEVEL_BY_PREFIX[sequence[1] as keyof typeof CHARSET_LEVEL_BY_PREFIX];

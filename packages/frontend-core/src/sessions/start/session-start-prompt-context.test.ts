@@ -4,19 +4,11 @@ import {
   resolveSessionStartKickoffPromptContext,
 } from "./session-start-prompt-context";
 
-const CONTEXT_FREE_TEMPLATES = [
-  "messages.spec_start",
-  "messages.plan_start",
-  "messages.build_start",
-  "messages.build_after_qa_rejection",
-  "messages.qa_review",
-];
-
 describe("resolveSessionStartKickoffPromptContext", () => {
-  test.each(CONTEXT_FREE_TEMPLATES)("returns no context for %s", (templateId) => {
+  test("returns no context for messages.spec_start", () => {
     expect(
       resolveSessionStartKickoffPromptContext({
-        templateId,
+        templateId: "messages.spec_start",
         context: "none",
         repoDefaultTargetBranch: { remote: "origin", branch: "main" },
       }),

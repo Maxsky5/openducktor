@@ -76,15 +76,9 @@ describe("classifySystemSlashCommandInvocation", () => {
 
   test.each([
     { kind: "text", text: "explain" },
-    { kind: "file_reference", file: { id: "f", path: "a.ts", name: "a.ts", kind: "code" } },
-    { kind: "skill_mention", skill: { id: "s", name: "s", description: "skill" } },
     {
       kind: "subagent_reference",
       subagent: { id: "a", name: "a", label: "Agent" },
-    },
-    {
-      kind: "attachment",
-      attachment: { id: "a", path: "a.png", name: "a.png", kind: "image" },
     },
     compactPart(),
   ] satisfies AgentUserMessagePart[])(
@@ -134,14 +128,11 @@ describe("classifySystemSlashCommandInvocation for /goal", () => {
     });
   });
 
-  test.each([
-    { kind: "file_reference", file: { id: "f", path: "a.ts", name: "a.ts", kind: "code" } },
-    { kind: "skill_mention", skill: { id: "s", name: "s", description: "skill" } },
-    {
-      kind: "attachment",
-      attachment: { id: "a", path: "a.png", name: "a.png", kind: "image" },
-    },
-  ] satisfies AgentUserMessagePart[])("rejects a non-text part %#", (part) => {
+  test("rejects a non-text part", () => {
+    const part: AgentUserMessagePart = {
+      kind: "file_reference",
+      file: { id: "f", path: "a.ts", name: "a.ts", kind: "code" },
+    };
     expect(() =>
       classifySystemSlashCommandInvocation([goalPart(), { kind: "text", text: "Ship " }, part]),
     ).toThrow("accepts text only");

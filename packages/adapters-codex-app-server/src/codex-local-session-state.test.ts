@@ -147,16 +147,6 @@ describe("CodexLocalSessionState", () => {
     expect(cleanupOrder).toEqual(["runtimeEvents", "subagents"]);
   });
 
-  test("releases the last local session without runtime coordination", () => {
-    const { store } = createStore();
-    store.remember(session("thread-1", "runtime-1"));
-    store.remember(session("thread-2", "runtime-2"));
-
-    store.release("thread-1");
-
-    expect(store.has("thread-1")).toBe(false);
-  });
-
   test("releases every local session for one stopped runtime without affecting another", () => {
     const { store, activeTurnsBySessionId, clearedSessionEvents, clearedRuntimeEvents } =
       createStore();

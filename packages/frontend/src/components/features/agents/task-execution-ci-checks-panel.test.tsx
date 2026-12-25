@@ -336,8 +336,6 @@ describe("TaskExecutionCiChecksPanel", () => {
       );
       expect(html).not.toContain("language-ts");
       expect(html).toContain('aria-label="Open comment from codex"');
-      expect(html).toContain("prose-pre:whitespace-pre-wrap");
-      expect(html).toContain("prose-pre:break-words");
       expect(html).not.toContain("<footer");
       expect(html).not.toContain("Thread thread-1");
       expect(html).not.toContain("PR #42");

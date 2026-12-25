@@ -221,11 +221,16 @@ describe("Sidebar session previews", () => {
 
   test("keyboard focus opens the preview after a press that ends outside the row", async () => {
     const { row } = mountSidebar([session()], fixtureEntry());
-    fireEvent.pointerDown(row);
-    fireEvent.pointerLeave(row);
-    fireEvent.pointerUp(document.body);
-    // The close that the pointer scheduled runs before the keyboard comes back to the row.
-    await act(() => Bun.sleep(300));
+    jest.useFakeTimers();
+    try {
+      fireEvent.pointerDown(row);
+      fireEvent.pointerLeave(row);
+      fireEvent.pointerUp(document.body);
+      // The close that the pointer scheduled runs before the keyboard comes back to the row.
+      act(() => jest.advanceTimersByTime(300));
+    } finally {
+      jest.useRealTimers();
+    }
     expect(await openPreview(row)).toBeTruthy();
   });
 

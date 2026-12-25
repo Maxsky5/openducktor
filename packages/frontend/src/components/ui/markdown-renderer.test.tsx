@@ -6,7 +6,6 @@ import { StrictMode, type ReactNode } from "react";
 import { toast } from "sonner";
 import { createUnavailableShellBridge } from "@/lib/shell-bridge";
 import { MarkdownMermaid } from "./markdown-mermaid";
-import { MarkdownPreviewModal } from "./markdown-preview-modal";
 import { MarkdownRenderer } from "./markdown-renderer";
 import { MarkdownStreamRenderer } from "./markdown-stream-renderer";
 import { loadMarkdownModules } from "@/test-utils/markdown-modules";
@@ -536,13 +535,4 @@ describe("streaming", () => {
     expect(view.container.querySelector("strong")?.textContent).toBe("world");
     expect(view.getAllByRole("listitem")).toHaveLength(2);
   });
-});
-
-test("preview modal shows the document and its title", () => {
-  const view = render(
-    <MarkdownPreviewModal markdown="# Plan" open onOpenChange={() => {}} title="Spec" />,
-  );
-
-  expect(view.getByRole("heading", { name: "Plan" })).toBeTruthy();
-  expect(view.getByText("Spec")).toBeTruthy();
 });

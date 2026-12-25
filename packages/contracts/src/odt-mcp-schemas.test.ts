@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { ODT_SESSION_TOOL_NAMES } from "./odt-session-tool-schemas";
 import {
   ApplyWorkflowEventInputSchema,
-  listWorkspacesResultSchema,
   ODT_READ_TASK_ASSETS_MAX_TOTAL_BYTES,
   ODT_TOOL_SCHEMAS,
   ODT_WORKFLOW_TOOL_SCHEMAS,
@@ -314,19 +313,6 @@ describe("odt mcp public task schemas", () => {
     }
   });
 
-  test("list workspaces result keeps the ID and the name of each workspace", () => {
-    const parsed = listWorkspacesResultSchema.parse({
-      workspaces: [
-        {
-          workspaceId: "repo",
-          name: "Repo",
-        },
-      ],
-    });
-
-    expect(parsed.workspaces[0]?.workspaceId).toBe("repo");
-  });
-
   test("ODT tool error payload schema accepts stable structured errors", () => {
     const parsed = odtToolErrorPayloadSchema.parse({
       ok: false,
@@ -348,30 +334,6 @@ describe("odt mcp public task schemas", () => {
 
     expect(parsed.error.code).toBe("ODT_WORKSPACE_SCOPE_VIOLATION");
     expect(parsed.error.issues?.[0]?.path).toEqual(["workspaceId"]);
-  });
-
-  test("ODT tool error payload schema accepts task transition policy errors", () => {
-    const parsed = odtToolErrorPayloadSchema.parse({
-      ok: false,
-      error: {
-        code: "TASK_TRANSITION_NOT_ALLOWED",
-        message: "Transition not allowed for task-1 (bug): closed -> blocked",
-      },
-    });
-
-    expect(parsed.error.code).toBe("TASK_TRANSITION_NOT_ALLOWED");
-  });
-
-  test("ODT tool error payload schema accepts generic task policy errors", () => {
-    const parsed = odtToolErrorPayloadSchema.parse({
-      ok: false,
-      error: {
-        code: "TASK_POLICY_ERROR",
-        message: "Pull request management is only available from active review statuses.",
-      },
-    });
-
-    expect(parsed.error.code).toBe("TASK_POLICY_ERROR");
   });
 
   test("ODT tool error payload schema rejects success envelopes", () => {

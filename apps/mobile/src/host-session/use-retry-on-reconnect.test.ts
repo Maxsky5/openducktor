@@ -23,10 +23,20 @@ test("retries once when the connection opens again, and not while it stays open"
   }
 });
 
+type ReadState = { open: boolean; retry: (() => void) | null };
+
 test("a reconnect without a failed read retries nothing", () => {
-  const view = renderHook(({ open }) => useRetryOnReconnect(open, null), {
-    initialProps: { open: false },
-  });
-  view.rerender({ open: true });
-  view.unmount();
+  let retries = 0;
+  const retry = () => {
+    retries += 1;
+  };
+  const initialProps: ReadState = { open: false, retry: null };
+  const view = renderHook(({ open, retry }) => useRetryOnReconnect(open, retry), { initialProps });
+  try {
+    view.rerender({ open: true, retry: null });
+    view.rerender({ open: true, retry });
+    expect(retries).toBe(0);
+  } finally {
+    view.unmount();
+  }
 });
