@@ -39,6 +39,7 @@
     "@openducktor/adapters-opencode-sdk": "workspace:*",
     "@openducktor/contracts": "workspace:*",
     "@openducktor/core": "workspace:*",
+    "@openducktor/mcp-relay": "workspace:*",
     "@openducktor/mcp-server": "workspace:*",
     "@openducktor/path-support": "workspace:*",
     "@openducktor/process-native": "workspace:*",

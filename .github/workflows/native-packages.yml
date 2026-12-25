@@ -10,6 +10,7 @@ on:
     paths:
       - packages/mcp-relay/**
       - packages/openducktor-web/scripts/build-cli.ts
+      - apps/electron/scripts/prepare-electron-sidecars.ts
       - .github/workflows/native-packages.yml
   workflow_dispatch:
 
@@ -55,7 +56,7 @@ jobs:
 
       - uses: ./.github/actions/setup
         with:
-          workspaces: "@openducktor/web"
+          workspaces: "@openducktor/web @openducktor/electron"
 
       - name: Read the Rust version
         id: rust
@@ -94,3 +95,9 @@ jobs:
           (cd packages/openducktor-web && bun pm pack --ignore-scripts --filename "$installed/package.tgz")
           (cd "$installed" && bun init --yes > /dev/null && bun add --ignore-scripts ./package.tgz)
           bun run packages/mcp-relay/scripts/check-relay.ts "$installed/node_modules/@openducktor/web/dist/native"
+
+      - name: Prepare the desktop resources and start their relay
+        run: |
+          set -euo pipefail
+          bun run apps/electron/scripts/prepare-electron-sidecars.ts
+          bun run packages/mcp-relay/scripts/check-relay.ts "apps/electron/build/sidecars/openducktor-mcp${{ matrix.suffix }}"

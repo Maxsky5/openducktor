@@ -33,9 +33,9 @@ For a beta, npm packages keep the full prerelease version. The Electron and mobi
 
 The workflow checks that the checked-out repository version matches the selected tag and draft release. It lints, typechecks, and tests the Electron workspace. It builds Linux x64, macOS arm64, macOS x64, and Windows x64 files.
 
-It downloads the native process module of each platform from `Build Native Process Module`. It signs and notarizes macOS files, packages the MCP sidecar, creates updater metadata, and uploads all files to the draft. It merges the two macOS manifests into `latest-mac.yml` or `beta-mac.yml`.
+It downloads the native process module and the MCP relay of each platform from `Build Native Process Module`. It signs and notarizes macOS files, packages the relay as the MCP sidecar, creates updater metadata, and uploads all files to the draft. It merges the two macOS manifests into `latest-mac.yml` or `beta-mac.yml`.
 
-The package build checks that the selected platform and architecture match the host before it removes old output. It compiles the MCP sidecar for that target. It starts the packaged executable. It completes MCP initialization against a local test bridge. It also checks the packaged Claude file search module.
+The package build checks that the selected platform and architecture match the host before it removes old output. It copies the MCP relay for that target. It starts the packaged executable. It completes MCP initialization against a local test bridge. It also checks the packaged Claude file search module.
 
 ## Build the mobile app
 

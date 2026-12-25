@@ -27,6 +27,8 @@ import {
   errorMessage,
   toElectronOperationError,
 } from "../src/effect/electron-errors";
+import { hasMcpRelay } from "@openducktor/mcp-relay";
+import { buildMcpRelay } from "@openducktor/mcp-relay/build";
 import { copyElectronSqliteMigrationsEffect, copyProcessNativeModuleEffect } from "./build";
 import {
   DEVTOOLS_PORT_RECOVERY_STEP,
@@ -457,8 +459,14 @@ const buildElectronBundlesEffect = (): Effect.Effect<void, ElectronOperationErro
     yield* runStepEffect("Electron main build", ["bun", "run", "build:main"]);
     yield* runStepEffect("Electron preload build", ["bun", "run", "build:preload"]);
     yield* copyElectronSqliteMigrationsEffect();
-    // Cargo rebuilds the native process module only when its source changed.
+    // Cargo rebuilds the native process module and the MCP relay only when their source changed.
     yield* copyProcessNativeModuleEffect();
+    if (hasMcpRelay()) {
+      yield* Effect.try({
+        try: buildMcpRelay,
+        catch: (cause) => toElectronOperationError(cause, "electron.dev.build-mcp-relay"),
+      });
+    }
   });
 
 const resolveElectronDevExecutablePathEffect = (
