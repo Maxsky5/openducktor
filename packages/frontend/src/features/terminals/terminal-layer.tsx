@@ -10,8 +10,9 @@ import {
   useState,
 } from "react";
 import { Button } from "@/components/ui/button";
-import { createCachedLoader, createLazyView } from "@/lib/lazy-view";
+import { createLazyView } from "@/lib/lazy-view";
 import { TerminalNoticeStrip, TerminalViewportNotices } from "./terminal-notice";
+import { terminalViewportLoader } from "./terminal-viewport-loader";
 import { tabLinkIds } from "@/components/ui/tab-link-ids";
 import { TabsContent } from "@/components/ui/tabs";
 import {
@@ -192,13 +193,7 @@ function TerminalDiscoveryRetryButton({
   );
 }
 
-const terminalViewportLoader = createCachedLoader("terminal", () =>
-  import("./terminal-viewport").then((module) => ({ default: module.TerminalViewport })),
-);
 const LazyTerminalViewport = createLazyView(terminalViewportLoader);
-
-/** Loads the terminal code before a terminal opens. */
-export const preloadTerminalViewport = terminalViewportLoader.preload;
 
 const TerminalViewport = memo(function TerminalViewport({
   scopeKey,
@@ -230,7 +225,7 @@ const TerminalViewport = memo(function TerminalViewport({
   onTitleChange: TerminalSessionsModel["onTitleChange"];
 }): ReactElement {
   // The code loads while the host starts the terminal.
-  useEffect(preloadTerminalViewport, []);
+  useEffect(() => terminalViewportLoader.preload(), []);
   const [attention, setAttention] = useState<string | null>(null);
   const [exitText, setExitText] = useState<string | null>(null);
   const handleLifecycle = useCallback(

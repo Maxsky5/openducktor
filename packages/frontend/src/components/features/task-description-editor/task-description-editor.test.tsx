@@ -11,7 +11,8 @@ import { useState } from "react";
 import { hasMarkdownMath } from "@/test-utils/markdown-math";
 import { loadMarkdownModules } from "@/test-utils/markdown-modules";
 import { createIntersectionObserverTestDriver } from "@/test-utils/intersection-observer-test-driver";
-import TaskDescriptionEditor, { preloadVisualEditor } from "./task-description-editor";
+import TaskDescriptionEditor from "./task-description-editor";
+import { preloadVisualEditor } from "./task-description-visual-editor-loader";
 
 const render = (element: ReactNode) => renderView(element, { wrapper: IsolatedMarkdownWrapper });
 const intersectionObserver = createIntersectionObserverTestDriver();

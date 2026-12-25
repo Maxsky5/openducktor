@@ -13,7 +13,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { Tabs } from "@/components/ui/tabs";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { createTerminalSessionsFixture } from "@/test-utils/session-panel-fixtures";
-import { preloadTerminalViewport, TerminalLayer, TerminalStatusMessages } from "./terminal-layer";
+import { TerminalLayer, TerminalStatusMessages } from "./terminal-layer";
+import { terminalViewportLoader } from "./terminal-viewport-loader";
 
 // Load the lazy viewport before the test timeout starts.
 await import("./terminal-viewport");
@@ -55,7 +56,7 @@ const readyTab = (terminalId: string): TerminalTab => ({
 });
 
 test("mounts a terminal without the loading surface when its code is ready", async () => {
-  await act(async () => preloadTerminalViewport());
+  await act(async () => terminalViewportLoader.preload());
   const connection = createTestClientConnection({ scheduleTask: () => () => {} });
   const controller = createTerminalTransportController(
     { connect: () => new Promise<never>(() => {}) },

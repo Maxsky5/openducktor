@@ -4,7 +4,7 @@ import { panelToggleView } from "@/components/ui/panel-toggle-view";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useCommandPalettePageCommand } from "@/features/command-palette/command-palette-context";
 import { useSessionViewActive } from "@openducktor/frontend-core/sessions/navigation/session-view-context";
-import { preloadTerminalViewport } from "@/features/terminals";
+import { terminalViewportLoader } from "@/features/terminals";
 import type { SessionPanelsModel } from "@/features/session-panels";
 import { useShortcutLabel } from "@/features/shortcuts/use-shortcut-label";
 
@@ -62,7 +62,7 @@ export function SessionViewControls({ bottom, right }: SessionViewControlsProps)
           shortcut={isActive && bottom.isAvailable ? bottomShortcut : null}
           onToggle={bottom.onToggle}
           // An empty bottom panel opens with a new terminal.
-          onIntent={preloadTerminalViewport}
+          onIntent={terminalViewportLoader.preload}
         />
         {right && rightView ? (
           <PanelToggleButton

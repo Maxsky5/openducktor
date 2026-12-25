@@ -9,7 +9,7 @@ import {
 } from "@/features/command-palette/command-palette-context";
 import type { CommandPalettePageCommand } from "@/features/command-palette/command-palette-types";
 import { SessionViewContext } from "@openducktor/frontend-core/sessions/navigation/session-view-context";
-import * as terminalLayer from "@/features/terminals/terminal-layer";
+import { terminalViewportLoader } from "@/features/terminals/terminal-viewport-loader";
 import { SessionViewControls } from "./session-view-controls";
 
 /** A palette that keeps the page commands that are registered now. */
@@ -76,7 +76,7 @@ test("updates panel toggle tooltips after remap or clear and hides inactive assi
 });
 
 test("loads the terminal code when the pointer reaches the bottom panel toggle", () => {
-  const preload = spyOn(terminalLayer, "preloadTerminalViewport").mockImplementation(() => {});
+  const preload = spyOn(terminalViewportLoader, "preload").mockImplementation(() => {});
   try {
     const { wrap } = recordingPalette();
     render(

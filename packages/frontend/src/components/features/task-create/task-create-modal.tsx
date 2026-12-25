@@ -1,6 +1,6 @@
 import { ArrowLeft, ArrowRight, Flag, Loader2, RotateCcw, SquarePlus, Save } from "lucide-react";
 import { type ReactElement, useEffect, useId, useRef } from "react";
-import { preloadVisualEditor } from "@/components/features/task-description-editor/task-description-editor";
+import { preloadVisualEditor } from "@/components/features/task-description-editor/task-description-visual-editor-loader";
 import { IssueTypeGrid } from "@/components/features/task-composer/issue-type-grid";
 import { TaskComposerStepper } from "@/components/features/task-composer/task-composer-stepper";
 import { TaskDetailsForm } from "@/components/features/task-composer/task-details-form";
