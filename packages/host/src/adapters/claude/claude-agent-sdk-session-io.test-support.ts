@@ -23,12 +23,18 @@ export const createClaudeQueryFixture = (query: Partial<Query>): Query => {
   return Object.assign(stream, defaultQueryControls(), overrides);
 };
 
+/** The context of a chat whose last request measured every token. */
 export const createClaudeContextUsageResponse = (
   totalTokens: number,
   maxTokens: number,
 ): SDKControlGetContextUsageResponse => ({
   agents: [],
-  apiUsage: null,
+  apiUsage: {
+    input_tokens: totalTokens,
+    output_tokens: 0,
+    cache_creation_input_tokens: 0,
+    cache_read_input_tokens: 0,
+  },
   categories: [],
   gridRows: [],
   isAutoCompactEnabled: false,
