@@ -1,4 +1,8 @@
-import type { AgentSessionGoal, RuntimeOperationFailure } from "@openducktor/contracts";
+import type {
+  AgentSessionGoal,
+  AgentSessionLiveRef,
+  RuntimeOperationFailure,
+} from "@openducktor/contracts";
 import type { OpencodeSessionContextUsage } from "./opencode-session-runtime-signals";
 import type {
   AgentEvent,
@@ -28,4 +32,9 @@ export type OpencodeRuntimeSnapshotFailure = {
 export type OpencodeRuntimeSnapshotRead = {
   sources: OpencodeRuntimeSnapshotSource[];
   failures: OpencodeRuntimeSnapshotFailure[];
+  /**
+   * The linked conversations that this read left out, and then their known children. Absent: the
+   * read has every linked conversation.
+   */
+  unread?: AgentSessionLiveRef[];
 };

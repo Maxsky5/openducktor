@@ -128,9 +128,14 @@ export type OpencodeSessionRuntimeConnection = Pick<
     input: OpenCodeGoalControlInput,
     options?: { onSent?: (() => void) | undefined },
   ) => Promise<void>;
+  /**
+   * Reads the linked conversations of the workspace with their children, in one turn of the native
+   * events. `roots` replaces the saved links. `reads` picks the conversations of this turn.
+   */
   readSessionSources: (
     workspace: RunnerWorkspaceRef,
     roots?: AgentSessionAuthorizedRoot[],
+    reads?: (root: AgentSessionAuthorizedRoot) => boolean,
   ) => Promise<OpencodeRuntimeSnapshotRead>;
   loadContextUsage: (ref: SessionRef) => Promise<OpencodeSessionContextUsage | null>;
   replyApproval: (input: OpencodeNativeApprovalReply) => Promise<void>;
@@ -574,6 +579,7 @@ export const createPrepareOpencodeSessionRuntime =
     const restoreSources = async (
       workspace?: RunnerWorkspaceRef,
       roots?: AgentSessionAuthorizedRoot[],
+      reads: (root: AgentSessionAuthorizedRoot) => boolean = () => true,
     ): Promise<OpencodeRuntimeSnapshotRead> => {
       if (released)
         throw requester.operationError(
@@ -647,7 +653,16 @@ export const createPrepareOpencodeSessionRuntime =
           result.failures.push(failure);
         }
       };
-      for (const root of selected.values()) await visit(root, root.sessionScope);
+      const picked = [...selected.values()].filter(reads);
+      for (const root of picked) await visit(root, root.sessionScope);
+      for (const root of picked) selected.delete(root.externalSessionId);
+      if (selected.size > 0) {
+        const children = [...controller.bindings.values()].filter(({ detail }) => {
+          const root = background.chain(detail.id).at(-1);
+          return root !== undefined && root !== detail.id && selected.has(root);
+        });
+        result.unread = [...selected.values(), ...children.map(({ ref }) => ref)];
+      }
       return result;
     };
     const attachTails = new Map<string, Promise<void>>();
@@ -674,11 +689,12 @@ export const createPrepareOpencodeSessionRuntime =
     const readSessionSources = (
       workspace: RunnerWorkspaceRef,
       roots?: AgentSessionAuthorizedRoot[],
+      reads?: (root: AgentSessionAuthorizedRoot) => boolean,
     ): Promise<OpencodeRuntimeSnapshotRead> => {
       const workspaceKey = runnerWorkspaceKey(workspace);
       // Snapshots and native changes share the same observation lane.
       const read = (attachTails.get(workspaceKey) ?? Promise.resolve()).then(() => {
-        const reading = processing.then(() => restoreSources(workspace, roots));
+        const reading = processing.then(() => restoreSources(workspace, roots, reads));
         processing = reading.then(
           () => undefined,
           () => undefined,
