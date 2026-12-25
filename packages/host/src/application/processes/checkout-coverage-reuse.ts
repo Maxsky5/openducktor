@@ -2,7 +2,7 @@ import type { WorkspaceRecord } from "@openducktor/contracts";
 import { Effect } from "effect";
 import type { HostError } from "../../effect/host-errors";
 import type { TaskStoreError } from "../../ports/task-repository-ports";
-import type { WorkspaceRoots } from "./workspace-checkout-roots";
+import { PATH_READ_CONCURRENCY, type WorkspaceRoots } from "./workspace-checkout-roots";
 import {
   type CheckoutCoverage,
   type ProcessCheckoutDependencies,
@@ -30,9 +30,10 @@ type CachedWorkspaceRoots = {
 };
 
 /**
- * Reuses checkout coverage and Git roots across list reads for `maxAgeMs`. Clean coverage skips
- * the full coverage pass; partial reads still reuse Git roots so stale worktree registrations do
- * not spawn Git processes on every poll. `invalidate()` clears both caches.
+ * Reuses checkout coverage and Git roots across list reads for `maxAgeMs`. A read of partial
+ * coverage first checks each failure again, so a repaired worktree shows in the next read. One
+ * broken worktree thus does not make each poll check the path of every task. `invalidate()`
+ * clears both caches.
  */
 export type CheckoutCoverageReuse = {
   read: (
@@ -63,6 +64,11 @@ const matchesCachedCatalog = (
   });
 };
 
+const failsAsBefore = (coverage: CheckoutCoverage, read: ProcessRead): Effect.Effect<boolean> =>
+  Effect.forEach(coverage.failureChecks, (check) => check(read), {
+    concurrency: PATH_READ_CONCURRENCY,
+  }).pipe(Effect.map((checks) => checks.every(Boolean)));
+
 export const createCheckoutCoverageReuse = (
   maxAgeMs: number,
   now: () => number = Date.now,
@@ -73,60 +79,57 @@ export const createCheckoutCoverageReuse = (
 
   return {
     read: (dependencies, catalogRevision, workspaces, read) =>
-      Effect.suspend(() => {
+      Effect.gen(function* () {
         const startedAt = now();
         const readGeneration = generation;
-        if (
-          cachedCoverage !== null &&
-          startedAt - cachedCoverage.readAt < maxAgeMs &&
-          cachedCoverage.coverage.issues.length === 0 &&
-          matchesCachedCatalog(cachedCoverage, catalogRevision, workspaces)
-        ) {
-          return Effect.succeed(cachedCoverage.coverage);
-        }
+        let oldestReadAt = startedAt;
         const reusedRead: ProcessRead = {
           ...read,
-          readRoots: (workspace) => {
-            const repoPath = workspace.checkout?.repoPath ?? null;
-            const cachedRoots = rootsByWorkspace.get(workspace.workspaceId);
-            const rootReadAt = now();
-            if (cachedRoots?.repoPath === repoPath && rootReadAt - cachedRoots.readAt < maxAgeMs) {
-              return Effect.succeed(cachedRoots.roots);
-            }
-            return read.readRoots(workspace).pipe(
-              Effect.tap((roots) =>
-                Effect.sync(() => {
-                  if (generation !== readGeneration) return;
-                  rootsByWorkspace.set(workspace.workspaceId, {
-                    repoPath,
-                    readAt: rootReadAt,
-                    roots,
-                  });
-                }),
-              ),
-            );
-          },
-        };
-        return readCheckoutCoverage(dependencies, workspaces, reusedRead).pipe(
-          Effect.tap((coverage) =>
-            Effect.sync(() => {
-              if (generation !== readGeneration) return;
-              cachedCoverage =
-                coverage.issues.length === 0
-                  ? {
-                      catalogRevision,
-                      workspaces: workspaces.map((workspace) => ({
-                        workspaceId: workspace.workspaceId,
-                        repoPath: workspace.checkout?.repoPath ?? null,
-                        worktreeBasePath: workspace.checkout?.effectiveWorktreeBasePath ?? null,
-                      })),
+          readRoots: (workspace) =>
+            Effect.suspend(() => {
+              const repoPath = workspace.checkout?.repoPath ?? null;
+              const cachedRoots = rootsByWorkspace.get(workspace.workspaceId);
+              if (cachedRoots?.repoPath === repoPath && startedAt - cachedRoots.readAt < maxAgeMs) {
+                oldestReadAt = Math.min(oldestReadAt, cachedRoots.readAt);
+                return Effect.succeed(cachedRoots.roots);
+              }
+              return read.readRoots(workspace).pipe(
+                Effect.tap((roots) =>
+                  Effect.sync(() => {
+                    if (generation !== readGeneration) return;
+                    rootsByWorkspace.set(workspace.workspaceId, {
+                      repoPath,
                       readAt: startedAt,
-                      coverage,
-                    }
-                  : null;
+                      roots,
+                    });
+                  }),
+                ),
+              );
             }),
-          ),
-        );
+        };
+        const cached = cachedCoverage;
+        if (
+          cached !== null &&
+          startedAt - cached.readAt < maxAgeMs &&
+          matchesCachedCatalog(cached, catalogRevision, workspaces) &&
+          (yield* failsAsBefore(cached.coverage, reusedRead))
+        ) {
+          return cached.coverage;
+        }
+        const coverage = yield* readCheckoutCoverage(dependencies, workspaces, reusedRead);
+        if (generation === readGeneration) {
+          cachedCoverage = {
+            catalogRevision,
+            workspaces: workspaces.map((workspace) => ({
+              workspaceId: workspace.workspaceId,
+              repoPath: workspace.checkout?.repoPath ?? null,
+              worktreeBasePath: workspace.checkout?.effectiveWorktreeBasePath ?? null,
+            })),
+            readAt: oldestReadAt,
+            coverage,
+          };
+        }
+        return coverage;
       }),
     invalidate: () => {
       generation += 1;

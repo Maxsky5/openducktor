@@ -63,7 +63,7 @@ Paths in these files can be relative to the folder that holds the file. A plain 
 
 A read starts two Git processes for each workspace: `readCheckout` of the repository and `git worktree list`. A third read happens only when several registrations lead to one path. File reads answer all other questions.
 
-A list read reuses clean checkout coverage (Git roots, confirmed worktrees, and task or Workspace Session links) for 30 seconds (`CheckoutCoverageReuse`), so the view, which reads at once when it opens, every 2 seconds while open, and every 5 seconds while closed, starts no Git process in most reads. A new worktree or link can take up to 30 seconds to show. A stop always reads checkout coverage again and clears the cache.
+A list read reuses checkout coverage (Git roots, confirmed worktrees, and task or Workspace Session links) for 30 seconds (`CheckoutCoverageReuse`), so the view, which reads at once when it opens, every 2 seconds while open, and every 5 seconds while closed, starts no Git process in most reads. A new worktree or link can take up to 30 seconds to show. When the coverage is partial, a read first checks each failure again. It reuses the coverage while every failure stays the same, and reads the full coverage when one changes, so a repaired worktree shows in the next read. A stop always reads checkout coverage again and clears the cache.
 
 One read (`createProcessRead`) also resolves each saved path once and checks each folder for a `.git` entry once (`GitPort.hasGitEntry`). A process gets file reads only when its working directory or executable lies below a listed root.
 

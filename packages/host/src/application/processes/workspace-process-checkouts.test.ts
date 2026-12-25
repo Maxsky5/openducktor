@@ -18,7 +18,7 @@ import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { createTaskBranchClaimsTestDouble } from "../../test-support/task-store-test-double";
 import { createGitCliAdapter } from "../../adapters/git/git-cli-adapter";
 import { createDefaultGlobalConfig } from "../../config/global-config";
-import { HostPathAccessError } from "../../effect/host-errors";
+import { HostOperationError, HostPathAccessError } from "../../effect/host-errors";
 import type { MachineGitPort } from "../../ports/git-port";
 import {
   addGitWorktree,
@@ -29,6 +29,7 @@ import {
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";
 import { createCheckoutSettingsTestDouble } from "../../test-support/service-test-doubles";
 import { removeTestDirectory } from "../../test-support/temp-directory";
+import { createCheckoutCoverageReuse } from "./checkout-coverage-reuse";
 import {
   createProcessRead,
   findCheckoutRoot,
@@ -435,7 +436,7 @@ test("finds the deepest listed root of a key by its parent folders", () => {
   const repo = { key: "/repo", checkout: checkout("/repo") };
   const nested = { key: "/repo/vendor/lib", checkout: null };
   const drive = { key: "C:/work", checkout: checkout("C:/work") };
-  const coverage = { checkouts: [], issues: [], roots: [repo, nested, drive] };
+  const coverage = { checkouts: [], issues: [], failureChecks: [], roots: [repo, nested, drive] };
   expect(findCheckoutRoot(coverage, "/repo/apps/web")).toBe(repo);
   expect(findCheckoutRoot(coverage, "/repo")).toBe(repo);
   expect(findCheckoutRoot(coverage, "/repo/vendor/lib/src")).toBe(nested);
@@ -443,4 +444,107 @@ test("finds the deepest listed root of a key by its parent folders", () => {
   expect(findCheckoutRoot(coverage, "/")).toBeNull();
   expect(findCheckoutRoot(coverage, "C:/work/apps")).toBe(drive);
   expect(findCheckoutRoot(coverage, "C:/other")).toBeNull();
+});
+
+/** Reads the coverage of one repository again and again through the reuse, as the view polls it. */
+const polledCoverage = (repo: string, options?: CoverageOptions) => {
+  const { dependencies } = checkoutCoverageFixture([workspace("repo", repo)], options);
+  const { taskOwnership } = dependencies;
+  let coverageReads = 0;
+  const counted: ProcessCheckoutDependencies = {
+    ...dependencies,
+    taskOwnership: {
+      listTaskDirectoriesForWorktreeOwnership: (input) => {
+        coverageReads += 1;
+        return taskOwnership.listTaskDirectoriesForWorktreeOwnership(input);
+      },
+    },
+  };
+  let time = 0;
+  const reuse = createCheckoutCoverageReuse(30_000, () => time);
+  return async (at: number) => {
+    time = at;
+    const read = createProcessRead(counted, crypto.randomUUID());
+    const coverage = await Effect.runPromise(
+      reuse.read(counted, 1, [workspace("repo", repo)], read),
+    );
+    return {
+      coverageReads,
+      paths: coverage.checkouts.map((checkout) => checkout.checkoutPath),
+      issues: coverage.issues.map((issue) => issue.message),
+    };
+  };
+};
+
+const withTaskWorktree = async (run: (repo: string, taskA: string) => Promise<void>) => {
+  const base = await realpath(await mkdtemp(join(tmpdir(), "odt-process-polled-")));
+  try {
+    const repo = join(base, "repo");
+    const taskA = join(base, "task-a");
+    await mkdir(repo);
+    initGitRepository(repo);
+    addGitWorktree(repo, taskA, "odt/task-a-feature");
+    await run(repo, taskA);
+  } finally {
+    await removeTestDirectory(base);
+  }
+};
+
+test("keeps the coverage while a worktree stays broken, and shows it when it comes back", async () => {
+  await withTaskWorktree(async (repo, taskA) => {
+    const gitFile = join(taskA, ".git");
+    const poll = polledCoverage(repo);
+    await rename(gitFile, `${gitFile}-kept`);
+    const stale = [expect.stringContaining(`Git does not confirm ${taskA}`)];
+    expect(await poll(0)).toEqual({ coverageReads: 1, paths: [repo], issues: stale });
+    expect(await poll(5_000)).toEqual({ coverageReads: 1, paths: [repo], issues: stale });
+
+    // Another cause for the same worktree shows at once.
+    await writeFile(gitFile, "not a Git file\n");
+    const unreadable = [expect.stringContaining(`cannot read the Git files of ${taskA}`)];
+    expect(await poll(10_000)).toEqual({ coverageReads: 2, paths: [repo], issues: unreadable });
+    expect(await poll(15_000)).toEqual({ coverageReads: 2, paths: [repo], issues: unreadable });
+
+    await rename(`${gitFile}-kept`, gitFile);
+    expect(await poll(20_000)).toEqual({ coverageReads: 3, paths: [repo, taskA], issues: [] });
+    expect((await poll(25_000)).coverageReads).toBe(3);
+
+    // The Git roots are from the first poll, so the coverage ends 30 seconds after it.
+    expect((await poll(30_000)).coverageReads).toBe(4);
+  });
+});
+
+test("drops the failure of a broken worktree whose folder is removed", async () => {
+  await withTaskWorktree(async (repo, taskA) => {
+    const poll = polledCoverage(repo, { taskADirectories: [taskA] });
+    await removeTestDirectory(join(taskA, ".git"));
+    expect((await poll(0)).issues).toHaveLength(1);
+    expect((await poll(5_000)).issues).toHaveLength(1);
+
+    await removeTestDirectory(taskA);
+    expect((await poll(10_000)).coverageReads).toBe(2);
+    expect((await poll(30_000)).issues).toEqual([]);
+  });
+});
+
+test("checks an unreadable repository again at each poll", async () => {
+  await withTaskWorktree(async (repo) => {
+    let readable = false;
+    const failingGit: MachineGitPort = {
+      ...git,
+      listWorktrees: (path) =>
+        readable
+          ? git.listWorktrees(path)
+          : Effect.fail(
+              new HostOperationError({ operation: "git.worktree.list", message: "Git is locked." }),
+            ),
+    };
+    const poll = polledCoverage(repo, { git: failingGit });
+    const locked = [expect.stringContaining("Git is locked.")];
+    expect(await poll(0)).toEqual({ coverageReads: 1, paths: [], issues: locked });
+    expect(await poll(5_000)).toEqual({ coverageReads: 1, paths: [], issues: locked });
+
+    readable = true;
+    expect(await poll(10_000)).toMatchObject({ coverageReads: 2, issues: [] });
+  });
 });

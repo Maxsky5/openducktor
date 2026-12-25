@@ -8,7 +8,7 @@ import type {
 import { Effect } from "effect";
 import { displayTitle } from "../../domain/workspace-sessions/workspace-session-title";
 import type { HostError } from "../../effect/host-errors";
-import type { MachineGitPort } from "../../ports/git-port";
+import type { GitWorktreeConfirmation, MachineGitPort } from "../../ports/git-port";
 import type { CheckoutSettingsReads } from "../../ports/settings-config-port";
 import type { WorktreeBasesPort } from "../../ports/worktree-bases-port";
 import type { TaskBranchClaimsPort } from "../../ports/task-branch-claims-port";
@@ -69,7 +69,12 @@ export type CheckoutCoverage = {
   checkouts: CoveredCheckout[];
   roots: readonly CoverageRoot[];
   issues: WorkspaceProcessIssue[];
+  /** One check for each failure that these issues report, other than those of the listed roots. */
+  failureChecks: FailureCheck[];
 };
+
+/** Reads the path or folder of one failure again. True while it fails in the same way. */
+type FailureCheck = (read: ProcessRead) => Effect.Effect<boolean>;
 
 /** The helpers of one read. They read each path and folder once. */
 export type ProcessRead = {
@@ -110,12 +115,13 @@ type WorkspaceCoverage = {
   checkouts: CoveredCheckout[];
   roots: CoverageRoot[];
   issues: WorkspaceProcessIssue[];
+  failureChecks: FailureCheck[];
 };
 
 type WorkspaceRead =
   | { kind: "read"; roots: WorkspaceRoots }
   | { kind: "missing" }
-  | { kind: "failed"; issue: WorkspaceProcessIssue };
+  | { kind: "failed"; issue: WorkspaceProcessIssue; check: FailureCheck };
 
 const readIssue = (
   workspace: WorkspaceRecord,
@@ -154,6 +160,7 @@ const linkOwners = (
     const { workspace } = listed;
     const { repoConfig } = links;
     const issues: WorkspaceProcessIssue[] = [];
+    const failureChecks: FailureCheck[] = [];
     const roots: LinkedRoot[] = listed.worktrees.map((root) => ({ ...root, owners: [] }));
     const isTaskBranch = (branch: string | null, task: TaskLink) =>
       repoConfig !== undefined &&
@@ -164,18 +171,33 @@ const linkOwners = (
     const linkPath = (path: string) =>
       Effect.gen(function* () {
         const resolved = yield* read.resolvePath(path);
-        if (resolved.kind === "failed") issues.push(unreadablePathIssue(path, resolved.message));
+        if (resolved.kind === "failed") {
+          issues.push(unreadablePathIssue(path, resolved.message));
+          failureChecks.push((again) =>
+            again
+              .resolvePath(path)
+              .pipe(
+                Effect.map((next) => next.kind === "failed" && next.message === resolved.message),
+              ),
+          );
+        }
         if (resolved.kind !== "path") return null;
         const key = keyOf(resolved.path);
         const root = deepestRoot(roots, key);
         if (!root || root.key === key) return root;
         // A `.git` entry between the path and the root starts another checkout.
         const nested = yield* read.walkGitEntries(resolved.path, root.key);
-        if (nested === "unknown")
+        if (nested === "unknown") {
           issues.push({
             message: `OpenDucktor cannot read the folders of ${path}, so its worktree link is unknown.`,
             nextAction: "Give this account access to the folder, then refresh.",
           });
+          failureChecks.push((again) =>
+            again
+              .walkGitEntries(resolved.path, root.key)
+              .pipe(Effect.map((next) => next === "unknown")),
+          );
+        }
         return nested === false ? root : null;
       });
 
@@ -227,8 +249,14 @@ const linkOwners = (
         title: displayTitle(session),
       });
     });
-    return { roots, issues };
+    return { roots, issues, failureChecks };
   });
+
+/** The failure that a confirmation reports, or null for a confirmed worktree. */
+const failureOf = (confirmation: GitWorktreeConfirmation): string | null => {
+  if (confirmation.kind === "confirmed") return null;
+  return confirmation.kind === "unreadable" ? confirmation.message : confirmation.kind;
+};
 
 /** The covered checkouts of one workspace: its repository and each confirmed linked root. */
 const coverWorkspace = (
@@ -240,7 +268,7 @@ const coverWorkspace = (
   Effect.gen(function* () {
     const { workspace } = listed;
     const keyOf = (path: string) => pathKey(path, dependencies.pathPlatform);
-    const { roots, issues } = yield* linkOwners(dependencies, read, listed, links);
+    const { roots, issues, failureChecks } = yield* linkOwners(dependencies, read, listed, links);
     const linkedRoots = roots.filter((root) => root.owners.length > 0);
     const confirmed = yield* Effect.forEach(
       linkedRoots,
@@ -254,6 +282,14 @@ const coverWorkspace = (
         confirmedRoots.add(root);
         return;
       }
+      failureChecks.push((again) =>
+        Effect.gen(function* () {
+          const path = yield* again.resolvePath(root.path);
+          if (path.kind !== "path" || path.path !== root.path) return false;
+          const next = yield* dependencies.git.confirmWorktree(root.path, listed.commonDirectory);
+          return confirmation !== undefined && failureOf(next) === failureOf(confirmation);
+        }),
+      );
       issues.push(
         confirmation?.kind === "unreadable"
           ? {
@@ -292,7 +328,12 @@ const coverWorkspace = (
       if (checkout) checkouts.push(checkout);
       coverageRoots.push({ key: root.key, checkout });
     }
-    return { checkouts, roots: coverageRoots, issues: [...listed.issues, ...issues] };
+    return {
+      checkouts,
+      roots: coverageRoots,
+      issues: [...listed.issues, ...issues],
+      failureChecks,
+    };
   });
 
 /**
@@ -306,7 +347,7 @@ export const readCheckoutCoverage = (
   read: ProcessRead,
 ): Effect.Effect<CheckoutCoverage, HostError | TaskStoreError> =>
   Effect.gen(function* () {
-    if (workspaces.length === 0) return { checkouts: [], roots: [], issues: [] };
+    if (workspaces.length === 0) return { checkouts: [], roots: [], issues: [], failureChecks: [] };
     const scopes = workspaces.map((workspace) => ({ workspaceId: workspace.workspaceId }));
     // The Git reads and the stored links load at once. The Git reads keep catalog order for
     // shared checkouts.
@@ -322,6 +363,13 @@ export const readCheckoutCoverage = (
                 onFailure: (failure): WorkspaceRead => ({
                   kind: "failed",
                   issue: readIssue(workspace, failure),
+                  check: (again) =>
+                    again.readRoots(workspace).pipe(
+                      Effect.match({
+                        onSuccess: () => false,
+                        onFailure: (next) => next.message === failure.message,
+                      }),
+                    ),
                 }),
               }),
             ),
@@ -337,10 +385,14 @@ export const readCheckoutCoverage = (
       { concurrency: 4 },
     );
     const issues: WorkspaceProcessIssue[] = [];
+    const failureChecks: FailureCheck[] = [];
     const readable: WorkspaceRoots[] = [];
     for (const entry of reads) {
       if (entry.kind === "read") readable.push(entry.roots);
-      if (entry.kind === "failed") issues.push(entry.issue);
+      if (entry.kind === "failed") {
+        issues.push(entry.issue);
+        failureChecks.push(entry.check);
+      }
     }
     const covered = yield* Effect.forEach(
       readable,
@@ -365,6 +417,7 @@ export const readCheckoutCoverage = (
       checkouts: covered.flatMap((entry) => entry.checkouts),
       roots: covered.flatMap((entry) => entry.roots),
       issues: [...issues, ...covered.flatMap((entry) => entry.issues)],
+      failureChecks: [...failureChecks, ...covered.flatMap((entry) => entry.failureChecks)],
     });
   });
 
@@ -391,6 +444,7 @@ const mergeSharedCheckouts = (coverage: CheckoutCoverage): CheckoutCoverage => {
     checkouts: [...kept.values()],
     roots: [...roots].map(([key, checkout]) => ({ key, checkout })),
     issues: coverage.issues,
+    failureChecks: coverage.failureChecks,
   };
 };
 
