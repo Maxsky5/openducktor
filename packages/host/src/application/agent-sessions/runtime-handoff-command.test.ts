@@ -303,9 +303,18 @@ const setup = ({
   return { commands, sent, committed, started, events, released };
 };
 
-test("waits for the first start of both runtimes before it takes the session lock", async () => {
+test("waits for the first start of each runtime that it reads before it takes the session lock", async () => {
   const steps: string[] = [];
   const { commands } = setup({
+    savedLinks: [
+      {
+        runnerId: TEST_RUNNER_ID,
+        from: { ...expectedActive, runtimeKind: "claude", externalSessionId: "earlier" },
+        to: expectedActive,
+        firstMessageId: "earlier-handoff",
+        partialHistory: false,
+      },
+    ],
     waitForRuntimeStart: (runtimeProfileId) =>
       Effect.sync(() => void steps.push(`wait ${runtimeProfileId}`)),
     withRootLock: (_target, work) =>
@@ -318,7 +327,7 @@ test("waits for the first start of both runtimes before it takes the session loc
   const result = await Effect.runPromise(commands.send(input));
 
   expect(result.handoff.committed).toBe(true);
-  expect(steps).toEqual(["wait codex", "wait opencode", "lock"]);
+  expect(steps).toEqual(["wait claude", "wait codex", "wait opencode", "lock"]);
 });
 
 test("sends an attributed history and original draft exactly once to the selected runtime", async () => {

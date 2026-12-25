@@ -1,4 +1,4 @@
-import { defaultRuntimeProfileId } from "@openducktor/contracts";
+import { defaultRuntimeProfileId, resolveRuntimeProfileId } from "@openducktor/contracts";
 import type {
   RuntimeHandoffOwner,
   RuntimeHandoffCommandDependencies,
@@ -23,6 +23,21 @@ import { HostValidationError } from "../../effect/host-errors";
 import { hasBlockingInput, hasSessionWork } from "./session-foreground-readiness";
 
 const invalid = (message: string) => new HostValidationError({ field: "handoff", message });
+
+/**
+ * Waits for the first start of each runtime of a chat, also the earlier ones. A read of the chat
+ * history needs them all, so call this before the caller takes a lock.
+ */
+export const waitForChatRuntimes = (
+  { waitForRuntimeStart }: Pick<RuntimeHandoffCommandDependencies, "waitForRuntimeStart">,
+  { links, active }: Pick<RuntimeHandoffOwner, "links" | "active">,
+) =>
+  Effect.forEach(
+    [...links.map(({ from }) => from), active],
+    ({ runtimeKind, runtimeProfileId }) =>
+      waitForRuntimeStart(resolveRuntimeProfileId(runtimeKind, runtimeProfileId)),
+    { discard: true },
+  );
 
 export const readHandoffDestination = (
   queries: RuntimeHandoffCommandDependencies["queries"],

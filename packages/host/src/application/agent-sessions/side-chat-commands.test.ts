@@ -266,6 +266,7 @@ const setup = async (
     },
     newId: () => "child",
     withRootLock: (_target, work) => work,
+    waitForRuntimeStart: () => Effect.void,
     policyFor: () => ({ run: (_ref, _operation, work) => work }),
     resolveOwner: (chat) =>
       Effect.succeed({
@@ -398,6 +399,52 @@ test("a first-turn copy hides the prefix and reuses only the frozen context at h
   await expect(Effect.runPromise(h.commands.inheritance(h.child, [h.target]))).rejects.toThrow(
     "source messages",
   );
+});
+
+test("a start after a handoff waits for the first start of each runtime before it takes a lock", async () => {
+  const h = await setup();
+  const steps: string[] = [];
+  const parent = { ...h.child, sessionId: "parent" };
+  const { active, ...owner } = await Effect.runPromise(h.deps.resolveOwner(parent));
+  const earlier = {
+    ...active,
+    runtimeKind: "claude" as const,
+    runtimeProfileId: "claude",
+    externalSessionId: "earlier-native",
+  };
+  h.histories.set(earlier.externalSessionId, [user("earlier", "Read the design.")]);
+  const commands = createSideChatCommands({
+    ...h.deps,
+    resolveOwner: () =>
+      Effect.succeed({
+        ...owner,
+        active,
+        links: [
+          {
+            runnerId: TEST_RUNNER_ID,
+            from: earlier,
+            to: active,
+            firstMessageId: "first",
+            partialHistory: false,
+          },
+        ],
+      }),
+    waitForRuntimeStart: (runtimeProfileId) =>
+      Effect.sync(() => void steps.push(`wait ${runtimeProfileId}`)),
+    admissionGate: {
+      admit: (_profile, work) =>
+        Effect.andThen(
+          Effect.sync(() => void steps.push("admit")),
+          work,
+        ),
+    },
+  });
+
+  const { sideChat } = await Effect.runPromise(commands.start({ parent, expectedActive: active }));
+
+  expect(sideChat.used).toBe(false);
+  expect(h.historyReads).toEqual(["earlier-native", "parent-native"]);
+  expect(steps).toEqual(["wait claude", "wait antigravity", "admit"]);
 });
 
 const setupNaming = async (mode: "normal" | "fork", title: string) => {

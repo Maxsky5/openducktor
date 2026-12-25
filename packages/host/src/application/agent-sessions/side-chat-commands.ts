@@ -26,6 +26,7 @@ import type { RuntimeOwnershipScopeDependencies } from "../workspaces/workspace-
 import type { AgentMessageDeliveryService } from "./agent-message-delivery-service";
 import type { AgentSessionLiveControlPort } from "./agent-session-live-state-service";
 import type { ReadInheritedHistory } from "./runtime-handoff-history";
+import { waitForChatRuntimes } from "./runtime-handoff-readiness";
 import { handoffChatKey } from "./runtime-handoff-result";
 import type { RuntimeHandoffCommandDependencies } from "./runtime-handoff-command-types";
 import { hasBlockingInput, hasForegroundTurn } from "./session-foreground-readiness";
@@ -56,6 +57,7 @@ export type SideChatCommandDependencies = SideChatServices &
     RuntimeHandoffCommandDependencies,
     | "runnerId"
     | "withRootLock"
+    | "waitForRuntimeStart"
     | "policyFor"
     | "resolveOwner"
     | "worktreeReads"
@@ -96,6 +98,7 @@ export function createSideChatCommands(deps: SideChatCommandDependencies) {
     Effect.gen(function* () {
       const { parent } = input;
       const owner = yield* deps.resolveOwner(parent);
+      yield* waitForChatRuntimes(deps, owner);
       const source = {
         ...owner.active,
         runnerId: deps.runnerId,

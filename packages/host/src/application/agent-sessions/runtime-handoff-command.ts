@@ -23,6 +23,7 @@ import {
   readHandoffDestination,
   requireHandoffSourceReady,
   unsupportedHandoffParts,
+  waitForChatRuntimes,
 } from "./runtime-handoff-readiness";
 import {
   prepareRuntimeHandoffHistory,
@@ -266,10 +267,9 @@ export const createRuntimeHandoffCommands = (deps: RuntimeHandoffCommandDependen
           Effect.gen(function* () {
             const owner = yield* deps.resolveOwner(input.chat);
             yield* owner.requireWritable;
-            for (const { runtimeKind, runtimeProfileId } of [owner.active, input.destination])
-              yield* deps.waitForRuntimeStart(
-                resolveRuntimeProfileId(runtimeKind, runtimeProfileId),
-              );
+            yield* waitForChatRuntimes(deps, owner);
+            const { runtimeKind, runtimeProfileId } = input.destination;
+            yield* deps.waitForRuntimeStart(resolveRuntimeProfileId(runtimeKind, runtimeProfileId));
             const ref = {
               ...input.expectedActive,
               runnerId: deps.runnerId,
