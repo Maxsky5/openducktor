@@ -1,10 +1,14 @@
 import { expect, jest, mock, test } from "bun:test";
 import type { LocalImageReadResult } from "@openducktor/contracts";
+import { createHostConnectionStore } from "@openducktor/frontend-core/connection/host-connection-state";
+import { followHostConnection } from "@openducktor/frontend-core/connection/query-online-state";
+import { refetchHostQueriesOnRecovery } from "@openducktor/frontend-core/recovery/state-recovery";
 import type { AgentChatTranscriptRow } from "@openducktor/frontend-core/sessions/transcript/agent-chat-transcript-model";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { setupTestingLibraryFakeTimers } from "@openducktor/frontend-core/test-support/testing-library-fake-timers";
 import type { AgentChatMessage } from "@openducktor/frontend-core/types/agent-orchestrator";
+import { HostUnreachableError } from "@openducktor/host-client";
 import { act, render } from "@testing-library/react";
 import { MarkdownLocalImage } from "@/components/ui/markdown-local-image";
 import type { ReactNode } from "react";
@@ -216,7 +220,8 @@ const createImageHost = () => {
       settle(path, (read) =>
         read.resolve({ mediaType: "image/png", bytesBase64: "AAAA", width: 100, height: 100 }),
       ),
-    fail: (path: string) => settle(path, (read) => read.reject(new Error("No such file"))),
+    fail: (path: string, cause: Error = new Error("No such file")) =>
+      settle(path, (read) => read.reject(cause)),
   };
 };
 
@@ -351,3 +356,88 @@ test.each(["finish", "fail"] as const)(
     }
   },
 );
+
+/** Connects the queries to the state of a local host, as the shell connection does. */
+const followLocalHost = (host: ReturnType<typeof createImageHost>) => {
+  const { queryClient } = host.connection;
+  const hostState = createHostConnectionStore();
+  const releases = [
+    followHostConnection(queryClient, hostState),
+    refetchHostQueriesOnRecovery(hostState, queryClient),
+  ];
+  return {
+    /** The transport reports the lost connection before the open reads fail. */
+    lose: async () => {
+      act(() => hostState.setState("reconnecting"));
+      for (const path of host.openPaths()) {
+        await host.fail(path, new HostUnreachableError(new TypeError("Failed to fetch")));
+      }
+    },
+    reconnect: () =>
+      act(async () => {
+        hostState.setState("connected");
+        // A lost read waits one second before it runs again.
+        jest.advanceTimersByTime(1_000);
+      }),
+    release: () => {
+      for (const release of releases) release();
+    },
+  };
+};
+
+test("reads the images of a lost connection again after the reconnect", async () => {
+  const host = createImageHost();
+  const localHost = followLocalHost(host);
+  const rows = buildImageRows(21);
+  const tree = (image: ReactNode) => (
+    <QueryProvider connection={host.connection}>
+      <PrefetchProbe windowRows={rows} loadKey="session-7" />
+      {image}
+    </QueryProvider>
+  );
+  const view = render(tree(null));
+
+  try {
+    for (let index = 20; index >= 1; index -= 1) await host.finish(`/repo/shots/${index}.png`);
+    expect(host.openPaths()).toEqual(shots(0));
+    await localHost.lose();
+    await localHost.reconnect();
+    expect(host.openPaths()).toEqual(shots(0));
+    await host.finish("/repo/shots/0.png");
+
+    // The reader scrolls up to the image.
+    view.rerender(
+      tree(<MarkdownLocalImage path="/repo/shots/0.png" runnerId={TEST_RUNNER_ID} alt="Shot" />),
+    );
+    expect(view.getByAltText("Shot").getAttribute("src")).toMatch(/^blob:/);
+  } finally {
+    view.unmount();
+    localHost.release();
+    host.connection.queryClient.clear();
+  }
+});
+
+test("a lost connection keeps the first-frame limit, and a closed chat reads nothing after it", async () => {
+  const host = createImageHost();
+  const localHost = followLocalHost(host);
+  const view = render(
+    <QueryProvider connection={host.connection}>
+      <PrefetchProbe windowRows={buildImageRows(2)} loadKey="session-8" />
+    </QueryProvider>,
+  );
+
+  try {
+    await flushReads();
+    await localHost.lose();
+    act(() => jest.advanceTimersByTime(600));
+    expect(view.getByRole("status").textContent).toBe("ready");
+
+    view.unmount();
+    await localHost.reconnect();
+    expect(host.requested).toEqual(shots(1, 0));
+  } finally {
+    view.unmount();
+    localHost.release();
+    host.connection.queryClient.clear();
+  }
+});

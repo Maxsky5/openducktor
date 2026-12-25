@@ -125,10 +125,7 @@ type ImageRead = { readonly settled: Promise<void>; readonly leave: () => void }
  */
 const startImageRead = (queryClient: QueryClient, runnerId: RunnerId, path: string): ImageRead => {
   const { promise: settled, resolve } = Promise.withResolvers<void>();
-  const observer = new QueryObserver(queryClient, {
-    ...localImageQueryOptions(runnerId, path),
-    retry: false,
-  });
+  const observer = new QueryObserver(queryClient, localImageQueryOptions(runnerId, path));
   let unsubscribe = () => {};
   const leave = () => {
     unsubscribe();
