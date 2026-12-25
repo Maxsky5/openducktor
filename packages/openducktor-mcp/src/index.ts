@@ -1,11 +1,14 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { ODT_MCP_SERVER_MODE_ENV, ODT_MCP_WORKFLOWS_SERVER_MODE } from "@openducktor/contracts";
-import { createMcpServer } from "./mcp-server";
-import { normalizeOptionalInput } from "./path-utils";
-import type { OdtStoreContext } from "./store-context";
-import { toErrorMessage } from "./tool-results";
-import { createWorkflowsMcpServer, resolveWorkflowsServerStartup } from "./workflows-server";
+import {
+  createMcpServer,
+  createWorkflowsMcpServer,
+  normalizeOptionalInput,
+  type OdtStoreContext,
+  resolveWorkflowsServerStartup,
+  toErrorMessage,
+} from "@openducktor/mcp-server";
 
 type CliArgs = OdtStoreContext & { server?: string };
 

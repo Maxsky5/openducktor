@@ -10,7 +10,7 @@ export const readTestConfigDir = (): string => {
   const relative = configDir === undefined ? ".." : path.relative(tmpdir(), configDir);
   if (configDir === undefined || relative.startsWith("..") || path.isAbsolute(relative)) {
     throw new Error(
-      `MCP tests need the config directory of the test preload under ${tmpdir()}, but OPENDUCKTOR_CONFIG_DIR is ${configDir ?? "not set"}. Run bun test from packages/openducktor-mcp.`,
+      `MCP tests need the config directory of the test preload under ${tmpdir()}, but OPENDUCKTOR_CONFIG_DIR is ${configDir ?? "not set"}. Run bun test from packages/mcp-server.`,
     );
   }
   return configDir;
