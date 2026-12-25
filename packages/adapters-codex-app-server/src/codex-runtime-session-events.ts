@@ -1032,8 +1032,9 @@ export class CodexRuntimeSessionEvents {
   }
 
   private applyLearnedSubagentRoute(route: CodexSubagentRoute): void {
-    const runtimeId =
-      route.runtimeId ?? this.deps.sessions.get(route.parentExternalSessionId)?.runtimeId;
+    const parentSession = this.deps.sessions.get(route.parentExternalSessionId);
+    if (parentSession) parentSession.withoutSubagents = false;
+    const runtimeId = route.runtimeId ?? parentSession?.runtimeId;
     if (runtimeId) {
       this.markSnapshotChanged(runtimeId, route.childExternalSessionId);
       for (const descendant of this.deps.subagents.descendantRoutesForParent(

@@ -234,7 +234,7 @@ export class CodexThreadInventoryReader {
     };
   }
 
-  async fetchLoadedThreadIds(client: CodexAppServerClient): Promise<Set<string>> {
+  private async fetchLoadedThreadIds(client: CodexAppServerClient): Promise<Set<string>> {
     const loadedIds = new Set<string>();
     let cursor: string | null = null;
     const seenCursors = new Set<string>();
