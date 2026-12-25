@@ -27,6 +27,7 @@ const numbered = (count = FILE_COUNT) =>
 type Options = Parameters<GitCommandRunner>[2];
 const kindOf = (args: string[], options: Options): string => {
   if (args.includes("--no-index")) return "single";
+  if (args.includes("check-attr")) return "check-attr";
   return options?.env?.["GIT_INDEX_FILE"] && args.includes("diff") ? "batch" : args[0]!;
 };
 /** Records each command and the temporary index of each batch. */
@@ -170,6 +171,23 @@ describe("many untracked files", () => {
       const { runner, count } = recordingRunner();
       expect(await read(runner, root, files)).toEqual(await readEachAlone(root, files));
       expect(count("single")).toBe(3);
+    });
+  });
+
+  test("starts no file system monitor with the temporary index", async () => {
+    await withRepository(numbered(), async (root, files) => {
+      const log = path.join(root, ".git", "monitor.log");
+      const monitor = path.join(root, ".git", "monitor.sh");
+      await writeFile(
+        monitor,
+        `#!/bin/sh\necho "$GIT_INDEX_FILE" >> "${log}"\nprintf 'token\\0/\\0'\n`,
+      );
+      await chmod(monitor, 0o755);
+      await git(root, "config", "core.fsmonitor", monitor);
+      const { runner, count } = recordingRunner();
+      expect(await read(runner, root, files)).toHaveLength(FILE_COUNT);
+      expect(count("batch")).toBe(1);
+      await expect(access(log)).rejects.toThrow();
     });
   });
 

@@ -70,7 +70,7 @@ const readPlainFiles = (
   files: SizedFile[],
   missingIndexFile: string,
 ) =>
-  runner(workingDirectory, ["check-attr", "--all", "--stdin", "-z"], {
+  runner(workingDirectory, ["-c", "core.fsmonitor=false", "check-attr", "--all", "--stdin", "-z"], {
     allowFailure: true,
     stdin: files.map((file) => `${file.path}\0`).join(""),
     // A batch does not see the `.gitattributes` files of the real index either.
