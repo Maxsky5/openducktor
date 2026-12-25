@@ -1410,6 +1410,235 @@ test("retry connects again without waiting for the release of the old admission"
   }
 });
 
+/** Holds each reconnect until the test runs it. Other timers stay real. */
+const holdReconnects = () => {
+  const nativeSetTimeout = globalThis.setTimeout;
+  const nativeClearTimeout = globalThis.clearTimeout;
+  const waiting = new Map<Timer, () => void>();
+  const delays: number[] = [];
+  const timers = spyOnSetTimeout((callback, delay, ...args) => {
+    if (delay === undefined || ![500, 1_000, 2_000, 4_000].includes(delay))
+      return nativeSetTimeout(callback, delay, ...args);
+    delays.push(delay);
+    const timer = nativeSetTimeout(() => {}, 0);
+    waiting.set(timer, () => callback(...args));
+    return timer;
+  });
+  const clears = spyOnClearTimeout((timer) => {
+    if (timer !== undefined) waiting.delete(timer);
+    nativeClearTimeout(timer);
+  });
+  onTestFinished(() => {
+    timers.mockRestore();
+    clears.mockRestore();
+  });
+  const runAt = (index: number) => {
+    const [timer, run] = [...waiting][index]!;
+    waiting.delete(timer);
+    run();
+  };
+  return {
+    /** The delay of each attempt that the client scheduled. */
+    delays,
+    waiting: () => waiting.size,
+    /** Runs the backoff timer, which starts before the timer of a network return. */
+    runBackoff: () => runAt(0),
+    runNetworkReturn: () => runAt(1),
+  };
+};
+
+/** A client whose discovery requests follow `route`, and its count of discovery requests. */
+const clientOnRoute = () => {
+  const f = fixture();
+  const request = f.transport.request;
+  const route = { discover: async (): Promise<void> => {} };
+  let discoveries = 0;
+  f.transport.request = async (method, url, headers, signal, body) => {
+    if (method === "GET") {
+      discoveries += 1;
+      await route.discover();
+    }
+    return request(method, url, headers, signal, body);
+  };
+  const synchronize = { run: async () => {} };
+  const remote = createRemoteHostClient("https://host.example/remote", hello, f.transport, () =>
+    synchronize.run(),
+  );
+  onTestFinished(() => remote.disconnect());
+  return { f, remote, route, synchronize, discoveries: () => discoveries };
+};
+const noRoute = async () => {
+  throw new Error("The network is unreachable.");
+};
+/** Drops the connection and leaves the first reconnect waiting. */
+const dropConnection = async ({ f, remote }: ReturnType<typeof clientOnRoute>) => {
+  await remote.connect();
+  const disconnected = waitForConnectionState(remote, "disconnected");
+  f.channel.closeAll();
+  await disconnected;
+};
+
+test("a network return starts one early attempt, also after a burst", async () => {
+  const reconnects = holdReconnects();
+  const host = clientOnRoute();
+  await dropConnection(host);
+  expect(host.discoveries()).toBe(1);
+
+  const connected = waitForConnectionState(host.remote, "connected");
+  host.remote.networkReturned();
+  host.remote.networkReturned();
+  host.remote.networkReturned();
+  expect(reconnects.delays).toEqual([500, 500]);
+  expect(host.discoveries()).toBe(1);
+  reconnects.runNetworkReturn();
+  host.remote.networkReturned();
+  await connected;
+
+  expect(host.discoveries()).toBe(2);
+  // No reconnect stays behind to run on the live connection.
+  expect(reconnects.waiting()).toBe(0);
+});
+
+test("a network return before the route works does not delay the next reconnect", async () => {
+  const reconnects = holdReconnects();
+  const host = clientOnRoute();
+  await dropConnection(host);
+  host.route.discover = noRoute;
+
+  const failed = waitForConnectionState(host.remote, "connecting").then(() =>
+    waitForConnectionState(host.remote, "disconnected"),
+  );
+  host.remote.networkReturned();
+  reconnects.runNetworkReturn();
+  await failed;
+  expect(host.discoveries()).toBe(2);
+  // The first reconnect still waits with its own delay, and the backoff did not grow.
+  expect(reconnects.waiting()).toBe(1);
+  expect(reconnects.delays).toEqual([500, 500]);
+
+  const failedAgain = waitForConnectionState(host.remote, "connecting").then(() =>
+    waitForConnectionState(host.remote, "disconnected"),
+  );
+  reconnects.runBackoff();
+  await failedAgain;
+  expect(host.discoveries()).toBe(3);
+  expect(reconnects.delays).toEqual([500, 500, 1_000]);
+
+  host.route.discover = async () => {};
+  const connected = waitForConnectionState(host.remote, "connected");
+  reconnects.runBackoff();
+  await connected;
+});
+
+test("the due reconnect replaces a network return attempt that the host does not answer", async () => {
+  const reconnects = holdReconnects();
+  const host = clientOnRoute();
+  await dropConnection(host);
+  host.route.discover = () => new Promise(() => {});
+  host.remote.networkReturned();
+  reconnects.runNetworkReturn();
+  expect(host.remote.readState().status).toBe("connecting");
+
+  host.route.discover = async () => {};
+  const connected = waitForConnectionState(host.remote, "connected");
+  reconnects.runBackoff();
+  await connected;
+  expect(host.discoveries()).toBe(3);
+  expect(reconnects.waiting()).toBe(0);
+});
+
+test("the due reconnect keeps a network return attempt that the host answered", async () => {
+  const reconnects = holdReconnects();
+  const host = clientOnRoute();
+  await dropConnection(host);
+  const restored = latch<void>();
+  host.synchronize.run = () => restored.promise;
+  const synchronizing = waitForConnectionState(host.remote, "synchronizing");
+  host.remote.networkReturned();
+  reconnects.runNetworkReturn();
+  await synchronizing;
+
+  reconnects.runBackoff();
+  const connected = waitForConnectionState(host.remote, "connected");
+  restored.resolve();
+  await connected;
+  expect(host.discoveries()).toBe(2);
+});
+
+test("a due reconnect or a disconnect replaces the early attempt of a network return", async () => {
+  const reconnects = holdReconnects();
+  const host = clientOnRoute();
+  await dropConnection(host);
+  host.remote.networkReturned();
+  const connected = waitForConnectionState(host.remote, "connected");
+  reconnects.runBackoff();
+  await connected;
+  expect(host.discoveries()).toBe(2);
+  expect(reconnects.waiting()).toBe(0);
+
+  await dropConnection(host);
+  host.remote.networkReturned();
+  expect(reconnects.waiting()).toBe(2);
+  await host.remote.disconnect();
+  expect(reconnects.waiting()).toBe(0);
+  host.remote.networkReturned();
+  expect(reconnects.waiting()).toBe(0);
+});
+
+test("a permanent failure after a network return stops the waiting reconnect", async () => {
+  const reconnects = holdReconnects();
+  const host = clientOnRoute();
+  await dropConnection(host);
+  host.route.discover = async () => {
+    throw new RemoteConnectionError({
+      code: "authorization_rejected",
+      message: "The host refused this client.",
+      nextAction: "Pair again.",
+    });
+  };
+  const failed = waitForConnectionState(host.remote, "failed");
+  host.remote.networkReturned();
+  reconnects.runNetworkReturn();
+  await failed;
+  expect(reconnects.waiting()).toBe(0);
+
+  // Only the user can correct a refusal, so another network return sends nothing.
+  host.remote.networkReturned();
+  expect(host.discoveries()).toBe(2);
+  expect(host.remote.readState().status).toBe("failed");
+});
+
+test("a network return without a waiting reconnect changes nothing", async () => {
+  const host = clientOnRoute();
+  const states: string[] = [];
+  const returnNetwork = () => {
+    host.remote.subscribeState(({ status, generation }) =>
+      states.push(`${status} ${generation}`),
+    )();
+    host.remote.networkReturned();
+    host.remote.subscribeState(({ status, generation }) =>
+      states.push(`${status} ${generation}`),
+    )();
+  };
+  returnNetwork();
+  const connecting = host.remote.connect();
+  returnNetwork();
+  await connecting;
+  returnNetwork();
+  host.remote.setActive(false);
+  returnNetwork();
+  await host.remote.disconnect();
+  returnNetwork();
+  // Each pair is the state before and after one network return.
+  expect(states).toEqual(
+    ["idle 0", "connecting 1", "connected 1", "idle 2", "idle 3"].flatMap((state) => [
+      state,
+      state,
+    ]),
+  );
+  expect(host.discoveries()).toBe(1);
+});
+
 test("ends the empty body of the connection release", async () => {
   const f = fixture();
   let open = 0;

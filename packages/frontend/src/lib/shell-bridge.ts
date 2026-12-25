@@ -95,6 +95,8 @@ export type ShellBridge = HostConnection & {
   shortcuts?: import("@openducktor/contracts").ElectronShortcutBridge;
   dispose?: () => Promise<void>;
   setActive?: (active: boolean) => void;
+  /** Tells the client that the device has a network again, so a waiting reconnect starts early. */
+  networkReturned?: () => void;
   remoteAccess?: import("@openducktor/contracts").RemoteAccessBridge;
   remoteConnection?: Pick<
     import("@openducktor/host-client/remote").RemoteHostClient,

@@ -477,6 +477,7 @@ Changing browser tabs keeps the live host connection and work state. One page ow
 
 A cached page reloads if the selected host changed or its previous client was released. Local clients release their owners on cache entry and rebuild on history restore. Leaving the page closes the client and its notification owners.
 Transport loss cancels old-generation handles and permits active reconnect with exponential backoff capped at 15 seconds, or manual `retry()`.
+`networkReturned()` makes a waiting reconnect start one attempt after 500 ms. The browser page calls it on the `online` event. The backoff timer stays, so an attempt before the route works does not delay the next one. The browser sends no `online` event when only the host or a part of the path was down, so the client then waits for the backoff.
 `setActive(false)` and `disconnect()` cancel attempts.
 Permanent endpoint, protocol, capability, TLS, and local network failures require correction and explicit retry.
 A synchronization failure retries with the same backoff, and the connection state keeps its failure, so the user can see it.

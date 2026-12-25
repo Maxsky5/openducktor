@@ -19,11 +19,18 @@ function setup(remote = true) {
       state = { ...state, status: active ? "connected" : "idle" };
     }),
   };
+  const networkReturned = mock(() => {});
   const hostChanged = mock(() => false);
   const reload = spyOn(window.location, "reload").mockImplementation(() => {});
   const leave = watchClientPage(
     remote
-      ? { dispose, notifications, remoteConnection: connection, setActive: connection.setActive }
+      ? {
+          dispose,
+          notifications,
+          remoteConnection: connection,
+          setActive: connection.setActive,
+          networkReturned,
+        }
       : { dispose, notifications },
     hostChanged,
   );
@@ -33,7 +40,17 @@ function setup(remote = true) {
   };
   const transition = (type: "pagehide" | "pageshow") =>
     window.dispatchEvent(Object.assign(new Event(type), { persisted: true }));
-  return { dispose, notifications, connection, hostChanged, reload, leave, hidden, transition };
+  return {
+    dispose,
+    notifications,
+    connection,
+    networkReturned,
+    hostChanged,
+    reload,
+    leave,
+    hidden,
+    transition,
+  };
 }
 
 test("a cached local client reloads because its transport has no pause and resume interface", async () => {
@@ -129,3 +146,37 @@ test.each(["released", "changed"])(
     }
   },
 );
+
+test("the client learns about each network return until the page releases it", async () => {
+  const page = setup();
+  const online = () => window.dispatchEvent(new Event("online"));
+  try {
+    page.hidden(true);
+    online();
+    expect(page.networkReturned).toHaveBeenCalledTimes(1);
+    page.hidden(false);
+    online();
+    expect(page.networkReturned).toHaveBeenCalledTimes(2);
+    await page.leave();
+    online();
+    expect(page.networkReturned).toHaveBeenCalledTimes(2);
+  } finally {
+    await page.leave();
+    page.reload.mockRestore();
+  }
+});
+
+test("a page that leaves the browser removes its network listener", async () => {
+  const removed = spyOn(window, "removeEventListener");
+  const page = setup();
+  try {
+    window.dispatchEvent(new Event("pagehide"));
+    expect(removed.mock.calls.map(([type]) => String(type))).toContain("online");
+    window.dispatchEvent(new Event("online"));
+    expect(page.networkReturned).not.toHaveBeenCalled();
+  } finally {
+    removed.mockRestore();
+    await page.leave();
+    page.reload.mockRestore();
+  }
+});

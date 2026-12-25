@@ -1,6 +1,6 @@
 import type { ShellBridge } from "./shell-bridge";
 
-type PageBridge = Pick<ShellBridge, "dispose" | "setActive"> & {
+type PageBridge = Pick<ShellBridge, "dispose" | "setActive" | "networkReturned"> & {
   notifications: Pick<ShellBridge["notifications"], "dispose">;
   remoteConnection?: Pick<NonNullable<ShellBridge["remoteConnection"]>, "readState">;
 };
@@ -34,6 +34,7 @@ export function watchClientPage(
     page.removeEventListener("pagehide", onHide);
     page.removeEventListener("pageshow", onShow);
     pageDocument.removeEventListener("visibilitychange", onVisibility);
+    page.removeEventListener("online", onOnline);
     void leave().catch(reportFailure);
   };
   const onShow = (event: PageTransitionEvent) => {
@@ -56,8 +57,12 @@ export function watchClientPage(
       bridge.setActive?.(true);
     }
   };
+  const onOnline = () => {
+    if (!released) bridge?.networkReturned?.();
+  };
   page.addEventListener("pagehide", onHide);
   page.addEventListener("pageshow", onShow);
   pageDocument.addEventListener("visibilitychange", onVisibility);
+  page.addEventListener("online", onOnline);
   return leave;
 }

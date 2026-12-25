@@ -56,6 +56,7 @@ export const createRemoteShellBridge = ({
     remoteConnection: remote,
     dispose: () => remote.disconnect(),
     setActive: (active) => remote.setActive(active),
+    networkReturned: () => remote.networkReturned(),
     capabilities: { canOpenExternalUrls: true, canPreviewLocalAttachments: true },
     notifications,
     appUpdates: createDisabledAppUpdateBridge({
