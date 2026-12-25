@@ -336,6 +336,37 @@ describe("Sidebar session previews", () => {
     expect(onOpen).not.toHaveBeenCalled();
   });
 
+  test("names the model from another folder of the profile without a catalog read", async () => {
+    const loadCatalog = mock(async () =>
+      createRuntimeCatalogFixture({ models: { models: [], defaultModelsByProvider: {} } }),
+    );
+    hostClient = { agentRuntimeLoadCatalog: loadCatalog };
+    const { client, row } = mountSidebar([]);
+    client.setQueryData(
+      runtimeCatalogQueryKeys.catalog({ ...ref, workingDirectory: "/repos/beta" }),
+      createRuntimeCatalogFixture({
+        models: {
+          models: [
+            {
+              id: "openai/gpt-5.4",
+              providerId: "openai",
+              providerName: "OpenAI",
+              modelId: "gpt-5.4",
+              modelName: "GPT-5.4",
+              variants: ["high"],
+            },
+          ],
+          defaultModelsByProvider: {},
+        },
+      }),
+    );
+
+    const configuration = within(await openPreview(row)).getByLabelText("Session configuration");
+
+    expect(within(configuration).getByText("openai/GPT-5.4 · high")).toBeTruthy();
+    expect(loadCatalog).not.toHaveBeenCalled();
+  });
+
   test("shows loading and does not read the catalog while the session runtime starts", async () => {
     const loadCatalog = mock(async () =>
       createRuntimeCatalogFixture({ models: { models: [], defaultModelsByProvider: {} } }),

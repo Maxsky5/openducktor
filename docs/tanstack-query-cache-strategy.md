@@ -60,6 +60,7 @@ Runtime catalog reads follow these rules:
 - A view shows a cached catalog during a background refresh.
 - A view shows no loading state during a background refresh.
 - A view shows a loading state only when it has no catalog yet.
+- A view that only describes one model, such as the session preview, passes `describedModel` to `useRuntimeModelCatalogQuery`. It starts no read when a fresh catalog of the same profile on the same runner lists that model.
 - The model picker shows one loader for all runtimes that have no catalog yet.
 - When a model catalog refresh fails, a view keeps the cached models visible and selectable.
 - A failed model catalog refresh shows its error with a retry action.
