@@ -35,7 +35,7 @@ export const createClaudeContextUsageResponse = (
     cache_creation_input_tokens: 0,
     cache_read_input_tokens: 0,
   },
-  categories: [],
+  categories: [{ id: "messages", name: "Messages", tokens: totalTokens, color: "", kind: "used" }],
   gridRows: [],
   isAutoCompactEnabled: false,
   maxTokens,

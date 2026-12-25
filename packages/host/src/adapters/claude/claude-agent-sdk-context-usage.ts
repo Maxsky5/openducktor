@@ -55,10 +55,15 @@ const waitBeforeNextContextUsageRefresh = async (): Promise<void> => {
 };
 
 /**
- * Claude reports the larger of the last measured request and its count of the fixed content, such
- * as tools and skills. A summary estimates the fixed content, and the estimate can be tens of
- * thousands of tokens too high. The total of a summary is exact only when the measured request is
- * not smaller than that estimate.
+ * The count of the fixed content can be larger than its estimate, mostly for text that is not in a
+ * Latin script. In measurements with a dense tokenizer, it stayed below twice the estimate.
+ */
+const FIXED_CONTENT_ESTIMATE_MARGIN = 2;
+
+/**
+ * Claude reports the larger of the last measured request and the size of the current fixed
+ * content, such as tools and memory files. A summary estimates that size. The measured request
+ * decides the total only when it is larger than the fixed content can be.
  */
 const isMeasuredContextUsage = ({
   apiUsage,
@@ -69,7 +74,8 @@ const isMeasuredContextUsage = ({
   const measuredTokens =
     apiUsage.input_tokens + apiUsage.cache_creation_input_tokens + apiUsage.cache_read_input_tokens;
   const messageTokens = categories.find(({ id }) => id === "messages")?.tokens ?? 0;
-  return totalTokens - messageTokens <= measuredTokens;
+  const estimatedFixedTokens = totalTokens - messageTokens;
+  return measuredTokens >= FIXED_CONTENT_ESTIMATE_MARGIN * estimatedFixedTokens;
 };
 
 /**

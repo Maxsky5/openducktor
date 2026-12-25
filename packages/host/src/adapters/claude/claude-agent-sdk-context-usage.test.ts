@@ -39,7 +39,7 @@ describe("readClaudeContextUsageFromQuery", () => {
   });
   const query = (summary: SDKControlGetContextUsageResponse) => {
     const getContextUsage = mock(async (options?: { detail: "summary" }) =>
-      options?.detail === "summary" ? summary : response(41_000, 11_000, null),
+      options?.detail === "summary" ? summary : response(52_000, 0, null),
     );
     return { getContextUsage };
   };
@@ -55,6 +55,11 @@ describe("readClaudeContextUsageFromQuery", () => {
       summary: response(102_000, 72_000, { input: 95_000, cacheCreation: 0, cacheRead: 0 }),
       usedTokens: 102_000,
     },
+    {
+      name: "the last request is twice as large as the estimated tools",
+      summary: response(60_000, 30_000, { input: 60_000, cacheCreation: 0, cacheRead: 0 }),
+      usedTokens: 60_000,
+    },
   ])("counts no tokens through the API when $name", async ({ summary, usedTokens }) => {
     const sdkQuery = query(summary);
 
@@ -66,26 +71,30 @@ describe("readClaudeContextUsageFromQuery", () => {
   });
 
   test.each([
-    { name: "no answer exists yet", summary: response(52_000, 22_000, null) },
+    { name: "no answer exists yet", summary: response(47_000, 17_000, null) },
     {
       name: "the estimated tools are larger than the last measured request",
-      summary: response(52_000, 0, { input: 41_000, cacheCreation: 0, cacheRead: 0 }),
+      summary: response(30_000, 0, { input: 20_000, cacheCreation: 0, cacheRead: 0 }),
+    },
+    {
+      name: "the tools can be larger than their estimate and the last measured request",
+      summary: response(41_000, 11_000, { input: 41_000, cacheCreation: 0, cacheRead: 0 }),
     },
   ])("reads the exact total when $name", async ({ summary }) => {
     const sdkQuery = query(summary);
 
     expect(await readClaudeContextUsageFromQuery(sdkQuery)).toEqual({
-      usedTokens: 41_000,
+      usedTokens: 52_000,
       maxTokens: 200_000,
     });
     expect(sdkQuery.getContextUsage.mock.calls).toEqual([[{ detail: "summary" }], []]);
   });
 
   test("keeps the estimate for a caller that asks for a summary", async () => {
-    const sdkQuery = query(response(52_000, 22_000, null));
+    const sdkQuery = query(response(47_000, 17_000, null));
 
     expect(await readClaudeContextUsageFromQuery(sdkQuery, "summary")).toEqual({
-      usedTokens: 52_000,
+      usedTokens: 47_000,
       maxTokens: 200_000,
     });
     expect(sdkQuery.getContextUsage).toHaveBeenCalledTimes(1);
