@@ -3,6 +3,7 @@ import { DialogLoadingContext } from "@/components/ui/dialog-loading-context";
 import { useMinimumLoader } from "@openducktor/frontend-core/lib/use-minimum-loader";
 import type { TaskApprovalModalModel } from "@openducktor/frontend-core/tasks/approval/task-approval-types";
 import { useTaskApprovalReads } from "@openducktor/frontend-core/tasks/approval/use-task-approval-reads";
+import { TASK_APPROVAL_LOADING_LABEL } from "./task-approval-stage-controls";
 import { TaskApprovalApprovalStage } from "./task-approval-approval-stage";
 import { TaskApprovalCompletionStage } from "./task-approval-completion-stage";
 import { TaskApprovalMissingWorktreeStage } from "./task-approval-missing-worktree-stage";
@@ -12,7 +13,7 @@ export function TaskApprovalModalPanel({ model }: { model: TaskApprovalModalMode
   const { impact, isPreparing: readsPending, mergeCheck } = useTaskApprovalReads(model);
   const isPreparing = useMinimumLoader(readsPending);
   const loading = useMemo(
-    () => ({ loading: isPreparing && !model.isSubmitting, label: "Loading task details…" }),
+    () => ({ loading: isPreparing && !model.isSubmitting, label: TASK_APPROVAL_LOADING_LABEL }),
     [isPreparing, model.isSubmitting],
   );
 

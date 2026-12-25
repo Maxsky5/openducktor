@@ -130,17 +130,18 @@ The `openducktor://task-merge-status-updated` event replaces the task merge stat
 
 The `openducktor://usage-index-progress` event stream is live state, not query data. The Usage page keeps the latest event in component state while its read runs, and drops it when the read ends. Do not poll it.
 
-The task worktree cleanup impact reads only while a confirmation or the detail sheet of a closed task is open, so each opening reads current Git state.
+The task worktree cleanup impact reads only while a confirmation or the detail sheet of a closed task is open, so each opening reads current Git state. An early dialog read is a copy with its own cache entry.
 
 ### Early dialog reads
 
 A confirmation of a task action or of a session archive starts its reads before it opens, so it shows its content at once. `startEarlyDialogRead` in `early-dialog-read.ts` starts one read. `startTaskDialogReads` in `task-dialog-reads.ts` names the reads of each task dialog.
 
-- Each opening still reads current data. A dialog shares an early read that still runs, and otherwise reads again behind its content.
-- Confirm refuses clicks until the reads of the opening end. `ConfirmButton` keeps its look for the first 400 ms of such a read, so a short read does not flash the button.
-- The dialog shows an early result only for `EARLY_DIALOG_READ_MS` (2 seconds). Without a result of each read, it shows its loader.
-- A fresh or running read starts no other early read, so many signs of intent cost one read.
-- A failed early read shows nothing. The dialog reads again and shows its own error.
+- An early read is a copy with its own cache entry. It changes no other query, and a failure of it shows nowhere.
+- Each opening starts its own reads and never joins an early read. The early results fill the content only until these reads end for the first time.
+- `ConfirmButton` refuses each activation until the reads of the opening end, also while a read waits for the host connection. After 400 ms it shows the text of the loader.
+- `ConfirmButton` also refuses each activation for the first 500 ms, the time of a loader. So the second click of a double click cannot confirm.
+- The cache drops an early result `EARLY_DIALOG_READ_MS` (2 seconds) after its read started. Without a result of each read, the dialog shows its loader.
+- An early read that runs or has its result starts no other one.
 - The approval has early reads only in a workspace without a Git provider. A provider check can call the provider, so the approval of a workspace with a provider waits for it with the loader.
 - Remove Worktree has no early reads. The details sheet of a closed task shows a failure of the same read.
 

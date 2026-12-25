@@ -69,6 +69,7 @@ export function TaskCloseConfirmDialog({
             variant="warning"
             disabled={confirmDisabled}
             isRefreshing={isRefreshing}
+            refreshingLabel="Loading task details…"
             aria-busy={operation.isPending}
             onClick={onConfirm}
           >

@@ -21,15 +21,13 @@ export const buildTaskConfirmImpact = (
   cleanup: TaskCleanupImpact,
   stop: TaskStopImpactState,
   owners: TaskWorktreeOwnersRead,
-  showsEarlyReads = false,
 ): TaskConfirmImpact => {
   const removedWorktreeCount = stop.removedWorktreeCount;
-  // The worktree count comes with the stop impact, so the cleanup line waits for it too.
-  const isReading = cleanup.isLoadingImpact || stop.isLoading || owners.isLoading;
   return {
-    isLoading: isReading && !showsEarlyReads,
-    isRefreshing: isReading && showsEarlyReads,
-    isLoadingStopImpact: stop.isLoading && !showsEarlyReads,
+    // The worktree count comes with the stop impact, so the cleanup line waits for it too.
+    isLoading: cleanup.isLoadingImpact || stop.isLoading || owners.isLoading,
+    isRefreshing: false,
+    isLoadingStopImpact: stop.isLoading,
     hasManagedSessionCleanup:
       removedWorktreeCount === null ? cleanup.hasManagedSessionCleanup : removedWorktreeCount > 0,
     managedWorktreeCount: removedWorktreeCount ?? cleanup.managedWorktreeCount,

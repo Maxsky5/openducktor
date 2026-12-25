@@ -25,7 +25,7 @@ describe("useActionIntent", () => {
     const { onIntent, button } = setup();
     fireEvent.pointerEnter(button);
     for (let step = 0; step < 10; step += 1) {
-      jest.advanceTimersByTime(16);
+      jest.advanceTimersByTime(40);
       fireEvent.pointerMove(button);
     }
     fireEvent.pointerLeave(button);
@@ -36,14 +36,14 @@ describe("useActionIntent", () => {
   test("calls once for a pointer that rests, until it comes back", () => {
     const { onIntent, button } = setup();
     fireEvent.pointerEnter(button);
-    jest.advanceTimersByTime(30);
+    jest.advanceTimersByTime(50);
     expect(onIntent).toHaveBeenCalledTimes(1);
     fireEvent.pointerMove(button);
     jest.advanceTimersByTime(1000);
     expect(onIntent).toHaveBeenCalledTimes(1);
     fireEvent.pointerLeave(button);
     fireEvent.pointerEnter(button);
-    jest.advanceTimersByTime(30);
+    jest.advanceTimersByTime(50);
     expect(onIntent).toHaveBeenCalledTimes(2);
   });
 
@@ -64,5 +64,19 @@ describe("useActionIntent", () => {
     unmount();
     jest.advanceTimersByTime(1000);
     expect(onIntent).not.toHaveBeenCalled();
+  });
+
+  test("ignores a held Tab key, and calls for a focus that rests", () => {
+    const { onIntent, button } = setup();
+    for (let step = 0; step < 6; step += 1) {
+      button.focus();
+      jest.advanceTimersByTime(33);
+      button.blur();
+    }
+    jest.advanceTimersByTime(1000);
+    expect(onIntent).not.toHaveBeenCalled();
+    button.focus();
+    jest.advanceTimersByTime(100);
+    expect(onIntent).toHaveBeenCalledTimes(1);
   });
 });

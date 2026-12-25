@@ -1,5 +1,6 @@
 import type {
   TaskMergeStatus,
+  TaskMergeStatusSnapshot,
   TaskWorktreeCleanupImpact,
   TerminalListResponse,
 } from "@openducktor/contracts";
@@ -9,12 +10,19 @@ import { useMinimumLoader } from "../../lib/use-minimum-loader";
 import { workspaceTaskMergeStatusQueryOptions } from "../../queries/task-merge-status";
 import { taskWorktreeCleanupImpactQueryOptions } from "../../queries/task-worktree-cleanup-impact";
 import { terminalListByFilterQueryOptions } from "../../queries/terminals";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useQuery,
+  useQueryClient,
+  type UseQueryResult,
+} from "@tanstack/react-query";
+import { useEarlyDialogContent } from "../../queries/early-dialog-read";
+import { earlyCloseReads } from "../workflow/task-dialog-reads";
 import { useCallback, useState } from "react";
 import { useActiveWorkspaceContext } from "../../app-state/app-state-contexts";
 import { taskRunnerId } from "../../workspaces/workspace-runner";
 import { useGlobalRemoveWorktreeOnClose } from "../../queries/use-global-remove-worktree-on-close";
-import { useTaskStopImpact } from "../../queries/use-task-stop-impact";
+import { type TaskStopImpactState, useTaskStopImpact } from "../../queries/use-task-stop-impact";
 import {
   describeTaskMergeStatus,
   findTaskMergeStatus,
@@ -198,25 +206,61 @@ export function useTaskApprovalImpact({
   task: Pick<TaskCard, "id" | "title" | "runnerId">;
   enabled: boolean;
 }): TaskApprovalImpact {
-  const { scope, mergeCandidate, branchOid, impact: reads } = useTaskWorktreeReads(task, enabled);
+  const { scope, ...worktree } = useTaskWorktreeReads(task, enabled);
   // The owners read with the other reads, so a change of the cleanup choice or of the approval
   // mode shows them at once. Only a choice that removes the worktree uses them.
-  const worktreeOwners = useTaskWorktreeOwners({
+  const owners = useTaskWorktreeOwners({
     taskIds: [task.id],
     preview: { operation: "close" },
     enabled,
   });
-  const impact = withOwnerRead(reads, worktreeOwners, enabled);
-  const mergeStatusQuery = useQuery(workspaceTaskMergeStatusQueryOptions(scope));
+  const mergeStatus = useQuery(workspaceTaskMergeStatusQueryOptions(scope));
   const stop = useTaskStopImpact({
     taskIds: [task.id],
     preview: { operation: "close" },
     enabled,
   });
+  const current = approvalImpactOf(task, enabled, { worktree, owners, mergeStatus, stop });
+  const queryClient = useQueryClient();
+  const { activeWorkspace } = useActiveWorkspaceContext();
+  const early = useEarlyDialogContent(enabled, current.close.isLoading || owners.isLoading, () =>
+    earlyCloseReads(queryClient, activeWorkspace, task),
+  );
+  if (!early) return current;
+  return approvalImpactOf(task, enabled, {
+    worktree: worktreeReadsOf(early.cleanup, early.terminals, EARLY_READ),
+    owners: early.owners,
+    mergeStatus: { data: early.mergeStatus, error: null, status: "success" },
+    stop: early.stop,
+  });
+}
+
+/** The state of early content: it shows, and the choice waits for the reads behind it. */
+const EARLY_READ: WorktreeReadState = {
+  isLoading: true,
+  isReady: true,
+  readError: null,
+  retry: () => {},
+  keepWorktreeRead: { isLoading: true, error: null, retry: () => {} },
+};
+
+const approvalImpactOf = (
+  task: Pick<TaskCard, "id" | "title">,
+  enabled: boolean,
+  reads: {
+    worktree: ReturnType<typeof worktreeReadsOf>;
+    owners: TaskWorktreeOwnersRead;
+    mergeStatus: Pick<UseQueryResult<TaskMergeStatusSnapshot>, "data" | "error" | "status">;
+    stop: TaskStopImpactState;
+  },
+): TaskApprovalImpact => {
+  const { mergeStatus, stop } = reads;
+  const { mergeCandidate, branchOid } = reads.worktree;
+  const impact = withOwnerRead(reads.worktree.impact, reads.owners, enabled);
   const stopError = stop.error === null ? null : stopImpactReadErrorMessage(stop.error);
   const mergeStatusView = mergeStatusViewOf(
-    findTaskMergeStatus(mergeStatusQuery.data, task.id),
-    mergeStatusQuery.error,
+    findTaskMergeStatus(mergeStatus.data, task.id),
+    mergeStatus.error,
     branchOid,
   );
   const stopReady = stop.stoppableSessionCount !== null || stop.error !== null;
@@ -233,7 +277,7 @@ export function useTaskApprovalImpact({
       isLoading: impact.isLoading || stop.isLoading,
       isReady:
         impact.isReady &&
-        (!enabled || (stopReady && (!mergeCandidate || mergeStatusQuery.status !== "pending"))),
+        (!enabled || (stopReady && (!mergeCandidate || mergeStatus.status !== "pending"))),
       error: impact.error ?? stopError,
       retry: () => {
         impact.retry();
@@ -250,7 +294,7 @@ export function useTaskApprovalImpact({
       },
     },
   };
-}
+};
 
 /**
  * The failed read of the global setting that the cleanup choice starts from, or null. Only a
@@ -314,8 +358,7 @@ const useTaskWorktreeReads = (task: ImpactTask, enabled: boolean) => {
     }),
     placeholderData: keepPreviousData,
   });
-  const cleanup = cleanupQuery.data;
-  const impact = worktreeImpactOf(cleanup, terminalQuery.data, {
+  const reads = worktreeReadsOf(cleanupQuery.data, terminalQuery.data, {
     isLoading: enabled && (isReading(cleanupQuery) || isReading(terminalQuery)),
     isReady: !enabled || (hasCurrentData(cleanupQuery) && hasCurrentData(terminalQuery)),
     readError: cleanupQuery.error ?? terminalQuery.error,
@@ -331,12 +374,25 @@ const useTaskWorktreeReads = (task: ImpactTask, enabled: boolean) => {
       },
     },
   });
-  return {
-    scope,
-    mergeCandidate: cleanup?.mergeCandidate === true,
-    branchOid: cleanup?.branchOid ?? null,
-    impact,
-  };
+  return { scope, ...reads };
+};
+
+const worktreeReadsOf = (
+  cleanup: TaskWorktreeCleanupImpact | undefined,
+  terminals: TerminalListResponse | undefined,
+  read: WorktreeReadState,
+) => ({
+  mergeCandidate: cleanup?.mergeCandidate === true,
+  branchOid: cleanup?.branchOid ?? null,
+  impact: worktreeImpactOf(cleanup, terminals, read),
+});
+
+type WorktreeReadState = {
+  isLoading: boolean;
+  isReady: boolean;
+  readError: Error | null;
+  retry: () => void;
+  keepWorktreeRead: TaskReadState;
 };
 
 /** A confirmation shows its content when the owner read also has its first result. */
@@ -353,13 +409,7 @@ const withOwnerRead = (
 const worktreeImpactOf = (
   cleanup: TaskWorktreeCleanupImpact | undefined,
   terminals: TerminalListResponse | undefined,
-  read: {
-    isLoading: boolean;
-    isReady: boolean;
-    readError: Error | null;
-    retry: () => void;
-    keepWorktreeRead: TaskReadState;
-  },
+  read: WorktreeReadState,
 ): Omit<TaskWorktreeImpact, "worktreeOwners"> => ({
   worktreePaths: cleanup?.worktreePaths ?? [],
   branchNames: cleanup?.branchNames ?? [],
@@ -373,9 +423,12 @@ const worktreeImpactOf = (
   keepWorktreeRead: read.keepWorktreeRead,
 });
 
-/** A read with cached data can still run. A confirmation waits until it ends. */
-const isReading = (query: { isPending: boolean; isFetching: boolean }): boolean =>
-  query.isPending || query.isFetching;
+/**
+ * A read with cached data can still run, or wait for the host connection. A confirmation waits until
+ * it ends.
+ */
+const isReading = (query: Pick<UseQueryResult, "isPending" | "fetchStatus">): boolean =>
+  query.isPending || query.fetchStatus !== "idle";
 
 /** The read has its own result or error, not the data of an earlier opening. */
 const hasCurrentData = (query: { status: string; isPlaceholderData: boolean }): boolean =>

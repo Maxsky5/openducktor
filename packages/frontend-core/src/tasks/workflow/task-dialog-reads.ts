@@ -1,22 +1,27 @@
+import type {
+  TaskMergeStatusSnapshot,
+  TaskStopImpact,
+  TaskWorktreeCleanupImpact,
+  TaskWorktreeOwners,
+  TerminalListResponse,
+} from "@openducktor/contracts";
 import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
-import { type QueryClient, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
-import { useActiveWorkspaceContext } from "../../app-state/app-state-contexts";
-import { agentSessionListQueryOptions } from "../../queries/agent-sessions";
+import { type QueryClient, QueryObserver } from "@tanstack/react-query";
+import { agentSessionQueryKeys } from "../../queries/agent-sessions";
 import { taskWorktreeQueryOptions } from "../../queries/build-runtime";
-import { hasEarlyDialogRead, startEarlyDialogRead } from "../../queries/early-dialog-read";
+import { earlyDialogResult, startEarlyDialogRead } from "../../queries/early-dialog-read";
 import { repositoryGitProviderContextQueryOptions } from "../../queries/git-provider-context";
-import {
-  localGitProviderQueryOptions,
-  taskApprovalContextQueryOptions,
-} from "../../queries/task-approval";
+import { taskApprovalContextQueryOptions } from "../../queries/task-approval";
 import { taskMergeStatusQueryOptions } from "../../queries/task-merge-status";
 import { taskStopImpactQueryOptions } from "../../queries/task-stop-impact";
 import { taskWorktreeCleanupImpactQueryOptions } from "../../queries/task-worktree-cleanup-impact";
 import { taskWorktreeOwnersQueryOptions } from "../../queries/task-worktree-owners";
 import { terminalListByFilterQueryOptions } from "../../queries/terminals";
+import type { TaskStopImpactState } from "../../queries/use-task-stop-impact";
+import type { TaskWorktreeOwnersRead } from "../../queries/use-task-worktree-owners";
 import type { ActiveWorkspace } from "../../types/session-slices";
 import { taskRunnerId } from "../../workspaces/workspace-runner";
+import { type TaskCleanupImpact, taskCleanupImpactOf } from "../details/use-task-cleanup-impact";
 import type { CoreTaskAction } from "./core-task-actions";
 import type { TaskConfirmAction } from "./task-confirm-actions";
 
@@ -26,17 +31,10 @@ export type TaskActionTarget =
   | { kind: "core"; action: Pick<CoreTaskAction, "confirmation"> }
   | { kind: "delete" };
 
-/** A dialog of a task action that can use early reads. */
-export type TaskDialog =
-  | { kind: "approval" }
-  | { kind: "close" }
-  | { kind: "confirm"; action: TaskConfirmAction }
-  | { kind: "reset_implementation"; eventId: string };
-
-type TaskDialogTask = Pick<TaskCard, "id" | "runnerId">;
-
-/** One step for each read of a dialog. */
-type ReadStep = typeof startEarlyDialogRead | typeof hasEarlyDialogRead;
+type DialogTask = Pick<TaskCard, "id" | "runnerId">;
+type ConfirmPreview =
+  | { operation: TaskConfirmAction }
+  | { operation: "reset_implementation"; eventId: string };
 
 /** Starts the reads of the dialog that a task action opens, before the user runs the action. */
 export function startTaskDialogReads(
@@ -45,104 +43,190 @@ export function startTaskDialogReads(
   task: TaskCard,
   target: TaskActionTarget,
 ): void {
-  const dialog = targetDialog(task, target);
-  if (dialog) runTaskDialogReads(queryClient, workspace, task, dialog, startEarlyDialogRead);
-}
-
-/** Whether each read of the dialog has an early result that the dialog can show when it opens. */
-export const hasTaskDialogReads = (
-  queryClient: QueryClient,
-  workspace: ActiveWorkspace,
-  task: TaskDialogTask,
-  dialog: TaskDialog,
-): boolean => {
-  const results = runTaskDialogReads(queryClient, workspace, task, dialog, hasEarlyDialogRead);
-  return results.length > 0 && results.every((result) => result === true);
-};
-
-/**
- * Whether an open confirmation shows its content while its reads run. The early reads at the
- * opening decide it, and it stays until the dialog closes, so no loader replaces shown content.
- */
-export function useShowsEarlyReads(
-  isOpen: boolean,
-  task: TaskDialogTask | null,
-  dialog: TaskDialog | null,
-): boolean {
-  const queryClient = useQueryClient();
-  const { activeWorkspace } = useActiveWorkspaceContext();
-  const [opening, setOpening] = useState<{ showsEarlyReads: boolean } | null>(null);
-  if (!isOpen) {
-    if (opening) setOpening(null);
-    return false;
-  }
-  if (opening) return opening.showsEarlyReads;
-  const showsEarlyReads =
-    activeWorkspace !== null &&
-    task !== null &&
-    dialog !== null &&
-    hasTaskDialogReads(queryClient, activeWorkspace, task, dialog);
-  setOpening({ showsEarlyReads });
-  return showsEarlyReads;
-}
-
-/** An action without a dialog that can use early reads gives null. */
-function targetDialog(task: TaskCard, target: TaskActionTarget): TaskDialog | null {
-  if (target.kind === "delete") return { kind: "confirm", action: "delete" };
+  if (target.kind === "delete")
+    return startConfirmReads(queryClient, workspace, task, { operation: "delete" });
   if (target.kind === "core") {
     const { confirmation } = target.action;
-    return confirmation === "close" ? { kind: "close" } : { kind: "confirm", action: confirmation };
+    return confirmation === "close"
+      ? startCloseReads(queryClient, workspace, task)
+      : startConfirmReads(queryClient, workspace, task, { operation: confirmation });
   }
   const action = task.taskWorkflow.action(target.action);
-  if (action.kind === "approval") return { kind: "approval" };
-  return action.kind === "event" && task.taskWorkflow.worktreeReset(action.eventId)
-    ? { kind: "reset_implementation", eventId: action.eventId }
-    : null;
+  if (action.kind === "approval") {
+    startApprovalReads(queryClient, workspace, task);
+  } else if (action.kind === "event" && task.taskWorkflow.worktreeReset(action.eventId)) {
+    const preview = { operation: "reset_implementation" as const, eventId: action.eventId };
+    startConfirmReads(queryClient, workspace, task, preview);
+  }
 }
 
-/** Runs one step for each read that the open dialog makes. */
-function runTaskDialogReads(
+/** The reads that a reset or a deletion makes for each opening. */
+const confirmReads = (workspace: ActiveWorkspace, task: DialogTask, preview: ConfirmPreview) => {
+  const input = { workspaceId: workspace.workspaceId, taskIds: [task.id], preview };
+  return {
+    terminals: terminalReads(workspace, task),
+    stop: taskStopImpactQueryOptions(input),
+    owners: taskWorktreeOwnersQueryOptions(input),
+  };
+};
+
+/** The reads that a close or an approval makes for each opening. */
+const closeReads = (workspace: ActiveWorkspace, task: DialogTask) => {
+  const { workspaceId } = workspace;
+  const input = { workspaceId, taskIds: [task.id], preview: { operation: "close" as const } };
+  return {
+    cleanup: taskWorktreeCleanupImpactQueryOptions({ workspaceId, taskId: task.id }),
+    terminals: terminalReads(workspace, task),
+    stop: taskStopImpactQueryOptions(input),
+    owners: taskWorktreeOwnersQueryOptions(input),
+  };
+};
+
+const terminalReads = (workspace: ActiveWorkspace, task: DialogTask) =>
+  terminalListByFilterQueryOptions({
+    runnerId: taskRunnerId(task, workspace),
+    filter: { kind: "task", workspaceId: workspace.workspaceId, taskId: task.id },
+  });
+
+function startConfirmReads(
   queryClient: QueryClient,
   workspace: ActiveWorkspace,
-  task: TaskDialogTask,
-  dialog: TaskDialog,
-  step: ReadStep,
-): (boolean | void)[] {
-  const { workspaceId } = workspace;
-  const taskIds = [task.id];
-  const terminals = terminalListByFilterQueryOptions({
-    runnerId: taskRunnerId(task, workspace),
-    filter: { kind: "task", workspaceId, taskId: task.id },
-  });
-  if (dialog.kind === "confirm" || dialog.kind === "reset_implementation") {
-    const preview =
-      dialog.kind === "confirm"
-        ? { operation: dialog.action }
-        : { operation: dialog.kind, eventId: dialog.eventId };
-    return [
-      step(queryClient, agentSessionListQueryOptions({ workspaceId }, task.id)),
-      step(queryClient, taskWorktreeQueryOptions({ workspaceId, taskId: task.id })),
-      step(queryClient, terminals),
-      step(queryClient, taskStopImpactQueryOptions({ workspaceId, taskIds, preview })),
-      step(queryClient, taskWorktreeOwnersQueryOptions({ workspaceId, taskIds, preview })),
-    ];
-  }
-  // A check of a configured Git provider can call the provider. The approval waits for that check
-  // with its loader, so early reads help only a workspace without a provider.
-  const provider = repositoryGitProviderContextQueryOptions({ workspaceId });
-  if (dialog.kind === "approval" && queryClient.getQueryData(provider.queryKey) !== null) return [];
-  const preview = { operation: "close" as const };
-  return [
-    step(queryClient, taskWorktreeCleanupImpactQueryOptions({ workspaceId, taskId: task.id })),
-    step(queryClient, terminals),
-    step(queryClient, taskWorktreeOwnersQueryOptions({ workspaceId, taskIds, preview })),
-    step(queryClient, taskStopImpactQueryOptions({ workspaceId, taskIds, preview })),
-    step(queryClient, taskMergeStatusQueryOptions({ workspaceId })),
-    ...(dialog.kind === "approval"
-      ? [
-          step(queryClient, taskApprovalContextQueryOptions({ workspaceId }, task.id)),
-          step(queryClient, localGitProviderQueryOptions({ workspaceId })),
-        ]
-      : []),
-  ];
+  task: DialogTask,
+  preview: ConfirmPreview,
+): void {
+  const { terminals, stop, owners } = confirmReads(workspace, task, preview);
+  startEarlyDialogRead(queryClient, terminals);
+  startEarlyDialogRead(queryClient, stop);
+  startEarlyDialogRead(queryClient, owners);
+  if (currentWorktree(queryClient, workspace, task) === undefined)
+    startEarlyDialogRead(queryClient, worktreeReads(workspace, task));
 }
+
+function startCloseReads(
+  queryClient: QueryClient,
+  workspace: ActiveWorkspace,
+  task: DialogTask,
+): void {
+  const { cleanup, terminals, stop, owners } = closeReads(workspace, task);
+  startEarlyDialogRead(queryClient, cleanup);
+  startEarlyDialogRead(queryClient, terminals);
+  startEarlyDialogRead(queryClient, stop);
+  startEarlyDialogRead(queryClient, owners);
+}
+
+/**
+ * A check of a configured Git provider can call the provider. The approval waits for that check
+ * with its loader, so early reads help only a workspace without a provider.
+ */
+function startApprovalReads(
+  queryClient: QueryClient,
+  workspace: ActiveWorkspace,
+  task: DialogTask,
+): void {
+  const provider = repositoryGitProviderContextQueryOptions(workspace);
+  if (queryClient.getQueryData(provider.queryKey) !== null) return;
+  startCloseReads(queryClient, workspace, task);
+  startEarlyDialogRead(queryClient, taskApprovalContextQueryOptions(workspace, task.id));
+  startEarlyDialogRead(queryClient, provider);
+}
+
+const worktreeReads = (workspace: ActiveWorkspace, task: DialogTask) =>
+  taskWorktreeQueryOptions({ workspaceId: workspace.workspaceId, taskId: task.id });
+
+/** The cached task worktree that an opening uses without a read, or undefined. */
+const currentWorktree = (
+  queryClient: QueryClient,
+  workspace: ActiveWorkspace,
+  task: DialogTask,
+) => {
+  const observer = new QueryObserver(queryClient, worktreeReads(workspace, task));
+  const { data, isStale } = observer.getCurrentResult();
+  return isStale ? undefined : data;
+};
+
+/** The early content of a reset or a deletion. Its reads count as running. */
+export type EarlyConfirmReads = {
+  cleanup: TaskCleanupImpact;
+  stop: TaskStopImpactState;
+  owners: TaskWorktreeOwnersRead;
+};
+
+export const earlyConfirmReads = (
+  queryClient: QueryClient,
+  workspace: ActiveWorkspace | null,
+  task: DialogTask | null,
+  preview: ConfirmPreview | null,
+): EarlyConfirmReads | null => {
+  if (!workspace || !task || !preview) return null;
+  const reads = confirmReads(workspace, task, preview);
+  const terminals = earlyDialogResult(queryClient, reads.terminals);
+  const stop = earlyDialogResult(queryClient, reads.stop);
+  const owners = earlyDialogResult(queryClient, reads.owners);
+  const worktree =
+    currentWorktree(queryClient, workspace, task) ??
+    earlyDialogResult(queryClient, worktreeReads(workspace, task));
+  const sessions = queryClient.getQueryData(agentSessionQueryKeys.list(workspace, task.id));
+  if (!terminals || !stop || !owners || worktree === undefined || !Array.isArray(sessions))
+    return null;
+  return {
+    cleanup: {
+      ...taskCleanupImpactOf(workspace.checkout?.repoPath ?? null, task.id, sessions, worktree, [
+        terminals,
+      ]),
+      isLoadingImpact: true,
+    },
+    stop: stopImpactOf(stop),
+    owners: ownersReadOf(owners),
+  };
+};
+
+/** The results that the early content of a close or an approval needs. */
+export type EarlyCloseReads = {
+  cleanup: TaskWorktreeCleanupImpact;
+  terminals: TerminalListResponse;
+  stop: TaskStopImpactState;
+  owners: TaskWorktreeOwnersRead;
+  mergeStatus: TaskMergeStatusSnapshot;
+};
+
+export const earlyCloseReads = (
+  queryClient: QueryClient,
+  workspace: ActiveWorkspace | null,
+  task: DialogTask,
+): EarlyCloseReads | null => {
+  if (!workspace) return null;
+  const reads = closeReads(workspace, task);
+  const cleanup = earlyDialogResult(queryClient, reads.cleanup);
+  const terminals = earlyDialogResult(queryClient, reads.terminals);
+  const stop = earlyDialogResult(queryClient, reads.stop);
+  const owners = earlyDialogResult(queryClient, reads.owners);
+  const mergeStatus = queryClient.getQueryData(taskMergeStatusQueryOptions(workspace).queryKey);
+  if (!cleanup || !terminals || !stop || !owners || !mergeStatus) return null;
+  return {
+    cleanup,
+    terminals,
+    stop: stopImpactOf(stop),
+    owners: ownersReadOf(owners),
+    mergeStatus,
+  };
+};
+
+const stopImpactOf = (impact: TaskStopImpact): TaskStopImpactState => ({
+  stoppableSessionCount: impact.stoppableSessionCount,
+  removedWorktreeCount: impact.removedWorktreeCount ?? null,
+  leftoverFileCount: impact.leftoverFileCount ?? 0,
+  isLoading: true,
+  error: null,
+  retry: noRetry,
+});
+
+const ownersReadOf = (read: TaskWorktreeOwners): TaskWorktreeOwnersRead => ({
+  owners: read.owners,
+  historyReadErrors: read.historyReadErrors,
+  isLoading: true,
+  error: null,
+  retry: noRetry,
+});
+
+/** Early content has no failed read, so nothing shows its Retry. */
+const noRetry = (): void => {};

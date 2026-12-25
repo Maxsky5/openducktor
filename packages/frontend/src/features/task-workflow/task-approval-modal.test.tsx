@@ -4,6 +4,7 @@ import { createShellBridgeFixture, withShellPlatform } from "@/test-utils/focuse
 import { workspaceRefFixture } from "@openducktor/frontend-core/test-support/workspace-ref-fixture";
 import { taskWorktreeOwnersQueryOptions } from "@openducktor/frontend-core/queries/task-worktree-owners";
 import { noTaskWorktreeOwners } from "@openducktor/frontend-core/test-support/worktree-owners-read";
+import { Dialog } from "@/components/ui/dialog";
 import { describe, expect, mock, test } from "bun:test";
 import type { TaskMergeStatus } from "@openducktor/contracts";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
@@ -108,9 +109,12 @@ const withProviders = (element: ReactElement): ReactElement =>
     createElement(WorkspaceProviders, null, element),
   );
 
+const PanelInDialog = (props: ComponentProps<typeof TaskApprovalModalPanel>): ReactElement =>
+  createElement(Dialog, { open: true }, createElement(TaskApprovalModalPanel, props));
+
 /** The panel reads the close impact, so it needs the query and workspace providers. */
 const PanelWithProviders = (props: ComponentProps<typeof TaskApprovalModalPanel>): ReactElement =>
-  withProviders(createElement(TaskApprovalModalPanel, props));
+  withProviders(createElement(PanelInDialog, props));
 
 const ModalWithProviders = (props: ComponentProps<typeof TaskApprovalModal>): ReactElement =>
   withProviders(createElement(TaskApprovalModal, props));
@@ -351,7 +355,7 @@ describe("TaskApprovalModal", () => {
       createElement(
         QueryProvider,
         { connection },
-        createElement(WorkspaceProviders, null, createElement(TaskApprovalModalPanel, { model })),
+        createElement(WorkspaceProviders, null, createElement(PanelInDialog, { model })),
       ),
     );
   };
@@ -447,7 +451,7 @@ describe("TaskApprovalModal", () => {
         createElement(
           WorkspaceProviders,
           null,
-          createElement(TaskApprovalModalPanel, { model: createApprovalModel({ mode }) }),
+          createElement(PanelInDialog, { model: createApprovalModel({ mode }) }),
         ),
       );
     const view = render(panel("direct_merge"));
@@ -511,7 +515,7 @@ describe("TaskApprovalModal", () => {
         createElement(
           WorkspaceProviders,
           null,
-          createElement(TaskApprovalModalPanel, {
+          createElement(PanelInDialog, {
             model: createApprovalModel({ mode: "close_task" }),
           }),
         ),
@@ -573,7 +577,7 @@ describe("TaskApprovalModal", () => {
         createElement(
           WorkspaceProviders,
           null,
-          createElement(TaskApprovalModalPanel, {
+          createElement(PanelInDialog, {
             model: createApprovalModel({ mode: "close_task" }),
           }),
         ),
@@ -639,7 +643,7 @@ describe("TaskApprovalModal", () => {
         createElement(
           WorkspaceProviders,
           null,
-          createElement(TaskApprovalModalPanel, {
+          createElement(PanelInDialog, {
             model: createApprovalModel({ mode: "close_task" }),
           }),
         ),

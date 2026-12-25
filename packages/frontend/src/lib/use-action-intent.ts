@@ -1,7 +1,10 @@
 import { type FocusEvent, type PointerEvent, useEffect, useRef } from "react";
 
-/** A pointer that only crosses a control does not rest on it for this long. */
-const POINTER_REST_MS = 30;
+/** A pointer that only crosses a control moves again before this time. */
+const POINTER_REST_MS = 50;
+
+/** The keyboard focus moves in steps, so it rests longer. A held Tab key takes about 33 ms a step. */
+const FOCUS_REST_MS = 100;
 
 /**
  * Handlers that call `onIntent` before a click on a control: when the pointer or the keyboard focus
@@ -13,16 +16,16 @@ export function useActionIntent(onIntent: (() => void) | undefined) {
   const hasRested = useRef(false);
   useEffect(() => () => clearTimeout(timer.current), []);
 
-  const waitForRest = (): void => {
+  const waitForRest = (ms: number): void => {
     clearTimeout(timer.current);
     if (!onIntent || hasRested.current) return;
     timer.current = setTimeout(() => {
       hasRested.current = true;
       onIntent();
-    }, POINTER_REST_MS);
+    }, ms);
   };
   const waitForPointer = (event: PointerEvent): void => {
-    if (event.pointerType !== "touch") waitForRest();
+    if (event.pointerType !== "touch") waitForRest(POINTER_REST_MS);
   };
   const leave = (): void => {
     clearTimeout(timer.current);
@@ -37,7 +40,7 @@ export function useActionIntent(onIntent: (() => void) | undefined) {
       if (event.pointerType !== "touch" && event.button === 0) onIntent?.();
     },
     onFocus: (event: FocusEvent<HTMLElement>): void => {
-      if (event.currentTarget.matches(":focus-visible")) waitForRest();
+      if (event.currentTarget.matches(":focus-visible")) waitForRest(FOCUS_REST_MS);
     },
     onBlur: leave,
   };

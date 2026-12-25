@@ -208,7 +208,7 @@ describe("TaskWorkflowActionGroup intent", () => {
     expect(onExtraIntent).not.toHaveBeenCalled();
 
     fireEvent.pointerEnter(within(screen.getByRole("dialog")).getByText("Delete Task"));
-    jest.advanceTimersByTime(30);
+    jest.advanceTimersByTime(50);
     expect(onExtraIntent).toHaveBeenCalledTimes(1);
     expect(onActionIntent).not.toHaveBeenCalled();
   });

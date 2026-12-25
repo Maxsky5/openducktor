@@ -58,7 +58,7 @@ export function useTaskStopImpact({
       removedWorktreeCount: null,
       leftoverFileCount: 0,
       // A retry of a failed read runs while the error stays.
-      isLoading: query.isFetching,
+      isLoading: query.fetchStatus !== "idle",
       error: errorMessage(query.error),
       retry,
     };
@@ -67,8 +67,9 @@ export function useTaskStopImpact({
     stoppableSessionCount: query.data?.stoppableSessionCount ?? null,
     removedWorktreeCount: query.data?.removedWorktreeCount ?? null,
     leftoverFileCount: query.data?.leftoverFileCount ?? 0,
-    // Cached data can stay on screen during a new read. Block Confirm until it ends.
-    isLoading: query.isPending || query.isFetching,
+    // Cached data can stay on screen during a new read. Block Confirm until it ends, also when it
+    // waits for the host connection.
+    isLoading: query.isPending || query.fetchStatus !== "idle",
     error: null,
     retry,
   };

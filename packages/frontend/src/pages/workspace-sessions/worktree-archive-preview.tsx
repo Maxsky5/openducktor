@@ -12,7 +12,7 @@ export function WorktreeArchivePreview({
   preview,
   removeWorktree,
 }: {
-  preview: UseQueryResult<WorkspaceSessionArchivePreview>;
+  preview: Pick<UseQueryResult<WorkspaceSessionArchivePreview>, "data" | "error" | "refetch">;
   removeWorktree: boolean;
 }) {
   return (

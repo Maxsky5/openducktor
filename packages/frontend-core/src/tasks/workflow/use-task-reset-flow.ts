@@ -7,13 +7,16 @@ import {
 } from "@openducktor/workflows";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useClientConnection } from "../../connection/client-connection-react";
-import { useTaskStopImpact } from "../../queries/use-task-stop-impact";
+import { type TaskStopImpactState, useTaskStopImpact } from "../../queries/use-task-stop-impact";
 import {
   type TaskWorktreeOwnersRead,
   useTaskWorktreeOwners,
 } from "../../queries/use-task-worktree-owners";
-import { useShowsEarlyReads } from "./task-dialog-reads";
-import { useTaskCleanupImpact } from "../details/use-task-cleanup-impact";
+import { useQueryClient } from "@tanstack/react-query";
+import { useActiveWorkspaceContext } from "../../app-state/app-state-contexts";
+import { useEarlyDialogContent } from "../../queries/early-dialog-read";
+import { earlyConfirmReads } from "./task-dialog-reads";
+import { type TaskCleanupImpact, useTaskCleanupImpact } from "../details/use-task-cleanup-impact";
 
 export type TaskResetImplementationModalModel = {
   open: boolean;
@@ -106,26 +109,34 @@ function useResetImplementationImpact(task: TaskCard | null, eventId: string | n
   const stop = useTaskStopImpact({ taskIds, preview, enabled: open });
   const worktreeOwners = useTaskWorktreeOwners({ taskIds, preview, enabled: open });
   const cleanup = useTaskCleanupImpact(task ? [task] : [], open);
-  const showsEarlyReads = useShowsEarlyReads(
-    open,
-    task,
-    eventId === null ? null : { kind: "reset_implementation", eventId },
-  );
   const isReading = cleanup.isLoadingImpact || stop.isLoading || worktreeOwners.isLoading;
-  return {
-    activeSessionCount: stop.stoppableSessionCount,
-    activeSessionCountError: stop.error,
-    isLoadingImpact: isReading && !showsEarlyReads,
-    isRefreshing: isReading && showsEarlyReads,
-    hasCanonicalWorktree: cleanup.hasCanonicalWorktree,
-    hasManagedSessionCleanup: cleanup.hasManagedSessionCleanup,
-    managedWorktreeCount: cleanup.managedWorktreeCount,
-    legacyWorktreeCount: cleanup.legacyWorktreeCount,
-    terminalCount: cleanup.terminalCount,
-    worktreeOwners,
-    impactError: cleanup.impactError,
-  };
+  const queryClient = useQueryClient();
+  const { activeWorkspace } = useActiveWorkspaceContext();
+  const early = useEarlyDialogContent(open, isReading, () =>
+    earlyConfirmReads(queryClient, activeWorkspace, task, preview),
+  );
+  return early
+    ? { ...resetImpactOf(early.cleanup, early.stop, early.owners), isRefreshing: true }
+    : { ...resetImpactOf(cleanup, stop, worktreeOwners), isLoadingImpact: isReading };
 }
+
+const resetImpactOf = (
+  cleanup: TaskCleanupImpact,
+  stop: TaskStopImpactState,
+  worktreeOwners: TaskWorktreeOwnersRead,
+) => ({
+  activeSessionCount: stop.stoppableSessionCount,
+  activeSessionCountError: stop.error,
+  isLoadingImpact: false,
+  isRefreshing: false,
+  hasCanonicalWorktree: cleanup.hasCanonicalWorktree,
+  hasManagedSessionCleanup: cleanup.hasManagedSessionCleanup,
+  managedWorktreeCount: cleanup.managedWorktreeCount,
+  legacyWorktreeCount: cleanup.legacyWorktreeCount,
+  terminalCount: cleanup.terminalCount,
+  worktreeOwners,
+  impactError: cleanup.impactError,
+});
 
 export function useTaskResetFlow({
   tasks,

@@ -24,6 +24,7 @@ import {
   STAGE_ACTIONS_FOOTER_CLASS,
   STAGE_BODY_CLASS,
   STAGE_CONTENT_CLASS,
+  TASK_APPROVAL_LOADING_LABEL,
 } from "./task-approval-stage-controls";
 
 /** The approval stage: Direct Merge, Pull Request, or Close Task, with its confirmation. */
@@ -71,6 +72,7 @@ export function TaskApprovalApprovalStage({
           variant={model.mode === "close_task" ? "warning" : "default"}
           disabled={submit.confirmDisabled}
           isRefreshing={submit.isRefreshing}
+          refreshingLabel={TASK_APPROVAL_LOADING_LABEL}
           onClick={model.onConfirm}
         >
           {model.isSubmitting ? (

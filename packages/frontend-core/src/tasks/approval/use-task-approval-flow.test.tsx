@@ -42,6 +42,7 @@ import type {
   TaskApprovalMissingWorktreeModalModel,
 } from "./task-approval-types";
 import { repositoryGitProviderContextQueryOptions } from "../../queries/git-provider-context";
+import { taskMergeStatusQueryOptions } from "../../queries/task-merge-status";
 import { noTaskWorktreeOwners } from "../../test-support/worktree-owners-read";
 import { startTaskDialogReads } from "../workflow/task-dialog-reads";
 import { useTaskApprovalFlow } from "./use-task-approval-flow";
@@ -759,6 +760,11 @@ describe("useTaskApprovalFlow", () => {
         repositoryGitProviderContextQueryOptions(activeWorkspace).queryKey,
         provider,
       );
+      queryClient.setQueryData(taskMergeStatusQueryOptions(activeWorkspace).queryKey, {
+        workspaceId: activeWorkspace.workspaceId,
+        tasks: [],
+        autoCloseFailures: [],
+      });
       await act(async () => {
         startTaskDialogReads(queryClient, activeWorkspace, task, {
           kind: "workflow",

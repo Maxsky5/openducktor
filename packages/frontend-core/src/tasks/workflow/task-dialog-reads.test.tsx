@@ -5,7 +5,10 @@ import type {
   TaskWorktreeCleanupImpact,
   WorkspaceRef,
 } from "@openducktor/contracts";
+import { onlineManager } from "@tanstack/react-query";
 import { act, waitFor } from "@testing-library/react";
+import { agentSessionQueryKeys } from "../../queries/agent-sessions";
+import { taskMergeStatusQueryOptions } from "../../queries/task-merge-status";
 import { EARLY_DIALOG_READ_MS } from "../../queries/early-dialog-read";
 import { repositoryGitProviderContextQueryOptions } from "../../queries/git-provider-context";
 import {
@@ -77,6 +80,16 @@ const setup = ({ provider }: { provider?: RepositoryGitProviderContext | undefin
     },
     feedback: { show: feedback, dismiss: () => {} },
   });
+  // The board loads both lists before a user can point at an action.
+  connection.queryClient.setQueryData(taskMergeStatusQueryOptions(TEST_ACTIVE_WORKSPACE).queryKey, {
+    workspaceId: TEST_ACTIVE_WORKSPACE.workspaceId,
+    tasks: [],
+    autoCloseFailures: [],
+  });
+  connection.queryClient.setQueryData(
+    agentSessionQueryKeys.list(TEST_ACTIVE_WORKSPACE, task.id),
+    [],
+  );
   if (provider !== undefined)
     connection.queryClient.setQueryData(
       repositoryGitProviderContextQueryOptions(TEST_ACTIVE_WORKSPACE).queryKey,
@@ -91,7 +104,7 @@ const setup = ({ provider }: { provider?: RepositoryGitProviderContext | undefin
   const settle = async (): Promise<void> => {
     await act(async () => new Promise<void>((done) => setImmediate(done)));
   };
-  return { host, feedback, wrapper, signal, settle };
+  return { host, feedback, wrapper, signal, settle, queryClient: connection.queryClient };
 };
 
 const closeDialogProps = {
@@ -136,13 +149,14 @@ describe("startTaskDialogReads", () => {
     await settle();
 
     expect(harness.getLatest().impact.uncommittedFileCount).toBe(1);
-    await waitFor(() => expect(harness.getLatest().impact.activeSessionCount).toBe(3));
+    expect(harness.getLatest().impact.activeSessionCount).toBe(2);
     expect(harness.getLatest().confirmDisabled).toBe(true);
     expect(harness.getLatest().isRefreshing).toBe(true);
 
     await harness.run(() => current.resolve(cleanupImpact(2)));
     await waitFor(() => expect(harness.getLatest().confirmDisabled).toBe(false));
     expect(harness.getLatest().impact.uncommittedFileCount).toBe(2);
+    expect(harness.getLatest().impact.activeSessionCount).toBe(3);
     expect(harness.getLatest().isRefreshing).toBe(false);
     expect(preparing).not.toContain(true);
     expect(host.taskWorktreeCleanupImpactGet).toHaveBeenCalledTimes(2);
@@ -199,25 +213,71 @@ describe("startTaskDialogReads", () => {
       await waitFor(() => expect(harness.getLatest().confirm.disabled).toBe(false));
       expect(harness.getLatest().impact.activeSessionCount).toBe(5);
       expect(busy).not.toContain(true);
-      expect(host.taskWorktreeGet).toHaveBeenCalledTimes(1);
+      expect(host.taskWorktreeGet).toHaveBeenCalledTimes(2);
       await harness.unmount();
     },
   );
 
-  test("shares an early read that still runs when the dialog opens", async () => {
+  test("starts its own read when an early read still runs", async () => {
     const { host, wrapper, signal, settle } = setup();
-    const running = Promise.withResolvers<TaskWorktreeCleanupImpact>();
-    host.taskWorktreeCleanupImpactGet.mockImplementation(() => running.promise);
+    const early = Promise.withResolvers<TaskWorktreeCleanupImpact>();
+    const own = Promise.withResolvers<TaskWorktreeCleanupImpact>();
+    host.taskWorktreeCleanupImpactGet.mockImplementationOnce(() => early.promise);
+    host.taskWorktreeCleanupImpactGet.mockImplementationOnce(() => own.promise);
     await signal(CLOSE);
     await settle();
     const harness = mountCloseDialog(wrapper);
     await harness.mount();
-    expect(harness.getLatest().dialog.isPreparing).toBe(true);
+    expect(host.taskWorktreeCleanupImpactGet).toHaveBeenCalledTimes(2);
+
+    await harness.run(() => early.resolve(cleanupImpact(1)));
+    await settle();
     expect(harness.getLatest().dialog.confirmDisabled).toBe(true);
-    await harness.run(() => running.resolve(cleanupImpact(1)));
+    await harness.run(() => own.resolve(cleanupImpact(2)));
     await waitFor(() => expect(harness.getLatest().dialog.impact.isReady).toBe(true));
-    expect(host.taskWorktreeCleanupImpactGet).toHaveBeenCalledTimes(1);
+    expect(harness.getLatest().dialog.impact.uncommittedFileCount).toBe(2);
     await harness.unmount();
+  });
+
+  test("keeps Confirm off while the read of the opening waits for the host connection", async () => {
+    const { wrapper, signal, settle } = setup();
+    await signal(CLOSE);
+    await settle();
+    onlineManager.setOnline(false);
+    try {
+      const harness = mountCloseDialog(wrapper);
+      await harness.mount();
+      expect(harness.getLatest().dialog.impact.uncommittedFileCount).toBe(1);
+      expect(harness.getLatest().dialog.confirmDisabled).toBe(true);
+      await pass(5000);
+      expect(harness.getLatest().dialog.confirmDisabled).toBe(true);
+
+      await act(async () => onlineManager.setOnline(true));
+      await waitFor(() => expect(harness.getLatest().dialog.confirmDisabled).toBe(false));
+      await harness.unmount();
+    } finally {
+      onlineManager.setOnline(true);
+    }
+  });
+
+  test("leaves nothing in the reads of the dialog, and drops its own results", async () => {
+    const { queryClient, signal, settle } = setup({ provider: null });
+    const loaded = (): unknown[] =>
+      queryClient
+        .getQueryCache()
+        .getAll()
+        .filter(({ state }) => state.data !== undefined)
+        .map(({ queryKey }) => queryKey)
+        .filter((key) => key[0] !== "early-dialog-read");
+    const before = loaded();
+    await signal({ kind: "delete" });
+    await signal(CLOSE);
+    await signal({ kind: "workflow", action: "human_approve" });
+    await settle();
+    expect(loaded()).toEqual(before);
+    await pass(EARLY_DIALOG_READ_MS);
+    await pass(1);
+    expect(queryClient.getQueryCache().findAll({ queryKey: ["early-dialog-read"] })).toEqual([]);
   });
 
   test("shows the loader when the early result is too old", async () => {

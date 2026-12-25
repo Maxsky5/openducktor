@@ -52,7 +52,7 @@ export function useTaskWorktreeOwners({
   return {
     owners: query.data?.owners ?? null,
     historyReadErrors: query.data?.historyReadErrors ?? [],
-    isLoading: query.isPending || query.isFetching,
+    isLoading: query.isPending || query.fetchStatus !== "idle",
     error: query.isError ? errorMessage(query.error) : null,
     retry,
   };

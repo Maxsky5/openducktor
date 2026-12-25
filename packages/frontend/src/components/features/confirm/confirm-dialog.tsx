@@ -37,8 +37,11 @@ type ConfirmDialogProps = {
   onConfirm: () => void;
   /** The command cannot run yet, such as while a check reads. */
   confirmDisabled?: boolean;
-  /** Confirm waits only for reads that run behind the shown content. */
-  isRefreshing?: boolean;
+  /**
+   * For a dialog that can open with early content: Confirm waits only for reads that run behind it.
+   * Other dialogs omit it.
+   */
+  isRefreshing?: boolean | undefined;
   /** Cancel. By default it closes the dialog. */
   onCancel?: () => void;
   /** The dialog waits for the reads that its copy needs. */
@@ -78,10 +81,10 @@ export function ConfirmDialog({
   error,
   onConfirm,
   confirmDisabled = false,
-  isRefreshing = false,
+  isRefreshing,
   onCancel = () => onOpenChange(false),
   loading = false,
-  loadingLabel,
+  loadingLabel = "Loading…",
   onCloseAutoFocus,
   children,
 }: ConfirmDialogProps): ReactElement {
@@ -126,9 +129,10 @@ export function ConfirmDialog({
               type="button"
               variant={variant}
               disabled={pending || confirmDisabled}
-              isRefreshing={isRefreshing}
               aria-busy={pending}
               onClick={onConfirm}
+              isRefreshing={isRefreshing}
+              refreshingLabel={loadingLabel}
             >
               {pending ? (
                 <Loader2 className="animate-spin" data-icon="inline-start" />

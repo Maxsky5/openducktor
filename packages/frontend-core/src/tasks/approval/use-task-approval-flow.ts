@@ -13,7 +13,6 @@ import { errorMessage } from "../../lib/errors";
 import { useSingleFlight } from "../../lib/use-single-flight";
 import {
   loadTaskApprovalContextFromQuery,
-  localGitProviderQueryOptions,
   taskApprovalContextQueryOptions,
 } from "../../queries/task-approval";
 import { taskMergeStatusQueryOptions } from "../../queries/task-merge-status";
@@ -21,7 +20,9 @@ import { isOutcomeUnknown } from "../../lib/command-outcome";
 import type { ActiveWorkspace } from "../../types/session-slices";
 import { useTaskCloseChoice } from "../details/use-task-close-impact";
 import { findTaskMergeStatus } from "../presentation/task-merge-status";
-import { hasTaskDialogReads } from "../workflow/task-dialog-reads";
+import { earlyCloseReads } from "../workflow/task-dialog-reads";
+import { earlyDialogResult } from "../../queries/early-dialog-read";
+import { repositoryGitProviderContextQueryOptions } from "../../queries/git-provider-context";
 import type {
   TaskApprovalModalModel,
   TaskApprovalMode,
@@ -88,17 +89,18 @@ const earlyTaskApproval = (
   workspace: ActiveWorkspace,
   task: TaskCard,
 ): { mode: TaskApprovalMode; approvalContext: TaskApprovalContext } | null => {
-  if (!hasTaskDialogReads(queryClient, workspace, task, { kind: "approval" })) return null;
-  const context = queryClient.getQueryData(
-    taskApprovalContextQueryOptions(workspace, task.id).queryKey,
+  const reads = earlyCloseReads(queryClient, workspace, task);
+  const context = earlyDialogResult(
+    queryClient,
+    taskApprovalContextQueryOptions(workspace, task.id),
   );
-  const provider = queryClient.getQueryData(localGitProviderQueryOptions(workspace).queryKey);
-  if (context?.outcome !== "ready" || context.approvalContext.directMerge || provider !== null)
-    return null;
-  const mergeStatus = findTaskMergeStatus(
-    queryClient.getQueryData(taskMergeStatusQueryOptions(workspace).queryKey),
-    task.id,
+  const provider = earlyDialogResult(
+    queryClient,
+    repositoryGitProviderContextQueryOptions(workspace),
   );
+  if (!reads || context?.outcome !== "ready" || context.approvalContext.directMerge) return null;
+  if (provider !== null) return null;
+  const mergeStatus = findTaskMergeStatus(reads.mergeStatus, task.id);
   return {
     mode: mergeStatus?.result.kind === "merged" ? "close_task" : "direct_merge",
     approvalContext: context.approvalContext,
