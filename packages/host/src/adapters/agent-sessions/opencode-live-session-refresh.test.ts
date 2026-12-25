@@ -23,6 +23,8 @@ type NativeSession = {
   title: string;
   parentID?: string;
   running?: boolean;
+  /** The last turn ended. OpenCode can still list the session as running for a moment. */
+  ended?: boolean;
   /** The context use of the last reply. */
   tokens?: number;
   parked?: string;
@@ -59,7 +61,7 @@ const createNativeServer = (sessions: Record<string, NativeSession>) => {
     parentID: sessions[id]!.parentID,
     fork: sessions[id]!.fork,
     location: { directory: ref.workingDirectory },
-    time: { created: 1, updated: 2 },
+    time: { created: 1, updated: 2, busy: 2, idle: sessions[id]!.ended ? 3 : undefined },
     cost: 0,
     tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
     model,
@@ -379,6 +381,21 @@ const execution = (sessionID: string, type: "started" | "succeeded", seq = 1): N
   data: { sessionID },
 });
 
+const createdChild = (sessionID: string, parentID: string): NativeEvent => ({
+  id: `evt_created_${sessionID}`,
+  created: 10,
+  type: "session.created",
+  durable: { aggregateID: sessionID, seq: 1, version: 1 },
+  data: {
+    sessionID,
+    projectID: "project-1",
+    parentID,
+    location: { directory: ref.workingDirectory },
+    slug: sessionID,
+    version: "2.0.24",
+  },
+});
+
 test("shows a new session before it reads the other sessions again", async () => {
   const native = createNativeServer({
     a: { title: "A" },
@@ -529,20 +546,7 @@ test("does not remove a child whose parent the host does not show yet", async ()
     await host.refresh(["b"]);
     // OpenCode still runs the unlinked tree. Its new child is live, and the user opens the root.
     native.sessions.late = { title: "Late", parentID: "middle" };
-    native.push({
-      id: "evt_created_late",
-      created: 10,
-      type: "session.created",
-      durable: { aggregateID: "late", seq: 1, version: 1 },
-      data: {
-        sessionID: "late",
-        projectID: "project-1",
-        parentID: "middle",
-        location: { directory: ref.workingDirectory },
-        slug: "late",
-        version: "2.0.24",
-      },
-    });
+    native.push(createdChild("late", "middle"));
     await host.settle();
     await Effect.runPromise(
       host.adapter.resumeSession({ ...root("a"), resumeMode: "reattach", systemPrompt: "Go" }),
@@ -728,7 +732,8 @@ test("keeps a turn ended that ends before the read of its session", async () => 
     const second = native.hold("middle");
     const refreshing = host.refresh(roots);
     await first.taken;
-    // OpenCode publishes the end before it removes the session from its active list.
+    // OpenCode stores the end, publishes it, and then removes the session from its active list.
+    native.sessions.b!.ended = true;
     native.push(execution("b", "succeeded"));
     await Bun.sleep(5);
     first.release();
@@ -806,8 +811,9 @@ const changeInTurn = async (
   turn: (typeof turns)[number],
   change: () => Promise<void>,
   heldRead = turn === "later" ? "b" : "fresh",
+  linkedBefore = ["a", "b"],
 ) => {
-  await host.refresh(["a", "b"]);
+  await host.refresh(linkedBefore);
   host.changes.length = 0;
   const before = turn === "later" ? native.hold("a") : undefined;
   const during = native.hold(heldRead);
@@ -954,6 +960,131 @@ test.each([
   },
 );
 
+test("keeps a session that is opened again without a change after its link is gone", async () => {
+  const native = createNativeServer({
+    a: { title: "A" },
+    b: { title: "B" },
+    fresh: { title: "Fresh" },
+    ses_new: { title: "New" },
+  });
+  const host = await prepareHost(native);
+  try {
+    const open = () => additions.open(host);
+    await changeInTurn(native, host, "first", open, "fresh", ["a", "b", "ses_new"]);
+    expect((await host.titles()).ses_new).toBe("New");
+    expect(host.changes.filter((change) => change.type === "session_removed")).toEqual([]);
+  } finally {
+    await host.release();
+  }
+});
+
+test("reads a session again after a context load during its turn", async () => {
+  const native = createNativeServer({ a: { title: "A" }, b: { title: "B" } });
+  const host = await prepareHost(native);
+  try {
+    const load = async () => {
+      await commands["context load"](host, native);
+      native.sessions.b!.title = "Renamed elsewhere";
+    };
+    await changeInTurn(native, host, "later", load, "b/message");
+    expect((await host.snapshots()).b).toMatchObject({
+      title: "Renamed elsewhere",
+      contextUsage: { totalTokens: 123 },
+    });
+  } finally {
+    await host.release();
+  }
+});
+
+test("reads a session tree again after a change of a child during its turn", async () => {
+  const native = createNativeServer({
+    b: { title: "B" },
+    child: { title: "Child", parentID: "b" },
+  });
+  const host = await prepareHost(native);
+  try {
+    await host.refresh(["b"]);
+    const held = native.hold("child/message");
+    const refreshing = host.refresh(["b"]);
+    await held.taken;
+    native.sessions.child = { title: "Renamed elsewhere", parentID: "b", tokens: 123 };
+    await Effect.runPromise(host.adapter.loadContext(root("child")));
+    held.release();
+    await refreshing;
+    expect((await host.snapshots()).child).toMatchObject({
+      title: "Renamed elsewhere",
+      contextUsage: { totalTokens: 123 },
+    });
+  } finally {
+    await host.release();
+  }
+});
+
+test("applies the first read of a new child before the result of a later read", async () => {
+  const native = createNativeServer({ b: { title: "B" }, fresh: { title: "Fresh" } });
+  const host = await prepareHost(native);
+  const add = (id: string) => {
+    native.sessions[id] = { title: "New child", parentID: "b" };
+    native.push(createdChild(id, "b"));
+    return native.hold(`${id}/message`);
+  };
+  try {
+    await host.refresh(["b"]);
+    const first = native.hold("fresh");
+    const refreshing = host.refresh(["b", "fresh"]);
+    await first.taken;
+    // The adapter reads each new child for its first event. The host is slow to apply the second.
+    const early = add("early");
+    const signals = host.holdSignals();
+    const child = add("child");
+    await Bun.sleep(5);
+    first.release();
+    await early.taken;
+    await Bun.sleep(5);
+    early.release();
+    await child.taken;
+    native.sessions.child!.title = "Renamed elsewhere";
+    child.release();
+    const turn = native.hold("child/message");
+    await Promise.all([turn.taken, signals.taken]);
+    turn.release();
+    await Bun.sleep(5);
+    signals.release();
+    await refreshing;
+    await host.settle();
+    const titles = host.changes.flatMap((change) =>
+      change.type === "session_upsert" && change.snapshot.ref.externalSessionId === "child"
+        ? [change.snapshot.title]
+        : [],
+    );
+    expect(titles).toEqual(["New child", "Renamed elsewhere"]);
+  } finally {
+    await host.release();
+  }
+});
+
+test("reads a session that changes in each read twice at most", async () => {
+  const native = createNativeServer({ a: { title: "A" }, b: { title: "B" } });
+  const host = await prepareHost(native);
+  try {
+    await host.refresh(["a", "b"]);
+    let held = native.hold("b/message");
+    const refreshing = host.refresh(["a", "b"]);
+    for (const title of ["First", "Second"]) {
+      await held.taken;
+      const session = { ...ref, externalSessionId: "b" };
+      await Effect.runPromise(host.adapter.updateSessionTitle({ ...session, title }));
+      held.release();
+      // A third read would wait for ever.
+      held = native.hold("b/message");
+    }
+    await refreshing;
+    expect(await host.titles()).toEqual({ a: "A", b: "Second" });
+  } finally {
+    await host.release();
+  }
+});
+
 test("removes a child that another process deleted after a live event of it", async () => {
   const native = createNativeServer({
     a: { title: "A" },
@@ -1002,29 +1133,6 @@ test("removes an unlinked session in a later turn when it changed before the fir
     signals.release();
     await refreshing;
     expect(await host.titles()).toEqual({ a: "A", b: "B" });
-  } finally {
-    await host.release();
-  }
-});
-
-test("does not bring back a child that was released during the refresh", async () => {
-  const native = createNativeServer({
-    a: { title: "A" },
-    b: { title: "B" },
-    b_child: { title: "Child of B", parentID: "b" },
-  });
-  const host = await prepareHost(native);
-  try {
-    await host.refresh(["a", "b"]);
-    host.changes.length = 0;
-    const held = native.hold("a");
-    const refreshing = host.refresh(["a", "b"]);
-    await held.taken;
-    await Effect.runPromise(host.adapter.releaseSession({ ...ref, externalSessionId: "b_child" }));
-    held.release();
-    await refreshing;
-    expect(await host.titles()).toEqual({ a: "A", b: "B" });
-    expect(host.changes.map((change) => change.type)).toEqual(["session_removed"]);
   } finally {
     await host.release();
   }
@@ -1080,52 +1188,6 @@ test.each(between)(
           (change) => change.type === "transcript_event" && change.event.type === "user_message",
         ),
       ).toHaveLength(1);
-    } finally {
-      await host.release();
-    }
-  },
-);
-
-test.each(between)(
-  "does not bring back an answered approval or question that OpenCode still lists, $place",
-  async ({ middle }) => {
-    const native = createNativeServer({
-      a: { title: "A" },
-      middle: { title: "Middle" },
-      b: { title: "B", running: true, approvals: ["per_1"], questions: ["frm_1"] },
-    });
-    const roots = ["a", ...middle, "b"];
-    const host = await prepareHost(native);
-    try {
-      await host.refresh(roots);
-      const held = native.hold("a");
-      const refreshing = host.refresh(roots);
-      await held.taken;
-      // OpenCode publishes an answer before it removes the request.
-      native.push({
-        id: "evt_replied",
-        created: 20,
-        type: "permission.replied",
-        data: { sessionID: "b", requestID: "per_1", reply: "always" },
-      });
-      native.push({
-        id: "evt_answered",
-        created: 20,
-        type: "form.replied",
-        data: { sessionID: "b", id: "frm_1", answer: {} },
-      });
-      await Bun.sleep(5);
-      held.release();
-      await refreshing;
-      expect((await host.snapshots()).b).toMatchObject({
-        activity: "running",
-        pendingApprovals: [],
-        pendingQuestions: [],
-      });
-      // An approval that OpenCode could not save still waits. The next refresh shows it again.
-      native.sessions.b!.questions = [];
-      await host.refresh(roots);
-      expect((await host.snapshots()).b?.pendingApprovals).toHaveLength(1);
     } finally {
       await host.release();
     }

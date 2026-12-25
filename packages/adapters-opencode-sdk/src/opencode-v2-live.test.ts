@@ -4760,8 +4760,6 @@ describe("OpenCode V2 partial reads", () => {
     reads: (linked: { externalSessionId: string }) => linked.externalSessionId === id,
     read: new Set<string>(),
     failed: new Set<string>(),
-    refreshStartedAt: Infinity,
-    onStart: () => undefined,
   });
   const prepare = async () => {
     const fixture = prepareFixture(({ url, method }) => {

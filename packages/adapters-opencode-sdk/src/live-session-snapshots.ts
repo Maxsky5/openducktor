@@ -47,11 +47,4 @@ export type OpencodeRefreshTurn = {
   read: ReadonlySet<string>;
   /** The conversations that failed in an earlier turn. No later turn tries them again. */
   failed: ReadonlySet<string>;
-  /**
-   * The start of the refresh, by `performance.now()`. The read does not bring back a turn, an
-   * approval, or a question that a live event ended after it.
-   */
-  refreshStartedAt: number;
-  /** Runs when the read starts, after the listener applied every earlier event. */
-  onStart: () => void;
 };

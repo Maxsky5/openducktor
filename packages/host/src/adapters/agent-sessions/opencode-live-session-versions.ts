@@ -5,8 +5,6 @@ import type { AgentSessionLiveRef } from "@openducktor/contracts";
 export type OpenCodeSessionReadStart = {
   readonly snapshots: ReadonlyMap<string, number>;
   readonly statuses: ReadonlyMap<string, number>;
-  readonly releases: ReadonlyMap<string, number>;
-  readonly commands: ReadonlyMap<string, number>;
 };
 
 /**
@@ -20,8 +18,6 @@ export type OpenCodeReadScope = "session" | "status" | "none";
 export class OpenCodeSessionVersions {
   private readonly snapshots = new Map<string, number>();
   private readonly statuses = new Map<string, number>();
-  private readonly releases = new Map<string, number>();
-  private readonly commands = new Map<string, number>();
 
   snapshotChanged(ref: AgentSessionLiveRef): void {
     increment(this.snapshots, liveSessionRefKey(ref));
@@ -32,46 +28,19 @@ export class OpenCodeSessionVersions {
     increment(this.statuses, liveSessionRefKey(ref));
   }
 
-  /**
-   * A removed session makes every read in progress outdated for that session. A live removal, such
-   * as a release, also counts for the later turns of a refresh: OpenCode still lists the child.
-   */
-  removed(ref: AgentSessionLiveRef, live: boolean): void {
+  /** A removed session makes every read in progress outdated for that session. */
+  removed(ref: AgentSessionLiveRef): void {
     increment(this.snapshots, liveSessionRefKey(ref));
     increment(this.statuses, liveSessionRefKey(ref));
-    if (live) increment(this.releases, liveSessionRefKey(ref));
-  }
-
-  /** Counts each change by a call of the host, such as a start, a rename, or a context load. */
-  commanded(ref: AgentSessionLiveRef): void {
-    increment(this.commands, liveSessionRefKey(ref));
   }
 
   readStart(): OpenCodeSessionReadStart {
-    return {
-      snapshots: new Map(this.snapshots),
-      statuses: new Map(this.statuses),
-      releases: new Map(this.releases),
-      commands: new Map(this.commands),
-    };
+    return { snapshots: new Map(this.snapshots), statuses: new Map(this.statuses) };
   }
 
-  /**
-   * `start` comes after the signals from before the read, so it can come after the begin of the
-   * read. A command between the request of the read and `start` can then be newer than the read.
-   */
-  readScope(
-    ref: AgentSessionLiveRef,
-    start: OpenCodeSessionReadStart,
-    refreshStart = start,
-    requested = start,
-  ): OpenCodeReadScope {
+  readScope(ref: AgentSessionLiveRef, start: OpenCodeSessionReadStart): OpenCodeReadScope {
     const key = liveSessionRefKey(ref);
-    if (
-      changedSince(start.statuses, this.statuses, key) ||
-      changedSince(refreshStart.releases, this.releases, key) ||
-      changedSince(requested.commands, start.commands, key)
-    ) {
+    if (changedSince(start.statuses, this.statuses, key)) {
       return "none";
     }
     return changedSince(start.snapshots, this.snapshots, key) ? "status" : "session";

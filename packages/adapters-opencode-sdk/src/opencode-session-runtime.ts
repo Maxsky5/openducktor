@@ -459,7 +459,6 @@ export const createPrepareOpencodeSessionRuntime =
     const source = (
       binding: OpenCodeSessionBinding,
       parentExternalSessionId?: string,
-      refreshStartedAt = Infinity,
     ): Promise<OpencodeRuntimeSnapshotSource> => {
       const sessionID = binding.detail.id;
       // A read observes a faulted conversation again from a new projector, as its first read does.
@@ -470,7 +469,7 @@ export const createPrepareOpencodeSessionRuntime =
           sessionID,
           new OpenCodeLiveMessageProjector(legacyTurnBoundaries, requester.redact),
         );
-      const read = readSource(binding, parentExternalSessionId, refreshStartedAt);
+      const read = readSource(binding, parentExternalSessionId);
       return refault
         ? read.catch((cause: unknown) => {
             faulted.add(sessionID);
@@ -482,7 +481,6 @@ export const createPrepareOpencodeSessionRuntime =
     const readSource = (
       binding: OpenCodeSessionBinding,
       parentExternalSessionId?: string,
-      refreshStartedAt = Infinity,
     ): Promise<OpencodeRuntimeSnapshotSource> =>
       requester.request(binding.ref, "read the conversation", async () => {
         const [active, approvals, forms, location, inbox, messages, goal] = await Promise.all([
@@ -506,9 +504,10 @@ export const createPrepareOpencodeSessionRuntime =
           );
         const { detail } = binding;
         const projector = projectors.get(detail.id)!;
-        const hasEnded = (id: string) => (projector.ended.get(id) ?? -Infinity) >= refreshStartedAt;
-        const running = Boolean(active[detail.id]) && !hasEnded(detail.id);
-        for (const id of projector.ended.keys()) if (!hasEnded(id)) projector.ended.delete(id);
+        // OpenCode stores the end of a turn before its event, but lists the turn a moment longer.
+        const { busy, idle } = detail.time;
+        const hasEnded = busy !== undefined && idle !== undefined && idle > busy;
+        const running = Boolean(active[detail.id]) && !hasEnded;
         const copiedPrefix = openCodeCopiedPrefix(detail, messages);
         const rateCandidates = legacyTurnBoundaries
           ? undefined
@@ -565,12 +564,10 @@ export const createPrepareOpencodeSessionRuntime =
           startedAt: iso(binding.detail.time.created),
           runtimeActivity: running || awaitingTurns.has(binding.detail.id) ? "running" : "idle",
           contextUsage: projectContextUsage(messages, binding.detail.revert?.messageID),
-          pendingApprovals: approvals
-            .map((request) => projectApproval(request, location.project.directory))
-            .filter(({ requestId }) => !hasEnded(requestId)),
-          pendingQuestions: forms
-            .map(projectQuestion)
-            .filter(({ requestId }) => !hasEnded(requestId)),
+          pendingApprovals: approvals.map((request) =>
+            projectApproval(request, location.project.directory),
+          ),
+          pendingQuestions: forms.map(projectQuestion),
           queuedMessages: inbox.flatMap((item) => projectVisibleInboxUser(item)),
         };
         if (goal !== undefined) snapshot.goal = goal;
@@ -635,7 +632,7 @@ export const createPrepareOpencodeSessionRuntime =
           // A new linked child can come before the turn of its linked parent.
           const owned = ownerOf(id) !== id && controller.bindings.has(ownerOf(id));
           const shownParent = parent ?? (owned ? detail.parentID : undefined);
-          result.sources.push(await source(binding, shownParent, turn?.refreshStartedAt));
+          result.sources.push(await source(binding, shownParent));
           await requester.request(ref, "list child conversations", async () => {
             let cursor: string | undefined;
             const cursors = new Set<string>();
@@ -710,12 +707,11 @@ export const createPrepareOpencodeSessionRuntime =
       turn?: OpencodeRefreshTurn,
     ): Promise<OpencodeRuntimeSnapshotRead> => {
       const workspaceKey = runnerWorkspaceKey(workspace);
-      let started = Promise.resolve();
+      let earlierSignals = Promise.resolve();
       // Snapshots and native changes share the same observation lane.
       const read = (attachTails.get(workspaceKey) ?? Promise.resolve()).then(() => {
         const reading = processing.then(() => {
-          // Every earlier signal comes first, so a change after the start is newer than the read.
-          if (turn) delivery = started = delivery.then(turn.onStart);
+          earlierSignals = delivery;
           return restoreSources(workspace, roots, turn);
         });
         processing = reading.then(
@@ -731,7 +727,8 @@ export const createPrepareOpencodeSessionRuntime =
           () => undefined,
         ),
       );
-      return read.then((result) => started.then(() => result));
+      // The caller applies the signals from before the read first, so they do not replace it.
+      return read.then((result) => earlierSignals.then(() => result));
     };
     let initialConnected = false;
     let readyResolve!: () => void;
@@ -992,7 +989,6 @@ export const createPrepareOpencodeSessionRuntime =
         return;
       }
       if (event.type === "form.replied" || event.type === "form.cancelled") {
-        projectors.get(externalSessionId)?.ended.set(event.data.id, performance.now());
         emit({
           type: "session_event",
           externalSessionId,
@@ -1061,13 +1057,8 @@ export const createPrepareOpencodeSessionRuntime =
         event.type === "session.execution.succeeded" ||
         event.type === "session.execution.failed" ||
         event.type === "session.execution.interrupted"
-      ) {
-        projector.ended.set(externalSessionId, performance.now());
+      )
         background.executionEnded(externalSessionId);
-      } else if (event.type === "session.execution.started")
-        projector.ended.delete(externalSessionId);
-      else if (event.type === "permission.replied")
-        projector.ended.set(event.data.requestID, performance.now());
       try {
         const parentID = binding.detail.parentID;
         if (parentID) {

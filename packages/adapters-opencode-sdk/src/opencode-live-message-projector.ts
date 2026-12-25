@@ -180,13 +180,6 @@ const resultContent = ([first, ...rest]: [ToolContent1, ...ToolContent1[]]): [
 export class OpenCodeLiveMessageProjector {
   readonly messages = new Map<string, SessionMessageInfo>();
   readonly inbox = new Map<string, SessionInboxInfo>();
-  /**
-   * The ID of the conversation when its last turn ended, and the IDs of the answered approvals and
-   * questions, with the time of the live event by `performance.now()`. OpenCode publishes these
-   * events before it removes what ended. A new turn removes its entry. A read removes each entry
-   * from before its refresh.
-   */
-  readonly ended = new Map<string, number>();
   /** Inputs that arrived in an idle session with no input ahead, so they start the turn. */
   private readonly startedTurns = new Set<string>();
   private readonly settledText = new Set<string>();

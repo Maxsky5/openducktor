@@ -372,7 +372,7 @@ export const createOpenCodeLiveSessionState = ({
     return commitSnapshot(next);
   };
 
-  const dropSession = (ref: AgentSessionLiveRef, live = false): AgentSessionLiveAdapterChange[] => {
+  const dropSession = (ref: AgentSessionLiveRef): AgentSessionLiveAdapterChange[] => {
     const key = liveSessionRefKey(ref);
     const session = sessionsByRef.get(key);
     if (!session || !refsEqual(session.snapshot.ref, ref)) {
@@ -380,7 +380,7 @@ export const createOpenCodeLiveSessionState = ({
     }
     sessionsByRef.delete(key);
     refsByExternalSessionId.delete(ref);
-    versions.removed(ref, live);
+    versions.removed(ref);
     earlyContext.remove(ref);
     goals.set(ref.externalSessionId, null);
     published.remove(key);
@@ -392,7 +392,7 @@ export const createOpenCodeLiveSessionState = ({
   const removeSession = (ref: AgentSessionLiveRef): AgentSessionLiveAdapterChange[] =>
     openCodeSessionTreeRefs(sessionsByRef.values(), ref)
       .reverse()
-      .flatMap((candidate) => dropSession(candidate, true));
+      .flatMap((candidate) => dropSession(candidate));
 
   return {
     resolvePendingApproval: (input: AgentSessionLiveRef & { requestId: string }) =>
@@ -404,7 +404,11 @@ export const createOpenCodeLiveSessionState = ({
     contextUsage: (ref: AgentSessionLiveRef): AgentSessionContextUsage | null =>
       sessionsByRef.get(liveSessionRefKey(ref))?.snapshot.contextUsage ?? null,
     readStart: (): OpenCodeSessionReadStart => versions.readStart(),
-    commanded: versions.commanded.bind(versions),
+    /** Tells if a live change of the session or of its known children came after the start. */
+    changedSince: (ref: AgentSessionLiveRef, start: OpenCodeSessionReadStart): boolean =>
+      openCodeSessionTreeRefs(sessionsByRef.values(), ref).some(
+        (member) => versions.readScope(member, start) !== "session",
+      ),
     invalidatePendingRequests: (): void => pendingRequests.clear(),
     admitSource: (source: OpencodeRuntimeSnapshotSource): AgentSessionLiveAdapterChange[] =>
       applyOpenCodeSessionSources({
@@ -429,9 +433,7 @@ export const createOpenCodeLiveSessionState = ({
     applySessionSources: (
       scope: RunnerWorkspaceRef,
       read: OpencodeRuntimeSnapshotRead,
-      turnStart: OpenCodeSessionReadStart,
-      refreshStart = turnStart,
-      requested = turnStart,
+      readStart: OpenCodeSessionReadStart,
     ): AgentSessionLiveAdapterChange[] =>
       applyOpenCodeSessionSources({
         scope,
@@ -441,7 +443,7 @@ export const createOpenCodeLiveSessionState = ({
         earlyContext,
         goals,
         pendingRequests,
-        readScope: (ref) => versions.readScope(ref, turnStart, refreshStart, requested),
+        readScope: (ref) => versions.readScope(ref, readStart),
         commitStatus,
         commitSnapshot,
         removeSession: dropSession,
@@ -482,7 +484,7 @@ export const createOpenCodeLiveSessionState = ({
         toLiveSessionRef(snapshot.ref),
       );
       for (const ref of refs) {
-        versions.removed(ref, true);
+        versions.removed(ref);
       }
       sessionsByRef.clear();
       published.clear();
