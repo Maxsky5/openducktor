@@ -154,9 +154,8 @@ jobs:
     timeout-minutes: 20
     steps: *build-steps
 
-  # Each test job installs only the workspaces of its suite. The suites that take the most time run in
-  # shards. Windows runs the same tests
-  # slower, so it splits the frontend and the host.
+  # Each test job installs only the workspaces of its suite. Windows runs the tests slower, so it
+  # splits the frontend and the host into shards.
   tests-linux:
     name: Tests (Linux, ${{ matrix.suite }}${{ matrix.shard && format(' {0}', matrix.shard) }})
     runs-on: ubuntu-latest
