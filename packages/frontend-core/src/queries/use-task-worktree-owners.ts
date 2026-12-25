@@ -6,6 +6,7 @@ import type {
 import { useQuery } from "@tanstack/react-query";
 import { useActiveWorkspaceContext } from "../app-state/app-state-contexts";
 import { errorMessage } from "../lib/errors";
+import { useExpiringDialogReads } from "./early-dialog-read";
 import { taskWorktreeOwnersQueryOptions } from "./task-worktree-owners";
 
 /** The owner read of one confirmation. Without a worktree removal, it reads nothing. */
@@ -20,8 +21,9 @@ export type TaskWorktreeOwnersRead = {
 };
 
 /**
- * Reads the others that need a worktree that the action removes. Only an open confirmation that
- * removes a worktree reads them, because the read checks the saved chats of every workspace.
+ * Reads the others that need a worktree that the action removes. Only a confirmation that
+ * removes a worktree needs this read, because it checks the saved chats of every workspace. The
+ * confirmation reads while it is open, or a moment before.
  */
 export function useTaskWorktreeOwners({
   taskIds,
@@ -35,14 +37,13 @@ export function useTaskWorktreeOwners({
 }): TaskWorktreeOwnersRead {
   const { activeWorkspace } = useActiveWorkspaceContext();
   const shouldRead = enabled && preview !== null && activeWorkspace !== null && taskIds.length > 0;
-  const query = useQuery({
-    ...taskWorktreeOwnersQueryOptions({
-      workspaceId: activeWorkspace?.workspaceId ?? "disabled",
-      taskIds,
-      preview,
-    }),
-    enabled: shouldRead,
+  const options = taskWorktreeOwnersQueryOptions({
+    workspaceId: activeWorkspace?.workspaceId ?? "disabled",
+    taskIds,
+    preview,
   });
+  const query = useQuery({ ...options, enabled: shouldRead });
+  useExpiringDialogReads(shouldRead, [options.queryKey]);
   const retry = () => {
     void query.refetch();
   };

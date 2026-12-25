@@ -23,6 +23,10 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { SwitchCard } from "@/components/ui/switch-card";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { workspaceSessionTitle } from "@openducktor/frontend-core/sessions/agent-orchestrator/session-read-model/workspace-session-records";
+import {
+  DIALOG_READ_FRESH_MS,
+  useExpiringDialogReads,
+} from "@openducktor/frontend-core/queries/early-dialog-read";
 import { workspaceSessionArchivePreviewQueryOptions } from "@openducktor/frontend-core/queries/workspace-session-archive";
 import {
   ARCHIVE_CHAT_TEXT,
@@ -68,10 +72,13 @@ export function WorkspaceSessionArchiveDialog({ record, ...props }: Props): Reac
 
 function WorktreeArchiveDialog({ workspaceId, record, ...props }: Props): ReactElement {
   const [wantsWorktreeRemoval, setWantsWorktreeRemoval] = useState(true);
+  const previewOptions = workspaceSessionArchivePreviewQueryOptions(workspaceId, record.id);
   const preview = useQuery({
-    ...workspaceSessionArchivePreviewQueryOptions(workspaceId, record.id),
+    ...previewOptions,
+    staleTime: DIALOG_READ_FRESH_MS,
     enabled: props.open,
   });
+  useExpiringDialogReads(props.open, [previewOptions.queryKey]);
   const isChecking = preview.isFetching;
   const removeWorktree = effectiveWorktreeRemoval(wantsWorktreeRemoval, preview);
   const sharedNotice = sharedWorktreeNotice(preview);

@@ -12,6 +12,7 @@ import {
   replaceEqualDeep,
 } from "@tanstack/react-query";
 import { connectionHost } from "../connection/client-connection";
+import { DIALOG_READ_FRESH_MS } from "./early-dialog-read";
 import { skippedQueryOptions } from "./skipped-query";
 import type { TerminalTransportController } from "../terminals/terminal-transport-controller";
 
@@ -46,11 +47,13 @@ export const terminalListByFilterQueryOptions = ({
   runnerId,
   filter,
   enabled = true,
+  staleTime = 0,
 }: {
   /** The runner of the terminals: the task or session runner. */
   runnerId: RunnerId | null;
   filter: TerminalListFilter | null;
   enabled?: boolean;
+  staleTime?: number;
 }) =>
   runnerId === null || filter === null
     ? skippedQueryOptions<TerminalListResponse, QueryKey>({
@@ -62,7 +65,7 @@ export const terminalListByFilterQueryOptions = ({
         queryFn: ({ client }) => connectionHost(client).terminalList({ runnerId, filter }),
         enabled,
         retry: false,
-        staleTime: 0,
+        staleTime,
         // A list read that started before a newer read of the same host cannot replace it.
         structuralSharing: (previous, incoming) => {
           // SAFETY: terminal list keys hold only TerminalListResponse values.
@@ -74,6 +77,25 @@ export const terminalListByFilterQueryOptions = ({
           return replaceEqualDeep(previous, incoming);
         },
       });
+
+/** The terminals of a task that a confirmation stops. Without a task, it skips the read. */
+export const taskTerminalImpactQueryOptions = ({
+  runnerId,
+  workspaceId,
+  taskId,
+  enabled = true,
+}: {
+  runnerId: RunnerId | null;
+  workspaceId: string;
+  taskId: string | null;
+  enabled?: boolean;
+}) =>
+  terminalListByFilterQueryOptions({
+    runnerId,
+    filter: taskId === null ? null : { kind: "task", workspaceId, taskId },
+    enabled,
+    staleTime: DIALOG_READ_FRESH_MS,
+  });
 
 /**
  * Refreshes the terminal lists of one owner on every runner. Call it after a host command that can

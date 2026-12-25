@@ -8,7 +8,8 @@ import { errorMessage } from "../../lib/errors";
 import { useMinimumLoader } from "../../lib/use-minimum-loader";
 import { workspaceTaskMergeStatusQueryOptions } from "../../queries/task-merge-status";
 import { taskWorktreeCleanupImpactQueryOptions } from "../../queries/task-worktree-cleanup-impact";
-import { terminalListByFilterQueryOptions } from "../../queries/terminals";
+import { DIALOG_READ_FRESH_MS, useExpiringDialogReads } from "../../queries/early-dialog-read";
+import { taskTerminalImpactQueryOptions } from "../../queries/terminals";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
 import { useActiveWorkspaceContext } from "../../app-state/app-state-contexts";
@@ -144,7 +145,7 @@ export const useTaskWorktreeImpact = ({
   /** Only a confirmation reads the others that need the worktree. */
   readsOwners: boolean;
 }): TaskWorktreeImpact => {
-  const { impact } = useTaskWorktreeReads(task, enabled);
+  const { impact } = useTaskWorktreeReads(task, enabled, 0);
   const worktreeOwners = useTaskWorktreeOwners({
     taskIds: [task.id],
     preview: { operation: "remove_worktree" },
@@ -183,7 +184,12 @@ export function useTaskApprovalImpact({
   task: Pick<TaskCard, "id" | "title" | "runnerId">;
   enabled: boolean;
 }): TaskApprovalImpact {
-  const { scope, mergeCandidate, branchOid, impact: reads } = useTaskWorktreeReads(task, enabled);
+  const {
+    scope,
+    mergeCandidate,
+    branchOid,
+    impact: reads,
+  } = useTaskWorktreeReads(task, enabled, DIALOG_READ_FRESH_MS);
   // The owners read with the other reads, so a change of the cleanup choice or of the approval
   // mode shows them at once. Only a choice that removes the worktree uses them.
   const worktreeOwners = useTaskWorktreeOwners({
@@ -281,24 +287,35 @@ export const useTaskCloseChoice = (
   };
 };
 
-const useTaskWorktreeReads = (task: ImpactTask, enabled: boolean) => {
+const useTaskWorktreeReads = (
+  task: ImpactTask,
+  enabled: boolean,
+  /** Above zero, an opening can use an early read. */
+  staleTime: number,
+) => {
   const { activeWorkspace } = useActiveWorkspaceContext();
   const taskId = task.id;
   const scope = activeWorkspace ? { workspaceId: activeWorkspace.workspaceId } : null;
   const target = enabled && scope !== null ? { ...scope, taskId } : null;
   // A closing confirmation keeps the data that it shows, so its exit shows no change. A new
   // opening reads again, and the old data counts as no data until the new read ends.
+  const cleanupOptions = taskWorktreeCleanupImpactQueryOptions(target);
+  const terminalOptions = taskTerminalImpactQueryOptions({
+    runnerId: taskRunnerId(task, activeWorkspace),
+    workspaceId: target?.workspaceId ?? "disabled",
+    taskId: target?.taskId ?? null,
+  });
   const cleanupQuery = useQuery({
-    ...taskWorktreeCleanupImpactQueryOptions(target),
+    ...cleanupOptions,
+    staleTime,
     placeholderData: keepPreviousData,
   });
   const terminalQuery = useQuery({
-    ...terminalListByFilterQueryOptions({
-      runnerId: taskRunnerId(task, activeWorkspace),
-      filter: target ? { kind: "task", workspaceId: target.workspaceId, taskId } : null,
-    }),
+    ...terminalOptions,
+    staleTime,
     placeholderData: keepPreviousData,
   });
+  useExpiringDialogReads(target !== null, [cleanupOptions.queryKey, terminalOptions.queryKey]);
   const cleanup = cleanupQuery.data;
   const impact = worktreeImpactOf(cleanup, terminalQuery.data, {
     isLoading: enabled && (isReading(cleanupQuery) || isReading(terminalQuery)),

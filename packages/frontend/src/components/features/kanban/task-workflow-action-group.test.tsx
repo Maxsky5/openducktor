@@ -1,5 +1,5 @@
-import { describe, expect, test } from "bun:test";
-import { render } from "@testing-library/react";
+import { describe, expect, mock, test } from "bun:test";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { createElement } from "react";
 import { createTaskCardFixture } from "@/pages/agents/agent-studio-test-utils";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -150,5 +150,46 @@ describe("TaskWorkflowActionGroup in the task details", () => {
     });
     expect(primary).not.toContain("rounded-r-none");
     expect(menu).not.toContain("rounded-l-none");
+  });
+});
+
+describe("TaskWorkflowActionGroup intent", () => {
+  test("names each enabled action when the menu opens, and none before", () => {
+    const onActionIntent = mock((_action: string) => {});
+    const onExtraIntent = mock(() => {});
+    render(
+      createElement(
+        TooltipProvider,
+        null,
+        createElement(TaskWorkflowActionGroup, {
+          task: createTaskCardFixture(),
+          onAction: noop,
+          onActionIntent,
+          actions: {
+            primaryAction: "human_approve",
+            secondaryActions: ["reset_implementation", "human_request_changes"],
+            allActions: ["human_approve", "reset_implementation", "human_request_changes"],
+          },
+          disabledActions: ["human_request_changes"],
+          extraMenuActions: [
+            {
+              id: "delete-task",
+              label: "Delete Task",
+              icon: createElement("span"),
+              onSelect: noop,
+              onIntent: onExtraIntent,
+            },
+          ],
+        }),
+      ),
+    );
+    expect(onActionIntent).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(onActionIntent.mock.calls).toEqual([["reset_implementation"]]);
+    expect(onExtraIntent).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(onExtraIntent).toHaveBeenCalledTimes(1);
   });
 });

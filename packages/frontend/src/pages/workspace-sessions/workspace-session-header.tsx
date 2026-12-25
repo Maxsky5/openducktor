@@ -27,6 +27,7 @@ import {
   workspaceSessionWorkingDirectory,
 } from "@openducktor/frontend-core/sessions/agent-orchestrator/session-read-model/workspace-session-records";
 import type { ActiveWorkspace } from "@/types/state-slices";
+import { useArchiveIntent } from "./use-archive-intent";
 import { WorkspaceSessionRenameDialog } from "./workspace-session-rename-dialog";
 
 export type HeaderChromeReveal = "default" | "deferred" | "smooth";
@@ -89,6 +90,8 @@ export function WorkspaceSessionHeader({
   const [renaming, setRenaming] = useState(false);
   const renameMounted = useDialogPresence(renaming);
   const actionsButton = useRef<HTMLButtonElement>(null);
+  const buttonIntentHandlers = useArchiveIntent(workspace.workspaceId, record);
+  const menuIntentHandlers = useArchiveIntent(workspace.workspaceId, record);
   const hasRecordTitle =
     Boolean(record.manualTitle?.trim()) || Boolean(record.generatedTitle?.trim());
   const title =
@@ -133,6 +136,7 @@ export function WorkspaceSessionHeader({
                 <TooltipTrigger asChild>
                   <span className="inline-flex">
                     <SessionActionButton
+                      {...buttonIntentHandlers}
                       aria-label="Archive session"
                       disabled={isArchiving}
                       onClick={(event) => archive(event.currentTarget)}
@@ -180,6 +184,7 @@ export function WorkspaceSessionHeader({
                     Rename
                   </Button>
                   <Button
+                    {...menuIntentHandlers}
                     type="button"
                     variant="ghost"
                     size="sm"

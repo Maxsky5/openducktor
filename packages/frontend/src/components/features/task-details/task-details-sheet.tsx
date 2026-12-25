@@ -155,7 +155,10 @@ export function TaskDetailsSheetContent(
           <TaskReadError read={viewModel.removeWorktreeConfirm.sheetReadError} />
         </div>
       ) : null}
-      <TaskDetailsSheetFooter {...footerProps} />
+      <TaskDetailsSheetFooter
+        {...footerProps}
+        onActionIntent={(target) => workflowActions?.onActionIntent(taskId, target)}
+      />
 
       {/* Inside the sheet content, so the non-modal sheet treats focus in them as its own. */}
       {onDelete ? (

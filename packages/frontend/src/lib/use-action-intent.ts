@@ -1,0 +1,44 @@
+import { type FocusEvent, type PointerEvent, useEffect, useRef } from "react";
+
+/** A pointer that only crosses a control does not rest on it for this long. */
+const POINTER_REST_MS = 30;
+
+/**
+ * Handlers that call `onIntent` before a click on a control: when the pointer or the keyboard focus
+ * rests on it, and when the pointer presses it. A rest calls once for each visit. A touch does not
+ * call, because it can start a scroll.
+ */
+export function useActionIntent(onIntent: (() => void) | undefined) {
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const hasRested = useRef(false);
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  const waitForRest = (): void => {
+    clearTimeout(timer.current);
+    if (!onIntent || hasRested.current) return;
+    timer.current = setTimeout(() => {
+      hasRested.current = true;
+      onIntent();
+    }, POINTER_REST_MS);
+  };
+  const waitForPointer = (event: PointerEvent): void => {
+    if (event.pointerType !== "touch") waitForRest();
+  };
+  const leave = (): void => {
+    clearTimeout(timer.current);
+    hasRested.current = false;
+  };
+
+  return {
+    onPointerEnter: waitForPointer,
+    onPointerMove: waitForPointer,
+    onPointerLeave: leave,
+    onPointerDown: (event: PointerEvent): void => {
+      if (event.pointerType !== "touch" && event.button === 0) onIntent?.();
+    },
+    onFocus: (event: FocusEvent<HTMLElement>): void => {
+      if (event.currentTarget.matches(":focus-visible")) waitForRest();
+    },
+    onBlur: leave,
+  };
+}

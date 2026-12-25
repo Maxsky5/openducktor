@@ -1,13 +1,20 @@
 import type { TaskCard as WireTaskCard } from "@openducktor/contracts";
 import type { OnTaskCommitted } from "../workflow/task-workflow-continuation";
 import type { GitConflictAssistanceResult } from "../../git/conflicts/conflict-assistance";
-import type { PullRequest, RepositoryGitProviderContext } from "@openducktor/contracts";
+import type {
+  PullRequest,
+  RepositoryGitProviderContext,
+  TaskApprovalContextLoadResult,
+} from "@openducktor/contracts";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useLayoutEffect, useMemo, useReducer, useRef } from "react";
 import type { GitConflict } from "../../git/contracts";
 import { errorMessage } from "../../lib/errors";
 import { useSingleFlight } from "../../lib/use-single-flight";
-import { loadTaskApprovalContextFromQuery } from "../../queries/task-approval";
+import {
+  loadOpeningTaskApprovalContext,
+  takeEarlyTaskApprovalContext,
+} from "../../queries/task-approval";
 import { taskMergeStatusQueryOptions } from "../../queries/task-merge-status";
 import { isOutcomeUnknown } from "../../lib/command-outcome";
 import type { ActiveWorkspace } from "../../types/session-slices";
@@ -15,6 +22,7 @@ import { useTaskCloseChoice } from "../details/use-task-close-impact";
 import { findTaskMergeStatus } from "../presentation/task-merge-status";
 import type {
   TaskApprovalModalModel,
+  TaskApprovalMode,
   TaskApprovalOpenOptions,
   TaskGitConflictDialogModel,
 } from "./task-approval-types";
@@ -171,8 +179,50 @@ export function useTaskApprovalFlow({
             })
           : "direct_merge");
 
+      const showLoaded = (mode: TaskApprovalMode, result: TaskApprovalContextLoadResult): void => {
+        const payload = {
+          taskId,
+          mode,
+          pullRequestDraftMode,
+          title,
+          body,
+          errorMessage: openErrorMessage,
+          workspaceIdentity: requestWorkspace,
+        };
+        dispatch(
+          result.outcome === "missing_worktree"
+            ? { type: "load_missing_worktree", ...payload }
+            : { type: "load_succeeded", ...payload, approvalContext: result.approvalContext },
+        );
+      };
+      const readsProvider = options?.mode !== "direct_merge";
+      const readsMergeStatus = options?.mode === undefined;
+
       continuationRef.current = options?.onCommitted;
       resetCloseChoice();
+
+      const mergeStatus = queryClient.getQueryData(
+        taskMergeStatusQueryOptions(requestWorkspace).queryKey,
+      );
+      const readyContext = takeEarlyTaskApprovalContext(queryClient, requestWorkspace, taskId);
+      const providerReady = gitProviderContext !== undefined && gitProviderContextError === null;
+      if (readyContext && (providerReady || !readsProvider) && (mergeStatus || !readsMergeStatus)) {
+        // Early reads ended, so the form shows at once. The provider context stays current while
+        // the form shows, so its read runs behind the form.
+        const isMerged =
+          readsMergeStatus && findTaskMergeStatus(mergeStatus, taskId)?.result.kind === "merged";
+        showLoaded(isMerged ? "close_task" : initialMode, readyContext);
+        if (readsProvider) {
+          void loadGitProviderContext().catch((error) => {
+            if (!isApprovalRequestCurrent(requestVersion, requestWorkspace)) return;
+            showGitProviderContextLoadFailure(errorMessage(error), () =>
+              openTaskApprovalRequest(taskId, options),
+            );
+          });
+        }
+        return;
+      }
+
       dispatch({
         type: "open_loading",
         taskId,
@@ -187,14 +237,13 @@ export function useTaskApprovalFlow({
       void (async () => {
         let effectiveMode = initialMode;
         // The merge status read runs with the Git provider read.
-        const mergeStatusRead =
-          options?.mode === undefined
-            ? queryClient.ensureQueryData(taskMergeStatusQueryOptions(requestWorkspace)).then(
-                (snapshot) => ({ snapshot, error: null }),
-                (error) => ({ snapshot: undefined, error: errorMessage(error) }),
-              )
-            : null;
-        if (options?.mode !== "direct_merge") {
+        const mergeStatusRead = readsMergeStatus
+          ? queryClient.ensureQueryData(taskMergeStatusQueryOptions(requestWorkspace)).then(
+              (snapshot) => ({ snapshot, error: null }),
+              (error) => ({ snapshot: undefined, error: errorMessage(error) }),
+            )
+          : null;
+        if (readsProvider) {
           try {
             const resolvedGitProviderContext = await loadGitProviderContext();
             effectiveMode = resolveTaskApprovalOpenMode({
@@ -228,37 +277,13 @@ export function useTaskApprovalFlow({
         }
 
         try {
-          const approvalContextResult = await loadTaskApprovalContextFromQuery(
+          const approvalContextResult = await loadOpeningTaskApprovalContext(
             queryClient,
             requestWorkspace,
             taskId,
           );
           if (isApprovalRequestCurrent(requestVersion, requestWorkspace)) {
-            if (approvalContextResult.outcome === "missing_worktree") {
-              dispatch({
-                type: "load_missing_worktree",
-                taskId,
-                mode: effectiveMode,
-                pullRequestDraftMode,
-                title,
-                body,
-                errorMessage: openErrorMessage,
-                workspaceIdentity: requestWorkspace,
-              });
-            } else {
-              const approvalContext = approvalContextResult.approvalContext;
-              dispatch({
-                type: "load_succeeded",
-                taskId,
-                mode: effectiveMode,
-                pullRequestDraftMode,
-                title,
-                body,
-                errorMessage: openErrorMessage,
-                approvalContext,
-                workspaceIdentity: requestWorkspace,
-              });
-            }
+            showLoaded(effectiveMode, approvalContextResult);
           }
         } catch (error) {
           // Close Task needs no approval context, so the modal stays open with the read error.
@@ -282,6 +307,7 @@ export function useTaskApprovalFlow({
       feedback,
       isApprovalRequestCurrent,
       gitProviderContext,
+      gitProviderContextError,
       loadGitProviderContext,
       queryClient,
       resetCloseChoice,

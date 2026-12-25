@@ -19,6 +19,7 @@ import {
 } from "@openducktor/frontend-core/sessions/navigation/session-entry-presentation";
 import type { SessionNavigationEntry } from "@openducktor/frontend-core/sessions/navigation/session-navigation-read-model";
 import { SESSION_MENU_LABELS } from "@openducktor/frontend-core/workspace-sessions/workspace-session-menu";
+import { useArchiveIntent } from "@/pages/workspace-sessions/use-archive-intent";
 import { useSessionMenu } from "./session-menu-provider";
 import { SessionSnoozeMenuItem } from "./session-snooze-menu";
 
@@ -60,6 +61,10 @@ function SessionMenuItems({
   onOpenDialog: () => void;
 }): ReactElement {
   const unread = useSessionUnread(entry);
+  const archiveIntentHandlers = useArchiveIntent(
+    entry.workspace.workspaceId,
+    entry.context.kind === "workspace" ? entry.context.session : null,
+  );
   const setUnread = useSetSessionUnread();
   const { requestDialog, requestSnoozeCustom } = useSessionMenu();
   const pageCommands = useCommandPaletteCommands();
@@ -130,6 +135,7 @@ function SessionMenuItems({
           <ContextMenuSeparator />
           <ContextMenuGroup>
             <ShortcutMenuItem
+              {...archiveIntentHandlers}
               shortcutId={shortcutAvailable ? "chat-archive" : undefined}
               className="cursor-pointer"
               onSelect={() => openDialog("archive")}

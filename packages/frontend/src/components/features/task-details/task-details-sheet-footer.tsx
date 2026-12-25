@@ -11,6 +11,7 @@ import {
   coreTaskActions,
   REMOVE_WORKTREE_ACTION,
 } from "@openducktor/frontend-core/tasks/workflow/core-task-actions";
+import type { TaskActionTarget } from "@openducktor/frontend-core/tasks/workflow/task-dialog-reads";
 import { PencilLine, Trash2 } from "lucide-react";
 import type { ReactElement } from "react";
 import { coreTaskActionMenuItem } from "@/components/features/kanban/task-action-ui";
@@ -32,9 +33,14 @@ export type TaskDetailsSheetFooterProps = {
   /** Shows Remove Worktree. The sheet passes it only while a closed task keeps its worktree. */
   onRemoveWorktreeSelect?: () => void;
   onDeleteSelect?: () => void;
+  /** Runs before a click on an action, to start the reads of its dialog. */
+  onActionIntent?: ((target: TaskActionTarget) => void) | undefined;
 };
 
-const deleteMenuActions = (onDeleteSelect: (() => void) | undefined) =>
+const deleteMenuActions = (
+  onDeleteSelect: (() => void) | undefined,
+  onIntent: (() => void) | undefined,
+) =>
   onDeleteSelect
     ? [
         {
@@ -43,6 +49,7 @@ const deleteMenuActions = (onDeleteSelect: (() => void) | undefined) =>
           icon: <Trash2 className="size-3.5" />,
           variant: "destructiveGhost" as const,
           onSelect: onDeleteSelect,
+          onIntent,
         },
       ]
     : [];
@@ -62,19 +69,24 @@ export function TaskDetailsSheetFooter(props: TaskDetailsSheetFooterProps): Reac
     onCoreTaskAction,
     onRemoveWorktreeSelect,
     onDeleteSelect,
+    onActionIntent,
   } = props;
   const root = useRef<HTMLDivElement>(null);
   const shortcutOwner = useTaskDetailsShortcuts(root, props);
   const extraMenuActions = [
     ...(onCoreTaskAction
       ? coreTaskActions(task).map((action) =>
-          coreTaskActionMenuItem(action, () => onCoreTaskAction(action)),
+          coreTaskActionMenuItem(
+            action,
+            () => onCoreTaskAction(action),
+            () => onActionIntent?.({ kind: "core", action }),
+          ),
         )
       : []),
     ...(onRemoveWorktreeSelect
       ? [coreTaskActionMenuItem(REMOVE_WORKTREE_ACTION, onRemoveWorktreeSelect)]
       : []),
-    ...deleteMenuActions(onDeleteSelect),
+    ...deleteMenuActions(onDeleteSelect, () => onActionIntent?.({ kind: "delete" })),
   ];
 
   return (
@@ -106,6 +118,7 @@ export function TaskDetailsSheetFooter(props: TaskDetailsSheetFooterProps): Reac
             {...(activeSessionRole ? { activeSessionRole } : {})}
             {...(historicalSessionRoles ? { historicalSessionRoles } : {})}
             onAction={onWorkflowAction}
+            onActionIntent={(action) => onActionIntent?.({ kind: "workflow", action })}
             menuAlign="end"
             className="min-w-[240px] justify-end"
             primaryClassName="font-semibold"

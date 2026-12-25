@@ -7,7 +7,8 @@ import { useActiveWorkspaceContext } from "../../app-state/app-state-contexts";
 import { taskRunnerId } from "../../workspaces/workspace-runner";
 import { agentSessionListQueryOptions } from "../../queries/agent-sessions";
 import { taskWorktreeQueryOptions } from "../../queries/build-runtime";
-import { terminalListByFilterQueryOptions } from "../../queries/terminals";
+import { useExpiringDialogReads } from "../../queries/early-dialog-read";
+import { taskTerminalImpactQueryOptions } from "../../queries/terminals";
 import { useAgentSessionLists } from "../../queries/use-agent-session-lists";
 import { runningTerminalCount } from "./task-cleanup-impact-model";
 
@@ -191,21 +192,18 @@ export function useTaskCleanupImpact(
     },
     queryClient,
   );
-  const terminalQueries = useQueries(
-    {
-      queries: tasks.map((task) =>
-        terminalListByFilterQueryOptions({
-          runnerId: taskRunnerId(task, activeWorkspace),
-          filter: {
-            kind: "task",
-            workspaceId: queryScope.workspaceId,
-            taskId: task.id,
-          },
-          enabled: shouldLoadImpact,
-        }),
-      ),
-    },
-    queryClient,
+  const terminalOptions = tasks.map((task) =>
+    taskTerminalImpactQueryOptions({
+      runnerId: taskRunnerId(task, activeWorkspace),
+      workspaceId: queryScope.workspaceId,
+      taskId: task.id,
+      enabled: shouldLoadImpact,
+    }),
+  );
+  const terminalQueries = useQueries({ queries: terminalOptions }, queryClient);
+  useExpiringDialogReads(
+    shouldLoadImpact,
+    terminalOptions.map(({ queryKey }) => queryKey),
   );
 
   return useMemo((): TaskCleanupImpact => {
