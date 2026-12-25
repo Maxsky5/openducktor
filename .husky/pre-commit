@@ -5,12 +5,15 @@ set -eu
 # check that fails, in this order.
 logs=$(mktemp -d)
 trap 'rm -rf "$logs"' EXIT
-trap 'exit 130' INT TERM
+checks=
+# A background command ignores Ctrl-C, so the hook stops the checks itself. With --no-orphans, each
+# check also stops the programs that it started.
+trap 'trap - INT TERM; kill $checks 2>/dev/null || :; wait; exit 130' INT TERM
 
-bun run format:check >"$logs/format" 2>&1 & format=$!
-bun run lint >"$logs/lint" 2>&1 & lint=$!
-bun run typecheck >"$logs/typecheck" 2>&1 & typecheck=$!
-bun run react-doctor:staged >"$logs/react-doctor" 2>&1 & doctor=$!
+bun --no-orphans run format:check >"$logs/format" 2>&1 & format=$!; checks="$checks $!"
+bun --no-orphans run lint >"$logs/lint" 2>&1 & lint=$!; checks="$checks $!"
+bun --no-orphans run typecheck >"$logs/typecheck" 2>&1 & typecheck=$!; checks="$checks $!"
+bun --no-orphans run react-doctor:staged >"$logs/react-doctor" 2>&1 & doctor=$!; checks="$checks $!"
 
 failed=0
 report() {
