@@ -1766,8 +1766,9 @@ export class CodexAppServerAdapter
       this.runtimeEvents.readRunningItems(runtime.runtimeId, input.externalSessionId, turnId);
     const readRunningTurnModel = (threadId: string, turnId: string) =>
       this.runtimeEvents.readRunningTurnModel(runtime.runtimeId, threadId, turnId);
-    if (input.toolPart) {
-      const toolPartHistory = await loadCodexToolPartHistory({
+    const toolPartRead =
+      input.toolPart &&
+      (await loadCodexToolPartHistory({
         input,
         toolPart: input.toolPart,
         runtimeVersion: this.options.readRuntimeVersion?.() ?? null,
@@ -1776,14 +1777,14 @@ export class CodexAppServerAdapter
         threadInventory: this.threadInventory,
         readRunningItems,
         readRunningTurnModel,
-      });
-      if (toolPartHistory) return toolPartHistory;
-    }
+      }));
+    if (toolPartRead?.history) return toolPartRead.history;
     const mergeImage = this.options.subscribeEvents
       ? this.runtimeEvents.prepareImageHistory(runtime.runtimeId, input.externalSessionId)
       : undefined;
     const nativeHistory = await loadCodexSessionHistory({
       input,
+      thread: toolPartRead?.thread,
       session,
       runtime,
       threadInventory: this.threadInventory,

@@ -53,6 +53,7 @@ const createReader = (
     historyMode = "paginated",
     itemsReadError,
     beforeItemsRead,
+    missingThreadId,
     threads = {},
     ...options
   }: Partial<CodexAppServerAdapterOptions> & {
@@ -60,6 +61,7 @@ const createReader = (
     itemsReadError?: Error;
     /** Runs before Codex answers an item read of this turn. */
     beforeItemsRead?: (turnId: string) => Promise<void>;
+    missingThreadId?: string | undefined;
     /** Fields of the read thread and of other threads. */
     threads?: Record<string, Partial<CodexAppServerThread>>;
   } = {},
@@ -83,6 +85,7 @@ const createReader = (
         }
         if (request.method === "thread/turns/list") {
           const { threadId, cursor, limit, sortDirection, itemsView } = request.params;
+          if (threadId === missingThreadId) throw new Error(`thread not loaded: ${threadId}`);
           const saved = threads[threadId]?.turns ?? turns;
           const ordered = sortDirection === "desc" ? saved.toReversed() : saved;
           const start = Number(cursor ?? 0);
@@ -232,6 +235,51 @@ describe("Codex tool part reads", () => {
     expect(fullReads()).toBe(2);
   });
 
+  test.each([
+    ["a missing ancestor", {}, "not loaded"],
+    ["mismatched parent metadata", { parentThreadId: "other" }, "declares parent 'other'"],
+    ["a mismatched subagent owner", { parentThreadId: "parent" }, "does not match its parent"],
+  ])("fails a paginated fork with %s as the full history does", async (name, fork, message) => {
+    const inherited = codexTurnFixture({
+      id: "inherited",
+      status: "completed",
+      startedAt: 1,
+      completedAt: 2,
+      items: [
+        codexSubAgentActivityItemFixture({ id: "spawn", kind: "started", agentThreadId: "child" }),
+        codexCommandExecutionItemFixture({ id: "command" }),
+      ],
+    });
+    const { adapter, calls } = createReader([inherited], {
+      missingThreadId: name === "a missing ancestor" ? "parent" : undefined,
+      threads: {
+        [ref.externalSessionId]: { forkedFromId: "parent", createdAt: 5, ...fork },
+        parent: { turns: [inherited] },
+        child: { parentThreadId: "other" },
+      },
+    });
+
+    await expect(adapter.loadSessionHistory(ref)).rejects.toThrow(message);
+    const fullReadCalls = calls.splice(0);
+    await expect(
+      adapter.loadSessionHistory({ ...ref, toolPart: { partId: "command", callId: "command" } }),
+    ).rejects.toThrow(message);
+    expect(calls).toEqual(fullReadCalls);
+  });
+
+  test("makes the requests of the full history once for a legacy thread", async () => {
+    const { adapter, calls } = createReader(threadTurns(2), { historyMode: "legacy" });
+    await adapter.loadSessionHistory(ref);
+    const fullReadCalls = calls.splice(0);
+
+    await adapter.loadSessionHistory({
+      ...ref,
+      toolPart: { partId: "command-0", callId: "command-0" },
+    });
+
+    expect(calls).toEqual(fullReadCalls);
+  });
+
   test("restores background questions from a full history read of one part", async () => {
     const question = codexAgentMessageItemFixture({
       id: "question",
@@ -265,10 +313,11 @@ describe("Codex tool part reads", () => {
   /** Starts a turn with one running command that Codex has not saved. */
   const startRunningCommand = async (
     options: Pick<NonNullable<Parameters<typeof createReader>[1]>, "beforeItemsRead"> = {},
+    earlierTurns = 1,
   ) => {
     const stream = createRuntimeStreamSubscription();
     const turn = codexTurnFixture({ id: "active", status: "inProgress", items: [] });
-    const reader = createReader([...threadTurns(1), turn], {
+    const reader = createReader([...threadTurns(earlierTurns), turn], {
       ...options,
       subscribeEvents: stream.subscribeEvents,
     });
@@ -296,14 +345,25 @@ describe("Codex tool part reads", () => {
       await flushCodexAdapterWork();
       return () => turn.items.push(done);
     };
-    const read = async () =>
+    const startSecond = async () => {
+      stream.emitNotification({
+        method: "item/commandExecution/outputDelta",
+        params: { ...ids, itemId: item.id, delta: " after" },
+      });
+      stream.emitNotification({
+        method: "item/started",
+        params: { ...ids, item: { ...item, id: "second" }, startedAtMs: 1500 },
+      });
+      await flushCodexAdapterWork();
+    };
+    const read = async (id = item.id) =>
       toolPartsOf(
         await adapter.loadSessionHistory({
           ...ref,
-          toolPart: { partId: item.id, callId: item.id },
+          toolPart: { partId: id, callId: id },
         }),
       );
-    return { adapter, complete, read };
+    return { adapter, complete, read, startSecond };
   };
 
   test("finds a running command that Codex has not saved", async () => {
@@ -314,6 +374,27 @@ describe("Codex tool part reads", () => {
       ]);
     } finally {
       await adapter.releaseRuntime("runtime-live");
+    }
+  });
+
+  test.each([
+    ["running", "Before after"],
+    ["second", "Before"],
+  ])("shows the live state of the command %s at the end of the search", async (id, output) => {
+    let startSecond: (() => Promise<void>) | undefined;
+    const running = await startRunningCommand(
+      {
+        beforeItemsRead: async (turnId) => {
+          if (turnId === "turn-0") await startSecond?.();
+        },
+      },
+      20,
+    );
+    startSecond = running.startSecond;
+    try {
+      expect(await running.read(id)).toMatchObject([{ partId: id, output }]);
+    } finally {
+      await running.adapter.releaseRuntime("runtime-live");
     }
   });
 

@@ -51,6 +51,7 @@ type CodexHistoryOwnership = {
 
 type CodexSessionHistoryInput = {
   input: LoadAgentSessionHistoryInput;
+  thread?: CodexThreadHistoryReadResponse | undefined;
   session: CodexSessionState | undefined;
   runtime: CodexSessionHistoryRuntime;
   prepareImageGenerations?: CodexImageGenerationPreparer | undefined;
@@ -62,6 +63,7 @@ type CodexSessionHistoryInput = {
 
 export const loadCodexSessionHistory = async ({
   input,
+  thread,
   session,
   runtime,
   threadInventory,
@@ -76,7 +78,7 @@ export const loadCodexSessionHistory = async ({
     return promptMessage ? [promptMessage, ...history] : history;
   }
   const { client, runtimeId } = runtime;
-  const response = await threadInventory.readThreadHistory(client, input);
+  const response = await threadInventory.readThreadHistory(client, input, thread);
   // Paginated Codex history can omit unfinished items until they complete.
   const active = response.thread.turns.at(-1);
   if (active?.status === "inProgress") {
@@ -146,7 +148,7 @@ const CODEX_THREAD_ITEMS_READ_MINIMUM_VERSION = "0.163.0";
 
 /**
  * Loads only the message of one tool part, or no message when the thread does not have the part.
- * Returns null when only the full history can show the part.
+ * Without `history`, only the full history can show the part, and it reuses `thread`.
  */
 export const loadCodexToolPartHistory = async ({
   input,
@@ -163,15 +165,27 @@ export const loadCodexToolPartHistory = async ({
 > & {
   toolPart: { partId: string; callId: string };
   runtimeVersion: string | null;
-  threadInventory: Pick<CodexThreadInventoryReader, "readThreadItem">;
-}): Promise<AgentSessionHistoryMessage[] | null> => {
+  threadInventory: Pick<CodexThreadInventoryReader, "readThread" | "searchThreadItem">;
+}): Promise<{
+  history?: AgentSessionHistoryMessage[];
+  thread?: CodexThreadHistoryReadResponse;
+}> => {
   // The part and call IDs of an item are the item ID. An answered question has no such item.
-  if (partId !== callId || session?.firstTurnHistory) return null;
+  if (partId !== callId || session?.firstTurnHistory) return {};
   const version = compareRuntimeVersion(runtimeVersion, CODEX_THREAD_ITEMS_READ_MINIMUM_VERSION);
-  if (!version?.supported) return null;
-  const responses = await threadInventory.readThreadItem(client, input, partId, readRunningItems);
-  if (!responses) return null;
-  for await (const response of responses) {
+  if (!version?.supported) return {};
+  const thread = await threadInventory.readThread(client, input.externalSessionId, {
+    expectedThreadCwd: input.workingDirectory,
+  });
+  // Codex cannot read single items of a legacy thread. A fork needs the ownership of all its turns.
+  if (thread.thread.historyMode !== "paginated" || codexForkedFromThreadId(thread))
+    return { thread };
+  for await (const response of threadInventory.searchThreadItem(
+    client,
+    thread,
+    partId,
+    readRunningItems,
+  )) {
     const message = toHistory({
       input,
       session,
@@ -182,9 +196,9 @@ export const loadCodexToolPartHistory = async ({
       readRunningTurnModel,
       subagentProfiles: new Map(),
     }).find(({ parts }) => parts.some((part) => part.kind === "tool" && part.partId === partId));
-    if (message) return [message];
+    if (message) return { history: [message] };
   }
-  return [];
+  return { history: [] };
 };
 
 const loadHistoryOwnership = async (
