@@ -21,7 +21,7 @@ import {
   useQueries,
   useQueryClient,
 } from "@tanstack/react-query";
-import { use, useCallback, useMemo } from "react";
+import { use, useCallback, useMemo, useSyncExternalStore } from "react";
 import { isRuntimeProfileEnabled } from "../lib/runtime-profile-eligibility";
 import { sortRuntimeProfiles } from "../lib/runtime-profile-labels";
 import {
@@ -267,7 +267,8 @@ const runnerModelSurface = (
 
 /**
  * The fresh models of the runtime profile in another folder on the same runner, first in a folder
- * of the same workspace, when they list `model`. A fresh catalog of the folder itself always wins.
+ * of the same workspace, when they list `model`. A read of the folder itself always wins, also one
+ * that runs or failed.
  */
 const freshRunnerModels = (
   queryClient: QueryClient,
@@ -277,8 +278,13 @@ const freshRunnerModels = (
   const { runnerId, workspaceId, runtimeKind, runtimeProfileId } = runtimeRef;
   const own = queryClient
     .getQueryCache()
-    .find({ queryKey: runtimeCatalogQueryKeys.catalog(runtimeRef) });
-  if (own && !own.isStaleByTime(RUNTIME_CATALOG_STALE_TIME_MS)) return undefined;
+    .find<CachedRuntimeCatalog, Error>({ queryKey: runtimeCatalogQueryKeys.catalog(runtimeRef) });
+  if (own) {
+    const { data, error, fetchStatus } = own.state;
+    const isFresh = !own.isStaleByTime(RUNTIME_CATALOG_STALE_TIME_MS);
+    const hasFailed = error !== null || data?.models?.status === "failed";
+    if (isFresh || hasFailed || fetchStatus !== "idle") return undefined;
+  }
   const profileId = resolveRuntimeProfileId(runtimeKind, runtimeProfileId);
   const workspaceScope = runtimeCatalogQueryKeys.repoCatalogScope(workspaceId);
   const modelsIn = (queryKey: QueryKey): CachedRuntimeCatalog["models"] =>
@@ -319,10 +325,17 @@ export function useRuntimeModelCatalogQuery({
 }): RuntimeModelCatalogResource {
   const queryClient = useQueryClient();
   const runtimeStatus = useHostRuntimeStatusContext();
-  const knownModels =
+  const isDescribing = describedModel !== null;
+  const subscribeToCatalogs = useCallback(
+    (onChange: () => void) =>
+      isDescribing ? queryClient.getQueryCache().subscribe(onChange) : () => {},
+    [isDescribing, queryClient],
+  );
+  const readKnownModels = () =>
     describedModel && runtimeRef
       ? freshRunnerModels(queryClient, runtimeRef, describedModel)
       : undefined;
+  const knownModels = useSyncExternalStore(subscribeToCatalogs, readKnownModels, readKnownModels);
   const query = useRuntimeCatalogQuery({
     runtimeRef,
     loadRuntimeCatalog,

@@ -342,6 +342,8 @@ describe("Sidebar session previews", () => {
     );
     hostClient = { agentRuntimeLoadCatalog: loadCatalog };
     const { client, row } = mountSidebar([]);
+    // Production keeps each catalog of an open workspace.
+    client.setQueryDefaults(runtimeCatalogQueryKeys.allCatalogs, { gcTime: Infinity });
     client.setQueryData(
       runtimeCatalogQueryKeys.catalog({ ...ref, workingDirectory: "/repos/beta" }),
       createRuntimeCatalogFixture({
