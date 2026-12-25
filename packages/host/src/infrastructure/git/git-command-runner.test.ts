@@ -128,3 +128,16 @@ test("a strict read fails on output that is not UTF-8 and keeps the replacement 
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("reports the exit of a command that ends before it reads its input", async () => {
+  const runner = createDefaultGitRunner(() => process.env, { command: "git" });
+  // The input is larger than a pipe buffer, so Git closes the pipe while the host still writes.
+  const result = await Effect.runPromise(
+    runner(tmpdir(), ["check-attr", "--not-an-option"], {
+      allowFailure: true,
+      stdin: "x".repeat(4_000_000),
+    }),
+  );
+  expect(result.ok).toBe(false);
+  expect(result.stderr).not.toBe("");
+});

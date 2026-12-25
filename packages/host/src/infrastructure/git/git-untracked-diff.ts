@@ -1,5 +1,4 @@
-import { mkdtemp, rm, stat, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { stat } from "node:fs/promises";
 import path from "node:path";
 import type { GitFileDiff } from "@openducktor/contracts";
 import { Effect } from "effect";
@@ -11,24 +10,18 @@ import {
   type HostValidationErrorAggregate,
   toHostOperationError,
 } from "../../effect/host-errors";
-import {
-  combineOutput,
-  GIT_OUTPUT_LIMIT_BYTES,
-  type GitCommandRunner,
-  runGitAllowFailure,
-} from "./git-command-runner";
-import { DIFF_PREFIX_OPTIONS, parseDiffGitNewPath } from "./git-diff-header";
-import { encodeIntentToAddIndex } from "./git-intent-to-add-index";
-import { type GitObjectFormat, readObjectFormat } from "./git-object-format";
+import { combineOutput, type GitCommandRunner, runGitAllowFailure } from "./git-command-runner";
+import { DIFF_PREFIX_OPTIONS } from "./git-diff-header";
+import { loadUntrackedBatches, type UntrackedFile, untrackedDiffText } from "./git-untracked-batch";
 
 export type GitDiffError =
   | HostOperationErrorAggregate
   | HostResourceErrorAggregate
   | HostValidationErrorAggregate;
 
-/** Untracked files up to this count are read alone, in one parallel step without a temporary index. */
-const SINGLE_READ_LIMIT = 4;
-const UNTRACKED_READ_CONCURRENCY = 4;
+/** Up to this count, a batch starts about as many processes as the single reads and saves no time. */
+const SINGLE_READ_LIMIT = 10;
+const SINGLE_READ_CONCURRENCY = 4;
 
 const gitOperationError = (message: string, operation: string): HostOperationError =>
   new HostOperationError({ message, operation });
@@ -38,8 +31,6 @@ const gitResourceError = (
   resource: string,
 ): HostResourceError => new HostResourceError({ message, operation, resource });
 
-/** Keeps the line endings and the final blank line of the existing FileDiff contract. */
-const fileDiffText = (patch: string): string => `${patch.replace(/\r?\n/g, "\n")}\n`;
 const loadNoIndexDiffPayload = (
   runner: GitCommandRunner,
   workingDirectory: string,
@@ -101,12 +92,10 @@ const loadNoIndexDiffPayload = (
       type: "added",
       additions: header[1] === "-" ? 0 : Number(header[1]),
       deletions: header[2] === "-" ? 0 : Number(header[2]),
-      diff: fileDiffText(patch),
+      diff: untrackedDiffText(patch),
     };
   });
 
-/** The size is null when the path is not a file that `stat` can read. */
-export type UntrackedFile = { path: string; size: number | null };
 export const expandUntrackedStatusPaths = (
   runner: GitCommandRunner,
   workingDirectory: string,
@@ -156,125 +145,6 @@ export const expandUntrackedStatusPaths = (
     return filePaths.map((filePath) => ({ path: filePath, size: null }));
   });
 
-/**
- * Groups the files so that the output of one read stays below the output limit of a Git command. A
- * file that needs a read of its own is in no group.
- */
-const planUntrackedBatches = (files: Iterable<UntrackedFile>): string[][] => {
-  const batches: string[][] = [];
-  let room = 0;
-  for (const file of files) {
-    if (file.size === null) continue;
-    // A patch adds one byte to each line. Its headers hold the path, with up to 4 bytes for each byte.
-    const outputBound = 2 * file.size + 24 * Buffer.byteLength(file.path) + 512;
-    if (outputBound > GIT_OUTPUT_LIMIT_BYTES) continue;
-    if (outputBound > room) {
-      batches.push([]);
-      room = GIT_OUTPUT_LIMIT_BYTES;
-    }
-    batches.at(-1)?.push(file.path);
-    room -= outputBound;
-  }
-  return batches.filter((batch) => batch.length > 1);
-};
-
-/**
- * Reads the output of `git diff --numstat -z --patch` for new files. Git writes both parts in the
- * same order. The result is null when a file has no plain new-file patch, for example because the
- * file is gone or an external diff driver wrote its part.
- */
-const parseAddedFiles = (output: string, fileCount: number): Map<string, GitFileDiff> | null => {
-  const numstatRecord = /(\d+|-)\t(\d+|-)\t([^\0]+)\0/y;
-  const patchHeader =
-    /(diff --git [^\n]*)\nnew file mode \d+\nindex [^\n]*\n(?:Binary files [^\n]*\n|--- [^\n]*\n\+\+\+ [^\n]*\n@@ -0,0 \+1(?:,(\d+))? @@\n(?=\+))?/y;
-  const files: Array<Pick<GitFileDiff, "file" | "additions" | "deletions">> = [];
-  let offset = 0;
-  for (let record = numstatRecord.exec(output); record; record = numstatRecord.exec(output)) {
-    files.push({
-      file: record[3] ?? "",
-      additions: Number.parseInt(record[1] ?? "", 10) || 0,
-      deletions: Number.parseInt(record[2] ?? "", 10) || 0,
-    });
-    offset = numstatRecord.lastIndex;
-  }
-  if (files.length !== fileCount || output[offset] !== "\0") return null;
-  offset += 1;
-  const diffs = new Map<string, GitFileDiff>();
-  for (const { file, additions, deletions } of files) {
-    patchHeader.lastIndex = offset;
-    const header = patchHeader.exec(output);
-    if (!header || parseDiffGitNewPath(header[1] ?? "") !== file) return null;
-    let end = patchHeader.lastIndex;
-    if (header[0].endsWith(" @@\n")) {
-      for (let line = Number(header[2] ?? 1); line > 0; line -= 1) {
-        if (output[end] !== "+") return null;
-        end = output.indexOf("\n", end) + 1;
-      }
-      if (output.startsWith("\\ ", end)) end = output.indexOf("\n", end) + 1;
-    }
-    diffs.set(file, {
-      file,
-      type: "added",
-      additions,
-      deletions,
-      diff: fileDiffText(output.slice(offset, end)),
-    });
-    offset = end;
-  }
-  return offset === output.length ? diffs : null;
-};
-
-/**
- * Reads many untracked files with one Git command. A temporary index lists them as new files, so the
- * repository, its index, and its objects stay untouched. The result is null when Git cannot read the
- * batch as a whole.
- */
-const loadUntrackedBatch = (
-  runner: GitCommandRunner,
-  workingDirectory: string,
-  files: string[],
-  objectFormat: GitObjectFormat,
-  fullIndex: boolean,
-): Effect.Effect<Map<string, GitFileDiff> | null, GitDiffError> =>
-  Effect.acquireUseRelease(
-    Effect.tryPromise({
-      try: () => mkdtemp(path.join(tmpdir(), "openducktor-git-index-")),
-      catch: (cause) => toHostOperationError(cause, "git.untrackedIndex.create"),
-    }),
-    (directory) =>
-      Effect.gen(function* () {
-        const indexPath = path.join(directory, "index");
-        yield* Effect.tryPromise({
-          try: () => writeFile(indexPath, encodeIntentToAddIndex(files, objectFormat)),
-          catch: (cause) => toHostOperationError(cause, "git.untrackedIndex.write"),
-        });
-        const result = yield* runner(
-          workingDirectory,
-          [
-            // As `--no-index` does, read the file mode from the disk and start no file system monitor.
-            "-c",
-            "core.fileMode=true",
-            "-c",
-            "core.fsmonitor=false",
-            "diff",
-            "--numstat",
-            "-z",
-            "--patch",
-            "--no-renames",
-            ...DIFF_PREFIX_OPTIONS,
-            ...(fullIndex ? ["--full-index"] : []),
-          ],
-          { allowFailure: true, env: { GIT_INDEX_FILE: indexPath } },
-        );
-        return result.ok ? parseAddedFiles(result.stdout, files.length) : null;
-      }),
-    (directory) =>
-      Effect.tryPromise({
-        try: () => rm(directory, { recursive: true, force: true }),
-        catch: (cause) => toHostOperationError(cause, "git.untrackedIndex.remove", { directory }),
-      }),
-  );
-
 export const loadUntrackedDiffs = (
   runner: GitCommandRunner,
   workingDirectory: string,
@@ -282,20 +152,10 @@ export const loadUntrackedDiffs = (
   fullIndex: boolean,
 ): Effect.Effect<GitFileDiff[], GitDiffError> =>
   Effect.gen(function* () {
-    const batches = files.size > SINGLE_READ_LIMIT ? planUntrackedBatches(files.values()) : [];
-    const batched = new Map<string, GitFileDiff>();
-    if (batches.length > 0) {
-      const objectFormat = yield* readObjectFormat(runner, workingDirectory);
-      const results = yield* Effect.forEach(
-        batches,
-        (batch) => loadUntrackedBatch(runner, workingDirectory, batch, objectFormat, fullIndex),
-        { concurrency: UNTRACKED_READ_CONCURRENCY },
-      );
-      for (const diffs of results) {
-        for (const [file, diff] of diffs ?? []) batched.set(file, diff);
-      }
-    }
-    // A file that no batch holds is read alone. That read also reports the error of its file.
+    const batched =
+      files.size > SINGLE_READ_LIMIT
+        ? yield* loadUntrackedBatches(runner, workingDirectory, files.values(), fullIndex)
+        : new Map<string, GitFileDiff>();
     return yield* Effect.forEach(
       files.keys(),
       (filePath) => {
@@ -304,6 +164,6 @@ export const loadUntrackedDiffs = (
           ? Effect.succeed(diff)
           : loadNoIndexDiffPayload(runner, workingDirectory, filePath, fullIndex);
       },
-      { concurrency: UNTRACKED_READ_CONCURRENCY },
+      { concurrency: SINGLE_READ_CONCURRENCY },
     );
   });

@@ -4,22 +4,23 @@ import {
   HostOperationError,
   type HostOperationErrorAggregate,
   HostResourceError,
+  HostValidationError,
   type HostValidationErrorAggregate,
 } from "../../effect/host-errors";
 import {
   combineOutput,
   type GitCommandRunner,
   requireNonEmptyEffect,
+  runGit,
   runGitAllowFailure,
 } from "./git-command-runner";
 import { DIFF_PREFIX_OPTIONS, parseDiffGitNewPath } from "./git-diff-header";
-import { readObjectFormat } from "./git-object-format";
 import { headerLinePath } from "./git-quoted-path";
+import type { UntrackedFile } from "./git-untracked-batch";
 import {
   expandUntrackedStatusPaths,
   type GitDiffError,
   loadUntrackedDiffs,
-  type UntrackedFile,
 } from "./git-untracked-diff";
 
 const gitOperationError = (message: string, operation: string): HostOperationError =>
@@ -29,6 +30,8 @@ const gitResourceError = (
   operation: string,
   resource: string,
 ): HostResourceError => new HostResourceError({ message, operation, resource });
+const gitValidationError = (message: string, field: string): HostValidationError =>
+  new HostValidationError({ message, field });
 const emptyTreeSha1 = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 const emptyTreeSha256 = "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321";
 type DiffStats = { additions: number; deletions: number };
@@ -225,8 +228,22 @@ const emptyTreeOid = (
   workingDirectory: string,
 ): Effect.Effect<string, HostOperationErrorAggregate | HostValidationErrorAggregate> =>
   Effect.gen(function* () {
-    const objectFormat = yield* readObjectFormat(runner, workingDirectory);
-    return objectFormat === "sha1" ? emptyTreeSha1 : emptyTreeSha256;
+    const objectFormat = (yield* runGit(runner, workingDirectory, [
+      "rev-parse",
+      "--show-object-format",
+    ])).trim();
+    if (objectFormat === "sha1") {
+      return emptyTreeSha1;
+    }
+    if (objectFormat === "sha256") {
+      return emptyTreeSha256;
+    }
+    return yield* Effect.fail(
+      gitValidationError(
+        `Unsupported git object format for empty tree branch diff base: ${objectFormat}`,
+        "objectFormat",
+      ),
+    );
   });
 export const resolveBranchDiffBase = (
   runner: GitCommandRunner,

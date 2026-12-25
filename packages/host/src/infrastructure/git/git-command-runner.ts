@@ -223,6 +223,8 @@ const runSpawnedGit = (
     });
     child.on("error", onError);
     child.on("close", onClose);
+    // Git can end before it reads all of its input. The close event reports its exit status.
+    child.stdin.on("error", () => {});
     child.stdin.end(options.stdin);
   });
 export const createDefaultGitRunner = (
