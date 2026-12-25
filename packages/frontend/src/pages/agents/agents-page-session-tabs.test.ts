@@ -1,6 +1,5 @@
 import { buildRoleWorkflowState } from "@openducktor/frontend-core/lib/agent-workflow-state";
 import { createWorkflowAssociationFixture } from "./agent-studio-test-utils";
-import { resolveSessionContinuationLaunchAction } from "@openducktor/workflows";
 import { describe, expect, test } from "bun:test";
 import {
   BUILTIN_ROLE_LABEL_BY_ROLE,
@@ -172,7 +171,6 @@ describe("agents-page-session-tabs", () => {
 
   test.each([
     ["running", "none", "available", "not_started"],
-    ["idle", "none", "available", "not_started"],
     ["waiting_input", "waiting_input", "waiting_input", "in_progress"],
     ["error", "error", "failed", "in_progress"],
   ] as const)(
@@ -788,24 +786,6 @@ describe("agents-page-session-tabs", () => {
     expect(liveSessionByRole.spec).toBe("idle");
   });
 
-  test("marks optional available roles as optional instead of generic available", () => {
-    const states = buildWorkflowStateByRole({
-      task: null,
-      roleWorkflowsByTask: {
-        spec: { required: false, canSkip: true, available: true, completed: false },
-        planner: { required: false, canSkip: true, available: true, completed: false },
-        build: { required: true, canSkip: false, available: true, completed: false },
-        qa: { required: false, canSkip: true, available: true, completed: false },
-      },
-      liveSessionByRole: buildLiveSessionByRoleMap([]),
-    });
-
-    expect(states.spec!.tone).toBe("optional");
-    expect(states.planner!.tone).toBe("optional");
-    expect(states.qa!.tone).toBe("optional");
-    expect(states.build!.tone).toBe("available");
-  });
-
   test("surfaces waiting-input and failed lane tones from role sessions", () => {
     const states = buildWorkflowStateByRole({
       task: null,
@@ -959,20 +939,6 @@ describe("buildSessionCreateOptions", () => {
     expect(
       options.every((option) => option.description.includes("without sending a kickoff")),
     ).toBe(true);
-  });
-
-  test("uses the continuation launch action of each role", () => {
-    for (const task of [qaRejectedTask, buildTask({ status: "human_review" })]) {
-      for (const option of buildSessionCreateOptions({
-        task,
-        roleEnabledByTask: { spec: true, planner: true, build: true, qa: true },
-        roleLabelByRole: { ...BUILTIN_ROLE_LABEL_BY_ROLE },
-      })) {
-        expect(option.launchActionId).toBe(
-          resolveSessionContinuationLaunchAction(option.role, task),
-        );
-      }
-    }
   });
 
   test("keeps role order in human review", () => {

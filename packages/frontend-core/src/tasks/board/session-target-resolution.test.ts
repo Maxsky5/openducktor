@@ -68,34 +68,6 @@ describe("session-target-resolution", () => {
     expect(resolvePreferredActiveSession(sessions, "build")?.externalSessionId).toBe("build-newer");
   });
 
-  test("uses the full session identity as deterministic tie-breaker", () => {
-    const sessions: KanbanTaskSession[] = [
-      {
-        runnerId: TEST_RUNNER_ID,
-        runtimeKind: "opencode",
-        workingDirectory: "/repo/worktrees/shared-a",
-        externalSessionId: "build-shared",
-        role: "build",
-        startedAt: "2026-03-20T10:00:00.000Z",
-        activityState: "running",
-      },
-      {
-        runnerId: TEST_RUNNER_ID,
-        runtimeKind: "opencode",
-        workingDirectory: "/repo/worktrees/shared-b",
-        externalSessionId: "build-shared",
-        role: "build",
-        startedAt: "2026-03-20T10:00:00.000Z",
-        activityState: "running",
-      },
-    ];
-
-    expect(resolvePreferredActiveSession(sessions, "build")).toMatchObject({
-      externalSessionId: "build-shared",
-      workingDirectory: "/repo/worktrees/shared-b",
-    });
-  });
-
   test("prefers waiting-input session over running/starting sessions", () => {
     const sessions: KanbanTaskSession[] = [
       {

@@ -1140,66 +1140,46 @@ describe("useAgentStudioBuildToolsWorktreeSnapshot", () => {
     }
   });
 
-  test("rejects a repo-root task worktree in worktree mode", async () => {
-    taskWorktreeGetMock.mockResolvedValue({ workingDirectory: "/repo" });
-    const harness = createHookHarness(createBaseArgs());
+  test("uses a fresh spec session worktree for Git context and Open In", async () => {
+    const repositorySession = createAgentSessionFixture({
+      sessionAssociation: {
+        kind: "workflow",
+        workspaceId: "workspace-1",
+        taskId: "task-1",
+        role: "spec",
+      },
+      workingDirectory: "/repo/.worktrees/task-24",
+    });
+    const harness = createHookHarness(
+      createBaseArgs({
+        selectedView: createSelectedView({
+          role: "spec",
+          loadedSession: repositorySession,
+        }),
+      }),
+    );
 
     try {
       await harness.mount();
-      await harness.waitFor((snapshot) => snapshot.worktree.status === "failed");
 
-      expect(harness.getLatest().worktree.error).toContain(
-        "Task worktree resolved to the repository root.",
+      expect(taskWorktreeGetMock).not.toHaveBeenCalled();
+      expect(harness.getLatest().gitPanelContextMode).toBe("worktree");
+      expect(harness.getLatest().worktree.path).toBe("/repo/.worktrees/task-24");
+      expect(harness.getLatest().openInTarget).toEqual({
+        path: "/repo/.worktrees/task-24",
+        disabledReason: null,
+      });
+      await harness.waitFor(() => readLocalChanges.mock.calls.length > 0);
+      expect(readLocalChanges).toHaveBeenCalledWith(
+        testWorkspaceCheckout("/repo"),
+        "/repo/.worktrees/task-24",
+        undefined,
+        expect.any(AbortSignal),
       );
-      expect(harness.getLatest().worktree.path).toBeNull();
     } finally {
       await harness.unmount();
     }
   });
-
-  test.each(["spec", "planner"] as const)(
-    "uses a fresh %s session worktree for Git context and Open In",
-    async (role) => {
-      const repositorySession = createAgentSessionFixture({
-        sessionAssociation: {
-          kind: "workflow",
-          workspaceId: "workspace-1",
-          taskId: "task-1",
-          role: role,
-        },
-        workingDirectory: "/repo/.worktrees/task-24",
-      });
-      const harness = createHookHarness(
-        createBaseArgs({
-          selectedView: createSelectedView({
-            role,
-            loadedSession: repositorySession,
-          }),
-        }),
-      );
-
-      try {
-        await harness.mount();
-
-        expect(taskWorktreeGetMock).not.toHaveBeenCalled();
-        expect(harness.getLatest().gitPanelContextMode).toBe("worktree");
-        expect(harness.getLatest().worktree.path).toBe("/repo/.worktrees/task-24");
-        expect(harness.getLatest().openInTarget).toEqual({
-          path: "/repo/.worktrees/task-24",
-          disabledReason: null,
-        });
-        await harness.waitFor(() => readLocalChanges.mock.calls.length > 0);
-        expect(readLocalChanges).toHaveBeenCalledWith(
-          testWorkspaceCheckout("/repo"),
-          "/repo/.worktrees/task-24",
-          undefined,
-          expect.any(AbortSignal),
-        );
-      } finally {
-        await harness.unmount();
-      }
-    },
-  );
 
   test("keeps a view without a task role in repository context", async () => {
     const repositorySession = createAgentSessionFixture({

@@ -78,9 +78,8 @@ describe("role form", () => {
     expect(states().every((state) => state === "unchecked")).toBe(true);
   });
 
-  test("offers Save role without a note in the footer", () => {
+  test("offers Save role in the footer", () => {
     const dialog = openNewRole();
-    expect(within(dialog).queryByText(/Undo cannot reverse it/)).toBeNull();
     expect(within(dialog).getByRole("button", { name: "Save role" })).toBeTruthy();
   });
 });

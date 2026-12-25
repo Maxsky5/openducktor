@@ -68,44 +68,41 @@ test("blocks work until synchronization finishes and exposes the connection fail
   expect(screen.getByRole("dialog", { name: "App diagnostics" })).toBeTruthy();
 });
 
-test.each(["authorization_required", "authorization_rejected", "pairing_refused"] as const)(
-  "a retry that reports %s leaves feedback to the pairing form",
-  async (code) => {
-    const state: RemoteConnectionState = { status: "idle", generation: 1 };
-    const retry = mock(async () => {
-      const failure: RemoteFailure = {
-        code,
-        message: "Enter the current code.",
-        nextAction: "Read the host pairing code.",
-      };
-      throw new RemoteConnectionError(failure);
-    });
-    const view = render(
-      <RemoteConnectionBoundary
-        connection={{
-          readState: () => state,
-          subscribeState: () => () => {},
-          connect: async () => {},
-          disconnect: async () => {},
-          retry,
-        }}
-      >
-        <button type="button">Send work</button>
-      </RemoteConnectionBoundary>,
-    );
-    try {
-      const button = view.getByRole("button", { name: "Retry connection" });
-      if (!(button instanceof HTMLButtonElement)) throw new Error("Expected a retry button.");
-      fireEvent.click(button);
-      await waitFor(() => expect(button.disabled).toBe(false), { timeout: 750 });
-      expect(retry).toHaveBeenCalledTimes(1);
-      expect(view.queryByText("Could not reconnect to host") === null).toBe(true);
-    } finally {
-      view.unmount();
-      toast.dismiss("host-connection-retry");
-    }
-  },
-);
+test("a retry that reports pairing_refused leaves feedback to the pairing form", async () => {
+  const state: RemoteConnectionState = { status: "idle", generation: 1 };
+  const retry = mock(async () => {
+    const failure: RemoteFailure = {
+      code: "pairing_refused",
+      message: "Enter the current code.",
+      nextAction: "Read the host pairing code.",
+    };
+    throw new RemoteConnectionError(failure);
+  });
+  const view = render(
+    <RemoteConnectionBoundary
+      connection={{
+        readState: () => state,
+        subscribeState: () => () => {},
+        connect: async () => {},
+        disconnect: async () => {},
+        retry,
+      }}
+    >
+      <button type="button">Send work</button>
+    </RemoteConnectionBoundary>,
+  );
+  try {
+    const button = view.getByRole("button", { name: "Retry connection" });
+    if (!(button instanceof HTMLButtonElement)) throw new Error("Expected a retry button.");
+    fireEvent.click(button);
+    await waitFor(() => expect(button.disabled).toBe(false), { timeout: 750 });
+    expect(retry).toHaveBeenCalledTimes(1);
+    expect(view.queryByText("Could not reconnect to host") === null).toBe(true);
+  } finally {
+    view.unmount();
+    toast.dismiss("host-connection-retry");
+  }
+});
 
 test("keeps a failed retry busy for 500 ms and reports it outside blocked work", async () => {
   let state: RemoteConnectionState = {

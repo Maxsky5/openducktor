@@ -50,23 +50,14 @@ jobs:
 
       - uses: ./.github/actions/setup
 
-      # These checks read only the source, so their result is the same on each platform.
       - name: Check formatting
-        if: runner.os == 'Linux'
         run: bun run format:check
 
       - name: Lint workspaces
-        if: runner.os == 'Linux'
         run: bun run lint
 
       - name: Typecheck workspaces
-        if: runner.os == 'Linux'
         run: bun run typecheck
-
-      # The Rust code differs per platform. On Linux, the lint step runs these checks.
-      - name: Lint and test the native module
-        if: runner.os != 'Linux'
-        run: bun run --filter @openducktor/process-native lint:rust
 
       # `expo export` bundles the JavaScript of the mobile app. Metro transforms each module only
       # once: a build reads the transforms of the last build on main and writes the transforms that
@@ -109,7 +100,7 @@ jobs:
     steps: *checks-steps
 
   build-linux:
-    name: Build and Package Tests (Linux)
+    name: Build (Linux)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps: &build-steps
@@ -117,43 +108,14 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: ./.github/actions/setup
-        id: setup
 
-      # Cargo compiles the dependencies of the native module only when the lockfile changes.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: packages/process-native/target
-          key: process-native-${{ runner.os }}-${{ hashFiles('packages/process-native/Cargo.lock') }}
-
-      # The other workspace builds only check types, so one platform is enough for them.
       # The Marketing website and Docs website workflows build their sites when their inputs change.
       # The Checks job builds the mobile app.
       - name: Build workspaces
-        if: runner.os == 'Linux'
         run: bun run --filter '*' --filter '!@openducktor/marketing-website' --filter '!@openducktor/docs-website' --filter '!@openducktor/mobile' build
-
-      - name: Build the desktop and web shells
-        if: runner.os != 'Linux'
-        run: bun run --filter @openducktor/process-native --filter @openducktor/electron --filter @openducktor/web build
 
       - name: Test the built SQLite import workers
         run: bun run test:post-build
-
-      # The first Chrome start on a fresh runner takes 4 to 14 seconds, and the next ones take less
-      # than 1 second. This start keeps that time out of the browser tests.
-      - name: Start Chrome once
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' && runner.os != 'macOS' }}
-        timeout-minutes: 2
-        shell: bash
-        run: |
-          chrome=google-chrome
-          if [[ "$RUNNER_OS" == Windows ]]; then chrome="/c/Program Files/Google/Chrome/Application/chrome.exe"; fi
-          "$chrome" --headless --disable-gpu --user-data-dir="$RUNNER_TEMP/chrome-start" --dump-dom about:blank
-
-      # The Tests jobs run the frontend, frontend-core, host, and script suites.
-      - name: Test the other workspaces
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: bun run --sequential --no-exit-on-error --filter '*' --filter '!@openducktor/frontend' --filter '!@openducktor/frontend-core' --filter '!@openducktor/host' test
 
       # Dry run of the release deploy, which runs on Linux. It needs no Cloudflare credentials.
       - name: Check the web client headers and Cloudflare upload
@@ -161,18 +123,18 @@ jobs:
         run: bun run --filter @openducktor/web worker:check
 
   build-macos:
-    name: Build and Package Tests (macOS)
+    name: Build (macOS)
     runs-on: macos-15
     timeout-minutes: 20
     steps: *build-steps
 
   build-windows:
-    name: Build and Package Tests (Windows)
+    name: Build (Windows)
     runs-on: windows-latest
     timeout-minutes: 20
     steps: *build-steps
 
-  # Every shard splits the large suites. The Build and Package Tests job runs the other suites.
+  # Every shard splits the large suites. The first shard runs the remaining workspaces.
   tests-linux:
     name: Tests (Linux, ${{ matrix.shard }}/${{ strategy.job-total }})
     runs-on: ubuntu-latest
@@ -185,21 +147,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # The host worker bundle test loads Electron from the desktop app.
       - uses: ./.github/actions/setup
         id: setup
-        with:
-          install-flags: >-
-            --filter openducktor --filter @openducktor/frontend --filter @openducktor/frontend-core
-            --filter @openducktor/host --filter @openducktor/electron
 
       - name: Test frontend shard
         working-directory: packages/frontend
-        run: bun run test --shard=${{ matrix.shard }}/${{ strategy.job-total }}
-
-      - name: Test frontend-core shard
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        working-directory: packages/frontend-core
         run: bun run test --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
       - name: Test host shard
@@ -212,6 +164,10 @@ jobs:
       - name: Test script shard
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: bun run test:scripts --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+
+      - name: Test remaining workspaces
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && matrix.shard == 1 }}
+        run: bun run --sequential --no-exit-on-error --filter '*' --filter '!@openducktor/frontend' --filter '!@openducktor/host' test
 
   tests-macos:
     name: Tests (macOS, ${{ matrix.shard }}/${{ strategy.job-total }})

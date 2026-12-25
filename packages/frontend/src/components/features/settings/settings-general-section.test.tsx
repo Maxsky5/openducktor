@@ -9,10 +9,9 @@ import {
 import { GeneralSettingsSection } from "./settings-general-section";
 import { type SettingsDialogHandoff, SettingsDialogHandoffContext } from "./settings-modal-context";
 
-test("general settings retain app updates without the obsolete background-tab preference", () => {
+test("general settings show no Feature tour row outside the shared Settings", () => {
   const html = renderToStaticMarkup(createElement(GeneralSettingsSection, { disabled: false }));
   expect(html).toContain("General settings");
-  expect(html).not.toContain("task tab");
   // Without the handoff of the shared Settings, General has no Feature tour row.
   expect(html).not.toContain("Show tour");
 });

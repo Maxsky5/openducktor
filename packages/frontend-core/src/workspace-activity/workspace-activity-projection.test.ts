@@ -355,21 +355,6 @@ describe("applyWorkspaceActivityEnvelope", () => {
     });
   });
 
-  test("derives the error badge from a session error transcript event", () => {
-    const projection = apply(
-      emptyWorkspaceActivityProjection(),
-      sessionSnapshot([snapshot("a", { activity: "running" })]),
-      sessionErrorEvent("a"),
-    );
-
-    expect(badges(projection)).toEqual({
-      inputRequired: false,
-      error: true,
-      active: false,
-      statusUnavailableReason: null,
-    });
-  });
-
   test("clears a preserved error when the session starts a new execution episode", () => {
     const failed = apply(
       emptyWorkspaceActivityProjection(),

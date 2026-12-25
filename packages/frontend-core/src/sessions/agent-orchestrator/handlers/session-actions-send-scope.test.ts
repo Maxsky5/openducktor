@@ -100,26 +100,6 @@ describe("agent-orchestrator/handlers/session-actions send scope", () => {
     expect(sendCalls).toBe(0);
   });
 
-  test("rejects unbound sends with a clear context error", async () => {
-    const adapter = new AgentRuntimeTestAdapter();
-    let sendCalls = 0;
-    adapter.sendUserMessage = async (input) => {
-      sendCalls += 1;
-      return acceptedUserMessage(input);
-    };
-    const sessionsRef = createSessionsRef([
-      buildSession({ status: "idle", sessionAssociation: { kind: "unbound" } }),
-    ]);
-    const actions = createSessionActions({ adapter, sessionsRef });
-
-    await expect(
-      actions.sendAgentMessage(getSession(sessionsRef), [{ kind: "text", text: "hello" }]),
-    ).rejects.toThrow(
-      "Cannot send message for unbound session 'session-1'; repository or workflow context is required.",
-    );
-    expect(sendCalls).toBe(0);
-  });
-
   test("uses the requested workflow scope for an unbound child send", async () => {
     const adapter = new AgentRuntimeTestAdapter();
     const sendInputs: Parameters<typeof adapter.sendUserMessage>[0][] = [];

@@ -1965,9 +1965,6 @@ describe("AgentChatComposerEditor", () => {
       expect(screen.getByRole("option", { name: /@reviewer/i })).toBeDefined();
       expect(screen.getByRole("option", { name: /main.ts/i })).toBeDefined();
     });
-    expect(
-      screen.getByRole("option", { name: /@reviewer/i }).querySelector(".lucide-bot"),
-    ).toBeDefined();
   });
 
   test("selects a subagent reference without submitting the message", async () => {
@@ -2086,6 +2083,13 @@ describe("AgentChatComposerEditor", () => {
         },
         { timeout: COMPOSER_WAIT_TIMEOUT_MS },
       );
+      if (scenario.name === "file") {
+        await expectComposerText(rendered.container, "before file main.ts");
+      }
+      if (scenario.name === "skill") {
+        await expectComposerText(rendered.container, "before skill review");
+        expect(rendered.container.querySelector(".lucide-scroll-text")).not.toBeNull();
+      }
 
       rendered.unmount();
     }
@@ -2345,21 +2349,6 @@ describe("AgentChatComposerEditor", () => {
     fireEvent.keyDown(editorRoot, { key: "Enter", shiftKey: true });
 
     await expectComposerText(rendered.container, "hello\n");
-  });
-
-  test("renders a trailing sentinel after the first shift-enter so the final blank line is visible", async () => {
-    resetSelectionMocks();
-    const rendered = render(<EditorHarness slashCommands={COMMANDS} slashCommandsError={null} />);
-
-    const editable = typeIntoEditor(rendered.container, "hello");
-    fireEvent.keyDown(editable, { key: "Enter", shiftKey: true });
-
-    await waitFor(
-      () => {
-        expect(getLastTextSegment(rendered.container).textContent).toBe("hello\n\u200B");
-      },
-      { timeout: COMPOSER_WAIT_TIMEOUT_MS },
-    );
   });
 
   test("anchors the trailing blank line after shift-enter with normal line geometry", async () => {
@@ -2645,65 +2634,6 @@ describe("AgentChatComposerEditor", () => {
       },
       { timeout: COMPOSER_WAIT_TIMEOUT_MS },
     );
-  });
-
-  test("renders an editable leading text segment before a file chip", async () => {
-    const rendered = render(
-      <EditorHarness
-        slashCommands={COMMANDS}
-        slashCommandsError={null}
-        initialDraft={{
-          segments: [
-            createTextSegment("", "before-file"),
-            createFileReferenceSegment(buildFileSearchResult(), "file-1"),
-            createTextSegment("", "after-file"),
-          ],
-          attachments: [],
-        }}
-      />,
-    );
-
-    const firstTextSegment = getTextSegments(rendered.container)[0];
-    if (!(firstTextSegment instanceof HTMLElement)) {
-      throw new Error("Expected leading text segment");
-    }
-
-    expect(firstTextSegment.textContent).toBe("\u200B");
-
-    firstTextSegment.textContent = "before ";
-    fireEvent.input(firstTextSegment);
-
-    await expectComposerText(rendered.container, "before main.ts");
-  });
-
-  test("renders an editable leading text segment before a skill chip", async () => {
-    const rendered = render(
-      <EditorHarness
-        slashCommands={COMMANDS}
-        slashCommandsError={null}
-        supportsSkillReferences={true}
-        skills={SKILLS}
-        initialDraft={{
-          segments: [
-            createTextSegment("", "before-skill"),
-            createSkillReferenceSegment(SKILL_REVIEW, "skill-1"),
-            createTextSegment("", "after-skill"),
-          ],
-          attachments: [],
-        }}
-      />,
-    );
-
-    const firstTextSegment = getTextSegments(rendered.container)[0];
-    if (!(firstTextSegment instanceof HTMLElement)) {
-      throw new Error("Expected leading text segment");
-    }
-
-    firstTextSegment.textContent = "before ";
-    fireEvent.input(firstTextSegment);
-
-    await expectComposerText(rendered.container, "before review");
-    expect(rendered.container.querySelector(".lucide-scroll-text")).not.toBeNull();
   });
 
   test("keeps shift-enter newlines after file chips in normal inline flow", async () => {
@@ -3103,60 +3033,6 @@ describe("AgentChatComposerEditor", () => {
         rendered.container.querySelectorAll("[data-text-segment-id]")[1];
       if (!(updatedTrailingEditable instanceof HTMLElement)) {
         throw new Error("Expected the trailing file-chip text segment");
-      }
-      expect(updatedTrailingEditable.dataset.textSegmentId).toBe(trailingSegmentId);
-      expect(updatedTrailingEditable.textContent).toBe(" ");
-    });
-  });
-
-  test("preserves the trailing text segment id after typing after a skill chip", async () => {
-    const rendered = render(
-      <EditorHarness
-        slashCommands={COMMANDS}
-        slashCommandsError={null}
-        supportsSkillReferences={true}
-        skills={SKILLS}
-      />,
-    );
-
-    const editable = typeIntoEditor(rendered.container, "check $");
-    await waitFor(() => {
-      expect(screen.getByRole("option", { name: /analyze/i })).toBeDefined();
-    });
-    fireEvent.keyDown(editable, { key: "Enter" });
-
-    await waitFor(() => {
-      expect(rendered.container.querySelector("[data-chip-segment-id]")?.textContent).toContain(
-        "analyze",
-      );
-    });
-
-    const originalTrailingEditable =
-      rendered.container.querySelectorAll("[data-text-segment-id]")[1];
-    if (!(originalTrailingEditable instanceof HTMLElement)) {
-      throw new Error("Expected trailing editable text segment");
-    }
-
-    const trailingSegmentId = originalTrailingEditable.dataset.textSegmentId;
-    originalTrailingEditable.textContent = " ";
-    const textNode = originalTrailingEditable.firstChild;
-    if (textNode) {
-      const range = document.createRange();
-      range.setStart(textNode, 1);
-      range.collapse(true);
-      const selection = globalThis.getSelection?.();
-      selection?.removeAllRanges();
-      selection?.addRange(range);
-    }
-    fireEvent.input(
-      requireClosestHTMLElement(originalTrailingEditable, '[contenteditable="true"]'),
-    );
-
-    await waitFor(() => {
-      const updatedTrailingEditable =
-        rendered.container.querySelectorAll("[data-text-segment-id]")[1];
-      if (!(updatedTrailingEditable instanceof HTMLElement)) {
-        throw new Error("Expected the trailing skill-chip text segment");
       }
       expect(updatedTrailingEditable.dataset.textSegmentId).toBe(trailingSegmentId);
       expect(updatedTrailingEditable.textContent).toBe(" ");

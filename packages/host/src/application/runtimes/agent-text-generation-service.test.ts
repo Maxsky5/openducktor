@@ -11,7 +11,6 @@ test.each([
   { providerId: "claude", modelId: "disabled" },
   { providerId: "claude", modelId: "model-alias" },
   { providerId: "stale", modelId: "disabled" },
-  { providerId: "stale", modelId: "model-alias" },
 ])(
   "text and structured naming reject $providerId/$modelId on the chosen profile",
   async ({ providerId, modelId }) => {

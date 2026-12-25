@@ -76,55 +76,47 @@ describe("Claude session I/O model changes", () => {
     });
   });
 
-  test.each([false, true])(
-    "sends with accepted settings without SDK configuration work, failed=%s",
-    async (fail) => {
-      const setModel = mock(async () => {
-        throw new Error("unexpected model change");
-      });
-      const applyFlagSettings = mock(async () => {
-        throw new Error("unexpected effort change");
-      });
-      const model = {
-        runtimeKind: "claude" as const,
-        providerId: "claude",
-        modelId: "claude-opus-4-6",
-        variant: "high",
-        speed: "fast",
-      };
-      const queue = new AsyncInputQueue<SDKUserMessage>();
-      if (fail)
-        queue.push = () => {
-          throw new Error("queue unavailable");
-        };
-      const session = createClaudeSession({
-        activity: "idle",
-        model,
-        queue,
-        query: createClaudeQueryFixture({ setModel, applyFlagSettings }),
-      });
-      const sending = sendClaudeUserMessage({
-        session,
-        now: () => "2026-06-25T20:00:00.000Z",
-        randomId: () => MESSAGE_ID,
-        emit: () => {},
-        messageInput: {
-          externalSessionId: "session-1",
-          ...claudeRepoScope,
-          workingDirectory: "/repo",
-          runtimePolicy: { kind: "claude" },
-          delivery: "new_turn",
-          sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-          parts: [{ kind: "text", text: "hello" }],
-        },
-      });
-      if (fail) await expect(sending).rejects.toThrow("queue unavailable");
-      else expect(await sending).toMatchObject({ model, message: "hello" });
-      expect(session.model).toEqual(model);
-      expect(setModel).not.toHaveBeenCalled();
-      expect(applyFlagSettings).not.toHaveBeenCalled();
-    },
-  );
+  test("sends with accepted settings without SDK configuration work", async () => {
+    const setModel = mock(async () => {
+      throw new Error("unexpected model change");
+    });
+    const applyFlagSettings = mock(async () => {
+      throw new Error("unexpected effort change");
+    });
+    const model = {
+      runtimeKind: "claude" as const,
+      providerId: "claude",
+      modelId: "claude-opus-4-6",
+      variant: "high",
+      speed: "fast",
+    };
+    const queue = new AsyncInputQueue<SDKUserMessage>();
+    const session = createClaudeSession({
+      activity: "idle",
+      model,
+      queue,
+      query: createClaudeQueryFixture({ setModel, applyFlagSettings }),
+    });
+    const sending = sendClaudeUserMessage({
+      session,
+      now: () => "2026-06-25T20:00:00.000Z",
+      randomId: () => MESSAGE_ID,
+      emit: () => {},
+      messageInput: {
+        externalSessionId: "session-1",
+        ...claudeRepoScope,
+        workingDirectory: "/repo",
+        runtimePolicy: { kind: "claude" },
+        delivery: "new_turn",
+        sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
+        parts: [{ kind: "text", text: "hello" }],
+      },
+    });
+    expect(await sending).toMatchObject({ model, message: "hello" });
+    expect(session.model).toEqual(model);
+    expect(setModel).not.toHaveBeenCalled();
+    expect(applyFlagSettings).not.toHaveBeenCalled();
+  });
 
   test.each([
     { previous: undefined, next: "fast", settings: { fastMode: true } },

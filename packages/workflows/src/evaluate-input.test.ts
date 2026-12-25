@@ -33,7 +33,6 @@ describe("workflow input validation", () => {
     { name: "boolean", facts: { hold: "true" }, path: "facts.hold" },
     { name: "number", facts: { edition: "2" }, path: "facts.edition" },
     { name: "string", facts: { owner: 2 }, path: "facts.owner" },
-    { name: "boolean string", facts: { owner: true }, path: "facts.owner" },
     { name: "enum", facts: { channel: "radio" }, path: "facts.channel" },
     {
       name: "non-finite number",

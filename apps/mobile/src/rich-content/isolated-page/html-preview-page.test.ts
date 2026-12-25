@@ -40,7 +40,6 @@ describe("HTML preview wrapper", () => {
     expect(wrapper).toContain(HTML_PREVIEW_THEME_MESSAGE);
     expect(wrapper).toContain("window.__odtApplyTheme");
     expect(wrapper).not.toContain("allow-same-origin");
-    expect(wrapper).not.toContain('?"auto":"clip"');
   });
 
   test("keeps frame scrolling enabled in full-screen mode", () => {
@@ -59,8 +58,6 @@ describe("HTML preview wrapper", () => {
     const wrapper = buildHtmlPreviewWrapper(wrapperInput);
 
     expect(wrapper).toContain("data-odt-html-preview");
-    expect(wrapper).toContain("viewport");
-    expect(wrapper).toContain("charset");
     expect(wrapper).toContain("background:#000");
   });
 

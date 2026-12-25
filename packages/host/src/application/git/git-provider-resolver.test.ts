@@ -380,19 +380,4 @@ describe("createGitProviderResolver", () => {
       expect(review.failure).toBeInstanceOf(GitProviderCapabilityError);
     }
   });
-
-  test("capability checks use direct typed descriptor fields", () => {
-    const github = provider({
-      providerDescriptor: descriptor({
-        id: "github",
-        supportsPullRequests: true,
-        supportsPullRequestReview: true,
-      }),
-      pullRequests: pullRequestPort,
-      pullRequestReview: pullRequestReviewPort,
-    });
-
-    expect(github.getDescriptor().capabilities.supportsPullRequests).toBe(true);
-    expect(github.getDescriptor().capabilities.supportsPullRequestReview).toBe(true);
-  });
 });

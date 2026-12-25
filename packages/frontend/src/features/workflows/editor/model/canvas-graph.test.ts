@@ -45,16 +45,6 @@ const edgeOf = (document: WorkflowDocument, eventId: string) =>
   );
 
 describe("canvas graph", () => {
-  test("draws one line for each pair of a source and an outcome target", () => {
-    expect(edgeKeys(reviewDocument())).toEqual([
-      "arrow:start:open->build",
-      "arrow:submit:build->review",
-      "arrow:submit:open->review",
-      "loop:comment:review->review",
-      "arrow:reject:review->build",
-    ]);
-  });
-
   test("each transition draws its own line, even between the same two boxes", () => {
     let document = addEvent(reviewDocument(), "open", "build", "skip").document;
     document = addEvent(document, "review", null, "note").document;

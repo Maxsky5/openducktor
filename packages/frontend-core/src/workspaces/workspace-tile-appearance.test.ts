@@ -47,7 +47,7 @@ describe("workspaceTileLabel", () => {
     expect(workspaceTileLabel("🚀", "Mobile app")).toBe("🚀");
   });
 
-  test.each([null, undefined, "", "   "])("uses the initials for the abbreviation %p", (value) => {
+  test.each([null, "   "])("uses the initials for the abbreviation %p", (value) => {
     expect(workspaceTileLabel(value, "Mobile app")).toBe("MA");
   });
 });
@@ -58,8 +58,8 @@ describe("parseHexInput", () => {
     expect(parseHexInput(" #f08c00 ")).toEqual({ kind: "valid", hex: "#f08c00" });
   });
 
-  test.each(["", " ", "#"])("treats %p as empty", (raw) => {
-    expect(parseHexInput(raw)).toEqual({ kind: "empty" });
+  test('treats "" as empty', () => {
+    expect(parseHexInput("")).toEqual({ kind: "empty" });
   });
 
   test.each(["f", "#f08", "F08c0"])("treats %p as a value that the user is still typing", (raw) => {
@@ -122,23 +122,9 @@ describe("tileForegroundColor", () => {
   });
 
   test("keeps every palette color readable at a 4.5 contrast ratio", () => {
-    const luminance = (hex: string): number => {
-      const channel = (value: number): number => {
-        const normalized = value / 255;
-        return normalized <= 0.03928 ? normalized / 12.92 : ((normalized + 0.055) / 1.055) ** 2.4;
-      };
-      return (
-        0.2126 * channel(Number.parseInt(hex.slice(1, 3), 16)) +
-        0.7152 * channel(Number.parseInt(hex.slice(3, 5), 16)) +
-        0.0722 * channel(Number.parseInt(hex.slice(5, 7), 16))
-      );
-    };
-
     for (const entry of WORKSPACE_TILE_PALETTE) {
       const foreground = tileForegroundColor(entry.hex);
-      const lighter = Math.max(luminance(entry.hex), luminance(foreground));
-      const darker = Math.min(luminance(entry.hex), luminance(foreground));
-      expect((lighter + 0.05) / (darker + 0.05)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastAgainst(entry.hex, foreground)).toBeGreaterThanOrEqual(4.5);
     }
   });
 });

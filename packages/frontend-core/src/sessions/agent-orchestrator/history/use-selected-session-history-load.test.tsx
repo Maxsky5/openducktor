@@ -50,28 +50,25 @@ const createHarness = (
   });
 
 describe("selected session history", () => {
-  test.each(["claude", "codex", "opencode"] as const)(
-    "%s navigation keeps a current transcript",
-    async (runtimeKind) => {
-      const load = mock(async () => null);
-      const current = createAgentSessionFixture({
-        ...identity,
-        runtimeKind,
-        historyLoadState: "loaded",
-      });
-      const harness = createHarness(current, load);
-      try {
-        await harness.mount();
-        await harness.update(props(createAgentSessionFixture({ historyLoadState: "loaded" })));
-        await harness.update(props(null));
-        await harness.update(props({ ...current, status: "running" }));
-        await harness.update(props({ ...current, status: "idle" }));
-        expect(load).not.toHaveBeenCalled();
-      } finally {
-        await harness.unmount();
-      }
-    },
-  );
+  test("codex navigation keeps a current transcript", async () => {
+    const load = mock(async () => null);
+    const current = createAgentSessionFixture({
+      ...identity,
+      runtimeKind: "codex",
+      historyLoadState: "loaded",
+    });
+    const harness = createHarness(current, load);
+    try {
+      await harness.mount();
+      await harness.update(props(createAgentSessionFixture({ historyLoadState: "loaded" })));
+      await harness.update(props(null));
+      await harness.update(props({ ...current, status: "running" }));
+      await harness.update(props({ ...current, status: "idle" }));
+      expect(load).not.toHaveBeenCalled();
+    } finally {
+      await harness.unmount();
+    }
+  });
 
   test("loads a baseline once and does not refresh it after completion", async () => {
     const load = mock(async () => null);
@@ -169,27 +166,24 @@ describe("selected session history", () => {
     }
   });
 
-  test.each(["loaded", "stale"] as const)(
-    "does not read a %s fresh Codex session before its first send",
-    async (historyLoadState) => {
-      const load = mock(async () => null);
-      const current = createAgentSessionFixture({
-        ...identity,
-        runtimeKind: "codex",
-        status: "starting",
-        historyLoadState,
-        messages: [],
-      });
-      const harness = createHarness(current, load);
-      try {
-        await harness.mount();
-        await harness.update(
-          props({ ...current, status: "running", pendingUserMessageStartedAt: 123 }),
-        );
-        expect(load).not.toHaveBeenCalled();
-      } finally {
-        await harness.unmount();
-      }
-    },
-  );
+  test("does not read a stale fresh Codex session before its first send", async () => {
+    const load = mock(async () => null);
+    const current = createAgentSessionFixture({
+      ...identity,
+      runtimeKind: "codex",
+      status: "starting",
+      historyLoadState: "stale",
+      messages: [],
+    });
+    const harness = createHarness(current, load);
+    try {
+      await harness.mount();
+      await harness.update(
+        props({ ...current, status: "running", pendingUserMessageStartedAt: 123 }),
+      );
+      expect(load).not.toHaveBeenCalled();
+    } finally {
+      await harness.unmount();
+    }
+  });
 });

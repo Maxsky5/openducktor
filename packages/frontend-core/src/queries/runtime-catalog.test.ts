@@ -207,6 +207,7 @@ describe("runtime catalog queries", () => {
       loadRuntimeCatalog: loadCatalog,
     });
 
+    expect(loadCatalog).toHaveBeenCalledTimes(1);
     expect(loadCatalog).toHaveBeenCalledWith(workingDirectoryRefFixture);
     expect(queryClient.getQueryData<AgentRuntimeCatalog>(queryKey)).toEqual(refreshedCatalog);
   });
@@ -237,21 +238,6 @@ describe("runtime catalog queries", () => {
     expect(state?.isInvalidated).toBe(false);
     expect(state?.status).toBe("success");
     expect(queryClient.getQueryData<AgentRuntimeCatalog>(queryKey)).toEqual(runtimeCatalogFixture);
-  });
-
-  test("forces a combined read on retry while the cached entry is fresh", async () => {
-    const queryClient = new QueryClient();
-    const queryKey = runtimeCatalogQueryKeys.catalog(workingDirectoryRefFixture);
-    queryClient.setQueryData(queryKey, runtimeCatalogFixture);
-    const loadCatalog = mock(async () => runtimeCatalogFixture);
-
-    await retryRuntimeCatalog({
-      queryClient,
-      runtimeRef: workingDirectoryRefFixture,
-      loadRuntimeCatalog: loadCatalog,
-    });
-
-    expect(loadCatalog).toHaveBeenCalledTimes(1);
   });
 
   test("reads the combined catalog when no entry exists to replace", async () => {

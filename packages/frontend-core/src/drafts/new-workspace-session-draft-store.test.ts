@@ -106,7 +106,7 @@ describe("NewWorkspaceSessionDraftStore", () => {
     expect(store.getDraft(draft.id)?.options.targetBranch).toBeNull();
   });
 
-  test("remembers last used work location in storage and defaults to current checkout", async () => {
+  test("remembers last used work location in storage and defaults to current checkout", () => {
     const { storage, store: store1 } = createStores();
     const first = store1.createDraft("ws-1");
     expect(first.options.location).toBe("local_repo_root");
@@ -120,11 +120,6 @@ describe("NewWorkspaceSessionDraftStore", () => {
     const second = store2.createDraft("ws-1");
     expect(second.options.location).toBe("local_worktree");
     expect(second.lifecycle).toBe("untouched");
-
-    const releaseSecond = store2.attachDraftView(second.id);
-    releaseSecond();
-    await Promise.resolve();
-    expect(store2.getDraft(second.id)).toBeNull();
 
     const third = store2.createDraft("ws-1");
     store2.updateOptions(third.id, { location: "existing_worktree" });

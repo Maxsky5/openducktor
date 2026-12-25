@@ -956,6 +956,7 @@ describe("createGitService", () => {
           "/canonical/repo|feature/new|true": {
             name: "feature/new",
             detached: false,
+            revision: "def456",
           },
         },
       }),
@@ -972,6 +973,7 @@ describe("createGitService", () => {
     ).resolves.toEqual({
       name: "feature/new",
       detached: false,
+      revision: "def456",
     });
   });
   test("fetches remotes from an authorized worktree once for its repository", async () => {

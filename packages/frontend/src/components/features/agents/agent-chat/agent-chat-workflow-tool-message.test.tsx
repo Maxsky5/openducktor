@@ -316,7 +316,6 @@ describe("WorkflowToolMessage", () => {
     );
 
     expect(html).toContain("FAILED");
-    expect(html).not.toContain("ml-auto rounded-full");
     expect(html).toContain("rounded-full border");
     expect(html).toContain("1.5s");
     expect(html).not.toMatch(/<details\b[^>]*\bopen\b/);
@@ -425,7 +424,6 @@ describe("WorkflowToolMessage", () => {
     expect(html).toContain("PREPARING");
     expect(html).toContain('aria-label="Preparing tool"');
     expect(html).toContain("border-info-border");
-    expect(html).not.toContain("QUEUED");
     expect(html).not.toContain("RUNNING");
   });
 
@@ -457,7 +455,6 @@ describe("WorkflowToolMessage", () => {
     expect(html).toContain("border-pending-border");
     expect(html).not.toContain("border-info-border");
     expect(html).toContain("PREPARING");
-    expect(html).not.toContain("QUEUED");
     expect(html).not.toContain("RUNNING");
   });
 

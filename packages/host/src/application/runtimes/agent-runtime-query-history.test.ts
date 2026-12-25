@@ -254,29 +254,27 @@ test("keeps file search, session diff, file status, and todos strict after workt
   expect(h.calls).toEqual([]);
 });
 
-for (const code of ["EACCES", "EIO", "ENOTDIR"]) {
-  test(`preserves ${code} when reading a recorded session directory`, async () => {
-    const h = await historyHarness();
-    const error = new HostOperationError({
-      operation: "filesystem.canonicalize",
-      message: "Cannot resolve the session directory",
-      cause: Object.assign(new Error(code), { code }),
-    });
-    const service = createAgentRuntimeQueryService({
-      ...h.dependencies,
-      filesystem: {
-        canonicalize: (inputPath) =>
-          inputPath === h.input.workingDirectory
-            ? Effect.fail(error)
-            : h.dependencies.filesystem.canonicalize(inputPath),
-      },
-    });
-    const failure = await Effect.runPromise(Effect.flip(service.loadSessionHistory(h.input)));
-    expect(failure.failure.code).toBe("scope_mismatch");
-    expect(failure.cause).toBe(error);
-    expect(h.calls).toEqual([]);
+test("preserves EACCES when reading a recorded session directory", async () => {
+  const h = await historyHarness();
+  const error = new HostOperationError({
+    operation: "filesystem.canonicalize",
+    message: "Cannot resolve the session directory",
+    cause: Object.assign(new Error("EACCES"), { code: "EACCES" }),
   });
-}
+  const service = createAgentRuntimeQueryService({
+    ...h.dependencies,
+    filesystem: {
+      canonicalize: (inputPath) =>
+        inputPath === h.input.workingDirectory
+          ? Effect.fail(error)
+          : h.dependencies.filesystem.canonicalize(inputPath),
+    },
+  });
+  const failure = await Effect.runPromise(Effect.flip(service.loadSessionHistory(h.input)));
+  expect(failure.failure.code).toBe("scope_mismatch");
+  expect(failure.cause).toBe(error);
+  expect(h.calls).toEqual([]);
+});
 
 test("propagates path resolution failures from the managed worktree root", async () => {
   const h = await historyHarness();

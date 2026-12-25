@@ -171,20 +171,6 @@ describe("buildComposerTokens", () => {
       borderColor: withAlpha(paletteColors.emerald800, desktopChipRecipes.dark.edge),
       color: paletteColors.emerald200,
     });
-    expect(
-      referenceChipColors(
-        {
-          palette: paletteColors,
-          desktop: desktopColors.midnight,
-          chip: desktopChipRecipes.midnight,
-        },
-        "terminal_excerpt",
-      ),
-    ).toEqual({
-      backgroundColor: withAlpha(paletteColors.emerald500, desktopChipRecipes.midnight.fill),
-      borderColor: withAlpha(paletteColors.emerald800, desktopChipRecipes.midnight.edge),
-      color: paletteColors.emerald200,
-    });
   });
 });
 

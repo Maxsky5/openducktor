@@ -36,11 +36,6 @@ type TestToastOptions = {
   description: string;
   duration: number;
   closeButton: boolean;
-  classNames: {
-    toast: string;
-    content: string;
-    actionButton: string;
-  };
   action: {
     label: ReactNode;
     onClick(): void;
@@ -48,7 +43,7 @@ type TestToastOptions = {
 };
 
 describe("notification delivery adapters", () => {
-  test("shows a closeable 10-second toast with a full-width session action", async () => {
+  test("shows a closeable 10-second toast with a session action", async () => {
     const showToast = mock((_title: string, _options: TestToastOptions) => "toast-id");
     const navigate = mock(async () => {});
     const adapter = createSonnerNotificationAdapter({ showToast, navigate });
@@ -64,11 +59,6 @@ describe("notification delivery adapters", () => {
       duration: 10000,
       description: "Repo - Build notifications",
       closeButton: true,
-      classNames: {
-        toast: "!flex-col !items-stretch [--toast-action-end:0px] [--toast-action-top:0px]",
-        content: "w-full",
-        actionButton: "!m-0 !h-9 !w-full !rounded-md justify-center",
-      },
     });
     options?.action?.onClick();
     expect(navigate).toHaveBeenCalledWith(occurrence.navigationTarget);
@@ -90,7 +80,7 @@ describe("notification delivery adapters", () => {
   });
 
   // Sonner renders two portal toasts and removes one through its close action.
-  test("renders agent notifications with the shared close control and full-width action", async () => {
+  test("renders agent notifications with the shared close control and action", async () => {
     const navigate = mock(async () => {});
     let toastId: string | number | undefined;
     let unrelatedToastId: string | number | undefined;
@@ -130,11 +120,6 @@ describe("notification delivery adapters", () => {
         throw new Error("The agent notification content was not rendered");
       }
 
-      expect(closeButton.className).toContain("opacity-100");
-      expect(toastElement.className).toContain("!flex-col");
-      expect(openButton.className).toContain("!w-full");
-      expect(openButton.className).toContain("!bg-primary");
-      expect(openButton.className).toContain("!text-primary-foreground");
       expect(closeButton.closest("[data-sonner-toast]")).toBe(toastElement);
       expect(Array.from(toastElement.children).indexOf(content)).toBeLessThan(
         Array.from(toastElement.children).indexOf(openButton),

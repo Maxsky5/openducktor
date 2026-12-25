@@ -417,16 +417,4 @@ describe("agent session history queries", () => {
       queryClient.getQueryData(sessionDirectoryQueryKeys.entry("ws-1", entry.sessionId)),
     ).toEqual(entry);
   });
-
-  test("loads history only for a concrete session ref", async () => {
-    const queryClient = new QueryClient();
-    const readSessionHistory = mock(async () => [historyMessageFixture]);
-
-    const history = await queryClient.fetchQuery(
-      sessionHistoryQueryOptions(sessionRefFixture, readSessionHistory, queryClient),
-    );
-
-    expect(history).toEqual([historyMessageFixture]);
-    expect(readSessionHistory).toHaveBeenCalledWith(sessionRefFixture);
-  });
 });

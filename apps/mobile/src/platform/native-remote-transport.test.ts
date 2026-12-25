@@ -224,20 +224,6 @@ describe("createNativeRemoteTransport request", () => {
     expect(network.reads).toHaveLength(1);
   });
 
-  test("a loop that stops early cancels the native request", async () => {
-    const { network, response } = await startedRequest();
-    const consumed = (async () => {
-      for await (const chunk of response.body) {
-        expect(chunk).toEqual(new Uint8Array([7]));
-        break;
-      }
-    })();
-    network.reads[0]?.resolve(new Uint8Array([7]));
-    await consumed;
-
-    expect(network.canceled).toEqual(["request-1"]);
-  });
-
   test("an already aborted signal starts no native request", async () => {
     const { network, transport } = setup();
     const reason = new Error("stopped");

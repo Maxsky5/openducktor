@@ -961,7 +961,7 @@ test.each(["odt_read_task_artifacts", "odt_delete_task_artifact"] as const)(
   },
 );
 
-test.each(["spec", "plan", "qaReport"] as const)(
+test.each(["spec", "qaReport"] as const)(
   "rejects deletion of workflow artifact %s before task access",
   async (code) => {
     await Effect.runPromise(

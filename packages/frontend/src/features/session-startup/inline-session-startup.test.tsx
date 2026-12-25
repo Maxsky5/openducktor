@@ -173,64 +173,56 @@ test("keeps a ready trace visible across StrictMode remounts and same-commit own
   }
 });
 
-test.each([
-  ["build", "Builder"],
-  ["author", "Writer"],
-] as const)(
-  "keeps an inspectable %s trace expanded when a prepared session has an asynchronous action failure",
-  async (role, roleLabel) => {
-    const h = await setup({
-      role,
-      roleLabel,
-      steps: [
-        {
-          id: "checkout",
-          label: "Create worktree",
-          state: "completed",
-          details: [],
-          resources: [{ kind: "worktree", value: "/repo/worktree", state: "created" }],
-        },
-        {
-          id: "setup",
-          label: "Run setup",
-          state: "completed",
-          details: [],
-          action: {
-            actionId: "setup",
-            command: "bun install",
-            waitBeforeAgentStart: false,
-            result: {
-              type: "exited",
-              exitCode: 0,
-              signal: "SIGTERM",
-              outputTail: ["Setup stopped."],
-            },
+test("keeps an inspectable trace expanded when a prepared session has an asynchronous action failure", async () => {
+  const h = await setup({
+    steps: [
+      {
+        id: "checkout",
+        label: "Create worktree",
+        state: "completed",
+        details: [],
+        resources: [{ kind: "worktree", value: "/repo/worktree", state: "created" }],
+      },
+      {
+        id: "setup",
+        label: "Run setup",
+        state: "completed",
+        details: [],
+        action: {
+          actionId: "setup",
+          command: "bun install",
+          waitBeforeAgentStart: false,
+          result: {
+            type: "exited",
+            exitCode: 0,
+            signal: "SIGTERM",
+            outputTail: ["Setup stopped."],
           },
         },
-        { id: "copies", label: "Copy configured files", state: "completed", details: [] },
-      ],
+      },
+      { id: "copies", label: "Copy configured files", state: "completed", details: [] },
+    ],
+  });
+  await h.connection.startupAttempts.complete(h.id);
+  const view = h.render();
+  try {
+    expect(h.connection.startupAttempts.isReadyForHandoff(h.id)).toBe(true);
+    expect(h.connection.startupAttempts.getAttempt(h.id)).not.toBeNull();
+    const details = view.getByRole("button", {
+      expanded: true,
+      name: /^Builder session ready with a setup error/,
     });
-    await h.connection.startupAttempts.complete(h.id);
-    const view = h.render();
-    try {
-      expect(h.connection.startupAttempts.isReadyForHandoff(h.id)).toBe(true);
-      expect(h.connection.startupAttempts.getAttempt(h.id)).not.toBeNull();
-      const details = view.getByRole("button", {
-        expanded: true,
-        name: new RegExp(`^${roleLabel} session ready with a setup error`),
-      });
-      expect(details.getAttribute("aria-expanded")).toBe("true");
-      expect(view.getByRole("list", { name: "Session startup steps" })).toBeDefined();
-      fireEvent.click(view.getByRole("button", { name: /Run setup.*Failed/ }));
-      expect(view.getByText("Command ended with signal SIGTERM.")).toBeDefined();
-      expect(view.getByText("Setup stopped.")).toBeDefined();
-      expect(h.connection.startupAttempts.getAttempt(h.id)).not.toBeNull();
-    } finally {
-      view.unmount();
-      await h.dispose();
-    }
-  },
-);
+    expect(details.getAttribute("aria-expanded")).toBe("true");
+    expect(view.getByRole("list", { name: "Session startup steps" })).toBeDefined();
+    fireEvent.click(view.getByRole("button", { name: /Run setup.*Failed/ }));
+    expect(view.getByText("Command ended with signal SIGTERM.")).toBeDefined();
+    expect(view.getByText("Setup stopped.")).toBeDefined();
+    expect(h.connection.startupAttempts.getAttempt(h.id)).not.toBeNull();
+  } finally {
+    view.unmount();
+    await h.dispose();
+  }
+});
 
 test("keeps a ready trace with a step warning expanded and visible", async () => {
   const h = await setup({

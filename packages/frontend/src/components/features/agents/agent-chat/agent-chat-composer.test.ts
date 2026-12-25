@@ -228,7 +228,6 @@ describe("AgentChatComposer", () => {
     expect(html).toContain(
       "Select model, OpenCode, Hephaestus (Deep Agent), GPT-5.3 Codex, Effort high",
     );
-    expect(html).toContain('viewBox="0 0 512 512"');
     expect(html).toContain("high");
   });
 

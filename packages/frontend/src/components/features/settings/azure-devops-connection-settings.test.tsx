@@ -127,29 +127,43 @@ describe("AzureDevOpsConnectionSettings", () => {
     expect(screen.getByRole("button", { name: "Save and validate PAT" })).toBeTruthy();
   });
 
-  test("offers PAT replacement without work-account sign-in when connected by PAT", () => {
-    const savePat = mock(() => {});
-    render(
-      <AzureDevOpsConnectionSettings
-        controller={{
-          ...createPendingController(),
-          connectionState: { status: "connected", account: null },
-          pat: "replacement",
-          savePat,
-        }}
-        disabled={false}
-        onSaveSettings={async () => true}
-      />,
-    );
+  test.each<[string, ConnectionController["draft"]]>([
+    ["services", createPendingController().draft],
+    [
+      "server",
+      {
+        ...createPendingController().draft,
+        deployment: "server",
+        serviceUrl: "https://ado.example/installation",
+      },
+    ],
+  ])(
+    "offers PAT replacement without work-account sign-in when connected to %s by PAT",
+    (_, draft) => {
+      const savePat = mock(() => {});
+      render(
+        <AzureDevOpsConnectionSettings
+          controller={{
+            ...createPendingController(),
+            connectionState: { status: "connected", account: null },
+            draft,
+            pat: "replacement",
+            savePat,
+          }}
+          disabled={false}
+          onSaveSettings={async () => true}
+        />,
+      );
 
-    expect(screen.getByText("Connected with a personal access token.")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Sign in with Microsoft" })).toBeNull();
-    expect(screen.getByLabelText("New personal access token")).toBeTruthy();
-    expect(screen.getByText("Your current token stays active if validation fails.")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Replace PAT" }));
-    expect(savePat).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole("button", { name: "Disconnect" })).toBeTruthy();
-  });
+      expect(screen.getByText("Connected with a personal access token.")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Sign in with Microsoft" })).toBeNull();
+      expect(screen.getByLabelText("New personal access token")).toBeTruthy();
+      expect(screen.getByText("Your current token stays active if validation fails.")).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Replace PAT" }));
+      expect(savePat).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole("button", { name: "Disconnect" })).toBeTruthy();
+    },
+  );
 
   test("offers to save a newly detected repository even if an old PAT state is cached", async () => {
     const saveSettings = mock(async () => true);
@@ -170,28 +184,6 @@ describe("AzureDevOpsConnectionSettings", () => {
     expect(screen.queryByText("Connected with a personal access token.")).toBeNull();
     fireEvent.click(button);
     await waitFor(() => expect(saveSettings).toHaveBeenCalledTimes(1));
-  });
-
-  test("offers PAT replacement for a connected Azure DevOps Server", () => {
-    const controller = createPendingController();
-    render(
-      <AzureDevOpsConnectionSettings
-        controller={{
-          ...controller,
-          connectionState: { status: "connected", account: null },
-          draft: {
-            ...controller.draft,
-            deployment: "server",
-            serviceUrl: "https://ado.example/installation",
-          },
-        }}
-        disabled={false}
-        onSaveSettings={async () => true}
-      />,
-    );
-
-    expect(screen.getByLabelText("New personal access token")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Replace PAT" })).toBeTruthy();
   });
 
   test("offers disconnect when the saved connection cannot be read", () => {

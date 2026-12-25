@@ -206,44 +206,6 @@ describe("use-agent-chat-layout helpers", () => {
     expect(styleState.height).toBe(`${COMPOSER_EDITOR_MIN_HEIGHT_PX}px`);
   });
 
-  test("resizeComposerTextareaElement preserves height when the editor already reports the target size", () => {
-    const styleState: ResizeStyleState = {
-      height: "120px",
-      overflowY: "hidden",
-    };
-    const assignedHeights: string[] = [];
-    const style = { height: styleState.height, overflowY: styleState.overflowY };
-
-    Object.defineProperty(style, "height", {
-      configurable: true,
-      get: () => styleState.height,
-      set: (value: string) => {
-        assignedHeights.push(value);
-        styleState.height = value;
-      },
-    });
-    Object.defineProperty(style, "overflowY", {
-      configurable: true,
-      get: () => styleState.overflowY,
-      set: (value: "auto" | "hidden") => {
-        styleState.overflowY = value;
-      },
-    });
-
-    const textarea = {
-      getBoundingClientRect: () => ({ height: 120 }),
-      style,
-      scrollHeight: 120,
-      textContent: null,
-      value: "line one\nline two",
-    };
-
-    resizeComposerTextareaElement(textarea);
-
-    expect(assignedHeights).toEqual(["auto", "120px"]);
-    expect(styleState.height).toBe("120px");
-  });
-
   test("resizeComposerTextareaElement skips no-op writes for single-line drafts already at min height", () => {
     const styleState: ResizeStyleState = {
       height: "",

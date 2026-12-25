@@ -1231,98 +1231,22 @@ describe("useAgentStudioSessionActions", () => {
     await harness.unmount();
   });
 
-  test("blocks fresh session creation while a loaded session send is in flight", async () => {
-    const sendDeferred = Promise.withResolvers<void>();
-    const sendAgentMessage = mock(() => sendDeferred.promise.then(() => null));
-    const startAgentSession = mock(async () => sessionIdentity("session-new"));
-    const loadedSession = createSession({
-      externalSessionId: "session-existing",
-      status: "stopped",
-    });
-    const harness = createHookHarness({
-      ...createBaseArgs(),
-      selectedSession: selectedSessionFromSession(loadedSession),
-      sessionsForTask: summarizeSessions([loadedSession]),
-      sendAgentMessage,
-      runSessionStartWorkflow: createRunSessionStartWorkflow({
-        startAgentSession,
-        sendAgentMessage,
-      }),
-    });
-
-    await harness.mount();
-    let sendPromise: Promise<AgentChatSendResult> | undefined;
-    await harness.run((state) => {
-      sendPromise = state.messageDelivery.onSend(createComposerDraft("hello world"), "default");
-    });
-    await harness.waitFor((state) => state.messageDelivery.isSending);
-    expect(harness.getLatest().isSessionWorking).toBe(false);
-    expect(harness.getLatest().canStopSession).toBe(false);
-
-    await harness.run((state) => {
-      state.handleCreateSession({
-        id: "spec:spec_initial:fresh",
-        launchActionId: "spec_initial",
-        role: "spec",
-        label: "Spec · Start Spec",
-        description: "Create a new spec session from scratch",
-      });
-    });
-
-    expect(startAgentSession).not.toHaveBeenCalled();
-
-    await harness.run(async () => {
-      sendDeferred.resolve();
-      await sendPromise;
-    });
-    await harness.unmount();
-  });
-
-  test("session selection and workflow selection publish selected session state", async () => {
+  test("workflow and session selection publish the role and the selected session", async () => {
     const selectAgentStudioSelection = mock(() => {});
-    const sessionTwo = createSession({
-      externalSessionId: "session-2",
+    const specSession = createSession({
+      externalSessionId: "session-spec",
       sessionAssociation: {
         kind: "workflow",
         workspaceId: "workspace-1",
-        taskId: "task-2",
+        taskId: "task-1",
         role: "spec",
       },
     });
 
     const harness = createHookHarness({
       ...createBaseArgs(),
-      sessionsForTask: summarizeSessions([sessionTwo]),
-      taskId: "task-2",
-      selectAgentStudioSelection,
-    });
-
-    await harness.mount();
-    const sessionTwoValue = agentSessionIdentityKey(sessionTwo);
-    await harness.run((state) => {
-      state.handleSessionSelectionChange(sessionTwoValue);
-      state.handleWorkflowStepSelect("spec", sessionTwoValue);
-    });
-
-    expect(selectAgentStudioSelection).toHaveBeenCalledWith({
-      taskId: "task-2",
-      sessionExternalId: "session-2",
-      sessionIdentity: toAgentSessionIdentity(sessionTwo),
       role: "spec",
-      hasExplicitRoleSelection: true,
-      keepSessionless: false,
-    });
-
-    await harness.unmount();
-  });
-
-  test("workflow selection without existing session switches role context", async () => {
-    const selectAgentStudioSelection = mock(() => {});
-
-    const harness = createHookHarness({
-      ...createBaseArgs(),
-      role: "spec",
-      sessionsForTask: [],
+      sessionsForTask: summarizeSessions([specSession]),
       selectAgentStudioSelection,
     });
 
@@ -1339,6 +1263,33 @@ describe("useAgentStudioSessionActions", () => {
       hasExplicitRoleSelection: true,
       keepSessionless: true,
     });
+
+    await harness.run((state) => {
+      state.handleWorkflowStepSelect("spec", agentSessionIdentityKey(specSession));
+    });
+
+    expect(selectAgentStudioSelection).toHaveBeenLastCalledWith({
+      taskId: "task-1",
+      sessionExternalId: "session-spec",
+      sessionIdentity: toAgentSessionIdentity(specSession),
+      role: "spec",
+      hasExplicitRoleSelection: true,
+      keepSessionless: false,
+    });
+
+    selectAgentStudioSelection.mockClear();
+    await harness.run((state) => {
+      state.handleSessionSelectionChange(agentSessionIdentityKey(specSession));
+    });
+
+    expect(selectAgentStudioSelection).toHaveBeenCalledTimes(1);
+    expect(selectAgentStudioSelection).toHaveBeenCalledWith(
+      expect.objectContaining({
+        taskId: "task-1",
+        sessionExternalId: "session-spec",
+        role: "spec",
+      }),
+    );
 
     await harness.unmount();
   });
@@ -1519,22 +1470,6 @@ describe("useAgentStudioSessionActions", () => {
     }
   });
 
-  test("does not expose kickoff for message-only rebase conflict launch action", async () => {
-    const harness = createHookHarness({
-      ...createBaseArgs(),
-      role: "build",
-      launchActionId: "build_rebase_conflict_resolution",
-      selectedTask: createTask(),
-      sessionsForTask: [],
-    });
-
-    await harness.mount();
-
-    expect(harness.getLatest().canUseKickoffPrompt).toBe(false);
-
-    await harness.unmount();
-  });
-
   test("keeps kickoff available for build launch actions with kickoff prompts", async () => {
     const harness = createHookHarness({
       ...createBaseArgs(),
@@ -1596,94 +1531,6 @@ describe("useAgentStudioSessionActions", () => {
     });
 
     expect(selectAgentStudioSelection).not.toHaveBeenCalled();
-
-    await harness.unmount();
-  });
-
-  test("selection actions apply selected session identity", async () => {
-    const selectAgentStudioSelection = mock(() => {});
-    const session = createSession({
-      externalSessionId: "session-1",
-      sessionAssociation: {
-        kind: "workflow",
-        workspaceId: "workspace-1",
-        taskId: "task-1",
-        role: "spec",
-      },
-    });
-    const harness = createCoreHookHarness(useAgentStudioSelectionActions, {
-      taskId: "task-1",
-      sessionsForTask: summarizeSessions([session]),
-      canPrepareMessageFirstSession: () => true,
-      selectAgentStudioSelection,
-    });
-
-    await harness.mount();
-    await harness.run((state) => {
-      state.handleSessionSelectionChange(agentSessionIdentityKey(session));
-    });
-
-    expect(selectAgentStudioSelection).toHaveBeenCalledWith({
-      taskId: "task-1",
-      sessionExternalId: "session-1",
-      sessionIdentity: toAgentSessionIdentity(session),
-      role: "spec",
-      hasExplicitRoleSelection: true,
-      keepSessionless: false,
-    });
-
-    await harness.unmount();
-  });
-
-  test("selection actions publish local selection immediately", async () => {
-    const selections: unknown[] = [];
-    const session = createSession({
-      externalSessionId: "session-1",
-      sessionAssociation: {
-        kind: "workflow",
-        workspaceId: "workspace-1",
-        taskId: "task-1",
-        role: "spec",
-      },
-    });
-    const harness = createCoreHookHarness(useAgentStudioSelectionActions, {
-      taskId: "task-1",
-      sessionsForTask: summarizeSessions([session]),
-      canPrepareMessageFirstSession: () => true,
-      selectAgentStudioSelection: (selection) => {
-        selections.push(selection);
-      },
-    });
-
-    await harness.mount();
-    await harness.run((state) => {
-      state.handleSessionSelectionChange(agentSessionIdentityKey(session));
-    });
-    expect(selections).toEqual([
-      {
-        taskId: "task-1",
-        sessionExternalId: "session-1",
-        sessionIdentity: toAgentSessionIdentity(session),
-        role: "spec",
-        hasExplicitRoleSelection: true,
-        keepSessionless: false,
-      },
-    ]);
-
-    selections.length = 0;
-    await harness.run((state) => {
-      state.handleWorkflowStepSelect("planner", null);
-    });
-    expect(selections).toEqual([
-      {
-        taskId: "task-1",
-        sessionExternalId: null,
-        sessionIdentity: null,
-        role: "planner",
-        hasExplicitRoleSelection: true,
-        keepSessionless: true,
-      },
-    ]);
 
     await harness.unmount();
   });

@@ -113,7 +113,7 @@ const readTailOpenToolRun = (
   return { runKey: run.runKey, callCount: run.rows.length };
 };
 
-export const getTurnActiveStreamingAssistantMessageId = (
+const getTurnActiveStreamingAssistantMessageId = (
   rows: AgentChatTranscriptRow[],
   activeStreamingAssistantMessageId: string | null,
 ): string | null => {

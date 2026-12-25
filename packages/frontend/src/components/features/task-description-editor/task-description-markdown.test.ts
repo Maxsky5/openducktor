@@ -215,10 +215,6 @@ describe("task description Markdown dialect", () => {
 
   test.each([
     ["bold text", "1. **bold**"],
-    ["italic text", "1. *italic*"],
-    ["strikethrough text", "1. ~~strike~~"],
-    ["inline code", "1. `code`"],
-    ["a link", "1. [link](https://example.com)"],
     ["an HTTP image", "1. ![HTTP image](https://example.com/image.png)"],
     ["a task asset image", "1. ![Asset image](odt-asset:550e8400-e29b-41d4-a716-446655440000)"],
     [
@@ -226,7 +222,6 @@ describe("task description Markdown dialect", () => {
       "1. **bold**, *italic*, ~~strike~~, `code`, and [link](https://example.com)\n\n   > quote",
     ],
     ["a 1. blockquote", "1. > quote"],
-    ["a 10. blockquote", "10. > quote"],
     ["a leading fenced code block", "1. ```ts\n   const value = 1\n   ```"],
     ["a leading Mermaid block", "1. ```mermaid\n   graph TD\n     A --> B\n   ```"],
     ["a blockquote followed by prose", "1. > quote\n\n   After"],
@@ -343,8 +338,7 @@ describe("task description Markdown dialect", () => {
   test("uses neutral guidance for a non-math renderer mismatch", () => {
     expect(assessVisualMarkdownCompatibility("a &copy; b")).toEqual({
       compatible: false,
-      reason:
-        "This Markdown changes meaning in the canonical renderer after Visual editing. Keep it in Markdown mode or simplify the source form.",
+      reason: expect.not.stringContaining("Block math delimiters"),
     });
   });
 

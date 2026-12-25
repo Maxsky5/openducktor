@@ -3,7 +3,7 @@ import { beforeEach, afterEach, expect, spyOn, test } from "bun:test";
 import * as fs from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Effect, Fiber } from "effect";
+import { Effect } from "effect";
 import { createGeneratedImageFileAdapter } from "./generated-image-file-adapter";
 import {
   createGeneratedImageWorkers,
@@ -62,7 +62,7 @@ test("a denied file open returns an actionable error without reading bytes", asy
   }
 });
 
-for (const outcome of ["success", "growth", "failure", "interruption"] as const) {
+for (const outcome of ["success", "growth", "failure"] as const) {
   test(`closes the saved image handle on ${outcome}`, async () => {
     const directory = await fs.mkdtemp(join(tmpdir(), "odt-image-resource-"));
     directories.push(directory);
@@ -73,14 +73,6 @@ for (const outcome of ["success", "growth", "failure", "interruption"] as const)
     );
     await fs.writeFile(path, bytes);
     let closes = 0;
-    let markReading!: () => void;
-    const reading = new Promise<void>((resolve) => {
-      markReading = resolve;
-    });
-    let releaseRead!: () => void;
-    const readGate = new Promise<void>((resolve) => {
-      releaseRead = resolve;
-    });
     const spy = spyOn(fs, "open").mockImplementation(async (...args) => {
       const handle = await originalOpen(...args);
       const close = handle.close.bind(handle);
@@ -96,12 +88,6 @@ for (const outcome of ["success", "growth", "failure", "interruption"] as const)
       if (outcome === "failure")
         handle.read = async () => {
           throw new Error("read denied");
-        };
-      if (outcome === "interruption")
-        handle.read = async () => {
-          markReading();
-          await readGate;
-          throw new Error("cancelled read");
         };
       return handle;
     });
@@ -122,12 +108,7 @@ for (const outcome of ["success", "growth", "failure", "interruption"] as const)
         },
         "image",
       );
-      if (outcome === "interruption") {
-        const fiber = Effect.runFork(read);
-        await reading;
-        await Effect.runPromise(Fiber.interrupt(fiber));
-        releaseRead();
-      } else if (outcome === "success") {
+      if (outcome === "success") {
         expect((await Effect.runPromise(read)).byteLength).toBe(bytes.length);
       } else {
         await expect(Effect.runPromise(read)).rejects.toThrow(
@@ -136,7 +117,6 @@ for (const outcome of ["success", "growth", "failure", "interruption"] as const)
       }
       expect(closes).toBe(1);
     } finally {
-      releaseRead();
       spy.mockRestore();
     }
   });

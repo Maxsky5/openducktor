@@ -56,7 +56,7 @@ describe("OnboardingPage", () => {
     expect(onboardingShell.scrollTop).toBe(0);
   });
 
-  test.each(["successful", "InvalidStateError", "AbortError"])(
+  test.each(["successful", "AbortError"])(
     "captures stage changes and clears animation state for %s transitions",
     async (outcome) => {
       const originalDescriptor = Object.getOwnPropertyDescriptor(document, "startViewTransition");

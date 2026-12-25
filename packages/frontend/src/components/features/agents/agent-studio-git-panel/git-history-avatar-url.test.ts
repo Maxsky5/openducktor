@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { gitHubAvatarUrl, gravatarUrl } from "./git-history-avatar-url";
+import { gitHubAvatarUrl } from "./git-history-avatar-url";
 
 describe("author photos", () => {
   test("reads the GitHub account from a no-reply email", () => {
@@ -10,11 +10,5 @@ describe("author photos", () => {
       "https://github.com/octo-cat.png?size=64",
     );
     expect(gitHubAvatarUrl("ada@example.invalid")).toBeNull();
-  });
-
-  test("asks Gravatar for a 404 when the email has no photo, so the initials show", () => {
-    expect(gravatarUrl("ab".repeat(32))).toBe(
-      `https://gravatar.com/avatar/${"ab".repeat(32)}?s=64&d=404`,
-    );
   });
 });

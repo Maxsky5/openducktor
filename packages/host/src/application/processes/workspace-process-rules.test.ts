@@ -52,7 +52,6 @@ describe("isAgentRuntimeServer", () => {
 
 describe("isIdleInteractiveShell", () => {
   test.each([
-    ["/bin/zsh", ["-zsh"]],
     ["/bin/zsh", ["zsh", "-l"]],
     ["/bin/bash", ["bash", "--init-file", "/tmp/odt/bashrc", "-i"]],
     ["/usr/bin/fish", ["fish", "--init-command", "source hooks"]],

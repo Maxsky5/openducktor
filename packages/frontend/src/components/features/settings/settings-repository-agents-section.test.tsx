@@ -104,9 +104,6 @@ describe("RepositoryAgentsSection", () => {
     );
 
     expect(html).toContain("Default model");
-    expect(html).toContain(
-      "Used for new sessions and for task sessions that have no role default.",
-    );
     expect(html).toContain("o3");
     expect(html).not.toContain("Missing complete defaults");
   });

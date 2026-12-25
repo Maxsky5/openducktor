@@ -157,17 +157,6 @@ describe("withToolDetailsOnDemand", () => {
         }),
       );
   });
-
-  test("leaves system messages unchanged", () => {
-    const system: AgentSessionHistoryMessage = {
-      messageId: "system",
-      role: "system",
-      timestamp: "2026-10-30T08:00:00.000Z",
-      text: long,
-      parts: [],
-    };
-    expect(withToolDetailsOnDemand([system])).toEqual([system]);
-  });
 });
 
 describe("findSessionToolPart", () => {

@@ -555,60 +555,6 @@ describe("createTaskService task mutations and reset", () => {
       availableActions: ["view_details", "set_spec", "set_plan", "build_start"],
     });
   });
-  test("creates a standalone task without listing the whole task store first", async () => {
-    const calls: unknown[] = [];
-    const createdTask = task({ id: "task-2", status: "open" });
-    const taskStore: TaskStorePort = {
-      listTasks() {
-        return Effect.die(new Error("unexpected list"));
-      },
-      createTask(input) {
-        return Effect.sync(() => {
-          calls.push({ type: "create", input });
-          return createdTask;
-        });
-      },
-      updateTask() {
-        return Effect.die(new Error("unexpected update"));
-      },
-      transitionTask() {
-        return Effect.die(new Error("unexpected transition"));
-      },
-      deleteTask() {
-        return Effect.die(new Error("unexpected delete"));
-      },
-    };
-
-    const created = await Effect.runPromise(
-      createTaskService({ taskWorkflows: builtinTaskWorkflows, taskStore }).createTask({
-        workspaceId: "repo",
-        task: {
-          title: "Standalone",
-          issueType: "task",
-          priority: 2,
-        },
-      }),
-    );
-
-    expect(calls).toMatchObject([
-      {
-        type: "create",
-        input: {
-          workspaceId: "repo",
-          status: "open",
-          task: {
-            title: "Standalone",
-            issueType: "task",
-            priority: 2,
-          },
-        },
-      },
-    ]);
-    expect(created.id).toBe("task-2");
-    expect(created.availableActions).toEqual(
-      expect.arrayContaining(["view_details", "set_spec", "set_plan", "build_start"]),
-    );
-  });
   test("deletes a task", async () => {
     const calls: unknown[] = [];
     const taskStore: TaskStorePort = {

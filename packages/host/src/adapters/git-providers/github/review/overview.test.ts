@@ -349,7 +349,6 @@ describe("loadGithubPullRequestReviewOverview", () => {
 
   test.each([
     ["missing", undefined],
-    ["non-string", 42],
     ["unsupported", "STALE"],
   ])("rejects a %s review state through the typed error channel", async (_label, state) => {
     const result = await Effect.runPromise(

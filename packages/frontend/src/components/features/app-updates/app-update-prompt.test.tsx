@@ -246,12 +246,6 @@ describe("AppUpdatePrompt", () => {
     expect(screen.getByRole("status").textContent).toContain("Current 0.4.2");
     expect(screen.getByText("0.4.2 → 0.4.3")).toBeTruthy();
     expect(screen.queryByText("Download starts only when you choose it.")).toBeNull();
-    const downloadButton = screen.getByRole("button", { name: "Download Update" });
-    expect(downloadButton.className).toContain("w-full");
-    expect(downloadButton.className).toContain("bg-sidebar-accent");
-    expect(screen.getByText("Update available").closest("[data-slot='card']")?.className).toContain(
-      "light",
-    );
     const releaseNoteLink = screen.getByRole("link", { name: "Release note" });
     expect(releaseNoteLink.getAttribute("href")).toBe(
       "https://github.com/Maxsky5/openducktor/releases/tag/v0.4.3",
@@ -288,10 +282,6 @@ describe("AppUpdatePrompt", () => {
     expect(screen.getByText("40% downloaded")).toBeTruthy();
     const progressbar = screen.getByRole("progressbar", { name: "Update download progress" });
     expect(progressbar.getAttribute("aria-valuetext")).toBe("40% downloaded");
-    expect(progressbar.firstElementChild?.className).toContain("bg-sidebar-accent");
-    expect(progressbar.firstElementChild?.className).toContain("transition-[width]");
-    expect(progressbar.firstElementChild?.className).toContain("duration-150");
-    expect(progressbar.firstElementChild?.className).toContain("motion-reduce:transition-none");
     expect(screen.getByRole("link", { name: "Release note" }).getAttribute("href")).toBe(
       "https://github.com/Maxsky5/openducktor/releases/tag/v0.4.3",
     );

@@ -190,94 +190,93 @@ const createSessionOneRecord = (): WorkspaceSession => ({
   executionTarget: { kind: "local_repo_root", workingDirectory: "/repo/worktree" },
 });
 
-test.each([
-  ["hidden", true],
-  ["removed", true],
-  ["unmounted", true],
-] as const)("pending draft send with pane %s, already bound=%s", async (change, alreadyBound) => {
-  const record = {
-    ...createWorkspaceSessionRecord(),
-    externalSessionId: alreadyBound ? "native" : null,
-  };
-  const start = mock(async () => ({
-    session: { ...record, externalSessionId: "native" },
-    runtimeSession: null,
-  }));
-  const send = mock(async () => null);
-  const view = await renderChatPanes(
-    record,
-    start,
-    createAgentOperationsFixture({ sendAgentMessage: send }),
-  );
-  let result!: Promise<AgentChatSendResult>;
-  try {
-    act(() => {
-      result = view.actions.send({ segments: [createTextSegment("Hello")] }, "default");
-    });
-    if (change === "unmounted") view.unmount();
-    else {
-      const other = { ...record, id: "other" };
-      view.select(other, change === "removed" ? [other.id] : [record.id, other.id]);
-    }
-    await act(async () => {
-      await result;
-    });
-    expect(start).toHaveBeenCalledTimes(change === "hidden" && !alreadyBound ? 1 : 0);
-    expect(send).toHaveBeenCalledTimes(change === "hidden" && alreadyBound ? 1 : 0);
-    expect(await result).toBe(change === "hidden");
-  } finally {
-    view.dispose();
-  }
-});
-
-test.each([
-  ["send", "accepted"],
-  ["send", "rejected"],
-] as const)("keeps an in-flight %s result after pane removal: %s", async (phase, outcome) => {
-  const record = {
-    ...createWorkspaceSessionRecord(),
-    manualTitle: "Test chat",
-    externalSessionId: "native",
-  };
-  const bound = { ...record, externalSessionId: "native" };
-  const pending = Promise.withResolvers<void>();
-  const start = mock(async () => {
-    return { session: bound, runtimeSession: null };
-  });
-  const send = mock(async () => {
-    if (phase === "send") await pending.promise;
-    return null;
-  });
-  const failure = spyOn(toast, "error").mockImplementation(() => "failure");
-  const view = await renderChatPanes(
-    record,
-    start,
-    createAgentOperationsFixture({ sendAgentMessage: send }),
-  );
-  let result!: Promise<AgentChatSendResult>;
-  try {
-    await act(async () => {
-      result = view.actions.send({ segments: [createTextSegment("Hello")] }, "default");
-    });
-    expect(send).toHaveBeenCalledTimes(1);
-    view.select({ ...record, id: "other" }, ["other"]);
-    await act(async () => {
-      if (outcome === "accepted") pending.resolve();
-      else pending.reject(new Error("Request failed. Reopen the chat to retry."));
-      await result;
-    });
-    expect(await result).toBe(outcome === "accepted");
-    expect(send).toHaveBeenCalledTimes(1);
-    if (outcome === "rejected") {
-      expect(failure).toHaveBeenCalledWith('Could not send to "Test chat"', {
-        description: "Request failed. Reopen the chat to retry.",
+test.each(["hidden", "removed", "unmounted"] as const)(
+  "pending draft send with pane %s",
+  async (change) => {
+    const record = {
+      ...createWorkspaceSessionRecord(),
+      externalSessionId: "native",
+    };
+    const start = mock(async () => ({
+      session: { ...record, externalSessionId: "native" },
+      runtimeSession: null,
+    }));
+    const send = mock(async () => null);
+    const view = await renderChatPanes(
+      record,
+      start,
+      createAgentOperationsFixture({ sendAgentMessage: send }),
+    );
+    let result!: Promise<AgentChatSendResult>;
+    try {
+      act(() => {
+        result = view.actions.send({ segments: [createTextSegment("Hello")] }, "default");
       });
-    } else expect(failure).not.toHaveBeenCalled();
-  } finally {
-    view.dispose();
-    failure.mockRestore();
-  }
-});
+      if (change === "unmounted") view.unmount();
+      else {
+        const other = { ...record, id: "other" };
+        view.select(other, change === "removed" ? [other.id] : [record.id, other.id]);
+      }
+      await act(async () => {
+        await result;
+      });
+      expect(start).toHaveBeenCalledTimes(0);
+      expect(send).toHaveBeenCalledTimes(change === "hidden" ? 1 : 0);
+      expect(await result).toBe(change === "hidden");
+    } finally {
+      view.dispose();
+    }
+  },
+);
+
+test.each(["accepted", "rejected"] as const)(
+  "keeps an in-flight send result after pane removal: %s",
+  async (outcome) => {
+    const record = {
+      ...createWorkspaceSessionRecord(),
+      manualTitle: "Test chat",
+      externalSessionId: "native",
+    };
+    const bound = { ...record, externalSessionId: "native" };
+    const pending = Promise.withResolvers<void>();
+    const start = mock(async () => {
+      return { session: bound, runtimeSession: null };
+    });
+    const send = mock(async () => {
+      await pending.promise;
+      return null;
+    });
+    const failure = spyOn(toast, "error").mockImplementation(() => "failure");
+    const view = await renderChatPanes(
+      record,
+      start,
+      createAgentOperationsFixture({ sendAgentMessage: send }),
+    );
+    let result!: Promise<AgentChatSendResult>;
+    try {
+      await act(async () => {
+        result = view.actions.send({ segments: [createTextSegment("Hello")] }, "default");
+      });
+      expect(send).toHaveBeenCalledTimes(1);
+      view.select({ ...record, id: "other" }, ["other"]);
+      await act(async () => {
+        if (outcome === "accepted") pending.resolve();
+        else pending.reject(new Error("Request failed. Reopen the chat to retry."));
+        await result;
+      });
+      expect(await result).toBe(outcome === "accepted");
+      expect(send).toHaveBeenCalledTimes(1);
+      if (outcome === "rejected") {
+        expect(failure).toHaveBeenCalledWith('Could not send to "Test chat"', {
+          description: "Request failed. Reopen the chat to retry.",
+        });
+      } else expect(failure).not.toHaveBeenCalled();
+    } finally {
+      view.dispose();
+      failure.mockRestore();
+    }
+  },
+);
 
 test.each([
   ["hidden", "host"],

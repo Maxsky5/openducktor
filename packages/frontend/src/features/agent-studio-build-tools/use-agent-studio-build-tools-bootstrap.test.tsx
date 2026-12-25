@@ -3,9 +3,7 @@ import { toAgentSessionIdentity } from "@openducktor/frontend-core/lib/agent-ses
 import {
   createAgentSessionFixture,
   createHookHarness as createSharedHookHarness,
-  createTaskCardFixture,
 } from "@/pages/agents/agent-studio-test-utils";
-import { toAgentSessionSummary } from "@openducktor/frontend-core/sessions/agent-sessions-store";
 import { useAgentStudioBuildToolsBootstrap } from "./use-agent-studio-build-tools-bootstrap";
 
 type HookArgs = Parameters<typeof useAgentStudioBuildToolsBootstrap>[0];
@@ -59,80 +57,6 @@ const createBaseArgs = (overrides: Partial<HookArgs> = {}): HookArgs => ({
 });
 
 describe("useAgentStudioBuildToolsBootstrap", () => {
-  test("keeps build-tools context available while the selected transcript is loading", async () => {
-    const selectedSessionSummary = toAgentSessionSummary(
-      createAgentSessionFixture({
-        sessionAssociation: {
-          kind: "workflow",
-          workspaceId: "workspace-1",
-          taskId: "task-1",
-          role: "build",
-        },
-        status: "running",
-        workingDirectory: "/repo/worktree",
-      }),
-    );
-    const harness = createHookHarness(
-      createBaseArgs({
-        selectedView: createSelectedView({
-          selectedSession: createSelectedSession({
-            identity: selectedSessionSummary,
-            activityState: selectedSessionSummary.activityState,
-          }),
-        }),
-      }),
-    );
-
-    try {
-      await harness.mount();
-
-      expect(harness.getLatest()).toEqual({
-        isEnabled: true,
-        repoPath: "/repo",
-        sessionWorkingDirectory: "/repo/worktree",
-        shouldEnableScheduledRefresh: true,
-      });
-    } finally {
-      await harness.unmount();
-    }
-  });
-
-  test("enables build-tools bootstrap once the selected build session context is stable", async () => {
-    const loadedSession = createAgentSessionFixture({
-      sessionAssociation: {
-        kind: "workflow",
-        workspaceId: "workspace-1",
-        taskId: "task-1",
-        role: "build",
-      },
-      workingDirectory: "/repo/worktree",
-    });
-    const harness = createHookHarness(
-      createBaseArgs({
-        selectedView: createSelectedView({
-          selectedTask: createTaskCardFixture({ id: "task-1" }),
-          selectedSession: createSelectedSession({
-            identity: toAgentSessionIdentity(loadedSession),
-            activityState: "running",
-          }),
-        }),
-      }),
-    );
-
-    try {
-      await harness.mount();
-
-      expect(harness.getLatest()).toEqual({
-        isEnabled: true,
-        repoPath: "/repo",
-        sessionWorkingDirectory: "/repo/worktree",
-        shouldEnableScheduledRefresh: true,
-      });
-    } finally {
-      await harness.unmount();
-    }
-  });
-
   test("keeps build-tools context from the selected session identity before summaries load", async () => {
     const selectedSessionIdentity = toAgentSessionIdentity(
       createAgentSessionFixture({

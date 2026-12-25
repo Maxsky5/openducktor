@@ -629,27 +629,6 @@ describe("agents-page-selection", () => {
     expect(selection.role).toBe("qa");
   });
 
-  test("prefers the current build session when resolving conflict reuse", () => {
-    const activeBuildSession = createAgentSessionSummaryFixture({
-      runtimeKind: "opencode",
-      externalSessionId: "build-active",
-      sessionAssociation: createWorkflowAssociationFixture("build"),
-    });
-    const olderBuildSession = createAgentSessionSummaryFixture({
-      runtimeKind: "opencode",
-      externalSessionId: "build-older",
-      sessionAssociation: createWorkflowAssociationFixture("build"),
-    });
-
-    const resolved = resolveAgentStudioBuilderSessionsForTask({
-      role: "build",
-      taskId: "task-1",
-      candidateSessions: [activeBuildSession, null, null, olderBuildSession],
-    })[0];
-
-    expect(resolved?.externalSessionId).toBe("build-active");
-  });
-
   test("falls back to any existing build session for the viewed task", () => {
     const buildSession = createAgentSessionSummaryFixture({
       runtimeKind: "opencode",

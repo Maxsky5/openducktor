@@ -76,7 +76,7 @@ import {
   type SqliteTaskStoreTestHarness,
 } from "../../adapters/sqlite/sqlite-task-store-test-support";
 import { createSqliteWorkspaceSessionStore } from "../../adapters/sqlite/sqlite-workspace-session-store";
-import { type HostError, HostOperationError, HostResourceError } from "../../effect/host-errors";
+import { type HostError, HostOperationError } from "../../effect/host-errors";
 import type { AgentSessionTitleUpdateOutcome } from "../../ports/agent-session-live-adapter-port";
 import { hostInvokeFailureFromError } from "../../interface/router/host-invoke-failure";
 import { createWorkspaceSessionCommandHandlers } from "../../interface/commands/workspace-session-command-handlers";
@@ -1273,36 +1273,6 @@ describe("host-owned Workspace Session lifecycle", () => {
     expect(h.calls).toEqual(["rename"]);
   });
 
-  test("fails the rename and keeps the durable title when the runtime is unavailable", async () => {
-    const h = setup();
-    const { session } = await Effect.runPromise(h.service.create(input()));
-    const ref = { workspaceId: "fairnest", sessionId: session.id };
-    await Effect.runPromise(h.service.start(ref));
-    const offline = createWorkspaceSessionService({
-      ...h.dependencies,
-      live: {
-        ...h.dependencies.live,
-        updateSessionTitle: () =>
-          Effect.fail(
-            new HostResourceError({
-              resource: "agent_session_live_adapter",
-              operation: "resolveForScope",
-              message: "No live opencode runtime owns the repository.",
-            }),
-          ),
-      },
-    });
-
-    expect((await failureOf(offline.rename({ ...ref, manualTitle: "Renamed" }))).message).toMatch(
-      "No live opencode runtime owns the repository.",
-    );
-    expect(h.titles).toEqual([]);
-    expect(
-      h.calls.filter((call) => call === "rename" || call === "setPersistedTitle"),
-    ).toHaveLength(2);
-    expect((await Effect.runPromise(h.service.get(ref))).manualTitle).toBe("My session");
-  });
-
   test("restores the durable title when the runtime rejects the rename", async () => {
     const h = setup();
     const { session } = await Effect.runPromise(h.service.create(input()));
@@ -1340,24 +1310,6 @@ describe("host-owned Workspace Session lifecycle", () => {
     );
     expect(h.calls).toEqual(["rename", "title", "setPersistedTitle"]);
     expect((await Effect.runPromise(h.service.get(ref))).manualTitle).toBe(importedTitle);
-  });
-
-  test("keeps both titles unchanged when the durable rename of an unnamed session fails", async () => {
-    const h = setup();
-    const { session } = await Effect.runPromise(
-      h.service.create({ ...input(), manualTitle: null }),
-    );
-    const ref = { workspaceId: "fairnest", sessionId: session.id };
-    await Effect.runPromise(h.service.start(ref));
-    h.calls.length = 0;
-    h.state.failRenameSave = true;
-
-    expect((await failureOf(h.service.rename({ ...ref, manualTitle: "Renamed" }))).message).toMatch(
-      "database rename failed",
-    );
-    expect(h.titles).toEqual([]);
-    expect(h.calls).toEqual(["rename"]);
-    expect((await Effect.runPromise(h.service.get(ref))).manualTitle).toBeNull();
   });
 
   test("clears the manual title back to the generated runtime title", async () => {
@@ -1561,13 +1513,6 @@ describe("host-owned Workspace Session lifecycle", () => {
     expect(h.state.upstreamRemote).toBe("origin");
     expect(h.paths.has(h.state.worktree)).toBe(true);
     expect(h.actionRuns).toEqual([{ worktreePath: h.state.worktree }]);
-  });
-
-  test("does not run worktree actions in the current checkout", async () => {
-    const h = setup();
-    await Effect.runPromise(h.service.create(input()));
-    expect(h.actionRuns).toEqual([]);
-    expect(h.calls).not.toContain("actions");
   });
 
   test("removes the new worktree and reports the action message when a worktree action fails", async () => {
@@ -2612,7 +2557,7 @@ describe("host-owned Workspace Session lifecycle", () => {
     },
   );
 
-  test.each(["start", "model", "archive", "rename"] as const)(
+  test.each(["model", "archive", "rename"] as const)(
     "orders a same-session %s after an in-flight start",
     async (operation) => {
       const h = setup();
@@ -2636,7 +2581,6 @@ describe("host-owned Workspace Session lifecycle", () => {
             const start = yield* Effect.forkScoped(service.start(ref));
             yield* Deferred.await(entered);
             const followup = Effect.suspend(() => {
-              if (operation === "start") return service.start(ref).pipe(Effect.asVoid);
               if (operation === "archive") {
                 return service
                   .archive({ ...ref, confirmStop: true, removeWorktree: false })

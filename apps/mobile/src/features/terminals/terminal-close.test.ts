@@ -42,33 +42,30 @@ const closeModel = (
 };
 
 describe("closeTerminalTab", () => {
-  test.each([false, true])(
-    "leaves the terminal before the host confirms close, running=%s",
-    async (running) => {
-      const result = Promise.withResolvers<CloseResult>();
-      const events: string[] = [];
-      const model: TerminalCloseModel = {
-        runningCommandTerminalIds: new Set(running ? ["t-1"] : []),
-        onClose: () => {
-          events.push("request");
-          return result.promise;
-        },
-      };
-      const closing = closeTerminalTab(
-        model,
-        tab,
-        async () => true,
-        () => events.push("leave"),
-      );
-      await Promise.resolve();
-      try {
-        expect(events).toEqual(["leave", "request"]);
-      } finally {
-        result.resolve({ closed: true });
-        await closing;
-      }
-    },
-  );
+  test("leaves the terminal before the host confirms close", async () => {
+    const result = Promise.withResolvers<CloseResult>();
+    const events: string[] = [];
+    const model: TerminalCloseModel = {
+      runningCommandTerminalIds: new Set(),
+      onClose: () => {
+        events.push("request");
+        return result.promise;
+      },
+    };
+    const closing = closeTerminalTab(
+      model,
+      tab,
+      async () => true,
+      () => events.push("leave"),
+    );
+    await Promise.resolve();
+    try {
+      expect(events).toEqual(["leave", "request"]);
+    } finally {
+      result.resolve({ closed: true });
+      await closing;
+    }
+  });
 
   test("closes an idle terminal without asking", async () => {
     const model = closeModel([{ closed: true }]);

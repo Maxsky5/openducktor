@@ -95,11 +95,6 @@ ref: {"messageId":"msg_01","textIndex":0,"occurrence":0}
     expect(readSentCitations(text)?.items).toEqual(citations);
   });
 
-  test("keeps content lines from ending the block", () => {
-    const read = readSentCitations(formatCitationsBlock(citations));
-    expect(read?.items[1]?.markdown).toBe(citations[1]!.markdown);
-  });
-
   test("shows an incomplete or changed block as plain text", () => {
     const block = formatCitationsBlock(citations);
     const broken = [

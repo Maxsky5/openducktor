@@ -65,11 +65,9 @@ Use [withViteTestServer](../packages/openducktor-web/src/vite-test-server.ts) fo
 - To see every case in a Bun suite, run `bun test` from its workspace directory. Keep the flags from that workspace's test script, except `--only-failures`.
 - Use `bun run --filter <workspace> test <file>` to run a selected workspace test file. A file selection that matches no tests returns an error.
 - `bun run test:scripts` discovers tests in `scripts/`. Pass a file path to run one of them. Run `bun run test:post-build` after a build to check the built SQLite import workers.
-- Each CI `Tests` job runs the frontend, frontend-core, host, and root script suites in sequence with Bun's `--shard` flag. It installs only the workspaces that these suites need.
-- The `Build and Package Tests` job runs the other workspaces in sequence, including the Node suite. These suites are short and need the complete install and the native module that the job builds.
-- Linux and macOS use three shards, and Windows uses four. The macOS test jobs, the Checks job, and the Build and Package Tests job fit within the limit of five concurrent macOS jobs.
-- Only Linux runs the format, lint, typecheck, and package build checks, because their result does not depend on the platform. macOS and Windows check the Rust module, bundle the mobile app, and build the desktop and web shells.
-- The `TypeScript Workspace Quality` job of a platform is its required check. It runs also when a run is cancelled, and it passes only when the `Checks`, `Build and Package Tests`, and `Tests` jobs of that platform pass.
+- Each CI test job runs the frontend, host, and root script suites in sequence with Bun's `--shard` flag. The first shard also runs the other workspaces in sequence, including the Node suite.
+- Linux and macOS use three shards, and Windows uses four. The macOS test jobs, the Checks job, and the Build job fit within the limit of five concurrent macOS jobs.
+- The `TypeScript Workspace Quality` job of a platform is its required check. It runs also when a run is cancelled, and it passes only when the `Checks`, `Build`, and `Tests` jobs of that platform pass.
 - On Windows, CI puts `TMP` and `TEMP` on the `D:` drive, because temp trees there are faster than on `C:`.
 - The frontend suite runs serially with one DOM and module registry per run or CI shard. The preload enables React `act` diagnostics. It unmounts Testing Library views, dismisses notifications, and clears unmanaged body content and web storage after each test. The command uses `--bail=1` because a timed-out async test can continue and change the state of later tests.
 - `packages/host` runs with `bun test --parallel=2 --no-isolate`. Two workers limit process load on Windows CI.

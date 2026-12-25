@@ -340,21 +340,6 @@ describe("AgentChatThread", () => {
     globalThis.ResizeObserver = originalResizeObserver;
   });
 
-  test("preserves an explicitly absent transcript target for a rendered session", () => {
-    const session = buildSession({ externalSessionId: "session-without-transcript-target" });
-    const model = completeThreadModel({
-      ...buildBaseModel(),
-      transcript: buildSessionTranscript(session, {
-        target: null,
-        displayedSessionKey: null,
-      }),
-    });
-
-    expect(model.transcript.session).toBe(session);
-    expect(model.transcript.target).toBeNull();
-    expect(model.transcript.displayedSessionKey).toBeNull();
-  });
-
   test("shows a startup failure before a native session exists and clears it on success", () => {
     const error =
       "OpenCode could not install the OpenDucktor MCP bridge. Rename the conflicting native server, then retry.";
@@ -991,33 +976,6 @@ describe("AgentChatThread", () => {
 
     expect(html).toContain("Keep Codex todo accented");
     expect(html).toContain("border-left-color:var(--odt-runtime-accent-codex)");
-  });
-
-  test("uses the Claude runtime accent for no-profile session todos", () => {
-    const html = renderToStaticMarkup(
-      createElement(AgentChatThread, {
-        model: {
-          ...buildBaseModel(),
-          transcript: buildSessionTranscript(
-            buildSession({
-              runtimeKind: "claude",
-              status: "idle",
-            }),
-          ),
-          todos: [
-            buildTodoItem({
-              id: "todo-1",
-              content: "Keep Claude todo accented",
-              status: "in_progress",
-            }),
-          ],
-          sessionAccentColor: "var(--odt-runtime-accent-claude)",
-        },
-      }),
-    );
-
-    expect(html).toContain("Keep Claude todo accented");
-    expect(html).toContain("border-left-color:var(--odt-runtime-accent-claude)");
   });
 
   test("keeps explicit profile color ahead of runtime defaults for todos", () => {

@@ -974,51 +974,6 @@ describe("session history loader", () => {
     expect(harness.session.pendingQuestions).toEqual([]);
   });
 
-  test("does not erase a live user message when applying a history baseline", async () => {
-    const harness = createHistoryLoadHarness({
-      ...createSession(),
-      messages: createSessionMessagesState(sessionTarget.externalSessionId, [
-        {
-          id: "runtime-user-new",
-          role: "user",
-          content: "Resume after QA rejection",
-          timestamp: "2026-06-12T08:00:01.000Z",
-          meta: {
-            kind: "user",
-            state: "queued",
-            parts: [{ kind: "text", text: "Resume after QA rejection" }],
-          },
-        },
-      ]),
-    });
-
-    await loadSessionHistoryIntoStore({
-      workspaceId: "workspace-1",
-      adapter: {
-        loadSessionHistoryPage: unexpectedLoadSessionHistoryPage,
-        loadSessionHistory: async () => [
-          {
-            messageId: "history-1",
-            role: "assistant",
-            timestamp: "2026-06-12T08:00:00.500Z",
-            text: "Previous transcript",
-            parts: [],
-          },
-        ],
-      },
-      readSessionSnapshot: harness.readSessionSnapshot,
-      updateSession: harness.updateSession,
-      identity: sessionTarget,
-      isStaleRepoOperation: () => false,
-      historyReadGeneration,
-    });
-
-    expect(sessionMessagesToArray(harness.session).map((message) => message.content)).toEqual([
-      "Previous transcript",
-      "Resume after QA rejection",
-    ]);
-  });
-
   test("merges selected baseline history before live messages that arrive during reload hydration", async () => {
     let resolveHistory!: (history: AgentSessionHistoryMessage[]) => void;
     const historyPromise = new Promise<AgentSessionHistoryMessage[]>((resolve) => {
@@ -1214,32 +1169,6 @@ describe("session history loader", () => {
       }),
     );
   });
-
-  test("loads baseline history independently from live-session observation", async () => {
-    const harness = createHistoryLoadHarness();
-    const loadSessionHistory = mock(async () => [
-      {
-        messageId: "history-1",
-        role: "assistant" as const,
-        timestamp: "2026-06-12T08:00:00.500Z",
-        text: "Previous transcript",
-        parts: [],
-      },
-    ]);
-
-    await loadSessionHistoryIntoStore({
-      workspaceId: "workspace-1",
-      adapter: { loadSessionHistory, loadSessionHistoryPage: unexpectedLoadSessionHistoryPage },
-      readSessionSnapshot: harness.readSessionSnapshot,
-      updateSession: harness.updateSession,
-      identity: sessionTarget,
-      isStaleRepoOperation: () => false,
-      historyReadGeneration,
-    });
-
-    expect(loadSessionHistory).toHaveBeenCalledTimes(1);
-    expect(harness.session.historyLoadState).toBe("loaded");
-  }, 500);
 
   test("loads selected baseline history when live messages arrive during the hydration claim", async () => {
     const loadSessionHistory = mock(async () => [

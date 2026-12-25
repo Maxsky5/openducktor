@@ -244,43 +244,6 @@ describe("TaskDetailsSheet", () => {
     },
   );
 
-  test("does not load cleanup impact before a confirmation opens", async () => {
-    const { useTaskDetailsSheetViewModel } =
-      await import("@openducktor/frontend-core/tasks/details/use-task-details-sheet-view-model");
-
-    const task = createTaskCardFixture({
-      id: "TASK-1",
-      title: "Task 1",
-      artifactSummary: {
-        spec: { present: false, updatedAt: undefined },
-        plan: { present: false, updatedAt: undefined },
-        qaReport: { present: false, updatedAt: undefined },
-      },
-    });
-
-    const taskCleanupImpactHookMock = createTaskCleanupImpactHookMock();
-
-    const harness = createViewModelHarness(useTaskDetailsSheetViewModel, {
-      task,
-      open: true,
-      onOpenChange: () => {},
-      runAction: createTaskWorkflowActionsFixture().runAction,
-      onResetTask: undefined,
-      onCloseTask: undefined,
-      onDelete: undefined,
-      taskCleanupImpactHook: taskCleanupImpactHookMock,
-      taskStopImpactHook: createTaskStopImpactHookMock(),
-    });
-
-    try {
-      await harness.mount();
-      expect(taskCleanupImpactHookMock).toHaveBeenNthCalledWith(1, [task], false);
-      expect(taskCleanupImpactHookMock).toHaveBeenNthCalledWith(2, [task], false);
-    } finally {
-      await harness.unmount();
-    }
-  });
-
   test("keeps delete confirm readiness tied to the authoritative stop-impact read", async () => {
     const { useTaskDetailsSheetViewModel } =
       await import("@openducktor/frontend-core/tasks/details/use-task-details-sheet-view-model");

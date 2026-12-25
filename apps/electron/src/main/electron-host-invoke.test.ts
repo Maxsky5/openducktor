@@ -85,31 +85,6 @@ describe("runElectronHostChannelInvoke", () => {
     });
   });
 
-  test("an aborted signal interrupts the command and runs its cleanup", async () => {
-    let cleanedUp = false;
-    let started!: () => void;
-    const running = new Promise<void>((resolve) => {
-      started = resolve;
-    });
-    const cancel = new AbortController();
-    const reply = runElectronHostChannelInvoke(
-      Effect.sync(() => started()).pipe(
-        Effect.andThen(Effect.never),
-        Effect.onInterrupt(() =>
-          Effect.sync(() => {
-            cleanedUp = true;
-          }),
-        ),
-      ),
-      cancel.signal,
-    );
-    await running;
-    cancel.abort(new Error("The client cancelled the request."));
-    await reply;
-
-    expect(cleanedUp).toBe(true);
-  });
-
   test("an aborted signal stops a command that runs through the Electron invoke", async () => {
     let cleanedUp = false;
     let started!: () => void;

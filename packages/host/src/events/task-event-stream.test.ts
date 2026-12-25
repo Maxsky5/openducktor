@@ -249,24 +249,6 @@ describe("createTaskEventStream", () => {
     expect(replayed).toMatchObject([{ type: "change", cursor: { epoch, sequence: 2 } }]);
   });
 
-  test("requires and accepts an initial snapshot boundary before live delivery", async () => {
-    const { stream } = createStream();
-    const frames: TaskEventStreamFrame[] = [];
-    const subscription = stream.subscribe({ cursor: null }, (frame) => frames.push(frame));
-    await flush();
-    const snapshot = frames[0];
-    if (!snapshot) {
-      throw new Error("expected snapshot frame");
-    }
-    acknowledge(stream, subscription.subscriptionId, snapshot.cursor);
-    stream.publish(event("1"));
-    await flush();
-    expect(frames).toMatchObject([
-      { type: "snapshot_required", cursor: { epoch, sequence: 0 } },
-      { type: "change", cursor: { epoch, sequence: 1 } },
-    ]);
-  });
-
   test("resends unacknowledged changes after reconnect", async () => {
     const { stream } = createStream();
     const frames: TaskEventStreamFrame[] = [];

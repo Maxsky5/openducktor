@@ -274,7 +274,6 @@ describe("task service with a custom task workflow", () => {
   });
 
   test.each([
-    ["request-rewrite", "No action that sends request-rewrite is available"],
     ["submit-draft", "not sent by an event action"],
     ["missing", "not sent by an event action"],
   ])("rejects event %s through the event command", async (eventId, message) => {

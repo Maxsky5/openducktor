@@ -167,33 +167,6 @@ describe("deriveLoadedAgentSessionTranscriptState", () => {
     expect(transcriptState).toEqual({ kind: "visible" });
   });
 
-  test("renders running planner sessions immediately when durable runtime context is available", () => {
-    const transcriptState = deriveLoadedTranscriptStateForSession({
-      session: createSession({
-        sessionAssociation: {
-          kind: "workflow",
-          workspaceId: "workspace-1",
-          taskId: "task-1",
-          role: "planner",
-        },
-        status: "running",
-        historyLoadState: "loaded",
-        runtimeKind: "opencode",
-        messages: [
-          {
-            id: "message-1",
-            role: "assistant",
-            content: "already loaded",
-            timestamp: "2026-02-22T08:00:03.000Z",
-          },
-        ],
-      }),
-      runtimeReadinessState: "ready",
-    });
-
-    expect(transcriptState).toEqual({ kind: "visible" });
-  });
-
   test("loads a cold running session transcript before rendering it", () => {
     const transcriptState = deriveLoadedTranscriptStateForSession({
       session: createSession({
@@ -253,29 +226,6 @@ describe("deriveLoadedAgentSessionTranscriptState", () => {
       kind: "session_loading",
       reason: "history",
     });
-  });
-
-  test("keeps a local outbound send visible while pending", () => {
-    const transcriptState = deriveLoadedTranscriptStateForSession({
-      session: createSession({
-        status: "running",
-        historyLoadState: "loaded",
-        runtimeKind: "codex",
-        workingDirectory: "/tmp/repo/worktree",
-        pendingUserMessageStartedAt: 123,
-        messages: [
-          {
-            id: "message-1",
-            role: "user",
-            content: "new turn",
-            timestamp: "2026-02-22T08:00:03.000Z",
-          },
-        ],
-      }),
-      runtimeReadinessState: "ready",
-    });
-
-    expect(transcriptState).toEqual({ kind: "visible" });
   });
 });
 

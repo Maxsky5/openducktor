@@ -1,22 +1,12 @@
 import { specPlanBuildWorkflow } from "@openducktor/workflows";
 
 import { describe, expect, test } from "bun:test";
-import { orderStartModesForDisplay } from "./session-start-display";
 import {
   buildSessionStartModalDescription,
   buildSessionStartModalTitle,
 } from "./use-session-start-modal-coordinator";
 
 describe("use-session-start-modal-coordinator", () => {
-  test("orders start modes for display consistently", () => {
-    expect(orderStartModesForDisplay(["fork", "reuse"])).toEqual(["reuse", "fork"]);
-    expect(orderStartModesForDisplay(["fork", "fresh", "reuse"])).toEqual([
-      "fresh",
-      "reuse",
-      "fork",
-    ]);
-  });
-
   test("builds role-specific session start titles", () => {
     expect(buildSessionStartModalTitle("spec", specPlanBuildWorkflow)).toBe("Start Spec session");
     expect(buildSessionStartModalTitle("planner", specPlanBuildWorkflow)).toBe(

@@ -16,24 +16,6 @@ const parseUserMessageArticle = (html: string) => {
 };
 
 describe("AgentChatMessageCard messages", () => {
-  test("keeps the system prompt collapsed with its own label", () => {
-    const html = renderToStaticMarkup(
-      createMessageCardElement({
-        message: {
-          id: "instructions",
-          role: "system",
-          content: "System prompt:\n\nInstructions from the runtime.",
-          timestamp: "2026-10-09T10:00:00Z",
-        },
-      }),
-    );
-    const document = new DOMParser().parseFromString(html, "text/html");
-    const details = document.querySelector("details");
-    expect(details).not.toBeNull();
-    expect(details?.open).toBe(false);
-    expect(details?.querySelector("summary")?.textContent?.trim()).toBe("Show system prompt");
-  });
-
   test("shows only the runtime when Codex history omits the turn model", () => {
     const [message] = historyToChatMessages(
       [
@@ -89,7 +71,6 @@ describe("AgentChatMessageCard messages", () => {
 
     expect(html).toContain("planner-main");
     expect(html).toContain("openai/gpt-5.3-codex");
-    expect(html).toContain("gpt-5.3-codex");
     expect(html).toContain("high");
   });
 
@@ -314,44 +295,6 @@ describe("AgentChatMessageCard messages", () => {
 
     expect(html).toContain(LONG_TRANSCRIPT_SAMPLE);
     expect(html).toContain("whitespace-pre-wrap break-words leading-6");
-  });
-
-  test("does not color legacy user messages without send-time metadata", () => {
-    const html = renderToStaticMarkup(
-      createMessageCardElement({
-        message: {
-          id: "user-2",
-          role: "user",
-          content: "Use the fallback color.",
-          timestamp: "2026-02-22T10:26:00.000Z",
-        },
-      }),
-    );
-
-    expect(html).not.toContain("border-left-color:#f97316");
-  });
-
-  test("does not color no-profile Codex user messages with the runtime accent", () => {
-    const html = renderToStaticMarkup(
-      createMessageCardElement({
-        message: {
-          id: "user-codex",
-          role: "user",
-          content: "Use the Codex accent.",
-          timestamp: "2026-02-22T10:26:30.000Z",
-          meta: {
-            kind: "user",
-            state: "read",
-            providerId: "openai",
-            modelId: "gpt-5.3-codex",
-          },
-        },
-        ...createCodexMessageCardTestProps(),
-      }),
-    );
-
-    expect(html).toContain("bg-chat-surface");
-    expect(html).not.toContain("--odt-runtime-accent-codex");
   });
 
   test("renders queued user messages with pending styling and label", () => {

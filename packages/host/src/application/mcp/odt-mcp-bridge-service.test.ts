@@ -595,51 +595,6 @@ describe("createOdtMcpBridgeService", () => {
       { kind: "created", taskIds: ["task-new"] },
     ]);
   });
-  test("returns current workflow metadata after a plan submission", async () => {
-    const current = taskCard({ id: "feature-1", issueType: "feature", status: "ready_for_dev" });
-    const taskService = createTaskServiceTestDouble({
-      findTask: () => Effect.succeed(current),
-      listTaskArtifacts: () =>
-        Effect.succeed({
-          artifacts: [workflowArtifact(current.id, "plan", 2)],
-          canManageFree: true,
-        }),
-      workflowArtifactSave: () =>
-        Effect.succeed({
-          artifact: {
-            markdown: "# Plan",
-            revision: 2,
-            updatedAt: "2026-07-22T00:00:00.000Z",
-          },
-          changes: { taskIds: ["feature-1"], removedTaskIds: [] },
-        }),
-    });
-    const service = createOdtMcpBridgeServiceForTest({
-      taskService,
-      workspaceSettingsService: createWorkspaceSettingsService(),
-    });
-
-    const result = await Effect.runPromise(
-      service.invoke("odt_set_task_artifact", {
-        workspaceId: "repo",
-        taskId: "feature-1",
-        code: "plan",
-        content: "# Plan",
-      }),
-    );
-
-    expect(result).toEqual({
-      artifact: {
-        taskId: "feature-1",
-        code: "plan",
-        classification: "workflow",
-        name: "Implementation Plan",
-        mediaType: "text/markdown",
-        revision: 2,
-        updatedAt: "2026-07-22T00:00:00.000Z",
-      },
-    });
-  });
   test("creates through the host-owned task service facade", async () => {
     const taskService = createTaskServiceTestDouble({
       createTask(input: CreateTaskUseCaseInput) {

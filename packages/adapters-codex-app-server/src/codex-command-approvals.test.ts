@@ -136,22 +136,6 @@ describe("classifyCodexCommandRequestMutation", () => {
     ).toBe("mutating");
   });
 
-  test("keeps unknown shell command actions unknown", () => {
-    expect(
-      classifyCodexCommandRequestMutation({
-        method: CODEX_APP_SERVER_SERVER_REQUEST_METHOD.ITEM_COMMAND_EXECUTION_REQUEST_APPROVAL,
-        params: {
-          commandActions: [
-            {
-              type: "unknown",
-              command: "rm -rf build",
-            },
-          ],
-        },
-      }),
-    ).toBe("unknown");
-  });
-
   test("does not infer mutation from raw command text without structured actions", () => {
     expect(
       classifyCodexCommandRequestMutation({

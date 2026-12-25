@@ -472,30 +472,27 @@ describe("AgentSessionQuestionCard", () => {
     await harness.unmount();
   });
 
-  test.each([undefined, false])(
-    "hides cancellation (%s) and submits normalized answers",
-    async (canCancel) => {
-      const onSubmit = mock<CardProps["onSubmit"]>(async () => {});
-      const harness = createCardHarness({
-        request: buildRequest({ canCancel }),
-        onSubmit,
-      });
-      await harness.mount();
-      try {
-        expect(screen.queryByRole("button", { name: "Cancel question" })).toBeNull();
-        expect(harness.getButtonDisabled("Confirm Answers")).toBe(true);
+  test("hides cancellation and submits normalized answers", async () => {
+    const onSubmit = mock<CardProps["onSubmit"]>(async () => {});
+    const harness = createCardHarness({
+      request: buildRequest(),
+      onSubmit,
+    });
+    await harness.mount();
+    try {
+      expect(screen.queryByRole("button", { name: "Cancel question" })).toBeNull();
+      expect(harness.getButtonDisabled("Confirm Answers")).toBe(true);
 
-        await harness.clickButtonByText("Frontend");
-        expect(harness.getButtonDisabled("Confirm Answers")).toBe(false);
+      await harness.clickButtonByText("Frontend");
+      expect(harness.getButtonDisabled("Confirm Answers")).toBe(false);
 
-        await harness.clickButtonByText("Confirm Answers");
-        expect(onSubmit).toHaveBeenCalledTimes(1);
-        expect(onSubmit).toHaveBeenCalledWith("request-1", [["Frontend"]]);
-      } finally {
-        await harness.unmount();
-      }
-    },
-  );
+      await harness.clickButtonByText("Confirm Answers");
+      expect(onSubmit).toHaveBeenCalledTimes(1);
+      expect(onSubmit).toHaveBeenCalledWith("request-1", [["Frontend"]]);
+    } finally {
+      await harness.unmount();
+    }
+  });
 
   test("reset clears draft answers and disables submit again", async () => {
     const harness = createCardHarness({

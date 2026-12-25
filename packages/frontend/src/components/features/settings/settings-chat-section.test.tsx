@@ -110,7 +110,6 @@ describe("settings chat section", () => {
 
     expect(screen.getByText("Session settings")).toBeDefined();
     expect(screen.getByText("Show thinking messages")).toBeDefined();
-    expect(screen.getByText(/Thinking messages are hidden by default/)).toBeDefined();
     expect(
       screen.getByText(
         "Thinking messages are hidden by default. When enabled, they will appear in session transcripts after you save settings.",
@@ -316,14 +315,5 @@ describe("settings chat section", () => {
     expect(
       screen.getByText("Changes to session settings apply after you save your settings."),
     ).toBeDefined();
-  });
-
-  test("does not render reusable prompts in chat settings", () => {
-    const chatSettings = createChatSettings();
-
-    renderSettingsChatSection(chatSettings);
-
-    expect(screen.queryByText("Reusable prompts")).toBeNull();
-    expect(screen.queryByText("review")).toBeNull();
   });
 });

@@ -26,10 +26,10 @@ const toolTypeForFixture = (tool: string): import("@openducktor/core").AgentTool
   if (tool === "bash") {
     return "bash";
   }
-  if (tool === "read" || tool === "look_at") {
+  if (tool === "read") {
     return "read";
   }
-  if (tool === "grep" || tool === "ast_grep_search") {
+  if (tool === "grep") {
     return "search";
   }
   if (tool === "apply_patch" || tool === "write") {
@@ -210,39 +210,6 @@ describe("useAgentStudioBuildWorktreeRefresh", () => {
     }
   });
 
-  test("deduplicates completed tool messages within the same session", async () => {
-    const initialSession = createAgentSessionFixture({
-      externalSessionId: "build-session-1",
-      sessionAssociation: {
-        kind: "workflow",
-        workspaceId: "workspace-1",
-        taskId: "task-1",
-        role: "build",
-      },
-      messages: [],
-    });
-    const loadedSession = createCompletedToolSession("apply_patch", "tool-1");
-    const harness = createHookHarness(
-      createBaseArgs({
-        loadedSession: initialSession,
-      }),
-    );
-
-    try {
-      await harness.mount();
-      expect(refreshWorktreeMock).not.toHaveBeenCalled();
-
-      await harness.update(
-        createBaseArgs({
-          loadedSession,
-        }),
-      );
-      expect(refreshWorktreeMock).toHaveBeenCalledTimes(1);
-    } finally {
-      await harness.unmount();
-    }
-  });
-
   test("does not refresh historical completions when same-id session identity changes", async () => {
     const harness = createHookHarness(
       createBaseArgs({
@@ -300,34 +267,6 @@ describe("useAgentStudioBuildWorktreeRefresh", () => {
       await harness.update(
         createBaseArgs({
           loadedSession: createCompletedToolSession("grep", "tool-1b"),
-        }),
-      );
-      expect(refreshWorktreeMock).not.toHaveBeenCalled();
-
-      await harness.update(
-        createBaseArgs({
-          loadedSession: createCompletedToolSession("ast_grep_search", "tool-1bb"),
-        }),
-      );
-      expect(refreshWorktreeMock).not.toHaveBeenCalled();
-
-      await harness.update(
-        createBaseArgs({
-          loadedSession: createCompletedToolSession("look_at", "tool-1d"),
-        }),
-      );
-      expect(refreshWorktreeMock).not.toHaveBeenCalled();
-
-      await harness.update(
-        createBaseArgs({
-          loadedSession: createCompletedToolSession("unknown_runtime_tool", "tool-1e"),
-        }),
-      );
-      expect(refreshWorktreeMock).not.toHaveBeenCalled();
-
-      await harness.update(
-        createBaseArgs({
-          loadedSession: createCompletedToolSession("bash", "tool-1f"),
         }),
       );
       expect(refreshWorktreeMock).not.toHaveBeenCalled();

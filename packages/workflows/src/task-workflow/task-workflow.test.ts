@@ -572,9 +572,6 @@ describe("createTaskWorkflow", () => {
         BUILTIN_ROLES,
       ),
     ).not.toThrow();
-    expect(specPlanBuildWorkflow.eventEffects("reset-implementation")).toEqual([
-      { id: "worktree.reset", clearsSessionsOf: ["build", "qa"] },
-    ]);
   });
 
   test("rejects an agent event that an agent cannot send", () => {

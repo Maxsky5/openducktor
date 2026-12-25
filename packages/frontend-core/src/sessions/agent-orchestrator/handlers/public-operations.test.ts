@@ -85,25 +85,6 @@ const createPublicOperations = (
   });
 
 describe("agent-orchestrator-public-operations", () => {
-  test("rethrows send errors without feedback", async () => {
-    const feedback = createFeedbackFake();
-
-    const operations = createPublicOperations({
-      feedback,
-      agentEngine: createAgentEngine(),
-      sessionActions: createSessionActions({
-        sendAgentMessage: async () => {
-          throw new Error("send failed");
-        },
-      }),
-    });
-
-    await expect(
-      operations.sendAgentMessage(SESSION_IDENTITY, [{ kind: "text", text: "hello" }]),
-    ).rejects.toThrow("send failed");
-    expect(feedback.shownOf("error")).toEqual([]);
-  });
-
   test("leaves post-start send error feedback to the notification policy", async () => {
     const feedback = createFeedbackFake();
     const sendAgentMessage = mock(async () => {

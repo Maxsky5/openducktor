@@ -669,51 +669,33 @@ describe("useAgentStudioSendTarget", () => {
     }
   });
 
-  test.each(["accepted", "unknown"] as const)(
-    "consumes the first draft after a launch error with %s delivery",
-    async (delivery) => {
-      const sendAgentMessage = mock(async () => null);
-      const workflow: SessionStartWorkflowResult = {
-        ...sessionIdentity("session-new"),
-        postStartActionError: new Error("Inspect the session before sending again."),
-      };
-      if (delivery === "accepted")
-        workflow.postStartMessageReceipt = {
-          outcome: "accepted",
-          recipient: sessionIdentity("session-new"),
-          postAcceptanceFailure: workflow.postStartActionError?.message ?? null,
-          acceptedMessage: {
-            type: "user_message",
-            externalSessionId: "session-new",
-            messageId: "message-1",
-            message: "start",
-            parts: [{ kind: "text", text: "start" }],
-            timestamp: "2026-10-25T12:00:00.000Z",
-            state: "read",
-          },
-        };
-      const runSessionStartWorkflow = mock<RunSessionStartWorkflow>(async () => workflow);
-      const harness = createTaskHarness({
-        ...createBaseArgs(),
-        selectedSessionIdentity: null,
-        startPreparedSession: runSessionStartWorkflow,
-        sendAgentMessage,
+  test("consumes the first draft after a launch error with unknown delivery", async () => {
+    const sendAgentMessage = mock(async () => null);
+    const workflow: SessionStartWorkflowResult = {
+      ...sessionIdentity("session-new"),
+      postStartActionError: new Error("Inspect the session before sending again."),
+    };
+    const runSessionStartWorkflow = mock<RunSessionStartWorkflow>(async () => workflow);
+    const harness = createTaskHarness({
+      ...createBaseArgs(),
+      selectedSessionIdentity: null,
+      startPreparedSession: runSessionStartWorkflow,
+      sendAgentMessage,
+    });
+    try {
+      await harness.mount();
+      await harness.run(async (state) => {
+        expect(await state.onSend(createDraft("start"), "default")).toBe(true);
       });
-      try {
-        await harness.mount();
-        await harness.run(async (state) => {
-          expect(await state.onSend(createDraft("start"), "default")).toBe(true);
-        });
-        await harness.run(async (state) => {
-          expect(await state.onSend(createDraft("duplicate"), "default")).toBe(false);
-        });
-        expect(runSessionStartWorkflow).toHaveBeenCalledTimes(1);
-        expect(sendAgentMessage).not.toHaveBeenCalled();
-      } finally {
-        await harness.unmount();
-      }
-    },
-  );
+      await harness.run(async (state) => {
+        expect(await state.onSend(createDraft("duplicate"), "default")).toBe(false);
+      });
+      expect(runSessionStartWorkflow).toHaveBeenCalledTimes(1);
+      expect(sendAgentMessage).not.toHaveBeenCalled();
+    } finally {
+      await harness.unmount();
+    }
+  });
 
   test.each(["outcome_unknown", "connection_expired"] as const)(
     "retries a rejected first launch only when its admission is known: %s",

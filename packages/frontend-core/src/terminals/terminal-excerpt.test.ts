@@ -30,7 +30,6 @@ import {
   resolveReusablePromptDraftToUserMessageParts,
   toReusablePromptSlashCommand,
 } from "../sessions/send/agent-chat-reusable-prompts";
-import { draftSteerBlockedReason } from "../sessions/send/agent-chat-steering";
 import { createTerminalChatBindingKey } from "./terminal-chat-target";
 import {
   captureTerminalSelectionExcerpt,
@@ -335,12 +334,6 @@ describe("terminal excerpt draft editing, projection, and reusable prompts", () 
         ),
       },
     ]);
-    expect(
-      draftSteerBlockedReason(draft, {
-        steerBlockedReason: null,
-        runningTurnModel: null,
-      }),
-    ).toBeNull();
   });
 });
 

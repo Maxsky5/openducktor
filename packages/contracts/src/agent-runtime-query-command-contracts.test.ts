@@ -4,7 +4,6 @@ import {
   policyBoundSessionRefSchema,
 } from "./agent-runtime-query-command-contracts";
 
-import { HOST_COMMAND_NAMES } from "./host-command-contracts";
 import { isHostReadCommand } from "./host-read-command-contracts";
 
 const RUNNER_ID = "00000000-0000-4000-8000-000000000001";
@@ -107,14 +106,6 @@ test("reads compact history and one full tool part as host reads", () => {
   expect(
     loadSessionToolPart.responseSchema.safeParse({ ...part, detailsOmitted: { output: false } })
       .success,
-  ).toBe(false);
-});
-
-test("retires native frontend query bridges", () => {
-  expect(
-    HOST_COMMAND_NAMES.some(
-      (name) => name.startsWith("claude_") || name === "codex_app_server_request",
-    ),
   ).toBe(false);
 });
 
