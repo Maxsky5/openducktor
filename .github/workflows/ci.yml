@@ -149,19 +149,19 @@ jobs:
           - suite: host
             shard: 1/1
           - suite: core
-          - suite: others
+          - suite: shells, others
     steps: &tests-steps
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # The worker bundle test of the host loads the Electron version of the desktop app.
       - uses: ./.github/actions/setup
         id: setup
         with:
           workspaces: >-
             ${{ matrix.suite == 'frontend' && '@openducktor/frontend'
-            || matrix.suite == 'host' && '@openducktor/host @openducktor/electron'
+            || matrix.suite == 'host' && '@openducktor/host'
             || matrix.suite == 'core' && '@openducktor/frontend-core @openducktor/process-native'
+            || matrix.suite == 'shells' && '@openducktor/electron @openducktor/web @openducktor/remote-host @openducktor/mcp'
             || '' }}
 
       - name: Test the frontend
@@ -169,16 +169,25 @@ jobs:
         working-directory: packages/frontend
         run: bun run test --shard=${{ matrix.shard }}
 
+      # The worker bundle test loads the Electron version of the desktop app, so it runs with the shells.
       - name: Test the host
         if: matrix.suite == 'host'
         working-directory: packages/host
         env:
           ODT_OS_SECURE_STORE_TESTS: "1"
-        run: bun run test --shard=${{ matrix.shard }}
+        run: bun run test --shard=${{ matrix.shard }} --path-ignore-patterns='src/testing/worker-bundles.bundle.test.ts'
 
       - name: Test the frontend core and the native process module
         if: ${{ !cancelled() && steps.setup.outcome == 'success' && contains(matrix.suite, 'core') }}
         run: bun run --sequential --no-exit-on-error --filter @openducktor/frontend-core --filter @openducktor/process-native test
+
+      - name: Test the worker bundles of the host
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && contains(matrix.suite, 'shells') }}
+        run: bun run --filter @openducktor/host test src/testing/worker-bundles.bundle.test.ts
+
+      - name: Test the desktop app, the web runner, the remote host, and the MCP server
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && contains(matrix.suite, 'shells') }}
+        run: bun run --sequential --no-exit-on-error --filter @openducktor/electron --filter @openducktor/web --filter @openducktor/remote-host --filter @openducktor/mcp test
 
       - name: Test the root scripts
         if: ${{ !cancelled() && steps.setup.outcome == 'success' && contains(matrix.suite, 'others') }}
@@ -186,7 +195,7 @@ jobs:
 
       - name: Test the other workspaces
         if: ${{ !cancelled() && steps.setup.outcome == 'success' && contains(matrix.suite, 'others') }}
-        run: bun run --sequential --no-exit-on-error --filter '*' --filter '!@openducktor/frontend' --filter '!@openducktor/host' --filter '!@openducktor/frontend-core' --filter '!@openducktor/process-native' test
+        run: bun run --sequential --no-exit-on-error --filter '*' --filter '!@openducktor/frontend' --filter '!@openducktor/host' --filter '!@openducktor/frontend-core' --filter '!@openducktor/process-native' --filter '!@openducktor/electron' --filter '!@openducktor/web' --filter '!@openducktor/remote-host' --filter '!@openducktor/mcp' test
 
   # GitHub runs five macOS jobs at a time. The Checks and Build jobs use two of them.
   tests-macos:
@@ -201,7 +210,7 @@ jobs:
             shard: 1/1
           - suite: host
             shard: 1/1
-          - suite: core, others
+          - suite: core, shells, others
     steps: *tests-steps
 
   tests-windows:
@@ -212,6 +221,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - suite: shells
           - suite: others
           - suite: core
           - suite: frontend
