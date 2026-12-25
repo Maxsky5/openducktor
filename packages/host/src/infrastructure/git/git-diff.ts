@@ -1,24 +1,26 @@
-import { stat } from "node:fs/promises";
-import path from "node:path";
 import type { FileStatus, GitFileDiff, GitFileDiffType } from "@openducktor/contracts";
 import { Effect } from "effect";
 import {
   HostOperationError,
   type HostOperationErrorAggregate,
   HostResourceError,
-  type HostResourceErrorAggregate,
-  HostValidationError,
   type HostValidationErrorAggregate,
-  toHostOperationError,
 } from "../../effect/host-errors";
 import {
   combineOutput,
   type GitCommandRunner,
   requireNonEmptyEffect,
-  runGit,
   runGitAllowFailure,
 } from "./git-command-runner";
-import { headerLinePath, unquoteGitPath } from "./git-quoted-path";
+import { DIFF_PREFIX_OPTIONS, parseDiffGitNewPath } from "./git-diff-header";
+import { readObjectFormat } from "./git-object-format";
+import { headerLinePath } from "./git-quoted-path";
+import {
+  expandUntrackedStatusPaths,
+  type GitDiffError,
+  loadUntrackedDiffs,
+  type UntrackedFile,
+} from "./git-untracked-diff";
 
 const gitOperationError = (message: string, operation: string): HostOperationError =>
   new HostOperationError({ message, operation });
@@ -27,17 +29,6 @@ const gitResourceError = (
   operation: string,
   resource: string,
 ): HostResourceError => new HostResourceError({ message, operation, resource });
-const gitValidationError = (message: string, field: string): HostValidationError =>
-  new HostValidationError({ message, field });
-type GitDiffError =
-  | HostOperationErrorAggregate
-  | HostResourceErrorAggregate
-  | HostValidationErrorAggregate;
-/**
- * The parser reads `a/` and `b/` paths, and `git apply` removes one path part. A `diff.noprefix` or
- * `diff.mnemonicPrefix` setting changes the prefixes, so every patch read sets them.
- */
-export const DIFF_PREFIX_OPTIONS = ["--src-prefix=a/", "--dst-prefix=b/"];
 const emptyTreeSha1 = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 const emptyTreeSha256 = "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321";
 type DiffStats = { additions: number; deletions: number };
@@ -64,59 +55,6 @@ const parseNumstat = (output: string): Map<string, DiffStats> => {
     });
   }
   return stats;
-};
-
-export type DiffGitHeaderToken = {
-  remaining: string;
-  token: string;
-};
-
-export const parseDiffGitHeaderToken = (input: string): DiffGitHeaderToken | undefined => {
-  const trimmed = input.trimStart();
-  if (!trimmed) {
-    return undefined;
-  }
-  if (trimmed.startsWith('"')) {
-    let escaped = false;
-    for (let index = 1; index < trimmed.length; index += 1) {
-      const character = trimmed[index];
-      if (character === '"' && !escaped) {
-        return {
-          token: unquoteGitPath(trimmed.slice(1, index)),
-          remaining: trimmed.slice(index + 1),
-        };
-      }
-      escaped = character === "\\" && !escaped;
-      if (character !== "\\") {
-        escaped = false;
-      }
-    }
-    return undefined;
-  }
-  const tokenEnd = trimmed.indexOf(" ");
-  if (tokenEnd < 0) {
-    return { token: trimmed, remaining: "" };
-  }
-  return { token: trimmed.slice(0, tokenEnd), remaining: trimmed.slice(tokenEnd) };
-};
-/**
- * The new path of a `diff --git a/<old> b/<new>` line. Git quotes a path with special characters.
- * A bare path can hold spaces, so a bare line without a rename is split where both halves match.
- */
-const parseDiffGitNewPath = (line: string): string | undefined => {
-  const rest = line.slice("diff --git ".length);
-  if (rest.startsWith('"')) {
-    const oldPath = parseDiffGitHeaderToken(rest);
-    const newPath = oldPath ? parseDiffGitHeaderToken(oldPath.remaining) : undefined;
-    return newPath?.token.startsWith("b/") ? newPath.token.slice(2) : undefined;
-  }
-  const pathLength = (rest.length - "a/ b/".length) / 2;
-  const newPath = rest.slice(rest.length - pathLength);
-  return rest.startsWith("a/") &&
-    rest.slice(2 + pathLength, 5 + pathLength) === " b/" &&
-    rest.slice(2, 2 + pathLength) === newPath
-    ? newPath
-    : undefined;
 };
 
 /**
@@ -180,119 +118,6 @@ const inferDiffType = (diff: string): GitFileDiffType => {
   }
   return "modified";
 };
-const loadNoIndexDiffPayload = (
-  runner: GitCommandRunner,
-  workingDirectory: string,
-  filePath: string,
-  fullIndex: boolean,
-): Effect.Effect<GitFileDiff, GitDiffError> =>
-  Effect.gen(function* () {
-    const result = yield* runGitAllowFailure(runner, workingDirectory, [
-      "diff",
-      "--no-index",
-      "--numstat",
-      "-z",
-      "--patch",
-      ...DIFF_PREFIX_OPTIONS,
-      ...(fullIndex ? ["--full-index"] : []),
-      "--",
-      "/dev/null",
-      filePath,
-    ]);
-    if (!result.ok && result.exitCode !== 1) {
-      const commandDescription = `git diff --no-index --numstat -z --patch -- /dev/null ${filePath}`;
-      return yield* Effect.fail(
-        gitOperationError(
-          `${commandDescription} failed (exit ${result.exitCode ?? "unknown"}): ${combineOutput(result.stdout, result.stderr)}`,
-          commandDescription,
-        ),
-      );
-    }
-    const output = result.stdout;
-    // -z keeps paths verbatim. A two-path numstat record starts with an empty path.
-    const header = /^(\d+|-)\t(\d+|-)\t([^\0]*)\0/.exec(output);
-    let offset = header?.[0].length ?? 0;
-    let file = header?.[3];
-    if (file === "") {
-      const oldPathEnd = output.indexOf("\0", offset);
-      const newPathEnd = output.indexOf("\0", oldPathEnd + 1);
-      if (output.slice(offset, oldPathEnd) === "/dev/null" && newPathEnd >= 0) {
-        file = output.slice(oldPathEnd + 1, newPathEnd);
-        offset = newPathEnd + 1;
-      }
-    }
-    const patch = output.slice(offset + 1);
-    if (
-      !header ||
-      file !== filePath ||
-      output[offset] !== "\0" ||
-      !patch.startsWith("diff --git ")
-    ) {
-      return yield* Effect.fail(
-        gitResourceError(
-          `git diff --no-index produced no matching diff entry for ${filePath}: ${combineOutput(output, result.stderr)}`,
-          "git.diff.no-index",
-          filePath,
-        ),
-      );
-    }
-    return {
-      file: filePath,
-      type: "added",
-      additions: header[1] === "-" ? 0 : Number(header[1]),
-      deletions: header[2] === "-" ? 0 : Number(header[2]),
-      // Keep the line endings and final blank line of the existing FileDiff contract.
-      diff: `${patch.replace(/\r?\n/g, "\n")}\n`,
-    };
-  });
-const expandUntrackedStatusPaths = (
-  runner: GitCommandRunner,
-  workingDirectory: string,
-  statusPath: string,
-) =>
-  Effect.gen(function* () {
-    if (!statusPath) {
-      return [];
-    }
-    const pathStats = yield* Effect.tryPromise({
-      try: () => stat(path.join(workingDirectory, statusPath)),
-      catch: (cause) =>
-        toHostOperationError(cause, "git.expandUntrackedStatusPaths.stat", {
-          statusPath,
-          workingDirectory,
-        }),
-    }).pipe(Effect.catch(() => Effect.succeed(undefined)));
-    if (!pathStats?.isDirectory()) {
-      return [statusPath];
-    }
-    const result = yield* runGitAllowFailure(runner, workingDirectory, [
-      "ls-files",
-      "--others",
-      "--exclude-standard",
-      "-z",
-      "--",
-      statusPath,
-    ]);
-    if (!result.ok) {
-      return yield* Effect.fail(
-        gitOperationError(
-          `git ls-files --others --exclude-standard -- ${statusPath} failed: ${combineOutput(result.stdout, result.stderr)}`,
-          "git.ls-files",
-        ),
-      );
-    }
-    const filePaths = result.stdout.split("\0").filter(Boolean);
-    if (filePaths.length === 0) {
-      return yield* Effect.fail(
-        gitResourceError(
-          `git ls-files --others --exclude-standard -- ${statusPath} returned no files`,
-          "git.ls-files",
-          statusPath,
-        ),
-      );
-    }
-    return filePaths;
-  });
 export const buildFileDiffs = (
   runner: GitCommandRunner,
   workingDirectory: string,
@@ -328,29 +153,26 @@ export const buildFileDiffs = (
         filesWithDiffs.add(file);
       }
     }
-    const untrackedPaths = new Set<string>();
+    const untrackedFiles = new Map<string, UntrackedFile>();
     const statusPaths = new Set(
       fileStatuses.filter((status) => status.status === "untracked").map((status) => status.path),
     );
     for (const statusPath of statusPaths) {
-      for (const filePath of yield* expandUntrackedStatusPaths(
-        runner,
-        workingDirectory,
-        statusPath,
-      )) {
-        if (filesWithDiffs.has(filePath)) {
+      for (const file of yield* expandUntrackedStatusPaths(runner, workingDirectory, statusPath)) {
+        if (filesWithDiffs.has(file.path) || untrackedFiles.has(file.path)) {
           continue;
         }
-        untrackedPaths.add(filePath);
+        untrackedFiles.set(file.path, file);
       }
     }
-    const untrackedDiffs = yield* Effect.forEach(
-      untrackedPaths,
-      (filePath) =>
-        loadNoIndexDiffPayload(runner, workingDirectory, filePath, options.fullIndex === true),
-      { concurrency: 4 },
+    results.push(
+      ...(yield* loadUntrackedDiffs(
+        runner,
+        workingDirectory,
+        untrackedFiles,
+        options.fullIndex === true,
+      )),
     );
-    results.push(...untrackedDiffs);
     results.sort((left, right) => left.file.localeCompare(right.file));
     return results;
   });
@@ -403,22 +225,8 @@ const emptyTreeOid = (
   workingDirectory: string,
 ): Effect.Effect<string, HostOperationErrorAggregate | HostValidationErrorAggregate> =>
   Effect.gen(function* () {
-    const objectFormat = (yield* runGit(runner, workingDirectory, [
-      "rev-parse",
-      "--show-object-format",
-    ])).trim();
-    if (objectFormat === "sha1") {
-      return emptyTreeSha1;
-    }
-    if (objectFormat === "sha256") {
-      return emptyTreeSha256;
-    }
-    return yield* Effect.fail(
-      gitValidationError(
-        `Unsupported git object format for empty tree branch diff base: ${objectFormat}`,
-        "objectFormat",
-      ),
-    );
+    const objectFormat = yield* readObjectFormat(runner, workingDirectory);
+    return objectFormat === "sha1" ? emptyTreeSha1 : emptyTreeSha256;
   });
 export const resolveBranchDiffBase = (
   runner: GitCommandRunner,

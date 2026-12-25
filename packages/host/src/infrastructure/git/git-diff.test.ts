@@ -1,11 +1,21 @@
 import { describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import {
+  access,
+  chmod,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  truncate,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { FileStatus, GitFileDiff } from "@openducktor/contracts";
 import { Deferred, Effect, Fiber } from "effect";
 import fixtures from "./fixtures/no-index-diffs.json";
-import { type GitCommandRunner } from "./git-command-runner";
+import { createDefaultGitRunner, type GitCommandRunner } from "./git-command-runner";
 import { buildFileDiffs } from "./git-diff";
 
 const status = (file: string): FileStatus => ({ path: file, status: "untracked", staged: false });
@@ -49,7 +59,7 @@ describe("untracked file diffs", () => {
     });
   }
 
-  for (const count of [0, 1, 100]) {
+  for (const count of [0, 1, 4]) {
     test(`uses ${count} commands with bounded concurrency and stable results`, async () => {
       const files = Array.from({ length: count }, (_, index) => `file-${index}.txt`);
       await withFiles(files, async (root) => {
@@ -356,8 +366,13 @@ test("stops queued work and finalizes active workers after a command failure", a
       let active = 0;
       const program = Effect.gen(function* () {
         const started = yield* Deferred.make<void>();
-        const runner: GitCommandRunner = (_root, args) =>
-          Effect.gen(function* () {
+        const runner: GitCommandRunner = (_root, args) => {
+          if (args[0] === "rev-parse")
+            return Effect.succeed({ ok: true, stdout: "sha1\n", stderr: "" });
+          // The batch cannot read the files, so each file is read alone.
+          if (!args.includes("--no-index"))
+            return Effect.succeed({ ok: false, exitCode: 128, stdout: "", stderr: "batch failed" });
+          return Effect.gen(function* () {
             calls += 1;
             active += 1;
             if (calls === 4) yield* Deferred.succeed(started, undefined);
@@ -373,6 +388,7 @@ test("stops queued work and finalizes active workers after a command failure", a
               }),
             ),
           );
+        };
         return yield* buildFileDiffs(
           runner,
           root,
@@ -396,27 +412,211 @@ test("matches the recorded patches with real Git, including directory expansion"
   await withFiles(
     supported.map((fixture) => fixture.file),
     async (root) => {
-      const { createDefaultGitRunner } = await import("./git-command-runner");
       const runner = createDefaultGitRunner(() => process.env, { command: "git" });
       await Effect.runPromise(runner(root, ["init", "--quiet"]));
       await Effect.runPromise(runner(root, ["config", "core.autocrlf", "false"]));
       for (const fixture of supported)
         await writeFile(path.join(root, fixture.file), fixture.content);
-      const result = await Effect.runPromise(buildFileDiffs(runner, root, [status(".")], "", ""));
-      expect(result).toEqual(
-        supported
-          .map((fixture): GitFileDiff => ({
-            file: fixture.file,
-            type: "added",
-            additions: fixture.additions,
-            deletions: 0,
-            diff: fixture.patch.replace(/\r?\n/g, "\n") + "\n",
-          }))
-          .sort((a, b) => a.file.localeCompare(b.file)),
-      );
+      const expected = supported
+        .map((fixture): GitFileDiff => ({
+          file: fixture.file,
+          type: "added",
+          additions: fixture.additions,
+          deletions: 0,
+          diff: fixture.patch.replace(/\r?\n/g, "\n") + "\n",
+        }))
+        .sort((a, b) => a.file.localeCompare(b.file));
+      for (const statuses of [[status(".")], supported.map((fixture) => status(fixture.file))]) {
+        const result = await Effect.runPromise(buildFileDiffs(runner, root, statuses, "", ""));
+        expect(result).toEqual(expected);
+      }
       await expect(
         Effect.runPromise(buildFileDiffs(runner, root, [status("missing.txt")], "", "")),
       ).rejects.toThrow("missing.txt");
     },
   );
+});
+
+describe("batched untracked file diffs", () => {
+  const gitRunner = createDefaultGitRunner(() => process.env, { command: "git" });
+  const git = (root: string, ...args: string[]) => Effect.runPromise(gitRunner(root, args));
+  /** Records each command and the temporary index of each batch. `before` runs ahead of a command. */
+  const recordingRunner = (before: (args: string[]) => Promise<void> = async () => {}) => {
+    const commands: string[] = [];
+    const indexFiles: string[] = [];
+    const runner: GitCommandRunner = (directory, args, options) => {
+      const indexFile = options?.env?.["GIT_INDEX_FILE"];
+      if (indexFile) indexFiles.push(indexFile);
+      commands.push(args.includes("--no-index") ? "single" : indexFile ? "batch" : args[0]!);
+      return Effect.promise(() => before(args)).pipe(
+        Effect.andThen(gitRunner(directory, args, options)),
+      );
+    };
+    return { runner, commands, indexFiles };
+  };
+  const withRepository = (
+    contents: Record<string, string | Buffer>,
+    run: (root: string, files: string[]) => Promise<void>,
+    initArgs: string[] = [],
+  ) =>
+    withFiles([], async (root) => {
+      await git(root, "init", "--quiet", ...initArgs);
+      await git(root, "config", "core.autocrlf", "false");
+      for (const [file, content] of Object.entries(contents)) {
+        await mkdir(path.dirname(path.join(root, file)), { recursive: true });
+        await writeFile(path.join(root, file), content);
+      }
+      await run(root, Object.keys(contents));
+    });
+  const read = (runner: GitCommandRunner, root: string, files: string[], fullIndex = true) =>
+    Effect.runPromise(buildFileDiffs(runner, root, files.map(status), "", "", { fullIndex }));
+  /** One file alone never uses the batch, so these reads give the expected output. */
+  const readEachAlone = async (root: string, files: string[], fullIndex = true) => {
+    const diffs: GitFileDiff[] = [];
+    for (const file of files) diffs.push(...(await read(gitRunner, root, [file], fullIndex)));
+    return diffs.sort((left, right) => left.file.localeCompare(right.file));
+  };
+  const numbered = (count: number) =>
+    Object.fromEntries(Array.from({ length: count }, (_, i) => [`dir/${i}.txt`, `line ${i}\n`]));
+  const expectRemoved = async (indexFiles: string[]) => {
+    expect(indexFiles.length).toBeGreaterThan(0);
+    for (const indexFile of indexFiles) {
+      await expect(access(path.dirname(indexFile))).rejects.toThrow();
+    }
+  };
+
+  test("reads 100 files with two commands", async () => {
+    await withRepository(numbered(100), async (root, files) => {
+      const { runner, commands } = recordingRunner();
+      const result = await read(runner, root, files);
+      expect(commands).toEqual(["rev-parse", "batch"]);
+      expect(result).toHaveLength(100);
+    });
+  });
+
+  for (const objectFormat of ["sha1", "sha256"]) {
+    for (const fullIndex of [true, false]) {
+      test(`matches single reads in a ${objectFormat} repository, full index ${fullIndex}`, async () => {
+        await withRepository(
+          {
+            "plain.txt": "a\nb\n",
+            "empty.txt": "",
+            "no-newline.txt": "a\nb",
+            "crlf.txt": "a\r\nb\r\n",
+            "binary.bin": Buffer.from([0, 1, 2]),
+            "looks-like-a-patch.txt":
+              "diff --git a/plain.txt b/plain.txt\n\\ No newline\n@@ -1 +1 @@\n",
+            "with space/a b.txt": "x\n",
+            "\u00e9-nfc.txt": "x\n",
+            "-dash": "x\n",
+            ".gitattributes":
+              "*.up filter=up\n*.nodiff -diff\n*.eol text eol=crlf\n*.conv diff=conv\n",
+            "a.up": "filtered\n",
+            "a.nodiff": "text\n",
+            "a.eol": "a\r\nb\r\n",
+            "a.conv": "one\ntwo\n",
+          },
+          async (root, files) => {
+            await git(root, "config", "filter.up.clean", "tr a-z A-Z");
+            await git(root, "config", "diff.conv.textconv", "head -n 1");
+            await git(root, "config", "core.fileMode", "false");
+            await chmod(path.join(root, "plain.txt"), 0o755);
+            const { runner, commands } = recordingRunner();
+            const result = await read(runner, root, files, fullIndex);
+            expect(commands).toEqual(["rev-parse", "batch"]);
+            expect(result).toEqual(await readEachAlone(root, files, fullIndex));
+          },
+          [`--object-format=${objectFormat}`],
+        );
+      });
+    }
+  }
+
+  test("leaves the repository unchanged and runs no hook", async () => {
+    await withRepository(numbered(6), async (root, files) => {
+      await writeFile(path.join(root, "tracked.txt"), "tracked\n");
+      await git(root, "add", "tracked.txt");
+      await git(root, "config", "core.splitIndex", "true");
+      const hook = path.join(root, ".git/hooks/post-index-change");
+      await mkdir(path.dirname(hook), { recursive: true });
+      await writeFile(hook, '#!/bin/sh\necho ran > "$GIT_DIR/hook-ran"\n', { mode: 0o755 });
+      const gitDirectory = path.join(root, ".git");
+      const snapshot = async () => ({
+        files: (await readdir(gitDirectory, { recursive: true })).sort(),
+        index: await readFile(path.join(gitDirectory, "index"), "hex"),
+      });
+      const before = await snapshot();
+      const { runner, commands, indexFiles } = recordingRunner();
+      await read(runner, root, files);
+      expect(commands).toEqual(["rev-parse", "batch"]);
+      expect(await snapshot()).toEqual(before);
+      await expectRemoved(indexFiles);
+    });
+  });
+
+  test("reports a file that disappears before the batch read as a single read does", async () => {
+    await withRepository(numbered(6), async (root, files) => {
+      const { runner, commands, indexFiles } = recordingRunner(async (args) => {
+        if (args[0] === "rev-parse") await rm(path.join(root, files[2]!));
+      });
+      const error = await read(runner, root, files).catch(String);
+      expect(commands).toContain("batch");
+      expect(error).toBe(await read(gitRunner, root, [files[2]!]).catch(String));
+      await expectRemoved(indexFiles);
+    });
+  });
+
+  test("removes the temporary index when the read is interrupted", async () => {
+    await withRepository(numbered(6), async (root, files) => {
+      const indexFiles: string[] = [];
+      const program = Effect.gen(function* () {
+        const started = yield* Deferred.make<void>();
+        const runner: GitCommandRunner = (directory, args, options) => {
+          const indexFile = options?.env?.["GIT_INDEX_FILE"];
+          if (!indexFile) return gitRunner(directory, args, options);
+          indexFiles.push(indexFile);
+          return Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.never));
+        };
+        const fiber = yield* Effect.forkChild(
+          buildFileDiffs(runner, root, files.map(status), "", ""),
+        );
+        yield* Deferred.await(started);
+        yield* Effect.promise(() => access(indexFiles[0]!));
+        yield* Fiber.interrupt(fiber);
+      });
+      await Effect.runPromise(program);
+      await expectRemoved(indexFiles);
+    });
+  });
+
+  test("splits large files over several batches below the output limit", async () => {
+    await withRepository(numbered(6), async (root, files) => {
+      // Two times 3 MB is the largest patch of a file, so 16 MiB holds two files.
+      for (const file of files) await truncate(path.join(root, file), 3_000_000);
+      const { runner, commands } = recordingRunner();
+      const result = await read(runner, root, files);
+      expect(commands).toEqual(["rev-parse", "batch", "batch", "batch"]);
+      expect(result).toEqual(await readEachAlone(root, files));
+    });
+  });
+
+  test("applies the output limit only to the file that exceeds it", async () => {
+    const contents = { ...numbered(6), "large.txt": `${"x".repeat(1023)}\n`.repeat(16 * 1024) };
+    await withRepository(contents, async (root, files) => {
+      const { runner, commands } = recordingRunner();
+      await expect(read(runner, root, files)).rejects.toThrow("/dev/null large.txt failed");
+      expect(commands).toEqual(["rev-parse", "batch", "single"]);
+    });
+  });
+
+  test("reads each file alone when an external diff driver writes one of the patches", async () => {
+    const contents = { ...numbered(6), ".gitattributes": "3.txt diff=custom\n" };
+    await withRepository(contents, async (root, files) => {
+      await git(root, "config", "diff.custom.command", "echo +custom");
+      const { runner, commands } = recordingRunner();
+      const result = await read(runner, root, files);
+      expect(commands).toEqual(["rev-parse", "batch", ...files.map(() => "single")]);
+      expect(result).toEqual(await readEachAlone(root, files));
+    });
+  });
 });

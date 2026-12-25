@@ -16,6 +16,8 @@ import { createProcessCommandLaunch } from "../process/process-command-launch";
 import { normalizeProcessEnvironment } from "../process/process-environment";
 
 const execFileAsync = promisify(execFile);
+/** A Git command that writes more than this to stdout or stderr fails. */
+export const GIT_OUTPUT_LIMIT_BYTES = 16 * 1024 * 1024;
 const failedGitCommandSchema = z
   .object({
     stdout: z.union([z.string(), z.instanceof(Buffer)]).optional(),
@@ -265,7 +267,7 @@ export const createDefaultGitRunner = (
             execFileAsync(launch.command, launch.args, {
               cwd: workingDirectory,
               env: launch.env,
-              maxBuffer: 16 * 1024 * 1024,
+              maxBuffer: GIT_OUTPUT_LIMIT_BYTES,
               encoding: options?.strictUtf8 ? "buffer" : "utf8",
               signal,
               windowsHide: launch.windowsHide,
