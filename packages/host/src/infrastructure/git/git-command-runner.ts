@@ -4,6 +4,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { Effect } from "effect";
 import { z } from "zod";
+import type { ReadEnvironment } from "../../ports/user-environment-port";
 import {
   HostOperationError,
   HostValidationError,
@@ -224,14 +225,14 @@ const runSpawnedGit = (
     child.stdin.end(options.stdin);
   });
 export const createDefaultGitRunner = (
-  readEnv: () => NodeJS.ProcessEnv,
+  readEnv: ReadEnvironment,
   launchOptions: GitCommandLaunchOptions,
 ): GitCommandRunner => {
   const resolveCommand = createGitCommandResolver(launchOptions);
   return (workingDirectory, args, options) =>
     Effect.gen(function* () {
       const platform = launchOptions.platform ?? process.platform;
-      const commandEnv = { ...createGitEnvironment(readEnv(), platform), ...options?.env };
+      const commandEnv = { ...createGitEnvironment(yield* readEnv, platform), ...options?.env };
       const command = yield* resolveCommand();
       const spawned = options?.stdin !== undefined || options?.onStarted !== undefined;
       if (spawned && options?.strictUtf8) {

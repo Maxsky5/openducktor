@@ -116,7 +116,7 @@ describe("runtime-profile-service", () => {
     const service = createRuntimeProfileService({
       profileStore,
       secretStore: createFakeSecretStore().store,
-      readEnv: () => ({}),
+      readEnv: Effect.sync(() => ({})),
       checkDirectory: () => Effect.succeed({ exists: true, isDirectory: true }),
     });
     const renamed = await Effect.runPromise(
@@ -135,11 +135,11 @@ describe("runtime-profile-service", () => {
     const service = createRuntimeProfileService({
       profileStore,
       secretStore,
-      readEnv: () => ({
+      readEnv: Effect.sync(() => ({
         PATH: "/usr/bin",
         ODT_HOST_TOKEN: "should-be-stripped",
         OPENAI_BASE_URL: "https://host.example",
-      }),
+      })),
       checkDirectory: (dir) =>
         Effect.succeed({ exists: dir === "/Users/me/.codex-work", isDirectory: true }),
       createId: () => "codex-work",
@@ -204,7 +204,7 @@ describe("runtime-profile-service", () => {
     const service = createRuntimeProfileService({
       profileStore,
       secretStore,
-      readEnv: () => ({}),
+      readEnv: Effect.sync(() => ({})),
       checkDirectory: () => Effect.succeed({ exists: true, isDirectory: true }),
     });
 
@@ -243,7 +243,7 @@ describe("runtime-profile-service", () => {
     const service = createRuntimeProfileService({
       profileStore,
       secretStore,
-      readEnv: () => ({}),
+      readEnv: Effect.sync(() => ({})),
       checkDirectory: () => Effect.succeed({ exists: true, isDirectory: true }),
     });
     let writes = 0;
@@ -279,7 +279,7 @@ describe("runtime-profile-service", () => {
     const service = createRuntimeProfileService({
       profileStore,
       secretStore,
-      readEnv: () => ({}),
+      readEnv: Effect.sync(() => ({})),
       checkDirectory: () => Effect.succeed({ exists: false, isDirectory: false }),
     });
 
@@ -332,7 +332,7 @@ describe("runtime-profile-service", () => {
     const service = createRuntimeProfileService({
       profileStore,
       secretStore,
-      readEnv: () => ({}),
+      readEnv: Effect.sync(() => ({})),
       checkDirectory: () => Effect.succeed({ exists: true, isDirectory: true }),
     });
 
@@ -393,7 +393,7 @@ describe("runtime-profile-service", () => {
     const service = createRuntimeProfileService({
       profileStore,
       secretStore,
-      readEnv: () => ({}),
+      readEnv: Effect.sync(() => ({})),
       checkDirectory: () => Effect.succeed({ exists: true, isDirectory: true }),
     });
 
@@ -418,7 +418,7 @@ describe("runtime-profile-service", () => {
     const service = createRuntimeProfileService({
       profileStore,
       secretStore,
-      readEnv: () => ({}),
+      readEnv: Effect.sync(() => ({})),
       checkDirectory: () => Effect.succeed({ exists: true, isDirectory: true }),
     });
 
@@ -455,7 +455,7 @@ describe("runtime-profile-service", () => {
     const service = createRuntimeProfileService({
       profileStore,
       secretStore,
-      readEnv: () => ({}),
+      readEnv: Effect.sync(() => ({})),
       checkDirectory: () => Effect.succeed({ exists: true, isDirectory: true }),
     });
 

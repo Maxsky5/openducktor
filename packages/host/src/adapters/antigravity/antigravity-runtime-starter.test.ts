@@ -97,11 +97,11 @@ const createStarter = (
         Effect.map(mutation, ({ value }) => value),
       ),
   };
-  const readEnv = () => ({
+  const readEnv = Effect.sync(() => ({
     ...process.env,
     FAKE_AGY_INITIALIZE: initialize,
     FAKE_AGY_CAPABILITIES_FILE: capabilitiesFile,
-  });
+  }));
   const starter = createAntigravityRuntimeStarter({
     toolDiscovery,
     liveSessionLifecycle,
@@ -135,7 +135,6 @@ const createStarter = (
       runtimeSessions: new AntigravityRuntimeSessions(),
     }),
     launchDirectory: fixtureDirectory,
-    readEnv,
     composerPredictionsEnabled: () => composerPredictions,
     runtimeId: () => "runtime-1",
   });

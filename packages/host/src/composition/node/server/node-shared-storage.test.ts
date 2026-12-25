@@ -10,12 +10,12 @@ import {
 } from "../../../adapters/sqlite/sqlite-task-store-test-support";
 import { createDefaultGlobalConfig } from "../../../config/global-config";
 import { SettingsFileError } from "../../../effect/host-errors";
-import { createUserEnvironment } from "../../../infrastructure/process/user-environment";
 import type { ToolDiscoveryPort } from "../../../ports/tool-discovery-port";
 import { builtinTaskWorkflows } from "../../../test-support/task-workflows";
 import { createNodeSharedStorage, loadConfigToImport } from "./node-shared-storage";
 import { repoConfigFixture } from "../../../test-support/repo-config-fixture";
 import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
+import { createTestUserEnvironment } from "../../../test-support/user-environment";
 
 const directories: string[] = [];
 afterEach(async () => {
@@ -38,7 +38,7 @@ const makePorts = async () => {
   return {
     configDir: { root: configRoot, scope: "test" as const },
     toolDiscovery,
-    userEnvironment: createUserEnvironment(userPath, Effect.succeed(userPath)),
+    userEnvironment: createTestUserEnvironment(userPath),
   };
 };
 

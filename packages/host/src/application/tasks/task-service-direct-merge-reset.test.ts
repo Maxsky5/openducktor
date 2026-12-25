@@ -258,7 +258,7 @@ describe("task completion recovery and reset", () => {
       const repo = path.join(directory, "repo");
       const worktree = path.join(directory, "source");
       const runner = createDefaultGitRunner(
-        () => ({
+        Effect.sync(() => ({
           ...gitFixtureEnv,
           GIT_CONFIG_NOSYSTEM: "1",
           GIT_CONFIG_GLOBAL: "/dev/null",
@@ -266,7 +266,7 @@ describe("task completion recovery and reset", () => {
           GIT_AUTHOR_EMAIL: "recovery@example.invalid",
           GIT_COMMITTER_NAME: "Recovery test",
           GIT_COMMITTER_EMAIL: "recovery@example.invalid",
-        }),
+        })),
         { command: gitFixtureCommand },
       );
       const git = (cwd: string, ...args: string[]) => Effect.runPromise(runner(cwd, args));

@@ -7,27 +7,28 @@ import type { RuntimeStarterPort } from "../../../ports/runtime-registry-port";
 import type { UserEnvironmentPort, UserPathError } from "../../../ports/user-environment-port";
 
 /**
- * Fails while the user environment has no user PATH. The error message starts with `prefix`,
- * then gives the PATH error.
+ * Waits for the user environment, then fails while it has no user PATH. The error message starts
+ * with `prefix`, then gives the PATH error.
  */
 const requireUserPath = (
   userEnvironment: UserEnvironmentPort,
   operation: string,
   prefix = "",
 ): Effect.Effect<void, HostOperationError<Pick<UserPathError, "reason" | "shell">>> =>
-  Effect.suspend(() => {
-    const { error } = userEnvironment.current();
-    return error
-      ? Effect.fail(
-          new HostOperationError({
-            operation,
-            message: `${prefix}${error.message}`,
-            cause: error,
-            details: { reason: error.reason, shell: error.shell },
-          }),
-        )
-      : Effect.void;
-  });
+  userEnvironment.current.pipe(
+    Effect.flatMap(({ error }) =>
+      error
+        ? Effect.fail(
+            new HostOperationError({
+              operation,
+              message: `${prefix}${error.message}`,
+              cause: error,
+              details: { reason: error.reason, shell: error.shell },
+            }),
+          )
+        : Effect.void,
+    ),
+  );
 
 export const guardRuntimeStart = (
   starter: RuntimeStarterPort,

@@ -467,12 +467,12 @@ describe("createOpenInToolsAdapter", () => {
       );
       const systemCommands = createSystemCommandRunner({
         platform: "win32",
-        readEnv: () => ({
+        readEnv: Effect.sync(() => ({
           PATH: toolDirectory,
           PATHEXT: ".CMD",
           ODT_OPEN_IN_MARKER: markerPath,
           ComSpec: process.env.ComSpec,
-        }),
+        })),
       });
       const port = createOpenInToolsAdapter({ platform: "win32", systemCommands });
 

@@ -24,7 +24,7 @@ export type PreparedClaudeLiveSessionAdapter = Omit<
 export type ClaudeLiveSessionAdapterPreparer = (
   runtime: RuntimeInstanceSummary,
   executablePath: string,
-  launch?: RuntimeProfileLaunchSettings,
+  launch: RuntimeProfileLaunchSettings,
 ) => Effect.Effect<PreparedRuntimeLiveSessionAdapter, HostError>;
 
 export type ClaudeRuntimeSessionAdapterPreparer = (

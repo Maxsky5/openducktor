@@ -135,7 +135,7 @@ test("accepts registered worktrees outside the managed worktree roots", async ()
     await symlink(externalWorktree, externalWorktreeAlias, "junction");
     const dependencies = {
       gitPort: createGitCliAdapter({
-        readEnv: () => gitFixtureEnv,
+        readEnv: Effect.sync(() => gitFixtureEnv),
         resolveCommand: () => Effect.succeed("git"),
       }),
       filesystem: { canonicalize: canonicalizePath },

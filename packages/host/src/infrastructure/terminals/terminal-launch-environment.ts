@@ -1,5 +1,6 @@
 import { basename, isAbsolute } from "node:path";
 import { Effect } from "effect";
+import type { ReadEnvironment } from "../../ports/user-environment-port";
 import type { TerminalCommandLines } from "../../application/terminals/terminal-command";
 import type {
   TerminalCommandLaunch,
@@ -16,7 +17,7 @@ import {
 } from "../process/process-environment";
 
 type TerminalLaunchEnvironmentInput = {
-  readEnv: () => NodeJS.ProcessEnv;
+  readEnv: ReadEnvironment;
   platform?: NodeJS.Platform;
   readUserShell?: ReadUserShell;
 };
@@ -28,7 +29,7 @@ export const createTerminalLaunchEnvironment = ({
 }: TerminalLaunchEnvironmentInput): TerminalLaunchEnvironmentPort => {
   const resolveShell = (): Effect.Effect<TerminalShellLaunch, TerminalServiceError> =>
     Effect.gen(function* () {
-      const environment = sanitizeChildProcessEnvironment(readEnv(), platform);
+      const environment = sanitizeChildProcessEnvironment(yield* readEnv, platform);
       const shell = resolveTerminalShell({ environment, platform, readUserShell });
       if (!shell) {
         return yield* new TerminalServiceError({

@@ -68,9 +68,11 @@ const writeTranscript = async (folder: string, id: string, rows: readonly object
 
 const readDirectory = (id: string) =>
   Effect.runPromise(
-    createClaudeSessionMetadataAdapter(() => ({
-      CLAUDE_CONFIG_DIR: config,
-    })).readWorkingDirectories([id]),
+    createClaudeSessionMetadataAdapter(
+      Effect.sync(() => ({
+        CLAUDE_CONFIG_DIR: config,
+      })),
+    ).readWorkingDirectories([id]),
   ).then((reads) => reads.get(id));
 
 const expectFailure = async (id: string, reason: RegExp) => {

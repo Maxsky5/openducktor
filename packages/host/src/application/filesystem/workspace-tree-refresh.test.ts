@@ -19,7 +19,10 @@ import { gitFixtureCommand, gitFixtureEnv } from "../../test-support/git-reposit
 import { resolveGitWorkingDirectory } from "../runner-steps/git/checkout-reads";
 import { createWorkspaceFilesService } from "./workspace-files-service";
 
-const liveRunner = createDefaultGitRunner(() => gitFixtureEnv, { command: gitFixtureCommand });
+const liveRunner = createDefaultGitRunner(
+  Effect.sync(() => gitFixtureEnv),
+  { command: gitFixtureCommand },
+);
 const repositorySeed = path.join(tmpdir(), `odt-tree-seed-${randomUUID()}`);
 
 const runGit = async (root: string, args: string[]): Promise<void> => {

@@ -29,6 +29,7 @@ import {
   type StoreCandidate,
   storesOf,
 } from "./agent-asset-locations";
+import type { ReadEnvironment } from "../../ports/user-environment-port";
 import { entryId, targetKey } from "./asset-store-support";
 
 export type RuntimeAssetState = {
@@ -148,12 +149,12 @@ const NO_TOGGLE = {
 
 export const createRuntimeAgentAssetAdapter = <Settings, Found>(input: {
   behavior: RuntimeAssetBehavior<Settings, Found>;
-  env: () => NodeJS.ProcessEnv;
+  readEnv: ReadEnvironment;
 }): RuntimeAgentAssetPort => {
   const { behavior } = input;
   const loadLocations = (roots: AgentAssetRoots, includeSkillFolders = true) =>
     Effect.gen(function* () {
-      const homes = resolveRuntimeAssetHomes(roots.homeDir, input.env());
+      const homes = resolveRuntimeAssetHomes(roots.homeDir, yield* input.readEnv);
       const own = yield* behavior.locate(roots, homes);
       const locations = yield* loadAgentAssetLocations({
         runtimeKind: behavior.runtimeKind,

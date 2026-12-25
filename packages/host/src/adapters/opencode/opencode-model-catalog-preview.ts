@@ -48,7 +48,7 @@ export const createOpenCodeModelCatalogPreview =
           runtimeId: randomUUID(),
           arguments: preview.arguments,
           redact,
-          readEnv: () => processEnv,
+          readEnv: Effect.succeed(processEnv),
         });
         const read = yield* Effect.exit(
           restore(

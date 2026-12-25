@@ -21,7 +21,7 @@ describe("createClaudeExecutableProbe", () => {
     let receivedOptions: Options | null = null;
     let closed = false;
     const probe = createClaudeExecutableProbe({
-      readEnv: () => ({ PATH: "/usr/bin" }),
+      readEnv: Effect.sync(() => ({ PATH: "/usr/bin" })),
       queryFactory(input) {
         receivedOptions = input.options;
         return {

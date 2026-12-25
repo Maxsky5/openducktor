@@ -10,7 +10,7 @@ import { createClaudeSessionMetadataAdapter } from "../claude-session-metadata-a
 const config = await realpath(process.env.CLAUDE_CONFIG_DIR!);
 const read = (id: string) =>
   Effect.runPromise(
-    createClaudeSessionMetadataAdapter(() => process.env)
+    createClaudeSessionMetadataAdapter(Effect.sync(() => process.env))
       .readWorkingDirectories([id])
       .pipe(
         Effect.flatMap((directories) => {

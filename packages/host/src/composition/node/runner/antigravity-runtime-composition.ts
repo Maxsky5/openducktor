@@ -1,3 +1,4 @@
+import type { ReadEnvironment } from "../../../ports/user-environment-port";
 import type { WorkflowsMcpReadiness } from "../../../application/mcp/workflows/workflows-mcp-readiness";
 import {
   type AntigravityRuntimeConfig,
@@ -49,7 +50,7 @@ export const createAntigravityRuntimeComposition = ({
   directoriesMatch: CodexDirectoryMatcher;
   launchDirectory: string;
   liveSessionLifecycle: RuntimeLiveSessionLifecyclePort;
-  readEnv: () => NodeJS.ProcessEnv;
+  readEnv: ReadEnvironment;
   /** The Antigravity runtime settings. A session reads them when it starts or opens again. */
   readRuntimeSettings: () => Effect.Effect<
     Pick<AntigravityRuntimeConfig, "defaults" | "roleOverrides">,
@@ -86,7 +87,6 @@ export const createAntigravityRuntimeComposition = ({
       runtimeSessions,
       workflowsReadiness,
     }),
-    readEnv,
     composerPredictionsEnabled,
     runtimeProfileService,
     toolDiscovery,

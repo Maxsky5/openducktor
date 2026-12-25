@@ -4,7 +4,7 @@ import { Effect } from "effect";
 import { createToolDiscoveryAdapter } from "../../adapters/system/tool-discovery";
 import { HostOperationError, HostPathAccessError } from "../../effect/host-errors";
 import { ProcessEnvironmentError } from "../../infrastructure/process/process-environment";
-import { createUserEnvironment } from "../../infrastructure/process/user-environment";
+import { createTestUserEnvironment } from "../../test-support/user-environment";
 import type { SystemCommandPort } from "../../ports/system-command-port";
 import type { TaskStorePort } from "../../ports/task-repository-ports";
 import type { ToolDiscoveryPort } from "../../ports/tool-discovery-port";
@@ -93,22 +93,7 @@ const resolutionOf = (message: string | null): UserEnvironmentResolution => ({
 });
 /** A user environment whose PATH stays as given. */
 const userEnvironmentWith = (error: string | null = null) =>
-  createUserEnvironment(resolutionOf(error), Effect.succeed(resolutionOf(error)));
-/** A user environment whose refresh applies the next queued PATH error. */
-const createRefreshableUserEnvironment = (
-  initialError: string | null,
-  refreshErrors: (string | null)[],
-) => {
-  let refreshCount = 0;
-  const userEnvironment = createUserEnvironment(
-    resolutionOf(initialError),
-    Effect.sync(() => {
-      refreshCount += 1;
-      return resolutionOf(refreshErrors.shift() ?? null);
-    }),
-  );
-  return { userEnvironment, refreshCount: () => refreshCount };
-};
+  createTestUserEnvironment(resolutionOf(error));
 const createSystemDiagnosticsServiceForTest = (
   input: Omit<
     Parameters<typeof createSystemDiagnosticsService>[0],
@@ -204,13 +189,14 @@ describe("createSystemDiagnosticsService", () => {
   );
   test("PATH refresh clears its own failure and Git discovers the new environment", async () => {
     const error = "Failed to resolve PATH: login shell timed out.";
-    const userEnvironment = createUserEnvironment(
+    const userEnvironment = createTestUserEnvironment(
       { ...resolutionOf(error), environment: { PATH: "/old/bin" } },
-      Effect.succeed({ ...resolutionOf(null), environment: { PATH: "/new/bin" } }),
+      { ...resolutionOf(null), environment: { PATH: "/new/bin" } },
     );
     const systemCommands = {
       ...createSystemCommandPort(),
-      resolveCommandPath: () => Effect.succeed(`${userEnvironment.current().environment.PATH}/git`),
+      resolveCommandPath: () =>
+        userEnvironment.current.pipe(Effect.map(({ environment }) => `${environment.PATH}/git`)),
     };
     const toolDiscovery = createToolDiscoveryAdapter({ systemCommands });
     const service = createSystemDiagnosticsServiceForTest({
@@ -232,18 +218,19 @@ describe("createSystemDiagnosticsService", () => {
     });
   });
   test("only a forced PATH check resolves the shell again", async () => {
-    const { userEnvironment, refreshCount } = createRefreshableUserEnvironment("Shell failed.", [
-      null,
-    ]);
+    const userEnvironment = createTestUserEnvironment(
+      resolutionOf("Shell failed."),
+      resolutionOf(null),
+    );
     const service = createSystemDiagnosticsServiceForTest({
       systemCommands: createSystemCommandPort(),
       userEnvironment,
     });
     await Effect.runPromise(service.pathCheck());
     await Effect.runPromise(service.gitCheck());
-    expect(refreshCount()).toBe(0);
+    expect(userEnvironment.resolveCalls()).toBe(1);
     expect(await Effect.runPromise(service.pathCheck(true))).toEqual({ ok: true, error: null });
-    expect(refreshCount()).toBe(1);
+    expect(userEnvironment.resolveCalls()).toBe(2);
   });
   test("task store diagnostics keep workspace readiness and blocking details", async () => {
     const health: RepoStoreHealth = {

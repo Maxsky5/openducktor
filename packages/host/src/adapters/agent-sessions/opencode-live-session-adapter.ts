@@ -315,9 +315,9 @@ export const createOpenCodeLiveSessionAdapterPreparer = ({
           catalogDirectories.set(key, entry);
         }).pipe(Effect.andThen(queries.loadRuntimeCatalog(input)));
       const agentAssetsOptions = options?.processEnv
-        ? { readEnv: () => options.processEnv! }
+        ? { readEnv: Effect.succeed(options.processEnv) }
         : options?.globalConfigDirectory
-          ? { readEnv: () => ({ OPENCODE_CONFIG_DIR: options.globalConfigDirectory }) }
+          ? { readEnv: Effect.succeed({ OPENCODE_CONFIG_DIR: options.globalConfigDirectory }) }
           : undefined;
       const adapter: AgentSessionRuntimeAdapterPort = {
         agentAssets: createAgentAssets(prepared.connection.agentAssets, agentAssetsOptions),

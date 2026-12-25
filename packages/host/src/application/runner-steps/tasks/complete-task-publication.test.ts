@@ -95,7 +95,11 @@ describe("task completion publication recovery", () => {
     const repoPath = path.join(root, "work");
     const remotePath = path.join(root, "origin.git");
     const runner = createDefaultGitRunner(
-      () => ({ ...gitFixtureEnv, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" }),
+      Effect.sync(() => ({
+        ...gitFixtureEnv,
+        GIT_CONFIG_NOSYSTEM: "1",
+        GIT_CONFIG_GLOBAL: "/dev/null",
+      })),
       { command: gitFixtureCommand },
     );
     const git = (directory: string, ...args: string[]) =>

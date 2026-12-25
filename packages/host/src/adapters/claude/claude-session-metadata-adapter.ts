@@ -1,5 +1,6 @@
 import { isAbsolute } from "node:path";
 import { Effect } from "effect";
+import type { ReadEnvironment } from "../../ports/user-environment-port";
 import { errorMessage, HostOperationError } from "../../effect/host-errors";
 import type {
   ClaudeSessionMetadataPort,
@@ -62,12 +63,12 @@ const METADATA_READ_CONCURRENCY = 8;
 
 /** Reads native Claude metadata from the Claude folder of the environment that runs Claude. */
 export const createClaudeSessionMetadataAdapter = (
-  readEnv: () => NodeJS.ProcessEnv,
+  readEnv: ReadEnvironment,
 ): ClaudeSessionMetadataPort => ({
   readWorkingDirectories: (externalSessionIds) =>
     Effect.gen(function* () {
       if (externalSessionIds.length === 0) return new Map<string, ClaudeWorkingDirectoryRead>();
-      const env = readEnv();
+      const env = yield* readEnv;
       const transcripts = yield* Effect.tryPromise({
         try: () => listClaudeSessionTranscripts(env),
         catch: (cause) =>

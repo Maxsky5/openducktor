@@ -1,4 +1,5 @@
 import { Effect } from "effect";
+import type { ReadEnvironment } from "../../ports/user-environment-port";
 import { HostOperationError } from "../../effect/host-errors";
 import type { MachineGitPort } from "../../ports/git-port";
 import {
@@ -12,9 +13,10 @@ import {
 /** The fetch method of the Git port. */
 export const createGitRemoteFetchMethods = (
   runner: GitCommandRunner,
-  readEnv: () => NodeJS.ProcessEnv,
+  readEnv: ReadEnvironment,
 ): Pick<MachineGitPort, "fetchRemote"> => ({
-  fetchRemote: (repoPath, remote) => fetchRemote(runner, readEnv(), repoPath, remote),
+  fetchRemote: (repoPath, remote) =>
+    readEnv.pipe(Effect.flatMap((env) => fetchRemote(runner, env, repoPath, remote))),
 });
 
 /**

@@ -33,10 +33,13 @@ const withFakeGitCommand = async (run: (root: string, command: string) => Promis
 describe("createDefaultGitRunner", () => {
   test("runs an explicit Git command through the platform launch path", async () => {
     await withFakeGitCommand(async (root, command) => {
-      const runner = createDefaultGitRunner(() => process.env, {
-        command,
-        platform: process.platform,
-      });
+      const runner = createDefaultGitRunner(
+        Effect.sync(() => process.env),
+        {
+          command,
+          platform: process.platform,
+        },
+      );
 
       await expect(Effect.runPromise(runner(root, ["one", "two words"]))).resolves.toMatchObject({
         ok: true,
@@ -51,14 +54,17 @@ describe("createDefaultGitRunner", () => {
   test("resolves Git lazily through the configured discovery function and caches success", async () => {
     await withFakeGitCommand(async (root, command) => {
       let resolveCount = 0;
-      const runner = createDefaultGitRunner(() => process.env, {
-        platform: process.platform,
-        resolveCommand: () =>
-          Effect.sync(() => {
-            resolveCount += 1;
-            return command;
-          }),
-      });
+      const runner = createDefaultGitRunner(
+        Effect.sync(() => process.env),
+        {
+          platform: process.platform,
+          resolveCommand: () =>
+            Effect.sync(() => {
+              resolveCount += 1;
+              return command;
+            }),
+        },
+      );
 
       await expect(Effect.runPromise(runner(root, ["one", "two words"]))).resolves.toMatchObject({
         ok: true,
@@ -76,7 +82,10 @@ for (const stdin of [undefined, ""]) {
     const root = await mkdtemp(path.join(tmpdir(), "odt-git-exit-"));
     try {
       await writeFile(path.join(root, "file.txt"), "hello\n");
-      const runner = createDefaultGitRunner(() => process.env, { command: "git" });
+      const runner = createDefaultGitRunner(
+        Effect.sync(() => process.env),
+        { command: "git" },
+      );
       for (const [args, code] of [
         [["diff", "--no-index", "--", "file.txt", "file.txt"], 0],
         [["diff", "--no-index", "--", "/dev/null", "file.txt"], 1],
@@ -99,7 +108,10 @@ test("a strict read fails on output that is not UTF-8 and keeps the replacement 
   try {
     await writeFile(path.join(root, "latin.txt"), Buffer.from("caf\xe9\n", "latin1"));
     await writeFile(path.join(root, "text.txt"), "caf\uFFFD\n");
-    const runner = createDefaultGitRunner(() => process.env, { command: "git" });
+    const runner = createDefaultGitRunner(
+      Effect.sync(() => process.env),
+      { command: "git" },
+    );
     const read = (file: string) =>
       Effect.runPromise(
         Effect.flip(

@@ -61,7 +61,7 @@ export const createOpenCodeRuntimeStarter = (
           runtimeId,
           arguments: launch.arguments,
           redact: launch.redact,
-          readEnv: () => processEnv,
+          readEnv: Effect.succeed(processEnv),
         });
         let startupCompleted = false;
         let stopRequested = false;

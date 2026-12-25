@@ -452,5 +452,5 @@ export const createClaudeAgentAssets = (input: {
         () => input.runtime.processEnv,
       ),
     ),
-    env: () => input.runtime.processEnv,
+    readEnv: Effect.succeed(input.runtime.processEnv),
   });

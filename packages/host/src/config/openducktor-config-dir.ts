@@ -8,6 +8,7 @@ import {
 } from "@openducktor/path-support";
 import { HostResourceError, HostValidationError } from "../effect/host-errors";
 import { isSameConfigDirectory } from "./config-directory-identity";
+import type { StartupVariables } from "./startup-environment";
 
 const OPENDUCKTOR_CONFIG_DIR_ENV = "OPENDUCKTOR_CONFIG_DIR";
 export const ALLOW_PRODUCTION_CONFIG_FLAG = "--allow-production-config";
@@ -100,7 +101,7 @@ export const assertConfigRootAdmitted = (root: string): void => {
 
 export const resolveOpenDucktorBaseDir = (
   scope: OpenDucktorConfigDirScope,
-  env: NodeJS.ProcessEnv = process.env,
+  env: StartupVariables = process.env,
 ): string => {
   const envDir = env[OPENDUCKTOR_CONFIG_DIR_ENV];
   const root =

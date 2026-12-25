@@ -27,7 +27,7 @@ import {
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";
 
 const git = createGitCliAdapter({
-  readEnv: () => gitFixtureEnv,
+  readEnv: Effect.sync(() => gitFixtureEnv),
   resolveCommand: () => Effect.succeed("git"),
 });
 

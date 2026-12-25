@@ -1,3 +1,4 @@
+import type { ReadEnvironment } from "../../ports/user-environment-port";
 import type { RuntimeExecutableProbesByKind } from "../../ports/runtime-executable-probe-port";
 import { createAntigravityExecutableProbe } from "../antigravity/antigravity-executable-probe";
 import { createClaudeExecutableProbe } from "../claude/claude-executable-probe";
@@ -9,7 +10,7 @@ export const createRuntimeExecutableProbes = ({
   readEnv,
 }: {
   clientVersion?: string;
-  readEnv: () => NodeJS.ProcessEnv;
+  readEnv: ReadEnvironment;
 }): RuntimeExecutableProbesByKind => {
   const codexInput: Parameters<typeof createCodexExecutableProbe>[0] = { readEnv };
   if (clientVersion) {

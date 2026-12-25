@@ -139,7 +139,7 @@ const setup = async (
   const adapter = (kind: RuntimeKind) =>
     createRuntimeAgentAssetAdapter({
       behavior: behavior(kind, options.signInCompletion),
-      env: () => ({}),
+      readEnv: Effect.succeed({}),
     });
   const ready = new Set(options.ready ?? ["claude", "codex", "opencode"]);
   const service = createAgentAssetService({

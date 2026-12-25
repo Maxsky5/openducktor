@@ -8,7 +8,7 @@ import { createDefaultGitRunner, type GitCommandRunner } from "./git-command-run
 import { inspectPublication, pushBoundPublication, readPublicationTarget } from "./git-publication";
 
 const runner = createDefaultGitRunner(
-  () => ({ ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" }),
+  Effect.sync(() => ({ ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" })),
   { command: "git" },
 );
 const git = (directory: string, ...args: string[]) => Effect.runPromise(runner(directory, args));

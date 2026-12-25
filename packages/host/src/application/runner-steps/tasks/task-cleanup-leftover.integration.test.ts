@@ -25,7 +25,7 @@ import { createWorktreeHooks } from "./workflow-hooks";
 
 const workspace = { workspaceId: "workspace-1", taskId: "task-1" };
 const git = createGitCliAdapter({
-  readEnv: () => gitFixtureEnv,
+  readEnv: Effect.sync(() => gitFixtureEnv),
   resolveCommand: () => Effect.succeed(gitFixtureCommand),
 });
 const filesystem = createFilesystemAdapter();

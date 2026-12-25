@@ -1,3 +1,4 @@
+import type { ReadEnvironment } from "../../ports/user-environment-port";
 import { OPENCODE_NATIVE_FIELDS } from "./opencode-native-fields";
 import {
   findOpenCodeMcpNamespaceConflict,
@@ -386,14 +387,14 @@ const createOpenCodeAssetBehavior = (
 
 export type OpenCodeAgentAssetFactory = (
   assets: OpenCodeAgentAssets,
-  options?: { readonly readEnv?: (() => NodeJS.ProcessEnv) | undefined },
+  options?: { readonly readEnv?: ReadEnvironment | undefined },
 ) => RuntimeAgentAssetPort;
 
 export const createOpenCodeAgentAssetAdapter = (input: {
   assets: OpenCodeAgentAssets;
-  readEnv: () => NodeJS.ProcessEnv;
+  readEnv: ReadEnvironment;
 }): RuntimeAgentAssetPort =>
   createRuntimeAgentAssetAdapter({
     behavior: createOpenCodeAssetBehavior(input.assets),
-    env: input.readEnv,
+    readEnv: input.readEnv,
   });

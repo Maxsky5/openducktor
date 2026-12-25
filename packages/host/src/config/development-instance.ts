@@ -7,6 +7,7 @@ import {
   OPENDUCKTOR_DEV_INSTANCE_ENV,
 } from "@openducktor/contracts";
 import { HostValidationError } from "../effect/host-errors";
+import type { StartupVariables } from "./startup-environment";
 
 export { OPENDUCKTOR_DEV_INSTANCE_ENV } from "@openducktor/contracts";
 
@@ -47,7 +48,7 @@ export const validateDevelopmentInstanceId = (
 };
 
 export const resolveDevelopmentInstanceIdFromEnvironment = (
-  env: NodeJS.ProcessEnv = process.env,
+  env: StartupVariables = process.env,
 ): DevelopmentInstanceId => {
   const developmentInstanceId = env[OPENDUCKTOR_DEV_INSTANCE_ENV]?.trim();
   if (!developmentInstanceId) {

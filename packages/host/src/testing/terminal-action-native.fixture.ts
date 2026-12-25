@@ -31,14 +31,14 @@ import { createNodePtyPort } from "../adapters/node/pty-process-adapter";
 const root = await mkdtemp(join(tmpdir(), "odt-action-native-"));
 const shell = process.env.ODT_TEST_ZSH!;
 const launchEnvironment = createTerminalLaunchEnvironment({
-  readEnv: () => ({
+  readEnv: Effect.sync(() => ({
     HOME: root,
     ZDOTDIR: root,
     PATH: process.env.PATH!,
     SHELL: shell,
     TERM: "xterm-256color",
     LC_ALL: "C.UTF-8",
-  }),
+  })),
   readUserShell: () => shell,
 });
 const nativePty = createNodePtyPort();

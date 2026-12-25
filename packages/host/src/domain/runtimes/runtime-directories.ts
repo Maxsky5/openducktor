@@ -1,9 +1,11 @@
+import type { StartupVariables } from "../../config/startup-environment";
+
 type PathJoin = (...parts: string[]) => string;
 
-const readTrimmedEnvValue = (env: NodeJS.ProcessEnv, name: string): string | null => {
-  const value = env[name]?.trim();
-  return value ? value : null;
-};
+const trimmedValue = (value: string | undefined): string | null => value?.trim() || null;
+
+const readTrimmedEnvValue = (env: NodeJS.ProcessEnv, name: string): string | null =>
+  trimmedValue(env[name]);
 
 export const readClaudeConfigDirOverride = (env: NodeJS.ProcessEnv): string | null =>
   readTrimmedEnvValue(env, "CLAUDE_CONFIG_DIR");
@@ -31,12 +33,12 @@ export const resolveCodexHomeDirectory = (
 ): string => readTrimmedEnvValue(env, "CODEX_HOME") ?? join(homeDir, ".codex");
 
 export const resolveOpenCodeConfigDirectory = (
-  env: NodeJS.ProcessEnv,
+  env: StartupVariables,
   homeDir: string,
   join: PathJoin,
 ): string =>
-  readTrimmedEnvValue(env, "OPENCODE_CONFIG_DIR") ??
-  join(readTrimmedEnvValue(env, "XDG_CONFIG_HOME") ?? join(homeDir, ".config"), "opencode");
+  trimmedValue(env.OPENCODE_CONFIG_DIR) ??
+  join(trimmedValue(env.XDG_CONFIG_HOME) ?? join(homeDir, ".config"), "opencode");
 
 export const resolveOpenCodeDataDirectory = (
   env: NodeJS.ProcessEnv,

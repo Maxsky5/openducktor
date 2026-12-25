@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { Deferred, Effect, Fiber } from "effect";
+import { Deferred, Effect, Exit, Fiber, Scope } from "effect";
 import { createKeyedSharedFlight, createSharedFlight } from "./shared-flight";
 
 describe("createKeyedSharedFlight", () => {
@@ -61,6 +61,24 @@ describe("createKeyedSharedFlight", () => {
 
     expect(failures.map((result) => result._tag)).toEqual(["Failure", "Failure"]);
     expect(next).toBe("found");
+  });
+
+  test("ends each caller of a closed scope and starts no work", async () => {
+    let runs = 0;
+    const program = Effect.gen(function* () {
+      const scope = yield* Scope.make();
+      const flight = createKeyedSharedFlight<string, number, never>({ scope });
+      yield* Scope.close(scope, Exit.void);
+      const work = Effect.sync(() => (runs += 1));
+      const ends = [
+        yield* Effect.exit(flight.run("bun", work)),
+        yield* Effect.exit(flight.run("bun", work)),
+      ];
+      return ends.map(Exit.hasInterrupts);
+    });
+
+    expect(await Effect.runPromise(program)).toEqual([true, true]);
+    expect(runs).toBe(0);
   });
 
   test("lets a time limit inside the work stop the run", async () => {

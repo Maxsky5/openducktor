@@ -67,7 +67,7 @@ const nativeAssets = (overrides: Partial<OpenCodeAgentAssets> = {}): OpenCodeAge
 const adapterWith = (assets: OpenCodeAgentAssets) =>
   createOpenCodeAgentAssetAdapter({
     assets,
-    readEnv: () => ({}),
+    readEnv: Effect.sync(() => ({})),
   });
 
 const find = (

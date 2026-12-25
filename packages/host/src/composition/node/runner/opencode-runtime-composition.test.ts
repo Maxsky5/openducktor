@@ -6,6 +6,7 @@ import {
   type ReadOpencodeDirectory,
 } from "@openducktor/adapters-opencode-sdk";
 import { Effect } from "effect";
+import { createStartupEnvironment } from "../../../config/startup-environment";
 import { createWorkflowDesignerApprovalLedger } from "../../../application/mcp/workflows/designer-approval-ledger";
 import {
   createTaskSessionLifecycleCoordinator,
@@ -55,7 +56,8 @@ const createReadDirectory = (): ReadOpencodeDirectory => {
           throw new Error("No session should register during composition.");
         },
       },
-      readEnv: () => ({}),
+      startupEnv: createStartupEnvironment({}, "/config"),
+      readEnv: Effect.sync(() => ({})),
       resolveMcpServerConfig: () => Effect.die("A session read must not resolve MCP config."),
       runtimeProfileService: {
         resolveLaunchSettings: () => Effect.die("No runtime should start during composition."),

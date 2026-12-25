@@ -1,3 +1,4 @@
+import type { ReadEnvironment } from "../../../ports/user-environment-port";
 import { createRuntimeProfileDirectoryCheck } from "../../../adapters/runtimes/runtime-profile-directory-check";
 import { createRuntimeProfileSecretStore } from "../../../adapters/runtimes/runtime-profile-secret-store";
 import type { SqliteRunnerStoreManager } from "../../../adapters/sqlite/runner-store/sqlite-runner-store-manager";
@@ -12,7 +13,7 @@ export const createNodeRuntimeProfileService = ({
 }: {
   runnerStore: Pick<SqliteRunnerStoreManager, "withRunnerStore">;
   configRoot: string;
-  readEnv: () => NodeJS.ProcessEnv;
+  readEnv: ReadEnvironment;
 }) =>
   createRuntimeProfileService({
     profileStore: createSqliteRuntimeProfileStore({ runnerStore }),

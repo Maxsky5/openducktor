@@ -37,7 +37,6 @@ export type ClaudeRuntimeComposition = {
 export type CreateClaudeRuntimeCompositionInput = {
   liveSessionLifecycle: RuntimeLiveSessionLifecyclePort;
   onBackgroundFailure: (failure: HostOperationErrorAggregate) => Effect.Effect<void, never>;
-  readEnv: () => NodeJS.ProcessEnv;
   readRuntimeVersion?: (profileId?: RuntimeProfileId) => string | null;
   resolveMcpBridgeConnection: ClaudeMcpBridgeConnectionResolver;
   resolveWorkflowRolePolicy: WorkflowRolePolicyResolver;
@@ -60,7 +59,6 @@ export type CreateClaudeRuntimeCompositionInput = {
 export const createClaudeRuntimeComposition = ({
   liveSessionLifecycle,
   onBackgroundFailure,
-  readEnv,
   readRuntimeVersion,
   resolveMcpBridgeConnection,
   resolveWorkflowRolePolicy,
@@ -81,12 +79,12 @@ export const createClaudeRuntimeComposition = ({
   >[0]["prepareLiveSessionAdapter"] = (runtime, claudeExecutablePath, launch) => {
     const eventHub = createClaudeAgentSdkEventHub();
     const sessionStore = createClaudeAgentSdkSessionStore({ emit: eventHub.emit });
-    const processEnv = launch?.env ?? readEnv();
-    const profileLabel = launch ? formatRuntimeProfileLabel(launch.profile) : "Claude";
-    const loginFolder = launch?.loginFolder ?? null;
+    const processEnv = launch.env;
+    const profileLabel = formatRuntimeProfileLabel(launch.profile);
+    const { loginFolder } = launch;
     const sdkHelpers = createClaudeSdkHelperClient({
       env: processEnv,
-      redact: launch?.redact,
+      redact: launch.redact,
     });
     sessionStoresByRuntimeId.set(runtime.runtimeId, sessionStore);
     const agentSdkServiceInput: Parameters<typeof createClaudeAgentSdkService>[0] = {
@@ -116,6 +114,8 @@ export const createClaudeRuntimeComposition = ({
       runtimeDistribution,
       sessionStore,
       toolDiscovery,
+      profileArguments: launch.arguments,
+      redact: launch.redact,
     };
     if (readRuntimeVersion) {
       agentSdkServiceInput.readRuntimeVersion = () => readRuntimeVersion(runtime.runtimeProfileId);
@@ -125,13 +125,9 @@ export const createClaudeRuntimeComposition = ({
       processEnv,
       profileLabel,
       loginFolder,
+      profileArguments: launch.arguments,
+      redact: launch.redact,
     };
-    if (launch) {
-      agentSdkServiceInput.profileArguments = launch.arguments;
-      agentSdkServiceInput.redact = launch.redact;
-      textGenerationInput.profileArguments = launch.arguments;
-      textGenerationInput.redact = launch.redact;
-    }
     return createClaudeLiveSessionAdapterPreparer({
       eventHub,
       liveSessionLifecycle,

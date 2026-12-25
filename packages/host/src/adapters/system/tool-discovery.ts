@@ -2,6 +2,7 @@ import { homedir } from "node:os";
 import { posix, win32 } from "node:path";
 import { normalizeUserPathInput } from "@openducktor/path-support";
 import { Effect } from "effect";
+import type { ReadEnvironment } from "../../ports/user-environment-port";
 import { HostDependencyError, HostValidationError } from "../../effect/host-errors";
 import { createKeyedSharedFlight } from "../../effect/shared-flight";
 import { isExecutableCommandFile } from "../../infrastructure/process/process-command-resolution";
@@ -310,17 +311,20 @@ const discoverToolPath = (
   });
 
 export const createToolDiscoveryAdapter = ({
-  readEnv = () => process.env,
+  readEnv = Effect.sync(() => process.env),
   options = {},
   systemCommands,
 }: {
   /** Reads the environment for each discovery, so it uses the latest user PATH. */
-  readEnv?: () => NodeJS.ProcessEnv;
+  readEnv?: ReadEnvironment;
   options?: ToolDiscoveryPathOptions;
   systemCommands: SystemCommandPort;
 }): ToolDiscoveryPort => {
   const cachedTools = new Map<ToolDiscoveryId, ResolvedTool>();
   const flight = createKeyedSharedFlight<ToolDiscoveryId, ResolvedTool, ToolDiscoveryError>();
+
+  const discoverFresh = (toolId: ToolDiscoveryId) =>
+    readEnv.pipe(Effect.flatMap((env) => discoverToolPath(toolId, systemCommands, env, options)));
 
   const resolveTool: ToolDiscoveryPort["resolveTool"] = (toolId) =>
     Effect.suspend(() => {
@@ -330,7 +334,7 @@ export const createToolDiscoveryAdapter = ({
       }
       return flight.run(
         toolId,
-        Effect.suspend(() => discoverToolPath(toolId, systemCommands, readEnv(), options)).pipe(
+        discoverFresh(toolId).pipe(
           Effect.tap((tool) =>
             Effect.sync(() => {
               cachedTools.set(toolId, tool);
@@ -342,7 +346,7 @@ export const createToolDiscoveryAdapter = ({
 
   return {
     discoverTool(toolId) {
-      return discoverToolPath(toolId, systemCommands, readEnv(), options);
+      return discoverFresh(toolId);
     },
     resolveTool,
     resolveToolPath(toolId) {
@@ -361,17 +365,21 @@ export const createToolDiscoveryAdapter = ({
           }),
         );
       }
-      return resolveExplicitToolPathSource({
-        context,
-        detailKey: "executablePath",
-        displayLabel: "Saved path",
-        env: readEnv(),
-        invalidError: (message, details) =>
-          invalidSavedToolPathError(descriptor, toolId, message, details),
-        rawPath: executablePath,
-        sourceCategory: "provided_path",
-        systemCommands,
-      });
+      return readEnv.pipe(
+        Effect.flatMap((env) =>
+          resolveExplicitToolPathSource({
+            context,
+            detailKey: "executablePath",
+            displayLabel: "Saved path",
+            env,
+            invalidError: (message, details) =>
+              invalidSavedToolPathError(descriptor, toolId, message, details),
+            rawPath: executablePath,
+            sourceCategory: "provided_path",
+            systemCommands,
+          }),
+        ),
+      );
     },
   };
 };

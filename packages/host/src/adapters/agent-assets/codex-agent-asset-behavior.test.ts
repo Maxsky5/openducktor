@@ -88,7 +88,7 @@ const createPort = (home: string, state: FakeState) =>
   createCodexAgentAssets({
     controller: createFakeController(state),
     runtimeId: "codex-1",
-    readEnv: () => runtimeEnv(home),
+    readEnv: Effect.sync(() => runtimeEnv(home)),
   });
 
 const find = (records: ReadonlyArray<AgentAssetRecord>, name: string) => {
@@ -267,7 +267,7 @@ describe("Codex agent assets", () => {
         }),
       },
       runtimeId: "codex-1",
-      readEnv: () => runtimeEnv(home),
+      readEnv: Effect.sync(() => runtimeEnv(home)),
     });
 
     const records = await Effect.runPromise(port.list(roots));
@@ -417,7 +417,7 @@ describe("Codex agent assets", () => {
         },
       },
       runtimeId: "codex-1",
-      readEnv: () => runtimeEnv(home),
+      readEnv: Effect.sync(() => runtimeEnv(home)),
     });
 
     const failure = await Effect.runPromise(

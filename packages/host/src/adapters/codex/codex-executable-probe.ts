@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { Cause, Effect, Exit } from "effect";
+import type { ReadEnvironment } from "../../ports/user-environment-port";
 import {
   HostOperationError,
   type HostOperationErrorAggregate,
@@ -145,7 +146,7 @@ const cleanupCodexProbe = ({
 
 export type CreateCodexExecutableProbeInput = {
   clientVersion?: string;
-  readEnv?: () => NodeJS.ProcessEnv;
+  readEnv?: ReadEnvironment;
   requestTimeoutMs?: number;
   stopTimeoutMs?: number;
   platform?: ProcessTreePlatform;
@@ -154,7 +155,7 @@ export type CreateCodexExecutableProbeInput = {
 
 export const createCodexExecutableProbe = ({
   clientVersion = "0.0.0",
-  readEnv = () => process.env,
+  readEnv = Effect.sync(() => process.env),
   requestTimeoutMs = DEFAULT_REQUEST_TIMEOUT_MS,
   stopTimeoutMs = DEFAULT_STOP_TIMEOUT_MS,
   platform = process.platform,
@@ -163,12 +164,13 @@ export const createCodexExecutableProbe = ({
   probeExecutable(executablePath, launch) {
     return useRuntimeProbeResource({
       acquire: Effect.gen(function* () {
+        const env = launch?.env ?? (yield* readEnv);
         const command = yield* Effect.try({
           try: () =>
             createRuntimeLaunch(
               executablePath,
               ["app-server", ...(launch?.arguments ?? [])],
-              launch?.env ?? readEnv(),
+              env,
               platform,
               resolveCodexNpmShim,
             ),
