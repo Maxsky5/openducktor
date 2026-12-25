@@ -274,11 +274,16 @@ const prepareHost = async (native: ReturnType<typeof createNativeServer>) => {
       ),
     /** Resolves at the next signal of the runtime that makes the check true. */
     until: async (check: () => Promise<boolean>) => {
-      while (!(await check())) {
+      for (;;) {
+        // The listener comes first, so a signal during the check is not lost.
         const next = Promise.withResolvers<void>();
         listeners.add(next.resolve);
-        await next.promise;
-        listeners.delete(next.resolve);
+        try {
+          if (await check()) return;
+          await next.promise;
+        } finally {
+          listeners.delete(next.resolve);
+        }
       }
     },
     /** Waits until the host applied every earlier event. */
