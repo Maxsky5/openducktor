@@ -1,0 +1,4 @@
+# Windows has no VCRUNTIME140.dll before the user installs the Visual C++ Redistributable. Without
+# this setting, the relay needs that file and ends before it can print an error.
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]

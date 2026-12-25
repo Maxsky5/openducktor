@@ -39,7 +39,7 @@
     "format:check": "oxfmt --check . && bun run --filter @openducktor/marketing-website format:check",
     "lint": "bun run lint:js && bun run lint:rust",
     "lint:js": "oxlint .",
-    "lint:rust": "bun run --filter @openducktor/process-native lint:rust",
+    "lint:rust": "bun run --filter @openducktor/process-native --filter @openducktor/mcp-relay lint:rust",
     "deps:unused:deps": "knip --workspace='@openducktor/*' --include dependencies",
     "deps:unused:exports": "knip --workspace='@openducktor/*' --include exports",
     "deps:unused:exports:report": "knip --workspace='@openducktor/*' --include exports --no-exit-code",

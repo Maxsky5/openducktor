@@ -62,8 +62,8 @@ jobs:
         if: ${{ !cancelled() }}
         run: bun run typecheck
 
-  # These checks can give a different result on each platform: the native process module has code for
-  # each one, and Metro resolves the files of the mobile app through the file system.
+  # These checks can give a different result on each platform: the native process module and the MCP
+  # relay have code for each one, and Metro resolves the files of the mobile app through the file system.
   platform-linux:
     name: Platform Checks (Linux)
     runs-on: ubuntu-latest
@@ -74,9 +74,9 @@ jobs:
 
       - uses: ./.github/actions/setup
         with:
-          workspaces: "@openducktor/mobile @openducktor/process-native"
+          workspaces: "@openducktor/mobile @openducktor/process-native @openducktor/mcp-relay"
 
-      - name: Lint and test the native process module
+      - name: Lint and test the native process module and the MCP relay
         run: bun run lint:rust
 
       # `expo export` bundles the JavaScript of the mobile app. Metro transforms each module only
@@ -131,6 +131,7 @@ jobs:
 
       # Cargo rebuilds a crate when its source, its version, or the compiler changes. The cache holds
       # the dependencies of the native process module, so a build compiles only the module itself.
+      # The Native Packages workflow reads the same cache.
       - name: Read the Rust version
         id: rust
         shell: bash

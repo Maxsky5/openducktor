@@ -436,6 +436,14 @@
         "bun-types": "^1.4.5",
       },
     },
+    "packages/mcp-relay": {
+      "name": "@openducktor/mcp-relay",
+      "version": "1.4.1",
+      "devDependencies": {
+        "@types/node": "^26.6.12",
+        "bun-types": "^1.4.2",
+      },
+    },
     "packages/mcp-server": {
       "name": "@openducktor/mcp-server",
       "version": "1.4.1",
@@ -482,6 +490,7 @@
         "@openducktor/frontend-core": "workspace:*",
         "@openducktor/host": "workspace:*",
         "@openducktor/host-client": "workspace:*",
+        "@openducktor/mcp-relay": "workspace:*",
         "@openducktor/process-native": "workspace:*",
         "@openducktor/remote-host": "workspace:*",
         "@openducktor/workflows": "workspace:*",
@@ -1352,6 +1361,8 @@
     "@openducktor/marketing-website": ["@openducktor/marketing-website@workspace:apps/marketing-website"],
 
     "@openducktor/mcp": ["@openducktor/mcp@workspace:packages/openducktor-mcp"],
+
+    "@openducktor/mcp-relay": ["@openducktor/mcp-relay@workspace:packages/mcp-relay"],
 
     "@openducktor/mcp-server": ["@openducktor/mcp-server@workspace:packages/mcp-server"],
 

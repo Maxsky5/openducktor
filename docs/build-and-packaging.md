@@ -11,6 +11,7 @@ Electron and the web runner bundle the shared frontend and host from workspace s
 | Electron | Standalone MCP sidecar | Bun, compiled executable |
 | Web runner | CLI, workers, shared chunks | Bun, Node target |
 | Web runner | Browser UI | Vite |
+| Web runner | MCP relays | Cargo |
 | Web runner | MCP entrypoint | Bun, Node target |
 | MCP package | JavaScript entrypoint | Bun, Bun target |
 
@@ -34,6 +35,7 @@ The web package builds the web shell, CLI, and MCP entrypoint in parallel. It bu
 | `playwright-core` | External; the agent browser tools load it from the installed package at runtime. |
 | `node-mac-permissions` | Retain the optional Electron dependency on macOS. |
 | `@openducktor/process-native` | Copy the `.node` file into `dist/native`. Electron Builder unpacks it from the archive. |
+| `@openducktor/mcp-relay` | Copy the executable into the `dist/native` directory of the web package. |
 | Bundled JavaScript libraries | Declare them as build dependencies in the shell package. |
 
 Electron bundles `electron-updater`, `semver`, and `yaml`. The web runner bundles `mime-types`, `undici`, `ws`, and `zod`. These libraries do not need a second copy in the installed package. Electron Builder reads the entrypoint and dependency metadata from `apps/electron/package.json`.
@@ -57,6 +59,14 @@ A release job downloads the modules first and sets `OPENDUCKTOR_PROCESS_NATIVE=p
 The Electron build copies the module of its own platform. The web build copies every module in `packages/process-native/native`, so a web release contains the modules of all platforms.
 
 `.github/workflows/build-process-native.yml` builds the release modules for macOS, Linux, and Windows on x64 and arm64. Linux builds run in a Debian 11 container, so the modules need only glibc 2.31. The desktop and web release workflows download these modules before they build a shell. `scripts/prepare-web-publish-packages.ts` stops a web release that lacks one of them.
+
+## MCP relay
+
+`packages/mcp-relay` builds the program that connects a runtime to an MCP server in the host. It uses the Rust standard library, and `libc` on macOS and Linux to wait for a stream in non-blocking mode. The build follows the rules of the native process module: Cargo compiles the relay for the host platform first, a release job downloads the relays and sets `OPENDUCKTOR_MCP_RELAY=prebuilt`, and `.github/workflows/build-process-native.yml` builds and tests the release relays. The Linux relays are static, so they run on each distribution.
+
+`packages/mcp-relay/src/index.ts` lists the platforms that have a relay: macOS, Linux, and Windows on x64 and arm64. A release build of the web package copies every downloaded relay. A source build copies the relay of the machine, with the file name for the Node on `PATH`, because Bun and Node can have different architectures.
+
+`.github/workflows/native-packages.yml` starts the packaged relay without a release. It runs when the relay or a script that packages it changes. On Linux x64, macOS arm64, and Windows x64, it packs the npm package, installs it in an empty folder, and completes an MCP initialization with its relay. The release build also runs the relay tests on Linux arm64 and macOS x64. No runner starts the relay of Windows on arm64.
 
 ## Measurements
 
