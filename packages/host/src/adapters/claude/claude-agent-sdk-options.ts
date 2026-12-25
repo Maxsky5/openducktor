@@ -252,7 +252,6 @@ export const buildClaudeAgentSdkOptions = async ({
     toolConfig: {
       askUserQuestion: { previewFormat: "markdown" },
     },
-    agentProgressSummaries: true,
     // Claude predicts the next prompt after each turn and keeps its own suppressions.
     promptSuggestions: serviceInput.composerPredictionsEnabled(),
     // The CLI echoes each user message when its turn reads it. That echo admits input on a CLI
