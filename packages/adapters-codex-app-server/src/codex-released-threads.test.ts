@@ -18,6 +18,7 @@ const setup = (runtimeVersion: string | null = "codex-cli 0.179.0") => {
   let loaded: string[] = [];
   const request = transport.request.bind(transport);
   let beforeUnsubscribe: () => Promise<void> = async () => {};
+  let beforeResume: () => Promise<void> = async () => {};
   transport.request = async (input, onResponse?: () => void) => {
     if (input.method === "thread/loaded/list") {
       transport.calls.push(input);
@@ -25,6 +26,7 @@ const setup = (runtimeVersion: string | null = "codex-cli 0.179.0") => {
     }
     const answer = request(input, onResponse);
     if (input.method === "thread/unsubscribe") await beforeUnsubscribe();
+    if (input.method === "thread/resume") await beforeResume();
     return answer;
   };
   const { adapter } = createHarness({
@@ -58,6 +60,11 @@ const setup = (runtimeVersion: string | null = "codex-cli 0.179.0") => {
     resumed: () => threadCalls("thread/resume"),
     setLoaded: (threadIds: string[]) => {
       loaded = threadIds;
+    },
+    holdResume: () => {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      beforeResume = () => promise;
+      return resolve;
     },
     holdUnsubscribe: () => {
       const { promise, resolve } = Promise.withResolvers<void>();
@@ -122,6 +129,25 @@ describe("Codex threads of released sessions", () => {
 
     await codex.release(CHILD);
     expect(codex.unsubscribed()).toEqual([ROOT, CHILD]);
+  });
+
+  test("keeps a subagent that opens as its own session while its parent is released", async () => {
+    const codex = setup();
+    await codex.open(ROOT);
+    codex.link(ROOT, CHILD);
+    const answer = codex.holdResume();
+    const opening = codex.open(CHILD);
+    await flushCodexAdapterWork();
+    expect(codex.resumed()).toEqual([ROOT, CHILD]);
+
+    await codex.release(ROOT);
+    expect(codex.unsubscribed()).toEqual([ROOT]);
+    answer();
+    await opening;
+    await flushCodexAdapterWork();
+
+    expect(codex.unsubscribed()).toEqual([ROOT]);
+    expect(codex.failures).toEqual([]);
   });
 
   test("reopens a thread only after Codex answered the end of its subscription", async () => {
