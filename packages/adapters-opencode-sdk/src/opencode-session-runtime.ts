@@ -736,7 +736,8 @@ export const createPrepareOpencodeSessionRuntime =
       const candidates = shown?.size ? linked.filter(canKeep) : [];
       if (candidates.length > 0) {
         // One request for all roots. The list has every running conversation of the server.
-        const listing = client.session.active();
+        let listing: Promise<SessionActiveOutput> | undefined;
+        const listActive = () => (listing ??= client.session.active());
         const approvalLists = new Map<string, Promise<ReadonlySet<string>>>();
         const listApprovals = (directory: string): Promise<ReadonlySet<string>> => {
           const known = approvalLists.get(directory);
@@ -751,7 +752,7 @@ export const createPrepareOpencodeSessionRuntime =
         /** Tells if the caller shows the activity and the approvals that OpenCode reports. */
         const showsTree = async (root: AgentSessionAuthorizedRoot): Promise<boolean> => {
           const tree = trees.get(root.externalSessionId) ?? [];
-          const active = await requester.request(root, READ_OPERATION, () => listing);
+          const active = await requester.request(root, READ_OPERATION, listActive);
           const differing = tree.filter((id) => !showsActivity(id, active));
           if (differing.length > 0) return false;
           const approvals = tree.flatMap((id) => shown?.get(id)?.approvals ?? []);
@@ -766,11 +767,8 @@ export const createPrepareOpencodeSessionRuntime =
           candidates.map(async (root) => {
             const rootID = root.externalSessionId;
             try {
-              const [isShown] = await Promise.all([
-                showsTree(root),
-                controller.requireDirectory(root, RESTORE_OPERATION, options.directoryExists),
-              ]);
-              if (isShown) kept.add(rootID);
+              await controller.requireDirectory(root, RESTORE_OPERATION, options.directoryExists);
+              if (await showsTree(root)) kept.add(rootID);
             } catch (cause) {
               // This failure is the result of the root, so the read does not visit it.
               seen.add(rootID);
@@ -1654,7 +1652,11 @@ export const createPrepareOpencodeSessionRuntime =
               .get(requestInput.ref.externalSessionId)
               ?.recordRoleReject(requestInput.nativeRequestId);
           requestInput.onIssued?.();
-          await client.permission.reply(reply);
+          await client.permission.reply(reply).catch((cause: unknown) => {
+            // OpenCode publishes the reply before it saves a grant. The approval can still wait.
+            readTreeAgain(requestInput.ref.externalSessionId);
+            throw cause;
+          });
         });
       },
       replyQuestion: async (requestInput) => {

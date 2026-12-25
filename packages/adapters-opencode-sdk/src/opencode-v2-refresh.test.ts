@@ -718,7 +718,7 @@ const execution = (
 type HeldAnswer = { taken: () => void; until: Promise<void> };
 
 /** A server whose `active` list a test changes on its own. OpenCode clears it after the end event. */
-const createActiveNative = (details: SessionInfo[]) => {
+const createActiveNative = (details: SessionInfo[], directories?: FixtureDirectories) => {
   const active = new Set<string>();
   const held = new Map<string, HeldAnswer>();
   const sessions = new Map(details.map((detail) => [detail.id, detail] as const));
@@ -729,13 +729,17 @@ const createActiveNative = (details: SessionInfo[]) => {
     const detail = sessions.get(/^\/api\/session\/([^/]+)$/.exec(url.pathname)?.[1] ?? "");
     return method === "GET" && detail ? response(detail) : undefined;
   };
-  const native = createNative(details, (request) => {
-    const result = answer(request);
-    const hold = held.get(request.url.pathname);
-    if (!result || !hold) return result;
-    hold.taken();
-    return hold.until.then(() => result);
-  });
+  const native = createNative(
+    details,
+    (request) => {
+      const result = answer(request);
+      const hold = held.get(request.url.pathname);
+      if (!result || !hold) return result;
+      hold.taken();
+      return hold.until.then(() => result);
+    },
+    directories,
+  );
   return { ...native, sessions, active, held };
 };
 
@@ -1088,3 +1092,71 @@ test("corrects a continuation that stopped before its turn started", async () =>
     await runtime.release();
   }
 });
+
+test("takes a new turn after a refresh whose directory check failed before the active list", async () => {
+  let failing = false;
+  const native = createActiveNative([session({ id: "ses_a" })], {
+    directoryExists: async () => {
+      if (failing) throw new Error("EIO: the directory is unreadable");
+      return true;
+    },
+  });
+  const runtime = await native.prepare();
+  const hold = Promise.withResolvers<void>();
+  try {
+    const { settle } = await observe(native, runtime);
+    const roots = [root("ses_a")];
+    const input = { ...root("ses_a"), runtimePolicy: { kind: "opencode" as const } };
+    await runtime.connection.resumeSession(input);
+    await runtime.connection.readSessionSources(ref, roots);
+    native.active.add("ses_a");
+    native.channel.push(execution("ses_a", "session.execution.started", 1));
+    await settle();
+    failing = true;
+    native.held.set("/api/session/active", { taken: () => undefined, until: hold.promise });
+    const shown = new Map([["ses_a", running]]);
+    expect((await runtime.connection.readSessionSources(ref, roots, shown)).failures).toHaveLength(
+      1,
+    );
+    native.active.clear();
+    native.channel.push(execution("ses_a", "session.execution.succeeded", 2));
+    await settle();
+    // An answer from before the end event must not bring the ended turn back.
+    hold.resolve();
+    await Bun.sleep(10);
+    const refusal = await runtime.connection
+      .sendUserMessage({ ...input, delivery: "new_turn", parts: [{ kind: "text", text: "Next" }] })
+      .catch((cause: unknown) => cause);
+    expect(refusal).not.toBeInstanceOf(AgentSessionTurnActiveError);
+  } finally {
+    hold.resolve();
+    await runtime.release();
+  }
+});
+
+test.each(["an error answer", "a lost connection"] as const)(
+  "reads a root again after an approval reply with %s",
+  async (failure) => {
+    const native = createNative([session({ id: "ses_a" })], ({ url, method }) => {
+      if (method !== "POST" || !url.pathname.endsWith("/reply")) return undefined;
+      if (failure === "a lost connection") throw new TypeError("fetch failed");
+      return Response.json({ message: "The grant is not saved" }, { status: 500 });
+    });
+    const runtime = await native.prepare();
+    try {
+      const roots = [root("ses_a")];
+      await runtime.connection.readSessionSources(ref, roots);
+      await expect(
+        runtime.connection.replyApproval({
+          ref: root("ses_a"),
+          nativeRequestId: "per_1",
+          outcome: "approve_always",
+        }),
+      ).rejects.toThrow("OpenCode could not answer approval");
+      const read = await runtime.connection.readSessionSources(ref, roots, current("ses_a"));
+      expect(read.sources).toHaveLength(1);
+    } finally {
+      await runtime.release();
+    }
+  },
+);

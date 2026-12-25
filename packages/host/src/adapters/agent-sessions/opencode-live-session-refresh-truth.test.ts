@@ -61,6 +61,16 @@ const createNativeServer = (ids: string[]) => {
       if (path === "/api/info")
         return Response.json({ version: "2.0.24", pid: 42, urls: [], paths: { tmp: "/tmp" } });
       requests.push(path);
+      if (path.endsWith("/reply")) {
+        // OpenCode publishes the reply first. Then it cannot save the grant for the project.
+        push({
+          id: "evt_replied",
+          created: 30,
+          type: "permission.replied",
+          data: { sessionID: "root", requestID: "per_1", reply: "always" },
+        });
+        return Response.json({ message: "The grant is not saved" }, { status: 500 });
+      }
       if (path.endsWith("/migration/v1")) return Response.json({ status: "completed" });
       if (path === "/api/location")
         return Response.json({
@@ -154,6 +164,19 @@ const prepareHost = async (native: ReturnType<typeof createNativeServer>, ids: s
         ),
       );
       return [...native.requests];
+    },
+    /** Allows the first approval of the session for the project. */
+    allowForProject: async (externalSessionId: string) => {
+      const session = { ...ref, externalSessionId };
+      const read = await Effect.runPromise(prepared.adapter.readSnapshot(session));
+      if (read.type !== "live") throw new Error("Expected a live session");
+      await Effect.runPromise(
+        prepared.adapter.replyApproval({
+          ...session,
+          requestId: read.session.pendingApprovals[0]!.requestId,
+          outcome: "approve_always",
+        }),
+      );
     },
     activities: async (): Promise<Record<string, AgentSessionActivity>> =>
       Object.fromEntries(
@@ -299,6 +322,29 @@ test("costs the same two requests for each refresh of a stable workspace", async
       expect(await host.refresh()).toEqual(["/api/session/active", "/api/permission/request"]);
       expect(await host.activities()).toEqual(expected);
     }
+  } finally {
+    await host.release();
+  }
+});
+
+test("shows an approval again when OpenCode could not save its grant", async () => {
+  const native = createNativeServer(["root"]);
+  native.active.add("root");
+  native.approvals.set("root", [
+    { id: "per_1", sessionID: "root", action: "shell", resources: ["ls"], save: ["ls"] },
+  ]);
+  const host = await prepareHost(native, ["root"]);
+  try {
+    await host.refresh();
+    expect(await host.activities()).toEqual({ root: "waiting_for_permission" });
+    await expect(host.allowForProject("root")).rejects.toThrow(
+      "OpenCode could not answer approval",
+    );
+    await host.settle();
+    expect(await host.activities()).toEqual({ root: "running" });
+
+    await host.refresh();
+    expect(await host.activities()).toEqual({ root: "waiting_for_permission" });
   } finally {
     await host.release();
   }
