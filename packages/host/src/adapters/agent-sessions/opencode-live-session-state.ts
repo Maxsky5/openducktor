@@ -28,6 +28,7 @@ import {
   type OpenCodePendingRoute,
 } from "./opencode-pending-request-router";
 import { openCodeControlRef, toOpenCodeLiveSession } from "./opencode-live-session-control-summary";
+import { createOpenCodeCurrentSessions } from "./opencode-live-session-current";
 import { applyOpenCodeSessionSources } from "./opencode-live-session-source-refresh";
 import { applyOpenCodeSessionFault } from "./opencode-live-session-fault";
 import { createOpenCodeEarlyContext } from "./opencode-live-session-early-context";
@@ -73,6 +74,7 @@ export const createOpenCodeLiveSessionState = ({
   const goals = createOpenCodeSessionGoals();
   const background = createOpenCodeSessionBackground();
   const versions = new OpenCodeSessionVersions();
+  const current = createOpenCodeCurrentSessions();
   const pendingRequests = createOpenCodePendingRequestRouter({
     runtimeId: runtime.runtimeId,
     nextOccurrenceId,
@@ -83,6 +85,8 @@ export const createOpenCodeLiveSessionState = ({
   const commitSnapshot = (reported: OpenCodeLiveSession): AgentSessionLiveAdapterChange[] => {
     const session = { ...reported, snapshot: goals.apply(reported.snapshot) };
     const key = liveSessionRefKey(session.snapshot.ref);
+    // A fault drops state that later events do not bring back, so only a full source does.
+    if (session.snapshot.statusUnavailableReason) current.lose(session.snapshot.ref);
     sessionsByRef.set(key, session);
     refsByExternalSessionId.set(session.snapshot.ref);
     earlyContext.remove(session.snapshot.ref);
@@ -172,6 +176,27 @@ export const createOpenCodeLiveSessionState = ({
     return keepActivity ? commitSnapshot(session) : commitStatus(session);
   };
 
+  /** The session without the settled request, with the activity that remains. */
+  const withoutRequest = (
+    session: OpenCodeLiveSession,
+    { occurrenceId }: OpenCodePendingRoute,
+  ): OpenCodeLiveSession => {
+    const { pendingApprovals, pendingQuestions } = session.snapshot;
+    const snapshot = {
+      ...session.snapshot,
+      pendingApprovals: pendingApprovals.filter(({ requestId }) => requestId !== occurrenceId),
+      pendingQuestions: pendingQuestions.filter(({ requestId }) => requestId !== occurrenceId),
+    };
+    const activity = openCodeActivityForPending({ ...session, snapshot });
+    return {
+      ...session,
+      snapshot: parseOpenCodeLiveSnapshot(
+        { ...snapshot, activity },
+        "opencode-live-session.settle-pending-request",
+      ),
+    };
+  };
+
   const applyEvent = (
     ownerRef: AgentSessionLiveRef,
     event: AgentEvent,
@@ -255,31 +280,7 @@ export const createOpenCodeLiveSessionState = ({
       if (!route) {
         return [];
       }
-      const next: OpenCodeLiveSession = {
-        ...session,
-        snapshot: parseOpenCodeLiveSnapshot(
-          {
-            ...session.snapshot,
-            pendingApprovals:
-              kind === "approval"
-                ? session.snapshot.pendingApprovals.filter(
-                    (candidate) => candidate.requestId !== route.occurrenceId,
-                  )
-                : session.snapshot.pendingApprovals,
-            pendingQuestions:
-              kind === "question"
-                ? session.snapshot.pendingQuestions.filter(
-                    (candidate) => candidate.requestId !== route.occurrenceId,
-                  )
-                : session.snapshot.pendingQuestions,
-          },
-          "opencode-live-session.resolve-pending-input",
-        ),
-      };
-      next.snapshot = parseOpenCodeLiveSnapshot(
-        { ...next.snapshot, activity: openCodeActivityForPending(next) },
-        "opencode-live-session.settle-pending-activity",
-      );
+      const next = withoutRequest(session, route);
       pendingRequests.complete(route);
       return commitSnapshot(next);
     }
@@ -342,32 +343,7 @@ export const createOpenCodeLiveSessionState = ({
   };
 
   const completePendingReply = (route: OpenCodePendingRoute): AgentSessionLiveAdapterChange[] => {
-    const session = requireSession(route.ref);
-    const next: OpenCodeLiveSession = {
-      ...session,
-      snapshot: parseOpenCodeLiveSnapshot(
-        {
-          ...session.snapshot,
-          pendingApprovals:
-            route.kind === "approval"
-              ? session.snapshot.pendingApprovals.filter(
-                  (request) => request.requestId !== route.occurrenceId,
-                )
-              : session.snapshot.pendingApprovals,
-          pendingQuestions:
-            route.kind === "question"
-              ? session.snapshot.pendingQuestions.filter(
-                  (request) => request.requestId !== route.occurrenceId,
-                )
-              : session.snapshot.pendingQuestions,
-        },
-        "opencode-live-session.complete-pending-reply",
-      ),
-    };
-    next.snapshot = parseOpenCodeLiveSnapshot(
-      { ...next.snapshot, activity: openCodeActivityForPending(next) },
-      "opencode-live-session.complete-pending-activity",
-    );
+    const next = withoutRequest(requireSession(route.ref), route);
     if (!pendingRequests.complete(route)) {
       return [];
     }
@@ -381,6 +357,7 @@ export const createOpenCodeLiveSessionState = ({
       return [];
     }
     sessionsByRef.delete(key);
+    current.lose(ref);
     refsByExternalSessionId.delete(ref);
     versions.removed(ref);
     earlyContext.remove(ref);
@@ -396,7 +373,21 @@ export const createOpenCodeLiveSessionState = ({
       .reverse()
       .flatMap((candidate) => dropSession(candidate));
 
+  /** The state that a source read changes. */
+  const sourceTarget = {
+    runtimeId: runtime.runtimeId,
+    sessions: sessionsByRef,
+    earlyContext,
+    goals,
+    pendingRequests,
+    commitStatus,
+    commitSnapshot,
+    removeSession: dropSession,
+  };
+
   return {
+    currentSessions: (scope: RunnerWorkspaceRef): ReadonlySet<string> =>
+      current.list(scope, sessionsByRef.values()),
     resolvePendingApproval: (input: AgentSessionLiveRef & { requestId: string }) =>
       resolveOpenCodePendingApproval(input, requirePendingRoute, requireSession, (id) =>
         refsByExternalSessionId.find(id),
@@ -410,18 +401,13 @@ export const createOpenCodeLiveSessionState = ({
     admitSource: (source: OpencodeRuntimeSnapshotSource): AgentSessionLiveAdapterChange[] =>
       applyOpenCodeSessionSources({
         scope: { runnerId: source.runnerId, workspaceId: source.workspaceId },
-        runtimeId: runtime.runtimeId,
+        ...sourceTarget,
         sources: [source],
         failures: [],
-        sessions: sessionsByRef,
-        earlyContext,
-        goals,
-        pendingRequests,
+        kept: [],
         readScope: (ref) =>
           ref.externalSessionId === source.externalSessionId ? "session" : "none",
-        commitStatus,
-        commitSnapshot,
-        removeSession: dropSession,
+        markCurrent: current.mark,
       }),
     setContext,
     applyReport,
@@ -431,20 +417,17 @@ export const createOpenCodeLiveSessionState = ({
       scope: RunnerWorkspaceRef,
       read: OpencodeRuntimeSnapshotRead,
       readStart: OpenCodeSessionReadStart,
+      /** The caller held every signal of a later event until this commit. */
+      inSignalOrder = false,
     ): AgentSessionLiveAdapterChange[] =>
       applyOpenCodeSessionSources({
         scope,
-        runtimeId: runtime.runtimeId,
+        ...sourceTarget,
         sources: read.sources,
         failures: read.failures,
-        sessions: sessionsByRef,
-        earlyContext,
-        goals,
-        pendingRequests,
+        kept: read.kept ?? [],
         readScope: (ref) => versions.readScope(ref, readStart),
-        commitStatus,
-        commitSnapshot,
-        removeSession: dropSession,
+        markCurrent: inSignalOrder ? current.mark : undefined,
       }),
     applyEvent,
     requirePendingRoute,
@@ -485,6 +468,7 @@ export const createOpenCodeLiveSessionState = ({
         versions.removed(ref);
       }
       sessionsByRef.clear();
+      current.clear();
       published.clear();
       refsByExternalSessionId.clear();
       pendingRequests.clear();

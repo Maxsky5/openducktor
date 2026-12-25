@@ -4,6 +4,7 @@ import {
   createPrepareOpencodeSessionRuntime,
   type PreparedOpencodeSessionRuntime,
 } from "./opencode-session-runtime";
+import type { ReadOpencodeDirectory } from "./types";
 import {
   connection,
   ref,
@@ -28,6 +29,7 @@ export const prepareFixture = (
     command: ["odt-mcp"],
     environment: { OPENDUCKTOR_WORKSPACE_ID: "workspace-1" },
   }),
+  readDirectory: ReadOpencodeDirectory = async (_directory, read) => read(),
 ): Fixture => {
   const channel = eventChannel();
   const requests: NativeRequest[] = [];
@@ -87,7 +89,7 @@ export const prepareFixture = (
     resolveWorkflowRolePolicy: testWorkflowRolePolicy,
     resolveMcpServerConfig,
     globalConfigDirectory: OPENCODE_GLOBAL_CONFIG_DIRECTORY,
-    readDirectory: async (_directory, read) => read(),
+    readDirectory,
   });
   return {
     requests,

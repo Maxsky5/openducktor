@@ -3,6 +3,7 @@ import { agentSessionTranscriptEventSchema } from "@openducktor/contracts";
 import { toClientRepositoryScope } from "@openducktor/core";
 import { baselineLiveSessionChanges } from "../../application/agent-sessions/baseline-live-session-changes";
 import type {
+  OpencodeKeptSession,
   OpencodeRuntimeSnapshotFailure,
   OpencodeRuntimeSnapshotSource,
 } from "@openducktor/adapters-opencode-sdk";
@@ -36,6 +37,8 @@ type ApplyOpenCodeSessionSourcesInput = {
   runtimeId: string;
   sources: ReadonlyArray<OpencodeRuntimeSnapshotSource>;
   failures: ReadonlyArray<OpencodeRuntimeSnapshotFailure>;
+  /** The conversations that the read kept. Live events keep the rest of their snapshots. */
+  kept: ReadonlyArray<OpencodeKeptSession>;
   sessions: ReadonlyMap<string, OpenCodeLiveSession>;
   earlyContext: Pick<OpenCodeEarlyContext, "get">;
   /** A full session read replaces the goal, because no newer goal change arrived during it. */
@@ -46,6 +49,8 @@ type ApplyOpenCodeSessionSourcesInput = {
   commitStatus: (session: OpenCodeLiveSession) => AgentSessionLiveAdapterChange[];
   commitSnapshot: (session: OpenCodeLiveSession) => AgentSessionLiveAdapterChange[];
   removeSession: (ref: AgentSessionLiveRef) => AgentSessionLiveAdapterChange[];
+  /** Records that the snapshot has the full source, with no signal missing after it. */
+  markCurrent?: ((ref: AgentSessionLiveRef) => void) | undefined;
 };
 
 type StagedRequest = StagedOpenCodeRequest<
@@ -65,6 +70,7 @@ export const applyOpenCodeSessionSources = ({
   runtimeId,
   sources,
   failures,
+  kept,
   sessions,
   earlyContext,
   goals,
@@ -73,19 +79,31 @@ export const applyOpenCodeSessionSources = ({
   commitStatus,
   commitSnapshot,
   removeSession,
+  markCurrent,
 }: ApplyOpenCodeSessionSourcesInput): AgentSessionLiveAdapterChange[] => {
   const inRefreshedScope = (ref: AgentSessionLiveRef): boolean =>
     ref.runnerId === refreshed.runnerId && ref.workspaceId === refreshed.workspaceId;
   const stagedSessions: StagedSession[] = [];
   const seenKeys = new Set<string>();
+  const toRef = (
+    session: Omit<OpencodeKeptSession, "title" | "queuedMessages">,
+  ): AgentSessionLiveRef => ({
+    runnerId: session.runnerId,
+    workspaceId: session.workspaceId,
+    runtimeKind: "opencode",
+    workingDirectory: session.workingDirectory,
+    externalSessionId: session.externalSessionId,
+  });
+  const toQueuedMessages = (
+    ref: AgentSessionLiveRef,
+    messages: OpencodeKeptSession["queuedMessages"],
+  ): AgentSessionLiveAdapterChange[] =>
+    messages.map((event) => ({
+      type: "transcript_event",
+      event: agentSessionTranscriptEventSchema.parse({ ...event, sessionRef: ref }),
+    }));
   for (const source of sources) {
-    const ref: AgentSessionLiveRef = {
-      runnerId: source.runnerId,
-      workspaceId: source.workspaceId,
-      runtimeKind: "opencode",
-      workingDirectory: source.workingDirectory,
-      externalSessionId: source.externalSessionId,
-    };
+    const ref = toRef(source);
     const refKey = liveSessionRefKey(ref);
     seenKeys.add(refKey);
     const scope = readScope(ref);
@@ -144,12 +162,11 @@ export const applyOpenCodeSessionSources = ({
         ),
       },
       requests: [...approvals, ...questions],
-      queuedMessages: (source.queuedMessages ?? []).map((event) => ({
-        type: "transcript_event",
-        event: agentSessionTranscriptEventSchema.parse({ ...event, sessionRef: ref }),
-      })),
+      queuedMessages: toQueuedMessages(ref, source.queuedMessages ?? []),
     });
   }
+
+  for (const session of kept) seenKeys.add(liveSessionRefKey(toRef(session)));
 
   const changes: AgentSessionLiveAdapterChange[] = [];
   const childrenByParent = new Map<string, AgentSessionLiveRef[]>();
@@ -213,6 +230,20 @@ export const applyOpenCodeSessionSources = ({
   for (const { snapshot } of missingSessions) {
     changes.push(...removeSession(snapshot.ref));
   }
+  for (const { title, queuedMessages, ...session } of kept) {
+    const ref = toRef(session);
+    const current = sessions.get(liveSessionRefKey(ref));
+    // An import does not hold back a removal that commits during its read.
+    if (!current) continue;
+    if (current.snapshot.title !== title) {
+      const snapshot = parseOpenCodeLiveSnapshot(
+        { ...current.snapshot, title },
+        "opencode-live-session.refresh-kept",
+      );
+      changes.push(...commitSnapshot({ ...current, snapshot }));
+    }
+    changes.push(...toQueuedMessages(ref, queuedMessages));
+  }
   for (const { session, requests, queuedMessages } of stagedSessions) {
     if (requests) {
       for (const request of requests) {
@@ -224,6 +255,7 @@ export const applyOpenCodeSessionSources = ({
       );
     }
     changes.push(...commitStatus(session), ...queuedMessages);
+    if (requests) markCurrent?.(session.snapshot.ref);
   }
   return baselineLiveSessionChanges(changes);
 };

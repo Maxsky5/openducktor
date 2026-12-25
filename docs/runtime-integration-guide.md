@@ -444,6 +444,12 @@ OpenCode V2 returns a native input ID for `/compact`. Keep its pending activity 
 
 A rejected submission releases its preparation lease and reports the last observed native execution state. A failed reconnect restore keeps the transcript, marks its status unavailable, and removes stale pending request occurrences. Native approval and question replies do not require the OpenDucktor MCP bridge to be connected.
 
+A refresh reads only the OpenCode root trees that native events do not keep current. It keeps a root when the host applied a full source of each session in the tree and no fault followed. It reads the whole tree of a new root, and of a root with a failed read, a fault, a changed scope, a missing directory, or a pending approval. OpenCode can end an approval that no tool call owns without an event. A native stream reconnect reads every root, because the events between the two connections are lost.
+
+A kept session gives its native title and its parked user input without a request. The adapter tracks both through native events, but no signal reports the title, and history omits the parked input. Before you add a field to the OpenCode snapshot, find the native event that keeps it current. If no event does, return the field with each kept session or read the root.
+
+A refresh holds the signal lane of the host adapter through its read and its commit. Signals of later events then apply after the sources, in order.
+
 Restored transcript events carry `provenance: "baseline"`. They update the transcript without changing live activity or ending an execution episode.
 
 Resume keeps the current running turn, approval, or question until a newer native event replaces it. One ordered coordinator applies control results and native events.

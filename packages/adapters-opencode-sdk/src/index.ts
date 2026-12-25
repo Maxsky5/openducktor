@@ -18,6 +18,7 @@ export type {
 } from "./opencode-session-runtime";
 export type {
   OpencodeRuntimeSnapshotFailure,
+  OpencodeKeptSession,
   OpencodeRuntimeSnapshotRead,
   OpencodeRuntimeSnapshotSource,
 } from "./live-session-snapshots";

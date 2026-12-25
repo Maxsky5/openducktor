@@ -180,6 +180,8 @@ const resultContent = ([first, ...rest]: [ToolContent1, ...ToolContent1[]]): [
 export class OpenCodeLiveMessageProjector {
   readonly messages = new Map<string, SessionMessageInfo>();
   readonly inbox = new Map<string, SessionInboxInfo>();
+  /** Items that a read no longer found. Their delivery event can still need their payload. */
+  readonly leftInbox = new Set<string>();
   /** Inputs that arrived in an idle session with no input ahead, so they start the turn. */
   private readonly startedTurns = new Set<string>();
   private readonly settledText = new Set<string>();
@@ -276,6 +278,13 @@ export class OpenCodeLiveMessageProjector {
         redactError: this.redactError,
       },
       settledInput,
+    );
+  }
+
+  /** The user input that waits in the native inbox. */
+  queuedMessages(): AcceptedAgentUserMessage[] {
+    return [...this.inbox.values()].flatMap((item) =>
+      this.leftInbox.has(item.id) ? [] : projectVisibleInboxUser(item),
     );
   }
 

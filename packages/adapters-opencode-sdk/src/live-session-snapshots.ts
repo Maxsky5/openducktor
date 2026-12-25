@@ -25,7 +25,17 @@ export type OpencodeRuntimeSnapshotFailure = {
   message: string;
   runtimeOperationFailure?: RuntimeOperationFailure;
 };
+/**
+ * A conversation that a read kept, because native events keep its snapshot current. No signal
+ * reports a native title, and history has no parked user input, so each read gives them.
+ */
+export type OpencodeKeptSession = Pick<
+  OpencodeRuntimeSnapshotSource,
+  "runnerId" | "workspaceId" | "externalSessionId" | "workingDirectory" | "title"
+> & { queuedMessages: Extract<AgentEvent, { type: "user_message" }>[] };
 export type OpencodeRuntimeSnapshotRead = {
   sources: OpencodeRuntimeSnapshotSource[];
   failures: OpencodeRuntimeSnapshotFailure[];
+  /** The conversations of the kept roots. Absent: the read kept none. */
+  kept?: OpencodeKeptSession[];
 };

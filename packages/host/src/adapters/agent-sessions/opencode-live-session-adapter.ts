@@ -11,7 +11,6 @@ import type { OpencodeSessionRuntimeSignal } from "@openducktor/adapters-opencod
 import {
   type AgentSessionContextUsage,
   type AgentSessionLiveLoadContextInput,
-  type AgentSessionAuthorizedRoot,
   type RunnerWorkspaceRef,
   agentSessionTranscriptEventSchema,
   isAgentSessionTranscriptEventType,
@@ -39,6 +38,7 @@ import {
 } from "./opencode-live-session-normalization";
 import { createOpenCodeAdapterRelease } from "./opencode-live-session-release";
 import { createOpenCodeLiveSessionState } from "./opencode-live-session-state";
+import { createOpenCodeSnapshotRefresh } from "./opencode-live-session-refresh";
 import { createOpenCodeSessionControlAdapter } from "./opencode-session-control-adapter";
 import { createSerialLane } from "../../effect/serial-gate";
 import { createOpenCodeDesignerApprovals } from "./opencode-approval-authorization";
@@ -139,29 +139,13 @@ export const createOpenCodeLiveSessionAdapterPreparer = ({
         endDesignerApprovals: approvals.end,
       });
 
-      const refreshSnapshots = (
-        scope: RunnerWorkspaceRef,
-        roots?: AgentSessionAuthorizedRoot[],
-      ): Effect.Effect<void, HostError> =>
-        Effect.gen(function* () {
-          const readStart = state.readStart();
-          const readEffect = Effect.tryPromise({
-            try: () => prepared.connection.readSessionSources(scope, roots),
-            catch: (cause) =>
-              toHostOperationError(cause, "opencode-live-session.refresh-snapshots", {
-                runtimeId: runtime.runtimeId,
-                runnerId: scope.runnerId,
-                workspaceId: scope.workspaceId,
-              }),
-          });
-          const read = yield* roots ? serializeRuntime(readEffect) : readEffect;
-          yield* serializeRuntime(
-            commit("opencode-live-session.commit-refreshed-snapshots", () => ({
-              value: undefined,
-              changes: state.applySessionSources(scope, read, readStart),
-            })),
-          );
-        });
+      const refreshSnapshots = createOpenCodeSnapshotRefresh({
+        runtimeId: runtime.runtimeId,
+        connection: prepared.connection,
+        state,
+        serializeRuntime,
+        commit,
+      });
 
       const handleSignal = (
         signal: OpencodeSessionRuntimeSignal,

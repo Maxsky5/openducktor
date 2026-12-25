@@ -13,6 +13,7 @@ import {
   runnerWorkspaceKey,
 } from "@openducktor/core";
 import type { SessionInfo, SessionMessageInfo, V2Event, OpenCodeClient } from "@opencode/client";
+import { isDeepStrictEqual } from "node:util";
 import {
   isManualSessionCompactionSlashCommand,
   OPENCODE_RUNTIME_DESCRIPTOR,
@@ -72,6 +73,7 @@ import {
 } from "./opencode-turn-generation-rate";
 import { readOpenCodeTranscript } from "./opencode-session-transcript";
 import type {
+  OpencodeKeptSession,
   OpencodeRuntimeSnapshotRead,
   OpencodeRuntimeSnapshotSource,
   OpencodeRuntimeSnapshotFailure,
@@ -128,9 +130,15 @@ export type OpencodeSessionRuntimeConnection = Pick<
     input: OpenCodeGoalControlInput,
     options?: { onSent?: (() => void) | undefined },
   ) => Promise<void>;
+  /**
+   * Reads the linked conversations of a workspace. The caller has a current snapshot of each
+   * conversation in `currentSessions`. The read keeps a root when the caller has its whole tree and
+   * native events kept that tree current since its last read.
+   */
   readSessionSources: (
     workspace: RunnerWorkspaceRef,
     roots?: AgentSessionAuthorizedRoot[],
+    currentSessions?: ReadonlySet<string>,
   ) => Promise<OpencodeRuntimeSnapshotRead>;
   loadContextUsage: (ref: SessionRef) => Promise<OpencodeSessionContextUsage | null>;
   replyApproval: (input: OpencodeNativeApprovalReply) => Promise<void>;
@@ -286,7 +294,17 @@ export const createPrepareOpencodeSessionRuntime =
           : fault,
       );
     };
+    /**
+     * The conversations that the last read of their tree found, or that started after it. While a
+     * root is here, native events keep its whole tree current, so a refresh does not read it.
+     */
+    const observed = new Set<string>();
+    /** The live events of the session did not all apply, so the next refresh reads its tree. */
+    const readTreeAgain = (sessionID: string): void => {
+      for (const id of background.chain(sessionID)) observed.delete(id);
+    };
     const failSession = (externalSessionId: string, cause: unknown) => {
+      readTreeAgain(externalSessionId);
       const redacted = toRedactedFault(cause);
       const fault = {
         type: "session_fault" as const,
@@ -362,6 +380,7 @@ export const createPrepareOpencodeSessionRuntime =
      */
     const faultSession = (sessionID: string, cause: unknown) => {
       const redacted = toRedactedFault(cause);
+      readTreeAgain(sessionID);
       faulted.add(sessionID);
       cancelRateRead(sessionID);
       projectors.delete(sessionID);
@@ -450,6 +469,9 @@ export const createPrepareOpencodeSessionRuntime =
         );
     };
 
+    /** A conversation without a native title has the runtime label, as on a control result. */
+    const snapshotTitle = ({ detail }: OpenCodeSessionBinding): string =>
+      detail.title || OPENCODE_RUNTIME_DESCRIPTOR.label;
     const source = (
       binding: OpenCodeSessionBinding,
       parentExternalSessionId?: string,
@@ -523,9 +545,11 @@ export const createPrepareOpencodeSessionRuntime =
         }
         projector.updateProjectionContext();
         const queuedIds = new Set(inbox.map((item) => item.id));
-        for (const item of projector.inbox.values())
-          if (item.type === "user" && !queuedIds.has(item.id) && !projector.messages.has(item.id))
-            retractedIds.add(item.id);
+        for (const item of projector.inbox.values()) {
+          if (queuedIds.has(item.id)) continue;
+          projector.leftInbox.add(item.id);
+          if (item.type === "user" && !projector.messages.has(item.id)) retractedIds.add(item.id);
+        }
         for (const turn of awaitingTurns.get(binding.detail.id) ?? []) {
           if (turn.inboxId !== undefined && !queuedIds.has(turn.inboxId)) settleTurn(turn);
           else if (turn.submitted && !turn.customCommand && turn.inboxId === undefined)
@@ -549,8 +573,7 @@ export const createPrepareOpencodeSessionRuntime =
           externalSessionId: binding.detail.id,
           workingDirectory: binding.ref.workingDirectory,
           sessionAssociation: binding.scope,
-          // A conversation without a native title has the runtime label, as on a control result.
-          title: binding.detail.title || OPENCODE_RUNTIME_DESCRIPTOR.label,
+          title: snapshotTitle(binding),
           startedAt: iso(binding.detail.time.created),
           runtimeActivity:
             active[binding.detail.id] || awaitingTurns.has(binding.detail.id) ? "running" : "idle",
@@ -571,9 +594,23 @@ export const createPrepareOpencodeSessionRuntime =
     /** The authorized roots of each workspace, by `runnerWorkspaceKey`. */
     const authorizedByWorkspace = new Map<string, AgentSessionAuthorizedRoot[]>();
     const admittedRoots = new Map<string, AgentSessionAuthorizedRoot>();
+    const rootOf = (sessionID: string): string => background.chain(sessionID).at(-1) ?? sessionID;
+    /** The conversations of the kept trees, with the fields that only a read gives the caller. */
+    const keptSessions = (roots: ReadonlySet<string>): OpencodeKeptSession[] =>
+      [...controller.bindings.values()]
+        .filter(({ detail }) => observed.has(detail.id) && roots.has(rootOf(detail.id)))
+        .map((binding) => ({
+          runnerId: binding.ref.runnerId,
+          workspaceId: binding.ref.workspaceId,
+          externalSessionId: binding.detail.id,
+          workingDirectory: binding.ref.workingDirectory,
+          title: snapshotTitle(binding),
+          queuedMessages: projectors.get(binding.detail.id)?.queuedMessages() ?? [],
+        }));
     const restoreSources = async (
       workspace?: RunnerWorkspaceRef,
       roots?: AgentSessionAuthorizedRoot[],
+      currentSessions?: ReadonlySet<string>,
     ): Promise<OpencodeRuntimeSnapshotRead> => {
       if (released)
         throw requester.operationError(
@@ -597,6 +634,35 @@ export const createPrepareOpencodeSessionRuntime =
       for (const root of admittedRoots.values())
         if (inWorkspace(root)) selected.set(root.externalSessionId, root);
       const result: OpencodeRuntimeSnapshotRead = { sources: [], failures: [] };
+      const directories = new Map<string, Promise<boolean>>();
+      const directoryExists = (directory: string): Promise<boolean> => {
+        const known = directories.get(directory);
+        if (known) return known;
+        // The read of the root reports the reason of a missing or failed directory.
+        const check = options
+          .readDirectory(directory, async () => true)
+          .then(
+            (exists) => exists === true,
+            () => false,
+          );
+        directories.set(directory, check);
+        return check;
+      };
+      /** The roots with a conversation that the caller does not have as current. */
+      const incompleteRoots = new Set(
+        [...observed].filter((id) => !currentSessions?.has(id)).map(rootOf),
+      );
+      const keepsRoot = async (root: AgentSessionAuthorizedRoot): Promise<boolean> => {
+        const binding = controller.bindings.get(root.externalSessionId);
+        return (
+          observed.has(root.externalSessionId) &&
+          !incompleteRoots.has(root.externalSessionId) &&
+          binding !== undefined &&
+          agentSessionRefsEqual(binding.ref, root) &&
+          isDeepStrictEqual(binding.scope, root.sessionScope) &&
+          (await directoryExists(root.workingDirectory))
+        );
+      };
       const seen = new Set<string>();
       const visit = async (
         ref: SessionRef,
@@ -615,6 +681,8 @@ export const createPrepareOpencodeSessionRuntime =
               "The native child belongs to another parent.",
             );
           const binding = controller.admit(ref, scope, detail);
+          // A release or a fault during the read removes the conversation again.
+          observed.add(detail.id);
           result.sources.push(await source(binding, parent));
           await requester.request(ref, "list child conversations", async () => {
             let cursor: string | undefined;
@@ -647,7 +715,20 @@ export const createPrepareOpencodeSessionRuntime =
           result.failures.push(failure);
         }
       };
-      for (const root of selected.values()) await visit(root, root.sessionScope);
+      const linked = [...selected.values()];
+      const keeps = await Promise.all(linked.map(keepsRoot));
+      const kept = new Set<string>();
+      for (const [index, root] of linked.entries()) {
+        const rootID = root.externalSessionId;
+        if (keeps[index]) {
+          kept.add(rootID);
+          continue;
+        }
+        const failures = result.failures.length;
+        await visit(root, root.sessionScope);
+        if (result.failures.length > failures) observed.delete(rootID);
+      }
+      if (kept.size > 0) result.kept = keptSessions(kept);
       return result;
     };
     const attachTails = new Map<string, Promise<void>>();
@@ -674,11 +755,12 @@ export const createPrepareOpencodeSessionRuntime =
     const readSessionSources = (
       workspace: RunnerWorkspaceRef,
       roots?: AgentSessionAuthorizedRoot[],
+      currentSessions?: ReadonlySet<string>,
     ): Promise<OpencodeRuntimeSnapshotRead> => {
       const workspaceKey = runnerWorkspaceKey(workspace);
       // Snapshots and native changes share the same observation lane.
       const read = (attachTails.get(workspaceKey) ?? Promise.resolve()).then(() => {
-        const reading = processing.then(() => restoreSources(workspace, roots));
+        const reading = processing.then(() => restoreSources(workspace, roots, currentSessions));
         processing = reading.then(
           () => undefined,
           () => undefined,
@@ -708,6 +790,8 @@ export const createPrepareOpencodeSessionRuntime =
       if (event.type === "server.connected") {
         if (initialConnected) {
           emit({ type: "observation_reset" });
+          // The events between the two connections are lost, so no tree is current.
+          observed.clear();
           const restored = await restoreSources();
           for (const restoredSource of restored.sources) {
             emit({ type: "session_source", source: restoredSource });
@@ -823,9 +907,11 @@ export const createPrepareOpencodeSessionRuntime =
           controller.bindings.has(parent.detail.id) &&
           controller.generation(parent.detail.id) === parentGeneration &&
           controller.generation(externalSessionId) === childGeneration;
+        // A stop during the attachment skips the child, so the next refresh reads it.
+        const skipChild = () => readTreeAgain(parent.detail.id);
         try {
           const detail = await controller.readSession(ref, "verify the child conversation");
-          if (!isCurrent()) return;
+          if (!isCurrent()) return skipChild();
           if (detail.parentID !== parent.detail.id)
             throw requester.operationError(
               ref,
@@ -851,14 +937,16 @@ export const createPrepareOpencodeSessionRuntime =
               mcpDenyRules,
             });
           });
-          if (!isCurrent()) return;
+          if (!isCurrent()) return skipChild();
           const childSource = await source(
             controller.admit(ref, parent.scope, detail, true, parent.mcpOverrides),
             parent.detail.id,
           );
-          if (isCurrent()) emit({ type: "session_source", source: childSource });
+          if (!isCurrent()) return skipChild();
+          observed.add(externalSessionId);
+          emit({ type: "session_source", source: childSource });
         } catch (cause) {
-          if (!isCurrent()) return;
+          if (!isCurrent()) return skipChild();
           controller.bindings.delete(externalSessionId);
           projectors.delete(externalSessionId);
           nativeRunning.delete(externalSessionId);
@@ -905,6 +993,7 @@ export const createPrepareOpencodeSessionRuntime =
           );
         });
         cancelRateRead(externalSessionId);
+        observed.delete(externalSessionId);
         projectors.delete(externalSessionId);
         faulted.delete(externalSessionId);
         awaitingTurns.delete(externalSessionId);
@@ -974,6 +1063,7 @@ export const createPrepareOpencodeSessionRuntime =
         delete binding.detail.revert;
       if (event.type === "session.model.selected") binding.detail.model = event.data.model;
       if (event.type === "session.agent.selected") binding.detail.agent = event.data.agent;
+      if (event.type === "session.renamed") binding.detail.title = event.data.title;
       for (let projected of projector.apply(event, !nativeRunning.has(externalSessionId))) {
         // A live inbox event can start the turn before the prompt receipt arrives.
         if (projected.type === "user_message") {
@@ -1084,6 +1174,7 @@ export const createPrepareOpencodeSessionRuntime =
           );
       } catch (cause) {
         const lost = requester.redactError(cause);
+        readTreeAgain(externalSessionId);
         background.lose(externalSessionId, lost);
         emit({
           type: "session_fault",
@@ -1434,15 +1525,18 @@ export const createPrepareOpencodeSessionRuntime =
         // The released bindings no longer name their parent, so read the ancestors first.
         const ancestors = background.chain(ref.externalSessionId).slice(1);
         const releasedRefs = await controller.releaseSession(ref);
-        const observed = ancestors.filter((sessionID) => controller.bindings.has(sessionID));
+        // OpenCode still has the released child, so the next refresh reads its tree.
+        for (const ancestor of ancestors) observed.delete(ancestor);
+        const boundAncestors = ancestors.filter((sessionID) => controller.bindings.has(sessionID));
         // The ancestors cannot confirm the end of the unresolved work of the released tree.
         background.release(
           releasedRefs.map((releasedRef) => releasedRef.externalSessionId),
-          observed,
+          boundAncestors,
         );
         for (const releasedRef of releasedRefs) {
           cancelPendingSends(releasedRef);
           cancelRateRead(releasedRef.externalSessionId);
+          observed.delete(releasedRef.externalSessionId);
           projectors.delete(releasedRef.externalSessionId);
           awaitingTurns.delete(releasedRef.externalSessionId);
           nativeRunning.delete(releasedRef.externalSessionId);
@@ -1601,6 +1695,7 @@ export const createPrepareOpencodeSessionRuntime =
         mcpBridge.close();
         mcpActivations.close();
         admittedRoots.clear();
+        observed.clear();
         authorizedByWorkspace.clear();
       },
     };
