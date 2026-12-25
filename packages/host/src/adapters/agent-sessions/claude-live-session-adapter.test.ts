@@ -24,6 +24,7 @@ import type {
 } from "../../application/runtimes/claude-agent-sdk-service";
 import type { RuntimeWorkingDirectoryDependencies } from "../../application/runtimes/runtime-working-directory";
 import {
+  type HostError,
   HostOperationError,
   HostValidationError,
   toHostOperationError,
@@ -262,7 +263,8 @@ const createHarness = async (
   let failingMutation: ((changes: readonly AgentSessionLiveAdapterChange[]) => boolean) | null =
     null;
   let mutationBarrier: MutationBarrier | undefined;
-  startSessionImpl = () => {
+  startSessionImpl = (_input, _runtimeId, onSessionId) => {
+    onSessionId("session-1");
     eventHub.emit(session, {
       type: "session_started",
       externalSessionId: "session-1",
@@ -284,12 +286,10 @@ const createHarness = async (
       input: Parameters<ClaudeAgentSdkService["inspectSessionForImport"]>[0],
       runtimeId: string,
     ) => inspectSessionForImportImpl(input, runtimeId),
-    startSession: (
-      input: Parameters<ClaudeAgentSdkService["startSession"]>[0],
-      runtimeId: string,
-    ) => startSessionImpl(input, runtimeId),
-    forkSession: (input: Parameters<ClaudeAgentSdkService["forkSession"]>[0], runtimeId: string) =>
-      forkSessionImpl(input, runtimeId),
+    startSession: (...args: Parameters<ClaudeAgentSdkService["startSession"]>) =>
+      startSessionImpl(...args),
+    forkSession: (...args: Parameters<ClaudeAgentSdkService["forkSession"]>) =>
+      forkSessionImpl(...args),
     resumeSession: (
       input: Parameters<ClaudeAgentSdkService["resumeSession"]>[0],
       runtimeId: string,
@@ -1299,8 +1299,9 @@ describe("Claude host live-session adapter", () => {
 
   test("keeps a no-message start idle after SDK initialization settles", async () => {
     const harness = await createHarness();
-    harness.setStartSession(() =>
+    harness.setStartSession((_input, _runtimeId, onSessionId) =>
       Effect.promise(async () => {
+        onSessionId(session.externalSessionId);
         harness.eventHub.emit(session, {
           type: "session_started",
           externalSessionId: "session-1",
@@ -1334,10 +1335,122 @@ describe("Claude host live-session adapter", () => {
     expect(transcriptEventTypes(harness.changes)).toEqual(["session_started"]);
   });
 
+  test.each(["start", "resume", "fork", "stop"] as const)(
+    "keeps the live events of other sessions during a slow %s",
+    async (control) => {
+      const harness = await createHarness();
+      if (control === "stop") {
+        await Effect.runPromise(harness.adapter.startSession(startInput));
+        harness.changes.splice(0);
+      }
+      const entered = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      const native = async () => {
+        harness.eventHub.emit(session, {
+          type: "session_started",
+          externalSessionId: "session-1",
+          timestamp: "2026-07-17T10:01:00.000Z",
+          message: "Native event",
+        });
+        entered.resolve();
+        await release.promise;
+        return summary;
+      };
+      harness.setStartSession((_input, _runtimeId, onSessionId) =>
+        Effect.promise(() => (onSessionId("session-1"), native())),
+      );
+      harness.setForkSession((_input, _runtimeId, onSessionId) =>
+        Effect.promise(() => (onSessionId("session-1"), native())),
+      );
+      harness.setResumeSession(() => Effect.promise(native));
+      harness.setStopSession(() => Effect.promise(native).pipe(Effect.asVoid));
+      const controls = {
+        start: () => harness.adapter.startSession(startInput),
+        resume: () =>
+          harness.adapter.resumeSession({
+            ...sessionRef,
+            sessionScope: startInput.sessionScope,
+            resumeMode: "reattach",
+          }),
+        fork: () =>
+          harness.adapter.forkSession({ ...startInput, parentExternalSessionId: "parent-session" }),
+        stop: () => harness.adapter.stopSession(sessionRef),
+      };
+      const running = Effect.runPromise(
+        Effect.asVoid<unknown, HostError, never>(controls[control]()),
+      );
+      await entered.promise;
+      harness.eventHub.emit(otherSession, {
+        type: "session_status",
+        externalSessionId: "session-2",
+        timestamp: "2026-07-17T10:02:00.000Z",
+        status: { type: "busy", message: null },
+      });
+      for (let turn = 0; turn < 20; turn++) await Effect.runPromise(Effect.yieldNow);
+      const sessionsOf = () =>
+        new Set(
+          harness.changes.flatMap((change) =>
+            change.type === "transcript_event" ? [change.event.externalSessionId] : [],
+          ),
+        );
+      expect([...sessionsOf()]).toEqual(["session-2"]);
+
+      release.resolve();
+      await running;
+      const own = harness.changes.filter(
+        (change) =>
+          (change.type === "session_upsert" &&
+            change.snapshot.ref.externalSessionId === "session-1") ||
+          (change.type === "session_removed" && change.ref.externalSessionId === "session-1") ||
+          (change.type === "transcript_event" && change.event.externalSessionId === "session-1"),
+      );
+      // The commit of the control comes first. A stopped session then publishes nothing.
+      expect(own.map((change) => change.type)).toEqual(
+        control === "stop" ? ["session_removed"] : ["session_upsert", "transcript_event"],
+      );
+    },
+  );
+
+  test("closes a session that still starts when the runtime release begins", async () => {
+    const store = createClaudeAgentSdkSessionStore({
+      emit: (source, event) => harness.eventHub.emit(source, event),
+    });
+    const starting = createNonAdmittingClaudeSession({
+      input: { ...session.input },
+      runtimeId: runtime.runtimeId,
+      summary: { ...summary },
+    });
+    const harness = await createHarness(workingDirectoryDependencies, store);
+    harness.setStopSessionsForRuntime(store.stopSessionsForRuntime);
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    harness.setStartSession((_input, _runtimeId, onSessionId) =>
+      Effect.promise(async () => {
+        onSessionId(starting.externalSessionId);
+        entered.resolve();
+        await release.promise;
+        store.set(starting);
+        return starting.summary;
+      }),
+    );
+    const start = Effect.runPromise(harness.adapter.startSession(startInput));
+    await entered.promise;
+    const released = Effect.runPromise(harness.adapter.releaseRuntime());
+    for (let turn = 0; turn < 20; turn++) await Effect.runPromise(Effect.yieldNow);
+    expect(starting.abortController.signal.aborted).toBe(false);
+
+    release.resolve();
+    await start;
+    expect(await released).toEqual([sessionRef]);
+    expect(starting.abortController.signal.aborted).toBe(true);
+    expect([...store.values()]).toEqual([]);
+  });
+
   test("keeps a no-message fork idle after SDK initialization settles", async () => {
     const harness = await createHarness();
-    harness.setForkSession(() =>
+    harness.setForkSession((_input, _runtimeId, onSessionId) =>
       Effect.promise(async () => {
+        onSessionId(session.externalSessionId);
         harness.eventHub.emit(session, {
           type: "session_started",
           externalSessionId: "session-1",

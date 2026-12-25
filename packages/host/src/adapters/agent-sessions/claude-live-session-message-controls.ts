@@ -57,6 +57,7 @@ export const createClaudeMessageControls = ({
     mutation: () => AgentSessionLiveAdapterMutation<Value>,
   ) => Effect.Effect<Value, HostError>;
   runControlMutation: <Value>(
+    externalSessionId: string,
     effect: Effect.Effect<Value, HostError>,
   ) => Effect.Effect<Value, HostError>;
   requireSessionContext: (
@@ -77,6 +78,7 @@ export const createClaudeMessageControls = ({
     Effect.suspend(() => {
       let acceptedMessage: AcceptedAgentUserMessage | null = null;
       return runControlMutation(
+        input.externalSessionId,
         Effect.gen(function* () {
           const output = yield* send(input, options);
           const accepted = yield* parseClaudeLiveSessionOutput(
@@ -175,6 +177,7 @@ export const createClaudeMessageControls = ({
     input: AgentSessionLiveAllowDeniedActionInput,
   ): Effect.Effect<void, HostError> =>
     runControlMutation(
+      input.externalSessionId,
       Effect.gen(function* () {
         const session = yield* requireSessionContext(input.externalSessionId);
         const allow = session.toolDenialsByCallId.get(input.callId)?.allow;

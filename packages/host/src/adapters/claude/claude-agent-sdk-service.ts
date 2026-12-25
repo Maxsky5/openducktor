@@ -62,7 +62,7 @@ import {
   prepareClaudeApprovalReply,
   prepareClaudeQuestionReply,
 } from "./claude-agent-sdk-pending-input";
-import { launchClaudeServiceSession } from "./claude-agent-sdk-service-launch";
+import { createStartLimit, launchClaudeServiceSession } from "./claude-agent-sdk-service-launch";
 import { sendClaudeUserMessage } from "./claude-agent-sdk-session-io";
 import {
   type ClaudeSessionLaunchInput,
@@ -104,6 +104,7 @@ class ClaudeAgentSdkServiceImpl implements ClaudeAgentSdkService {
   private readonly untrackFileSearchSessions: () => void;
   private readonly historyReader: ClaudeTranscriptReadOwner;
   private readonly transcriptReader: ManagedClaudeTranscriptReader;
+  private readonly startLimit = createStartLimit();
 
   constructor(
     private readonly input: CreateClaudeAgentSdkServiceInput,
@@ -136,11 +137,17 @@ class ClaudeAgentSdkServiceImpl implements ClaudeAgentSdkService {
     );
   }
 
-  startSession(input: StartAgentSessionInput, runtimeId: string) {
+  startSession(
+    input: StartAgentSessionInput,
+    runtimeId: string,
+    onSessionId: (externalSessionId: string) => void,
+  ) {
     return requireClaudeSessionScope(input.sessionScope, "start Claude session").pipe(
-      Effect.flatMap((scope) =>
-        this.createSession(input, runtimeId, freshClaudeSessionLaunch(scope, this.randomId())),
-      ),
+      Effect.flatMap((scope) => {
+        const launch = freshClaudeSessionLaunch(scope, this.randomId());
+        onSessionId(launch.externalSessionId);
+        return this.createSession(input, runtimeId, launch);
+      }),
     );
   }
 
@@ -212,14 +219,20 @@ class ClaudeAgentSdkServiceImpl implements ClaudeAgentSdkService {
     );
   }
 
-  forkSession(input: ForkAgentSessionInput, runtimeId: string) {
+  forkSession(
+    input: ForkAgentSessionInput,
+    runtimeId: string,
+    onSessionId: (externalSessionId: string) => void,
+  ) {
+    const attach = (launch: ClaudeSessionLaunchInput) => {
+      onSessionId(launch.externalSessionId);
+      return this.createSession(input, runtimeId, launch);
+    };
     return requireClaudeSessionScope(input.sessionScope, "fork Claude session").pipe(
       Effect.flatMap((scope) => {
         const forkPoint = input.forkPoint;
         if (!forkPoint && !input.activeForkMessageId) {
-          return this.createSession(
-            input,
-            runtimeId,
+          return attach(
             forkedClaudeSessionLaunch(scope, this.randomId(), input.parentExternalSessionId),
           );
         }
@@ -229,7 +242,7 @@ class ClaudeAgentSdkServiceImpl implements ClaudeAgentSdkService {
           sessionStore: this.sessionStore,
           historyReader: this.historyReader,
           now: this.now,
-          attach: (launch) => this.createSession(input, runtimeId, launch),
+          attach,
         };
         if (this.input.sdkHelpers) {
           forkInput.sdkHelpers = this.input.sdkHelpers;
@@ -470,7 +483,7 @@ class ClaudeAgentSdkServiceImpl implements ClaudeAgentSdkService {
     if (onContinuationAdmission) {
       launchInput.onContinuationAdmission = onContinuationAdmission;
     }
-    return launchClaudeServiceSession(launchInput);
+    return this.startLimit.withPermit(launchClaudeServiceSession(launchInput));
   }
 
   private emit(session: ClaudeSessionContext, event: ClaudeLiveEvent): void {

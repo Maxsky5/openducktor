@@ -1,4 +1,5 @@
-import { Effect, Exit } from "effect";
+import { availableParallelism } from "node:os";
+import { Effect, Exit, Semaphore } from "effect";
 import { toHostOperationError } from "../../effect/host-errors";
 import type { WorkspaceFileSearch } from "../file-search/workspace-file-search";
 import { resolveOpenDucktorMcpCommand } from "../mcp/openducktor-mcp-command";
@@ -20,6 +21,16 @@ import type {
 } from "./claude-agent-sdk-types";
 import { fromPromise } from "./claude-agent-sdk-utils";
 import type { ClaudeTranscriptReadOwner } from "./claude-transcript-read-owner";
+
+/**
+ * Claude waits at most 5 s for the OpenDucktor MCP server, and a session without it cannot start.
+ * On a slow machine, more than two starts at once exceed this time much more often than one start.
+ */
+const MAX_PARALLEL_STARTS = availableParallelism() < 4 ? 1 : 2;
+
+/** Limits the Claude processes of one runtime that start at once. */
+export const createStartLimit = (): Semaphore.Semaphore =>
+  Semaphore.makeUnsafe(MAX_PARALLEL_STARTS);
 
 export const launchClaudeServiceSession = ({
   serviceInput,
@@ -90,8 +101,8 @@ export const launchClaudeServiceSession = ({
     if (onContinuationAdmission) {
       createSessionInput.onContinuationAdmission = onContinuationAdmission;
     }
-    return yield* fromPromise("claudeRuntime.createSession", () =>
-      createClaudeAgentSdkSession(createSessionInput),
+    return yield* fromPromise("claudeRuntime.createSession", (startSignal) =>
+      createClaudeAgentSdkSession({ ...createSessionInput, startSignal }),
     ).pipe(
       Effect.onExit((exit) =>
         Exit.isFailure(exit)

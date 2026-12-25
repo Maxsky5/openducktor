@@ -12,12 +12,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BUILTIN_WORKFLOW_DESIGNER_ROLE_ID } from "@openducktor/contracts";
 import { AgentRuntimeQueryError, InterruptedTurnResumeError } from "@openducktor/core";
-import { Effect } from "effect";
+import { Effect, Fiber } from "effect";
 import { HostOperationError, HostValidationError } from "../../effect/host-errors";
 import { createArtifactRuntimeDistribution } from "../runtimes/runtime-distribution";
 import { scheduleClaudeLiveContextUsageRefresh } from "./claude-agent-sdk-context-usage";
 import { consumeClaudeSession } from "./claude-agent-sdk-session-io";
 import { createClaudeAgentSdkService } from "./claude-agent-sdk-service";
+import { defaultDirectClaudeSdkHelpers } from "./claude-sdk-helper-client";
 import {
   checkLiveClaudeContinuationEligibility,
   classifyPersistedClaudeContinuationFailure,
@@ -101,10 +102,18 @@ describe("createClaudeAgentSdkService", () => {
           >[0],
         ) => Effect.succeed(currentPolicy),
       );
+      const namedIds: string[] = [];
+      const nameSession = (externalSessionId: string) => void namedIds.push(externalSessionId);
       const launch = spyOn(sessionFactory, "createClaudeAgentSdkSession").mockImplementation(
         async (input) => {
           expect(input.sessionInput.claudePolicy).toEqual(
             operation === "resume" ? null : currentPolicy,
+          );
+          // The live adapter holds the events of a new session from this moment.
+          expect(namedIds).toEqual(
+            operation === "start" || operation === "fork"
+              ? [input.sessionInput.externalSessionId]
+              : [],
           );
           return createSession().summary;
         },
@@ -123,9 +132,13 @@ describe("createClaudeAgentSdkService", () => {
       try {
         const effect =
           operation === "start"
-            ? service.startSession(request, "runtime-1")
+            ? service.startSession(request, "runtime-1", nameSession)
             : operation === "fork"
-              ? service.forkSession({ ...request, parentExternalSessionId: "parent" }, "runtime-1")
+              ? service.forkSession(
+                  { ...request, parentExternalSessionId: "parent" },
+                  "runtime-1",
+                  nameSession,
+                )
               : service.resumeSession({ ...request, externalSessionId: "original" }, "runtime-1");
         await Effect.runPromise(effect);
         expect(launch).toHaveBeenCalledTimes(1);
@@ -879,11 +892,133 @@ describe("createClaudeAgentSdkService", () => {
             systemPrompt: "Build",
           },
           "runtime-claude",
+          () => {},
         ),
       ),
     ).rejects.toThrow("fff native library not found");
 
     expect([...sessionStore.values()]).toEqual([]);
+  });
+
+  test("limits the Claude processes that start at once and lets an attached session pass", async () => {
+    const attached = createSession();
+    const requested = 6;
+    const launches = Array.from({ length: requested }, () => ({
+      entered: Promise.withResolvers<void>(),
+      release: Promise.withResolvers<void>(),
+    }));
+    let entered = 0;
+    const create = spyOn(sessionFactory, "createClaudeAgentSdkSession").mockImplementation(
+      async () => createSession().summary,
+    );
+    const service = createService(attached, undefined, undefined, {
+      launchPolicy: {
+        // A launch reads its policy first.
+        resolve: () =>
+          Effect.promise(async () => {
+            const launch = launches[entered++];
+            launch?.entered.resolve();
+            await launch?.release.promise;
+            return {};
+          }),
+      },
+      resolveMcpBridgeConnection: () =>
+        Effect.succeed({
+          workspaceId: "workspace-1",
+          hostUrl: "http://127.0.0.1:1",
+          hostToken: "test-token",
+        }),
+    });
+    const input = {
+      ...claudeRepoScope,
+      workingDirectory: "/repo/worktree/",
+      runtimePolicy: { kind: "claude" as const },
+      sessionScope: attached.input.sessionScope,
+      systemPrompt: "Build",
+    };
+    try {
+      const sessions = Array.from({ length: requested }, () =>
+        Effect.runPromise(service.startSession(input, "runtime-1", () => {})),
+      );
+      for (let turn = 0; turn < 20; turn++) await Effect.runPromise(Effect.yieldNow);
+      const limit = entered;
+      expect(limit).toBeGreaterThanOrEqual(1);
+      expect(limit).toBeLessThanOrEqual(2);
+
+      // An attached session starts no process, so it does not wait for the others.
+      await Effect.runPromise(
+        service.resumeSession({ ...input, externalSessionId: "session-1" }, "runtime-1"),
+      );
+      expect(entered).toBe(limit);
+
+      for (let index = 0; index < requested; index++) {
+        launches[index]?.release.resolve();
+        await launches[index + limit]?.entered.promise;
+        expect(entered).toBe(Math.min(requested, index + 1 + limit));
+      }
+      await Promise.all(sessions);
+      expect(create).toHaveBeenCalledTimes(requested);
+    } finally {
+      create.mockRestore();
+      await Effect.runPromise(service.dispose());
+    }
+  });
+
+  test("starts no Claude process after an interrupted start", async () => {
+    const settingsRequested = Promise.withResolvers<void>();
+    const settings =
+      Promise.withResolvers<
+        Awaited<ReturnType<typeof defaultDirectClaudeSdkHelpers.resolveSettings>>
+      >();
+    const query = spyOn(realClaudeSdk, "query").mockImplementation(() => {
+      throw new Error("Unexpected Claude process");
+    });
+    const create = spyOn(sessionFactory, "createClaudeAgentSdkSession");
+    const sessionStore = createClaudeAgentSdkSessionStore();
+    const service = createService(null, undefined, sessionStore, {
+      sdkHelpers: {
+        ...defaultDirectClaudeSdkHelpers,
+        resolveSettings: () => {
+          settingsRequested.resolve();
+          return settings.promise;
+        },
+      },
+      resolveCheckoutPath: () => Effect.succeed("/repo"),
+      resolveMcpBridgeConnection: () =>
+        Effect.succeed({
+          workspaceId: "workspace-1",
+          hostUrl: "http://127.0.0.1:1",
+          hostToken: "bridge-secret-value",
+        }),
+    });
+    try {
+      const start = Effect.runFork(
+        service.startSession(
+          {
+            ...claudeRepoScope,
+            workingDirectory: "/repo/worktree/",
+            runtimePolicy: { kind: "claude" },
+            sessionScope: { kind: "repository", workspaceId: "repo" },
+            systemPrompt: "Help",
+          },
+          "runtime-claude",
+          () => {},
+        ),
+      );
+      await settingsRequested.promise;
+      await Effect.runPromise(Fiber.interrupt(start));
+      await Effect.runPromise(service.stopSessionsForRuntime("runtime-claude"));
+
+      settings.resolve({ effective: {}, provenance: {}, sources: [] });
+      // The interruption does not end the SDK startup, so wait until it settles.
+      await Promise.allSettled([create.mock.results[0]?.value]);
+      expect(query).not.toHaveBeenCalled();
+      expect([...sessionStore.values()]).toEqual([]);
+    } finally {
+      create.mockRestore();
+      query.mockRestore();
+      await Effect.runPromise(service.dispose());
+    }
   });
 
   test("disposes the file search and stops close tracking when the service stops", async () => {

@@ -19,6 +19,7 @@ import type {
   AgentEvent,
   AgentRuntimePolicyBinding,
   AgentUserMessagePart,
+  AgentWorkStartOptions,
   ForkAgentSessionInput,
   LoadAgentSessionHistoryInput,
   ReplyApprovalInput,
@@ -119,6 +120,13 @@ export const toClaudeReplyQuestionInput = (
   requestId: input.requestId,
   answers: input.answers,
   ...CLAUDE_RUNTIME_POLICY_BINDING,
+});
+
+/** The guard and the callbacks of a control that can start native work. */
+export const workStartOptionsOf = (input: AgentWorkStartOptions): AgentWorkStartOptions => ({
+  workStartGuard: input.workStartGuard,
+  onWorkIssued: input.onWorkIssued,
+  onWorkAccepted: input.onWorkAccepted,
 });
 
 export const toClaudeStartInput = (

@@ -257,7 +257,14 @@ const forkChild = async () => {
   const store = createClaudeAgentSdkSessionStore();
   const service = createClaudeServiceFixture(source, undefined, store, serviceOverrides);
   try {
-    const summary = await Effect.runPromise(service.forkSession(input, "runtime-1"));
+    let namedChildId: string | undefined;
+    const summary = await Effect.runPromise(
+      service.forkSession(input, "runtime-1", (externalSessionId) => {
+        assert.equal(launches.length, 0);
+        namedChildId = externalSessionId;
+      }),
+    );
+    assert.equal(namedChildId, summary.externalSessionId);
     const child = store.get(summary.externalSessionId);
     assert.ok(child);
     const childRef = {
@@ -303,7 +310,11 @@ const forkChild = async () => {
 
     await assert.rejects(
       Effect.runPromise(
-        service.forkSession({ ...input, forkPoint: { messageId: "response-second" } }, "runtime-1"),
+        service.forkSession(
+          { ...input, forkPoint: { messageId: "response-second" } },
+          "runtime-1",
+          () => {},
+        ),
       ),
       /no completed persisted fork point/,
     );
@@ -311,7 +322,7 @@ const forkChild = async () => {
     const refusal = spyOn(sdk, "forkSession").mockRejectedValue(new Error("Native fork refused"));
     try {
       await assert.rejects(
-        Effect.runPromise(service.forkSession(input, "runtime-1")),
+        Effect.runPromise(service.forkSession(input, "runtime-1", () => {})),
         /Native fork refused/,
       );
       assert.equal(refusal.mock.calls.length, 1);
@@ -321,7 +332,9 @@ const forkChild = async () => {
     }
 
     await assert.rejects(
-      Effect.runPromise(service.forkSession({ ...input, workingDirectory: foreign }, "runtime-1")),
+      Effect.runPromise(
+        service.forkSession({ ...input, workingDirectory: foreign }, "runtime-1", () => {}),
+      ),
       /belongs to another working directory/,
     );
     assert.equal(store.sessions.size, 2);
@@ -369,6 +382,7 @@ const forkChild = async () => {
             forkPoint: { messageId: "response-first" },
           },
           "snapshot-runtime",
+          () => {},
         ),
       );
       snapshotChildId = snapshotChild.externalSessionId;
@@ -391,7 +405,7 @@ const forkChild = async () => {
       throw new Error("Child attach refused");
     });
     await assert.rejects(
-      Effect.runPromise(service.forkSession(input, "runtime-1")),
+      Effect.runPromise(service.forkSession(input, "runtime-1", () => {})),
       /Child attach refused/,
     );
     assert.equal((await readdir(project)).filter((file) => file.endsWith(".jsonl")).length, 2);

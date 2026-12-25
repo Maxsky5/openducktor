@@ -1,8 +1,9 @@
-import { Effect } from "effect";
+import { Effect, type Result } from "effect";
 import { type HostError, HostOperationError } from "../../effect/host-errors";
+import { parseClaudeTranscriptTarget } from "../claude/claude-agent-sdk-subagent-transcripts";
 import type { ClaudeLiveEvent, ClaudeSessionContext } from "../claude/claude-agent-sdk-types";
 import type { ClaudeRuntimeEventListener } from "./claude-live-session-event-hub";
-import { createSerialLane } from "../../effect/serial-gate";
+import { createSerialGate, createSerialLane } from "../../effect/serial-gate";
 
 type CreateClaudeLiveSessionEventCoordinatorInput = {
   readonly runtimeId: string;
@@ -17,16 +18,33 @@ type CreateClaudeLiveSessionEventCoordinatorInput = {
   ) => Effect.Effect<void, HostError>;
 };
 
+type QueuedEvent = {
+  readonly session: ClaudeSessionContext;
+  readonly event: ClaudeLiveEvent;
+};
+
+export type ClaudeControlTarget = {
+  /** The controlled session, or null until the start of a new session names it. */
+  readonly externalSessionId: string | null;
+  /** The session that a fork reads. Its controls wait for the fork. */
+  readonly forkSourceId?: string;
+};
+
+/**
+ * Orders the live events and the controls of one Claude runtime. Controls of one session run in
+ * arrival order. Event deliveries and commits of all sessions run one at a time.
+ */
 export const createClaudeLiveSessionEventCoordinator = ({
   processEvent,
   acceptsEvent,
   runtimeId,
 }: CreateClaudeLiveSessionEventCoordinatorInput) => {
-  const queuedEvents: Array<{
-    session: ClaudeSessionContext;
-    event: ClaudeLiveEvent;
-  }> = [];
+  const queuedEvents: QueuedEvent[] = [];
+  /** Events of the sessions that start or stop. They wait for the commit of that control. */
+  const heldEvents = new Map<string, QueuedEvent[]>();
   const operations = createSerialLane();
+  const sessionControls = createSerialGate();
+  let newSessions = 0;
   let backgroundDrainScheduled = false;
   let forwarding = false;
   let forwardingFailure: HostError | null = null;
@@ -89,7 +107,7 @@ export const createClaudeLiveSessionEventCoordinator = ({
     );
 
   const drainInBackground = (): void => {
-    if (backgroundDrainScheduled) {
+    if (backgroundDrainScheduled || !forwarding || released || queuedEvents.length === 0) {
       return;
     }
     backgroundDrainScheduled = true;
@@ -98,9 +116,7 @@ export const createClaudeLiveSessionEventCoordinator = ({
         Effect.ensuring(
           Effect.sync(() => {
             backgroundDrainScheduled = false;
-            if (forwarding && !released && queuedEvents.length > 0) {
-              drainInBackground();
-            }
+            drainInBackground();
           }),
         ),
       ),
@@ -119,73 +135,143 @@ export const createClaudeLiveSessionEventCoordinator = ({
       });
     }
     if (!acceptsEvent(session, event, "accept")) return;
-    queuedEvents.push({ session, event });
-    if (forwarding) {
-      drainInBackground();
+    // Events of a subagent carry its own ID, so the session of the event decides.
+    const held = heldEvents.get(session.externalSessionId);
+    if (held) {
+      held.push({ session, event });
+      return;
     }
+    queuedEvents.push({ session, event });
+    drainInBackground();
   };
 
-  const flush = (): Effect.Effect<void, HostError> =>
-    operations.run(
-      Effect.gen(function* () {
-        yield* drainQueuedEvents;
-        yield* takeForwardingFailure();
-      }),
-    );
-
-  const runExclusiveMutation = <Value>(
-    effect: Effect.Effect<Value, HostError>,
-    beforeFinalDrain: (value: Value) => Effect.Effect<Value, HostError>,
+  /** Runs a control after the earlier controls of its session, or of the root of its subagent. */
+  const runInSessionOrder = <Value>(
+    externalSessionId: string,
+    control: Effect.Effect<Value, HostError>,
   ): Effect.Effect<Value, HostError> =>
-    operations.run(
-      Effect.gen(function* () {
-        // A control that waited while the runtime was released must not reach the native service.
-        if (released) {
-          return yield* Effect.fail(runtimeReleasedError());
-        }
-        yield* takeForwardingFailure();
-        yield* drainQueuedEvents;
-        yield* takeForwardingFailure();
-        const result = yield* Effect.result(effect.pipe(Effect.flatMap(beforeFinalDrain)));
-        yield* drainQueuedEvents;
-        yield* takeForwardingFailure();
-        if (result._tag === "Failure") {
-          return yield* Effect.fail(result.failure);
-        }
-        return result.success;
-      }),
+    sessionControls.run(parseClaudeTranscriptTarget(externalSessionId).sessionId, control);
+
+  /** Applies the events that the session has now. An earlier control of the session ends first. */
+  const flush = (externalSessionId: string): Effect.Effect<void, HostError> =>
+    runInSessionOrder(
+      externalSessionId,
+      operations.run(
+        Effect.gen(function* () {
+          yield* drainQueuedEvents;
+          yield* takeForwardingFailure();
+        }),
+      ),
     );
 
+  /** A control starts only on a live runtime, after the earlier events, and without their failure. */
+  const beginControl = Effect.gen(function* () {
+    // A control that waited while the runtime was released must not reach the native service.
+    if (released) {
+      return yield* Effect.fail(runtimeReleasedError());
+    }
+    yield* takeForwardingFailure();
+    yield* drainQueuedEvents;
+    yield* takeForwardingFailure();
+  });
+
+  /** Applies the events that arrived during a control before its caller gets the result. */
+  const endControl = <Value>(
+    result: Result.Result<Value, HostError>,
+  ): Effect.Effect<Value, HostError> =>
+    Effect.gen(function* () {
+      yield* drainQueuedEvents;
+      yield* takeForwardingFailure();
+      return yield* Effect.fromResult(result);
+    });
+
+  /** Runs a short control in the lane. The events of all sessions wait until it ends. */
   const runControlMutation = <Value>(
+    externalSessionId: string,
     effect: Effect.Effect<Value, HostError>,
-  ): Effect.Effect<Value, HostError> => runExclusiveMutation(effect, Effect.succeed);
+  ): Effect.Effect<Value, HostError> =>
+    runInSessionOrder(
+      externalSessionId,
+      operations.run(
+        beginControl.pipe(Effect.andThen(Effect.result(effect)), Effect.flatMap(endControl)),
+      ),
+    );
+
+  /**
+   * Runs the native part of a control outside the lane, so the other sessions continue while a
+   * Claude process starts or stops. The events of the controlled session wait for `commit`.
+   */
+  const runNativeControl = <Native, Value>(
+    target: ClaudeControlTarget,
+    native: (onSessionId: (externalSessionId: string) => void) => Effect.Effect<Native, HostError>,
+    commit: (value: Native) => Effect.Effect<Value, HostError>,
+  ): Effect.Effect<Value, HostError> =>
+    Effect.suspend(() => {
+      let heldId: string | null = null;
+      const holdEvents = (externalSessionId: string): void => {
+        heldId = externalSessionId;
+        heldEvents.set(externalSessionId, []);
+      };
+      const queueHeldEvents = (): void => {
+        if (heldId === null) return;
+        for (const held of heldEvents.get(heldId) ?? []) queuedEvents.push(held);
+        heldEvents.delete(heldId);
+        heldId = null;
+      };
+      const begin = Effect.suspend(() => {
+        if (target.externalSessionId !== null) holdEvents(target.externalSessionId);
+        return beginControl;
+      });
+      const commitInLane = (result: Result.Result<Native, HostError>) =>
+        Effect.suspend(() => {
+          queueHeldEvents();
+          return Effect.result(Effect.fromResult(result).pipe(Effect.flatMap(commit)));
+        }).pipe(Effect.flatMap(endControl));
+      return runInSessionOrder(
+        target.externalSessionId ?? target.forkSourceId ?? `new session ${++newSessions}`,
+        operations.run(begin).pipe(
+          Effect.andThen(Effect.result(Effect.suspend(() => native(holdEvents)))),
+          Effect.flatMap((result) => operations.run(commitInLane(result))),
+          // An interrupted control does not reach its commit, but its session can stay attached.
+          Effect.ensuring(
+            Effect.sync(() => {
+              queueHeldEvents();
+              drainInBackground();
+            }),
+          ),
+        ),
+      );
+    });
 
   const shutdown = <Value>(
     effect: Effect.Effect<Value, HostError>,
   ): Effect.Effect<Value, HostError> =>
-    operations.run(
-      Effect.gen(function* () {
-        if (released) {
-          return yield* Effect.fail(runtimeReleasedError());
-        }
-        forwarding = false;
-        const result = yield* Effect.result(effect);
-        yield* drainMatchingEvents(
-          (event) =>
-            event.type === "transcript_retracted" ||
-            event.type === "session_error" ||
-            event.type === "session_finished" ||
-            ("statusUnavailable" in event && event.statusUnavailable === true),
-        );
-        if (result._tag === "Failure") {
-          forwarding = true;
-          return yield* Effect.fail(result.failure);
-        }
-        released = true;
-        forwardingFailure = null;
-        queuedEvents.splice(0);
-        return result.success;
-      }),
+    // The controls before it end first, so the release stops each session that they started.
+    sessionControls.runAlone(
+      operations.run(
+        Effect.gen(function* () {
+          if (released) {
+            return yield* Effect.fail(runtimeReleasedError());
+          }
+          forwarding = false;
+          const result = yield* Effect.result(effect);
+          yield* drainMatchingEvents(
+            (event) =>
+              event.type === "transcript_retracted" ||
+              event.type === "session_error" ||
+              event.type === "session_finished" ||
+              ("statusUnavailable" in event && event.statusUnavailable === true),
+          );
+          if (result._tag === "Failure") {
+            forwarding = true;
+            return yield* Effect.fail(result.failure);
+          }
+          released = true;
+          forwardingFailure = null;
+          queuedEvents.splice(0);
+          return result.success;
+        }),
+      ),
     );
 
   return {
@@ -193,13 +279,17 @@ export const createClaudeLiveSessionEventCoordinator = ({
     flush,
     isReleased: () => released,
     runControlMutation,
+    runNativeControl,
     runSessionClosure: <Value>(
       externalSessionId: string,
       effect: Effect.Effect<Value, HostError>,
       finalize: (value: Value) => Effect.Effect<Value, HostError>,
     ): Effect.Effect<Value, HostError> =>
-      runExclusiveMutation(effect, (value) =>
-        drainSessionClosureEvents(externalSessionId).pipe(Effect.andThen(finalize(value))),
+      runNativeControl(
+        { externalSessionId },
+        () => effect,
+        (value) =>
+          drainSessionClosureEvents(externalSessionId).pipe(Effect.andThen(finalize(value))),
       ),
     shutdown,
     startForwarding: (): Effect.Effect<void, HostError> =>
