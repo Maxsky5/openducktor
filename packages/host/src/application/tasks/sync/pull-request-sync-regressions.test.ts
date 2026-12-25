@@ -381,7 +381,7 @@ describe("a link of another repository", () => {
       expect(rig.tasks.get(`task-${link.number}`).pullRequest).toEqual(link);
   };
 
-  test("GitLab: a new project with the same URL does not replace the stored identity", async () => {
+  const gitlab = (count: number) => {
     const row = (iid: number) => ({
       iid,
       title: `Merge request ${iid}`,
@@ -397,11 +397,23 @@ describe("a link of another repository", () => {
       updated_at: NEWER,
     });
     const path = `GET /projects/${PROJECT_ID}/merge_requests`;
-    const { client } = createFakeGitlab({
-      [path]: { json: numbers.map(row) },
-      ...Object.fromEntries(numbers.map((iid) => [`${path}/${iid}`, { json: row(iid) }])),
+    const rows = Array.from({ length: count }, (_, index) => index + 1);
+    const { client, requests } = createFakeGitlab({
+      [path]: { json: rows.map(row) },
+      ...Object.fromEntries(rows.map((iid) => [`${path}/${iid}`, { json: row(iid) }])),
     });
+    const port = createGitlabPullRequestPort({
+      client,
+      repositoryPort: {
+        detectRepository: unused("detectRepository"),
+        getRepository: () => Effect.succeed(gitlabTestRepository),
+        getMapping: unused("getMapping"),
+      },
+    });
+    return { port, requests };
+  };
 
+  test("GitLab: a new project with the same URL does not replace the stored identity", async () => {
     await expectRejected(
       numbers.map((number) => ({
         ...linkedTo(number),
@@ -410,16 +422,23 @@ describe("a link of another repository", () => {
         // Only the first link belongs to the project that exists now.
         repositoryIdentity: number === 1 ? PROJECT_IDENTITY : `${PROJECT_IDENTITY}0`,
       })),
-      createGitlabPullRequestPort({
-        client,
-        repositoryPort: {
-          detectRepository: unused("detectRepository"),
-          getRepository: () => Effect.succeed(gitlabTestRepository),
-          getMapping: unused("getMapping"),
-        },
-      }),
+      gitlab(5).port,
       "belongs to another project",
     );
+  });
+
+  test("GitLab: a sync with a cold cache looks up the project once", async () => {
+    const { port, requests } = gitlab(6);
+    const links = [1, 2, 3, 4, 5, 6].map((number): PullRequest => ({
+      ...linkedTo(number),
+      providerId: "gitlab",
+      url: `${PROJECT_WEB_URL}/-/merge_requests/${number}`,
+      repositoryIdentity: PROJECT_IDENTITY,
+    }));
+
+    expect(await createRig(links, port).sync()).toMatchObject({ _tag: "Success" });
+    // One project lookup and one read for each link.
+    expect(requests).toHaveLength(7);
   });
 
   test("Azure DevOps: a link without a repository identity stays as it is", async () => {
@@ -559,4 +578,18 @@ test("the session step is the only reader of the open list when no task needs it
 
   expect(await rig.sync()).toMatchObject({ _tag: "Success" });
   expect(rig.counts).toEqual({ listOpen: 1, refresh: 5 });
+});
+
+test("a first link that fails costs one read", async () => {
+  const rig = createRig([1, 2, 3, 4, 5, 6].map(linkedTo), {
+    refresh: () =>
+      Effect.sleep(5).pipe(
+        Effect.andThen(
+          Effect.fail(new HostOperationError({ operation: "gh", message: "Timed out." })),
+        ),
+      ),
+  });
+
+  expect(await rig.sync()).toMatchObject({ _tag: "Failure" });
+  expect(rig.counts.refresh).toBe(1);
 });

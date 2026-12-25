@@ -867,21 +867,22 @@ describe("linked pull request reads of the task sync", () => {
   });
 
   test("starts no read far ahead of a slow write", async () => {
-    let startedAtFirstWrite: number | undefined;
+    const startedAtWrite: number[] = [];
     const sync = createSync(
       links(14),
       ({ linkedPullRequest: record }) => Effect.succeed(draft(record)),
       Effect.sleep(2).pipe(
         Effect.andThen(
           Effect.sync(() => {
-            startedAtFirstWrite ??= sync.started.length;
+            startedAtWrite.push(sync.started.length);
           }),
         ),
       ),
     );
 
     expect(await sync.run()).toMatchObject({ _tag: "Success" });
-    expect(startedAtFirstWrite).toBe(6);
+    // The first read runs alone. Then up to five reads are ahead of the task that the sync writes.
+    expect(startedAtWrite.slice(0, 3)).toEqual([1, 7, 8]);
   });
 
   test("a failed read waits for the earlier tasks, then stops the sync and the other reads", async () => {

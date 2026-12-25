@@ -49,7 +49,10 @@ export const readLinkedPullRequests = (
   const byLink = new Map<string, LinkedPullRequestFiber>();
   return (index) =>
     Effect.gen(function* () {
-      for (const link of links.slice(started.length, index + LINK_READ_CONCURRENCY)) {
+      // The first read runs alone. It fills the caches of the provider once, and a provider that
+      // refuses or does not answer gets one request.
+      const end = index === 0 ? 1 : index + LINK_READ_CONCURRENCY;
+      for (const link of links.slice(started.length, end)) {
         const key = JSON.stringify([
           link.providerId,
           link.repositoryIdentity,
