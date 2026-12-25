@@ -3,8 +3,11 @@ import { createRequire } from "node:module";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { trackTimers } from "./leftover-timers";
 import { setStandardsMode } from "../packages/frontend-core/src/test-support/standards-mode";
+import { wakeImmediatesOnWindows } from "./wake-immediates";
+
+// Libraries read setImmediate when they load, so this runs first.
+wakeImmediatesOnWindows();
 
 const repoRoot = path.resolve(import.meta.dir, "..");
 const frontendRoot = path.join(repoRoot, "packages/frontend");
@@ -86,7 +89,6 @@ if (testRoot === hostRoot) {
 }
 
 if (testRoot === frontendRoot) {
-  const stopLeftoverTimers = trackTimers();
   const frontendRequire = createRequire(
     new URL("../packages/frontend/package.json", import.meta.url),
   );
@@ -148,6 +150,5 @@ if (testRoot === frontendRoot) {
     frontendRequire.cache[sonnerPath]?.exports.toast.dismiss();
     localStorage.clear();
     sessionStorage.clear();
-    stopLeftoverTimers();
   }, 5_000);
 }

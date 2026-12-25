@@ -1,4 +1,3 @@
-import { setImmediate } from "node:timers/promises";
 import { renderHook } from "@testing-library/react";
 import type { ComponentType, PropsWithChildren } from "react";
 import { act } from "react";
@@ -12,7 +11,9 @@ type CreateHookHarnessOptions = {
 
 const flushHookEffects = async (): Promise<void> => {
   await act(async () => {
-    await setImmediate();
+    await new Promise<void>((resolve) => {
+      setImmediate(resolve);
+    });
   });
 };
 
