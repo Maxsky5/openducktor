@@ -129,7 +129,7 @@ export type CreateNodeHostDefaultPortsInput = CodexAppServerInput &
  */
 export const createNodeMachinePorts = (
   input: CreateNodeHostDefaultPortsInput,
-  { configDir, readEnv }: NodeHostEnvironment,
+  { configDir, readEnv, startupEnv }: NodeHostEnvironment,
   imageWorkers: GeneratedImageWorkers,
 ) =>
   Effect.gen(function* () {
@@ -157,13 +157,9 @@ export const createNodeMachinePorts = (
           createUsageIndex: (onProgress: (progress: UsageIndexProgress) => void) =>
             createUsageIndexAdapter({
               indexPath: path.join(configDir.root, "usage-index.sqlite"),
-              // The history folders come from the environment of the login shell at each read.
+              // The history folders do not need `PATH`, and each settings read resolves them.
               resolveSources: (profiles) =>
-                readEnv.pipe(
-                  Effect.flatMap((env) =>
-                    Effect.promise(() => resolveUsageSourcesAsync(env, homedir(), profiles)),
-                  ),
-                ),
+                Effect.promise(() => resolveUsageSourcesAsync(startupEnv, homedir(), profiles)),
               onProgress,
             }),
           codexAppServer,

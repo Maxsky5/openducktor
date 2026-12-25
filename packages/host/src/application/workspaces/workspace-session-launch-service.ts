@@ -165,7 +165,9 @@ export const createWorkspaceSessionLaunchService = (deps: WorkspaceSessionLaunch
         const runtime = yield* startupStep(
           { id: "checks", label: "Check runtime availability" },
           Effect.gen(function* () {
-            const ready = yield* deps.runtime.requireReady(runtimeProfileId);
+            const ready = yield* deps.runtime.requireReady(runtimeProfileId, {
+              waitForFirstStart: true,
+            });
             yield* attempt.checkCanceled();
             yield* requireLaunchModel(
               deps,

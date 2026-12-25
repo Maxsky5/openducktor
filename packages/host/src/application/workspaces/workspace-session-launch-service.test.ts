@@ -333,15 +333,17 @@ test("pre-save failure rolls back worktree resources and omits sessionId and rec
         Effect.fail(new HostOperationError({ operation: "store.create", message: "SQLite busy" })),
     },
     runtime: {
-      requireReady: () =>
-        Effect.succeed({
+      requireReady: (_profileId, options) => {
+        expect(options).toEqual({ waitForFirstStart: true });
+        return Effect.succeed({
           runtimeId: "runtime",
           kind: "codex",
           // SAFETY: test double never inspects runtime descriptor fields.
           descriptor: {} as never,
           runtimeRoute: { type: "local_http", endpoint: "http://localhost:1234" },
           startedAt: "2026-09-07T10:00:00Z",
-        }),
+        });
+      },
       status: () => Effect.die(new Error("A launch without /goal reads no runtime status.")),
     },
     operationGate: h.operationGate,

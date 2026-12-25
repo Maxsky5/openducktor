@@ -13,6 +13,7 @@ import {
   resolveOpenCodeDatabaseSetting,
 } from "../../domain/runtimes/runtime-directories";
 import { buildProfileNonSecretLaunch } from "../../domain/runtimes/runtime-profile-launch-fields";
+import type { StartupVariables } from "../../config/startup-environment";
 import { toPublicUsageSource, type UsageSourceLocation } from "../../ports/usage-index-port";
 
 export { toPublicUsageSource, type UsageSourceLocation };
@@ -134,10 +135,11 @@ const draftForRuntime = (
 };
 
 const locationsForProfile = (
-  env: NodeJS.ProcessEnv,
+  env: StartupVariables,
   homeDir: string,
   profile: RuntimeProfileSettings,
-): UsageLocations => resolveUsageLocations(buildProfileNonSecretLaunch(env, profile).env, homeDir);
+): UsageLocations =>
+  resolveUsageLocations(buildProfileNonSecretLaunch({ ...env }, profile).env, homeDir);
 
 const mergeUsageSourceEntries = (
   entries: ReadonlyArray<{ readonly location: UsageSourceLocation; readonly profileName: string }>,
@@ -165,7 +167,7 @@ const mergeUsageSourceEntries = (
  * asynchronously with `fs/promises.realpath` so host command handlers do not block the event loop.
  */
 export const resolveUsageSourcesAsync = async (
-  env: NodeJS.ProcessEnv,
+  env: StartupVariables,
   homeDir: string,
   profiles: readonly RuntimeProfileSettings[],
 ): Promise<UsageSourceLocation[]> => {

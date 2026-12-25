@@ -1,4 +1,4 @@
-import { Deferred, Effect, type Scope } from "effect";
+import { Deferred, Effect, type Exit, type Scope } from "effect";
 
 /**
  * Runs work at most once per key at a time. A caller that asks for a key while its work runs waits
@@ -9,16 +9,13 @@ import { Deferred, Effect, type Scope } from "effect";
 export const createKeyedSharedFlight = <K, A, E>(options: { scope?: Scope.Scope } = {}) => {
   const flights = new Map<K, Deferred.Deferred<A, E>>();
 
-  const complete = (key: K, deferred: Deferred.Deferred<A, E>, work: Effect.Effect<A, E>) =>
-    Effect.onExit(work, (exit) =>
-      Effect.sync(() => {
-        // Release the key before waking callers, so a caller that resumes can start a new run.
-        if (flights.get(key) === deferred) {
-          flights.delete(key);
-        }
-        Deferred.doneUnsafe(deferred, exit);
-      }),
-    ).pipe(Effect.ignore);
+  const complete = (key: K, deferred: Deferred.Deferred<A, E>, exit: Exit.Exit<A, E>) => {
+    // Release the key before waking callers, so a caller that resumes can start a new run.
+    if (flights.get(key) === deferred) {
+      flights.delete(key);
+    }
+    Deferred.doneUnsafe(deferred, exit);
+  };
 
   const run = (key: K, work: Effect.Effect<A, E>): Effect.Effect<A, E> =>
     Effect.uninterruptibleMask((restore) =>
@@ -35,8 +32,12 @@ export const createKeyedSharedFlight = <K, A, E>(options: { scope?: Scope.Scope 
         });
         if (reservation.created) {
           // A fork inherits the uninterruptible region. Time limits in the work need interruption.
-          const shared = Effect.interruptible(complete(key, reservation.deferred, work));
-          yield* options.scope ? Effect.forkIn(shared, options.scope) : Effect.forkDetach(shared);
+          const shared = Effect.interruptible(work);
+          const fiber = yield* options.scope
+            ? Effect.forkIn(shared, options.scope)
+            : Effect.forkDetach(shared);
+          // A closed scope ends the fiber before the work starts, so the fiber reports each end.
+          fiber.addObserver((exit) => complete(key, reservation.deferred, exit));
         }
         return yield* restore(Deferred.await(reservation.deferred));
       }),

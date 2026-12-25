@@ -104,6 +104,7 @@ export const createNodeRunnerMachinePorts = ({
     },
     lifecycle: {
       logger: lifecycleLogger,
+      stopPathProbe: environment.stopPathProbe,
       stopImageWorkers: () => imageWorkers.shutdown,
       closeStore: () => store.manager.dispose(),
     },

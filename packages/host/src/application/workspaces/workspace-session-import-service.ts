@@ -230,7 +230,7 @@ export const createWorkspaceSessionImportService = (dependencies: Dependencies) 
         const discover = Effect.gen(function* () {
           const { scope } = yield* repoFor(input.workspaceId);
           selected.repoPath = scope.repoPath;
-          yield* runtime.requireReady(runtimeProfileId);
+          yield* runtime.requireReady(runtimeProfileId, { waitForFirstStart: true });
           const adapter = yield* registry.resolveForScope({
             runnerId,
             workspaceId: scope.workspaceId,

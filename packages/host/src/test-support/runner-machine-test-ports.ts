@@ -11,7 +11,7 @@ import type { NodeRunnerRuntimeSettingsTools } from "../composition/node/runner/
 import type { NodeRunnerSessionToolPorts } from "../composition/node/runner/session-tool-runner-services";
 import type { NodeRunnerWorkspaceToolPorts } from "../composition/node/runner/workspace-tool-runner-services";
 import { HostOperationError } from "../effect/host-errors";
-import { createUserEnvironment } from "../infrastructure/process/user-environment";
+import { createTestUserEnvironment } from "./user-environment";
 import type { TerminalPtyLaunchPlan, TerminalPtyPort } from "../ports/terminal-pty-port";
 import type { UsageIndexPort } from "../ports/usage-index-port";
 import { createBrowserEngineTestDouble } from "./browser-engine-test-double";
@@ -48,6 +48,7 @@ export const createRunnerLifecycleTestDouble = (
   overrides: Partial<NodeRunnerLifecyclePorts> = {},
 ): NodeRunnerLifecyclePorts => ({
   logger: silentLogger,
+  stopPathProbe: () => Effect.void,
   stopImageWorkers: () => Effect.void,
   closeStore: () => Effect.void,
   ...overrides,
@@ -89,10 +90,7 @@ export const createRunnerLocalToolsTestDouble = (
     resolveToolPath: unexpectedEffectCall("tool discovery", "resolveToolPath"),
     validateToolPath: unexpectedEffectCall("tool discovery", "validateToolPath"),
   },
-  userEnvironment: createUserEnvironment(
-    { environment: {}, error: null },
-    Effect.succeed({ environment: {}, error: null }),
-  ),
+  userEnvironment: createTestUserEnvironment({ environment: {}, error: null }),
   ...overrides,
 });
 

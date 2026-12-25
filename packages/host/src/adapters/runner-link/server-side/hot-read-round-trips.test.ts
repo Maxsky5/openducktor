@@ -8,6 +8,7 @@ import { Effect } from "effect";
 import { createLiveSessionAdapterRegistry } from "../../agent-sessions/live-session-adapter-registry";
 import { createDeniedToolPartRecords } from "../../../application/agent-sessions/denied-tool-part-records";
 import { createAgentRuntimeQueryService } from "../../../application/runtimes/agent-runtime-query-service";
+import { createClientRuntimeQueries } from "../../../application/runtimes/client-runtime-queries";
 import { createRuntimeQueryAdapters } from "../../../application/runtimes/runtime-query-adapters";
 import { createWorkspaceSettingsService } from "../../../application/workspaces/workspace-settings-service";
 import { createDefaultGlobalConfig } from "../../../config/global-config";
@@ -87,6 +88,7 @@ const openServer = async () => {
     ),
   );
   const resolveSessionProfileId = () => Effect.succeed(null);
+  const firstStartWaits: string[] = [];
   const link = await openRunnerCoreLink(
     {
       git: createGitPortTestDouble({
@@ -130,7 +132,11 @@ const openServer = async () => {
         adapterRegistry: adapters,
         runtimeRegistry: {
           status: () => Effect.succeed(null),
-          requireReady: () => Effect.succeed(runtime),
+          requireReady: (_profileId, options) =>
+            Effect.sync(() => {
+              if (options?.waitForFirstStart) firstStartWaits.push("wait");
+              return runtime;
+            }),
           probeSessionStatus: () => Effect.die(new Error("The test probes no session.")),
           stopSession: () => Effect.die(new Error("The test stops no session.")),
         },
@@ -153,7 +159,7 @@ const openServer = async () => {
       RELAYED_RUNNER_COMMANDS.filter((name) => name.startsWith("git_")),
     ),
   });
-  const queries = createAgentRuntimeQueryService({
+  const serviceQueries = createAgentRuntimeQueryService({
     reads: ports.runtimes.queryReads,
     settingsConfig: { readRepoConfig: () => Effect.succeed(repo) },
     sessionTurns: ports.sessionFacts.withJournalTurnReads(
@@ -175,6 +181,7 @@ const openServer = async () => {
         }),
     },
   });
+  const queries = createClientRuntimeQueries(serviceQueries, ports.runtimes.registry);
   const settings = createWorkspaceSettingsService(
     createSettingsConfigTestDouble({ readConfig: () => Effect.succeed(config) }),
     { ...ports, runnerId: TEST_RUNNER_ID },
@@ -189,10 +196,17 @@ const openServer = async () => {
       workingDir: "/worktree",
       ...args,
     });
-  return { counted, git, queries, settings };
+  return { counted, firstStartWaits, git, queries, settings };
 };
 
 type Server = Awaited<ReturnType<typeof openServer>>;
+
+const readHistory = ({ queries }: Server) =>
+  queries.loadSessionHistory({
+    ...session,
+    runtimePolicy: { kind: "opencode" },
+    sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
+  });
 
 test.each<[string, number, (server: Server) => Effect.Effect<unknown, unknown>]>([
   [
@@ -206,16 +220,8 @@ test.each<[string, number, (server: Server) => Effect.Effect<unknown, unknown>]>
         git("git_get_worktree_status", { targetBranch: "origin/main", diffScope: "target" }),
       ]),
   ],
-  [
-    "session history read",
-    2,
-    ({ queries }) =>
-      queries.loadSessionHistory({
-        ...session,
-        runtimePolicy: { kind: "opencode" },
-        sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-      }),
-  ],
+  // The first read of a client also waits for the first start of the runtime.
+  ["first session history read", 3, readHistory],
   ["workspace list", 1, ({ settings }) => settings.listWorkspaces()],
 ])("a %s takes at most %d runner round trips", async (_read, maxRoundTrips, read) => {
   const server = await openServer();
@@ -223,4 +229,15 @@ test.each<[string, number, (server: Server) => Effect.Effect<unknown, unknown>]>
   await Effect.runPromise(read(server));
 
   expect(server.counted.operations.length).toBeLessThanOrEqual(maxRoundTrips);
+});
+
+test("a later session history read takes at most 2 runner round trips", async () => {
+  const server = await openServer();
+  await Effect.runPromise(readHistory(server));
+  server.counted.operations.length = 0;
+
+  await Effect.runPromise(readHistory(server));
+
+  expect(server.counted.operations.length).toBeLessThanOrEqual(2);
+  expect(server.firstStartWaits).toEqual(["wait"]);
 });

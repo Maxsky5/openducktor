@@ -58,16 +58,19 @@ test.each([
         },
       },
     );
+    const firstStartWaits: boolean[] = [];
     const service = createAgentTextGenerationService({
       runtimeRegistry: {
-        requireReady: () =>
-          Effect.succeed({
+        requireReady: (_profileId, options) => {
+          firstStartWaits.push(options?.waitForFirstStart === true);
+          return Effect.succeed({
             runtimeId: "rt",
             kind: "claude",
             descriptor: RUNTIME_DESCRIPTORS_BY_KIND.claude,
             runtimeRoute: { type: "local_http", endpoint: "http://localhost:1234" },
             startedAt: "2026-09-07T10:00:00Z",
-          }),
+          });
+        },
       },
       adapterRegistry: { resolveForScope: () => Effect.succeed(adapter) },
       readModelPreferences: (kind, id) =>
@@ -102,5 +105,7 @@ test.each([
         service.generateJson({ ...input, answerSchema: z.object({ title: z.string() }) }),
       ),
     ).rejects.toThrow(reason);
+    // A start asks for a name while it holds the task gate, so a name does not wait.
+    expect(firstStartWaits).toEqual([true, false]);
   },
 );

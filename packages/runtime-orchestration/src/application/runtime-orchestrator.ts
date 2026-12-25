@@ -12,7 +12,7 @@ import {
   type RuntimeSettingsApplication,
 } from "@openducktor/contracts";
 import type { Duration } from "effect";
-import { Effect } from "effect";
+import { Deferred, Effect } from "effect";
 import {
   type RuntimeLifecycleBusyError,
   RuntimeSettingsError,
@@ -77,6 +77,8 @@ export type RuntimeOrchestrator<E> = {
   statuses(): Effect.Effect<HostRuntimeStatus[]>;
   /** Entries of all active (non-removed) runtime profiles. */
   profileEntries(): Effect.Effect<RuntimeProfileEntry[]>;
+  /** Waits until the start of the profile by `initialize` ends. It does not wait for a later start. */
+  awaitFirstStart(profileId: RuntimeProfileId): Effect.Effect<void>;
   /** Returns the ready runtime of the profile, or why it is unavailable. It does not admit work. */
   requireReady(
     profileId: RuntimeProfileId,
@@ -157,6 +159,8 @@ export const createRuntimeOrchestrator = <E>({
     controlGrace,
   });
   const confirmations = createRuntimeImpactConfirmations();
+  /** The end of the start of each profile that `initialize` started. */
+  const firstStarts = new Map<RuntimeProfileId, Deferred.Deferred<void>>();
 
   /** Holds lifecycle ownership while the action runs, so no new work can join it. */
   const withReservation = <A, E2>(
@@ -325,12 +329,21 @@ export const createRuntimeOrchestrator = <E>({
             yield* registry.configure(profile);
             continue;
           }
-          yield* Effect.forkDetach(startProfile(profile));
+          const ended = Deferred.makeUnsafe<void>();
+          firstStarts.set(profile.id, ended);
+          yield* Effect.forkDetach(
+            startProfile(profile).pipe(Effect.ensuring(Deferred.succeed(ended, undefined))),
+          );
         }
       }),
     status: (profileId) => registry.status(profileId),
     statuses: () => registry.statuses(),
     profileEntries: () => registry.profileEntries(),
+    awaitFirstStart: (profileId) =>
+      Effect.suspend(() => {
+        const ended = firstStarts.get(profileId);
+        return ended ? Deferred.await(ended) : Effect.void;
+      }),
     requireReady: (profileId) => registry.requireReady(profileId),
     admit: (profileId, effect) => admission.admit(profileId, effect),
     restartImpact: (profileId) =>

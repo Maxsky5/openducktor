@@ -3,11 +3,11 @@ import type { AgentModelCatalog } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { createDefaultGlobalConfig } from "../../../config/global-config";
 import { ProcessEnvironmentError } from "../../../infrastructure/process/process-environment-error";
-import { createUserEnvironment } from "../../../infrastructure/process/user-environment";
 import type { UserEnvironmentResolution } from "../../../ports/user-environment-port";
 import { guardModelCatalogPreview, guardRuntimeConfigInitializer } from "./user-path-guards";
 import { toLegacyGlobalConfig } from "../../../adapters/sqlite/sqlite-task-store-test-support";
 import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
+import { createTestUserEnvironment } from "../../../test-support/user-environment";
 
 const pathError = new ProcessEnvironmentError({
   message: "Failed to resolve PATH from interactive login shell /bin/zsh: the probe timed out.",
@@ -22,8 +22,7 @@ const pathReady: UserEnvironmentResolution = {
 const catalog: AgentModelCatalog = { models: [], defaultModelsByProvider: {} };
 
 /** A user environment that has no PATH until its first refresh. */
-const createRecoveringUserEnvironment = () =>
-  createUserEnvironment(pathFailure, Effect.succeed(pathReady));
+const createRecoveringUserEnvironment = () => createTestUserEnvironment(pathFailure, pathReady);
 
 describe("user PATH guards", () => {
   test("blocks a model catalog preview until a refresh resolves PATH", async () => {

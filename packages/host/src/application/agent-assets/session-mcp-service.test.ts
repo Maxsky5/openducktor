@@ -20,7 +20,8 @@ const createHarness = (runtimeOptions: SessionMcpRuntimeOptions) => {
   };
   const service = createSessionMcpService({
     runtimeRegistry: {
-      requireReady: (profileId) => {
+      requireReady: (profileId, options) => {
+        expect(options).toEqual({ waitForFirstStart: true });
         readyProfiles.push(profileId);
         return Effect.succeed({});
       },

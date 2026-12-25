@@ -1,4 +1,4 @@
-import { Effect, Exit } from "effect";
+import { Effect, Exit, Scope } from "effect";
 import { createGeneratedImageWorkers } from "../../adapters/attachments/generated-image-worker-client";
 import { toHostOperationError } from "../../effect/host-errors";
 import { createNodeServerCore, type NodeServerCore } from "./server/create-node-server-core";
@@ -40,7 +40,11 @@ export const createNodeEffectHostCommandRouter = (input: CreateNodeHostCommandRo
         createGeneratedImageWorkers(input.onBackgroundFailure),
         (workers) => workers.shutdown.pipe(Effect.orDie),
       );
-      const environment = yield* createNodeHostEnvironment(input).pipe(
+      // The login shell probe runs in this scope while the rest of the host starts.
+      const environmentScope = yield* acquireForStartup(Scope.make(), (scope) =>
+        Scope.close(scope, Exit.void),
+      );
+      const environment = yield* createNodeHostEnvironment(input, environmentScope).pipe(
         Effect.mapError((cause) => toHostOperationError(cause, "host.create-router")),
       );
       const machine = yield* createNodeMachinePorts(input, environment, imageWorkers).pipe(

@@ -27,7 +27,8 @@ export const createRuntimeOperationHandlers = ({
   runtimeRegistry,
 }: Pick<NodeRunnerRuntimes, "runtimeRegistry">): OperationHandlers<typeof RUNTIME_OPERATIONS> => ({
   "runtime.status": ({ runtimeProfileId }) => runtimeRegistry.status(runtimeProfileId),
-  "runtime.requireReady": ({ runtimeProfileId }) => runtimeRegistry.requireReady(runtimeProfileId),
+  "runtime.requireReady": ({ runtimeProfileId, ...options }) =>
+    runtimeRegistry.requireReady(runtimeProfileId, options),
   "runtime.probeSessionStatus": ({ target }) => runtimeRegistry.probeSessionStatus(target),
   "runtime.stopSession": ({ target }) => runtimeRegistry.stopSession(target),
 });

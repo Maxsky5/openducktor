@@ -45,18 +45,21 @@ Use `@openducktor/path-support` to parse a user path. Supply home directory and 
 
 `createNodeHostEnvironment` and then `createNodeMachinePorts` build these values in order:
 
-1. `userEnvironment` from one asynchronous interactive login shell probe on POSIX, or from platform environment rules on Windows.
-2. `systemCommands` that read the current environment for each command.
-3. `toolDiscovery` from system commands, environment, shell paths, and distribution paths.
-4. Adapters and services that use `toolDiscovery`.
+1. `startupEnv`, the variables that do not come from the login shell.
+2. `userEnvironment` and `readEnv` from one interactive login shell probe on POSIX, or from platform environment rules on Windows. The host starts the probe and does not wait for it.
+3. `systemCommands` that read the current environment for each command.
+4. `toolDiscovery` from system commands, environment, shell paths, and distribution paths.
+5. Adapters and services that use `toolDiscovery`.
 
 Electron, the published web package, and web workspace mode use this setup.
 
+The database, the settings, the first window, and the task board do not need `PATH`, so they do not wait for the probe. `readEnv` is an Effect that waits until the probe ends. Each process start gets its environment from this Effect, so a command that the user starts during the probe waits and then gets the user `PATH`. A call that needs a ready runtime fails at once while that runtime starts, because its caller can hold a lock and a start can take 2 minutes. Only an entry point sets `waitForFirstStart` and waits for the first start of the runtime: the runtime reads of the client commands, the readiness check of a session launch, the session import list, the MCP server options, and the text generation. These hold no lock, and a launch holds only its own launch lane. A stop of the host ends a probe that still runs.
+
 The POSIX probe uses a login-style `argv0`, interactive login command flags, and a minimal environment. It uses `-ilc` for common shells and `-ic` for csh and tcsh because those shells reject `-ilc`. A marker separates startup output from the environment payload. The host puts the resolved shell `PATH` before inherited GUI entries. The probe has a 15 second limit, because interactive shell startup files can be slow. Windows uses its normalized inherited environment and does not run a shell probe.
 
-`UserEnvironmentPort` in `packages/host/src/ports/user-environment-port.ts` owns the current result. Runtime starts, tool discovery, Git, model catalog previews, and terminals read it through the `readEnv` Effect when they start a child process. Do not copy the environment when an adapter is created, and do not pass `process.env` to a child process that needs the user `PATH`. A running runtime keeps the environment of its own start.
+`UserEnvironmentPort` in `packages/host/src/ports/user-environment-port.ts` owns the current result. Runtime starts, tool discovery, Git, model catalog previews, and terminals read it through `readEnv` when they start a child process. Do not copy the environment when an adapter is created, and do not pass `process.env` to a child process that needs the user `PATH`. A running runtime keeps the environment of its own start.
 
-Reads that do not use `PATH` and start no process use `startupEnv`. Examples are the MCP discovery path and the Azure DevOps client ID. `StartupEnvironment` in `packages/host/src/config/startup-environment.ts` lists its variables. It has no `PATH` and no index signature, so TypeScript rejects it as the environment of a child process. Add a variable there when a new read needs it.
+Reads that do not use `PATH` and start no process use `startupEnv`. Examples are the MCP discovery path, the usage history folders, and the Azure DevOps client ID. `StartupEnvironment` in `packages/host/src/config/startup-environment.ts` lists its variables. It has no `PATH` and no index signature, so TypeScript rejects it as the environment of a child process. Add a variable there when a new read needs it.
 
 The probe has no PTY. Shell startup lines that require a real tty can produce a different result in an integrated terminal.
 

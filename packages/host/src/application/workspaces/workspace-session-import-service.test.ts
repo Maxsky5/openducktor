@@ -187,14 +187,16 @@ const setup = async () => {
         })),
     },
     runtime: {
-      requireReady: () =>
-        Effect.succeed({
+      requireReady: (_profileId, options) => {
+        expect(options).toEqual({ waitForFirstStart: true });
+        return Effect.succeed({
           kind: "opencode",
           runtimeId: state.readyRuntimeId,
           runtimeRoute: { type: "local_http", endpoint: "http://localhost:1234" },
           startedAt: "2026-09-20T00:00:00Z",
           descriptor: OPENCODE_RUNTIME_DESCRIPTOR,
-        }),
+        });
+      },
     },
     git: git,
     checkoutReads: createTestRunnerPorts({ git: git }).checkoutReads,

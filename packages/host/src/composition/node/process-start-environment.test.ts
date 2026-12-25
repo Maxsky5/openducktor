@@ -264,21 +264,3 @@ test.skipIf(process.platform === "win32")(
     }
   },
 );
-
-test.skipIf(process.platform === "win32")(
-  "the host opens after its login shell ended",
-  async () => {
-    const { commands, opening, firstShellPath } = await createHost();
-    let open = false;
-    const opened = opening.then((router) => {
-      open = true;
-      return router;
-    });
-    await Bun.sleep(50);
-    expect(open).toBe(false);
-
-    Deferred.doneUnsafe(firstShellPath, Effect.succeed(commands.bin));
-
-    await Effect.runPromise((await opened).dispose());
-  },
-);

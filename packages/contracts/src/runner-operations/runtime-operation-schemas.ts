@@ -63,8 +63,14 @@ const runtimeRefInput = z.strictObject({ runtimeProfileId: runtimeProfileIdSchem
 
 export const RUNTIME_OPERATIONS = {
   "runtime.status": { input: runtimeRefInput, result: hostRuntimeStatusSchema.nullable() },
-  /** The ready runtime of a profile. It fails with the reason why the runtime is unavailable. */
-  "runtime.requireReady": { input: runtimeRefInput, result: runtimeInstanceSummarySchema },
+  /**
+   * The ready runtime of a profile. It fails with the reason why the runtime is unavailable, and
+   * with `waitForFirstStart` it first waits while the first start of the host run is not over.
+   */
+  "runtime.requireReady": {
+    input: runtimeRefInput.extend({ waitForFirstStart: z.boolean().optional() }),
+    result: runtimeInstanceSummarySchema,
+  },
   "runtime.probeSessionStatus": {
     input: z.strictObject({ target: runtimeSessionTargetSchema }),
     result: z.strictObject({ supported: z.boolean(), hasLiveSession: z.boolean() }),

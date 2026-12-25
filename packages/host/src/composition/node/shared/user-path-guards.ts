@@ -7,8 +7,8 @@ import type { RuntimeStarterPort } from "../../../ports/runtime-registry-port";
 import type { UserEnvironmentPort, UserPathError } from "../../../ports/user-environment-port";
 
 /**
- * Fails while the user environment has no user PATH. The error message starts with `prefix`,
- * then gives the PATH error.
+ * Waits for the user environment, then fails while it has no user PATH. The error message starts
+ * with `prefix`, then gives the PATH error.
  */
 const requireUserPath = (
   userEnvironment: UserEnvironmentPort,
