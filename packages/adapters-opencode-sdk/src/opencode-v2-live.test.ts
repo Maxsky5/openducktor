@@ -3304,7 +3304,7 @@ describe("OpenCode V2 live observation", () => {
           )
             return;
           if (reconnecting) restored.resolve(signal);
-          else if (signal.event.part.inputStreaming === !settled) prepared.resolve();
+          else if (signal.event.part.inputStreaming === false) prepared.resolve();
         });
         fixture.channel.push({
           id: "evt_input_delta",
@@ -3317,7 +3317,8 @@ describe("OpenCode V2 live observation", () => {
             delta,
           },
         });
-        if (settled)
+        // A delta sends no event. The runtime applies it before the reconnect.
+        if (settled) {
           fixture.channel.push({
             id: "evt_input_ended",
             created: 5,
@@ -3330,7 +3331,8 @@ describe("OpenCode V2 live observation", () => {
               text: delta,
             },
           });
-        await prepared.promise;
+          await prepared.promise;
+        }
         reconnecting = true;
         fixture.channel.push({ id: "connected-2", type: "server.connected", data: {} });
         const signal = await restored.promise;
@@ -3965,6 +3967,11 @@ describe("OpenCode V2 live observation", () => {
       const partIds = kind === "tool.input" ? ["call_next:subagent"] : [`msg_native:${kind}:1`];
       for (const [index, update] of updates.entries()) {
         const events = projector.apply(update);
+        if (kind === "tool.input" && index === 1) {
+          // The card shows no partial input, so a delta does not change it.
+          expect(events).toEqual([]);
+          continue;
+        }
         expect(events.map((event) => event.type)).toEqual(partIds.map(() => "assistant_part"));
         expect(events.map((event) => event.type === "assistant_part" && event.part.partId)).toEqual(
           partIds,
@@ -4266,7 +4273,13 @@ describe("OpenCode V2 live observation", () => {
         delta: inputText.slice(0, 10),
       },
     });
-    expect(delta[0]).toMatchObject({ part: { inputStreaming: true, status: "pending" } });
+    expect(delta).toEqual([]);
+    expect(projector.messages.get("msg_native")).toMatchObject({
+      content: [{}, { state: { status: "streaming", input: inputText.slice(0, 10) } }],
+    });
+    expect(projectMessage(projector.messages.get("msg_native")!).parts[1]).toMatchObject({
+      status: "pending",
+    });
     const ended = projector.apply({
       id: "evt_ended",
       type: "session.tool.input.ended",
