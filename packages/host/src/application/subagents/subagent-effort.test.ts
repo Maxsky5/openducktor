@@ -4,7 +4,7 @@ import type {
   AgentSessionLiveRef,
   SubagentStartInput,
 } from "@openducktor/contracts";
-import { Deferred, Effect } from "effect";
+import { Effect } from "effect";
 import { createSubagentEffortCheck } from "./subagent-effort";
 import { request, setupSubagentTests } from "./test-support/coordinator";
 import { createSubagentCoordinator } from "./subagent-coordinator";
@@ -71,29 +71,4 @@ test("a launch without an effort creates no run, and the same request ID then st
   expect(host.listRuns(h.scope)).toEqual([]);
   expect(await start({ ...withoutEffort, variant: "high" })).toMatchObject({ returned: "started" });
   expect(host.listRuns(h.scope)[0]?.run.model.variant).toBe("high");
-});
-
-test("a start that waits for its runtime does not hold up another start of the same parent", async () => {
-  const h = await fixture();
-  const ready = Deferred.makeUnsafe<void>();
-  const host = createSubagentCoordinator({
-    ...h.deps,
-    waitForRuntimeStart: (runtimeProfileId) =>
-      runtimeProfileId === "slow" ? Deferred.await(ready) : Effect.void,
-  });
-  const start = (clientRequestId: string, runtimeProfileId: string) =>
-    Effect.runPromise(
-      host.tools.odt_start_subagent(h.caller, {
-        ...request,
-        clientRequestId,
-        model: { ...withoutEffort, runtimeProfileId, variant: "high" },
-      }),
-    );
-
-  const slow = start("slow-request", "slow");
-  expect(await start("team-request", "team")).toMatchObject({ returned: "started" });
-  expect(host.listRuns(h.scope)).toHaveLength(1);
-
-  Deferred.doneUnsafe(ready, Effect.void);
-  expect(await slow).toMatchObject({ returned: "started" });
 });

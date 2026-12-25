@@ -1,4 +1,4 @@
-import type { PersistedGlobalConfigV2, RuntimeProfileId } from "@openducktor/contracts";
+import type { PersistedGlobalConfigV2 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import type { RuntimeConfigInitializer } from "../../../application/runtimes/runtime-config-initializer";
 import type { ModelCatalogPreviewReader } from "../../../application/runtimes/model-catalog-preview-service";
@@ -42,21 +42,6 @@ export const guardRuntimeStart = (
     ).pipe(Effect.andThen(starter.startRuntime(input)));
   },
 });
-
-/**
- * The runtimes start when the first login shell probe ends. This waits for the probe and for the
- * first start of a profile. It does not wait for a later start, such as a restart.
- *
- * A start can take 2 minutes, so wait before the call takes a gate or a lane. A readiness check
- * inside a gate must fail at once, so that a close or a start of another runtime does not wait.
- */
-export const createRuntimeStartWait =
-  (
-    userEnvironment: Pick<UserEnvironmentPort, "current">,
-    awaitFirstStart: (runtimeProfileId: RuntimeProfileId) => Effect.Effect<void>,
-  ) =>
-  (runtimeProfileId: RuntimeProfileId): Effect.Effect<void> =>
-    Effect.andThen(userEnvironment.current, awaitFirstStart(runtimeProfileId));
 
 export const guardRuntimeConfigInitializer =
   (initialize: RuntimeConfigInitializer, userEnvironment: UserEnvironmentPort) =>

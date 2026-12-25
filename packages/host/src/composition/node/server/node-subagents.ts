@@ -97,8 +97,6 @@ export function createNodeSubagents(
       settings: input.settingsConfig,
       digest,
     }),
-    waitForRuntimeStart: (runtimeProfileId) =>
-      Effect.ignore(runner.runtimes.registry.requireReady(runtimeProfileId)),
     requireEffort: createSubagentEffortCheck(agentRuntimeQueries),
     digest,
     newId: randomUUID,

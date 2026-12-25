@@ -263,7 +263,6 @@ async function fixture(db: SqliteTaskStoreTestHarness) {
     publish: (event) => published.push(agentSessionLiveEnvelopeSchema.parse(event)),
     observeWork: (work) => works.push(work),
     discover: () => Effect.succeed({ models: [], remaining: 0 }),
-    waitForRuntimeStart: () => Effect.void,
     requireEffort: () => Effect.void,
     readHistory: (ref) => Effect.succeed(history.get(ref.externalSessionId) ?? []),
     admission: { admit: (_, action) => action },

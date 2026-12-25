@@ -25,6 +25,7 @@ import { commandPreparationFixture } from "./command-preparation-fixture";
 import { createAgentMessageDeliveryService } from "../agent-message-delivery-service";
 import { createTaskSessionOperations } from "../task-session-operations";
 import { createRuntimeRegistryPort } from "../../tasks/test-support/task-workflow-harness";
+import type { RuntimeRegistryPort } from "../../../ports/runtime-registry-port";
 import { createTestRuntimeAdmissionGate } from "../../../test-support/runtime-admission-test-gate";
 import {
   type AgentModelCatalog,
@@ -106,7 +107,7 @@ export const createLaunchHarness = async (
     holdRelease?: Effect.Effect<void>;
     /** Runs before the registry reports a ready runtime. */
     beforeReady?: (
-      profileId: RuntimeProfileId,
+      ...args: Parameters<RuntimeRegistryPort["requireReady"]>
     ) => Effect.Effect<unknown, HostResourceErrorAggregate>;
     /** Pauses before the worktree preparation starts. */
     beforePrepare?: Effect.Effect<void>;
@@ -537,9 +538,9 @@ export const createLaunchHarness = async (
         failure: null,
         revision: 1,
       }),
-    requireReady: (profileId) =>
+    requireReady: (profileId, options) =>
       Effect.gen(function* () {
-        if (gates.beforeReady) yield* gates.beforeReady(profileId);
+        if (gates.beforeReady) yield* gates.beforeReady(profileId, options);
         readyProfileIds.push(profileId);
         return {
           runtimeId: "runtime",

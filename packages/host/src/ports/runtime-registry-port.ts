@@ -59,6 +59,15 @@ export type RuntimeStarterPort = {
   startRuntime(input: RuntimeStartInput): Effect.Effect<RuntimeHandle, RuntimeRegistryError>;
 };
 
+export type RuntimeReadyOptions = {
+  /**
+   * Waits while the first start of the profile in this host run is not over. That start waits for
+   * the login shell and can take 2 minutes. So only a client command that holds no lock sets this,
+   * or a launch that holds only its own launch lane. Every other call fails at once.
+   */
+  readonly waitForFirstStart?: boolean | undefined;
+};
+
 /** The shared runtimes as host services see them. */
 export type RuntimeRegistryPort = {
   status(profileId: RuntimeProfileId): Effect.Effect<HostRuntimeStatus | null>;
@@ -67,6 +76,7 @@ export type RuntimeRegistryPort = {
   /** Returns the ready runtime of the profile, or why it is unavailable. It does not admit work. */
   requireReady(
     profileId: RuntimeProfileId,
+    options?: RuntimeReadyOptions,
   ): Effect.Effect<RuntimeInstanceSummary, HostResourceErrorAggregate>;
   stopAllRuntimes(): Effect.Effect<RuntimeInstanceSummary[], HostOperationErrorAggregate>;
   stopSession(input: RuntimeSessionTarget): Effect.Effect<void, HostError>;

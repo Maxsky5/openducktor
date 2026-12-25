@@ -16,6 +16,7 @@ import { type HostError, HostValidationError } from "../../effect/host-errors";
 import type { AgentSessionLiveAdapterScope } from "../../ports/agent-session-live-adapter-port";
 import type { GitPort } from "../../ports/git-port";
 import type { RuntimeAgentAssetPort } from "../../ports/runtime-agent-asset-port";
+import type { RuntimeReadyOptions } from "../../ports/runtime-registry-port";
 import {
   classifyWorkspaceCheckout,
   type WorkspaceCheckoutGitPort,
@@ -35,7 +36,10 @@ type SessionMcpResolveInput = {
 
 type Dependencies = {
   runtimeRegistry: {
-    requireReady: (profileId: RuntimeProfileId) => Effect.Effect<object, HostError>;
+    requireReady: (
+      profileId: RuntimeProfileId,
+      options: RuntimeReadyOptions,
+    ) => Effect.Effect<object, HostError>;
   };
   adapterRegistry: {
     resolveForScope(
@@ -231,7 +235,9 @@ export const createSessionMcpService = (dependencies: Dependencies) => {
         const { canonicalRepoPath, sessionDirectory } = yield* resolveTargetDirectory(input);
         const runtimeProfileId =
           input.runtimeProfileId ?? defaultRuntimeProfileId(input.runtimeKind);
-        yield* dependencies.runtimeRegistry.requireReady(runtimeProfileId);
+        yield* dependencies.runtimeRegistry.requireReady(runtimeProfileId, {
+          waitForFirstStart: true,
+        });
         const { agentAssets } = yield* dependencies.adapterRegistry.resolveForScope({
           runtimeKind: input.runtimeKind,
           runtimeProfileId,

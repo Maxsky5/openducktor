@@ -301,7 +301,7 @@ export const prepareWorkflowLaunch = (
       return yield* launchValidationError(
         `Runtime '${runtimeKind}' does not support '${decision.startMode}'. Select a supported launch mode.`,
       );
-    yield* deps.registry.requireReady(runtimeProfileId);
+    yield* deps.registry.requireReady(runtimeProfileId, { waitForFirstStart: true });
     if (
       decision.startMode === "fork" ||
       (request.policy.kind === "manual" && decision.startMode === "fresh")

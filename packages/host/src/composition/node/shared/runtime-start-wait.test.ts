@@ -11,6 +11,7 @@ import {
 } from "../../../application/agent-sessions/test-support/workflow-launch-harness";
 import { createRuntimeQueryReads } from "../../../application/runner-steps/runtimes/runtime-query-reads";
 import { createWorktreeBases } from "../../../application/runner-steps/worktrees/worktree-locations";
+import { createClientRuntimeQueries } from "../../../application/runtimes/client-runtime-queries";
 import {
   createRuntimeAdmissionPort,
   createRuntimeRegistryPort,
@@ -30,8 +31,6 @@ import {
   createWorktreeFilePortTestDouble,
 } from "../../../test-support/service-test-doubles";
 import { createMachinePathsTestDouble } from "../../../test-support/worktree-bases";
-import { createRuntimeOperationHandlers } from "../../../interface/runner-link/runner/runtime-operation-handlers";
-import { createRuntimeStartWait } from "./user-path-guards";
 
 const stops: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -87,33 +86,15 @@ const openHost = async () => {
     admission: gate,
   });
   await Effect.runPromise(orchestrator.initialize());
-  const waitForRuntimeStart = createRuntimeStartWait(userEnvironment, orchestrator.awaitFirstStart);
   const registry = createRuntimeRegistryPort(orchestrator);
-  // The readiness check of the server, which each launch runs.
-  const operations = createRuntimeOperationHandlers({
-    runtimeRegistry: registry,
-    waitForRuntimeStart,
-  });
-  const requireReady = (runtimeProfileId: string) =>
-    operations["runtime.requireReady"](
-      { runtimeProfileId },
-      new AbortController().signal,
-      undefined,
-    ).pipe(
-      Effect.catch((error) =>
-        error instanceof HostResourceError ? Effect.fail(error) : Effect.die(error),
-      ),
-    );
   stops.push(() => Effect.runPromise(Effect.asVoid(orchestrator.stopAll())));
   return {
     orchestrator,
     userEnvironment,
     registry,
-    waitForRuntimeStart,
-    requireReady,
     admission: createRuntimeAdmissionPort(gate),
     starting: Deferred.await(starting),
-    launches: await createLaunchHarness("codex", { beforeReady: requireReady }),
+    launches: await createLaunchHarness("codex", { beforeReady: registry.requireReady }),
     endProbe: (resolution: UserEnvironmentResolution) =>
       Deferred.doneUnsafe(probe, Effect.succeed(resolution)),
     becomeReady: () => Deferred.doneUnsafe(started, Effect.void),
@@ -183,8 +164,8 @@ const settleFibers = async () => {
     await new Promise<void>((resolve) => setImmediate(resolve));
 };
 
-/** A model catalog read in `/repo` whose Git check waits for the probe. */
-const readCatalog = (host: Host, worktreeGates = createWorktreeGates()) =>
+/** The runtime reads of the host services in `/repo`. Their Git check waits for the probe. */
+const serviceReads = (host: Host, worktreeGates = createWorktreeGates()) =>
   createRuntimeQueryReads({
     readModelPreferences: (_, name) => Effect.succeed({ name }),
     checkouts: {
@@ -197,7 +178,6 @@ const readCatalog = (host: Host, worktreeGates = createWorktreeGates()) =>
     },
     worktreeGates,
     runtimeRegistry: host.registry,
-    waitForRuntimeStart: host.waitForRuntimeStart,
     adapters: {
       findOwnerProfileId: () => Effect.succeed(null),
       resolveForScope: () =>
@@ -215,13 +195,24 @@ const readCatalog = (host: Host, worktreeGates = createWorktreeGates()) =>
       worktreeBases: createWorktreeBases(createMachinePathsTestDouble()),
       worktreeFiles: createWorktreeFilePortTestDouble({}),
     },
-  }).loadRuntimeCatalog({
-    runnerId: TEST_RUNNER_ID,
-    workspaceId: "workspace",
-    runtimeKind: "codex",
-    runtimeProfileId: "codex",
-    workingDirectory: "/repo",
   });
+
+const CODEX = {
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "workspace",
+  runtimeKind: "codex",
+  runtimeProfileId: "codex",
+  workingDirectory: "/repo",
+} as const;
+
+/** The model catalog read of a client command. */
+const readCatalog = (host: Host, worktreeGates = createWorktreeGates()) => {
+  const { loadRuntimeCatalog } = serviceReads(host, worktreeGates);
+  return createClientRuntimeQueries(
+    { ...unexpectedRuntimeQueries, loadRuntimeCatalog },
+    host.registry,
+  ).loadRuntimeCatalog(CODEX);
+};
 
 /** Calls whose earlier work starts a process, so that work ends with the probe. */
 const callsAfterProcessWork = {
@@ -257,8 +248,35 @@ describe("a call during the probe whose earlier work waits for the probe", () =>
   });
 });
 
+/** Calls of the host services. Each of these can run in a lock of its caller. */
+const serviceCalls = {
+  "an admitted control": (host: Host) => host.admission.admit("codex", Effect.void),
+  "a model check of a handoff or a subagent start": (host: Host) =>
+    serviceReads(host).loadRuntimeCatalog(CODEX),
+  "a history read of a handoff or a side chat with an earlier runtime": (host: Host) =>
+    serviceReads(host).loadSessionHistory(
+      {
+        ...CODEX,
+        externalSessionId: "earlier",
+        runtimePolicy: {
+          kind: "codex",
+          policy: {
+            sandboxMode: "workspace-write",
+            approvalPolicy: "on-request",
+            approvalsReviewer: "user",
+            commandNetworkAccess: false,
+            approvalsReviewerApplies: true,
+          },
+        },
+      },
+      { kind: "direct" },
+    ),
+} satisfies Record<string, (host: Host) => Effect.Effect<unknown, unknown>>;
+
 describe("work in a gate during a slow first start", () => {
-  test("a close and a start in the worktree do not wait for a read of the runtime", async () => {
+  // SAFETY: the table has only these keys.
+  const names = Object.keys(serviceCalls) as (keyof typeof serviceCalls)[];
+  test("a close and a start in the worktree do not wait for a client read of the runtime", async () => {
     const host = await openHost();
     const worktreeGates = createWorktreeGates();
     const read = Effect.runFork(readCatalog(host, worktreeGates));
@@ -278,15 +296,17 @@ describe("work in a gate during a slow first start", () => {
     expect(await Effect.runPromise(Fiber.join(read))).toEqual({});
   });
 
-  test("an admitted control fails at once, because its caller can hold a lane", async () => {
+  test.each(names)("%s fails at once, because its caller can hold a lock", async (name) => {
     const host = await openHost();
     host.endProbe(PATH_READY);
     await Effect.runPromise(host.starting);
 
-    const control = Effect.runFork(Effect.flip(host.admission.admit("codex", Effect.void)));
+    const call = Effect.runFork(Effect.flip<unknown, unknown, never>(serviceCalls[name](host)));
     await settleFibers();
 
-    expect(control.pollUnsafe()).toMatchObject({ value: expect.any(HostResourceError) });
+    expect(call.pollUnsafe()).toMatchObject({
+      value: { message: expect.stringContaining("start") },
+    });
   });
 });
 
@@ -294,10 +314,11 @@ test("a call during a later lifecycle action of its runtime fails at once", asyn
   const host = await openHost();
   host.endProbe(PATH_READY);
   host.becomeReady();
-  await Effect.runPromise(host.requireReady("codex"));
+  const requireReady = host.registry.requireReady("codex", { waitForFirstStart: true });
+  await Effect.runPromise(requireReady);
 
   const error = await Effect.runPromise(
-    host.orchestrator.withSettingsChange(["codex"], () => Effect.flip(host.requireReady("codex"))),
+    host.orchestrator.withSettingsChange(["codex"], () => Effect.flip(requireReady)),
   );
 
   expect(error).toBeInstanceOf(HostResourceError);

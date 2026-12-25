@@ -30,7 +30,6 @@ import {
   createSessionToolOperationHandlers,
   type NodeRunnerSessionAdapters,
 } from "../../../interface/runner-link/runner/session-tool-operation-handlers";
-import type { NodeRunnerRuntimes } from "../../../interface/runner-link/runner/runtime-operation-handlers";
 import { createHostRuntimeDefinitionsService } from "../shared/create-host-runtime-definitions-service";
 
 /** The files of the generated images and the native Claude metadata of the runner machine. */
@@ -41,7 +40,6 @@ export type NodeRunnerSessionToolPorts = {
 
 type SessionToolLive = NodeRunnerSessionAdapters & {
   readonly runtimeRegistry: Pick<RuntimeRegistryPort, "requireReady">;
-  readonly waitForRuntimeStart: NodeRunnerRuntimes["waitForRuntimeStart"];
   readonly resolveSessionProfileId: SessionProfileIdLookup;
 };
 
@@ -114,13 +112,7 @@ export const createSessionToolRunnerServices = (
     runInBackground,
   });
   const sessionMcp = createSessionMcpService({
-    runtimeRegistry: {
-      requireReady: (runtimeProfileId) =>
-        Effect.andThen(
-          live.waitForRuntimeStart(runtimeProfileId),
-          live.runtimeRegistry.requireReady(runtimeProfileId),
-        ),
-    },
+    runtimeRegistry: live.runtimeRegistry,
     adapterRegistry: live.adapterRegistry,
     settings,
     taskTargets,

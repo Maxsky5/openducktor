@@ -11,6 +11,7 @@ import { createOdtWorkflowsServerTools } from "../../../application/mcp/workflow
 import type { NotificationService } from "../../../application/notifications/notification-service";
 import type { SessionSnoozeService } from "../../../application/agent-sessions/session-snooze-service";
 import { isServerRecordChange } from "./node-session-snooze-events";
+import { createClientRuntimeQueries } from "../../../application/runtimes/client-runtime-queries";
 import type { HostRuntimeSettingsService } from "../../../application/runtimes/host-runtime-service";
 import type { RuntimeDefinitionsService } from "../../../application/runtimes/runtime-definitions-service";
 import { createTaskSessionStopService } from "../../../application/tasks/task-session-stop-service";
@@ -148,7 +149,7 @@ export const createNodeServerHandlers = (services: NodeServerServices) => {
         services.sessionSnoozes,
       ),
       ...createAgentRuntimeQueryCommandHandlers(
-        taskSessions.agentRuntimeQueries,
+        createClientRuntimeQueries(taskSessions.agentRuntimeQueries, runner.runtimes.registry),
         subagents.project,
       ),
       ...createTaskAssetCommandHandlers(assets.taskAssetStagingService),

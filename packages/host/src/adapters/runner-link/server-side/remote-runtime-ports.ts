@@ -24,8 +24,8 @@ const createRemoteRuntimeRegistry = (runner: RunnerPort): RuntimeRegistryCallsPo
     // The port declares no failure, so a broken link is a defect here.
     status: (runtimeProfileId) =>
       runner.invoke("runtime.status", { runtimeProfileId }).pipe(Effect.orDie),
-    requireReady: (runtimeProfileId) =>
-      runner.invoke("runtime.requireReady", { runtimeProfileId }).pipe(
+    requireReady: (runtimeProfileId, options) =>
+      runner.invoke("runtime.requireReady", { runtimeProfileId, ...options }).pipe(
         Effect.mapError(
           keepOr(
             HostResourceError,

@@ -61,8 +61,6 @@ export type RuntimeHandoffCommandDependencies = {
   withRootLock: ReturnType<
     typeof import("./session-operation-owner").createSessionOperationOwner
   >["withRootLock"];
-  /** Waits for the first start of a runtime profile. Call it only without a lock. */
-  waitForRuntimeStart: (runtimeProfileId: RuntimeProfileId) => Effect.Effect<void>;
   requireDestinationAdmission: (
     runtimeKind: HandoffNativeSession["runtimeKind"],
     runtimeProfileId?: RuntimeProfileId,

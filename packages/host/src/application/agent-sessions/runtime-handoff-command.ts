@@ -7,7 +7,6 @@ import {
   type AgentSessionLiveRef,
   type AgentSessionScope,
   type RuntimeProfileId,
-  resolveRuntimeProfileId,
 } from "@openducktor/contracts";
 import { literalSubagentParts, SUBAGENT_PROMPT } from "../subagents/subagent-prompt";
 import { agentSessionRefsEqual, type WithRuntimeSessionScope } from "@openducktor/core";
@@ -23,7 +22,6 @@ import {
   readHandoffDestination,
   requireHandoffSourceReady,
   unsupportedHandoffParts,
-  waitForChatRuntimes,
 } from "./runtime-handoff-readiness";
 import {
   prepareRuntimeHandoffHistory,
@@ -267,9 +265,6 @@ export const createRuntimeHandoffCommands = (deps: RuntimeHandoffCommandDependen
           Effect.gen(function* () {
             const owner = yield* deps.resolveOwner(input.chat);
             yield* owner.requireWritable;
-            yield* waitForChatRuntimes(deps, owner);
-            const { runtimeKind, runtimeProfileId } = input.destination;
-            yield* deps.waitForRuntimeStart(resolveRuntimeProfileId(runtimeKind, runtimeProfileId));
             const ref = {
               ...input.expectedActive,
               runnerId: deps.runnerId,

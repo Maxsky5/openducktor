@@ -59,7 +59,6 @@ const setup = ({
   prepareSend = Effect.succeed("Review only."),
   scope = { kind: "repository", workspaceId: "scope" },
   withRootLock = (_target, work) => work,
-  waitForRuntimeStart = () => Effect.void,
 }: {
   failFirstCommit?: boolean;
   failRelease?: boolean;
@@ -81,7 +80,6 @@ const setup = ({
   prepareSend?: import("./runtime-handoff-command").RuntimeHandoffOwner["prepareSend"];
   scope?: AgentSessionScope;
   withRootLock?: ReturnType<typeof createSessionOperationOwner>["withRootLock"];
-  waitForRuntimeStart?: (runtimeProfileId: string) => Effect.Effect<void>;
 } = {}) => {
   const events: AgentSessionLiveEnvelope[] = [];
   const sent: Parameters<
@@ -261,7 +259,6 @@ const setup = ({
         links: savedLinks,
       }),
     withRootLock,
-    waitForRuntimeStart,
     requireDestinationAdmission: () => Effect.void,
     policyFor: () => ({ run: (_ref, _operation, effect) => effect }),
     resolveParts: Effect.succeed,
@@ -302,33 +299,6 @@ const setup = ({
   });
   return { commands, sent, committed, started, events, released };
 };
-
-test("waits for the first start of each runtime that it reads before it takes the session lock", async () => {
-  const steps: string[] = [];
-  const { commands } = setup({
-    savedLinks: [
-      {
-        runnerId: TEST_RUNNER_ID,
-        from: { ...expectedActive, runtimeKind: "claude", externalSessionId: "earlier" },
-        to: expectedActive,
-        firstMessageId: "earlier-handoff",
-        partialHistory: false,
-      },
-    ],
-    waitForRuntimeStart: (runtimeProfileId) =>
-      Effect.sync(() => void steps.push(`wait ${runtimeProfileId}`)),
-    withRootLock: (_target, work) =>
-      Effect.andThen(
-        Effect.sync(() => void steps.push("lock")),
-        work,
-      ),
-  });
-
-  const result = await Effect.runPromise(commands.send(input));
-
-  expect(result.handoff.committed).toBe(true);
-  expect(steps).toEqual(["wait claude", "wait codex", "wait opencode", "lock"]);
-});
 
 test("sends an attributed history and original draft exactly once to the selected runtime", async () => {
   const { commands, sent, committed, started, released } = setup();

@@ -87,7 +87,6 @@ export const composeRuntimeHandoff = (deps: {
   prepareRolePolicy: PrepareRolePolicy;
   settingsConfig: Pick<SettingsConfigPort, "readGlobalConfig">;
   runtimeStatus: import("../../../ports/runtime-registry-port").RuntimeRegistryPort["status"];
-  waitForRuntimeStart: CommandDependencies["waitForRuntimeStart"];
   runtime: CommandDependencies["runtime"] & {
     loadContext: import("../../../application/agent-sessions/agent-session-live-state-service").AgentSessionLiveStateService["loadContext"];
   };

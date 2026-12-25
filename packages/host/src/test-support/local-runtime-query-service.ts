@@ -75,7 +75,6 @@ export const createLocalRuntimeQueryService = ({
       }),
       worktreeGates,
       runtimeRegistry,
-      waitForRuntimeStart: () => Effect.void,
       adapters,
       managedWorktrees: { filesystem: machineFilesystem, worktreeBases, worktreeFiles },
     }),

@@ -246,7 +246,6 @@ export const createNodeRunnerCore = (
     checkoutReads,
     worktreeGates,
     runtimeRegistry: live.runtimeRegistry,
-    waitForRuntimeStart: live.waitForRuntimeStart,
     adapters: live.queryAdapters,
     managedWorktrees: {
       filesystem: machine.filesystem,

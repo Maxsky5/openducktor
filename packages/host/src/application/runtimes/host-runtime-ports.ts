@@ -33,7 +33,15 @@ export const createRuntimeRegistryPort = (
   status: (profileId) => orchestrator.status(profileId),
   statuses: () => orchestrator.statuses(),
   profileEntries: () => orchestrator.profileEntries(),
-  requireReady: (profileId) => mapRuntimeUnavailable(orchestrator.requireReady(profileId)),
+  requireReady: (profileId, options) =>
+    mapRuntimeUnavailable(
+      options?.waitForFirstStart
+        ? Effect.andThen(
+            orchestrator.awaitFirstStart(profileId),
+            orchestrator.requireReady(profileId),
+          )
+        : orchestrator.requireReady(profileId),
+    ),
   stopAllRuntimes: () => mapRuntimeShutdown(orchestrator.stopAll()),
   stopSession: (input) => mapRuntimeUnavailable(orchestrator.stopSession(input)),
   probeSessionStatus: (input) => mapRuntimeUnavailable(orchestrator.probeSession(input)),
