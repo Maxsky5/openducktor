@@ -149,6 +149,7 @@ const createApprovalModel = (
   stage: "approval",
   taskId: "TASK-1",
   isLoading: false,
+  isRefreshing: false,
   mode: "direct_merge",
   mergeMethod: "merge_commit",
   pullRequestDraftMode: "manual",

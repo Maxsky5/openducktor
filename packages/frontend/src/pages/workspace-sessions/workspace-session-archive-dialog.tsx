@@ -5,10 +5,11 @@ import type {
   WorkspaceSessionArchiveInput,
   WorkspaceSessionArchivePreview,
 } from "@openducktor/contracts";
-import { useQuery, type UseQueryResult } from "@tanstack/react-query";
+import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { Archive, ChevronDown, FolderGit2, LoaderCircle } from "lucide-react";
 import { useState, type ReactElement, type ReactNode } from "react";
 import { AgentRuntimeIcon } from "@/components/features/agents/agent-runtime-icon";
+import { ConfirmButton } from "@/components/features/confirm/confirm-button";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -23,10 +24,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { SwitchCard } from "@/components/ui/switch-card";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { workspaceSessionTitle } from "@openducktor/frontend-core/sessions/agent-orchestrator/session-read-model/workspace-session-records";
-import {
-  DIALOG_READ_FRESH_MS,
-  useExpiringDialogReads,
-} from "@openducktor/frontend-core/queries/early-dialog-read";
+import { hasEarlyDialogRead } from "@openducktor/frontend-core/queries/early-dialog-read";
 import { workspaceSessionArchivePreviewQueryOptions } from "@openducktor/frontend-core/queries/workspace-session-archive";
 import {
   ARCHIVE_CHAT_TEXT,
@@ -72,14 +70,13 @@ export function WorkspaceSessionArchiveDialog({ record, ...props }: Props): Reac
 
 function WorktreeArchiveDialog({ workspaceId, record, ...props }: Props): ReactElement {
   const [wantsWorktreeRemoval, setWantsWorktreeRemoval] = useState(true);
+  const queryClient = useQueryClient();
   const previewOptions = workspaceSessionArchivePreviewQueryOptions(workspaceId, record.id);
-  const preview = useQuery({
-    ...previewOptions,
-    staleTime: DIALOG_READ_FRESH_MS,
-    enabled: props.open,
-  });
-  useExpiringDialogReads(props.open, [previewOptions.queryKey]);
+  // The dialog mounts to open once, so its first render sees whether an early check ended.
+  const [showsEarlyCheck] = useState(() => hasEarlyDialogRead(queryClient, previewOptions));
+  const preview = useQuery({ ...previewOptions, enabled: props.open });
   const isChecking = preview.isFetching;
+  const isRefreshing = isChecking && showsEarlyCheck && !preview.isError;
   const removeWorktree = effectiveWorktreeRemoval(wantsWorktreeRemoval, preview);
   const sharedNotice = sharedWorktreeNotice(preview);
   const taskNotice = taskWorktreeNotice(preview);
@@ -95,6 +92,16 @@ function WorktreeArchiveDialog({ workspaceId, record, ...props }: Props): ReactE
       {...props}
       record={record}
       canArchive={canArchive}
+      isRefreshing={
+        isRefreshing &&
+        canArchiveWorkspaceSession({
+          record,
+          removeWorktree,
+          preview,
+          isArchiving: props.isArchiving,
+          checking: false,
+        })
+      }
       loading={isChecking && preview.data === undefined && !props.isArchiving}
       removeWorktree={removeWorktree}
       onConfirm={() =>
@@ -104,7 +111,7 @@ function WorktreeArchiveDialog({ workspaceId, record, ...props }: Props): ReactE
         )
       }
     >
-      {isChecking && (
+      {isChecking && !isRefreshing && (
         <p role="status" className="text-sm text-muted-foreground">
           {ARCHIVE_CHAT_TEXT.checkingWorktree}
         </p>
@@ -135,12 +142,15 @@ function ArchiveDialog({
   onConfirm,
   canArchive,
   removeWorktree = false,
+  isRefreshing = false,
   loading = false,
   children,
 }: Omit<Props, "workspaceId" | "onArchive"> & {
   onConfirm: () => void;
   canArchive: boolean;
   removeWorktree?: boolean;
+  /** Archive waits only for a check that runs behind the shown content. */
+  isRefreshing?: boolean;
   loading?: boolean;
   children: ReactNode;
 }): ReactElement {
@@ -208,10 +218,11 @@ function ArchiveDialog({
               <Button type="button" variant="outline" disabled={isArchiving} onClick={onClose}>
                 Cancel
               </Button>
-              <Button
+              <ConfirmButton
                 type="submit"
                 variant={removeWorktree ? "destructive" : "default"}
                 disabled={!canArchive}
+                isRefreshing={isRefreshing}
                 aria-busy={isArchiving}
               >
                 {isArchiving ? (
@@ -224,7 +235,7 @@ function ArchiveDialog({
                   <Archive data-icon="inline-start" aria-hidden="true" />
                 )}
                 {isArchiving ? ARCHIVE_CHAT_TEXT.confirming : ARCHIVE_CHAT_TEXT.confirm}
-              </Button>
+              </ConfirmButton>
             </DialogFooter>
           </fieldset>
         </form>

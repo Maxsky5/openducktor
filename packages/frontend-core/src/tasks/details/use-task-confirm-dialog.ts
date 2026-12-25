@@ -3,6 +3,7 @@ import { useMemo } from "react";
 import { useTaskStopImpact } from "../../queries/use-task-stop-impact";
 import { useTaskWorktreeOwners } from "../../queries/use-task-worktree-owners";
 import type { TaskConfirmAction } from "../workflow/task-confirm-actions";
+import { useShowsEarlyReads } from "../workflow/task-dialog-reads";
 import { buildTaskConfirmImpact } from "./task-cleanup-impact-model";
 import { useConfirmedImpact } from "./use-confirmed-impact";
 import { useTaskCleanupImpact } from "./use-task-cleanup-impact";
@@ -66,7 +67,11 @@ export function useTaskConfirmDialog<Result>({
     enabled: loadImpact,
   });
 
-  const impact = useConfirmedImpact(buildTaskConfirmImpact(cleanup, stop, owners), dialog);
+  const showsEarlyReads = useShowsEarlyReads(loadImpact, task, { kind: "confirm", action });
+  const impact = useConfirmedImpact(
+    buildTaskConfirmImpact(cleanup, stop, owners, showsEarlyReads),
+    dialog,
+  );
 
   return { openDialog, dialog: { ...dialog, impact } };
 }

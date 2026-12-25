@@ -47,6 +47,7 @@ export function TaskConfirmDialog({
       error={error}
       onConfirm={onConfirm}
       confirmDisabled={confirm.disabled}
+      isRefreshing={confirm.isRefreshing}
       onCancel={onCancel}
       loading={confirm.isBusy && !pending}
       loadingLabel="Loading task details…"

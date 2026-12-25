@@ -111,6 +111,7 @@ export const buildTaskApprovalModalModel = ({
     ...baseModal,
     stage: "approval",
     isLoading: state.phase === "loading",
+    isRefreshing: state.isRefreshing,
     mode,
     mergeMethod: state.mergeMethod,
     pullRequestDraftMode: state.pullRequestDraftMode,

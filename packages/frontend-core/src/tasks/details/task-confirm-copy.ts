@@ -4,6 +4,7 @@ import type { TaskWorktreeOwnersRead } from "../../queries/use-task-worktree-own
 import type { TaskConfirmImpact } from "./task-confirm-dialog-types";
 import {
   isConfirmBlockedByImpact,
+  isConfirmRefused,
   worktreeOwnerLines,
   worktreeOwnerReadErrorMessage,
 } from "./task-worktree-owner-copy";
@@ -176,12 +177,19 @@ export function buildTaskResetImplementationConfirmCopy(
 export const stopImpactReadErrorMessage = (error: string): string =>
   `Could not check running sessions: ${error}`;
 
-export type TaskConfirmControlState = { isBusy: boolean; disabled: boolean; label: string };
+export type TaskConfirmControlState = {
+  isBusy: boolean;
+  disabled: boolean;
+  /** Confirm waits only for reads that run behind the shown content. */
+  isRefreshing: boolean;
+  label: string;
+};
 
 export function taskResetImplementationConfirmState(
   state: {
     isSubmitting: boolean;
     isLoadingImpact: boolean;
+    isRefreshing: boolean;
     activeSessionCountError: string | null;
     worktreeOwners: TaskWorktreeOwnersRead;
   },
@@ -191,7 +199,12 @@ export function taskResetImplementationConfirmState(
   let label = copy.confirmLabel.idle;
   if (state.isSubmitting) label = copy.confirmLabel.pending;
   else if (state.isLoadingImpact) label = copy.confirmLabel.checking;
-  return { isBusy, disabled: isBusy || isConfirmBlockedByImpact(state), label };
+  return {
+    isBusy,
+    disabled: isBusy || state.isRefreshing || isConfirmBlockedByImpact(state),
+    isRefreshing: !isBusy && state.isRefreshing && !isConfirmRefused(state),
+    label,
+  };
 }
 
 function stoppedWork(impact: {

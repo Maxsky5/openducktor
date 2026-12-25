@@ -4,7 +4,6 @@ import type { TaskRemovalPreview, TaskStopImpactOperation } from "@openducktor/c
 import { queryOptions, skipToken } from "@tanstack/react-query";
 import { connectionHost } from "../connection/client-connection";
 import { normalizeAgentSessionTaskIds } from "./agent-sessions";
-import { DIALOG_READ_FRESH_MS } from "./early-dialog-read";
 
 export const taskStopImpactQueryKeys = {
   all: ["task-stop-impact"] as const,
@@ -55,7 +54,7 @@ export const taskStopImpactQueryOptions = ({
         ? skipToken
         : ({ client }) =>
             connectionHost(client).taskStopImpactGet({ workspaceId }, normalizedTaskIds, preview),
-    staleTime: DIALOG_READ_FRESH_MS,
+    staleTime: 0,
     gcTime: 0,
     // Do not retry: the dialog must show the error and block the action.
     retry: false,

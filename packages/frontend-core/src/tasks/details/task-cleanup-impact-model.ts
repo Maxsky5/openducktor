@@ -3,7 +3,7 @@ import type { TaskStopImpactState } from "../../queries/use-task-stop-impact";
 import type { TaskWorktreeOwnersRead } from "../../queries/use-task-worktree-owners";
 import type { TaskConfirmDialogState, TaskConfirmImpact } from "./task-confirm-dialog-types";
 import type { TaskCleanupImpact } from "./use-task-cleanup-impact";
-import { isConfirmBlockedByImpact } from "./task-worktree-owner-copy";
+import { isConfirmBlockedByImpact, isConfirmRefused } from "./task-worktree-owner-copy";
 
 /** The task terminals that a cleanup stops. */
 export const runningTerminalCount = (response: TerminalListResponse | undefined): number =>
@@ -21,12 +21,15 @@ export const buildTaskConfirmImpact = (
   cleanup: TaskCleanupImpact,
   stop: TaskStopImpactState,
   owners: TaskWorktreeOwnersRead,
+  showsEarlyReads = false,
 ): TaskConfirmImpact => {
   const removedWorktreeCount = stop.removedWorktreeCount;
+  // The worktree count comes with the stop impact, so the cleanup line waits for it too.
+  const isReading = cleanup.isLoadingImpact || stop.isLoading || owners.isLoading;
   return {
-    // The worktree count comes with the stop impact, so the cleanup line waits for it too.
-    isLoading: cleanup.isLoadingImpact || stop.isLoading || owners.isLoading,
-    isLoadingStopImpact: stop.isLoading,
+    isLoading: isReading && !showsEarlyReads,
+    isRefreshing: isReading && showsEarlyReads,
+    isLoadingStopImpact: stop.isLoading && !showsEarlyReads,
     hasManagedSessionCleanup:
       removedWorktreeCount === null ? cleanup.hasManagedSessionCleanup : removedWorktreeCount > 0,
     managedWorktreeCount: removedWorktreeCount ?? cleanup.managedWorktreeCount,
@@ -39,7 +42,13 @@ export const buildTaskConfirmImpact = (
   };
 };
 
-type ConfirmButtonState = { isBusy: boolean; disabled: boolean; label: string };
+type ConfirmButtonState = {
+  isBusy: boolean;
+  disabled: boolean;
+  /** Confirm waits only for reads that run behind the shown content. */
+  isRefreshing: boolean;
+  label: string;
+};
 
 /** The Confirm button of a confirmation waits for the action and for its impact reads. */
 export const confirmButtonState = (
@@ -51,5 +60,10 @@ export const confirmButtonState = (
   let label = labels.idle;
   if (operation.isPending) label = labels.pending;
   else if (isBusy) label = labels.checking;
-  return { isBusy, disabled: isBusy || isConfirmBlockedByImpact(impact), label };
+  return {
+    isBusy,
+    disabled: isBusy || impact.isRefreshing || isConfirmBlockedByImpact(impact),
+    isRefreshing: !isBusy && impact.isRefreshing && !isConfirmRefused(impact),
+    label,
+  };
 };

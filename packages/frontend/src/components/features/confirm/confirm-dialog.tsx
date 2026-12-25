@@ -1,5 +1,6 @@
 import { AlertTriangle, Loader2, type LucideIcon } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
+import { ConfirmButton } from "./confirm-button";
 import { ConfirmCloseButton, ConfirmHeader, ConfirmImpact } from "./confirm-parts";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -36,6 +37,8 @@ type ConfirmDialogProps = {
   onConfirm: () => void;
   /** The command cannot run yet, such as while a check reads. */
   confirmDisabled?: boolean;
+  /** Confirm waits only for reads that run behind the shown content. */
+  isRefreshing?: boolean;
   /** Cancel. By default it closes the dialog. */
   onCancel?: () => void;
   /** The dialog waits for the reads that its copy needs. */
@@ -75,6 +78,7 @@ export function ConfirmDialog({
   error,
   onConfirm,
   confirmDisabled = false,
+  isRefreshing = false,
   onCancel = () => onOpenChange(false),
   loading = false,
   loadingLabel,
@@ -118,10 +122,11 @@ export function ConfirmDialog({
             {confirmLabel === null ? "Close" : "Cancel"}
           </Button>
           {confirmLabel === null ? null : (
-            <Button
+            <ConfirmButton
               type="button"
               variant={variant}
               disabled={pending || confirmDisabled}
+              isRefreshing={isRefreshing}
               aria-busy={pending}
               onClick={onConfirm}
             >
@@ -131,7 +136,7 @@ export function ConfirmDialog({
                 <Icon data-icon="inline-start" />
               )}
               {confirmLabel}
-            </Button>
+            </ConfirmButton>
           )}
         </DialogFooter>
       </DialogContent>

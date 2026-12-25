@@ -12,6 +12,7 @@ import {
   type TaskWorktreeOwnersRead,
   useTaskWorktreeOwners,
 } from "../../queries/use-task-worktree-owners";
+import { useShowsEarlyReads } from "./task-dialog-reads";
 import { useTaskCleanupImpact } from "../details/use-task-cleanup-impact";
 
 export type TaskResetImplementationModalModel = {
@@ -29,6 +30,8 @@ export type TaskResetImplementationModalModel = {
   activeSessionCount: number | null;
   activeSessionCountError: string | null;
   isLoadingImpact: boolean;
+  /** The modal shows the result of its early reads while it reads again. Confirm waits. */
+  isRefreshing: boolean;
   hasCanonicalWorktree: boolean;
   hasManagedSessionCleanup: boolean;
   managedWorktreeCount: number;
@@ -95,6 +98,35 @@ const deriveRollbackLabel = (task: TaskCard, eventId: string): string => {
   return state.title ?? state.label;
 };
 
+/** The cleanup that the open modal shows. Without a task, it reads nothing. */
+function useResetImplementationImpact(task: TaskCard | null, eventId: string | null) {
+  const open = task !== null;
+  const taskIds = task ? [task.id] : [];
+  const preview = eventId === null ? null : { operation: "reset_implementation" as const, eventId };
+  const stop = useTaskStopImpact({ taskIds, preview, enabled: open });
+  const worktreeOwners = useTaskWorktreeOwners({ taskIds, preview, enabled: open });
+  const cleanup = useTaskCleanupImpact(task ? [task] : [], open);
+  const showsEarlyReads = useShowsEarlyReads(
+    open,
+    task,
+    eventId === null ? null : { kind: "reset_implementation", eventId },
+  );
+  const isReading = cleanup.isLoadingImpact || stop.isLoading || worktreeOwners.isLoading;
+  return {
+    activeSessionCount: stop.stoppableSessionCount,
+    activeSessionCountError: stop.error,
+    isLoadingImpact: isReading && !showsEarlyReads,
+    isRefreshing: isReading && showsEarlyReads,
+    hasCanonicalWorktree: cleanup.hasCanonicalWorktree,
+    hasManagedSessionCleanup: cleanup.hasManagedSessionCleanup,
+    managedWorktreeCount: cleanup.managedWorktreeCount,
+    legacyWorktreeCount: cleanup.legacyWorktreeCount,
+    terminalCount: cleanup.terminalCount,
+    worktreeOwners,
+    impactError: cleanup.impactError,
+  };
+}
+
 export function useTaskResetFlow({
   tasks,
   workspaceIdentity,
@@ -119,33 +151,7 @@ export function useTaskResetFlow({
     [isWorkspaceCurrent, request, tasks],
   );
   const open = task !== null;
-  const openTaskId = task?.id ?? null;
-  const preview = request
-    ? { operation: "reset_implementation" as const, eventId: request.eventId }
-    : null;
-  const {
-    stoppableSessionCount: activeSessionCount,
-    isLoading: isLoadingStopImpact,
-    error: stopImpactError,
-  } = useTaskStopImpact({
-    taskIds: openTaskId ? [openTaskId] : [],
-    preview,
-    enabled: open,
-  });
-  const worktreeOwners = useTaskWorktreeOwners({
-    taskIds: openTaskId ? [openTaskId] : [],
-    preview,
-    enabled: open,
-  });
-  const {
-    hasCanonicalWorktree,
-    hasManagedSessionCleanup,
-    managedWorktreeCount,
-    legacyWorktreeCount,
-    terminalCount,
-    impactError,
-    isLoadingImpact,
-  } = useTaskCleanupImpact(task ? [task] : [], open);
+  const impact = useResetImplementationImpact(task, request?.eventId ?? null);
 
   const closeModal = useCallback(() => {
     setRequest(null);
@@ -230,16 +236,7 @@ export function useTaskResetFlow({
       worktreeRoleLabels: resetRoleLabels(task, request?.eventId),
       dropsLocalMerge: taskWaitsForMergePublication(task),
       isSubmitting: false,
-      activeSessionCount,
-      activeSessionCountError: stopImpactError,
-      isLoadingImpact: isLoadingImpact || isLoadingStopImpact || worktreeOwners.isLoading,
-      hasCanonicalWorktree,
-      hasManagedSessionCleanup,
-      managedWorktreeCount,
-      legacyWorktreeCount,
-      terminalCount,
-      worktreeOwners,
-      impactError,
+      ...impact,
       errorMessage,
       errorOutcomeUnknown: false,
       onOpenChange: (nextOpen) => {

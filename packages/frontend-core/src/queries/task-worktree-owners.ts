@@ -6,7 +6,6 @@ import type {
 import { queryOptions, skipToken } from "@tanstack/react-query";
 import { connectionHost } from "../connection/client-connection";
 import { normalizeAgentSessionTaskIds } from "./agent-sessions";
-import { DIALOG_READ_FRESH_MS } from "./early-dialog-read";
 import { previewEventId } from "./task-stop-impact";
 import { workspaceScopeValue } from "./workspace-scope";
 
@@ -28,7 +27,7 @@ const taskWorktreeOwnersQueryKeys = {
     ] as const,
 };
 
-/** The others that need a worktree that a task action removes, for its confirmation. */
+/** The others that need a worktree that a task action removes. Only a confirmation reads them. */
 export const taskWorktreeOwnersQueryOptions = ({
   workspaceId,
   taskIds,
@@ -55,8 +54,8 @@ export const taskWorktreeOwnersQueryOptions = ({
               taskIds: normalizedTaskIds,
               ...preview,
             }),
-    // A confirmation uses only a fresh early read, or reads the owners before Confirm works.
-    staleTime: DIALOG_READ_FRESH_MS,
+    // Each confirmation reads the current owners before Confirm works.
+    staleTime: 0,
     gcTime: 0,
     // Do not retry: the confirmation shows the error and blocks the removal.
     retry: false,

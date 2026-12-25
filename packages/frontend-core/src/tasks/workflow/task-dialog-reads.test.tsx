@@ -1,8 +1,13 @@
 import "../../test-support/dom-environment";
 import { afterEach, describe, expect, jest, mock, test } from "bun:test";
-import type { TaskWorktreeCleanupImpact, WorkspaceRef } from "@openducktor/contracts";
+import type {
+  RepositoryGitProviderContext,
+  TaskWorktreeCleanupImpact,
+  WorkspaceRef,
+} from "@openducktor/contracts";
 import { act, waitFor } from "@testing-library/react";
-import { DIALOG_READ_FRESH_MS } from "../../queries/early-dialog-read";
+import { EARLY_DIALOG_READ_MS } from "../../queries/early-dialog-read";
+import { repositoryGitProviderContextQueryOptions } from "../../queries/git-provider-context";
 import {
   createActiveWorkspaceWrapper,
   TEST_ACTIVE_WORKSPACE,
@@ -10,12 +15,14 @@ import {
 import { enableReactActEnvironment } from "../../test-support/react-act-environment";
 import { createHookHarness } from "../../test-support/react-hook-harness";
 import {
+  createGitProviderContextFixture,
   createTaskCardFixture,
   createWireTaskCardFixture,
 } from "../../test-support/shared-test-fixtures";
 import { createTestClientConnection } from "../../test-support/test-client-connection";
 import { setupTestingLibraryFakeTimers } from "../../test-support/testing-library-fake-timers";
 import { noTaskWorktreeOwners } from "../../test-support/worktree-owners-read";
+import { confirmButtonState } from "../details/task-cleanup-impact-model";
 import { useTaskCloseConfirmDialog } from "../details/use-task-close-confirm-dialog";
 import { useTaskConfirmDialog } from "../details/use-task-confirm-dialog";
 import { CLOSE_TASK_ACTION } from "./core-task-actions";
@@ -41,7 +48,7 @@ const cleanupImpact = (uncommittedFileCount: number): TaskWorktreeCleanupImpact 
   branchOid: null,
 });
 
-const setup = () => {
+const setup = ({ provider }: { provider?: RepositoryGitProviderContext | undefined } = {}) => {
   const host = {
     taskWorktreeCleanupImpactGet: mock(async () => cleanupImpact(1)),
     terminalList: mock(async () => ({ hostInstanceId: "host", revision: 1, terminals: [] })),
@@ -53,6 +60,7 @@ const setup = () => {
       taskStatus: "human_review",
     })),
     taskWorktreeGet: mock(async () => null),
+    workspaceGetGitProviderContext: mock(async () => null),
     agentSessionsListForTasks: mock(async (_workspace: WorkspaceRef, taskIds: string[]) =>
       taskIds.map((taskId) => ({ taskId, agentSessions: [] })),
     ),
@@ -69,6 +77,11 @@ const setup = () => {
     },
     feedback: { show: feedback, dismiss: () => {} },
   });
+  if (provider !== undefined)
+    connection.queryClient.setQueryData(
+      repositoryGitProviderContextQueryOptions(TEST_ACTIVE_WORKSPACE).queryKey,
+      provider,
+    );
   const wrapper = createActiveWorkspaceWrapper(connection);
   const signal = async (target: TaskActionTarget): Promise<void> => {
     await act(async () =>
@@ -81,64 +94,66 @@ const setup = () => {
   return { host, feedback, wrapper, signal, settle };
 };
 
+const closeDialogProps = {
+  task,
+  enabled: true,
+  initiallyOpen: true,
+  run: async (taskId: string) => createWireTaskCardFixture({ id: taskId, status: "closed" }),
+  onSucceeded: () => {},
+};
+
 const mountCloseDialog = (wrapper: ReturnType<typeof setup>["wrapper"]) =>
-  createHookHarness(
-    useTaskCloseConfirmDialog,
-    {
-      task,
-      enabled: true,
-      initiallyOpen: true,
-      run: async (taskId: string) => createWireTaskCardFixture({ id: taskId, status: "closed" }),
-      onSucceeded: () => {},
-    },
-    { wrapper },
-  );
+  createHookHarness(useTaskCloseConfirmDialog, closeDialogProps, { wrapper });
 
 const pass = async (ms: number): Promise<void> => {
   await act(async () => jest.advanceTimersByTime(ms));
 };
 
 afterEach(async () => {
-  await pass(DIALOG_READ_FRESH_MS);
+  await pass(EARLY_DIALOG_READ_MS);
 });
 
 describe("startTaskDialogReads", () => {
-  test("lets the close confirmation open with its content and without another read", async () => {
+  test("shows the early result at once, and Confirm waits for the read of the opening", async () => {
     const { host, wrapper, signal, settle } = setup();
     await signal(CLOSE);
     await settle();
+    const current = Promise.withResolvers<TaskWorktreeCleanupImpact>();
+    host.taskWorktreeCleanupImpactGet.mockImplementation(() => current.promise);
+    host.taskStopImpactGet.mockImplementation(async () => ({ stoppableSessionCount: 3 }));
 
-    const renders: boolean[] = [];
+    const preparing: boolean[] = [];
     const harness = createHookHarness(
       () => {
-        const { dialog } = useTaskCloseConfirmDialog({
-          task,
-          enabled: true,
-          initiallyOpen: true,
-          run: undefined,
-          onSucceeded: () => {},
-        });
-        renders.push(dialog.isPreparing);
+        const { dialog } = useTaskCloseConfirmDialog(closeDialogProps);
+        preparing.push(dialog.isPreparing);
         return dialog;
       },
       undefined,
       { wrapper },
     );
     await harness.mount();
+    await settle();
 
-    expect(renders).not.toContain(true);
-    expect(harness.getLatest().confirmDisabled).toBe(false);
     expect(harness.getLatest().impact.uncommittedFileCount).toBe(1);
-    expect(harness.getLatest().impact.activeSessionCount).toBe(2);
-    expect(host.taskWorktreeCleanupImpactGet).toHaveBeenCalledTimes(1);
-    expect(host.taskStopImpactGet).toHaveBeenCalledTimes(1);
-    expect(host.taskWorktreeOwnersGet).toHaveBeenCalledTimes(1);
-    expect(host.terminalList).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(harness.getLatest().impact.activeSessionCount).toBe(3));
+    expect(harness.getLatest().confirmDisabled).toBe(true);
+    expect(harness.getLatest().isRefreshing).toBe(true);
+
+    await harness.run(() => current.resolve(cleanupImpact(2)));
+    await waitFor(() => expect(harness.getLatest().confirmDisabled).toBe(false));
+    expect(harness.getLatest().impact.uncommittedFileCount).toBe(2);
+    expect(harness.getLatest().isRefreshing).toBe(false);
+    expect(preparing).not.toContain(true);
+    expect(host.taskWorktreeCleanupImpactGet).toHaveBeenCalledTimes(2);
+    expect(host.taskStopImpactGet).toHaveBeenCalledTimes(2);
+    expect(host.taskWorktreeOwnersGet).toHaveBeenCalledTimes(2);
+    expect(host.terminalList).toHaveBeenCalledTimes(2);
     await harness.unmount();
   });
 
   test.each(["delete", "reset_task"] satisfies TaskConfirmAction[])(
-    "lets the %s confirmation open with its content",
+    "shows the early result of %s at once, and Confirm waits for the read of the opening",
     async (action) => {
       const { host, wrapper, signal, settle } = setup();
       await signal(
@@ -147,8 +162,10 @@ describe("startTaskDialogReads", () => {
           : { kind: "core", action: { confirmation: "reset_task" } },
       );
       await settle();
+      const current = Promise.withResolvers<{ stoppableSessionCount: number }>();
+      host.taskStopImpactGet.mockImplementation(() => current.promise);
 
-      const renders: boolean[] = [];
+      const busy: boolean[] = [];
       const harness = createHookHarness(
         () => {
           const { dialog } = useTaskConfirmDialog({
@@ -159,82 +176,96 @@ describe("startTaskDialogReads", () => {
             run: async () => {},
             onSucceeded: () => {},
           });
-          renders.push(dialog.impact.isLoading);
-          return dialog;
+          const labels = { idle: "Run", pending: "Running…", checking: "Checking…" };
+          const confirm = confirmButtonState(dialog.impact, dialog.operation, labels);
+          busy.push(confirm.isBusy);
+          return { impact: dialog.impact, confirm };
         },
         undefined,
         { wrapper },
       );
       await harness.mount();
+      await settle();
 
-      expect(renders).not.toContain(true);
       expect(harness.getLatest().impact.activeSessionCount).toBe(2);
-      expect(host.taskStopImpactGet).toHaveBeenCalledTimes(1);
-      expect(host.taskWorktreeOwnersGet).toHaveBeenCalledTimes(1);
+      expect(harness.getLatest().confirm).toEqual({
+        isBusy: false,
+        disabled: true,
+        isRefreshing: true,
+        label: "Run",
+      });
+
+      await harness.run(() => current.resolve({ stoppableSessionCount: 5 }));
+      await waitFor(() => expect(harness.getLatest().confirm.disabled).toBe(false));
+      expect(harness.getLatest().impact.activeSessionCount).toBe(5);
+      expect(busy).not.toContain(true);
       expect(host.taskWorktreeGet).toHaveBeenCalledTimes(1);
       await harness.unmount();
     },
   );
 
-  test("blocks Confirm until an older early read runs again and shows the new files", async () => {
+  test("shares an early read that still runs when the dialog opens", async () => {
     const { host, wrapper, signal, settle } = setup();
+    const running = Promise.withResolvers<TaskWorktreeCleanupImpact>();
+    host.taskWorktreeCleanupImpactGet.mockImplementation(() => running.promise);
     await signal(CLOSE);
     await settle();
-    await pass(DIALOG_READ_FRESH_MS);
-    await pass(1);
-    const current = Promise.withResolvers<TaskWorktreeCleanupImpact>();
-    host.taskWorktreeCleanupImpactGet.mockImplementation(() => current.promise);
-
     const harness = mountCloseDialog(wrapper);
     await harness.mount();
     expect(harness.getLatest().dialog.isPreparing).toBe(true);
     expect(harness.getLatest().dialog.confirmDisabled).toBe(true);
-    expect(harness.getLatest().dialog.impact.uncommittedFileCount).toBe(0);
-
-    await harness.run(() => current.resolve(cleanupImpact(3)));
-    await waitFor(() => expect(harness.getLatest().dialog.confirmDisabled).toBe(false));
-    expect(harness.getLatest().dialog.impact.uncommittedFileCount).toBe(3);
+    await harness.run(() => running.resolve(cleanupImpact(1)));
+    await waitFor(() => expect(harness.getLatest().dialog.impact.isReady).toBe(true));
+    expect(host.taskWorktreeCleanupImpactGet).toHaveBeenCalledTimes(1);
     await harness.unmount();
   });
 
-  test("reads again when the dialog opens a second time", async () => {
+  test("shows the loader when the early result is too old", async () => {
+    const { wrapper, signal, settle } = setup();
+    await signal(CLOSE);
+    await settle();
+    await pass(EARLY_DIALOG_READ_MS);
+    await pass(1);
+    const harness = mountCloseDialog(wrapper);
+    await harness.mount();
+    expect(harness.getLatest().dialog.isPreparing).toBe(true);
+    expect(harness.getLatest().dialog.isRefreshing).toBe(false);
+    await harness.unmount();
+  });
+
+  test("refuses Confirm and shows the error when the read of the opening fails", async () => {
     const { host, wrapper, signal, settle } = setup();
     await signal(CLOSE);
     await settle();
-    const first = mountCloseDialog(wrapper);
-    await first.mount();
-    await first.unmount();
-    host.taskWorktreeCleanupImpactGet.mockImplementation(async () => cleanupImpact(4));
-    host.taskStopImpactGet.mockImplementation(async () => ({ stoppableSessionCount: 0 }));
-
-    const second = mountCloseDialog(wrapper);
-    await second.mount();
-    await waitFor(() => expect(second.getLatest().dialog.confirmDisabled).toBe(false));
-    expect(second.getLatest().dialog.impact.uncommittedFileCount).toBe(4);
-    expect(second.getLatest().dialog.impact.activeSessionCount).toBe(0);
-    expect(host.taskWorktreeCleanupImpactGet).toHaveBeenCalledTimes(2);
-    await second.unmount();
-  });
-
-  test("shows a failed early read only in the dialog, where Retry works", async () => {
-    const { host, feedback, wrapper, signal, settle } = setup();
     host.taskWorktreeCleanupImpactGet.mockImplementation(async () => {
       throw new Error("Git is locked");
     });
-    await signal(CLOSE);
-    await settle();
-    expect(feedback).not.toHaveBeenCalled();
-
     const harness = mountCloseDialog(wrapper);
     await harness.mount();
     await waitFor(() => expect(harness.getLatest().dialog.impact.error).toContain("Git is locked"));
     expect(harness.getLatest().dialog.confirmDisabled).toBe(true);
-    expect(feedback).not.toHaveBeenCalled();
+    expect(harness.getLatest().dialog.isRefreshing).toBe(false);
 
     host.taskWorktreeCleanupImpactGet.mockImplementation(async () => cleanupImpact(2));
     await harness.run(({ dialog }) => dialog.impact.retry());
-    await waitFor(() => expect(harness.getLatest().dialog.impact.error).toBeNull());
+    await waitFor(() => expect(harness.getLatest().dialog.confirmDisabled).toBe(false));
     expect(harness.getLatest().dialog.impact.uncommittedFileCount).toBe(2);
+    await harness.unmount();
+  });
+
+  test("keeps a failed early read silent, and the dialog reads again", async () => {
+    const { host, feedback, wrapper, signal, settle } = setup();
+    host.taskWorktreeCleanupImpactGet.mockImplementationOnce(async () => {
+      throw new Error("Git is locked");
+    });
+    await signal(CLOSE);
+    await settle();
+    const harness = mountCloseDialog(wrapper);
+    await harness.mount();
+    expect(harness.getLatest().dialog.isPreparing).toBe(true);
+    await waitFor(() => expect(harness.getLatest().dialog.impact.isReady).toBe(true));
+    expect(harness.getLatest().dialog.impact.error).toBeNull();
+    expect(feedback).not.toHaveBeenCalled();
     await harness.unmount();
   });
 
@@ -252,16 +283,25 @@ describe("startTaskDialogReads", () => {
     for (const read of Object.values(other.host)) expect(read).not.toHaveBeenCalled();
   });
 
-  test("starts the reads of the approval and of a worktree reset", async () => {
-    const approval = setup();
-    await approval.signal({ kind: "workflow", action: "human_approve" });
-    expect(approval.host.taskApprovalContextGet).toHaveBeenCalledTimes(1);
-    expect(approval.host.taskWorktreeCleanupImpactGet).toHaveBeenCalledTimes(1);
+  test("starts the approval reads only without a configured Git provider", async () => {
+    const approve: TaskActionTarget = { kind: "workflow", action: "human_approve" };
+    const local = setup({ provider: null });
+    await local.signal(approve);
+    expect(local.host.taskApprovalContextGet).toHaveBeenCalledTimes(1);
+    expect(local.host.taskWorktreeCleanupImpactGet).toHaveBeenCalledTimes(1);
 
-    const reset = setup();
-    await reset.signal({ kind: "workflow", action: "reset_implementation" });
-    expect(reset.host.taskApprovalContextGet).not.toHaveBeenCalled();
-    expect(reset.host.taskStopImpactGet).toHaveBeenCalledWith(
+    for (const provider of [createGitProviderContextFixture(), undefined]) {
+      const other = setup({ provider });
+      await other.signal(approve);
+      for (const read of Object.values(other.host)) expect(read).not.toHaveBeenCalled();
+    }
+  });
+
+  test("starts the reads of a worktree reset", async () => {
+    const { host, signal } = setup();
+    await signal({ kind: "workflow", action: "reset_implementation" });
+    expect(host.taskApprovalContextGet).not.toHaveBeenCalled();
+    expect(host.taskStopImpactGet).toHaveBeenCalledWith(
       { workspaceId: TEST_ACTIVE_WORKSPACE.workspaceId },
       ["TASK-1"],
       expect.objectContaining({ operation: "reset_implementation" }),

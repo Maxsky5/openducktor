@@ -130,17 +130,18 @@ The `openducktor://task-merge-status-updated` event replaces the task merge stat
 
 The `openducktor://usage-index-progress` event stream is live state, not query data. The Usage page keeps the latest event in component state while its read runs, and drops it when the read ends. Do not poll it.
 
-The task worktree cleanup impact reads only while a confirmation or the detail sheet of a closed task is open, so each opening reads current Git state. An early read is the one exception.
+The task worktree cleanup impact reads only while a confirmation or the detail sheet of a closed task is open, so each opening reads current Git state.
 
 ### Early dialog reads
 
-A confirmation of a task action or of a chat archive starts its reads before it opens, so its content is ready at the click. `startEarlyDialogRead` in `early-dialog-read.ts` starts one read. `startTaskDialogReads` starts the reads of one task action.
+A confirmation of a task action or of a session archive starts its reads before it opens, so it shows its content at once. `startEarlyDialogRead` in `early-dialog-read.ts` starts one read. `startTaskDialogReads` in `task-dialog-reads.ts` names the reads of each task dialog.
 
-- The dialog uses an early read for `DIALOG_READ_FRESH_MS` (2 seconds). It reads older data again, and Confirm waits for that read.
-- A fresh or running read starts no other read, so many signs of intent cost one read.
-- One opening uses an early read. `useExpiringDialogReads` expires the reads when the dialog closes, so the next opening reads again.
-- A failed early read shows nothing. The dialog reads again when it opens and shows its own error with Retry.
-- The approval does not read the Git provider early, because that read can call the provider and other views show its failure. After early reads, the approval opens with the cached provider context and reads it again behind the form.
+- Each opening still reads current data. A dialog shares an early read that still runs, and otherwise reads again behind its content.
+- Confirm refuses clicks until the reads of the opening end. `ConfirmButton` keeps its look for the first 400 ms of such a read, so a short read does not flash the button.
+- The dialog shows an early result only for `EARLY_DIALOG_READ_MS` (2 seconds). Without a result of each read, it shows its loader.
+- A fresh or running read starts no other early read, so many signs of intent cost one read.
+- A failed early read shows nothing. The dialog reads again and shows its own error.
+- The approval has early reads only in a workspace without a Git provider. A provider check can call the provider, so the approval of a workspace with a provider waits for it with the loader.
 - Remove Worktree has no early reads. The details sheet of a closed task shows a failure of the same read.
 
 Session records include the saved `lastActivityAt`. A `task_session_records_updated` event replaces the task's cached session list after commit. It also cancels the read in progress for that task. The query options use `structuralSharing` to keep a committed list when an older read result arrives after the update. A caller that joined the cancelled read receives the committed list. Workspace session updates use their existing record event. These updates do not trigger another read.

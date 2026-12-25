@@ -64,6 +64,7 @@ const approvalModel = (
   onOpenChange: noop,
   stage: "approval",
   isLoading: false,
+  isRefreshing: false,
   mode: "direct_merge",
   mergeMethod: "merge_commit",
   pullRequestDraftMode: "manual",

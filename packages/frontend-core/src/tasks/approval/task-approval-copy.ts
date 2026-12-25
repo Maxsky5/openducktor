@@ -146,15 +146,15 @@ export const getTaskApprovalSubmitState = (
   isPreparing: boolean,
 ) => {
   if (model.mode === "close_task") {
+    const choice = closeChoiceState(impact.close, model.removeWorktree);
+    const isBusy = isPreparing || model.isSubmitting;
     return {
       hasManualPullRequestValidationError: false,
       hasSquashCommitMessageSubmitError: false,
       showSquashCommitMessageValidationError: false,
       // Uncommitted changes do not block a close. Its confirmation shows them.
-      confirmDisabled:
-        isPreparing ||
-        model.isSubmitting ||
-        closeChoiceState(impact.close, model.removeWorktree).blocked,
+      confirmDisabled: isBusy || model.isRefreshing || choice.blocked,
+      isRefreshing: !isBusy && (choice.isRefreshing || (model.isRefreshing && !choice.blocked)),
       confirmLabel: taskCloseConfirmLabel(model.isSubmitting),
     };
   }
@@ -178,27 +178,33 @@ export const getTaskApprovalSubmitState = (
     confirmLabel = `Choose ${model.pullRequestRoleLabel ? `${model.pullRequestRoleLabel} ` : ""}session`;
   }
 
+  const isRefused =
+    isPreparing ||
+    model.isSubmitting ||
+    model.hasUncommittedChanges ||
+    model.approvalContextError !== null ||
+    (model.mode === "pull_request" && !model.pullRequestAvailable) ||
+    hasManualPullRequestValidationError ||
+    hasSquashCommitMessageSubmitError;
+  // A direct merge closes the task. A pull request does not, so it needs no cleanup impact.
+  const choice =
+    model.mode === "direct_merge" ? closeChoiceState(impact.worktree, model.removeWorktree) : null;
+  const waitsForChoice = choice?.blocked === true;
+
   return {
     hasManualPullRequestValidationError,
     hasSquashCommitMessageSubmitError,
     showSquashCommitMessageValidationError,
-    confirmDisabled:
-      isPreparing ||
-      model.isSubmitting ||
-      model.hasUncommittedChanges ||
-      model.approvalContextError !== null ||
-      // A direct merge closes the task. A pull request does not, so it needs no cleanup impact.
-      (model.mode === "direct_merge" &&
-        closeChoiceState(impact.worktree, model.removeWorktree).blocked) ||
-      (model.mode === "pull_request" && !model.pullRequestAvailable) ||
-      hasManualPullRequestValidationError ||
-      hasSquashCommitMessageSubmitError,
+    confirmDisabled: isRefused || model.isRefreshing || waitsForChoice,
+    isRefreshing:
+      !isRefused && (choice?.isRefreshing === true || (model.isRefreshing && !waitsForChoice)),
     confirmLabel,
   } satisfies {
     hasManualPullRequestValidationError: boolean;
     hasSquashCommitMessageSubmitError: boolean;
     showSquashCommitMessageValidationError: boolean;
     confirmDisabled: boolean;
+    isRefreshing: boolean;
     confirmLabel: string;
   };
 };

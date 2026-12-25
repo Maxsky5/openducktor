@@ -41,6 +41,8 @@ import type {
   TaskApprovalCompletionModalModel,
   TaskApprovalMissingWorktreeModalModel,
 } from "./task-approval-types";
+import { repositoryGitProviderContextQueryOptions } from "../../queries/git-provider-context";
+import { noTaskWorktreeOwners } from "../../test-support/worktree-owners-read";
 import { startTaskDialogReads } from "../workflow/task-dialog-reads";
 import { useTaskApprovalFlow } from "./use-task-approval-flow";
 
@@ -716,119 +718,106 @@ describe("useTaskApprovalFlow", () => {
     });
   });
 
-  test("opens with its content after early reads, and reads again on the next opening", async () => {
+  describe("after early reads", () => {
     const task = createTaskCardFixture({ id: "TASK-1", title: "Task", status: "human_review" });
-    const gitProviderContext = createGitProviderContextFixture();
-    const loadGitProviderContext = mock(async () => gitProviderContext);
-    taskApprovalContextGetMock.mockResolvedValue(
-      createReadyTaskApprovalContextResult({
+    const activeWorkspace = createWorkspace("a");
+
+    const openAfterEarlyReads = async (
+      provider: RepositoryGitProviderContext,
+      opening: Promise<TaskApprovalContextLoadResult>,
+    ) => {
+      taskApprovalContextGetMock.mockResolvedValue(createReadyTaskApprovalContextResult());
+      hostClientFakes = {
+        ...hostClientFakes,
+        workspaceGetGitProviderContext: async () => provider,
+        taskWorktreeCleanupImpactGet: async () => ({
+          worktreePaths: [],
+          branchNames: [],
+          uncommittedFileCount: 0,
+          mergeCandidate: false,
+          branchOid: null,
+        }),
+        terminalList: async () => ({ hostInstanceId: "host", revision: 1, terminals: [] }),
+        taskStopImpactGet: async () => ({ stoppableSessionCount: 0 }),
+        taskWorktreeOwnersGet: async () => noTaskWorktreeOwners,
+      };
+      const loading: boolean[] = [];
+      const args = createUseTaskApprovalFlowArgs({
+        activeWorkspace,
+        gitProviderContext: provider,
+        loadGitProviderContext: async () => provider,
+        tasks: [task],
+      });
+      const harness = await mountApprovalHarness(() => {
+        latestHarnessValue = useTaskApprovalFlow(args);
+        const modal = latestHarnessValue.taskApprovalModal;
+        if (modal?.stage === "approval") loading.push(modal.isLoading);
+        return null;
+      });
+      const { queryClient } = harness.connection;
+      queryClient.setQueryData(
+        repositoryGitProviderContextQueryOptions(activeWorkspace).queryKey,
+        provider,
+      );
+      await act(async () => {
+        startTaskDialogReads(queryClient, activeWorkspace, task, {
+          kind: "workflow",
+          action: "human_approve",
+        });
+        await new Promise<void>((done) => setImmediate(done));
+      });
+      taskApprovalContextGetMock.mockImplementation(() => opening);
+      await act(async () => latestHarnessValue?.openTaskApproval("TASK-1"));
+      return { harness, loading };
+    };
+
+    test("shows the form at once, and refuses Confirm until the reads of the opening end", async () => {
+      const opening = Promise.withResolvers<TaskApprovalContextLoadResult>();
+      const { harness, loading } = await openAfterEarlyReads(null, opening.promise);
+      expect(expectApprovalModal()).toMatchObject({ mode: "direct_merge", isRefreshing: true });
+      await act(async () => expectApprovalModal().onConfirm());
+      expect(taskDirectMergeMock).not.toHaveBeenCalled();
+      await act(async () => expectApprovalModal().onMergeMethodChange("rebase"));
+
+      await act(async () =>
+        opening.resolve(
+          createReadyTaskApprovalContextResult({
+            hasUncommittedChanges: true,
+            uncommittedFileCount: 2,
+          }),
+        ),
+      );
+      await waitFor(() => expect(expectApprovalModal().isRefreshing).toBe(false));
+      expect(expectApprovalModal()).toMatchObject({
         hasUncommittedChanges: true,
         uncommittedFileCount: 2,
-      }),
-    );
-    const activeWorkspace = createWorkspace("a");
-    const phases: (boolean | null)[] = [];
-    const harness = await mountApprovalHarness(() => {
-      latestHarnessValue = useTaskApprovalFlow(
-        createUseTaskApprovalFlowArgs({
-          activeWorkspace,
-          gitProviderContext,
-          loadGitProviderContext,
-          tasks: [task],
-        }),
+        mergeMethod: "rebase",
+      });
+      expect(taskApprovalContextGetMock).toHaveBeenCalledTimes(2);
+      expect(loading).not.toContain(true);
+      await act(async () => harness.unmount());
+    });
+
+    test("keeps only Close Task when the read of the opening fails", async () => {
+      const opening = Promise.withResolvers<TaskApprovalContextLoadResult>();
+      const { harness } = await openAfterEarlyReads(null, opening.promise);
+      await act(async () => opening.reject(new Error("Git is locked")));
+      await waitFor(() =>
+        expect(expectApprovalModal().approvalContextError).toContain("Git is locked"),
       );
-      const modal = latestHarnessValue.taskApprovalModal;
-      phases.push(modal?.stage === "approval" ? modal.isLoading : null);
-      return null;
+      expect(expectApprovalModal()).toMatchObject({ mode: "close_task", isRefreshing: false });
+      await act(async () => harness.unmount());
     });
-    await act(async () => {
-      startTaskDialogReads(harness.connection.queryClient, activeWorkspace, task, {
-        kind: "workflow",
-        action: "human_approve",
-      });
+
+    test("keeps the loader for a configured Git provider", async () => {
+      const opening = Promise.withResolvers<TaskApprovalContextLoadResult>();
+      const { harness } = await openAfterEarlyReads(
+        createGitProviderContextFixture(),
+        opening.promise,
+      );
+      expect(expectApprovalModal()).toMatchObject({ isLoading: true, isRefreshing: false });
+      await act(async () => harness.unmount());
     });
-    expect(taskApprovalContextGetMock).toHaveBeenCalledTimes(1);
-    expect(loadGitProviderContext).not.toHaveBeenCalled();
-
-    await act(async () => latestHarnessValue?.openTaskApproval("TASK-1"));
-    expect(phases).toContain(false);
-    expect(phases).not.toContain(true);
-    expect(expectApprovalModal().mode).toBe("pull_request");
-    expect(expectApprovalModal().uncommittedFileCount).toBe(2);
-    expect(taskApprovalContextGetMock).toHaveBeenCalledTimes(1);
-    expect(loadGitProviderContext).toHaveBeenCalledTimes(1);
-
-    taskApprovalContextGetMock.mockResolvedValue(createReadyTaskApprovalContextResult());
-    await act(async () => latestHarnessValue?.taskApprovalModal?.onOpenChange(false));
-    await act(async () => latestHarnessValue?.openTaskApproval("TASK-1"));
-    await waitForTaskApprovalModalLoaded();
-    expect(taskApprovalContextGetMock).toHaveBeenCalledTimes(2);
-    expect(expectApprovalModal().uncommittedFileCount).toBe(0);
-    await act(async () => harness.unmount());
-  });
-
-  test("shares an early read that ends while the approval opens, for one opening", async () => {
-    const task = createTaskCardFixture({ id: "TASK-1", title: "Task", status: "human_review" });
-    const activeWorkspace = createWorkspace("a");
-    const context = Promise.withResolvers<TaskApprovalContextLoadResult>();
-    const provider = Promise.withResolvers<null>();
-    taskApprovalContextGetMock.mockImplementation(() => context.promise);
-    const args = createUseTaskApprovalFlowArgs({
-      activeWorkspace,
-      loadGitProviderContext: () => provider.promise,
-      tasks: [task],
-    });
-    const harness = await mountApprovalFlow(() => args);
-    await act(async () => {
-      startTaskDialogReads(harness.connection.queryClient, activeWorkspace, task, {
-        kind: "workflow",
-        action: "human_approve",
-      });
-    });
-    await act(async () => latestHarnessValue?.openTaskApproval("TASK-1"));
-    expect(expectApprovalModal().isLoading).toBe(true);
-    await act(async () => context.resolve(createReadyTaskApprovalContextResult()));
-    await act(async () => provider.resolve(null));
-    await waitForTaskApprovalModalLoaded();
-    expect(taskApprovalContextGetMock).toHaveBeenCalledTimes(1);
-
-    await act(async () => latestHarnessValue?.taskApprovalModal?.onOpenChange(false));
-    await act(async () => latestHarnessValue?.openTaskApproval("TASK-1"));
-    await waitForTaskApprovalModalLoaded();
-    expect(taskApprovalContextGetMock).toHaveBeenCalledTimes(2);
-    await act(async () => harness.unmount());
-  });
-
-  test("shows a failed provider read of an opening after early reads", async () => {
-    const task = createTaskCardFixture({ id: "TASK-1", title: "Task", status: "human_review" });
-    const activeWorkspace = createWorkspace("a");
-    taskApprovalContextGetMock.mockResolvedValue(createReadyTaskApprovalContextResult());
-    const gitProviderContext = createGitProviderContextFixture();
-    const harness = await mountApprovalFlow(() =>
-      createUseTaskApprovalFlowArgs({
-        activeWorkspace,
-        gitProviderContext,
-        loadGitProviderContext: async () => {
-          throw new Error("provider context read failed");
-        },
-        tasks: [task],
-      }),
-    );
-    await act(async () => {
-      startTaskDialogReads(harness.connection.queryClient, activeWorkspace, task, {
-        kind: "workflow",
-        action: "human_approve",
-      });
-    });
-    expect(toastErrorMock).not.toHaveBeenCalled();
-
-    await act(async () => latestHarnessValue?.openTaskApproval("TASK-1"));
-    expect(expectApprovalModal().isLoading).toBe(false);
-    expect(toastErrorMock).toHaveBeenCalledWith(
-      "Failed to load Git provider context",
-      expect.objectContaining({ description: "provider context read failed" }),
-    );
-    await act(async () => harness.unmount());
   });
 
   test("defaults to pull_request mode when GitHub provider is available", async () => {

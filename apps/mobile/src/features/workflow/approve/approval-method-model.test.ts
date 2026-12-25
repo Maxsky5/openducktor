@@ -48,6 +48,7 @@ const model = (patch: Partial<TaskApprovalApprovalModalModel>): TaskApprovalAppr
   onOpenChange: () => {},
   stage: "approval",
   isLoading: false,
+  isRefreshing: false,
   mode: "direct_merge",
   mergeMethod: "merge_commit",
   pullRequestDraftMode: "generate_ai",

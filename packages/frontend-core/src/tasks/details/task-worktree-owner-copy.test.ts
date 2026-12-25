@@ -91,6 +91,7 @@ describe("worktree owner copy", () => {
   test("a blocking owner stops Delete, and a history owner only shows a warning", () => {
     const impact = (read = worktreeOwnersRead()): TaskConfirmImpact => ({
       isLoading: false,
+      isRefreshing: false,
       isLoadingStopImpact: false,
       hasManagedSessionCleanup: true,
       managedWorktreeCount: 1,

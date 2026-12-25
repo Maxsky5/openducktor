@@ -2,7 +2,6 @@ import type { TaskRemovalPreview, TaskStopImpactOperation } from "@openducktor/c
 import { useQuery } from "@tanstack/react-query";
 import { useActiveWorkspaceContext } from "../app-state/app-state-contexts";
 import { errorMessage } from "../lib/errors";
-import { useExpiringDialogReads } from "./early-dialog-read";
 import { taskStopImpactQueryOptions } from "./task-stop-impact";
 
 export type TaskStopImpactState = {
@@ -31,13 +30,14 @@ export function useTaskStopImpact({
 }: UseTaskStopImpactArgs): TaskStopImpactState {
   const { activeWorkspace } = useActiveWorkspaceContext();
   const shouldRead = enabled && preview !== null && activeWorkspace !== null && taskIds.length > 0;
-  const options = taskStopImpactQueryOptions({
-    workspaceId: activeWorkspace?.workspaceId ?? "disabled",
-    taskIds,
-    preview,
+  const query = useQuery({
+    ...taskStopImpactQueryOptions({
+      workspaceId: activeWorkspace?.workspaceId ?? "disabled",
+      taskIds,
+      preview,
+    }),
+    enabled: shouldRead,
   });
-  const query = useQuery({ ...options, enabled: shouldRead });
-  useExpiringDialogReads(shouldRead, [options.queryKey]);
   const retry = () => {
     void query.refetch();
   };
