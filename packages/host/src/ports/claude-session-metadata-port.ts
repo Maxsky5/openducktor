@@ -9,7 +9,8 @@ export type ClaudeWorkingDirectoryRead =
 export type ClaudeSessionMetadataPort = {
   /**
    * The working directory of the native history of each session. The directory is null when Claude
-   * keeps no transcript. One call scans the Claude folder once, so read many sessions together.
+   * keeps no transcript, or when the transcript has no message yet. One call scans the Claude
+   * folder once, so read many sessions together.
    * A session whose metadata cannot be read gets its own failure. Only a failed scan of the Claude
    * folder fails the call.
    */

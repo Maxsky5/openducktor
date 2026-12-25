@@ -10,13 +10,13 @@ import { listClaudeSessionTranscripts } from "./claude-transcript-reader";
 
 const OPERATION = "claude.session.metadata.readWorkingDirectory";
 
-/** The working directory of a session transcript. */
+/** The working directory of a session transcript, or `null` before its first message. */
 const readSessionWorkingDirectory = (
   externalSessionId: string,
   transcript: string,
-): Effect.Effect<string, HostOperationError> =>
+): Effect.Effect<string | null, HostOperationError> =>
   Effect.gen(function* () {
-    const cwd = yield* readClaudeTranscriptWorkingDirectory(transcript).pipe(
+    const { directory, hasMessages } = yield* readClaudeTranscriptWorkingDirectory(transcript).pipe(
       Effect.mapError(
         (cause) =>
           new HostOperationError({
@@ -26,13 +26,14 @@ const readSessionWorkingDirectory = (
           }),
       ),
     );
-    if (!cwd?.trim() || !isAbsolute(cwd)) {
+    if (directory === null && !hasMessages) return null;
+    if (directory === null || !isAbsolute(directory)) {
       return yield* new HostOperationError({
         operation: OPERATION,
         message: `Claude session '${externalSessionId}' has no absolute working directory in its native transcript. Open the session in Claude Code and check its saved directory, then retry.`,
       });
     }
-    return cwd;
+    return directory;
   });
 
 const readWorkingDirectory = (
