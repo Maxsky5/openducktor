@@ -272,7 +272,12 @@ export const createSqliteWorkspaceSessionStore = ({
               database
                 .select({ id: workspaceSessions.id })
                 .from(workspaceSessions)
-                .where(and(workspaceSessionScope(input.workspaceId), ordinaryWorkspaceSession)),
+                .where(
+                  and(
+                    workspaceSessionScope(input.workspaceId),
+                    ordinaryWorkspaceSession(input.workspaceId),
+                  ),
+                ),
             "workspaceSessionStore.listIds",
           )
           .pipe(Effect.map((rows) => rows.map(({ id }) => id))),
