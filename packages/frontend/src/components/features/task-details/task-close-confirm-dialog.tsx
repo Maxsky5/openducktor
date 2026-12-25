@@ -35,6 +35,7 @@ export function TaskCloseConfirmDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
+        guardsOpening
         loading={isPreparing && !operation.isPending}
         loadingLabel="Loading task details…"
         className="max-w-lg overflow-hidden p-0"

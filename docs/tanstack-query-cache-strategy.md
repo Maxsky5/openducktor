@@ -139,7 +139,7 @@ A confirmation of a task action or of a session archive starts its reads before 
 - An early read is a copy with its own cache entry. It changes no other query, and a failure of it shows nowhere.
 - Each opening starts its own reads and never joins an early read. The early results fill the content only until these reads end for the first time.
 - `ConfirmButton` refuses each activation until the reads of the opening end, also while a read waits for the host connection. After 400 ms it shows the text of the loader.
-- `ConfirmButton` also refuses each activation for the first 500 ms, the time of a loader. So the second click of a double click cannot confirm.
+- Set `guardsOpening` on `DialogContent`. The body and the footer then do not react for the first 500 ms, the time of a loader, so the second click of a double click changes nothing. The close button, Escape, and a click outside work.
 - The cache drops an early result `EARLY_DIALOG_READ_MS` (2 seconds) after its read started. Without a result of each read, the dialog shows its loader.
 - An early read that runs or has its result starts no other one.
 - The approval has early reads only in a workspace without a Git provider. A provider check can call the provider, so the approval of a workspace with a provider waits for it with the loader.

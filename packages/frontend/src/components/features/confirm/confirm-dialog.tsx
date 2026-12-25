@@ -38,8 +38,8 @@ type ConfirmDialogProps = {
   /** The command cannot run yet, such as while a check reads. */
   confirmDisabled?: boolean;
   /**
-   * For a dialog that can open with early content: Confirm waits only for reads that run behind it.
-   * Other dialogs omit it.
+   * Only for a dialog that can open with early content: Confirm waits only for reads that run behind
+   * it. Such a dialog does not react for a moment after it opens.
    */
   isRefreshing?: boolean | undefined;
   /** Cancel. By default it closes the dialog. */
@@ -94,6 +94,7 @@ export function ConfirmDialog({
       <DialogContent
         className="max-w-lg overflow-hidden p-0"
         loading={loading}
+        guardsOpening={isRefreshing !== undefined}
         loadingLabel={loadingLabel}
         onOpenAutoFocus={focusDialogContent}
         onCloseAutoFocus={onCloseAutoFocus}
@@ -131,7 +132,7 @@ export function ConfirmDialog({
               disabled={pending || confirmDisabled}
               aria-busy={pending}
               onClick={onConfirm}
-              isRefreshing={isRefreshing}
+              isRefreshing={isRefreshing === true}
               refreshingLabel={loadingLabel}
             >
               {pending ? (

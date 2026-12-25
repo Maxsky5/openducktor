@@ -175,6 +175,7 @@ function ArchiveDialog({
     >
       <DialogContent
         loading={loading}
+        guardsOpening={isRefreshing !== undefined}
         loadingLabel="Loading worktree details…"
         className="p-0 sm:max-w-lg"
         closeButton={isArchiving ? null : undefined}
@@ -233,7 +234,7 @@ function ArchiveDialog({
                 type="submit"
                 variant={removeWorktree ? "destructive" : "default"}
                 disabled={!canArchive}
-                isRefreshing={isRefreshing}
+                isRefreshing={isRefreshing === true}
                 refreshingLabel={ARCHIVE_CHAT_TEXT.checkingWorktree}
                 aria-busy={isArchiving}
               >
