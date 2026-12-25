@@ -1,4 +1,5 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
+import * as fsPromises from "node:fs/promises";
 import {
   access,
   chmod,
@@ -13,7 +14,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { FileStatus, GitFileDiff } from "@openducktor/contracts";
-import { Deferred, Effect, Fiber } from "effect";
+import { Deferred, Effect, Fiber, Logger } from "effect";
 import { createDefaultGitRunner, type GitCommandRunner } from "./git-command-runner";
 import { buildFileDiffs } from "./git-diff";
 
@@ -326,34 +327,149 @@ describe("many untracked files", () => {
     });
   });
 
-  test("reads the files without a temporary folder", async () => {
-    await withRepository(numbered(), async (root, files) => {
-      const names = ["TMPDIR", "TMP", "TEMP"];
-      const saved = names.map((name) => [name, process.env[name]] as const);
-      const { runner, count } = recordingRunner();
-      let result: GitFileDiff[];
-      try {
-        for (const name of names) process.env[name] = path.join(root, "missing");
-        result = await read(runner, root, files);
-      } finally {
-        for (const [name, value] of saved) {
-          if (value === undefined) delete process.env[name];
-          else process.env[name] = value;
-        }
+  /** Runs with a temporary folder that the test chooses. */
+  const withTemporaryFolder = async <T>(folder: string, run: () => Promise<T>): Promise<T> => {
+    const names = ["TMPDIR", "TMP", "TEMP"];
+    const saved = names.map((name) => [name, process.env[name]] as const);
+    try {
+      for (const name of names) process.env[name] = folder;
+      return await run();
+    } finally {
+      for (const [name, value] of saved) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
       }
+    }
+  };
+
+  for (const command of ["rev-parse", "config", "check-attr", "diff"]) {
+    test(`fails the read with the Git error when git ${command} of the batch fails`, async () => {
+      await withRepository(numbered(), async (root, files) => {
+        let singles = 0;
+        const runner: GitCommandRunner = (directory, args, options) => {
+          if (args.includes("--no-index")) singles += 1;
+          else if (args.includes(command)) {
+            const stderr = "warning: a note about one file\nfatal: the disk is broken\n";
+            return Effect.succeed({ ok: false, exitCode: 128, stdout: "", stderr });
+          }
+          return gitRunner(directory, args, options);
+        };
+        const error = await read(runner, root, files).catch(String);
+        expect(error).toContain(
+          `Could not read the untracked files. git ${command} failed (exit 128): fatal: the disk is broken`,
+        );
+        expect(error).toContain("then refresh the changes");
+        expect(error).not.toContain("a note about one file");
+        expect(singles).toBe(0);
+      });
+    });
+  }
+
+  test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "names the file that Git cannot read",
+    async () => {
+      await withRepository(numbered(), async (root, files) => {
+        await chmod(path.join(root, files[3]!), 0o000);
+        const { runner, count, indexFiles } = recordingRunner();
+        const error = await read(runner, root, files).catch(String);
+        expect(error).toContain("Permission denied");
+        expect(error).toContain(files[3]!);
+        expect(count("single")).toBe(0);
+        await expectRemoved(indexFiles);
+      });
+    },
+  );
+
+  test("fails the read when the temporary folder is missing", async () => {
+    await withRepository(numbered(), async (root, files) => {
+      const missing = path.join(root, "missing");
+      const { runner, count } = recordingRunner();
+      const error = await withTemporaryFolder(missing, () =>
+        read(runner, root, files).catch(String),
+      );
+      expect(error).toContain(
+        `OpenDucktor cannot create a folder in the temporary folder ${missing}`,
+      );
+      expect(error).toContain("Make sure that this folder exists");
+      expect(count("single")).toBe(0);
+    });
+  });
+
+  test("fails the read when the temporary index cannot be written", async () => {
+    await withRepository(numbered(), async (root, files) => {
+      const { runner, count } = recordingRunner();
+      const write = spyOn(fsPromises, "writeFile").mockRejectedValue(
+        new Error("ENOSPC: no space left on device"),
+      );
+      try {
+        const error = await read(runner, root, files).catch(String);
+        expect(error).toContain("OpenDucktor cannot write a Git index in the temporary folder");
+        expect(error).toContain("no space left on device");
+        expect(count("single")).toBe(0);
+      } finally {
+        write.mockRestore();
+      }
+    });
+  });
+
+  test("keeps the result when the temporary folder cannot be removed", async () => {
+    await withRepository(numbered(), async (root, files) => {
+      const { runner, count, indexFiles } = recordingRunner();
+      const remove = spyOn(fsPromises, "rm").mockRejectedValue(new Error("EBUSY: resource busy"));
+      const warnings: string[] = [];
+      const logger = Logger.make(({ message }) => warnings.push(String(message)));
+      try {
+        const result = await Effect.runPromise(
+          buildFileDiffs(runner, root, files.map(status), "", "").pipe(
+            Effect.provide(Logger.layer([logger])),
+          ),
+        );
+        expect(result).toHaveLength(files.length);
+        expect(count("single")).toBe(0);
+        expect(warnings.join()).toContain("EBUSY: resource busy");
+      } finally {
+        remove.mockRestore();
+        await rm(path.dirname(indexFiles[0]!), { recursive: true, force: true });
+      }
+    });
+  });
+
+  test("needs no temporary folder when a rule sends each file to a single read", async () => {
+    const contents = { ...numbered(), ".gitattributes": "* filter=none\n" };
+    await withRepository(contents, async (root, files) => {
+      const { runner, count } = recordingRunner();
+      const result = await withTemporaryFolder(path.join(root, "missing"), () =>
+        read(runner, root, files),
+      );
       expect(result).toEqual(await readEachAlone(root, files));
       expect(count("single")).toBe(files.length);
     });
   });
 
+  test("keeps a batch below the output limit when no byte is UTF-8 text", async () => {
+    // The host decodes each of these bytes to three bytes, 21.6 MB for all files.
+    const content = Buffer.concat(
+      Array.from({ length: 600 }, () =>
+        Buffer.concat([Buffer.alloc(999, 0xe9), Buffer.from("\n")]),
+      ),
+    );
+    const contents = Object.fromEntries(Object.keys(numbered()).map((file) => [file, content]));
+    await withRepository(contents, async (root, files) => {
+      const { runner, count } = recordingRunner();
+      expect(await read(runner, root, files)).toHaveLength(files.length);
+      expect(count("batch")).toBe(2);
+      expect(count("single")).toBe(files.length);
+    });
+  });
+
   test("splits large files over several batches below the output limit", async () => {
-    // Two times 1.5 MB is the largest patch of a file, so 16 MiB holds five files.
+    // Three times 1.5 MB is the largest patch of a file, so 16 MiB holds three files.
     const large = `${"x".repeat(1023)}\n`.repeat(1465);
     const contents = Object.fromEntries(Object.keys(numbered()).map((file) => [file, large]));
     await withRepository(contents, async (root, files) => {
       const { runner, count } = recordingRunner();
       const result = await read(runner, root, files);
-      expect(count("batch")).toBe(3);
+      expect(count("batch")).toBe(4);
       expect(count("single")).toBe(0);
       expect(result.map((diff) => diff.additions)).toEqual(files.map(() => 1465));
     });
