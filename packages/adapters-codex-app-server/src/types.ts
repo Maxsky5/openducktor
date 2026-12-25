@@ -303,6 +303,7 @@ type CodexAppServerAdapterBaseOptions = {
    * it. Without this reader, the version is unknown, so no background terminal offers Stop.
    */
   readRuntimeVersion?: () => string | null;
+  onThreadUnloadFailure?: CodexThreadUnloadFailureHandler;
 };
 
 export type CodexAppServerEventSubscriber = (
@@ -314,6 +315,9 @@ export type CodexRuntimeEventQueueFailureHandler = (input: {
   runtimeId: string;
   error: unknown;
 }) => undefined;
+
+/** Gets a failure to unload the threads of a released session. The release itself succeeded. */
+export type CodexThreadUnloadFailureHandler = (input: { runtimeId: string; error: Error }) => void;
 
 type CodexAppServerStreamingOptions = {
   subscribeEvents: CodexAppServerEventSubscriber;
