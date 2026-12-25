@@ -444,7 +444,11 @@ OpenCode V2 returns a native input ID for `/compact`. Keep its pending activity 
 
 A rejected submission releases its preparation lease and reports the last observed native execution state. A failed reconnect restore keeps the transcript, marks its status unavailable, and removes stale pending request occurrences. Native approval and question replies do not require the OpenDucktor MCP bridge to be connected.
 
-A refresh reads only the OpenCode root trees that native events do not keep current. It keeps a root when the host applied a full source of each session in the tree and no fault followed. It reads the whole tree of a new root, and of a root with a failed read, a fault, a changed scope, a missing directory, or a pending approval. OpenCode can end an approval that no tool call owns without an event. A native stream reconnect reads every root, because the events between the two connections are lost.
+A refresh reads only the OpenCode root trees that native events do not keep current. It keeps a root when the host applied a full source of each session in the tree and no fault followed. It reads the whole tree of a new root, and of a root with a failed read, a fault, a changed scope, a pending approval, or an activity that no event confirmed. OpenCode can end an approval that no tool call owns without an event. A native stream reconnect reads every root, because the events between the two connections are lost.
+
+OpenCode publishes the end of a turn before the session leaves `session.active`. A resume or a source read in that window takes the ended turn for a running one, and no later event corrects it. Only an execution event or the start of a step confirms that a session runs.
+
+A refresh checks that the directory of each kept root exists, and reports a missing directory or a failed check as the failure of that root. The check does not take the worktree gate. An archive holds that gate while its release waits for the refresh.
 
 A kept session gives its native title and its parked user input without a request. The adapter tracks both through native events, but no signal reports the title, and history omits the parked input. Before you add a field to the OpenCode snapshot, find the native event that keeps it current. If no event does, return the field with each kept session or read the root.
 

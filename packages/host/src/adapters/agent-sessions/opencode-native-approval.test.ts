@@ -96,6 +96,7 @@ test("projects native V2 approvals through the host and replies to the native re
     globalConfigDirectory: "/home/user/.config/opencode",
     resolveMcpServerConfig: async () => ({ command: ["test-bridge"], environment: {} }),
     readDirectory: async (_directory, read) => read(),
+    directoryExists: async () => true,
   });
   const changes: AgentSessionLiveAdapterChange[] = [];
   const prepare = createTestOpenCodeLiveSessionAdapterPreparer({

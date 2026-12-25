@@ -128,6 +128,9 @@ export const createOpenCodeRuntimeComposition = ({
       designerApprovals,
       prepareRuntime: createPrepareOpencodeSessionRuntime({
         readDirectory,
+        // An archive holds the worktree gate while it waits for a refresh to end, so a kept session
+        // does not wait for that gate.
+        directoryExists: (directory) => Effect.runPromise(filesystem.exists(directory)),
         resolveCreationSettings: (scope) => Effect.runPromise(creationSettings.resolve(scope)),
         resolveMcpServerConfig: resolveOpencodeMcpServerConfig,
         resolveWorkflowRolePolicy,

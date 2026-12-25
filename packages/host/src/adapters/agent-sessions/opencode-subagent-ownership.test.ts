@@ -116,6 +116,7 @@ describe("OpenCode subagent ownership", () => {
         globalConfigDirectory: "/home/user/.config/opencode",
         resolveMcpServerConfig: async () => ({ command: ["test-bridge"], environment: {} }),
         readDirectory: async (_directory, read) => read(),
+        directoryExists: async () => true,
       });
       const changes: AgentSessionLiveAdapterChange[] = [];
       const observed = Promise.withResolvers<void>();

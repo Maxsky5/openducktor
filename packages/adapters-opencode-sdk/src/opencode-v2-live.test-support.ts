@@ -23,13 +23,21 @@ import {
 
 export const OPENCODE_GLOBAL_CONFIG_DIRECTORY = "/home/user/.config/opencode";
 
+export type FixtureDirectories = {
+  readDirectory?: ReadOpencodeDirectory;
+  directoryExists?: (directory: string) => Promise<boolean>;
+};
+
 export const prepareFixture = (
   override?: (request: NativeRequest) => Response | Promise<Response> | undefined,
   resolveMcpServerConfig: ManagedMcpServerResolver = async () => ({
     command: ["odt-mcp"],
     environment: { OPENDUCKTOR_WORKSPACE_ID: "workspace-1" },
   }),
-  readDirectory: ReadOpencodeDirectory = async (_directory, read) => read(),
+  {
+    readDirectory = async (_directory, read) => read(),
+    directoryExists = async () => true,
+  }: FixtureDirectories = {},
 ): Fixture => {
   const channel = eventChannel();
   const requests: NativeRequest[] = [];
@@ -90,6 +98,7 @@ export const prepareFixture = (
     resolveMcpServerConfig,
     globalConfigDirectory: OPENCODE_GLOBAL_CONFIG_DIRECTORY,
     readDirectory,
+    directoryExists,
   });
   return {
     requests,

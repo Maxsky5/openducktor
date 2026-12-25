@@ -1,10 +1,6 @@
 import { builtinWorkflowRolePolicy } from "../../../test-support/workflow-role-policy";
 import { describe, expect, spyOn, test } from "bun:test";
-import {
-  OpenCodeOperationError,
-  OpencodeSdkAdapter,
-  type ReadOpencodeDirectory,
-} from "@openducktor/adapters-opencode-sdk";
+import { OpenCodeOperationError, OpencodeSdkAdapter } from "@openducktor/adapters-opencode-sdk";
 import { Effect } from "effect";
 import { createWorkflowDesignerApprovalLedger } from "../../../application/mcp/workflows/designer-approval-ledger";
 import {
@@ -30,13 +26,18 @@ const ref = {
   externalSessionId: "ses_saved",
 };
 
-const createReadDirectory = (): ReadOpencodeDirectory => {
-  let readDirectory: ReadOpencodeDirectory | undefined;
+type DirectoryHooks = Pick<
+  Parameters<typeof sessionRuntime.createPrepareOpencodeSessionRuntime>[0],
+  "readDirectory" | "directoryExists"
+>;
+
+const createDirectoryHooks = (gates = createWorktreeGates()): DirectoryHooks => {
+  let hooks: DirectoryHooks | undefined;
   const prepareRuntime = sessionRuntime.createPrepareOpencodeSessionRuntime;
-  // Capture the production hook without replacing the runtime or leaving a spy across an await.
+  // Capture the production hooks without replacing the runtime or leaving a spy across an await.
   const observer = spyOn(sessionRuntime, "createPrepareOpencodeSessionRuntime").mockImplementation(
     (options) => {
-      readDirectory = options.readDirectory;
+      hooks = options;
       return prepareRuntime(options);
     },
   );
@@ -61,7 +62,7 @@ const createReadDirectory = (): ReadOpencodeDirectory => {
         resolveLaunchSettings: () => Effect.die("No runtime should start during composition."),
       },
       filesystem: { exists: () => Effect.succeed(true) },
-      taskSessionLifecycleCoordinator: createTaskSessionLifecycleCoordinator(createWorktreeGates()),
+      taskSessionLifecycleCoordinator: createTaskSessionLifecycleCoordinator(gates),
       toolDiscovery: {
         discoverTool: () => Effect.die("No tool discovery should run during composition."),
         resolveTool: () => Effect.die("No tool should resolve during composition."),
@@ -72,8 +73,8 @@ const createReadDirectory = (): ReadOpencodeDirectory => {
   } finally {
     observer.mockRestore();
   }
-  if (!readDirectory) throw new Error("The composition did not supply a directory guard.");
-  return readDirectory;
+  if (!hooks) throw new Error("The composition did not supply the directory hooks.");
+  return hooks;
 };
 
 describe("OpenCode runtime composition directory guard", () => {
@@ -133,7 +134,7 @@ describe("OpenCode runtime composition directory guard", () => {
           resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
         },
         {
-          readDirectory: createReadDirectory(),
+          readDirectory: createDirectoryHooks().readDirectory,
           ensureMcp: async () => {},
           restoreMcp: async () => {},
           awaitGenerationModel: async () => {},
@@ -169,11 +170,26 @@ describe("OpenCode runtime composition directory guard", () => {
     },
   );
 
+  test("checks a linked directory while an archive holds the gate of its worktree", async () => {
+    const gates = createWorktreeGates();
+    const { directoryExists } = createDirectoryHooks(gates);
+    const exists = await Effect.runPromise(
+      Effect.scoped(
+        gates
+          .acquireWorktreeLifecycle(["/repo"])
+          .pipe(Effect.andThen(Effect.promise(() => directoryExists("/repo")))),
+      ),
+    );
+    expect(exists).toBe(true);
+  });
+
   test("maps other directory read failures to host operation errors", async () => {
     const failure = new Error("Directory read failed.");
-    const result = await createReadDirectory()("/repo", async () => {
-      throw failure;
-    }).catch((cause: unknown) => cause);
+    const result = await createDirectoryHooks()
+      .readDirectory("/repo", async () => {
+        throw failure;
+      })
+      .catch((cause: unknown) => cause);
     expect(result).toBeInstanceOf(HostOperationError);
     expect(result).toMatchObject({
       operation: "opencode-live-session.read-directory",

@@ -644,6 +644,7 @@ test.each(["history", "child ancestry", "diff", "import inspection"] as const)(
       ...controller.options,
       createClient: () => controller.client,
       readDirectory: controller.hooks.readDirectory,
+      directoryExists: async () => true,
       globalConfigDirectory: "/home/user/.config/opencode",
       resolveMcpServerConfig: async () => {
         throw new Error("A native read must not install MCP");

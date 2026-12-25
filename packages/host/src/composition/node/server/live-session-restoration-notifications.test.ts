@@ -205,6 +205,7 @@ test.each([
               directoryReads.push(directory);
               return existsSync(directory) ? read() : null;
             },
+            directoryExists: async (directory) => existsSync(directory),
           }),
         })({ ...runtime, runtimeRoute: { type: "local_http", endpoint: server.url.origin } }),
       );

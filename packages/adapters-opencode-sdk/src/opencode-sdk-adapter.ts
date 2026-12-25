@@ -261,15 +261,30 @@ export class OpencodeSdkAdapter {
       const detail = await this.hooks.readDirectory(input.workingDirectory, async () =>
         this.readNativeSession(input, operation),
       );
-      if (!detail)
-        throw this.requester.operationError(
-          input,
-          operation,
-          "runtime_unavailable",
-          "The linked working directory is unavailable.",
-          "Restore the linked worktree or directory, then retry. The saved link is unchanged.",
-        );
+      if (!detail) throw this.missingDirectory(input, operation);
       return detail;
+    });
+  }
+
+  private missingDirectory(input: SessionRef, operation: string) {
+    return this.requester.operationError(
+      input,
+      operation,
+      "runtime_unavailable",
+      "The linked working directory is unavailable.",
+      "Restore the linked worktree or directory, then retry. The saved link is unchanged.",
+    );
+  }
+
+  /** Fails as `readSession` does when the linked directory is missing or its check fails. */
+  requireDirectory(
+    input: SessionRef,
+    operation: string,
+    directoryExists: (directory: string) => Promise<boolean>,
+  ): Promise<void> {
+    return this.request(input, operation, async () => {
+      if (!(await directoryExists(input.workingDirectory)))
+        throw this.missingDirectory(input, operation);
     });
   }
 

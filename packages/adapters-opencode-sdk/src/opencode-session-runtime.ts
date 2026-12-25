@@ -175,6 +175,8 @@ const sessionImportMetadata = (detail: SessionInfo) => ({
   updatedAt: detail.time.updated,
 });
 
+const RESTORE_OPERATION = "restore the linked conversation";
+
 /** The conversation that a native event belongs to. */
 const eventSessionId = (event: V2Event): string | undefined =>
   event.type === "form.created"
@@ -187,6 +189,8 @@ export const createPrepareOpencodeSessionRuntime =
   (
     options: OpencodeSdkAdapterOptions & {
       readDirectory: ReadOpencodeDirectory;
+      /** Tells if a linked directory exists. It does not wait for a change of the worktree. */
+      directoryExists: (directory: string) => Promise<boolean>;
       resolveMcpServerConfig: ManagedMcpServerResolver;
       /** OpenCode runs `generate.*` in the location of its global config directory. */
       globalConfigDirectory: string;
@@ -232,6 +236,16 @@ export const createPrepareOpencodeSessionRuntime =
       rateReads.delete(sessionID);
     };
     const nativeRunning = new Set<string>();
+    /**
+     * The conversations that native events show as running. OpenCode publishes the end of a turn
+     * before the conversation leaves its active list, so a read of that list can bring an ended
+     * turn back. No later event corrects it.
+     */
+    const runningByEvent = new Set<string>();
+    const forgetRunning = (sessionID: string): void => {
+      nativeRunning.delete(sessionID);
+      runningByEvent.delete(sessionID);
+    };
     type AwaitingTurn = {
       ref: SessionRef;
       submitted: boolean;
@@ -384,7 +398,7 @@ export const createPrepareOpencodeSessionRuntime =
       faulted.add(sessionID);
       cancelRateRead(sessionID);
       projectors.delete(sessionID);
-      nativeRunning.delete(sessionID);
+      forgetRunning(sessionID);
       background.lose(sessionID, redacted.error);
       const fault = {
         type: "session_fault" as const,
@@ -545,6 +559,7 @@ export const createPrepareOpencodeSessionRuntime =
         }
         projector.updateProjectionContext();
         const queuedIds = new Set(inbox.map((item) => item.id));
+        projector.leftInbox.clear();
         for (const item of projector.inbox.values()) {
           if (queuedIds.has(item.id)) continue;
           projector.leftInbox.add(item.id);
@@ -634,34 +649,39 @@ export const createPrepareOpencodeSessionRuntime =
       for (const root of admittedRoots.values())
         if (inWorkspace(root)) selected.set(root.externalSessionId, root);
       const result: OpencodeRuntimeSnapshotRead = { sources: [], failures: [] };
-      const directories = new Map<string, Promise<boolean>>();
-      const directoryExists = (directory: string): Promise<boolean> => {
-        const known = directories.get(directory);
-        if (known) return known;
-        // The read of the root reports the reason of a missing or failed directory.
-        const check = options
-          .readDirectory(directory, async () => true)
-          .then(
-            (exists) => exists === true,
-            () => false,
-          );
-        directories.set(directory, check);
-        return check;
-      };
-      /** The roots with a conversation that the caller does not have as current. */
+      /**
+       * The roots with a conversation that the caller does not have as current, or whose activity
+       * comes from a read of the active list and not from an event.
+       */
       const incompleteRoots = new Set(
-        [...observed].filter((id) => !currentSessions?.has(id)).map(rootOf),
+        [...observed]
+          .filter(
+            (id) => !currentSessions?.has(id) || nativeRunning.has(id) !== runningByEvent.has(id),
+          )
+          .map(rootOf),
       );
-      const keepsRoot = async (root: AgentSessionAuthorizedRoot): Promise<boolean> => {
+      const isCurrent = (root: AgentSessionAuthorizedRoot): boolean => {
         const binding = controller.bindings.get(root.externalSessionId);
         return (
           observed.has(root.externalSessionId) &&
           !incompleteRoots.has(root.externalSessionId) &&
           binding !== undefined &&
           agentSessionRefsEqual(binding.ref, root) &&
-          isDeepStrictEqual(binding.scope, root.sessionScope) &&
-          (await directoryExists(root.workingDirectory))
+          isDeepStrictEqual(binding.scope, root.sessionScope)
         );
+      };
+      const reportFailure = (ref: SessionRef, cause: unknown): void => {
+        const redacted = toRedactedFault(cause);
+        const failure: OpencodeRuntimeSnapshotFailure = {
+          runnerId: ref.runnerId,
+          workspaceId: ref.workspaceId,
+          externalSessionId: ref.externalSessionId,
+          workingDirectory: ref.workingDirectory,
+          message: redacted.message,
+        };
+        if (redacted.runtimeOperationFailure)
+          failure.runtimeOperationFailure = redacted.runtimeOperationFailure;
+        result.failures.push(failure);
       };
       const seen = new Set<string>();
       const visit = async (
@@ -672,7 +692,7 @@ export const createPrepareOpencodeSessionRuntime =
         if (seen.has(ref.externalSessionId)) return;
         seen.add(ref.externalSessionId);
         try {
-          const detail = await controller.readSession(ref, "restore the linked conversation");
+          const detail = await controller.readSession(ref, RESTORE_OPERATION);
           if (parent && detail.parentID !== parent)
             throw requester.operationError(
               ref,
@@ -702,28 +722,27 @@ export const createPrepareOpencodeSessionRuntime =
             } while (cursor);
           });
         } catch (cause) {
-          const redacted = toRedactedFault(cause);
-          const failure: OpencodeRuntimeSnapshotFailure = {
-            runnerId: ref.runnerId,
-            workspaceId: ref.workspaceId,
-            externalSessionId: ref.externalSessionId,
-            workingDirectory: ref.workingDirectory,
-            message: redacted.message,
-          };
-          if (redacted.runtimeOperationFailure)
-            failure.runtimeOperationFailure = redacted.runtimeOperationFailure;
-          result.failures.push(failure);
+          reportFailure(ref, cause);
         }
       };
       const linked = [...selected.values()];
-      const keeps = await Promise.all(linked.map(keepsRoot));
       const kept = new Set<string>();
-      for (const [index, root] of linked.entries()) {
+      await Promise.all(
+        linked.filter(isCurrent).map(async (root) => {
+          try {
+            await controller.requireDirectory(root, RESTORE_OPERATION, options.directoryExists);
+            kept.add(root.externalSessionId);
+          } catch (cause) {
+            // This failure is the result of the root, so the read does not visit it.
+            seen.add(root.externalSessionId);
+            observed.delete(root.externalSessionId);
+            reportFailure(root, cause);
+          }
+        }),
+      );
+      for (const root of linked) {
         const rootID = root.externalSessionId;
-        if (keeps[index]) {
-          kept.add(rootID);
-          continue;
-        }
+        if (kept.has(rootID)) continue;
         const failures = result.failures.length;
         await visit(root, root.sessionScope);
         if (result.failures.length > failures) observed.delete(rootID);
@@ -792,6 +811,7 @@ export const createPrepareOpencodeSessionRuntime =
           emit({ type: "observation_reset" });
           // The events between the two connections are lost, so no tree is current.
           observed.clear();
+          runningByEvent.clear();
           const restored = await restoreSources();
           for (const restoredSource of restored.sources) {
             emit({ type: "session_source", source: restoredSource });
@@ -949,7 +969,7 @@ export const createPrepareOpencodeSessionRuntime =
           if (!isCurrent()) return skipChild();
           controller.bindings.delete(externalSessionId);
           projectors.delete(externalSessionId);
-          nativeRunning.delete(externalSessionId);
+          forgetRunning(externalSessionId);
           failSession(parent.detail.id, cause);
           return;
         }
@@ -997,7 +1017,7 @@ export const createPrepareOpencodeSessionRuntime =
         projectors.delete(externalSessionId);
         faulted.delete(externalSessionId);
         awaitingTurns.delete(externalSessionId);
-        nativeRunning.delete(externalSessionId);
+        forgetRunning(externalSessionId);
         sequence.delete(externalSessionId);
         emit({ type: "session_removed", externalSessionId });
         reportRemoval();
@@ -1064,6 +1084,8 @@ export const createPrepareOpencodeSessionRuntime =
       if (event.type === "session.model.selected") binding.detail.model = event.data.model;
       if (event.type === "session.agent.selected") binding.detail.agent = event.data.agent;
       if (event.type === "session.renamed") binding.detail.title = event.data.title;
+      // A step belongs to a running turn, so the end event of that turn is still to come.
+      if (event.type === "session.step.started") runningByEvent.add(externalSessionId);
       for (let projected of projector.apply(event, !nativeRunning.has(externalSessionId))) {
         // A live inbox event can start the turn before the prompt receipt arrives.
         if (projected.type === "user_message") {
@@ -1072,6 +1094,7 @@ export const createPrepareOpencodeSessionRuntime =
         }
         if (projected.type === "session_status" && projected.status.type !== "idle") {
           nativeRunning.add(externalSessionId);
+          runningByEvent.add(externalSessionId);
           background.replyStarted(externalSessionId);
           for (const turn of awaitingTurns.get(externalSessionId) ?? [])
             if (turn.submitted && turn.customCommand) settleTurn(turn);
@@ -1082,7 +1105,7 @@ export const createPrepareOpencodeSessionRuntime =
           projected.type === "session_idle" ||
           (projected.type === "session_status" && projected.status.type === "idle")
         ) {
-          nativeRunning.delete(externalSessionId);
+          forgetRunning(externalSessionId);
           const terminalExecution =
             event.type === "session.execution.succeeded" ||
             event.type === "session.execution.failed" ||
@@ -1102,7 +1125,7 @@ export const createPrepareOpencodeSessionRuntime =
         }
         if (projected.type === "session_error" || projected.type === "session_finished") {
           awaitingTurns.delete(externalSessionId);
-          nativeRunning.delete(externalSessionId);
+          forgetRunning(externalSessionId);
         }
         emit({ type: "session_event", externalSessionId, event: projected });
       }
@@ -1281,8 +1304,9 @@ export const createPrepareOpencodeSessionRuntime =
       continueInterruptedTurn: async (ref) => {
         const summary = await controller.continueInterruptedTurn(ref);
         // A continuation after a host restart attaches the conversation, as a resume does. Native
-        // events then report its activity.
+        // events then report its activity. A stop before the turn starts gives no event.
         admittedRoots.set(summary.externalSessionId, ref);
+        readTreeAgain(summary.externalSessionId);
         return summary;
       },
       forkSession: async (ref) => {
@@ -1539,7 +1563,7 @@ export const createPrepareOpencodeSessionRuntime =
           observed.delete(releasedRef.externalSessionId);
           projectors.delete(releasedRef.externalSessionId);
           awaitingTurns.delete(releasedRef.externalSessionId);
-          nativeRunning.delete(releasedRef.externalSessionId);
+          forgetRunning(releasedRef.externalSessionId);
           sequence.delete(releasedRef.externalSessionId);
           admittedRoots.delete(releasedRef.externalSessionId);
           const releasedWorkspaceKey = runnerWorkspaceKey(releasedRef);

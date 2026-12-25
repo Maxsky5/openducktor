@@ -180,7 +180,7 @@ const resultContent = ([first, ...rest]: [ToolContent1, ...ToolContent1[]]): [
 export class OpenCodeLiveMessageProjector {
   readonly messages = new Map<string, SessionMessageInfo>();
   readonly inbox = new Map<string, SessionInboxInfo>();
-  /** Items that a read no longer found. Their delivery event can still need their payload. */
+  /** Items that the last read did not find. Their delivery event can still need their payload. */
   readonly leftInbox = new Set<string>();
   /** Inputs that arrived in an idle session with no input ahead, so they start the turn. */
   private readonly startedTurns = new Set<string>();
@@ -428,6 +428,7 @@ export class OpenCodeLiveMessageProjector {
       };
       const startsTurn = idle && this.inbox.size === 0;
       this.inbox.set(item.id, item);
+      this.leftInbox.delete(item.id);
       if (startsTurn) this.startedTurns.add(item.id);
       if (item.type !== "synthetic")
         return projectVisibleInboxUser(item, startsTurn ? "read" : "queued");
@@ -438,6 +439,7 @@ export class OpenCodeLiveMessageProjector {
     if (event.type === "session.inbox.cancelled") {
       const cancelled = this.inbox.get(event.data.inboxID);
       this.inbox.delete(event.data.inboxID);
+      this.leftInbox.delete(event.data.inboxID);
       this.startedTurns.delete(event.data.inboxID);
       // The card keeps the result of a cancelled notice until it shows again: Stop session queues
       // the same result again with no wake, so its card does not flicker.
@@ -448,6 +450,7 @@ export class OpenCodeLiveMessageProjector {
       const item = this.inbox.get(event.data.inboxID);
       if (!item) return [];
       this.inbox.delete(item.id);
+      this.leftInbox.delete(item.id);
       this.startedTurns.delete(item.id);
       if (item.type === "synthetic")
         return this.recordMessage(sessionID, {
