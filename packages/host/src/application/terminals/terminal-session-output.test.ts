@@ -242,6 +242,33 @@ describe("TerminalSessionOutput", () => {
     expect(() => output.acknowledge("client", 6)).toThrow("outside the delivered sequence");
   });
 
+  test("restores the screen of an attach at its snapshot, and of an open view after new output", async () => {
+    const output = createOutput();
+    output.accept(new Uint8Array(TERMINAL_LIMITS.replayBytes + 1), null);
+    const attachEnd = output.nextSequence;
+    const frames: TerminalServerMessage[] = [];
+    output.attach(
+      {
+        terminalId: "terminal-1",
+        attachmentId: "client",
+        lastConsumedSequence: null,
+        sink: (frame) => frames.push(frame),
+      },
+      summary,
+      null,
+    );
+    expect(frames.slice(0, 2)).toMatchObject([
+      { type: "snapshot", snapshotSequenceEnd: attachEnd },
+      { type: "screen_restore", sequenceEnd: attachEnd },
+    ]);
+
+    // The open view reads nothing while the program prints more than the host retains.
+    output.accept(new Uint8Array(TERMINAL_LIMITS.replayBytes * 2), null);
+    await Effect.runPromise(output.resumeIfUnblocked(null));
+    const restores = frames.filter((frame) => frame.type === "screen_restore");
+    expect(restores.map((frame) => frame.sequenceEnd)).toEqual([attachEnd, output.nextSequence]);
+  });
+
   test("reports an unusable screen instead of attaching to an incorrect one", () => {
     const output = new TerminalSessionOutput(
       { runnerId: RUNNER_ID, terminalId: "terminal-1" },

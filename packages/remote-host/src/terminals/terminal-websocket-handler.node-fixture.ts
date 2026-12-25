@@ -151,6 +151,52 @@ for (const [name, perMessageDeflate] of [
   });
 }
 
+test("compresses the restored screen of an attach, but not of a view that is already open", async () => {
+  const screen = Buffer.from("\u001b[32mbuilt\u001b[0m\r\n".repeat(4000));
+  const { client, failures, raw, receive, server } = await openTerminal(
+    (sink) => {
+      sink(
+        {
+          ...terminal,
+          type: "snapshot",
+          earliestRetainedSequence: 100,
+          snapshotSequenceEnd: 5000,
+          lifecycle: "running",
+          title: "/repo",
+          complete: false,
+        },
+        new Uint8Array(),
+      );
+      for (const sequenceEnd of [5000, 6000])
+        sink(
+          {
+            ...terminal,
+            type: "screen_restore",
+            sequenceEnd,
+            columns: 80,
+            rows: 24,
+            precedingJoinState: 0,
+          },
+          screen,
+        );
+    },
+    { perMessageDeflate: true },
+  );
+  try {
+    const [, ...restores] = await receive(3);
+    for (const frame of restores)
+      assert.deepEqual(
+        Buffer.from(decodeTerminalProtocolFrame(new Uint8Array(frame)).payload),
+        screen,
+      );
+    assert.deepEqual(readCompressed(Buffer.concat(raw)), [false, true, false]);
+    assert.deepEqual(failures, []);
+  } finally {
+    client.terminate();
+    await server.stop(true);
+  }
+});
+
 for (const end of ["close", "terminate"] as const) {
   test(`detaches after a client ${end} while a frame is compressed`, async () => {
     const { client, failures, server, detached } = await openTerminal(

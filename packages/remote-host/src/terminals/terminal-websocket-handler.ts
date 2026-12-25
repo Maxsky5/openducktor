@@ -26,10 +26,10 @@ const OUTBOUND_QUEUE_LIMIT = TERMINAL_PROTOCOL_MAX_MESSAGE_BYTES * 2;
 const MAX_CLIENT_FRAME_BYTES =
   4 + TERMINAL_PROTOCOL_MAX_HEADER_BYTES + TERMINAL_PROTOCOL_MAX_INPUT_BYTES;
 /**
- * Replayed output frames of at least this size use per-message deflate when the client negotiated
- * it. All terminals of a client share one compression context, and other people can add text to
- * live output, such as a server log. The size of a compressed live frame could then show if that
- * text matches a secret in the context, so live output stays plain.
+ * Frames of at least this size that hold only output from before an attach use per-message deflate
+ * when the client negotiated it. All terminals of a client share one compression context, and other
+ * people can add text to live output, such as a server log. The size of a compressed live frame
+ * could then show if that text matches a secret in the context, so live output stays plain.
  */
 const COMPRESS_MIN_BYTES = 1024;
 const EMPTY_PAYLOAD: Uint8Array = new Uint8Array(0);
@@ -63,6 +63,8 @@ export type TerminalWebSocketData = {
   attachPermit: SerialLane;
   /** Runs the messages of each terminal in arrival order. */
   messageGate: SerialGate;
+  /** The terminal of the last attach, and the end of its output at that time. */
+  attached: { terminalId: string; sequenceEnd: number } | null;
   closed: boolean;
   logger: WebLogger;
   onBackgroundFailure(cause: unknown): void;
@@ -88,6 +90,7 @@ export const createSocketData = (
     drainWaiters: new Set(),
     attachPermit: createSerialLane(),
     messageGate: createSerialGate(),
+    attached: null,
     closed: false,
     logger: input.logger,
     onBackgroundFailure: input.onBackgroundFailure,
@@ -182,14 +185,28 @@ const sendFrame = (socket: TerminalServerSocket, frame: OutboundFrame): boolean 
   return true;
 };
 
+/** True for a replay, and for a screen that holds no output from after the last attach. */
+const isOutputFromBeforeAttach = (
+  { attached }: TerminalWebSocketData,
+  message: TerminalServerMessage,
+): boolean =>
+  message.type === "output"
+    ? message.replay
+    : message.type === "screen_restore" &&
+      message.terminalId === attached?.terminalId &&
+      message.sequenceEnd === attached.sequenceEnd;
+
 const sendMessage = (
   socket: TerminalServerSocket,
   message: TerminalServerMessage,
   payload: Uint8Array = EMPTY_PAYLOAD,
 ): boolean => {
+  const { data } = socket;
+  if (message.type === "snapshot")
+    data.attached = { terminalId: message.terminalId, sequenceEnd: message.snapshotSequenceEnd };
   const bytes = encodeTerminalProtocolFrame({ message, payload });
   const compress =
-    message.type === "output" && message.replay && bytes.byteLength >= COMPRESS_MIN_BYTES;
+    bytes.byteLength >= COMPRESS_MIN_BYTES && isOutputFromBeforeAttach(data, message);
   return sendFrame(socket, { bytes, compress });
 };
 
