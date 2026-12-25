@@ -198,7 +198,14 @@ export const ODT_BROWSER_TOOL_SCHEMAS = {
     .strictObject({
       workspaceId: odtToolWorkspaceIdSchema,
       tabId: tabIdSchema,
-      text: z.string().min(1).max(4_096).optional(),
+      text: z
+        .string()
+        .min(1)
+        .max(4_096)
+        .optional()
+        .describe(
+          "Visible text in any frame. Ignores case, and a part of a longer text matches. Not an aria-label or a field value.",
+        ),
       ref: refSchema.optional(),
       url: urlSchema.optional().describe("URL or glob such as **/settings."),
       load: browserWaitLoadStateSchema.optional(),

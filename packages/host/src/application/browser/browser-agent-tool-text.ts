@@ -54,6 +54,14 @@ export const describeCondition = (condition: BrowserWaitCondition): string => {
   return `the ${condition.load} state`;
 };
 
+/** The error of a wait that reached its limit. */
+export const describeWaitLimit = (condition: BrowserWaitCondition, timeoutMs: number): string => {
+  const limit = `Waited ${timeoutMs} ms for ${describeCondition(condition)}, but it did not happen.`;
+  return "text" in condition
+    ? `${limit} Take a snapshot to see the page. Only visible text counts, not a name such as an aria-label.`
+    : limit;
+};
+
 const loadState = (summary: BrowserTabSummary): string => {
   if (!summary.started) return "saved, starts when you use it";
   if (!summary.live) return "not running";

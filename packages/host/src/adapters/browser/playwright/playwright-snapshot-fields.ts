@@ -1,8 +1,10 @@
-/** A snapshot line of a form field, with its ref. Playwright prints no `required` state. */
-const FIELD_REF_PATTERN =
-  /^\s*- (?:textbox|searchbox|combobox|listbox|checkbox|radio|spinbutton|slider|switch)\b[^\n]*? \[ref=([a-z0-9]+)\]/gm;
+/**
+ * A snapshot line of a form field whose `required` state Playwright does not print, with its ref.
+ * Playwright marks the other required fields itself.
+ */
+const FIELD_REF_PATTERN = /^\s*- (?:radio|slider)\b[^\n]*? \[ref=([a-z0-9]+)\]/gm;
 
-/** The refs of the form fields of an AI snapshot, in page order. */
+/** The refs of the form fields of an AI snapshot that need a check, in page order. */
 export const snapshotFieldRefs = (snapshot: string): string[] =>
   [...snapshot.matchAll(FIELD_REF_PATTERN)].flatMap((match) =>
     match[1] === undefined ? [] : [match[1]],

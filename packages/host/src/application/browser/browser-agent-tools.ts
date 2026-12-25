@@ -18,12 +18,14 @@ import type {
 import type { BrowserEnginePort } from "../../ports/browser-engine-port";
 import type { BrowserScreenshotStorePort } from "../../ports/browser-screenshot-store-port";
 import { readyBrowserEngineForAgent } from "./browser-agent-engine";
+import { createBrowserAgentPageChecks } from "./browser-agent-page-checks";
 import type { BrowserAgentPages } from "./browser-agent-pages";
 import { createBrowserAgentViewports, requestedBrowserViewport } from "./browser-agent-viewports";
 import {
   actionResult,
   describeCondition,
   describeTab,
+  describeWaitLimit,
   formatConsole,
   textResult,
 } from "./browser-agent-tool-text";
@@ -71,6 +73,7 @@ export const createBrowserAgentTools = ({
       .map((record) => record.summary);
 
   const viewports = createBrowserAgentViewports({ engine, registry, tabs });
+  const { checkCertificate, checkDialog } = createBrowserAgentPageChecks({ engine, prompts });
 
   /** Waits until the tab loads or closes, or until the time limit. It follows registry events. */
   const waitForLoad = (tabId: string): Effect.Effect<void> =>
@@ -124,25 +127,6 @@ export const createBrowserAgentTools = ({
       ),
     );
 
-  /** Fails while the tab shows a certificate warning. Only the user can pass it. */
-  const checkCertificate = (tabId: string, operation: string) => {
-    const prompt = prompts.find(tabId, "certificate");
-    return prompt
-      ? Effect.fail(
-          new BrowserServiceError({
-            code: "browser_certificate_error",
-            operation,
-            message: `The page at ${prompt.url} has a certificate error (${prompt.error}). Agents cannot bypass it. ${
-              engine.showsPagesToUser
-                ? "Ask the user to choose Proceed to this site in the tab."
-                : "The web runner does not show agent tabs to the user, so use a page with a valid certificate."
-            }`,
-            tabId,
-          }),
-        )
-      : Effect.void;
-  };
-
   /** Waits for the page to load, then describes the tab. */
   const settle = (tabId: string, operation: string) =>
     Effect.gen(function* () {
@@ -184,7 +168,9 @@ export const createBrowserAgentTools = ({
     ) => Effect.Effect<OdtBrowserToolResult, BrowserAutomationError | BrowserServiceError>,
   ) =>
     Effect.gen(function* () {
-      const check = requirePage(owner, tabId, operation);
+      const check = requirePage(owner, tabId, operation).pipe(
+        Effect.andThen(Effect.suspend(() => checkDialog(tabId, operation))),
+      );
       yield* check;
       const outcome = yield* pages.act(tabId, check, (page) =>
         action(page).pipe(
@@ -410,7 +396,7 @@ export const createBrowserAgentTools = ({
               ? new BrowserServiceError({
                   code: "browser_timeout",
                   operation,
-                  message: `Waited ${timeoutMs} ms for ${describeCondition(condition)}, but it did not happen.`,
+                  message: describeWaitLimit(condition, timeoutMs),
                   tabId: params.tabId,
                 })
               : automationFailure(params.tabId, operation)(cause),

@@ -3,7 +3,9 @@ import { describe, expect, test } from "bun:test";
 import { ODT_BROWSER_TOOL_TIMEOUT_MS } from "@openducktor/contracts";
 import { Deferred, Effect, Exit, Fiber } from "effect";
 import { TestClock } from "effect/testing";
+import { BrowserAutomationError } from "../../ports/browser-automation-port";
 import type { BrowserEngineEvent } from "../../ports/browser-engine-port";
+import type { BrowserSavedTab } from "../../ports/browser-tab-store-port";
 import { createBrowserPageSessionTestDouble } from "../../test-support/browser-page-session-test-double";
 import {
   createBrowserServiceHarness,
@@ -39,6 +41,16 @@ const startLiveTab = async (
   harness.engine.emit({ type: "tab_attached", tabId: tabId(1) });
   await waitUntil(() => summary()?.live === true);
   return { harness, page, summary };
+};
+
+/** An agent tab of an earlier run. Its first agent action gives it a page. */
+const savedAgentTab: BrowserSavedTab = {
+  tabId: tabId(1),
+  owner: taskOwner,
+  url: "http://localhost:3000/",
+  title: "App",
+  createdBy: "agent",
+  shared: false,
 };
 
 /** A permission request that records every answer, also an answer after its end. */
@@ -265,16 +277,7 @@ describe("browser service with a live page", () => {
     const page = createBrowserPageSessionTestDouble("http://localhost:3000/");
     const harness = createBrowserServiceHarness({
       engine: { openSession: () => Effect.succeed(page.session) },
-      savedTabs: [
-        {
-          tabId: tabId(1),
-          owner: taskOwner,
-          url: "http://localhost:3000/",
-          title: "App",
-          createdBy: "agent",
-          shared: false,
-        },
-      ],
+      savedTabs: [savedAgentTab],
     });
     const listed = await run(harness.service.runAgentTool(taskOwner, "odt_browser_list", {}));
     expect(JSON.stringify(listed.content)).toContain("saved, starts when you use it");
@@ -292,6 +295,113 @@ describe("browser service with a live page", () => {
     expect(page.sent).toContainEqual({
       method: "Page.navigate",
       params: { url: "http://localhost:3000/next" },
+    });
+  });
+
+  test("an agent action does not start while a dialog blocks the page", async () => {
+    const page = createBrowserPageSessionTestDouble("http://localhost:3000/");
+    let snapshots = 0;
+    const unused = () => Effect.die(new Error("The test does not use this page call."));
+    const harness = createBrowserServiceHarness({
+      engine: { openSession: () => Effect.succeed(page.session) },
+      automation: {
+        connect: () =>
+          Effect.succeed({
+            snapshot: () => Effect.sync(() => `snapshot ${++snapshots}`),
+            elementPoint: unused,
+            click: unused,
+            hover: unused,
+            fill: unused,
+            press: unused,
+            selectOptions: unused,
+            scrollIntoView: unused,
+            scrollBy: unused,
+            screenshot: unused,
+            waitFor: unused,
+            close: () => Effect.void,
+          }),
+      },
+      savedTabs: [savedAgentTab],
+    });
+    const snapshot = () =>
+      harness.service.runAgentTool(taskOwner, "odt_browser_snapshot", { tabId: tabId(1) });
+    const first = run(snapshot());
+    await waitUntil(() => harness.engine.created.length === 1);
+    harness.engine.emit({ type: "tab_attached", tabId: tabId(1) });
+    await first;
+
+    page.emit("Page.javascriptDialogOpening", {
+      url: "http://localhost:3000/",
+      frameId: "T1",
+      message: "Session expired",
+      type: "alert",
+      hasBrowserHandler: true,
+    });
+    expect(await run(Effect.flip(snapshot()))).toMatchObject({
+      code: "browser_action_failed",
+      message: `The action did not run, because a JS alert dialog blocks tab ${tabId(1)}: "Session expired". Answer it with odt_browser_dialog, then try again.`,
+    });
+    expect(snapshots).toBe(1);
+
+    await run(
+      harness.service.runAgentTool(taskOwner, "odt_browser_dialog", {
+        tabId: tabId(1),
+        accept: true,
+      }),
+    );
+    await run(snapshot());
+    expect(snapshots).toBe(2);
+  });
+
+  test("a text wait that reaches its limit tells the agent which text counts", async () => {
+    const page = createBrowserPageSessionTestDouble("http://localhost:3000/");
+    const unused = () => Effect.die(new Error("The test does not use this page call."));
+    const harness = createBrowserServiceHarness({
+      engine: { openSession: () => Effect.succeed(page.session) },
+      automation: {
+        connect: () =>
+          Effect.succeed({
+            snapshot: unused,
+            elementPoint: unused,
+            click: unused,
+            hover: unused,
+            fill: unused,
+            press: unused,
+            selectOptions: unused,
+            scrollIntoView: unused,
+            scrollBy: unused,
+            screenshot: unused,
+            waitFor: () =>
+              Effect.fail(
+                new BrowserAutomationError({ kind: "timeout", message: "Wait timed out." }),
+              ),
+            close: () => Effect.void,
+          }),
+      },
+      savedTabs: [savedAgentTab],
+    });
+    const wait = (condition: { text: string } | { url: string }) =>
+      run(
+        Effect.flip(
+          harness.service.runAgentTool(taskOwner, "odt_browser_wait", {
+            tabId: tabId(1),
+            timeoutMs: 20,
+            ...condition,
+          }),
+        ),
+      );
+
+    const text = wait({ text: "Saved" });
+    await waitUntil(() => harness.engine.created.length === 1);
+    harness.engine.emit({ type: "tab_attached", tabId: tabId(1) });
+
+    expect(await text).toMatchObject({
+      code: "browser_timeout",
+      message:
+        'Waited 20 ms for text "Saved" to show, but it did not happen. Take a snapshot to see the page. Only visible text counts, not a name such as an aria-label.',
+    });
+    expect(await wait({ url: "**/next" })).toMatchObject({
+      message: "Waited 20 ms for URL **/next, but it did not happen.",
     });
   });
 
@@ -318,16 +428,7 @@ describe("browser service with a live page", () => {
             close: () => Effect.void,
           }),
       },
-      savedTabs: [
-        {
-          tabId: tabId(1),
-          owner: taskOwner,
-          url: "http://localhost:3000/",
-          title: "App",
-          createdBy: "agent",
-          shared: false,
-        },
-      ],
+      savedTabs: [savedAgentTab],
     });
 
     const call = run(

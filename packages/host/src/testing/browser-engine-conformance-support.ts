@@ -36,7 +36,7 @@ const conformancePage = (pathname: string): { type: string; body: string } | nul
         type: "text/html",
         body: html(
           "Form page",
-          `<label>Name <input id="name" required></label><label>Note <input id="note"></label>`,
+          `<label>Name <input id="name" required></label><label>Note <input id="note"></label><label>Yes <input type="radio" required></label>`,
         ),
       };
     case "/wide":
@@ -60,6 +60,10 @@ const conformancePage = (pathname: string): { type: string; body: string } | nul
 <div style="height:3000px"></div><button id="target" style="height:40px">Target</button><div style="height:3000px"></div>`,
         ),
       };
+    case "/kid":
+      return { type: "text/html", body: html("Kid page", "<p>Saved</p>") };
+    case "/wait":
+      return { type: "text/html", body: html("Wait page", `<div id="root"></div>`) };
     case "/beforeunload":
       return {
         type: "text/html",

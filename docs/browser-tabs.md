@@ -244,11 +244,14 @@ Every CDP client except the host session of a tab goes through the proxy. Each c
 [External MCP](external-mcp.md#browser-tools) lists the tools and the rules for their callers.
 
 - Each tab has one automation client, connected with playwright-core `connectOverCDP(transport, { noDefaults: true })`.
-- Element refs come from `page.ariaSnapshot({ mode: "ai" })`. A ref that matches nothing fails at once with `browser_ref_stale`. The snapshot adds `[required]` before the ref of a required form field.
+- Element refs come from `page.ariaSnapshot({ mode: "ai" })`. A ref that matches nothing fails at once with `browser_ref_stale`. Each required form field has `[required]` before its ref. Playwright adds the mark, except on radio buttons and sliders, where the adapter adds it.
 - One action runs at a time on each tab. An action keeps the page awake, sets the activity mark of the tab, and shows a marker at its target point. It returns as soon as a dialog or file chooser waits for an answer.
+- An open JS dialog blocks the page. An action that needs the page then fails at once, and its error names `odt_browser_dialog`.
 - Opening a tab and navigating are actions too, so a dialog that the first page opens is their result.
 - Each call ends within 30 seconds, with the install wait and the page start included. A call that reaches the limit says that its action can still complete. When the MCP client stops waiting, the host stops the call.
 - `odt_browser_wait` waits up to its `timeoutMs`, 10 seconds by default.
+- A text wait ends when any frame shows the text. It ignores hidden matches, closed `details` content, and frames in a hidden `iframe`. Text behind an open dialog counts, because the page and its snapshot still show it.
+- A text wait does not read accessible names or field values, although a snapshot shows them. An icon button often has the same name as the page that it opens, so its name would end the wait too early.
 - The runtimes run the OpenDucktor tools without an approval. Codex gets `default_tools_approval_mode = "approve"` for the `openducktor` server, and `enabled_tools` limits it to the tools of the session. OpenCode gets `allow` rules for the allowed tools. Claude approves them in its pre-tool-use hook.
 - The console tool reads a bounded history of console messages and page errors, recorded from the moment the tab opens.
 - `odt_browser_list`, `odt_browser_set_viewport`, and `odt_browser_screenshot` report the [page size](#page-size) of the tab, for example `1280 wide, height follows the panel (612 px)` or `fits the panel (500 × 612 px)`.
