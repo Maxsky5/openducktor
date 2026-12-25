@@ -4,23 +4,33 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { scripts } from "../package.json";
 
-test("runs workspace tests and reports failure after root script tests fail", async () => {
+const suites = [
+  "@openducktor/frontend",
+  "@openducktor/host",
+  "@openducktor/web",
+  "@openducktor/small-suite",
+];
+
+test("runs every suite and reports failure when the root script tests fail", async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "openducktor-test-command-"));
   try {
-    const workspace = path.join(directory, "suite");
-    await mkdir(workspace);
+    const testScripts = Object.entries(scripts).filter(([name]) => /^test(:|$)/.test(name));
     await Bun.write(
       path.join(directory, "package.json"),
       JSON.stringify({
         private: true,
-        workspaces: ["suite"],
-        scripts: { test: scripts.test, "test:scripts": "exit 1" },
+        workspaces: ["suites/*"],
+        scripts: { ...Object.fromEntries(testScripts), "test:scripts": "exit 1" },
       }),
     );
-    await Bun.write(
-      path.join(workspace, "package.json"),
-      JSON.stringify({ name: "test-suite", scripts: { test: "echo Workspace tests ran." } }),
-    );
+    for (const [index, name] of suites.entries()) {
+      const workspace = path.join(directory, "suites", String(index));
+      await mkdir(workspace, { recursive: true });
+      await Bun.write(
+        path.join(workspace, "package.json"),
+        JSON.stringify({ name, scripts: { test: `echo Ran ${name} with` } }),
+      );
+    }
 
     const result = Bun.spawnSync({
       cmd: [process.execPath, "run", "test"],
@@ -31,7 +41,11 @@ test("runs workspace tests and reports failure after root script tests fail", as
     });
 
     expect(result.exitCode, result.stderr.toString()).toBe(1);
-    expect(result.stdout.toString()).toContain("Workspace tests ran.");
+    const output = result.stdout.toString();
+    for (const shard of ["1/3", "2/3", "3/3"]) {
+      expect(output).toContain(`Ran @openducktor/frontend with --shard=${shard}`);
+    }
+    for (const name of suites) expect(output).toContain(`Ran ${name} with`);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

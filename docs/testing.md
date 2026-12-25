@@ -61,7 +61,7 @@ Use [withViteTestServer](../packages/openducktor-web/src/vite-test-server.ts) fo
 
 ## Parallel runs
 
-- `bun run test` runs the complete local suite without sharding. It runs the root script tests and then runs the workspaces in sequence. Each suite streams its logs, warnings, errors, and timeouts and prints its own counts. Bun's `--only-failures` hides passing case names. The oxlint rule tests use Node's built-in `spec` reporter and a five-second timeout.
+- `bun run test` runs the complete local suite. It runs these groups at the same time: the root script tests, three shards of the frontend suite, the host suite, the web suite, and the other workspaces in sequence. A failure in one group does not stop the other groups. Each suite streams its logs, warnings, errors, and timeouts behind the name of its group and prints its own counts. Bun's `--only-failures` hides passing case names. The oxlint rule tests use Node's built-in `spec` reporter and a five-second timeout.
 - To see every case in a Bun suite, run `bun test` from its workspace directory. Keep the flags from that workspace's test script, except `--only-failures`.
 - Use `bun run --filter <workspace> test <file>` to run a selected workspace test file. A file selection that matches no tests returns an error.
 - `bun run test:scripts` discovers tests in `scripts/`. Pass a file path to run one of them. Run `bun run test:post-build` after a build to check the built SQLite import workers.
@@ -69,7 +69,7 @@ Use [withViteTestServer](../packages/openducktor-web/src/vite-test-server.ts) fo
 - Linux and macOS use three shards, and Windows uses four. The macOS test jobs, the Checks job, and the Build job fit within the limit of five concurrent macOS jobs.
 - The `TypeScript Workspace Quality` job of a platform is its required check. It runs also when a run is cancelled, and it passes only when the `Checks`, `Build`, and `Tests` jobs of that platform pass.
 - On Windows, CI puts `TMP` and `TEMP` on the `D:` drive, because temp trees there are faster than on `C:`.
-- The frontend suite runs serially with one DOM and module registry per run or CI shard. The preload enables React `act` diagnostics. It unmounts Testing Library views, dismisses notifications, and clears unmanaged body content and web storage after each test. The command uses `--bail=1` because a timed-out async test can continue and change the state of later tests.
+- The frontend suite runs serially with one DOM and module registry per run or shard. `bun run test` uses the same three shards as CI on Linux and macOS. The preload enables React `act` diagnostics. It unmounts Testing Library views, dismisses notifications, and clears unmanaged body content and web storage after each test. The command uses `--bail=1` because a timed-out async test can continue and change the state of later tests.
 - `packages/host` runs with `bun test --parallel=2 --no-isolate`. Two workers limit process load on Windows CI.
 - `packages/frontend-core` runs with `bun test --parallel`, so each file has its own global. Its tests run without DOM globals. A test file that renders React or reads browser APIs imports `test-support/dom-environment` first. Keep pure tests without it, so they prove that the package runs without a DOM.
 - The host worker bundle test runs under Node, Bun, and Electron. Its setup installs Electron from `apps/electron` only when the run includes a worker bundle test.
