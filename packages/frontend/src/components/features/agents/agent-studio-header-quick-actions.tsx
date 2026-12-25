@@ -225,11 +225,6 @@ export function QuickActionsMenu({
       }) ?? primaryAction.label)
     : "No quick action is available for this task.";
 
-  const handleOpenChange = (open: boolean): void => {
-    onOpenChange(open);
-    if (open) for (const option of options) if (!option.disabled) onQuickActionIntent(option);
-  };
-
   const selectMenuEntry = (entry: QuickActionMenuEntry): void => {
     if (
       getEntryDisabledReason(
@@ -309,7 +304,7 @@ export function QuickActionsMenu({
           </ShortcutText>
         </TooltipContent>
       </Tooltip>
-      <Popover open={isMenuOpen} onOpenChange={handleOpenChange}>
+      <Popover open={isMenuOpen} onOpenChange={onOpenChange}>
         <Tooltip>
           <TooltipTrigger asChild>
             <PopoverTrigger asChild>

@@ -52,7 +52,7 @@ type TaskWorkflowActionGroupProps = {
   shortcutsAvailable?: boolean;
   task: TaskCard;
   onAction: (action: TaskWorkflowAction) => void;
-  /** Runs before a click on a workflow action, also when the menu with the action opens. */
+  /** Runs before a click on a workflow action. An open of the menu does not run it. */
   onActionIntent?: ((action: TaskWorkflowAction) => void) | undefined;
   includeActions?: readonly TaskWorkflowAction[];
   hasActiveSession?: boolean;
@@ -372,15 +372,9 @@ function TaskWorkflowActionMenu({
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useShortcutPortalOwner(menuTriggerRef, () => setMenuOpen(false));
   const menuContentRef = useRef<HTMLDivElement>(null);
-  const handleOpenChange = (open: boolean): void => {
-    setMenuOpen(open);
-    if (!open) return;
-    for (const action of actionItems) if (!disabledActions.has(action)) onActionIntent?.(action);
-    for (const action of extraMenuActions) if (!action.disabled) action.onIntent?.();
-  };
 
   return (
-    <Popover open={isMenuOpen} onOpenChange={handleOpenChange}>
+    <Popover open={isMenuOpen} onOpenChange={setMenuOpen}>
       <PopoverTrigger asChild>
         <Button
           type="button"
@@ -484,6 +478,11 @@ function MenuActionButton({
     <Button
       {...intentHandlers}
       {...props}
+      onFocus={(event) => {
+        // The menu focuses its first item when it opens. Only a move between items is a sign.
+        if (event.currentTarget.parentElement?.contains(event.relatedTarget))
+          intentHandlers.onFocus(event);
+      }}
       type="button"
       size="sm"
       className={cn(
