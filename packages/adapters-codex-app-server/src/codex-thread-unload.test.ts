@@ -31,10 +31,12 @@ const setup = (runtimeVersion: string | null = "codex-cli 0.179.0") => {
   ];
   let historyThread: Partial<CodexAppServerThread> = { status: { type: "idle" } };
   let beforeUnsubscribe = Promise.resolve();
+  let titlesFail = false;
   const request = transport.request.bind(transport);
   transport.request = async (input, onResponse?: () => void) => {
     const answer = await request(input, onResponse);
     if (input.method === "thread/unsubscribe") await beforeUnsubscribe;
+    if (input.method === "thread/name/set" && titlesFail) throw new Error("name failed");
     if (input.method === "thread/read")
       return { thread: codexThreadFixture({ id: input.params.threadId, ...historyThread }) };
     if (input.method === "thread/turns/list" && input.params.limit !== 1)
@@ -80,6 +82,25 @@ const setup = (runtimeVersion: string | null = "codex-cli 0.179.0") => {
       await emitTurn("turn/started");
       await emitTurn("turn/completed");
     },
+    runTurnWithBackgroundCommand: async (threadId = STARTED) => {
+      await emitTurn("turn/started", threadId);
+      await emit({
+        method: "item/started",
+        params: {
+          threadId,
+          turnId: "turn-1",
+          startedAtMs: Date.now(),
+          item: codexCommandExecutionItemFixture({
+            id: "dev",
+            processId: "dev-process",
+            status: "inProgress",
+            exitCode: null,
+            aggregatedOutput: null,
+          }),
+        },
+      });
+      await emitTurn("turn/completed", threadId);
+    },
     spawnChild: () =>
       emit({
         method: "item/completed",
@@ -110,6 +131,9 @@ const setup = (runtimeVersion: string | null = "codex-cli 0.179.0") => {
     ): void => {
       historyItems = items;
       historyThread = { status: { type: "idle" }, ...thread };
+    },
+    failTitles: () => {
+      titlesFail = true;
     },
     holdUnsubscribe: () => {
       const { promise, resolve } = Promise.withResolvers<void>();
@@ -155,23 +179,7 @@ describe("unload of released Codex threads", () => {
 
     const background = setup();
     await background.start();
-    await background.emitTurn("turn/started");
-    await background.emit({
-      method: "item/started",
-      params: {
-        threadId: STARTED,
-        turnId: "turn-1",
-        startedAtMs: Date.now(),
-        item: codexCommandExecutionItemFixture({
-          id: "dev",
-          processId: "dev-process",
-          status: "inProgress",
-          exitCode: null,
-          aggregatedOutput: null,
-        }),
-      },
-    });
-    await background.emitTurn("turn/completed");
+    await background.runTurnWithBackgroundCommand();
     await background.release();
     expect(background.called("thread/unsubscribe")).toEqual([]);
   });
@@ -203,6 +211,57 @@ describe("unload of released Codex threads", () => {
     await known.adapter.loadSessionHistory(ref("thread-idle"));
     await known.release("thread-idle");
     expect(known.called("thread/unsubscribe")).toEqual(["thread-idle"]);
+  });
+
+  test("keeps a reopened thread that stayed loaded, because a command of it can still run", async () => {
+    const known = setup();
+    await known.adapter.resumeSession(ref("thread-idle"));
+    await known.runTurnWithBackgroundCommand("thread-idle");
+    await known.release("thread-idle");
+
+    // The turn can start a command after the release, when the adapter no longer follows it.
+    const unknown = setup();
+    await unknown.adapter.resumeSession(ref("thread-idle"));
+    await unknown.emitTurn("turn/started", "thread-idle");
+    await unknown.release("thread-idle");
+
+    for (const codex of [known, unknown]) {
+      await codex.adapter.resumeSession(ref("thread-idle"));
+      await codex.adapter.loadSessionHistory(ref("thread-idle"));
+      await codex.release("thread-idle");
+      expect(codex.called("thread/unsubscribe")).toEqual([]);
+    }
+  });
+
+  test("keeps an open thread whose session was replaced while a command runs", async () => {
+    const codex = setup();
+    const chat = ref("thread-idle", {
+      sessionScope: { kind: "repository", workspaceId: "repo" },
+    });
+    codex.transport.firstTurnStatus = null;
+    await codex.adapter.resumeSession(chat);
+    await codex.runTurnWithBackgroundCommand("thread-idle");
+    // A chat whose title update failed resumes its open thread again.
+    codex.failTitles();
+    const title = codex.adapter.updateSessionTitle({ ...chat, title: "Renamed" });
+    expect(await title.catch((cause: Error) => cause.message)).toBe("name failed");
+    await codex.adapter.resumeSession(chat);
+    await codex.adapter.loadSessionHistory(chat);
+
+    await codex.release("thread-idle");
+
+    expect(codex.called("thread/resume")).toEqual(["thread-idle", "thread-idle"]);
+    expect(codex.called("thread/unsubscribe")).toEqual([]);
+  });
+
+  test("ends the subscription again after a reopen of an unloaded chat", async () => {
+    const codex = setup();
+    for (let round = 0; round < 2; round++) {
+      await codex.adapter.resumeSession(ref("thread-idle"));
+      await codex.adapter.loadSessionHistory(ref("thread-idle"));
+      await codex.release("thread-idle");
+    }
+    expect(codex.called("thread/unsubscribe")).toEqual(["thread-idle", "thread-idle"]);
   });
 
   test.each<[string, CodexAppServerThreadItem, Partial<CodexAppServerThread>]>([

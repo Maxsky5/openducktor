@@ -2326,9 +2326,13 @@ export class CodexAppServerAdapter
       }
     }
     if (session) {
-      const canUnload = canUnloadCodexThread(session, this.options.readRuntimeVersion?.() ?? null);
+      const terminals = this.runtimeEvents.backgroundTerminals(session.runtimeId);
+      const canUnload =
+        !terminals.canRunCommands(session.threadId) &&
+        canUnloadCodexThread(session, this.options.readRuntimeVersion?.() ?? null);
       this.releaseSessionTree(session);
       if (canUnload) void this.unloadThread(session);
+      else terminals.stayLoaded(session.threadId);
     } else {
       this.generatedImages.releaseSession(input);
     }
