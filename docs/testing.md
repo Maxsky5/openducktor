@@ -114,7 +114,7 @@ The web runner tab test uses `Bun.WebView` to check iframe sandbox support, focu
 bun run --filter @openducktor/web test src/browser-tabs/browser-tab-content.browser.test.ts
 ```
 
-The session list motion test uses `Bun.WebView` in the same way. It measures each frame of a row that moves between groups, of a move that turns back, of a move that a later commit keeps, of rows and groups that leave, of a row that comes back, and of a row that fades in. A test runs in `packages/openducktor-web`, because the DOM globals of the frontend tests replace the `Response` that `Bun.serve` needs.
+The session list motion test uses `Bun.WebView` in the same way. It measures each frame of a row that moves between groups, of a move that turns back, of a move that a later commit keeps, of rows and groups that leave, of a row that comes back, and of a row that fades in. It also checks that the number of forced layouts does not grow with the list. A test runs in `packages/openducktor-web`, because the DOM globals of the frontend tests replace the `Response` that `Bun.serve` needs.
 
 ```sh
 bun run --filter @openducktor/web test src/session-navigation/session-navigation-motion.browser.test.ts
