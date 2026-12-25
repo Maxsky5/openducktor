@@ -1,7 +1,8 @@
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, mock, spyOn, test } from "bun:test";
 import type { SDKControlGetContextUsageResponse } from "@anthropic-ai/claude-agent-sdk";
 import { Effect } from "effect";
 import type { HostOperationErrorAggregate } from "../../effect/host-errors";
+import type { ClaudeAgentSdkEvent } from "./claude-agent-sdk-types";
 import {
   CLAUDE_CONTEXT_USAGE_TIMEOUT_MS,
   flushClaudeLiveContextUsageRefresh,
@@ -12,6 +13,8 @@ import {
   createClaudeContextUsageResponse,
   createClaudeSession,
   emptyClaudeQuery,
+  ignoreClaudeBackgroundFailure,
+  waitForTimers,
 } from "./claude-agent-sdk-session-io.test-support";
 
 describe("readClaudeContextUsageFromQuery", () => {
@@ -146,5 +149,62 @@ describe("Claude live context usage refresh", () => {
         cause: publicationError,
       }),
     ]);
+  });
+
+  test.each([
+    {
+      outcome: "total",
+      settle: (read: PromiseWithResolvers<SDKControlGetContextUsageResponse>) =>
+        read.resolve(createClaudeContextUsageResponse(52_000, 200_000)),
+      event: { type: "session_context_updated", totalTokens: 52_000 },
+      warnings: 0,
+    },
+    {
+      outcome: "error",
+      settle: (read: PromiseWithResolvers<SDKControlGetContextUsageResponse>) =>
+        read.reject(new Error("context unavailable")),
+      event: { type: "session_context_error", message: "context unavailable" },
+      warnings: 1,
+    },
+  ])("a flush waits for the exact read and its $outcome", async ({ settle, event, warnings }) => {
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const summaryRead = Promise.withResolvers<SDKControlGetContextUsageResponse>();
+      const exactRead = Promise.withResolvers<SDKControlGetContextUsageResponse>();
+      const exactReadStarted = Promise.withResolvers<void>();
+      const events: ClaudeAgentSdkEvent[] = [];
+      const session = createClaudeSession({
+        query: Object.assign(emptyClaudeQuery(), {
+          getContextUsage: (options?: { detail: "summary" }) => {
+            if (options?.detail === "summary") return summaryRead.promise;
+            exactReadStarted.resolve();
+            return exactRead.promise;
+          },
+        }),
+      });
+      scheduleClaudeLiveContextUsageRefresh({
+        session,
+        timestamp: "2026-06-25T20:00:10.000Z",
+        emit: (_session, emitted) => events.push(emitted),
+        onBackgroundFailure: ignoreClaudeBackgroundFailure,
+      });
+      let flushed = false;
+      const flush = flushClaudeLiveContextUsageRefresh(session).then(() => {
+        flushed = true;
+      });
+
+      summaryRead.resolve({ ...createClaudeContextUsageResponse(47_000, 200_000), apiUsage: null });
+      await exactReadStarted.promise;
+      await waitForTimers();
+      expect(flushed).toBe(false);
+      expect(events).toEqual([]);
+
+      settle(exactRead);
+      await flush;
+      expect(events).toEqual([expect.objectContaining(event)]);
+      expect(warn).toHaveBeenCalledTimes(warnings);
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
