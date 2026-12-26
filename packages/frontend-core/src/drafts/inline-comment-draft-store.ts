@@ -1,3 +1,8 @@
+import {
+  isReviewCommentInFolder,
+  type ReviewComment,
+  type WorkspaceSessionRefInput,
+} from "@openducktor/contracts";
 import { createStore, type StoreApi } from "zustand/vanilla";
 import type { ClientStorage } from "../platform/client-storage";
 import type { InlineCommentOwner } from "./inline-comment-owner";
@@ -15,26 +20,15 @@ import {
   setOwnerWarning,
 } from "./owner-record-persistence";
 
-export type InlineCommentSide = "old" | "new";
+export type InlineCommentSide = ReviewComment["side"];
 type InlineCommentStatus = "pending" | "submitting";
 type InlineCommentPersistenceWarning = OwnerRecordWarning;
 
-export type InlineCommentContextLine = {
-  lineNumber: number;
-  text: string;
-  isSelected: boolean;
-};
+export type InlineCommentContextLine = ReviewComment["codeContext"][number];
 
-export type InlineCommentDraft = {
+/** A diff comment that the user can still edit, with its send state. */
+export type InlineCommentDraft = ReviewComment & {
   id: string;
-  filePath: string;
-  diffScope: DiffScope;
-  startLine: number;
-  endLine: number;
-  side: InlineCommentSide;
-  text: string;
-  codeContext: InlineCommentContextLine[];
-  language: string | null;
   revision: number;
   submissionId: string | null;
   createdAt: number;
@@ -46,14 +40,7 @@ export type InlineCommentDraftSnapshot = Pick<InlineCommentDraft, "id" | "revisi
 
 type InlineCommentLineRange = Pick<InlineCommentDraft, "startLine" | "endLine">;
 
-export type AddInlineCommentDraftInput = {
-  filePath: string;
-  diffScope: DiffScope;
-  startLine: number;
-  endLine: number;
-  side: InlineCommentSide;
-  text: string;
-  codeContext: InlineCommentContextLine[];
+export type AddInlineCommentDraftInput = Omit<ReviewComment, "language"> & {
   language?: string | null;
 };
 
@@ -64,6 +51,12 @@ export type InlineCommentDraftStore = {
   addDraft: (ownerKey: string, draft: AddInlineCommentDraftInput) => string;
   updateDraft: (ownerKey: string, id: string, text: string) => void;
   removeDraft: (ownerKey: string, id: string) => void;
+  /** Removes the comments of an owner that no longer exists, also the saved ones. */
+  removeOwner: (ownerKey: string) => void;
+  /** Restarts the expiry of the saved comments of an owner. */
+  refreshOwner: (ownerKey: string) => void;
+  /** Loads the saved comments of an owner, and returns all its comments. */
+  readOwner: (ownerKey: string) => InlineCommentDraft[];
   getPendingDrafts: (ownerKey: string) => InlineCommentDraft[];
   beginSubmittingDrafts: (ownerKey: string, drafts: InlineCommentDraftSnapshot[]) => string | null;
   restoreSubmittingDrafts: (submissionId: string) => void;
@@ -72,6 +65,8 @@ export type InlineCommentDraftStore = {
     ownerKey: string,
     diffScope: DiffScope,
     presentFilePaths: ReadonlySet<string>,
+    /** The folder of the diff. Comments of another folder stay. */
+    folder?: string | null,
   ) => void;
   getDraftCount: (ownerKey: string) => number;
   getFileDraftCount: (ownerKey: string, filePath: string, diffScope?: DiffScope) => number;
@@ -124,6 +119,7 @@ const compareDrafts = (left: InlineCommentDraft, right: InlineCommentDraft): num
 };
 
 const toPersistedDraft = (draft: InlineCommentDraft): PersistedInlineCommentDraft => ({
+  ...(draft.workingDirectory !== undefined && { workingDirectory: draft.workingDirectory }),
   id: draft.id,
   filePath: draft.filePath,
   diffScope: draft.diffScope,
@@ -209,6 +205,7 @@ export const createInlineCommentDraftStore = ({
         text,
         codeContext: draft.codeContext,
         language: draft.language ?? null,
+        ...(draft.workingDirectory !== undefined && { workingDirectory: draft.workingDirectory }),
         revision: generateRevision(),
         submissionId: null,
         createdAt: Date.now(),
@@ -271,6 +268,20 @@ export const createInlineCommentDraftStore = ({
       markOwnerChanged(ownerKey);
     },
 
+    removeOwner: (ownerKey) => {
+      set((state) => ({ draftsByOwner: { ...state.draftsByOwner, [ownerKey]: [] } }));
+      markOwnerChangedNow(ownerKey);
+    },
+
+    refreshOwner: (ownerKey) => {
+      if (get().readOwner(ownerKey).length > 0) markOwnerChanged(ownerKey);
+    },
+
+    readOwner: (ownerKey) => {
+      get().hydrate(ownerKey);
+      return readOwnerDrafts(ownerKey);
+    },
+
     getPendingDrafts: (ownerKey) =>
       readOwnerDrafts(ownerKey)
         .filter((draft) => draft.status === "pending")
@@ -328,8 +339,8 @@ export const createInlineCommentDraftStore = ({
       }
     },
 
-    dropDraftsForMissingFiles: (ownerKey, diffScope, presentFilePaths) => {
-      const validationKey = `${ownerKey}\u0000${diffScope}`;
+    dropDraftsForMissingFiles: (ownerKey, diffScope, presentFilePaths, folder) => {
+      const validationKey = [ownerKey, diffScope, folder ?? ""].join("\u0000");
       if (validatedOwnerScopes.has(validationKey)) {
         return;
       }
@@ -341,7 +352,12 @@ export const createInlineCommentDraftStore = ({
       }
 
       const nextDrafts = drafts.filter((draft) => {
-        if (draft.diffScope !== diffScope || presentFilePaths.has(draft.filePath)) return true;
+        if (
+          draft.diffScope !== diffScope ||
+          presentFilePaths.has(draft.filePath) ||
+          !isReviewCommentInFolder(draft, folder)
+        )
+          return true;
         if (draft.status !== "submitting") return false;
         // Keep the batch locked until Send settles, then drop only these missing revisions.
         if (draft.submissionId !== null) {
@@ -406,6 +422,13 @@ export const createInlineCommentDraftStore = ({
     },
   });
 };
+
+/** The comment owner key of a session, or of the draft that starts it. */
+export const sessionCommentOwnerKey = ({
+  workspaceId,
+  sessionId,
+}: WorkspaceSessionRefInput): string =>
+  toInlineCommentDraftStorageKey({ workspaceId, workspaceSessionId: sessionId });
 
 export const toInlineCommentDraftOwnerKey = (owner: InlineCommentOwner | null): string | null => {
   if (!owner || !owner.workspaceId.trim()) return null;

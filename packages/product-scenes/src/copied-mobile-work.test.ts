@@ -61,7 +61,7 @@ const { emptyDiffCopy } = await importProduct<{
 // SAFETY: review-comment-message.ts exports this function.
 const { formatReviewCommentsBlock } = await importProduct<{
   formatReviewCommentsBlock: (drafts: Draft[]) => string;
-}>("packages/frontend-core/src/drafts/review-comment-message.ts");
+}>("packages/contracts/src/review-comment-message.ts");
 // SAFETY: highlight.ts exports this function.
 const { languageForFilePath } = await importProduct<{
   languageForFilePath: (path: string) => string | null;

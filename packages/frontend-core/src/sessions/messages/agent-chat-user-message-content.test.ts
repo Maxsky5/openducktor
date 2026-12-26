@@ -1,13 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { buildMessage } from "../../test-support/agent-chat-transcript-fixtures";
 import { formatCitationsBlock } from "../../citations/chat-citation-block";
-import { formatReviewCommentsBlock } from "../../drafts/review-comment-message";
 import type { AgentUserMessageDisplayPart } from "@openducktor/core";
 import {
   formatMessageContextText,
   formatSessionLink,
   SUBAGENT_RESULTS_HEADER,
   SUBAGENT_QUESTION_HEADER,
+  formatReviewCommentsBlock,
 } from "@openducktor/contracts";
 import {
   buildQueuedMessageContent,

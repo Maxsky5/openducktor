@@ -1,15 +1,16 @@
+import type { SentReviewComment } from "@openducktor/contracts";
 import type {
   InlineCommentDraft,
   InlineCommentDraftStoreApi,
 } from "@openducktor/frontend-core/drafts/inline-comment-draft-store";
-import {
-  reviewCommentTarget,
-  type SentReviewComment,
-} from "@openducktor/frontend-core/drafts/review-comment-message";
+import { reviewCommentTarget } from "@openducktor/frontend-core/drafts/review-comment-target";
 import type { ReactElement } from "react";
 import type { FeedbackItem } from "./feedback-item";
 
-type DiffTarget = Pick<SentReviewComment, "filePath" | "diffScope" | "startLine" | "endLine"> & {
+type DiffTarget = Pick<
+  SentReviewComment,
+  "filePath" | "folder" | "diffScope" | "startLine" | "endLine"
+> & {
   change: SentReviewComment["change"];
   codeLines: SentReviewComment["codeLines"];
 };
@@ -17,7 +18,12 @@ type DiffTarget = Pick<SentReviewComment, "filePath" | "diffScope" | "startLine"
 const DIFF_NAMES = { uncommitted: "Uncommitted changes", target: "Branch changes" } as const;
 
 const subtitleOf = (target: DiffTarget): string =>
-  `${target.filePath} · ${DIFF_NAMES[target.diffScope]} · ${target.change}`;
+  [
+    target.filePath,
+    ...(target.folder === null ? [] : [`in ${target.folder}`]),
+    DIFF_NAMES[target.diffScope],
+    target.change,
+  ].join(" · ");
 
 /** The commented lines of a diff, with their numbers. */
 function DiffLines({ lines }: { lines: DiffTarget["codeLines"] }): ReactElement {
@@ -39,6 +45,7 @@ const pendingTarget = (draft: InlineCommentDraft): DiffTarget => {
   const selected = draft.codeContext.filter((line) => line.isSelected);
   return {
     filePath: draft.filePath,
+    folder: draft.workingDirectory ?? null,
     diffScope: draft.diffScope,
     startLine: draft.startLine,
     endLine: draft.endLine,
