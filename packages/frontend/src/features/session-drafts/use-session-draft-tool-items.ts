@@ -82,7 +82,8 @@ export function useSessionDraftToolItems({
   useReportedItems(
     draftId,
     "comment",
-    useMemo(() => comments && comments.map((comment) => comment.id), [comments]),
+    // An edit makes a new revision. It counts as a new item, so it restarts the expiry of the draft.
+    useMemo(() => comments && comments.map(({ id, revision }) => `${id}:${revision}`), [comments]),
   );
   const { annotations } = useBrowserAnnotations(
     draft && {
