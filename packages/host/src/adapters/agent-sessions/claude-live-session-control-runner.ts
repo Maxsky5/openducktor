@@ -9,9 +9,13 @@ import {
   toAgentSessionControlLaunchSummary,
   toStartedSessionRoot,
 } from "../../application/agent-sessions/agent-session-control-summary";
+import { runnerWorkspaceScopeOf } from "../../application/agent-sessions/runner-workspace-scope";
 import { baselineLiveSessionChanges } from "../../application/agent-sessions/baseline-live-session-changes";
 import type { createClaudeLiveSessionState } from "./claude-live-session-state";
-import type { createClaudeLiveSessionEventCoordinator } from "./claude-live-session-event-coordinator";
+import type {
+  ClaudeControlTarget,
+  createClaudeLiveSessionEventCoordinator,
+} from "./claude-live-session-event-coordinator";
 import { commitTitleUpdate } from "../../application/agent-sessions/agent-session-title-update";
 import type { HostError } from "../../effect/host-errors";
 import type {
@@ -33,17 +37,16 @@ type CommitMutation = <Value>(
   mutation: () => AgentSessionLiveAdapterMutation<Value>,
 ) => Effect.Effect<Value, HostError>;
 
+type EventCoordinator = ReturnType<typeof createClaudeLiveSessionEventCoordinator>;
+
 export const createClaudeControlRunner = ({
-  runControlMutation,
+  coordinator: { runNativeControl, runSessionClosure, runSessionControl },
   commit,
   applyControlSummary,
   reportProjectionFailure,
-  runSessionClosure,
   removeSession,
 }: {
-  runControlMutation: <Value>(
-    effect: Effect.Effect<Value, HostError>,
-  ) => Effect.Effect<Value, HostError>;
+  coordinator: EventCoordinator;
   commit: CommitMutation;
   applyControlSummary: ReturnType<typeof createClaudeLiveSessionState>["applyControlSummary"];
   reportProjectionFailure: (
@@ -51,9 +54,6 @@ export const createClaudeControlRunner = ({
     scope: RunnerWorkspaceRef,
     failure: HostError,
   ) => Effect.Effect<void, HostError>;
-  runSessionClosure: ReturnType<
-    typeof createClaudeLiveSessionEventCoordinator
-  >["runSessionClosure"];
   removeSession: ReturnType<typeof createClaudeLiveSessionState>["removeSession"];
 }) => {
   const retainSummary = (
@@ -91,37 +91,40 @@ export const createClaudeControlRunner = ({
           changes: removeSession(ref),
         })),
       ),
-    /** `scope` is the workspace checkout of the request. Summaries carry no workspace. */
+    /**
+     * Launches a session and retains its summary. `scope` is the workspace checkout of the
+     * request. Summaries carry no workspace.
+     */
     runSummary: (
       operation: string,
       scope: RunnerWorkspaceRef,
-      run: () => Effect.Effect<AgentSessionSummary, HostError>,
+      target: ClaudeControlTarget,
+      launch: (
+        onSessionId: (externalSessionId: string) => void,
+      ) => Effect.Effect<AgentSessionSummary, HostError>,
       options: SummaryOptions = {},
     ): Effect.Effect<AgentSessionControlLaunchSummary, HostError> =>
-      runControlMutation(
-        run().pipe(
-          Effect.flatMap((summary) => retainSummary(operation, scope, summary, options)),
-          Effect.flatMap((summary) =>
-            toAgentSessionControlLaunchSummary(summary, scope.runnerId, operation),
+      runNativeControl(target, launch, (summary) =>
+        retainSummary(operation, scope, summary, options).pipe(
+          Effect.flatMap((retained) =>
+            toAgentSessionControlLaunchSummary(retained, scope.runnerId, operation),
           ),
         ),
       ),
     runTitleUpdate: (
       operation: string,
-      scope: RunnerWorkspaceRef,
+      ref: AgentSessionLiveRef,
       run: () => Effect.Effect<AgentSessionTitleUpdateResult, HostError>,
-    ): Effect.Effect<AgentSessionTitleUpdateOutcome, HostError> =>
-      runControlMutation(
-        run().pipe(
-          Effect.flatMap((result) =>
-            commitTitleUpdate(
-              result,
-              (summary) => retainSummary(operation, scope, summary, { keepActivity: true }),
-              (failure) => reportProjectionFailure(operation, scope, failure),
-            ),
-          ),
+    ): Effect.Effect<AgentSessionTitleUpdateOutcome, HostError> => {
+      const scope = runnerWorkspaceScopeOf(ref);
+      return runSessionControl(ref.externalSessionId, Effect.suspend(run), (result) =>
+        commitTitleUpdate(
+          result,
+          (summary) => retainSummary(operation, scope, summary, { keepActivity: true }),
+          (failure) => reportProjectionFailure(operation, scope, failure),
         ),
-      ),
+      );
+    },
   };
 };
 

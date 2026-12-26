@@ -5,14 +5,13 @@ import type { HostError } from "../../effect/host-errors";
 import type { ClaudeAgentSdkService } from "../../application/runtimes/claude-agent-sdk-service";
 import type { ClaudeSdkHelpers } from "../claude/claude-sdk-helper-client";
 import { listClaudeSessionMetadata } from "../claude/claude-session-metadata";
-import { runnerWorkspaceScopeOf } from "../../application/agent-sessions/runner-workspace-scope";
 import { createRuntimeSessionImportAdapter } from "./runtime-session-import-adapter";
 export const createClaudeSessionImportAdapter = (
   service: Pick<ClaudeAgentSdkService, "inspectSessionForImport">,
   runtimeId: string,
   /** Retains the attached summary under the workspace checkout of the import request. */
   publish: (
-    scope: RunnerWorkspaceRef,
+    ref: RunnerWorkspaceRef & { readonly externalSessionId: string },
     attach: () => Effect.Effect<AgentSessionSummary, HostError>,
   ) => Effect.Effect<unknown, HostError>,
   sdkHelpers?: Pick<ClaudeSdkHelpers, "listSessions">,
@@ -26,10 +25,7 @@ export const createClaudeSessionImportAdapter = (
       return {
         metadata: handle.metadata,
         selectedModel: handle.selectedModel,
-        attach: () =>
-          Effect.runPromise(publish(runnerWorkspaceScopeOf(input), () => handle.attach)).then(
-            () => undefined,
-          ),
+        attach: () => Effect.runPromise(publish(input, () => handle.attach)).then(() => undefined),
       };
     },
   });

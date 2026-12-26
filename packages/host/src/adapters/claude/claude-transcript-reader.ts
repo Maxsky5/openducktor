@@ -433,16 +433,18 @@ export const createClaudeTranscriptReader = (
         for (const path of sourcePaths)
           fingerprints.set(path, yield* readClaudeTranscriptFingerprint(path));
         const key = JSON.stringify([expectedCwd, input.workingDirectory, paths, [...fingerprints]]);
-        if (completed?.key === key) {
+        // Another read can replace `completed` during the check, so keep the matched entry.
+        const matched = completed;
+        if (matched?.key === key) {
           yield* verifyClaudeTranscriptScope({
             sessionId: paths.sessionId,
-            historicalWorkingDirectory: completed.historicalWorkingDirectory,
+            historicalWorkingDirectory: matched.historicalWorkingDirectory,
             workingDirectory: input.workingDirectory,
             canonicalWorkingDirectory: expectedCwd,
             gitRunner: options.gitRunner,
             sdkHelpers: options.sdkHelpers,
           });
-          return completed.result;
+          return matched.result;
         }
         completed = undefined;
         const scanned = new Set<string>();
