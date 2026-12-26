@@ -1,4 +1,3 @@
-import { spawn } from "node:child_process";
 import type { EventEmitter } from "node:events";
 import { Effect } from "effect";
 import {
@@ -6,21 +5,10 @@ import {
   type HostOperationErrorAggregate,
   toHostOperationError,
 } from "../../effect/host-errors";
+import { type ProcessCommandRunner, runProcessCommand } from "./process-command";
 
 export type ProcessTreePlatform = NodeJS.Platform;
 export type KillProcess = (pid: number, signal?: NodeJS.Signals | 0) => boolean;
-type ProcessCommandResult = {
-  status: number | null;
-  stdout: Buffer;
-  stderr: Buffer;
-  error?: Error;
-};
-
-type ProcessCommandRunner = (
-  command: string,
-  args: string[],
-) => Effect.Effect<ProcessCommandResult>;
-
 export type InspectProcessTreeDependencies = {
   platform: ProcessTreePlatform;
   runCommand: ProcessCommandRunner;
@@ -51,11 +39,13 @@ export type TerminateProcessTreeInput = {
   waitForExit: (timeoutMs: number) => Effect.Effect<boolean, HostOperationErrorAggregate>;
   stopTimeoutMs: number;
   /**
-   * The root process is the shell of a terminal. An interactive shell ignores SIGTERM, so it gets
-   * SIGHUP, as when a terminal window closes. It gets it only when its programs have exited,
-   * because its exit sends SIGHUP to them, which would cut their SIGTERM cleanup short.
+   * The command line that started the root process, when it is the interactive shell of a terminal.
+   * Such a shell ignores SIGTERM, so it gets SIGHUP, as when a terminal window closes. It gets it
+   * only when its programs have exited, because its exit sends SIGHUP to them, which would cut their
+   * SIGTERM cleanup short. A root with another command line gets no SIGHUP: `exec` replaced the
+   * shell with a program, which can still clean up after SIGTERM.
    */
-  hangUpShell?: boolean;
+  interactiveShell?: readonly string[];
   signalDependencies?: SignalProcessTreeDependencies;
 };
 
@@ -120,50 +110,6 @@ export const processTreeIsAlive = (
   platform: ProcessTreePlatform = process.platform,
   kill: KillProcess = process.kill,
 ): boolean => processIsAlive(platform === "win32" ? pid : -pid, kill);
-
-const runProcessCommand: ProcessCommandRunner = (command, args) =>
-  Effect.callback<ProcessCommandResult>((resume, signal) => {
-    // Shutdown inspects process trees after a terminal signal. In its own process group, a
-    // repeated Ctrl+C cannot kill the inspection and make the runtime stop fail. `execFile`
-    // ignores `detached`, so this runner uses `spawn`.
-    const child = spawn(command, args, {
-      detached: process.platform !== "win32",
-      stdio: ["ignore", "pipe", "pipe"],
-      windowsHide: true,
-    });
-    const stdout: Buffer[] = [];
-    const stderr: Buffer[] = [];
-    child.stdout.on("data", (chunk: Buffer) => stdout.push(chunk));
-    child.stderr.on("data", (chunk: Buffer) => stderr.push(chunk));
-    let settled = false;
-    const finish = (status: number, error?: Error): void => {
-      if (settled) return;
-      settled = true;
-      const result: ProcessCommandResult = {
-        status,
-        stdout: Buffer.concat(stdout),
-        stderr: Buffer.concat(stderr),
-      };
-      if (error) {
-        result.error = error;
-      }
-      resume(Effect.succeed(result));
-    };
-    child.once("error", (error) => finish(1, error));
-    child.once("close", (code, exitSignal) => {
-      if (code === 0) {
-        finish(0);
-        return;
-      }
-      const reason = exitSignal ? `signal ${exitSignal}` : `exit code ${code}`;
-      finish(code ?? 1, new Error(`Command failed with ${reason}: ${command} ${args.join(" ")}`));
-    });
-    const abort = (): void => {
-      child.kill();
-    };
-    signal.addEventListener("abort", abort, { once: true });
-    return Effect.sync(() => signal.removeEventListener("abort", abort));
-  });
 
 export const processTreeHasChildren = (
   pid: number,
@@ -398,6 +344,19 @@ const waitForProcessTreeExit = (
     { concurrency: "unbounded" },
   ).pipe(Effect.map(([ownerClosed, targetsClosed]) => ownerClosed && targetsClosed));
 
+/** Tells if the root process still has this command line. A missing process has none. */
+const hasCommandLine = (
+  pid: number,
+  commandLine: readonly string[],
+  { runCommand }: SignalProcessTreeDependencies,
+): Effect.Effect<boolean> =>
+  runCommand("ps", ["-ww", "-o", "args=", "-p", String(pid)]).pipe(
+    Effect.map(
+      ({ status, stdout }) =>
+        status === 0 && stdout.toString("utf8").trim() === commandLine.join(" "),
+    ),
+  );
+
 /** Sends SIGHUP to the shell when it is the last process of its terminal. */
 const hangUpShellWhenAlone = (
   targets: ProcessTreeSignalTargets,
@@ -427,7 +386,7 @@ export const terminateProcessTree = ({
   isClosed,
   waitForExit,
   stopTimeoutMs,
-  hangUpShell = false,
+  interactiveShell,
   signalDependencies,
 }: TerminateProcessTreeInput): Effect.Effect<void, HostOperationErrorAggregate> =>
   Effect.gen(function* () {
@@ -440,15 +399,21 @@ export const terminateProcessTree = ({
     }
 
     const dependencies = signalDependencies ?? defaultSignalProcessTreeDependencies();
-    const targets = yield* inspectProcessTreeSignalTargets(pid, dependencies);
+    const [targets, hangUpShell] = yield* Effect.all(
+      [
+        inspectProcessTreeSignalTargets(pid, dependencies),
+        interactiveShell && dependencies.platform !== "win32"
+          ? hasCommandLine(pid, interactiveShell, dependencies)
+          : Effect.succeed(false),
+      ],
+      { concurrency: "unbounded" },
+    );
 
     yield* signalProcessTreeEffect(targets, "SIGTERM", dependencies);
     const [stopped] = yield* Effect.all(
       [
         waitForProcessTreeExit(targets, dependencies, waitForExit, stopTimeoutMs),
-        hangUpShell && dependencies.platform !== "win32"
-          ? hangUpShellWhenAlone(targets, dependencies, stopTimeoutMs)
-          : Effect.void,
+        hangUpShell ? hangUpShellWhenAlone(targets, dependencies, stopTimeoutMs) : Effect.void,
       ],
       { concurrency: "unbounded" },
     );

@@ -148,7 +148,8 @@ export const createNodePtyPort = ({
                 isClosed: processTreeClosed,
                 waitForExit,
                 stopTimeoutMs: 500,
-                hangUpShell: true,
+                // A shell that runs one command is not interactive, so SIGTERM ends it.
+                ...(!plan.runsCommand && { interactiveShell: [plan.shell, ...plan.args] }),
               }).pipe(
                 Effect.mapError(
                   (cause) =>
