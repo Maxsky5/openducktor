@@ -105,6 +105,8 @@ jobs:
           ref: ${{ github.event_name == 'release' && 'main' || '' }}
           persist-credentials: false
       - uses: ./.github/actions/setup
+        with:
+          workspaces: "@openducktor/marketing-website"
       - name: Build the static site
         run: bun run --filter @openducktor/marketing-website build
         env:
@@ -121,19 +123,29 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # The long scenes take minutes, so several runners share the Chromium tests of the built site.
+  # The long scenes take minutes, so several runners share the Chromium tests of the built site. The
+  # tag of a test tells its group: a loop of one view, a story of one scene, or neither. Only the
+  # light projects play the loops, and only the desktop one plays the stories.
   browser:
-    name: browser (${{ matrix.shard }}/${{ strategy.job-total }})
+    name: browser (${{ matrix.group }} ${{ matrix.shard }})
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 20
     concurrency:
-      group: marketing-browser-${{ github.event.pull_request.number || 'main' }}-${{ matrix.shard }}
+      group: marketing-browser-${{ github.event.pull_request.number || 'main' }}-${{ matrix.group }}-${{ matrix.shard }}
       cancel-in-progress: true
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        group: [loops, stories, pages]
+        shard: [1/2, 2/2]
+        include:
+          - group: loops
+            select: --grep @loop --project desktop-light --project phone-light
+          - group: stories
+            select: --grep @story --project desktop-light
+          - group: pages
+            select: --grep-invert @loop|@story
     steps:
       # The tests come from the commit of the built site, also when main moves after the build.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -141,6 +153,8 @@ jobs:
           ref: ${{ needs.build.outputs.commit }}
           persist-credentials: false
       - uses: ./.github/actions/setup
+        with:
+          workspaces: "@openducktor/marketing-website"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: marketing-site
@@ -148,15 +162,18 @@ jobs:
       - name: Check the built site in Chromium
         working-directory: apps/marketing-website
         env:
-          SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+          SELECT: ${{ matrix.select }}
+          SHARD: ${{ matrix.shard }}
+        # The runner image has the system libraries of Chromium, because it ships Chrome.
         run: |
-          bunx playwright install --with-deps chromium
-          bun run test:browser --shard="$SHARD"
+          bunx playwright install --only-shell chromium
+          read -ra select <<< "$SELECT"
+          bun run test:browser "${select[@]}" --shard="$SHARD"
       - name: Upload the browser test report
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: marketing-browser-report-${{ matrix.shard }}
+          name: marketing-browser-report-${{ matrix.group }}-${{ strategy.job-index }}
           path: |
             apps/marketing-website/playwright-report/
             apps/marketing-website/test-results/

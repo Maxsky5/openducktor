@@ -111,59 +111,62 @@ const stillFrames = new Map([
 ]);
 const stillOnly = new Map([["runtimes", "[data-picker]"]]);
 
-test("each product view plays one loop, ends on its static frame, and fades through the background into the next loop", async ({
-  page,
-}, testInfo) => {
-  test.skip(testInfo.project.name !== "desktop-light", "One project plays the long scenes.");
-  // The fake clock plays one loop of each view, one step at a time.
-  test.setTimeout(300_000);
-  // With reduced motion, the markup shows the static frame of each view.
-  const still = new Map<string, string>();
-  for (const id of scenes) {
-    still.set(id, await shownText(page, `[data-scene="${id}"] [data-stage]`, stillOnly.get(id)));
-  }
-  const errors: string[] = [];
-  page.on("pageerror", (error) => errors.push(error.message));
-  await playOnFakeClock(page);
-  for (const id of scenes) {
-    const scene = page.locator(`[data-scene="${id}"]`);
-    const stage = scene.locator("[data-stage]");
-    const cover = scene.locator("[data-stage-cover]");
-    await scrollIntoPlayZone(scene);
-    await runUntil(page, async () => (await cover.count()) > 0, 60);
-    // The cover holds the last frame of the loop. The stage holds the first frame of the next loop.
-    await expect(cover, id).toHaveAttribute("aria-hidden", "true");
-    const kind = stillFrames.get(id) ?? "last";
-    if (kind !== "middle") {
-      const frame = kind === "first" ? "[data-stage]" : "[data-stage-cover]";
-      expect(await shownText(page, `[data-scene="${id}"] ${frame}`), id).toBe(still.get(id));
-    }
-    // The first frame waits under the cover and shows only after the last frame fades out.
-    expect(await stage.evaluate((element) => getComputedStyle(element).opacity), id).toBe("0");
-    await runUntil(page, async () => (await cover.count()) === 0, 2);
-    await expect(cover, id).toHaveCount(0);
-    expect(await stage.evaluate((element) => getComputedStyle(element).opacity), id).toBe("1");
-  }
-  expect(errors).toEqual([]);
-});
+// Each view has its own test, so the workers and the CI shards can share the long loops.
+for (const id of scenes) {
+  test(
+    `the ${id} view plays one loop, ends on its static frame, and fades through the background into the next loop`,
+    { tag: "@loop" },
+    async ({ page }, testInfo) => {
+      test.skip(testInfo.project.name !== "desktop-light", "One project plays the long scenes.");
+      // The fake clock plays one loop of the view, one step at a time.
+      test.setTimeout(120_000);
+      // With reduced motion, the markup shows the static frame of the view.
+      const still = await shownText(page, `[data-scene="${id}"] [data-stage]`, stillOnly.get(id));
+      const errors: string[] = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      await playOnFakeClock(page);
+      const scene = page.locator(`[data-scene="${id}"]`);
+      const stage = scene.locator("[data-stage]");
+      const cover = scene.locator("[data-stage-cover]");
+      await scrollIntoPlayZone(scene);
+      await runUntil(page, async () => (await cover.count()) > 0, 60);
+      // The cover holds the last frame of the loop. The stage holds the first frame of the next loop.
+      await expect(cover).toHaveAttribute("aria-hidden", "true");
+      const kind = stillFrames.get(id) ?? "last";
+      if (kind !== "middle") {
+        const frame = kind === "first" ? "[data-stage]" : "[data-stage-cover]";
+        expect(await shownText(page, `[data-scene="${id}"] ${frame}`)).toBe(still);
+      }
+      // The first frame waits under the cover and shows only after the last frame fades out.
+      expect(await stage.evaluate((element) => getComputedStyle(element).opacity)).toBe("0");
+      await runUntil(page, async () => (await cover.count()) === 0, 2);
+      await expect(cover).toHaveCount(0);
+      expect(await stage.evaluate((element) => getComputedStyle(element).opacity)).toBe("1");
+      expect(errors).toEqual([]);
+    },
+  );
 
-test("on a phone, each product view plays one loop without a page error", async ({
-  page,
-}, testInfo) => {
-  test.skip(testInfo.project.name !== "phone-light", "One phone project plays the long scenes.");
-  // A narrow stage hides parts of the windows, and a scene must not point at a hidden part.
-  test.setTimeout(300_000);
-  const errors: string[] = [];
-  page.on("pageerror", (error) => errors.push(error.message));
-  await playOnFakeClock(page);
-  for (const id of scenes) {
-    const scene = page.locator(`[data-scene="${id}"]`);
-    await scrollIntoPlayZone(scene);
-    await runUntil(page, async () => (await scene.locator("[data-stage-cover]").count()) > 0, 60);
-    await expect(scene.locator("[data-stage-cover]"), id).toHaveCount(1);
-  }
-  expect(errors).toEqual([]);
-});
+  test(
+    `on a phone, the ${id} view plays one loop without a page error`,
+    { tag: "@loop" },
+    async ({ page }, testInfo) => {
+      test.skip(
+        testInfo.project.name !== "phone-light",
+        "One phone project plays the long scenes.",
+      );
+      // A narrow stage hides parts of the windows, and a scene must not point at a hidden part.
+      test.setTimeout(120_000);
+      const errors: string[] = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      await playOnFakeClock(page);
+      const cover = page.locator(`[data-scene="${id}"] [data-stage-cover]`);
+      await scrollIntoPlayZone(page.locator(`[data-scene="${id}"]`));
+      await runUntil(page, async () => (await cover.count()) > 0, 60);
+      await expect(cover).toHaveCount(1);
+      expect(errors).toEqual([]);
+    },
+  );
+}
 
 test("a switch to reduced motion while the views play puts back their static frames", async ({
   page,
@@ -216,118 +219,126 @@ for (const size of [
   { width: 768, height: 1000 },
   { width: 320, height: 740 },
 ]) {
-  test(`at ${size.width} px, the Autopilot task stays on the board and no notification covers a card`, async ({
-    page,
-  }, testInfo) => {
-    test.skip(testInfo.project.name !== "desktop-light", "The test sets its own viewport size.");
-    // The test plays a whole loop in 290 steps of the fake clock.
-    test.setTimeout(240_000);
-    await page.clock.install();
-    await page.emulateMedia({ reducedMotion: "no-preference" });
-    await page.setViewportSize(size);
-    await reload(page);
-    const scene = page.locator('[data-scene="autopilot"]');
-    await scrollIntoPlayZone(scene);
-    await pauseClock(page);
-    const lanes = new Set<string>();
-    let notifications = 0;
-    // One loop of the scene is shorter than 29 seconds.
-    for (let step = 0; step < 290; step++) {
-      await advance(page, 100);
-      // The live stage only: a loop ends with a fading copy of its last frame over the stage.
-      const frame = await scene.locator("[data-stage]").evaluate((root) => {
-        const area = (a: DOMRect, b: DOMRect) =>
-          Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) *
-          Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
-        const board = root.querySelector(".board-viewport")!.getBoundingClientRect();
-        const toasts = [...root.querySelectorAll<HTMLElement>(".toast-stack > .toast")]
-          .filter((toast) => Number(getComputedStyle(toast).opacity) > 0.3)
-          .map((toast) => toast.getBoundingClientRect());
-        // A moving card hides in its lane while a copy flies.
-        const cards = [...root.querySelectorAll<HTMLElement>(".board-track .card")].filter(
-          (card) => card.style.visibility !== "hidden" && card.offsetHeight > 20,
-        );
-        const task = cards.find((card) => card.dataset.card === "import")!;
-        const box = task.getBoundingClientRect();
-        return {
-          lane: task.closest<HTMLElement>(".lane")?.dataset.lane ?? "flying",
-          onBoard: area(box, board) / (box.width * box.height),
-          // A flying card can pass under a notification, as it does in the app.
-          covered: cards
-            .filter((card) => !card.hasAttribute("data-flying"))
-            .some((card) => toasts.some((toast) => area(card.getBoundingClientRect(), toast) > 1)),
-          toasts: toasts.length,
-        };
-      });
-      expect(frame.onBoard, `at ${step * 100} ms`).toBeGreaterThan(0.99);
-      expect(frame.covered, `at ${step * 100} ms`).toBe(false);
-      lanes.add(frame.lane);
-      notifications += frame.toasts;
-    }
-    expect([...lanes]).toEqual(
-      expect.arrayContaining([
-        "spec_ready",
-        "ready_for_dev",
-        "in_progress",
-        "ai_review",
-        "human_review",
-      ]),
-    );
-    expect(notifications).toBeGreaterThan(0);
-  });
+  test(
+    `at ${size.width} px, the Autopilot task stays on the board and no notification covers a card`,
+    { tag: "@story" },
+    async ({ page }, testInfo) => {
+      test.skip(testInfo.project.name !== "desktop-light", "The test sets its own viewport size.");
+      // The test plays a whole loop in 290 steps of the fake clock.
+      test.setTimeout(240_000);
+      await page.clock.install();
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+      await page.setViewportSize(size);
+      await reload(page);
+      const scene = page.locator('[data-scene="autopilot"]');
+      await scrollIntoPlayZone(scene);
+      await pauseClock(page);
+      const lanes = new Set<string>();
+      let notifications = 0;
+      // One loop of the scene is shorter than 29 seconds.
+      for (let step = 0; step < 290; step++) {
+        await advance(page, 100);
+        // The live stage only: a loop ends with a fading copy of its last frame over the stage.
+        const frame = await scene.locator("[data-stage]").evaluate((root) => {
+          const area = (a: DOMRect, b: DOMRect) =>
+            Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) *
+            Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
+          const board = root.querySelector(".board-viewport")!.getBoundingClientRect();
+          const toasts = [...root.querySelectorAll<HTMLElement>(".toast-stack > .toast")]
+            .filter((toast) => Number(getComputedStyle(toast).opacity) > 0.3)
+            .map((toast) => toast.getBoundingClientRect());
+          // A moving card hides in its lane while a copy flies.
+          const cards = [...root.querySelectorAll<HTMLElement>(".board-track .card")].filter(
+            (card) => card.style.visibility !== "hidden" && card.offsetHeight > 20,
+          );
+          const task = cards.find((card) => card.dataset.card === "import")!;
+          const box = task.getBoundingClientRect();
+          return {
+            lane: task.closest<HTMLElement>(".lane")?.dataset.lane ?? "flying",
+            onBoard: area(box, board) / (box.width * box.height),
+            // A flying card can pass under a notification, as it does in the app.
+            covered: cards
+              .filter((card) => !card.hasAttribute("data-flying"))
+              .some((card) =>
+                toasts.some((toast) => area(card.getBoundingClientRect(), toast) > 1),
+              ),
+            toasts: toasts.length,
+          };
+        });
+        expect(frame.onBoard, `at ${step * 100} ms`).toBeGreaterThan(0.99);
+        expect(frame.covered, `at ${step * 100} ms`).toBe(false);
+        lanes.add(frame.lane);
+        notifications += frame.toasts;
+      }
+      expect([...lanes]).toEqual(
+        expect.arrayContaining([
+          "spec_ready",
+          "ready_for_dev",
+          "in_progress",
+          "ai_review",
+          "human_review",
+        ]),
+      );
+      expect(notifications).toBeGreaterThan(0);
+    },
+  );
 }
 
-test("the chat opens a new task and starts its Builder in the background", async ({
-  page,
-}, testInfo) => {
-  test.skip(testInfo.project.name !== "desktop-light", "One project plays the long scenes.");
-  test.setTimeout(120_000);
-  await playOnFakeClock(page);
-  const scene = page.locator('[data-scene="chat"]');
-  await scrollIntoPlayZone(scene);
-  const stage = scene.locator("[data-stage]");
-  // The task details of the new task slide in over the chat.
-  await runUntil(page, async () => (await stage.locator("[data-sheet]").count()) > 0, 40);
-  await expect(stage.locator("[data-sheet-start]")).toHaveText("Start Builder");
-  // The start dialog offers to run the Builder in the background.
-  const background = stage.locator("[data-background]");
-  await runUntil(page, async () => (await background.count()) > 0, 10);
-  // The button also holds Continue in background, which shows only while the start runs.
-  await expect(background).toHaveText("Run in background", { useInnerText: true });
-  // The dialog closes, and the startup notification shows the steps until the Builder is ready.
-  const toast = stage.locator("[data-toasts] [data-startup-toast]");
-  await runUntil(page, async () => (await toast.count()) > 0, 10);
-  await expect(toast.locator("[data-step]")).toHaveCount(3);
-  await runUntil(page, async () => (await toast.getAttribute("data-phase")) === "ready", 10);
-  await expect(stage.locator("[data-dialog-box]")).toHaveCount(0);
-  // The Builder joins Running, and the chat stays on screen and selected.
-  const builder = stage.locator('[data-nav-list="running"] [data-nav-entry="menu-build"]');
-  await runUntil(page, () => builder.isVisible(), 10);
-  await expect(builder).toBeVisible();
-  await expect(stage.locator('[data-nav-entry="plan-chat"] [data-nav-row]')).toHaveAttribute(
-    "data-selected",
-  );
-});
+test(
+  "the chat opens a new task and starts its Builder in the background",
+  { tag: "@story" },
+  async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== "desktop-light", "One project plays the long scenes.");
+    test.setTimeout(120_000);
+    await playOnFakeClock(page);
+    const scene = page.locator('[data-scene="chat"]');
+    await scrollIntoPlayZone(scene);
+    const stage = scene.locator("[data-stage]");
+    // The task details of the new task slide in over the chat.
+    await runUntil(page, async () => (await stage.locator("[data-sheet]").count()) > 0, 40);
+    await expect(stage.locator("[data-sheet-start]")).toHaveText("Start Builder");
+    // The start dialog offers to run the Builder in the background.
+    const background = stage.locator("[data-background]");
+    await runUntil(page, async () => (await background.count()) > 0, 10);
+    // The button also holds Continue in background, which shows only while the start runs.
+    await expect(background).toHaveText("Run in background", { useInnerText: true });
+    // The dialog closes, and the startup notification shows the steps until the Builder is ready.
+    const toast = stage.locator("[data-toasts] [data-startup-toast]");
+    await runUntil(page, async () => (await toast.count()) > 0, 10);
+    await expect(toast.locator("[data-step]")).toHaveCount(3);
+    await runUntil(page, async () => (await toast.getAttribute("data-phase")) === "ready", 10);
+    await expect(stage.locator("[data-dialog-box]")).toHaveCount(0);
+    // The Builder joins Running, and the chat stays on screen and selected.
+    const builder = stage.locator('[data-nav-list="running"] [data-nav-entry="menu-build"]');
+    await runUntil(page, () => builder.isVisible(), 10);
+    await expect(builder).toBeVisible();
+    await expect(stage.locator('[data-nav-entry="plan-chat"] [data-nav-row]')).toHaveAttribute(
+      "data-selected",
+    );
+  },
+);
 
-test("the opening view answers a question in the session preview of the sidebar", async ({
-  page,
-}, testInfo) => {
-  test.skip(testInfo.project.name !== "desktop-light", "One project plays the long scenes.");
-  test.setTimeout(180_000);
-  await playOnFakeClock(page);
-  const scene = page.locator('[data-scene="hero"]');
-  await scrollIntoPlayZone(scene);
-  const stage = scene.locator("[data-stage]");
-  const waiting = stage.locator('[data-nav-list="needs_you"] [data-nav-entry="empty-build"]');
-  // The Builder asks its question, and the preview of its session opens with it.
-  const preview = stage.locator("[data-preview]");
-  await runUntil(page, async () => (await preview.count()) > 0, 60);
-  await expect(waiting).toBeVisible();
-  await expect(preview.locator("[data-reply]")).toContainText("Reply here");
-  // The answer is sent from the preview, and the session goes back to Running.
-  await runUntil(page, () => preview.locator("[data-reply-sent]").isVisible(), 10);
-  await expect(preview.locator("[data-reply-sent]")).toHaveText("Answer sent.");
-  const running = stage.locator('[data-nav-list="running"] [data-nav-entry="empty-build"]');
-  await runUntil(page, () => running.isVisible(), 5);
-  await expect(running).toBeVisible();
-});
+test(
+  "the opening view answers a question in the session preview of the sidebar",
+  { tag: "@story" },
+  async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== "desktop-light", "One project plays the long scenes.");
+    test.setTimeout(180_000);
+    await playOnFakeClock(page);
+    const scene = page.locator('[data-scene="hero"]');
+    await scrollIntoPlayZone(scene);
+    const stage = scene.locator("[data-stage]");
+    const waiting = stage.locator('[data-nav-list="needs_you"] [data-nav-entry="empty-build"]');
+    // The Builder asks its question, and the preview of its session opens with it.
+    const preview = stage.locator("[data-preview]");
+    await runUntil(page, async () => (await preview.count()) > 0, 60);
+    await expect(waiting).toBeVisible();
+    await expect(preview.locator("[data-reply]")).toContainText("Reply here");
+    // The answer is sent from the preview, and the session goes back to Running.
+    await runUntil(page, () => preview.locator("[data-reply-sent]").isVisible(), 10);
+    await expect(preview.locator("[data-reply-sent]")).toHaveText("Answer sent.");
+    const running = stage.locator('[data-nav-list="running"] [data-nav-entry="empty-build"]');
+    await runUntil(page, () => running.isVisible(), 5);
+    await expect(running).toBeVisible();
+  },
+);
