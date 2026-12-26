@@ -178,6 +178,8 @@ Before an unconfirmed close, the host checks for child processes. With no child,
 
 The producer resumes paused output before it stops the process tree. The PTY producer waits for output to close before it reports exit.
 
+Every program of the terminal first gets SIGTERM. An interactive Bash or Zsh ignores SIGTERM, so the host then sends SIGHUP to the shell, as when a terminal window closes. It waits until the programs have exited, because the exit of the shell sends SIGHUP to them and can cut their cleanup short. A program that replaced the shell with `exec` gets no SIGHUP, so the host first compares the command line of the root process with the one that it started. After 500 ms, SIGKILL ends each process that is left. Windows ends the process tree with `taskkill`.
+
 If process-tree termination fails while the PTY remains live, the adapter restores the host's current output pause request. An ACK or detach during close can clear that request.
 
 The UI hides a tab while close is pending. Mobile returns to the owner list at once. It restores the tab when confirmation is needed or close fails. A confirmed close applies the complete scoped list and its revision before it settles the tab. Older reads and buffered snapshots cannot restore the closed terminal. Confirmation keeps the ready list visible.
