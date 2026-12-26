@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "bun scripts/prepare-assets.ts && next dev",
     "build": "bun scripts/prepare-assets.ts && next build && bun scripts/finish-export.ts",
-    "typecheck": "bun check -p tsconfig.json",
+    "typecheck": "bun check --threads=2 -p tsconfig.json",
     "test": "bun test --only-failures --timeout 1000",
     "test:browser": "playwright test",
     "worker:dev": "WRANGLER_SEND_METRICS=false wrangler dev --config wrangler.preview.json --local",

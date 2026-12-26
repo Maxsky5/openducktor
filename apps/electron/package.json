@@ -24,7 +24,7 @@
     "package:signed": "bun run scripts/package-build.ts --signed",
     "release:artifact": "bun run scripts/package-build.ts --stage-release-artifacts",
     "preview": "electron dist/main.js",
-    "typecheck": "bun check -p tsconfig.json && bun check -p tsconfig.test.json",
+    "typecheck": "bun check --threads=2 -p tsconfig.json && bun check --threads=2 -p tsconfig.test.json",
     "test": "bun test --only-failures --timeout 1000",
     "lint": "oxlint -c ../../.oxlintrc.json src scripts vite.config.ts"
   },

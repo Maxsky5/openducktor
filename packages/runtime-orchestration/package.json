@@ -6,7 +6,7 @@
   "types": "./src/index.ts",
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "typecheck": "bun check -p tsconfig.json",
+    "typecheck": "bun check --threads=2 -p tsconfig.json",
     "test": "bun test --only-failures --timeout 5000",
     "lint": "oxlint -c ../../.oxlintrc.json src"
   },

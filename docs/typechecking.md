@@ -34,6 +34,6 @@ The docs website runs `bun check -p tsconfig.json` as its required `typecheck` s
 
 ## Parallelism and verification
 
-`bun run --workspaces typecheck` keeps workspace parallelism. Each `bun check` uses one thread per CPU core by default. Measure total workspace time and memory before adding a `--threads` limit, because simultaneous workspace processes already share the runner's CPUs and memory. See the [Bun CI contract](https://bun.com/docs/runtime/check#run-in-ci).
+`bun run --workspaces typecheck` checks several workspaces at the same time. Each `bun check` uses `--threads=2`, because the default is one thread per CPU core for each workspace. More threads repeat part of the work: the full check used 76 to 84 seconds of CPU time with 18 threads, and 58 to 64 seconds with two. It also ended sooner with two. Several agents often check on one computer at the same time, so compare the CPU time before you change this limit. See the [Bun CI contract](https://bun.com/docs/runtime/check#run-in-ci).
 
 See [migration verification](verification/bun-check-migration.md) for local comparison results, failure probes, declaration output checks, and hosted CI evidence.

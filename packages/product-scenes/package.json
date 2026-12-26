@@ -27,7 +27,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "build:theme": "bun scripts/build-theme.ts",
-    "typecheck": "bun check -p tsconfig.json && bun check -p video/tsconfig.json",
+    "typecheck": "bun check --threads=2 -p tsconfig.json && bun check --threads=2 -p video/tsconfig.json",
     "test": "bun test --only-failures --preload ../../tools/bun-test-preload.ts --preload ./src/test-support/gsap-window.ts --timeout 1000",
     "lint": "oxlint -c ../../.oxlintrc.json src scripts video",
     "render:video": "bun video/render.ts",

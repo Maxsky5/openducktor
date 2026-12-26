@@ -8,7 +8,7 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "typecheck": "bun check -p tsconfig.json && bun check -p tsconfig.test.json && bun check -p expo-compat/tsconfig.json",
+    "typecheck": "bun check --threads=2 -p tsconfig.json && bun check --threads=2 -p tsconfig.test.json && bun check --threads=2 -p expo-compat/tsconfig.json",
     "test": "bun test --only-failures --parallel --timeout 1000",
     "lint": "oxlint -c ../../.oxlintrc.json src expo-compat"
   },
