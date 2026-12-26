@@ -21,6 +21,7 @@ import {
   createAgentActivitySnapshot,
   createEmptyAgentActivitySnapshot,
 } from "../../agent-session-snapshots";
+import { countMapCopies } from "../../../test-support/map-copy-count";
 import { createAgentSessionFixture } from "../../../test-support/shared-test-fixtures";
 import { createSessionMessagesState } from "../support/messages";
 import {
@@ -302,6 +303,25 @@ describe("applyLiveSnapshotsToAddedSessions", () => {
 });
 
 describe("agent session live projection", () => {
+  test("copies the collection once to reset sessions and once to place snapshots", () => {
+    const snapshots = Array.from({ length: 20 }, (_, index) =>
+      snapshot(`live-${index}`, { activity: "running" }),
+    );
+    const live = build({ snapshots });
+    const absent = createAgentSessionFixture({
+      ...identity("absent"),
+      sessionAssociation: { kind: "unbound" },
+    });
+    const current = replaceAgentSession(live, absent);
+    let collection = current;
+    const copies = countMapCopies(() => {
+      collection = buildAgentSessionLiveCollection({ current, snapshots });
+    });
+    expect(copies).toBe(2);
+    expect(listAgentSessions(collection)).toEqual(listAgentSessions(live));
+    expect(getAgentSession(current, absent)).toBe(absent);
+  });
+
   test("keeps other sessions after one update among 100 roots", () => {
     const count = 100;
     const current = new Map(

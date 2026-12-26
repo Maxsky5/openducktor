@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
+import { countMapCopies } from "../test-support/map-copy-count";
 import { createAgentSessionFixture } from "../test-support/shared-test-fixtures";
 import {
   areAgentSessionStatesEquivalent,
   createAgentSessionCollection,
+  editAgentSessionCollection,
   getAgentSession,
   listAgentSessions,
   removeAgentSession,
@@ -105,5 +107,54 @@ describe("agent-session-collection", () => {
 
     expect(getAgentSession(nextCollection, removedSession)).toBeNull();
     expect(getAgentSession(nextCollection, keptSession)).toBe(keptSession);
+  });
+
+  describe("editAgentSessionCollection", () => {
+    const session = (externalSessionId: string) =>
+      createAgentSessionFixture({ externalSessionId, status: "idle" });
+    const first = session("first");
+    const second = session("second");
+    const third = session("third");
+
+    test("copies once for all changes, reads its own changes, and keeps the source", () => {
+      const source = createAgentSessionCollection([first, second, third]);
+      const running = { ...second, status: "running" as const };
+      let result = source;
+
+      const copies = countMapCopies(() => {
+        result = editAgentSessionCollection(source, (draft) => {
+          draft.replace(running);
+          expect(draft.get(second)).toBe(running);
+          draft.remove(first);
+          expect(draft.get(first)).toBeNull();
+          draft.replace(first);
+        });
+      });
+
+      expect(copies).toBe(1);
+      // A replaced session keeps its place. A session that returns goes to the end.
+      expect(listAgentSessions(result)).toEqual([running, third, first]);
+      expect(listAgentSessions(source)).toEqual([first, second, third]);
+    });
+
+    test("returns the source when nothing changes", () => {
+      const source = createAgentSessionCollection([first]);
+      const result = editAgentSessionCollection(source, (draft) => {
+        draft.replace({ ...first });
+        draft.remove(second);
+      });
+      expect(result).toBe(source);
+    });
+
+    test("keeps the source when the pass throws", () => {
+      const source = createAgentSessionCollection([first]);
+      expect(() =>
+        editAgentSessionCollection(source, (draft) => {
+          draft.remove(first);
+          throw new Error("conflict");
+        }),
+      ).toThrow("conflict");
+      expect(listAgentSessions(source)).toEqual([first]);
+    });
   });
 });

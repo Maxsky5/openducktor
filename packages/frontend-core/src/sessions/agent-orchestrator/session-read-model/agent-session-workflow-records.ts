@@ -1,10 +1,10 @@
 import { agentSessionIdentityKey } from "../../../lib/agent-session-identity";
 import {
   type AgentSessionCollection,
+  editAgentSessionCollection,
   getAgentSession,
   listAgentSessions,
   removeAgentSession,
-  replaceAgentSession,
 } from "../../agent-session-collection";
 import type { PersistedTaskSessionRecord } from "../support/persistence";
 import { toPersistedSessionIdentity, toPersistedSessionView } from "../support/persistence";
@@ -76,27 +76,28 @@ export const applyWorkflowSessionRecords = ({
   existingSelectedModelSource?: "record" | "current";
 }): AgentSessionCollection => {
   const pruned = pruneRecordlessWorkflowSessions(projected, workflowRecords);
-  let collection = pruned;
-  for (const persistedRecord of workflowRecords.records) {
-    const identity = toPersistedSessionIdentity(persistedRecord.record);
-    const currentSession = getAgentSession(collection, identity);
-    const persistedInput: Parameters<typeof toPersistedSessionView>[0] = { ...persistedRecord };
-    if (currentSession) {
-      persistedInput.current = currentSession;
-    } else {
-      const evidenceSession = getAgentSession(associationEvidence, identity);
-      if (evidenceSession) {
-        persistedInput.associationEvidence = evidenceSession.sessionAssociation;
+  const collection = editAgentSessionCollection(pruned, (draft) => {
+    for (const persistedRecord of workflowRecords.records) {
+      const identity = toPersistedSessionIdentity(persistedRecord.record);
+      const currentSession = draft.get(identity);
+      const persistedInput: Parameters<typeof toPersistedSessionView>[0] = { ...persistedRecord };
+      if (currentSession) {
+        persistedInput.current = currentSession;
+      } else {
+        const evidenceSession = getAgentSession(associationEvidence, identity);
+        if (evidenceSession) {
+          persistedInput.associationEvidence = evidenceSession.sessionAssociation;
+        }
       }
+      const persistedView = toPersistedSessionView(persistedInput);
+      const reconciledView =
+        currentSession?.sessionAssociation.kind === "workflow" &&
+        currentSession.sessionAssociation.workspaceId === persistedRecord.workspaceId &&
+        existingSelectedModelSource === "current"
+          ? { ...persistedView, selectedModel: currentSession.selectedModel }
+          : persistedView;
+      draft.replace(reconciledView);
     }
-    const persistedView = toPersistedSessionView(persistedInput);
-    const reconciledView =
-      currentSession?.sessionAssociation.kind === "workflow" &&
-      currentSession.sessionAssociation.workspaceId === persistedRecord.workspaceId &&
-      existingSelectedModelSource === "current"
-        ? { ...persistedView, selectedModel: currentSession.selectedModel }
-        : persistedView;
-    collection = replaceAgentSession(collection, reconciledView);
-  }
+  });
   return rebuildProjectedPendingInput(collection);
 };
