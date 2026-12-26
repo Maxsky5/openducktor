@@ -11,6 +11,7 @@ import { followHostConnection } from "@openducktor/frontend-core/connection/quer
 import { refetchHostQueriesOnRecovery } from "@openducktor/frontend-core/recovery/state-recovery";
 import { loadEmbeddedRunnerId } from "@openducktor/frontend-core/queries/runners";
 import type { QueryClient } from "@tanstack/react-query";
+import { forgetSessionDraftPanels } from "@/features/session-drafts/end-session-draft";
 import { createBrowserAttachmentStager } from "./local-attachment-files";
 import type { HostTarget } from "./host-location";
 import { remoteHostStorageKey } from "./remote/remote-host-storage-key";
@@ -22,8 +23,9 @@ import { sonnerFeedback } from "./sonner-feedback";
  * of this page. Its disposal closes the shell transport. It does not stop work on the host.
  *
  * A remote host keeps its drafts and recent items in page memory, so they cannot replace the
- * local-host data of this device. The reload clears them, so disposal does not save them. Its UI
- * layout stays on this device under its own key prefix for each host.
+ * local-host data of this device. The reload clears them, so disposal does not save them. It closes
+ * the terminals and the web pages of the session drafts instead. Its UI layout stays on this device
+ * under its own key prefix for each host.
  *
  * The reads of a local host wait while its connection is lost, and they read again after it
  * recovers. A remote host does this in its own synchronization, and its client waits for the
@@ -54,6 +56,7 @@ export const createShellConnection = (
         : localStorage,
     saveDraftsOnDispose: target.kind === "local",
     feedback: sonnerFeedback,
+    forgetSessionDraftPanels,
     // Staged files live on the machine of the host, so they go to its embedded runner.
     stageAttachment: createBrowserAttachmentStager(bridge.client, () =>
       loadEmbeddedRunnerId(queryClient),

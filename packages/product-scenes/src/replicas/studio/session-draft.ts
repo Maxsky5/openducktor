@@ -41,7 +41,8 @@ export function sessionDraft(
   const typed = must(dock, "[data-typed]");
   const draftHeader = must(page, '[data-header="draft"]');
   const sessionHeader = must(page, '[data-header="session"]');
-  const actions = must(sessionHeader, "[data-header-actions]");
+  /** The actions that wait for the ready session. The panel toggles show from the draft on. */
+  const actions = all(sessionHeader, "[data-header-actions] > :not([data-toggle])");
   const draftTitle = must(draftHeader, "[data-draft-title]");
   const startingTitle = must(draftHeader, "[data-starting-title]");
   const discard = must(draftHeader, "[data-discard]");
@@ -171,7 +172,8 @@ export function sessionDraft(
 
   /**
    * The host saves the session at `at`, and the session page takes the place of the draft: its
-   * top bar shows the title of the session and hides its actions while the session starts.
+   * top bar shows the title of the session and the panel toggles, and hides its other actions while
+   * the session starts.
    */
   const handOff = (at: number): void =>
     scene.at(at, () => {
@@ -180,7 +182,7 @@ export function sessionDraft(
       gsap.set(actions, { autoAlpha: 0 });
     });
 
-  /** The session is ready at `at`, and the actions of the top bar fade in. */
+  /** The session is ready at `at`, and the other actions of the top bar fade in. */
   const reveal = (at: number): void =>
     scene.at(at, () =>
       scene.run(

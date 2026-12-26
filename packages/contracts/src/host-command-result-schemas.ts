@@ -196,7 +196,10 @@ import {
   workspaceSessionStartResultSchema,
   workspaceSessionWorktreesListResultSchema,
 } from "./workspace-session-command-schemas";
-import { workspaceSessionLaunchResultSchema } from "./workspace-session-launch-schemas";
+import {
+  firstMessageCommentSchema,
+  workspaceSessionLaunchResultSchema,
+} from "./workspace-session-launch-schemas";
 import {
   customAgentRoleSchema,
   workspaceSessionArchivePreviewSchema,
@@ -482,8 +485,11 @@ export const HOST_COMMAND_RESULT_SCHEMAS = {
   workspace_select: workspaceRecordSchema,
   workspace_session_archive: workspaceSessionSchema,
   workspace_session_archive_preview: workspaceSessionArchivePreviewSchema,
+  workspace_session_draft_busy_terminals: z.array(z.string()),
+  workspace_session_draft_release: z.boolean(),
   workspace_session_external_list: workspaceSessionExternalListResultSchema,
   workspace_session_external_release: z.boolean(),
+  workspace_session_first_message_comments: z.array(firstMessageCommentSchema).nullable(),
   workspace_session_fork: workspaceSessionForkResultSchema,
   workspace_session_get: workspaceSessionSchema,
   workspace_session_ids_list: z.array(z.string()),

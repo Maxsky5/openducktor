@@ -49,6 +49,7 @@ import {
   browserTabOpenRequestSchema,
   browserTabSetSharedRequestSchema,
   browserTabSetViewportRequestSchema,
+  browserTabStartRequestSchema,
   runnerBrowserDownloadRefSchema,
   runnerBrowserTabRefSchema,
 } from "./browser-tab-schemas";
@@ -102,6 +103,7 @@ import { usageReportReadInputSchema } from "./usage-schemas";
 import { workspaceResolvePathInputSchema } from "./workspace-lifecycle-schemas";
 import { workspaceProcessStopRequestSchema } from "./workspace-process-schemas";
 import { workspaceProviderSetupBeginSchema } from "./workspace-provider-setup-schemas";
+import { workspaceSessionDraftRefInputSchema } from "./workspace-session-command-schemas";
 import { workspaceIdSchema } from "./workspace-id-schemas";
 
 /** The input of a runner command whose command input is in `input`. */
@@ -210,7 +212,7 @@ export const RUNNER_COMMAND_INPUT_SCHEMAS = {
   browser_tab_open: browserTabOpenRequestSchema,
   browser_tab_set_shared: browserTabSetSharedRequestSchema,
   browser_tab_set_viewport: browserTabSetViewportRequestSchema,
-  browser_tab_start: runnerBrowserTabRefSchema,
+  browser_tab_start: browserTabStartRequestSchema,
   browser_tabs_list: runnerRefSchema,
   filesystem_list_directory: filesystemListDirectoryInputSchema,
   filesystem_list_tree: workspaceFileTreeInputSchema,
@@ -289,5 +291,7 @@ export const RUNNER_COMMAND_INPUT_SCHEMAS = {
   workspace_provider_setup_begin: workspaceProviderSetupBeginSchema,
   workspace_resolve_local_attachment_path: localAttachmentPathInputSchema,
   workspace_resolve_path: workspaceResolvePathInputSchema,
+  workspace_session_draft_busy_terminals: workspaceSessionDraftRefInputSchema,
+  workspace_session_draft_release: workspaceSessionDraftRefInputSchema,
   workspace_stage_local_attachment: localAttachmentStageInputSchema,
 } satisfies Partial<Record<HostCommandName, z.ZodType>>;

@@ -51,7 +51,12 @@ export const createTerminalSessionEngine = ({
   const sessions = new Map<string, TerminalSession>();
   const metadata = createTerminalMetadata(runnerId, sessions);
   const lifecycle = createTerminalSessionLifecycle({ now, sessions, metadata });
-  const { applyStreamEvents, closeSession, closeSessions, getSession, pruneExited } = lifecycle;
+  const { applyStreamEvents, closeSession, closeSessions, getSession, isBusy, pruneExited } =
+    lifecycle;
+  const sessionsOfWorkspaceSession = (scope: TerminalWorkspaceSessionScope): TerminalSession[] =>
+    [...sessions.values()].filter((session) =>
+      terminalContextMatchesWorkspaceSession(session.summary.context, scope),
+    );
   const producer = createTerminalSessionProducer({
     runnerId,
     hostInstanceId,
@@ -439,12 +444,15 @@ export const createTerminalSessionEngine = ({
     closeByWorkspaceSession: (
       scope: TerminalWorkspaceSessionScope,
     ): Effect.Effect<string[], TerminalServiceError> =>
-      Effect.suspend(() => {
-        const targets = [...sessions.values()].filter((session) =>
-          terminalContextMatchesWorkspaceSession(session.summary.context, scope),
-        );
-        return closeSessions(targets, "close_by_workspace_session");
-      }),
+      Effect.suspend(() =>
+        closeSessions(sessionsOfWorkspaceSession(scope), "close_by_workspace_session"),
+      ),
+    listBusyInWorkspaceSession: (
+      scope: TerminalWorkspaceSessionScope,
+    ): Effect.Effect<string[], TerminalServiceError> =>
+      Effect.suspend(() =>
+        Effect.filter(sessionsOfWorkspaceSession(scope), isBusy, { concurrency: "unbounded" }),
+      ).pipe(Effect.map((busy) => busy.map((session) => session.summary.terminalId))),
     dispose: (): Effect.Effect<void, TerminalServiceError> =>
       closeSessions([...sessions.values()], "dispose").pipe(Effect.asVoid),
   };

@@ -493,6 +493,48 @@ describe("TerminalService", () => {
     expect(pty.startDirectories).toEqual([]);
   });
 
+  test("opens a draft terminal in the checkout or a registered worktree only", async () => {
+    const records = new Map<string, WorkspaceSession>();
+    const dependencies = workspaceTerminalDependencies(records);
+    dependencies.git.isRegisteredWorktree = (_repoPath, worktreePath) =>
+      Effect.succeed(worktreePath === "/repo-worktree");
+    const pty = makePty();
+    let nextId = 0;
+    const { service } = await makeService(
+      pty,
+      () => `terminal-${++nextId}`,
+      filesystem,
+      undefined,
+      dependencies,
+    );
+    const create = (workingDir: string) =>
+      Effect.runPromise(
+        service.create({
+          runnerId: TEST_RUNNER_ID,
+          workingDir,
+          context: { kind: "workspace_session", workspaceId: "workspace-1", sessionId: "draft-1" },
+          draft: true,
+        }),
+      );
+
+    await create("/repo");
+    await create("/repo-worktree");
+    await expect(create("/other")).rejects.toThrow("not the checkout or a registered worktree");
+
+    // A create request can arrive just after the launch saved the session of the draft.
+    const session = workspaceSessionRecord("draft-1", {
+      kind: "local_worktree",
+      workingDirectory: "/repo-worktree",
+      branchName: "feature",
+      worktreeState: "present",
+    });
+    records.set("draft-1", session);
+    await create("/repo");
+    records.set("draft-1", { ...session, archivedAt: 2 });
+    await expect(create("/repo")).rejects.toThrow("archived");
+    expect(pty.launches).toHaveLength(3);
+  });
+
   test("uses the current task worktree and rejects a stale directory", async () => {
     const pty = makePty();
     let worktree: string | null = "/task-worktree";

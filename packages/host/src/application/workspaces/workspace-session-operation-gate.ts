@@ -4,7 +4,7 @@ import { Effect } from "effect";
 import { createSerialGate } from "../../effect/serial-gate";
 import { CurrentStartupProgress } from "../agent-sessions/session-startup-progress";
 
-const sessionKey = (ref: WorkspaceSessionRefInput) =>
+export const workspaceSessionKey = (ref: WorkspaceSessionRefInput): string =>
   JSON.stringify([ref.workspaceId, ref.sessionId]);
 
 /** Runs the operations of one session one at a time, in arrival order. */
@@ -14,7 +14,7 @@ export const createWorkspaceSessionOperationGate = () => {
   return {
     run: <A, E, R>(ref: WorkspaceSessionRefInput, operation: Effect.Effect<A, E, R>) =>
       Effect.gen(function* () {
-        const key = sessionKey(ref);
+        const key = workspaceSessionKey(ref);
         const progress = yield* CurrentStartupProgress;
         const waiting = gate.isActive(key);
         if (waiting && progress) {
@@ -42,6 +42,6 @@ export const createWorkspaceSessionOperationGate = () => {
         );
       }),
     /** Reports whether an operation holds or waits for the gate. Never waits. */
-    isActive: (ref: WorkspaceSessionRefInput): boolean => gate.isActive(sessionKey(ref)),
+    isActive: (ref: WorkspaceSessionRefInput): boolean => gate.isActive(workspaceSessionKey(ref)),
   };
 };

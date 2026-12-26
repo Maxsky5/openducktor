@@ -1,9 +1,7 @@
+import type { SentReviewComment } from "@openducktor/contracts";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import type { InlineCommentDraft } from "@openducktor/frontend-core/drafts/inline-comment-draft-store";
-import {
-  reviewCommentTarget,
-  type SentReviewComment,
-} from "@openducktor/frontend-core/drafts/review-comment-message";
+import { reviewCommentTarget } from "@openducktor/frontend-core/drafts/review-comment-target";
 import { useRouter } from "expo-router";
 import type { ReactElement } from "react";
 import { ScrollView, View } from "react-native";

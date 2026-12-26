@@ -1,5 +1,6 @@
 import { runnerIdSchema } from "./runner-id-schemas";
 import { z } from "zod";
+import { DRAFT_OWNER_ISSUE, draftOwnerFlagSchema } from "./draft-owner-flag";
 import {
   BROWSER_FAVICON_MAX_LENGTH,
   BROWSER_TITLE_MAX_LENGTH,
@@ -401,15 +402,31 @@ export const browserTabsListResponseSchema = z.strictObject({
 });
 export type BrowserTabsListResponse = z.infer<typeof browserTabsListResponseSchema>;
 
-export const browserTabOpenRequestSchema = z.strictObject({
-  runnerId: runnerIdSchema,
-  owner: browserTabOwnerSchema,
-  /** A new ID from the client, so the panel can place the tab before the host replies. */
-  tabId: browserTabIdSchema,
-  /** Raw address bar text. `null` opens a blank tab. */
-  address: withMaxUtf16Length(z.string(), BROWSER_URL_MAX_LENGTH).nullable(),
-});
+const allowsDraftFlag = ({
+  owner,
+  draft,
+}: {
+  owner: BrowserTabOwner;
+  draft?: true | undefined;
+}): boolean => !draft || owner.kind === "workspace_session";
+
+export const browserTabOpenRequestSchema = z
+  .strictObject({
+    runnerId: runnerIdSchema,
+    owner: browserTabOwnerSchema,
+    /** A new ID from the client, so the panel can place the tab before the host replies. */
+    tabId: browserTabIdSchema,
+    /** Raw address bar text. `null` opens a blank tab. */
+    address: withMaxUtf16Length(z.string(), BROWSER_URL_MAX_LENGTH).nullable(),
+    draft: draftOwnerFlagSchema,
+  })
+  .refine(allowsDraftFlag, DRAFT_OWNER_ISSUE);
 export type BrowserTabOpenRequest = z.infer<typeof browserTabOpenRequestSchema>;
+
+export const browserTabStartRequestSchema = runnerBrowserTabRefSchema.extend({
+  draft: draftOwnerFlagSchema,
+});
+export type BrowserTabStartRequest = z.infer<typeof browserTabStartRequestSchema>;
 
 /** The page state of a tab that a client shows in a frame. The host saves the URL and title. */
 export const browserTabFrameStateRequestSchema = z.strictObject({

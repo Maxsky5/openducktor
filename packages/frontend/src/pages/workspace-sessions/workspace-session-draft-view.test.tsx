@@ -6,6 +6,7 @@ import {
 import {
   CODEX_RUNTIME_DESCRIPTOR,
   type GitBranch,
+  GOAL_SLASH_COMMAND,
   MANUAL_SESSION_COMPACTION_SLASH_COMMAND,
   type WorkspaceSession,
   type WorkspaceSessionLaunchRequest,
@@ -15,6 +16,7 @@ import {
   ActiveWorkspaceContext,
   RuntimeDefinitionsContext,
 } from "@openducktor/frontend-core/app-state/app-state-contexts";
+import { toInlineCommentDraftOwnerKey } from "@openducktor/frontend-core/drafts/inline-comment-draft-store";
 import { useNewWorkspaceSessionDraft } from "@openducktor/frontend-core/drafts/use-new-workspace-session-drafts";
 import { createAgentSessionsStore } from "@openducktor/frontend-core/sessions/agent-sessions-store";
 import {
@@ -26,6 +28,7 @@ import { createTestClientConnection } from "@openducktor/frontend-core/test-supp
 import { createStartupLiveSourceFake } from "@openducktor/frontend-core/test-support/startup-live-source-fake";
 import type { HostClient } from "@openducktor/host-client";
 import { act, fireEvent, render, waitFor } from "@testing-library/react";
+import { useState } from "react";
 import { MemoryRouter } from "react-router";
 import { SettingsModalProvider } from "@/components/features/settings/settings-modal";
 import { WorkspacePreviewTransitionGuardProvider } from "@/components/layout/workspace-preview-transition-guard";
@@ -34,6 +37,7 @@ import { WorkspaceStateContext } from "@/state/app-state-contexts";
 import { QueryProvider } from "@/test-utils/query-provider";
 import {
   createHostRuntimeStatusContextValue,
+  createHostRuntimeStatusFixture,
   createRepoSettingsConfigFixture,
   createRuntimeCatalogFixture,
   createSettingsSnapshotFixture,
@@ -79,6 +83,11 @@ const MODEL_CATALOG = createRuntimeCatalogFixture({
   },
 });
 
+/** Codex has goals from this version on. */
+const RUNTIME_STATUS = createHostRuntimeStatusContextValue({
+  statusByKind: { codex: createHostRuntimeStatusFixture({ kind: "codex", version: "0.166.0" }) },
+});
+
 function setup(
   overrides: Partial<HostClient> = {},
   options: { workspaces?: (typeof WORKSPACE)[] } = {},
@@ -116,21 +125,28 @@ function setup(
 
   function LiveDraftHost() {
     const current = useNewWorkspaceSessionDraft(draft.id);
+    const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
     if (!current) return null;
     return (
-      <WorkspaceSessionDraftView
-        workspace={WORKSPACE}
-        draft={current}
-        onDiscard={() => {
-          discarded += 1;
-        }}
-        onSwitchWorkspace={(workspaceId) => {
-          switchedTo.push(workspaceId);
-        }}
-        onSavedRecord={(record, attemptId) => {
-          saved.push({ record, attemptId });
-        }}
-      />
+      <>
+        <div ref={setHeaderSlot} />
+        <WorkspaceSessionDraftView
+          headerSlot={headerSlot}
+          viewControls={null}
+          supportsTools
+          workspace={WORKSPACE}
+          draft={current}
+          onDiscard={() => {
+            discarded += 1;
+          }}
+          onSwitchWorkspace={(workspaceId) => {
+            switchedTo.push(workspaceId);
+          }}
+          onSavedRecord={(record, attemptId) => {
+            saved.push({ record, attemptId });
+          }}
+        />
+      </>
     );
   }
 
@@ -154,7 +170,7 @@ function setup(
                   loadRepoRuntimeCatalog: async () => MODEL_CATALOG,
                 })}
               >
-                <HostRuntimeStatusContext value={createHostRuntimeStatusContextValue()}>
+                <HostRuntimeStatusContext value={RUNTIME_STATUS}>
                   <AgentSessionsContext value={sessions}>
                     <AgentOperationsContext
                       // SAFETY: test double only exercises sendAgentMessage via draft launch recovery.
@@ -248,24 +264,6 @@ test("switches workspace from the inline workspace picker when multiple workspac
     fireEvent.click(view.getByRole("button", { name: "Workspace: Demo Repo" }));
     fireEvent.click(await view.findByText("Other Repo"));
     expect(h.switchedTo).toEqual([SECOND_WORKSPACE.workspaceId]);
-  } finally {
-    view.unmount();
-    await h.connection.dispose();
-  }
-});
-
-test("confirms before discarding a retained draft", async () => {
-  const h = setup();
-  h.connection.drafts.newWorkspaceSessions.updateOptions(h.draft.id, {
-    location: "local_worktree",
-  });
-  const view = h.renderView();
-  try {
-    fireEvent.click(view.getByRole("button", { name: /Discard/i }));
-    expect(view.getByText("Discard draft session?")).toBeDefined();
-    expect(h.getDiscarded()).toBe(0);
-    fireEvent.click(view.getByRole("button", { name: "Discard draft" }));
-    expect(h.getDiscarded()).toBe(1);
   } finally {
     view.unmount();
     await h.connection.dispose();
@@ -375,6 +373,79 @@ test("submits deferred workspace_session_launch and hands off on host save", asy
     await h.connection.dispose();
   }
 });
+
+test.each([
+  {
+    entry: "typed",
+    segments: [{ kind: "text" as const, id: "text-1", text: "/goal finish tests" }],
+  },
+  {
+    entry: "picked in the menu",
+    segments: [
+      { kind: "slash_command" as const, id: "command-1", command: GOAL_SLASH_COMMAND },
+      { kind: "text" as const, id: "text-1", text: " finish tests" },
+    ],
+  },
+])(
+  "a /goal that is $entry sends only the objective and keeps the comments",
+  async ({ segments }) => {
+    const requests: WorkspaceSessionLaunchRequest[] = [];
+    const h = setup({
+      workspaceSessionLaunch: async (request) => {
+        requests.push(request);
+        throw new Error("The launch stops here.");
+      },
+    });
+    const live = createStartupLiveSourceFake(h.connection.queryClient);
+    const commentOwner = toInlineCommentDraftOwnerKey({
+      kind: "workspace_session",
+      workspaceId: WORKSPACE.workspaceId,
+      sessionId: h.draft.id,
+    });
+    if (commentOwner === null) throw new Error("Expected a comment owner.");
+    const comments = h.connection.drafts.inlineComments.getState;
+    comments().addDraft(commentOwner, {
+      filePath: "README.md",
+      diffScope: "uncommitted",
+      startLine: 1,
+      endLine: 1,
+      side: "new",
+      text: "Review this",
+      codeContext: [{ lineNumber: 1, text: "# Demo", isSelected: true }],
+    });
+    h.connection.drafts.newWorkspaceSessions.updateComposer(h.draft.id, {
+      segments: [...segments],
+      attachments: [],
+    });
+    const view = h.renderView();
+    try {
+      const sendButton = await view.findByRole(
+        "button",
+        { name: "Send message" },
+        { timeout: 400 },
+      );
+      await waitFor(() => expect(sendButton.hasAttribute("disabled")).toBe(false), {
+        timeout: 400,
+      });
+      await act(async () => {
+        fireEvent.click(sendButton);
+      });
+      await waitFor(() => expect(requests).toHaveLength(1), { timeout: 400 });
+      expect(requests[0]?.parts).toMatchObject([
+        { kind: "slash_command", command: { id: GOAL_SLASH_COMMAND.id } },
+        { kind: "text" },
+      ]);
+      expect(JSON.stringify(requests[0]?.parts)).not.toContain("Git Diff Comments");
+      expect(comments().getPendingDrafts(commentOwner)).toMatchObject([
+        { text: "Review this", status: "pending" },
+      ]);
+    } finally {
+      view.unmount();
+      live.dispose();
+      await h.connection.dispose();
+    }
+  },
+);
 
 test("blocks sending session-requiring system slash commands in a new session draft", async () => {
   const h = setup();

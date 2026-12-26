@@ -101,11 +101,7 @@ function ElectronTabContent({
     hostClient.browserTabNavigate({ runnerId: tab.runnerId, tabId: entry.tabId, navigation });
   // A saved tab that failed to start tries the start again.
   const reload = () =>
-    !tab.started
-      ? hostClient
-          .browserTabStart({ runnerId: tab.runnerId, tabId: entry.tabId })
-          .then(() => undefined)
-      : navigate({ kind: "reload" });
+    !tab.started ? runtime.requests.start(entry.tabId) : navigate({ kind: "reload" });
   const newTabPage = useNewTabPage(tab, navigate);
   const replacement = pageReplacement(hostClient, tab, engine, reload) ?? newTabPage;
   const page = useBrowserTabPage({ tabId: entry.tabId, isShown, addressFocusRequest, replacement });

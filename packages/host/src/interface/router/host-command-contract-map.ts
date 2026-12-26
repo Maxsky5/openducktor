@@ -57,6 +57,7 @@ import type { createTerminalCommandHandlers } from "../commands/terminal-command
 import type { createWorkspaceFilesCommandHandlers } from "../commands/workspace-files-command-handlers";
 import type { createWorkspaceLifecycleCommandHandlers } from "../commands/workspace-lifecycle-command-handlers";
 import type { createWorkspaceSettingsCommandHandlers } from "../commands/workspace-settings-command-handlers";
+import type { createWorkspaceSessionDraftCommandHandlers } from "../commands/workspace-session-draft-command-handlers";
 import type { createWorkspaceSessionCommandHandlers } from "../commands/workspace-session-command-handlers";
 import type { createWorkspaceProcessCommandHandlers } from "../commands/workspace-process-command-handlers";
 import type { createUsageCommandHandlers } from "../commands/usage-command-handlers";
@@ -83,6 +84,7 @@ type AllHostCommandHandlers = ReturnType<typeof createWorkflowReadCommandHandler
   ReturnType<typeof createAgentAssetCommandHandlers> &
   ReturnType<typeof createWorkspaceSessionImportCommandHandlers> &
   ReturnType<typeof createWorkspaceSessionCommandHandlers> &
+  ReturnType<typeof createWorkspaceSessionDraftCommandHandlers> &
   ReturnType<typeof createFilesystemCommandHandlers> &
   ReturnType<typeof createGitCommandHandlers> &
   ReturnType<typeof createGitWorktreeCreationCommandHandlers> &

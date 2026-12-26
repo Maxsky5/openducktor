@@ -1,13 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import type { InlineCommentDraft } from "./inline-comment-draft-store";
 import {
   formatReviewCommentsBlock,
   readSentReviewComments,
-  reviewCommentTarget,
+  type ReviewComment,
 } from "./review-comment-message";
 
-const draft = (overrides: Partial<InlineCommentDraft>): InlineCommentDraft => ({
-  id: "d1",
+const draft = (overrides: Partial<ReviewComment>): ReviewComment => ({
   filePath: "src/auth/session.ts",
   diffScope: "uncommitted",
   startLine: 42,
@@ -21,11 +19,6 @@ const draft = (overrides: Partial<InlineCommentDraft>): InlineCommentDraft => ({
     { lineNumber: 44, text: "}", isSelected: true },
   ],
   language: "ts",
-  revision: 1,
-  submissionId: null,
-  createdAt: 0,
-  updatedAt: 0,
-  status: "pending",
   ...overrides,
 });
 
@@ -34,7 +27,6 @@ describe("readSentReviewComments", () => {
     const block = formatReviewCommentsBlock([
       draft({}),
       draft({
-        id: "d2",
         filePath: "README.md",
         diffScope: "target",
         side: "old",
@@ -51,6 +43,7 @@ describe("readSentReviewComments", () => {
     expect(sent?.items).toEqual([
       {
         filePath: "src/auth/session.ts",
+        folder: null,
         diffScope: "uncommitted",
         change: "added",
         startLine: 42,
@@ -65,6 +58,7 @@ describe("readSentReviewComments", () => {
       },
       {
         filePath: "README.md",
+        folder: null,
         diffScope: "target",
         change: "removed",
         startLine: 7,
@@ -76,6 +70,19 @@ describe("readSentReviewComments", () => {
     ]);
   });
 
+  test("names the folder of a comment only when the session works in another folder", () => {
+    const comment = draft({ workingDirectory: "/repo" });
+    expect(formatReviewCommentsBlock([comment], "/repo")).not.toContain("Folder:");
+    // The worktree of the session does not exist before the first message.
+    const block = formatReviewCommentsBlock([comment], null);
+    expect(block).toContain("File: `src/auth/session.ts`\nFolder: `/repo`\nDiff:");
+    expect(readSentReviewComments(block)?.items).toMatchObject([
+      { filePath: "src/auth/session.ts", folder: "/repo", startLine: 42 },
+    ]);
+    // A comment of a session diff has no folder of its own.
+    expect(formatReviewCommentsBlock([draft({})], null)).not.toContain("Folder:");
+  });
+
   test("reads a message that has only review comments", () => {
     expect(readSentReviewComments(formatReviewCommentsBlock([draft({})]))?.start).toBe(0);
   });
@@ -85,12 +92,5 @@ describe("readSentReviewComments", () => {
     const block = formatReviewCommentsBlock([draft({})]);
     expect(readSentReviewComments(block.replace("Lines: 42-44", "Lines: soon"))).toBeNull();
     expect(readSentReviewComments(block.replace("### Comment 1", "### Comment 2"))).toBeNull();
-  });
-});
-
-describe("reviewCommentTarget", () => {
-  test("names the file and its lines", () => {
-    expect(reviewCommentTarget("src/auth/session.ts", 44, 42)).toBe("session.ts:42–44");
-    expect(reviewCommentTarget("README.md", 7, 7)).toBe("README.md:7");
   });
 });

@@ -42,6 +42,7 @@ import {
   useWorkspacePresence,
   useWorkspaceState,
 } from "@/state/app-state-provider";
+import { RetireStartedSessionDrafts } from "@/features/session-drafts/retire-started-session-drafts";
 import { usePruneRemovedWorkspaceDrafts } from "@openducktor/frontend-core/drafts/use-new-workspace-session-drafts";
 import { repoConfigQueryOptionsOrSkip } from "@openducktor/frontend-core/queries/workspace";
 import { useRefetchFailedQueries } from "@openducktor/frontend-core/queries/use-refetch-failed-queries";
@@ -98,7 +99,8 @@ function ActiveRepoConfigQuery(): null {
   return null;
 }
 
-function PruneRemovedWorkspaceDrafts(): null {
+/** Removes the drafts of removed workspaces, and the drafts whose session exists. */
+function SessionDraftCleanup(): ReactElement {
   const { workspaces, closedWorkspaces } = useWorkspaceState();
   const { workspaceRecordsAreCurrent } = useWorkspacePresence();
   const openWorkspaceIds = useMemo(
@@ -114,7 +116,7 @@ function PruneRemovedWorkspaceDrafts(): null {
     openWorkspaceIds,
     closedWorkspaceIds,
   });
-  return null;
+  return <RetireStartedSessionDrafts openWorkspaceIds={openWorkspaceIds} />;
 }
 
 function OpenRepositoryModalWhenEmpty({ onEmpty }: { onEmpty: () => void }): null {
@@ -164,7 +166,7 @@ const WorkspaceAppShell = memo(function WorkspaceAppShell(): ReactElement {
   return (
     <VisibleSessionTargetProvider>
       <ActiveRepoConfigQuery />
-      <PruneRemovedWorkspaceDrafts />
+      <SessionDraftCleanup />
       <OpenRepositoryModalWhenEmpty onEmpty={openDefaultRepositoryModal} />
       <SessionReadStateProvider visibility={documentVisibility}>
         <SessionMenuProvider>

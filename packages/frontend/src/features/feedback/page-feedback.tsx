@@ -1,10 +1,10 @@
+import type { SentBrowserAnnotation } from "@openducktor/contracts";
 import type { ReactElement } from "react";
 import type { StoreApi } from "zustand";
 import {
   type AnnotatedElements,
   annotatedElements,
   describeBrowserAnnotationElements,
-  type SentBrowserAnnotation,
 } from "@/features/browser-annotations/browser-annotation-message";
 import type {
   BrowserAnnotation,

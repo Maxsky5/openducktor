@@ -1,5 +1,12 @@
-import type { WorkspaceSession } from "@openducktor/contracts";
-import { workspaceSessionTerminalScope } from "@openducktor/frontend-core/terminals/terminal-scopes";
+import {
+  sessionDraftTerminalScope,
+  workspaceSessionTerminalScope,
+} from "@openducktor/frontend-core/terminals/terminal-scopes";
+import {
+  type SessionSubject,
+  sessionSubjectId,
+  sessionWorkFolder,
+} from "@openducktor/frontend-core/workspace-sessions/session-work-folder";
 import {
   type TerminalScope,
   useTerminals,
@@ -11,23 +18,31 @@ import type { ActiveWorkspace } from "@/types/state-slices";
 
 export function useWorkspaceSessionTerminals({
   workspace,
-  selected,
+  subject,
 }: {
   workspace: ActiveWorkspace;
-  selected: WorkspaceSession | null;
+  /** The session or the draft that the page shows, a stable object, or null. */
+  subject: SessionSubject | null;
 }): ReturnType<typeof useTerminals> {
   const { terminals } = useShellPlatform();
   const scope = useMemo((): TerminalScope | null => {
-    if (!selected) return null;
-    return workspaceSessionTerminalScope({
-      key: sessionPanelOwnerKey({
-        kind: "chat",
-        workspaceId: workspace.workspaceId,
-        sessionId: selected.id,
-      }),
-      workspaceId: workspace.workspaceId,
-      record: selected,
+    if (!subject) return null;
+    const { workspaceId, checkout } = workspace;
+    const key = sessionPanelOwnerKey({
+      kind: "chat",
+      workspaceId,
+      sessionId: sessionSubjectId(subject),
     });
-  }, [selected, workspace.workspaceId]);
+    if (subject.kind === "session")
+      return workspaceSessionTerminalScope({ key, workspaceId, record: subject.record });
+    if (!checkout) return null;
+    return sessionDraftTerminalScope({
+      key,
+      runnerId: checkout.runnerId,
+      workspaceId,
+      draftId: subject.draft.id,
+      folder: sessionWorkFolder(subject, checkout.repoPath),
+    });
+  }, [subject, workspace]);
   return useTerminals({ scope, isScopeLoading: false }, { terminalBridge: terminals });
 }

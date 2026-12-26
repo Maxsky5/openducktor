@@ -2,7 +2,9 @@ import { expect, test } from "bun:test";
 import {
   type AcceptedAgentUserMessage,
   appendWorkflowEditorContext,
+  formatBrowserAnnotationsBlock,
   formatMessageContextParts,
+  formatReviewCommentsBlock,
   formatModelMention,
   formatMessageContextText,
 } from "@openducktor/contracts";
@@ -224,4 +226,30 @@ test("names a chat by a chip whose envelope ends a later text part", () => {
     part.kind === "text" ? { kind: "text" as const, text: part.text } : part.value,
   );
   expect(titleOf(message(parts))).toBe("Login decision notes.md");
+});
+
+test("names a chat by the user text, or by the comments of a message without text", () => {
+  const comments = formatReviewCommentsBlock([
+    {
+      filePath: "README.md",
+      diffScope: "uncommitted",
+      side: "new",
+      startLine: 2,
+      endLine: 2,
+      text: "Keep this line",
+      codeContext: [{ lineNumber: 2, text: "line", isSelected: true }],
+      language: "md",
+      workingDirectory: "/repo",
+    },
+  ]);
+  const annotations = formatBrowserAnnotationsBlock([
+    '1. "Make it \\"blue\\""\n   page: http://localhost/\n   element: button "Save"',
+  ]);
+  const title = (text: string) => visibleMessageText([{ kind: "text", text }]);
+
+  expect(title(`Fix the readme\n\n${comments}\n\n${annotations}`)).toBe("Fix the readme");
+  expect(title(`${comments}\n\n${annotations}`)).toBe('Keep this line Make it "blue"');
+  expect(title("Explain the ## Git Diff Comments heading")).toBe(
+    "Explain the ## Git Diff Comments heading",
+  );
 });

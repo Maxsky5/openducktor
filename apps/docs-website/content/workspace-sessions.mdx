@@ -40,15 +40,33 @@ A workspace session has no Goal mode. To start the session with a goal, send `/g
 
 If a startup step fails, the card shows **Could not start session**, the step, and the reason. See [Could not start session](/troubleshooting/#session-failed-to-start).
 
+### Use the panels before the first message [#draft-panels]
+
+The draft page has the same panels as a session. At the top right, select <Action>Show right panel</Action> or <Action>Show bottom panel</Action>. You can read files, check diffs, run commands in a [terminal](/coding-sessions/terminals/), and open a [web page](/coding-sessions/web-pages/) while you write your message.
+
+When you send the message, the panels stay open and the session keeps their tabs. Commands continue to run, pages do not reload, and unsaved file edits stay. Your diff comments go to the agent with the message.
+
+The panels use the folder of the work location:
+
+| Work location | Folder of the panels before the first message |
+|---|---|
+| **Current checkout** | Your repository folder. |
+| **New worktree** | Your repository folder. OpenDucktor creates the worktree when you send the message. Changes that you make before then stay in your repository folder. |
+| **Existing worktree** | The worktree that you select. |
+
+After the session starts in its new worktree, the panels show the files of the worktree. A terminal or a file that you opened before stays in the first folder, and its tab shows the name of that folder.
+
 ### Drafts [#drafts]
 
 A draft keeps your message and your choices until you send it. It stays after a reload, on the device where you wrote it.
 
 When the desktop app or a browser connects to a host on another computer, a reload removes the draft. The phone keeps its drafts on the phone.
 
-OpenDucktor removes a draft 7 days after your last change. A draft that you did not change closes when you leave it.
+OpenDucktor removes a draft 7 days after your last change. A draft that you did not change closes when you leave it. An open terminal, web page, or file, or a diff comment or page annotation that you did not send, keeps the draft.
 
-You can keep more than one draft open. To remove a draft, select <Action>Discard</Action> in its header. If you changed the draft, confirm with <Action>Discard draft</Action>.
+You can keep more than one draft open. To remove a draft, select <Action>Discard</Action> in its header. If you would lose text, options, file edits, diff comments, page annotations, or a running command, OpenDucktor asks first. Confirm with <Action>Discard draft</Action>. The terminals and web pages of the draft then close.
+
+When you move a draft to another workspace, its terminals, web pages, and files close, and its diff comments and page annotations are removed.
 
 ### Name work with a model [#naming-model]
 

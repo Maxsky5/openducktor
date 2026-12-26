@@ -1,7 +1,6 @@
+import type { SentReviewComment, SentBrowserAnnotation } from "@openducktor/contracts";
 import type { SentChatCitation } from "@openducktor/frontend-core/citations/chat-citation-block";
-import type { SentReviewComment } from "@openducktor/frontend-core/drafts/review-comment-message";
 import { type ReactElement, use } from "react";
-import type { SentBrowserAnnotation } from "@/features/browser-annotations/browser-annotation-message";
 import { ChatCitationNavigatorContext } from "@/features/chat-citations/chat-citation-navigator";
 import { cn } from "@/lib/utils";
 import { sentDiffItem } from "./diff-feedback";

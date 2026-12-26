@@ -4,6 +4,7 @@ import { startupOperationSnapshotSchema } from "./session-startup-schemas";
 import { agentSessionControlSummarySchema } from "./agent-session-summary-schemas";
 import { runtimeKindSchema } from "./agent-runtime-schemas";
 import { runtimeProfileIdSchema } from "./runtime-profile-schemas";
+import { runnerIdSchema } from "./runner-id-schemas";
 import {
   type GitTargetBranch,
   gitTargetBranchSchema,
@@ -133,6 +134,12 @@ export const workspaceSessionWorktreesListResultSchema = z.strictObject({
 export type WorkspaceSessionWorktreesListResult = z.infer<
   typeof workspaceSessionWorktreesListResultSchema
 >;
+
+/** The runner that runs the terminals and the web pages of a draft, and its reserved session ID. */
+export const workspaceSessionDraftRefInputSchema = workspaceSessionRefInputSchema.extend({
+  runnerId: runnerIdSchema,
+});
+export type WorkspaceSessionDraftRefInput = z.infer<typeof workspaceSessionDraftRefInputSchema>;
 
 export const workspaceSessionStartInputSchema = workspaceSessionRefInputSchema.extend({
   startup: startupOperationContextSchema.optional(),

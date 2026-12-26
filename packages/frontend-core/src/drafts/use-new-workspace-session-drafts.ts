@@ -1,6 +1,11 @@
-import { useCallback, useEffect, useSyncExternalStore } from "react";
+import type { WorkspaceSessionRefInput } from "@openducktor/contracts";
+import { replaceEqualDeep } from "@tanstack/react-query";
+import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import { useClientConnection } from "../connection/client-connection-react";
-import type { WorkspaceSessionDraft } from "./new-workspace-session-draft-store";
+import type {
+  WorkspaceSessionDraft,
+  WorkspaceSessionDraftOptions,
+} from "./new-workspace-session-draft-store";
 
 export const useNewWorkspaceSessionDraft = (
   draftId: string | null | undefined,
@@ -9,6 +14,36 @@ export const useNewWorkspaceSessionDraft = (
   const store = drafts.newWorkspaceSessions;
   const readDraft = useCallback(() => (draftId ? store.getDraft(draftId) : null), [draftId, store]);
   return useSyncExternalStore(store.subscribe, readDraft, readDraft);
+};
+
+/**
+ * The options of a draft of the workspace, or null without this draft. A change of its text does not
+ * render the caller.
+ */
+export const useWorkspaceSessionDraftOptions = (
+  workspaceId: string,
+  draftId: string | null,
+): WorkspaceSessionDraftOptions | null => {
+  const store = useClientConnection().drafts.newWorkspaceSessions;
+  const readOptions = useCallback(() => {
+    const draft = draftId === null ? null : store.getDraft(draftId);
+    return draft?.workspaceId === workspaceId ? draft.options : null;
+  }, [draftId, store, workspaceId]);
+  return useSyncExternalStore(store.subscribe, readOptions, readOptions);
+};
+
+/** The IDs of all drafts. The list keeps its identity while the user changes a draft. */
+export const useWorkspaceSessionDraftRefs = (): readonly WorkspaceSessionRefInput[] => {
+  const store = useClientConnection().drafts.newWorkspaceSessions;
+  const cached = useRef<readonly WorkspaceSessionRefInput[]>([]);
+  const readRefs = useCallback(() => {
+    cached.current = replaceEqualDeep(
+      cached.current,
+      store.getSnapshot().map(({ id, workspaceId }) => ({ workspaceId, sessionId: id })),
+    );
+    return cached.current;
+  }, [store]);
+  return useSyncExternalStore(store.subscribe, readRefs, readRefs);
 };
 
 /** Holds a store-owned draft view lease while `active` is true and `draftId` is set. */

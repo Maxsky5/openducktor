@@ -17,9 +17,8 @@ import type {
 import { TaskExecutionFileExplorerPanel } from "./task-execution-file-explorer-panel";
 import { WorkspaceSessionGitTools } from "./workspace-session-git-tools";
 import type { SessionFileContext } from "@/features/file-tabs/session-file-tabs-context";
+import type { SessionWorkFolder } from "@openducktor/frontend-core/workspace-sessions/session-work-folder";
 import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
-
-const missingWorkingDirectoryReason = "The selected working directory is unavailable.";
 
 type WorkspaceSessionToolsProps = {
   isVisible: boolean;
@@ -29,7 +28,14 @@ type WorkspaceSessionToolsProps = {
   /** The checkout of the workspace of the session. */
   checkout: WorkspaceCheckoutRef;
   workspaceSession: WorkspaceSessionRefInput;
-  contextMode: "repository" | "worktree";
+  /** The owner is a session draft. The host has no session record to check its files against. */
+  isDraft?: boolean;
+  /** The folder of the tools, or why they have none. */
+  folder: SessionWorkFolder;
+  /** True when the work location can compare with its tracked upstream. */
+  allowUpstream: boolean;
+  /** The target cannot change now, such as while a draft starts its session. */
+  isTargetReadOnly?: boolean;
   /** The session directory, branch, and target from `useWorkspaceSessionGit`. */
   git: WorkspaceSessionGitSource;
   applyTarget: (target: GitTargetBranch) => Promise<void>;
@@ -49,7 +55,10 @@ export function useWorkspaceSessionTools({
   conflictAssistanceIsStarting,
   checkout,
   workspaceSession,
-  contextMode,
+  isDraft = false,
+  folder,
+  allowUpstream,
+  isTargetReadOnly = false,
   git,
   applyTarget,
   isFilesActive,
@@ -57,6 +66,10 @@ export function useWorkspaceSessionTools({
   repositoryBranchControl,
 }: WorkspaceSessionToolsProps) {
   const { sessionId } = workspaceSession;
+  const fileSession = isDraft ? null : workspaceSession;
+  const contextMode =
+    folder.kind === "available" && folder.checkout === "repository" ? "repository" : "worktree";
+  const folderUnavailableReason = folder.kind === "unavailable" ? folder.reason : null;
   const { workingDirectory, target } = git;
   const { branchKey, branchReady } = git.branch;
   const {
@@ -81,8 +94,8 @@ export function useWorkspaceSessionTools({
   const control = useSessionComparisonControl({
     checkout,
     target,
-    editable: isVisible,
-    allowUpstream: contextMode === "repository",
+    editable: isVisible && !isTargetReadOnly,
+    allowUpstream,
     applyTarget,
     helpText: "This choice applies only to this session. The session saves it.",
   });
@@ -116,7 +129,8 @@ export function useWorkspaceSessionTools({
       ...workspaceFileModel({
         runnerId: checkoutRunnerId,
         workingDirectory,
-        workspaceSession,
+        folderUnavailableReason,
+        workspaceSession: fileSession,
         resolvedTarget: markerTarget,
         branchReady,
         isFilesActive,
@@ -128,31 +142,37 @@ export function useWorkspaceSessionTools({
       branchKey,
       branchReady,
       checkoutRunnerId,
+      folderUnavailableReason,
       isFilesActive,
       markerTarget,
       onSelectFile,
       workingDirectory,
-      workspaceSession,
+      fileSession,
     ],
   );
   const diffsContent = useMemo(
-    () => (
-      <WorkspaceSessionGitTools
-        key={JSON.stringify([checkoutRunnerId, checkoutWorkspaceId, workingDirectory])}
-        commentOwner={commentOwner}
-        actions={actions}
-        diffData={diffData}
-        contextMode={contextMode}
-        repositoryBranchControl={repositoryBranchControl}
-        branchReady={branchReady}
-        resolvedTarget={markerTarget}
-        control={control}
-        unavailableReason={unavailableReason}
-        workingDirectory={workingDirectory}
-        manualRefresh={manualRefresh}
-        onSelectFile={onSelectFile}
-      />
-    ),
+    () =>
+      folderUnavailableReason !== null ? (
+        <p role="status" className="p-4 text-sm text-muted-foreground">
+          {folderUnavailableReason}
+        </p>
+      ) : (
+        <WorkspaceSessionGitTools
+          key={JSON.stringify([checkoutRunnerId, checkoutWorkspaceId, workingDirectory])}
+          commentOwner={commentOwner}
+          actions={actions}
+          diffData={diffData}
+          contextMode={contextMode}
+          repositoryBranchControl={repositoryBranchControl}
+          branchReady={branchReady}
+          resolvedTarget={markerTarget}
+          control={control}
+          unavailableReason={unavailableReason}
+          workingDirectory={workingDirectory}
+          manualRefresh={manualRefresh}
+          onSelectFile={onSelectFile}
+        />
+      ),
     [
       actions,
       branchReady,
@@ -162,6 +182,7 @@ export function useWorkspaceSessionTools({
       contextMode,
       control,
       diffData,
+      folderUnavailableReason,
       manualRefresh,
       markerTarget,
       onSelectFile,
@@ -181,10 +202,10 @@ export function useWorkspaceSessionTools({
       rootPath,
       targetBranch,
       branchKey,
-      workspaceSession,
+      ...(fileSession && { workspaceSession: fileSession }),
       unavailableReason: fileUnavailableReason,
     }),
-    [branchKey, fileUnavailableReason, rootPath, runnerId, targetBranch, workspaceSession],
+    [branchKey, fileUnavailableReason, rootPath, runnerId, targetBranch, fileSession],
   );
   return {
     diffsContent,
@@ -198,6 +219,7 @@ export function useWorkspaceSessionTools({
 function workspaceFileModel({
   runnerId,
   workingDirectory,
+  folderUnavailableReason,
   workspaceSession,
   resolvedTarget,
   branchReady,
@@ -206,22 +228,18 @@ function workspaceFileModel({
 }: {
   runnerId: RunnerId;
   workingDirectory: string | null;
-  workspaceSession: WorkspaceSessionRefInput;
+  folderUnavailableReason: string | null;
+  workspaceSession: WorkspaceSessionRefInput | null;
   resolvedTarget: string | null;
   branchReady: boolean;
   isFilesActive: boolean;
   onOpenFile: (file: TaskExecutionSelectedFile) => void;
 }): TaskExecutionFileExplorerPanelModel {
-  let unavailableReason: string | null = null;
-  if (!workingDirectory) {
-    unavailableReason = missingWorkingDirectoryReason;
-  } else if (!branchReady) {
-    unavailableReason = "Checking branch...";
-  }
+  const unavailableReason = folderUnavailableReason ?? (branchReady ? null : "Checking branch...");
   return {
     runnerId,
     rootPath: workingDirectory,
-    workspaceSession,
+    ...(workspaceSession && { workspaceSession }),
     targetBranch: resolvedTarget,
     unavailableReason,
     isActive: isFilesActive && branchReady,

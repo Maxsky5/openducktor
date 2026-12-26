@@ -4,7 +4,7 @@ title: Terminals
 description: Run commands in the task worktree, and run repository actions, beside a session.
 ---
 
-A terminal runs a shell in the [worktree](/git-and-pull-requests/#task-worktrees) of the task, or in the folder of the workspace session. You can also use the terminals from the [mobile app](/mobile/review-work/#terminals).
+A terminal runs a shell in the [worktree](/git-and-pull-requests/#task-worktrees) of the task, or in the folder of the workspace session. You can also open one on the [draft page of a new session](/workspace-sessions/#draft-panels). You can also use the terminals from the [mobile app](/mobile/review-work/#terminals).
 
 ## Open a terminal [#open-a-terminal]
 
@@ -27,6 +27,8 @@ Screen readers cannot read the text of a terminal.
 | You open another page, or reload the page | It keeps running. When you come back, it shows again with its output. |
 | You close its tab | It stops. If a command still runs, OpenDucktor asks first. |
 | Its shell exits | Its output stays, with the exit code under it. |
+| You send the first message of a draft | It keeps running, in the same folder. |
+| You discard a draft, or move it to another workspace | It stops. |
 | You close, reset, or delete the task, archive the workspace session, or OpenDucktor removes the worktree of a merged task | It stops. |
 | OpenDucktor stops | It stops. |
 

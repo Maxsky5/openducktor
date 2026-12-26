@@ -10,6 +10,8 @@ export type GitCommentDraftValidationInput = Pick<
   "scopeStatesByScope" | "loadedScopesByScope"
 > & {
   commentOwner?: InlineCommentOwner | null | undefined;
+  /** The folder of the diff. A comment that a session draft wrote in another folder stays. */
+  commentFolder?: string | null | undefined;
   comparisonUnavailableReason?: string | null | undefined;
   /** The checked comparison target. Branch changes validate comments only when it is set. */
   targetBranch: string | null;
@@ -41,12 +43,14 @@ export function useGitCommentDraftValidation(model: GitCommentDraftValidationInp
           ownerKey,
           scope,
           new Set(state.fileDiffs.map((diff) => diff.file)),
+          model.commentFolder,
         );
     }
   }, [
     inlineComments,
     ownerKey,
     hydrated,
+    model.commentFolder,
     model.loadedScopesByScope,
     model.scopeStatesByScope,
     model.targetBranch,

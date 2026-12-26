@@ -13,7 +13,6 @@ import { List, type RowComponentProps } from "react-window";
 import type { PierreDiffStyle } from "@/components/features/agents/pierre-diff-viewer";
 import type { DiffScope } from "@openducktor/frontend-core/git/contracts";
 import { type InlineCommentDraft } from "@openducktor/frontend-core/drafts/inline-comment-draft-store";
-import { useInlineCommentDraftStore } from "@openducktor/frontend-core/drafts/use-inline-comment-draft-store";
 import { DiffPreloadQueue } from "./diff-preload-queue";
 import { FileDiffEntryWithMemo } from "./file-diff-entry";
 import { FileListDirectoryRow } from "./file-list-directory-row";
@@ -21,6 +20,7 @@ import { FileListHeader } from "./file-list-header";
 import { buildFileTree, buildListRows, type FileListRow, flattenFileTree } from "./file-list-rows";
 import { type FileSearchMatch, searchFiles } from "./file-list-search";
 import type { FileListViewMode } from "./file-list-view-preference";
+import { useDiffComments } from "./use-file-diff-comment-actions";
 import { rowKeyAttributes, useFileListScrollAnchor } from "./use-file-list-scroll-anchor";
 import { type GitFileRowActions, runningFileAction } from "./git-file-row-actions";
 import type { FileListState } from "./use-file-list-state";
@@ -58,11 +58,7 @@ export const FileDiffList = memo(function FileDiffList({
     () => rows.flatMap((row) => (row.kind === "file" ? [row.diff] : [])),
     [rows],
   );
-  const inlineCommentDrafts = useInlineCommentDraftStore((store) =>
-    ownerKey === null || commentsByFile
-      ? EMPTY_INLINE_COMMENTS
-      : (store.draftsByOwner[ownerKey] ?? EMPTY_INLINE_COMMENTS),
-  );
+  const inlineCommentDrafts = useDiffComments(commentsByFile ? null : ownerKey);
   const scopeComments = useMemo(
     () => groupInlineCommentsByFile(inlineCommentDrafts, diffScope),
     [diffScope, inlineCommentDrafts],

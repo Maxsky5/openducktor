@@ -1,6 +1,6 @@
 import type { WorkspaceSession } from "@openducktor/contracts";
 import { workspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   type Dispatch,
   type SetStateAction,
@@ -14,8 +14,20 @@ import { type SetURLSearchParams, useNavigate } from "react-router";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import {
   useDraftViewLease,
-  useNewWorkspaceSessionDraft,
+  useWorkspaceSessionDraftOptions,
 } from "@openducktor/frontend-core/drafts/use-new-workspace-session-drafts";
+import { workspaceSessionIdsQueryOptions } from "@openducktor/frontend-core/queries/workspace-sessions";
+import {
+  releaseSessionDraftTools,
+  removeDraftComments,
+} from "@openducktor/frontend-core/drafts/session-draft-tools";
+import { sessionDraftPanelOwner } from "@/features/session-drafts/end-session-draft";
+import {
+  andList,
+  counted,
+  countDraftAnnotations,
+} from "@/features/session-drafts/session-draft-losses";
+import { sessionPanelLayoutStoreOf } from "@/features/session-panels";
 import type { useMountedRef } from "@openducktor/frontend-core/lib/use-mounted-ref";
 import { repoBranchesQueryOptions } from "@openducktor/frontend-core/queries/git";
 import { repoConfigQueryOptions } from "@openducktor/frontend-core/queries/workspace";
@@ -72,8 +84,11 @@ export function useWorkspaceSessionDraftLifecycle({
     setSearchParams,
     enabled: isLive,
   });
-  const activeDraft = useNewWorkspaceSessionDraft(draftId);
-  const matchingDraft = activeDraft && activeDraft.workspaceId === workspaceId ? activeDraft : null;
+  // The page reads no text of the draft, so typing does not render it.
+  const draftOptions = useWorkspaceSessionDraftOptions(workspaceId, draftId);
+  const matchingDraftId = draftOptions === null ? null : draftId;
+  /** The draft that the page showed last. When it goes away, the user discarded it. */
+  const shownDraftIdRef = useRef<string | null>(null);
   const switchingDraftIdRef = useRef<string | null>(null);
   const workspaceIdRef = useRef(workspaceId);
   const isActiveRef = useRef(isLive);
@@ -82,17 +97,27 @@ export function useWorkspaceSessionDraftLifecycle({
     workspaceIdRef.current = workspaceId;
     isActiveRef.current = isLive;
     currentDraftIdRef.current = isLive ? draftId : null;
-    if (!isLive || matchingDraft !== null) {
+    if (matchingDraftId !== null) shownDraftIdRef.current = matchingDraftId;
+    if (!isLive || matchingDraftId !== null) {
       switchingDraftIdRef.current = null;
     }
-  }, [draftId, isLive, matchingDraft, workspaceId]);
+  }, [draftId, isLive, matchingDraftId, workspaceId]);
 
-  // Recover a stale/missing draft URL (e.g. after reload on an untouched draft) with a fresh draft.
+  // A draft address can name a draft whose session exists, such as after a reload during its start.
+  const sessionIds = useQuery({
+    ...workspaceSessionIdsQueryOptions(workspaceId),
+    enabled: isLive && draftId !== null && matchingDraftId === null,
+  });
+  const hasSession = draftId !== null && sessionIds.data?.includes(draftId) === true;
+  const fallbackSessionId = sessions[0]?.id ?? null;
+
+  // Leave the address of a draft that is gone: open its session, or another session after a
+  // discard. A stale address, such as after a reload on an untouched draft, gets a fresh draft.
   useEffect(() => {
     if (
       !isLive ||
       draftId === null ||
-      matchingDraft !== null ||
+      matchingDraftId !== null ||
       switchingDraftIdRef.current === draftId
     ) {
       return;
@@ -105,63 +130,88 @@ export function useWorkspaceSessionDraftLifecycle({
       updateNavigation({ draftId: null, sessionId: savedAttempt.ownership.target.record.id }, true);
       return;
     }
+    if (sessionIds.isPending) return;
+    if (hasSession) {
+      updateNavigation({ draftId: null, sessionId: draftId }, true);
+      return;
+    }
+    if (shownDraftIdRef.current === draftId) {
+      updateNavigation({ draftId: null, sessionId: fallbackSessionId }, true);
+      return;
+    }
     const replacement = draftStore.createDraft(workspaceId);
     updateNavigation({ draftId: replacement.id, sessionId: null }, true);
   }, [
     connection.startupAttempts,
     draftId,
     draftStore,
+    fallbackSessionId,
+    hasSession,
     isLive,
-    matchingDraft,
+    matchingDraftId,
+    sessionIds.isPending,
     updateNavigation,
     workspaceId,
   ]);
 
   useDraftViewLease(draftId, isLive);
 
-  const handleDiscardDraft = useCallback(() => {
-    if (!matchingDraft) return;
-    const idToDelete = matchingDraft.id;
-    if (!draftStore.discard(idToDelete)) return;
-    const nextSession = sessions[0] ?? null;
-    updateNavigation({ draftId: null, sessionId: nextSession?.id ?? null }, true);
-  }, [draftStore, matchingDraft, sessions, updateNavigation]);
-
+  /**
+   * Closes the tools of the draft in this workspace, then moves the draft to the next one. It
+   * rejects when a tool cannot close, and the draft then stays.
+   */
   const handleSwitchDraftWorkspace = useCallback(
-    (nextWorkspaceId: string) => {
-      if (!matchingDraft || nextWorkspaceId === workspaceId) return;
-      const movingDraftId = matchingDraft.id;
+    async (nextWorkspaceId: string, isBottomPanelOpen: boolean): Promise<void> => {
+      if (matchingDraftId === null || nextWorkspaceId === workspaceId) return;
+      const owner = { workspaceId, sessionId: matchingDraftId };
+      if (!(await releaseSessionDraftTools(connection, owner))) return;
       const nextWorkspace = workspaces.find((entry) => entry.workspaceId === nextWorkspaceId);
       void queryClient.prefetchQuery(repoConfigQueryOptions(nextWorkspaceId));
       const nextCheckout = nextWorkspace ? workspaceCheckoutRef(nextWorkspace) : null;
       if (nextCheckout) {
         void queryClient.prefetchQuery(repoBranchesQueryOptions(nextCheckout));
       }
-      void selectWorkspace(
+      await selectWorkspace(
         nextWorkspaceId,
         () => {
           if (
             !mounted.current ||
             !isActiveRef.current ||
             workspaceIdRef.current !== workspaceId ||
-            currentDraftIdRef.current !== movingDraftId ||
-            !draftStore.getDraft(movingDraftId)
+            currentDraftIdRef.current !== matchingDraftId ||
+            !draftStore.getDraft(matchingDraftId)
           ) {
             return;
           }
-          switchingDraftIdRef.current = movingDraftId;
+          switchingDraftIdRef.current = matchingDraftId;
+          // The panels remove the annotations of the old owner when they move.
+          const removedAnnotationCount = countDraftAnnotations(connection, owner);
+          const removedCommentCount = removeDraftComments(connection.drafts.inlineComments, owner);
           const { removedReferenceCount } = draftStore.switchWorkspace(
-            movingDraftId,
+            matchingDraftId,
             nextWorkspaceId,
           );
-          if (removedReferenceCount > 0) {
-            const suffix = removedReferenceCount === 1 ? "" : "s";
+          sessionPanelLayoutStoreOf(connection).moveToolTabs(
+            sessionDraftPanelOwner(owner),
+            sessionDraftPanelOwner({ ...owner, workspaceId: nextWorkspaceId }),
+            { isBottomOpen: isBottomPanelOpen },
+          );
+          const removed = [
+            ...counted(
+              removedReferenceCount,
+              "1 workspace-specific reference",
+              "workspace-specific references",
+            ),
+            ...counted(removedCommentCount, "1 diff comment", "diff comments"),
+            ...counted(removedAnnotationCount, "1 page annotation", "page annotations"),
+          ];
+          if (removed.length > 0) {
             connection.feedback.show(
               "info",
-              `Removed ${removedReferenceCount} workspace-specific reference${suffix} after switching workspace.`,
+              `Removed ${andList.format(removed)} after switching workspace.`,
             );
           }
-          void navigate(buildWorkspaceSessionDraftHref(nextWorkspaceId, movingDraftId), {
+          void navigate(buildWorkspaceSessionDraftHref(nextWorkspaceId, matchingDraftId), {
             replace: true,
           });
         },
@@ -169,9 +219,9 @@ export function useWorkspaceSessionDraftLifecycle({
       ).catch(() => {});
     },
     [
-      connection.feedback,
+      connection,
       draftStore,
-      matchingDraft,
+      matchingDraftId,
       mounted,
       navigate,
       queryClient,
@@ -215,10 +265,10 @@ export function useWorkspaceSessionDraftLifecycle({
     changingSession,
     draftId,
     updateNavigation,
-    matchingDraft,
+    matchingDraftId,
+    draftOptions,
     handedOffSession,
     setHandedOffSession,
-    handleDiscardDraft,
     handleSwitchDraftWorkspace,
     handleSavedDraftRecord,
   };

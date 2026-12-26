@@ -9,6 +9,7 @@ import {
   browserTabOpenRequestSchema,
   browserTabSetSharedRequestSchema,
   browserTabSetViewportRequestSchema,
+  browserTabStartRequestSchema,
   runnerBrowserDownloadRefSchema,
   runnerBrowserTabRefSchema,
 } from "@openducktor/contracts";
@@ -26,7 +27,7 @@ export const createBrowserCommandHandlers = (browser: BrowserService) =>
     browser_tab_open: (args) =>
       browser.openTab(parseInput(browserTabOpenRequestSchema, args, "browser_tab_open")),
     browser_tab_start: (args) =>
-      browser.startTab(parseInput(runnerBrowserTabRefSchema, args, "browser_tab_start").tabId),
+      browser.startTab(parseInput(browserTabStartRequestSchema, args, "browser_tab_start")),
     browser_tab_frame_state: (args) =>
       browser.reportFrameState(
         parseInput(browserTabFrameStateRequestSchema, args, "browser_tab_frame_state"),

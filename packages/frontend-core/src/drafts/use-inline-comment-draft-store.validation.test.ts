@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { createMemoryClientStorage } from "../platform/client-storage";
 import { inlineCommentDraftCodec } from "./inline-comment-draft-storage";
 import {
   createInlineCommentDraftStore,
@@ -101,3 +102,56 @@ for (const owner of [
     },
   );
 }
+
+const DRAFT_OWNER = "openducktor:git-diff-comments:workspace-session:v1:workspace-1:draft-1";
+const comment = (filePath: string, workingDirectory?: string) => ({
+  filePath,
+  diffScope: "uncommitted" as const,
+  startLine: 1,
+  endLine: 1,
+  side: "new" as const,
+  text: filePath,
+  codeContext: [],
+  ...(workingDirectory !== undefined && { workingDirectory }),
+});
+const openDrafts = (storage = createMemoryClientStorage()) => {
+  const drafts = createInlineCommentDraftStore({ storage, scheduleTask: () => () => {} });
+  createdStores.push(drafts);
+  return { storage, drafts, state: drafts.getState() };
+};
+
+test("a diff removes only the comments of its own folder", () => {
+  const { state } = openDrafts();
+  state.addDraft(DRAFT_OWNER, comment("gone.ts", "/repo"));
+  state.addDraft(DRAFT_OWNER, comment("gone.ts", "/worktree"));
+  state.addDraft(DRAFT_OWNER, comment("kept.ts", "/repo"));
+
+  state.dropDraftsForMissingFiles(DRAFT_OWNER, "uncommitted", new Set(["kept.ts"]), "/repo");
+
+  const left = () =>
+    state.getPendingDrafts(DRAFT_OWNER).map((item) => [item.filePath, item.workingDirectory]);
+  expect(left()).toEqual([
+    ["gone.ts", "/worktree"],
+    ["kept.ts", "/repo"],
+  ]);
+
+  // Each folder has its own first diff.
+  state.dropDraftsForMissingFiles(DRAFT_OWNER, "uncommitted", new Set(), "/worktree");
+  expect(left()).toEqual([["kept.ts", "/repo"]]);
+});
+
+test("a saved comment keeps its folder, and a removed owner leaves no saved comment", () => {
+  const first = openDrafts();
+  first.state.addDraft(DRAFT_OWNER, comment("src/a.ts", "/repo"));
+  first.state.flush();
+
+  const second = openDrafts(first.storage);
+  second.state.hydrate(DRAFT_OWNER);
+  expect(second.state.getPendingDrafts(DRAFT_OWNER)).toMatchObject([
+    { filePath: "src/a.ts", workingDirectory: "/repo" },
+  ]);
+
+  second.state.removeOwner(DRAFT_OWNER);
+  expect(second.state.getPendingDrafts(DRAFT_OWNER)).toEqual([]);
+  expect(first.storage.getItem(DRAFT_OWNER)).toBeNull();
+});

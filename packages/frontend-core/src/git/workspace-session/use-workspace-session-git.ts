@@ -3,43 +3,93 @@ import {
   type GitCurrentBranch,
   type GitTargetBranch,
   type RepoConfig,
-  type WorkspaceSession,
+  type WorkspaceSessionLocation,
 } from "@openducktor/contracts";
-import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
+import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
-import { useHostClient } from "../../connection/client-connection-react";
+import { useClientConnection } from "../../connection/client-connection-react";
 import { errorMessage } from "../../lib/errors";
 import type { AppVisibility } from "../../platform/app-visibility";
 import { repoConfigQueryOptions } from "../../queries/workspace";
 import { updateWorkspaceSessionQueries } from "../../queries/workspace-sessions";
-import { workspaceSessionWorkingDirectory } from "../../sessions/agent-orchestrator/session-read-model/workspace-session-records";
 import type { ActiveWorkspace } from "../../types/session-slices";
 import { useWorkspaceSessionBranch } from "./use-workspace-session-branch";
 import { requireWorkspaceCheckoutRef } from "../../workspaces/workspace-runner";
+import {
+  sessionSubjectId,
+  type SessionSubject,
+  type SessionWorkFolder,
+  workFolderDirectory,
+} from "../../workspace-sessions/session-work-folder";
+
+/** The comparison target of a session or of its draft, and how to change it. */
+export type SessionTargetSource = {
+  /** The work location, which decides whether the session can follow its upstream. */
+  location: WorkspaceSessionLocation;
+  /** The chosen target, or null when the session follows the repository default. */
+  savedTarget: GitTargetBranch | null;
+  applyTarget: (target: GitTargetBranch) => Promise<void>;
+};
+
+/** The target that a session or its draft saves. */
+export function useSessionTarget(
+  workspaceId: string,
+  subject: SessionSubject,
+): SessionTargetSource {
+  const { host, queryClient, drafts } = useClientConnection();
+  const sessionId = sessionSubjectId(subject);
+  const isDraft = subject.kind === "draft";
+  const applyTarget = useCallback(
+    async (targetBranch: GitTargetBranch) => {
+      if (isDraft) {
+        drafts.newWorkspaceSessions.updateOptions(sessionId, { targetBranch });
+        return;
+      }
+      const session = await host.client.workspaceSessionSetTargetBranch({
+        workspaceId,
+        sessionId,
+        targetBranch,
+      });
+      updateWorkspaceSessionQueries(queryClient, workspaceId, session);
+    },
+    [drafts, host, isDraft, queryClient, sessionId, workspaceId],
+  );
+  return subject.kind === "draft"
+    ? {
+        location: subject.draft.options.location,
+        savedTarget: subject.draft.options.targetBranch,
+        applyTarget,
+      }
+    : {
+        location: subject.record.executionTarget.kind,
+        savedTarget: subject.record.targetBranch,
+        applyTarget,
+      };
+}
 
 /**
- * Compare with the saved session target, and keep refreshes tied to the session directory. `activeBranch` is
- * the checkout of the workspace repository root, and `isSwitchingBranch` is true while a checkout
- * of the root runs.
+ * Compare with the target of a session or a session draft, and keep refreshes tied to its folder.
+ * `activeBranch` is the checkout of the workspace repository root, and `isSwitchingBranch` is true
+ * while a checkout of the root runs.
  */
 export function useWorkspaceSessionGit({
   workspace,
-  record,
+  folder,
+  target: { location, savedTarget },
   activeBranch,
   isSwitchingBranch,
   visibility,
 }: {
   workspace: ActiveWorkspace;
-  record: WorkspaceSession;
+  folder: SessionWorkFolder;
+  target: Pick<SessionTargetSource, "location" | "savedTarget">;
   activeBranch: GitCurrentBranch | null;
   isSwitchingBranch: boolean;
   visibility: AppVisibility;
 }) {
   const repoConfig = useQuery(repoConfigQueryOptions(workspace.workspaceId));
-  const queryClient = useQueryClient();
-  const host = useHostClient();
-  const workingDirectory = workspaceSessionWorkingDirectory(workspace, record);
-  const isWorktree = record.executionTarget.kind === "local_worktree";
+  const workingDirectory = workFolderDirectory(folder);
+  const isWorktree = folder.kind === "available" && folder.checkout === "worktree";
   const repo = useMemo(() => requireWorkspaceCheckoutRef(workspace), [workspace]);
   const branch = useWorkspaceSessionBranch({
     repo,
@@ -50,24 +100,11 @@ export function useWorkspaceSessionGit({
     visibility,
   });
   const target = effectiveWorkspaceSessionTargetBranch(
-    record.executionTarget.kind,
-    record.targetBranch,
+    location,
+    savedTarget,
     repoConfig.data?.defaultTargetBranch ?? null,
   );
-  const targetError = defaultTargetError(record.targetBranch, repoConfig, target);
-  const { workspaceId } = workspace;
-  const sessionId = record.id;
-  const applyTarget = useCallback(
-    async (targetBranch: GitTargetBranch) => {
-      const session = await host.workspaceSessionSetTargetBranch({
-        workspaceId,
-        sessionId,
-        targetBranch,
-      });
-      updateWorkspaceSessionQueries(queryClient, workspaceId, session);
-    },
-    [host, queryClient, sessionId, workspaceId],
-  );
+  const targetError = defaultTargetError(savedTarget, repoConfig, target);
   const { refetch: refetchConfig } = repoConfig;
   const retryTarget = useCallback(async () => {
     const result = await refetchConfig();
@@ -77,15 +114,12 @@ export function useWorkspaceSessionGit({
   return {
     branch,
     workingDirectory,
-    isWorktree,
-    hasRootBranch: branch.rootBranch.data !== undefined || activeBranch !== null,
     branchError: branchRead.isError ? errorMessage(branchRead.error) : null,
     target,
-    savedTarget: record.targetBranch,
+    savedTarget,
     targetError,
     /** The default target did not load. Another target error explains the settings. */
-    targetReadFailed: record.targetBranch === null && repoConfig.isError,
-    applyTarget,
+    targetReadFailed: savedTarget === null && repoConfig.isError,
     retryTarget,
   };
 }

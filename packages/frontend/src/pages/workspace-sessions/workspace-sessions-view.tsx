@@ -6,7 +6,12 @@ import type { ArchiveFileDraft } from "@openducktor/frontend-core/operations/bac
 import { workspaceSessionTitle } from "@openducktor/frontend-core/sessions/agent-orchestrator/session-read-model/workspace-session-records";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import { dropChatArchiveDrafts } from "@/components/features/agents/file-preview/use-retained-archive-file-draft";
-import type { AgentChatRef, BrowserTabOwner, WorkspaceSession } from "@openducktor/contracts";
+import {
+  type AgentChatRef,
+  type BrowserTabOwner,
+  REMOTE_SESSION_DRAFT_TOOLS_CAPABILITY,
+  type WorkspaceSession,
+} from "@openducktor/contracts";
 import { useBrowserPanelModel } from "@/features/browser";
 import {
   memo,
@@ -25,6 +30,7 @@ import { Button } from "@/components/ui/button";
 import { useDialogPresence } from "@/components/ui/dialog";
 import {
   BottomPanelSplit,
+  BulkCloseDialog,
   type SessionPanelOwner,
   SessionPanelsRoot,
   type SessionPanelsModel,
@@ -58,12 +64,20 @@ import { workspaceSessionRoleKindLabel } from "@openducktor/frontend-core/worksp
 import { useOpenNewWorkspaceSession } from "@/features/session-navigation/use-open-new-workspace-session";
 import type { ActiveWorkspace } from "@/types/state-slices";
 import { requireWorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
+import { useHostCapability } from "@openducktor/frontend-core/connection/use-host-capability";
+import {
+  type SessionSubject,
+  sessionSubjectId,
+} from "@openducktor/frontend-core/workspace-sessions/session-work-folder";
+import { useSessionDraftToolItems } from "@/features/session-drafts/use-session-draft-tool-items";
 import {
   WorkspaceSessionContent,
   WorkspaceSessionReadModelNotice,
 } from "./workspace-session-content";
 import { TERMINAL_PANEL_SPLIT_IDS } from "./workspace-session-panel-split-ids";
-import { WorkspaceSessionDraftView } from "./workspace-session-draft-view";
+import { WorkspaceSessionDraftPane } from "./workspace-session-draft-view";
+import { useWorkspaceSessionDraftActions } from "./use-workspace-session-draft-actions";
+import type { WorkspaceSessionDraftViewProps } from "./use-workspace-session-draft-controller";
 import { WorkspaceSessionEmptyState } from "./workspace-session-empty-state";
 import { WorkspaceSessionArchiveDialog } from "./workspace-session-archive-dialog";
 import { SessionViewControls } from "@/components/features/agents/session-view-controls";
@@ -113,27 +127,29 @@ type WorkspaceSessionsProps = WorkspaceSessionsViewState & {
 
 function useWorkspaceChatPanels(
   workspace: ActiveWorkspace,
-  selected: WorkspaceSession | null,
+  /** The session or the draft whose panels show, a stable object, or null. */
+  subject: SessionSubject | null,
   deferRightReveal: boolean,
 ) {
+  const selected = subject?.kind === "session" ? subject.record : null;
   const selectedId = selected?.id ?? null;
-  const terminals = useWorkspaceSessionTerminals({
-    workspace,
-    selected,
-  });
-  const panelOwner = useMemo<SessionPanelOwner | null>(
+  // The session takes the ID of its draft, so the panels keep their owner when the session starts.
+  const ownerId = subject && sessionSubjectId(subject);
+  const isDraft = subject?.kind === "draft";
+  const terminals = useWorkspaceSessionTerminals({ workspace, subject });
+  const panelOwner = useMemo<Extract<SessionPanelOwner, { kind: "chat" }> | null>(
     () =>
-      selectedId === null
+      ownerId === null
         ? null
-        : { kind: "chat", workspaceId: workspace.workspaceId, sessionId: selectedId },
-    [selectedId, workspace.workspaceId],
+        : { kind: "chat", workspaceId: workspace.workspaceId, sessionId: ownerId },
+    [ownerId, workspace.workspaceId],
   );
   const browserOwner = useMemo<BrowserTabOwner | null>(
     () =>
-      selectedId === null
+      ownerId === null
         ? null
-        : { kind: "workspace_session", workspaceId: workspace.workspaceId, sessionId: selectedId },
-    [selectedId, workspace.workspaceId],
+        : { kind: "workspace_session", workspaceId: workspace.workspaceId, sessionId: ownerId },
+    [ownerId, workspace.workspaceId],
   );
   const browser = useBrowserPanelModel(browserOwner);
   const toolDetails = usePageToolDetails(selectedId);
@@ -155,13 +171,21 @@ function useWorkspaceChatPanels(
     selected?.handoff?.links,
   );
   const panels = useSessionPanels({
-    children: childTabs,
+    // A side chat and a subagent need a saved parent session.
+    ...(!isDraft && { children: childTabs }),
     owner: panelOwner,
     selectionKey: "chat",
     terminals,
     browser,
     toolCallTab: toolDetails.toolCallTab,
-    deferRightReveal,
+    // The panels of a draft start closed. The right panel slides in with the ready session.
+    deferRightReveal: deferRightReveal || isDraft,
+  });
+  useSessionDraftToolItems({
+    draft: isDraft ? panelOwner : null,
+    terminals,
+    browser,
+    openFiles: panels.files.openFiles,
   });
   return { panels, panelOwner, childTabs, toolDetails };
 }
@@ -189,10 +213,10 @@ export const WorkspaceSessions = memo(function WorkspaceSessions({
     changingSession,
     draftId,
     updateNavigation,
-    matchingDraft,
+    matchingDraftId,
+    draftOptions,
     handedOffSession,
     setHandedOffSession,
-    handleDiscardDraft,
     handleSwitchDraftWorkspace,
     handleSavedDraftRecord,
   } = useWorkspaceSessionDraftLifecycle({
@@ -238,39 +262,14 @@ export const WorkspaceSessions = memo(function WorkspaceSessions({
     cancelPending,
     workspace.workspaceId,
   );
-  const { backgroundOperations } = useClientConnection();
-  const archiveSessionId = sessionId === undefined ? visibleSelectedId : sessionId;
-  const hasCompletedArchive = () =>
-    archiveSessionId !== null &&
-    backgroundOperations.hasCompletedArchive(workspace, archiveSessionId);
-  const archiveCompleted = useSyncExternalStore(
-    backgroundOperations.subscribe,
-    hasCompletedArchive,
-    hasCompletedArchive,
-  );
-  useEffect(() => {
-    if (
-      !isActive ||
-      isDraftMode ||
-      !archiveCompleted ||
-      archiveSessionId === null ||
-      effectiveSessions.some((record) => record.id === archiveSessionId)
-    )
-      return;
-    if (!backgroundOperations.consumeCompletedArchive(workspace, archiveSessionId)) return;
-    cancelPending();
-    completeArchive(effectiveSessions[0]?.id ?? null);
-  }, [
-    archiveCompleted,
-    archiveSessionId,
-    backgroundOperations,
+  const archiveCompleted = useCompletedArchiveLeave({
+    workspace,
+    archiveSessionId: sessionId === undefined ? visibleSelectedId : sessionId,
+    sessions: effectiveSessions,
+    isActive: isActive && !isDraftMode,
     cancelPending,
     completeArchive,
-    effectiveSessions,
-    isActive,
-    isDraftMode,
-    workspace,
-  ]);
+  });
   const resolvedSelected = useVisibleSessionRecord(
     workspace.workspaceId,
     effectiveSessions,
@@ -287,9 +286,16 @@ export const WorkspaceSessions = memo(function WorkspaceSessions({
     handedOffSession,
     setHandedOffSession,
   );
+  const supportsDraftTools = useHostCapability(REMOTE_SESSION_DRAFT_TOOLS_CAPABILITY);
+  const subject = useMemo<SessionSubject | null>(() => {
+    if (matchingDraftId !== null && draftOptions)
+      return { kind: "draft", draft: { id: matchingDraftId, options: draftOptions } };
+    return selected && { kind: "session", record: selected };
+  }, [draftOptions, matchingDraftId, selected]);
   const { panels, panelOwner, childTabs, toolDetails } = useWorkspaceChatPanels(
     workspace,
-    selected,
+    // An older host runs no terminal or web page for a draft, so the draft has no panels there.
+    subject?.kind === "draft" && !supportsDraftTools ? null : subject,
     deferRightReveal,
   );
   const fileTabsLeave = useChatFileTabsLeave(workspace, panelOwner, leaveRemovedChat);
@@ -309,7 +315,6 @@ export const WorkspaceSessions = memo(function WorkspaceSessions({
     sessionId,
     updateNavigation,
   ]);
-  const matchingDraftId = matchingDraft?.id ?? null;
   const visibleTarget = useMemo<SessionNavigationTarget | null>(() => {
     if (matchingDraftId !== null) {
       return {
@@ -344,6 +349,21 @@ export const WorkspaceSessions = memo(function WorkspaceSessions({
   const dismissMissing = useCallback(
     () => updateNavigation({ sessionId: null }),
     [updateNavigation],
+  );
+  const { onDiscard, onSwitchWorkspace, switchQuestion } = useWorkspaceSessionDraftActions({
+    workspaceId: workspace.workspaceId,
+    draftId: matchingDraftId,
+    isBottomPanelOpen: bottomToggle.isOpen,
+    onSwitch: handleSwitchDraftWorkspace,
+  });
+  const draftActions = useMemo<WorkspaceSessionDraftActions>(
+    () => ({
+      supportsTools: supportsDraftTools,
+      onDiscard,
+      onSwitchWorkspace,
+      onSavedRecord: handleSavedDraftRecord,
+    }),
+    [handleSavedDraftRecord, onDiscard, onSwitchWorkspace, supportsDraftTools],
   );
   const hasSessions = effectiveSessions.length > 0;
   const selection = useMemo(
@@ -395,24 +415,14 @@ export const WorkspaceSessions = memo(function WorkspaceSessions({
     <div className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden">
       <WorkspaceSessionReadModelNotice />
       <WorkspaceSessionRecordsRefreshNotice error={recordsError} onRetry={retryRecords} />
-      {isDraftMode ? (
-        matchingDraft ? (
-          <WorkspaceSessionDraftView
-            key={matchingDraft.id}
-            workspace={workspace}
-            draft={matchingDraft}
-            onDiscard={handleDiscardDraft}
-            onSwitchWorkspace={handleSwitchDraftWorkspace}
-            onSavedRecord={handleSavedDraftRecord}
-          />
-        ) : null
-      ) : (
+      {isDraftMode && matchingDraftId === null ? null : (
         <ComposerTerminalTargetProvider>
           <PageToolDetailsProvider details={toolDetails}>
             <SessionChildTabsProvider tabs={childTabs}>
               <WorkspaceSessionActiveContent
                 workspace={workspace}
-                selected={selected}
+                subject={subject}
+                draftActions={draftActions}
                 isActive={isActive}
                 panels={panels}
                 viewControls={viewControls}
@@ -438,6 +448,11 @@ export const WorkspaceSessions = memo(function WorkspaceSessions({
       )}
       {isActive && (
         <WhileSessionViewShown>
+          <BulkCloseDialog model={switchQuestion} onConfirm={switchQuestion.onConfirm} />
+        </WhileSessionViewShown>
+      )}
+      {isActive && (
+        <WhileSessionViewShown>
           <WorkspaceSessionDialogs
             key={workspace.workspaceId}
             workspace={workspace}
@@ -454,6 +469,55 @@ export const WorkspaceSessions = memo(function WorkspaceSessions({
     </div>
   );
 });
+
+/** Leaves a shown session whose background archive ended. True while the session is archived. */
+function useCompletedArchiveLeave({
+  workspace,
+  archiveSessionId,
+  sessions,
+  isActive,
+  cancelPending,
+  completeArchive,
+}: {
+  workspace: ActiveWorkspace;
+  archiveSessionId: string | null;
+  sessions: readonly WorkspaceSession[];
+  isActive: boolean;
+  cancelPending: () => void;
+  completeArchive: (nextSessionId: string | null) => void;
+}): boolean {
+  const { backgroundOperations } = useClientConnection();
+  const hasCompletedArchive = () =>
+    archiveSessionId !== null &&
+    backgroundOperations.hasCompletedArchive(workspace, archiveSessionId);
+  const archiveCompleted = useSyncExternalStore(
+    backgroundOperations.subscribe,
+    hasCompletedArchive,
+    hasCompletedArchive,
+  );
+  useEffect(() => {
+    if (
+      !isActive ||
+      !archiveCompleted ||
+      archiveSessionId === null ||
+      sessions.some((record) => record.id === archiveSessionId)
+    )
+      return;
+    if (!backgroundOperations.consumeCompletedArchive(workspace, archiveSessionId)) return;
+    cancelPending();
+    completeArchive(sessions[0]?.id ?? null);
+  }, [
+    archiveCompleted,
+    archiveSessionId,
+    backgroundOperations,
+    cancelPending,
+    completeArchive,
+    sessions,
+    isActive,
+    workspace,
+  ]);
+  return archiveCompleted;
+}
 
 /** A failed chat-list refresh shows beside the chats, which stay usable. */
 function WorkspaceSessionRecordsRefreshNotice({
@@ -491,9 +555,15 @@ type WorkspaceSessionActiveHeader = {
   startupTitleFallback: string | null;
 };
 
+type WorkspaceSessionDraftActions = Pick<
+  WorkspaceSessionDraftViewProps,
+  "supportsTools" | "onDiscard" | "onSwitchWorkspace" | "onSavedRecord"
+>;
+
 const WorkspaceSessionActiveContent = memo(function WorkspaceSessionActiveContent({
   workspace,
-  selected,
+  subject,
+  draftActions,
   isActive,
   panels,
   viewControls,
@@ -501,16 +571,36 @@ const WorkspaceSessionActiveContent = memo(function WorkspaceSessionActiveConten
   header,
 }: {
   workspace: ActiveWorkspace;
-  selected: WorkspaceSession | null;
+  subject: SessionSubject | null;
+  draftActions: WorkspaceSessionDraftActions;
   isActive: boolean;
   panels: SessionPanelsModel;
   viewControls: ReactNode;
   selection: WorkspaceSessionActiveSelection;
   header: WorkspaceSessionActiveHeader;
 }): ReactElement {
-  const isChatActive = isActive && selected !== null && !header.isArchiving;
+  const selected = subject?.kind === "session" ? subject.record : null;
+  const draftId = subject?.kind === "draft" ? subject.draft.id : null;
+  const isChatActive = isActive && subject !== null && !header.isArchiving;
+  // The draft view gives the header, because its title and actions follow the first send.
+  const [draftHeaderSlot, setDraftHeaderSlot] = useState<HTMLDivElement | null>(null);
+  const draftMain = useMemo(
+    () =>
+      draftId !== null && (
+        <WorkspaceSessionDraftPane
+          key={draftId}
+          workspace={workspace}
+          draftId={draftId}
+          headerSlot={draftHeaderSlot}
+          viewControls={draftActions.supportsTools ? viewControls : null}
+          {...draftActions}
+        />
+      ),
+    [draftId, draftActions, draftHeaderSlot, viewControls, workspace],
+  );
   return (
     <>
+      {draftId !== null && <div ref={setDraftHeaderSlot} className="shrink-0" />}
       {/* Header dialogs and menus sit in portals, so the header leaves as soon as the view hides. */}
       {selected && (
         <WhileSessionViewShown>
@@ -538,10 +628,11 @@ const WorkspaceSessionActiveContent = memo(function WorkspaceSessionActiveConten
           />
         </WhileSessionViewShown>
       )}
-      {selected ? (
+      {subject ? (
         <WorkspaceSessionContent
           workspace={workspace}
-          record={selected}
+          subject={subject}
+          draftMain={draftMain}
           isActive={isChatActive}
           panels={panels}
         />

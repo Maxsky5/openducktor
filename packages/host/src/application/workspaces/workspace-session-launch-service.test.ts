@@ -631,6 +631,22 @@ test("duplicate launch with the same draftId after save fails without creating a
   expect(h.inputs).toHaveLength(1);
 });
 
+test("saves the session under the reserved ID of its draft, and a later host run finds it", async () => {
+  const h = await createPersistenceHarness(database, "codex", true);
+  h.ref.workingDirectory = database.repoPath;
+  const sessionId = "10000000-0000-4000-8000-000000000001";
+  const request = launchRequest(h, { draftId: sessionId, sessionId });
+
+  const first = await runWithProgress(h.launchService().launch(request), sessionId);
+  expect(first.result).toMatchObject({ status: "completed", sessionId, record: { id: sessionId } });
+
+  // A new service has no memory of the first launch, as after a restart of the host.
+  const second = await runWithProgress(h.launchService().launch(request), sessionId);
+  expect(second.result).toMatchObject({ status: "failed", sessionId, record: { id: sessionId } });
+  expect(second.result.failure?.message).toContain("already created");
+  expect(h.starts).toHaveLength(1);
+});
+
 test("bindRuntimeSession failure releases created session without leaking result.session or reporting launch failure", async () => {
   const h = await createPersistenceHarness(database, "codex", true);
   h.ref.workingDirectory = database.repoPath;
@@ -651,4 +667,76 @@ test("bindRuntimeSession failure releases created session without leaking result
   expect(result.failure?.noticeId).toBeUndefined();
   expect(result.failure?.cleanupErrors).toEqual([]);
   expect(h.releases).toHaveLength(1);
+});
+
+test("a release of a starting draft waits for the launch, also after its caller left", async () => {
+  const h = await createPersistenceHarness(database, "codex", true);
+  h.ref.workingDirectory = database.repoPath;
+  const nativeStart = Deferred.makeUnsafe<void>();
+  h.state.nativeStart = Deferred.await(nativeStart);
+  const service = h.launchService();
+  const sessionId = "11111111-1111-4111-8111-111111111111";
+  const ref = { workspaceId: h.storeRef.workspaceId, sessionId };
+  const releases: string[] = [];
+  const releaseDraft = (id: string) =>
+    Effect.runPromise(
+      service.releaseDraft(
+        { ...ref, sessionId: id },
+        Effect.sync(() => {
+          releases.push(id);
+          return true;
+        }),
+        () => Effect.void,
+      ),
+    );
+
+  const caller = Effect.runFork(service.launch(launchRequest(h, { sessionId })));
+  await waitFor(() => h.starts.length === 1);
+  await Effect.runPromise(Fiber.interrupt(caller));
+
+  expect(await releaseDraft(sessionId)).toBe(true);
+  expect(releases).toEqual([]);
+  // An idle draft does not wait for the launch of another draft.
+  expect(await releaseDraft("22222222-2222-4222-8222-222222222222")).toBe(true);
+  expect(releases).toEqual(["22222222-2222-4222-8222-222222222222"]);
+
+  await Effect.runPromise(Deferred.succeed(nativeStart, undefined));
+  await waitFor(() => releases.includes(sessionId));
+});
+
+test("gives the comments of the first message that the session got, after the launch ends", async () => {
+  const h = await createPersistenceHarness(database, "codex", true);
+  h.ref.workingDirectory = database.repoPath;
+  const nativeStart = Deferred.makeUnsafe<void>();
+  h.state.nativeStart = Deferred.await(nativeStart);
+  const service = h.launchService();
+  const sessionId = "11111111-1111-4111-8111-111111111111";
+  const ref = { workspaceId: h.storeRef.workspaceId, sessionId };
+  const firstMessageComments = [{ id: "comment-1", text: "Rename this" }];
+  const sentComments = () => Effect.runPromise(service.firstMessageComments(ref));
+  expect(await sentComments()).toBeNull();
+
+  const launched = Effect.runPromise(
+    service.launch(launchRequest(h, { sessionId, firstMessageComments })),
+  );
+  await waitFor(() => h.starts.length === 1);
+  const duringLaunch = sentComments();
+  await Effect.runPromise(Deferred.succeed(nativeStart, undefined));
+  await launched;
+  expect(await duringLaunch).toEqual(firstMessageComments);
+  expect(await sentComments()).toEqual(firstMessageComments);
+});
+
+test("a failed start of a saved session did not send its first message", async () => {
+  const h = await createPersistenceHarness(database, "codex", true);
+  h.ref.workingDirectory = database.repoPath;
+  h.state.nativeStart = Effect.fail(
+    new HostOperationError({ operation: "startSession", message: "runtime unavailable" }),
+  );
+  const service = h.launchService();
+  const sessionId = "11111111-1111-4111-8111-111111111111";
+  const result = await Effect.runPromise(service.launch(launchRequest(h, { sessionId })));
+  expect(result.record?.id).toBe(sessionId);
+  const ref = { workspaceId: h.storeRef.workspaceId, sessionId };
+  expect(await Effect.runPromise(service.firstMessageComments(ref))).toBeNull();
 });

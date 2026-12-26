@@ -5,26 +5,29 @@ import type {
   WorkspaceSession,
   WorkspaceSessionArchiveInput,
 } from "@openducktor/contracts";
-import type { WorkspaceSessionDraftLifecycle } from "@openducktor/frontend-core/drafts/new-workspace-session-draft-store";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
-import { type QueryClient, useQueryClient } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import {
   createContext,
   useCallback,
-  useLayoutEffect,
   useMemo,
-  useRef,
   useState,
   type ReactElement,
   type ReactNode,
 } from "react";
-import { useLocation, useNavigate, useSearchParams } from "react-router";
+import { useLocation, useSearchParams } from "react-router";
 import { useWorkspacePreviewTransitionGuard } from "@/components/layout/workspace-preview-transition-guard";
 import { DiscardWorkspaceSessionDraftDialog } from "@/components/features/workspace-sessions/discard-workspace-session-draft-dialog";
+import { endSessionDraft } from "@/features/session-drafts/end-session-draft";
+import {
+  describeDraftLosses,
+  losesDraftWork,
+  readSessionDraftLosses,
+  type SessionDraftLosses,
+} from "@/features/session-drafts/session-draft-losses";
+import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { useDialogPresence } from "@/components/ui/dialog";
 import {
-  buildSessionNavigationHref,
-  buildSessionsPageHref,
   SESSIONS_PATH,
   SESSIONS_QUERY_KEYS,
   WORKSPACE_SESSION_QUERY_KEYS,
@@ -35,7 +38,6 @@ import { WorkspaceSessionArchiveDialog } from "@/pages/workspace-sessions/worksp
 import { WorkspaceSessionRenameDialog } from "@/pages/workspace-sessions/workspace-session-rename-dialog";
 import { useRequiredContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
 import { useArchiveWorkspaceSession } from "@openducktor/frontend-core/workspace-sessions/use-archive-workspace-session";
-import { readFallbackWorkspaceSessionId } from "@openducktor/frontend-core/queries/workspace-sessions";
 import type { SessionNavigationWorkspace } from "@openducktor/frontend-core/sessions/navigation/session-navigation-read-model";
 import { agentChatKey } from "@openducktor/frontend-core/lib/agent-session-identity";
 import { SessionSnoozeDialog } from "./session-snooze-dialog";
@@ -49,11 +51,10 @@ type SessionMenuTarget =
     }
   | {
       action: "discard_draft";
-      workspace: SessionNavigationWorkspace;
+      workspaceId: string;
       draftId: string;
-      lifecycle: WorkspaceSessionDraftLifecycle;
-      isStarting: boolean;
-      onCloseAutoFocus: (event: Event) => void;
+      losses: SessionDraftLosses;
+      onCloseAutoFocus?: ((event: Event) => void) | undefined;
     }
   | {
       action: "snooze_custom";
@@ -65,16 +66,14 @@ type SessionMenuTarget =
 
 type SnoozeCustomRequest = Omit<Extract<SessionMenuTarget, { action: "snooze_custom" }>, "action">;
 
-type DiscardDraftRequest = {
-  workspace: SessionNavigationWorkspace;
-  draftId: string;
-  lifecycle: WorkspaceSessionDraftLifecycle;
-  isStarting: boolean;
-  onCloseAutoFocus: (event: Event) => void;
-};
+type DiscardDraftRequest = Omit<
+  Extract<SessionMenuTarget, { action: "discard_draft" }>,
+  "action" | "losses"
+>;
 
 type SessionMenuActions = {
   requestDialog: (target: Extract<SessionMenuTarget, { action: "rename" | "archive" }>) => void;
+  /** Discards a session draft. It asks first when the user would lose work. */
   requestDiscardDraft: (target: DiscardDraftRequest) => void;
   /** Opens the Custom snooze dialog of a saved session. */
   requestSnoozeCustom: (target: SnoozeCustomRequest) => void;
@@ -100,32 +99,9 @@ function matchesWorkspaceSessionRoute(
   );
 }
 
-function workspaceFallbackHref(
-  queryClient: QueryClient,
-  workspaceId: string,
-  excludeSessionId?: string,
-): string {
-  const nextSessionId = readFallbackWorkspaceSessionId(queryClient, workspaceId, excludeSessionId);
-  return nextSessionId
-    ? buildSessionNavigationHref({
-        kind: "workspace_session",
-        workspaceId,
-        sessionId: nextSessionId,
-      })
-    : buildSessionsPageHref(workspaceId, "workspace");
-}
-
 /** Dialogs outlive a row moving between sections or leaving the sidebar after an archive. */
 export function SessionMenuProvider({ children }: { children: ReactNode }): ReactElement {
   const connection = useClientConnection();
-  const queryClient = useQueryClient();
-  const navigate = useNavigate();
-  const location = useLocation();
-  const [params] = useSearchParams();
-  const routeRef = useRef({ pathname: location.pathname, params });
-  useLayoutEffect(() => {
-    routeRef.current = { pathname: location.pathname, params };
-  }, [location.pathname, params]);
   const [dialog, setDialog] = useState<(SessionMenuTarget & { open: boolean }) | null>(null);
   const mounted = useDialogPresence(dialog?.open === true);
   const request = useCallback(
@@ -133,35 +109,28 @@ export function SessionMenuProvider({ children }: { children: ReactNode }): Reac
       setDialog({ ...target, open: true }),
     [],
   );
-  const discardNow = useCallback(
-    (workspaceId: string, draftId: string) => {
-      const { pathname, params: currentParams } = routeRef.current;
-      const isViewingDraft = matchesWorkspaceSessionRoute(
-        pathname,
-        currentParams,
-        workspaceId,
-        WORKSPACE_SESSION_QUERY_KEYS.draft,
-        draftId,
-      );
-      if (!connection.drafts.newWorkspaceSessions.discard(draftId)) return;
-      if (isViewingDraft) {
-        void navigate(workspaceFallbackHref(queryClient, workspaceId), { replace: true });
-      }
-    },
-    [connection.drafts.newWorkspaceSessions, navigate, queryClient],
-  );
   const requestDiscardDraft = useCallback(
-    (target: DiscardDraftRequest) => {
-      if (target.isStarting || connection.drafts.newWorkspaceSessions.isStarting(target.draftId)) {
-        return;
-      }
-      if (target.lifecycle === "untouched") {
-        discardNow(target.workspace.workspaceId, target.draftId);
-        return;
-      }
-      setDialog({ action: "discard_draft", ...target, open: true });
+    (target: DiscardDraftRequest): void => {
+      const { workspaceId, draftId } = target;
+      const draft = { workspaceId, sessionId: draftId };
+      const drafts = connection.drafts.newWorkspaceSessions;
+      const discard = async () => {
+        if (drafts.isStarting(draftId)) return;
+        const losses = await readSessionDraftLosses(connection, draft);
+        // The user can send the message during the check.
+        if (drafts.isStarting(draftId)) return;
+        if (losesDraftWork(losses))
+          setDialog({ action: "discard_draft", ...target, losses, open: true });
+        // The page of the draft leaves its address by itself, so a discard needs no navigation.
+        else await endSessionDraft(connection, draft);
+      };
+      void discard().catch((cause: unknown) =>
+        connection.feedback.show("error", "Could not discard the draft", {
+          description: errorMessage(cause),
+        }),
+      );
     },
-    [connection.drafts.newWorkspaceSessions, discardNow],
+    [connection],
   );
   const requestSnoozeCustom = useCallback(
     (target: SnoozeCustomRequest) => setDialog({ action: "snooze_custom", ...target, open: true }),
@@ -186,14 +155,7 @@ export function SessionMenuProvider({ children }: { children: ReactNode }): Reac
   return (
     <SessionMenuContext value={actions}>
       {children}
-      {mounted && dialog && (
-        <SessionMenuDialogs
-          key={dialogKey}
-          dialog={dialog}
-          onClose={close}
-          onConfirmDiscardDraft={discardNow}
-        />
-      )}
+      {mounted && dialog && <SessionMenuDialogs key={dialogKey} dialog={dialog} onClose={close} />}
     </SessionMenuContext>
   );
 }
@@ -201,7 +163,7 @@ export function SessionMenuProvider({ children }: { children: ReactNode }): Reac
 const sessionMenuDialogKey = (dialog: SessionMenuTarget): string => {
   if (dialog.action === "snooze_custom") return `${dialog.action}:${agentChatKey(dialog.chat)}`;
   if (dialog.action === "discard_draft")
-    return `${dialog.action}:${dialog.workspace.workspaceId}:${dialog.draftId}`;
+    return `${dialog.action}:${dialog.workspaceId}:${dialog.draftId}`;
   return `${dialog.action}:${dialog.workspace.workspaceId}:${dialog.record.id}`;
 };
 
@@ -211,23 +173,12 @@ export const useSessionMenu = (): SessionMenuActions =>
 function SessionMenuDialogs({
   dialog,
   onClose,
-  onConfirmDiscardDraft,
 }: {
   dialog: SessionMenuTarget & { open: boolean };
   onClose: () => void;
-  onConfirmDiscardDraft: (workspaceId: string, draftId: string) => void;
 }): ReactElement {
   if (dialog.action === "discard_draft") {
-    return (
-      <DiscardWorkspaceSessionDraftDialog
-        open={dialog.open}
-        onOpenChange={(open) => {
-          if (!open) onClose();
-        }}
-        onConfirm={() => onConfirmDiscardDraft(dialog.workspace.workspaceId, dialog.draftId)}
-        onCloseAutoFocus={dialog.onCloseAutoFocus}
-      />
-    );
+    return <DiscardDraftDialog dialog={dialog} onClose={onClose} />;
   }
   if (dialog.action === "snooze_custom") {
     return (
@@ -241,6 +192,37 @@ function SessionMenuDialogs({
     );
   }
   return <SavedSessionMenuDialogs dialog={dialog} onClose={onClose} />;
+}
+
+/** The discard question. It stays open until the terminals and the web pages of the draft closed. */
+function DiscardDraftDialog({
+  dialog,
+  onClose,
+}: {
+  dialog: Extract<SessionMenuTarget, { action: "discard_draft" }> & { open: boolean };
+  onClose: () => void;
+}): ReactElement {
+  const connection = useClientConnection();
+  const { workspaceId, draftId } = dialog;
+  // The draft store publishes the removal. No query holds a draft.
+  // react-doctor-disable-next-line react-doctor/query-mutation-missing-invalidation
+  const discard = useMutation({
+    mutationFn: () => endSessionDraft(connection, { workspaceId, sessionId: draftId }),
+    onSuccess: onClose,
+  });
+  return (
+    <DiscardWorkspaceSessionDraftDialog
+      open={dialog.open}
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+      description={describeDraftLosses(dialog.losses)}
+      isDiscarding={discard.isPending}
+      error={discard.isError ? errorMessage(discard.error) : null}
+      onConfirm={() => discard.mutate()}
+      onCloseAutoFocus={dialog.onCloseAutoFocus}
+    />
+  );
 }
 
 function SavedSessionMenuDialogs({

@@ -137,6 +137,12 @@ const createHostClientApi = (invokeWithSchema: InvokeFn): HostClientApi => {
         usageReportReadInputSchema.parse(input),
         signal ? { signal } : undefined,
       ),
+    workspaceSessionDraftBusyTerminals:
+      workspaceSessionClient.workspaceSessionDraftBusyTerminals.bind(workspaceSessionClient),
+    workspaceSessionDraftRelease:
+      workspaceSessionClient.workspaceSessionDraftRelease.bind(workspaceSessionClient),
+    workspaceSessionFirstMessageComments:
+      workspaceSessionClient.workspaceSessionFirstMessageComments.bind(workspaceSessionClient),
     workspaceSessionExternalList:
       workspaceSessionClient.workspaceSessionExternalList.bind(workspaceSessionClient),
     workspaceSessionExternalRelease:

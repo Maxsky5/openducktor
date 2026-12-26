@@ -38,7 +38,10 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toLocalChanges } from "@openducktor/frontend-core/test-support/local-changes-fixture";
 import { useGitPanelViewStore } from "./agent-studio-git-panel/git-panel-view-store";
 import type { TaskExecutionSelectedFile } from "./task-execution-file-explorer-model";
-import { workspaceSessionGitSource } from "@/test-utils/workspace-session-git-source";
+import {
+  workFolderFixture,
+  workspaceSessionGitSource,
+} from "@/test-utils/workspace-session-git-source";
 import { useWorkspaceSessionTools } from "./use-workspace-session-tools";
 import {
   TEST_RUNNER_ID,
@@ -146,7 +149,8 @@ function PanelHarness({
     applyTarget: async () => {},
     checkout: testWorkspaceCheckout(),
     workspaceSession: { workspaceId: "workspace-1", sessionId },
-    contextMode: contextMode,
+    folder: workFolderFixture(workingDirectory, contextMode),
+    allowUpstream: contextMode === "repository",
     git: workspaceSessionGitSource({
       workingDirectory,
       branchKey,

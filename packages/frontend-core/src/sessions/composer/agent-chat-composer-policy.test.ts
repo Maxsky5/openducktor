@@ -57,6 +57,29 @@ const resolve = async (
 };
 
 describe("useComposerPolicy", () => {
+  test("a typed /goal of a new session ignores a pending item that cannot be sent", async () => {
+    const pendingSendItems = [
+      {
+        key: "browser_annotations" as const,
+        count: 1,
+        accessibleLabel: "1 pending annotation",
+        attachments: {
+          items: [{ kind: "image" as const, name: "annotation-1.png", mime: "image/png" }],
+          removalHint: "Remove the screenshot.",
+        },
+      },
+    ];
+    const blockedReason = async (text: string) => {
+      const policy = await resolve({
+        model: model({ pendingSendItems, supportsAttachments: false, typedGoalIsCommand: true }),
+        draft: textDraft(text),
+      });
+      return policy.pendingSendBlockedReason;
+    };
+    expect(await blockedReason("Finish the tests")).toContain("Remove the screenshot.");
+    expect(await blockedReason("/goal finish tests")).toBeNull();
+  });
+
   test("names the reference triggers and the queue keys while a turn runs", async () => {
     const policy = await resolve({ model: model({ isSessionWorking: true }) });
 

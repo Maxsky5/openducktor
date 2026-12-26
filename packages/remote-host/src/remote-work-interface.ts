@@ -25,6 +25,7 @@ import {
   REMOTE_COMPOSER_PREDICTIONS_CAPABILITY,
   REMOTE_SESSION_DIRECTORY_CONTEXT_CAPABILITY,
   REMOTE_SESSION_MENTIONS_CAPABILITY,
+  REMOTE_SESSION_DRAFT_TOOLS_CAPABILITY,
   REMOTE_SUBAGENTS_CAPABILITY,
   REMOTE_MODEL_SELECTION_CAPABILITY,
   REMOTE_SIDE_CHATS_CAPABILITY,
@@ -220,6 +221,8 @@ export const createRemoteWorkInterface = (
   const capabilities = [...HOST_CAPABILITIES];
   if (services.runnerFeatures.subagents) capabilities.push(REMOTE_SUBAGENTS_CAPABILITY);
   if (services.runnerFeatures.modelSelection) capabilities.push(REMOTE_MODEL_SELECTION_CAPABILITY);
+  if (services.runnerFeatures.sessionDraftTools)
+    capabilities.push(REMOTE_SESSION_DRAFT_TOOLS_CAPABILITY);
   const descriptor: RemoteHostDescriptor = {
     shell: options.shell,
     appVersion: options.appVersion,

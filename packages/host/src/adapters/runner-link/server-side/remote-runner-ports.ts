@@ -1,5 +1,6 @@
 import {
   RUNNER_MODEL_SELECTION_CAPABILITY,
+  RUNNER_SESSION_DRAFT_TOOLS_CAPABILITY,
   RUNNER_SUBAGENTS_CAPABILITY,
 } from "@openducktor/contracts/runner-link";
 import type { RunnerLinkPort } from "../../../ports/runner-port";
@@ -48,6 +49,7 @@ export const createServerRunnerPorts = ({
   features: {
     subagents: capabilities.has(RUNNER_SUBAGENTS_CAPABILITY),
     modelSelection: capabilities.has(RUNNER_MODEL_SELECTION_CAPABILITY),
+    sessionDraftTools: capabilities.has(RUNNER_SESSION_DRAFT_TOOLS_CAPABILITY),
   },
   /** The start and the stop phases of the runner. */
   lifecycle: createRemoteRunnerLifecycle(runner),

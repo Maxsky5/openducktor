@@ -3,13 +3,19 @@ import {
   type ChildSurface,
   ChildSurfaceContext,
 } from "@/features/session-panels/session-child-tabs";
-import type { WorkspaceSession } from "@openducktor/contracts";
+import type {
+  GitCurrentBranch,
+  WorkspaceSession,
+  WorkspaceSessionRefInput,
+} from "@openducktor/contracts";
 import type { ArchiveFileDraft } from "@openducktor/frontend-core/operations/background-operation-store";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import { dropChatArchiveDrafts } from "@/components/features/agents/file-preview/use-retained-archive-file-draft";
 import {
+  createContext,
   type ReactElement,
   type ReactNode,
+  use,
   useCallback,
   useLayoutEffect,
   useMemo,
@@ -24,6 +30,7 @@ import type { ResolveGitConflict } from "@openducktor/frontend-core/git/conflict
 import {
   BottomPanelSplit,
   SessionPanel,
+  SessionPanelFolderContext,
   SessionPanelSplit,
   type SessionPanelSplitIds,
   type SessionPanelSplitSizes,
@@ -48,10 +55,21 @@ import {
   requestWorkspaceGitConflictAssistance,
   workspaceConflictChatKey,
 } from "./workspace-git-conflict-assistance";
-import { useWorkspaceSessionGit } from "@openducktor/frontend-core/git/workspace-session/use-workspace-session-git";
+import { useDraftStartupPending } from "@openducktor/frontend-core/sessions/startup/use-startup-attempts";
+import { useWorkspaceSessionBranch } from "@openducktor/frontend-core/git/workspace-session/use-workspace-session-branch";
+import {
+  useSessionTarget,
+  useWorkspaceSessionGit,
+} from "@openducktor/frontend-core/git/workspace-session/use-workspace-session-git";
+import {
+  type SessionSubject,
+  sessionSubjectId,
+  sessionWorkFolder,
+} from "@openducktor/frontend-core/workspace-sessions/session-work-folder";
+import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import { refreshWorkspaceFileQueries } from "@openducktor/frontend-core/queries/filesystem";
 import { invalidateGitWorkingDirectoryQueries } from "@openducktor/frontend-core/queries/git";
-import { useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { WorkspaceSessionChatPane } from "./workspace-session-chat-pane";
 import { TERMINAL_PANEL_SPLIT_IDS } from "./workspace-session-panel-split-ids";
 
@@ -75,67 +93,61 @@ const NARROW_TOOLS_PANEL_SIZES: SessionPanelSplitSizes = {
 
 type WorkspaceSessionContentProps = {
   workspace: ActiveWorkspace;
-  record: WorkspaceSession;
+  /** The session, or the draft that starts it, a stable object. */
+  subject: SessionSubject;
+  /** The main area of a draft. A session shows its chat. */
+  draftMain: ReactNode;
   isActive: boolean;
   panels: SessionPanelsModel;
 };
 
-/** The chat of a session, its right and bottom panels, and the file tabs of the panels. */
 /** The branch control of the Git tab. A constant keeps the tab view from rendering again. */
 const REPOSITORY_BRANCH_CONTROL = <RepositoryBranchSwitcher layout="inline" />;
 
+const DRAFT_CONFLICT_REASON = "Send the first message to start the session first.";
+
+/**
+ * The chat of a session or the composer of its draft, the right and bottom panels, and the file
+ * tabs of the panels. A draft and its session share one place in the tree, so the panels stay
+ * mounted when the session starts.
+ */
 export function WorkspaceSessionContent({
   workspace,
-  record,
+  subject,
+  draftMain,
   isActive,
   panels,
 }: WorkspaceSessionContentProps): ReactElement {
   // The sessions page shows a session only for a workspace with a checkout.
   const checkout = useRequiredWorkspaceCheckout(workspace);
+  const { workspaceId } = workspace;
+  const sessionId = sessionSubjectId(subject);
+  const record = subject.kind === "session" ? subject.record : null;
+  const isDraft = subject.kind === "draft";
+  // The first message is on its way, so the draft options cannot change.
+  const isDraftStarting = useDraftStartupPending(isDraft ? sessionId : null);
+  const folder = sessionWorkFolder(subject, checkout.repoPath);
+  const target = useSessionTarget(workspaceId, subject);
   const rightPanel = panels.right;
   const isPanelOpen = isActive && rightPanel.isVisible;
   const { activeBranch, isSwitchingBranch } = useWorkspaceBranchState();
-  const [chatActions, setChatActions] = useState<WorkspaceConflictChatActions | null>(null);
-  const selectedKey = workspaceConflictChatKey(workspace.workspaceId, record.id);
-  const onActionsReady = useCallback(
-    (ownerKey: string, actions: WorkspaceConflictChatActions | null) => {
-      if (ownerKey !== selectedKey) return;
-      if (actions) setChatActions(actions);
-      else
-        setChatActions((current) =>
-          current &&
-          workspaceConflictChatKey(current.workspace.workspaceId, current.record.id) === ownerKey
-            ? null
-            : current,
-        );
-    },
-    [selectedKey],
-  );
-  const assistance =
-    chatActions?.record.id === record.id &&
-    chatActions.workspace.workspaceId === workspace.workspaceId
-      ? chatActions
-      : null;
-  const onResolveGitConflict = useCallback<ResolveGitConflict>(
-    (conflict, assertCurrent = () => {}) =>
-      requestWorkspaceGitConflictAssistance({
-        workspace,
-        record,
-        actions: assistance,
-        conflict,
-        assertCurrent,
-      }),
-    [assistance, record, workspace],
-  );
+  const selectedKey = workspaceConflictChatKey(workspaceId, sessionId);
+  const { onActionsReady, ...conflictHelp } = useConflictHelp(workspace, record, selectedKey);
   const sessionGit = useWorkspaceSessionGit({
     workspace,
-    record,
+    folder,
+    target,
     activeBranch,
     isSwitchingBranch,
     visibility: windowReturnVisibility,
   });
   const { branch, workingDirectory } = sessionGit;
   const { branchKey, refreshBranch } = branch;
+  const currentFolderBranch = useFolderBranch(
+    branch,
+    workingDirectory !== checkout.repoPath,
+    activeBranch,
+  );
   const queryClient = useQueryClient();
   // The tools hook below gives the panel refresh, and the views above it need this callback first.
   const refreshRef = useRef<(() => Promise<void>) | null>(null);
@@ -148,12 +160,7 @@ export function WorkspaceSessionContent({
       void refresh().catch(() => {});
       return;
     }
-    if (!workingDirectory) return;
-    void invalidateGitWorkingDirectoryQueries(queryClient, checkout, workingDirectory);
-    // File queries render their own refresh errors.
-    void refreshWorkspaceFileQueries(queryClient, checkout.runnerId, workingDirectory).catch(
-      () => {},
-    );
+    if (workingDirectory) refreshFolderQueries(queryClient, checkout, workingDirectory);
   }, [checkout, isPanelOpen, queryClient, refreshBranch, workingDirectory]);
   const isNarrow = useNarrowWindow();
   const openFile = panels.files.open;
@@ -167,13 +174,10 @@ export function WorkspaceSessionContent({
     [openFile],
   );
   const onToolRefresh = refreshAfterChange;
-  const workspaceSession = useMemo(
-    () => ({ workspaceId: workspace.workspaceId, sessionId: record.id }),
-    [workspace.workspaceId, record.id],
-  );
-  const mainContent = useMemo(
-    () => (
-      <div className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden">
+  const owner = useMemo(() => ({ workspaceId, sessionId }), [workspaceId, sessionId]);
+  const chat = useMemo(
+    () =>
+      record && (
         <WorkspaceSessionChatPane
           key={selectedKey}
           workspace={workspace}
@@ -185,8 +189,7 @@ export function WorkspaceSessionContent({
           branchKey={branchKey}
           onActionsReady={onActionsReady}
         />
-      </div>
-    ),
+      ),
     [
       branchKey,
       isActive,
@@ -199,6 +202,14 @@ export function WorkspaceSessionContent({
       workspace,
     ],
   );
+  const mainContent = useMemo(
+    () => (
+      <div className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden">
+        {chat ?? draftMain}
+      </div>
+    ),
+    [chat, draftMain],
+  );
   const {
     diffsContent,
     filesContent,
@@ -206,22 +217,26 @@ export function WorkspaceSessionContent({
     refresh: refreshTools,
   } = useWorkspaceSessionTools({
     isVisible: isPanelOpen,
-    onResolveGitConflict,
-    conflictAssistanceBlockedReason:
-      assistance?.blockedReason ??
-      (assistance ? null : "Wait for the selected session to load, or reload session data."),
-    conflictAssistanceIsStarting: assistance?.isStarting ?? false,
+    onResolveGitConflict: conflictHelp.onResolve,
+    conflictAssistanceBlockedReason: conflictHelp.blockedReason,
+    conflictAssistanceIsStarting: conflictHelp.isStarting,
     checkout,
-    workspaceSession,
-    contextMode: record.executionTarget.kind === "local_repo_root" ? "repository" : "worktree",
+    workspaceSession: owner,
+    isDraft,
+    folder,
+    allowUpstream: target.location === "local_repo_root",
+    isTargetReadOnly: isDraftStarting,
     repositoryBranchControl: REPOSITORY_BRANCH_CONTROL,
     git: sessionGit,
-    applyTarget: sessionGit.applyTarget,
+    applyTarget: target.applyTarget,
     isFilesActive: rightPanel.activeKind === "files",
     onSelectFile: onOpenToolFile,
   });
   const toolTabs = useMemo<ToolTabViews>(
-    () => ({ diffs: { content: diffsContent }, files: { content: filesContent } }),
+    () => ({
+      diffs: { content: diffsContent },
+      files: { content: filesContent },
+    }),
     [diffsContent, filesContent],
   );
   useLayoutEffect(() => {
@@ -234,18 +249,42 @@ export function WorkspaceSessionContent({
   const fileTabs = useMemo<SessionFileTabs>(
     () => ({
       context: fileContext,
-      renderView: (props) => (
-        <WorkspaceSessionFileTabView
-          {...props}
-          git={sessionGit}
-          workspaceSession={workspaceSession}
-          onFileSaved={refreshAfterChange}
-        />
-      ),
+      renderView: (props) => {
+        const { rootPath, access } = props.tab.file;
+        if (access === "local")
+          return (
+            <FileTabView {...props} workspaceSession={owner} onFileSaved={refreshAfterChange} />
+          );
+        return rootPath === workingDirectory ? (
+          <CurrentFolderFileTab
+            {...props}
+            checkout={checkout}
+            workspaceSession={isDraft ? undefined : owner}
+            onFileSaved={refreshAfterChange}
+          />
+        ) : (
+          <OtherFolderFileTab
+            {...props}
+            checkout={checkout}
+            activeBranch={activeBranch}
+            isSwitchingBranch={isSwitchingBranch}
+          />
+        );
+      },
       onDiscardDrafts: (drafts: readonly ArchiveFileDraft[]) =>
-        dropChatArchiveDrafts(backgroundOperations, workspaceSession, drafts),
+        dropChatArchiveDrafts(backgroundOperations, owner, drafts),
     }),
-    [backgroundOperations, fileContext, refreshAfterChange, sessionGit, workspaceSession],
+    [
+      activeBranch,
+      backgroundOperations,
+      checkout,
+      fileContext,
+      isDraft,
+      isSwitchingBranch,
+      owner,
+      refreshAfterChange,
+      workingDirectory,
+    ],
   );
   const childSurface = useMemo<ChildSurface>(
     () => ({
@@ -266,96 +305,227 @@ export function WorkspaceSessionContent({
     }),
     [branchKey, isActive, onSelectLinkedFile, onToolRefresh, workingDirectory, workspace],
   );
+  const panelFolder = useMemo(
+    () => ({ directory: workingDirectory, isDraft }),
+    [isDraft, workingDirectory],
+  );
   return (
     <ChildSurfaceContext value={childSurface}>
       <SessionFileTabsContext value={fileTabs}>
-        <SessionPanelsRoot panels={panels} isActive={isActive}>
-          <BottomPanelSplit
-            ids={TERMINAL_PANEL_SPLIT_IDS}
-            model={panels.bottom}
-            className="min-h-0 min-w-0 flex-1 overflow-hidden"
-            mainClassName="flex h-full min-h-0 flex-col"
-          >
-            <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-panel">
-              <SessionPanelSplit
-                ids={TOOLS_PANEL_SPLIT_IDS}
-                fillsGroup={isNarrow && isChildPanelKind(rightPanel.activeKind)}
-                model={rightPanel}
-                keepPanelMounted
-                direction={isNarrow ? "vertical" : "horizontal"}
-                sizes={isNarrow ? NARROW_TOOLS_PANEL_SIZES : TOOLS_PANEL_SIZES}
-                separatorLabel={isNarrow ? "Resize bottom panel" : "Resize right panel"}
-                className="h-full min-h-0 overflow-hidden"
-                mainClassName="h-full min-h-0"
-                panelClassName="bg-panel"
-                main={mainContent}
-                panel={
-                  <SessionPanel
+        <SessionPanelFolderContext value={panelFolder}>
+          <CurrentFolderBranchContext value={currentFolderBranch}>
+            <SessionPanelsRoot panels={panels} isActive={isActive}>
+              <BottomPanelSplit
+                ids={TERMINAL_PANEL_SPLIT_IDS}
+                model={panels.bottom}
+                className="min-h-0 min-w-0 flex-1 overflow-hidden"
+                mainClassName="flex h-full min-h-0 flex-col"
+              >
+                <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-panel">
+                  <SessionPanelSplit
+                    ids={TOOLS_PANEL_SPLIT_IDS}
+                    fillsGroup={isNarrow && isChildPanelKind(rightPanel.activeKind)}
                     model={rightPanel}
-                    toolTabs={toolTabs}
-                    isShown={rightPanel.isVisible}
+                    keepPanelMounted
+                    direction={isNarrow ? "vertical" : "horizontal"}
+                    sizes={isNarrow ? NARROW_TOOLS_PANEL_SIZES : TOOLS_PANEL_SIZES}
+                    separatorLabel={isNarrow ? "Resize bottom panel" : "Resize right panel"}
+                    className="h-full min-h-0 overflow-hidden"
+                    mainClassName="h-full min-h-0"
+                    panelClassName="bg-panel"
+                    main={mainContent}
+                    panel={
+                      <SessionPanel
+                        model={rightPanel}
+                        toolTabs={toolTabs}
+                        isShown={rightPanel.isVisible}
+                      />
+                    }
                   />
-                }
-              />
-            </div>
-          </BottomPanelSplit>
-        </SessionPanelsRoot>
+                </div>
+              </BottomPanelSplit>
+            </SessionPanelsRoot>
+          </CurrentFolderBranchContext>
+        </SessionPanelFolderContext>
       </SessionFileTabsContext>
     </ChildSurfaceContext>
   );
 }
 
-type WorkspaceSessionGitModel = ReturnType<typeof useWorkspaceSessionGit>;
+/** The help of the session agent with a Git conflict. A draft, without a record, has no agent yet. */
+function useConflictHelp(
+  workspace: ActiveWorkspace,
+  record: WorkspaceSession | null,
+  selectedKey: string,
+) {
+  const [chatActions, setChatActions] = useState<WorkspaceConflictChatActions | null>(null);
+  const onActionsReady = useCallback(
+    (ownerKey: string, actions: WorkspaceConflictChatActions | null) => {
+      if (ownerKey !== selectedKey) return;
+      if (actions) setChatActions(actions);
+      else
+        setChatActions((current) =>
+          current &&
+          workspaceConflictChatKey(current.workspace.workspaceId, current.record.id) === ownerKey
+            ? null
+            : current,
+        );
+    },
+    [selectedKey],
+  );
+  const assistance =
+    chatActions &&
+    workspaceConflictChatKey(chatActions.workspace.workspaceId, chatActions.record.id) ===
+      selectedKey
+      ? chatActions
+      : null;
+  const onResolve = useCallback<ResolveGitConflict>(
+    async (conflict, assertCurrent = () => {}) => {
+      if (record === null) throw new Error(DRAFT_CONFLICT_REASON);
+      return requestWorkspaceGitConflictAssistance({
+        workspace,
+        record,
+        actions: assistance,
+        conflict,
+        assertCurrent,
+      });
+    },
+    [assistance, record, workspace],
+  );
+  const loadingReason = assistance
+    ? null
+    : "Wait for the selected session to load, or reload session data.";
+  return {
+    onActionsReady,
+    onResolve,
+    blockedReason: record ? (assistance?.blockedReason ?? loadingReason) : DRAFT_CONFLICT_REASON,
+    isStarting: assistance?.isStarting ?? false,
+  };
+}
+
+/** Marks the Git data and the files of a folder as old. The views show their own read errors. */
+const refreshFolderQueries = (
+  queryClient: QueryClient,
+  checkout: WorkspaceCheckoutRef,
+  directory: string,
+): void => {
+  void invalidateGitWorkingDirectoryQueries(queryClient, checkout, directory);
+  void refreshWorkspaceFileQueries(queryClient, checkout.runnerId, directory).catch(() => {});
+};
+
+type FolderBranch = {
+  previewBranch: string | null;
+  refreshBranch: () => void;
+  hasBranch: boolean;
+  isError: boolean;
+  error: unknown;
+  retry: () => void;
+};
+
+/** The branch state that a file tab reads. It changes only when one of its fields changes. */
+const useFolderBranch = (
+  {
+    rootBranch,
+    worktreeBranch,
+    refreshBranch,
+    previewBranch,
+  }: ReturnType<typeof useWorkspaceSessionBranch>,
+  isWorktree: boolean,
+  activeBranch: GitCurrentBranch | null,
+): FolderBranch => {
+  const { data, isError, error } = isWorktree ? worktreeBranch : rootBranch;
+  const hasBranch = data !== undefined || (!isWorktree && activeBranch !== null);
+  const { refetch } = worktreeBranch;
+  return useMemo(
+    () => ({
+      previewBranch,
+      refreshBranch,
+      hasBranch,
+      isError,
+      error,
+      retry: isWorktree ? () => void refetch() : refreshBranch,
+    }),
+    [error, hasBranch, isError, isWorktree, previewBranch, refetch, refreshBranch],
+  );
+};
+
+/** The branch of the folder that the tools use now. The page reads it once for all its file tabs. */
+const CurrentFolderBranchContext = createContext<FolderBranch | null>(null);
+
+type FolderFileTabProps = FileTabViewProps & { checkout: WorkspaceCheckoutRef };
+
+/** A file tab of the folder that the tools use now. */
+function CurrentFolderFileTab(
+  props: FolderFileTabProps & {
+    /** The saved session of the folder. The host then checks the session folder. */
+    workspaceSession: WorkspaceSessionRefInput | undefined;
+    onFileSaved: () => void;
+  },
+): ReactElement {
+  const branch = use(CurrentFolderBranchContext);
+  if (branch === null) throw new Error("A file tab needs the branch of the current folder.");
+  return <FolderFileTabView {...props} branch={branch} />;
+}
 
 /**
- * A file tab of a chat. A file in the chat folder waits for the branch of the folder, so a save
- * can check it. A local file outside the folder has no branch.
+ * A file tab of an earlier folder, such as the checkout of a new worktree draft. It keeps its own
+ * branch and refresh, and the host cannot check it against the session folder.
  */
-function WorkspaceSessionFileTabView({
-  git,
-  workspaceSession,
-  onFileSaved,
+function OtherFolderFileTab({
+  activeBranch,
+  isSwitchingBranch,
   ...props
-}: FileTabViewProps & {
-  git: WorkspaceSessionGitModel;
-  workspaceSession: { workspaceId: string; sessionId: string };
-  onFileSaved: () => void;
+}: FolderFileTabProps & {
+  activeBranch: GitCurrentBranch | null;
+  isSwitchingBranch: boolean;
 }): ReactElement {
-  if (props.tab.file.access === "local") {
-    return <FileTabView {...props} workspaceSession={workspaceSession} onFileSaved={onFileSaved} />;
-  }
-  const view = (
-    <FileTabView
+  const queryClient = useQueryClient();
+  const { checkout } = props;
+  const { rootPath } = props.tab.file;
+  const isWorktree = rootPath !== checkout.repoPath;
+  const read = useWorkspaceSessionBranch({
+    repo: checkout,
+    workingDirectory: rootPath,
+    isWorktree,
+    isSwitchingBranch,
+    activeBranch,
+    visibility: windowReturnVisibility,
+  });
+  const branch = useFolderBranch(read, isWorktree, activeBranch);
+  const { refreshBranch } = branch;
+  const refreshFolder = useCallback(() => {
+    refreshBranch();
+    refreshFolderQueries(queryClient, checkout, rootPath);
+  }, [checkout, queryClient, refreshBranch, rootPath]);
+  return (
+    <FolderFileTabView
       {...props}
-      branch={git.branch.previewBranch}
-      requireBranch
-      workspaceSession={workspaceSession}
-      onFileSaved={onFileSaved}
+      branch={branch}
+      workspaceSession={undefined}
+      onFileSaved={refreshFolder}
     />
   );
-  const { rootBranch, worktreeBranch, refreshBranch } = git.branch;
-  if (git.isWorktree) {
-    return (
-      <BranchCheckedFileView
-        label="worktree"
-        hasBranch={worktreeBranch.data !== undefined}
-        isError={worktreeBranch.isError}
-        error={worktreeBranch.error}
-        onRetry={() => void worktreeBranch.refetch()}
-      >
-        {view}
-      </BranchCheckedFileView>
-    );
-  }
+}
+
+/** Waits for the branch of the folder, so a save can check that the branch did not change. */
+function FolderFileTabView({
+  checkout,
+  branch,
+  ...props
+}: FolderFileTabProps & {
+  branch: FolderBranch;
+  workspaceSession: WorkspaceSessionRefInput | undefined;
+  onFileSaved: () => void;
+}): ReactElement {
   return (
     <BranchCheckedFileView
-      label="repository"
-      hasBranch={git.hasRootBranch}
-      isError={rootBranch.isError}
-      error={rootBranch.error}
-      onRetry={refreshBranch}
+      label={props.tab.file.rootPath === checkout.repoPath ? "repository" : "worktree"}
+      hasBranch={branch.hasBranch}
+      isError={branch.isError}
+      error={branch.error}
+      onRetry={branch.retry}
     >
-      {view}
+      <FileTabView {...props} branch={branch.previewBranch} requireBranch />
     </BranchCheckedFileView>
   );
 }

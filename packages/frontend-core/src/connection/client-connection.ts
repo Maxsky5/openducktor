@@ -8,7 +8,7 @@ import {
   type BackgroundOperationStore,
 } from "../operations/background-operation-store";
 import type { HostClient } from "@openducktor/host-client";
-import type { SettingsSnapshot } from "@openducktor/contracts";
+import type { SettingsSnapshot, WorkspaceSessionRefInput } from "@openducktor/contracts";
 import type { QueryClient } from "@tanstack/react-query";
 import {
   type AgentChatDraftStore,
@@ -24,10 +24,16 @@ import {
   createNewWorkspaceSessionDraftStore,
   type NewWorkspaceSessionDraftStore,
 } from "../drafts/new-workspace-session-draft-store";
+import {
+  releaseHostDraftTools,
+  releaseSessionDraftTools,
+  removeDraftComments,
+} from "../drafts/session-draft-tools";
 import { updateWorkspaceSessionQueries } from "../queries/workspace-sessions";
 import {
   createInlineCommentDraftStore,
   type InlineCommentDraftStoreApi,
+  sessionCommentOwnerKey,
 } from "../drafts/inline-comment-draft-store";
 import { errorMessage } from "../lib/errors";
 import type { ScheduleTask } from "../lib/scheduling";
@@ -70,6 +76,14 @@ export type ClientConnectionOptions = {
   saveDraftsOnDispose?: boolean;
   feedback: ClientFeedback;
   stageAttachment: AttachmentStager;
+  /**
+   * Removes the saved panels of a draft that ended without a session. Only a client with session
+   * panels in its new session drafts gives it.
+   */
+  forgetSessionDraftPanels?: (
+    connection: ClientConnection,
+    draft: WorkspaceSessionRefInput,
+  ) => void;
   /** Releases the host transport, such as a remote admission. It must not stop host work. */
   releaseHost?: () => Promise<void>;
   /** Schedules debounced draft writes. The default uses timers. */
@@ -113,7 +127,7 @@ export type ClientConnection = {
    * Saves drafts unless `saveDraftsOnDispose` is false, cancels reads, clears the cache, and
    * releases the host transport. It rejects when a step failed, including a draft save. It sends no
    * command that stops admitted host work. It discards unsaved task image uploads before releasing
-   * the transport.
+   * the transport. Drafts that end with the connection also close their terminals and web pages.
    */
   dispose(): Promise<void>;
 };
@@ -150,6 +164,7 @@ export const createClientConnection = ({
   saveDraftsOnDispose = true,
   feedback,
   stageAttachment,
+  forgetSessionDraftPanels,
   releaseHost,
   scheduleTask,
 }: ClientConnectionOptions): ClientConnection => {
@@ -170,6 +185,10 @@ export const createClientConnection = ({
     reportPersistenceError: chatDraftPersistenceReporter(feedback),
     ...(scheduleTask && { scheduleTask }),
   });
+  const inlineComments = createInlineCommentDraftStore({
+    storage,
+    ...(scheduleTask && { scheduleTask }),
+  });
   const drafts: ClientDrafts = {
     taskEditors: createTaskEditorDraftState((workspaceId, assetIds) =>
       host.client.taskAssetDiscardStaged({ workspaceId, assetIds }),
@@ -180,11 +199,28 @@ export const createClientConnection = ({
       storage,
       chatDrafts,
       startupAttempts,
+      ...(forgetSessionDraftPanels && {
+        tools: {
+          releaseExpired: async (draft) => {
+            try {
+              return await releaseSessionDraftTools({ host, queryClient }, draft);
+            } catch (cause) {
+              feedback.show("error", "Could not remove an expired draft session", {
+                description: errorMessage(cause),
+              });
+              throw cause;
+            }
+          },
+          forget: (draft) => {
+            removeDraftComments(inlineComments, draft);
+            forgetSessionDraftPanels(connection, draft);
+          },
+          refreshComments: (draft) =>
+            inlineComments.getState().refreshOwner(sessionCommentOwnerKey(draft)),
+        },
+      }),
     }),
-    inlineComments: createInlineCommentDraftStore({
-      storage,
-      ...(scheduleTask && { scheduleTask }),
-    }),
+    inlineComments,
     citations: createChatCitationStore({
       storage,
       ...(scheduleTask && { scheduleTask }),
@@ -208,6 +244,20 @@ export const createClientConnection = ({
         failures.map((failure) => errorMessage(failure)).join(" "),
       );
     }
+  };
+  /**
+   * Closes the terminals and the web pages of the drafts that end with this connection. For a draft
+   * that starts, the host first waits for the result of the start.
+   */
+  const releaseSessionDrafts = async (): Promise<void> => {
+    // The transport closes next, so each release ends first, also after another one failed.
+    const results = await Promise.allSettled(
+      drafts.newWorkspaceSessions
+        .draftsWithHostTools()
+        .map((draft) => releaseHostDraftTools({ host, queryClient }, draft)),
+    );
+    const failure = results.find((result) => result.status === "rejected");
+    if (failure) throw failure.reason;
   };
   let disposal: Promise<void> | null = null;
   const connection: ClientConnection = {
@@ -244,7 +294,7 @@ export const createClientConnection = ({
           }
         };
         // Page hide runs this. The draft writes start before the first await, so they end before unload.
-        const draftsSaved = saveDraftsOnDispose ? attempt(saveDrafts) : Promise.resolve();
+        const draftsSaved = attempt(saveDraftsOnDispose ? saveDrafts : releaseSessionDrafts);
         connection.backgroundOperations.dispose();
         startupAttempts.dispose();
         releaseStartupTerminalOutput(connection);

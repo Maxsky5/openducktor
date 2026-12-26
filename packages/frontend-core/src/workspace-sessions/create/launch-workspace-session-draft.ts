@@ -1,16 +1,19 @@
 import { resolveDraftSessionReferences } from "../../drafts/session-link-paste";
 import type { SessionMentionScope } from "../../sessions/composer/session-mentions";
 import type {
+  FirstMessageComment,
   RunnerWorkspaceRef,
   StartupOwnership,
   WorkspaceSession,
   WorkspaceSessionLaunchRequest,
   WorkspaceSessionLaunchResult,
+  WorkspaceSessionRefInput,
 } from "@openducktor/contracts";
 import type { AgentDeliveryAvailability, AgentUserMessagePart } from "@openducktor/core";
 import type { ClientConnection } from "../../connection/client-connection";
 import { type AgentChatComposerDraft } from "../../drafts/agent-chat-composer-draft";
 import { draftHasMeaningfulContent } from "../../drafts/agent-chat-composer-message-parts";
+import { sessionCommentOwnerKey } from "../../drafts/inline-comment-draft-store";
 import { workspaceSessionDraftTitle } from "../../drafts/new-workspace-session-draft-store";
 import { invalidateRepoBranchesQuery } from "../../queries/git";
 import { invalidateTerminalList } from "../../queries/terminals";
@@ -73,7 +76,12 @@ export type SubmitWorkspaceSessionDraftArgs = DraftAliveCheck & {
   /** The checkout of the workspace on the runner that runs the new session. */
   checkout: RunnerWorkspaceRef;
   draftId: string;
+  /** The text that the user wrote. It gives the title, the first bubble, and a recovered draft. */
   submittedComposer: AgentChatComposerDraft;
+  /** The text with the pending items, such as diff comments. The host gets this message. */
+  messageComposer?: AgentChatComposerDraft | undefined;
+  /** The session takes the ID of the draft, so the panels of the draft stay with it. */
+  reserveSessionId?: boolean | undefined;
   reusablePrompts: AgentChatSendDraftInput["reusablePrompts"];
   modelDescriptor: AgentChatSendDraftInput["modelDescriptor"];
   supportsAttachments: boolean;
@@ -89,17 +97,30 @@ export type SubmitWorkspaceSessionDraftArgs = DraftAliveCheck & {
   onPreSaveError?: (error: Error) => void;
 };
 
-const preserveUnsentDraft = (
-  connection: ClientConnection,
+/**
+ * Puts the text of a first message that was not sent in the composer of its session. A composer
+ * with text keeps it. Returns the version of the draft that it wrote, or null.
+ */
+export const preserveUnsentDraft = (
+  connection: Pick<ClientConnection, "drafts">,
   workspaceId: string,
   sessionId: string,
   submittedComposer: AgentChatComposerDraft,
-): void => {
+): number | null => {
   const identity = { workspaceId, workspaceSessionId: sessionId };
-  if (!draftHasMeaningfulContent(connection.drafts.chat.hydrate(identity, null))) {
-    connection.drafts.chat.set(identity, null, submittedComposer);
-  }
+  if (draftHasMeaningfulContent(connection.drafts.chat.hydrate(identity, null))) return null;
+  return connection.drafts.chat.set(identity, null, submittedComposer);
 };
+
+/** The diff comments that the running send of a draft locked. A `/goal` locks none. */
+const commentsBeingSent = (
+  { drafts }: ClientConnection,
+  draft: WorkspaceSessionRefInput,
+): FirstMessageComment[] =>
+  drafts.inlineComments
+    .getState()
+    .readOwner(sessionCommentOwnerKey(draft))
+    .flatMap(({ id, text, status }) => (status === "submitting" ? [{ id, text }] : []));
 
 /**
  * Stages draft attachments, re-checks draft existence and the system commands that a new session
@@ -113,6 +134,8 @@ export async function submitWorkspaceSessionDraft({
   checkout,
   draftId,
   submittedComposer,
+  messageComposer = submittedComposer,
+  reserveSessionId = false,
   reusablePrompts,
   modelDescriptor,
   supportsAttachments,
@@ -126,11 +149,11 @@ export async function submitWorkspaceSessionDraft({
   onPreSaveError,
 }: SubmitWorkspaceSessionDraftArgs): Promise<WorkspaceSessionDraftLaunchOutcome | null> {
   const draft = !sessionMentionScope?.directory
-    ? submittedComposer
+    ? messageComposer
     : await resolveDraftSessionReferences({
         queryClient: connection.queryClient,
         scope: sessionMentionScope.directory,
-        draft: submittedComposer,
+        draft: messageComposer,
       });
   const resolvedParts = await resolveAgentChatSendDraftParts({
     // A typed `/goal` counts as the command, so the check below refuses it without goals.
@@ -144,7 +167,19 @@ export async function submitWorkspaceSessionDraft({
   if (isDraftAlive && !isDraftAlive()) return null;
   requireNewSessionCommandAllowed(resolvedParts, goals);
   const parts = decorateParts ? decorateParts(resolvedParts) : resolvedParts;
-  const request = buildLaunchRequest({ draftId, parts });
+  const request = buildLaunchRequest({
+    draftId,
+    parts,
+    reservation: reserveSessionId
+      ? {
+          sessionId: draftId,
+          firstMessageComments: commentsBeingSent(connection, {
+            workspaceId: checkout.workspaceId,
+            sessionId: draftId,
+          }),
+        }
+      : undefined,
+  });
   if (!request) return null;
   const launchArgs: WorkspaceSessionDraftLaunchArgs = {
     connection,

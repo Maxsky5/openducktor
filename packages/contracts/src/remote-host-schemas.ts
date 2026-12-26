@@ -18,6 +18,14 @@ export const REMOTE_SESSION_SNOOZE_CAPABILITY = "session.snooze.v1";
  * `notifications.sessionAutoArchived`, and `notifications.sessionAutoArchiveBlocked`.
  */
 export const REMOTE_SESSION_PULL_REQUESTS_CAPABILITY = "session.pull_requests.v1";
+/**
+ * The host runs terminals and web pages for the draft of a new Workspace Session. It accepts
+ * `draft` on `terminal_create`, `browser_tab_open`, and `browser_tab_start`, accepts `sessionId`
+ * and `firstMessageComments` on `workspace_session_launch`, and serves
+ * `workspace_session_draft_busy_terminals`, `workspace_session_draft_release`, and
+ * `workspace_session_first_message_comments`.
+ */
+export const REMOTE_SESSION_DRAFT_TOOLS_CAPABILITY = "session.draft_tools.v1";
 
 export const REMOTE_PROTOCOL_VERSION = 24;
 export const REMOTE_BASELINE_CAPABILITIES = [

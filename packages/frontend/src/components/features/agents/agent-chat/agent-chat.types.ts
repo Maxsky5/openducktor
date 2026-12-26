@@ -90,6 +90,8 @@ export type AgentChatComposerModel = {
   readOnlyReason: string | null;
   externalSendBlockedReason?: string | null;
   pendingSendItems?: readonly AgentChatPendingSendGroup[];
+  /** A typed `/goal` always starts the command, as in a new session, so it carries no pending item. */
+  typedGoalIsCommand?: boolean;
   /**
    * The key of the pending citations that the next message carries. Null without a chat, and
    * while the chat is read-only, because only a chat that can send takes new citations.

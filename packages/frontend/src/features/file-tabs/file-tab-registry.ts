@@ -77,6 +77,9 @@ type Entry = FileTabEditor & {
   unsubscribe: () => void;
 };
 
+export const unsavedFileStates = (states: readonly FileTabState[]): FileTabState[] =>
+  states.filter((state) => state.leavePolicy !== "allow");
+
 export const createFileTabRegistry = (): FileTabRegistry => {
   const owners = new Map<string, Map<string, Entry>>();
   const discards = new Map<string, number>();
@@ -182,10 +185,11 @@ export const createFileTabRegistry = (): FileTabRegistry => {
   };
 };
 
-const registryOf = perConnection(() => createFileTabRegistry());
+/** The file tab registry of the host of a client connection. */
+export const fileTabRegistryOf = perConnection(() => createFileTabRegistry());
 
 /** The file tab registry of the selected host. */
-export const useFileTabRegistry = (): FileTabRegistry => registryOf(useClientConnection());
+export const useFileTabRegistry = (): FileTabRegistry => fileTabRegistryOf(useClientConnection());
 
 /** Tells whether a file tab of an owner has unsaved edits or a running save. */
 export const useFileTabHasUnsavedEdits = (

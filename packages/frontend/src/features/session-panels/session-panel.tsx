@@ -80,6 +80,7 @@ import { useHostClient } from "@openducktor/frontend-core/connection/client-conn
 import { MOTION_EASE_OUT } from "@/components/ui/motion";
 import { useShortcutLabel } from "../shortcuts/use-shortcut-label";
 
+import { useTabFolderPresentation } from "./session-panel-folder";
 import { useShortcutPortalOwner } from "../shortcuts/shortcut-focus";
 
 /** The content and tab decorations that a page gives for one tool tab kind. */
@@ -680,7 +681,7 @@ function PanelTab({
     data: tabData,
     transition: horizontalTabSortTransition,
   });
-  const presentation = tabViewPresentation(tab, view);
+  const presentation = useTabFolderPresentation(tab, tabViewPresentation(tab, view));
   const hasUnsavedEdits = useTabHasUnsavedEdits(model.ownerKey, tab);
   const shortcutOwner = useRef<HTMLDivElement>(null);
   const menuRef = useShortcutPortalOwner(shortcutOwner, () => setMenuOpen(false));
