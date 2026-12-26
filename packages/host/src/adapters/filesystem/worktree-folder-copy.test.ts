@@ -262,10 +262,11 @@ describe("the copy of a configured folder", () => {
   test("copies links to folders and links to other links", async () => {
     const source = path.join(repo, "deps");
     await write(path.join(source, "lib", "v2", "index.js"), "v2");
-    // Each link points to a link that the copy can create later.
-    await symlink("lib/latest", path.join(source, "current"));
-    await symlink("current/index.js", path.join(source, "entry"));
-    await symlink("v2", path.join(source, "lib", "latest"));
+    // Each link points to a link that the copy can create later. Windows needs the type, because
+    // the target does not exist yet.
+    await symlink("lib/latest", path.join(source, "current"), "dir");
+    await symlink("current/index.js", path.join(source, "entry"), "file");
+    await symlink("v2", path.join(source, "lib", "latest"), "dir");
     const symlinkSpy = spyOn(fsp, "symlink");
     try {
       await Effect.runPromise(copy("deps"));
