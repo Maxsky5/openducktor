@@ -2,12 +2,14 @@ import { type ReactElement, useEffect } from "react";
 import { useSearchParams } from "react-router";
 import { MergedPullRequestConfirmDialog } from "@/components/features/pull-requests/merged-pull-request-confirm-dialog";
 import { useRequiredTaskWorkflowActions } from "@openducktor/frontend-core/tasks/workflow/task-workflow-actions-context";
+import { useEndStartupSplashWhenRead } from "@/startup-splash/use-end-startup-splash-when-read";
 import { KANBAN_TASK_QUERY_KEYS } from "./kanban-task-link";
 import { KanbanPageContent } from "./kanban-page-content";
 import { KanbanPageHeader } from "./kanban-page-header";
 import { useKanbanPageModels } from "./use-kanban-page-models";
 
 export function KanbanPage(): ReactElement {
+  useEndStartupSplashWhenRead();
   const [searchParams, setSearchParams] = useSearchParams();
   const actions = useRequiredTaskWorkflowActions();
   const { onOpenTaskDetails } = actions;
