@@ -148,6 +148,7 @@ export const HtmlPreviewViewer = memo(function HtmlPreviewViewer({
     openLink,
     scroll,
   });
+  // oxlint-disable-next-line react/refs -- the governor calls back only from its deferred height timer, never during render
   const [governor] = useState(() =>
     createHtmlPreviewHeightGovernor({
       minHeight: HTML_PREVIEW_MIN_CONTENT_HEIGHT,

@@ -157,7 +157,7 @@ const useStartChoicesClose = (modal: SessionStartModalModel | null, closeSheet: 
   const markEdited = useCallback(() => setEdited(true), []);
   const asksBeforeClose =
     modal?.phase.kind !== "progress" && edited && modal?.open === true && !modal.isStarting;
-  // oxlint-disable-next-line react-compiler/immutability -- usePreventRemove calls back into the close that needs its result; the hook memoizes by hand
+  // oxlint-disable-next-line react/immutability -- usePreventRemove calls back into the close that needs its result; the hook memoizes by hand
   const allowRemoval = usePreventRemove(asksBeforeClose, () => close());
   const leave = () => {
     if (modal && startChoicesCancel(modal.phase) === "close_step") modal.onOpenChange(false);
