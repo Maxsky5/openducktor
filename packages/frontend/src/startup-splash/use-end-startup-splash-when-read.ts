@@ -19,16 +19,16 @@ const isFirstRead = ({ queryKey, state }: Query): boolean =>
   !READS_BEHIND_THE_PAGE.has(queryKey[0]);
 
 /**
- * Ends the minimum time of the startup splash when React drew the first reads of the page and the
- * first live status of each workspace. A failed read also counts. Only a page that draws nothing late
- * from another source, such as a lazy module or a transcript, can use it. On the other pages, the
- * splash leaves at its minimum time.
+ * Ends the minimum time of the startup splash when the page is complete: its own data is loaded
+ * (`isPageLoading` is false), and React drew the first reads and the first live status of each workspace. A
+ * failed read also counts. Only a page that draws nothing late from another source, such as a lazy
+ * module or a transcript, can use it. On the other pages, the splash leaves at its minimum time.
  */
-export const useEndStartupSplashWhenRead = (): void => {
+export const useEndStartupSplashWhenRead = (isPageLoading: boolean): void => {
   const queryClient = useQueryClient();
   const activity = useRequiredContext(WorkspaceActivityContext, "useEndStartupSplashWhenRead");
   useEffect(() => {
-    if (!isOpenDucktorStartupSplashHeld()) return;
+    if (isPageLoading || !isOpenDucktorStartupSplashHeld()) return;
     const cache = queryClient.getQueryCache();
     let active = true;
     let frame = 0;
@@ -50,8 +50,12 @@ export const useEndStartupSplashWhenRead = (): void => {
         frame = requestAnimationFrame(endWhenRead);
       });
     };
-    // The notify queue also renders the read data, so the frames start after that render.
-    const stopReads = cache.subscribe(() => notifyManager.schedule(checkAfterPaint));
+    // The notify queue renders the read data later, so a pending check must not see the data before
+    // the page draws it. The new frames start after that render.
+    const stopReads = cache.subscribe(() => {
+      cancelAnimationFrame(frame);
+      notifyManager.schedule(checkAfterPaint);
+    });
     const stopLive = activity.subscribe(checkAfterPaint);
     const stop = (): void => {
       active = false;
@@ -61,5 +65,5 @@ export const useEndStartupSplashWhenRead = (): void => {
     };
     checkAfterPaint();
     return stop;
-  }, [activity, queryClient]);
+  }, [activity, isPageLoading, queryClient]);
 };

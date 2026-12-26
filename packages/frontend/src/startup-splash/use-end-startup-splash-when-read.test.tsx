@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { onlineManager, QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
+import { onlineManager, useQuery } from "@tanstack/react-query";
 import { act, render } from "@testing-library/react";
 import { type ReactElement, useEffect, useState } from "react";
 import { runtimeCatalogQueryKeys } from "@openducktor/frontend-core/queries/runtime-catalog";
+import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { createWorkspaceActivityObserverStub } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import { WorkspaceActivityContext } from "@openducktor/frontend-core/workspace-activity/workspace-activity-context";
+import { QueryProvider } from "@/test-utils/query-provider";
 import { dismissOpenDucktorStartupSplash } from "./runtime";
 import { useEndStartupSplashWhenRead } from "./use-end-startup-splash-when-read";
 
@@ -17,13 +19,16 @@ let nextFrame = 1;
 let spies: Array<{ mockRestore: () => void }> = [];
 let splash: HTMLElement;
 
+const runFrameCallbacks = (): void => {
+  const due = [...frames.values()];
+  frames.clear();
+  for (const callback of due) callback(0);
+};
 /** Flushes the query notifications and their renders, then paints one frame. */
 const paintFrame = (): Promise<void> =>
   act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
-    const due = [...frames.values()];
-    frames.clear();
-    for (const callback of due) callback(0);
+    runFrameCallbacks();
   });
 const paintFrames = async (): Promise<void> => {
   for (let frame = 0; frame < 4; frame += 1) await paintFrame();
@@ -35,8 +40,8 @@ function Reader({ queryKey, result }: Read): ReactElement {
   return <p>{status}</p>;
 }
 
-function Page({ reads }: { reads: Read[] }): ReactElement {
-  useEndStartupSplashWhenRead();
+function Page({ reads, isLoading = false }: { reads: Read[]; isLoading?: boolean }): ReactElement {
+  useEndStartupSplashWhenRead(isLoading);
   return (
     <>
       {reads.map((entry) => (
@@ -46,12 +51,20 @@ function Page({ reads }: { reads: Read[] }): ReactElement {
   );
 }
 
-const renderPage = (page: ReactElement, activity = createWorkspaceActivityObserverStub()) =>
-  render(
-    <QueryClientProvider client={new QueryClient()}>
-      <WorkspaceActivityContext value={activity}>{page}</WorkspaceActivityContext>
-    </QueryClientProvider>,
-  );
+const renderPage = (
+  page: ReactElement,
+  {
+    activity = createWorkspaceActivityObserverStub(),
+    connection = createTestClientConnection(),
+  } = {},
+) =>
+  render(page, {
+    wrapper: ({ children }) => (
+      <QueryProvider connection={connection}>
+        <WorkspaceActivityContext value={activity}>{children}</WorkspaceActivityContext>
+      </QueryProvider>
+    ),
+  });
 
 beforeEach(() => {
   frames.clear();
@@ -90,6 +103,32 @@ describe("useEndStartupSplashWhenRead", () => {
     expect(isLeaving()).toBe(true);
   });
 
+  test("waits while the page loads, also when no read runs", async () => {
+    const { rerender } = renderPage(<Page reads={[]} isLoading />);
+
+    await paintFrames();
+    expect(isLeaving()).toBe(false);
+
+    rerender(<Page reads={[]} />);
+    await paintFrames();
+    expect(isLeaving()).toBe(true);
+  });
+
+  test("waits for the render of a read that ends between two frames", async () => {
+    const connection = createTestClientConnection();
+    renderPage(<Page reads={[read("tasks")]} />, { connection });
+    await paintFrame();
+
+    await act(async () => {
+      connection.queryClient.setQueryData(["tasks"], "tasks");
+      // The browser can run this frame before the timer that renders the read.
+      runFrameCallbacks();
+      expect(isLeaving()).toBe(false);
+    });
+    await paintFrames();
+    expect(isLeaving()).toBe(true);
+  });
+
   test("ends the splash when a read fails", async () => {
     const tasks = read("tasks");
     renderPage(<Page reads={[tasks]} />);
@@ -108,11 +147,13 @@ describe("useEndStartupSplashWhenRead", () => {
     let live = waiting.getSessionLiveSnapshot();
     let publish = (): void => {};
     renderPage(<Page reads={[]} />, {
-      ...waiting,
-      getSessionLiveSnapshot: () => live,
-      subscribe: (listener) => {
-        publish = listener;
-        return () => {};
+      activity: {
+        ...waiting,
+        getSessionLiveSnapshot: () => live,
+        subscribe: (listener) => {
+          publish = listener;
+          return () => {};
+        },
       },
     });
 

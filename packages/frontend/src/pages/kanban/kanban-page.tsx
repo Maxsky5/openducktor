@@ -9,7 +9,6 @@ import { KanbanPageHeader } from "./kanban-page-header";
 import { useKanbanPageModels } from "./use-kanban-page-models";
 
 export function KanbanPage(): ReactElement {
-  useEndStartupSplashWhenRead();
   const [searchParams, setSearchParams] = useSearchParams();
   const actions = useRequiredTaskWorkflowActions();
   const { onOpenTaskDetails } = actions;
@@ -17,6 +16,7 @@ export function KanbanPage(): ReactElement {
     onOpenDetails: onOpenTaskDetails,
     actions,
   });
+  useEndStartupSplashWhenRead(models.activeWorkspace === null || models.content.isLoadingTasks);
   const requestedTaskId = searchParams.get(KANBAN_TASK_QUERY_KEYS.task);
   useEffect(() => {
     if (!requestedTaskId) return;
