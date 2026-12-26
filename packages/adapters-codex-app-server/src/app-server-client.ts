@@ -136,6 +136,9 @@ export const createCodexAppServerClient = (
     async threadTurnsList(params) {
       return requestCodex(transport, { method: "thread/turns/list", params });
     },
+    async threadItemsRead(params) {
+      return requestCodex(transport, { method: "thread/items/read", params });
+    },
     async accountRateLimitsRead() {
       return requestCodex(transport, { method: "account/rateLimits/read", params: null });
     },

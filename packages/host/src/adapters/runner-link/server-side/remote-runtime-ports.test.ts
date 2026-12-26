@@ -47,6 +47,7 @@ describe("remote runtime ports", () => {
   test("runtime reads check the session and the runtime on the runner in one call", async () => {
     let runtimeId = "runtime-1";
     const histories: boolean[] = [];
+    const toolParts: unknown[] = [];
     const ownerLookups: string[] = [];
     const catalogReads: unknown[] = [];
     const adapter = (): RuntimeQueryAdapter => ({
@@ -62,9 +63,10 @@ describe("remote runtime ports", () => {
           Effect.fail(
             runtimeQueryError("searchFiles", input, "scope_mismatch", "Select a workspace folder."),
           ),
-        loadSessionHistory: (_input, { withDeniedToolParts }) =>
+        loadSessionHistory: ({ toolPart }, { withDeniedToolParts }) =>
           Effect.sync(() => {
             histories.push(withDeniedToolParts);
+            toolParts.push(toolPart);
             return [];
           }),
         // A runtime that the runner replaces during the read does not supply its data.
@@ -181,6 +183,9 @@ describe("remote runtime ports", () => {
       await run(reads.loadSessionHistory(taskRead, { kind: "staged_handoff", member: true })),
     ).toMatchObject({ history: [] });
     expect(histories).toEqual([true, false]);
+    const toolPart = { partId: "part-1", callId: "call-1" };
+    await run(reads.loadSessionHistory({ ...taskRead, toolPart }, owned));
+    expect(toolParts).toEqual([undefined, undefined, toolPart]);
 
     const unstaged = await run(
       Effect.flip(reads.loadSessionHistory(taskRead, { kind: "staged_handoff", member: false })),
@@ -188,7 +193,7 @@ describe("remote runtime ports", () => {
     expect(unstaged.failure.detail).toBe(
       "The staged handoff session is unavailable. Reopen the chat and check delivery again.",
     );
-    expect(histories).toEqual([true, false]);
+    expect(histories).toEqual([true, false, true]);
 
     const refused = await run(Effect.flip(reads.searchFiles({ ...ref, query: "a" })));
     expect(refused).toBeInstanceOf(RuntimeQueryError);

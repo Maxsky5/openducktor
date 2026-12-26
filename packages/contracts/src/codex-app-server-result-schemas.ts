@@ -24,6 +24,7 @@ import {
 import {
   codexAppServerThreadGoalSchema,
   codexAppServerThreadSchema,
+  codexAppServerThreadItemSchema,
   codexAppServerTurnSchema,
 } from "./codex-app-server-thread-schemas";
 import type { JSONType } from "zod";
@@ -135,6 +136,9 @@ const codexAppServerThreadTurnsListResponseSchema = z.object({
   data: z.array(codexAppServerTurnSchema),
   nextCursor: z.string().nullable(),
 });
+const codexAppServerThreadItemsReadResponseSchema = z.object({
+  data: z.array(z.object({ turnId: z.string(), item: codexAppServerThreadItemSchema })),
+});
 const codexAppServerTurnStartResultSchema = z.object({ turn: codexAppServerTurnSchema });
 const codexAppServerTurnSteerResultSchema = z.object({ turnId: z.string() });
 const codexAppServerGitDiffToRemoteResponseSchema = z.object({
@@ -203,6 +207,9 @@ export type CodexAppServerThreadReadResponse = z.output<
 export type CodexAppServerThreadTurnsListResponse = z.output<
   typeof codexAppServerThreadTurnsListResponseSchema
 >;
+export type CodexAppServerThreadItemsReadResponse = z.output<
+  typeof codexAppServerThreadItemsReadResponseSchema
+>;
 export type CodexAppServerTurnStartResult = z.output<typeof codexAppServerTurnStartResultSchema>;
 export type CodexAppServerTurnSteerResult = z.output<typeof codexAppServerTurnSteerResultSchema>;
 export type CodexAppServerTurnInterruptResult = CodexAppServerThreadSetNameResult;
@@ -243,6 +250,7 @@ export type CodexAppServerRequestResultMap = {
   "thread/backgroundTerminals/clean": CodexAppServerThreadSetNameResult;
   "thread/backgroundTerminals/list": CodexAppServerThreadBackgroundTerminalsListResult;
   "thread/turns/list": CodexAppServerThreadTurnsListResponse;
+  "thread/items/read": CodexAppServerThreadItemsReadResponse;
   "account/rateLimits/read": CodexAppServerAccountRateLimitsResponse;
   "skills/list": CodexAppServerSkillsListResponse;
   "mcpServerStatus/list": CodexAppServerMcpServerStatusListResponse;
@@ -290,6 +298,7 @@ const codexAppServerRequestResultSchemas: CodexAppServerRequestResultSchemaMap =
   "thread/backgroundTerminals/clean": codexAppServerEmptyResponseSchema,
   "thread/backgroundTerminals/list": codexAppServerThreadBackgroundTerminalsListResultSchema,
   "thread/turns/list": codexAppServerThreadTurnsListResponseSchema,
+  "thread/items/read": codexAppServerThreadItemsReadResponseSchema,
   "account/rateLimits/read": codexAppServerAccountRateLimitsResponseSchema,
   "skills/list": codexAppServerSkillsListResponseSchema,
   "mcpServerStatus/list": codexAppServerMcpServerStatusListResponseSchema,
