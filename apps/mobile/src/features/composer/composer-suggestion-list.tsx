@@ -21,6 +21,7 @@ import {
 import { ComposerSuggestionRow } from "./composer-suggestion-row";
 import { useActiveRowInView } from "./use-active-row-in-view";
 import type { ComposerSuggestions } from "./use-composer-suggestions";
+import { useKeptListHeight } from "./use-kept-list-height";
 
 /** The desktop menu labels. */
 const MENU_LABELS = {
@@ -47,6 +48,13 @@ const LOADING_LABELS = {
 
 export const MIN_SUGGESTION_HEIGHT = 144;
 
+/**
+ * Keeps an enclosing form scroll view from treating a tap in the list as a keyboard dismissal. On
+ * Android, the view that takes the touch gets each move, so a view around the list's scroll view
+ * must not take it. Otherwise the list cannot scroll.
+ */
+const takeTouch = () => true;
+
 function SuggestionHeader({
   kind,
   inline,
@@ -67,7 +75,10 @@ function SuggestionHeader({
   const loadingLabel = LOADING_LABELS[kind];
   const divider = inline ? "/" : " / ";
   return (
-    <View style={inline ? styles.inlineHeader : styles.header}>
+    <View
+      style={inline ? styles.inlineHeader : styles.header}
+      onStartShouldSetResponder={takeTouch}
+    >
       {/* A read shows in the header, so the rows never move while it runs. */}
       <View style={styles.headerTitle}>
         {partial ? (
@@ -151,17 +162,20 @@ export function ComposerSuggestionList({
     items.length ? activeIndex : null,
     trigger.query,
   );
+  const { keptHeight, onListHeight } = useKeptListHeight({
+    menu: JSON.stringify([trigger.kind, trigger.query]),
+    rowCount: items.length,
+    loadsLateRows: suggestions.loadsLateRows,
+  });
   useAnnounce(error);
   const sectionHeaders =
     trigger.kind === "reference" && items.every(isReferenceSuggestion)
       ? referenceMenuSectionHeaders(items)
       : null;
   return (
-    // Keep an enclosing form scroll view from treating a suggestion tap as a keyboard dismissal.
     <View
       style={[styles.panel, inline ? styles.inlinePanel : { maxHeight }]}
       accessibilityLabel={MENU_LABELS[trigger.kind]}
-      onStartShouldSetResponder={() => true}
     >
       <SuggestionHeader
         kind={trigger.kind}
@@ -174,62 +188,71 @@ export function ComposerSuggestionList({
         ref={scrollRef}
         nestedScrollEnabled
         keyboardShouldPersistTaps="always"
-        style={[styles.list, inline && styles.grow]}
-        onLayout={onListLayout}
+        style={[
+          styles.list,
+          inline && styles.grow,
+          !inline && keptHeight !== null && { height: keptHeight },
+        ]}
+        onLayout={(event) => {
+          onListLayout(event);
+          onListHeight(event.nativeEvent.layout.height);
+        }}
         onScroll={onScroll}
         scrollEventThrottle={16}
       >
-        <SuggestionNotice
-          suggestions={suggestions}
-          trigger={trigger}
-          supportsSubagentReferences={supportsSubagentReferences}
-        />
-        {/* The list shows at most 30 suggestions. */}
-        {/* react-doctor-disable-next-line react-doctor/rn-no-scrollview-mapped-list */}
-        {items.map((item, index) => (
-          <ComposerSuggestionRow
-            key={item.id}
-            index={index}
-            onRowLayout={onRowLayout}
-            suggestion={item}
-            layout={rowLayout}
-            sectionLabel={sectionHeaders?.get(index)}
-            isActive={index === activeIndex}
-            onPick={onPick}
+        <View onStartShouldSetResponder={takeTouch}>
+          <SuggestionNotice
+            suggestions={suggestions}
+            trigger={trigger}
+            supportsSubagentReferences={supportsSubagentReferences}
           />
-        ))}
-        {/* A late profile error must not move any of the selectable rows. */}
-        {error ? (
-          <View
-            style={[styles.feedback, styles.errorRow, items.length > 0 && styles.errorDivider]}
-            accessibilityLiveRegion="polite"
-            onLayout={(event) => {
-              errorTop.current = event.nativeEvent.layout.y;
-            }}
-          >
-            <Text variant="callout" selectable style={[styles.error, styles.grow]}>
-              {error}
-            </Text>
-            {retry ? (
-              <Touchable
-                feedback="scale"
-                onPress={() => {
-                  showActiveRow();
-                  retry();
-                }}
-                radius={theme.radius.md}
-                hitSlop={touchSlop(28)}
-                accessibilityRole="button"
-                accessibilityLabel="Retry"
-                style={styles.retry}
-              >
-                <Text variant="footnote" weight="medium">
-                  Retry
-                </Text>
-              </Touchable>
-            ) : null}
-          </View>
-        ) : null}
+          {/* The list shows at most 30 suggestions. */}
+          {/* react-doctor-disable-next-line react-doctor/rn-no-scrollview-mapped-list */}
+          {items.map((item, index) => (
+            <ComposerSuggestionRow
+              key={item.id}
+              index={index}
+              onRowLayout={onRowLayout}
+              suggestion={item}
+              layout={rowLayout}
+              sectionLabel={sectionHeaders?.get(index)}
+              isActive={index === activeIndex}
+              onPick={onPick}
+            />
+          ))}
+          {/* A late profile error must not move any of the selectable rows. */}
+          {error ? (
+            <View
+              style={[styles.feedback, styles.errorRow, items.length > 0 && styles.errorDivider]}
+              accessibilityLiveRegion="polite"
+              onLayout={(event) => {
+                errorTop.current = event.nativeEvent.layout.y;
+              }}
+            >
+              <Text variant="callout" selectable style={[styles.error, styles.grow]}>
+                {error}
+              </Text>
+              {retry ? (
+                <Touchable
+                  feedback="scale"
+                  onPress={() => {
+                    showActiveRow();
+                    retry();
+                  }}
+                  radius={theme.radius.md}
+                  hitSlop={touchSlop(28)}
+                  accessibilityRole="button"
+                  accessibilityLabel="Retry"
+                  style={styles.retry}
+                >
+                  <Text variant="footnote" weight="medium">
+                    Retry
+                  </Text>
+                </Touchable>
+              ) : null}
+            </View>
+          ) : null}
+        </View>
       </ScrollView>
     </View>
   );

@@ -25,6 +25,7 @@ import {
   type SessionMentionScope,
   useSessionMentionResults,
 } from "@openducktor/frontend-core/sessions/composer/session-mentions";
+import { useStableMenuRows } from "@openducktor/frontend-core/sessions/composer/use-stable-menu-rows";
 import { useEffect, useMemo, useState } from "react";
 import { REPOSITORY_SETTINGS_ELSEWHERE } from "@/features/repository-settings-elsewhere";
 import {
@@ -41,6 +42,8 @@ export type ComposerSuggestions = {
   items: ComposerSuggestion[];
   /** True while the file search for the `@` query runs. */
   isLoading: boolean;
+  /** More rows load after the shown rows. */
+  loadsLateRows: boolean;
   /** Why the catalog or file search failed, or null. */
   error: string | null;
   /** Reads a failed catalog again, when the failure allows a retry. */
@@ -55,6 +58,7 @@ type SuggestionListStatus = Omit<ComposerSuggestions, "items">;
 
 const NO_STATUS: SuggestionListStatus = {
   isLoading: false,
+  loadsLateRows: false,
   error: null,
   retry: null,
   notice: null,
@@ -70,10 +74,10 @@ export function useModelSuggestions(
   const models = useModelMentionResults(scope, trigger?.query ?? null);
   return useMemo(
     () => ({
+      ...NO_STATUS,
       ...models,
       items: models.items.slice(0, MAX_SUGGESTIONS),
       retry: models.retry ?? null,
-      visible: true,
     }),
     [models],
   );
@@ -200,35 +204,47 @@ export function useComposerSuggestions(
   const commandCatalog = slashCommands.slashCommands;
   const skillCatalog = skills.skills;
   const subagentCatalog = subagents.subagents;
-  const items = useMemo(
+  const catalogRows = useMemo(
+    () => catalogSuggestionItems(trigger, commandCatalog, skillCatalog),
+    [commandCatalog, skillCatalog, trigger],
+  );
+  const isCatalogMenu = trigger?.kind === "slash" || trigger?.kind === "skill";
+  const stableCatalogRows = useStableMenuRows(
+    catalogRows,
+    isCatalogMenu ? JSON.stringify([trigger.kind, trigger.query]) : null,
+  );
+  const referenceRows = useMemo(
     (): ComposerSuggestion[] =>
-      trigger && trigger.kind !== "pull_request"
-        ? suggestionItems(trigger, {
-            commands: commandCatalog,
-            skills: skillCatalog,
+      referenceQuery === null
+        ? []
+        : referenceSuggestionItems(referenceQuery, {
             subagents: supportsSubagentReferences ? subagentCatalog : null,
             files: current?.results ?? [],
             sessions: sessions.entries,
             models: models.items,
-          })
-        : [],
+          }),
     [
-      commandCatalog,
       current,
-      sessions,
       models.items,
-      skillCatalog,
+      referenceQuery,
+      sessions.entries,
       subagentCatalog,
       supportsSubagentReferences,
-      trigger,
     ],
   );
+  // The limit comes last, so a late row never moves a shown row out of the list.
+  const shownCatalogRows = useMemo(
+    () => stableCatalogRows.slice(0, MAX_SUGGESTIONS),
+    [stableCatalogRows],
+  );
+  const items = isCatalogMenu ? shownCatalogRows : referenceRows;
 
   if (!trigger || trigger.kind === "pull_request") return NONE;
   const status = triggerStatus(trigger, promptInput, { files: current, sessions, models });
   return {
     ...NONE,
     items,
+    loadsLateRows: isCatalogMenu && slashCommands.isMcpPromptsLoading,
     notice: !items.length && !status.isLoading && !status.error ? models.notice : null,
     ...status,
   };
@@ -295,42 +311,47 @@ const referenceFailure = (
   };
 };
 
-/** The rows of a trigger. */
-const suggestionItems = (
-  trigger: ComposerTrigger,
-  catalogs: {
-    commands: SessionPromptInput["slashCommands"]["slashCommands"];
-    skills: SessionPromptInput["skills"]["skills"];
+/** All matching rows of the `/` and `$` triggers. */
+const catalogSuggestionItems = (
+  trigger: ComposerTrigger | null,
+  commands: SessionPromptInput["slashCommands"]["slashCommands"],
+  skills: SessionPromptInput["skills"]["skills"],
+): ComposerSuggestion[] => {
+  if (trigger?.kind === "slash") {
+    return filterSlashCommands(commands, trigger.query).map((command) => ({
+      kind: "slash_command",
+      id: `command:${command.id}`,
+      command,
+    }));
+  }
+  if (trigger?.kind === "skill") {
+    return filterSkills(skills, trigger.query).map((skill) => ({
+      kind: "skill",
+      id: `skill:${skill.id}`,
+      skill,
+    }));
+  }
+  return [];
+};
+
+/** The rows of the `@` trigger. */
+const referenceSuggestionItems = (
+  query: string,
+  sources: {
     /** Null when the runtime has no subagent references. */
     subagents: SessionPromptInput["subagents"]["subagents"] | null;
     files: AgentFileSearchResult[];
     sessions: readonly SessionDirectoryEntry[];
     models: ModelMentionResults["items"];
   },
-): ComposerSuggestion[] => {
-  if (trigger.kind === "slash") {
-    return filterSlashCommands(catalogs.commands, trigger.query)
-      .slice(0, MAX_SUGGESTIONS)
-      .map((command) => ({ kind: "slash_command", id: `command:${command.id}`, command }));
-  }
-  if (trigger.kind === "skill") {
-    return filterSkills(catalogs.skills, trigger.query)
-      .slice(0, MAX_SUGGESTIONS)
-      .map((skill) => ({ kind: "skill", id: `skill:${skill.id}`, skill }));
-  }
-  const subagentMatches = catalogs.subagents
-    ? filterSubagents(catalogs.subagents, trigger.query)
-    : [];
-  return buildReferenceMenuItems({
-    sessions: catalogs.sessions,
-    models: catalogs.models,
-    subagents: subagentMatches,
-    files: catalogs.files,
-    query: trigger.query,
+): ComposerSuggestion[] =>
+  buildReferenceMenuItems({
+    ...sources,
+    subagents: sources.subagents ? filterSubagents(sources.subagents, query) : [],
+    query,
   })
     .map(toReferenceSuggestion)
     .slice(0, MAX_SUGGESTIONS);
-};
 
 /** The `#` pull request picker of a trigger, or null for a trigger of another kind. */
 export function usePullRequestSuggestions(

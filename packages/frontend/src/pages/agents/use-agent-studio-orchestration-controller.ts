@@ -107,6 +107,7 @@ type AgentStudioPageModelsModelSelectionContext = Pick<
   | "slashCommands"
   | "slashCommandsError"
   | "isSlashCommandsLoading"
+  | "isMcpPromptsLoading"
   | "skillCatalog"
   | "skills"
   | "skillsError"
@@ -222,6 +223,7 @@ export function useAgentStudioOrchestrationController({
     slashCommands,
     slashCommandsError,
     isSlashCommandsLoading,
+    isMcpPromptsLoading,
     skillCatalog,
     skills,
     skillsError,
@@ -430,6 +432,7 @@ export function useAgentStudioOrchestrationController({
       slashCommands,
       slashCommandsError,
       isSlashCommandsLoading,
+      isMcpPromptsLoading,
       skillCatalog,
       skills,
       skillsError,

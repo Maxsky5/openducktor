@@ -123,6 +123,7 @@ type AgentStudioChatComposerState = {
   slashCommands: AgentSlashCommandCatalog["commands"];
   slashCommandsError: string | null;
   isSlashCommandsLoading: boolean;
+  isMcpPromptsLoading: boolean;
   retrySlashCommands: (() => void) | null;
   skillCatalog: AgentSkillCatalog;
   skills: AgentSkillCatalog["skills"];
@@ -421,6 +422,7 @@ export function useAgentStudioChatComposer({
     slashCommands,
     slashCommandsError,
     isSlashCommandsLoading,
+    isMcpPromptsLoading,
     retrySlashCommands,
   } = useChatComposerSlashCommands({
     sideChats,
@@ -603,6 +605,7 @@ export function useAgentStudioChatComposer({
     slashCommands,
     slashCommandsError,
     isSlashCommandsLoading,
+    isMcpPromptsLoading,
     retrySlashCommands,
     skillCatalog,
     skills,

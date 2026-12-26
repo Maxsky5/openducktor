@@ -274,6 +274,11 @@ export type LoadAgentSessionTodosInput = RuntimePolicyBoundSessionRef;
 
 export type LoadAgentRuntimeCatalogInput =
   import("@openducktor/contracts").AgentRuntimeLoadCatalogInput & {
+    /**
+     * Receives the catalog without the prompts of MCP servers that still connect, when the runtime
+     * has it before the complete catalog. The read still returns the complete catalog.
+     */
+    readonly onPartialCatalog?: ((read: AgentRuntimeCatalogRead) => void) | undefined;
     /** Apply delegated checkout restrictions before starting a catalog process. */
     readonly forSubagent?: true | undefined;
     /**

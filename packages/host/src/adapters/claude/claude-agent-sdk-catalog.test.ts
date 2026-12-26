@@ -1,9 +1,10 @@
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, jest, mock, test } from "bun:test";
 import type {
   AgentInfo,
   ModelInfo,
   Options,
+  SDKMessage,
   SDKUserMessage,
   SlashCommand,
 } from "@anthropic-ai/claude-agent-sdk";
@@ -11,6 +12,7 @@ import {
   CLAUDE_RUNTIME_DESCRIPTOR,
   MANUAL_SESSION_COMPACTION_SLASH_COMMAND,
 } from "@openducktor/contracts";
+import type { AgentRuntimeCatalogRead } from "@openducktor/core";
 import {
   type ClaudeCatalogQueryFactory,
   loadClaudeModelCatalog,
@@ -21,7 +23,10 @@ import {
   toClaudeSlashCommandCatalog,
 } from "./claude-agent-sdk-catalog";
 import { createClaudeQueryFixture } from "./claude-agent-sdk-session-io.test-support";
-import { claudeSessionMessageFixtures } from "./claude-agent-sdk-test-messages";
+import {
+  claudeSdkMessageFixture,
+  claudeSessionMessageFixtures,
+} from "./claude-agent-sdk-test-messages";
 
 describe("toClaudeModelDescriptor", () => {
   test("maps Claude SDK effort levels to OpenDucktor variants", () => {
@@ -398,8 +403,11 @@ describe("loadClaudeRuntimeCatalog", () => {
     expect(supportedCommands).toHaveBeenCalledTimes(1);
     expect(close).toHaveBeenCalledTimes(1);
     expect(receivedOptions?.cwd).toBe("/repo/worktree");
-    expect(receivedOptions?.env?.MCP_CONNECTION_NONBLOCKING).toBe("0");
-    expect(receivedOptions?.env?.MCP_CONNECT_TIMEOUT_MS).toBe("5000");
+    expect(receivedOptions?.env).toMatchObject({
+      MCP_CONNECTION_NONBLOCKING: "1",
+      MCP_CONNECT_TIMEOUT_MS: "1",
+      CLAUDE_CODE_MCP_STARTUP_WAIT_MS: "5000",
+    });
     expect(receivedOptions?.env?.CLAUDE_AGENT_SDK_CLIENT_APP).toBe("openducktor");
     expect(catalog.runtime).toEqual(CLAUDE_RUNTIME_DESCRIPTOR);
     expect(catalog.models).toMatchObject({
@@ -514,6 +522,157 @@ describe("loadClaudeRuntimeCatalog", () => {
     expect(supportedAgents).toHaveBeenCalledTimes(1);
   });
 
+  describe("with an MCP server that still connects", () => {
+    const mcpPrompt: SlashCommand = {
+      name: "docs:ask (MCP)",
+      description: "Ask the docs",
+      argumentHint: "",
+    };
+    const stream = async function* (messages: SDKMessage[]) {
+      yield* messages;
+    };
+    const setup = (
+      messages: SDKMessage[],
+      status: "pending" | "connected" | "failed" = "pending",
+    ) => {
+      let commands = commandFixtures;
+      const close = mock(() => {});
+      const prompts: SDKUserMessage[] = [];
+      const createQuery: ClaudeCatalogQueryFactory = ({ prompt, options }) => {
+        const answers = stream(messages);
+        return Object.assign(
+          createClaudeQueryFixture({
+            close,
+            mcpServerStatus: async () => [{ name: "docs", status }],
+            supportedAgents: async () => agentFixtures,
+            supportedCommands: async () => commands,
+            supportedModels: async () => [modelFixture],
+          }),
+          {
+            next: async () => {
+              if (prompts.length === 0) {
+                const sent = await prompt[Symbol.asyncIterator]().next();
+                if (!sent.done) prompts.push(sent.value);
+                expect(options.persistSession).toBe(false);
+                commands = [...commandFixtures, mcpPrompt];
+              }
+              return answers.next();
+            },
+          },
+        );
+      };
+      return { close, createQuery, prompts };
+    };
+    const resultMessage = claudeSdkMessageFixture({
+      type: "result",
+      subtype: "success",
+      uuid: "070fcb17-4482-4bd2-8652-7da83bba5e5c",
+      session_id: "session-1",
+      is_error: false,
+      result: "",
+    });
+
+    test("gives the list without its prompts first and returns the complete list", async () => {
+      const { close, createQuery, prompts } = setup([resultMessage]);
+      const partial: AgentRuntimeCatalogRead[] = [];
+      const complete = await loadClaudeRuntimeCatalog(
+        { ...catalogInput, onPartialCatalog: (read) => partial.push(read) },
+        undefined,
+        process.execPath,
+        createQuery,
+      );
+
+      const triggers = ({ slashCommands }: AgentRuntimeCatalogRead) =>
+        slashCommands?.status === "available"
+          ? slashCommands.catalog.commands.map(({ trigger }) => trigger)
+          : [];
+      expect(partial).toHaveLength(1);
+      expect(triggers(partial[0]!)).not.toContain(mcpPrompt.name);
+      expect(triggers(complete)).toEqual([...triggers(partial[0]!), mcpPrompt.name].toSorted());
+      expect(complete.models).toEqual(partial[0]!.models!);
+      expect(complete.subagents).toEqual(partial[0]!.subagents!);
+      // The message that waits for the servers starts no model request.
+      expect(prompts).toMatchObject([{ type: "user", shouldQuery: false }]);
+      expect(close).toHaveBeenCalledTimes(1);
+    });
+
+    test("fails and closes the session when Claude ends before the servers started", async () => {
+      const { close, createQuery } = setup([]);
+      await expect(
+        loadClaudeRuntimeCatalog(catalogInput, undefined, process.execPath, createQuery),
+      ).rejects.toThrow("Claude ended before its MCP servers started.");
+      expect(close).toHaveBeenCalledTimes(1);
+    });
+
+    test("a server that connected before the status read still gives its prompts", async () => {
+      const { createQuery } = setup([resultMessage], "connected");
+      const onPartialCatalog = mock(() => {});
+      const { slashCommands } = await loadClaudeRuntimeCatalog(
+        { ...catalogInput, onPartialCatalog },
+        undefined,
+        process.execPath,
+        createQuery,
+      );
+      expect(JSON.stringify(slashCommands)).toContain(mcpPrompt.name);
+      expect(onPartialCatalog).not.toHaveBeenCalled();
+    });
+
+    test("a server that failed needs no wait", async () => {
+      const { createQuery, prompts } = setup([resultMessage], "failed");
+      await loadClaudeRuntimeCatalog(catalogInput, undefined, process.execPath, createQuery);
+      expect(prompts).toEqual([]);
+    });
+
+    test("without an answer to the wait, only the command and skill lists fail", async () => {
+      jest.useFakeTimers();
+      try {
+        const { close, createQuery } = setup([]);
+        const waiting = Promise.withResolvers<void>();
+        const read = loadClaudeRuntimeCatalog(
+          { ...catalogInput, onPartialCatalog: () => waiting.resolve() },
+          undefined,
+          process.execPath,
+          (input) =>
+            Object.assign(createQuery(input), {
+              next: () => new Promise<IteratorResult<SDKMessage, void>>(() => {}),
+            }),
+        );
+        await waiting.promise;
+        await Promise.resolve();
+        jest.advanceTimersByTime(8_000);
+        const catalog = await read;
+        expect(catalog.models?.status).toBe("available");
+        expect(catalog.subagents?.status).toBe("available");
+        for (const surface of [catalog.slashCommands, catalog.skills]) {
+          const cause = surface?.status === "failed" ? surface.cause : null;
+          expect(String(cause)).toContain("MCP prompts can be missing");
+        }
+        expect(close).toHaveBeenCalledTimes(1);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    test("a subagent read keeps its options and does not wait", async () => {
+      const { createQuery, prompts } = setup([resultMessage]);
+      let env: Options["env"];
+      await loadClaudeRuntimeCatalog(
+        { ...catalogInput, forSubagent: true },
+        undefined,
+        process.execPath,
+        (input) => {
+          env = input.options.env;
+          expect(input.options).not.toHaveProperty("persistSession");
+          return createQuery(input);
+        },
+      );
+      expect(env).toMatchObject({
+        MCP_CONNECTION_NONBLOCKING: "0",
+        MCP_CONNECT_TIMEOUT_MS: "5000",
+      });
+      expect(prompts).toEqual([]);
+    });
+  });
   test("a models-only read does not wait for MCP servers and returns the same models", async () => {
     const received: Options[] = [];
     const supportedAgents = mock(async () => agentFixtures);
@@ -543,8 +702,13 @@ describe("loadClaudeRuntimeCatalog", () => {
 
     // Only the wait differs. Claude Code exits on `strictMcpConfig` under a managed MCP file.
     const [fullOptions, modelOptions] = received.map(
-      ({ abortController, env, spawnClaudeCodeProcess, ...options }) => {
-        const { MCP_CONNECTION_NONBLOCKING, MCP_CONNECT_TIMEOUT_MS, ...sharedEnv } = env ?? {};
+      ({ abortController, env, spawnClaudeCodeProcess, persistSession: _persist, ...options }) => {
+        const {
+          MCP_CONNECTION_NONBLOCKING,
+          MCP_CONNECT_TIMEOUT_MS,
+          CLAUDE_CODE_MCP_STARTUP_WAIT_MS: _wait,
+          ...sharedEnv
+        } = env ?? {};
         return {
           wait: [MCP_CONNECTION_NONBLOCKING, MCP_CONNECT_TIMEOUT_MS],
           shared: {
@@ -556,7 +720,7 @@ describe("loadClaudeRuntimeCatalog", () => {
         };
       },
     );
-    expect(fullOptions?.wait).toEqual(["0", "5000"]);
+    expect(fullOptions?.wait).toEqual(["1", "1"]);
     expect(modelOptions?.wait).toEqual([undefined, "1"]);
     expect(modelOptions?.shared).toEqual(fullOptions!.shared);
     expect(modelOptions?.shared).toMatchObject({ skills: "all", hasSpawner: true });

@@ -1,3 +1,4 @@
+import { useStableMenuRows } from "@openducktor/frontend-core/sessions/composer/use-stable-menu-rows";
 import type {
   AgentFileSearchResult,
   AgentSkillReference,
@@ -185,6 +186,10 @@ export type UseAgentChatComposerEditorAutocompleteResult = {
   activeSkillIndex: number;
   showSlashMenu: boolean;
   showSkillMenu: boolean;
+  /** Names the open `/` menu with its query. */
+  slashMenuKey: string | null;
+  /** Names the open `$` menu with its query. */
+  skillMenuKey: string | null;
   fileSearchResults: AgentFileSearchResult[];
   activeReferenceIndex: number;
   showReferenceMenu: boolean;
@@ -228,6 +233,10 @@ const isReferenceMenuAvailable = (context: AutocompleteAvailabilityContext): boo
 
 const isSkillMenuAvailable = (context: AutocompleteAvailabilityContext): boolean =>
   !context.disabled && context.supportsSkillReferences;
+
+/** Names an open menu with its query. */
+const openMenuKey = (state: SlashMenuState | SkillMenuState | null): string | null =>
+  state && JSON.stringify([state.textSegmentId, state.rangeStart, state.query]);
 
 // A menu opened under other availability settings is closed.
 const availableMenuState = <State extends { availabilityContext: AutocompleteAvailabilityContext }>(
@@ -325,19 +334,23 @@ export const useAgentChatComposerEditorAutocomplete = ({
   const pullRequestItems =
     pullRequestPicker?.kind === "results" ? pullRequestPicker.items : NO_PULL_REQUESTS;
 
-  const filteredSlashCommands = useMemo(() => {
+  const matchingSlashCommands = useMemo(() => {
     if (!effectiveSlashMenuState) {
       return [];
     }
     return filterSlashCommands(slashCommands, effectiveSlashMenuState.query);
   }, [effectiveSlashMenuState, slashCommands]);
+  const slashMenuKey = openMenuKey(effectiveSlashMenuState);
+  const filteredSlashCommands = useStableMenuRows(matchingSlashCommands, slashMenuKey);
 
-  const filteredSkills = useMemo(() => {
+  const matchingSkills = useMemo(() => {
     if (!effectiveSkillMenuState) {
       return [];
     }
     return filterSkills(skills, effectiveSkillMenuState.query);
   }, [effectiveSkillMenuState, skills]);
+  const skillMenuKey = openMenuKey(effectiveSkillMenuState);
+  const filteredSkills = useStableMenuRows(matchingSkills, skillMenuKey);
 
   const filteredSubagents = useMemo(() => {
     if (!effectiveReferenceMenuState || !supportsSubagentReferences) {
@@ -757,6 +770,8 @@ export const useAgentChatComposerEditorAutocomplete = ({
     activeSkillIndex: effectiveSkillMenuState ? activeSkillIndex : 0,
     showSlashMenu: effectiveSlashMenuState !== null,
     showSkillMenu: effectiveSkillMenuState !== null,
+    slashMenuKey,
+    skillMenuKey,
     fileSearchResults: effectiveReferenceMenuState?.results ?? [],
     activeReferenceIndex: effectiveReferenceMenuState ? activeReferenceIndex : 0,
     showReferenceMenu: effectiveReferenceMenuState !== null,

@@ -26,6 +26,7 @@ describe("AgentChatComposerSlashMenu", () => {
     render(
       <AgentChatComposerSlashMenu
         listboxId={LISTBOX_ID}
+        menuKey="open"
         commands={COMMANDS}
         activeIndex={0}
         slashCommandsError={null}
@@ -55,6 +56,7 @@ describe("AgentChatComposerSlashMenu", () => {
     render(
       <AgentChatComposerSlashMenu
         listboxId={LISTBOX_ID}
+        menuKey="open"
         commands={[{ ...firstCommand, source: "custom" }]}
         activeIndex={0}
         slashCommandsError="Runtime commands failed"
@@ -77,6 +79,7 @@ describe("AgentChatComposerSlashMenu", () => {
     render(
       <AgentChatComposerSlashMenu
         listboxId={LISTBOX_ID}
+        menuKey="open"
         commands={[]}
         activeIndex={0}
         slashCommandsError={null}
@@ -99,6 +102,7 @@ describe("AgentChatComposerSlashMenu", () => {
     render(
       <AgentChatComposerSlashMenu
         listboxId={LISTBOX_ID}
+        menuKey="open"
         commands={[]}
         activeIndex={0}
         slashCommandsError="Runtime commands failed"
@@ -117,6 +121,7 @@ describe("AgentChatComposerSlashMenu", () => {
     render(
       <AgentChatComposerSlashMenu
         listboxId={LISTBOX_ID}
+        menuKey="open"
         commands={[]}
         activeIndex={0}
         slashCommandsError={null}

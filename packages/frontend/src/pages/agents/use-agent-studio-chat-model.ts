@@ -104,6 +104,7 @@ export type AgentStudioChatModelSelectionContext = {
   slashCommands: AgentChatModel["composer"]["slashCommands"];
   slashCommandsError: string | null;
   isSlashCommandsLoading: boolean;
+  isMcpPromptsLoading: boolean;
   skillCatalog: AgentChatModel["composer"]["skillCatalog"];
   skills: AgentChatModel["composer"]["skills"];
   skillsError: string | null;
@@ -575,6 +576,7 @@ export function useAgentStudioChatModel({
       slashCommands: modelSelection.slashCommands,
       slashCommandsError: modelSelection.slashCommandsError,
       isSlashCommandsLoading: modelSelection.isSlashCommandsLoading,
+      isMcpPromptsLoading: modelSelection.isMcpPromptsLoading,
       skillCatalog: modelSelection.skillCatalog,
       skills: modelSelection.skills,
       skillsError: modelSelection.skillsError,
@@ -610,6 +612,7 @@ export function useAgentStudioChatModel({
     modelSelection.agentOptions,
     modelSelection.isSelectionCatalogLoading,
     modelSelection.isSlashCommandsLoading,
+    modelSelection.isMcpPromptsLoading,
     modelSelection.isSkillsLoading,
     modelSelection.isSubagentsLoading,
     modelSelection.modelPicker,

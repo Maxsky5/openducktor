@@ -136,6 +136,7 @@ export type AgentChatComposerModel = {
   slashCommands: AgentSlashCommand[];
   slashCommandsError: string | null;
   isSlashCommandsLoading: boolean;
+  isMcpPromptsLoading: boolean;
   retrySlashCommands: (() => void) | null;
   skillCatalog: AgentSkillCatalog | null;
   skills: AgentSkillReference[];

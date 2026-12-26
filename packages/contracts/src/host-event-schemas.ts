@@ -182,6 +182,7 @@ export const agentSessionLiveEnvelopeScope = (
     case "catalog_invalidated":
     case "runtime_notice":
     case "slash_command_catalog_updated":
+    case "runtime_catalog_partial":
       return liveScopeOf(envelope.scope);
   }
 };
