@@ -41,6 +41,10 @@ import {
   type WorkspaceSessionNaming,
 } from "./workspace-session-naming";
 import type { WorkspaceSessionUpdatedPublisher } from "./workspace-session-persistence-callbacks";
+import {
+  createReservedSessionLaunches,
+  rememberLaunch,
+} from "./workspace-session-reserved-launches";
 import type { SessionMcpService } from "../agent-assets/session-mcp-service";
 import { createWorkspaceSessionRecordReader } from "./workspace-session-record-reader";
 import {
@@ -78,7 +82,6 @@ export type WorkspaceSessionLaunchDependencies = WorkspaceSessionStartDependenci
     runnerId: string;
   };
 
-const MAX_SAVED_DRAFT_SESSION_ENTRIES = 500;
 const SESSION_TAIL_STEPS = [
   { id: "prepare", label: "Start session", state: "pending" as const },
   { id: "instruction", label: "Send first message", state: "pending" as const },
@@ -89,15 +92,10 @@ export const createWorkspaceSessionLaunchService = (deps: WorkspaceSessionLaunch
   const { recordFor } = createWorkspaceSessionRecordReader(deps);
   const bindSession = createWorkspaceSessionBind(deps);
   const savedSessionIdByDraftKey = new Map<string, string>();
-  const rememberSavedDraftSession = (draftKey: string, sessionId: string) => {
-    savedSessionIdByDraftKey.delete(draftKey);
-    if (savedSessionIdByDraftKey.size >= MAX_SAVED_DRAFT_SESSION_ENTRIES) {
-      const oldestKey = savedSessionIdByDraftKey.keys().next().value;
-      if (oldestKey !== undefined) savedSessionIdByDraftKey.delete(oldestKey);
-    }
-    savedSessionIdByDraftKey.set(draftKey, sessionId);
-  };
-  return createSessionLaunchService<WorkspaceSessionLaunchRequest, WorkspaceSessionLaunchResult>({
+  const launches = createSessionLaunchService<
+    WorkspaceSessionLaunchRequest,
+    WorkspaceSessionLaunchResult
+  >({
     runtime: deps.live,
     initial: (request) =>
       Effect.succeed({
@@ -110,11 +108,13 @@ export const createWorkspaceSessionLaunchService = (deps: WorkspaceSessionLaunch
         const request = attempt.request;
         yield* attempt.checkCanceled();
         const draftKey = JSON.stringify([request.workspaceId, request.draftId]);
-        const existingSessionId = savedSessionIdByDraftKey.get(draftKey);
-        if (existingSessionId !== undefined) {
+        const savedDraftSessionId = savedSessionIdByDraftKey.get(draftKey);
+        // The saved record of a reserved ID also finds the session of an earlier host run.
+        const knownSessionId = request.sessionId ?? savedDraftSessionId;
+        if (knownSessionId !== undefined) {
           const existing = yield* recordFor({
             workspaceId: request.workspaceId,
-            sessionId: existingSessionId,
+            sessionId: knownSessionId,
           }).pipe(Effect.catchTag("HostResourceError", () => Effect.succeed(null)));
           if (existing !== null) {
             attempt.ownershipSaved();
@@ -132,9 +132,10 @@ export const createWorkspaceSessionLaunchService = (deps: WorkspaceSessionLaunch
               "This draft already created a workspace session. Inspect the saved session before starting or sending again.",
             );
           }
-          return yield* invalid(
-            "This draft was already used to create a workspace session. Start a new draft instead.",
-          );
+          if (savedDraftSessionId !== undefined)
+            return yield* invalid(
+              "This draft was already used to create a workspace session. Start a new draft instead.",
+            );
         }
         const config = yield* requireShared(
           yield* deps.settings.readRepoSettings(request.workspaceId),
@@ -195,7 +196,7 @@ export const createWorkspaceSessionLaunchService = (deps: WorkspaceSessionLaunch
         }
         yield* attempt.checkCanceled();
 
-        const sessionId = crypto.randomUUID();
+        const sessionId = request.sessionId ?? crypto.randomUUID();
         const destination: WorkspaceSessionDestination =
           request.location === "local_repo_root"
             ? { location: "local_repo_root" }
@@ -318,7 +319,7 @@ export const createWorkspaceSessionLaunchService = (deps: WorkspaceSessionLaunch
                 generatedTitle,
                 resolvedMcp.effectiveOverrides,
               );
-              rememberSavedDraftSession(draftKey, created.id);
+              rememberLaunch(savedSessionIdByDraftKey, draftKey, created.id);
               retainTarget();
               attempt.ownershipSaved();
               attempt.keepInstruction(request.parts);
@@ -393,6 +394,17 @@ export const createWorkspaceSessionLaunchService = (deps: WorkspaceSessionLaunch
         });
       }),
   });
+  const reserved = createReservedSessionLaunches();
+  const admit: typeof launches.admit = (request) =>
+    launches.admit(request).pipe(Effect.tap(({ settled }) => reserved.track(request, settled)));
+  return {
+    ...launches,
+    admit,
+    launch: (request: WorkspaceSessionLaunchRequest) =>
+      admit(request).pipe(Effect.flatMap((handle) => handle.settled)),
+    firstMessageComments: reserved.firstMessageComments,
+    releaseDraft: reserved.releaseDraft,
+  };
 };
 
 export type WorkspaceSessionLaunchService = ReturnType<typeof createWorkspaceSessionLaunchService>;

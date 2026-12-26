@@ -9,6 +9,7 @@ import type { FilesystemPort } from "../../ports/filesystem-port";
 import type { GitPort } from "../../ports/git-port";
 import type { WorkspaceSessionStorePort } from "../../ports/workspace-session-store-port";
 import type { TaskWorktreeService } from "../tasks/worktrees/task-worktree-service";
+import { findSavedWorkspaceSession } from "../workspaces/workspace-session-record-reader";
 import type { WorkspaceSettingsService } from "../workspaces/workspace-settings-model";
 import { requireCheckout } from "../../domain/workspace-checkout";
 import { classifyWorkspaceCheckout } from "../git/workspace-checkout";
@@ -27,6 +28,16 @@ export type TerminalTargetServices = {
     store: Pick<WorkspaceSessionStorePort, "get">;
   };
 };
+
+const ARCHIVED_SESSION = "This session is archived. Restore it before opening a terminal.";
+
+const sessionUnavailable = (message: string, cause?: unknown): TerminalServiceError =>
+  new TerminalServiceError({
+    code: "workspace_session_unavailable",
+    operation: "create",
+    message,
+    cause,
+  });
 
 export const createTerminalTargetResolver = ({
   filesystem,
@@ -152,27 +163,45 @@ export const createTerminalTargetResolver = ({
       return { runnerId, context, workingDir: savedWorkingDir };
     });
 
+  /** The canonical checkout folder of the workspace of a session or its draft. */
+  const canonicalSessionRepoPath = (
+    workspaceId: string,
+  ): Effect.Effect<string, TerminalServiceError> =>
+    readRepoPath(workspaceId, "workspace_session_unavailable").pipe(
+      Effect.flatMap((repoPath) =>
+        git
+          .canonicalizePath(repoPath)
+          .pipe(
+            Effect.mapError((cause) =>
+              sessionUnavailable(`Cannot resolve Workspace repository: ${cause.message}`, cause),
+            ),
+          ),
+      ),
+    );
+
+  const canonicalRequestedDirectory = (
+    workingDir: string,
+  ): Effect.Effect<string, TerminalServiceError> =>
+    git.canonicalizePath(workingDir).pipe(
+      Effect.mapError(
+        (cause) =>
+          new TerminalServiceError({
+            code: "invalid_working_directory",
+            operation: "create",
+            message: `Cannot resolve requested terminal directory: ${cause.message}`,
+            workingDir,
+            cause,
+          }),
+      ),
+    );
+
   const resolveWorkspaceSession = (
     runnerId: string,
     context: Extract<TerminalContext, { kind: "workspace_session" }>,
     workingDir: string,
   ): Effect.Effect<TerminalOwnedLaunchSpec, TerminalServiceError> =>
     Effect.gen(function* () {
-      const savedRepoPath = yield* readRepoPath(
-        context.workspaceId,
-        "workspace_session_unavailable",
-      );
-      const repoPath = yield* git.canonicalizePath(savedRepoPath).pipe(
-        Effect.mapError(
-          (cause) =>
-            new TerminalServiceError({
-              code: "workspace_session_unavailable",
-              operation: "create",
-              message: `Cannot resolve Workspace repository: ${cause.message}`,
-              cause,
-            }),
-        ),
-      );
+      const repoPath = yield* canonicalSessionRepoPath(context.workspaceId);
       const session = yield* workspaceSessions.store
         .get({ workspaceId: context.workspaceId, sessionId: context.sessionId })
         .pipe(
@@ -190,11 +219,7 @@ export const createTerminalTargetResolver = ({
           ),
         );
       if (session.archivedAt !== null) {
-        return yield* new TerminalServiceError({
-          code: "workspace_session_unavailable",
-          operation: "create",
-          message: "This session is archived. Restore it before opening a terminal.",
-        });
+        return yield* sessionUnavailable(ARCHIVED_SESSION);
       }
       const target = session.executionTarget;
       if (target.kind === "local_worktree" && target.worktreeState === "removed") {
@@ -216,18 +241,7 @@ export const createTerminalTargetResolver = ({
             }),
         ),
       );
-      const requestedWorkingDir = yield* git.canonicalizePath(workingDir).pipe(
-        Effect.mapError(
-          (cause) =>
-            new TerminalServiceError({
-              code: "invalid_working_directory",
-              operation: "create",
-              message: `Cannot resolve requested terminal directory: ${cause.message}`,
-              workingDir,
-              cause,
-            }),
-        ),
-      );
+      const requestedWorkingDir = yield* canonicalRequestedDirectory(workingDir);
       const savedWorkingDir = yield* git.canonicalizePath(target.workingDirectory).pipe(
         Effect.mapError(
           (cause) =>
@@ -250,6 +264,47 @@ export const createTerminalTargetResolver = ({
       return { runnerId, context, workingDir: savedWorkingDir };
     });
 
+  /**
+   * The folder of a terminal of a new session draft. The draft has no saved target, so the client
+   * chooses the repository checkout or a registered worktree. The rule also holds just after the
+   * launch saved the session, when a create request of the draft can still arrive.
+   */
+  const resolveSessionDraft = (
+    runnerId: string,
+    context: Extract<TerminalContext, { kind: "workspace_session" }>,
+    workingDir: string,
+  ): Effect.Effect<TerminalOwnedLaunchSpec, TerminalServiceError> =>
+    Effect.gen(function* () {
+      const canonicalRepoPath = yield* canonicalSessionRepoPath(context.workspaceId);
+      const session = yield* findSavedWorkspaceSession(workspaceSessions.store, context).pipe(
+        Effect.mapError((cause) =>
+          sessionUnavailable(
+            `Cannot read Workspace Session ${context.sessionId}: ${cause.message}`,
+            cause,
+          ),
+        ),
+      );
+      if (session !== null && session.archivedAt !== null)
+        return yield* sessionUnavailable(ARCHIVED_SESSION);
+      const canonicalDirectory = yield* canonicalRequestedDirectory(workingDir);
+      const checkout = yield* classifyWorkspaceCheckout(git, {
+        canonicalRepoPath,
+        canonicalDirectory,
+      }).pipe(
+        Effect.mapError((cause) =>
+          sessionUnavailable(`Cannot check the terminal directory: ${cause.message}`, cause),
+        ),
+      );
+      if (checkout !== "local_repo_root" && checkout !== "local_worktree")
+        return yield* new TerminalServiceError({
+          code: "invalid_working_directory",
+          operation: "create",
+          message: `Terminal directory is not the checkout or a registered worktree of this workspace: ${workingDir}. Select another work location and retry.`,
+          workingDir,
+        });
+      return { runnerId, context, workingDir: canonicalDirectory };
+    });
+
   /** Resolves the saved target of a task or chat owner. */
   const resolveOwned = ({
     runnerId,
@@ -265,7 +320,10 @@ export const createTerminalTargetResolver = ({
       runnerId,
       context,
       workingDir,
+      draft,
     }: TerminalCreateRequest): Effect.Effect<TerminalTarget, TerminalServiceError> {
+      if (draft && isWorkspaceSessionTerminalContext(context))
+        return resolveSessionDraft(runnerId, context, workingDir);
       return isTaskTerminalContext(context) || isWorkspaceSessionTerminalContext(context)
         ? resolveOwned({ runnerId, context, workingDir })
         : Effect.succeed({ runnerId, context, workingDir });

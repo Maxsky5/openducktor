@@ -52,6 +52,8 @@ export const createBrowserServiceHarness = (
   input: {
     engine?: Partial<BrowserEnginePort>;
     archivedSessions?: string[];
+    /** The IDs of session drafts, which have no saved record. */
+    draftSessions?: string[];
     /** Runs before each task lookup, so a test can hold an owner check. */
     beforeTaskLookup?: Effect.Effect<void>;
     /** Runs before each read of saved site permissions, so a test can hold it. */
@@ -152,13 +154,20 @@ export const createBrowserServiceHarness = (
       },
       workspaceSessions: {
         get: ({ sessionId }) =>
-          Effect.succeed({
-            ...workspaceSessionRecord(sessionId, {
-              kind: "local_repo_root",
-              workingDirectory: "/repo",
-            }),
-            archivedAt: archived.has(sessionId) ? 2 : null,
-          }),
+          input.draftSessions?.includes(sessionId)
+            ? Effect.fail(
+                new HostResourceError({
+                  resource: sessionId,
+                  message: `Workspace Session ${sessionId} was not found.`,
+                }),
+              )
+            : Effect.succeed({
+                ...workspaceSessionRecord(sessionId, {
+                  kind: "local_repo_root",
+                  workingDirectory: "/repo",
+                }),
+                archivedAt: archived.has(sessionId) ? 2 : null,
+              }),
       },
     }),
     stageImage: () => Effect.succeed({ path: "/tmp/annotation.png" }),

@@ -220,25 +220,31 @@ export const createTerminalSessionLifecycle = ({
         ),
       );
 
+  /**
+   * A host command, or a command that the shell integration reports, is busy without a process
+   * inspection. A command of the shell itself, such as `read`, has no child process.
+   */
+  const isBusy = (session: TerminalSession) =>
+    Effect.suspend(() => {
+      if (!isLiveTerminal(session)) return Effect.succeed(false);
+      if (isCommandRunning(session) || session.command !== null) return Effect.succeed(true);
+      const { handle } = session.resources;
+      return handle ? hasChildProcesses(session, handle) : Effect.succeed(false);
+    });
+
   const closeSession = (session: TerminalSession, confirmTerminate: boolean) =>
     Effect.gen(function* () {
       const terminalId = session.summary.terminalId;
       const handle = session.resources.handle;
-      if (!confirmTerminate && isLiveTerminal(session)) {
-        // A command phase is busy without a process inspection.
-        const busy =
-          isCommandRunning(session) ||
-          (handle !== null && (yield* hasChildProcesses(session, handle)));
-        if (busy) {
-          return yield* Effect.fail(
-            terminalFailure(
-              "confirmation_required",
-              "close",
-              `${session.summary.label} has a running command.`,
-              terminalId,
-            ),
-          );
-        }
+      if (!confirmTerminate && (yield* isBusy(session))) {
+        return yield* Effect.fail(
+          terminalFailure(
+            "confirmation_required",
+            "close",
+            `${session.summary.label} has a running command.`,
+            terminalId,
+          ),
+        );
       }
       if (handle) {
         beginTerminalClose(session);
@@ -318,6 +324,7 @@ export const createTerminalSessionLifecycle = ({
     getSession,
     handleExit,
     handleFailure,
+    isBusy,
     pruneExited,
   };
 };

@@ -9,6 +9,7 @@ import { Effect } from "effect";
 import { TerminalPtyError } from "../../ports/terminal-pty-port";
 import type { TerminalCommandLines, TerminalCommandRequest } from "./terminal-command";
 import { createTerminalService } from "./terminal-service";
+import { TERMINAL_LIMITS } from "./terminal-limits";
 import { TerminalServiceError } from "./terminal-service-error";
 import {
   filesystem,
@@ -262,6 +263,40 @@ describe("TerminalService command terminals", () => {
 
     const started = await Effect.runPromise(service.startCommandInPreparedTarget(request));
     expect(started.response.summary.context).toEqual(chat);
+    await Effect.runPromise(service.dispose());
+  });
+
+  test("starts the actions of a new worktree after its draft filled the session limit", async () => {
+    let nextId = 0;
+    const { service } = await makeService(makePty(), () => `terminal-${++nextId}`);
+    const context = {
+      kind: "workspace_session" as const,
+      workspaceId: "workspace-1",
+      sessionId: "draft-1",
+    };
+    const create = () =>
+      Effect.runPromise(
+        service.create({ runnerId: TEST_RUNNER_ID, workingDir: "/repo", context, draft: true }),
+      );
+    const terminals: Array<Awaited<ReturnType<typeof create>>> = [];
+    for (let index = 0; index < TERMINAL_LIMITS.livePerWorkspaceSession; index += 1)
+      terminals.push(await create());
+
+    await Effect.runPromise(
+      service.startCommandInPreparedTarget(
+        commandRequest("Install", ["bun install"], context, "host"),
+      ),
+    );
+
+    // The action counts toward the limit, so one closed terminal frees no slot.
+    await Effect.runPromise(
+      service.close({
+        runnerId: TEST_RUNNER_ID,
+        terminalId: terminals[0]!.ref.terminalId,
+        confirmTerminate: true,
+      }),
+    );
+    await expect(create()).rejects.toThrow("limit");
     await Effect.runPromise(service.dispose());
   });
 

@@ -103,7 +103,7 @@ describe("browser service tabs", () => {
     });
     const tab = await run(service.openTab(openInput(taskOwner, 1)));
 
-    const started = await failure(service.startTab(tabId(1)));
+    const started = await failure(service.startTab({ tabId: tabId(1) }));
     const shared = await failure(
       service.setShared({ runnerId: TEST_RUNNER_ID, tabId: tabId(1), shared: true }),
     );
@@ -214,6 +214,54 @@ describe("browser service tabs", () => {
     expect(session.message).toContain("archived");
   });
 
+  test("opens a page for a draft without a saved session, but not for an archived session", async () => {
+    const { service } = createBrowserServiceHarness({
+      archivedSessions: ["archived"],
+      draftSessions: ["draft-1"],
+    });
+    const ownerOf = (sessionId: string): BrowserTabOwner => ({
+      kind: "workspace_session",
+      workspaceId: "workspace-1",
+      sessionId,
+    });
+    const draftOwner = ownerOf("draft-1");
+
+    expect(await failure(service.openTab(openInput(draftOwner, 1)))).toMatchObject({
+      code: "browser_owner_unavailable",
+    });
+    expect(await run(service.openTab({ ...openInput(draftOwner, 1), draft: true }))).toMatchObject({
+      owner: draftOwner,
+    });
+    const archived = await failure(
+      service.openTab({
+        ...openInput(ownerOf("archived"), 2),
+        draft: true,
+      }),
+    );
+    expect(archived.message).toContain("archived");
+  });
+
+  test("a cleanup of an owner also closes a tab that is still opening", async () => {
+    const ownerCheck = Deferred.makeUnsafe<void>();
+    const { service } = createBrowserServiceHarness({
+      beforeTaskLookup: Deferred.await(ownerCheck),
+    });
+    const opened = run(service.openTab(openInput(taskOwner, 1)));
+    await Bun.sleep(0);
+    let cleaned = false;
+    const cleanup = run(service.closeOwnerTabs(taskOwner)).then((closed) => {
+      cleaned = true;
+      return closed;
+    });
+    await Bun.sleep(0);
+    expect(cleaned).toBe(false);
+
+    await run(Deferred.succeed(ownerCheck, undefined));
+    await opened;
+    expect(await cleanup).toBe(true);
+    expect(await run(service.listTabs())).toEqual([]);
+  });
+
   test("allows 8 tabs for each owner and names the limit", async () => {
     const { service } = createBrowserServiceHarness();
     for (let index = 1; index <= BROWSER_TAB_LIMIT; index += 1) {
@@ -303,8 +351,8 @@ describe("browser service tabs", () => {
     ]);
     expect(engine.created).toEqual([]);
 
-    const started = await run(service.startTab(tabId(1)));
-    const again = await run(service.startTab(tabId(1)));
+    const started = await run(service.startTab({ tabId: tabId(1) }));
+    const again = await run(service.startTab({ tabId: tabId(1) }));
 
     expect(started).toMatchObject({ started: true, error: null });
     expect(again.revision).toBe(started.revision);
@@ -329,8 +377,8 @@ describe("browser service tabs", () => {
       ],
     });
 
-    const first = run(service.startTab(tabId(1)));
-    const second = run(service.startTab(tabId(1)));
+    const first = run(service.startTab({ tabId: tabId(1) }));
+    const second = run(service.startTab({ tabId: tabId(1) }));
     Deferred.doneUnsafe(release, Exit.void);
 
     await Promise.all([first, second]);
@@ -352,7 +400,7 @@ describe("browser service tabs", () => {
       ],
     });
 
-    const error = await failure(service.startTab(tabId(1)));
+    const error = await failure(service.startTab({ tabId: tabId(1) }));
     const [tab] = await run(service.listTabs());
 
     expect(error).toMatchObject({ code: "browser_owner_unavailable" });

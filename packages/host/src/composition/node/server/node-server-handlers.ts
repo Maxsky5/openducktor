@@ -1,7 +1,7 @@
 import { RELAYED_RUNNER_COMMANDS, type ServerRunRunnerCommandName } from "@openducktor/contracts";
 import { SERVER_REQUESTS } from "@openducktor/contracts/runner-link";
 import { Effect } from "effect";
-import { HostValidationError } from "../../../effect/host-errors";
+import { type HostOperationErrorAggregate, HostValidationError } from "../../../effect/host-errors";
 import { createSavedOwnerResolver } from "../../../application/agent-sessions/saved-owner-resolver";
 import type { AutopilotService } from "../../../application/autopilot/autopilot-service";
 import { createBrowserOwnerAccess } from "../../../application/browser/browser-owner-access";
@@ -18,7 +18,6 @@ import type { TaskWorktreeService } from "../../../application/tasks/worktrees/t
 import type { WorkspaceAdmissionService } from "../../../application/workspaces/workspace-admission-service";
 import { openWorkspaceIdsOf } from "../../../application/workspaces/workspace-catalog-model";
 import type { WorkspaceSettingsService } from "../../../application/workspaces/workspace-settings-model";
-import type { HostOperationErrorAggregate } from "../../../effect/host-errors";
 import type { HostEventBusPort } from "../../../events/host-event-bus";
 import { createAgentRuntimeQueryCommandHandlers } from "../../../interface/commands/agent-runtime-query-command-handlers";
 import {
@@ -37,6 +36,7 @@ import { createTaskCommandHandlers } from "../../../interface/commands/task-comm
 import { createTaskMergeStatusCommandHandlers } from "../../../interface/commands/task-merge-status-command-handlers";
 import { createTaskStoreCheckCommandHandlers } from "../../../interface/commands/task-store-check-command-handlers";
 import { createTaskWorktreeCommandHandlers } from "../../../interface/commands/task-worktree-command-handlers";
+import { createDraftReleaseAfterLaunchHandlers } from "../../../interface/commands/workspace-session-draft-command-handlers";
 import { createWorkflowLibraryCommandHandlers } from "../../../interface/commands/workflow-library-command-handlers";
 import { createWorkflowReadCommandHandlers } from "../../../interface/commands/workflow-read-command-handlers";
 import { ownedRunnerCommandHandlers } from "../../../interface/runner-link/runner-command-owners";
@@ -101,7 +101,8 @@ type NodeServerServices = {
 /**
  * The client command handlers of the server, and the server end of the runner link: the server
  * requests of the runner and its host events. The server runs the runner commands of
- * `SERVER_RUN_RUNNER_COMMANDS` and relays the runner commands of `RELAYED_RUNNER_COMMANDS`.
+ * `SERVER_RUN_RUNNER_COMMANDS` and relays the runner commands of `RELAYED_RUNNER_COMMANDS`. The
+ * relay of a draft release first waits for the launch of that draft.
  */
 export const createNodeServerHandlers = (services: NodeServerServices) => {
   const { ports, settingsConfig, gitProviders, assets, taskSessions, workspaceSessions } = services;
@@ -125,6 +126,7 @@ export const createNodeServerHandlers = (services: NodeServerServices) => {
     live: runner.live,
     startChat: services.workspaceChats.workspaceSessionService.start,
   });
+  const relayed = createRunnerCommandRelay(runner, RELAYED_RUNNER_COMMANDS);
   const commands = {
     ...sessionDirectory.handlers,
     ...ownedRunnerCommandHandlers<ServerRunRunnerCommandName>()({
@@ -195,7 +197,13 @@ export const createNodeServerHandlers = (services: NodeServerServices) => {
         },
       ),
     }),
-    ...createRunnerCommandRelay(runner, RELAYED_RUNNER_COMMANDS),
+    ...relayed,
+    // The server runs the launch of a draft, so it knows when the runner can release the tools.
+    ...createDraftReleaseAfterLaunchHandlers(
+      services.workspaceChats.workspaceSessionLaunchService,
+      relayed.workspace_session_draft_release,
+      services.onBackgroundFailure,
+    ),
   };
   // The runner reads the caller chains from its live sessions; the server finds their saved
   // owners and checks browser tab owners.

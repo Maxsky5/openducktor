@@ -64,7 +64,7 @@ const work = createRemoteWorkInterface(
   {
     ...router,
     hostInstanceId: "host-a",
-    runnerFeatures: { subagents: false, modelSelection: false },
+    runnerFeatures: { subagents: false, modelSelection: false, sessionDraftTools: false },
     hostSettings: {
       readRemoteAccessSettings: () => Effect.succeed({ enabled: false, configuration: null }),
       saveRemoteAccessSettings: () => Effect.void,

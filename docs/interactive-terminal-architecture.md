@@ -57,6 +57,12 @@ A terminal can have no owner, a task owner with `repoPath` and `taskId`, or a Wo
 
 For a Workspace Session terminal, the host reads the active session record before launch. It checks the saved repository root or registered worktree and starts the shell in that saved directory. The request must name the same repository and canonical working directory. A missing, archived, or removed session target fails before launch.
 
+A new session draft uses the Workspace Session owner before its record exists. The draft ID is the ID of its future session, so its terminals stay with the session and no command restarts. The client sends `draft: true` with `terminal_create`. The host then needs no session record. It accepts the repository checkout or a registered worktree of the workspace, and it refuses each other folder and an archived session. The rule also covers a request that arrives just after the session is saved.
+
+`workspace_session_draft_release` ends the terminals and the browser tabs of a draft that goes away without a session. It takes the cleanup lease of the owner, so it waits for pending starts. It fails when a terminal or a page cannot close. For the ID of a saved session, it closes nothing and returns `false`. The server runs the launch of a draft. While a launch reserves the ID, the server returns at once and sends the release to the runner after the launch ends. A failed start thus closes the tools, and a saved session keeps them.
+
+`workspace_session_draft_busy_terminals` returns the IDs of the draft terminals that run a command. It uses the check of a normal close, so it finds a command that the shell integration reports, such as `read`, and the child process of a shell without shell integration. Discard and a workspace switch read it before their question. When the read fails, the draft stays.
+
 For a task terminal, the host requires a task ID that names one directory. It reads the current task worktree and checks that Git still registers it under the requested repository. It rejects a missing worktree or a requested directory outside that worktree. The host starts the shell in the resolved worktree directory.
 
 The first title is the canonical start directory. The host then reads bounded OSC 0 and OSC 2 title codes without changing PTY output. It cleans and stores the latest title, then sends it in snapshots and title events.
@@ -65,7 +71,7 @@ The first title is the canonical start directory. The host then reads bounded OS
 
 A command terminal runs commands, then leaves an interactive shell under the same terminal ID, byte stream, and headless screen. The terminal module exposes it through `TerminalCommandService` in `terminal-command.ts`. The terminal module does not read repository settings and does not know about actions.
 
-`startCommand` resolves the owner target as `terminal_create` does. `startCommandInPreparedTarget` starts in a target that the caller already validated, because a new workspace session has no saved record yet. Each request has a label, one or more command lines, and a `startedBy` value.
+`startCommand` resolves the owner target as `terminal_create` does. `startCommandInPreparedTarget` starts in a target that the caller already validated, because a new workspace session has no saved record yet. Each request has a label, one or more command lines, and a `startedBy` value. A prepared target can go over the limit of 8 terminals of its session, because a draft can already have 8 terminals when its session starts in a new worktree. The limit of the host still applies.
 
 For zsh, the host sends each original command line through ZLE after an authenticated ready marker. It waits up to 10 seconds and rejects a prompt that contains text. zsh owns execution, history, and cursor movement. The host sends no subshell, `eval`, status check, or directory command. It sends the next Action line only after success. Failure, Ctrl+C, or Restart stops the remaining lines. Directory and environment changes stay in the shell. `exec`, `exit`, and `logout` have their normal shell effects.
 

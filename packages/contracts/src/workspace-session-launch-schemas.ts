@@ -18,10 +18,27 @@ import {
   workspaceSessionWorkingDirectorySchema,
 } from "./workspace-session-schemas";
 
+/** A Git diff comment that the first message carries. `id` is the ID that the client gave to it. */
+export const firstMessageCommentSchema = z.object({
+  id: z.string().min(1),
+  text: z.string(),
+});
+export type FirstMessageComment = z.infer<typeof firstMessageCommentSchema>;
+
 const workspaceSessionLaunchBaseFields = {
   startup: startupOperationContextSchema.optional(),
   workspaceId: workspaceIdSchema,
   draftId: z.string().min(1),
+  /**
+   * The ID of the new session. A client reserves it for a draft with terminals or web pages, so
+   * they keep their owner. The host must have `REMOTE_SESSION_DRAFT_TOOLS_CAPABILITY`.
+   */
+  sessionId: z.uuid().optional(),
+  /**
+   * The comments that `parts` already contain. `workspace_session_first_message_comments` returns
+   * them for a launch with a reserved `sessionId`.
+   */
+  firstMessageComments: z.array(firstMessageCommentSchema).optional(),
   runtimeKind: runtimeKindSchema,
   runtimeProfileId: runtimeProfileIdSchema.optional(),
   selectedModel: agentSessionModelSelectionSchema.nullable(),

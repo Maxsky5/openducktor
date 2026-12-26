@@ -6,6 +6,7 @@ import {
 } from "../odt-tool-names";
 import { runtimeKindSchema } from "../agent-runtime-schemas";
 import { browserTabOwnerSchema } from "../browser-tab-schemas";
+import { draftOwnerFlagSchema } from "../draft-owner-flag";
 import { odtCallerIdSchema, odtCallerSchema } from "../odt-browser-tool-schemas";
 import {
   odtToolErrorIssueSchema,
@@ -182,6 +183,7 @@ export const ownerReadInputSchema = z.discriminatedUnion("subject", [
     subject: z.literal("tab_owner"),
     owner: browserTabOwnerSchema,
     operation: z.string().min(1),
+    draft: draftOwnerFlagSchema,
   }),
 ]);
 export type OwnerReadInput = z.infer<typeof ownerReadInputSchema>;
