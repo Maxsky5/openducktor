@@ -21,7 +21,7 @@
     "@openducktor/theme": "workspace:*",
     "@xyflow/react": "13.1.0",
     "fumadocs-core": "16.20.5",
-    "fumadocs-mdx": "15.6.4",
+    "fumadocs-mdx": "16.1.4",
     "fumadocs-ui": "16.20.5",
     "gsap": "^3.15.0",
     "lucide-react": "^1.93.0",
