@@ -249,7 +249,9 @@ const createRig = (
     removals,
     /** Sends a task change of the user while the provider answers, and lets it run if it can. */
     userChange: (change: () => void) =>
-      Effect.forkDetach(sync.runMutation(WORKSPACE.workspaceId, Effect.sync(change))).pipe(
+      Effect.forkDetach(
+        sync.runMutation({ ...WORKSPACE, taskId: "task-1" }, Effect.sync(change)),
+      ).pipe(
         Effect.map((running) => changes.push(running)),
         Effect.andThen(Effect.sleep(5)),
       ),
@@ -257,7 +259,7 @@ const createRig = (
     syncDuring: <A>(other: Effect.Effect<A>) =>
       runWithTestClock(Effect.all([other, syncOnce], { concurrency: "unbounded" })),
     syncOnce,
-    gate: <A>(mutation: Effect.Effect<A>) => sync.runMutation(WORKSPACE.workspaceId, mutation),
+    gate: <A>(mutation: Effect.Effect<A>) => sync.runMutation(WORKSPACE, mutation),
     sync: () => runWithTestClock(syncOnce),
     settled: () => Effect.runPromise(Fiber.joinAll(changes)),
   };
