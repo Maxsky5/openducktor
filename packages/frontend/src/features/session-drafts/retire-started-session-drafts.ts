@@ -5,6 +5,7 @@ import type { AgentChatComposerDraft } from "@openducktor/frontend-core/drafts/a
 import { draftHasMeaningfulContent } from "@openducktor/frontend-core/drafts/agent-chat-composer-message-parts";
 import { sessionCommentOwnerKey } from "@openducktor/frontend-core/drafts/inline-comment-draft-store";
 import { useWorkspaceSessionDraftRefs } from "@openducktor/frontend-core/drafts/use-new-workspace-session-drafts";
+import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { workspaceSessionIdsQueryOptions } from "@openducktor/frontend-core/queries/workspace-sessions";
 import { findDraftStartupAttempt } from "@openducktor/frontend-core/sessions/startup/startup-navigation";
 import { preserveUnsentDraft } from "@openducktor/frontend-core/workspace-sessions/create/launch-workspace-session-draft";
@@ -96,10 +97,9 @@ export function RetireStartedSessionDrafts({
         workspaceId: draft.workspaceId,
         sessionId: draftId,
       }).catch((cause: unknown) =>
-        console.error(
-          "Cannot check the first message of a started session. Its text and comments stay.",
-          cause,
-        ),
+        connection.feedback.show("error", "Could not check if your first message was sent", {
+          description: `Look for it in the session before you send it again, or reload to check again. ${errorMessage(cause)}`,
+        }),
       );
     }
   }, [connection, started, store]);

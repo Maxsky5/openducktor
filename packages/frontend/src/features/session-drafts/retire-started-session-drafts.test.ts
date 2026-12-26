@@ -1,4 +1,8 @@
 import { expect, test } from "bun:test";
+import { createElement } from "react";
+import { render, waitFor } from "@testing-library/react";
+import { createFeedbackFake } from "@openducktor/frontend-core/test-support/feedback-fake";
+import { QueryProvider } from "@/test-utils/query-provider";
 import type { FirstMessageComment } from "@openducktor/contracts";
 import {
   type AgentChatComposerDraft,
@@ -11,7 +15,10 @@ import {
   createMemoryClientStorage,
 } from "@openducktor/frontend-core/platform/client-storage";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
-import { retireStartedSessionDraft } from "./retire-started-session-drafts";
+import {
+  RetireStartedSessionDrafts,
+  retireStartedSessionDraft,
+} from "./retire-started-session-drafts";
 
 const WORKSPACE_ID = "ws-1";
 
@@ -172,4 +179,42 @@ test("a sent message without comments, such as /goal, keeps the comments", async
   expect(page.text()).toBe("");
   expect(page.comments()).toEqual(BOTH_COMMENTS);
   await page.connection.dispose();
+});
+
+test("a failed check tells the user that the recovered message can already be sent", async () => {
+  const feedback = createFeedbackFake();
+  let draftId = "";
+  const connection = createTestClientConnection({
+    feedback,
+    scheduleTask: () => () => {},
+    client: {
+      workspaceSessionIdsList: async () => [draftId],
+      workspaceSessionFirstMessageComments: async () => {
+        throw new Error("The host connection closed.");
+      },
+    },
+  });
+  const drafts = connection.drafts.newWorkspaceSessions;
+  draftId = drafts.createDraft(WORKSPACE_ID).id;
+  drafts.updateComposer(draftId, textMessage("Ship it"));
+  const view = render(
+    createElement(
+      QueryProvider,
+      { connection },
+      createElement(RetireStartedSessionDrafts, { openWorkspaceIds: [WORKSPACE_ID] }),
+    ),
+  );
+  await waitFor(() =>
+    expect(feedback.shownOf("error")).toEqual([
+      expect.objectContaining({
+        message: "Could not check if your first message was sent",
+        options: {
+          description:
+            "Look for it in the session before you send it again, or reload to check again. The host connection closed.",
+        },
+      }),
+    ]),
+  );
+  view.unmount();
+  await connection.dispose();
 });

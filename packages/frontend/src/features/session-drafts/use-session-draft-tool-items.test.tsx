@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { ClientConnectionProvider } from "@openducktor/frontend-core/connection/client-connection-react";
 import { sessionCommentOwnerKey } from "@openducktor/frontend-core/drafts/inline-comment-draft-store";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
@@ -39,13 +39,32 @@ const renderDraftTools = (initialTerminals: Partial<TerminalSessionsModel>) => {
       ),
     },
   );
+  const comments = connection.drafts.inlineComments.getState();
   const annotations = browserAnnotationStoreOf(connection).getState();
-  const annotationOwnerKey = sessionCommentOwnerKey(draft);
+  const itemOwnerKey = sessionCommentOwnerKey(draft);
   return {
+    addComment: () => {
+      let id = "";
+      act(() => {
+        id = comments.addDraft(itemOwnerKey, {
+          filePath: "README.md",
+          diffScope: "uncommitted",
+          startLine: 1,
+          endLine: 1,
+          side: "new",
+          text: "Say why.",
+          codeContext: [],
+        });
+      });
+      return id;
+    },
+    editComment: (id: string) =>
+      act(() => comments.updateDraft(itemOwnerKey, id, "Say why, with an example.")),
+    updatedAt: () => drafts.getDraft(draft.sessionId)?.updatedAt,
     addAnnotation: () => {
       let id = "";
       act(() => {
-        id = annotations.addAnnotation(annotationOwnerKey, {
+        id = annotations.addAnnotation(itemOwnerKey, {
           capture: buildCapture(),
           comment: "Make it blue",
           includeScreenshot: false,
@@ -53,8 +72,7 @@ const renderDraftTools = (initialTerminals: Partial<TerminalSessionsModel>) => {
       });
       return id;
     },
-    removeAnnotation: (id: string) =>
-      act(() => annotations.removeAnnotation(annotationOwnerKey, id)),
+    removeAnnotation: (id: string) => act(() => annotations.removeAnnotation(itemOwnerKey, id)),
     setTerminals: (terminals: Partial<TerminalSessionsModel>) => view.rerender({ terminals }),
     lifecycle: () => drafts.getDraft(draft.sessionId)?.lifecycle,
     dispose: async () => {
@@ -80,6 +98,20 @@ test("a page annotation holds the draft, also after its page closed", async () =
   expect(page.lifecycle()).toBe("retained");
   page.removeAnnotation(id);
   expect(page.lifecycle()).toBe("untouched");
+  await page.dispose();
+});
+
+test("an edit of a diff comment restarts the expiry of the draft", async () => {
+  const page = renderDraftTools({ tabs: [] });
+  const id = page.addComment();
+  const addedAt = page.updatedAt() ?? 0;
+  const later = spyOn(Date.prototype, "getTime").mockReturnValue(addedAt + 60_000);
+  try {
+    page.editComment(id);
+  } finally {
+    later.mockRestore();
+  }
+  expect(page.updatedAt()).toBe(addedAt + 60_000);
   await page.dispose();
 });
 
