@@ -69,6 +69,7 @@ Use [withViteTestServer](../packages/openducktor-web/src/vite-test-server.ts) fo
 - Linux and macOS use three shards, and Windows uses four. The macOS test jobs, the Platform Checks job, and the Build job fit within the limit of five concurrent macOS jobs.
 - The `Checks (Linux)` job checks the format, the lint rules, and the types once, because they do not depend on the platform. The `Platform Checks` jobs lint and test the native process module and bundle the mobile app on each platform.
 - The `TypeScript Workspace Quality` job of a platform is its required check. It runs also when a run is cancelled, and it passes only when `Checks (Linux)` and the `Platform Checks`, `Build`, and `Tests` jobs of that platform pass.
+- The `Build` jobs build only the workspaces that produce files: the desktop app, the web runner, the MCP server, and the native process module. The build script of the other workspaces only checks types, which `Checks (Linux)` already does.
 - On Windows, CI puts `TMP` and `TEMP` on the `D:` drive, because temp trees there are faster than on `C:`.
 - The frontend suite runs serially with one DOM and module registry per run or CI shard. The preload enables React `act` diagnostics. It unmounts Testing Library views, dismisses notifications, and clears unmanaged body content and web storage after each test. The command uses `--bail=1` because a timed-out async test can continue and change the state of later tests.
 - `packages/host` runs with `bun test --parallel=2 --no-isolate`. Two workers limit process load on Windows CI.

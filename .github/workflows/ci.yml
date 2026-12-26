@@ -129,10 +129,32 @@ jobs:
 
       - uses: ./.github/actions/setup
 
-      # The Marketing website and Docs website workflows build their sites when their inputs change.
-      # The Platform Checks job builds the mobile app.
-      - name: Build workspaces
-        run: bun run --filter '*' --filter '!@openducktor/marketing-website' --filter '!@openducktor/docs-website' --filter '!@openducktor/mobile' build
+      # Cargo rebuilds a crate when its source, its version, or the compiler changes. The cache holds
+      # the dependencies of the native process module, so a build compiles only the module itself.
+      - name: Read the Rust version
+        id: rust
+        shell: bash
+        run: echo "version=$(rustc --version | cut -d ' ' -f 2)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the Cargo build
+        id: cargo
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: packages/process-native/target
+          key: cargo-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.version }}-${{ hashFiles('packages/process-native/Cargo.lock', 'packages/process-native/Cargo.toml') }}
+
+      # These workspaces produce files. The build script of every other workspace is `tsc` with
+      # `noEmit`, which repeats the Typecheck step of Checks (Linux). The Marketing website and Docs
+      # website workflows build their sites, and the Platform Checks job builds the mobile app.
+      - name: Build the shipped workspaces
+        run: bun run --filter @openducktor/process-native --filter @openducktor/mcp --filter @openducktor/electron --filter @openducktor/web build
+
+      - name: Save the Cargo build
+        if: github.ref == 'refs/heads/main' && steps.cargo.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: packages/process-native/target
+          key: ${{ steps.cargo.outputs.cache-primary-key }}
 
       - name: Test the built SQLite import workers
         run: bun run test:post-build
