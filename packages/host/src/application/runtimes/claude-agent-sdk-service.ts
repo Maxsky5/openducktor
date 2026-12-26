@@ -103,10 +103,13 @@ export type ClaudeAgentSdkService = {
   loadSessionMcpServers(
     input: SessionRef,
   ): Effect.Effect<SessionLiveMcpServersResponse, ClaudeAgentSdkServiceError>;
-  /** Reads the usage-limit stop of the latest turn of a root session from its transcript. */
-  readLatestUsageLimitStop(
+  /**
+   * Creates a read of the usage-limit stop of the latest turn of a root session from its
+   * transcript. The reads of one reader share one listing of the transcripts.
+   */
+  createUsageLimitStopReader(): (
     input: SessionRef,
-  ): Effect.Effect<UsageLimitStop | null, ClaudeAgentSdkServiceError>;
+  ) => Effect.Effect<UsageLimitStop | null, ClaudeAgentSdkServiceError>;
   loadSessionContextUsage(
     input: LoadAgentSessionHistoryInput,
   ): Effect.Effect<AgentSessionContextUsage | null, ClaudeAgentSdkServiceError>;

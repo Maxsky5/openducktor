@@ -98,57 +98,69 @@ const findTranscripts = async (
     }
     return found;
   };
-  if (recursive) return visit(directory);
-  // Project folders are independent, so they are read at once. The result keeps folder order.
-  const folders = (await readdir(directory, { withFileTypes: true })).filter((entry) =>
-    entry.isDirectory(),
-  );
-  return (await Promise.all(folders.map((entry) => visit(join(directory, entry.name))))).flat();
+  return visit(directory);
 };
 
-/** The Claude folder that a Claude process with this environment uses. */
-const claudeConfigDirectory = (environment: NodeJS.ProcessEnv) =>
-  resolve(resolveClaudeConfigDirectory(environment, homedir(), join)).normalize("NFC");
-
-/** Lists the root transcripts in the project folders of the Claude folder that match. */
-const findRootTranscripts = async (
-  environment: NodeJS.ProcessEnv,
-  matches: (filename: string) => boolean,
-): Promise<string[]> => {
+/** Claude can remove a folder or a file at any time. A missing path has no transcripts. */
+const emptyWhenMissing = async (find: () => Promise<string[]>): Promise<string[]> => {
   try {
-    return await findTranscripts(
-      join(claudeConfigDirectory(environment), "projects"),
-      matches,
-      false,
-    );
+    return await find();
   } catch (cause) {
     if (isMissingFile(cause)) return [];
     throw cause;
   }
 };
 
+/** The Claude folder that a Claude process with this environment uses. */
+const claudeConfigDirectory = (environment: NodeJS.ProcessEnv) =>
+  resolve(resolveClaudeConfigDirectory(environment, homedir(), join)).normalize("NFC");
+
+/** Finds root transcripts in each project folder of the Claude folder. */
+const findRootTranscripts = (
+  environment: NodeJS.ProcessEnv,
+  findInFolder: (folder: string) => Promise<string[]>,
+): Promise<string[]> =>
+  emptyWhenMissing(async () => {
+    const projects = join(claudeConfigDirectory(environment), "projects");
+    const folders = (await readdir(projects, { withFileTypes: true })).filter((entry) =>
+      entry.isDirectory(),
+    );
+    // Project folders are independent, so they are read at once. The result keeps folder order.
+    const found = await Promise.all(
+      folders.map((entry) => emptyWhenMissing(() => findInFolder(join(projects, entry.name)))),
+    );
+    return found.flat();
+  });
+
 /**
- * Lists the root transcripts of one Claude session. Claude deletes old transcripts after its
- * cleanup period, so a saved session can have none.
+ * Finds the root transcripts of one Claude session. Claude deletes old transcripts after its
+ * cleanup period, so a saved session can have none. The file name is known, so this does not list
+ * the files of each project folder.
  */
 const findClaudeSessionTranscripts = (
   environment: NodeJS.ProcessEnv,
   sessionId: string,
 ): Promise<string[]> =>
-  findRootTranscripts(environment, (filename) => filename === `${sessionId}.jsonl`);
+  findRootTranscripts(environment, async (folder) => {
+    const path = join(folder, `${sessionId}.jsonl`);
+    return (await lstat(path)).isFile() ? [path] : [];
+  });
 
-/** The root transcript of one Claude session, or `null` when Claude has not written it yet. */
-export const findClaudeRootTranscript = async (
-  environment: NodeJS.ProcessEnv,
-  sessionId: string,
-): Promise<string | null> => {
-  const roots = await findClaudeSessionTranscripts(environment, sessionId);
+/** The one root transcript of a Claude session, or `null` when Claude has not written it yet. */
+export const singleClaudeRootTranscript = (roots: readonly string[]): string | null => {
   if (roots.length > 1)
     throw new Error(
       "Multiple Claude transcripts have this session ID. Remove the duplicate native transcript.",
     );
   return roots[0] ?? null;
 };
+
+/** Finds the root transcript of one Claude session. */
+export const findClaudeRootTranscript = async (
+  environment: NodeJS.ProcessEnv,
+  sessionId: string,
+): Promise<string | null> =>
+  singleClaudeRootTranscript(await findClaudeSessionTranscripts(environment, sessionId));
 
 /**
  * Lists the root transcripts in the Claude folder by session ID. One scan serves the metadata
@@ -158,8 +170,8 @@ export const listClaudeSessionTranscripts = async (
   environment: NodeJS.ProcessEnv,
 ): Promise<Map<string, string[]>> => {
   const transcripts = new Map<string, string[]>();
-  for (const path of await findRootTranscripts(environment, (filename) =>
-    filename.endsWith(".jsonl"),
+  for (const path of await findRootTranscripts(environment, (folder) =>
+    findTranscripts(folder, (filename) => filename.endsWith(".jsonl"), false),
   )) {
     const sessionId = basename(path, ".jsonl");
     transcripts.set(sessionId, [...(transcripts.get(sessionId) ?? []), path]);

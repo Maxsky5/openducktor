@@ -14,7 +14,7 @@ import {
   updateClaudeSessionTitle,
 } from "./claude-session-title-update";
 import { getClaudeSessionMetadata, loadClaudeSessionModel } from "./claude-session-metadata";
-import { readClaudeLatestUsageLimitStop } from "./claude-usage-limit-stop";
+import { createClaudeUsageLimitStopReader } from "./claude-usage-limit-stop";
 import { requireClaudeSession, resolveClaudeQuerySession } from "./claude-agent-sdk-query-session";
 import { randomUUID } from "node:crypto";
 import { query } from "@anthropic-ai/claude-agent-sdk";
@@ -308,8 +308,8 @@ class ClaudeAgentSdkServiceImpl implements ClaudeAgentSdkService {
       mapClaudeLiveMcpStatuses(await session.query.mcpServerStatus()),
     );
   }
-  readLatestUsageLimitStop(input: SessionRef) {
-    return readClaudeLatestUsageLimitStop(input, this.historyReader, this.input.processEnv);
+  createUsageLimitStopReader() {
+    return createClaudeUsageLimitStopReader(this.historyReader, this.input.processEnv);
   }
 
   loadSessionContextUsage(input: LoadAgentSessionHistoryInput) {

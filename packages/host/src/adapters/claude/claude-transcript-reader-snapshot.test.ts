@@ -255,6 +255,37 @@ describe("Claude source snapshot reuse", () => {
     );
   });
 
+  test("finds a transcript without listing the files of the project folders", async () => {
+    await withReader("memory", async ({ project, row, write, read }) => {
+      await write([row("first", "Saved session")]);
+      const projects = join(project, "..");
+      await fs.mkdir(join(projects, "other-project"));
+      const observe = spyOn(fs, "readdir");
+      try {
+        expect((await read()).messages).toHaveLength(1);
+        expect(observe.mock.calls.map(([path]) => String(path))).toEqual([projects]);
+      } finally {
+        observe.mockRestore();
+      }
+    });
+  });
+
+  test("does not find a transcript through a symbolic link", async () => {
+    await withReader("memory", async ({ cwd, project, transcript, row, write, readFailure }) => {
+      const outside = join(cwd, "outside");
+      await fs.mkdir(outside);
+      const linked = join(outside, `${sessionId}.jsonl`);
+      await write([row("first", "Linked session")], linked);
+      await fs.symlink(outside, join(project, "..", "linked-project"), "junction");
+      expect((await readFailure()).message).toContain("unavailable");
+      // Windows needs a special right for a file link.
+      if (process.platform !== "win32") {
+        await fs.symlink(linked, transcript);
+        expect((await readFailure()).message).toContain("unavailable");
+      }
+    });
+  });
+
   test("reloads rows appended during a bounded source read", async () => {
     await withReader("memory", async ({ transcript, row, source, write, read }) => {
       await write([row("first", "Original message")]);

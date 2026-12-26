@@ -182,7 +182,7 @@ Each enabled `RuntimeDescriptor.capabilities` field needs a working adapter path
 | `sessionLifecycle.supportsInterruptedTurnResume` | Can continue an unfinished turn with no user message |
 | `sessionLifecycle.supportsUsageLimitAutoResume` | The turn error carries a structured reset time of a usage limit, and history keeps it. Requires `supportsInterruptedTurnResume`. |
 
-Set `usageLimit.resetsAtEpochMs` on a `turn_error` only from a structured reset time. Do not parse it from error text. A runtime that sets `supportsUsageLimitAutoResume` implements `readLatestUsageLimitStop` and `readUsageLimitRecovery` on its query adapter. The stop ID is the same as the live `turn_error.messageId`. Other runtimes fail both reads with `unsupported_operation`.
+Set `usageLimit.resetsAtEpochMs` on a `turn_error` only from a structured reset time. Do not parse it from error text. A runtime that sets `supportsUsageLimitAutoResume` implements `createUsageLimitStopReader` and `readUsageLimitRecovery` on its query adapter. Each rebuild creates one reader, so its reads can share a listing of the saved sessions. The stop ID is the same as the live `turn_error.messageId`. Other runtimes fail each stop read and recovery read with `unsupported_operation`.
 
 Expose a transient `forkPoint: { messageId }` in live events and history only after the final assistant reply's turn completes. Fork through that exact reply into a distinct idle child. Preserve the source and copy no pending inputs or queued messages. Honor separate source and destination directories. Fail if the runtime cannot meet this contract.
 
