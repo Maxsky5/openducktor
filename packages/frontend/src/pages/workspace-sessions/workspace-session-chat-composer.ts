@@ -176,8 +176,8 @@ export function useNewDraftComposerModel({
       readOnlyReason,
       externalSendBlockedReason: showingTranscript ? null : composerError,
       draftScope: { key: draftPersistence.targetKey, persistence: draftPersistence },
-      // A new session never sends a typed `/goal` as text. Without goals, the launch refuses it.
-      typedGoalIsCommand: true,
+      // The draft validation and the launch handle a typed `/goal` of a new session.
+      typedGoalIsCommand: false,
       onSend,
       isSending: isStarting,
       isStarting,

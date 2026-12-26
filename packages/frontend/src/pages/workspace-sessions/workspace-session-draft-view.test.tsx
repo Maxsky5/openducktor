@@ -34,6 +34,7 @@ import { WorkspaceStateContext } from "@/state/app-state-contexts";
 import { QueryProvider } from "@/test-utils/query-provider";
 import {
   createHostRuntimeStatusContextValue,
+  createHostRuntimeStatusFixture,
   createRepoSettingsConfigFixture,
   createRuntimeCatalogFixture,
   createSettingsSnapshotFixture,
@@ -81,10 +82,18 @@ const MODEL_CATALOG = createRuntimeCatalogFixture({
 
 function setup(
   overrides: Partial<HostClient> = {},
-  options: { workspaces?: (typeof WORKSPACE)[] } = {},
+  options: { workspaces?: (typeof WORKSPACE)[]; runtimeVersion?: string } = {},
 ) {
   const workspaces = options.workspaces ?? [WORKSPACE];
   const switchedTo: string[] = [];
+  const runtimeStatus = createHostRuntimeStatusContextValue({
+    statusByKind: {
+      codex: createHostRuntimeStatusFixture({
+        kind: "codex",
+        version: options.runtimeVersion ?? null,
+      }),
+    },
+  });
   const hostClient: Partial<HostClient> = {
     workspaceGetSettingsSnapshot: async () => createSettingsSnapshotFixture(),
     workspaceGetRepoConfig: async () => ({
@@ -154,7 +163,7 @@ function setup(
                   loadRepoRuntimeCatalog: async () => MODEL_CATALOG,
                 })}
               >
-                <HostRuntimeStatusContext value={createHostRuntimeStatusContextValue()}>
+                <HostRuntimeStatusContext value={runtimeStatus}>
                   <AgentSessionsContext value={sessions}>
                     <AgentOperationsContext
                       // SAFETY: test double only exercises sendAgentMessage via draft launch recovery.
@@ -272,24 +281,51 @@ test("confirms before discarding a retained draft", async () => {
   }
 });
 
+const SAVED_RECORD: WorkspaceSession = {
+  runnerId: TEST_RUNNER_ID,
+  id: "saved-session-1",
+  runtimeKind: "codex",
+  externalSessionId: "native-1",
+  executionTarget: { kind: "local_repo_root", workingDirectory: REPO_PATH },
+  roleSnapshot: null,
+  selectedModel: { runtimeKind: "codex", providerId: "openai", modelId: "gpt-5" },
+  generatedTitle: "Inspect draft launch",
+  manualTitle: null,
+  targetBranch: { remote: "origin", branch: "main" },
+  createdAt: 1000,
+  updatedAt: 1000,
+  archivedAt: null,
+};
+
+/** Types the first message of the draft and clicks Send. */
+async function sendFirstMessage(view: ReturnType<typeof render>, text: string): Promise<void> {
+  const editor = view.container.querySelector("[data-composer-editor]");
+  if (!(editor instanceof HTMLElement)) throw new Error("Expected composer editor");
+  await waitFor(
+    () => {
+      expect(editor.getAttribute("contenteditable")).toBe("true");
+    },
+    { timeout: 400 },
+  );
+  await act(async () => {
+    editor.textContent = text;
+    fireEvent.input(editor);
+  });
+  const sendButton = await view.findByRole("button", { name: "Send message" }, { timeout: 400 });
+  await waitFor(
+    () => {
+      expect(sendButton.hasAttribute("disabled")).toBe(false);
+    },
+    { timeout: 400 },
+  );
+  await act(async () => {
+    fireEvent.click(sendButton);
+  });
+}
+
 test("submits deferred workspace_session_launch and hands off on host save", async () => {
   const requests: WorkspaceSessionLaunchRequest[] = [];
   let live!: ReturnType<typeof createStartupLiveSourceFake>;
-  const record: WorkspaceSession = {
-    runnerId: TEST_RUNNER_ID,
-    id: "saved-session-1",
-    runtimeKind: "codex",
-    externalSessionId: "native-1",
-    executionTarget: { kind: "local_repo_root", workingDirectory: REPO_PATH },
-    roleSnapshot: null,
-    selectedModel: { runtimeKind: "codex", providerId: "openai", modelId: "gpt-5" },
-    generatedTitle: "Inspect draft launch",
-    manualTitle: null,
-    targetBranch: { remote: "origin", branch: "main" },
-    createdAt: 1000,
-    updatedAt: 1000,
-    archivedAt: null,
-  };
   const h = setup({
     workspaceSessionLaunch: async (request): Promise<WorkspaceSessionLaunchResult> => {
       requests.push(request);
@@ -304,18 +340,18 @@ test("submits deferred workspace_session_launch and hands off on host save", asy
       return {
         workspaceId: WORKSPACE.workspaceId,
         status: "completed",
-        sessionId: record.id,
-        record,
+        sessionId: SAVED_RECORD.id,
+        record: SAVED_RECORD,
         session: runtimeSession,
         startupProgress: request.startup
           ? {
               ...live.prepared({
                 context: request.startup,
                 workspaceId: WORKSPACE.workspaceId,
-                scope: { kind: "workspace", sessionId: record.id, draftId: request.draftId },
+                scope: { kind: "workspace", sessionId: SAVED_RECORD.id, draftId: request.draftId },
                 ownership: {
                   state: "saved",
-                  target: { kind: "workspace", record, runtimeSession },
+                  target: { kind: "workspace", record: SAVED_RECORD, runtimeSession },
                 },
               }),
               steps: [
@@ -341,34 +377,45 @@ test("submits deferred workspace_session_launch and hands off on host save", asy
   live = createStartupLiveSourceFake(h.connection.queryClient);
   const view = h.renderView();
   try {
-    const editor = view.container.querySelector("[data-composer-editor]");
-    if (!(editor instanceof HTMLElement)) throw new Error("Expected composer editor");
-    await waitFor(
-      () => {
-        expect(editor.getAttribute("contenteditable")).toBe("true");
-      },
-      { timeout: 400 },
-    );
-    await act(async () => {
-      editor.textContent = "Inspect draft launch";
-      fireEvent.input(editor);
-    });
-    const sendButton = await view.findByRole("button", { name: "Send message" }, { timeout: 400 });
-    await waitFor(
-      () => {
-        expect(sendButton.hasAttribute("disabled")).toBe(false);
-      },
-      { timeout: 400 },
-    );
-    await act(async () => {
-      fireEvent.click(sendButton);
-    });
+    await sendFirstMessage(view, "Inspect draft launch");
     await waitFor(() => expect(requests).toHaveLength(1), { timeout: 400 });
     expect(requests[0]?.draftId).toBe(h.draft.id);
     expect(requests[0]?.location).toBe("local_repo_root");
     await waitFor(() => expect(h.saved).toHaveLength(1), { timeout: 400 });
-    expect(h.saved[0]?.record.id).toBe(record.id);
+    expect(h.saved[0]?.record.id).toBe(SAVED_RECORD.id);
     expect(h.connection.drafts.newWorkspaceSessions.getDraft(h.draft.id)).toBeNull();
+  } finally {
+    view.unmount();
+    live.dispose();
+    await h.connection.dispose();
+  }
+});
+
+test("a launch that saves the session but does not send a typed /goal keeps the typed text", async () => {
+  const h = setup(
+    {
+      workspaceSessionLaunch: async (request): Promise<WorkspaceSessionLaunchResult> => ({
+        workspaceId: WORKSPACE.workspaceId,
+        status: "failed",
+        sessionId: SAVED_RECORD.id,
+        record: SAVED_RECORD,
+        unsentInstruction: request.parts,
+      }),
+    },
+    { runtimeVersion: "0.166.0" },
+  );
+  const live = createStartupLiveSourceFake(h.connection.queryClient);
+  const view = h.renderView();
+  try {
+    await sendFirstMessage(view, "/goal Ship the feature");
+    const identity = { workspaceId: WORKSPACE.workspaceId, workspaceSessionId: SAVED_RECORD.id };
+    await waitFor(
+      () =>
+        expect(h.connection.drafts.chat.hydrate(identity, null).segments).toMatchObject([
+          { kind: "text", text: "/goal Ship the feature" },
+        ]),
+      { timeout: 400 },
+    );
   } finally {
     view.unmount();
     live.dispose();

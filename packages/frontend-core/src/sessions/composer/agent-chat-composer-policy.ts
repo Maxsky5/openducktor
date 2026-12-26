@@ -47,7 +47,7 @@ export type ComposerPolicyModel = {
   isResumingSession: boolean;
   speed: SpeedControlModel | null;
   pendingSendItems?: readonly AgentChatPendingSendGroup[] | undefined;
-  /** A typed `/goal` runs as the command, so the rules of a picked command apply to it. */
+  /** True when the rules of a picked `/goal` also apply to a typed one. */
   typedGoalIsCommand: boolean;
   supportsAttachments: boolean;
   /** Why the session cannot steer the running turn now, or null when it can. */

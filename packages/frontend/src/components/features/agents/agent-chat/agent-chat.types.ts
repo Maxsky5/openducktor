@@ -90,7 +90,7 @@ export type AgentChatComposerModel = {
   readOnlyReason: string | null;
   externalSendBlockedReason?: string | null;
   pendingSendItems?: readonly AgentChatPendingSendGroup[];
-  /** True when a typed `/goal` runs as the command. When false, it goes to the agent as text. */
+  /** True when the composer sends a typed `/goal` as the command. When false, it sends the text. */
   typedGoalIsCommand: boolean;
   /**
    * The key of the pending citations that the next message carries. Null without a chat, and
