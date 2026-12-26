@@ -114,7 +114,7 @@ test("remote host shields named-profile favorites from clients without model.fav
       ...router,
       dispatch: commands.dispatch,
       hostInstanceId: "host-favorites-test",
-      runnerFeatures: { subagents: false, modelSelection: false },
+      runnerFeatures: { subagents: false, modelSelection: false, sessionDraftTools: false },
       hostSettings: workspaceSettings,
       taskEventStream: createTaskEventStream({ reporter: { report: () => {} } }),
       notificationStream: notifications,

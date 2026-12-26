@@ -62,7 +62,7 @@ const startHost = async (settings: ReturnType<typeof createSettingsFile>) => {
       ...router,
       dispatch: commands.dispatch,
       hostInstanceId: crypto.randomUUID(),
-      runnerFeatures: { subagents: false, modelSelection: false },
+      runnerFeatures: { subagents: false, modelSelection: false, sessionDraftTools: false },
       hostSettings: settings.store,
       terminalService: terminal.service,
       taskEventStream: createTaskEventStream({ reporter: { report: () => {} } }),

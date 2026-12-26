@@ -90,6 +90,9 @@ import {
   createBrowserRunnerServices,
   type NodeRunnerBrowserPorts,
 } from "./browser-runner-services";
+import { createWorkspaceSessionDraftRelease } from "../../../application/workspaces/workspace-session-draft-release";
+import { createServerWorkspaceSessionReads } from "../../../adapters/runner-link/runner-side/server-reads";
+import { createWorkspaceSessionDraftCommandHandlers } from "../../../interface/commands/workspace-session-draft-command-handlers";
 import { createWorkspaceFileRunnerServices } from "./workspace-file-runner-services";
 import { createGitRunnerServices } from "./git-runner-services";
 import { createSessionFactRunnerServices } from "./session-fact-runner-services";
@@ -284,6 +287,14 @@ export const createNodeRunnerCore = (
       ...runtimeSettings.commands,
       ...createRuntimeHostRunnerCommands(live, mcpBridge.bridge),
       ...browser.commands,
+      ...createWorkspaceSessionDraftCommandHandlers(
+        createWorkspaceSessionDraftRelease({
+          store: createServerWorkspaceSessionReads(link.server),
+          terminals: workspaceTools.terminalService,
+          browserTabs: browser.browserService,
+        }),
+        workspaceTools.terminalService,
+      ),
       ...workspaceFiles.commands,
       ...sessionTools.commands,
     }),

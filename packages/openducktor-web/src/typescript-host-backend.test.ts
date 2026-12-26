@@ -138,7 +138,7 @@ const unexpectedTerminalOperation = (operation: string): Effect.Effect<never> =>
 const createTestNodeHostCommandRouter = (): EffectNodeHostCommandRouter => ({
   ...createTestHostCommandRouter(),
   hostInstanceId: "test-host",
-  runnerFeatures: { subagents: false, modelSelection: false },
+  runnerFeatures: { subagents: false, modelSelection: false, sessionDraftTools: false },
   localAttachmentService: createLocalAttachmentService(createLocalAttachmentAdapter()),
   localAttachments: createLocalAttachmentAdapter(),
   hostSettings: {
@@ -170,6 +170,7 @@ const createTestNodeHostCommandRouter = (): EffectNodeHostCommandRouter => ({
     acquireTaskCleanup: () => unexpectedTerminalOperation("acquireTaskCleanup"),
     acquireWorkspaceSessionCleanup: () =>
       unexpectedTerminalOperation("acquireWorkspaceSessionCleanup"),
+    listBusyInWorkspaceSession: () => unexpectedTerminalOperation("listBusyInWorkspaceSession"),
     attach: () => unexpectedTerminalOperation("attach"),
     close: () => unexpectedTerminalOperation("close"),
     closeByTaskScope: () => unexpectedTerminalOperation("closeByTaskScope"),

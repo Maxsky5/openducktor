@@ -14,6 +14,7 @@ import {
   type BrowserTabOpenRequest,
   type BrowserTabSetSharedRequest,
   type BrowserTabSetViewportRequest,
+  type BrowserTabStartRequest,
   type BrowserTabSummary,
   type BrowserTabsListResponse,
   type HostCommandInput,
@@ -29,6 +30,7 @@ import {
   browserTabOpenRequestSchema,
   browserTabSetSharedRequestSchema,
   browserTabSetViewportRequestSchema,
+  browserTabStartRequestSchema,
   type RunnerBrowserDownloadRef,
   type RunnerBrowserTabRef,
   type RunnerId,
@@ -82,8 +84,8 @@ export class HostBrowserClient {
   }
 
   /** Gives a saved tab its page. A tab that started stays as it is. */
-  async browserTabStart(input: RunnerBrowserTabRef): Promise<BrowserTabSummary> {
-    return this.invoke("browser_tab_start", runnerBrowserTabRefSchema.parse(input));
+  async browserTabStart(input: BrowserTabStartRequest): Promise<BrowserTabSummary> {
+    return this.invoke("browser_tab_start", browserTabStartRequestSchema.parse(input));
   }
 
   /** Reports the page state of a tab that this client shows in a frame. */

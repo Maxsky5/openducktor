@@ -16,6 +16,7 @@ import type {
   BrowserTabOwner,
   BrowserTabSetSharedRequest,
   BrowserTabSetViewportRequest,
+  BrowserTabStartRequest,
   BrowserTabSummary,
   OdtBrowserToolInput,
   OdtBrowserToolName,
@@ -53,7 +54,9 @@ export type BrowserService = {
   listTabs(): Effect.Effect<BrowserTabSummary[], BrowserServiceError>;
   openTab(request: BrowserTabOpenRequest): Effect.Effect<BrowserTabSummary, BrowserServiceError>;
   /** Gives a saved tab its page. A tab that started stays as it is. */
-  startTab(tabId: string): Effect.Effect<BrowserTabSummary, BrowserServiceError>;
+  startTab(
+    request: Pick<BrowserTabStartRequest, "tabId" | "draft">,
+  ): Effect.Effect<BrowserTabSummary, BrowserServiceError>;
   /** Takes the page state of a user tab that a client shows in a frame. */
   reportFrameState(request: BrowserTabFrameStateRequest): Effect.Effect<void, BrowserServiceError>;
   closeTab(tabId: string): Effect.Effect<void, BrowserServiceError>;

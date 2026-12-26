@@ -78,10 +78,14 @@ A browser tab belongs to one task or one Workspace Session, like a terminal. All
 - When a page closes itself, for example with `window.close()`, or Chrome for Testing stops by itself, the engine sends `tab_ended`, and the host closes the tab.
 - After the user stops sharing a tab, its queued agent actions fail with `browser_not_shared`. The running action finishes first.
 
+A new session draft uses the Workspace Session owner before its record exists, because the draft ID is the ID of its future session. The client sends `draft: true` with `browser_tab_open` and `browser_tab_start`, and the host then needs no session record. The pages stay open when the session starts.
+
 The host closes tabs when their owner goes away:
 
 - A task deletion closes the tabs of each deleted task before the task store deletes the task.
 - A Workspace Session archive closes the tabs of the session.
+- A cleanup first waits for the tabs that the owner opens now, so none stays without an owner.
+- `workspace_session_draft_release` closes the tabs of a draft that goes away without a session.
 - A workspace removal closes the tabs of the workspace and deletes its browser profile and site permissions.
 - A host shutdown ends every page before the runtimes stop.
 
@@ -299,7 +303,7 @@ In Electron, the picker overlay and the selection comment box mark themselves wi
 
 Pending annotations go with the next message by the same send rules as pending diff comments. See [Inline Git diff comments](inline-git-diff-comments.md). A system command, such as `/compact`, does not carry them.
 
-The message gets one `<browser_annotations>` block after the user text and the diff comments. `browser-annotation-message.ts` owns the format.
+The message gets one `<browser_annotations>` block after the user text and the diff comments. `browser-annotation-message.ts` writes each entry. `packages/contracts/src/browser-annotation-block.ts` owns the block and its reader, which the host also uses for the session title.
 
 ```text
 <browser_annotations>

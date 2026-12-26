@@ -37,3 +37,12 @@ export const createWorkspaceSessionRecordReader = ({
 
   return { scopeFor, recordFor };
 };
+
+/** The saved session of a reserved ID, or null while only a draft has the ID. */
+export const findSavedWorkspaceSession = (
+  store: Pick<WorkspaceSessionStorePort, "get">,
+  { workspaceId, sessionId }: WorkspaceSessionRefInput,
+) =>
+  store
+    .get({ workspaceId, sessionId })
+    .pipe(Effect.catchTag("HostResourceError", () => Effect.succeed(null)));

@@ -3,7 +3,10 @@ import { Effect } from "effect";
 import type { GitPort } from "../../ports/git-port";
 import type { TaskReader } from "../../ports/task-repository-ports";
 import type { WorkspaceSessionStorePort } from "../../ports/workspace-session-store-port";
-import { createWorkspaceSessionRecordReader } from "../workspaces/workspace-session-record-reader";
+import {
+  createWorkspaceSessionRecordReader,
+  findSavedWorkspaceSession,
+} from "../workspaces/workspace-session-record-reader";
 import type { WorkspaceSettingsService } from "../workspaces/workspace-settings-model";
 import { BrowserServiceError } from "./browser-service-error";
 
@@ -29,6 +32,8 @@ export const createBrowserOwnerAccess = ({
   const requireOwner = (
     owner: BrowserTabOwner,
     operation: string,
+    /** The owner is the draft of a new Workspace Session, which can have no saved record yet. */
+    draft?: true,
   ): Effect.Effect<void, BrowserServiceError> =>
     Effect.gen(function* () {
       yield* settings.getLocalRepoConfig(owner.workspaceId).pipe(
@@ -58,10 +63,13 @@ export const createBrowserOwnerAccess = ({
           .pipe(Effect.mapError(readFailure));
         return;
       }
-      const { session } = yield* sessionRecords
-        .recordFor({ workspaceId: owner.workspaceId, sessionId: owner.sessionId })
-        .pipe(Effect.mapError(readFailure));
-      if (session.archivedAt !== null) {
+      const ref = { workspaceId: owner.workspaceId, sessionId: owner.sessionId };
+      const session = draft
+        ? yield* findSavedWorkspaceSession(workspaceSessions, ref).pipe(
+            Effect.mapError(readFailure),
+          )
+        : (yield* sessionRecords.recordFor(ref).pipe(Effect.mapError(readFailure))).session;
+      if (session !== null && session.archivedAt !== null) {
         return yield* new BrowserServiceError({
           code: "browser_owner_unavailable",
           operation,

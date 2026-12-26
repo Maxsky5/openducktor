@@ -76,6 +76,8 @@ export const createTerminalAdmission = ({
 
   const beginCreation = (
     initialContext?: TerminalContext,
+    /** The terminal takes a slot of a Workspace Session also when the session is at its limit. */
+    { exceedsSessionLimit = false }: { exceedsSessionLimit?: boolean } = {},
   ): Effect.Effect<TerminalAdmissionReservation, TerminalServiceError> =>
     Effect.suspend(() => {
       if (!accepting) {
@@ -141,7 +143,8 @@ export const createTerminalAdmission = ({
               contextLabel = "this Workspace Session";
             }
             const contextUsage = countLiveForContext(context) + pendingForContext;
-            if (contextUsage >= contextLimit) {
+            const isExempt = exceedsSessionLimit && isWorkspaceSessionTerminalContext(context);
+            if (contextUsage >= contextLimit && !isExempt) {
               return Effect.fail(
                 new TerminalServiceError({
                   code: "context_terminal_limit",
