@@ -176,41 +176,62 @@ jobs:
     timeout-minutes: 20
     steps: *build-steps
 
-  # Every shard splits the large suites. The first shard runs the remaining workspaces.
+  # Each test job installs only the workspaces of its suite. Windows runs the tests slower, so it
+  # splits the frontend and the host into shards.
   tests-linux:
-    name: Tests (Linux, ${{ matrix.shard }}/${{ strategy.job-total }})
+    name: Tests (Linux, ${{ matrix.suite }}${{ matrix.shard && format(' {0}', matrix.shard) }})
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        include:
+          - suite: frontend
+            shard: 1/1
+          - suite: host
+            shard: 1/1
+          - suite: core
+          - suite: shells, others
     steps: &tests-steps
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # A test of the web runner starts the host session owner of the mobile app, so the shells need it.
       - uses: ./.github/actions/setup
         id: setup
+        with:
+          workspaces: >-
+            ${{ matrix.suite == 'frontend' && '@openducktor/frontend'
+            || matrix.suite == 'host' && '@openducktor/host'
+            || matrix.suite == 'core' && '@openducktor/frontend-core @openducktor/process-native'
+            || matrix.suite == 'shells' && '@openducktor/electron @openducktor/web @openducktor/remote-host @openducktor/mcp @openducktor/mobile'
+            || '' }}
 
-      - name: Test frontend shard
+      - name: Test the frontend
+        if: matrix.suite == 'frontend'
         working-directory: packages/frontend
-        run: bun run test --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+        run: bun run test --shard=${{ matrix.shard }}
 
-      - name: Test host shard
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+      # The worker bundle test loads the Electron version of the desktop app, so it runs with the shells.
+      - name: Test the host
+        if: matrix.suite == 'host'
         working-directory: packages/host
         env:
           ODT_OS_SECURE_STORE_TESTS: "1"
-        run: bun run test --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+        run: bun run test --shard=${{ matrix.shard }} --path-ignore-patterns='src/testing/worker-bundles.bundle.test.ts'
 
-      - name: Test script shard
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: bun run test:scripts --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+      - name: Test the frontend core and the native process module
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && contains(matrix.suite, 'core') }}
+        run: bun run --sequential --no-exit-on-error --filter @openducktor/frontend-core --filter @openducktor/process-native test
+
+      - name: Test the worker bundles of the host
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && contains(matrix.suite, 'shells') }}
+        run: bun run --filter @openducktor/host test src/testing/worker-bundles.bundle.test.ts
 
       # The first Chrome start on a fresh runner takes 4 to 14 seconds, and the next ones take less
       # than 1 second. This start keeps that time out of the browser tests of the web package.
       - name: Start Chrome once
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' && matrix.shard == 1 && runner.os != 'macOS' }}
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && contains(matrix.suite, 'shells') && runner.os != 'macOS' }}
         timeout-minutes: 2
         shell: bash
         run: |
@@ -218,28 +239,53 @@ jobs:
           if [[ "$RUNNER_OS" == Windows ]]; then chrome="/c/Program Files/Google/Chrome/Application/chrome.exe"; fi
           "$chrome" --headless --disable-gpu --user-data-dir="$RUNNER_TEMP/chrome-start" --dump-dom about:blank
 
-      - name: Test remaining workspaces
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' && matrix.shard == 1 }}
-        run: bun run --sequential --no-exit-on-error --filter '*' --filter '!@openducktor/frontend' --filter '!@openducktor/host' test
+      - name: Test the desktop app, the web runner, the remote host, and the MCP server
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && contains(matrix.suite, 'shells') }}
+        run: bun run --sequential --no-exit-on-error --filter @openducktor/electron --filter @openducktor/web --filter @openducktor/remote-host --filter @openducktor/mcp test
 
+      - name: Test the root scripts
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && contains(matrix.suite, 'others') }}
+        run: bun run test:scripts
+
+      - name: Test the other workspaces
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && contains(matrix.suite, 'others') }}
+        run: bun run --sequential --no-exit-on-error --filter '*' --filter '!@openducktor/frontend' --filter '!@openducktor/host' --filter '!@openducktor/frontend-core' --filter '!@openducktor/process-native' --filter '!@openducktor/electron' --filter '!@openducktor/web' --filter '!@openducktor/remote-host' --filter '!@openducktor/mcp' test
+
+  # GitHub runs five macOS jobs at a time. The Platform Checks and Build jobs use two of them.
   tests-macos:
-    name: Tests (macOS, ${{ matrix.shard }}/${{ strategy.job-total }})
+    name: Tests (macOS, ${{ matrix.suite }}${{ matrix.shard && format(' {0}', matrix.shard) }})
     runs-on: macos-15
-    timeout-minutes: 15
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        include:
+          - suite: frontend
+            shard: 1/1
+          - suite: host
+            shard: 1/1
+          - suite: core, shells, others
     steps: *tests-steps
 
   tests-windows:
-    name: Tests (Windows, ${{ matrix.shard }}/${{ strategy.job-total }})
+    name: Tests (Windows, ${{ matrix.suite }}${{ matrix.shard && format(' {0}', matrix.shard) }})
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        include:
+          - suite: shells
+          - suite: others
+          - suite: core
+          - suite: frontend
+            shard: 1/2
+          - suite: frontend
+            shard: 2/2
+          - suite: host
+            shard: 1/2
+          - suite: host
+            shard: 2/2
     steps: *tests-steps
 
   quality-linux:
