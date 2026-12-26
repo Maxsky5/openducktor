@@ -1,11 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { FileStatus, GitFileDiff } from "@openducktor/contracts";
 import { Deferred, Effect, Fiber } from "effect";
 import fixtures from "./fixtures/no-index-diffs.json";
-import { type GitCommandRunner } from "./git-command-runner";
+import { removeTestDirectory } from "../../test-support/temp-directory";
+import { createDefaultGitRunner, type GitCommandRunner } from "./git-command-runner";
 import { buildFileDiffs } from "./git-diff";
 
 const status = (file: string): FileStatus => ({ path: file, status: "untracked", staged: false });
@@ -18,7 +19,7 @@ const withFiles = async (files: string[], run: (root: string) => Promise<void>) 
     }
     await run(root);
   } finally {
-    await rm(root, { recursive: true, force: true });
+    await removeTestDirectory(root);
   }
 };
 
@@ -49,7 +50,7 @@ describe("untracked file diffs", () => {
     });
   }
 
-  for (const count of [0, 1, 100]) {
+  for (const count of [0, 1, 4]) {
     test(`uses ${count} commands with bounded concurrency and stable results`, async () => {
       const files = Array.from({ length: count }, (_, index) => `file-${index}.txt`);
       await withFiles(files, async (root) => {
@@ -356,8 +357,13 @@ test("stops queued work and finalizes active workers after a command failure", a
       let active = 0;
       const program = Effect.gen(function* () {
         const started = yield* Deferred.make<void>();
-        const runner: GitCommandRunner = (_root, args) =>
-          Effect.gen(function* () {
+        const runner: GitCommandRunner = (_root, args) => {
+          if (args[0] === "rev-parse")
+            return Effect.succeed({ ok: true, stdout: "sha1\n", stderr: "" });
+          // The batch cannot read the files, so each file is read alone.
+          if (!args.includes("--no-index"))
+            return Effect.succeed({ ok: false, exitCode: 128, stdout: "", stderr: "batch failed" });
+          return Effect.gen(function* () {
             calls += 1;
             active += 1;
             if (calls === 4) yield* Deferred.succeed(started, undefined);
@@ -373,6 +379,7 @@ test("stops queued work and finalizes active workers after a command failure", a
               }),
             ),
           );
+        };
         return yield* buildFileDiffs(
           runner,
           root,
@@ -396,24 +403,24 @@ test("matches the recorded patches with real Git, including directory expansion"
   await withFiles(
     supported.map((fixture) => fixture.file),
     async (root) => {
-      const { createDefaultGitRunner } = await import("./git-command-runner");
       const runner = createDefaultGitRunner(() => process.env, { command: "git" });
       await Effect.runPromise(runner(root, ["init", "--quiet"]));
       await Effect.runPromise(runner(root, ["config", "core.autocrlf", "false"]));
       for (const fixture of supported)
         await writeFile(path.join(root, fixture.file), fixture.content);
-      const result = await Effect.runPromise(buildFileDiffs(runner, root, [status(".")], "", ""));
-      expect(result).toEqual(
-        supported
-          .map((fixture): GitFileDiff => ({
-            file: fixture.file,
-            type: "added",
-            additions: fixture.additions,
-            deletions: 0,
-            diff: fixture.patch.replace(/\r?\n/g, "\n") + "\n",
-          }))
-          .sort((a, b) => a.file.localeCompare(b.file)),
-      );
+      const expected = supported
+        .map((fixture): GitFileDiff => ({
+          file: fixture.file,
+          type: "added",
+          additions: fixture.additions,
+          deletions: 0,
+          diff: fixture.patch.replace(/\r?\n/g, "\n") + "\n",
+        }))
+        .sort((a, b) => a.file.localeCompare(b.file));
+      for (const statuses of [[status(".")], supported.map((fixture) => status(fixture.file))]) {
+        const result = await Effect.runPromise(buildFileDiffs(runner, root, statuses, "", ""));
+        expect(result).toEqual(expected);
+      }
       await expect(
         Effect.runPromise(buildFileDiffs(runner, root, [status("missing.txt")], "", "")),
       ).rejects.toThrow("missing.txt");

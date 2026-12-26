@@ -1,5 +1,5 @@
 import { type HostErrorDetails, HostValidationError } from "../../effect/host-errors";
-import { parseDiffGitHeaderToken } from "./git-diff";
+import { parseDiffGitHeaderToken } from "./git-diff-header";
 
 type HunkSpec = {
   oldStart: number;
