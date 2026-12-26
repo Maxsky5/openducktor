@@ -87,6 +87,8 @@ export type AgentMessageDeliveryDependencies = {
   readonly isClosing?: () => boolean;
   readonly subagents?:
     | {
+        /** Attaches a finished subagent again after the host released its session. */
+        reopen: (ref: AgentSessionLiveRef) => Effect.Effect<void, HostError>;
         hold: (key: string) => boolean;
         holdSteer: (key: string) => boolean;
         queueChanged: (ref: AgentSessionLiveRef, paused: boolean) => void;
@@ -295,10 +297,13 @@ export const createAgentMessageDeliveryService = (
       sendOutcome(
         dependencies.runOperation(
           input,
-          Effect.suspend(() =>
-            dependencies.send(
-              { ...input, resolvedQuestionRequestIds: [] },
-              { ...options, notice: true },
+          // A release that held the session until now can have closed the parent.
+          (dependencies.subagents?.reopen(input) ?? Effect.void).pipe(
+            Effect.andThen(() =>
+              dependencies.send(
+                { ...input, resolvedQuestionRequestIds: [] },
+                { ...options, notice: true },
+              ),
             ),
           ),
           input.submissionId,
@@ -343,6 +348,7 @@ export const createAgentMessageDeliveryService = (
           Effect.gen(function* () {
             if (conditions.isBlockedOnInput(agentSessionRefKey(input)))
               return yield* blockedOnInputError();
+            if (dependencies.subagents) yield* dependencies.subagents.reopen(input);
             // The prepared message carries the stored destination, which keys its queue.
             const prepared = yield* dependencies.prepare(contentOf(input));
             delete prepared.systemPrompt;

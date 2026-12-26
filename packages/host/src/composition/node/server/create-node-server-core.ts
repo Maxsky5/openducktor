@@ -213,6 +213,7 @@ const buildNodeServerCore = (
     queueAttachments,
     commands: () => agentSessionCommandService,
     subagents: {
+      reopen: (ref) => subagents.queues.reopen(ref),
       hold: (key) => subagents.queues.hold(key),
       holdSteer: (key) => subagents.queues.holdSteer(key),
       queueChanged: (ref, paused) => subagents.queues.queueChanged(ref, paused),
@@ -322,6 +323,7 @@ const buildNodeServerCore = (
     settingsConfig,
     worktreeReads: taskSessionLifecycleCoordinator,
     observeWork: notificationComposition.acceptSubagentWork,
+    log: createLiveSessionFaultLogger(lifecycleLogger),
     eventBus,
     onBackgroundFailure,
   });

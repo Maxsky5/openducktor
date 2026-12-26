@@ -47,6 +47,8 @@ export type Delegation = {
   runs: Run[];
   stopping: boolean;
   stopped: boolean;
+  /** The user continued this subagent, so its session stays attached like a chat. */
+  usedByUser?: boolean;
 };
 type WaitOutcome = "completed" | "input" | "uncertain";
 export type Run = {

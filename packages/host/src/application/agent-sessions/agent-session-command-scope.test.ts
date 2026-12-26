@@ -95,7 +95,10 @@ const setup = (
           return { ...ref, startedAt: snapshot.startedAt, status: "idle" as const };
         }),
       continueInterruptedTurn: unexpected,
-      releaseSession: unexpected,
+      releaseSession: () =>
+        Effect.sync(() => {
+          received.push({ operation: "release", sessionScope: undefined });
+        }),
       stopBackgroundTask: unexpected,
       stopSession: () => (options.nativeStop ? Effect.sync(options.nativeStop) : unexpected()),
       sendUserMessage: unexpected,
@@ -128,7 +131,7 @@ const setup = (
           systemPrompt: "Current designer prompt.",
         }),
       prepareDelivery: unexpected,
-      prepareSend: unexpected,
+      prepareSend: Effect.succeed,
       prepareResume: (input) => Effect.succeed({ input, save: () => Effect.void }),
       prepareModelUpdate: unexpected,
       recordAcceptedMessage: unexpected,
@@ -231,6 +234,46 @@ describe("agent session commands take the session scope from the saved root", ()
       }),
     );
     expect(h.received.map(({ operation }) => operation)).toEqual(["context", "resume"]);
+  });
+
+  test("a message waits for the release of its session and can reattach it", async () => {
+    const entered = Deferred.makeUnsafe<void>();
+    const idle = Deferred.makeUnsafe<void>();
+    const h = setup(clientScope);
+    const target = { ...ref, sessionScope: clientScope };
+    await run(h, (commands) =>
+      Effect.gen(function* () {
+        const release = yield* Effect.forkChild(
+          commands.runForkSourceOperation(
+            target,
+            Deferred.succeed(entered, undefined).pipe(
+              Effect.andThen(Deferred.await(idle)),
+              Effect.andThen(commands.releaseSession(ref)),
+            ),
+          ),
+        );
+        yield* Deferred.await(entered);
+        const message = yield* Effect.forkChild(
+          commands.runMessageOperation(
+            target,
+            commands.resumeSession({ ...target, resumeMode: "reattach" }).pipe(
+              Effect.andThen(
+                commands.prepareUserMessage({
+                  ...target,
+                  parts: [{ kind: "text", text: "One more thing" }],
+                }),
+              ),
+            ),
+          ),
+          { startImmediately: true },
+        );
+        yield* Effect.yieldNow;
+        yield* Deferred.succeed(idle, undefined);
+        yield* Fiber.join(release);
+        yield* Fiber.join(message);
+      }),
+    );
+    expect(h.received.map(({ operation }) => operation)).toEqual(["release", "resume"]);
   });
 
   test("context usage and goal actions send the designer scope", async () => {

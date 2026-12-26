@@ -48,7 +48,7 @@ export function createNodeSubagentPersistence(
 export function createNodeSubagents(
   input: Pick<
     Parameters<typeof createSubagentCoordinator>[0],
-    "settings" | "worktreeReads" | "turns" | "observeWork"
+    "settings" | "worktreeReads" | "turns" | "observeWork" | "log"
   > & {
     runner: NodeServerPorts["runner"];
     assets: NodeTaskAssetServices;
@@ -90,6 +90,10 @@ export function createNodeSubagents(
     revokeStaleWorkStarts,
     stopNative: (ref) => commands.stopSession(ref, { onValidated: revokeStaleWorkStarts }),
     reply: commands.replyQuestion,
+    runSessionOperation: commands.runForkSourceOperation,
+    releaseSession: commands.releaseSession,
+    reattachSession: (target) => commands.resumeSession({ ...target, resumeMode: "reattach" }),
+    log: input.log,
     policyFor: commands.policyFor,
     discover: createModelDiscovery({
       profiles: runner.runtimeProfiles,

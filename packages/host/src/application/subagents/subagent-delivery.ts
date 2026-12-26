@@ -74,6 +74,8 @@ export function createSubagentDelivery(deps: {
   runBackground: AgentMessageDeliveryDependencies["runInBackground"];
   newId: () => string;
   stopped: (ref: AgentSessionLiveRef) => boolean;
+  /** A released subagent can still get the result of its own subagent. */
+  reopen: (ref: AgentSessionLiveRef) => Effect.Effect<void, HostError>;
 }) {
   const { runs, messages, events } = deps;
   const resends = new WeakSet<Run>();
@@ -117,6 +119,7 @@ export function createSubagentDelivery(deps: {
   };
   const readyDelivery = (target: AgentSessionLiveRef) =>
     Effect.gen(function* () {
+      yield* deps.reopen(target);
       const current = yield* deps.live.read(target);
       if (current.type !== "live")
         return yield* invalidSubagent("The parent session is not attached.");

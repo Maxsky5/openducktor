@@ -33,6 +33,8 @@ type RuntimeHostTraits = {
   readonly sessionTitleSync: "immediate" | "after_turn" | "none";
   /** A turn-only Stop keeps the native session and its activation policy. */
   readonly stopReleasesSession: boolean;
+  /** Each live session has its own process, and a release ends it. */
+  readonly sessionOwnsProcess: boolean;
   readonly mcpCaller: RuntimeMcpCaller;
   readonly serverProcess: RuntimeServerProcess;
 };
@@ -40,24 +42,28 @@ type RuntimeHostTraits = {
 export const RUNTIME_HOST_TRAITS_BY_KIND = {
   opencode: {
     stopReleasesSession: false,
+    sessionOwnsProcess: false,
     sessionTitleSync: "immediate",
     mcpCaller: { source: "call_meta", metaKey: "ai.opencode/sessionID" },
     serverProcess: { program: "opencode", subcommand: "serve" },
   },
   codex: {
     stopReleasesSession: false,
+    sessionOwnsProcess: false,
     sessionTitleSync: "after_turn",
     mcpCaller: { source: "call_meta", metaKey: "threadId" },
     serverProcess: { program: "codex", subcommand: "app-server" },
   },
   claude: {
     stopReleasesSession: true,
+    sessionOwnsProcess: true,
     sessionTitleSync: "after_turn",
     mcpCaller: { source: "process_session" },
     serverProcess: { program: "claude", option: ["--input-format", "stream-json"] },
   },
   antigravity: {
     stopReleasesSession: false,
+    sessionOwnsProcess: false,
     // ACP has no rename, so a session keeps its native title.
     sessionTitleSync: "none",
     // The MCP process starts before `session/new` returns the session ID.

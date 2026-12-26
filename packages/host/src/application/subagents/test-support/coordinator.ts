@@ -164,8 +164,13 @@ async function fixture(db: SqliteTaskStoreTestHarness) {
     while (background.length) await run(background.shift()!);
   };
   const firstSend = Deferred.makeUnsafe<void>();
+  const queued: AgentSessionLiveRef[] = [];
+  /** The released sessions, until something reopens them. */
+  const released = new Set<string>();
   const read: Dependencies["live"]["read"] = (ref) =>
-    Effect.succeed({ type: "live", session: snapshot(ref) });
+    released.has(ref.externalSessionId)
+      ? Effect.succeed({ type: "missing", ref })
+      : Effect.succeed({ type: "live", session: snapshot(ref) });
   const scheduled = new Set<string>();
   const stop: Dependencies["stopNative"] = (ref) =>
     Effect.gen(function* () {
@@ -190,6 +195,8 @@ async function fixture(db: SqliteTaskStoreTestHarness) {
     beforeAnswer?: Effect.Effect<void>;
     paused: boolean;
     revoke?: () => void;
+    beforeRelease?: Effect.Effect<void, HostError>;
+    afterRelease?: () => void;
     beforeSend?: Effect.Effect<void, HostError>;
     beforeStart: Effect.Effect<void, HostError>;
     ownerGate: Effect.Effect<void>;
@@ -356,6 +363,21 @@ async function fixture(db: SqliteTaskStoreTestHarness) {
         }),
     },
     messages: {
+      listQueues: () =>
+        queued.map((target) => ({
+          target: { ...target, sessionScope: { kind: "repository", workspaceId } },
+          revision: 1,
+          pause: null,
+          entries: [
+            {
+              submissionId: "queued",
+              queuedAt: timestamp,
+              state: "queued",
+              parts: [],
+              model: null,
+            },
+          ],
+        })),
       noticePaused: () => control.paused,
       releaseQueue: () => {},
       cancelQueue: (ref) =>
@@ -406,6 +428,15 @@ async function fixture(db: SqliteTaskStoreTestHarness) {
         replies.push(input);
       }),
     stopNative: stop,
+    log: (message) => Effect.die(message),
+    runSessionOperation: (_, work) =>
+      Effect.gen(function* () {
+        if (control.beforeRelease) yield* control.beforeRelease;
+        yield* work;
+        control.afterRelease?.();
+      }),
+    releaseSession: (ref) => Effect.sync(() => released.add(ref.externalSessionId)),
+    reattachSession: (ref) => Effect.sync(() => released.delete(ref.externalSessionId)),
     revokeStaleWorkStarts: () => Effect.sync(() => control.revoke?.()),
   };
   const host = createSubagentCoordinator(deps);
@@ -487,6 +518,8 @@ async function fixture(db: SqliteTaskStoreTestHarness) {
     launches,
     history,
     scheduled,
+    queued,
+    released,
     stopped,
     cleared,
     published,
