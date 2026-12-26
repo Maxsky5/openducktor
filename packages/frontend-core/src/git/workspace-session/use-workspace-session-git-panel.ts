@@ -101,6 +101,7 @@ export function useWorkspaceSessionGitPanel({
   useGitCommentDraftValidation({
     commentOwner,
     targetBranch: comparison.resolvedTarget,
+    commentFolder: workingDirectory,
     comparisonUnavailableReason: unavailableReason,
     scopeStatesByScope: diffData.scopeStatesByScope,
     loadedScopesByScope: diffData.loadedScopesByScope,

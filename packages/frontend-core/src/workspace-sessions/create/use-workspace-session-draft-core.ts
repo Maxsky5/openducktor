@@ -1,3 +1,4 @@
+import { sessionDraftWorkFolder, workFolderDirectory } from "../session-work-folder";
 import type { WorkspaceCheckoutRef } from "../../workspaces/workspace-runner";
 import {
   type AgentSessionModelSelection,
@@ -159,6 +160,8 @@ export type WorkspaceSessionDraftStartupState = {
 
 export type WorkspaceSessionDraftSubmitInput = {
   submittedComposer: AgentChatComposerDraft;
+  /** The submitted text with the pending items, such as diff comments. */
+  messageComposer?: AgentChatComposerDraft;
   onSavedRecord?: (record: WorkspaceSession, startupAttemptId: string) => void;
   onBoundRecord?: (record: WorkspaceSession, startupAttemptId: string) => void;
 };
@@ -353,15 +356,6 @@ type DraftModelReadinessResolver = (input: {
   repoConfig: UseQueryResult<RepoConfig>;
 }) => WorkspaceSessionDraftModelReadiness;
 
-function resolvePromptWorkingDirectory(
-  options: WorkspaceSessionDraftOptions,
-  checkout: WorkspaceCheckoutRef,
-): string {
-  return options.location === "existing_worktree" && options.existingWorktreeDirectory
-    ? options.existingWorktreeDirectory
-    : checkout.repoPath;
-}
-
 function useDraftStartupState(
   draftId: string | null,
   isLaunching: boolean,
@@ -415,6 +409,7 @@ export function useNewSessionDraftLaunch({
   resolveModelReadiness,
   isDraftAlive,
   decorateParts,
+  reserveSessionId = false,
 }: {
   /** The checkout of the workspace on the runner that runs the new session, a stable object. */
   checkout: WorkspaceCheckoutRef;
@@ -433,6 +428,8 @@ export function useNewSessionDraftLaunch({
   isDraftAlive?: () => boolean;
   /** Changes the first message parts before the launch. */
   decorateParts?: (parts: AgentUserMessagePart[]) => AgentUserMessagePart[];
+  /** The session takes the ID of the draft, so the panels of the draft stay with it. */
+  reserveSessionId?: boolean | undefined;
 }) {
   const connection = useClientConnection();
   const sessions = useAgentSessionsContext();
@@ -440,7 +437,8 @@ export function useNewSessionDraftLaunch({
   const { options } = choices;
   const { workspaceId } = checkout;
   // A new session has no session yet, so every session of the workspace can be mentioned.
-  const workingDirectory = resolvePromptWorkingDirectory(options, checkout);
+  const workingDirectory =
+    workFolderDirectory(sessionDraftWorkFolder(options, checkout.repoPath)) ?? checkout.repoPath;
   const sessionMentionScope = useSessionMentionScope(workspaceId, null, workingDirectory);
 
   const [isLaunching, setIsLaunching] = useState(false);
@@ -557,6 +555,7 @@ export function useNewSessionDraftLaunch({
   const submit = useCallback(
     async ({
       submittedComposer,
+      messageComposer,
       onSavedRecord,
       onBoundRecord,
     }: WorkspaceSessionDraftSubmitInput): Promise<WorkspaceSessionDraftLaunchOutcome | null> => {
@@ -571,6 +570,8 @@ export function useNewSessionDraftLaunch({
           checkout,
           draftId: launchDraftId(),
           submittedComposer,
+          messageComposer,
+          reserveSessionId,
           reusablePrompts,
           modelDescriptor: selectedModelEntry,
           supportsAttachments,
@@ -595,6 +596,7 @@ export function useNewSessionDraftLaunch({
       goals,
       isDraftAlive,
       launchDraftId,
+      reserveSessionId,
       reusablePrompts,
       selectedModelEntry,
       sessionMentionScope,
@@ -681,6 +683,7 @@ export function useWorkspaceSessionDraftCore({
   composer,
   isHostConnected = true,
   resolveModelReadiness,
+  reserveSessionId,
 }: {
   /** The checkout of the workspace on the runner that runs the new session. */
   checkout: WorkspaceCheckoutRef;
@@ -688,6 +691,8 @@ export function useWorkspaceSessionDraftCore({
   composer?: AgentChatComposerDraft;
   isHostConnected?: boolean;
   resolveModelReadiness?: DraftModelReadinessResolver;
+  /** The draft has session panels, which the session keeps under the same ID. */
+  reserveSessionId?: boolean;
 }) {
   const connection = useClientConnection();
   const draftStore = connection.drafts.newWorkspaceSessions;
@@ -732,6 +737,7 @@ export function useWorkspaceSessionDraftCore({
     isHostConnected,
     resolveModelReadiness,
     isDraftAlive,
+    reserveSessionId,
   });
   const { validation, startup, setPreSaveError } = launch;
 

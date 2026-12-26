@@ -4,7 +4,11 @@ import {
 } from "./workflow-fixtures";
 import { createHostClient, type HostClient } from "@openducktor/host-client";
 import type { QueryClient } from "@tanstack/react-query";
-import { type ClientConnection, createClientConnection } from "../connection/client-connection";
+import {
+  type ClientConnection,
+  type ClientConnectionOptions,
+  createClientConnection,
+} from "../connection/client-connection";
 import { createClientQueryClient } from "../connection/client-query-client";
 import type { HostConnection } from "../connection/host-connection";
 import { connectedHostConnectionState } from "../connection/host-connection-state";
@@ -76,6 +80,7 @@ export type TestClientConnectionOptions = {
   stageAttachment?: AttachmentStager;
   /** Replaces the draft timers. `() => () => {}` stops automatic draft writes. */
   scheduleTask?: ScheduleTask;
+  forgetSessionDraftPanels?: ClientConnectionOptions["forgetSessionDraftPanels"];
 };
 
 export const createTestClientConnection = ({
@@ -88,6 +93,7 @@ export const createTestClientConnection = ({
     throw new Error(`The test connection cannot stage '${file.name}'.`);
   },
   scheduleTask,
+  forgetSessionDraftPanels,
 }: TestClientConnectionOptions = {}): ClientConnection =>
   createClientConnection({
     host: host ?? createTestHostConnection(client ? { client } : {}),
@@ -96,4 +102,5 @@ export const createTestClientConnection = ({
     feedback,
     stageAttachment,
     ...(scheduleTask && { scheduleTask }),
+    ...(forgetSessionDraftPanels && { forgetSessionDraftPanels }),
   });

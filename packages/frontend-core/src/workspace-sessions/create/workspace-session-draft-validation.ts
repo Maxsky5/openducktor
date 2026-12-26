@@ -77,6 +77,11 @@ export type WorkspaceSessionDraftValidationInput = {
   supportsSessionMcp?: boolean;
 };
 
+/** The session ID that a draft reserves, and the diff comments that its first message carries. */
+export type SessionReservation = Required<
+  Pick<WorkspaceSessionLaunchRequest, "sessionId" | "firstMessageComments">
+>;
+
 export type WorkspaceSessionDraftValidation = {
   effectiveTargetBranch: GitTargetBranch | null;
   fieldErrors: WorkspaceSessionDraftFieldErrors;
@@ -87,6 +92,8 @@ export type WorkspaceSessionDraftValidation = {
     draftId: string;
     parts: AgentUserMessagePart[];
     startup?: StartupOperationContext;
+    /** Set when the draft reserves the ID of its session. The host makes an ID without it. */
+    reservation?: SessionReservation | undefined;
   }) => WorkspaceSessionLaunchRequest | null;
 };
 
@@ -284,6 +291,7 @@ export function validateWorkspaceSessionDraft(
     draftId,
     parts,
     startup,
+    reservation,
   }) => {
     if (!canSubmit || !effectiveSelection?.runtimeKind || !effectiveTargetBranch) {
       return null;
@@ -294,6 +302,7 @@ export function validateWorkspaceSessionDraft(
     const baseFields = {
       workspaceId,
       draftId,
+      ...reservation,
       runtimeKind: effectiveSelection.runtimeKind,
       selectedModel: { ...effectiveSelection, runtimeKind: effectiveSelection.runtimeKind },
       customAgentRoleId: options.customAgentRoleId,

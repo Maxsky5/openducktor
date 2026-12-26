@@ -7,7 +7,7 @@ A workspace session is a chat with an agent runtime in a workspace. A role sessi
 - Sidebar: `Needs you`, `Running`, and `Recent` groups, the session list scope (`Show sessions of <workspace>`, `Show sessions of all workspaces`), and `Show every session`.
 - Session page `/sessions?workspace=<id>&kind=workspace&session=<id>`: the title, the transcript, the composer with the model picker, `Archive`, and the right panel with `Diffs` and `Files`.
 - Start dialog `Start <role> session`: the target branch, the model picker `Select model, ...`, `MCP servers`, `Goal mode`, `Customize first message`, `Cancel`, `Run in background`, and `Start session`.
-- New session: `More actions for <workspace>`, then `New session`. The page has the `Message composer`, the model picker `Select model, ...`, `Send message`, `Discard`, and the options `Work location`, `Target branch`, `Role`, and `MCP servers`.
+- New session: `More actions for <workspace>`, then `New session`. The page has the `Message composer`, the model picker `Select model, ...`, `Send message`, `Discard`, the panel buttons `Show bottom panel` and `Show right panel`, and the options `Work location`, `Target branch`, `Role`, and `MCP servers`.
 - Task card: depending on the task state, `Open <role> session` for each role with a session. Since PR #1440, some cards show other actions instead.
 - Task details sheet: the workflow step buttons (`Spec`, `Planner`, `Builder`, `QA`), which open the session of that role, plus `Start <role>` and `More`.
 
@@ -19,10 +19,11 @@ A workspace session is a chat with an agent runtime in a workspace. A role sessi
 
 ## Driving it with odt-verify
 
-Three journeys. The first two only read, so they are safe in a seeded workspace.
+Four journeys. The first two only read, so they are safe in a seeded workspace.
 
 - `$V journey <run> workspace-session` (`scripts/journeys/workspace-session.sh`) opens the newest workspace session of a seeded workspace from the sidebar. It picks the workspace whose newest session has been idle for an hour and does not use Codex (set `W` to choose another; it gets the same checks). It clicks the first session of that workspace in the `Recent` group, and fails before the click when that session uses Codex. It checks the session row, that its working directory exists, and that the session shows no error card. When the runtime has no transcript of the session any more, it fails with a message that names this data problem.
 - `$V journey <run> task-session` (`scripts/journeys/task-session.sh`) picks the open seeded task with the newest Builder session that fits its checks (set `W` to choose the workspace): the session is the newest Builder session of the task, which the `Builder` step opens, it was idle for an hour and does not use Codex, the task title is unique in its workspace, the task uses the built-in workflow `openducktor-spec-plan-build` (a custom workflow can name its build step otherwise, such as `Refactor`), and its worktree has commits against the target branch. A workspace with no such task fails with a message that names the four conditions. It opens `Open details for <title>`, then the workflow step `Builder`, and checks the URL (`kind=task`, the task ID, `agent=build`), the transcript, the count of `Branch changes`, the button `Open task worktree in <terminal>`, and that the session shows no error card.
+- `$V journey <run> session-draft-panels` (`scripts/journeys/session-draft-panels.sh`) opens both panels on the draft page of a new session in `verify-scratch` and runs a command in its terminal. It checks that the terminal works in the scratch repository, that the panels and the command stay after a reload, and that `Discard` asks, then stops the command. It sends no message, so it bills no usage.
 - `MODEL="<model name>" $V journey <run> session-start` (`scripts/journeys/session-start.sh`) starts a workspace session in `verify-scratch` and gets a real reply. It bills real model usage, so `journey all` skips it. Run it only with the user's approval, and set `MODEL` to the name of a cheap model in the picker, for example `Haiku 5.5`. It sends a message whose answer is `DONE`, and checks the reply, one new session row, and that the session works in the scratch repository.
 
 Evidence goes to `evidence/<journey>/`.

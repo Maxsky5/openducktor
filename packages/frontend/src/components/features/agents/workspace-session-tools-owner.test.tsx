@@ -12,6 +12,7 @@ import { createSettingsSnapshotFixture } from "@/test-utils/shared-test-fixtures
 import { toLocalChanges } from "@openducktor/frontend-core/test-support/local-changes-fixture";
 import {
   type FlatWorkspaceSessionGit,
+  workFolderFixture,
   workspaceSessionGitSource,
 } from "@/test-utils/workspace-session-git-source";
 import { useWorkspaceSessionTools } from "./use-workspace-session-tools";
@@ -19,7 +20,7 @@ import { testWorkspaceCheckout } from "@openducktor/frontend-core/test-support/r
 
 setupTestingLibraryFakeTimers();
 
-type ToolsOwnerProps = Omit<Parameters<typeof useWorkspaceSessionTools>[0], "git"> &
+type ToolsOwnerProps = Omit<Parameters<typeof useWorkspaceSessionTools>[0], "git" | "folder"> &
   FlatWorkspaceSessionGit;
 
 /** Renders the tools as the right panel does: Diffs while selected, Files always mounted. */
@@ -37,6 +38,7 @@ function ToolsOwner({
 }: ToolsOwnerProps) {
   const { diffsContent, filesContent } = useWorkspaceSessionTools({
     ...props,
+    folder: workFolderFixture(workingDirectory ?? "/repo", "worktree"),
     git: workspaceSessionGitSource({
       workingDirectory,
       branchKey,
@@ -105,7 +107,7 @@ test("returning to a session checks fresh comparison data while its previous rea
     checkout: testWorkspaceCheckout("/repo", "workspace"),
     workspaceSession: { workspaceId: "workspace", sessionId: "session-a" },
     workingDirectory: "/repo",
-    contextMode: "worktree",
+    allowUpstream: false,
     branchKey: "branch-a",
     branchReady: true,
     currentBranch: { name: "feature", detached: false },
@@ -219,7 +221,7 @@ test("keeps a rebase lock and captured target while the panel closes and reopens
             checkout={testWorkspaceCheckout("/repo", "workspace")}
             workspaceSession={{ workspaceId: "workspace", sessionId: "session" }}
             workingDirectory="/repo/a"
-            contextMode="worktree"
+            allowUpstream={false}
             currentBranch={{ name: "feature", detached: false }}
             branchKey="feature"
             branchReady={true}
@@ -328,7 +330,7 @@ test.each(["session", "directory", "branch"] as const)(
               checkout={testWorkspaceCheckout("/repo", "workspace")}
               workspaceSession={{ workspaceId: "workspace", sessionId: sessionId }}
               workingDirectory={workingDirectory}
-              contextMode="worktree"
+              allowUpstream={false}
               currentBranch={{ name: branchKey, detached: false }}
               branchKey={branchKey}
               branchReady={true}

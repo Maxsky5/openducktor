@@ -13,6 +13,7 @@ export {
 } from "./session-panel-layout";
 export {
   type SessionPanelLayoutStore,
+  sessionPanelLayoutStoreOf,
   useSessionPanelLayoutStore,
 } from "./session-panel-layout-store";
 export { SessionPanel, type ToolTabViews } from "./session-panel";
@@ -23,6 +24,8 @@ export {
   type SessionPanelSplitSizes,
 } from "./session-panel-split";
 export { SessionPanelsRoot } from "./session-panels-root";
+export { SessionPanelFolderContext } from "./session-panel-folder";
+export { BulkCloseDialog } from "./bulk-close-dialog";
 export { useNarrowWindow } from "./use-narrow-window";
 export type { BrowserTabView } from "./use-session-panel-browser-tabs";
 export { useSessionPanelLayoutPruning } from "./use-session-panel-layout-pruning";

@@ -3,6 +3,10 @@ import { useQuery } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
 import { taskWorktreeQueryOptions } from "../queries/build-runtime";
 import { taskRunnerId } from "../workspaces/workspace-runner";
+import {
+  type SessionWorkFolder,
+  workFolderDirectory,
+} from "../workspace-sessions/session-work-folder";
 import type { TerminalScope } from "./use-terminals";
 
 export type TaskTerminalScopeInput = {
@@ -86,6 +90,28 @@ export const workspaceSessionTerminalScope = ({
   runnerId: record.runnerId,
   context: { kind: "workspace_session", workspaceId, sessionId: record.id },
   ...chatWorkingDirectory(record),
+});
+
+/** The terminal scope of a session draft. Its terminals keep their owner when the session starts. */
+export const sessionDraftTerminalScope = ({
+  key,
+  runnerId,
+  workspaceId,
+  draftId,
+  folder,
+}: {
+  key: string;
+  runnerId: RunnerId;
+  workspaceId: string;
+  draftId: string;
+  folder: SessionWorkFolder;
+}): TerminalScope => ({
+  key,
+  runnerId,
+  context: { kind: "workspace_session", workspaceId, sessionId: draftId },
+  workingDirectory: workFolderDirectory(folder),
+  workingDirectoryError: folder.kind === "unavailable" ? folder.reason : "",
+  draft: true,
 });
 
 function chatWorkingDirectory(

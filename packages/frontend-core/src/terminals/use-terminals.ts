@@ -64,6 +64,8 @@ export type TerminalScope = {
   context: TerminalOwnedContext;
   workingDirectory: string | null;
   workingDirectoryError: string;
+  /** The scope is a session draft, whose session has no saved record yet. */
+  draft?: true;
 };
 
 export type TerminalSessionsModel = {
@@ -233,6 +235,7 @@ export const useTerminals = (
           workingDir,
           context: scope.context,
           actionId,
+          draft: scope.draft,
         });
         cacheTerminalList(queryClient, scope.runnerId, listFilter, created.list);
         const summary = queryClient
@@ -483,10 +486,11 @@ const startHostTerminal = (
     workingDir,
     context,
     actionId,
-  }: TerminalOwnedLaunchSpec & { actionId: string | null },
+    draft,
+  }: TerminalOwnedLaunchSpec & { actionId: string | null; draft: true | undefined },
 ): Promise<TerminalCreateResponse> =>
   actionId === null
-    ? hostClient.terminalCreate({ runnerId, workingDir, context })
+    ? hostClient.terminalCreate({ runnerId, workingDir, context, ...(draft && { draft }) })
     : hostClient.terminalRunAction({ runnerId, workingDir, context, actionId });
 
 /** The host starts at most this many terminals for one task or chat. */

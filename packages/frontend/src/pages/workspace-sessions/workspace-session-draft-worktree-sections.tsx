@@ -496,7 +496,7 @@ export function DraftExistingWorktreePicker({
         emptyText="No worktree found."
         className="w-80"
         triggerClassName={cn(
-          "h-8 w-auto max-w-[16rem] rounded-lg border-transparent px-2 text-xs font-medium",
+          "h-8 w-auto max-w-[16rem] shrink rounded-lg border-transparent px-2 text-xs font-medium",
           worktreeTriggerToneClass({
             hasError: hasInvalidSelection,
             needsSelection,

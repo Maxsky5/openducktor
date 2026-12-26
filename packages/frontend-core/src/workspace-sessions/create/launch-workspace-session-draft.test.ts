@@ -1,3 +1,4 @@
+import { sessionCommentOwnerKey } from "../../drafts/inline-comment-draft-store";
 import { describe, expect, test } from "bun:test";
 import type {
   SessionStartupProgressEvent,
@@ -489,6 +490,73 @@ describe("submitWorkspaceSessionDraft", () => {
 
     await expect(submission).rejects.toThrow("Goals need Codex 0.166.0 or later.");
     expect(requests).toEqual([]);
+  });
+});
+
+describe("submitWorkspaceSessionDraft with session panels", () => {
+  test("reserves the draft ID, names the comments that it sends, and shows only the text of the user", async () => {
+    const requests: WorkspaceSessionLaunchRequest[] = [];
+    const connection = createTestClientConnection({
+      client: {
+        workspaceSessionLaunch: async (request): Promise<WorkspaceSessionLaunchResult> => {
+          requests.push(request);
+          throw new Error("Git could not create the worktree.");
+        },
+      },
+    });
+    createStartupLiveSourceFake(connection.queryClient);
+    const draft = connection.drafts.newWorkspaceSessions.createDraft(WORKSPACE_ID);
+    const submittedComposer = composerWithText("Fix this");
+    connection.drafts.newWorkspaceSessions.updateComposer(draft.id, submittedComposer);
+    const commentOwner = sessionCommentOwnerKey({
+      workspaceId: WORKSPACE_ID,
+      sessionId: draft.id,
+    });
+    const comments = connection.drafts.inlineComments.getState();
+    const addComment = (text: string) =>
+      comments.addDraft(commentOwner, {
+        filePath: "README.md",
+        diffScope: "uncommitted",
+        startLine: 1,
+        endLine: 1,
+        side: "new",
+        text,
+        codeContext: [],
+      });
+    const sentCommentId = addComment("Rename this");
+    comments.beginSubmittingDrafts(commentOwner, comments.getPendingDrafts(commentOwner));
+    addComment("Written after the send");
+    await submitWorkspaceSessionDraft({
+      connection,
+      sessions: createAgentSessionsStore(),
+      checkout: CHECKOUT,
+      draftId: draft.id,
+      submittedComposer,
+      messageComposer: composerWithText("Fix this\n\n## Git Diff Comments"),
+      reserveSessionId: true,
+      reusablePrompts: [],
+      modelDescriptor: null,
+      supportsAttachments: false,
+      goals: null,
+      sessionMentionScope: null,
+      buildLaunchRequest: ({ draftId, parts, reservation }) => ({
+        ...launchRequest(draftId),
+        parts,
+        ...reservation,
+      }),
+    });
+
+    expect(requests).toMatchObject([
+      {
+        draftId: draft.id,
+        sessionId: draft.id,
+        firstMessageComments: [{ id: sentCommentId, text: "Rename this" }],
+        parts: [{ kind: "text", text: "Fix this\n\n## Git Diff Comments" }],
+      },
+    ]);
+    const attempt = findDraftStartupAttempt(connection.startupAttempts.getSnapshot(), draft.id);
+    expect(attempt?.label).toBe("Fix this");
+    expect(attempt?.submittedComposer).toEqual(submittedComposer);
   });
 });
 

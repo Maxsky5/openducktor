@@ -7,7 +7,9 @@ import {
   type AgentSessionControlSummary,
   CODEX_RUNTIME_DESCRIPTOR,
   type GitBranch,
+  REMOTE_SESSION_DRAFT_TOOLS_CAPABILITY,
   type WorkspaceSession,
+  type WorkspaceSessionLaunchRequest,
   type WorkspaceSessionLaunchResult,
 } from "@openducktor/contracts";
 import {
@@ -17,6 +19,8 @@ import {
   TasksStateContext,
 } from "@openducktor/frontend-core/app-state/app-state-contexts";
 import type { StartupProgressListener } from "@openducktor/frontend-core/connection/host-connection";
+import { draftToSerializedText } from "@openducktor/frontend-core/drafts/agent-chat-composer-message-parts";
+import { sessionCommentOwnerKey } from "@openducktor/frontend-core/drafts/inline-comment-draft-store";
 import { settingsSnapshotQueryOptions } from "@openducktor/frontend-core/queries/workspace";
 import { workspaceSessionQueryKeys } from "@openducktor/frontend-core/queries/workspace-sessions";
 import { createAgentMessageQueuesStore } from "@openducktor/frontend-core/sessions/agent-message-queues-store";
@@ -42,6 +46,7 @@ import { StrictMode, useLayoutEffect, useState } from "react";
 import { MemoryRouter, useLocation, useNavigate } from "react-router";
 import { SettingsModalProvider } from "@/components/features/settings/settings-modal";
 import { ThemeProvider } from "@/components/layout/theme-provider";
+import { SessionMenuProvider } from "@/components/layout/sidebar/session-menu-provider";
 import { WorkspacePreviewTransitionGuardProvider } from "@/components/layout/workspace-preview-transition-guard";
 import { BrowserRuntimeProvider } from "@/features/browser/browser-runtime";
 import { createRuntimeDefinitionsContextValue } from "@/pages/agents/agent-studio-test-utils";
@@ -140,14 +145,22 @@ function LocationProbe({
   return null;
 }
 
-type LaunchContext = { startupAttemptId: string; operationId: string; draftId: string };
+type LaunchContext = {
+  parts: WorkspaceSessionLaunchRequest["parts"];
+  startupAttemptId: string;
+  operationId: string;
+  draftId: string;
+  sessionId: string | undefined;
+};
 
 function renderHandoffApp({
   initialRecords = [],
   initialEntry,
+  hasCapability,
 }: {
   initialRecords?: WorkspaceSession[];
   initialEntry?: (connection: ReturnType<typeof createTestClientConnection>) => string;
+  hasCapability?: (capability: string) => boolean;
 } = {}) {
   let progressListener: StartupProgressListener | null = null;
   let resolveLaunch!: (value: WorkspaceSessionLaunchResult) => void;
@@ -172,7 +185,12 @@ function renderHandoffApp({
     agentRuntimeLoadCatalog: async () => MODEL_CATALOG,
     workspaceSessionLaunch: async (request) => {
       if (request.startup) {
-        launchContext = { ...request.startup, draftId: request.draftId };
+        launchContext = {
+          parts: request.parts,
+          ...request.startup,
+          draftId: request.draftId,
+          sessionId: request.sessionId,
+        };
       }
       return new Promise<WorkspaceSessionLaunchResult>((resolve) => {
         resolveLaunch = resolve;
@@ -182,6 +200,7 @@ function renderHandoffApp({
   const connection = createTestClientConnection({
     host: createTestHostConnection({
       client: hostClient,
+      ...(hasCapability && { hasCapability }),
       subscribeStartupProgress: async (listener) => {
         progressListener = listener;
         return () => {};
@@ -287,7 +306,9 @@ function renderHandoffApp({
                                                     nav = fn;
                                                   }}
                                                 />
-                                                <SessionsPage />
+                                                <SessionMenuProvider>
+                                                  <SessionsPage />
+                                                </SessionMenuProvider>
                                               </WorkspacePreviewTransitionGuardProvider>
                                             </BrowserRuntimeProvider>
                                           </SettingsModalProvider>
@@ -614,6 +635,128 @@ test("StrictMode opening a new draft from an existing session and submitting han
     expect(sawUntitledFlash).toBe(false);
   } finally {
     flashObserver.disconnect();
+    await app.dispose();
+  }
+}, 5_000);
+
+test("the open right panel of a draft stays mounted when its session starts", async () => {
+  const app = renderHandoffApp();
+  try {
+    await app.settleSettingsRead();
+    const show = await app.view.findByRole("button", { name: "Show right panel" });
+    await act(async () => {
+      fireEvent.click(show);
+    });
+    const diffsTab = await app.view.findByRole("tab", { name: "Diffs" });
+    const editor = app.view.container.querySelector("[data-composer-editor]");
+    if (!(editor instanceof HTMLElement)) throw new Error("Expected composer editor");
+    await waitFor(() => expect(editor.getAttribute("contenteditable")).toBe("true"));
+    await act(async () => {
+      editor.textContent = "Hello world";
+      fireEvent.input(editor);
+    });
+    const sendButton = await app.view.findByRole("button", { name: "Send message" });
+    await waitFor(() => expect(sendButton.hasAttribute("disabled")).toBe(false));
+    await act(async () => {
+      fireEvent.click(sendButton);
+    });
+
+    const { draftId, sessionId } = await app.waitForLaunch();
+    expect(sessionId).toBe(draftId);
+    const unboundRecord = makeSessionRecord(draftId, { generatedTitle: "Hello world" });
+    const boundRecord: WorkspaceSession = { ...unboundRecord, externalSessionId: "native-1" };
+    const runtimeSession = makeRuntimeSession("native-1");
+    const preparedSnapshot = await app.emitSavedProgress({
+      unboundRecord,
+      boundRecord,
+      runtimeSession,
+    });
+    await waitFor(() => expect(app.searches.at(-1)).toContain(`session=${draftId}`));
+    expect(app.view.getByRole("tab", { name: "Diffs" })).toBe(diffsTab);
+    // The session is not ready yet. Its other actions hide, and the panel buttons stay.
+    const hidden = (name: string) =>
+      app.view.getByRole("button", { name }).closest(".session-header-deferred") !== null;
+    expect(hidden("Archive session")).toBe(true);
+    expect(hidden("Hide right panel")).toBe(false);
+
+    await app.completeLaunch({
+      boundRecord,
+      runtimeSession,
+      preparedSnapshot,
+      submissionId: "sub-1",
+    });
+    await app.view.findByText("Session ready");
+    expect(app.view.getByRole("tab", { name: "Diffs" })).toBe(diffsTab);
+  } finally {
+    await app.dispose();
+  }
+}, 5_000);
+
+test("the start shows the text of the user, and the message also carries the diff comment", async () => {
+  const app = renderHandoffApp();
+  try {
+    await app.settleSettingsRead();
+    const [draft] = app.connection.drafts.newWorkspaceSessions.getSnapshot();
+    if (!draft) throw new Error("Expected a draft.");
+    act(() => {
+      app.connection.drafts.inlineComments
+        .getState()
+        .addDraft(sessionCommentOwnerKey({ workspaceId: draft.workspaceId, sessionId: draft.id }), {
+          filePath: "README.md",
+          diffScope: "uncommitted",
+          startLine: 1,
+          endLine: 1,
+          side: "new",
+          text: "Say why.",
+          codeContext: [],
+        });
+    });
+    const editor = app.view.container.querySelector("[data-composer-editor]");
+    if (!(editor instanceof HTMLElement)) throw new Error("Expected composer editor");
+    await waitFor(() => expect(editor.getAttribute("contenteditable")).toBe("true"));
+    await act(async () => {
+      editor.textContent = "Hello world";
+      fireEvent.input(editor);
+    });
+    const sendButton = await app.view.findByRole("button", { name: "Send message" });
+    await waitFor(() => expect(sendButton.hasAttribute("disabled")).toBe(false));
+    await act(async () => {
+      fireEvent.click(sendButton);
+    });
+    const { startupAttemptId, parts } = await app.waitForLaunch();
+    expect(JSON.stringify(parts)).toContain("Instruction: Say why.");
+    const attempt = app.connection.startupAttempts.getAttempt(startupAttemptId);
+    expect(attempt?.label).toBe("Hello world");
+    expect(attempt?.submittedComposer && draftToSerializedText(attempt.submittedComposer)).toBe(
+      "Hello world",
+    );
+  } finally {
+    await app.dispose();
+  }
+}, 5_000);
+
+test("a host that cannot run draft tools shows no panel buttons and gets no reserved ID", async () => {
+  const app = renderHandoffApp({
+    hasCapability: (capability) => capability !== REMOTE_SESSION_DRAFT_TOOLS_CAPABILITY,
+  });
+  try {
+    await app.settleSettingsRead();
+    const editor = app.view.container.querySelector("[data-composer-editor]");
+    if (!(editor instanceof HTMLElement)) throw new Error("Expected composer editor");
+    await waitFor(() => expect(editor.getAttribute("contenteditable")).toBe("true"));
+    expect(app.view.queryByRole("button", { name: "Show right panel" })).toBeNull();
+    expect(app.view.queryByRole("button", { name: "Show bottom panel" })).toBeNull();
+    await act(async () => {
+      editor.textContent = "Hello world";
+      fireEvent.input(editor);
+    });
+    const sendButton = await app.view.findByRole("button", { name: "Send message" });
+    await waitFor(() => expect(sendButton.hasAttribute("disabled")).toBe(false));
+    await act(async () => {
+      fireEvent.click(sendButton);
+    });
+    expect((await app.waitForLaunch()).sessionId).toBeUndefined();
+  } finally {
     await app.dispose();
   }
 }, 5_000);

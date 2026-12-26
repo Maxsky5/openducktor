@@ -26,6 +26,7 @@ import type {
   AgentChatPendingSendGroup,
 } from "../send/agent-chat.types";
 import type { HandoffSelection } from "../send/runtime-handoff";
+import { promoteTypedGoalCommand } from "../goals/goal-send-rules";
 import { hasPendingSendItems, readPendingSendBlockedReason } from "./agent-chat-pending-send";
 
 /** The chat state that decides what the composer allows. */
@@ -46,6 +47,8 @@ export type ComposerPolicyModel = {
   isResumingSession: boolean;
   speed: SpeedControlModel | null;
   pendingSendItems?: readonly AgentChatPendingSendGroup[] | undefined;
+  /** A typed `/goal` always starts the command, as in a new session, so it carries no pending item. */
+  typedGoalIsCommand?: boolean | undefined;
   supportsAttachments: boolean;
   /** Why the session cannot steer the running turn now, or null when it can. */
   steerBlockedReason: string | null;
@@ -330,7 +333,7 @@ function useAttachmentPolicy(
     (draft.attachments ?? []).length > 0 && draftHasSlashCommandSegment(draft);
   const pendingSendBlockedReason = readPendingSendBlockedReason({
     groups: model.pendingSendItems,
-    draft,
+    draft: model.typedGoalIsCommand ? promoteTypedGoalCommand(draft) : draft,
     supportsAttachments,
     attachmentSupport: steersTurn ? model.runningTurnModel?.attachmentSupport : attachmentSupport,
   });
