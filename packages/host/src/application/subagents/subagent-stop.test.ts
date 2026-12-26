@@ -274,13 +274,13 @@ test("parent Stop ends background work and scheduled resumes after the foregroun
   await h.flush();
   const background = h.child(first.subagentId),
     scheduled = h.child(second.subagentId);
-  await h.end(background, "Completed");
-  await h.end(scheduled, "No more work");
-  await h.flush();
   h.snapshot(background).backgroundTasks = [
     { kind: "command", title: "Typecheck", taskId: "check", stop: { allowed: true } },
   ];
   h.scheduled.add(scheduled.externalSessionId);
+  await h.end(background, "Completed");
+  await h.end(scheduled, "No more work");
+  await h.flush();
   await run(h.host.withDescendants(h.parent, (validate) => validate(h.parent)));
   expect(h.stopped.sort()).toEqual(
     [background.externalSessionId, scheduled.externalSessionId].sort(),

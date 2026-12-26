@@ -105,7 +105,7 @@ type AgentSessionCommandService = Pick<
   applyGoalAction: (input: AgentSessionGoalControlInput) => Effect.Effect<void, HostError>;
   subagents?: Pick<
     import("../../application/subagents/subagent-coordinator").SubagentCoordinator,
-    "list" | "stop" | "resend"
+    "list" | "stop" | "resend" | "acceptUserMessage"
   >;
   sideChats?:
     | Pick<
@@ -213,11 +213,14 @@ export const createAgentSessionLiveCommandHandlers = (
     agent_session_message_submit: (args) =>
       parseCommandInput(agentMessageSubmitInputSchema, args, "agent_session_message_submit").pipe(
         Effect.flatMap((input) =>
-          messageDelivery
-            .submit(input)
-            .pipe(
-              Effect.tap(() => Effect.sync(() => snoozes.acceptUserMessage({ session: input }))),
+          messageDelivery.submit(input).pipe(
+            Effect.tap(() =>
+              Effect.sync(() => {
+                snoozes.acceptUserMessage({ session: input });
+                service.subagents?.acceptUserMessage(input);
+              }),
             ),
+          ),
         ),
         Effect.mapError((error) =>
           error instanceof SessionOperationError ? error : new WorkflowIntentRejectedError(error),

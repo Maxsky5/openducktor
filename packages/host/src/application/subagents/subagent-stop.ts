@@ -36,6 +36,8 @@ export function createSubagentStop(deps: {
   stopNative: AgentSessionLiveControlPort["stopSession"];
   revokeStaleWorkStarts: () => Effect.Effect<void, HostError>;
   cancelled: (ref: AgentSessionLiveRef, messageId: string, runId: string) => void;
+  /** A Stop can settle a finished subagent without a new run state. */
+  settled: (session: Delegation) => void;
 }) {
   const workers = createHostOperationWorkers();
   const stoppedParents = new Set<string>();
@@ -74,7 +76,7 @@ export function createSubagentStop(deps: {
     session.stopping = false;
     session.stopped = true;
     if (target) stoppingParents.delete(agentSessionRefKey(target));
-    if (isTerminal(run.view)) return;
+    if (isTerminal(run.view)) return deps.settled(session);
     if (failure) {
       run.view = {
         ...run.view,
