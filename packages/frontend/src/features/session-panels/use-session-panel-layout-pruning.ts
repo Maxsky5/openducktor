@@ -1,5 +1,6 @@
 import { type QueryObserverResult, useQueries } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import { useWorkspacePresence, useWorkspaceState } from "@/state/app-state-provider";
 import { repoTaskIdsQueryOptions } from "@openducktor/frontend-core/queries/tasks";
 import { workspaceSessionIdsQueryOptions } from "@openducktor/frontend-core/queries/workspace-sessions";
@@ -16,6 +17,7 @@ type WorkspaceLists = {
  */
 export function useSessionPanelLayoutPruning(): void {
   const layoutStore = useSessionPanelLayoutStore();
+  const { newWorkspaceSessions: drafts } = useClientConnection().drafts;
   const { workspaces, closedWorkspaces, activeWorkspace } = useWorkspaceState();
   const { workspaceRecordsAreCurrent } = useWorkspacePresence();
   // The active workspace stays open until the next workspace becomes active.
@@ -81,10 +83,11 @@ export function useSessionPanelLayoutPruning(): void {
           kind: "chats",
           workspaceId,
           ids: new Set(chatIds),
+          isDraft: (sessionId) => drafts.hasDraft(workspaceId, sessionId),
         });
       }
       nextLists.set(workspaceId, { taskIds, chatIds });
     }
     previousLists.current = nextLists;
-  }, [chatLists, layoutStore, openWorkspaces, taskLists]);
+  }, [chatLists, drafts, layoutStore, openWorkspaces, taskLists]);
 }

@@ -20,15 +20,13 @@ import {
   type LocalCommentGroup,
   placeLocalComments,
 } from "@openducktor/frontend-core/drafts/inline-comment-placement";
-import { useInlineCommentDraftStore } from "@openducktor/frontend-core/drafts/use-inline-comment-draft-store";
 import { FileDiffList } from "./file-diff-list";
 import { FileListHeader } from "./file-list-header";
 import { type FileSearchMatch, searchFiles } from "./file-list-search";
 import type { FileListViewMode } from "./file-list-view-preference";
 import { GROUP_TOGGLE, type GitFileRowActions, listFileKey } from "./git-file-row-actions";
+import { useDiffComments } from "./use-file-diff-comment-actions";
 import type { FileListSearch, FileListState } from "./use-file-list-state";
-
-const EMPTY_DRAFTS: InlineCommentDraft[] = [];
 
 const diffHoldsComment = (diff: GitFileDiff, draft: InlineCommentDraft): boolean =>
   commentMatchesDiff(diff.diff, diff.file, draft);
@@ -99,9 +97,7 @@ export const GitLocalChangesView = memo(function GitLocalChangesView({
     );
     return groups;
   }, [localChanges]);
-  const drafts = useInlineCommentDraftStore((store) =>
-    ownerKey === null ? EMPTY_DRAFTS : (store.draftsByOwner[ownerKey] ?? EMPTY_DRAFTS),
-  );
+  const drafts = useDiffComments(ownerKey);
   const commentsByGroup = useMemo(
     () => placeLocalComments(drafts, sections, diffHoldsComment),
     [drafts, sections],

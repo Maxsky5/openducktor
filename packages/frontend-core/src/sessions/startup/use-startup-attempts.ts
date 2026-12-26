@@ -111,6 +111,15 @@ const selectIsPending = (attempt: StartupAttempt | null): boolean =>
   attempt !== null && startupIsPending(attempt);
 const selectLabel = (attempt: StartupAttempt | null): string | null => attempt?.label ?? null;
 
+/** Changes only when the start of the draft begins or ends, not for each step of it. */
+export const useDraftStartupPending = (draftId: string | null): boolean =>
+  useStartupAttemptsSelector(
+    useCallback(
+      (attempts) => draftId !== null && selectIsPending(findDraftStartupAttempt(attempts, draftId)),
+      [draftId],
+    ),
+  );
+
 export const useWorkspaceSessionHasStartupAttempt = (
   workspaceId: string,
   sessionId: string | null | undefined,

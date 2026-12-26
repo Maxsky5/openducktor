@@ -12,7 +12,10 @@ import { toInlineCommentDraftOwnerKey } from "@openducktor/frontend-core/drafts/
 import { createMemoryClientStorage } from "@openducktor/frontend-core/platform/client-storage";
 import { createSettingsSnapshotFixture } from "@/test-utils/shared-test-fixtures";
 import { toLocalChanges } from "@openducktor/frontend-core/test-support/local-changes-fixture";
-import { workspaceSessionGitSource } from "@/test-utils/workspace-session-git-source";
+import {
+  workFolderFixture,
+  workspaceSessionGitSource,
+} from "@/test-utils/workspace-session-git-source";
 import { useWorkspaceSessionTools } from "./use-workspace-session-tools";
 import { testWorkspaceCheckout } from "@openducktor/frontend-core/test-support/runner-fixture";
 
@@ -37,7 +40,8 @@ function ToolsOwner({
     isVisible,
     checkout: testWorkspaceCheckout("/repo", commentOwner.workspaceId),
     workspaceSession: { workspaceId: commentOwner.workspaceId, sessionId: commentOwner.sessionId },
-    contextMode,
+    folder: workFolderFixture(workingDirectory, contextMode),
+    allowUpstream: contextMode === "repository",
     git: workspaceSessionGitSource({
       workingDirectory,
       branchKey: "feature",

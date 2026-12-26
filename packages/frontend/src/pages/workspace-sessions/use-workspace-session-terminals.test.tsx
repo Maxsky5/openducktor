@@ -36,8 +36,9 @@ const chat = (overrides: Partial<WorkspaceSession> = {}): WorkspaceSession => ({
   ...overrides,
 });
 
-const startBlockedReason = (selected: WorkspaceSession): string | null => {
-  const view = renderHook(() => useWorkspaceSessionTerminals({ workspace, selected }), {
+const startBlockedReason = (record: WorkspaceSession): string | null => {
+  const subject = { kind: "session" as const, record };
+  const view = renderHook(() => useWorkspaceSessionTerminals({ workspace, subject }), {
     wrapper: QueryProvider,
   });
   try {

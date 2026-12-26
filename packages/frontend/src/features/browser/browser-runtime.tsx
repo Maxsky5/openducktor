@@ -1,4 +1,4 @@
-import type { BrowserEngineState, RunnerId } from "@openducktor/contracts";
+import type { BrowserEngineState, BrowserTabOwner, RunnerId } from "@openducktor/contracts";
 import {
   createContext,
   type ReactNode,
@@ -8,6 +8,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
+import type { NewWorkspaceSessionDraftStore } from "@openducktor/frontend-core/drafts/new-workspace-session-draft-store";
 import type { HostConnection } from "@openducktor/frontend-core/connection/host-connection";
 import {
   type BrowserBridge,
@@ -66,6 +67,13 @@ export type FrameBrowserRuntime = BrowserRuntimeBase & {
 
 export type BrowserRuntime = ElectronBrowserRuntime | FrameBrowserRuntime;
 
+/** The owner is a session draft, whose session has no saved record on the host yet. */
+const isSessionDraftOwner = (
+  drafts: Pick<NewWorkspaceSessionDraftStore, "hasDraft">,
+  owner: BrowserTabOwner,
+): boolean =>
+  owner.kind === "workspace_session" && drafts.hasDraft(owner.workspaceId, owner.sessionId);
+
 const BrowserRuntimeContext = createContext<BrowserRuntime | null>(null);
 
 /**
@@ -76,6 +84,7 @@ const createBrowserRuntime = (
   host: HostConnection,
   bridge: BrowserBridge,
   loadRunnerId: () => Promise<RunnerId>,
+  draftFlag: (owner: BrowserTabOwner | undefined) => { draft?: true },
 ): BrowserRuntime => {
   const hostClient = host.client;
   const hostPage = bridge.surface === "electron";
@@ -94,10 +103,13 @@ const createBrowserRuntime = (
     requests: createBrowserTabRequests(store, {
       hostPage,
       open: async ({ owner, tabId, address }) => {
-        await hostClient.browserTabOpen({ runnerId: await loadRunnerId(), owner, tabId, address });
+        const runnerId = await loadRunnerId();
+        await hostClient.browserTabOpen({ runnerId, owner, tabId, address, ...draftFlag(owner) });
       },
       start: async (tabId) => {
-        await hostClient.browserTabStart({ runnerId: await loadRunnerId(), tabId });
+        const runnerId = await loadRunnerId();
+        const owner = store.getSnapshot().tabs.get(tabId)?.owner;
+        await hostClient.browserTabStart({ runnerId, tabId, ...draftFlag(owner) });
       },
       close: async (tabId) => hostClient.browserTabClose({ runnerId: await loadRunnerId(), tabId }),
     }),
@@ -123,10 +135,16 @@ const createBrowserRuntime = (
 
 /** Owns the browser tab state and the browser channel for the whole app shell. */
 export function BrowserRuntimeProvider({ children }: { children: ReactNode }) {
-  const { host, queryClient } = useClientConnection();
+  const { host, queryClient, drafts } = useClientConnection();
   const { browser } = useShellPlatform();
   const [runtime] = useState(() =>
-    createBrowserRuntime(host, browser, () => loadEmbeddedRunnerId(queryClient)),
+    createBrowserRuntime(
+      host,
+      browser,
+      () => loadEmbeddedRunnerId(queryClient),
+      (owner) =>
+        owner && isSessionDraftOwner(drafts.newWorkspaceSessions, owner) ? { draft: true } : {},
+    ),
   );
   useEffect(() => {
     void runtime.store.start();

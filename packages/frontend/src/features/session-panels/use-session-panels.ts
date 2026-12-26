@@ -186,8 +186,8 @@ type SessionPanelsInput = {
    */
   toolCallTab?: { revealRevision: number; onClose: () => void } | null;
   /**
-   * Keeps the right panel closed while a newly handed-off session finishes startup, then slides
-   * it in smoothly once ready instead of snapping the layout mid-startup.
+   * Keeps a right panel without a saved state closed for a draft and while its session starts, then
+   * slides it in once the session is ready.
    */
   deferRightReveal?: boolean;
 };

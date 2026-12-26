@@ -23,7 +23,11 @@ import {
 } from "@openducktor/frontend-core/git/task/task-worktree-paths";
 import { useTaskGitPanel } from "@openducktor/frontend-core/git/task/use-task-git-panel";
 import { useGitCommentDraftValidation } from "@openducktor/frontend-core/git/use-git-comment-draft-validation";
-import { useWorkspaceSessionGit } from "@openducktor/frontend-core/git/workspace-session/use-workspace-session-git";
+import {
+  useSessionTarget,
+  useWorkspaceSessionGit,
+} from "@openducktor/frontend-core/git/workspace-session/use-workspace-session-git";
+import { sessionWorkFolder } from "@openducktor/frontend-core/workspace-sessions/session-work-folder";
 import { useWorkspaceSessionGitPanel } from "@openducktor/frontend-core/git/workspace-session/use-workspace-session-git-panel";
 import { agentSessionListQueryOptions } from "@openducktor/frontend-core/queries/agent-sessions";
 import { currentBranchQueryOptions } from "@openducktor/frontend-core/queries/git";
@@ -497,9 +501,12 @@ function ChatGitSource({
     }),
     [workspace.checkout, workspace.workspaceId, workspace.workspaceName],
   );
+  const subject = { kind: "session" as const, record };
+  const savedTarget = useSessionTarget(workspace.workspaceId, subject);
   const sessionGit = useWorkspaceSessionGit({
     workspace: activeWorkspace,
-    record,
+    folder: sessionWorkFolder(subject, checkout.repoPath),
+    target: savedTarget,
     activeBranch: rootBranch.data ?? null,
     isSwitchingBranch: false,
     visibility: appStateVisibility,
@@ -517,7 +524,8 @@ function ChatGitSource({
     loaded: panel.diffData.loadedScopesByScope.uncommitted,
     refresh: panel.refresh,
   });
-  const { target, applyTarget } = sessionGit;
+  const { target } = sessionGit;
+  const { applyTarget } = savedTarget;
   const comparisonChoice = useMemo<WorkOwnerComparisonChoice>(
     () => ({
       target,

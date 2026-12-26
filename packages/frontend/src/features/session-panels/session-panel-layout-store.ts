@@ -5,7 +5,7 @@ import { useClientConnection } from "@openducktor/frontend-core/connection/clien
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import type { ClientStorage } from "@openducktor/frontend-core/platform/client-storage";
 import { perConnection } from "@openducktor/frontend-core/lib/per-connection";
-import { isToolTabKind, TOOL_TAB_KINDS } from "./panel-tab-kinds";
+import { isToolTabKind, type PanelId, TOOL_TAB_KINDS } from "./panel-tab-kinds";
 import {
   type BottomPanelCheck,
   type BottomPanelState,
@@ -74,6 +74,17 @@ export type SessionPanelLayoutStore = {
    * Then it tells each prune listener the owners that it removed.
    */
   prune: (input: SessionPanelLayoutPruneInput) => void;
+  /** Removes the layout of an owner that ended, such as a session draft, as a prune does. */
+  removeOwner: (owner: SessionPanelOwner) => void;
+  /**
+   * Moves the tool tabs and the open state of a session draft to its next workspace. The other
+   * tabs belong to the first workspace, so they go with the old owner.
+   */
+  moveToolTabs: (
+    from: SessionPanelOwner,
+    to: SessionPanelOwner,
+    options: { isBottomOpen: boolean },
+  ) => void;
   /**
    * Tells a listener the owners whose layouts a prune removed, so that the browser feature can
    * remove their pending annotations.
@@ -98,17 +109,27 @@ export const revealPanelTab = (
 
 /** The panel layouts of the selected host. */
 export const useSessionPanelLayoutStore = (): SessionPanelLayoutStore =>
-  storeOf(useClientConnection());
+  sessionPanelLayoutStoreOf(useClientConnection());
 
-const storeOf = perConnection((connection) =>
-  createSessionPanelLayoutStore(connection.layoutStorage),
+/** The panel layouts of the host of a client connection. */
+export const sessionPanelLayoutStoreOf = perConnection((connection) =>
+  createSessionPanelLayoutStore(
+    connection.layoutStorage,
+    (owner) =>
+      owner.kind === "chat" &&
+      connection.drafts.newWorkspaceSessions.getDraft(owner.sessionId) !== null,
+  ),
 );
 
 /**
  * Keeps the layouts and open states of all owners in memory. It saves the tool tabs and the open
- * states in `storage`, one record for each owner.
+ * states in `storage`, one record for each owner. The record of a session draft also saves the
+ * places of its terminals, so a reload shows the draft as the user left it.
  */
-export const createSessionPanelLayoutStore = (storage: ClientStorage): SessionPanelLayoutStore => {
+export const createSessionPanelLayoutStore = (
+  storage: ClientStorage,
+  isSessionDraft: (owner: SessionPanelOwner) => boolean = () => false,
+): SessionPanelLayoutStore => {
   const entries = new Map<string, StoreEntry>();
   const listeners = new Set<() => void>();
   const pruneListeners = new Set<(owners: readonly SessionPanelOwner[]) => void>();
@@ -128,7 +149,9 @@ export const createSessionPanelLayoutStore = (storage: ClientStorage): SessionPa
 
   /** Saves the record of an owner when it changed. The new state stays in memory on a failure. */
   const save = (entry: StoreEntry): void => {
-    const record = JSON.stringify(toPersistedLayout(entry.layout, entry.panels));
+    const record = JSON.stringify(
+      toPersistedLayout(entry.layout, entry.panels, isSessionDraft(entry.owner)),
+    );
     if (record === entry.savedRecord) return;
     try {
       storage.setItem(sessionPanelLayoutStorageKey(entry.owner), record);
@@ -162,6 +185,18 @@ export const createSessionPanelLayoutStore = (storage: ClientStorage): SessionPa
     save(entry);
     // The layouts do not change, so the layout snapshot stays.
     emit();
+  };
+
+  const removeOwner = (owner: SessionPanelOwner): void => {
+    entries.delete(sessionPanelOwnerKey(owner));
+    try {
+      storage.removeItem(sessionPanelLayoutStorageKey(owner));
+    } catch (error) {
+      // The next prune removes the record.
+      console.error("[session-panels] Failed to remove the saved panels.", { owner, error });
+    }
+    notify();
+    for (const listener of pruneListeners) listener([owner]);
   };
 
   /** Removes the stale records and returns their owners. */
@@ -243,12 +278,34 @@ export const createSessionPanelLayoutStore = (storage: ClientStorage): SessionPa
       const owners = [...removedOwners.values()];
       for (const listener of pruneListeners) listener(owners);
     },
+    removeOwner,
+    moveToolTabs: (from, to, { isBottomOpen }) => {
+      const source = entryFor(from);
+      const target = entryFor(to);
+      target.layout = toolTabsOf(source.layout);
+      target.panels = {
+        right: source.panels.right,
+        bottom: isBottomOpen ? "open" : source.panels.bottom,
+      };
+      save(target);
+      removeOwner(from);
+    },
     subscribePrunes: (listener) => {
       pruneListeners.add(listener);
       return () => {
         pruneListeners.delete(listener);
       };
     },
+  };
+};
+
+/** The layout with its tool tabs only. */
+const toolTabsOf = (layout: SessionPanelLayout): SessionPanelLayout => {
+  const toolTabs = (tabs: readonly PanelTabEntry[]): PanelTabEntry[] =>
+    tabs.filter((tab) => isToolTabKind(tab.kind));
+  return {
+    ...layout,
+    panels: { right: toolTabs(layout.panels.right), bottom: toolTabs(layout.panels.bottom) },
   };
 };
 
@@ -286,9 +343,22 @@ const persistedLayoutSchema = z.object({
   selectedBottom: z.string().nullable(),
   /** A missing record or panel has no saved open state, so the default rule applies. */
   open: z.object({ right: z.boolean().optional(), bottom: z.boolean().optional() }).optional(),
+  /** Only for a session draft: the places of its terminals among the tabs of each panel. */
+  terminals: z
+    .array(
+      z.object({
+        terminalId: z.string().min(1),
+        panel: z.enum(["right", "bottom"]),
+        index: z.number().int().nonnegative(),
+      }),
+    )
+    .optional(),
 });
 
 type PersistedLayout = z.infer<typeof persistedLayoutSchema>;
+
+/** The entry ID of a saved terminal. Its tab ID can change after a reload, so the terminal ID names it. */
+const savedTerminalEntryId = (terminalId: string): string => `terminal:saved:${terminalId}`;
 
 /**
  * The saved part of an entry. Terminals end on restart, and the New tab is not kept. A file tab
@@ -312,21 +382,33 @@ const toPersistedTab = (entry: PanelTabEntry): PersistedPanelTab | null => {
 const toPersistedLayout = (
   layout: SessionPanelLayout,
   openState: SessionPanelsOpenState,
+  savesTerminals: boolean,
 ): PersistedLayout => {
-  const savedIds = new Set<string>();
-  const persistedTabs = (panelEntries: PanelTabEntry[]): PersistedPanelTab[] =>
-    panelEntries.flatMap((entry) => {
+  /** The saved ID of each saved entry. */
+  const savedIds = new Map<string, string>();
+  const terminals: NonNullable<PersistedLayout["terminals"]> = [];
+  const persistedTabs = (panel: PanelId): PersistedPanelTab[] => {
+    const tabs: PersistedPanelTab[] = [];
+    let index = 0;
+    for (const entry of layout.panels[panel]) {
+      if (savesTerminals && entry.kind === "terminal" && entry.terminalId !== null) {
+        const { terminalId } = entry;
+        terminals.push({ terminalId, panel, index });
+        savedIds.set(entry.id, savedTerminalEntryId(terminalId));
+        index += 1;
+        continue;
+      }
       const persisted = toPersistedTab(entry);
-      if (!persisted) return [];
-      savedIds.add(entry.id);
-      return [persisted];
-    });
-  const panels = {
-    right: persistedTabs(layout.panels.right),
-    bottom: persistedTabs(layout.panels.bottom),
+      if (!persisted) continue;
+      savedIds.set(entry.id, entry.id);
+      tabs.push(persisted);
+      index += 1;
+    }
+    return tabs;
   };
+  const panels = { right: persistedTabs("right"), bottom: persistedTabs("bottom") };
   const savedSelection = (entryId: string | null): string | null =>
-    entryId !== null && savedIds.has(entryId) ? entryId : null;
+    entryId === null ? null : (savedIds.get(entryId) ?? null);
   const selectedRight: PersistedLayout["selectedRight"] = {};
   for (const [key, entryId] of Object.entries(layout.selectedRight)) {
     if (entryId === undefined) continue;
@@ -345,6 +427,7 @@ const toPersistedLayout = (
     if (openState.right !== null) record.open.right = openState.right;
     if (bottom !== null) record.open.bottom = bottom;
   }
+  if (terminals.length > 0) record.terminals = terminals;
   return record;
 };
 
@@ -361,15 +444,24 @@ const fromPersistedTab = (tab: PersistedPanelTab): PanelTabEntry => {
   return { id: tab.kind, kind: tab.kind };
 };
 
-const fromPersistedLayout = (record: PersistedLayout): SessionPanelLayout => ({
-  panels: {
-    right: record.panels.right.map(fromPersistedTab),
-    bottom: record.panels.bottom.map(fromPersistedTab),
-  },
-  closedKinds: [...record.closedKinds],
-  selectedRight: { ...record.selectedRight },
-  selectedBottom: record.selectedBottom,
-});
+const fromPersistedLayout = (record: PersistedLayout): SessionPanelLayout => {
+  const tabsOf = (panel: PanelId): PanelTabEntry[] => {
+    const tabs = record.panels[panel].map(fromPersistedTab);
+    // The terminals come in the order of their places, so each index is right when it is used.
+    for (const { terminalId, index, ...place } of record.terminals ?? []) {
+      if (place.panel !== panel) continue;
+      const id = savedTerminalEntryId(terminalId);
+      tabs.splice(index, 0, { id, kind: "terminal", tabId: id, terminalId });
+    }
+    return tabs;
+  };
+  return {
+    panels: { right: tabsOf("right"), bottom: tabsOf("bottom") },
+    closedKinds: [...record.closedKinds],
+    selectedRight: { ...record.selectedRight },
+    selectedBottom: record.selectedBottom,
+  };
+};
 
 export const NO_SAVED_PANELS: SessionPanelsOpenState = { right: null, bottom: "default" };
 
@@ -417,7 +509,7 @@ const readEntry = (storage: ClientStorage, owner: SessionPanelOwner): StoreEntry
     const old = storage.getItem(oldKey);
     if (old === null) return empty;
     const layout = fromV1Record(old);
-    const record = JSON.stringify(toPersistedLayout(layout, NO_SAVED_PANELS));
+    const record = JSON.stringify(toPersistedLayout(layout, NO_SAVED_PANELS, false));
     storage.setItem(key, record);
     storage.removeItem(oldKey);
     return { ...empty, layout, savedRecord: record };
@@ -467,11 +559,17 @@ const panelOwnerOf = ({ workspaceId, kind, ownerId }: StoredOwner): SessionPanel
 type SessionPanelLayoutPruneInput =
   | { kind: "workspaces"; ids: ReadonlySet<string> }
   | { kind: "tasks"; workspaceId: string; ids: ReadonlySet<string> }
-  | { kind: "chats"; workspaceId: string; ids: ReadonlySet<string> };
+  | {
+      kind: "chats";
+      workspaceId: string;
+      ids: ReadonlySet<string>;
+      /** True for a session draft, which the chat list does not have. */
+      isDraft: (sessionId: string) => boolean;
+    };
 
 const isStaleOwner = (owner: StoredOwner, input: SessionPanelLayoutPruneInput): boolean => {
   if (input.kind === "workspaces") return !input.ids.has(owner.workspaceId);
   if (owner.workspaceId !== input.workspaceId) return false;
   if (input.kind === "tasks") return owner.kind === "task" && !input.ids.has(owner.ownerId);
-  return owner.kind === "chat" && !input.ids.has(owner.ownerId);
+  return owner.kind === "chat" && !input.ids.has(owner.ownerId) && !input.isDraft(owner.ownerId);
 };

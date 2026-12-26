@@ -5,6 +5,7 @@ import {
   createMemoryClientStorage,
 } from "@openducktor/frontend-core/platform/client-storage";
 import { withMockedToast } from "@/test-utils/mock-toast";
+import { terminalTab } from "./session-panels-test-harness";
 import { nativeRow } from "./session-child-rows";
 import { sessionPanelContext, browserTabIdFixture } from "@/test-utils/session-panel-fixtures";
 import {
@@ -383,8 +384,9 @@ describe("session panel layout store", () => {
     const removedTask: SessionPanelOwner = { kind: "task", workspaceId, taskId: "removed" };
     const keptChat: SessionPanelOwner = { kind: "chat", workspaceId, sessionId: "kept-chat" };
     const removedChat: SessionPanelOwner = { kind: "chat", workspaceId, sessionId: "gone" };
+    const keptDraft: SessionPanelOwner = { kind: "chat", workspaceId, sessionId: "kept-draft" };
     const otherWorkspace = taskOwner("task-1");
-    const owners = [kept, removedTask, keptChat, removedChat, otherWorkspace];
+    const owners = [kept, removedTask, keptChat, removedChat, keptDraft, otherWorkspace];
     for (const owner of owners) {
       store.update(owner, (layout) => ({
         ...layout,
@@ -394,19 +396,103 @@ describe("session panel layout store", () => {
 
     store.prune({ kind: "workspaces", ids: new Set([workspaceId]) });
     store.prune({ kind: "tasks", workspaceId, ids: new Set(["kept"]) });
-    store.prune({ kind: "chats", workspaceId, ids: new Set(["kept-chat"]) });
+    store.prune({
+      kind: "chats",
+      workspaceId,
+      ids: new Set(["kept-chat"]),
+      isDraft: (id) => id === "kept-draft",
+    });
 
     const stored = (owner: SessionPanelOwner) =>
       storage.getItem(sessionPanelLayoutStorageKey(owner)) !== null;
-    expect(owners.map(stored)).toEqual([true, false, true, false, false]);
+    expect(owners.map(stored)).toEqual([true, false, true, false, true, false]);
     const snapshot = store.snapshot();
     expect(owners.map((owner) => snapshot.has(sessionPanelOwnerKey(owner)))).toEqual([
       true,
       false,
       true,
       false,
+      true,
       false,
     ]);
+  });
+
+  test("a draft keeps the place and the selection of its terminals, and a session does not", () => {
+    const draft: SessionPanelOwner = { kind: "chat", workspaceId: "ws-1", sessionId: "draft-1" };
+    let isDraft = true;
+    const placeTerminal = () => {
+      const saving = createSessionPanelLayoutStore(storage, () => isDraft);
+      saving.update(draft, (layout) => ({
+        ...layout,
+        panels: {
+          right: [
+            { id: "files", kind: "files" },
+            { id: "terminal:new-tab", kind: "terminal", tabId: "new-tab", terminalId: "t1" },
+            { id: "diffs", kind: "diffs" },
+          ],
+          bottom: [],
+        },
+        selectedRight: { chat: "terminal:new-tab" },
+      }));
+      saving.setRightOpen(draft, true);
+      return createSessionPanelLayoutStore(storage, () => isDraft).read(draft);
+    };
+    // After a reload, the host list names the terminal by its ID and gives its tab another ID.
+    const reconciled = (layout: SessionPanelLayout, terminalIds: string[]) =>
+      reconcileSessionPanelLayout(
+        layout,
+        sessionPanelContext({
+          ownerKind: "chat",
+          selectionKey: "chat",
+          terminal: { tabs: terminalIds.map((id) => terminalTab(id)) },
+        }),
+      );
+
+    const restored = placeTerminal();
+    expect(restored.panels.right.map(({ kind }) => kind)).toEqual(["files", "terminal", "diffs"]);
+    const live = reconciled(restored, ["t1"]);
+    expect(live.panels.right.map(({ kind }) => kind)).toEqual(["files", "terminal", "diffs"]);
+    expect(live.panels.bottom).toEqual([]);
+    expect(live.selectedRight.chat).toBe(live.panels.right[1]?.id);
+    // After a host restart, the terminal is gone.
+    expect(reconciled(restored, []).panels.right.map(({ kind }) => kind)).toEqual([
+      "files",
+      "diffs",
+    ]);
+
+    isDraft = false;
+    expect(placeTerminal().panels.right.map(({ kind }) => kind)).toEqual(["files", "diffs"]);
+  });
+
+  test("moves the tool tabs and the open state of a draft to its next workspace", () => {
+    const from: SessionPanelOwner = { kind: "chat", workspaceId: "ws-1", sessionId: "draft-1" };
+    const to: SessionPanelOwner = { kind: "chat", workspaceId: "ws-2", sessionId: "draft-1" };
+    store.update(from, (layout) => ({
+      ...layout,
+      panels: {
+        right: [
+          { id: "files", kind: "files" },
+          { id: `browser:${TAB_1}`, kind: "browser", tabId: TAB_1 },
+        ],
+        bottom: [{ id: "terminal:tab:1", kind: "terminal", tabId: "tab:1", terminalId: "1" }],
+      },
+    }));
+    store.setRightOpen(from, true);
+    store.setBottomState(from, "open");
+    const removed: (readonly SessionPanelOwner[])[] = [];
+    store.subscribePrunes((owners) => removed.push(owners));
+
+    store.moveToolTabs(from, to, { isBottomOpen: true });
+
+    expect(store.read(to).panels).toEqual({
+      right: [{ id: "files", kind: "files" }],
+      bottom: [],
+    });
+    expect(store.readPanels(to)).toMatchObject({ right: true, bottom: "open" });
+    expect(savedRecord(to)).not.toBeNull();
+    expect(savedRecord(from)).toBeNull();
+    // The open files of the first workspace close with their owner.
+    expect(removed).toEqual([[from]]);
   });
 
   test("removes the records of removed owners, and tells listeners each removed owner once", () => {
@@ -427,7 +513,7 @@ describe("session panel layout store", () => {
     try {
       store.prune({ kind: "tasks", workspaceId, ids: new Set(["kept"]) });
       store.prune({ kind: "tasks", workspaceId, ids: new Set(["kept"]) });
-      store.prune({ kind: "chats", workspaceId, ids: new Set() });
+      store.prune({ kind: "chats", workspaceId, ids: new Set(), isDraft: () => false });
     } finally {
       unsubscribe();
     }

@@ -65,12 +65,7 @@ function SessionMenuItems({
   const pageCommands = useCommandPaletteCommands();
   if (entry.context.kind === "workspace_draft") {
     return (
-      <DraftMenuItems
-        entry={entry}
-        draft={entry.context}
-        onCloseAutoFocus={onCloseAutoFocus}
-        onOpenDialog={onOpenDialog}
-      />
+      <DraftMenuItems entry={entry} draft={entry.context} onCloseAutoFocus={onCloseAutoFocus} />
     );
   }
   const workspaceSession = entry.context.kind === "workspace" ? entry.context.session : null;
@@ -154,12 +149,10 @@ function DraftMenuItems({
   entry,
   draft,
   onCloseAutoFocus,
-  onOpenDialog,
 }: {
   entry: SessionNavigationEntry;
   draft: WorkspaceDraftContext;
   onCloseAutoFocus: (event: Event) => void;
-  onOpenDialog: () => void;
 }): ReactElement {
   const { requestDiscardDraft } = useSessionMenu();
   const { isStarting } = draft;
@@ -171,12 +164,10 @@ function DraftMenuItems({
         disabled={isStarting}
         onSelect={() => {
           if (isStarting) return;
-          if (draft.lifecycle !== "untouched") onOpenDialog();
+          // The question can open later than this menu closes, so the row takes the focus first.
           requestDiscardDraft({
-            workspace: entry.workspace,
+            workspaceId: entry.workspace.workspaceId,
             draftId: draft.draftId,
-            lifecycle: draft.lifecycle,
-            isStarting,
             onCloseAutoFocus,
           });
         }}

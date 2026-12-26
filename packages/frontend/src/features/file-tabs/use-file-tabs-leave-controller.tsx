@@ -15,7 +15,12 @@ import { useWorkspacePreviewTransitionGuard } from "@/components/layout/workspac
 import { FileDiscardDialog } from "./file-discard-dialog";
 import { toast } from "sonner";
 import { taskExecutionSelectedFileKey } from "@/components/features/agents/task-execution-file-explorer-model";
-import { combinedLeavePolicy, type FileTabState, useFileTabRegistry } from "./file-tab-registry";
+import {
+  combinedLeavePolicy,
+  type FileTabState,
+  unsavedFileStates,
+  useFileTabRegistry,
+} from "./file-tab-registry";
 
 /** An action that leaves the files of the page. An archive gets the drafts that the user gave up. */
 export type LeaveApply = (
@@ -72,9 +77,6 @@ type FileTabsLeaveInput = {
   onDiscardDrafts?: ((drafts: readonly ArchiveFileDraft[]) => void) | undefined;
 };
 
-const unsavedStates = (states: readonly FileTabState[]): FileTabState[] =>
-  states.filter((state) => state.leavePolicy !== "allow");
-
 const draftsOf = (states: readonly FileTabState[]): ArchiveFileDraft[] =>
   states.flatMap((state) => (state.draft ? [state.draft] : []));
 
@@ -110,7 +112,7 @@ export function useFileTabsLeaveController({
   );
   const discardEdits = useCallback(
     (leave: PendingLeave) => {
-      const states = unsavedStates(statesOf(leave));
+      const states = unsavedFileStates(statesOf(leave));
       registry.discard(
         leave.ownerKey,
         states.map((state) => taskExecutionSelectedFileKey(state.file)),
@@ -132,7 +134,7 @@ export function useFileTabsLeaveController({
         // archive leaves them in their tabs. A done archive drops each draft that the user gave
         // up and did not change after, so a restored chat opens its files without them.
         moveTo("idle");
-        const given = unsavedStates(statesOf(leave));
+        const given = unsavedFileStates(statesOf(leave));
         void Promise.resolve(leave.apply(draftsOf(given))).then((archived) => {
           if (archived !== true) return;
           const unchanged = given.filter(
@@ -184,7 +186,7 @@ export function useFileTabsLeaveController({
         finish(leave, true);
         return;
       }
-      setFileCount(unsavedStates(states).length);
+      setFileCount(unsavedFileStates(states).length);
       moveTo("asking");
     },
     [finish, moveTo, statesOf],
@@ -236,7 +238,7 @@ export function useFileTabsLeaveController({
     pending.current = null;
     moveTo("idle");
     leave.cancel?.();
-    return unsavedStates(statesOf(leave))[0]?.file ?? null;
+    return unsavedFileStates(statesOf(leave))[0]?.file ?? null;
   }, [moveTo, statesOf]);
   const onDiscard = useCallback(() => {
     const leave = pending.current;

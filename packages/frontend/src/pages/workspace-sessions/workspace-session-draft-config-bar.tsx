@@ -233,8 +233,8 @@ export function DraftConfigurationBar({
 
   return (
     <section aria-label="Session options" className="flex flex-col gap-2 text-xs">
-      <div className="flex h-8 flex-nowrap items-center justify-between gap-2">
-        <div className="flex min-w-0 flex-1 items-center gap-1">
+      <div className="flex min-h-8 flex-wrap items-center justify-between gap-x-2 gap-y-1">
+        <div className="flex min-w-0 items-center gap-1">
           <div className="flex shrink-0 items-center">
             <Label id="draft-work-location-label" className="sr-only">
               Work location
@@ -273,7 +273,7 @@ export function DraftConfigurationBar({
           ) : null}
         </div>
 
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="flex min-w-0 flex-wrap items-center gap-1">
           <div className="flex min-w-0 items-center">
             <Label id="draft-target-branch-label" className="sr-only">
               Target branch

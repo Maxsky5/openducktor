@@ -1,11 +1,12 @@
 // The draft page of a new workspace session in workspace-session-draft-view.tsx. `DraftHeader` is
-// the top bar: the New session title with the workspace chip and Discard, and the title of the
-// first message while the session starts. `DraftStage` holds the composer: the heading with the
-// workspace picker above it, and the options bar of workspace-session-draft-config-bar.tsx under
-// it, with the work location, the branch of a new worktree, the target branch, and the custom
-// role. While the page pane has `data-draft`, the stage centers the composer and the transcript
-// hides. When the first message goes, the heading and the options hide, and the composer docks
-// at the bottom of the transcript. session-draft.ts moves the page.
+// the top bar: the New session title with the workspace chip, Discard, and the panel toggles, and
+// the title of the first message while the session starts. `DraftStage` holds the composer: the
+// heading with the workspace picker above it, and the options bar of
+// workspace-session-draft-config-bar.tsx under it, with the work location, the branch of a new
+// worktree, the target branch, and the custom role. While the page pane has `data-draft`, the
+// stage centers the composer and the transcript hides. When the first message goes, the heading
+// and the options hide, and the composer docks at the bottom of the transcript. session-draft.ts
+// moves the page.
 import {
   Bot,
   ChevronDown,
@@ -20,6 +21,7 @@ import {
 } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
 import { WORKSPACES, type WorkspaceName } from "../../sample/workspace";
+import { PanelToggles } from "./PanelToggles";
 import { SessionHeader } from "./SessionHeader";
 import "./SessionDraft.css";
 
@@ -101,6 +103,7 @@ export function DraftHeader({ workspace, message }: DraftHeaderProps): ReactElem
         <Trash2 />
         <span>{DRAFT_TEXT.discard}</span>
       </span>
+      <PanelToggles right={false} />
     </SessionHeader>
   );
 }

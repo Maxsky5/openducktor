@@ -1,3 +1,4 @@
+import { sessionSubjectId } from "@openducktor/frontend-core/workspace-sessions/session-work-folder";
 import { createAgentOperationsFixture } from "@openducktor/frontend-core/test-support/agent-operations-fixture";
 import { replaceNavigatorClipboard } from "@/test-utils/mock-clipboard";
 import { BackgroundOperationNotifications } from "@/features/session-startup/background-operation-notifications";
@@ -10,6 +11,10 @@ import {
 } from "@openducktor/frontend-core/sessions/navigation/visible-session-target";
 import { CommandPaletteTestContext } from "@/test-utils/command-palette-test-context";
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { sessionCommentOwnerKey } from "@openducktor/frontend-core/drafts/inline-comment-draft-store";
+import { createFeedbackFake } from "@openducktor/frontend-core/test-support/feedback-fake";
+import { browserAnnotationStoreOf } from "@/features/browser-annotations/browser-annotation-store";
+import { buildCapture } from "@/features/browser-annotations/browser-annotation-test-support";
 import {
   TEST_RUNNER_ID,
   testWorkspaceRecordCheckout,
@@ -37,6 +42,7 @@ import { Link, MemoryRouter, useLocation, useNavigate } from "react-router";
 import { installPanelLayout, panelFlexPercent } from "@/test-utils/panel-layout";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { SettingsModalProvider } from "@/components/features/settings/settings-modal";
+import { SessionMenuProvider } from "@/components/layout/sidebar/session-menu-provider";
 import { WorkspacePreviewTransitionGuardProvider } from "@/components/layout/workspace-preview-transition-guard";
 import { ThemeProvider } from "@/components/layout/theme-provider";
 import type { HostClient } from "@openducktor/host-client";
@@ -519,6 +525,7 @@ function renderSessions(
     subscribeProgress?: HostConnection["subscribeBackgroundOperationProgress"];
     /** Fields of the stored session of `runningId`. */
     session?: Partial<AgentSessionState>;
+    feedback?: ReturnType<typeof createFeedbackFake>;
   } = {},
 ) {
   const workspace = options.workspaces?.find((entry) => entry.workspaceId === workspaceId) ?? {
@@ -549,6 +556,7 @@ function renderSessions(
       }),
     }),
     storage: hostStorage,
+    ...(options.feedback && { feedback: options.feedback }),
   });
   const view = render(
     <MemoryRouter
@@ -587,11 +595,13 @@ function renderSessions(
                       <SettingsModalProvider>
                         <CommandPaletteTestContext>
                           <BrowserRuntimeProvider>
-                            {options.viaSessionsPage ? (
-                              <SessionsPage />
-                            ) : (
-                              <ActiveWorkspaceSessions />
-                            )}
+                            <SessionMenuProvider>
+                              {options.viaSessionsPage ? (
+                                <SessionsPage />
+                              ) : (
+                                <ActiveWorkspaceSessions />
+                              )}
+                            </SessionMenuProvider>
                           </BrowserRuntimeProvider>
                         </CommandPaletteTestContext>
                         {previewControls}
@@ -631,6 +641,18 @@ async function settleReads(queryClient: QueryClient): Promise<void> {
       await new Promise<void>((resolve) => notifyManager.schedule(resolve));
     });
   }
+}
+
+/** Clicks a button that opens a draft or moves it, and lets the reads of its panels settle. */
+async function clickAndSettle(
+  view: Pick<ReturnType<typeof renderSessions>, "getByRole" | "queryClient">,
+  name: string,
+): Promise<void> {
+  await act(async () => {
+    fireEvent.click(view.getByRole("button", { name }));
+    await new Promise<void>((resolve) => notifyManager.schedule(resolve));
+  });
+  await settleReads(view.queryClient);
 }
 
 async function renderLoadedSessionRoute(
@@ -1343,7 +1365,8 @@ test("an externally removed chat keeps its draft until the user leaves", async (
     );
   }
   const content = spyOn(sessionContent, "WorkspaceSessionContent").mockImplementation(
-    function SessionContent({ record }) {
+    function SessionContent({ subject }) {
+      const record = { id: sessionSubjectId(subject) };
       return (
         <div data-testid="visible-draft">
           {record.id}:
@@ -1401,7 +1424,8 @@ test.each(["clean", "close"])(
       );
     }
     const content = spyOn(sessionContent, "WorkspaceSessionContent").mockImplementation(
-      function SessionContent({ record }) {
+      function SessionContent({ subject }) {
+        const record = { id: sessionSubjectId(subject) };
         return (
           <div data-testid="visible-draft">
             {record.id}:
@@ -1833,7 +1857,8 @@ describe("Archive commands", () => {
       const first = sessionRecord("First");
       const archiveDone = Promise.withResolvers<WorkspaceSession>();
       const content = spyOn(sessionContent, "WorkspaceSessionContent").mockImplementation(
-        function SessionContent({ record }) {
+        function SessionContent({ subject }) {
+          const record = { id: sessionSubjectId(subject) };
           return (
             <div data-testid="visible-chat">
               {record.id}
@@ -1960,12 +1985,12 @@ test("late save callback from an earlier draft does not redirect away from the c
   );
   try {
     await settleReads(view.queryClient);
-    fireEvent.click(view.getByRole("button", { name: "Open draft A" }));
+    await clickAndSettle(view, "Open draft A");
     await waitFor(() => expect(view.getByTestId("active-draft").textContent).toBe(draftAId));
     const draftACallback = capturedCallbacks.get(draftAId);
     expect(draftACallback).toBeDefined();
 
-    fireEvent.click(view.getByRole("button", { name: "Open draft B" }));
+    await clickAndSettle(view, "Open draft B");
     await waitFor(() => expect(view.getByTestId("active-draft").textContent).toBe(draftBId));
 
     let handedOff: boolean | undefined;
@@ -2051,7 +2076,7 @@ test("archiving a running chat started from a draft leaves it without React erro
   const view = renderSessions(hostClient, undefined, "/chats", workspaceId, <OpenDraftButton />);
   try {
     await settleReads(view.queryClient);
-    fireEvent.click(view.getByRole("button", { name: "Open draft" }));
+    await clickAndSettle(view, "Open draft");
     await view.findByTestId("active-draft");
     await act(async () => {
       saveRecord?.(saved, "attempt", draftId);
@@ -2192,7 +2217,7 @@ test("StrictMode initial mount keeps an untouched draft alive without creating r
   );
   try {
     await settleReads(view.queryClient);
-    fireEvent.click(view.getByRole("button", { name: "Open untouched draft" }));
+    await clickAndSettle(view, "Open untouched draft");
     await waitFor(() => expect(view.getByTestId("strict-draft").textContent).toBe(initialDraftId));
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 60));
@@ -2240,15 +2265,24 @@ test("switching workspace from a draft keeps the draft view mounted and visible 
       );
     },
   );
+  const released: { workspaceId: string; sessionId: string }[] = [];
   const hostClient: Partial<HostClient> = {
     workspaceSessionListActive: async () => [],
+    workspaceSessionIdsList: async () => [],
+    workspaceSessionDraftBusyTerminals: async () => [],
+    workspaceSessionDraftRelease: async ({ workspaceId, sessionId }) => {
+      released.push({ workspaceId, sessionId });
+      return true;
+    },
     workspaceGetSettingsSnapshot: async () => createSettingsSnapshotFixture(),
   };
   let draftId = "";
+  const feedback = createFeedbackFake();
   const seenVisibleDraftIds: (string | null)[] = [];
   function DraftSwitchHarness() {
     const navigate = useNavigate();
-    const { drafts } = useClientConnection();
+    const connection = useClientConnection();
+    const { drafts } = connection;
     const visibleDraftId = useVisibleWorkspaceDraftId();
     useEffect(() => {
       if (draftId) seenVisibleDraftIds.push(visibleDraftId);
@@ -2259,6 +2293,12 @@ test("switching workspace from a draft keeps the draft view mounted and visible 
         onClick={() => {
           const created = drafts.newWorkspaceSessions.createDraft(alpha.workspaceId);
           draftId = created.id;
+          browserAnnotationStoreOf(connection)
+            .getState()
+            .addAnnotation(
+              sessionCommentOwnerKey({ workspaceId: alpha.workspaceId, sessionId: created.id }),
+              { capture: buildCapture(), comment: "Make it blue", includeScreenshot: false },
+            );
           navigate(`/sessions?workspace=${alpha.workspaceId}&kind=workspace&draft=${created.id}`);
         }}
       >
@@ -2273,11 +2313,11 @@ test("switching workspace from a draft keeps the draft view mounted and visible 
     alpha.workspaceId,
     null,
     <DraftSwitchHarness />,
-    { viaSessionsPage: true, workspaces: [alpha, beta] },
+    { viaSessionsPage: true, workspaces: [alpha, beta], feedback },
   );
   try {
     await settleReads(view.queryClient);
-    fireEvent.click(view.getByRole("button", { name: "Open alpha draft" }));
+    await clickAndSettle(view, "Open alpha draft");
     await waitFor(() =>
       expect(view.getByTestId("draft-workspace").textContent).toBe(
         `${alpha.workspaceId}:${alpha.workspaceId}:${draftId}`,
@@ -2287,7 +2327,7 @@ test("switching workspace from a draft keeps the draft view mounted and visible 
     const draftNodeBefore = view.getByTestId("draft-workspace");
     seenVisibleDraftIds.length = 0;
 
-    fireEvent.click(view.getByRole("button", { name: "Switch draft to Beta" }));
+    await clickAndSettle(view, "Switch draft to Beta");
     await waitFor(() =>
       expect(view.getByTestId("draft-workspace").textContent).toBe(
         `${beta.workspaceId}:${beta.workspaceId}:${draftId}`,
@@ -2297,6 +2337,11 @@ test("switching workspace from a draft keeps the draft view mounted and visible 
     expect(view.getByTestId("draft-workspace")).toBe(draftNodeBefore);
     expect(mountCount).toBe(1);
     expect(unmountCount).toBe(0);
+    expect(feedback.shownOf("info").map(({ message }) => message)).toEqual([
+      "Removed 1 page annotation after switching workspace.",
+    ]);
+    // The host closes the tools of the first workspace, because they do not move.
+    expect(released).toEqual([{ workspaceId: alpha.workspaceId, sessionId: draftId }]);
     expect(seenVisibleDraftIds.every((id) => id === draftId)).toBe(true);
     expect(view.getByTestId("session-url").textContent).toBe(
       `/sessions?workspace=${beta.workspaceId}&kind=workspace&draft=${draftId}`,
