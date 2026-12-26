@@ -72,6 +72,7 @@ import {
 } from "./opencode-turn-generation-rate";
 import { readOpenCodeTranscript } from "./opencode-session-transcript";
 import type {
+  OpencodeRefreshTurn,
   OpencodeRuntimeSnapshotRead,
   OpencodeRuntimeSnapshotSource,
   OpencodeRuntimeSnapshotFailure,
@@ -128,9 +129,14 @@ export type OpencodeSessionRuntimeConnection = Pick<
     input: OpenCodeGoalControlInput,
     options?: { onSent?: (() => void) | undefined },
   ) => Promise<void>;
+  /**
+   * Reads the linked conversations of the workspace with their children, in one turn of the native
+   * events. `roots` replaces the saved links. Without `turn`, it reads all of them.
+   */
   readSessionSources: (
     workspace: RunnerWorkspaceRef,
     roots?: AgentSessionAuthorizedRoot[],
+    turn?: OpencodeRefreshTurn,
   ) => Promise<OpencodeRuntimeSnapshotRead>;
   loadContextUsage: (ref: SessionRef) => Promise<OpencodeSessionContextUsage | null>;
   replyApproval: (input: OpencodeNativeApprovalReply) => Promise<void>;
@@ -498,6 +504,10 @@ export const createPrepareOpencodeSessionRuntime =
           );
         const { detail } = binding;
         const projector = projectors.get(detail.id)!;
+        // OpenCode stores the end of a turn before its event, but lists the turn a moment longer.
+        const { busy, idle } = detail.time;
+        const hasEnded = busy !== undefined && idle !== undefined && idle > busy;
+        const running = Boolean(active[detail.id]) && !hasEnded;
         const copiedPrefix = openCodeCopiedPrefix(detail, messages);
         const rateCandidates = legacyTurnBoundaries
           ? undefined
@@ -552,8 +562,7 @@ export const createPrepareOpencodeSessionRuntime =
           // A conversation without a native title has the runtime label, as on a control result.
           title: binding.detail.title || OPENCODE_RUNTIME_DESCRIPTOR.label,
           startedAt: iso(binding.detail.time.created),
-          runtimeActivity:
-            active[binding.detail.id] || awaitingTurns.has(binding.detail.id) ? "running" : "idle",
+          runtimeActivity: running || awaitingTurns.has(binding.detail.id) ? "running" : "idle",
           contextUsage: projectContextUsage(messages, binding.detail.revert?.messageID),
           pendingApprovals: approvals.map((request) =>
             projectApproval(request, location.project.directory),
@@ -562,7 +571,7 @@ export const createPrepareOpencodeSessionRuntime =
           queuedMessages: inbox.flatMap((item) => projectVisibleInboxUser(item)),
         };
         if (goal !== undefined) snapshot.goal = goal;
-        if (active[binding.detail.id]) nativeRunning.add(binding.detail.id);
+        if (running) nativeRunning.add(binding.detail.id);
         else nativeRunning.delete(binding.detail.id);
         if (parentExternalSessionId) snapshot.parentExternalSessionId = parentExternalSessionId;
         if (rateCandidates?.size) readRateEvidence(binding, projector, messages, rateCandidates);
@@ -574,6 +583,7 @@ export const createPrepareOpencodeSessionRuntime =
     const restoreSources = async (
       workspace?: RunnerWorkspaceRef,
       roots?: AgentSessionAuthorizedRoot[],
+      turn?: OpencodeRefreshTurn,
     ): Promise<OpencodeRuntimeSnapshotRead> => {
       if (released)
         throw requester.operationError(
@@ -598,13 +608,17 @@ export const createPrepareOpencodeSessionRuntime =
         if (inWorkspace(root)) selected.set(root.externalSessionId, root);
       const result: OpencodeRuntimeSnapshotRead = { sources: [], failures: [] };
       const seen = new Set<string>();
+      /** The top linked conversation of the tree, or the conversation itself. */
+      const ownerOf = (id: string): string =>
+        background.chain(id).findLast((above) => selected.has(above)) ?? id;
       const visit = async (
         ref: SessionRef,
         scope: AgentSessionAuthorizedRoot["sessionScope"],
         parent?: string,
       ): Promise<void> => {
-        if (seen.has(ref.externalSessionId)) return;
-        seen.add(ref.externalSessionId);
+        const id = ref.externalSessionId;
+        if (seen.has(id) || turn?.read.has(id) || turn?.failed.has(id)) return;
+        seen.add(id);
         try {
           const detail = await controller.readSession(ref, "restore the linked conversation");
           if (parent && detail.parentID !== parent)
@@ -615,7 +629,10 @@ export const createPrepareOpencodeSessionRuntime =
               "The native child belongs to another parent.",
             );
           const binding = controller.admit(ref, scope, detail);
-          result.sources.push(await source(binding, parent));
+          // A new linked child can come before the turn of its linked parent.
+          const owned = ownerOf(id) !== id && controller.bindings.has(ownerOf(id));
+          const shownParent = parent ?? (owned ? detail.parentID : undefined);
+          result.sources.push(await source(binding, shownParent));
           await requester.request(ref, "list child conversations", async () => {
             let cursor: string | undefined;
             const cursors = new Set<string>();
@@ -647,7 +664,20 @@ export const createPrepareOpencodeSessionRuntime =
           result.failures.push(failure);
         }
       };
-      for (const root of selected.values()) await visit(root, root.sessionScope);
+      const picked = [...selected.values()].filter((root) => turn?.reads(root) ?? true);
+      // The tree of a linked parent has its linked children, so it comes before them.
+      const owners = picked.map(({ externalSessionId }) =>
+        selected.get(ownerOf(externalSessionId)),
+      );
+      for (const root of [...owners, ...picked]) if (root) await visit(root, root.sessionScope);
+      for (const id of seen) selected.delete(id);
+      if (selected.size > 0) {
+        const children = [...controller.bindings.values()].filter(({ detail }) => {
+          const root = background.chain(detail.id).at(-1);
+          return root !== undefined && root !== detail.id && selected.has(root);
+        });
+        result.unread = [...selected.values(), ...children.map(({ ref }) => ref)];
+      }
       return result;
     };
     const attachTails = new Map<string, Promise<void>>();
@@ -674,15 +704,21 @@ export const createPrepareOpencodeSessionRuntime =
     const readSessionSources = (
       workspace: RunnerWorkspaceRef,
       roots?: AgentSessionAuthorizedRoot[],
+      turn?: OpencodeRefreshTurn,
     ): Promise<OpencodeRuntimeSnapshotRead> => {
       const workspaceKey = runnerWorkspaceKey(workspace);
+      let earlierSignals = Promise.resolve();
       // Snapshots and native changes share the same observation lane.
       const read = (attachTails.get(workspaceKey) ?? Promise.resolve()).then(() => {
-        const reading = processing.then(() => restoreSources(workspace, roots));
-        processing = reading.then(
-          () => undefined,
-          () => undefined,
-        );
+        const reading = processing.then(() => {
+          earlierSignals = delivery;
+          return restoreSources(workspace, roots, turn);
+        });
+        // A signal of a new session needs the session, so it comes after the result.
+        const holdLaterSignals = () => {
+          if (turn) delivery = delivery.then(() => turn.applied);
+        };
+        processing = reading.then(holdLaterSignals, holdLaterSignals);
         return reading;
       });
       setAttachTail(
@@ -692,7 +728,8 @@ export const createPrepareOpencodeSessionRuntime =
           () => undefined,
         ),
       );
-      return read;
+      // The caller applies the signals from before the read first, so they do not replace it.
+      return read.then((result) => earlierSignals.then(() => result));
     };
     let initialConnected = false;
     let readyResolve!: () => void;

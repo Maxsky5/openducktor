@@ -368,9 +368,7 @@ export const createOpenCodeLiveSessionState = ({
       { ...next.snapshot, activity: openCodeActivityForPending(next) },
       "opencode-live-session.complete-pending-activity",
     );
-    if (!pendingRequests.complete(route)) {
-      return [];
-    }
+    if (!pendingRequests.complete(route)) return [];
     return commitSnapshot(next);
   };
 
@@ -406,6 +404,11 @@ export const createOpenCodeLiveSessionState = ({
     contextUsage: (ref: AgentSessionLiveRef): AgentSessionContextUsage | null =>
       sessionsByRef.get(liveSessionRefKey(ref))?.snapshot.contextUsage ?? null,
     readStart: (): OpenCodeSessionReadStart => versions.readStart(),
+    /** Tells if a live change of the session or of its known children came after the start. */
+    changedSince: (ref: AgentSessionLiveRef, start: OpenCodeSessionReadStart): boolean =>
+      openCodeSessionTreeRefs(sessionsByRef.values(), ref).some(
+        (member) => versions.readScope(member, start) !== "session",
+      ),
     invalidatePendingRequests: (): void => pendingRequests.clear(),
     admitSource: (source: OpencodeRuntimeSnapshotSource): AgentSessionLiveAdapterChange[] =>
       applyOpenCodeSessionSources({
@@ -435,8 +438,7 @@ export const createOpenCodeLiveSessionState = ({
       applyOpenCodeSessionSources({
         scope,
         runtimeId: runtime.runtimeId,
-        sources: read.sources,
-        failures: read.failures,
+        ...read,
         sessions: sessionsByRef,
         earlyContext,
         goals,
