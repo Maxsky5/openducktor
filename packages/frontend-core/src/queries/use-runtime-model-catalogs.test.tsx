@@ -12,7 +12,7 @@ import type {
   AgentRuntimeCatalog,
   RuntimeWorkingDirectoryRef,
 } from "@openducktor/core";
-import { QueryClientProvider } from "@tanstack/react-query";
+import { type QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { PropsWithChildren, ReactElement } from "react";
 import { createClientQueryClient } from "../connection/client-query-client";
 import { HostRuntimeStatusContext } from "../sessions/session-contexts";
@@ -23,7 +23,12 @@ import {
   createHostRuntimeStatusFixture,
   createRuntimeCatalogFixture,
 } from "../test-support/shared-test-fixtures";
-import { runtimeCatalogQueryKeys } from "./runtime-catalog";
+import {
+  type RuntimeCatalogRef,
+  runtimeCatalogQueryKeys,
+  runtimeCatalogQueryOptions,
+} from "./runtime-catalog";
+import { refetchFailedRuntimeQueries } from "./runtime-query-invalidation";
 import {
   useRuntimeModelCatalogQuery,
   useRuntimeModelCatalogs,
@@ -573,6 +578,204 @@ describe("useRuntimeModelCatalogs", () => {
     expect(harness.getLatest().isLoading).toBe(false);
     expect(loadCatalog).toHaveBeenCalledTimes(1);
     await harness.unmount();
+  });
+
+  describe("for a view that only describes one model", () => {
+    const model = { providerId: "claude", modelId: "opus" };
+    const entry = (modelName: string, modelId = "opus"): AgentModelCatalog["models"][number] => ({
+      id: `claude/${modelId}`,
+      providerId: "claude",
+      providerName: "Claude",
+      modelId,
+      modelName,
+      variants: ["high"],
+    });
+    const catalogWith = (overrides: Partial<AgentModelCatalog>): AgentModelCatalog => ({
+      ...catalogFor("claude"),
+      ...overrides,
+    });
+    const folder = (overrides: Partial<RuntimeCatalogRef> = {}): RuntimeCatalogRef => ({
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "workspace-1",
+      runtimeKind: "claude",
+      workingDirectory: "/repo",
+      ...overrides,
+    });
+    const described = async (
+      cached: { ref: RuntimeCatalogRef; catalog: AgentModelCatalog; stale?: boolean }[],
+      ownError?: Error,
+    ) => {
+      const client = createClientQueryClient();
+      for (const { ref, catalog, stale } of cached) {
+        const queryKey = runtimeCatalogQueryKeys.catalog(ref);
+        client.setQueryData(queryKey, { models: { status: "available", catalog } });
+        if (stale) await client.invalidateQueries({ queryKey, refetchType: "none" });
+      }
+      const ownCatalog = catalogWith({ models: [entry("Own name")] });
+      const loadCatalog = mock(async (_ref: RuntimeWorkingDirectoryRef) => {
+        if (ownError) throw ownError;
+        return createRuntimeCatalogFixture({ models: ownCatalog });
+      });
+      if (ownError) {
+        await client
+          .fetchQuery(
+            runtimeCatalogQueryOptions(folder({ workingDirectory: "/repo/wt" }), loadCatalog),
+          )
+          .catch(() => undefined);
+        loadCatalog.mockClear();
+      }
+      const harness = createHookHarness(
+        useRuntimeModelCatalogQuery,
+        {
+          runtimeRef: folder({ workingDirectory: "/repo/wt" }),
+          loadRuntimeCatalog: loadCatalog,
+          describedModel: model,
+        },
+        {
+          wrapper: ({ children }: PropsWithChildren): ReactElement => (
+            <QueryClientProvider client={client}>
+              <HostRuntimeStatusContext value={readyRuntimeStatus}>
+                {children}
+              </HostRuntimeStatusContext>
+            </QueryClientProvider>
+          ),
+        },
+      );
+      await harness.mount();
+      return { client, harness, loadCatalog, ownCatalog };
+    };
+
+    test.each([
+      { name: "lists the model", catalog: catalogWith({ models: [entry("Opus 5.6")] }) },
+      {
+        name: "lists the model as disabled",
+        catalog: catalogWith({ disabledEntries: [entry("Opus 5.6")] }),
+      },
+      {
+        name: "lists the model under its new ID",
+        catalog: catalogWith({ models: [{ ...entry("Opus 5.6", "opus-5"), aliases: ["opus"] }] }),
+      },
+    ])("reads no catalog when a fresh one of the profile $name", async ({ catalog }) => {
+      const { harness, loadCatalog } = await described([
+        { ref: folder({ workspaceId: "workspace-2" }), catalog },
+      ]);
+
+      expect(harness.getLatest()).toMatchObject({ catalog, isLoading: false, error: null });
+      expect(loadCatalog).not.toHaveBeenCalled();
+      await harness.unmount();
+    });
+
+    test("shows a new name of the borrowed catalog while the view stays open", async () => {
+      const { client, harness, loadCatalog } = await described([
+        { ref: folder(), catalog: catalogWith({ models: [entry("Opus 5.6")] }) },
+      ]);
+      const renamed = catalogWith({ models: [entry("Opus 5.7")] });
+
+      await harness.run(() => {
+        client.setQueryData(runtimeCatalogQueryKeys.catalog(folder()), {
+          models: { status: "available", catalog: renamed },
+        });
+      });
+
+      await harness.waitFor((state) => state.catalog?.models[0]?.modelName === "Opus 5.7", 500);
+      expect(loadCatalog).not.toHaveBeenCalled();
+      await harness.unmount();
+    });
+
+    test.each([
+      {
+        name: "is invalidated",
+        change: (client: QueryClient) =>
+          client.invalidateQueries({
+            queryKey: runtimeCatalogQueryKeys.catalog(folder()),
+            refetchType: "none",
+          }),
+      },
+      {
+        name: "is removed",
+        change: async (client: QueryClient) =>
+          client.removeQueries({ queryKey: runtimeCatalogQueryKeys.catalog(folder()) }),
+      },
+    ])("reads its own folder when the borrowed catalog $name", async ({ change }) => {
+      const { client, harness, loadCatalog, ownCatalog } = await described([
+        { ref: folder(), catalog: catalogWith({ models: [entry("Opus 5.6")] }) },
+      ]);
+      expect(loadCatalog).not.toHaveBeenCalled();
+
+      await harness.run(() => change(client));
+
+      await harness.waitFor((state) => state.catalog === ownCatalog, 500);
+      expect(loadCatalog).toHaveBeenCalledTimes(1);
+      await harness.unmount();
+    });
+
+    test("keeps the read error of its own folder and reads it again on return", async () => {
+      const { client, harness, loadCatalog } = await described(
+        [{ ref: folder(), catalog: catalogWith({ models: [entry("Opus 5.6")] }) }],
+        new Error("Sign in to Claude."),
+      );
+
+      await harness.waitFor((state) => state.error === "Sign in to Claude.", 500);
+      const reads = loadCatalog.mock.calls.length;
+      expect(reads).toBeLessThanOrEqual(1);
+
+      await harness.run(() => refetchFailedRuntimeQueries(client));
+
+      expect(loadCatalog).toHaveBeenCalledTimes(reads + 1);
+      expect(harness.getLatest().error).toBe("Sign in to Claude.");
+      await harness.unmount();
+    });
+
+    test("prefers the names of its own workspace", async () => {
+      const inWorkspace = catalogWith({ models: [entry("Workspace name")] });
+      const { harness, loadCatalog } = await described([
+        {
+          ref: folder({ workspaceId: "workspace-2" }),
+          catalog: catalogWith({ models: [entry("Other name")] }),
+        },
+        { ref: folder(), catalog: inWorkspace },
+      ]);
+
+      expect(harness.getLatest().catalog).toBe(inWorkspace);
+      expect(loadCatalog).not.toHaveBeenCalled();
+      await harness.unmount();
+    });
+
+    test("keeps the fresh catalog of its own folder, also when it does not list the model", async () => {
+      const own = catalogWith({ models: [entry("Haiku 5.5", "haiku")] });
+      const { harness, loadCatalog } = await described([
+        { ref: folder(), catalog: catalogWith({ models: [entry("Opus 5.6")] }) },
+        { ref: folder({ workingDirectory: "/repo/wt" }), catalog: own },
+      ]);
+
+      expect(harness.getLatest().catalog).toBe(own);
+      expect(loadCatalog).not.toHaveBeenCalled();
+      await harness.unmount();
+    });
+
+    test.each([
+      { name: "does not list the model", ref: folder(), known: entry("Haiku 5.5", "haiku") },
+      { name: "is stale", ref: folder(), known: entry("Old name"), stale: true },
+      {
+        name: "belongs to another profile",
+        ref: folder({ runtimeProfileId: "claude-work" }),
+        known: entry("Work name"),
+      },
+      {
+        name: "belongs to another runner",
+        ref: folder({ runnerId: "another-runner" }),
+        known: entry("Remote name"),
+      },
+    ])("reads its own folder when the known catalog $name", async ({ ref, known, stale }) => {
+      const { harness, loadCatalog, ownCatalog } = await described([
+        { ref, catalog: catalogWith({ models: [known] }), ...(stale && { stale }) },
+      ]);
+
+      await harness.waitFor((state) => state.catalog === ownCatalog, 2000);
+      expect(loadCatalog).toHaveBeenCalledTimes(1);
+      expect(loadCatalog.mock.calls[0]?.[0].workingDirectory).toBe("/repo/wt");
+      await harness.unmount();
+    });
   });
 });
 
