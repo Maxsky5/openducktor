@@ -332,6 +332,7 @@ function useWorkspaceSessionChatSurface({
       handoff,
       send: {
         identity,
+        runtimeProfileId: record.runtimeProfileId,
         workspaceId: workspace.workspaceId,
         runtimeDescriptor: descriptor,
         modelCatalog,

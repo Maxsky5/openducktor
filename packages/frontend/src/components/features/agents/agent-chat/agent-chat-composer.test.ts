@@ -37,6 +37,7 @@ const buildModel = () => ({
   commentOwnerKey: null,
   busySendBlockedReason: null,
   steerBlockedReason: null,
+  typedGoalIsCommand: false,
   runningTurnModel: null,
   messageQueue: null,
   goalRow: null,

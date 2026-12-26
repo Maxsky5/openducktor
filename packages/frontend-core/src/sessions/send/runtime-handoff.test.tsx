@@ -262,6 +262,7 @@ test.each([false, true])(
                 ),
               draftScope: scope,
               steerBlockedReason: null,
+              typedGoalIsCommand: false,
               runningTurnModel: null,
               handoff: delivery,
             },

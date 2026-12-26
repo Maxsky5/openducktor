@@ -52,6 +52,7 @@ export const createAgentChatModelFixture = (): AgentChatModel => {
       citationOwnerKey: null,
       commentOwnerKey: null,
       steerBlockedReason: null,
+      typedGoalIsCommand: false,
       runningTurnModel: null,
       messageQueue: null,
       goalRow: null,

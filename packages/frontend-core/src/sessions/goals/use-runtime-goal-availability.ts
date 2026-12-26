@@ -1,12 +1,9 @@
-import {
-  resolveRuntimeProfileId,
-  type RuntimeKind,
-  type RuntimeProfileId,
-} from "@openducktor/contracts";
+import type { RuntimeKind, RuntimeProfileId } from "@openducktor/contracts";
 import type { AgentSessionState } from "../../types/agent-orchestrator";
 import { type AgentDeliveryAvailability, resolveRuntimeGoalAvailability } from "@openducktor/core";
 import { useMemo } from "react";
 import { useRuntimeAvailabilityContext } from "../../app-state/app-state-contexts";
+import { readRuntimeProfileStatus } from "../../lib/runtime-readiness";
 import { useHostRuntimeStatusContext } from "../session-contexts";
 import { MISSING_RUNTIME_REASON } from "../send/agent-message-send-policy";
 
@@ -21,14 +18,9 @@ export const useRuntimeGoalAvailability = (
   runtimeProfileId?: RuntimeProfileId | null,
 ): AgentDeliveryAvailability | null => {
   const { allRuntimeDefinitions } = useRuntimeAvailabilityContext();
-  const { statusByKind, statusByProfileId } = useHostRuntimeStatusContext();
-  const resolvedProfileId = runtimeKind
-    ? resolveRuntimeProfileId(runtimeKind, runtimeProfileId ?? undefined)
-    : null;
+  const runtimeStatus = useHostRuntimeStatusContext();
   const version = runtimeKind
-    ? ((resolvedProfileId ? statusByProfileId?.[resolvedProfileId]?.version : undefined) ??
-      statusByKind[runtimeKind]?.version ??
-      null)
+    ? (readRuntimeProfileStatus(runtimeStatus, runtimeKind, runtimeProfileId)?.version ?? null)
     : null;
   return useMemo(() => {
     if (!runtimeKind) return null;

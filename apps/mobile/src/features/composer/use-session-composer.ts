@@ -247,6 +247,7 @@ export function useSessionComposer({ onSent }: { onSent: () => void }) {
   );
   const delivery = useAgentChatSend({
     identity,
+    runtimeProfileId: target.runtimeProfileId,
     workspaceId: target.workspace.workspaceId,
     runtimeDescriptor: descriptor,
     modelCatalog,
@@ -318,6 +319,7 @@ export function useSessionComposer({ onSent }: { onSent: () => void }) {
     speed: null,
     pendingSendItems:
       chatItems.pendingSendItems.length > 0 ? chatItems.pendingSendItems : undefined,
+    typedGoalIsCommand: delivery.typedGoalIsCommand,
     supportsAttachments: promptInput.support.supportsAttachments,
     steerBlockedReason: delivery.steerBlockedReason,
     supportsFileSearch: promptInput.support.supportsFileSearch,
@@ -356,6 +358,7 @@ export function useSessionComposer({ onSent }: { onSent: () => void }) {
     model: {
       isSessionWorking: facts.isWorking,
       foregroundTurnActive: facts.foregroundTurnActive,
+      typedGoalIsCommand: delivery.typedGoalIsCommand,
       onSend: sendDraft,
       draftScope,
       steerBlockedReason: delivery.steerBlockedReason,

@@ -1537,6 +1537,7 @@ describe("createAgentSessionCommandService", () => {
       } = {
         activity: "idle",
       },
+      runtimeProfileId?: string,
     ) => {
       const goalInputs: Parameters<ControlServiceInput["runtime"]["controlGoal"]>[0][] = [];
       const service = createAgentSessionCommandService({
@@ -1573,7 +1574,9 @@ describe("createAgentSessionCommandService", () => {
         },
         tasks: {
           agentSessionsList: () =>
-            Effect.succeed([{ ...summary, role: "build", selectedModel: storedModel }]),
+            Effect.succeed([
+              { ...summary, role: "build", selectedModel: storedModel, runtimeProfileId },
+            ]),
           agentSessionUpsert: () => Effect.die(new Error("unexpected store")),
           agentSessionUpdateModel: () => Effect.die(new Error("unexpected stored model update")),
         },
@@ -1653,6 +1656,25 @@ describe("createAgentSessionCommandService", () => {
         ),
       ).rejects.toThrow("Add an objective, or use pause, resume, or clear.");
       expect(goalInputs).toEqual([]);
+    });
+
+    test("checks a goal message against the runtime profile of the saved session", async () => {
+      const { service, goalInputs } = createGoalService(
+        {
+          blockedReason: (_kind, _command, runtimeProfileId) =>
+            Effect.succeed(
+              runtimeProfileId === "work" ? null : "Goals need OpenCode 2.2.1 or later.",
+            ),
+        },
+        { activity: "idle" },
+        "work",
+      );
+      const { delivery: _delivery, ...content } = workflowSend;
+      await Effect.runPromise(service.prepareUserMessage({ ...content, parts: goalParts("Ship") }));
+      await Effect.runPromise(
+        service.sendUserMessage({ ...workflowSend, parts: goalParts("Ship") }),
+      );
+      expect(goalInputs).toMatchObject([{ command: { kind: "set", objective: "Ship" } }]);
     });
 
     test("a Stop during a goal Resume cancels the Resume before it reaches the runtime", async () => {

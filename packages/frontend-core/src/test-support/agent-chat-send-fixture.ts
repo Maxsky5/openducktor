@@ -24,6 +24,7 @@ export const useAgentChatSendForTarget = (
   const { sendAgentMessage } = useAgentOperationsContext();
   return useAgentChatSend({
     identity: null,
+    runtimeProfileId: undefined,
     workspaceId: "workspace-1",
     runtimeDescriptor: OPENCODE_RUNTIME_DESCRIPTOR,
     modelCatalog: null,
@@ -46,6 +47,7 @@ export const createAgentChatSendFixture = (
   steerBlockedReason: null,
   runningTurnModel: null,
   isSending: false,
+  typedGoalIsCommand: false,
   onSend: async () => true,
   ...overrides,
 });

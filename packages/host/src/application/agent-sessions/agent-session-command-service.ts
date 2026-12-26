@@ -403,12 +403,13 @@ export const createAgentSessionCommandService = ({
           Effect.gen(function* () {
             yield* requireReadySession(ref);
             const prepared = yield* policy.prepareSend(ref);
-            if ((yield* owner.root(ref)).sessionScope.subagent) {
+            const root = yield* owner.root(ref);
+            if (root.sessionScope.subagent) {
               if (dependencies.prepareSubagent) yield* dependencies.prepareSubagent(ref);
               return { ...prepared, parts: yield* literalSubagentParts(prepared.parts) };
             }
             const goalCommand = yield* sessionGoalCommandOf(prepared.parts);
-            if (goalCommand) yield* goals.requireAllowed(ref, goalCommand);
+            if (goalCommand) yield* goals.requireAllowed(ref, goalCommand, root);
             return prepared;
           }),
           input.submissionId,
