@@ -203,11 +203,7 @@ test.each(["local_repo_root", "local_worktree"] as const)(
       // Only the profile of the session has goals.
       runtimeStatus: createHostRuntimeStatusContextValue({
         statusByKind: { opencode: createHostRuntimeStatusFixture({ version: "2.0.24" }) },
-        statusByProfileId: {
-          opencode: createHostRuntimeStatusFixture({ version: "2.0.24" }),
-          work: createHostRuntimeStatusFixture({ version: "2.2.1" }),
-        },
-        profilesById: {},
+        statusByProfileId: { work: createHostRuntimeStatusFixture({ version: "2.2.1" }) },
       }),
     });
     browserAnnotationStoreOf(connection)

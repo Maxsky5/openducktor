@@ -317,8 +317,7 @@ export function useAgentStudioSessionActions({
   );
   const messageDelivery = useAgentChatSend({
     identity: stableSelectedSessionIdentity,
-    runtimeProfileId:
-      loadedSession?.runtimeProfileId ?? selectedSession.selectedModel?.runtimeProfileId,
+    runtimeProfileId: selectedSession.runtimeProfileId,
     workspaceId: activeWorkspaceId,
     runtimeDescriptor: sessionState.runtimeDescriptor,
     modelCatalog: selectedSession.runtimeData.modelCatalog,

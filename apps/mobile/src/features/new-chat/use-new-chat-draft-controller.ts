@@ -152,7 +152,7 @@ export function useNewChatDraftController({
     isWaitingInput: false,
     isResumingSession: false,
     speed: model.speed,
-    // The launch turns a typed `/goal` into the command, and refuses it without goals.
+    // A new session never sends a typed `/goal` as text. Without goals, the launch refuses it.
     typedGoalIsCommand: true,
     supportsAttachments: core.promptInput.support.supportsAttachments,
     steerBlockedReason: null,

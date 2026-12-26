@@ -432,6 +432,7 @@ describe("useAgentStudioSelectionController", () => {
       expect(harness.getLatest().view.selectedSession.loadedSession).toBeNull();
 
       const loadedSession = createSession("task-1", "session-reloaded", {
+        runtimeProfileId: "work",
         sessionAssociation: {
           kind: "workflow",
           workspaceId: "workspace-1",
@@ -454,6 +455,7 @@ describe("useAgentStudioSelectionController", () => {
       expect(harness.getLatest().view.selectedSession.transcriptState).toEqual({
         kind: "visible",
       });
+      expect(harness.getLatest().view.selectedSession.runtimeProfileId).toBe("work");
       expect(harness.getLatest().view.selectedSession.loadedSession?.externalSessionId).toBe(
         "session-reloaded",
       );

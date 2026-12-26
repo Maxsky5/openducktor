@@ -23,7 +23,7 @@ export type ComposerSubmitModel = {
   isSessionWorking: boolean;
   /** True while the session runs a turn in the foreground. */
   foregroundTurnActive?: boolean | undefined;
-  /** True when a typed `/goal` runs as the command. The submit then sends it as the command. */
+  /** True when a typed `/goal` runs as the command. */
   typedGoalIsCommand: boolean;
   onSend: AgentChatSend["onSend"];
   draftScope: { key: string };

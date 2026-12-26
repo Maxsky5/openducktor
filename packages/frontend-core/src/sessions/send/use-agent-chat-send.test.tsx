@@ -555,27 +555,17 @@ describe("useAgentChatSend", () => {
     });
 
     test.each([
-      { runtimeVersion: "2.2.1", isCommand: true },
-      { runtimeVersion: "2.0.24", isCommand: false },
-    ])("a typed /goal is the command only with goals, on OpenCode $runtimeVersion", (input) => {
-      const { view } = renderChatSend({}, input);
-      expect(view.result.current.typedGoalIsCommand).toBe(input.isCommand);
+      { profile: undefined, runtimeVersion: "2.2.1", isCommand: true },
+      { profile: undefined, runtimeVersion: "2.0.24", isCommand: false },
+      { profile: "work", runtimeVersion: "2.0.24", workProfileVersion: "2.2.1", isCommand: true },
+      { profile: "work", runtimeVersion: "2.2.1", workProfileVersion: "2.0.24", isCommand: false },
+      { profile: "work", runtimeVersion: "2.2.1", workProfileVersion: null, isCommand: false },
+      { profile: "work", runtimeVersion: "2.2.1", isCommand: false },
+    ])("reads goals from the profile of the session: %o", ({ profile, isCommand, ...versions }) => {
+      const { view } = renderChatSend({ runtimeProfileId: profile }, versions);
+      expect(view.result.current.typedGoalIsCommand).toBe(isCommand);
       view.unmount();
     });
-
-    test.each([
-      { runtimeVersion: "2.0.24", workProfileVersion: "2.2.1", isCommand: true },
-      { runtimeVersion: "2.2.1", workProfileVersion: "2.0.24", isCommand: false },
-      { runtimeVersion: "2.2.1", workProfileVersion: null, isCommand: false },
-      { runtimeVersion: "2.2.1", workProfileVersion: undefined, isCommand: false },
-    ])(
-      "reads goals from the profile of the session: $workProfileVersion, default $runtimeVersion",
-      ({ isCommand, ...versions }) => {
-        const { view } = renderChatSend({ runtimeProfileId: "work" }, versions);
-        expect(view.result.current.typedGoalIsCommand).toBe(isCommand);
-        view.unmount();
-      },
-    );
 
     test("ends the send and reports a failure", async () => {
       const failure = new Error("send failed");

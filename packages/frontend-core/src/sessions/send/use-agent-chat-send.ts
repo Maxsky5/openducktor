@@ -168,13 +168,10 @@ export function useAgentChatSend({
     : null;
 
   // Without goals, a typed `/goal …` goes to the runtime as text.
-  const typedGoalIsCommand = useMemo(
-    () =>
-      !literal &&
-      runtimeDescriptor !== null &&
-      resolveRuntimeGoalAvailability(runtimeDescriptor, runtimeVersion).available,
-    [literal, runtimeDescriptor, runtimeVersion],
-  );
+  const typedGoalIsCommand =
+    !literal &&
+    runtimeDescriptor !== null &&
+    resolveRuntimeGoalAvailability(runtimeDescriptor, runtimeVersion).available;
 
   const steerBlockedReason = useMemo((): string | null => {
     if (!identity) return null;

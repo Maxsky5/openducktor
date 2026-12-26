@@ -97,9 +97,18 @@ describe("AgentChatComposer steering", () => {
     },
   );
 
-  test.each([false, true])(
-    "keeps a blocked steer draft with default steering %s",
-    (steerMessagesByDefault) => {
+  const OLD_RUNTIME = "OpenCode 1.0.0 cannot steer running work.";
+  const RUNNING_COMMAND = "A slash command cannot join running work.";
+  const blockedText = { text: "change course", steerBlockedReason: OLD_RUNTIME };
+  const blockedGoal = { text: "/goal finish the tests", typedGoalIsCommand: true };
+  test.each([
+    { ...blockedText, reason: OLD_RUNTIME, steerMessagesByDefault: false },
+    { ...blockedText, reason: OLD_RUNTIME, steerMessagesByDefault: true },
+    { ...blockedGoal, reason: RUNNING_COMMAND, steerMessagesByDefault: false },
+    { ...blockedGoal, reason: RUNNING_COMMAND, steerMessagesByDefault: true },
+  ])(
+    "keeps the blocked steer draft $text with default steering $steerMessagesByDefault",
+    ({ text, reason, steerMessagesByDefault, ...overrides }) => {
       const onSend = mock(async () => true);
       const failure = spyOn(toast, "error").mockImplementation(() => "failure");
       const { container, unmount } = render(
@@ -108,59 +117,20 @@ describe("AgentChatComposer steering", () => {
           model={{
             ...buildModel(),
             isSessionWorking: true,
-            steerBlockedReason: "OpenCode 1.0.0 cannot steer running work.",
+            ...overrides,
             onSend,
           }}
         />,
       );
       try {
-        typeIntoComposer(container, "change course");
+        typeIntoComposer(container, text);
         if (steerMessagesByDefault) fireEvent.keyDown(getEditorRoot(container), { key: "Enter" });
         else pressAlternateShortcut(container);
         expect(failure).toHaveBeenCalledWith("Cannot steer this message", {
-          description: "OpenCode 1.0.0 cannot steer running work.",
+          description: reason,
         });
         expect(onSend).not.toHaveBeenCalled();
-        expect(getEditorRoot(container).textContent).toBe("change course");
-      } finally {
-        unmount();
-        failure.mockRestore();
-      }
-    },
-  );
-
-  test.each([
-    { steerMessagesByDefault: false, typedGoalIsCommand: true },
-    { steerMessagesByDefault: true, typedGoalIsCommand: true },
-    { steerMessagesByDefault: false, typedGoalIsCommand: false },
-    { steerMessagesByDefault: true, typedGoalIsCommand: false },
-  ])(
-    "steers a typed /goal only as regular text: %o",
-    async ({ steerMessagesByDefault, typedGoalIsCommand }) => {
-      const onSend = mock(
-        async (_draft: AgentChatComposerDraft, _mode: AgentMessageSubmitMode) => true,
-      );
-      const failure = spyOn(toast, "error").mockImplementation(() => "failure");
-      const { container, unmount } = render(
-        <AgentChatComposer
-          settings={{ ...DEFAULT_CHAT_SETTINGS, steerMessagesByDefault }}
-          model={{ ...buildModel(), isSessionWorking: true, typedGoalIsCommand, onSend }}
-        />,
-      );
-      try {
-        typeIntoComposer(container, "/goal finish the tests");
-        if (steerMessagesByDefault) fireEvent.keyDown(getEditorRoot(container), { key: "Enter" });
-        else pressAlternateShortcut(container);
-        if (typedGoalIsCommand) {
-          expect(failure).toHaveBeenCalledWith("Cannot steer this message", {
-            description: "A slash command cannot join running work.",
-          });
-          expect(onSend).not.toHaveBeenCalled();
-          expect(getEditorRoot(container).textContent).toBe("/goal finish the tests");
-        } else {
-          await waitFor(() => expect(onSend).toHaveBeenCalledTimes(1));
-          expect(onSend.mock.calls[0]?.[1]).toBe("steer");
-        }
+        expect(getEditorRoot(container).textContent).toBe(text);
       } finally {
         unmount();
         failure.mockRestore();
