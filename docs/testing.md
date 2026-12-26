@@ -146,6 +146,6 @@ ODT_HTML_PREVIEW_CHROME="/path/to/chrome" \
 The Claude catalog read depends on the MCP startup of the real Claude Code CLI. Two parts of it are not documented: a message with `shouldQuery: false` ends with a `result`, and the prompts of a late MCP server come before it. Run this test after a Claude Agent SDK update. It uses a temporary home folder and a local server in place of the Anthropic API.
 
 ```sh
-ODT_LIVE_CLAUDE="$(command -v claude)" \
+ODT_LIVE_CLAUDE="/path/to/claude" \
   bun run --filter @openducktor/host test src/adapters/claude/claude-mcp-startup.live.test.ts
 ```
