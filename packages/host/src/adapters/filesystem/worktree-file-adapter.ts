@@ -13,6 +13,7 @@ import type { MachineWorktreeFilePort, WorktreeFileError } from "../../ports/wor
 import { hasErrorCode } from "./filesystem-error-code";
 import { retryWhilePathIsHeld } from "./held-path-retry";
 import { ensureCopiedLinkStaysInWorktree, validateSourceTree } from "./worktree-copy-checks";
+import { copyFolder } from "./worktree-folder-copy";
 import { countLeftoverFiles } from "./worktree-leftover-files";
 
 const normalizeMissingPath = (inputPath: string): string => path.resolve(inputPath);
@@ -197,22 +198,7 @@ const copyPath = (
       "destination",
     );
     if (stats.isDirectory()) {
-      yield* Effect.tryPromise({
-        try: () =>
-          cp(sourcePath, destinationPath, {
-            dereference: false,
-            errorOnExist: false,
-            force: true,
-            preserveTimestamps: true,
-            recursive: true,
-            verbatimSymlinks: true,
-          }),
-        catch: (cause) =>
-          toHostOperationError(cause, "worktreeFile.copyDirectory", {
-            sourcePath,
-            destinationPath,
-          }),
-      });
+      yield* copyFolder(sourcePath, destinationPath);
       return;
     }
     yield* Effect.tryPromise({
