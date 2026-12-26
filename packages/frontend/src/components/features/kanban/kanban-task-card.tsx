@@ -727,6 +727,8 @@ const taskLeadingAction = ({
         </>
       ),
       onSelect: () => workflowActions.onConfirmTaskAction(task.id, leadingCoreAction.confirmation),
+      onIntent: () =>
+        workflowActions.onActionIntent(task.id, { kind: "core", action: leadingCoreAction }),
     };
   }
   if (!leadingActiveSession) return undefined;
@@ -806,6 +808,9 @@ function TaskActions({
         disabledActions={footer.disabledActions}
         hideWhenEmpty
         onAction={runAction}
+        onActionIntent={(action) =>
+          workflowActions.onActionIntent(task.id, { kind: "workflow", action })
+        }
         leadingAction={leadingAction}
         size="sm"
         expandPrimary

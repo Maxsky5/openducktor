@@ -18,6 +18,7 @@ const renderDialog = (
       task={{ id: "task-1", title: "Fix login" }}
       impact={{
         isLoading: false,
+        isRefreshing: false,
         isLoadingStopImpact,
         hasManagedSessionCleanup: false,
         managedWorktreeCount: 0,

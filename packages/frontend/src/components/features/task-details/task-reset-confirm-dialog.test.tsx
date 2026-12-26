@@ -14,6 +14,7 @@ describe("TaskResetConfirmDialog", () => {
         task={{ id: "TASK-123", title: "Fix login" }}
         impact={{
           isLoading: false,
+          isRefreshing: false,
           isLoadingStopImpact: false,
           hasManagedSessionCleanup: true,
           managedWorktreeCount: 2,
@@ -48,6 +49,7 @@ describe("TaskResetConfirmDialog", () => {
         task={{ id: "TASK-123", title: "Fix login" }}
         impact={{
           isLoading: true,
+          isRefreshing: false,
           isLoadingStopImpact: false,
           hasManagedSessionCleanup: false,
           managedWorktreeCount: 0,
@@ -76,6 +78,7 @@ describe("TaskResetConfirmDialog", () => {
         task={{ id: "TASK-123", title: "Fix login" }}
         impact={{
           isLoading: false,
+          isRefreshing: false,
           isLoadingStopImpact: false,
           hasManagedSessionCleanup: false,
           managedWorktreeCount: 0,

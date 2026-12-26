@@ -1,5 +1,5 @@
-import { describe, expect, test } from "bun:test";
-import { render } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, jest, mock, test } from "bun:test";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { createElement } from "react";
 import { createTaskCardFixture } from "@/pages/agents/agent-studio-test-utils";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -150,5 +150,66 @@ describe("TaskWorkflowActionGroup in the task details", () => {
     });
     expect(primary).not.toContain("rounded-r-none");
     expect(menu).not.toContain("rounded-l-none");
+  });
+});
+
+describe("TaskWorkflowActionGroup intent", () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  test("names only the menu item that the pointer rests on, and nothing when the menu opens", () => {
+    const onActionIntent = mock((_action: string) => {});
+    const onExtraIntent = mock(() => {});
+    render(
+      createElement(
+        TooltipProvider,
+        null,
+        createElement(TaskWorkflowActionGroup, {
+          task: createTaskCardFixture(),
+          onAction: noop,
+          onActionIntent,
+          actions: {
+            primaryAction: "human_approve",
+            secondaryActions: ["reset_implementation", "human_request_changes"],
+            allActions: ["human_approve", "reset_implementation", "human_request_changes"],
+          },
+          extraMenuActions: [
+            {
+              id: "delete-task",
+              label: "Delete Task",
+              icon: createElement("span"),
+              onSelect: noop,
+              onIntent: onExtraIntent,
+            },
+          ],
+        }),
+      ),
+    );
+    const more = screen.getByRole("button", { name: "More" });
+    fireEvent.click(more);
+    act(() => {
+      jest.advanceTimersByTime(1000);
+    });
+    expect(onActionIntent).not.toHaveBeenCalled();
+    expect(onExtraIntent).not.toHaveBeenCalled();
+
+    const items = within(screen.getByRole("dialog")).getAllByRole("button");
+    for (const item of items) {
+      fireEvent.pointerEnter(item);
+      jest.advanceTimersByTime(20);
+      fireEvent.pointerLeave(item);
+    }
+    jest.advanceTimersByTime(1000);
+    expect(onActionIntent).not.toHaveBeenCalled();
+    expect(onExtraIntent).not.toHaveBeenCalled();
+
+    fireEvent.pointerEnter(within(screen.getByRole("dialog")).getByText("Delete Task"));
+    jest.advanceTimersByTime(50);
+    expect(onExtraIntent).toHaveBeenCalledTimes(1);
+    expect(onActionIntent).not.toHaveBeenCalled();
   });
 });

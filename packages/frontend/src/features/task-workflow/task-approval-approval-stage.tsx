@@ -10,6 +10,7 @@ import {
 import type { TaskApprovalApprovalModalModel } from "@openducktor/frontend-core/tasks/approval/task-approval-types";
 import type { TaskCloseMergeCheck } from "@openducktor/frontend-core/tasks/approval/use-task-approval-merge-check";
 import type { TaskApprovalImpact } from "@openducktor/frontend-core/tasks/details/use-task-close-impact";
+import { ConfirmButton } from "@/components/features/confirm/confirm-button";
 import { Button } from "@/components/ui/button";
 import { DialogBody, DialogFooter } from "@/components/ui/dialog";
 import { InlineCodeText } from "@/components/ui/inline-code-text";
@@ -23,6 +24,7 @@ import {
   STAGE_ACTIONS_FOOTER_CLASS,
   STAGE_BODY_CLASS,
   STAGE_CONTENT_CLASS,
+  TASK_APPROVAL_LOADING_LABEL,
 } from "./task-approval-stage-controls";
 
 /** The approval stage: Direct Merge, Pull Request, or Close Task, with its confirmation. */
@@ -65,10 +67,12 @@ export function TaskApprovalApprovalStage({
         >
           {COPY.cancel}
         </Button>
-        <Button
+        <ConfirmButton
           type="button"
           variant={model.mode === "close_task" ? "warning" : "default"}
           disabled={submit.confirmDisabled}
+          isRefreshing={submit.isRefreshing}
+          refreshingLabel={TASK_APPROVAL_LOADING_LABEL}
           onClick={model.onConfirm}
         >
           {model.isSubmitting ? (
@@ -77,7 +81,7 @@ export function TaskApprovalApprovalStage({
             <ConfirmIcon data-icon="inline-start" />
           )}
           {submit.confirmLabel}
-        </Button>
+        </ConfirmButton>
       </DialogFooter>
     </>
   );

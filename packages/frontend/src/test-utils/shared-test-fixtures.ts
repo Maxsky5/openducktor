@@ -93,6 +93,7 @@ export const createTaskWorkflowActionsFixture = (
     onRemoveTaskWorktree: async () => {},
     onDelete: async () => {},
     onConfirmTaskAction: () => {},
+    onActionIntent: () => {},
     onDetectPullRequest: () => {},
     onUnlinkPullRequest: () => {},
     detectingPullRequestTaskIds: new Set<string>(),

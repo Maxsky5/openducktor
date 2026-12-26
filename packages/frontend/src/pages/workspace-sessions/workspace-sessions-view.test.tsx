@@ -202,6 +202,9 @@ describe("Worktree archive actions", () => {
         if (!removeWorktree) fireEvent.click(removal);
         const submit = dialog.getByRole<HTMLButtonElement>("button", { name: "Archive session" });
         await waitFor(() => expect(submit.disabled).toBe(false), { timeout: 800 });
+        await waitFor(() => expect(submit.getAttribute("aria-disabled")).toBeNull(), {
+          timeout: 800,
+        });
         fireEvent.click(submit);
         const expectedRequest: WorkspaceSessionArchiveInput = {
           workspaceId: view.workspaceId,

@@ -2,13 +2,18 @@ import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 import { useCallback, useContext, useMemo } from "react";
 import type * as React from "react";
-import { useMinimumLoader } from "@openducktor/frontend-core/lib/use-minimum-loader";
+import {
+  MINIMUM_LOADER_MS,
+  useMinimumLoader,
+} from "@openducktor/frontend-core/lib/use-minimum-loader";
+import { useHasLasted } from "@/lib/use-has-lasted";
 import { cn } from "@/lib/utils";
 import type { DialogMotion } from "./dialog-presence";
 import { observeDialogResize } from "./dialog-resize";
 import { DialogRoot, useDialogOpen } from "./dialog-root";
 import { DialogLoadingContent } from "./dialog-loading";
 import { DialogLoadingContext } from "./dialog-loading-context";
+import { DialogOpeningContext } from "./dialog-opening-context";
 import { afterDialogCloseAutoFocus } from "./open-dialogs";
 
 function Dialog(props: React.ComponentProps<typeof DialogRoot>) {
@@ -52,6 +57,7 @@ function DialogContent({
   closeButton,
   loading,
   loadingLabel = "Loading…",
+  guardsOpening = false,
   onCloseAutoFocus,
   ref,
   ...props
@@ -69,9 +75,17 @@ function DialogContent({
   /** Loads the body and its actions for at least 500 ms while the header stays visible. */
   loading?: boolean | undefined;
   loadingLabel?: string | undefined;
+  /**
+   * For a dialog that can open with early content in place of its loader. Its body and its footer
+   * do not react for the time of a loader, so the second click of a double click changes nothing.
+   * The close button, Escape, and a click outside work.
+   */
+  guardsOpening?: boolean;
 }) {
   const isOpen = useDialogOpen("DialogContent", "Dialog");
   const isLoading = useMinimumLoader(loading === true, isOpen);
+  const hasSettled = useHasLasted(guardsOpening && isOpen, MINIMUM_LOADER_MS);
+  const isOpening = guardsOpening && !hasSettled;
   const shouldResize = resize ?? motion === "animated";
   const loadingState = useMemo(
     () => (loading === undefined ? null : { loading: isLoading, label: loadingLabel }),
@@ -150,7 +164,9 @@ function DialogContent({
           inert={!isOpen}
           aria-busy={isLoading || undefined}
         >
-          <DialogLoadingContext value={loadingState}>{children}</DialogLoadingContext>
+          <DialogOpeningContext value={isOpening}>
+            <DialogLoadingContext value={loadingState}>{children}</DialogLoadingContext>
+          </DialogOpeningContext>
           {renderedCloseButton}
         </DialogPrimitive.Content>
       </div>
@@ -158,14 +174,16 @@ function DialogContent({
   );
 }
 
-function DialogBody({ className, children, ...props }: React.ComponentProps<"div">) {
+function DialogBody({ className, children, inert, ...props }: React.ComponentProps<"div">) {
   const state = useContext(DialogLoadingContext);
   const loading = state?.loading === true;
+  const isOpening = useContext(DialogOpeningContext);
   return (
     <div
       data-slot="dialog-body"
       className={cn("min-w-0 flex-1", className, loading && "px-6")}
       {...props}
+      inert={inert || (isOpening && !loading)}
       aria-busy={loading || undefined}
     >
       {state ? (
@@ -195,6 +213,7 @@ function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
  */
 function DialogFooter({ className, style, ...props }: React.ComponentProps<"div">) {
   const loading = useContext(DialogLoadingContext)?.loading === true;
+  const isOpening = useContext(DialogOpeningContext);
   return (
     <div
       data-slot="dialog-footer"
@@ -203,7 +222,7 @@ function DialogFooter({ className, style, ...props }: React.ComponentProps<"div"
         className,
       )}
       {...props}
-      inert={loading}
+      inert={loading || isOpening}
       aria-hidden={loading || undefined}
       style={{ ...style, display: loading ? "none" : style?.display }}
     />

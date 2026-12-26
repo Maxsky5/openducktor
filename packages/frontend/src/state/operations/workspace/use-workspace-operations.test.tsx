@@ -409,19 +409,9 @@ describe("use-workspace-operations", () => {
 
     try {
       await harness.mount();
-      let selectPromise: Promise<void> | null = null;
-      await harness.run((value) => {
-        selectPromise = value.selectWorkspace("repo-a");
+      await harness.run(async (value) => {
+        expect(await withTimeout(value.selectWorkspace("repo-a"), 20)).toBeUndefined();
       });
-
-      if (!selectPromise) {
-        throw new Error("selectWorkspace promise was not captured");
-      }
-
-      const selectResult = await withTimeout(selectPromise, 20);
-      expect(selectResult).toBeUndefined();
-      await selectPromise;
-      await Promise.resolve();
 
       expect(setActiveRepo).toHaveBeenCalledWith("/repo-a");
       expect(clearTaskData).toHaveBeenCalled();

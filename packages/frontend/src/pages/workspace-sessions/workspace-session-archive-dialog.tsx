@@ -1,14 +1,11 @@
 import { REMOTE_SIDE_CHATS_CAPABILITY } from "@openducktor/contracts";
 import { useHostCapability } from "@openducktor/frontend-core/connection/use-host-capability";
-import type {
-  WorkspaceSession,
-  WorkspaceSessionArchiveInput,
-  WorkspaceSessionArchivePreview,
-} from "@openducktor/contracts";
-import { useQuery, type UseQueryResult } from "@tanstack/react-query";
+import type { WorkspaceSession, WorkspaceSessionArchiveInput } from "@openducktor/contracts";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Archive, ChevronDown, FolderGit2, LoaderCircle } from "lucide-react";
 import { useState, type ReactElement, type ReactNode } from "react";
 import { AgentRuntimeIcon } from "@/components/features/agents/agent-runtime-icon";
+import { ConfirmButton } from "@/components/features/confirm/confirm-button";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -23,6 +20,10 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { SwitchCard } from "@/components/ui/switch-card";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { workspaceSessionTitle } from "@openducktor/frontend-core/sessions/agent-orchestrator/session-read-model/workspace-session-records";
+import {
+  earlyDialogResult,
+  useEarlyDialogContent,
+} from "@openducktor/frontend-core/queries/early-dialog-read";
 import { workspaceSessionArchivePreviewQueryOptions } from "@openducktor/frontend-core/queries/workspace-session-archive";
 import {
   ARCHIVE_CHAT_TEXT,
@@ -33,6 +34,7 @@ import {
   taskWorktreeNotice,
   worktreeArchiveConfirmation,
   worktreeArchiveNotice,
+  type WorkspaceSessionArchivePreviewRead,
 } from "@openducktor/frontend-core/workspace-sessions/workspace-session-archive-plan";
 import { WorktreeArchivePreview } from "./worktree-archive-preview";
 
@@ -68,11 +70,24 @@ export function WorkspaceSessionArchiveDialog({ record, ...props }: Props): Reac
 
 function WorktreeArchiveDialog({ workspaceId, record, ...props }: Props): ReactElement {
   const [wantsWorktreeRemoval, setWantsWorktreeRemoval] = useState(true);
-  const preview = useQuery({
-    ...workspaceSessionArchivePreviewQueryOptions(workspaceId, record.id),
-    enabled: props.open,
-  });
-  const isChecking = preview.isFetching;
+  const queryClient = useQueryClient();
+  const previewOptions = workspaceSessionArchivePreviewQueryOptions(workspaceId, record.id);
+  const currentPreview = useQuery({ ...previewOptions, enabled: props.open });
+  // A check that waits for the host connection also blocks Archive.
+  const isChecking = currentPreview.fetchStatus !== "idle";
+  const early = useEarlyDialogContent(
+    props.open,
+    isChecking,
+    () => earlyDialogResult(queryClient, previewOptions) ?? null,
+  );
+  const isRefreshing = early !== null;
+  const preview = {
+    data: early ?? currentPreview.data,
+    isSuccess: isRefreshing || currentPreview.isSuccess,
+    isFetching: isChecking,
+    error: isRefreshing ? null : currentPreview.error,
+    refetch: currentPreview.refetch,
+  };
   const removeWorktree = effectiveWorktreeRemoval(wantsWorktreeRemoval, preview);
   const sharedNotice = sharedWorktreeNotice(preview);
   const taskNotice = taskWorktreeNotice(preview);
@@ -88,6 +103,16 @@ function WorktreeArchiveDialog({ workspaceId, record, ...props }: Props): ReactE
       {...props}
       record={record}
       canArchive={canArchive}
+      isRefreshing={
+        isRefreshing &&
+        canArchiveWorkspaceSession({
+          record,
+          removeWorktree,
+          preview,
+          isArchiving: props.isArchiving,
+          checking: false,
+        })
+      }
       loading={isChecking && preview.data === undefined && !props.isArchiving}
       removeWorktree={removeWorktree}
       onConfirm={() =>
@@ -97,7 +122,7 @@ function WorktreeArchiveDialog({ workspaceId, record, ...props }: Props): ReactE
         )
       }
     >
-      {isChecking && (
+      {isChecking && !isRefreshing && (
         <p role="status" className="text-sm text-muted-foreground">
           {ARCHIVE_CHAT_TEXT.checkingWorktree}
         </p>
@@ -128,12 +153,15 @@ function ArchiveDialog({
   onConfirm,
   canArchive,
   removeWorktree = false,
+  isRefreshing,
   loading = false,
   children,
 }: Omit<Props, "workspaceId" | "onArchive"> & {
   onConfirm: () => void;
   canArchive: boolean;
   removeWorktree?: boolean;
+  /** Archive waits only for a check that runs behind early content. Without a check, undefined. */
+  isRefreshing?: boolean;
   loading?: boolean;
   children: ReactNode;
 }): ReactElement {
@@ -147,6 +175,7 @@ function ArchiveDialog({
     >
       <DialogContent
         loading={loading}
+        guardsOpening={isRefreshing !== undefined}
         loadingLabel="Loading worktree details…"
         className="p-0 sm:max-w-lg"
         closeButton={isArchiving ? null : undefined}
@@ -201,10 +230,12 @@ function ArchiveDialog({
               <Button type="button" variant="outline" disabled={isArchiving} onClick={onClose}>
                 Cancel
               </Button>
-              <Button
+              <ConfirmButton
                 type="submit"
                 variant={removeWorktree ? "destructive" : "default"}
                 disabled={!canArchive}
+                isRefreshing={isRefreshing === true}
+                refreshingLabel={ARCHIVE_CHAT_TEXT.checkingWorktree}
                 aria-busy={isArchiving}
               >
                 {isArchiving ? (
@@ -217,7 +248,7 @@ function ArchiveDialog({
                   <Archive data-icon="inline-start" aria-hidden="true" />
                 )}
                 {isArchiving ? ARCHIVE_CHAT_TEXT.confirming : ARCHIVE_CHAT_TEXT.confirm}
-              </Button>
+              </ConfirmButton>
             </DialogFooter>
           </fieldset>
         </form>
@@ -231,7 +262,7 @@ function ArchiveWorktreeNotice({
   preview,
 }: {
   removeWorktree: boolean;
-  preview: UseQueryResult<WorkspaceSessionArchivePreview>;
+  preview: WorkspaceSessionArchivePreviewRead;
 }): ReactElement | null {
   const notice = worktreeArchiveNotice(removeWorktree, preview);
   if (notice.kind !== "delete_branch")

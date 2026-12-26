@@ -1,4 +1,8 @@
-import type { AgentSessionRecord, TaskWorktreeSummary } from "@openducktor/contracts";
+import type {
+  AgentSessionRecord,
+  TaskWorktreeSummary,
+  TerminalListResponse,
+} from "@openducktor/contracts";
 import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 import { normalizePathForComparison } from "@openducktor/path-support";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
@@ -154,6 +158,28 @@ export const getTaskCleanupImpactFromSessionQueries = (
   };
 };
 
+/** The cleanup impact of one task from finished reads. */
+export const taskCleanupImpactOf = (
+  repoPath: string | null,
+  taskId: string,
+  sessions: AgentSessionRecord[],
+  worktree: TaskWorktreeSummary | null,
+  terminals: readonly TerminalListResponse[],
+): TaskCleanupImpact => ({
+  ...getTaskCleanupImpactFromSessionQueries(
+    repoPath,
+    [taskId],
+    [{ data: sessions, ...FINISHED_READ }],
+    [{ data: worktree, ...FINISHED_READ }],
+  ),
+  terminalCount: terminalCountOf(terminals),
+});
+
+const FINISHED_READ = { error: null, isLoading: false, isFetching: false };
+
+const terminalCountOf = (lists: readonly (TerminalListResponse | undefined)[]): number =>
+  lists.reduce((count, list) => count + runningTerminalCount(list), 0);
+
 /** The cleanup impact of the tasks. The terminals of each task run on the runner of that task. */
 export function useTaskCleanupImpact(
   tasks: ReadonlyArray<Pick<TaskCard, "id" | "runnerId">>,
@@ -216,8 +242,12 @@ export function useTaskCleanupImpact(
         ...query,
         error: sessionLists.error ?? query.error,
         isLoading: sessionLists.isPending || query.isLoading,
+        isFetching: query.fetchStatus !== "idle",
       })),
-      taskWorktreeQueries,
+      taskWorktreeQueries.map((query) => ({
+        ...query,
+        isFetching: query.fetchStatus !== "idle",
+      })),
     );
     if (!shouldLoadImpact || taskIds.length === 0 || !workspaceRepoPath) return sessionImpact;
     if (terminalQueries.some((query) => query.error != null)) {
@@ -227,15 +257,12 @@ export function useTaskCleanupImpact(
         isLoadingImpact: false,
       };
     }
-    if (terminalQueries.some((query) => query.isLoading || query.isFetching)) {
+    if (terminalQueries.some((query) => query.isLoading || query.fetchStatus !== "idle")) {
       return { ...sessionImpact, isLoadingImpact: true };
     }
     return {
       ...sessionImpact,
-      terminalCount: terminalQueries.reduce(
-        (count, query) => count + runningTerminalCount(query.data),
-        0,
-      ),
+      terminalCount: terminalCountOf(terminalQueries.map((query) => query.data)),
     };
   }, [
     workspaceRepoPath,

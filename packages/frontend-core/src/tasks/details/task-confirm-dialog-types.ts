@@ -3,6 +3,8 @@ import type { TaskWorktreeOwnersRead } from "../../queries/use-task-worktree-own
 /** What a task confirmation shows about the cleanup that its action runs. */
 export type TaskConfirmImpact = {
   isLoading: boolean;
+  /** The dialog shows the result of its early reads while it reads again. Confirm waits. */
+  isRefreshing: boolean;
   isLoadingStopImpact: boolean;
   hasManagedSessionCleanup: boolean;
   managedWorktreeCount: number;

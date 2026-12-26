@@ -1,5 +1,6 @@
 import { CircleCheckBig, Loader2 } from "lucide-react";
 import type { ReactElement } from "react";
+import { ConfirmButton } from "@/components/features/confirm/confirm-button";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogFooter } from "@/components/ui/dialog";
 import {
@@ -28,11 +29,13 @@ export function TaskCloseConfirmDialog({
   removeWorktree,
   onRemoveWorktreeChange,
   confirmDisabled,
+  isRefreshing,
   onCloseAutoFocus,
 }: TaskCloseConfirmDialogProps): ReactElement {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
+        guardsOpening
         loading={isPreparing && !operation.isPending}
         loadingLabel="Loading task details…"
         className="max-w-lg overflow-hidden p-0"
@@ -62,10 +65,12 @@ export function TaskCloseConfirmDialog({
           <Button type="button" variant="outline" disabled={operation.isPending} onClick={onCancel}>
             Cancel
           </Button>
-          <Button
+          <ConfirmButton
             type="button"
             variant="warning"
             disabled={confirmDisabled}
+            isRefreshing={isRefreshing}
+            refreshingLabel="Loading task details…"
             aria-busy={operation.isPending}
             onClick={onConfirm}
           >
@@ -75,7 +80,7 @@ export function TaskCloseConfirmDialog({
               <CircleCheckBig data-icon="inline-start" />
             )}
             {taskCloseConfirmLabel(operation.isPending)}
-          </Button>
+          </ConfirmButton>
         </DialogFooter>
       </DialogContent>
     </Dialog>

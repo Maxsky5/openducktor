@@ -41,6 +41,10 @@ import type {
   TaskApprovalCompletionModalModel,
   TaskApprovalMissingWorktreeModalModel,
 } from "./task-approval-types";
+import { repositoryGitProviderContextQueryOptions } from "../../queries/git-provider-context";
+import { taskMergeStatusQueryOptions } from "../../queries/task-merge-status";
+import { noTaskWorktreeOwners } from "../../test-support/worktree-owners-read";
+import { startTaskDialogReads } from "../workflow/task-dialog-reads";
 import { useTaskApprovalFlow } from "./use-task-approval-flow";
 
 enableReactActEnvironment();
@@ -712,6 +716,113 @@ describe("useTaskApprovalFlow", () => {
 
     await act(async () => {
       await harness.unmount();
+    });
+  });
+
+  describe("after early reads", () => {
+    const task = createTaskCardFixture({ id: "TASK-1", title: "Task", status: "human_review" });
+    const activeWorkspace = createWorkspace("a");
+
+    const openAfterEarlyReads = async (
+      provider: RepositoryGitProviderContext,
+      opening: Promise<TaskApprovalContextLoadResult>,
+    ) => {
+      taskApprovalContextGetMock.mockResolvedValue(createReadyTaskApprovalContextResult());
+      hostClientFakes = {
+        ...hostClientFakes,
+        workspaceGetGitProviderContext: async () => provider,
+        taskWorktreeCleanupImpactGet: async () => ({
+          worktreePaths: [],
+          branchNames: [],
+          uncommittedFileCount: 0,
+          mergeCandidate: false,
+          branchOid: null,
+        }),
+        terminalList: async () => ({ hostInstanceId: "host", revision: 1, terminals: [] }),
+        taskStopImpactGet: async () => ({ stoppableSessionCount: 0 }),
+        taskWorktreeOwnersGet: async () => noTaskWorktreeOwners,
+      };
+      const loading: boolean[] = [];
+      const args = createUseTaskApprovalFlowArgs({
+        activeWorkspace,
+        gitProviderContext: provider,
+        loadGitProviderContext: async () => provider,
+        tasks: [task],
+      });
+      const harness = await mountApprovalHarness(() => {
+        latestHarnessValue = useTaskApprovalFlow(args);
+        const modal = latestHarnessValue.taskApprovalModal;
+        if (modal?.stage === "approval") loading.push(modal.isLoading);
+        return null;
+      });
+      const { queryClient } = harness.connection;
+      queryClient.setQueryData(
+        repositoryGitProviderContextQueryOptions(activeWorkspace).queryKey,
+        provider,
+      );
+      queryClient.setQueryData(taskMergeStatusQueryOptions(activeWorkspace).queryKey, {
+        workspaceId: activeWorkspace.workspaceId,
+        tasks: [],
+        autoCloseFailures: [],
+      });
+      await act(async () => {
+        startTaskDialogReads(queryClient, activeWorkspace, task, {
+          kind: "workflow",
+          action: "human_approve",
+        });
+        await new Promise<void>((done) => setImmediate(done));
+      });
+      taskApprovalContextGetMock.mockImplementation(() => opening);
+      await act(async () => latestHarnessValue?.openTaskApproval("TASK-1"));
+      return { harness, loading };
+    };
+
+    test("shows the form at once, and refuses Confirm until the reads of the opening end", async () => {
+      const opening = Promise.withResolvers<TaskApprovalContextLoadResult>();
+      const { harness, loading } = await openAfterEarlyReads(null, opening.promise);
+      expect(expectApprovalModal()).toMatchObject({ mode: "direct_merge", isRefreshing: true });
+      await act(async () => expectApprovalModal().onConfirm());
+      expect(taskDirectMergeMock).not.toHaveBeenCalled();
+      await act(async () => expectApprovalModal().onMergeMethodChange("rebase"));
+
+      await act(async () =>
+        opening.resolve(
+          createReadyTaskApprovalContextResult({
+            hasUncommittedChanges: true,
+            uncommittedFileCount: 2,
+          }),
+        ),
+      );
+      await waitFor(() => expect(expectApprovalModal().isRefreshing).toBe(false));
+      expect(expectApprovalModal()).toMatchObject({
+        hasUncommittedChanges: true,
+        uncommittedFileCount: 2,
+        mergeMethod: "rebase",
+      });
+      expect(taskApprovalContextGetMock).toHaveBeenCalledTimes(2);
+      expect(loading).not.toContain(true);
+      await act(async () => harness.unmount());
+    });
+
+    test("keeps only Close Task when the read of the opening fails", async () => {
+      const opening = Promise.withResolvers<TaskApprovalContextLoadResult>();
+      const { harness } = await openAfterEarlyReads(null, opening.promise);
+      await act(async () => opening.reject(new Error("Git is locked")));
+      await waitFor(() =>
+        expect(expectApprovalModal().approvalContextError).toContain("Git is locked"),
+      );
+      expect(expectApprovalModal()).toMatchObject({ mode: "close_task", isRefreshing: false });
+      await act(async () => harness.unmount());
+    });
+
+    test("keeps the loader for a configured Git provider", async () => {
+      const opening = Promise.withResolvers<TaskApprovalContextLoadResult>();
+      const { harness } = await openAfterEarlyReads(
+        createGitProviderContextFixture(),
+        opening.promise,
+      );
+      expect(expectApprovalModal()).toMatchObject({ isLoading: true, isRefreshing: false });
+      await act(async () => harness.unmount());
     });
   });
 

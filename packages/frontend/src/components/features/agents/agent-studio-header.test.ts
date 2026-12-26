@@ -883,6 +883,7 @@ describe("AgentStudioHeader", () => {
           },
           sessionCreateOptions: [],
           onQuickAction: () => {},
+          onQuickActionIntent: () => {},
           onPrepareMessageFirstSession: () => {},
           onResolveGitConflictQuickAction: null,
         }),

@@ -28,6 +28,7 @@ const openState = (overrides: Partial<Extract<TaskApprovalFlowState, { kind: "op
   ({
     kind: "open",
     phase: "ready",
+    isRefreshing: false,
     stage: "approval",
     taskId: "TASK-1",
     mode: "direct_merge",

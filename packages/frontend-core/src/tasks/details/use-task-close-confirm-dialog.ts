@@ -23,6 +23,8 @@ export type TaskCloseConfirmDialogModel = Omit<TaskConfirmDialogState, "impact">
   removeWorktree: boolean | null;
   onRemoveWorktreeChange: (removeWorktree: boolean) => void;
   confirmDisabled: boolean;
+  /** Confirm waits only for reads that run behind the shown content. */
+  isRefreshing: boolean;
 };
 
 export type UseTaskCloseConfirmDialogResult = {
@@ -63,6 +65,7 @@ export function useTaskCloseConfirmDialog({
   });
   const impact = useConfirmedImpact(useTaskCloseImpact({ task, enabled: dialog.open }), dialog);
   const isPreparing = useTaskCloseLoader(impact, removeWorktree);
+  const choice = closeChoiceState(impact, removeWorktree);
   return {
     openDialog: (onCommitted) => {
       resetChoice();
@@ -75,10 +78,8 @@ export function useTaskCloseConfirmDialog({
       removeWorktree,
       onRemoveWorktreeChange,
       // Confirm waits for the loader, so the user sees what the close does first.
-      confirmDisabled:
-        isPreparing ||
-        dialog.operation.isPending ||
-        closeChoiceState(impact, removeWorktree).blocked,
+      confirmDisabled: isPreparing || dialog.operation.isPending || choice.blocked,
+      isRefreshing: !isPreparing && !dialog.operation.isPending && choice.isRefreshing,
     },
   };
 }

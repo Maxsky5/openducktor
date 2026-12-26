@@ -6,6 +6,7 @@ import { PullRequestLink } from "@/components/features/pull-request-link";
 import { TaskIdBadge } from "@/components/features/tasks/task-id-badge";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { useTaskWorkflowActions } from "@openducktor/frontend-core/tasks/workflow/task-workflow-actions-context";
 import { SessionPageHeader } from "./session-page-header";
 import type { AgentStudioHeaderModel } from "./agent-studio-header.types";
 import { QuickActionsMenu } from "./agent-studio-header-quick-actions";
@@ -77,6 +78,7 @@ function AgentStudioQuickActionsMenu({
   canOpenActionsMenu: boolean;
   model: AgentStudioHeaderModel;
 }): ReactElement {
+  const workflowActions = useTaskWorkflowActions();
   const [isQuickActionsMenuOpen, setIsQuickActionsMenuOpen] = useState(false);
   const effectiveQuickActionsMenuOpen = isQuickActionsMenuOpen && canOpenActionsMenu;
 
@@ -100,6 +102,10 @@ function AgentStudioQuickActionsMenu({
       primaryAction={model.primaryQuickAction}
       sessionCreateOptions={model.sessionCreateOptions}
       onQuickAction={model.onQuickAction}
+      onQuickActionIntent={(option) => {
+        if (option.kind === "task_action" && model.taskId)
+          workflowActions?.onActionIntent(model.taskId, option.taskAction);
+      }}
       onPrepareMessageFirstSession={model.onPrepareMessageFirstSession}
       onResolveGitConflictQuickAction={model.onResolveGitConflictQuickAction}
     />

@@ -2,6 +2,7 @@ import { useTaskActionTasks } from "@openducktor/frontend-core/queries/use-task-
 import { useWorkflowEventActions } from "@openducktor/frontend-core/tasks/workflow/use-workflow-event-actions";
 import type { PullRequest } from "@openducktor/contracts";
 import type { AgentSessionIdentity } from "@openducktor/frontend-core/types/agent-orchestrator";
+import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo, useRef } from "react";
 import { useNavigate } from "react-router";
 import { toast } from "sonner";
@@ -41,6 +42,7 @@ import {
   useTaskConfirmDialogHost,
 } from "./task-confirm-dialog-host";
 import type { TaskWorkflowActions } from "@openducktor/frontend-core/tasks/workflow/task-workflow-actions-context";
+import { startTaskDialogReads } from "@openducktor/frontend-core/tasks/workflow/task-dialog-reads";
 import { createTaskActionRunner } from "@openducktor/frontend-core/tasks/workflow/task-action-runner";
 import { useWorkspaceCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
 import {
@@ -232,6 +234,15 @@ export function useTaskWorkflowActionsController(): TaskWorkflowActionsControlle
     [openConfirmation],
   );
 
+  const queryClient = useQueryClient();
+  const onActionIntent = useCallback<TaskWorkflowActions["onActionIntent"]>(
+    (taskId, target) => {
+      const task = tasks.find(({ id }) => id === taskId);
+      if (activeWorkspace && task) startTaskDialogReads(queryClient, activeWorkspace, task, target);
+    },
+    [activeWorkspace, queryClient, tasks],
+  );
+
   const taskSessionsByTaskId = useMemo(() => buildTaskSessionsByTaskId(sessions), [sessions]);
   const activeTaskSessionContextByTaskId = useMemo(
     () => deriveActiveTaskSessionContextByTaskId(taskSessionsByTaskId),
@@ -305,6 +316,7 @@ export function useTaskWorkflowActionsController(): TaskWorkflowActionsControlle
       onRemoveTaskWorktree: removeTaskWorktree,
       onDelete,
       onConfirmTaskAction,
+      onActionIntent,
       onDetectPullRequest: (taskId) => {
         void syncPullRequests(taskId);
       },
@@ -329,6 +341,7 @@ export function useTaskWorkflowActionsController(): TaskWorkflowActionsControlle
       detectingPullRequestTaskIds,
       gitProvider.context,
       gitProvider.error,
+      onActionIntent,
       onConfirmTaskAction,
       onCreateTask,
       onDelete,

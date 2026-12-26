@@ -9,12 +9,13 @@ import {
   type ResolvedTaskCard as TaskCard,
 } from "@openducktor/workflows";
 import { ChevronDown, MoreHorizontal } from "lucide-react";
-import { type ReactElement, type ReactNode, useRef, useState } from "react";
+import { type ComponentProps, type ReactElement, type ReactNode, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ShortcutHint, ShortcutButton } from "@/features/shortcuts/shortcut-controls";
 import { useShortcutPortalOwner } from "@/features/shortcuts/shortcut-focus";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { MENU_ITEM_FOCUS_CLASS_NAME } from "@/components/ui/menu-item-focus";
+import { useActionIntent } from "@/lib/use-action-intent";
 import { cn } from "@/lib/utils";
 import {
   type TaskActionSurface,
@@ -32,6 +33,8 @@ type ExtraTaskMenuAction = {
   label: string;
   icon: ReactElement;
   onSelect: () => void;
+  /** Runs before a click, to start the reads of the dialog that the action opens. */
+  onIntent?: (() => void) | undefined;
   variant?: "ghost" | "destructiveGhost" | "warningGhost";
   disabled?: boolean;
 };
@@ -42,12 +45,15 @@ export type LeadingTaskAction = {
   variant: TaskPrimaryActionVariant;
   shortcutId?: ShortcutActionId | undefined;
   onSelect: () => void;
+  onIntent?: (() => void) | undefined;
 };
 
 type TaskWorkflowActionGroupProps = {
   shortcutsAvailable?: boolean;
   task: TaskCard;
   onAction: (action: TaskWorkflowAction) => void;
+  /** Runs before a click on a workflow action. An open of the menu does not run it. */
+  onActionIntent?: ((action: TaskWorkflowAction) => void) | undefined;
   includeActions?: readonly TaskWorkflowAction[];
   hasActiveSession?: boolean;
   activeSessionRole?: AgentRole;
@@ -138,6 +144,7 @@ export function TaskWorkflowActionGroup(props: TaskWorkflowActionGroupProps): Re
   const {
     task,
     onAction,
+    onActionIntent,
     extraMenuActions = EMPTY_EXTRA_MENU_ACTIONS,
     menuAlign = "end",
     className,
@@ -194,6 +201,7 @@ export function TaskWorkflowActionGroup(props: TaskWorkflowActionGroupProps): Re
           title={leadingAction.title}
           variant={layout.variant}
           onSelect={leadingAction.onSelect}
+          onIntent={leadingAction.onIntent}
         >
           {leadingAction.content}
         </PrimaryActionButton>
@@ -206,6 +214,7 @@ export function TaskWorkflowActionGroup(props: TaskWorkflowActionGroupProps): Re
           variant={layout.variant}
           disabled={disabledActions.includes(primary)}
           onSelect={() => onAction(primary)}
+          onIntent={onActionIntent && (() => onActionIntent(primary))}
         >
           {taskActionIcon(primary, task)}
           {taskActionLabel(primary, task)}
@@ -217,6 +226,7 @@ export function TaskWorkflowActionGroup(props: TaskWorkflowActionGroupProps): Re
           shortcutsAvailable={shortcutsAvailable}
           task={task}
           onAction={onAction}
+          onActionIntent={onActionIntent}
           actionItems={secondaryActions}
           extraMenuActions={extraMenuActions}
           disabledActions={new Set(disabledActions)}
@@ -266,6 +276,7 @@ function PrimaryActionButton({
   isKanbanCard,
   disabled,
   onSelect,
+  onIntent,
   children,
 }: {
   shortcutsAvailable: boolean;
@@ -277,10 +288,13 @@ function PrimaryActionButton({
   isKanbanCard: boolean;
   disabled?: boolean;
   onSelect: () => void;
+  onIntent: (() => void) | undefined;
   children: ReactNode;
 }): ReactElement {
+  const intentHandlers = useActionIntent(onIntent);
   return (
     <ShortcutButton
+      {...intentHandlers}
       shortcutId={shortcutsAvailable ? shortcutId : undefined}
       title={shortcutsAvailable ? title : undefined}
       type="button"
@@ -329,17 +343,19 @@ type TaskWorkflowActionMenuProps = Required<
     | "compactMenuTrigger"
     | "shortcutsAvailable"
   >
-> & {
-  actionItems: readonly TaskWorkflowAction[];
-  disabledActions: ReadonlySet<TaskWorkflowAction>;
-  isKanbanCard: boolean;
-  triggerVariant: MenuButtonVariant;
-  triggerClassName: string;
-};
+> &
+  Pick<TaskWorkflowActionGroupProps, "onActionIntent"> & {
+    actionItems: readonly TaskWorkflowAction[];
+    disabledActions: ReadonlySet<TaskWorkflowAction>;
+    isKanbanCard: boolean;
+    triggerVariant: MenuButtonVariant;
+    triggerClassName: string;
+  };
 
 function TaskWorkflowActionMenu({
   task,
   onAction,
+  onActionIntent,
   actionItems,
   extraMenuActions,
   disabledActions,
@@ -405,15 +421,10 @@ function TaskWorkflowActionMenu({
       >
         <div className="flex flex-col gap-1">
           {actionItems.map((action) => (
-            <Button
+            <MenuActionButton
               key={action}
-              type="button"
               variant={taskMenuActionVariant(action, task)}
-              size="sm"
-              className={cn(
-                "h-8 w-full justify-start border border-transparent",
-                MENU_ITEM_FOCUS_CLASS_NAME,
-              )}
+              onIntent={onActionIntent && (() => onActionIntent(action))}
               data-kanban-control={isKanbanCard ? "menu" : undefined}
               disabled={disabledActions.has(action)}
               onClick={(event) => {
@@ -428,21 +439,16 @@ function TaskWorkflowActionMenu({
                 id={workflowShortcutActionId(task.taskWorkflow.definition.id, action)}
                 available={shortcutsAvailable && !disabledActions.has(action)}
               />
-            </Button>
+            </MenuActionButton>
           ))}
           {actionItems.length > 0 && extraMenuActions.length > 0 ? (
             <div className="my-1 border-t border-border" />
           ) : null}
           {extraMenuActions.map((action) => (
-            <Button
+            <MenuActionButton
               key={action.id}
-              type="button"
               variant={action.variant ?? "ghost"}
-              size="sm"
-              className={cn(
-                "h-8 w-full justify-start border border-transparent",
-                MENU_ITEM_FOCUS_CLASS_NAME,
-              )}
+              onIntent={action.onIntent}
               disabled={action.disabled}
               onClick={() => {
                 action.onSelect();
@@ -455,11 +461,35 @@ function TaskWorkflowActionMenu({
                 id={coreMenuShortcutId(action.id)}
                 available={shortcutsAvailable && !action.disabled}
               />
-            </Button>
+            </MenuActionButton>
           ))}
         </div>
       </PopoverContent>
     </Popover>
+  );
+}
+
+function MenuActionButton({
+  onIntent,
+  ...props
+}: ComponentProps<typeof Button> & { onIntent: (() => void) | undefined }): ReactElement {
+  const intentHandlers = useActionIntent(onIntent);
+  return (
+    <Button
+      {...intentHandlers}
+      {...props}
+      onFocus={(event) => {
+        // The menu focuses its first item when it opens. Only a move between items is a sign.
+        if (event.currentTarget.parentElement?.contains(event.relatedTarget))
+          intentHandlers.onFocus(event);
+      }}
+      type="button"
+      size="sm"
+      className={cn(
+        "h-8 w-full justify-start border border-transparent",
+        MENU_ITEM_FOCUS_CLASS_NAME,
+      )}
+    />
   );
 }
 

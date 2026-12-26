@@ -1,5 +1,6 @@
 import type { LaunchTaskWorkflow } from "./task-workflow-continuation";
 import type { RunTaskAction } from "./task-action-runner";
+import type { TaskActionTarget } from "./task-dialog-reads";
 import type { RepositoryGitProviderContext, TaskCard } from "@openducktor/contracts";
 import { createContext, useContext } from "react";
 import type { ActiveTaskSessionContext, KanbanTaskSession } from "../board/kanban-task-activity";
@@ -32,6 +33,8 @@ export type TaskWorkflowActions = {
   onDelete: (taskId: string) => Promise<void>;
   /** Open the confirmation of `action` for a task of the active workspace, on any page. */
   onConfirmTaskAction: (taskId: string, action: TaskConfirmRequestAction) => void;
+  /** The pointer or the focus reached the action, so the reads of its dialog start. */
+  onActionIntent: (taskId: string, target: TaskActionTarget) => void;
   onDetectPullRequest: (taskId: string) => void;
   onUnlinkPullRequest: (taskId: string) => void;
   detectingPullRequestTaskIds: ReadonlySet<string>;

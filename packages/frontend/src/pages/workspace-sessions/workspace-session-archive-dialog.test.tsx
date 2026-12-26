@@ -465,7 +465,9 @@ test("archive locks the full form and keeps its error and removal choice visible
     );
     expect(view.getByText("Branch removal failed")).toBeTruthy();
     expect(toggle.getAttribute("aria-checked")).toBe("true");
-    fireEvent.click(view.getByRole("button", { name: "Archive session" }));
+    const archive = view.getByRole("button", { name: "Archive session" });
+    await waitFor(() => expect(archive.getAttribute("aria-disabled")).toBeNull(), { timeout: 800 });
+    fireEvent.click(archive);
     expect(requests).toEqual([true]);
   } finally {
     view.unmount();

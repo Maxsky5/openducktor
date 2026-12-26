@@ -11,6 +11,7 @@ import type { TaskConfirmImpact } from "./task-confirm-dialog-types";
 
 const impact = (overrides: Partial<TaskConfirmImpact> = {}): TaskConfirmImpact => ({
   isLoading: false,
+  isRefreshing: false,
   isLoadingStopImpact: false,
   hasManagedSessionCleanup: false,
   managedWorktreeCount: 0,
@@ -179,23 +180,25 @@ describe("taskResetImplementationConfirmState", () => {
         {
           isSubmitting: false,
           isLoadingImpact: true,
+          isRefreshing: false,
           activeSessionCountError: null,
           worktreeOwners: worktreeOwnersRead(),
         },
         copy,
       ),
-    ).toEqual({ isBusy: true, disabled: true, label: "Checking impact…" });
+    ).toEqual({ isBusy: true, disabled: true, isRefreshing: false, label: "Checking impact…" });
     expect(
       taskResetImplementationConfirmState(
         {
           isSubmitting: true,
           isLoadingImpact: false,
+          isRefreshing: false,
           activeSessionCountError: null,
           worktreeOwners: worktreeOwnersRead(),
         },
         copy,
       ),
-    ).toEqual({ isBusy: true, disabled: true, label: "Resetting..." });
+    ).toEqual({ isBusy: true, disabled: true, isRefreshing: false, label: "Resetting..." });
   });
 
   test("blocks the reset when the active session check failed", () => {
@@ -204,11 +207,12 @@ describe("taskResetImplementationConfirmState", () => {
         {
           isSubmitting: false,
           isLoadingImpact: false,
+          isRefreshing: false,
           activeSessionCountError: "Host error.",
           worktreeOwners: worktreeOwnersRead(),
         },
         copy,
       ),
-    ).toEqual({ isBusy: false, disabled: true, label: "Reset" });
+    ).toEqual({ isBusy: false, disabled: true, isRefreshing: false, label: "Reset" });
   });
 });

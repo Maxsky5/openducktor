@@ -130,7 +130,20 @@ The `openducktor://task-merge-status-updated` event replaces the task merge stat
 
 The `openducktor://usage-index-progress` event stream is live state, not query data. The Usage page keeps the latest event in component state while its read runs, and drops it when the read ends. Do not poll it.
 
-The task worktree cleanup impact reads only while a confirmation or the detail sheet of a closed task is open, so each opening reads current Git state.
+The task worktree cleanup impact reads only while a confirmation or the detail sheet of a closed task is open, so each opening reads current Git state. An early dialog read is a copy with its own cache entry.
+
+### Early dialog reads
+
+A confirmation of a task action or of a session archive starts its reads before it opens, so it shows its content at once. `startEarlyDialogRead` in `early-dialog-read.ts` starts one read. `startTaskDialogReads` in `task-dialog-reads.ts` names the reads of each task dialog.
+
+- An early read is a copy with its own cache entry. It changes no other query, and a failure of it shows nowhere.
+- Each opening starts its own reads and never joins an early read. The early results fill the content only until these reads end for the first time.
+- `ConfirmButton` refuses each activation until the reads of the opening end, also while a read waits for the host connection. After 400 ms it shows the text of the loader.
+- Set `guardsOpening` on `DialogContent`. The body and the footer then do not react for the first 500 ms, the time of a loader, so the second click of a double click changes nothing. The close button, Escape, and a click outside work.
+- The cache drops an early result `EARLY_DIALOG_READ_MS` (2 seconds) after its read started. Without a result of each read, the dialog shows its loader.
+- An early read that runs or has its result starts no other one.
+- The approval has early reads only in a workspace without a Git provider. A provider check can call the provider, so the approval of a workspace with a provider waits for it with the loader.
+- Remove Worktree has no early reads. The details sheet of a closed task shows a failure of the same read.
 
 Session records include the saved `lastActivityAt`. A `task_session_records_updated` event replaces the task's cached session list after commit. It also cancels the read in progress for that task. The query options use `structuralSharing` to keep a committed list when an older read result arrives after the update. A caller that joined the cancelled read receives the committed list. Workspace session updates use their existing record event. These updates do not trigger another read.
 

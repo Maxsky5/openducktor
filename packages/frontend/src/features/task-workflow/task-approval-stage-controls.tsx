@@ -4,6 +4,8 @@ import type { ReactElement } from "react";
 import { SegmentedControlItem, SegmentedControlRoot } from "@/components/ui/segmented-control";
 import { cn } from "@/lib/utils";
 
+export const TASK_APPROVAL_LOADING_LABEL = "Loading task details…";
+
 export const SECTION_LABEL_CLASS = "text-xs font-medium text-muted-foreground";
 
 /** A long stage scrolls above its actions. */

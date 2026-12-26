@@ -3,8 +3,7 @@ import "../../test-support/dom-environment";
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { RemoteConnectionError } from "@openducktor/host-client/remote";
 import { waitFor } from "@testing-library/react";
-import type { PropsWithChildren, ReactElement } from "react";
-import { ClientConnectionProvider } from "../../connection/client-connection-react";
+import { createActiveWorkspaceWrapper } from "../../test-support/active-workspace-wrapper";
 import * as stopImpactModule from "../../queries/use-task-stop-impact";
 import * as worktreeOwnersModule from "../../queries/use-task-worktree-owners";
 import { worktreeOwnersRead } from "../../test-support/worktree-owners-read";
@@ -46,9 +45,7 @@ const createHookHarness = (
   feedback: ReturnType<typeof createFeedbackFake> = createFeedbackFake(),
 ) => {
   const connection = createTestClientConnection({ feedback });
-  const wrapper = ({ children }: PropsWithChildren): ReactElement => (
-    <ClientConnectionProvider connection={connection}>{children}</ClientConnectionProvider>
-  );
+  const wrapper = createActiveWorkspaceWrapper(connection);
   return { ...createSharedHookHarness(useTaskResetFlow, initialProps, { wrapper }), connection };
 };
 

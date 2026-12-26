@@ -41,6 +41,7 @@ const renderDialog = (props: Partial<Parameters<typeof TaskCloseConfirmDialog>[0
         operation={{ isPending: false, error: null, errorOutcomeUnknown: false }}
         impact={buildImpact()}
         isPreparing={false}
+        isRefreshing={false}
         removeWorktree
         onRemoveWorktreeChange={() => {}}
         confirmDisabled={false}
@@ -219,6 +220,7 @@ describe("TaskCloseConfirmDialog", () => {
           operation={{ isPending: false, error: null, errorOutcomeUnknown: false }}
           impact={buildImpact()}
           isPreparing={false}
+          isRefreshing={false}
           removeWorktree={null}
           onRemoveWorktreeChange={() => {}}
           confirmDisabled

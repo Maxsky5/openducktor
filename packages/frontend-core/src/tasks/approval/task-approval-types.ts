@@ -30,6 +30,8 @@ type TaskApprovalModalBase = {
 export type TaskApprovalApprovalModalModel = TaskApprovalModalBase & {
   stage: "approval";
   isLoading: boolean;
+  /** The form shows the result of its early reads while it reads again. Confirm waits. */
+  isRefreshing: boolean;
   mode: TaskApprovalMode;
   mergeMethod: "merge_commit" | "squash" | "rebase";
   pullRequestDraftMode: PullRequestDraftMode;

@@ -17,6 +17,7 @@ import { Badge } from "@/components/ui/badge";
 import { InlineCodeText } from "@/components/ui/inline-code-text";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { useActionIntent } from "@/lib/use-action-intent";
 import { SessionActionButton, SessionActionMenuTrigger } from "./session-action-button";
 import type {
   AgentWorkflowStep,
@@ -42,6 +43,8 @@ type QuickActionsMenuProps = {
   primaryAction: AgentStudioQuickActionOption | null;
   sessionCreateOptions: AgentSessionCreateOption[];
   onQuickAction: (option: AgentStudioQuickActionOption) => void;
+  /** Runs before a click on an option, to start the reads of the dialog that it opens. */
+  onQuickActionIntent: (option: AgentStudioQuickActionOption) => void;
   onPrepareMessageFirstSession: (option: AgentSessionCreateOption) => void;
   onResolveGitConflictQuickAction: (() => void) | null;
 };
@@ -51,6 +54,7 @@ type QuickActionCommandItemProps = {
   entry: QuickActionMenuEntry;
   disabledReason: string | null;
   onSelect: (entry: QuickActionMenuEntry) => void;
+  onIntent: () => void;
 };
 
 type QuickActionMenuEntry =
@@ -150,7 +154,9 @@ function QuickActionCommandItem({
   entry,
   disabledReason,
   onSelect,
+  onIntent,
 }: QuickActionCommandItemProps): ReactElement {
+  const intentHandlers = useActionIntent(onIntent);
   const { option } = entry;
   const isDisabled = disabledReason !== null;
   const description = disabledReason ?? option.description;
@@ -158,6 +164,7 @@ function QuickActionCommandItem({
 
   return (
     <CommandItem
+      {...intentHandlers}
       disabled={isDisabled}
       value={option.label}
       onSelect={() => {
@@ -190,9 +197,13 @@ export function QuickActionsMenu({
   primaryAction,
   sessionCreateOptions,
   onQuickAction,
+  onQuickActionIntent,
   onPrepareMessageFirstSession,
   onResolveGitConflictQuickAction,
 }: QuickActionsMenuProps): ReactElement {
+  const primaryIntentHandlers = useActionIntent(
+    primaryAction ? () => onQuickActionIntent(primaryAction) : undefined,
+  );
   const sessionStartBlockedReason = isCreatingSession
     ? "Session start is already in progress."
     : null;
@@ -264,6 +275,7 @@ export function QuickActionsMenu({
         <TooltipTrigger asChild>
           <span className="inline-flex">
             <SessionActionButton
+              {...primaryIntentHandlers}
               disabled={!canRunPrimaryAction}
               aria-label={
                 primaryAction
@@ -331,6 +343,9 @@ export function QuickActionsMenu({
                         onResolveGitConflictQuickAction,
                       )}
                       onSelect={selectMenuEntry}
+                      onIntent={() => {
+                        if (entry.kind === "quick_action") onQuickActionIntent(entry.option);
+                      }}
                     />
                   ))}
                 </CommandGroup>

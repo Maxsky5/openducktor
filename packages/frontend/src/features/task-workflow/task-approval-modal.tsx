@@ -33,6 +33,7 @@ export function TaskApprovalModal({
       }}
     >
       <DialogContent
+        guardsOpening
         className="max-h-[min(52rem,calc(100dvh-2rem))] max-w-3xl overflow-hidden p-0"
         onOpenAutoFocus={focusDialogContent}
       >

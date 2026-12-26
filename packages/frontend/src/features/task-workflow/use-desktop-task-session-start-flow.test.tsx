@@ -532,7 +532,7 @@ describe("useDesktopTaskSessionStartFlow", () => {
       startPromise = state.onPullRequestGenerate("TASK-1");
     });
 
-    await harness.waitFor((state) => state.sessionStartModal != null, 1_000);
+    await harness.waitFor((state) => state.sessionStartModal?.isKickoffPromptLoading === false);
     const selectedSourceSessionValue =
       harness.getLatest().sessionStartModal?.selectedSourceSessionValue ?? null;
 
@@ -551,11 +551,9 @@ describe("useDesktopTaskSessionStartFlow", () => {
         startMode: "reuse",
         sourceSessionOptionValue: selectedSourceSessionValue,
       });
-      await Promise.resolve();
-      await Promise.resolve();
+      expect(await startPromise).toBe("builder-session-pr");
     });
 
-    expect(await startPromise).toBe("builder-session-pr");
     expect(startAgentSession).toHaveBeenCalledWith(
       expect.objectContaining({
         taskId: "TASK-1",
@@ -584,7 +582,7 @@ describe("useDesktopTaskSessionStartFlow", () => {
     await harness.run((state) => {
       startPromise = state.onPullRequestGenerate("TASK-1");
     });
-    await harness.waitFor((state) => state.sessionStartModal != null);
+    await harness.waitFor((state) => state.sessionStartModal?.isKickoffPromptLoading === false);
 
     await harness.run((state) => {
       state.sessionStartModal?.onSelectStartMode("fork");
@@ -599,11 +597,9 @@ describe("useDesktopTaskSessionStartFlow", () => {
         startMode: "fork",
         sourceSessionOptionValue: selectedSourceSessionValue,
       });
-      await Promise.resolve();
-      await Promise.resolve();
+      expect(await startPromise).toBe("builder-session-fork");
     });
 
-    expect(await startPromise).toBe("builder-session-fork");
     expect(startAgentSession).toHaveBeenCalledWith(
       expect.objectContaining({
         taskId: "TASK-1",

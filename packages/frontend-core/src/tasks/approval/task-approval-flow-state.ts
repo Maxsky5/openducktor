@@ -27,6 +27,8 @@ export type TaskApprovalFlowOpenState = {
   /** The approval context read failed. Only Close Task works, because it needs no merge data. */
   approvalContextError: string | null;
   workspaceIdentity: TaskApprovalWorkspaceIdentity;
+  /** The form shows the result of its early reads while it reads again. */
+  isRefreshing: boolean;
 };
 
 export type TaskApprovalFlowReadyState = TaskApprovalFlowOpenState & {
@@ -55,6 +57,17 @@ export type TaskApprovalFlowAction =
   | ({
       type: "load_succeeded";
       approvalContext: TaskApprovalContext;
+    } & TaskApprovalFlowOpenPayload)
+  /** Shows the result of early reads. `load_refreshed` follows when the reads end. */
+  | ({
+      type: "show_early";
+      approvalContext: TaskApprovalContext;
+    } & TaskApprovalFlowOpenPayload)
+  | ({
+      type: "load_refreshed";
+      approvalContext: TaskApprovalContext;
+      /** The mode that the early reads chose. */
+      earlyMode: TaskApprovalMode;
     } & TaskApprovalFlowOpenPayload)
   | ({ type: "load_missing_worktree" } & TaskApprovalFlowOpenPayload)
   | ({ type: "load_failed"; approvalContextError: string } & TaskApprovalFlowOpenPayload)
@@ -113,6 +126,7 @@ const buildTaskApprovalLoadingState = (
   approvalContext: null,
   approvalContextError: null,
   workspaceIdentity: payload.workspaceIdentity,
+  isRefreshing: false,
 });
 
 const buildTaskApprovalLoadedState = (
@@ -134,6 +148,7 @@ const buildTaskApprovalLoadedState = (
   approvalContext: payload.approvalContext,
   approvalContextError: null,
   workspaceIdentity: payload.workspaceIdentity,
+  isRefreshing: false,
 });
 
 const buildMissingWorktreeState = (
@@ -155,7 +170,30 @@ const buildMissingWorktreeState = (
   approvalContext: null,
   approvalContextError: null,
   workspaceIdentity: payload.workspaceIdentity,
+  isRefreshing: false,
 });
+
+/** The reads of the open form ended. A field that the user changed since the opening stays. */
+const keepApprovalEdits = (
+  shown: TaskApprovalFlowState,
+  loaded: TaskApprovalFlowOpenState,
+  earlyMode: TaskApprovalMode,
+): TaskApprovalFlowOpenState => {
+  if (shown.kind !== "open") return loaded;
+  const keepsMergeMethod = shown.mergeMethod !== shown.approvalContext?.defaultMergeMethod;
+  return {
+    ...loaded,
+    mode: shown.mode === earlyMode ? loaded.mode : shown.mode,
+    mergeMethod: keepsMergeMethod ? shown.mergeMethod : loaded.mergeMethod,
+    pullRequestDraftMode: shown.pullRequestDraftMode,
+    title: shown.title,
+    body: shown.body,
+    squashCommitMessage: shown.squashCommitMessageTouched
+      ? shown.squashCommitMessage
+      : loaded.squashCommitMessage,
+    squashCommitMessageTouched: shown.squashCommitMessageTouched,
+  };
+};
 
 export function taskApprovalFlowReducer(
   state: TaskApprovalFlowState,
@@ -166,6 +204,10 @@ export function taskApprovalFlowReducer(
       return buildTaskApprovalLoadingState(action);
     case "load_succeeded":
       return buildTaskApprovalLoadedState(action);
+    case "show_early":
+      return { ...buildTaskApprovalLoadedState(action), isRefreshing: true };
+    case "load_refreshed":
+      return keepApprovalEdits(state, buildTaskApprovalLoadedState(action), action.earlyMode);
     case "load_missing_worktree":
       return buildMissingWorktreeState(action);
     case "load_failed":

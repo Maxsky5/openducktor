@@ -317,7 +317,8 @@ const waitForSessionStartModal = async (
   await harness.waitFor(
     (state) =>
       state.sessionStartModal !== null &&
-      state.sessionStartModal.isSelectionCatalogLoading === false,
+      state.sessionStartModal.isSelectionCatalogLoading === false &&
+      state.sessionStartModal.isKickoffPromptLoading === false,
   );
   const modal = harness.getLatest().sessionStartModal;
   expect(modal).not.toBeNull();
@@ -541,10 +542,10 @@ describe("useAgentStudioSessionStartFlow", () => {
     await harness.waitFor((state) => state.isStarting);
     expect(harness.getLatest().isStarting).toBe(true);
 
-    await harness.run(() => {
+    await harness.run(async () => {
       startDeferred.resolve(sessionIdentity("session-new"));
+      await startPromise;
     });
-    await startPromise;
     await harness.waitFor((state) => !state.isStarting);
 
     await harness.unmount();
@@ -799,6 +800,7 @@ describe("useAgentStudioSessionStartFlow", () => {
       variant: "default",
     });
 
+    await harness.waitFor(() => updateCalls.length > 0);
     expect(startAgentSession).toHaveBeenCalledWith({
       taskId: "task-1",
       role: "planner",
@@ -1122,6 +1124,11 @@ describe("useAgentStudioSessionStartFlow", () => {
         variant: "default",
       });
 
+      await harness.waitFor(() =>
+        harness.connection.startupAttempts
+          .getSnapshot()
+          .some((attempt) => attempt.status.phase === "failed"),
+      );
       expect(startAgentSession).toHaveBeenCalledTimes(1);
       await harness.waitFor((state) => state.isStarting === false);
 
@@ -1272,7 +1279,7 @@ describe("useAgentStudioSessionStartFlow", () => {
       modelId: "openai/gpt-5",
       variant: "default",
     });
-    await harness.waitFor(() => startAgentSession.mock.calls.length > 0);
+    await harness.waitFor(() => updateCalls.length > 0);
     expect(startAgentSession).toHaveBeenCalledWith({
       taskId: "task-1",
       role: "build",
@@ -1364,7 +1371,7 @@ describe("useAgentStudioSessionStartFlow", () => {
       sourceExternalSessionId: "session-existing",
     });
 
-    await harness.waitFor(() => startAgentSession.mock.calls.length > 0);
+    await harness.waitFor(() => updateCalls.length > 0);
     expect(startAgentSession).toHaveBeenCalledWith(
       expect.objectContaining({
         taskId: "task-1",

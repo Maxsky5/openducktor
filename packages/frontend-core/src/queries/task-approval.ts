@@ -10,7 +10,7 @@ const taskApprovalQueryKeys = {
     [...taskApprovalQueryKeys.all, "context", workspaceScopeValue(workspace), taskId] as const,
 };
 
-const taskApprovalContextQueryOptions = (workspace: WorkspaceRef, taskId: string) =>
+export const taskApprovalContextQueryOptions = (workspace: WorkspaceRef, taskId: string) =>
   queryOptions({
     queryKey: taskApprovalQueryKeys.context(workspace, taskId),
     queryFn: ({ client }): Promise<TaskApprovalContextLoadResult> =>

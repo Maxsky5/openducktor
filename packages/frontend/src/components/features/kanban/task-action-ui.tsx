@@ -68,10 +68,12 @@ export const coreTaskActionPrimaryVariant = (
 export const coreTaskActionMenuItem = (
   action: CoreTaskActionPresentation,
   onSelect: () => void,
+  onIntent?: () => void,
 ) => ({
   id: action.id,
   label: action.label,
   icon: coreTaskActionIcon(action),
   variant: MENU_ACTION_VARIANTS[action.emphasis],
   onSelect,
+  onIntent,
 });

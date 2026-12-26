@@ -1,12 +1,16 @@
 import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
+import { useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
+import { useActiveWorkspaceContext } from "../../app-state/app-state-contexts";
+import { useEarlyDialogContent } from "../../queries/early-dialog-read";
 import { useTaskStopImpact } from "../../queries/use-task-stop-impact";
 import { useTaskWorktreeOwners } from "../../queries/use-task-worktree-owners";
 import type { TaskConfirmAction } from "../workflow/task-confirm-actions";
+import { type EarlyConfirmReads, earlyConfirmReads } from "../workflow/task-dialog-reads";
 import { buildTaskConfirmImpact } from "./task-cleanup-impact-model";
 import { useConfirmedImpact } from "./use-confirmed-impact";
 import { useTaskCleanupImpact } from "./use-task-cleanup-impact";
-import type { TaskConfirmDialogState } from "./task-confirm-dialog-types";
+import type { TaskConfirmDialogState, TaskConfirmImpact } from "./task-confirm-dialog-types";
 import { useTaskAsyncConfirmDialog } from "./use-task-async-confirm-dialog";
 
 type UseTaskConfirmDialogOptions<Result> = {
@@ -66,7 +70,21 @@ export function useTaskConfirmDialog<Result>({
     enabled: loadImpact,
   });
 
-  const impact = useConfirmedImpact(buildTaskConfirmImpact(cleanup, stop, owners), dialog);
+  const current = buildTaskConfirmImpact(cleanup, stop, owners);
+  const queryClient = useQueryClient();
+  const { activeWorkspace } = useActiveWorkspaceContext();
+  const early = useEarlyDialogContent(loadImpact, current.isLoading, () =>
+    earlyConfirmReads(queryClient, activeWorkspace, task, { operation: action }),
+  );
+  const impact = useConfirmedImpact(early ? earlyImpactOf(early) : current, dialog);
 
   return { openDialog, dialog: { ...dialog, impact } };
 }
+
+/** The early content of the dialog. Confirm waits for the reads that run behind it. */
+const earlyImpactOf = ({ cleanup, stop, owners }: EarlyConfirmReads): TaskConfirmImpact => ({
+  ...buildTaskConfirmImpact(cleanup, stop, owners),
+  isLoading: false,
+  isRefreshing: true,
+  isLoadingStopImpact: false,
+});
