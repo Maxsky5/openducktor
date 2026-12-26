@@ -33,7 +33,7 @@ import { NotificationAttentionProvider } from "@/features/notifications/notifica
 import { VisibleSessionTargetProvider } from "@openducktor/frontend-core/sessions/navigation/visible-session-target";
 import { SessionReadStateProvider } from "@openducktor/frontend-core/sessions/navigation/session-read-state";
 import { useFeatureTour } from "@/features/feature-tour/feature-tour-context";
-import { preloadFeatureTourDialog } from "@/features/feature-tour/feature-tour-dialog-loader";
+import { featureTourDialogLoader } from "@/features/feature-tour/feature-tour-dialog-loader";
 import { documentVisibility } from "@/features/session-navigation/document-visibility";
 import { USAGE_PATH } from "@/pages";
 import { OnboardingPage } from "@/pages/onboarding/onboarding-page";
@@ -261,7 +261,7 @@ export const AppShell = memo(function AppShell(): ReactElement {
     } else if (!isLoadingWorkspaces && !workspaceLoadError && !hasWorkspaces) {
       onboardingStartedWithoutWorkspaceRef.current = true;
       // The tour opens when onboarding completes.
-      preloadFeatureTourDialog();
+      featureTourDialogLoader.preload();
     }
   }, [hasWorkspaces, isLoadingWorkspaces, isOnboardingRoute, workspaceLoadError]);
 

@@ -1,11 +1,11 @@
-import { lazy, Suspense, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useChatToolTask } from "./agent-chat-workflow-context";
 import { IssueTypeBadge } from "@/components/features/kanban/issue-type-badge";
 import { PriorityBadge } from "@/components/features/kanban/priority-badge";
 import { TaskIdBadge } from "@/components/features/tasks/task-id-badge";
 import { OpenTaskDetailsButton } from "@/components/features/tasks/open-task-details-button";
 import { TaskDetailsSheetFrame } from "@/components/features/task-details/task-details-sheet-frame";
-import { TaskDetailsSheetPlaceholder } from "@/components/features/task-details/task-details-sheet-placeholder";
+import TaskDetailsSheetViewer from "@/components/features/tasks/task-details-sheet-viewer";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { MarkdownRenderer } from "@/components/ui/markdown-renderer";
@@ -30,10 +30,6 @@ const TASK_DESCRIPTION_PREVIEW_CLASS_NAME = cn(
   "prose-headings:text-muted-foreground prose-strong:text-muted-foreground",
   "prose-em:text-muted-foreground prose-li:text-muted-foreground",
   "prose-blockquote:text-muted-foreground",
-);
-
-const TaskDetailsSheetViewer = lazy(
-  () => import("@/components/features/tasks/task-details-sheet-viewer"),
 );
 
 const TaskResultCard = ({ task }: { task: TranscriptTaskToolTask }) => {
@@ -107,9 +103,7 @@ const TaskResultCard = ({ task }: { task: TranscriptTaskToolTask }) => {
         </CardContent>
       </Card>
       <TaskDetailsSheetFrame open={detailsOpen} onOpenChange={setDetailsOpen}>
-        <Suspense fallback={<TaskDetailsSheetPlaceholder onOpenChange={setDetailsOpen} />}>
-          <TaskDetailsSheetViewer taskId={task.id} onOpenChange={setDetailsOpen} />
-        </Suspense>
+        <TaskDetailsSheetViewer taskId={task.id} onOpenChange={setDetailsOpen} />
       </TaskDetailsSheetFrame>
     </>
   );

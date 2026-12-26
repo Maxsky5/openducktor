@@ -12,6 +12,7 @@ import { hasMarkdownMath } from "@/test-utils/markdown-math";
 import { loadMarkdownModules } from "@/test-utils/markdown-modules";
 import { createIntersectionObserverTestDriver } from "@/test-utils/intersection-observer-test-driver";
 import TaskDescriptionEditor from "./task-description-editor";
+import { preloadVisualEditor } from "./task-description-visual-editor-loader";
 
 const render = (element: ReactNode) => renderView(element, { wrapper: IsolatedMarkdownWrapper });
 const intersectionObserver = createIntersectionObserverTestDriver();
@@ -73,6 +74,9 @@ const createProps = () => ({
   uploads: [],
   previews: new Map<string, string>(),
 });
+
+/** Waits until the editor has its lazy code. The file load reads the modules before. */
+const loadVisualEditor = () => act(async () => preloadVisualEditor());
 
 describe("TaskDescriptionEditor", () => {
   beforeEach(() => intersectionObserver.install());
@@ -220,12 +224,46 @@ describe("TaskDescriptionEditor", () => {
     }
   }
 
-  test("shows one stable Visual editor surface while the first rich bundle loads", () => {
+  test("shows a description in the first render when the code of Visual mode is ready", async () => {
+    await loadVisualEditor();
     const view = render(
-      <TaskDescriptionEditor {...createProps()} markdown="Body" onChange={() => {}} />,
+      <TaskDescriptionEditor {...createProps()} markdown="Ready body" onChange={() => {}} />,
     );
 
+    expect(view.queryByRole("status", { name: "Loading Visual editor" })).toBeNull();
+    expect(requireElement(view.container, ".tiptap").textContent).toBe("Ready body");
+  });
+
+  test("reports no text change when the editor unlocks", async () => {
+    await loadVisualEditor();
+    const onChange = mock((_value: string) => {});
+    const editor = (disabled: boolean) => (
+      <TaskDescriptionEditor
+        {...createProps()}
+        disabled={disabled}
+        markdown={"# Report\n"}
+        onChange={onChange}
+      />
+    );
+    const view = render(editor(true));
+    const content = requireElement(view.container, ".tiptap");
+    expect(content.getAttribute("contenteditable")).toBe("false");
+
+    await act(async () => view.rerender(editor(false)));
+
+    expect(content.getAttribute("contenteditable")).toBe("true");
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  test("shows one stable Visual editor surface while it checks a replaced text", async () => {
+    await loadVisualEditor();
+    const editor = (markdown: string) => (
+      <TaskDescriptionEditor {...createProps()} markdown={markdown} onChange={() => {}} />
+    );
+    const view = render(editor("Body"));
+
     try {
+      view.rerender(editor("Replaced body"));
       view.getByRole("status", { name: "Loading Visual editor" });
       expect(view.queryByRole("textbox")).toBeNull();
       expect(
