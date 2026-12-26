@@ -1,10 +1,11 @@
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { cp, mkdtemp, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { markExecutable } from "@openducktor/build-tools";
 import { processNativeFileName } from "@openducktor/process-native";
+import { copyMcpRelay, prepareMcpRelay, webMcpRelayFileNames } from "@openducktor/mcp-relay/build";
 import {
   copyProcessNativeModules,
   listBuiltProcessNativeFiles,
@@ -24,6 +25,14 @@ import { packageRoot, runBuildCommandEffect } from "./build-command";
 
 const outputPath = join(packageRoot, "dist", "cli.js");
 const execFileAsync = promisify(execFile);
+
+/** The Node on PATH runs the CLI. It can have another architecture than the Bun of this build. */
+const readNodePlatform = (): { platform: NodeJS.Platform; arch: string } =>
+  JSON.parse(
+    execFileSync("node", ["-p", "JSON.stringify({platform:process.platform,arch:process.arch})"], {
+      encoding: "utf8",
+    }),
+  );
 
 const copyWebSqliteMigrationsEffect = ({
   sourceDirectory,
@@ -91,18 +100,21 @@ const buildWebCliEffect = (): Effect.Effect<void, WebDependencyError> =>
       { discard: true },
     );
     yield* Effect.try({
-      // A release job puts the module of every platform in the source directory first.
+      // A release job puts the files of every platform in the source directories first.
       try: () => {
         prepareHostProcessNative();
         copyProcessNativeModules({
           fileNames: [...new Set([processNativeFileName(), ...listBuiltProcessNativeFiles()])],
           targetDirectory: join(packageRoot, "dist", "native"),
         });
+        for (const fileName of webMcpRelayFileNames(readNodePlatform())) {
+          copyMcpRelay(prepareMcpRelay(fileName), join(packageRoot, "dist", "native", fileName));
+        }
       },
       catch: (cause) =>
         new WebDependencyError({
           dependency: "filesystem",
-          operation: "copy-process-native-modules",
+          operation: "copy-native-files",
           message: errorMessage(cause),
           cause,
         }),

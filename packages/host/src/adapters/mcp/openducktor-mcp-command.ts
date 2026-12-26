@@ -2,6 +2,7 @@ import type { Stats } from "node:fs";
 import { stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import { hasMcpRelay, localMcpRelayPath } from "@openducktor/mcp-relay";
 import { resolveUserPath } from "@openducktor/path-support";
 import { Effect } from "effect";
 import {
@@ -20,6 +21,8 @@ import type {
 export type ResolveOpenDucktorMcpCommandInput = {
   runtimeDistribution: HostRuntimeDistribution;
   toolDiscovery: ToolDiscoveryPort;
+  platform?: NodeJS.Platform;
+  arch?: string;
 };
 const isFile = (path: string) =>
   Effect.tryPromise({
@@ -75,6 +78,8 @@ const resolveWorkspaceRoot = (runtimeDistribution: SourceRuntimeDistribution) =>
     return workspaceRoot;
   });
 
+const REINSTALL = "Install OpenDucktor again to restore this file.";
+
 const resolveExecutablePath = (path: string, field: string) =>
   Effect.gen(function* () {
     const resolvedPath = resolve(
@@ -88,7 +93,7 @@ const resolveExecutablePath = (path: string, field: string) =>
         Effect.fail(
           new HostValidationError({
             field,
-            message: `Runtime artifact distribution MCP launcher points to a missing file: ${resolvedPath}`,
+            message: `Runtime artifact distribution MCP launcher points to a missing file: ${resolvedPath}. ${REINSTALL}`,
             details: { resolvedPath },
           }),
         ),
@@ -100,7 +105,7 @@ const resolveExecutablePath = (path: string, field: string) =>
           field,
           message: `Runtime artifact distribution MCP launcher points to a ${nonFileDescription(
             stats,
-          )}, not an executable file: ${resolvedPath}`,
+          )}, not an executable file: ${resolvedPath}. ${REINSTALL}`,
           details: { resolvedPath },
         }),
       );
@@ -109,7 +114,7 @@ const resolveExecutablePath = (path: string, field: string) =>
       return yield* Effect.fail(
         new HostValidationError({
           field,
-          message: `Runtime artifact distribution MCP launcher points to a non-executable file: ${resolvedPath}`,
+          message: `Runtime artifact distribution MCP launcher points to a non-executable file: ${resolvedPath}. ${REINSTALL}`,
           details: { resolvedPath },
         }),
       );
@@ -188,12 +193,24 @@ const resolveArtifactCommand = (
 export const resolveOpenDucktorMcpCommand = ({
   runtimeDistribution,
   toolDiscovery,
+  platform = process.platform,
+  arch = process.arch,
 }: ResolveOpenDucktorMcpCommandInput) =>
   Effect.gen(function* () {
     if (runtimeDistribution.mode === "artifact") {
       return yield* resolveArtifactCommand(runtimeDistribution, toolDiscovery);
     }
     const workspaceRoot = yield* resolveWorkspaceRoot(runtimeDistribution);
+    if (hasMcpRelay(platform, arch)) {
+      const relay = localMcpRelayPath(workspaceRoot, platform);
+      if (yield* isFile(relay)) return [relay];
+      return yield* new HostDependencyError({
+        dependency: "openducktor-mcp",
+        operation: "openducktorMcpCommand.resolveOpenDucktorMcpCommand",
+        message: `Missing OpenDucktor MCP relay at ${relay}. Run \`bun run --filter @openducktor/mcp-relay build\`.`,
+        details: { relay },
+      });
+    }
     const entrypoint = join(workspaceRoot, "packages", "openducktor-mcp", "src", "index.ts");
     if (!(yield* isFile(entrypoint))) {
       return yield* Effect.fail(
@@ -222,7 +239,7 @@ export const resolveOpenDucktorMcpCommand = ({
 
 /**
  * The paths that identify an OpenDucktor MCP server among live processes: the last part of its
- * command, which is the sidecar executable or the MCP script. The command stays the same while
+ * command, which is the MCP relay or the MCP script. The command stays the same while
  * the host runs, so the first resolved value serves every later read. A failed read stays a
  * failure, because MCP servers that runtimes started earlier can still run.
  */

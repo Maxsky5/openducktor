@@ -89,8 +89,11 @@ export type OdtHostBridgeClientOptions = {
   appToken?: string | undefined;
 };
 
+/** The part of a `fetch` response that the client reads. */
+export type BridgeResponse = Pick<Response, "ok" | "status" | "statusText" | "json">;
+
 export type OdtHostBridgeClientDeps = {
-  fetchImpl?: typeof fetch;
+  fetchImpl?: ((input: string, init: RequestInit) => Promise<BridgeResponse>) | undefined;
 };
 
 const DEFAULT_TIMEOUT_MS = 10_000;
@@ -167,7 +170,10 @@ function parseToolResponse(command: OdtToolName, payload: McpToolPayload) {
   );
 }
 
-const createBridgeHttpError = async (response: Response, action: string): Promise<OdtToolError> => {
+const createBridgeHttpError = async (
+  response: BridgeResponse,
+  action: string,
+): Promise<OdtToolError> => {
   try {
     const body = await response.json();
     const parsedPayload = odtToolErrorPayloadSchema.safeParse(body);
@@ -231,7 +237,7 @@ const assertToolCoverage = (
 export class OdtHostBridgeClient implements OdtHostBridgeClientPort {
   private readonly baseUrl: string;
   private readonly appToken: string | undefined;
-  private readonly fetchImpl: typeof fetch;
+  private readonly fetchImpl: NonNullable<OdtHostBridgeClientDeps["fetchImpl"]>;
 
   constructor(options: OdtHostBridgeClientOptions, deps: OdtHostBridgeClientDeps = {}) {
     this.baseUrl = normalizeBaseUrl(options.baseUrl);
@@ -373,7 +379,7 @@ export class OdtHostBridgeClient implements OdtHostBridgeClientPort {
       | OdtWorkflowsHostBridgeReadyInput
       | OdtWorkflowsMcpConnectedInput,
     timeoutMs: number,
-  ): Promise<Response> {
+  ): Promise<BridgeResponse> {
     const url = new URL(`/invoke/${command}`, this.baseUrl);
     const action = `host ${command}`;
     const headers: BridgeRequestHeaders = {
@@ -400,7 +406,11 @@ export class OdtHostBridgeClient implements OdtHostBridgeClientPort {
     return response;
   }
 
-  private async fetchBridge(input: string, init: RequestInit, action: string): Promise<Response> {
+  private async fetchBridge(
+    input: string,
+    init: RequestInit,
+    action: string,
+  ): Promise<BridgeResponse> {
     try {
       return await this.fetchImpl(input, init);
     } catch (error) {
@@ -409,7 +419,10 @@ export class OdtHostBridgeClient implements OdtHostBridgeClientPort {
   }
 
   /** The JSON body of a host reply. The caller checks its shape. */
-  private async readResponseJson(response: Response, action: string): Promise<McpToolPayload> {
+  private async readResponseJson(
+    response: BridgeResponse,
+    action: string,
+  ): Promise<McpToolPayload> {
     try {
       // SAFETY: `response.json()` parses JSON text, so it gives only JSON values.
       return (await response.json()) as McpToolPayload;
@@ -421,7 +434,7 @@ export class OdtHostBridgeClient implements OdtHostBridgeClientPort {
   /** Checks a ready reply. `incompatible` says what the host lacks when the reply is invalid. */
   private async readReadyResponse<Ready>(
     command: string,
-    response: Response,
+    response: BridgeResponse,
     schema: z.ZodType<Ready>,
     incompatible: string,
   ): Promise<Ready> {

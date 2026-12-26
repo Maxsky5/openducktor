@@ -1,0 +1,32 @@
+[package]
+name = "openducktor-mcp-relay"
+version = "0.0.0"
+edition = "2024"
+# The same version as `packages/process-native`. Clippy checks newer APIs against it.
+rust-version = "1.88"
+publish = false
+
+[[bin]]
+name = "openducktor-mcp"
+path = "src/main.rs"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[profile.release]
+lto = true
+codegen-units = 1
+opt-level = "s"
+panic = "abort"
+strip = "symbols"
+
+[lints.rust]
+unsafe_code = "deny"
+unreachable_pub = "warn"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+undocumented_unsafe_blocks = "deny"
+unwrap_used = "deny"
+expect_used = "deny"
+indexing_slicing = "deny"

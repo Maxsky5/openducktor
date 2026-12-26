@@ -1,0 +1,103 @@
+name: Native Packages
+
+# Starts the packaged MCP relay on Linux, macOS, and Windows without a release. Each job builds only
+# the files that its own system starts, so no job waits for another one. The `Platform Checks` jobs of
+# `ci.yml` run the Rust tests. `Build Native Process Module` also tests the relays of Linux on arm64
+# and macOS on x64 in a release. It only builds the relay of Windows on arm64, which no runner starts.
+
+on:
+  pull_request:
+    paths:
+      - packages/mcp-relay/**
+      - packages/openducktor-web/scripts/build-cli.ts
+      - apps/electron/scripts/prepare-electron-sidecars.ts
+      - .github/workflows/native-packages.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  start-relay:
+    name: Start the packaged relay (${{ matrix.platform }}-${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux
+            arch: x64
+            runner: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+            suffix: ""
+          - platform: darwin
+            arch: arm64
+            runner: macos-15
+            target: aarch64-apple-darwin
+            suffix: ""
+          - platform: win32
+            arch: x64
+            runner: windows-latest
+            target: x86_64-pc-windows-msvc
+            suffix: .exe
+    defaults:
+      run:
+        shell: bash
+    env:
+      OPENDUCKTOR_MCP_RELAY: prebuilt
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: ./.github/actions/setup
+        with:
+          workspaces: "@openducktor/web @openducktor/electron"
+
+      - name: Read the Rust version
+        id: rust
+        run: echo "version=$(rustc --version | cut -d ' ' -f 2)" >> "$GITHUB_OUTPUT"
+
+      # The Build jobs of ci.yml save this cache on main. The relay itself compiles in seconds.
+      - name: Restore the Cargo build of the native process module
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: packages/process-native/target
+          key: cargo-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.version }}-${{ hashFiles('packages/process-native/Cargo.lock', 'packages/process-native/Cargo.toml') }}
+
+      # A downloaded release relay has no executable bit, so this one has none either.
+      - name: Build the relay as a release does
+        working-directory: packages/mcp-relay
+        run: |
+          set -euo pipefail
+          rustup target add "${{ matrix.target }}"
+          cargo build --release --locked --target "${{ matrix.target }}"
+          relay="native/openducktor-mcp.${{ matrix.platform }}-${{ matrix.arch }}${{ matrix.suffix }}"
+          mkdir -p native
+          cp "target/${{ matrix.target }}/release/openducktor-mcp${{ matrix.suffix }}" "$relay"
+          chmod 644 "$relay"
+          # The runner has the Visual C++ runtime, but a user can lack it. So the start cannot show this.
+          if grep -qa VCRUNTIME140 "$relay"; then
+            echo "::error::The relay needs VCRUNTIME140.dll. See packages/mcp-relay/.cargo/config.toml."
+            exit 1
+          fi
+
+      - name: Pack @openducktor/web, install it in an empty folder, and start its relay
+        run: |
+          set -euo pipefail
+          bun run --filter @openducktor/web build:cli
+          installed="$RUNNER_TEMP/installed"
+          mkdir "$installed"
+          (cd packages/openducktor-web && bun pm pack --ignore-scripts --filename "$installed/package.tgz")
+          (cd "$installed" && bun init --yes > /dev/null && bun add --ignore-scripts ./package.tgz)
+          bun run packages/mcp-relay/scripts/check-relay.ts "$installed/node_modules/@openducktor/web/dist/native"
+
+      - name: Prepare the desktop resources and start their relay
+        run: |
+          set -euo pipefail
+          bun run apps/electron/scripts/prepare-electron-sidecars.ts
+          bun run packages/mcp-relay/scripts/check-relay.ts "apps/electron/build/sidecars/openducktor-mcp${{ matrix.suffix }}"

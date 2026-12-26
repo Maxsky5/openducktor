@@ -1,13 +1,14 @@
 import type { Stats } from "node:fs";
-import { chmod, mkdir, rm, stat } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
+import { mkdir, rm, stat } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { runCommand } from "@openducktor/build-tools";
+import { mcpRelayFileName } from "@openducktor/mcp-relay";
+import { copyMcpRelay, prepareMcpRelay } from "@openducktor/mcp-relay/build";
 import { Effect } from "effect";
 import { runElectronEffect } from "../src/effect/electron-boundary";
 import {
   ElectronOperationError,
-  ElectronValidationError,
+  type ElectronValidationError,
   errorMessage,
 } from "../src/effect/electron-errors";
 import {
@@ -24,11 +25,9 @@ import {
 } from "./electron-sidecar-manifest";
 
 type ElectronSidecarBuildPlan = {
-  compileCommand: [string, ...string[]];
-  entrypoint: string;
   outputDirectory: string;
   outputPaths: Record<ElectronSidecarId, string>;
-  workspaceRoot: string;
+  relayFileName: string;
 };
 
 type PreparedElectronSidecar = {
@@ -40,19 +39,22 @@ type ResolveElectronSidecarBuildPlanInput = {
   arch: ElectronReleaseArch;
   electronPackageDirectory: string;
   platform: ElectronReleasePlatform;
-  workspaceRoot: string;
 };
 
 type PrepareElectronSidecarsInput = ResolveElectronSidecarBuildPlanInput & {
-  chmodFile?: (path: string, mode: number) => Promise<void>;
-  compileMcp?: (plan: ElectronSidecarBuildPlan) => Promise<void>;
+  stageRelay?: (plan: ElectronSidecarBuildPlan) => void;
 };
+
+const NODE_PLATFORMS = {
+  linux: "linux",
+  macos: "darwin",
+  windows: "win32",
+} satisfies Record<ElectronReleasePlatform, NodeJS.Platform>;
 
 export const resolveElectronSidecarBuildPlan = ({
   arch,
   electronPackageDirectory,
   platform,
-  workspaceRoot,
 }: ResolveElectronSidecarBuildPlanInput): ElectronSidecarBuildPlan => {
   const outputDirectory = join(electronPackageDirectory, "build", "sidecars");
   const outputPaths = {
@@ -61,24 +63,11 @@ export const resolveElectronSidecarBuildPlan = ({
       electronSidecarExecutableName("openducktor-mcp", platform),
     ),
   } satisfies Record<ElectronSidecarId, string>;
-  const entrypoint = join(workspaceRoot, "packages", "openducktor-mcp", "src", "index.ts");
 
   return {
-    compileCommand: [
-      "bun",
-      "build",
-      "--compile",
-      "--minify",
-      "--keep-names",
-      `--target=bun-${platform === "macos" ? "darwin" : platform}-${arch}`,
-      "--outfile",
-      outputPaths["openducktor-mcp"],
-      entrypoint,
-    ],
-    entrypoint,
     outputDirectory,
     outputPaths,
-    workspaceRoot,
+    relayFileName: mcpRelayFileName(NODE_PLATFORMS[platform], arch),
   };
 };
 
@@ -107,7 +96,7 @@ const assertSidecarFileEffect = ({
     },
     catch: (cause) =>
       new ElectronOperationError({
-        operation: "electron.sidecar.verify-compiled",
+        operation: "electron.sidecar.verify-staged",
         message: `${label} is invalid: ${errorMessage(cause)}. Expected path: ${path}`,
         path,
         platform,
@@ -115,39 +104,14 @@ const assertSidecarFileEffect = ({
       }),
   });
 
-const assertFileExistsEffect = (
-  path: string,
-  label: string,
-): Effect.Effect<void, ElectronValidationError> =>
-  Effect.tryPromise({
-    try: async () => {
-      const metadata = await stat(path);
-      if (!metadata.isFile()) {
-        throw new Error("expected a file but found a non-file entry");
-      }
-    },
-    catch: (cause) =>
-      new ElectronValidationError({
-        operation: "electron.sidecar.assert-file-exists",
-        message: `${label} is missing: ${path}`,
-        path,
-        cause,
-      }),
-  });
-
-const compileMcpSidecar = async (plan: ElectronSidecarBuildPlan): Promise<void> => {
-  await runCommand({
-    command: plan.compileCommand,
-    cwd: plan.workspaceRoot,
-    label: "OpenDucktor MCP sidecar build",
-  });
-};
+/** Builds the relay of this host, unless a release job supplies it, and names it as the sidecar. */
+const stageMcpRelay = ({ outputPaths, relayFileName }: ElectronSidecarBuildPlan): void =>
+  copyMcpRelay(prepareMcpRelay(relayFileName), outputPaths["openducktor-mcp"]);
 
 const resetSidecarOutputEffect = (
   plan: ElectronSidecarBuildPlan,
-): Effect.Effect<void, ElectronOperationError | ElectronValidationError> =>
+): Effect.Effect<void, ElectronOperationError> =>
   Effect.gen(function* () {
-    yield* assertFileExistsEffect(plan.entrypoint, "OpenDucktor MCP entrypoint");
     yield* Effect.tryPromise({
       try: () => rm(plan.outputDirectory, { force: true, recursive: true }),
       catch: (cause) =>
@@ -170,45 +134,30 @@ const resetSidecarOutputEffect = (
     });
   });
 
-const compileAndVerifyMcpSidecarEffect = ({
-  chmodFile,
-  compile,
+const stageAndVerifyMcpSidecarEffect = ({
   plan,
   platform,
+  stage,
 }: {
-  chmodFile: (path: string, mode: number) => Promise<void>;
-  compile: (plan: ElectronSidecarBuildPlan) => Promise<void>;
+  stage: (plan: ElectronSidecarBuildPlan) => void;
   plan: ElectronSidecarBuildPlan;
   platform: ElectronReleasePlatform;
 }): Effect.Effect<PreparedElectronSidecar, ElectronOperationError> =>
   Effect.gen(function* () {
     const outputPath = plan.outputPaths["openducktor-mcp"];
-    yield* Effect.tryPromise({
-      try: () => compile(plan),
+    yield* Effect.try({
+      try: () => stage(plan),
       catch: (cause) =>
         new ElectronOperationError({
-          operation: "electron.sidecar.compile-mcp",
+          operation: "electron.sidecar.stage-mcp",
           message: errorMessage(cause),
           path: outputPath,
           platform,
           cause,
         }),
     });
-    if (platform !== "windows") {
-      yield* Effect.tryPromise({
-        try: () => chmodFile(outputPath, 0o755),
-        catch: (cause) =>
-          new ElectronOperationError({
-            operation: "electron.sidecar.chmod",
-            message: errorMessage(cause),
-            path: outputPath,
-            platform,
-            cause,
-          }),
-      });
-    }
     yield* assertSidecarFileEffect({
-      label: "Compiled OpenDucktor MCP sidecar",
+      label: "OpenDucktor MCP sidecar",
       path: outputPath,
       platform,
     });
@@ -217,9 +166,7 @@ const compileAndVerifyMcpSidecarEffect = ({
   });
 
 export const prepareElectronSidecarsEffect = ({
-  arch,
-  chmodFile = chmod,
-  compileMcp = compileMcpSidecar,
+  stageRelay = stageMcpRelay,
   ...input
 }: PrepareElectronSidecarsInput): Effect.Effect<
   {
@@ -229,15 +176,14 @@ export const prepareElectronSidecarsEffect = ({
   ElectronOperationError | ElectronValidationError
 > =>
   Effect.gen(function* () {
-    yield* assertMatchingElectronReleaseHost({ arch, platform: input.platform });
-    const plan = resolveElectronSidecarBuildPlan({ arch, ...input });
+    yield* assertMatchingElectronReleaseHost(input);
+    const plan = resolveElectronSidecarBuildPlan(input);
 
     yield* resetSidecarOutputEffect(plan);
-    const mcpSidecar = yield* compileAndVerifyMcpSidecarEffect({
-      chmodFile,
-      compile: compileMcp,
+    const mcpSidecar = yield* stageAndVerifyMcpSidecarEffect({
       plan,
       platform: input.platform,
+      stage: stageRelay,
     });
 
     return {
@@ -255,7 +201,6 @@ export const prepareElectronSidecars = (
 
 const scriptDirectory = dirname(fileURLToPath(import.meta.url));
 const electronPackageDirectory = dirname(scriptDirectory);
-const workspaceRoot = resolve(electronPackageDirectory, "../..");
 
 if (import.meta.main) {
   try {
@@ -263,7 +208,6 @@ if (import.meta.main) {
       arch: resolveHostReleaseArch(process.arch),
       electronPackageDirectory,
       platform: resolveHostReleasePlatform(process.platform),
-      workspaceRoot,
     });
     for (const sidecar of prepared.sidecars) {
       console.log(

@@ -467,8 +467,11 @@ The host commits the event through the same workflow event commit as the other e
 
 ## Ownership
 
-- `packages/openducktor-mcp` owns MCP transport, request and response checks, image-block conversion, the calling session of browser tools, and packaging.
+- `packages/mcp-server` owns request and response checks, image-block conversion, and the calling session of browser tools.
+- `packages/openducktor-mcp` owns the stdio process and its packaging.
 - The workflows package defines workflow rules. The server applies them and owns SQLite readiness, task and artifact reads and writes, recovery, and the saved owners of tool callers.
 - The runner owns the bridge, its token and discovery file, the caller chains, the browser tools, and `odt_publish_html`.
 - The bridge mirrors MCP tool names so all MCP clients use one execution path.
+- The bridge runs the MCP servers of managed sessions. A runtime starts the relay of `packages/mcp-relay` for each server. The relay connects to `/mcp` with `Upgrade: openducktor-mcp`, sends [the variables of the connection](mcp-runtime-security.md#runner-and-server) in headers, and then copies its standard input and output to the connection. `packages/host/src/adapters/mcp/mcp-connection-endpoint.ts` owns this connection. The server ends with it. The answers to messages that arrive together can come in another order than from a server process. Each answer names its request.
+- A platform without a relay runs the server in the process that the runtime starts. A relay that is missing or that cannot connect is an error. OpenDucktor does not start the server process in its place.
 - The host bridge sends task images as a checked base64 DTO. Only the MCP adapter converts it to image blocks.

@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { chmod, mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { copyMcpRelay } from "@openducktor/mcp-relay/build";
 import { resolveHostReleaseArch, resolveHostReleasePlatform } from "./electron-release-targets";
 import { electronSidecarExecutableName } from "./electron-sidecar-manifest";
 import {
@@ -9,39 +10,16 @@ import {
   resolveElectronSidecarBuildPlan,
 } from "./prepare-electron-sidecars";
 
-type PrepareElectronSidecarsHooks = Pick<
-  Parameters<typeof prepareElectronSidecars>[0],
-  "chmodFile" | "compileMcp"
->;
-
 const hostPlatform = resolveHostReleasePlatform(process.platform);
 const hostArch = resolveHostReleaseArch(process.arch);
 
-const makeTempWorkspace = async (): Promise<{
-  electronPackageDirectory: string;
-  workspaceRoot: string;
-}> => {
-  const workspaceRoot = await mkdtemp(join(tmpdir(), "openducktor-electron-sidecars-"));
-  const electronPackageDirectory = join(workspaceRoot, "apps", "electron");
-  const mcpSourceDirectory = join(workspaceRoot, "packages", "openducktor-mcp", "src");
-
-  await mkdir(electronPackageDirectory, { recursive: true });
-  await mkdir(mcpSourceDirectory, { recursive: true });
-  await writeFile(join(mcpSourceDirectory, "index.ts"), "console.log('mcp');\n");
-
-  return { electronPackageDirectory, workspaceRoot };
+const createElectronPackage = async () => {
+  const electronPackageDirectory = await mkdtemp(join(tmpdir(), "openducktor-electron-sidecars-"));
+  const staleOutput = join(electronPackageDirectory, "build", "sidecars", "stale");
+  await mkdir(dirname(staleOutput), { recursive: true });
+  await writeFile(staleOutput, "stale");
+  return { electronPackageDirectory, staleOutput };
 };
-
-const makeSideEffectingHooks = (sideEffects: string[]): PrepareElectronSidecarsHooks => ({
-  compileMcp: async ({ outputPaths }) => {
-    sideEffects.push("compile");
-    await writeFile(outputPaths["openducktor-mcp"], "binary");
-  },
-  chmodFile: async (path, mode) => {
-    sideEffects.push("chmod");
-    await chmod(path, mode);
-  },
-});
 
 describe("prepareElectronSidecars", () => {
   test("uses platform-specific MCP executable names", () => {
@@ -49,163 +27,71 @@ describe("prepareElectronSidecars", () => {
     expect(electronSidecarExecutableName("openducktor-mcp", "windows")).toBe("openducktor-mcp.exe");
   });
 
-  test("stages the MCP sidecar under the Electron package build directory", async () => {
-    const { electronPackageDirectory, workspaceRoot } = await makeTempWorkspace();
-
-    expect(
-      resolveElectronSidecarBuildPlan({
-        arch: "arm64",
-        electronPackageDirectory,
-        platform: "macos",
-        workspaceRoot,
-      }),
-    ).toEqual({
-      compileCommand: [
-        "bun",
-        "build",
-        "--compile",
-        "--minify",
-        "--keep-names",
-        "--target=bun-darwin-arm64",
-        "--outfile",
-        join(electronPackageDirectory, "build", "sidecars", "openducktor-mcp"),
-        join(workspaceRoot, "packages", "openducktor-mcp", "src", "index.ts"),
-      ],
-      entrypoint: join(workspaceRoot, "packages", "openducktor-mcp", "src", "index.ts"),
-      outputDirectory: join(electronPackageDirectory, "build", "sidecars"),
-      outputPaths: {
-        "openducktor-mcp": join(electronPackageDirectory, "build", "sidecars", "openducktor-mcp"),
-      },
-      workspaceRoot,
-    });
-  });
-
   test.each([
-    ["linux", "arm64", "bun-linux-arm64"],
-    ["linux", "x64", "bun-linux-x64"],
-    ["macos", "arm64", "bun-darwin-arm64"],
-    ["macos", "x64", "bun-darwin-x64"],
-    ["windows", "arm64", "bun-windows-arm64"],
-    ["windows", "x64", "bun-windows-x64"],
-  ] as const)("passes %s %s to the Bun compile command", (platform, arch, target) => {
-    const plan = resolveElectronSidecarBuildPlan({
-      arch,
-      electronPackageDirectory: "/electron",
-      platform,
-      workspaceRoot: "/workspace",
+    ["linux", "arm64", "openducktor-mcp.linux-arm64", "openducktor-mcp"],
+    ["linux", "x64", "openducktor-mcp.linux-x64", "openducktor-mcp"],
+    ["macos", "arm64", "openducktor-mcp.darwin-arm64", "openducktor-mcp"],
+    ["macos", "x64", "openducktor-mcp.darwin-x64", "openducktor-mcp"],
+    ["windows", "arm64", "openducktor-mcp.win32-arm64.exe", "openducktor-mcp.exe"],
+    ["windows", "x64", "openducktor-mcp.win32-x64.exe", "openducktor-mcp.exe"],
+  ] as const)("stages the MCP relay of %s %s", (platform, arch, relayFileName, sidecar) => {
+    const outputDirectory = join("/electron", "build", "sidecars");
+    expect(
+      resolveElectronSidecarBuildPlan({ arch, electronPackageDirectory: "/electron", platform }),
+    ).toEqual({
+      outputDirectory,
+      outputPaths: { "openducktor-mcp": join(outputDirectory, sidecar) },
+      relayFileName,
     });
-    expect(plan.compileCommand).toContain(`--target=${target}`);
-    expect(plan.compileCommand.at(-1)).toBe(plan.entrypoint);
-    expect(plan.compileCommand.at(-2)).toBe(plan.outputPaths["openducktor-mcp"]);
   });
 
-  test("cleans and compiles the MCP sidecar for the host", async () => {
-    const { electronPackageDirectory, workspaceRoot } = await makeTempWorkspace();
-    const staleOutput = join(electronPackageDirectory, "build", "sidecars", "stale");
-    const chmodCalls: Array<{ mode: number; path: string }> = [];
-    await mkdir(join(electronPackageDirectory, "build", "sidecars"), { recursive: true });
-    await writeFile(staleOutput, "stale");
+  // `verify-electron-sidecar-package.test.ts` stages the real relay.
+  test("cleans the output and stages an executable relay", async () => {
+    const { electronPackageDirectory, staleOutput } = await createElectronPackage();
+    const relay = join(electronPackageDirectory, "relay");
+    await writeFile(relay, "a relay");
 
     const prepared = await prepareElectronSidecars({
       arch: hostArch,
       electronPackageDirectory,
       platform: hostPlatform,
-      workspaceRoot,
-      compileMcp: async ({ compileCommand, outputPaths }) => {
-        expect(compileCommand).toContain(
-          `--target=bun-${hostPlatform === "macos" ? "darwin" : hostPlatform}-${hostArch}`,
-        );
-        await writeFile(outputPaths["openducktor-mcp"], "#!/bin/sh\nexit 0\n");
-      },
-      chmodFile: async (path, mode) => {
-        chmodCalls.push({ mode, path });
-        await chmod(path, mode);
-      },
+      stageRelay: ({ outputPaths }) => copyMcpRelay(relay, outputPaths["openducktor-mcp"]),
     });
 
     await expect(stat(staleOutput)).rejects.toThrow();
-    expect(prepared.sidecars.map((sidecar) => sidecar.id)).toEqual(["openducktor-mcp"]);
-    await expect(stat(prepared.plan.outputPaths["openducktor-mcp"])).resolves.toMatchObject({
-      size: 17,
-    });
-    expect(chmodCalls).toEqual(
-      hostPlatform === "windows"
-        ? []
-        : [{ mode: 0o755, path: prepared.plan.outputPaths["openducktor-mcp"] }],
-    );
-  }, 5_000);
+    const outputPath = prepared.plan.outputPaths["openducktor-mcp"];
+    expect(prepared.sidecars).toEqual([{ id: "openducktor-mcp", outputPath }]);
+    expect(await readFile(outputPath, "utf8")).toBe("a relay");
+  });
 
-  test("rejects a missing MCP entrypoint before mutating sidecar output", async () => {
-    const { electronPackageDirectory, workspaceRoot } = await makeTempWorkspace();
-    const staleOutput = join(electronPackageDirectory, "build", "sidecars", "stale");
-    const mcpEntrypoint = join(workspaceRoot, "packages", "openducktor-mcp", "src", "index.ts");
-    const sideEffects: string[] = [];
-    await mkdir(dirname(staleOutput), { recursive: true });
-    await writeFile(staleOutput, "stale");
-    await rm(mcpEntrypoint);
+  test("reports a relay that is missing", async () => {
+    const { electronPackageDirectory } = await createElectronPackage();
 
-    const error = await prepareElectronSidecars({
-      arch: hostArch,
-      electronPackageDirectory,
-      platform: hostPlatform,
-      workspaceRoot,
-      ...makeSideEffectingHooks(sideEffects),
-    }).catch((cause: unknown): Error =>
-      cause instanceof Error ? cause : new Error(String(cause), { cause }),
-    );
-
-    expect(error).toMatchObject({
-      _tag: "ElectronValidationError",
-      operation: "electron.sidecar.assert-file-exists",
-      path: mcpEntrypoint,
-    });
-    if (!(error instanceof Error)) {
-      throw new TypeError("Expected an Error instance.");
-    }
-    expect(error.message).toContain("OpenDucktor MCP entrypoint is missing");
-    expect(sideEffects).toEqual([]);
-    await expect(stat(staleOutput)).resolves.toMatchObject({ size: 5 });
+    await expect(
+      prepareElectronSidecars({
+        arch: hostArch,
+        electronPackageDirectory,
+        platform: hostPlatform,
+        stageRelay: () => {},
+      }),
+    ).rejects.toMatchObject({ operation: "electron.sidecar.verify-staged" });
   });
 
   test("rejects a different host platform before cleaning sidecar output", async () => {
-    const { electronPackageDirectory, workspaceRoot } = await makeTempWorkspace();
-    const staleOutput = join(electronPackageDirectory, "build", "sidecars", "stale");
-    const sideEffects: string[] = [];
-    await mkdir(dirname(staleOutput), { recursive: true });
-    await writeFile(staleOutput, "stale");
+    const { electronPackageDirectory, staleOutput } = await createElectronPackage();
+    let staged = false;
 
-    const error = await prepareElectronSidecars({
-      arch: hostArch,
-      electronPackageDirectory,
-      platform: hostPlatform === "macos" ? "windows" : "macos",
-      workspaceRoot,
-      ...makeSideEffectingHooks(sideEffects),
-    }).catch((cause: unknown): Error =>
-      cause instanceof Error ? cause : new Error(String(cause), { cause }),
-    );
-
-    expect(error).toMatchObject({ operation: "electron.release-target.assert-matching-host" });
-    expect(sideEffects).toEqual([]);
+    await expect(
+      prepareElectronSidecars({
+        arch: hostArch,
+        electronPackageDirectory,
+        platform: hostPlatform === "macos" ? "windows" : "macos",
+        stageRelay: () => {
+          staged = true;
+        },
+      }),
+    ).rejects.toMatchObject({ operation: "electron.release-target.assert-matching-host" });
+    expect(staged).toBe(false);
     await expect(stat(staleOutput)).resolves.toMatchObject({ size: 5 });
-  });
-
-  test.skipIf(process.platform !== "win32")("does not chmod Windows MCP sidecar", async () => {
-    const { electronPackageDirectory, workspaceRoot } = await makeTempWorkspace();
-    const chmodCalls: Array<{ mode: number; path: string }> = [];
-
-    await prepareElectronSidecars({
-      arch: hostArch,
-      electronPackageDirectory,
-      platform: "windows",
-      workspaceRoot,
-      compileMcp: async ({ outputPaths }) => {
-        await writeFile(outputPaths["openducktor-mcp"], "binary");
-      },
-      chmodFile: async (path, mode) => {
-        chmodCalls.push({ mode, path });
-      },
-    });
-
-    expect(chmodCalls).toEqual([]);
   });
 });

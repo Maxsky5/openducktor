@@ -1,11 +1,7 @@
 import type { Stats } from "node:fs";
 import { stat } from "node:fs/promises";
-import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
 import { join } from "node:path";
-import { ODT_MCP_BRIDGE_VERSION, ODT_MCP_TOOL_NAMES } from "@openducktor/contracts";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { checkMcpRelay } from "@openducktor/mcp-relay/check";
 import { Effect } from "effect";
 import { runElectronEffect } from "../src/effect/electron-boundary";
 import { ElectronOperationError, errorMessage } from "../src/effect/electron-errors";
@@ -139,64 +135,6 @@ export const verifyPackagedElectronSidecars = ({
     }),
   );
 
-const mcpInitializationTimeoutMs = 10_000;
-
-const probePackagedMcpInitialization = async (path: string): Promise<void> => {
-  const bridge = createServer((request, response) => {
-    if (request.method !== "POST" || request.url !== "/invoke/odt_mcp_ready") {
-      response.writeHead(404).end();
-      return;
-    }
-    request.resume();
-    response.setHeader("Content-Type", "application/json");
-    response.end(
-      JSON.stringify({
-        bridgeVersion: ODT_MCP_BRIDGE_VERSION,
-        toolNames: ODT_MCP_TOOL_NAMES,
-        activeStatuses: ["open"],
-      }),
-    );
-  });
-  await new Promise<void>((resolve, reject) => {
-    bridge.once("error", reject);
-    bridge.listen(0, "127.0.0.1", () => {
-      bridge.off("error", reject);
-      resolve();
-    });
-  });
-
-  try {
-    // SAFETY: listen succeeded on a TCP loopback address, so address() returns AddressInfo.
-    const address = bridge.address() as AddressInfo;
-    const transport = new StdioClientTransport({
-      command: path,
-      env: { ODT_HOST_URL: `http://127.0.0.1:${address.port}` },
-      stderr: "pipe",
-    });
-    let stderr = "";
-    transport.stderr?.on("data", (chunk: Buffer) => {
-      stderr = `${stderr}${chunk.toString("utf8")}`.slice(-4_096);
-    });
-    const client = new Client({ name: "openducktor-release-check", version: "1.0.0" });
-    try {
-      await client.connect(transport, { timeout: mcpInitializationTimeoutMs });
-      if (client.getServerVersion()?.name !== "openducktor") {
-        throw new Error("the MCP server did not identify itself as openducktor");
-      }
-    } catch (cause) {
-      throw new Error(`${errorMessage(cause)}${stderr ? `; stderr: ${stderr.trim()}` : ""}`, {
-        cause,
-      });
-    } finally {
-      await client.close();
-    }
-  } finally {
-    await new Promise<void>((resolve, reject) => {
-      bridge.close((error) => (error ? reject(error) : resolve()));
-    });
-  }
-};
-
 export const verifyPackagedMcpInitializationEffect = ({
   path,
   platform,
@@ -207,7 +145,7 @@ export const verifyPackagedMcpInitializationEffect = ({
   sidecarId: ElectronSidecarId;
 }): Effect.Effect<void, ElectronOperationError<PackagedSidecarErrorDetails>> =>
   Effect.tryPromise({
-    try: () => probePackagedMcpInitialization(path),
+    try: () => checkMcpRelay(path),
     catch: (cause) =>
       new ElectronOperationError({
         operation: "electron.sidecar.verify-packaged-initialization",

@@ -1,0 +1,23 @@
+{
+  "name": "@openducktor/mcp-server",
+  "version": "1.4.1",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "bun check -p tsconfig.json",
+    "test": "bun test --only-failures --timeout 1000 --parallel",
+    "lint": "oxlint -c ../../.oxlintrc.json src"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@openducktor/contracts": "workspace:*",
+    "@openducktor/path-support": "workspace:*",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "bun-types": "^1.4.5"
+  }
+}

@@ -1,13 +1,6 @@
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { ODT_MCP_SERVER_MODE_ENV, ODT_MCP_WORKFLOWS_SERVER_MODE } from "@openducktor/contracts";
-import { createMcpServer } from "./mcp-server";
-import { normalizeOptionalInput } from "./path-utils";
-import type { OdtStoreContext } from "./store-context";
-import { toErrorMessage } from "./tool-results";
-import { createWorkflowsMcpServer, resolveWorkflowsServerStartup } from "./workflows-server";
+import { connectServer, createServer, toErrorMessage } from "@openducktor/mcp-server";
 
-type CliArgs = OdtStoreContext & { server?: string };
+type CliArgs = NonNullable<Parameters<typeof createServer>[0]>;
 
 const parseCliArgs = (argv: string[]): CliArgs => {
   const next: CliArgs = {};
@@ -50,24 +43,8 @@ const parseCliArgs = (argv: string[]): CliArgs => {
   return next;
 };
 
-/** `--server` or `ODT_MCP_SERVER_MODE` selects the server. Without either, it is `openducktor`. */
-const createServer = async ({ server, ...context }: CliArgs): Promise<McpServer> => {
-  const mode =
-    normalizeOptionalInput(server) ?? normalizeOptionalInput(process.env[ODT_MCP_SERVER_MODE_ENV]);
-  if (mode === undefined) return createMcpServer(context);
-  if (mode !== ODT_MCP_WORKFLOWS_SERVER_MODE)
-    throw new Error(
-      `Unknown OpenDucktor MCP server mode '${mode}'. Use '${ODT_MCP_WORKFLOWS_SERVER_MODE}' or leave ${ODT_MCP_SERVER_MODE_ENV} unset.`,
-    );
-  return createWorkflowsMcpServer(await resolveWorkflowsServerStartup(context));
-};
-
 const startMcp = async (args: CliArgs = {}): Promise<void> => {
-  const server = await createServer(args);
-  const transport = new StdioServerTransport(process.stdin, process.stdout, {
-    maxBufferSize: 64 * 1024 * 1024,
-  });
-  await server.connect(transport);
+  await connectServer(await createServer(args));
 };
 
 if (import.meta.main) {

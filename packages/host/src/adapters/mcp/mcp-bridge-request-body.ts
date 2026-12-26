@@ -1,6 +1,6 @@
 import { ODT_WORKFLOW_DESIGNER_EDIT_TOOL_NAMES } from "@openducktor/contracts";
 import { Effect } from "effect";
-import type { IncomingMessage } from "node:http";
+import type { Readable } from "node:stream";
 import type { JSONType } from "zod";
 import { HostOperationError, type HostOperationErrorAggregate } from "../../effect/host-errors";
 import { parseJson } from "../../effect/json";
@@ -25,7 +25,7 @@ const errorMessage = (cause: unknown): string =>
   cause instanceof Error && cause.message.trim() ? cause.message : String(cause);
 
 export const readMcpBridgeRequestBody = (
-  request: IncomingMessage,
+  request: Readable,
   command: string,
 ): Effect.Effect<JSONType, HostOperationErrorAggregate> =>
   Effect.callback<JSONType, HostOperationErrorAggregate>((resume, signal) => {

@@ -57,7 +57,9 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) for setup and command details.
 | `packages/host-client` | Typed host client and remote protocol client |
 | `packages/remote-host` | Remote access and shared HTTP, SSE, and WebSocket transport |
 | `packages/openducktor-web` | Browser runner, CLI, and web shell |
-| `packages/openducktor-mcp` | MCP server for `odt_*` workflow tools |
+| `packages/mcp-relay` | Rust program that connects the standard streams of a runtime to an MCP server in the host |
+| `packages/mcp-server` | MCP servers of the `odt_*` tools: tool table, checks, results, and host bridge client |
+| `packages/openducktor-mcp` | The process and the npm package of the MCP servers, for external clients |
 
 ## Architecture
 

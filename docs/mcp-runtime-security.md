@@ -4,19 +4,21 @@ This document defines the allowed transport and threat model for `@openducktor/m
 
 ## Allowed transport
 
-Use MCP `stdio` only. `packages/openducktor-mcp/src/index.ts` uses `StdioServerTransport`.
+Use MCP `stdio` only. `packages/mcp-server/src/connect-server.ts` uses `StdioServerTransport`.
+
+The only other transport is the `/mcp` connection of the MCP host bridge. It carries the same stdio messages between a local process and its MCP server in the runner, on `127.0.0.1` and with the bridge token. `packages/mcp-server/src/relay-transport.ts` reads it. External MCP clients have no need for it and do not use it. This is a practice and not a block: each local process with the bridge token can open the connection.
 
 Do not expose `streamable-http`, SSE, WebSocket, Lambda, or a reverse-proxied HTTP endpoint.
 
 ## Threat model
 
-- A trusted local OpenDucktor runtime starts the MCP server as a child process.
-- The transport is process-local stdio and cannot accept an Internet connection.
+- An external client starts the MCP server as a child process. A trusted local OpenDucktor runtime starts the MCP relay as a child process, and the runner runs the MCP server. On a platform without a relay, the runtime starts the MCP server.
+- The transport of each client is process-local stdio. The relay copies it to one connection to `/mcp` on the MCP host bridge. The relay accepts only a loopback address and never uses a proxy. No part of this transport can accept an Internet connection.
 - External network headers such as `x-forwarded-for` do not take part in version 1 access decisions.
 
 ## Browser tool callers
 
-Managed sessions get the `odt_browser_*` tools. The MCP process sends the runtime session ID of each browser call to the host bridge. [External MCP](external-mcp.md#browser-tools) lists the source of this ID for each runtime.
+Managed sessions get the `odt_browser_*` tools. The MCP server sends the runtime session ID of each browser call to the host bridge. [External MCP](external-mcp.md#browser-tools) lists the source of this ID for each runtime.
 
 - The bridge trusts this ID as it trusts `workspaceId`, because only a process with the bridge token can call the bridge.
 - The host resolves the ID only to a task or an active Workspace Session of the same workspace and runtime kind.
@@ -27,8 +29,10 @@ Managed sessions get the `odt_browser_*` tools. The MCP process sends the runtim
 The runner of a machine serves the MCP host bridge. The server owns the tasks, the workflows, and the saved owners of the sessions. [External MCP](external-mcp.md#runner-and-server) lists where each tool runs.
 
 - The bridge listens only on `127.0.0.1`, on an ephemeral port.
-- Each `/invoke` request needs the bridge token header. The bridge answers 401 to a request without a token and 403 to a wrong token.
-- The runner checks the body limits of a request before it forwards the call.
+- Each `/invoke` request and each `/mcp` connection needs the bridge token header. The bridge answers 401 to a request without a token and 403 to a wrong token.
+- The relay sends the variables of the connection when it connects: `ODT_WORKSPACE_ID`, `ODT_FORBID_WORKSPACE_ID_INPUT`, `ODT_ALLOWED_TOOLS`, `ODT_RUNTIME_KIND`, `ODT_RUNTIME_SESSION_ID`, `ODT_RUNTIME_CALLER_BINDING_ID`, and `ODT_MCP_SERVER_MODE`. They fix the bound workspace, the list of tools, and the runtime of the connection, and the calling session of Claude and Antigravity. No later message can change these values. Codex and OpenCode name the calling session in the `_meta` of each call. `odt_list_sessions` accepts the ID of another workspace on a bound connection, as in a server process.
+- The runner checks the body limits of a request before it forwards the call. This includes each call of a `/mcp` connection.
+- The runner reads and parses each message of a `/mcp` connection before the body limits apply. A message can have up to 64 MiB. A longer message ends the connection. The runner starts no tool call while 100 calls of the connection are open or while the process does not read its answers. The later calls wait. When the waiting calls and the unread answers have more than 64 MiB, the runner reads no more messages.
 - The runner sends a forwarded call with the `mcp.toolInvoke` server request and reads a saved owner with `owner.read`. Only the runner link carries these requests. No client host command reaches them.
 - The agent environment gets only `ODT_HOST_URL` and `ODT_HOST_TOKEN` of the bridge. It never gets a credential of the runner link or the server.
 

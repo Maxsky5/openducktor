@@ -9,6 +9,7 @@ import {
   OPENDUCKTOR_DEV_INSTANCE_ENV,
 } from "@openducktor/contracts";
 import { normalizeUserPathInput, resolveNormalizedUserPath } from "@openducktor/path-support";
+import type { McpServerProcess } from "./server-process";
 
 const EMPTY_ENV_SENTINELS = new Set(["undefined", "null"]);
 const OPENDUCKTOR_CHANNEL_ENV = "OPENDUCKTOR_CHANNEL";
@@ -44,7 +45,7 @@ const resolveMcpUserPath = (normalized: string): string => {
   return resolve(expanded);
 };
 
-const resolveOpenDucktorBaseDir = (env: NodeJS.ProcessEnv): string => {
+const resolveOpenDucktorBaseDir = (env: McpServerProcess["env"]): string => {
   if (Object.hasOwn(env, OPENDUCKTOR_CONFIG_DIR_ENV)) {
     const configured = normalizeOptionalInput(env[OPENDUCKTOR_CONFIG_DIR_ENV]);
     const normalized = configured ? normalizeUserPathInput(configured) : undefined;
@@ -64,7 +65,7 @@ const resolveOpenDucktorBaseDir = (env: NodeJS.ProcessEnv): string => {
   );
 };
 
-const resolveMcpBridgeDiscoverySegments = (env: NodeJS.ProcessEnv): readonly string[] => {
+const resolveMcpBridgeDiscoverySegments = (env: McpServerProcess["env"]): readonly string[] => {
   if (!Object.hasOwn(env, OPENDUCKTOR_CHANNEL_ENV)) {
     return MCP_BRIDGE_PRODUCTION_DISCOVERY_PATH_SEGMENTS;
   }
@@ -88,7 +89,7 @@ const resolveMcpBridgeDiscoverySegments = (env: NodeJS.ProcessEnv): readonly str
   );
 };
 
-export const resolveMcpBridgeDiscoveryPath = (env: NodeJS.ProcessEnv = process.env): string =>
+export const resolveMcpBridgeDiscoveryPath = (env: McpServerProcess["env"] = process.env): string =>
   join(resolveOpenDucktorBaseDir(env), ...resolveMcpBridgeDiscoverySegments(env));
 
 export const normalizeBaseUrl = (value: string): string =>

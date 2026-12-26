@@ -27,6 +27,7 @@ import {
   type RegisteredToolName,
 } from "./listed-tool-schema";
 import { type CallerToolName, OdtTaskStore, type PlainWorkspaceToolName } from "./odt-task-store";
+import { currentServerProcess, type McpServerProcess } from "./server-process";
 import { type OdtStoreContext, resolveStoreContext } from "./store-context";
 import {
   mcpToolPayloadSchema,
@@ -98,10 +99,11 @@ type CreateMcpServerOptions = {
 export const createMcpServer = async (
   context: OdtStoreContext = {},
   options: CreateMcpServerOptions = {},
+  serverProcess: McpServerProcess = currentServerProcess(),
 ): Promise<McpServer> => {
-  const allowedToolNames = options.allowedToolNames ?? parseAllowedToolNames();
-  const resolved = await resolveStoreContext(context);
-  const store = new OdtTaskStore(resolved);
+  const allowedToolNames = options.allowedToolNames ?? parseAllowedToolNames(serverProcess.env);
+  const resolved = await resolveStoreContext(context, serverProcess);
+  const store = new OdtTaskStore(resolved, serverProcess);
   const forbidWorkspaceIdInput =
     resolved.forbidWorkspaceIdInput === true && resolved.workspaceId !== undefined;
 
@@ -125,8 +127,8 @@ export const createMcpServer = async (
 };
 
 /** Managed runtimes always list their tools. Other clients never get browser tools. */
-const parseAllowedToolNames = (): RegisteredToolName[] => {
-  const raw = process.env[ALLOWED_TOOLS_ENV]?.trim();
+const parseAllowedToolNames = (env: McpServerProcess["env"]): RegisteredToolName[] => {
+  const raw = env[ALLOWED_TOOLS_ENV]?.trim();
   if (raw === undefined) {
     return [...ODT_EXTERNAL_MCP_TOOL_NAMES];
   }
@@ -303,13 +305,34 @@ const toListedToolDefinition = (
   return definition;
 };
 
+/** The listed tools of servers with a fixed workspace, and of servers that take a `workspaceId`. */
+const boundListings = new Map<RegisteredToolName, ListedToolDefinition>();
+const openListings = new Map<RegisteredToolName, ListedToolDefinition>();
+
+/**
+ * The conversion of the schemas is the main cost of a server, so the servers of one process share
+ * the listed tools. `odt_search_tasks` names the states of the host workflows, which can change.
+ */
+const listedToolDefinition = (
+  tool: ListedOdtTool,
+  options: ListingOptions,
+): ListedToolDefinition => {
+  if (tool.name === "odt_search_tasks") return toListedToolDefinition(tool, options);
+  const listings = options.forbidWorkspaceIdInput ? boundListings : openListings;
+  const known = listings.get(tool.name);
+  if (known) return known;
+  const definition = toListedToolDefinition(tool, options);
+  listings.set(tool.name, definition);
+  return definition;
+};
+
 const installVisibleToolListHandler = (
   server: McpServer,
   tools: readonly ListedOdtTool[],
   options: ListingOptions,
 ): void => {
   server.server.setRequestHandler(ListToolsRequestSchema, () => ({
-    tools: tools.map((tool) => toListedToolDefinition(tool, options)),
+    tools: tools.map((tool) => listedToolDefinition(tool, options)),
   }));
 };
 

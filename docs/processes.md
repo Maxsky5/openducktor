@@ -87,7 +87,7 @@ The view never shows these processes:
 
 The commands of an agent stay visible. Claude Code and OpenCode run them through a shell. Codex runs them directly, so `pnpm dev` is a direct child of `codex app-server`, and its input is `/dev/null` or a terminal. A command that detaches from its shell belongs to init and counts by its working directory. When the native module cannot read the input of a direct child, the row stays visible and Stop is off. `readStandardInputs` reads the input kind on every system: `/proc/<pid>/fd/0` on Linux, descriptor 0 from libproc on macOS, and the standard input handle on Windows.
 - Host infrastructure, such as the browser engine, and all its descendants. Its owner calls `trackManagedProcess(child, { kind: "infrastructure" })`.
-- The OpenDucktor MCP server that a runtime starts, and its descendants. The host knows it by the last part of the resolved MCP command: the sidecar executable or the MCP script. When the host cannot resolve that command, the list reports an issue and Stop is off for each row, because an MCP server can then look like a project command.
+- The OpenDucktor MCP server that a runtime starts, and its descendants. The host knows it by the last part of the resolved MCP command: the MCP relay or the MCP script. When the host cannot resolve that command, the list reports an issue and Stop is off for each row, because an MCP server can then look like a project command.
 - Interactive shells that wait for input. A shell that runs `-c`, a script, or a command stays visible.
 
 A new long-lived child process of the host must call `trackManagedProcess`.
