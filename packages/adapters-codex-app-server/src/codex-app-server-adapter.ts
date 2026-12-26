@@ -140,6 +140,7 @@ import { CodexPendingInputState } from "./codex-pending-input-state";
 import { CodexQuestionHistory } from "./codex-question-history";
 import { CodexAsyncQuestionState } from "./codex-async-questions";
 import { findRetainedSessionOwner } from "./codex-retained-session-owner";
+import { canUnloadCodexThread } from "./codex-thread-unload";
 import { releaseCodexRuntimeState } from "./codex-runtime-cleanup";
 import { CodexRuntimeClientResolver } from "./codex-runtime-client-resolver";
 import { CodexRuntimeSessionEvents } from "./codex-runtime-session-events";
@@ -687,6 +688,7 @@ export class CodexAppServerAdapter
     );
     const { summary } = session;
     session.firstTurnHistory = new CodexFirstTurnHistory();
+    session.withoutSubagents = true;
     this.localSessions.remember(session);
     if (sessionPolicy.kind === "repository") this.freshTitleState.set(session, "pending");
     this.runtimeEvents.initializeFreshThread(runtimeId, session.threadId);
@@ -2324,7 +2326,13 @@ export class CodexAppServerAdapter
       }
     }
     if (session) {
+      const terminals = this.runtimeEvents.backgroundTerminals(session.runtimeId);
+      const canUnload =
+        !terminals.canRunCommands(session.threadId) &&
+        canUnloadCodexThread(session, this.options.readRuntimeVersion?.() ?? null);
       this.releaseSessionTree(session);
+      if (canUnload) void this.unloadThread(session);
+      else terminals.stayLoaded(session.threadId);
     } else {
       this.generatedImages.releaseSession(input);
     }
@@ -3038,6 +3046,29 @@ export class CodexAppServerAdapter
     await terminals.stopTask(terminal, () =>
       stopCodexBackgroundTerminal(this.runtimeClients.clientForRuntime(runtimeId), terminal),
     );
+  }
+
+  /**
+   * Ends the subscription to a released thread, so Codex unloads it and its MCP processes. The
+   * release does not wait for it. The lock keeps the order of this request and a reopen.
+   */
+  private async unloadThread({ runtimeId, threadId }: CodexSessionState): Promise<void> {
+    try {
+      await this.localSessions.openExclusively(threadId, async () => {
+        // An open that was already running can finish after the release.
+        if (this.localSessions.has(threadId)) return;
+        await this.runtimeClients.clientForRuntime(runtimeId).threadUnsubscribe({ threadId });
+      });
+    } catch (cause) {
+      const detail = cause instanceof Error ? cause.message : String(cause);
+      this.options.onThreadUnloadFailure?.({
+        runtimeId,
+        error: new Error(
+          `Codex could not unload the released thread '${threadId}'. Its processes can stay open until the Codex runtime restarts. Cause: ${detail}`,
+          { cause },
+        ),
+      });
+    }
   }
 
   private releaseSessionTree(session: CodexSessionState): void {

@@ -169,7 +169,7 @@ export const codexSubAgentSourceMetadata = (
   };
 };
 
-const codexSubAgentSource = (
+export const codexSubAgentSource = (
   source: CodexAppServerSessionSource | null | undefined,
 ): CodexSubAgentSessionSource | null => {
   switch (source) {
