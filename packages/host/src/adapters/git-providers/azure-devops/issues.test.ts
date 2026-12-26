@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { azureDevOpsRepositorySchema, type AzureDevOpsRepository } from "@openducktor/contracts";
-import { Effect } from "effect";
+import { Effect, Fiber } from "effect";
+import { TestClock } from "effect/testing";
+import { HostOperationError } from "../../../effect/host-errors";
 import type { GitProviderRepositoryPort } from "../../../ports/git-provider-port";
 import { createAzureDevOpsAreaPathsReader, createAzureDevOpsIssueReader } from "./issues";
 import type { AzureDevOpsRequest, AzureDevOpsRestClient } from "./rest-client";
@@ -208,6 +210,61 @@ describe("Azure DevOps issue reader", () => {
     await expect(
       Effect.runPromise(movedReader.get({ repoConfig, sourceId: "17" })),
     ).rejects.toThrow("no longer open in area");
+  });
+
+  test("reads the states of eight types together and reports the first type that fails", async () => {
+    const types = Array.from({ length: 20 }, (_, index) => `Type ${index + 1}`);
+    let active = 0;
+    let mostActive = 0;
+    const read: string[] = [];
+    const client: AzureDevOpsRestClient = {
+      request: (_config, _repository, request) =>
+        Effect.gen(function* () {
+          const body =
+            request.path === "wit/classificationnodes/Areas"
+              ? { name: "Desktop App", children: [{ name: "Client" }] }
+              : { value: types.map((name) => ({ name, isDisabled: name === "Type 2" })) };
+          if (!request.path.endsWith("/states")) return { body, continuationToken: null };
+          read.push(request.operation);
+          active += 1;
+          mostActive = Math.max(mostActive, active);
+          // The later type fails before the earlier one.
+          yield* Effect.sleep(request.operation.endsWith("Type 12") ? 1 : 5);
+          active -= 1;
+          if (/Type 1[12]$/u.test(request.operation))
+            return yield* new HostOperationError({
+              operation: request.operation,
+              message: `${request.operation} failed with HTTP 429.`,
+            });
+          return {
+            body: { value: [{ name: "Active", category: "InProgress" }] },
+            continuationToken: null,
+          };
+        }),
+      readContinuationPages: () => Effect.die("Unexpected continuation request"),
+      readOffsetPage: () => Effect.die("Unexpected offset page request"),
+      readOffsetPages: () => Effect.die("Unexpected offset request"),
+    };
+    const limited = createAzureDevOpsIssueReader({ client, repositoryPort });
+
+    const failure = await Effect.runPromise(
+      Effect.gen(function* () {
+        const listing = yield* Effect.forkChild(
+          Effect.flip(limited.list({ repoConfig, search: "", page: 1 })),
+        );
+        // The test clock wakes the reads in the order of their time.
+        yield* TestClock.adjust("1 second");
+        return yield* Fiber.join(listing);
+      }).pipe(Effect.provide(TestClock.layer())),
+    );
+    expect(failure.message).toBe("list states for Type 11 failed with HTTP 429.");
+    expect(mostActive).toBe(8);
+    expect(read).toEqual(
+      types
+        .filter((name) => name !== "Type 2")
+        .slice(0, 16)
+        .map((name) => `list states for ${name}`),
+    );
   });
 
   test("prepares area and state data once while reading each import item again", async () => {
