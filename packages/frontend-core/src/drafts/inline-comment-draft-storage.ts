@@ -18,6 +18,7 @@ export type PersistedInlineCommentDraft = Pick<
   | "text"
   | "codeContext"
   | "language"
+  | "workingDirectory"
   | "createdAt"
 >;
 
@@ -74,6 +75,7 @@ const persistedCommentSchema = z
     text: nonEmptyStringSchema,
     codeContext: z.array(contextLineSchema),
     language: z.string().nullable(),
+    workingDirectory: nonEmptyStringSchema.optional(),
     createdAt: z.number().int().nonnegative(),
   })
   .refine((comment) => comment.startLine <= comment.endLine, {

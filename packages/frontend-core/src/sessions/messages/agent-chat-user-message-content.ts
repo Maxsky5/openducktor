@@ -20,6 +20,7 @@ import {
   shortenModelMentions,
   splitPullRequestReferences,
   textAfterLeadingGoalCommand,
+  type SentReviewComment,
 } from "@openducktor/contracts";
 import {
   type AgentUserMessageDisplayPart,
@@ -31,7 +32,6 @@ import { pullRequestChipLabel } from "../../tasks/pull-requests/pull-request-pre
 import { SESSION_PLACEHOLDER_LABEL } from "../session-directory-presentation";
 import { awaitsRuntime } from "./user-message-state";
 import type { SentChatCitation } from "../../citations/chat-citation-block";
-import type { SentReviewComment } from "../../drafts/review-comment-message";
 import { withoutTextRange } from "./message-text-range";
 import { readSentMessageBlocks } from "./sent-message-blocks";
 import { findSessionLinks } from "./session-links";

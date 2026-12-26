@@ -1,3 +1,4 @@
+import { formatReviewCommentsBlock } from "@openducktor/contracts";
 import { useMemo } from "react";
 import { formatCitationsBlock } from "../../citations/chat-citation-block";
 import type { ChatCitationOwner } from "../../citations/chat-citation-storage";
@@ -11,7 +12,6 @@ import {
   toInlineCommentDraftOwnerKey,
 } from "../../drafts/inline-comment-draft-store";
 import type { InlineCommentOwner } from "../../drafts/inline-comment-owner";
-import { formatReviewCommentsBlock } from "../../drafts/review-comment-message";
 import type { AppVisibility } from "../../platform/app-visibility";
 import type { AgentChatPendingSendGroup, AgentChatSend } from "../send/agent-chat.types";
 import {
@@ -61,7 +61,10 @@ const citationSendSource = (store: ChatCitationStoreApi): PendingSendSource => (
   restore: (submissionId) => store.getState().restoreSubmittingCitations(submissionId),
 });
 
-const reviewCommentSendSource = (store: InlineCommentDraftStoreApi): PendingSendSource => ({
+const reviewCommentSendSource = (
+  store: InlineCommentDraftStoreApi,
+  sessionFolder: string | null,
+): PendingSendSource => ({
   subscribe: store.subscribe,
   hydrate: (ownerKey) => store.getState().hydrate(ownerKey),
   flush: () => store.getState().flush(),
@@ -71,7 +74,7 @@ const reviewCommentSendSource = (store: InlineCommentDraftStoreApi): PendingSend
     const state = store.getState();
     const pending = state.getPendingDrafts(ownerKey);
     return {
-      block: formatReviewCommentsBlock(pending),
+      block: formatReviewCommentsBlock(pending, sessionFolder),
       submissionId: state.beginSubmittingDrafts(
         ownerKey,
         pending.map(({ id, revision }) => ({ id, revision })),
@@ -90,12 +93,15 @@ const reviewCommentSendSource = (store: InlineCommentDraftStoreApi): PendingSend
 export function useChatPendingItems({
   commentOwner,
   citationOwner,
+  sessionFolder = null,
   onSend,
   visibility,
 }: {
   commentOwner: InlineCommentOwner | null;
   /** The chat whose next message carries the citations, or null for a chat without a session. */
   citationOwner: ChatCitationOwner | null;
+  /** The folder of the session, or null for a new worktree that the send creates. */
+  sessionFolder?: string | null;
   onSend: AgentChatSend["onSend"];
   /** The review comments and citations are written when the app hides, and also on unmount. */
   visibility: AppVisibility;
@@ -110,8 +116,8 @@ export function useChatPendingItems({
   const { drafts } = useClientConnection();
   const citationSource = useMemo(() => citationSendSource(drafts.citations), [drafts.citations]);
   const commentSource = useMemo(
-    () => reviewCommentSendSource(drafts.inlineComments),
-    [drafts.inlineComments],
+    () => reviewCommentSendSource(drafts.inlineComments, sessionFolder),
+    [drafts.inlineComments, sessionFolder],
   );
   const citationOwnerKey = toChatCitationOwnerKey(citationOwner);
   const commentOwnerKey = toInlineCommentDraftOwnerKey(commentOwner);

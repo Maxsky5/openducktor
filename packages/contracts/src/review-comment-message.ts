@@ -1,5 +1,32 @@
-import type { DiffScope } from "../types/diff-scope";
-import type { InlineCommentDraft } from "./inline-comment-draft-store";
+import type { GitDiffScope } from "./git-schemas";
+
+/**
+ * The codec of the Git diff comments that a message carries after the text of the user. Every
+ * client and the host read them back from the runtime history.
+ */
+
+/** A diff comment as a client keeps it before the send. */
+export type ReviewComment = {
+  filePath: string;
+  diffScope: GitDiffScope;
+  startLine: number;
+  endLine: number;
+  side: "old" | "new";
+  text: string;
+  codeContext: readonly { lineNumber: number; text: string; isSelected: boolean }[];
+  language: string | null;
+  /**
+   * The folder of the diff, for a comment that the user wrote on a session draft. A comment without
+   * it belongs to the current folder of its owner.
+   */
+  workingDirectory?: string | undefined;
+};
+
+/** True when the comment belongs to the diff of the folder. */
+export const isReviewCommentInFolder = (
+  comment: Pick<ReviewComment, "workingDirectory">,
+  folder: string | null | undefined,
+): boolean => comment.workingDirectory === undefined || comment.workingDirectory === folder;
 
 /**
  * The review comments that a sent message carries in the text that `formatReviewCommentsBlock`
@@ -7,7 +34,9 @@ import type { InlineCommentDraft } from "./inline-comment-draft-store";
  */
 export type SentReviewComment = {
   filePath: string;
-  diffScope: DiffScope;
+  /** The folder of the change, or null when it is the folder of the session. */
+  folder: string | null;
+  diffScope: GitDiffScope;
   change: "added" | "removed";
   startLine: number;
   endLine: number;
@@ -22,10 +51,10 @@ const HEADING = "## Git Diff Comments";
 const DIFF_SCOPE_LABELS = {
   uncommitted: "uncommitted changes",
   target: "branch changes",
-} satisfies Record<DiffScope, string>;
+} satisfies Record<GitDiffScope, string>;
 
 /** The selected code lines, or all context lines when none is selected. */
-const formatCodeLines = (codeContext: InlineCommentDraft["codeContext"]): string[] => {
+const formatCodeLines = (codeContext: ReviewComment["codeContext"]): string[] => {
   const selected = codeContext.filter((line) => line.isSelected);
   return (selected.length > 0 ? selected : codeContext).map(
     ({ lineNumber, text }) => `${lineNumber} | ${text}`,
@@ -34,20 +63,13 @@ const formatCodeLines = (codeContext: InlineCommentDraft["codeContext"]): string
 
 /**
  * The block of the Git diff comments that a message carries after the user text, or an empty
- * string when there are none. Runtime history keeps the block, so its text must not change.
+ * string when there are none. Runtime history keeps the block, so its text must not change. A
+ * comment names its folder when it is not `sessionFolder`, so the agent looks in the right place.
+ * A null `sessionFolder` is a folder that does not exist yet.
  */
 export const formatReviewCommentsBlock = (
-  comments: readonly Pick<
-    InlineCommentDraft,
-    | "filePath"
-    | "diffScope"
-    | "side"
-    | "startLine"
-    | "endLine"
-    | "codeContext"
-    | "language"
-    | "text"
-  >[],
+  comments: readonly ReviewComment[],
+  sessionFolder: string | null = null,
 ): string => {
   if (comments.length === 0) return "";
   const sections = comments.map((comment, index) => {
@@ -57,6 +79,9 @@ export const formatReviewCommentsBlock = (
     return [
       `### Comment ${index + 1}`,
       `File: \`${comment.filePath}\``,
+      ...(isReviewCommentInFolder(comment, sessionFolder)
+        ? []
+        : [`Folder: \`${comment.workingDirectory}\``]),
       `Diff: ${DIFF_SCOPE_LABELS[comment.diffScope]}`,
       `Change: ${comment.side === "old" ? "removed" : "added"}`,
       `Lines: ${startLine === endLine ? startLine : `${startLine}-${endLine}`}`,
@@ -68,7 +93,7 @@ export const formatReviewCommentsBlock = (
 };
 
 const SECTION_HEAD =
-  /^### Comment (\d+)\nFile: `([^`\n]*)`\nDiff: (uncommitted changes|branch changes)\nChange: (added|removed)\nLines: (\d+)(?:-(\d+))?\nContext:\n```([^\n]*)\n/;
+  /^### Comment (\d+)\nFile: `([^`\n]*)`(?:\nFolder: `([^`\n]*)`)?\nDiff: (uncommitted changes|branch changes)\nChange: (added|removed)\nLines: (\d+)(?:-(\d+))?\nContext:\n```([^\n]*)\n/;
 const CODE_END = "\n```\nInstruction: ";
 const CODE_LINE = /^(\d+) \| ([\s\S]*)$/;
 
@@ -89,7 +114,8 @@ const readSections = (body: string): SentReviewComment[] | null => {
   while (rest.length > 0) {
     const head = SECTION_HEAD.exec(rest);
     if (!head || Number(head[1]) !== comments.length + 1) return null;
-    const [, , filePath = "", scope = "", change = "", start = "", end, fence = ""] = head;
+    const [, , filePath = "", folder = null, scope = "", change = "", start = "", end, fence = ""] =
+      head;
     const afterHead = rest.slice(head[0].length);
     const codeEnd = afterHead.indexOf(CODE_END);
     if (codeEnd < 0) return null;
@@ -99,6 +125,7 @@ const readSections = (body: string): SentReviewComment[] | null => {
     const next = afterCode.indexOf(`\n\n### Comment ${comments.length + 2}\n`);
     comments.push({
       filePath,
+      folder,
       diffScope: scope === "branch changes" ? "target" : "uncommitted",
       change: change === "removed" ? "removed" : "added",
       startLine: Number(start),
@@ -125,16 +152,4 @@ export const readSentReviewComments = (
   const items = readSections(text.slice(blockStart + HEADING.length + 2));
   if (items === null) return null;
   return { start: text.slice(0, blockStart).trimEnd().length, end: text.length, items };
-};
-
-/** The short target of a review comment: the file name and its lines, such as `auth.ts:42–48`. */
-export const reviewCommentTarget = (
-  filePath: string,
-  startLine: number,
-  endLine: number,
-): string => {
-  const name = filePath.slice(filePath.lastIndexOf("/") + 1);
-  const first = Math.min(startLine, endLine);
-  const last = Math.max(startLine, endLine);
-  return first === last ? `${name}:${first}` : `${name}:${first}–${last}`;
 };
