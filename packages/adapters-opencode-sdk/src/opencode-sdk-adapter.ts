@@ -238,7 +238,7 @@ export class OpencodeSdkAdapter {
     return OPENCODE_RUNTIME_DESCRIPTOR;
   }
 
-  /** Query and import inspection callers hold the host guard. Control and live reads use readSession. */
+  /** Query and import inspection callers hold the host guard. Control and live reads use readSession, except Stop. */
   async readNativeSession(input: SessionRef, operation: string): Promise<SessionInfo> {
     if (input.runtimeKind !== "opencode")
       throw this.requester.operationError(
@@ -1083,7 +1083,9 @@ export class OpencodeSdkAdapter {
   /** Interrupts the conversation. Returns whether OpenCode stopped a running execution. */
   async stopSession(input: SessionRef): Promise<boolean> {
     this.generations.set(input.externalSessionId, this.generation(input.externalSessionId) + 1);
-    await this.readSession(input, "interrupt the conversation");
+    // An archive or a task close stops the conversation while it holds the worktree, so a guarded
+    // read would wait for it without an end.
+    await this.readNativeSession(input, "interrupt the conversation");
     return this.request(input, "interrupt the conversation", async () => {
       const result = await this.client.session.interrupt({ sessionID: input.externalSessionId });
       return result.interrupted === true;
