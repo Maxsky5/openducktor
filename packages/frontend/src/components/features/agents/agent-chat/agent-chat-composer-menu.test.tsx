@@ -21,6 +21,7 @@ test("keeps keyboard navigation visible and preserves manual scrolling on unrela
       activeIndex={activeIndex}
       slashCommandsError={slashCommandsError}
       isSlashCommandsLoading={false}
+      menuKey="/"
       onRetry={null}
       onSelectCommand={() => {}}
     />
@@ -78,7 +79,7 @@ test("late rows of an open menu do not change its height", () => {
     return new DOMRect(0, 0, 100, Number.parseFloat(this.style.height) || rows * 40);
   });
   const command = (id: string) => ({ id, trigger: id, title: id, hints: [] });
-  const menu = (ids: string[], isMcpPromptsLoading: boolean) => (
+  const menu = (ids: string[], isMcpPromptsLoading: boolean, menuKey = "/") => (
     <AgentChatComposerSlashMenu
       listboxId="slash"
       commands={ids.map(command)}
@@ -86,6 +87,7 @@ test("late rows of an open menu do not change its height", () => {
       slashCommandsError={null}
       isSlashCommandsLoading={isMcpPromptsLoading}
       isMcpPromptsLoading={isMcpPromptsLoading}
+      menuKey={menuKey}
       onRetry={null}
       onSelectCommand={() => {}}
     />
@@ -97,8 +99,11 @@ test("late rows of an open menu do not change its height", () => {
     expect(list.style.height).toBe("");
     rerender(menu(["one", "docs:ask"], false));
     expect(list.style.height).toBe("40px");
+    // A click in the same query, or a catalog refresh, gives a new array.
+    rerender(menu(["one", "docs:ask"], false));
+    expect(list.style.height).toBe("40px");
     // Another query shows other rows with the normal height.
-    rerender(menu(["docs:ask"], false));
+    rerender(menu(["docs:ask"], false, "/docs"));
     expect(list.style.height).toBe("");
   } finally {
     height.mockRestore();

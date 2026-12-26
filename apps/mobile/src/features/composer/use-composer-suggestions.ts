@@ -42,6 +42,8 @@ export type ComposerSuggestions = {
   items: ComposerSuggestion[];
   /** True while the file search for the `@` query runs. */
   isLoading: boolean;
+  /** More rows load after the shown rows. */
+  loadsLateRows: boolean;
   /** Why the catalog or file search failed, or null. */
   error: string | null;
   /** Reads a failed catalog again, when the failure allows a retry. */
@@ -56,6 +58,7 @@ type SuggestionListStatus = Omit<ComposerSuggestions, "items">;
 
 const NO_STATUS: SuggestionListStatus = {
   isLoading: false,
+  loadsLateRows: false,
   error: null,
   retry: null,
   notice: null,
@@ -71,10 +74,10 @@ export function useModelSuggestions(
   const models = useModelMentionResults(scope, trigger?.query ?? null);
   return useMemo(
     () => ({
+      ...NO_STATUS,
       ...models,
       items: models.items.slice(0, MAX_SUGGESTIONS),
       retry: models.retry ?? null,
-      visible: true,
     }),
     [models],
   );
@@ -229,13 +232,19 @@ export function useComposerSuggestions(
       supportsSubagentReferences,
     ],
   );
-  const items = isCatalogMenu ? stableCatalogRows : referenceRows;
+  // The limit comes last, so a late row never moves a shown row out of the list.
+  const shownCatalogRows = useMemo(
+    () => stableCatalogRows.slice(0, MAX_SUGGESTIONS),
+    [stableCatalogRows],
+  );
+  const items = isCatalogMenu ? shownCatalogRows : referenceRows;
 
   if (!trigger || trigger.kind === "pull_request") return NONE;
   const status = triggerStatus(trigger, promptInput, { files: current, sessions, models });
   return {
     ...NONE,
     items,
+    loadsLateRows: isCatalogMenu && slashCommands.isMcpPromptsLoading,
     notice: !items.length && !status.isLoading && !status.error ? models.notice : null,
     ...status,
   };
@@ -302,21 +311,25 @@ const referenceFailure = (
   };
 };
 
-/** The rows of the `/` and `$` triggers. */
+/** All matching rows of the `/` and `$` triggers. */
 const catalogSuggestionItems = (
   trigger: ComposerTrigger | null,
   commands: SessionPromptInput["slashCommands"]["slashCommands"],
   skills: SessionPromptInput["skills"]["skills"],
 ): ComposerSuggestion[] => {
   if (trigger?.kind === "slash") {
-    return filterSlashCommands(commands, trigger.query)
-      .slice(0, MAX_SUGGESTIONS)
-      .map((command) => ({ kind: "slash_command", id: `command:${command.id}`, command }));
+    return filterSlashCommands(commands, trigger.query).map((command) => ({
+      kind: "slash_command",
+      id: `command:${command.id}`,
+      command,
+    }));
   }
   if (trigger?.kind === "skill") {
-    return filterSkills(skills, trigger.query)
-      .slice(0, MAX_SUGGESTIONS)
-      .map((skill) => ({ kind: "skill", id: `skill:${skill.id}`, skill }));
+    return filterSkills(skills, trigger.query).map((skill) => ({
+      kind: "skill",
+      id: `skill:${skill.id}`,
+      skill,
+    }));
   }
   return [];
 };

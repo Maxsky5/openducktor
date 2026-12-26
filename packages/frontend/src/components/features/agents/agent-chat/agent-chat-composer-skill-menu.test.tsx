@@ -26,6 +26,7 @@ describe("AgentChatComposerSkillMenu", () => {
     render(
       <AgentChatComposerSkillMenu
         listboxId={LISTBOX_ID}
+        menuKey="open"
         skills={SKILLS}
         activeIndex={0}
         skillsError={null}
@@ -50,6 +51,7 @@ describe("AgentChatComposerSkillMenu", () => {
     render(
       <AgentChatComposerSkillMenu
         listboxId={LISTBOX_ID}
+        menuKey="open"
         skills={[]}
         activeIndex={0}
         skillsError={null}
@@ -71,6 +73,7 @@ describe("AgentChatComposerSkillMenu", () => {
     render(
       <AgentChatComposerSkillMenu
         listboxId={LISTBOX_ID}
+        menuKey="open"
         skills={[]}
         activeIndex={0}
         skillsError="Skills unavailable"
@@ -93,6 +96,7 @@ describe("AgentChatComposerSkillMenu", () => {
     render(
       <AgentChatComposerSkillMenu
         listboxId={LISTBOX_ID}
+        menuKey="open"
         skills={[]}
         activeIndex={0}
         skillsError="Skills unavailable"
@@ -111,6 +115,7 @@ describe("AgentChatComposerSkillMenu", () => {
     render(
       <AgentChatComposerSkillMenu
         listboxId={LISTBOX_ID}
+        menuKey="open"
         skills={[]}
         activeIndex={0}
         skillsError="Skills unavailable"
@@ -127,6 +132,7 @@ describe("AgentChatComposerSkillMenu", () => {
     render(
       <AgentChatComposerSkillMenu
         listboxId={LISTBOX_ID}
+        menuKey="open"
         skills={[]}
         activeIndex={0}
         skillsError={null}

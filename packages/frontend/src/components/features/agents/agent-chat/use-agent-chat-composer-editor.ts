@@ -80,6 +80,8 @@ type UseAgentChatComposerEditorResult = {
   activeSkillIndex: number;
   showSlashMenu: boolean;
   showSkillMenu: boolean;
+  slashMenuKey: string | null;
+  skillMenuKey: string | null;
   activeReferenceIndex: number;
   showReferenceMenu: boolean;
   filesOnly: boolean;
@@ -174,6 +176,8 @@ export const useAgentChatComposerEditor = ({
     activeReferenceIndex,
     showSlashMenu,
     showSkillMenu,
+    slashMenuKey,
+    skillMenuKey,
     showReferenceMenu,
     fileSearchError,
     sessionSearchError,
@@ -476,6 +480,8 @@ export const useAgentChatComposerEditor = ({
     activeSkillIndex,
     showSlashMenu,
     showSkillMenu,
+    slashMenuKey,
+    skillMenuKey,
     activeReferenceIndex,
     showReferenceMenu,
     filesOnly: !supportsSubagentReferences && !(referenceMenuState?.query && sessionMentionScope),

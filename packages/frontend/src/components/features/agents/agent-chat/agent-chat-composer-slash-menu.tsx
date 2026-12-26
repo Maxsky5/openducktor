@@ -17,6 +17,8 @@ type AgentChatComposerSlashMenuProps = {
   isSlashCommandsLoading: boolean;
   /** The rows show, and only prompts of MCP servers still load. */
   isMcpPromptsLoading?: boolean;
+  /** Names the open menu with its query. */
+  menuKey: string | null;
   onRetry: (() => void) | null;
   onSelectCommand: (command: AgentSlashCommand) => void;
 };
@@ -28,6 +30,7 @@ export function AgentChatComposerSlashMenu({
   slashCommandsError,
   isSlashCommandsLoading,
   isMcpPromptsLoading = false,
+  menuKey,
   onRetry,
   onSelectCommand,
 }: AgentChatComposerSlashMenuProps): ReactElement {
@@ -38,6 +41,7 @@ export function AgentChatComposerSlashMenu({
       activeIndex={activeIndex}
       items={commands}
       loadsLateRows={isMcpPromptsLoading}
+      menuKey={menuKey}
       loading={catalogLoadingText(isMcpPromptsLoading, isSlashCommandsLoading, "slash commands")}
       feedback={
         <>

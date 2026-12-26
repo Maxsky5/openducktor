@@ -130,3 +130,21 @@ test("MCP prompts that load later go after the shown rows of the `/` menu", () =
     menu.close();
   }
 });
+
+test("a prompt that loads later moves no row out of a full `/` menu", () => {
+  const slash = trigger("slash", "");
+  const early = Array.from({ length: 40 }, (_, index) => command(`a${index + 10}`));
+  const complete = [...early.slice(0, 5), command("a14:ask"), ...early.slice(5)];
+  const menu = setup(slash, early);
+  try {
+    const shown = menu.ids();
+    expect(shown).toHaveLength(30);
+    menu.update(slash, complete);
+    expect(menu.ids()).toEqual(shown);
+    // The list has a limit, and typing brings each later row into it.
+    menu.update(trigger("slash", "ask"), complete);
+    expect(menu.ids()).toEqual(["command:a14:ask"]);
+  } finally {
+    menu.close();
+  }
+});

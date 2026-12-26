@@ -186,6 +186,10 @@ export type UseAgentChatComposerEditorAutocompleteResult = {
   activeSkillIndex: number;
   showSlashMenu: boolean;
   showSkillMenu: boolean;
+  /** Names the open `/` menu with its query. */
+  slashMenuKey: string | null;
+  /** Names the open `$` menu with its query. */
+  skillMenuKey: string | null;
   fileSearchResults: AgentFileSearchResult[];
   activeReferenceIndex: number;
   showReferenceMenu: boolean;
@@ -336,10 +340,8 @@ export const useAgentChatComposerEditorAutocomplete = ({
     }
     return filterSlashCommands(slashCommands, effectiveSlashMenuState.query);
   }, [effectiveSlashMenuState, slashCommands]);
-  const filteredSlashCommands = useStableMenuRows(
-    matchingSlashCommands,
-    openMenuKey(effectiveSlashMenuState),
-  );
+  const slashMenuKey = openMenuKey(effectiveSlashMenuState);
+  const filteredSlashCommands = useStableMenuRows(matchingSlashCommands, slashMenuKey);
 
   const matchingSkills = useMemo(() => {
     if (!effectiveSkillMenuState) {
@@ -347,7 +349,8 @@ export const useAgentChatComposerEditorAutocomplete = ({
     }
     return filterSkills(skills, effectiveSkillMenuState.query);
   }, [effectiveSkillMenuState, skills]);
-  const filteredSkills = useStableMenuRows(matchingSkills, openMenuKey(effectiveSkillMenuState));
+  const skillMenuKey = openMenuKey(effectiveSkillMenuState);
+  const filteredSkills = useStableMenuRows(matchingSkills, skillMenuKey);
 
   const filteredSubagents = useMemo(() => {
     if (!effectiveReferenceMenuState || !supportsSubagentReferences) {
@@ -767,6 +770,8 @@ export const useAgentChatComposerEditorAutocomplete = ({
     activeSkillIndex: effectiveSkillMenuState ? activeSkillIndex : 0,
     showSlashMenu: effectiveSlashMenuState !== null,
     showSkillMenu: effectiveSkillMenuState !== null,
+    slashMenuKey,
+    skillMenuKey,
     fileSearchResults: effectiveReferenceMenuState?.results ?? [],
     activeReferenceIndex: effectiveReferenceMenuState ? activeReferenceIndex : 0,
     showReferenceMenu: effectiveReferenceMenuState !== null,

@@ -21,6 +21,7 @@ import {
 import { ComposerSuggestionRow } from "./composer-suggestion-row";
 import { useActiveRowInView } from "./use-active-row-in-view";
 import type { ComposerSuggestions } from "./use-composer-suggestions";
+import { useKeptListHeight } from "./use-kept-list-height";
 
 /** The desktop menu labels. */
 const MENU_LABELS = {
@@ -151,6 +152,11 @@ export function ComposerSuggestionList({
     items.length ? activeIndex : null,
     trigger.query,
   );
+  const { keptHeight, onListHeight } = useKeptListHeight({
+    menu: JSON.stringify([trigger.kind, trigger.query]),
+    rowCount: items.length,
+    loadsLateRows: suggestions.loadsLateRows,
+  });
   useAnnounce(error);
   const sectionHeaders =
     trigger.kind === "reference" && items.every(isReferenceSuggestion)
@@ -174,8 +180,15 @@ export function ComposerSuggestionList({
         ref={scrollRef}
         nestedScrollEnabled
         keyboardShouldPersistTaps="always"
-        style={[styles.list, inline && styles.grow]}
-        onLayout={onListLayout}
+        style={[
+          styles.list,
+          inline && styles.grow,
+          !inline && keptHeight !== null && { height: keptHeight },
+        ]}
+        onLayout={(event) => {
+          onListLayout(event);
+          onListHeight(event.nativeEvent.layout.height);
+        }}
         onScroll={onScroll}
         scrollEventThrottle={16}
       >

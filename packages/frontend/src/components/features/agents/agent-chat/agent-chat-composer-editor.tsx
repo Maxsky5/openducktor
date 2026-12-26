@@ -815,6 +815,8 @@ function ComposerEditorBody({
     referenceMenuItems,
     showSlashMenu,
     showSkillMenu,
+    slashMenuKey,
+    skillMenuKey,
     activeReferenceIndex,
     showReferenceMenu,
     filesOnly,
@@ -942,6 +944,7 @@ function ComposerEditorBody({
           listboxId={slashListboxId}
           commands={filteredSlashCommands}
           activeIndex={activeSlashIndex}
+          menuKey={slashMenuKey}
           slashCommandsError={slashCommandsError}
           isSlashCommandsLoading={isSlashCommandsLoading}
           isMcpPromptsLoading={isMcpPromptsLoading}
@@ -966,6 +969,7 @@ function ComposerEditorBody({
           listboxId={skillListboxId}
           skills={filteredSkills}
           activeIndex={activeSkillIndex}
+          menuKey={skillMenuKey}
           skillsError={skillsError}
           isSkillsLoading={isSkillsLoading}
           isMcpPromptsLoading={isMcpPromptsLoading}
