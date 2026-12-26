@@ -5,7 +5,7 @@
   "scripts": {
     "build": "bun run typecheck",
     "test": "node --experimental-strip-types --test --test-reporter=spec --test-timeout=5000",
-    "typecheck": "bun check -p tsconfig.json"
+    "typecheck": "bun check --threads=2 -p tsconfig.json"
   },
   "devDependencies": {
     "@oxlint/plugins": "1.98.0"

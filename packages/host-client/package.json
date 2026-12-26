@@ -14,7 +14,7 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "typecheck": "bun check -p tsconfig.json && bun check -p tsconfig.test.json",
+    "typecheck": "bun check --threads=2 -p tsconfig.json && bun check --threads=2 -p tsconfig.test.json",
     "test": "bun test --only-failures --timeout 1000",
     "lint": "oxlint -c ../../.oxlintrc.json src"
   },
