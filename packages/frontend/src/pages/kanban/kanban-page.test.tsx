@@ -1,5 +1,9 @@
 import { specPlanBuildPromptKey } from "@openducktor/workflows/test-support";
-import { createWireTaskCardFixture } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
+import {
+  createWireTaskCardFixture,
+  createWorkspaceActivityObserverStub,
+} from "@openducktor/frontend-core/test-support/shared-test-fixtures";
+import { WorkspaceActivityContext } from "@openducktor/frontend-core/workspace-activity/workspace-activity-context";
 import { specPlanBuildWorkflow } from "@openducktor/workflows";
 import { createAgentStudioStartupTestHost } from "../agents/agent-studio-startup-test-host";
 import { savedSettingsResult } from "@/test-utils/settings-save-fixtures";
@@ -663,57 +667,59 @@ const renderPage = async (
           setActiveWorkspace: () => {},
         }}
       >
-        <WorkspaceStateContext.Provider value={createWorkspaceStateValue()}>
-          <WorkspaceBranchStateContext.Provider value={createWorkspaceBranchStateValue()}>
-            <WorkspacePresenceContext.Provider value={createWorkspacePresenceValue()}>
-              <HostRuntimeStatusContext.Provider value={createHostRuntimeStatusContextValue()}>
-                <ChecksStateContext.Provider value={checksStateValue}>
-                  <TasksStateContext.Provider value={createTasksStateValue(renderState)}>
-                    <DocumentStateContext.Provider value={documentStateValue}>
-                      <AgentSessionsContext.Provider value={sessionStore}>
-                        <AgentOperationsContext.Provider value={createAgentOperationsValue()}>
-                          <AgentSessionReadModelStateContext.Provider
-                            value={{
-                              sessionReadModelLoadState:
-                                readyAgentSessionReadModelLoadState("/repo"),
-                              reloadSessionReadModel: () => undefined,
-                              getSessionFault: () => null,
-                              workspaceSessionRecordsError: null,
-                            }}
-                          >
-                            <RuntimeDefinitionsContext.Provider
+        <WorkspaceActivityContext.Provider value={createWorkspaceActivityObserverStub()}>
+          <WorkspaceStateContext.Provider value={createWorkspaceStateValue()}>
+            <WorkspaceBranchStateContext.Provider value={createWorkspaceBranchStateValue()}>
+              <WorkspacePresenceContext.Provider value={createWorkspacePresenceValue()}>
+                <HostRuntimeStatusContext.Provider value={createHostRuntimeStatusContextValue()}>
+                  <ChecksStateContext.Provider value={checksStateValue}>
+                    <TasksStateContext.Provider value={createTasksStateValue(renderState)}>
+                      <DocumentStateContext.Provider value={documentStateValue}>
+                        <AgentSessionsContext.Provider value={sessionStore}>
+                          <AgentOperationsContext.Provider value={createAgentOperationsValue()}>
+                            <AgentSessionReadModelStateContext.Provider
                               value={{
-                                runtimeDefinitions: [...RUNTIME_DEFINITIONS],
-                                availableRuntimeDefinitions: [...RUNTIME_DEFINITIONS],
-                                agentRuntimes: DEFAULT_AGENT_RUNTIMES,
-                                isLoadingRuntimeDefinitions: false,
-                                runtimeDefinitionsError: null,
-                                isLoadingRuntimeSettings: false,
-                                runtimeSettingsError: null,
-                                hasRuntimeSettingsSnapshot: true,
-                                refreshRuntimeSettings: async () => {},
-                                refreshRuntimeDefinitions: async () => [...RUNTIME_DEFINITIONS],
-                                loadRepoRuntimeCatalog: async () => runtimeCatalog,
-                                loadRepoRuntimeFileSearch: async () => [],
+                                sessionReadModelLoadState:
+                                  readyAgentSessionReadModelLoadState("/repo"),
+                                reloadSessionReadModel: () => undefined,
+                                getSessionFault: () => null,
+                                workspaceSessionRecordsError: null,
                               }}
                             >
-                              <NotificationContext.Provider value={notificationContextValue}>
-                                <MemoryRouter initialEntries={["/"]}>
-                                  <LocationProbe />
-                                  <KanbanModelsProbe />
-                                </MemoryRouter>
-                              </NotificationContext.Provider>
-                            </RuntimeDefinitionsContext.Provider>
-                          </AgentSessionReadModelStateContext.Provider>
-                        </AgentOperationsContext.Provider>
-                      </AgentSessionsContext.Provider>
-                    </DocumentStateContext.Provider>
-                  </TasksStateContext.Provider>
-                </ChecksStateContext.Provider>
-              </HostRuntimeStatusContext.Provider>
-            </WorkspacePresenceContext.Provider>
-          </WorkspaceBranchStateContext.Provider>
-        </WorkspaceStateContext.Provider>
+                              <RuntimeDefinitionsContext.Provider
+                                value={{
+                                  runtimeDefinitions: [...RUNTIME_DEFINITIONS],
+                                  availableRuntimeDefinitions: [...RUNTIME_DEFINITIONS],
+                                  agentRuntimes: DEFAULT_AGENT_RUNTIMES,
+                                  isLoadingRuntimeDefinitions: false,
+                                  runtimeDefinitionsError: null,
+                                  isLoadingRuntimeSettings: false,
+                                  runtimeSettingsError: null,
+                                  hasRuntimeSettingsSnapshot: true,
+                                  refreshRuntimeSettings: async () => {},
+                                  refreshRuntimeDefinitions: async () => [...RUNTIME_DEFINITIONS],
+                                  loadRepoRuntimeCatalog: async () => runtimeCatalog,
+                                  loadRepoRuntimeFileSearch: async () => [],
+                                }}
+                              >
+                                <NotificationContext.Provider value={notificationContextValue}>
+                                  <MemoryRouter initialEntries={["/"]}>
+                                    <LocationProbe />
+                                    <KanbanModelsProbe />
+                                  </MemoryRouter>
+                                </NotificationContext.Provider>
+                              </RuntimeDefinitionsContext.Provider>
+                            </AgentSessionReadModelStateContext.Provider>
+                          </AgentOperationsContext.Provider>
+                        </AgentSessionsContext.Provider>
+                      </DocumentStateContext.Provider>
+                    </TasksStateContext.Provider>
+                  </ChecksStateContext.Provider>
+                </HostRuntimeStatusContext.Provider>
+              </WorkspacePresenceContext.Provider>
+            </WorkspaceBranchStateContext.Provider>
+          </WorkspaceStateContext.Provider>
+        </WorkspaceActivityContext.Provider>
       </ActiveWorkspaceContext.Provider>
     </ClientConnectionProvider>,
   );

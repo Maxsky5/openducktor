@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import type { ScheduleTask } from "@openducktor/frontend-core/lib/scheduling";
-import { dismissOpenDucktorStartupSplash, showOpenDucktorStartupFailure } from "./runtime";
+import {
+  dismissOpenDucktorStartupSplash,
+  endOpenDucktorStartupSplashHold,
+  showOpenDucktorStartupFailure,
+} from "./runtime";
 
 if (globalThis.document === undefined) {
   GlobalRegistrator.register();
@@ -92,6 +96,30 @@ describe("startup splash", () => {
     splash.dispatchEvent(transitionEvent);
 
     expect(document.getElementById("openducktor-startup")).toBeNull();
+  });
+
+  test("leaves before one second when the page is complete", () => {
+    const splash = renderStartupSplash();
+    const scheduledTimeout = captureScheduledTimeout();
+
+    dismissOpenDucktorStartupSplash(scheduledTimeout.scheduleTask);
+    endOpenDucktorStartupSplashHold(scheduledTimeout.scheduleTask);
+
+    expect(scheduledTimeout.isCleared()).toBe(true);
+    expect(splash.classList.contains("odt-startup--leaving")).toBe(true);
+    expect(scheduledTimeout.delayMs(1)).toBe(250);
+  });
+
+  test("keeps a startup failure when the page becomes complete", () => {
+    const splash = renderStartupSplash();
+    const scheduledTimeout = captureScheduledTimeout();
+
+    dismissOpenDucktorStartupSplash(scheduledTimeout.scheduleTask);
+    showOpenDucktorStartupFailure();
+    endOpenDucktorStartupSplashHold(scheduledTimeout.scheduleTask);
+
+    expect(splash.classList.contains("odt-startup--leaving")).toBe(false);
+    expect(splash.classList.contains("odt-startup--failed")).toBe(true);
   });
 
   test("starts leaving at once when startup already took one second", () => {

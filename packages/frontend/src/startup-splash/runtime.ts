@@ -83,6 +83,27 @@ export const dismissOpenDucktorStartupSplash = (scheduler: ScheduleTask = schedu
   beginStartupSplashDismissal(splash, scheduler);
 };
 
+const isHeld = (splash: HTMLElement): boolean =>
+  pendingStartupSplashDismissals.has(splash) &&
+  !splash.classList.contains(STARTUP_SPLASH_LEAVING_CLASS);
+
+/** True while the minimum time keeps the splash over an app that rendered. */
+export const isOpenDucktorStartupSplashHeld = (): boolean => {
+  const splash = getStartupSplash();
+  return splash !== null && isHeld(splash);
+};
+
+/** Ends the minimum time now, because the page behind the splash is complete. */
+export const endOpenDucktorStartupSplashHold = (scheduler: ScheduleTask = scheduleTask): void => {
+  const splash = getStartupSplash();
+  if (!splash || !isHeld(splash)) {
+    return;
+  }
+
+  cancelStartupSplashDismissal(splash);
+  beginStartupSplashDismissal(splash, scheduler);
+};
+
 export const showOpenDucktorStartupFailure = (): void => {
   const splash = getStartupSplash();
   if (!splash) {
