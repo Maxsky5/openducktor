@@ -580,12 +580,14 @@ describe("Issue import service", () => {
   const heldItems = (reader: IssueReaderPort) => {
     const held = new Map<string, Deferred.Deferred<SourceIssue, HostValidationError>>();
     const interrupted: string[] = [];
+    let onStart = () => {};
     reader.prepareGet = () =>
       Effect.succeed((sourceId: string) =>
-        Effect.gen(function* () {
-          const answer = yield* Deferred.make<SourceIssue, HostValidationError>();
+        Effect.suspend(() => {
+          const answer = Deferred.makeUnsafe<SourceIssue, HostValidationError>();
           held.set(sourceId, answer);
-          return yield* Deferred.await(answer);
+          onStart();
+          return Deferred.await(answer);
         }).pipe(
           Effect.onInterrupt(() => Effect.sync(() => interrupted.push(sourceId))),
           Effect.ensuring(Effect.sync(() => held.delete(sourceId))),
@@ -594,35 +596,50 @@ describe("Issue import service", () => {
     const answer = (
       sourceId: string,
       reply: Effect.Effect<SourceIssue, HostValidationError> = Effect.succeed(issue(sourceId)),
-    ) => Effect.runPromise(Deferred.completeWith(held.get(sourceId)!, reply));
-    const waiting = async (...sourceIds: string[]) => {
-      while (!sourceIds.every((sourceId) => held.has(sourceId))) await Bun.sleep(1);
-      expect([...held.keys()]).toEqual(sourceIds);
-    };
-    return { answer, waiting, interrupted };
+    ) => Deferred.completeWith(held.get(sourceId)!, reply);
+    /** Waits until these reads have started. The limit is below the time limit of a test. */
+    const started = (...sourceIds: string[]) =>
+      Effect.gen(function* () {
+        const all = Deferred.makeUnsafe<void>();
+        onStart = () => {
+          if (sourceIds.every((sourceId) => held.has(sourceId)))
+            Deferred.doneUnsafe(all, Effect.void);
+        };
+        onStart();
+        yield* Deferred.await(all).pipe(Effect.timeout("2 seconds"));
+        expect([...held.keys()]).toEqual(sourceIds);
+      });
+    return { answer, started, interrupted };
   };
 
+  // A failed test ends its program, which interrupts the import that it forked.
   test("reads six items together and creates their Tasks in the order of the request", async () => {
     const { service, reader, created } = fixture();
-    const { answer, waiting } = heldItems(reader);
-    const importing = Effect.runPromise(
-      service.import(importOf("1", "2", "3", "2", "4", "5", "6", "1", "7")),
+    const { answer, started } = heldItems(reader);
+
+    const { results } = await Effect.runPromise(
+      Effect.gen(function* () {
+        const importing = yield* Effect.forkChild(
+          service.import(importOf("1", "2", "3", "2", "4", "5", "6", "1", "7")),
+        );
+
+        yield* started("1", "2", "3", "4", "5");
+        for (const sourceId of ["5", "4", "2", "1"]) yield* answer(sourceId);
+        yield* Effect.yieldNow;
+        expect(created).toEqual([]);
+        const failure = new HostValidationError({ message: "API rate limit exceeded." });
+        yield* answer("3", Effect.fail(failure));
+
+        yield* started("6", "7");
+        expect(created).toEqual(["1", "2", "4", "5"]);
+        yield* answer("7");
+        yield* answer("6");
+        return yield* Fiber.join(importing);
+      }),
     );
 
-    await waiting("1", "2", "3", "4", "5");
-    for (const sourceId of ["5", "4", "2", "1"]) await answer(sourceId);
-    await Effect.runPromise(Effect.yieldNow);
-    expect(created).toEqual([]);
-    const failure = new HostValidationError({ message: "API rate limit exceeded." });
-    await answer("3", Effect.fail(failure));
-
-    await waiting("6", "7");
-    expect(created).toEqual(["1", "2", "4", "5"]);
-    await answer("7");
-    await answer("6");
-
     const twice = "This source item appears twice in the import request.";
-    expect((await importing).results).toEqual([
+    expect(results).toEqual([
       { sourceId: "1", outcome: "created", taskId: "task-1" },
       { sourceId: "2", outcome: "created", taskId: "task-2" },
       { sourceId: "3", outcome: "failed", reason: "API rate limit exceeded." },
@@ -638,14 +655,19 @@ describe("Issue import service", () => {
 
   test("keeps the Tasks of finished groups when an import is cancelled", async () => {
     const { service, reader, created } = fixture();
-    const { answer, waiting, interrupted } = heldItems(reader);
+    const { answer, started, interrupted } = heldItems(reader);
     const sourceIds = ["1", "2", "3", "4", "5", "6", "7", "8"];
-    const importing = Effect.runFork(service.import(importOf(...sourceIds)));
 
-    await waiting(...sourceIds.slice(0, 6));
-    for (const sourceId of sourceIds.slice(0, 6)) await answer(sourceId);
-    await waiting("7", "8");
-    await Effect.runPromise(Fiber.interrupt(importing));
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const importing = yield* Effect.forkChild(service.import(importOf(...sourceIds)));
+
+        yield* started(...sourceIds.slice(0, 6));
+        for (const sourceId of sourceIds.slice(0, 6)) yield* answer(sourceId);
+        yield* started("7", "8");
+        yield* Fiber.interrupt(importing);
+      }),
+    );
 
     expect(created).toEqual(sourceIds.slice(0, 6));
     expect(interrupted.toSorted()).toEqual(["7", "8"]);

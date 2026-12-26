@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { azureDevOpsRepositorySchema, type AzureDevOpsRepository } from "@openducktor/contracts";
-import { Effect } from "effect";
+import { Effect, Fiber } from "effect";
+import { TestClock } from "effect/testing";
 import { HostOperationError } from "../../../effect/host-errors";
 import type { GitProviderRepositoryPort } from "../../../ports/git-provider-port";
 import { createAzureDevOpsAreaPathsReader, createAzureDevOpsIssueReader } from "./issues";
@@ -246,9 +247,17 @@ describe("Azure DevOps issue reader", () => {
     };
     const limited = createAzureDevOpsIssueReader({ client, repositoryPort });
 
-    await expect(
-      Effect.runPromise(limited.list({ repoConfig, search: "", page: 1 })),
-    ).rejects.toThrow("list states for Type 11 failed with HTTP 429.");
+    const failure = await Effect.runPromise(
+      Effect.gen(function* () {
+        const listing = yield* Effect.forkChild(
+          Effect.flip(limited.list({ repoConfig, search: "", page: 1 })),
+        );
+        // The test clock wakes the reads in the order of their time.
+        yield* TestClock.adjust("1 second");
+        return yield* Fiber.join(listing);
+      }).pipe(Effect.provide(TestClock.layer())),
+    );
+    expect(failure.message).toBe("list states for Type 11 failed with HTTP 429.");
     expect(mostActive).toBe(8);
     expect(read).toEqual(
       types
