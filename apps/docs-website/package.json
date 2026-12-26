@@ -20,7 +20,7 @@
     "@openducktor/product-scenes": "workspace:*",
     "@openducktor/theme": "workspace:*",
     "@xyflow/react": "13.1.0",
-    "fumadocs-core": "16.20.5",
+    "fumadocs-core": "17.0.1",
     "fumadocs-mdx": "15.6.4",
     "fumadocs-ui": "16.20.5",
     "gsap": "^3.15.0",
