@@ -67,6 +67,11 @@ const SAMPLER = `
     const at = () => ({ ...frame(), time: performance.now() - start });
     const frames = [at()];
     setSessionGroups(change);
+    // A slow frame can skip the end of a fade. Sample it before the finish handler removes the copy.
+    for (const animation of document.getAnimations()) {
+      if (!animation.effect.target.inert) continue;
+      animation.addEventListener('finish', () => frames.push(at()), { capture: true });
+    }
     if (delayed) setTimeout(() => setSessionGroups(delayed.groups), delayed.after);
     // A slow computer can start the motion late, so the last frame waits for its end.
     const moves = () => document.getAnimations().some(({ playState }) => playState === 'running');
@@ -210,6 +215,7 @@ test("a group that leaves fades out at its place while its last session moves aw
   expect(leaving.length).toBeGreaterThan(1);
   for (const frame of leaving) expect(Math.abs(frame.groupTop! - groupTop)).toBeLessThan(1);
   const opacities = leaving.map((frame) => frame.groupOpacity!);
+  expect(opacities.some((opacity) => opacity > 0 && opacity < 1)).toBe(true);
   for (let index = 1; index < opacities.length; index += 1) {
     expect(opacities[index]!).toBeLessThanOrEqual(opacities[index - 1]!);
   }
@@ -228,6 +234,7 @@ test("two sessions that leave together fade out at their own places", async () =
     expect(leaving.length).toBeGreaterThan(1);
     for (const frame of leaving) expect(Math.abs(frame.rows[0]!.top - top)).toBeLessThan(1);
     const opacities = leaving.map((frame) => frame.rows[0]!.opacity);
+    expect(opacities.some((opacity) => opacity > 0 && opacity < 1)).toBe(true);
     for (let index = 1; index < opacities.length; index += 1) {
       expect(opacities[index]!).toBeLessThanOrEqual(opacities[index - 1]!);
     }
