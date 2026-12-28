@@ -36,53 +36,38 @@ const apiHeaders = {
 
 const GITHUB_RELEASE_REQUEST_TIMEOUT_MS = 15_000;
 
-const githubReleaseCandidateSchema = z.object({
-  prerelease: z.unknown().optional(),
-  tag_name: z.unknown().optional(),
-});
+const MISSING_TAG_NAME = { error: "GitHub release has no tag_name." };
+const githubReleaseSchema = z.object(
+  {
+    tag_name: z.string(MISSING_TAG_NAME).min(1, MISSING_TAG_NAME),
+    prerelease: z.boolean({ error: "GitHub release has no valid prerelease." }),
+  },
+  { error: "GitHub release is not an object." },
+);
 const githubReleasePageSchema = z.array(z.unknown());
 
-const invalidReleaseObject = (cause: z.ZodError): ElectronValidationError =>
-  new ElectronValidationError({
-    operation: "electron.update.parse-github-release",
-    message: "GitHub release is not an object.",
-    field: "release",
-    cause,
-  });
+type GitHubReleaseParse = ReturnType<typeof githubReleaseSchema.safeParse>;
 
 const readRelease = (
-  candidate: z.output<typeof githubReleaseCandidateSchema>,
+  release: GitHubReleaseParse,
 ): Effect.Effect<Omit<GitHubRelease, "version">, ElectronValidationError> => {
-  const tagName = z.string().min(1).safeParse(candidate.tag_name);
-  if (!tagName.success) {
+  if (!release.success) {
     return Effect.fail(
       new ElectronValidationError({
         operation: "electron.update.parse-github-release",
-        message: "GitHub release has no tag_name.",
-        field: "tag_name",
-        cause: tagName.error,
+        message: release.error.issues[0]?.message ?? release.error.message,
+        cause: release.error,
       }),
     );
   }
-  const prereleaseResult = z.boolean().safeParse(candidate.prerelease);
-  if (!prereleaseResult.success) {
-    return Effect.fail(
-      new ElectronValidationError({
-        operation: "electron.update.parse-github-release",
-        message: "GitHub release has no valid prerelease.",
-        field: "prerelease",
-        cause: prereleaseResult.error,
-      }),
-    );
-  }
-  return Effect.succeed({ prerelease: prereleaseResult.data, tagName: tagName.data });
+  return Effect.succeed({ prerelease: release.data.prerelease, tagName: release.data.tag_name });
 };
 
 const parseRelease = (
-  candidate: z.output<typeof githubReleaseCandidateSchema>,
+  parsed: GitHubReleaseParse,
 ): Effect.Effect<GitHubRelease, ElectronValidationErrorAggregate> =>
   Effect.gen(function* () {
-    const release = yield* readRelease(candidate);
+    const release = yield* readRelease(parsed);
     const { tagName } = release;
     const version = valid(tagName);
     if (!version) {
@@ -104,11 +89,7 @@ const parseReleasePage = (
   Effect.gen(function* () {
     const releases: GitHubRelease[] = [];
     for (const item of items) {
-      const candidate = githubReleaseCandidateSchema.safeParse(item);
-      if (!candidate.success) {
-        return yield* Effect.fail(invalidReleaseObject(candidate.error));
-      }
-      const release = yield* readRelease(candidate.data);
+      const release = yield* readRelease(githubReleaseSchema.safeParse(item));
       const version = valid(release.tagName);
       if (version) {
         releases.push({ ...release, version });
@@ -122,29 +103,19 @@ const fetchReleaseJson = (
   url: string,
   description: string,
 ): Effect.Effect<{ response: Response; value: unknown }, ElectronOperationErrorAggregate> => {
-  const controller = new AbortController();
+  const signal = AbortSignal.timeout(GITHUB_RELEASE_REQUEST_TIMEOUT_MS);
   return Effect.tryPromise({
     try: async () => {
-      const timeout = setTimeout(() => {
-        controller.abort();
-      }, GITHUB_RELEASE_REQUEST_TIMEOUT_MS);
-      try {
-        const response = await fetch(url, {
-          headers: apiHeaders,
-          signal: controller.signal,
+      const response = await fetch(url, { headers: apiHeaders, signal });
+      if (!response.ok) {
+        throw new ElectronOperationError({
+          operation: "electron.update.fetch-github-release",
+          message: `${description} returned HTTP ${response.status}.`,
+          details: { status: response.status, url },
         });
-        if (!response.ok) {
-          throw new ElectronOperationError({
-            operation: "electron.update.fetch-github-release",
-            message: `${description} returned HTTP ${response.status}.`,
-            details: { status: response.status, url },
-          });
-        }
-        const value: unknown = await response.json();
-        return { response, value };
-      } finally {
-        clearTimeout(timeout);
       }
+      const value: unknown = await response.json();
+      return { response, value };
     },
     catch: (cause) => {
       if (cause instanceof ElectronOperationError) {
@@ -152,7 +123,7 @@ const fetchReleaseJson = (
       }
       return new ElectronOperationError({
         operation: "electron.update.fetch-github-release",
-        message: controller.signal.aborted ? `${description} timed out.` : errorMessage(cause),
+        message: signal.aborted ? `${description} timed out.` : errorMessage(cause),
         cause,
         details: { url },
       });
@@ -230,18 +201,6 @@ const resolvePrerelease = (
     return selected;
   });
 
-export const compareReleaseVersions = (left: string, right: string): number => {
-  if (!valid(left) || !valid(right)) {
-    throw new ElectronValidationError({
-      operation: "electron.update.compare-release-versions",
-      message: `Cannot compare invalid release versions ${left} and ${right}.`,
-      field: "version",
-      details: { left, right },
-    });
-  }
-  return compare(left, right);
-};
-
 export const createGitHubReleaseSource = ({
   fetch,
   owner,
@@ -259,11 +218,7 @@ export const createGitHubReleaseSource = ({
                 `${releasesUrl}/latest`,
                 "Latest GitHub release request",
               );
-              const candidate = githubReleaseCandidateSchema.safeParse(value);
-              if (!candidate.success) {
-                return yield* Effect.fail(invalidReleaseObject(candidate.error));
-              }
-              const release = yield* parseRelease(candidate.data);
+              const release = yield* parseRelease(githubReleaseSchema.safeParse(value));
               if (release.prerelease) {
                 return yield* Effect.fail(
                   new ElectronValidationError({

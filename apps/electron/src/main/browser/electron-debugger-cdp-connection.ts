@@ -23,7 +23,6 @@ type DebuggerDetachListener = (event: ElectronCancelableEvent, reason: string) =
  */
 export type ElectronCdpDebugger = {
   attach(protocolVersion?: string): void;
-  isAttached(): boolean;
   sendCommand(method: string, commandParams?: CdpPayload, sessionId?: string): Promise<CdpPayload>;
   on(event: "message", listener: DebuggerMessageListener): void;
   on(event: "detach", listener: DebuggerDetachListener): void;

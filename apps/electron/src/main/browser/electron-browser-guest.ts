@@ -89,14 +89,9 @@ export type ElectronBrowserGuest = {
   on(event: "before-input-event", listener: Listener<[ElectronCancelableEvent, GuestInput]>): void;
   on(event: "will-prevent-unload", listener: Listener<[ElectronCancelableEvent]>): void;
   on(event: "will-attach-webview", listener: Listener<[ElectronCancelableEvent]>): void;
-  on(event: "did-navigate", listener: Listener<[ElectronCancelableEvent, string]>): void;
   on(
     event: "did-frame-navigate",
     listener: Listener<[ElectronCancelableEvent, string, number, string, boolean, number, number]>,
-  ): void;
-  on(
-    event: "did-navigate-in-page",
-    listener: Listener<[ElectronCancelableEvent, string, boolean]>,
   ): void;
   on(
     event: "did-create-window",
@@ -114,7 +109,6 @@ export type BrowserGuestEvents = {
   onUnloadHeld(): void;
   onPanelPopup(url: string): void;
   onPopupWindow(window: ElectronPopupWindow, url: string): void;
-  onNavigated(url: string): void;
   /** A document of a frame ended: the frame committed a new document, or it went away. */
   onFrameDocumentEnded(isMainFrame: boolean): void;
   onNotification(notification: PageNotification): void;
@@ -195,9 +189,7 @@ export const prepareBrowserGuest = async (
   platform: string,
 ): Promise<BrowserGuestBinding> => {
   removeRunDialogListener(guest);
-  if (!guest.debugger.isAttached()) {
-    guest.debugger.attach(CDP_PROTOCOL_VERSION);
-  }
+  guest.debugger.attach(CDP_PROTOCOL_VERSION);
   const connection = createElectronDebuggerCdpConnection(guest.debugger);
   let active = true;
   const release = (): void => {
@@ -257,17 +249,12 @@ export const prepareBrowserGuest = async (
       guest.on("before-input-event", (event, input) => {
         if (!active) return;
         if (routeGuestShortcut(guest.id, guest, event, input)) return;
-        if (input.type !== "keyDown") {
-          return;
-        }
+        if (input.type !== "keyDown" || !isReloadKey(input, platform)) return;
         // The Reload menu items reload the OpenDucktor window, so a page with the keyboard focus
         // takes its reload keys itself, as in a browser.
-        if (isReloadKey(input, platform)) {
-          event.preventDefault();
-          if (input.shift) guest.reloadIgnoringCache();
-          else guest.reload();
-          return;
-        }
+        event.preventDefault();
+        if (input.shift) guest.reloadIgnoringCache();
+        else guest.reload();
       });
     }
 
@@ -285,12 +272,6 @@ export const prepareBrowserGuest = async (
 
     guest.on("did-frame-navigate", (_event, _url, _code, _status, isMainFrame) => {
       if (active) events.onFrameDocumentEnded(isMainFrame);
-    });
-    guest.on("did-navigate", (_event, url) => {
-      if (active) events.onNavigated(url);
-    });
-    guest.on("did-navigate-in-page", (_event, url, isMainFrame) => {
-      if (active && isMainFrame) events.onNavigated(url);
     });
 
     guest.setWindowOpenHandler((details) => {

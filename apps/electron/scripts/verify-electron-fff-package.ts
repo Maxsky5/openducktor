@@ -4,29 +4,17 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative } from "node:path";
 import { Effect } from "effect";
-import { runElectronEffect } from "../src/effect/electron-boundary";
 import { ElectronOperationError, errorMessage } from "../src/effect/electron-errors";
 import { resolvePackagedAppResourcesDirectory } from "./electron-packaged-layout";
-import {
-  resolveHostReleaseArch,
-  resolveHostReleasePlatform,
-  type ElectronReleaseArch,
-  type ElectronReleasePlatform,
-} from "./electron-release-targets";
+import type { ElectronReleaseArch, ElectronReleasePlatform } from "./electron-release-targets";
 
 const probeScanTimeoutMs = 5_000;
 const probeFileName = "openducktor-fff-package-check.txt";
-
-type VerifyPackagedFffFileSearchHost = {
-  arch: ElectronReleaseArch;
-  platform: ElectronReleasePlatform;
-};
 
 type VerifyPackagedFffFileSearchInput = {
   arch: ElectronReleaseArch;
   platform: ElectronReleasePlatform;
   releaseDirectory: string;
-  host?: VerifyPackagedFffFileSearchHost | undefined;
 };
 
 type PackagedFffErrorDetails = { readonly nodeModulesDirectory: string };
@@ -50,32 +38,15 @@ export const verifyPackagedFffFileSearchEffect = ({
   arch,
   platform,
   releaseDirectory,
-  host,
 }: VerifyPackagedFffFileSearchInput): Effect.Effect<
   VerifiedPackagedFffFileSearch,
   ElectronOperationError<PackagedFffErrorDetails>
 > => {
-  const verifyHost = host ?? {
-    arch: resolveHostReleaseArch(process.arch),
-    platform: resolveHostReleasePlatform(process.platform),
-  };
   const nodeModulesDirectory = resolvePackagedFffNodeModulesDirectory({
     arch,
     platform,
     releaseDirectory,
   });
-  if (verifyHost.platform !== platform || verifyHost.arch !== arch) {
-    return Effect.fail(
-      new ElectronOperationError({
-        operation: "electron.fff.verify-packaged",
-        message: `The packaged Claude file search payload for ${platform} ${arch} must be verified on a matching host. This host is ${verifyHost.platform} ${verifyHost.arch}. Build the package on a ${platform} ${arch} host.`,
-        arch,
-        path: nodeModulesDirectory,
-        platform,
-        details: { nodeModulesDirectory },
-      }),
-    );
-  }
   return Effect.tryPromise({
     try: async () => {
       const loaded = loadPackagedFffModule({ arch, nodeModulesDirectory, platform });
@@ -96,14 +67,6 @@ export const verifyPackagedFffFileSearchEffect = ({
       }),
   });
 };
-
-export const verifyPackagedFffFileSearch = ({
-  arch,
-  platform,
-  releaseDirectory,
-  host,
-}: VerifyPackagedFffFileSearchInput): Promise<VerifiedPackagedFffFileSearch> =>
-  runElectronEffect(verifyPackagedFffFileSearchEffect({ arch, platform, releaseDirectory, host }));
 
 const fffNativePackageNames = (
   platform: ElectronReleasePlatform,

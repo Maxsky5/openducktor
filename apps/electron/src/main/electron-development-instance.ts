@@ -2,8 +2,8 @@ import { OPENDUCKTOR_DEV_INSTANCE_ENV, resolveDevelopmentInstanceId } from "@ope
 import { Effect } from "effect";
 import {
   type ElectronError,
-  ElectronLifecycleError,
-  errorMessage,
+  electronLifecycleFailure,
+  type ElectronLifecycleError,
   isElectronError,
 } from "../effect/electron-errors";
 import {
@@ -52,12 +52,7 @@ const resolveElectronDevelopmentInstanceIdEffect = (
 
   return Effect.try({
     try: () => resolveDevelopmentInstanceId(workspaceRoot),
-    catch: (cause) =>
-      new ElectronLifecycleError({
-        operation: "electron.main.resolve-development-instance",
-        message: errorMessage(cause),
-        cause,
-      }),
+    catch: electronLifecycleFailure("electron.main.resolve-development-instance"),
   });
 };
 
@@ -76,27 +71,19 @@ export const claimElectronDevelopmentInstanceEffect = ({
 
     const claimed = yield* Effect.try({
       try: requestSingleInstanceLock,
-      catch: (cause) =>
-        new ElectronLifecycleError({
-          operation: "electron.main.claim-development-instance",
-          message: errorMessage(cause),
-          cause,
-        }),
+      catch: electronLifecycleFailure("electron.main.claim-development-instance"),
     });
     if (claimed) {
       return "primary";
     }
 
-    yield* logger.info(DEVELOPMENT_INSTANCE_CONFLICT_MESSAGE).pipe(
-      Effect.mapError(
-        (cause) =>
-          new ElectronLifecycleError({
-            operation: "electron.main.log-development-instance-conflict",
-            message: errorMessage(cause),
-            cause,
-          }),
-      ),
-    );
+    yield* logger
+      .info(DEVELOPMENT_INSTANCE_CONFLICT_MESSAGE)
+      .pipe(
+        Effect.mapError(
+          electronLifecycleFailure("electron.main.log-development-instance-conflict"),
+        ),
+      );
     return "duplicate";
   });
 
@@ -116,29 +103,21 @@ export const prepareElectronDevelopmentInstanceEffect = ({
       profileKind,
       workspaceRoot,
     );
-    const identityOptions: Parameters<typeof configureElectronAppIdentity>[1] = {
-      appName,
-      profileKind,
-      processEnv,
-    };
-    if (developmentInstanceId) {
-      identityOptions.developmentInstanceId = developmentInstanceId;
-    }
     yield* Effect.try({
-      try: () => configureElectronAppIdentity(app, identityOptions),
+      try: () =>
+        configureElectronAppIdentity(app, {
+          appName,
+          developmentInstanceId,
+          processEnv,
+          profileKind,
+        }),
       catch: (cause) =>
         isElectronError(cause)
           ? cause
-          : new ElectronLifecycleError({
-              operation: "electron.main.configure-app-identity",
-              message: errorMessage(cause),
-              cause,
-            }),
+          : electronLifecycleFailure("electron.main.configure-app-identity")(cause),
     });
     if (developmentInstanceId) {
-      yield* Effect.sync(() => {
-        processEnv[OPENDUCKTOR_DEV_INSTANCE_ENV] = developmentInstanceId;
-      });
+      processEnv[OPENDUCKTOR_DEV_INSTANCE_ENV] = developmentInstanceId;
     }
     return yield* claimElectronDevelopmentInstanceEffect({
       logger,

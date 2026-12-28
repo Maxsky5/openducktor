@@ -8,6 +8,9 @@ export type ElectronViewBox = {
   readonly height: number;
 };
 
+export const sameBox = (a: ElectronViewBox, b: ElectronViewBox): boolean =>
+  a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
+
 /** A size in device-independent pixels. */
 export type ElectronViewSize = { readonly width: number; readonly height: number };
 

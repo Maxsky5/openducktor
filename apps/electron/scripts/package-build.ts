@@ -4,14 +4,15 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { runCommand } from "@openducktor/build-tools";
 import { Effect } from "effect";
-import { z } from "zod";
 import { runElectronEffect } from "../src/effect/electron-boundary";
 import {
   ElectronOperationError,
   type ElectronOperationErrorAggregate,
   ElectronValidationError,
   type ElectronValidationErrorAggregate,
+  electronOperationFailure,
   errorMessage,
+  nodeErrorCode,
 } from "../src/effect/electron-errors";
 import {
   defaultElectronUpdateChannel,
@@ -32,12 +33,10 @@ import {
 } from "./electron-release-targets";
 import { verifyPackagedFffFileSearchEffect } from "./verify-electron-fff-package";
 
-export { isInstallableReleaseArtifact, isReleaseArtifact, isUpdateMetadataArtifact };
-
 type ElectronPackageBuildOptions = {
   arch: ElectronReleaseArch;
   electronPackageDirectory: string;
-  outputDirectory: string | undefined;
+  outputDirectory: string;
   platform: ElectronReleasePlatform;
   releaseVersion?: string | undefined;
   signed: boolean;
@@ -52,7 +51,6 @@ type ElectronReleaseVersionMetadata = {
 
 const releaseVersionPattern =
   /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/;
-const nodeErrorSchema = z.object({ code: z.string() });
 
 type ElectronPackageCommandErrorDetails = {
   readonly command: readonly [string, ...string[]];
@@ -193,11 +191,6 @@ export const resolveElectronBuilderEnv = (
   return builderEnv;
 };
 
-const nodeErrorCode = (cause: unknown): string | null => {
-  const parsedCause = nodeErrorSchema.safeParse(cause);
-  return parsedCause.success ? parsedCause.data.code : null;
-};
-
 const readReleaseDirectoryEntriesEffect = (
   releaseDirectory: string,
 ): Effect.Effect<Dirent<string>[], ElectronOperationError> =>
@@ -215,7 +208,7 @@ const readReleaseDirectoryEntriesEffect = (
       }),
   });
 
-const collectReleaseArtifactsEffect = ({
+export const collectReleaseArtifactsEffect = ({
   outputDirectory,
   platform,
   releaseDirectory,
@@ -230,23 +223,11 @@ const collectReleaseArtifactsEffect = ({
     const entries = yield* readReleaseDirectoryEntriesEffect(releaseDirectory);
     yield* Effect.tryPromise({
       try: () => rm(outputDirectory, { force: true, recursive: true }),
-      catch: (cause) =>
-        new ElectronOperationError({
-          operation: "electron.package.clean-artifact-output",
-          message: errorMessage(cause),
-          path: outputDirectory,
-          cause,
-        }),
+      catch: electronOperationFailure("electron.package.clean-artifact-output", outputDirectory),
     });
     yield* Effect.tryPromise({
       try: () => mkdir(outputDirectory, { recursive: true }),
-      catch: (cause) =>
-        new ElectronOperationError({
-          operation: "electron.package.create-artifact-output",
-          message: errorMessage(cause),
-          path: outputDirectory,
-          cause,
-        }),
+      catch: electronOperationFailure("electron.package.create-artifact-output", outputDirectory),
     });
 
     const artifactEntries = entries.filter(
@@ -316,33 +297,18 @@ const collectReleaseArtifactsEffect = ({
     return copiedArtifacts;
   });
 
-export const collectReleaseArtifacts = (input: {
-  outputDirectory: string;
-  platform: ElectronReleasePlatform;
-  releaseDirectory: string;
-  updateChannel?: string;
-}): Promise<string[]> => runElectronEffect(collectReleaseArtifactsEffect(input));
-
-const runPackageCommandEffect = ({
-  command,
-  cwd,
-  env,
-  label,
-}: Parameters<typeof runCommand>[0]): Effect.Effect<
-  void,
-  ElectronOperationError<ElectronPackageCommandErrorDetails>
-> =>
+const runPackageCommandEffect = (
+  input: Parameters<typeof runCommand>[0],
+): Effect.Effect<void, ElectronOperationError<ElectronPackageCommandErrorDetails>> =>
   Effect.tryPromise({
-    try: () => {
-      const input = env === undefined ? { command, cwd, label } : { command, cwd, env, label };
-      return runCommand(input);
-    },
+    try: () => runCommand(input),
     catch: (cause) =>
       new ElectronOperationError({
         operation: "electron.package.run-command",
         message: errorMessage(cause),
         cause,
-        details: { command, cwd, label },
+        // The environment can hold signing secrets, so the error does not include it.
+        details: { command: input.command, cwd: input.cwd, label: input.label },
       }),
   });
 
@@ -362,30 +328,18 @@ const buildElectronPackageEffect = ({
     yield* assertMatchingElectronReleaseHost({ arch, platform });
     const releaseDirectory = join(electronPackageDirectory, "release");
     const releaseMetadata = resolveElectronReleaseVersionMetadata(releaseVersion);
-    const electronBuildEnv = releaseMetadata.releaseVersion
-      ? resolveElectronBuildEnv(releaseMetadata.releaseVersion, process.env)
-      : undefined;
 
     yield* Effect.tryPromise({
       try: () => rm(releaseDirectory, { force: true, recursive: true }),
-      catch: (cause) =>
-        new ElectronOperationError({
-          operation: "electron.package.clean-release-directory",
-          message: errorMessage(cause),
-          path: releaseDirectory,
-          cause,
-        }),
+      catch: electronOperationFailure("electron.package.clean-release-directory", releaseDirectory),
     });
 
-    const electronBuildCommand: Parameters<typeof runCommand>[0] = {
+    yield* runPackageCommandEffect({
       command: ["bun", "run", "build"],
       cwd: electronPackageDirectory,
+      env: resolveElectronBuildEnv(releaseVersion, process.env),
       label: "Electron app build",
-    };
-    if (electronBuildEnv) {
-      electronBuildCommand.env = electronBuildEnv;
-    }
-    yield* runPackageCommandEffect(electronBuildCommand);
+    });
     yield* runPackageCommandEffect({
       command: [
         "bun",
@@ -416,16 +370,6 @@ const buildElectronPackageEffect = ({
 
     if (!stageReleaseArtifacts) {
       return [];
-    }
-
-    if (!outputDirectory) {
-      return yield* Effect.fail(
-        new ElectronValidationError({
-          operation: "electron.package.require-output-directory",
-          message: "--output-dir is required when staging Electron release artifacts.",
-          field: "outputDirectory",
-        }),
-      );
     }
 
     return yield* collectReleaseArtifactsEffect({
@@ -483,11 +427,10 @@ if (import.meta.main) {
     const args = process.argv.slice(2);
     const stageReleaseArtifacts = hasFlag(args, "--stage-release-artifacts");
     const releaseVersion = readFlagValue(args, "--release-version");
-    const outputDirectoryValue = readFlagValue(args, "--output-dir");
-    const outputDirectory =
-      outputDirectoryValue || stageReleaseArtifacts
-        ? resolve(electronPackageDirectory, outputDirectoryValue ?? "release-publish")
-        : undefined;
+    const outputDirectory = resolve(
+      electronPackageDirectory,
+      readFlagValue(args, "--output-dir") ?? "release-publish",
+    );
 
     const artifacts = await buildElectronPackage({
       arch: parseArch(readFlagValue(args, "--arch")),

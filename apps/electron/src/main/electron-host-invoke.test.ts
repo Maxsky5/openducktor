@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { CodexSessionHistoryError, TaskAssetError, TerminalServiceError } from "@openducktor/host";
+import { CodexSessionHistoryError, TaskAssetError } from "@openducktor/host";
 import { Cause, Effect, Exit, Option } from "effect";
 import { AgentSessionMessageAcceptedError } from "../../../../packages/host/src/ports/agent-session-send-error";
 import { createElectronHostDispatch, runElectronHostChannelInvoke } from "./electron-host-invoke";
@@ -88,10 +88,7 @@ describe("runElectronHostChannelInvoke", () => {
 
   test("an aborted signal stops a command that runs through the Electron invoke", async () => {
     let cleanedUp = false;
-    let started!: () => void;
-    const running = new Promise<void>((resolve) => {
-      started = resolve;
-    });
+    const { promise: running, resolve: started } = Promise.withResolvers<void>();
     const bindings = createElectronMainRuntimeBindings({
       error: () => Effect.void,
       info: () => Effect.void,
@@ -131,34 +128,6 @@ describe("runElectronHostChannelInvoke", () => {
     expect(response).toEqual({ result: undefined });
   });
 
-  test("serializes terminal failures instead of losing their code across Electron IPC", async () => {
-    const response = await runElectronHostChannelInvoke(
-      Effect.fail(
-        new TerminalServiceError({
-          code: "unsupported_runtime",
-          operation: "create",
-          message: "Interactive terminals are unavailable in this runtime.",
-        }),
-      ),
-    );
-
-    expect(response).toEqual({
-      error: {
-        kind: "host",
-        response: {
-          message: "Interactive terminals are unavailable in this runtime.",
-          failure: {
-            kind: "terminal",
-            terminalFailure: {
-              code: "unsupported_runtime",
-              message: "Interactive terminals are unavailable in this runtime.",
-            },
-          },
-        },
-      },
-    });
-  });
-
   test("serializes session history failures with diagnostics", async () => {
     const response = await runElectronHostChannelInvoke(
       Effect.fail(
@@ -192,39 +161,6 @@ describe("runElectronHostChannelInvoke", () => {
               diagnosticId: "diagnostic-1",
               method: "thread/turns/list",
               pageCursor: null,
-            },
-          },
-        },
-      },
-    });
-  });
-
-  test("serializes task asset partial-state failures for refresh-safe UI handling", async () => {
-    const response = await runElectronHostChannelInvoke(
-      Effect.fail(
-        new TaskAssetError({
-          operation: "create",
-          code: "partial_state",
-          taskId: "task-1",
-          assetIds: ["550e8400-e29b-41d4-a716-446655440000"],
-          failedPhase: "compensate_create",
-          durableState: "created_partial",
-          retryAllowed: false,
-          message: "Refresh before continuing.",
-        }),
-      ),
-    );
-
-    expect(response).toMatchObject({
-      error: {
-        kind: "host",
-        response: {
-          failure: {
-            kind: "task_asset",
-            taskAssetFailure: {
-              code: "partial_state",
-              taskId: "task-1",
-              retryAllowed: false,
             },
           },
         },

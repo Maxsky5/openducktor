@@ -13,15 +13,8 @@ class FakeDebugger extends EventEmitter {
   readonly sent: SentCommand[] = [];
   results = new Map<string, CdpPayload>();
   failures = new Map<string, string>();
-  attached = false;
 
-  attach(): void {
-    this.attached = true;
-  }
-
-  isAttached(): boolean {
-    return this.attached;
-  }
+  attach(): void {}
 
   sendCommand(method: string, params?: CdpPayload, sessionId?: string): Promise<CdpPayload> {
     this.sent.push({ method, params, sessionId });

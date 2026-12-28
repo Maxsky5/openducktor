@@ -3,7 +3,7 @@ import {
   decodeBrowserClientMessage,
   encodeBrowserChannelMessage,
 } from "@openducktor/contracts";
-import type { BrowserClientSession, BrowserEngineError, BrowserService } from "@openducktor/host";
+import type { BrowserClientSession, BrowserService } from "@openducktor/host";
 import { Effect } from "effect";
 import type { z } from "zod";
 import { runElectronEffect } from "../../effect/electron-boundary";
@@ -32,6 +32,7 @@ import {
   createRendererClientCleanup,
   type ElectronRendererLifecycle,
 } from "../electron-renderer-client-cleanup";
+import type { ElectronBrowserEngine } from "./electron-browser-engine";
 import { scaleBox, scalePoint } from "./electron-browser-geometry";
 
 export type ElectronBrowserSender = {
@@ -171,31 +172,13 @@ type ElectronBrowserIpcMain = {
   handle(channel: string, listener: ElectronBrowserIpcHandler): void;
 };
 
-type ElectronBrowserSurfaceBounds = { x: number; y: number; width: number; height: number };
-
 export type RegisterElectronBrowserIpcInput = {
   ipcMain: ElectronBrowserIpcMain;
   controller: ElectronBrowserIpcController;
-  engine: {
-    isMainWindow(webContentsId: number): boolean;
-    setMainWindowLoaded(webContentsId: number, loaded: boolean): void;
-    setSurface(
-      senderId: number,
-      tabId: string,
-      input: {
-        visible: boolean;
-        covered?: boolean | undefined;
-        bounds?: ElectronBrowserSurfaceBounds | undefined;
-      },
-    ): Effect.Effect<void, BrowserEngineError>;
-    setPan(
-      senderId: number,
-      tabId: string,
-      pan: { x: number; y: number },
-    ): Effect.Effect<void, BrowserEngineError>;
-    focusPage(senderId: number, tabId: string): Effect.Effect<void, BrowserEngineError>;
-    capturePage(tabId: string): Effect.Effect<string, BrowserEngineError>;
-  };
+  engine: Pick<
+    ElectronBrowserEngine,
+    "isMainWindow" | "setMainWindowLoaded" | "setSurface" | "setPan" | "focusPage" | "capturePage"
+  >;
   /** Opens the OS file dialog over the window of the sender. An empty list means cancel. */
   pickFiles(senderId: number, request: ElectronBrowserPickFilesRequest): Promise<string[]>;
   reportLifecycleFailure(senderId: number, cause: unknown): void;

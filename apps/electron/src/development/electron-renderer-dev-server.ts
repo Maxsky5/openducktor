@@ -1,12 +1,12 @@
-import { createServer as createHttpServer, type Server } from "node:http";
+import { createServer as createHttpServer } from "node:http";
 import path from "node:path";
+import { listenOnTcpPort } from "@openducktor/remote-host/listen-on-tcp-port";
 import { Effect } from "effect";
 import { createServer } from "vite";
-import { z } from "zod";
 import {
-  ElectronOperationError,
+  type ElectronOperationError,
   type ElectronOperationErrorAggregate,
-  errorMessage,
+  electronOperationFailure,
   toElectronOperationError,
 } from "../effect/electron-errors";
 
@@ -50,26 +50,7 @@ export const closeRendererServerEffect = (
       server.httpServer.closeAllConnections();
       await Promise.all([server.close(), httpServerClosed]);
     },
-    catch: (cause) =>
-      new ElectronOperationError({
-        operation: "electron.dev.close-renderer-server",
-        message: errorMessage(cause),
-        cause,
-      }),
-  });
-
-const listenRendererServer = (httpServer: Server, port: number): Promise<string> =>
-  new Promise((resolve, reject) => {
-    httpServer.once("error", reject);
-    httpServer.listen(port, RENDERER_DEV_HOST, () => {
-      httpServer.off("error", reject);
-      const address = z.object({ port: z.number() }).safeParse(httpServer.address());
-      if (!address.success) {
-        reject(new Error(`The renderer dev server has no TCP port on ${RENDERER_DEV_HOST}.`));
-        return;
-      }
-      resolve(`http://${RENDERER_DEV_HOST}:${address.data.port}`);
-    });
+    catch: electronOperationFailure("electron.dev.close-renderer-server"),
   });
 
 export const createElectronRendererDevServerEffect = ({
@@ -93,7 +74,8 @@ export const createElectronRendererDevServerEffect = ({
       httpServer.on("request", server.middlewares);
       let url: string;
       try {
-        url = await listenRendererServer(httpServer, port);
+        const listeningPort = await listenOnTcpPort(httpServer, port, RENDERER_DEV_HOST);
+        url = `http://${RENDERER_DEV_HOST}:${listeningPort}`;
       } catch (cause) {
         await server.close();
         throw cause;

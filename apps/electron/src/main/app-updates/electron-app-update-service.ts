@@ -8,39 +8,35 @@ import type {
   AppUpdateState,
 } from "@openducktor/contracts";
 import { canDownloadAppUpdate, canInstallAppUpdate } from "@openducktor/contracts";
+import { prerelease } from "semver";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
-import { ElectronLifecycleError } from "../../effect/electron-errors";
+import { ElectronLifecycleError, errorMessage, nodeErrorCode } from "../../effect/electron-errors";
 import { createElectronDetachedTaskOwner } from "../electron-main-task-owner";
 import {
+  checkedAtFromState,
   createDisabledUpdateState,
   markAvailable,
   markChecking,
-  markDisabledManualCheck,
   markDownloaded,
   markDownloadedInstallError,
   markDownloadedInstallRequested,
   markDownloadedInstallRetryDisabled,
   markDownloading,
   markDownloadProgress,
-  markErrorManualCheck,
+  markManualCheck,
   markUpdateError,
   markUpToDate,
   updateErrorCodeForOperation,
 } from "./app-update-state-machine";
 import type {
+  ElectronAppUpdateLogger,
   ElectronAppUpdaterAdapter,
   ElectronInstallHandoff,
   ElectronUpdaterCheckResult,
   ElectronUpdaterDownloadProgress,
   ElectronUpdaterUpdateInfo,
 } from "./electron-app-updater-adapter";
-
-type ElectronAppUpdateLogger = {
-  error(message: string, cause?: unknown): void | Promise<void>;
-  info(message: string): void | Promise<void>;
-  warn(message: string, cause?: unknown): void | Promise<void>;
-};
 
 export type ElectronAppUpdateService = {
   check(input: { initiator: AppUpdateCheckInitiator }): Promise<AppUpdateCommandResult>;
@@ -64,8 +60,6 @@ export type ElectronAppUpdateScheduler = {
 export type ElectronAppUpdateServiceOptions = {
   adapter: ElectronAppUpdaterAdapter;
   appImagePath?: string | undefined;
-  appUpdateConfigPath?: string | undefined;
-  backgroundCheckIntervalMs?: number;
   currentVersion: string;
   installDownloadedUpdate(installHandoff: ElectronInstallHandoff): Promise<void>;
   isPackaged: boolean;
@@ -78,22 +72,18 @@ export type ElectronAppUpdateServiceOptions = {
   scheduler?: ElectronAppUpdateScheduler;
 };
 
-const DEFAULT_APP_UPDATE_CONFIG_FILE = "app-update.yml";
+const APP_UPDATE_CONFIG_FILE = "app-update.yml";
 const INSTALL_RELAUNCH_GUIDANCE = "Quit and reopen OpenDucktor before trying again.";
 const MANUAL_SIGNATURE_UPDATE_GUIDANCE =
   "This installation cannot verify the signed update because it was installed without a compatible macOS signature. Download and install the latest signed release manually. Automatic updates will work after that.";
 const APP_UPDATE_PROGRESS_INTERVAL_MS = 500;
 const INITIAL_APP_UPDATE_CHECK_DELAY_MS = 1_000;
-export const DEFAULT_APP_UPDATE_BACKGROUND_CHECK_INTERVAL_MS = 12 * 60 * 60 * 1000;
+const APP_UPDATE_BACKGROUND_CHECK_INTERVAL_MS = 12 * 60 * 60 * 1000;
 
-const nodeErrorSchema = z.object({ code: z.string() });
 const updateProviderConfigSchema = z.object({ provider: z.string() });
 
-const releaseVersionPattern =
-  /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+)(?:\.[0-9A-Za-z-]+)*)?$/;
-
 const deriveElectronUpdateChannel = (version: string): string | null =>
-  releaseVersionPattern.exec(version)?.[4] ?? null;
+  prerelease(version)?.[0]?.toString() ?? null;
 
 const defaultAppUpdateScheduler: ElectronAppUpdateScheduler = {
   setInterval: (callback, intervalMs) => {
@@ -110,8 +100,7 @@ const defaultReadUpdateConfig = async (path: string): Promise<string | null> => 
   try {
     return await readFile(path, "utf8");
   } catch (cause) {
-    const parsedCause = nodeErrorSchema.safeParse(cause);
-    if (parsedCause.success && parsedCause.data.code === "ENOENT") {
+    if (nodeErrorCode(cause) === "ENOENT") {
       return null;
     }
     throw cause;
@@ -119,9 +108,6 @@ const defaultReadUpdateConfig = async (path: string): Promise<string | null> => 
 };
 
 const defaultNow = (): string => new Date().toISOString();
-
-const errorMessage = (cause: unknown): string =>
-  cause instanceof Error ? cause.message : String(cause);
 
 const isMacOsUpdateSignatureMismatch = (platform: NodeJS.Platform, cause: unknown): boolean => {
   if (platform !== "darwin") {
@@ -134,11 +120,6 @@ const isMacOsUpdateSignatureMismatch = (platform: NodeJS.Platform, cause: unknow
       "did not pass validation: code failed to satisfy specified code requirement(s)",
     )
   );
-};
-
-const readErrorCode = (cause: unknown): string | undefined => {
-  const parsedCause = nodeErrorSchema.safeParse(cause);
-  return parsedCause.success ? parsedCause.data.code : undefined;
 };
 
 const missingManifestPattern = /Cannot find (?:channel ")?(latest(?:-[a-z0-9]+)*\.ya?ml)/i;
@@ -168,7 +149,7 @@ const truncateMessage = (message: string): string =>
 
 const appUpdateErrorMessage = (operation: AppUpdateOperation, cause: unknown): string => {
   const message = errorMessage(cause);
-  const code = readErrorCode(cause);
+  const code = nodeErrorCode(cause);
   const manifestMessage = missingManifestMessage(message);
   if (manifestMessage) {
     return manifestMessage;
@@ -210,17 +191,9 @@ const hasUpdateProviderConfig = (rawConfig: string | null): boolean => {
 
 type DisabledAppUpdateState = Extract<AppUpdateState, { status: "disabled" }>;
 
-const availableVersionFromState = (state: AppUpdateState): string | undefined =>
-  "availableVersion" in state ? state.availableVersion : undefined;
-
-const checkedAtFromState = (state: AppUpdateState): string | undefined =>
-  "checkedAt" in state ? state.checkedAt : undefined;
-
 export const createElectronAppUpdateService = ({
   adapter,
   appImagePath,
-  appUpdateConfigPath,
-  backgroundCheckIntervalMs = DEFAULT_APP_UPDATE_BACKGROUND_CHECK_INTERVAL_MS,
   currentVersion,
   installDownloadedUpdate,
   isPackaged,
@@ -234,8 +207,7 @@ export const createElectronAppUpdateService = ({
 }: ElectronAppUpdateServiceOptions): ElectronAppUpdateService => {
   const listeners = new Set<(state: AppUpdateState) => void>();
   const unsubscribeAdapterListeners: Array<() => void> = [];
-  const resolvedAppUpdateConfigPath =
-    appUpdateConfigPath ?? join(resourcesPath, DEFAULT_APP_UPDATE_CONFIG_FILE);
+  const appUpdateConfigPath = join(resourcesPath, APP_UPDATE_CONFIG_FILE);
   let activeOperation: AppUpdateOperation | null = null;
   let backgroundCheckIntervalHandle: ElectronAppUpdateScheduledTask | null = null;
   let downloadProgressThrottleHandle: ElectronAppUpdateScheduledTask | null = null;
@@ -333,37 +305,10 @@ export const createElectronAppUpdateService = ({
       operation,
     });
 
-  const setErrorState = ({
-    availableVersion,
-    checkedAt,
-    code,
-    cause,
-    message,
-    operation,
-  }: {
-    availableVersion: string | undefined;
-    checkedAt: string | undefined;
-    code: AppUpdateErrorCode;
-    cause?: unknown;
-    message: string;
-    operation: AppUpdateOperation;
-  }): AppUpdateState => {
-    const errorInput: Parameters<typeof markUpdateError>[0] = {
-      code,
-      cause,
-      currentVersion,
-      message,
-      operation,
-      previousState: state,
-    };
-    if (availableVersion) {
-      errorInput.availableVersion = availableVersion;
-    }
-    if (checkedAt) {
-      errorInput.checkedAt = checkedAt;
-    }
-    return publishState(markUpdateError(errorInput));
-  };
+  const setErrorState = (
+    input: Omit<Parameters<typeof markUpdateError>[0], "currentVersion" | "previousState">,
+  ): AppUpdateState =>
+    publishState(markUpdateError({ ...input, currentVersion, previousState: state }));
 
   const applyAvailable = (availableVersion: string, checkedAt: string = now()): AppUpdateState =>
     publishState(
@@ -497,7 +442,6 @@ export const createElectronAppUpdateService = ({
       installHandoffStarted ||
       (previousState.status === "downloaded" && previousState.installRequested === true);
     const operation = activeOperation ?? (installInProgress ? "install" : "check");
-    const availableVersion = availableVersionFromState(previousState);
     const checkedAt = operation === "check" ? now() : checkedAtFromState(previousState);
     const message = appUpdateErrorMessage(operation, cause);
     if (operation === "install" && previousState.status === "downloaded") {
@@ -506,7 +450,6 @@ export const createElectronAppUpdateService = ({
       return;
     }
     setErrorState({
-      availableVersion,
       checkedAt,
       code: updateErrorCodeForOperation(operation),
       cause,
@@ -523,31 +466,23 @@ export const createElectronAppUpdateService = ({
   };
 
   const initializeUpdater = async (): Promise<boolean> => {
-    if (disposed) {
-      return false;
-    }
     if (updaterReady) {
       return true;
-    }
-    if (initializationAttempted) {
-      return false;
     }
     initializationAttempted = true;
     let rawConfig: string | null;
     const updateChannel = deriveElectronUpdateChannel(currentVersion);
 
     try {
-      rawConfig = await readUpdateConfig(resolvedAppUpdateConfigPath);
+      rawConfig = await readUpdateConfig(appUpdateConfigPath);
     } catch (cause) {
       if (disposed) {
         return false;
       }
       setErrorState({
-        availableVersion: undefined,
-        checkedAt: undefined,
         code: "updater_unavailable",
         cause,
-        message: `Failed to read Electron update configuration at ${resolvedAppUpdateConfigPath}: ${errorMessage(
+        message: `Failed to read Electron update configuration at ${appUpdateConfigPath}: ${errorMessage(
           cause,
         )}`,
         operation: "initialize",
@@ -564,11 +499,9 @@ export const createElectronAppUpdateService = ({
       hasProviderConfig = hasUpdateProviderConfig(rawConfig);
     } catch (cause) {
       setErrorState({
-        availableVersion: undefined,
-        checkedAt: undefined,
         code: "updater_unavailable",
         cause,
-        message: `Electron update feed configuration is invalid at ${resolvedAppUpdateConfigPath}: ${errorMessage(
+        message: `Electron update feed configuration is invalid at ${appUpdateConfigPath}: ${errorMessage(
           cause,
         )}`,
         operation: "initialize",
@@ -581,7 +514,7 @@ export const createElectronAppUpdateService = ({
         createDisabledUpdateState({
           code: "missing_update_config",
           currentVersion,
-          reason: `Electron update feed configuration is missing at ${resolvedAppUpdateConfigPath}.`,
+          reason: `Electron update feed configuration is missing at ${appUpdateConfigPath}.`,
         }),
       );
       return false;
@@ -590,8 +523,6 @@ export const createElectronAppUpdateService = ({
     try {
       adapter.configure({
         allowPrerelease: updateChannel !== null,
-        autoDownload: false,
-        autoInstallOnAppQuit: false,
         channel: updateChannel,
         logger,
         onLogFailure: onFatalError,
@@ -601,8 +532,6 @@ export const createElectronAppUpdateService = ({
       return true;
     } catch (cause) {
       setErrorState({
-        availableVersion: undefined,
-        checkedAt: undefined,
         code: "updater_unavailable",
         cause,
         message: `Electron updater initialization failed: ${errorMessage(cause)}`,
@@ -626,12 +555,12 @@ export const createElectronAppUpdateService = ({
       }
       const currentState = state;
       if (currentState.status === "disabled") {
-        publishState(markDisabledManualCheck(currentState, initiator, now()));
+        publishState(markManualCheck(currentState, initiator, now()));
         return rejectDisabled("check", currentState);
       }
       if (initializationAttempted && !updaterReady) {
         if (currentState.status === "error" && initiator !== "background") {
-          publishState(markErrorManualCheck(currentState, initiator, now()));
+          publishState(markManualCheck(currentState, initiator, now()));
         }
         return rejectUpdaterUnavailable("check");
       }
@@ -664,12 +593,12 @@ export const createElectronAppUpdateService = ({
           const unavailableState = state;
           if (unavailableState.status === "disabled") {
             if (initiator !== "background") {
-              publishState(markDisabledManualCheck(unavailableState, initiator, now()));
+              publishState(markManualCheck(unavailableState, initiator, now()));
             }
             return rejectDisabled("check", unavailableState);
           }
           if (unavailableState.status === "error" && initiator !== "background") {
-            publishState(markErrorManualCheck(unavailableState, initiator, now()));
+            publishState(markManualCheck(unavailableState, initiator, now()));
           }
           return rejectUpdaterUnavailable("check");
         }
@@ -682,7 +611,6 @@ export const createElectronAppUpdateService = ({
             return rejectDisposed("check");
           }
           setErrorState({
-            availableVersion: undefined,
             checkedAt: now(),
             code: "check_failed",
             cause,
@@ -788,10 +716,8 @@ export const createElectronAppUpdateService = ({
             return rejectDisposed("download");
           }
           clearDownloadProgressThrottle();
-          const checkedAt = checkedAtFromState(state);
           setErrorState({
-            availableVersion,
-            checkedAt,
+            checkedAt: checkedAtFromState(state),
             code: "download_failed",
             cause,
             message: appUpdateErrorMessage("download", cause),
@@ -868,7 +794,7 @@ export const createElectronAppUpdateService = ({
       }, INITIAL_APP_UPDATE_CHECK_DELAY_MS);
       backgroundCheckIntervalHandle = scheduler.setInterval(
         runBackgroundCheck,
-        backgroundCheckIntervalMs,
+        APP_UPDATE_BACKGROUND_CHECK_INTERVAL_MS,
       );
     },
     subscribe: (listener) => {

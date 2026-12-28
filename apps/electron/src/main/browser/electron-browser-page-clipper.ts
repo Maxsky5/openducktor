@@ -1,6 +1,6 @@
 import type { NativePageHitClip } from "@openducktor/process-native";
 import type electron from "electron";
-import type { ElectronViewBox } from "./electron-browser-geometry";
+import { type ElectronViewBox, sameBox } from "./electron-browser-geometry";
 
 /** A window that holds page views, as the clipper sees it. */
 type ClipWindow = {
@@ -47,9 +47,6 @@ const pageHitClip = (visible: ElectronViewBox, page: ElectronViewBox): NativePag
   page: { ...page, x: visible.x + page.x, y: visible.y + page.y },
   visible,
 });
-
-const sameBox = (a: ElectronViewBox, b: ElectronViewBox): boolean =>
-  a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 
 const sameHitClip = (a: NativePageHitClip, b: NativePageHitClip): boolean =>
   sameBox(a.page, b.page) && sameBox(a.visible, b.visible);

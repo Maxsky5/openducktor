@@ -16,15 +16,6 @@ const displayedArtifactExtensions = new Set([
   ".zip",
 ]);
 
-const updateMetadataPattern = /^latest(?:-[a-z0-9]+)*\.yml$/i;
-
-function isDisplayedArtifact(artifactPath) {
-  return (
-    displayedArtifactExtensions.has(path.extname(artifactPath).toLowerCase()) ||
-    updateMetadataPattern.test(path.basename(artifactPath))
-  );
-}
-
 function collectAppBundles(outDir) {
   const appBundles = [];
 
@@ -51,7 +42,9 @@ function collectAppBundles(outDir) {
 
 function selectPackageArtifacts(buildResult) {
   const installableArtifacts = buildResult.artifactPaths
-    .filter((artifactPath) => isDisplayedArtifact(artifactPath))
+    .filter((artifactPath) =>
+      displayedArtifactExtensions.has(path.extname(artifactPath).toLowerCase()),
+    )
     .map((artifactPath) => path.resolve(artifactPath));
 
   return [...collectAppBundles(buildResult.outDir), ...installableArtifacts].sort((left, right) =>
@@ -78,4 +71,3 @@ async function afterAllArtifactBuild(buildResult) {
 exports.selectPackageArtifacts = selectPackageArtifacts;
 exports.formatPackageArtifacts = formatPackageArtifacts;
 exports.afterAllArtifactBuild = afterAllArtifactBuild;
-exports.default = afterAllArtifactBuild;

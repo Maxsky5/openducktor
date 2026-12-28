@@ -27,6 +27,7 @@ import { createElectronPermissionRequests } from "./electron-browser-permission-
 import { createElectronMainWindows } from "./electron-browser-windows";
 import { createBrowserDownloads } from "./electron-browser-downloads";
 import {
+  type BrowserGuestBinding,
   type ElectronBrowserGuest,
   type ElectronPopupWindow,
   openGuestCdpSession,
@@ -34,7 +35,6 @@ import {
 } from "./electron-browser-guest";
 import type { ElectronViewBox, ElectronViewPoint } from "./electron-browser-geometry";
 import type { ElectronBrowserViewPort } from "./electron-browser-view-port";
-import { refusedBrowserPageScheme } from "./electron-browser-policy";
 import {
   configureBrowserPartitionSession,
   createBrowserPermissionGrants,
@@ -66,15 +66,13 @@ type ElectronCertificateError = {
   readonly callback: (trusted: boolean) => void;
 };
 
-/** The engine part of the browser for one OpenDucktor window. */
+/** The browser engine of the app, with the parts that the main process drives. */
 export type ElectronBrowserEngine = BrowserEnginePort & {
   /** A new OpenDucktor window. Its loaded renderer makes the engine ready. */
   addMainWindow(webContentsId: number): void;
   setMainWindowLoaded(webContentsId: number, loaded: boolean): void;
   removeMainWindow(webContentsId: number): void;
   isMainWindow(webContentsId: number): boolean;
-  /** Prepares the workspace partition before the engine creates a page of the workspace. */
-  prepareWorkspace(workspaceId: string): void;
   /** Places the page of a panel tab in its window, or takes it out of the window. */
   setSurface(
     senderId: number,
@@ -342,9 +340,6 @@ export const createElectronBrowserEngine = (
               onPanelPopup: (url) => openPopup(tab, url, null),
               onPopupWindow: (window, url) => openPopup(tab, url, window),
               onFrameDocumentEnded: (isMainFrame) => permissionRequests.end(tab, isMainFrame),
-              onNavigated: (url) => {
-                if (refusedBrowserPageScheme(url) === null) tab.url = url;
-              },
               // A popup window follows its window, so only a panel page pans.
               onWheelPan:
                 tab.surface === "panel"
@@ -499,25 +494,45 @@ export const createElectronBrowserEngine = (
       return Effect.succeed(binding);
     });
 
-  const removeTab = (tab: EngineTab): ElectronBrowserGuest | null => {
-    const guest = tab.binding?.guest ?? null;
+  /** Runs a capture of the page while it draws, also when no panel shows it. */
+  const captureOf = <Capture>(
+    tabId: string,
+    operation: string,
+    capture: (connection: BrowserGuestBinding["connection"]) => Promise<Capture>,
+  ): Effect.Effect<Capture, BrowserEngineError> =>
+    pageBinding(tabId, operation).pipe(
+      Effect.flatMap(({ connection }) =>
+        whileAwake(
+          tabId,
+          Effect.tryPromise({
+            try: () => capture(connection),
+            catch: (cause) =>
+              new BrowserEngineError({
+                code: "operation_failed",
+                operation,
+                message: `OpenDucktor could not capture the page: ${errorMessage(cause)}`,
+                tabId,
+                cause,
+              }),
+          }),
+        ),
+      ),
+    );
+
+  const removeTab = (tab: EngineTab): void => {
     tabs.delete(tab.tabId);
     releaseBinding(tab);
     downloads.forgetTab(tab.tabId);
     if (tab.surface === "panel" && tab.view !== null) {
       input.viewPort.close(tab.view);
     }
-    return guest;
   };
 
   const endPage = (tab: EngineTab): void => {
-    const guest = removeTab(tab);
-    if (tab.surface === "popup_window") {
-      if (!tab.popupWindow.isDestroyed()) tab.popupWindow.destroy();
-      return;
+    removeTab(tab);
+    if (tab.surface === "popup_window" && !tab.popupWindow.isDestroyed()) {
+      tab.popupWindow.destroy();
     }
-    // `close()` without `waitForBeforeUnload` ends the page without `beforeunload`.
-    if (guest !== null && !guest.isDestroyed()) guest.close();
   };
 
   /** Fails when the sender is not an OpenDucktor window. */
@@ -724,38 +739,11 @@ export const createElectronBrowserEngine = (
         }
         tab.view.webContents.focus();
       }),
-    capturePage: (tabId) => {
-      const operation = "electron.browser.capture_page";
-      return pageBinding(tabId, operation).pipe(
-        Effect.flatMap(({ connection }) =>
-          whileAwake(
-            tabId,
-            Effect.tryPromise({
-              try: () => capturePageImage(connection),
-              catch: (cause) =>
-                new BrowserEngineError({
-                  code: "operation_failed",
-                  operation,
-                  message: `OpenDucktor could not capture the page: ${errorMessage(cause)}`,
-                  tabId,
-                  cause,
-                }),
-            }),
-          ),
-        ),
-      );
-    },
+    capturePage: (tabId) => captureOf(tabId, "electron.browser.capture_page", capturePageImage),
     openSession: (tabId) =>
       Effect.gen(function* () {
         const operation = "electron.browser.open_session";
-        const tab = tabs.get(tabId);
-        if (!tab) {
-          return yield* tabNotFound(operation, tabId);
-        }
-        const binding = tab.binding;
-        if (binding === null) {
-          return yield* pageNotReady(operation, tabId);
-        }
+        const binding = yield* pageBinding(tabId, operation);
         return yield* Effect.acquireRelease(
           Effect.tryPromise({
             try: () => openGuestCdpSession(binding),
@@ -779,27 +767,10 @@ export const createElectronBrowserEngine = (
           else guest.reload();
         }),
       ),
-    captureScreenshot: (tabId, params) => {
-      const operation = "electron.browser.capture_screenshot";
-      return pageBinding(tabId, operation).pipe(
-        Effect.flatMap(({ connection }) =>
-          whileAwake(
-            tabId,
-            Effect.tryPromise({
-              try: () => captureGuestScreenshot(connection, input.decodePng, params),
-              catch: (cause) =>
-                new BrowserEngineError({
-                  code: "operation_failed",
-                  operation,
-                  message: `OpenDucktor could not capture the page: ${errorMessage(cause)}`,
-                  tabId,
-                  cause,
-                }),
-            }),
-          ),
-        ),
-      );
-    },
+    captureScreenshot: (tabId, params) =>
+      captureOf(tabId, "electron.browser.capture_screenshot", (connection) =>
+        captureGuestScreenshot(connection, input.decodePng, params),
+      ),
     allowNextUnload: (tabId) =>
       Effect.suspend(() => {
         const tab = tabs.get(tabId);
@@ -858,7 +829,6 @@ export const createElectronBrowserEngine = (
       detachWindowViews(webContentsId);
     },
     isMainWindow: windows.has,
-    prepareWorkspace,
     hasLiveTab: (tabId) => (tabs.get(tabId)?.binding ?? null) !== null,
     handleCertificateError({ webContentsId, url, error, isMainFrame, callback }) {
       const tabId = tabByGuest.get(webContentsId);

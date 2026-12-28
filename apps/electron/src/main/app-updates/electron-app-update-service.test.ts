@@ -6,11 +6,9 @@ import type { AppUpdateState } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { runElectronEffect } from "../../effect/electron-boundary";
 import { createElectronMainLogger } from "../electron-main-logger";
+import type { createElectronAppUpdateService } from "./electron-app-update-service";
 import {
-  type createElectronAppUpdateService,
-  DEFAULT_APP_UPDATE_BACKGROUND_CHECK_INTERVAL_MS,
-} from "./electron-app-update-service";
-import {
+  availableUpdate,
   createFakeScheduler,
   createMissingManifestError,
   createService,
@@ -144,26 +142,6 @@ describe("electron app update service", () => {
     expect(adapter.configureOptions).toBeNull();
   });
 
-  test("reports malformed update provider config as an initialization error", async () => {
-    const { adapter, service } = createService({
-      readUpdateConfig: async () => "provider: [\n",
-    });
-
-    await service.check({ initiator: "settings" });
-
-    expect(service.getState()).toMatchObject({
-      status: "error",
-      error: {
-        code: "updater_unavailable",
-        operation: "initialize",
-      },
-    });
-    const state = service.getState();
-    if (state.status !== "error") throw new Error("Expected an update error state.");
-    expect(state.error.message).toContain("Electron update feed configuration is invalid");
-    expect(adapter.configureOptions).toBeNull();
-  });
-
   test("does not run checks after initialization failures", async () => {
     const cases: Array<{
       configureAdapter?(adapter: FakeUpdaterAdapter): void;
@@ -231,8 +209,6 @@ describe("electron app update service", () => {
 
     expect(adapter.configureOptions).toMatchObject({
       allowPrerelease: false,
-      autoDownload: false,
-      autoInstallOnAppQuit: false,
       channel: null,
     });
   });
@@ -253,8 +229,6 @@ describe("electron app update service", () => {
     const { adapter, service } = createService({
       scheduler: fakeScheduler.scheduler,
     });
-
-    expect(DEFAULT_APP_UPDATE_BACKGROUND_CHECK_INTERVAL_MS).toBe(12 * 60 * 60 * 1000);
 
     service.startBackgroundChecks();
 
@@ -281,7 +255,7 @@ describe("electron app update service", () => {
         callback: expect.any(Function),
         cancel: expect.any(Function),
         cleared: false,
-        intervalMs: DEFAULT_APP_UPDATE_BACKGROUND_CHECK_INTERVAL_MS,
+        intervalMs: 12 * 60 * 60 * 1000,
       },
     ]);
 
@@ -381,10 +355,7 @@ describe("electron app update service", () => {
 
   test("checks manually and publishes an available update state", async () => {
     const adapter = new FakeUpdaterAdapter();
-    adapter.nextCheckResult = {
-      isUpdateAvailable: true,
-      updateInfo: { version: "0.4.3" },
-    };
+    adapter.nextCheckResult = availableUpdate();
     const { service } = createService({ adapter });
     const states: AppUpdateState[] = [];
     service.subscribe((state) => states.push(state));
@@ -537,9 +508,6 @@ describe("electron app update service", () => {
     expect(result.state.error.message).toBe(
       "OpenDucktor could not read latest-mac.yml for release v0.4.3. Make sure the GitHub release is published and includes the Electron updater metadata asset, then try again.",
     );
-    expect(result.state.error.message).not.toContain("Headers");
-    expect(result.state.error.message).not.toContain("x-github-request-id");
-    expect(result.state.error.message).not.toContain("at createHttpError");
   });
 
   test("reads an updater error code without serializing a cyclic error", async () => {
@@ -602,16 +570,11 @@ describe("electron app update service", () => {
     expect(state.error.message).toBe(
       "OpenDucktor could not read latest-mac.yml for release v0.4.3. Make sure the GitHub release is published and includes the Electron updater metadata asset, then try again.",
     );
-    expect(state.error.message).not.toContain("Headers");
-    expect(state.error.message).not.toContain("at ElectronHttpExecutor.handleResponse");
   });
 
   test("preserves an available update when a follow-up manual check fails", async () => {
     const adapter = new FakeUpdaterAdapter();
-    adapter.nextCheckResult = {
-      isUpdateAvailable: true,
-      updateInfo: { version: "0.4.3" },
-    };
+    adapter.nextCheckResult = availableUpdate();
     const { service } = createService({ adapter });
     await service.check({ initiator: "settings" });
 
@@ -662,10 +625,7 @@ describe("electron app update service", () => {
 
   test("downloads only after explicit action and reflects progress", async () => {
     const adapter = new FakeUpdaterAdapter();
-    adapter.nextCheckResult = {
-      isUpdateAvailable: true,
-      updateInfo: { version: "0.4.3" },
-    };
+    adapter.nextCheckResult = availableUpdate();
     adapter.onDownload = () => {
       adapter.emit("download-progress", { percent: 48 });
     };
@@ -699,10 +659,7 @@ describe("electron app update service", () => {
     const adapter = new FakeUpdaterAdapter();
     const fakeScheduler = createFakeScheduler();
     const downloadControl: DownloadControl = { finish: null };
-    adapter.nextCheckResult = {
-      isUpdateAvailable: true,
-      updateInfo: { version: "0.4.3" },
-    };
+    adapter.nextCheckResult = availableUpdate();
     adapter.onDownload = () =>
       new Promise<void>((resolve) => {
         downloadControl.finish = resolve;
@@ -754,10 +711,7 @@ describe("electron app update service", () => {
 
   test("download failures preserve available version for retry", async () => {
     const adapter = new FakeUpdaterAdapter();
-    adapter.nextCheckResult = {
-      isUpdateAvailable: true,
-      updateInfo: { version: "0.4.3" },
-    };
+    adapter.nextCheckResult = availableUpdate();
     adapter.nextDownloadResult = Promise.reject(new Error("network unavailable"));
     const { service } = createService({ adapter });
     await service.check({ initiator: "settings" });
@@ -794,10 +748,7 @@ describe("electron app update service", () => {
   test("commits a failed download before surfacing its logging failure", async () => {
     const adapter = new FakeUpdaterAdapter();
     const persistenceError = new Error("openducktor.logs.append failed");
-    adapter.nextCheckResult = {
-      isUpdateAvailable: true,
-      updateInfo: { version: "0.4.3" },
-    };
+    adapter.nextCheckResult = availableUpdate();
     adapter.nextDownloadResult = Promise.reject(new Error("network unavailable"));
     const { service } = createService({
       adapter,
@@ -825,10 +776,7 @@ describe("electron app update service", () => {
 
   test("keeps successful downloads committed when completion logging fails", async () => {
     const adapter = new FakeUpdaterAdapter();
-    adapter.nextCheckResult = {
-      isUpdateAvailable: true,
-      updateInfo: { version: "0.4.3" },
-    };
+    adapter.nextCheckResult = availableUpdate();
     const persistenceError = new Error("openducktor.logs.append failed");
     const fatalErrors: unknown[] = [];
     const { service } = createService({

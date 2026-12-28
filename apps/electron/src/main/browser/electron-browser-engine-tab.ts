@@ -8,8 +8,8 @@ export type PendingPermissionRequest = { readonly isMainFrame: boolean; end(): v
 type EngineTabBase = {
   readonly tabId: string;
   readonly workspaceId: string;
-  /** The page URL. A renderer reload loads the tab again at this URL. */
-  url: string;
+  /** The URL that the first load opens. */
+  readonly url: string;
   binding: BrowserGuestBinding | null;
   wakeHolds: number;
   allowUnloadOnce: boolean;

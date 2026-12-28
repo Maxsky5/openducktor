@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parse } from "yaml";
@@ -114,7 +114,6 @@ describe("merge mac update manifests", () => {
   test("fails when both mac architectures exist but the manifests do not cover both", async () => {
     const assetsDirectory = await mkdtemp(join(tmpdir(), "openducktor-mac-manifests-"));
     try {
-      await mkdir(assetsDirectory, { recursive: true });
       await Promise.all([
         writeFile(join(assetsDirectory, "OpenDucktor-0.4.3-mac-arm64.zip"), "arm64 zip"),
         writeFile(join(assetsDirectory, "OpenDucktor-0.4.3-mac-x64.zip"), "x64 zip"),
@@ -129,13 +128,7 @@ describe("merge mac update manifests", () => {
         ),
       ]);
 
-      const error = await mergeMacUpdateManifests(assetsDirectory).catch((cause: unknown): Error =>
-        cause instanceof Error ? cause : new Error(String(cause), { cause }),
-      );
-
-      expect(error).toBeInstanceOf(Error);
-      if (!(error instanceof Error)) throw error;
-      expect(error.message).toBe(
+      await expect(mergeMacUpdateManifests(assetsDirectory)).rejects.toThrow(
         "Canonical latest-mac.yml must include both arm64 and x64 update files.",
       );
     } finally {

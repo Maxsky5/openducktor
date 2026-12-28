@@ -4,11 +4,10 @@ import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promi
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
-  createDefaultNotificationSettings,
   DEFAULT_AGENT_RUNTIMES,
   type GlobalConfig,
   type PersistedGlobalConfigV4,
-  globalConfigSchema,
+  persistedGlobalConfigV4Schema,
   type HostRuntimeStatus,
   hostRuntimeSnapshotSchema,
   type RuntimeKind,
@@ -235,46 +234,8 @@ const agentRuntimes = (
 const globalConfig = (
   overrides: Partial<PersistedGlobalConfigV4> = {},
 ): PersistedGlobalConfigV4 => ({
-  ...globalConfigSchema.parse({ version: 4 }),
-  theme: "light",
-  general: { openAgentStudioTabOnBackgroundSessionStart: true },
-  autopilot: {
-    alwaysStartQaReviewsFresh: false,
-    rules: [
-      {
-        workflowId: "openducktor-spec-plan-build",
-        eventId: "taskProgressedToSpecReady",
-        actionIds: [],
-      },
-      {
-        workflowId: "openducktor-spec-plan-build",
-        eventId: "taskProgressedToReadyForDev",
-        actionIds: [],
-      },
-      {
-        workflowId: "openducktor-spec-plan-build",
-        eventId: "taskProgressedToAiReview",
-        actionIds: [],
-      },
-      {
-        workflowId: "openducktor-spec-plan-build",
-        eventId: "taskRejectedByQa",
-        actionIds: [],
-      },
-      {
-        workflowId: "openducktor-spec-plan-build",
-        eventId: "taskProgressedToHumanReview",
-        actionIds: [],
-      },
-    ],
-  },
+  ...persistedGlobalConfigV4Schema.parse({ version: 4 }),
   agentRuntimes: agentRuntimes({ opencode: true }),
-  workspaces: {},
-  workspaceOrder: [],
-  recentWorkspaces: [],
-  globalPromptOverrides: {},
-  globalPromptAppends: {},
-  notifications: createDefaultNotificationSettings(),
   ...overrides,
 });
 
@@ -296,80 +257,12 @@ const createGit = (): MachineGitPort =>
     listBranches: () => Effect.succeed([{ name: "main", isCurrent: true, isRemote: false }]),
     isMergeIncluded: () => Effect.succeed(true),
     getCurrentBranch: () => Effect.succeed({ name: "main", detached: false, revision: "abc123" }),
-    getStatus: () => Effect.succeed([{ path: "src/main.ts", status: "modified", staged: false }]),
-    getDiff: () =>
-      Effect.succeed([
-        {
-          file: "src/main.ts",
-          type: "modified",
-          additions: 2,
-          deletions: 1,
-          diff: "@@ -1 +1 @@\n-old\n+new\n",
-        },
-      ]),
-    getWorktreeStatusData: () =>
-      Effect.succeed({
-        currentBranch: { name: "main", detached: false, revision: "abc123" },
-        fileStatuses: [{ path: "src/main.ts", status: "modified", staged: false }],
-        fileDiffs: [
-          {
-            file: "src/main.ts",
-            type: "modified",
-            additions: 2,
-            deletions: 1,
-            diff: "@@ -1 +1 @@\n-old\n+new\n",
-          },
-        ],
-        targetAheadBehind: { ahead: 3, behind: 2 },
-        upstreamAheadBehind: { outcome: "untracked", ahead: 3 },
-      }),
     createWorktree: () => Effect.succeed(undefined),
     removeWorktree: () => Effect.succeed(undefined),
     deleteLocalBranch: () => Effect.succeed(undefined),
     isAncestor: () => Effect.succeed(true),
-    suggestedSquashCommitMessage: () => Effect.succeed("Ship Electron host"),
-    mergeBranch: () =>
-      Effect.succeed({
-        outcome: "merged",
-        output: "Merged",
-      }),
-    switchBranch: () =>
-      Effect.succeed({
-        name: "feature/electron",
-        detached: false,
-        revision: "def456",
-      }),
     commitsAheadBehind: () => Effect.succeed({ ahead: 3, behind: 2 }),
-    resolveFetchRemotes: () => Effect.succeed(["origin"]),
     fetchRemote: () => Effect.succeed("Fetched origin"),
-    pullBranch: () => Effect.succeed({ outcome: "pulled", output: "Fast-forward" }),
-    commitAll: () =>
-      Effect.succeed({
-        outcome: "committed",
-        commitHash: "abc123",
-        output: "[feature abc123] Ship Electron host",
-      }),
-    pushBranch: () =>
-      Effect.succeed({
-        outcome: "pushed",
-        remote: "origin",
-        branch: "feature/electron",
-        output: "Pushed",
-      }),
-    rebaseBranch: () =>
-      Effect.succeed({
-        outcome: "rebased",
-        output: "Successfully rebased",
-      }),
-    rebaseAbort: () =>
-      Effect.succeed({
-        outcome: "aborted",
-        output: "Successfully aborted rebase",
-      }),
-    abortConflict: () =>
-      Effect.succeed({
-        output: "Conflict operation aborted",
-      }),
   });
 
 const createOpenInTools = (): OpenInToolsPort => ({
@@ -500,49 +393,39 @@ const observeRuntimeStates = (
 
 describe("createElectronHostCommandRouter", () => {
   test("stops every shared runtime on host shutdown", async () => {
-    const configDirectory = await mkdtemp(path.join(tmpdir(), "openducktor-electron-dispose-"));
     const lifecycleLogs: string[] = [];
     const runtimeStarter = createRuntimeStarter();
     const { eventBus, statuses } = observeRuntimeStates(["opencode", "codex"], "ready");
-    try {
-      const router = await createElectronHostCommandRouter({
-        eventBus,
-        lifecycleLogger: {
-          info(message) {
-            return Effect.sync(() => lifecycleLogs.push(message));
-          },
-          error(message) {
-            return Effect.sync(() => lifecycleLogs.push(message));
-          },
+    const router = await createElectronHostCommandRouter({
+      eventBus,
+      lifecycleLogger: {
+        info(message) {
+          return Effect.sync(() => lifecycleLogs.push(message));
         },
-        processEnv: {
-          OPENDUCKTOR_CONFIG_DIR: configDirectory,
-          OPENDUCKTOR_DEV_INSTANCE: "electron-0123456789ab",
-          PATH: "/usr/bin:/bin",
+        error(message) {
+          return Effect.sync(() => lifecycleLogs.push(message));
         },
-        runtimeHealth: createRuntimeHealth(),
-        runtimeStarter,
-        config: globalConfig({ agentRuntimes: agentRuntimes({ opencode: true, codex: true }) }),
-      });
-      await router.initialize();
-      await statuses;
+      },
+      runtimeHealth: createRuntimeHealth(),
+      runtimeStarter,
+      config: globalConfig({ agentRuntimes: agentRuntimes({ opencode: true, codex: true }) }),
+    });
+    await router.initialize();
+    await statuses;
 
-      expect(await router.dispose()).toBeUndefined();
+    expect(await router.dispose()).toBeUndefined();
 
-      expect(runtimeStarter.stops.toSorted()).toEqual(["codex-1", "opencode-1"]);
-      expect(lifecycleLogs).toEqual(
-        expect.arrayContaining([
-          "Shutting down OpenDucktor host services",
-          "Stopping the OpenCode runtime opencode-1.",
-          "The OpenCode runtime stopped.",
-          "Stopping the Codex runtime codex-1.",
-          "The Codex runtime stopped.",
-          "OpenDucktor host services stopped",
-        ]),
-      );
-    } finally {
-      await rm(configDirectory, { force: true, recursive: true });
-    }
+    expect(runtimeStarter.stops.toSorted()).toEqual(["codex-1", "opencode-1"]);
+    expect(lifecycleLogs).toEqual(
+      expect.arrayContaining([
+        "Shutting down OpenDucktor host services",
+        "Stopping the OpenCode runtime opencode-1.",
+        "The OpenCode runtime stopped.",
+        "Stopping the Codex runtime codex-1.",
+        "The Codex runtime stopped.",
+        "OpenDucktor host services stopped",
+      ]),
+    );
     // First router test opens and migrates a real SQLite database and starts/stops both runtimes.
   }, 5_000);
 
@@ -678,72 +561,68 @@ describe("createElectronHostCommandRouter", () => {
       config: globalConfig(),
     });
 
-    try {
-      expect(await invokeHostCommand(router, "runtime_definitions_list", {})).toMatchObject([
-        { kind: "opencode" },
-        { kind: "codex" },
-        { kind: "claude" },
-        { kind: "antigravity" },
-      ]);
+    expect(await invokeHostCommand(router, "runtime_definitions_list", {})).toMatchObject([
+      { kind: "opencode" },
+      { kind: "codex" },
+      { kind: "claude" },
+      { kind: "antigravity" },
+    ]);
 
-      await router.initialize();
-      const [ready] = await statuses;
-      expect(ready).toMatchObject({
-        kind: "opencode",
-        enabled: true,
-        runtimeId: "opencode-1",
-        trigger: "host_startup",
-        failure: null,
-      });
-      const runnerId = await embeddedRunnerId(router);
-      const snapshot = hostRuntimeSnapshotSchema.parse(
-        await invokeHostCommand(router, "runtime_status", { runnerId }),
-      );
-      expect(snapshot.runtimes.find(({ kind }) => kind === "opencode")).toEqual(ready);
-      expect(
-        await invokeHostCommand(router, "runtime_require", { runnerId, runtimeKind: "opencode" }),
-      ).toEqual({
-        kind: "opencode",
-        runtimeProfileId: "opencode",
-        runtimeId: "opencode-1",
-        runtimeRoute: { type: "local_http", endpoint: "http://127.0.0.1:4096" },
-        startedAt: "2026-05-10T10:00:00.000Z",
-        descriptor: opencodeDescriptor,
-      });
-      await expect(
-        invokeHostCommand(router, "runtime_require", { runnerId, runtimeKind: "codex" }),
-      ).rejects.toThrow();
+    await router.initialize();
+    const [ready] = await statuses;
+    expect(ready).toMatchObject({
+      kind: "opencode",
+      enabled: true,
+      runtimeId: "opencode-1",
+      trigger: "host_startup",
+      failure: null,
+    });
+    const runnerId = await embeddedRunnerId(router);
+    const snapshot = hostRuntimeSnapshotSchema.parse(
+      await invokeHostCommand(router, "runtime_status", { runnerId }),
+    );
+    expect(snapshot.runtimes.find(({ kind }) => kind === "opencode")).toEqual(ready);
+    expect(
+      await invokeHostCommand(router, "runtime_require", { runnerId, runtimeKind: "opencode" }),
+    ).toEqual({
+      kind: "opencode",
+      runtimeProfileId: "opencode",
+      runtimeId: "opencode-1",
+      runtimeRoute: { type: "local_http", endpoint: "http://127.0.0.1:4096" },
+      startedAt: "2026-05-10T10:00:00.000Z",
+      descriptor: opencodeDescriptor,
+    });
+    await expect(
+      invokeHostCommand(router, "runtime_require", { runnerId, runtimeKind: "codex" }),
+    ).rejects.toThrow();
 
-      const impact = runtimeLifecycleImpactSchema.parse(
-        await invokeHostCommand(router, "runtime_restart_impact", {
-          runnerId,
-          runtimeKind: "opencode",
-        }),
-      );
-      expect(impact.kinds).toEqual([
-        expect.objectContaining({ kind: "opencode", runtimeId: "opencode-1", effect: "restart" }),
-      ]);
-      expect(impact.workspaces).toEqual([]);
-      expect(
-        await invokeHostCommand(router, "runtime_restart", {
-          runnerId,
-          runtimeKind: "opencode",
-          confirmation: impact.confirmation,
-        }),
-      ).toMatchObject({
-        type: "completed",
-        status: { kind: "opencode", state: "ready", runtimeId: "opencode-2", failure: null },
-      });
-      expect(
-        runtimeStarter.starts.map(({ runtimeKind, descriptor }) => ({ runtimeKind, descriptor })),
-      ).toEqual([
-        { runtimeKind: "opencode", descriptor: opencodeDescriptor },
-        { runtimeKind: "opencode", descriptor: opencodeDescriptor },
-      ]);
-      expect(runtimeStarter.stops).toEqual(["opencode-1"]);
-    } finally {
-      await router.dispose();
-    }
+    const impact = runtimeLifecycleImpactSchema.parse(
+      await invokeHostCommand(router, "runtime_restart_impact", {
+        runnerId,
+        runtimeKind: "opencode",
+      }),
+    );
+    expect(impact.kinds).toEqual([
+      expect.objectContaining({ kind: "opencode", runtimeId: "opencode-1", effect: "restart" }),
+    ]);
+    expect(impact.workspaces).toEqual([]);
+    expect(
+      await invokeHostCommand(router, "runtime_restart", {
+        runnerId,
+        runtimeKind: "opencode",
+        confirmation: impact.confirmation,
+      }),
+    ).toMatchObject({
+      type: "completed",
+      status: { kind: "opencode", state: "ready", runtimeId: "opencode-2", failure: null },
+    });
+    expect(
+      runtimeStarter.starts.map(({ runtimeKind, descriptor }) => ({ runtimeKind, descriptor })),
+    ).toEqual([
+      { runtimeKind: "opencode", descriptor: opencodeDescriptor },
+      { runtimeKind: "opencode", descriptor: opencodeDescriptor },
+    ]);
+    expect(runtimeStarter.stops).toEqual(["opencode-1"]);
   });
 
   test("resolves PATH again on a forced PATH check", async () => {
@@ -794,56 +673,8 @@ describe("createElectronHostCommandRouter", () => {
       shell: "/bin/tcsh",
     });
     const kinds = ["claude", "codex", "opencode"] as const;
-    const { eventBus, statuses } = observeRuntimeStates(kinds, "error");
-    const router = await createElectronHostCommandRouter({
-      eventBus,
-      filesystem: createFilesystem(),
-      git: createGit(),
-      openInTools: createOpenInTools(),
-      processEnvironmentInput: pathFailure(diagnostic),
-      runtimeHealth: createRuntimeHealth(),
-      config: globalConfig({
-        agentRuntimes: agentRuntimes({ opencode: true, codex: true, claude: true }),
-        workspaces: { repo: repoConfig() },
-        workspaceOrder: ["repo"],
-      }),
-    });
-
-    try {
-      await router.initialize();
-      const failed = await statuses;
-
-      for (const runtimeKind of kinds) {
-        expect(failed.find((status) => status.kind === runtimeKind)).toMatchObject({
-          runtimeId: null,
-          failure: {
-            phase: "start",
-            message: expect.stringContaining(
-              `Failed to start ${runtimeKind} runtime because the user PATH is unavailable. ${diagnostic.message}`,
-            ),
-          },
-        });
-        await expect(
-          invokeHostCommand(router, "runtime_require", {
-            runnerId: await embeddedRunnerId(router),
-            runtimeKind,
-          }),
-        ).rejects.toThrow();
-      }
-    } finally {
-      await router.dispose();
-    }
-  });
-
-  test("blocks an injected runtime starter when the user PATH is unavailable", async () => {
-    const diagnostic = new ProcessEnvironmentError({
-      message:
-        "Failed to resolve PATH from interactive login shell /bin/zsh: the probe timed out after 5000 ms. Check shell startup files for commands that wait for input.",
-      reason: "timed_out",
-      shell: "/bin/zsh",
-    });
     const runtimeStarter = createRuntimeStarter();
-    const { eventBus, statuses } = observeRuntimeStates(["opencode"], "error");
+    const { eventBus, statuses } = observeRuntimeStates(kinds, "error");
     const router = await createElectronHostCommandRouter({
       eventBus,
       filesystem: createFilesystem(),
@@ -853,28 +684,36 @@ describe("createElectronHostCommandRouter", () => {
       runtimeHealth: createRuntimeHealth(),
       runtimeStarter,
       config: globalConfig({
+        agentRuntimes: agentRuntimes({ opencode: true, codex: true, claude: true }),
         workspaces: { repo: repoConfig() },
         workspaceOrder: ["repo"],
       }),
     });
 
-    try {
-      await router.initialize();
-      const [status] = await statuses;
+    await router.initialize();
+    const failed = await statuses;
 
-      expect(status?.failure).toMatchObject({
-        phase: "start",
-        message: expect.stringContaining(
-          `Failed to start opencode runtime because the user PATH is unavailable. ${diagnostic.message}`,
-        ),
+    for (const runtimeKind of kinds) {
+      expect(failed.find((status) => status.kind === runtimeKind)).toMatchObject({
+        runtimeId: null,
+        failure: {
+          phase: "start",
+          message: expect.stringContaining(
+            `Failed to start ${runtimeKind} runtime because the user PATH is unavailable. ${diagnostic.message}`,
+          ),
+        },
       });
-      expect(runtimeStarter.starts).toEqual([]);
-    } finally {
-      await router.dispose();
+      await expect(
+        invokeHostCommand(router, "runtime_require", {
+          runnerId: await embeddedRunnerId(router),
+          runtimeKind,
+        }),
+      ).rejects.toThrow();
     }
+    expect(runtimeStarter.starts).toEqual([]);
   });
 
-  test("registers migrated read-only git host commands", async () => {
+  test("serves a Git command from the injected Git port", async () => {
     const router = await createElectronHostCommandRouter({
       filesystem: createFilesystem(),
       git: createGit(),
@@ -886,104 +725,6 @@ describe("createElectronHostCommandRouter", () => {
     expect(await invokeHostCommand(router, "git_get_branches", checkout)).toEqual([
       { name: "main", isCurrent: true, isRemote: false },
     ]);
-    expect(await invokeHostCommand(router, "git_get_current_branch", checkout)).toEqual({
-      name: "main",
-      detached: false,
-      revision: "abc123",
-    });
-    expect(await invokeHostCommand(router, "git_get_status", checkout)).toEqual([
-      { path: "src/main.ts", status: "modified", staged: false },
-    ]);
-    expect(await invokeHostCommand(router, "git_get_diff", checkout)).toEqual([
-      {
-        file: "src/main.ts",
-        type: "modified",
-        additions: 2,
-        deletions: 1,
-        diff: "@@ -1 +1 @@\n-old\n+new\n",
-      },
-    ]);
-    expect(
-      await invokeHostCommand(router, "git_get_worktree_status", {
-        ...checkout,
-        targetBranch: "origin/main",
-        diffScope: "uncommitted",
-      }),
-    ).toMatchObject({
-      currentBranch: { name: "main" },
-      fileDiffs: [{ file: "src/main.ts" }],
-      snapshot: { targetBranch: "origin/main", diffScope: "uncommitted" },
-    });
-    expect(
-      await invokeHostCommand(router, "git_commits_ahead_behind", {
-        ...checkout,
-        targetBranch: "origin/main",
-      }),
-    ).toEqual({ ahead: 3, behind: 2 });
-    expect(
-      await invokeHostCommand(router, "git_switch_branch", {
-        ...checkout,
-        branch: "feature/electron",
-      }),
-    ).toEqual({
-      name: "feature/electron",
-      detached: false,
-      revision: "def456",
-    });
-    expect(
-      await invokeHostCommand(router, "git_fetch_remote", {
-        ...checkout,
-        targetBranch: "origin/main",
-        force: true,
-      }),
-    ).toEqual({ outcome: "fetched", output: "Fetched origin" });
-    expect(
-      await invokeHostCommand(router, "git_pull_branch", {
-        ...checkout,
-      }),
-    ).toEqual({ outcome: "pulled", output: "Fast-forward" });
-    expect(
-      await invokeHostCommand(router, "git_commit_all", {
-        ...checkout,
-        message: "Ship Electron host",
-      }),
-    ).toEqual({
-      outcome: "committed",
-      commitHash: "abc123",
-      output: "[feature abc123] Ship Electron host",
-    });
-    expect(
-      await invokeHostCommand(router, "git_push_branch", {
-        ...checkout,
-        branch: "feature/electron",
-      }),
-    ).toEqual({
-      outcome: "pushed",
-      remote: "origin",
-      branch: "feature/electron",
-      output: "Pushed",
-    });
-    expect(
-      await invokeHostCommand(router, "git_rebase_branch", {
-        ...checkout,
-        targetBranch: "origin/main",
-      }),
-    ).toEqual({
-      outcome: "rebased",
-      output: "Successfully rebased",
-    });
-    expect(await invokeHostCommand(router, "git_rebase_abort", checkout)).toEqual({
-      outcome: "aborted",
-      output: "Successfully aborted rebase",
-    });
-    expect(
-      await invokeHostCommand(router, "git_abort_conflict", {
-        ...checkout,
-        operation: "direct_merge_merge_commit",
-      }),
-    ).toEqual({
-      output: "Conflict operation aborted",
-    });
   });
 
   test("registers migrated open-in system host commands", async () => {

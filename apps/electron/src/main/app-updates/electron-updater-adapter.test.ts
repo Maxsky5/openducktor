@@ -22,7 +22,6 @@ class FakeNativeUpdater {
   checkForUpdates = mock(async () => ({
     isUpdateAvailable: true,
     updateInfo: { version: "0.5.0" },
-    versionInfo: { version: "0.5.0" },
   }));
   downloadUpdate = mock(async (): Promise<string[]> => ["/tmp/OpenDucktor-update"]);
   private readonly listeners: NativeUpdaterListeners = {
@@ -74,8 +73,6 @@ const createReleaseSource = (): GitHubReleaseSource => ({
 const configure = (adapter: ReturnType<typeof createElectronUpdaterAdapter>): void => {
   adapter.configure({
     allowPrerelease: false,
-    autoDownload: false,
-    autoInstallOnAppQuit: false,
     channel: null,
     logger: {
       error: mock(() => {}),
@@ -87,28 +84,24 @@ const configure = (adapter: ReturnType<typeof createElectronUpdaterAdapter>): vo
 };
 
 describe("electron updater adapter", () => {
-  test.each(["darwin", "win32", "linux"] as const)(
-    "keeps electron-updater unloaded during %s background checks",
-    async (platform) => {
-      const nativeUpdater = new FakeNativeUpdater();
-      const loadUpdater = mock(async () => nativeUpdater);
-      const adapter = createElectronUpdaterAdapter({
-        currentVersion: "0.4.4",
-        loadUpdater,
-        platform,
-        releaseSource: createReleaseSource(),
-      });
-      configure(adapter);
+  test("keeps electron-updater unloaded during background checks", async () => {
+    const nativeUpdater = new FakeNativeUpdater();
+    const loadUpdater = mock(async () => nativeUpdater);
+    const adapter = createElectronUpdaterAdapter({
+      currentVersion: "0.4.4",
+      loadUpdater,
+      releaseSource: createReleaseSource(),
+    });
+    configure(adapter);
 
-      await expect(adapter.checkForUpdates()).resolves.toMatchObject({
-        isUpdateAvailable: true,
-        updateInfo: { version: "0.5.0" },
-      });
+    await expect(adapter.checkForUpdates()).resolves.toMatchObject({
+      isUpdateAvailable: true,
+      updateInfo: { version: "0.5.0" },
+    });
 
-      expect(loadUpdater).not.toHaveBeenCalled();
-      expect(nativeUpdater.checkForUpdates).not.toHaveBeenCalled();
-    },
-  );
+    expect(loadUpdater).not.toHaveBeenCalled();
+    expect(nativeUpdater.checkForUpdates).not.toHaveBeenCalled();
+  });
 
   test("loads the native updater only for download and applies the complete configuration", async () => {
     const nativeUpdater = new FakeNativeUpdater();
@@ -116,7 +109,6 @@ describe("electron updater adapter", () => {
     const adapter = createElectronUpdaterAdapter({
       currentVersion: "0.4.4",
       loadUpdater,
-      platform: "win32",
       releaseSource: createReleaseSource(),
     });
     const logger = {
@@ -126,8 +118,6 @@ describe("electron updater adapter", () => {
     };
     adapter.configure({
       allowPrerelease: true,
-      autoDownload: false,
-      autoInstallOnAppQuit: false,
       channel: "beta",
       logger,
       onLogFailure: mock(() => {}),
@@ -153,13 +143,10 @@ describe("electron updater adapter", () => {
     const adapter = createElectronUpdaterAdapter({
       currentVersion: "0.4.4",
       loadUpdater: async () => nativeUpdater,
-      platform: "win32",
       releaseSource: createReleaseSource(),
     });
     adapter.configure({
       allowPrerelease: false,
-      autoDownload: false,
-      autoInstallOnAppQuit: false,
       channel: null,
       logger: {
         error() {},
@@ -194,7 +181,6 @@ describe("electron updater adapter", () => {
     const adapter = createElectronUpdaterAdapter({
       currentVersion: "0.4.4",
       loadUpdater,
-      platform: "win32",
       releaseSource: createReleaseSource(),
     });
     configure(adapter);
@@ -219,12 +205,10 @@ describe("electron updater adapter", () => {
     nativeUpdater.checkForUpdates.mockImplementation(async () => ({
       isUpdateAvailable: true,
       updateInfo: { version: "0.4.9" },
-      versionInfo: { version: "0.4.9" },
     }));
     const adapter = createElectronUpdaterAdapter({
       currentVersion: "0.4.4",
       loadUpdater: async () => nativeUpdater,
-      platform: "linux",
       releaseSource: createReleaseSource(),
     });
     configure(adapter);
@@ -241,7 +225,6 @@ describe("electron updater adapter", () => {
     const adapter = createElectronUpdaterAdapter({
       currentVersion: "0.4.4",
       loadUpdater: async () => nativeUpdater,
-      platform: "win32",
       releaseSource: createReleaseSource(),
     });
     configure(adapter);
@@ -260,7 +243,6 @@ describe("electron updater adapter", () => {
     const adapter = createElectronUpdaterAdapter({
       currentVersion: "0.4.4",
       loadUpdater: async () => nativeUpdater,
-      platform: "win32",
       releaseSource: createReleaseSource(),
     });
     const progress = mock(() => {});

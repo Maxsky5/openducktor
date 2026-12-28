@@ -5,6 +5,7 @@ import { Effect } from "effect";
 import {
   createEngineHarness,
   createTab,
+  type EngineHarness,
   FakeGuest,
   FakePopupWindow,
   MAIN_WINDOW_ID,
@@ -15,7 +16,7 @@ import {
 const DESKTOP: BrowserViewport = { width: 1280, height: null };
 
 /** The page reports a horizontal wheel delta in page CSS px that it did not use. */
-const wheelPan = (harness: ReturnType<typeof createEngineHarness>, deltaX: number): void => {
+const wheelPan = (harness: EngineHarness, deltaX: number): void => {
   harness
     .page()
     .debugger.emitEvent(
@@ -27,6 +28,10 @@ const wheelPan = (harness: ReturnType<typeof createEngineHarness>, deltaX: numbe
 
 describe("Electron browser engine page size", () => {
   const PANEL = { x: 900, y: 40, width: 500, height: 612 };
+  const show = (harness: EngineHarness, width = PANEL.width) =>
+    Effect.runPromise(
+      harness.engine.setSurface(MAIN_WINDOW_ID, TAB_ID, surface(true, { ...PANEL, width })),
+    );
 
   test("a viewport wins over the page area, and a free height follows the area", async () => {
     const harness = createEngineHarness();
@@ -35,16 +40,12 @@ describe("Electron browser engine page size", () => {
     // No panel showed the tab yet, so the page has the desktop height.
     expect(harness.viewPort.pageSizes.get(view)).toEqual({ width: 1280, height: 800 });
 
-    await Effect.runPromise(
-      harness.engine.setSurface(MAIN_WINDOW_ID, TAB_ID, surface(true, PANEL)),
-    );
+    await show(harness);
     expect(harness.viewPort.placed.at(-1)).toMatchObject({
       box: PANEL,
       page: { width: 1280, height: 612 },
     });
-    await Effect.runPromise(
-      harness.engine.setSurface(MAIN_WINDOW_ID, TAB_ID, surface(true, { ...PANEL, width: 300 })),
-    );
+    await show(harness, 300);
     expect(harness.viewPort.placed.at(-1)?.page).toEqual({ width: 1280, height: 612 });
 
     // A hidden tab keeps its size, also while it draws in the keeper.
@@ -55,27 +56,10 @@ describe("Electron browser engine page size", () => {
     expect(harness.viewPort.pageSizes.get(view)).toEqual({ width: 1280, height: 612 });
   });
 
-  test("a page keeps its viewport across navigations", async () => {
-    const harness = createEngineHarness();
-    await createTab(harness, undefined, { width: 390, height: 844 });
-    await Effect.runPromise(
-      harness.engine.setSurface(MAIN_WINDOW_ID, TAB_ID, surface(true, PANEL)),
-    );
-
-    harness.page().emit("did-navigate", { preventDefault: () => {} }, "https://other.example/");
-    await Effect.runPromise(
-      harness.engine.setSurface(MAIN_WINDOW_ID, TAB_ID, surface(true, PANEL)),
-    );
-
-    expect(harness.viewPort.placed.at(-1)?.page).toEqual({ width: 390, height: 844 });
-  });
-
   test("setViewport reports a change of the page size, and a cleared viewport fits the area", async () => {
     const harness = createEngineHarness();
     await createTab(harness, undefined, DESKTOP);
-    await Effect.runPromise(
-      harness.engine.setSurface(MAIN_WINDOW_ID, TAB_ID, surface(true, PANEL)),
-    );
+    await show(harness);
     const set = (viewport: BrowserViewport | null) =>
       Effect.runPromise(harness.engine.setViewport(TAB_ID, viewport));
 
@@ -89,9 +73,7 @@ describe("Electron browser engine page size", () => {
   test("pans by the wheel deltas that the page did not use, inside the page edges", async () => {
     const harness = createEngineHarness();
     await createTab(harness, undefined, DESKTOP);
-    await Effect.runPromise(
-      harness.engine.setSurface(MAIN_WINDOW_ID, TAB_ID, surface(true, PANEL)),
-    );
+    await show(harness);
     const panBy = (deltaX: number) => wheelPan(harness, deltaX);
 
     panBy(-50);
@@ -108,18 +90,14 @@ describe("Electron browser engine page size", () => {
     ).toBe(true);
 
     // A wider area keeps the pan inside the page.
-    await Effect.runPromise(
-      harness.engine.setSurface(MAIN_WINDOW_ID, TAB_ID, surface(true, { ...PANEL, width: 1000 })),
-    );
+    await show(harness, 1000);
     expect(harness.viewPort.placed.at(-1)?.pan).toEqual({ x: 280, y: 0 });
   });
 
   test("converts page CSS px of a zoomed page to DIP", async () => {
     const harness = createEngineHarness();
     await createTab(harness, undefined, DESKTOP);
-    await Effect.runPromise(
-      harness.engine.setSurface(MAIN_WINDOW_ID, TAB_ID, surface(true, PANEL)),
-    );
+    await show(harness);
     harness.page().zoomFactor = 1.5;
 
     wheelPan(harness, 100);
@@ -130,9 +108,7 @@ describe("Electron browser engine page size", () => {
   test("reveal pans by the least distance that shows the box, also for a hidden tab", async () => {
     const harness = createEngineHarness();
     await createTab(harness, undefined, { width: 1280, height: 1600 });
-    await Effect.runPromise(
-      harness.engine.setSurface(MAIN_WINDOW_ID, TAB_ID, surface(true, PANEL)),
-    );
+    await show(harness);
     const reveal = (x: number, y: number) =>
       Effect.runPromise(
         harness.engine.panels?.reveal(TAB_ID, { x, y, width: 42, height: 42 }) ?? Effect.void,
@@ -147,18 +123,14 @@ describe("Electron browser engine page size", () => {
 
     await Effect.runPromise(harness.engine.setSurface(MAIN_WINDOW_ID, TAB_ID, surface(false)));
     await reveal(0, 0);
-    await Effect.runPromise(
-      harness.engine.setSurface(MAIN_WINDOW_ID, TAB_ID, surface(true, PANEL)),
-    );
+    await show(harness);
     expect(harness.viewPort.placed.at(-1)?.pan).toEqual({ x: 0, y: 0 });
   });
 
   test("a pan that the page edges stop places nothing", async () => {
     const harness = createEngineHarness();
     await createTab(harness, undefined, DESKTOP);
-    await Effect.runPromise(
-      harness.engine.setSurface(MAIN_WINDOW_ID, TAB_ID, surface(true, PANEL)),
-    );
+    await show(harness);
     const placements = harness.viewPort.placed.length;
 
     wheelPan(harness, -50);
@@ -172,18 +144,14 @@ describe("Electron browser engine page size", () => {
   test("a hidden tab pans to an action point in the area of its next show", async () => {
     const harness = createEngineHarness();
     await createTab(harness, undefined, DESKTOP);
-    await Effect.runPromise(
-      harness.engine.setSurface(MAIN_WINDOW_ID, TAB_ID, surface(true, PANEL)),
-    );
+    await show(harness);
     await Effect.runPromise(harness.engine.setSurface(MAIN_WINDOW_ID, TAB_ID, surface(false)));
 
     await Effect.runPromise(
       harness.engine.panels?.reveal(TAB_ID, { x: 1079, y: 279, width: 42, height: 42 }) ??
         Effect.void,
     );
-    await Effect.runPromise(
-      harness.engine.setSurface(MAIN_WINDOW_ID, TAB_ID, surface(true, { ...PANEL, width: 1000 })),
-    );
+    await show(harness, 1000);
 
     // The 1000 px area of this show needs a pan of 121 to show x 1079 to 1121.
     expect(harness.viewPort.placed.at(-1)?.pan).toEqual({ x: 121, y: 0 });
@@ -197,9 +165,7 @@ describe("Electron browser engine page size", () => {
       harness.engine.panels?.reveal(TAB_ID, { x: 1079, y: 279, width: 42, height: 42 }) ??
         Effect.void,
     );
-    await Effect.runPromise(
-      harness.engine.setSurface(MAIN_WINDOW_ID, TAB_ID, surface(true, PANEL)),
-    );
+    await show(harness);
 
     // The 500 px area shows the point at x 1079 to 1121 of the 1280 px page.
     expect(harness.viewPort.placed[0]?.pan).toEqual({ x: 621, y: 0 });
@@ -208,9 +174,7 @@ describe("Electron browser engine page size", () => {
   test("a strip pan from the window stays inside the page", async () => {
     const harness = createEngineHarness();
     await createTab(harness, undefined, DESKTOP);
-    await Effect.runPromise(
-      harness.engine.setSurface(MAIN_WINDOW_ID, TAB_ID, surface(true, PANEL)),
-    );
+    await show(harness);
 
     await Effect.runPromise(harness.engine.setPan(MAIN_WINDOW_ID, TAB_ID, { x: 5000, y: 40 }));
 

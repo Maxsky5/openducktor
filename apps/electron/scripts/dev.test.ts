@@ -5,22 +5,18 @@ import type {
   ElectronDevRendererWatcher,
   ElectronRendererDevServer,
 } from "../src/development/electron-renderer-dev-server";
-import { runElectronEffect } from "../src/effect/electron-boundary";
+import { runElectronEffect, runElectronSync } from "../src/effect/electron-boundary";
+import { resolveRendererDevPortEffect } from "../src/effect/electron-config";
 import { ElectronOperationError } from "../src/effect/electron-errors";
 import {
   type ElectronDevProcessHandlers,
-  electronDevServerLogLines,
   electronGracefulShutdownSignal,
   electronLaunchArgs,
   electronRuntimeEnv,
-  macosDevAppRegistrationCommand,
   macosDevSignOptions,
   mainEffect,
   resolveMacosAppBundlePath,
   resolveMacosDevBundleIdentifier,
-  resolveMacosDevExecutablePath,
-  resolveRendererDevPort,
-  resolveRequiredMacosAppBundlePath,
   runElectronDevLifecycleEffect,
   shouldEnableRemoteDebugging,
   shouldRestartElectronForChange,
@@ -108,6 +104,9 @@ const captureExpectedLogs = (...expected: string[]) => {
   onTestFinished(() => captured.mockRestore());
 };
 
+const resolveRendererDevPort = (rawPort: string | undefined): number =>
+  runElectronSync(resolveRendererDevPortEffect(rawPort));
+
 describe("electron dev script", () => {
   test("uses the default renderer dev server port", () => {
     expect(resolveRendererDevPort(undefined)).toBe(0);
@@ -129,15 +128,6 @@ describe("electron dev script", () => {
     expect(() => resolveRendererDevPort("70000")).toThrow(
       "ELECTRON_RENDERER_DEV_PORT must be an integer between 0 and 65535: 70000",
     );
-  });
-
-  test("reports the resolved renderer URL and development instance for copying", () => {
-    const rendererDevUrl = "http://127.0.0.1:49152";
-
-    expect(electronDevServerLogLines("electron-0123456789ab", rendererDevUrl)).toEqual([
-      "[electron:dev] Development instance: electron-0123456789ab",
-      "[electron:dev] Renderer URL: http://127.0.0.1:49152",
-    ]);
   });
 
   test("enables remote debugging only for the explicit CDP flag", () => {
@@ -213,33 +203,16 @@ describe("electron dev script", () => {
         "/repo/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron",
       ),
     ).toBe("/repo/node_modules/electron/dist/Electron.app");
-    expect(resolveMacosAppBundlePath("/repo/node_modules/.bin/electron")).toBeNull();
   });
 
   test("fails with a typed error when the macOS Electron executable is outside an app bundle", () => {
-    const error = (() => {
-      try {
-        resolveRequiredMacosAppBundlePath("/repo/node_modules/.bin/electron");
-      } catch (caught) {
-        return caught;
-      }
-      throw new Error("Expected resolveRequiredMacosAppBundlePath to fail.");
-    })();
-
-    expect(error).toMatchObject({
-      _tag: "ElectronOperationError",
-      operation: "electron.dev.resolve-macos-app-bundle",
-      path: "/repo/node_modules/.bin/electron",
-    });
-  });
-
-  test("resolves the OpenDucktor macOS dev executable inside the copied app bundle", () => {
-    expect(
-      resolveMacosDevExecutablePath(
-        "/repo/apps/electron/.electron-dev/OpenDucktor.app",
-        "Electron",
-      ),
-    ).toBe("/repo/apps/electron/.electron-dev/OpenDucktor.app/Contents/MacOS/Electron");
+    expect(() => resolveMacosAppBundlePath("/repo/node_modules/.bin/electron")).toThrow(
+      expect.objectContaining({
+        _tag: "ElectronOperationError",
+        operation: "electron.dev.resolve-macos-app-bundle",
+        path: "/repo/node_modules/.bin/electron",
+      }),
+    );
   });
 
   test("uses a stable macOS bundle identifier for each development worktree", () => {
@@ -264,75 +237,27 @@ describe("electron dev script", () => {
     });
   });
 
-  test("registers the signed macOS development app with LaunchServices", () => {
-    const devAppPath = "/repo/apps/electron/.electron-dev/OpenDucktor.app";
-
-    expect(macosDevAppRegistrationCommand(devAppPath)).toEqual([
-      "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister",
-      "-f",
-      devAppPath,
-    ]);
-  });
-
   test("requests interrupt-driven Electron shutdown on Windows", () => {
     expect(electronGracefulShutdownSignal("win32")).toBe("SIGINT");
     expect(electronGracefulShutdownSignal("darwin")).toBe("SIGTERM");
     expect(electronGracefulShutdownSignal("linux")).toBe("SIGTERM");
   });
 
-  test("restarts Electron for main-process dependencies", () => {
-    const roots = [
-      "/repo/apps/electron/src/main",
-      "/repo/apps/electron/src/preload",
-      "/repo/apps/electron/src/shared",
-      "/repo/packages/contracts/src",
-      "/repo/packages/core/src",
-      "/repo/packages/host/src",
-    ];
-
-    expect(shouldRestartElectronForChange("/repo/apps/electron/src/main/main.ts", roots)).toBe(
-      true,
-    );
+  test.each([
+    ["apps/electron/src/main/main.ts", true],
+    ["apps/electron/src/preload/preload.ts", true],
+    ["apps/electron/src/shared/contract.ts", true],
+    ["packages/contracts/src/index.ts", true],
+    ["packages/core/src/index.ts", true],
+    ["packages/host/src/index.ts", true],
+    ["packages/host/src/README.md", false],
+    ["apps/electron/src/renderer/app.tsx", false],
+    ["packages/frontend/src/App.tsx", false],
+    ["packages/host-client/src/index.ts", false],
+  ])("restarts Electron for a change of %s: %p", (filePath, restarts) => {
     expect(
-      shouldRestartElectronForChange("/repo/apps/electron/src/preload/preload.ts", roots),
-    ).toBe(true);
-    expect(
-      shouldRestartElectronForChange("/repo/apps/electron/src/shared/contract.ts", roots),
-    ).toBe(true);
-    expect(shouldRestartElectronForChange("/repo/packages/host/src/index.ts", roots)).toBe(true);
-    expect(shouldRestartElectronForChange("/repo/packages/contracts/src/index.ts", roots)).toBe(
-      true,
-    );
-    expect(shouldRestartElectronForChange("/repo/packages/core/src/index.ts", roots)).toBe(true);
-  });
-
-  test("leaves renderer-only packages to Vite HMR", () => {
-    const roots = [
-      "/repo/apps/electron/src/main",
-      "/repo/apps/electron/src/preload",
-      "/repo/apps/electron/src/shared",
-      "/repo/packages/contracts/src",
-      "/repo/packages/core/src",
-      "/repo/packages/host/src",
-    ];
-
-    expect(shouldRestartElectronForChange("/repo/apps/electron/src/renderer/app.tsx", roots)).toBe(
-      false,
-    );
-    expect(shouldRestartElectronForChange("/repo/packages/frontend/src/App.tsx", roots)).toBe(
-      false,
-    );
-    expect(shouldRestartElectronForChange("/repo/packages/host-client/src/index.ts", roots)).toBe(
-      false,
-    );
-  });
-
-  test("ignores unsupported file types inside restart roots", () => {
-    expect(
-      shouldRestartElectronForChange(path.join("/repo/packages/host/src", "README.md"), [
-        "/repo/packages/host/src",
-      ]),
-    ).toBe(false);
+      shouldRestartElectronForChange(path.resolve(import.meta.dir, "../../..", filePath)),
+    ).toBe(restarts);
   });
 
   test.each([
@@ -346,14 +271,8 @@ describe("electron dev script", () => {
       const fakeProcessHandlers = createFakeProcessHandlers();
       const killSignals: Array<NodeJS.Signals | number | undefined> = [];
       let closeCalls = 0;
-      let markStarted: () => void = () => {};
-      let resolveElectronExit: (exitCode: number) => void = () => {};
-      const started = new Promise<void>((resolve) => {
-        markStarted = resolve;
-      });
-      const electronExited = new Promise<number>((resolve) => {
-        resolveElectronExit = resolve;
-      });
+      const launch = Promise.withResolvers<void>();
+      const electronExit = Promise.withResolvers<number>();
       const renderer = createFakeRenderer({
         close: () =>
           Effect.sync(() => {
@@ -368,19 +287,19 @@ describe("electron dev script", () => {
           processHandlers: fakeProcessHandlers.processHandlers,
           renderer,
           startElectronProcess: () => {
-            markStarted();
+            launch.resolve();
             return {
               devToolsPort: null,
-              exited: electronExited,
+              exited: electronExit.promise,
               kill(signal?: NodeJS.Signals | number) {
                 killSignals.push(signal);
-                resolveElectronExit(0);
+                electronExit.resolve(0);
               },
             };
           },
         }),
       );
-      await started;
+      await launch.promise;
 
       const shutdownHandler = fakeProcessHandlers.registered.find(({ event }) => event === signal);
       if (!shutdownHandler) {
@@ -510,16 +429,13 @@ describe("electron dev script", () => {
 
   test("logs the CDP endpoint after Electron prints its DevTools port", async () => {
     const loggedLines: string[] = [];
-    let resolveElectronExit: (exitCode: number) => void = () => {};
-    const electronExited = new Promise<number>((resolve) => {
-      resolveElectronExit = resolve;
-    });
+    const electronExit = Promise.withResolvers<number>();
     const originalConsoleLog = console.log;
     console.log = (...arguments_: unknown[]) => {
       const line = arguments_.map(String).join(" ");
       loggedLines.push(line);
       if (line === cdpEndpoint) {
-        resolveElectronExit(0);
+        electronExit.resolve(0);
       }
     };
 
@@ -538,7 +454,7 @@ describe("electron dev script", () => {
             remoteDebuggingValues.push(remoteDebugging);
             return {
               devToolsPort: Promise.resolve(45_678),
-              exited: electronExited,
+              exited: electronExit.promise,
               kill() {},
             };
           },
@@ -559,10 +475,7 @@ describe("electron dev script", () => {
     console.log = (...arguments_: unknown[]) => {
       loggedLines.push(arguments_.map(String).join(" "));
     };
-    let publishDevToolsPort: (port: number) => void = () => {};
-    const devToolsPort = new Promise<number>((resolve) => {
-      publishDevToolsPort = resolve;
-    });
+    const devToolsPort = Promise.withResolvers<number>();
 
     try {
       const fakeProcessHandlers = createFakeProcessHandlers();
@@ -576,7 +489,7 @@ describe("electron dev script", () => {
             remoteDebugging: true,
             renderer: createFakeRenderer(),
             startElectronProcess: () => ({
-              devToolsPort,
+              devToolsPort: devToolsPort.promise,
               exited: Promise.resolve(0),
               kill() {},
             }),
@@ -586,8 +499,8 @@ describe("electron dev script", () => {
         "Electron exited with code 0 before it published the CDP port. Check the Electron startup output, then rerun `bun run electron:dev:cdp`.",
       );
 
-      publishDevToolsPort(45_678);
-      await devToolsPort;
+      devToolsPort.resolve(45_678);
+      await devToolsPort.promise;
       expect(loggedLines.filter((line) => line.includes("CDP endpoint"))).toEqual([]);
     } finally {
       console.log = originalConsoleLog;
@@ -602,10 +515,7 @@ describe("electron dev script", () => {
     const { watcher, changeMainFile } = createRestartWatcher();
     const remoteDebuggingValues: boolean[] = [];
     let killCalls = 0;
-    let resolveInitialExit: (exitCode: number) => void = () => {};
-    const initialExited = new Promise<number>((resolve) => {
-      resolveInitialExit = resolve;
-    });
+    const initialExit = Promise.withResolvers<number>();
 
     const lifecycle = runElectronEffect(
       runElectronDevLifecycleEffect({
@@ -620,10 +530,10 @@ describe("electron dev script", () => {
           if (launchIndex === 0) {
             return {
               devToolsPort: Promise.resolve(45_678),
-              exited: initialExited,
+              exited: initialExit.promise,
               kill() {
                 killCalls += 1;
-                resolveInitialExit(0);
+                initialExit.resolve(0);
               },
             };
           }
@@ -655,18 +565,9 @@ describe("electron dev script", () => {
     const fakeProcessHandlers = createFakeProcessHandlers();
     const { watcher, changeMainFile } = createRestartWatcher();
     const remoteDebuggingValues: boolean[] = [];
-    let resolveInitialExit: (exitCode: number) => void = () => {};
-    const initialExited = new Promise<number>((resolve) => {
-      resolveInitialExit = resolve;
-    });
-    let resolveReplacementExit: (exitCode: number) => void = () => {};
-    const replacementExited = new Promise<number>((resolve) => {
-      resolveReplacementExit = resolve;
-    });
-    let resolveReplacementLaunch: () => void = () => {};
-    const replacementLaunched = new Promise<void>((resolve) => {
-      resolveReplacementLaunch = resolve;
-    });
+    const initialExit = Promise.withResolvers<number>();
+    const replacementExit = Promise.withResolvers<number>();
+    const replacementLaunch = Promise.withResolvers<void>();
 
     const lifecycle = runElectronEffect(
       runElectronDevLifecycleEffect({
@@ -681,18 +582,18 @@ describe("electron dev script", () => {
           if (launchIndex === 0) {
             return {
               devToolsPort: new Promise<number>(() => {}),
-              exited: initialExited,
+              exited: initialExit.promise,
               kill() {
-                resolveInitialExit(0);
+                initialExit.resolve(0);
               },
             };
           }
-          resolveReplacementLaunch();
+          replacementLaunch.resolve();
           return {
             devToolsPort: Promise.resolve(45_678),
-            exited: replacementExited,
+            exited: replacementExit.promise,
             kill() {
-              resolveReplacementExit(0);
+              replacementExit.resolve(0);
             },
           };
         },
@@ -701,7 +602,7 @@ describe("electron dev script", () => {
 
     changeMainFile();
 
-    await replacementLaunched;
+    await replacementLaunch.promise;
     const shutdownHandler = fakeProcessHandlers.registered.find(({ event }) => event === "SIGTERM");
     if (!shutdownHandler) {
       throw new Error("Expected the Electron dev lifecycle to register SIGTERM.");
@@ -715,14 +616,8 @@ describe("electron dev script", () => {
   test("settles when a replacement Electron exits right after publishing the CDP port", async () => {
     const loggedLines: string[] = [];
     const originalConsoleLog = console.log;
-    let resolveReplacementExit: (exitCode: number) => void = () => {};
-    const replacementExited = new Promise<number>((resolve) => {
-      resolveReplacementExit = resolve;
-    });
-    let resolveFirstEndpointLogged: () => void = () => {};
-    const firstEndpointLogged = new Promise<void>((resolve) => {
-      resolveFirstEndpointLogged = resolve;
-    });
+    const replacementExit = Promise.withResolvers<number>();
+    const firstEndpoint = Promise.withResolvers<void>();
     console.log = (...arguments_: unknown[]) => {
       const line = arguments_.map(String).join(" ");
       loggedLines.push(line);
@@ -731,10 +626,10 @@ describe("electron dev script", () => {
       }
       const endpointLineCount = loggedLines.filter((entry) => entry === cdpEndpoint).length;
       if (endpointLineCount === 1) {
-        resolveFirstEndpointLogged();
+        firstEndpoint.resolve();
       }
       if (endpointLineCount === 2) {
-        resolveReplacementExit(0);
+        replacementExit.resolve(0);
       }
     };
 
@@ -742,10 +637,7 @@ describe("electron dev script", () => {
       const fakeProcessHandlers = createFakeProcessHandlers();
       const { watcher, changeMainFile } = createRestartWatcher();
       const remoteDebuggingValues: boolean[] = [];
-      let resolveInitialExit: (exitCode: number) => void = () => {};
-      const initialExited = new Promise<number>((resolve) => {
-        resolveInitialExit = resolve;
-      });
+      const initialExit = Promise.withResolvers<number>();
 
       const lifecycle = runElectronEffect(
         runElectronDevLifecycleEffect({
@@ -760,24 +652,24 @@ describe("electron dev script", () => {
             if (launchIndex === 0) {
               return {
                 devToolsPort: Promise.resolve(45_678),
-                exited: initialExited,
+                exited: initialExit.promise,
                 kill() {
-                  resolveInitialExit(0);
+                  initialExit.resolve(0);
                 },
               };
             }
             return {
               devToolsPort: Promise.resolve(45_678),
-              exited: replacementExited,
+              exited: replacementExit.promise,
               kill() {
-                resolveReplacementExit(0);
+                replacementExit.resolve(0);
               },
             };
           },
         }),
       );
 
-      await firstEndpointLogged;
+      await firstEndpoint.promise;
       expect(loggedLines.filter((line) => line === cdpEndpoint).length).toBe(1);
 
       changeMainFile();
@@ -794,10 +686,7 @@ describe("electron dev script", () => {
     captureExpectedLogs(shutdownRequest);
     const fakeProcessHandlers = createFakeProcessHandlers();
     const killSignals: Array<NodeJS.Signals | number | undefined> = [];
-    let resolveExit: (exitCode: number) => void = () => {};
-    const exited = new Promise<number>((resolve) => {
-      resolveExit = resolve;
-    });
+    const electronExit = Promise.withResolvers<number>();
     let startCalls = 0;
 
     const lifecycleFailure = runElectronEffect(
@@ -811,10 +700,10 @@ describe("electron dev script", () => {
           startCalls += 1;
           return {
             devToolsPort: Promise.reject(new Error("Failed to read the Electron output: EIO.")),
-            exited,
+            exited: electronExit.promise,
             kill(signal?: NodeJS.Signals | number) {
               killSignals.push(signal);
-              resolveExit(0);
+              electronExit.resolve(0);
             },
           };
         },
@@ -831,14 +720,8 @@ describe("electron dev script", () => {
     const fakeProcessHandlers = createFakeProcessHandlers();
     const killSignals: Array<NodeJS.Signals | number | undefined> = [];
     let closeCalls = 0;
-    let markStarted: () => void = () => {};
-    let resolveElectronExit: (exitCode: number) => void = () => {};
-    const started = new Promise<void>((resolve) => {
-      markStarted = resolve;
-    });
-    const electronExited = new Promise<number>((resolve) => {
-      resolveElectronExit = resolve;
-    });
+    const launch = Promise.withResolvers<void>();
+    const electronExit = Promise.withResolvers<number>();
     const renderer = createFakeRenderer({
       close: () =>
         Effect.sync(() => {
@@ -855,19 +738,19 @@ describe("electron dev script", () => {
             processHandlers: fakeProcessHandlers.processHandlers,
             renderer,
             startElectronProcess: () => {
-              markStarted();
+              launch.resolve();
               return {
                 devToolsPort: null,
-                exited: electronExited,
+                exited: electronExit.promise,
                 kill(signal?: NodeJS.Signals | number) {
                   killSignals.push(signal);
-                  resolveElectronExit(0);
+                  electronExit.resolve(0);
                 },
               };
             },
           }),
         );
-        yield* Effect.promise(() => started);
+        yield* Effect.promise(() => launch.promise);
         yield* Fiber.interrupt(fiber);
       }),
     );

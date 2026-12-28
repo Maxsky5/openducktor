@@ -10,8 +10,8 @@ import {
 import { request as httpsRequest } from "node:https";
 import { type Duplex, Transform } from "node:stream";
 import { isBrowserFrameUrl } from "@openducktor/contracts";
+import { listenOnTcpPort } from "@openducktor/remote-host/listen-on-tcp-port";
 import { isPreviewAppHostname } from "./browser-preview-hosts";
-import { z } from "zod";
 import {
   BROWSER_PREVIEW_LEAVE_PATH,
   BROWSER_PREVIEW_SCRIPT_PATH,
@@ -34,8 +34,6 @@ const HOP_BY_HOP_HEADERS = [
   "transfer-encoding",
   "upgrade",
 ];
-
-const listenAddressSchema = z.object({ port: z.number().int().positive() });
 
 const SCRIPT_TAG = Buffer.from(`<script src="${BROWSER_PREVIEW_SCRIPT_PATH}"></script>`);
 
@@ -69,33 +67,25 @@ export const createBrowserPreviewProxies = (input: {
 }): BrowserPreviewProxies => {
   const previews = new Map<string, Promise<Preview>>();
 
-  const start = (target: URL, appOrigin: string, bindHost: string): Promise<Preview> =>
-    new Promise((resolve, reject) => {
-      const preview: Preview = {
-        server: createServer(),
-        port: 0,
-        target,
-        appOrigins: new Set([appOrigin]),
-        upgrades: new Set(),
-      };
-      preview.server.on("request", (request, response) =>
-        handleRequest(preview, request, response),
-      );
-      preview.server.on("upgrade", (request, socket, head) =>
-        handleUpgrade(preview, request, socket, head),
-      );
-      preview.server.on("clientError", (_cause, socket) => socket.destroy());
-      preview.server.once("error", reject);
-      preview.server.listen(0, bindHost, () => {
-        const address = listenAddressSchema.safeParse(preview.server.address());
-        if (!address.success) {
-          reject(new Error("The preview proxy has no TCP port."));
-          return;
-        }
-        preview.port = address.data.port;
-        resolve(preview);
-      });
-    });
+  const start = async (target: URL, appOrigin: string, bindHost: string): Promise<Preview> => {
+    const preview: Preview = {
+      server: createServer(),
+      port: 0,
+      target,
+      appOrigins: new Set([appOrigin]),
+      upgrades: new Set(),
+    };
+    preview.server.on("request", (request, response) => handleRequest(preview, request, response));
+    preview.server.on("upgrade", (request, socket, head) =>
+      handleUpgrade(preview, request, socket, head),
+    );
+    preview.server.on("clientError", (_cause, socket) => socket.destroy());
+    preview.port = await listenOnTcpPort(preview.server, 0, bindHost);
+    preview.server.on("error", (cause) =>
+      input.reportFailure(`The preview proxy of ${target.origin} failed.`, cause),
+    );
+    return preview;
+  };
 
   const handleRequest = (preview: Preview, request: IncomingMessage, response: ServerResponse) => {
     if (!isPreviewHost(request.headers.host, preview.port)) {
