@@ -7,8 +7,10 @@ import { DiagnosticsTrigger } from "@/components/features/diagnostics";
 import { ChartSpline } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import {
+  lazy,
   memo,
   type ReactElement,
+  Suspense,
   useCallback,
   useEffect,
   useEffectEvent,
@@ -18,17 +20,16 @@ import {
 } from "react";
 import { Link, Navigate, useLocation, useNavigate } from "react-router";
 import { KeptPageOutlet } from "@/components/layout/kept-page-outlet";
-import {
-  OpenRepositoryModal,
-  type OpenRepositoryModalView,
-} from "@/components/features/repository/open-repository-modal";
+import type { OpenRepositoryModalView } from "@/components/features/repository/open-repository-modal";
+import { preloadSettingsDialog } from "@/components/features/settings/settings-modal";
 import { AgentChatTranscriptCacheProvider } from "@openducktor/frontend-core/sessions/transcript/agent-chat-transcript-cache-provider";
 import { WorkspaceSidebar } from "@/components/layout/sidebar";
 import { UsageWithoutWorkspace } from "@/components/layout/usage-without-workspace";
-import { WorkspaceRail } from "@/components/layout/workspace-rail";
+import { preloadLinkWorkspaceDialog, WorkspaceRail } from "@/components/layout/workspace-rail";
 import { useWorkspacePreviewTransitionGuard } from "@/components/layout/workspace-preview-transition-guard";
 import { SessionMenuProvider } from "@/components/layout/sidebar/session-menu-provider";
 import { Button } from "@/components/ui/button";
+import { useDialogPresence } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
 import { CommandPaletteProvider } from "@/features/command-palette/command-palette-provider";
 import { LinkOpenMenu } from "@/components/features/link-open-menu";
@@ -41,8 +42,8 @@ import { SessionReadStateProvider } from "@openducktor/frontend-core/sessions/na
 import { useFeatureTour } from "@/features/feature-tour/feature-tour-context";
 import { featureTourDialogLoader } from "@/features/feature-tour/feature-tour-dialog-loader";
 import { documentVisibility } from "@/features/session-navigation/document-visibility";
+import { lazyDialog } from "@/lib/lazy-dialog";
 import { USAGE_PATH } from "@/pages";
-import { OnboardingPage } from "@/pages/onboarding/onboarding-page";
 import {
   useActiveWorkspace,
   useWorkspacePresence,
@@ -54,6 +55,29 @@ import { repoConfigQueryOptionsOrSkip } from "@openducktor/frontend-core/queries
 import { useRefetchFailedQueries } from "@openducktor/frontend-core/queries/use-refetch-failed-queries";
 import { windowReturnVisibility } from "@/lib/window-return-visibility";
 import { useShellPlatform } from "@/lib/shell-platform";
+
+const OnboardingPage = lazy(() =>
+  import("@/pages/onboarding/onboarding-page").then((module) => ({
+    default: module.OnboardingPage,
+  })),
+);
+const { Dialog: OpenRepositoryModal, preload: preloadOpenRepositoryModal } = lazyDialog(() =>
+  import("@/components/features/repository/open-repository-modal").then(
+    (module) => module.OpenRepositoryModal,
+  ),
+);
+
+/** The first page loads before the dialogs that the user can open on it. */
+const DIALOG_PRELOAD_DELAY_MS = 2_000;
+
+/** A failed load shows when the dialog opens, because the dialog loads its chunk again. */
+const preloadDialogs = (): void => {
+  void Promise.allSettled([
+    preloadSettingsDialog(),
+    preloadOpenRepositoryModal(),
+    preloadLinkWorkspaceDialog(),
+  ]);
+};
 
 type AppShellSidebarPreference = "opened" | "collapsed";
 
@@ -153,10 +177,15 @@ const WorkspaceAppShell = memo(function WorkspaceAppShell(): ReactElement {
   const { run: guardWorkspaceChange } = useWorkspacePreviewTransitionGuard();
   const { systemWake } = useShellPlatform();
   useRefetchFailedQueries(windowReturnVisibility, systemWake);
+  useEffect(() => {
+    const timer = window.setTimeout(preloadDialogs, DIALOG_PRELOAD_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, []);
   const [repositoryModal, setRepositoryModal] = useState<RepositoryModalRequest>({
     open: false,
     view: undefined,
   });
+  const repositoryModalMounted = useDialogPresence(repositoryModal.open);
   const [isSidebarOpen, setSidebarOpen] = useState(
     () => readPersistedLeftSidebarPreference() === "opened",
   );
@@ -236,17 +265,30 @@ const WorkspaceAppShell = memo(function WorkspaceAppShell(): ReactElement {
             </BrowserRuntimeProvider>
           </CommandPaletteProvider>
         </SessionMenuProvider>
-        <OpenRepositoryModal
-          open={repositoryModal.open}
-          canClose
-          initialView={repositoryModal.view}
-          onOpenChange={handleRepositoryModalOpenChange}
-          requestTransition={guardWorkspaceChange}
-        />
+        {repositoryModalMounted ? (
+          <OpenRepositoryModal
+            open={repositoryModal.open}
+            canClose
+            initialView={repositoryModal.view}
+            onOpenChange={handleRepositoryModalOpenChange}
+            requestTransition={guardWorkspaceChange}
+          />
+        ) : null}
       </SessionReadStateProvider>
     </VisibleSessionTargetProvider>
   );
 });
+
+function WorkspacesLoading(): ReactElement {
+  return (
+    <main className="flex min-h-screen items-center justify-center bg-background text-foreground">
+      <div className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
+        <Spinner className="size-4" />
+        Loading workspaces…
+      </div>
+    </main>
+  );
+}
 
 export const AppShell = memo(function AppShell(): ReactElement {
   const location = useLocation();
@@ -305,16 +347,7 @@ export const AppShell = memo(function AppShell(): ReactElement {
   // the page into the workspace shell, and that second mount would cancel its read.
   if (isUsageRoute && !hasWorkspaces && !isLoadingWorkspaces) return <UsageWithoutWorkspace />;
 
-  if (isLoadingWorkspaces) {
-    return (
-      <main className="flex min-h-screen items-center justify-center bg-background text-foreground">
-        <div className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
-          <Spinner className="size-4" />
-          Loading workspaces…
-        </div>
-      </main>
-    );
-  }
+  if (isLoadingWorkspaces) return <WorkspacesLoading />;
 
   if (workspaceLoadError && !hasLoadedWorkspaceList) {
     return (
@@ -340,20 +373,22 @@ export const AppShell = memo(function AppShell(): ReactElement {
       return <Navigate to="/kanban" replace />;
     }
     return (
-      <OnboardingPage
-        onComplete={completeOnboarding}
-        headerActions={
-          <>
-            <Button asChild variant="ghost" size="sm" className="max-sm:size-9 max-sm:p-0">
-              <Link to={USAGE_PATH} title="Usage">
-                <ChartSpline className="size-3.5" aria-hidden="true" />
-                <span className="max-sm:sr-only">Usage</span>
-              </Link>
-            </Button>
-            <DiagnosticsTrigger />
-          </>
-        }
-      />
+      <Suspense fallback={<WorkspacesLoading />}>
+        <OnboardingPage
+          onComplete={completeOnboarding}
+          headerActions={
+            <>
+              <Button asChild variant="ghost" size="sm" className="max-sm:size-9 max-sm:p-0">
+                <Link to={USAGE_PATH} title="Usage">
+                  <ChartSpline className="size-3.5" aria-hidden="true" />
+                  <span className="max-sm:sr-only">Usage</span>
+                </Link>
+              </Button>
+              <DiagnosticsTrigger />
+            </>
+          }
+        />
+      </Suspense>
     );
   }
 

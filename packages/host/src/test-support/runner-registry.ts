@@ -1,12 +1,16 @@
 import type { RunnerWorkspaceRef } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { createRunnerRegistry } from "../application/runners/runner-registry";
+import type { RunnerRegistrationPort } from "../ports/runner-registration-port";
 import { TEST_RUNNER_ID } from "./runner-id";
 import { unexpectedEffectCall } from "./service-test-doubles";
 import { createTestRunnerConnection } from "./test-runner";
 
 /** Real registry and link lifetimes for tests that supply live sessions in memory. */
-export const createTestRunnerRegistry = (bindings: RunnerWorkspaceRef[]) => {
+export const createTestRunnerRegistry = (
+  bindings: RunnerWorkspaceRef[],
+  authorize: RunnerRegistrationPort["authorize"] = () => Effect.void,
+) => {
   const registrations = [...new Set(bindings.map(({ runnerId }) => runnerId))].map((runnerId) => ({
     runnerId,
     kind: runnerId === TEST_RUNNER_ID ? ("embedded" as const) : ("remote" as const),
@@ -32,7 +36,7 @@ export const createTestRunnerRegistry = (bindings: RunnerWorkspaceRef[]) => {
           ),
         ),
       describe: () => Effect.void,
-      authorize: () => Effect.void,
+      authorize,
       authenticate: unused,
       redeem: unused,
       rename: unused,

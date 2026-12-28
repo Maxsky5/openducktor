@@ -11,6 +11,7 @@ import { act, type PropsWithChildren } from "react";
 import { ClientConnectionProvider } from "../../connection/client-connection-react";
 import { runnerQueryKeys } from "../../queries/runner-keys";
 import { sessionSnoozesOptions } from "../../queries/session-snoozes";
+import { sideChatInventoryOptions } from "../../queries/side-chats";
 import { useSessionSnooze } from "../../sessions/navigation/use-session-snooze";
 import {
   createLiveSessionStreams,
@@ -42,6 +43,7 @@ const createHarness = async (first: Status, second: Status) => {
   let saved: SessionSnooze[] = [];
   const streams = createLiveSessionStreams();
   const reads = mock(async () => [...saved]);
+  const sideChatReads = mock(async () => []);
   const set = mock(async (): Promise<undefined> => {
     saved = [snooze];
   });
@@ -61,6 +63,7 @@ const createHarness = async (first: Status, second: Status) => {
       },
       client: {
         sessionSnoozesList: reads,
+        sideChatsList: sideChatReads,
         sessionSnoozeSet: set,
         sessionSnoozeWake: async () => {
           saved = [];
@@ -71,6 +74,7 @@ const createHarness = async (first: Status, second: Status) => {
   });
   const { queryClient } = connection;
   queryClient.setQueryData(runnerQueryKeys.list, listOf([first, second], 0));
+  await queryClient.fetchQuery(sideChatInventoryOptions({ workspaceId: "a" }));
   const wrapper = ({ children }: PropsWithChildren) => (
     <ClientConnectionProvider connection={connection}>
       <WorkspaceScopeContext value={{ workspaces: [workspace], activeWorkspace: workspace }}>
@@ -81,6 +85,7 @@ const createHarness = async (first: Status, second: Status) => {
   const harness = createHookHarness(
     () => ({
       list: useQuery(sessionSnoozesOptions({ workspaceId: "a" })).data,
+      sideChats: useQuery(sideChatInventoryOptions({ workspaceId: "a" })).data,
       actions: useSessionSnooze(),
     }),
     undefined,
@@ -92,6 +97,7 @@ const createHarness = async (first: Status, second: Status) => {
   return {
     ...harness,
     reads,
+    sideChatReads,
     set,
     streams,
     setSaved: (rows: SessionSnooze[]) => {
@@ -160,6 +166,17 @@ test("an online runner streams the change, so a command reads nothing again", as
   }
 });
 
+test("the first snapshot of each stream reads no saved list again", async () => {
+  const h = await createHarness("online", "online");
+  try {
+    expect(h.streams.active.size).toBe(2);
+    expect(h.sideChatReads).toHaveBeenCalledTimes(1);
+    expect(h.reads).toHaveBeenCalledTimes(1);
+  } finally {
+    await h.dispose();
+  }
+});
+
 test.each(["offline from the start", "offline later"])(
   "a reconnected runner reads the changes of other clients once: %s",
   async (start) => {
@@ -174,6 +191,7 @@ test.each(["offline from the start", "offline later"])(
       // A status change of the other runner starts no read for this one.
       await h.setStatuses("online", "recovering");
       expect(h.reads).toHaveBeenCalledTimes(2);
+      expect(h.sideChatReads).toHaveBeenCalledTimes(2);
     } finally {
       await h.dispose();
     }

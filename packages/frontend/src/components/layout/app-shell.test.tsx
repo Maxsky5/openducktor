@@ -134,8 +134,10 @@ import type {
 import { AppShell } from "./app-shell";
 import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 
-// The tour host loads the dialog lazily. Load it here, so no test pays for the first load.
+// The shell loads these views lazily. Load them here, so no test pays for the first load.
 await import("@/features/feature-tour/feature-tour-dialog");
+await import("@/components/features/settings/settings-dialog");
+await import("@/pages/onboarding/onboarding-page");
 
 setupTestingLibraryFakeTimers();
 
@@ -752,7 +754,7 @@ describe("AppShell", () => {
   test("opens the repository modal when only closed workspaces exist", async () => {
     await renderAppShellForTest({ closedOnly: true });
 
-    expect(screen.getByRole("dialog", { name: "Open a workspace" })).toBeTruthy();
+    expect(await screen.findByRole("dialog", { name: "Open a workspace" })).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Closed workspaces" })).toBeTruthy();
   });
 
@@ -801,7 +803,7 @@ describe("AppShell", () => {
     });
 
     expect(
-      screen.getByRole("heading", { name: "Set up your local coding workspace" }),
+      await screen.findByRole("heading", { name: "Set up your local coding workspace" }),
     ).toBeTruthy();
     expect(
       screen.queryByRole("heading", { name: "OpenDucktor could not load your workspaces" }),
@@ -815,7 +817,7 @@ describe("AppShell", () => {
       expect(screen.getByTestId("current-route").textContent).toBe("/onboarding"),
     );
     expect(
-      screen.getByRole("heading", { name: "Set up your local coding workspace" }),
+      await screen.findByRole("heading", { name: "Set up your local coding workspace" }),
     ).toBeTruthy();
     expect(screen.queryByText("Kanban")).toBeNull();
   });
@@ -1938,7 +1940,6 @@ describe("Command palette", () => {
     await act(async () => {
       await queryClient?.refetchQueries({
         queryKey: repositoryGitProviderContextQueryKeys.repo(workspaceRefFixture()),
-        exact: true,
       });
     });
     await waitFor(() =>

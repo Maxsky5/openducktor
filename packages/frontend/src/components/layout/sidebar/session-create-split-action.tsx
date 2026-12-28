@@ -1,4 +1,7 @@
-import { repositoryGitProviderContextQueryOptionsOrSkip } from "@openducktor/frontend-core/queries/git-provider-context";
+import {
+  repositoryGitProviderContextQueryOptionsOrSkip,
+  useServerProviderScope,
+} from "@openducktor/frontend-core/queries/git-provider-context";
 import { useQuery } from "@tanstack/react-query";
 import type { ShortcutActionId } from "@openducktor/contracts";
 import { Archive, ChevronDown, Download, Import, MessageCirclePlus, Plus } from "lucide-react";
@@ -145,9 +148,7 @@ export function SessionCreateSplitAction({ compact = false }: { compact?: boolea
   const { openWorkspaceDialog } = useWorkspaceDialogs();
   const openNewWorkspaceSession = useOpenNewWorkspaceSession();
   const gitProvider = useQuery(
-    repositoryGitProviderContextQueryOptionsOrSkip(
-      workspace ? { workspaceId: workspace.workspaceId } : null,
-    ),
+    repositoryGitProviderContextQueryOptionsOrSkip(useServerProviderScope(workspace)),
   );
   const [menuOpen, setMenuOpen] = useState(false);
   const menuTriggerRef = useRef<HTMLButtonElement>(null);

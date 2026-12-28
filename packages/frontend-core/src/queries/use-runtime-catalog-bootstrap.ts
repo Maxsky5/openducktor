@@ -1,4 +1,8 @@
-import { RUNTIME_DESCRIPTORS_BY_KIND, type RuntimeDescriptor } from "@openducktor/contracts";
+import {
+  RUNTIME_DESCRIPTORS_BY_KIND,
+  type RuntimeDescriptor,
+  type WorkspaceRecord,
+} from "@openducktor/contracts";
 import type { AgentRuntimeCatalog, RuntimeWorkingDirectoryRef } from "@openducktor/core";
 import { useQueries, type UseQueryResult } from "@tanstack/react-query";
 import { useEffect } from "react";
@@ -15,7 +19,7 @@ import { deriveActiveRuntimeProfileTargets } from "./use-runtime-model-catalogs"
 
 type BootstrapInput = {
   activeWorkspace: ActiveWorkspace | null;
-  workspaces: readonly ActiveWorkspace[];
+  workspaces: readonly (ActiveWorkspace & Partial<Pick<WorkspaceRecord, "isActive">>)[];
   runtimeDefinitions: readonly RuntimeDescriptor[];
   statusForRunner: (runnerId: string) => RuntimeStatusReadinessInput;
   loadRepoRuntimeCatalog: (runtimeRef: RuntimeWorkingDirectoryRef) => Promise<AgentRuntimeCatalog>;
@@ -36,10 +40,12 @@ export function useRuntimeCatalogBootstrap({
   loadRepoRuntimeCatalog,
 }: BootstrapInput): void {
   const { data } = useRunners();
+  // A load knows the workspaces one render before the app selects the saved one.
+  const active = activeWorkspace ?? workspaces.find(({ isActive }) => isActive) ?? null;
   const kinds = runtimeDefinitions.map(({ kind }) => kind);
   const queries = (data?.runners ?? []).flatMap(({ runnerId, status }) => {
     if (status !== "online") return [];
-    const checkout = catalogCheckout(runnerId, workspaces, activeWorkspace);
+    const checkout = catalogCheckout(runnerId, workspaces, active);
     if (!checkout) return [];
     const owner = statusForRunner(runnerId);
     return deriveActiveRuntimeProfileTargets(owner.profilesById, kinds).flatMap(

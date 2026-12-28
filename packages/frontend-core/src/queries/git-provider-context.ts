@@ -1,13 +1,17 @@
 import { workspaceScopeValue } from "./workspace-scope";
-import type {
-  RepositoryGitProviderContext,
-  WorkspaceProviderScope,
-  WorkspaceRef,
+import {
+  checkoutForRunner,
+  type RepositoryGitProviderContext,
+  type WorkspaceProviderScope,
+  type WorkspaceRecord,
+  type WorkspaceRef,
 } from "@openducktor/contracts";
 import { type QueryClient, type QueryKey, queryOptions } from "@tanstack/react-query";
 import { scheduleTask, type ScheduleTask } from "../lib/scheduling";
 import { connectionHost } from "../connection/client-connection";
+import { embeddedRunner } from "../connection/runner-selection";
 import { withDiagnosticsQueryTimeout } from "./checks";
+import { useRunners } from "./runners";
 import { skippedQueryOptions } from "./skipped-query";
 
 export const REPOSITORY_GIT_PROVIDER_CONTEXT_STALE_TIME_MS = 30_000;
@@ -47,6 +51,23 @@ export const repositoryGitProviderContextQueryOptionsOrSkip = (
         staleTime: REPOSITORY_GIT_PROVIDER_CONTEXT_STALE_TIME_MS,
       })
     : repositoryGitProviderContextQueryOptions(scope);
+
+/**
+ * The scope of a command that the server runs, such as an issue import. The server runs on the
+ * computer of its embedded runner, so a checkout there shares the provider check of the sessions.
+ * Null until the runner list is known, so a load starts only one check.
+ */
+export const useServerProviderScope = (
+  workspace: Pick<WorkspaceRecord, "workspaceId" | "checkouts"> | null,
+): WorkspaceProviderScope | null => {
+  const { data, isPending } = useRunners();
+  if (!workspace || isPending) return null;
+  const { workspaceId } = workspace;
+  const targetRunnerId = embeddedRunner(data)?.runnerId;
+  return targetRunnerId && checkoutForRunner(workspace, targetRunnerId)
+    ? { workspaceId, targetRunnerId }
+    : { workspaceId };
+};
 
 /**
  * Reads the provider contexts again after a change of a credential, for one workspace or for all.

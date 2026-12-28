@@ -1,6 +1,8 @@
-import { expect, test } from "bun:test";
+import { expect, mock, test } from "bun:test";
 import { Effect, Fiber } from "effect";
+import type { RunnerAuthority } from "../../ports/runner-registration-port";
 import { createTestRunnerRegistry } from "../../test-support/runner-registry";
+import { runnerFailure } from "./runner-failure";
 
 const run = Effect.runPromise;
 const runnerId = crypto.randomUUID();
@@ -44,4 +46,29 @@ test("the cause of a stopped recovery stays visible until the runner is online",
   });
   await run(runners.setStatus(next, "online"));
   expect(await summary()).not.toHaveProperty("reason");
+});
+
+test("the events of a workspace read its saved binding once, until a binding changes", async () => {
+  const bound = new Set(["repo", "other"]);
+  const authorize = mock((_authority: RunnerAuthority, workspaceId?: string) =>
+    workspaceId === undefined || bound.has(workspaceId)
+      ? Effect.void
+      : runnerFailure(runnerId, "checkout_missing"),
+  );
+  const runners = createTestRunnerRegistry([{ runnerId, workspaceId: "repo" }], authorize);
+  const connection = await run(runners.registry.resolve({ runnerId }));
+  authorize.mockClear();
+  const event = (workspaceId?: string) => run(runners.registry.checkEvent(connection, workspaceId));
+
+  for (const workspaceId of ["repo", "repo", "other", "repo", undefined]) await event(workspaceId);
+  expect(authorize.mock.calls.map(([, workspaceId]) => workspaceId)).toEqual(["repo", "other"]);
+
+  bound.delete("repo");
+  await run(runners.publishBindings());
+  await expect(event("repo")).rejects.toThrow();
+  await expect(event("repo")).rejects.toThrow();
+  await event("other");
+
+  await run(runners.detached(connection));
+  await expect(event("other")).rejects.toThrow();
 });

@@ -23,7 +23,10 @@ import {
 } from "react";
 import { MemoryRouter } from "react-router";
 import * as appUpdates from "@/components/features/app-updates/app-update-prompt";
-import { useSettingsModal } from "@/components/features/settings/settings-modal";
+import {
+  preloadSettingsDialog,
+  useSettingsModal,
+} from "@/components/features/settings/settings-modal";
 import { ThemeProvider } from "@/components/layout/theme-provider";
 import { WorkspacePreviewTransitionGuardProvider } from "@/components/layout/workspace-preview-transition-guard";
 import * as diffWorkers from "@/contexts/DiffWorkerProvider";
@@ -236,6 +239,7 @@ describe("ApplicationOverlays", () => {
   // This test renders the full overlay tree and hands Settings to the lazy tour dialog. A loaded CI
   // runner can exceed the workspace default of 1 second.
   test("opens the tour from the shared Settings on onboarding, with the focus on Next", async () => {
+    await preloadSettingsDialog();
     const overlays = renderOnboardingOverlays();
     try {
       const page = within(document.body);

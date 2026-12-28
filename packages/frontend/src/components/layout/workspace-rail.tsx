@@ -44,10 +44,10 @@ import {
   ContextMenuSeparator,
 } from "@/components/ui/context-menu";
 import { useDialogPresence } from "@/components/ui/dialog";
+import { lazyDialog } from "@/lib/lazy-dialog";
 import { cn } from "@/lib/utils";
 import { useWorkspaceState } from "@/state/app-state-provider";
 import { useWorkspaceActivity } from "@openducktor/frontend-core/workspace-activity/workspace-activity-context";
-import { LinkWorkspaceDialog } from "../features/repository/link-workspace-dialog";
 import {
   WorkspaceCloseDialog,
   WorkspaceRemovalRecoveryDialog,
@@ -61,6 +61,13 @@ import { ProcessesRailButton } from "@/components/features/processes/processes-s
 import { useWorkspacePreviewTransitionGuard } from "./workspace-preview-transition-guard";
 import { workspaceActivityBadges } from "@openducktor/frontend-core/workspace-activity/workspace-activity-badges";
 import { MOTION_EASE_OUT } from "@/components/ui/motion";
+
+const { Dialog: LinkWorkspaceDialog, preload: preloadLinkWorkspaceDialog } = lazyDialog(() =>
+  import("../features/repository/link-workspace-dialog").then(
+    (module) => module.LinkWorkspaceDialog,
+  ),
+);
+export { preloadLinkWorkspaceDialog };
 
 const DRAG_DISTANCE_PX = 6;
 

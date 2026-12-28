@@ -1,4 +1,4 @@
-import { expect, mock, test } from "bun:test";
+import { beforeAll, expect, mock, test } from "bun:test";
 import {
   OPENCODE_RUNTIME_DESCRIPTOR,
   knownRuntimeKindValues,
@@ -42,7 +42,7 @@ import {
 import { FeatureTourDialogHost } from "@/features/feature-tour/feature-tour-dialog-host";
 import { ShortcutPreferencesProvider } from "@/features/shortcuts/shortcut-preferences-provider";
 import type { WorkspaceStateContextValue } from "@/types/state-slices";
-import { SettingsModal, SettingsModalProvider } from "./settings-modal";
+import { preloadSettingsDialog, SettingsModal, SettingsModalProvider } from "./settings-modal";
 import { ensureRuntimeProfiles } from "./settings-runtime-profiles-model";
 import { savedSettingsResult } from "@/test-utils/settings-save-fixtures";
 import {
@@ -54,6 +54,9 @@ import {
 
 type SettingsContent = ReturnType<typeof within>;
 /** The overview row of a prompt, named by its label. */
+// The app loads the dialog before the user can open it.
+beforeAll(preloadSettingsDialog);
+
 const promptRow = (content: SettingsContent, label: string) =>
   content.getByRole("button", { name: label });
 /** An open prompt shows its editor, with the prompt label as its heading. */

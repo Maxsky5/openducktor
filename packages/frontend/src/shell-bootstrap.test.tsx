@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, jest, mock, spyOn, test } from "bun:test";
-import type { ThemePreference } from "@openducktor/contracts";
+import type { RunnersListResult, ThemePreference } from "@openducktor/contracts";
 import { createHostConnectionStore } from "@openducktor/frontend-core/connection/host-connection-state";
+import { testRunnersList } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { HostUnreachableError } from "@openducktor/host-client";
 import { act, fireEvent, screen } from "@testing-library/react";
 import * as appModule from "./App";
@@ -23,6 +24,7 @@ const bootLocalHost = async (
   getTheme: () => Promise<ThemePreference>,
   routerMode?: "hash",
   connectionState = createHostConnectionStore(),
+  runnersList: () => Promise<RunnersListResult> = async () => testRunnersList(),
 ): Promise<void> => {
   const rootElement = document.createElement("div");
   document.body.append(rootElement);
@@ -31,8 +33,12 @@ const bootLocalHost = async (
       createShellBridge: () =>
         createShellBridgeFixture({
           // A slow runner holds the settings. The app must render without them.
-          client: { getTheme, workspaceGetSettingsSnapshot: () => new Promise(() => {}) },
-          bridge: { connectionState },
+          client: {
+            getTheme,
+            runnersList,
+            workspaceGetSettingsSnapshot: () => new Promise(() => {}),
+          },
+          bridge: { connectionState, subscribeRunnerChanges: async () => () => {} },
         }),
       hosts: {
         localHost: "web",
@@ -67,6 +73,17 @@ describe("bootstrapOpenDucktorShell", () => {
       expect(splash.isConnected).toBe(false);
     } finally {
       jest.useRealTimers();
+      appSpy.mockRestore();
+    }
+  });
+
+  test("reads the runners during the start, not in a view of the app", async () => {
+    const runnersList = mock(async () => testRunnersList());
+    const appSpy = spyOn(appModule, "App").mockImplementation(() => <p>App</p>);
+    try {
+      await bootLocalHost(async () => "dark", undefined, undefined, runnersList);
+      expect(runnersList).toHaveBeenCalledTimes(1);
+    } finally {
       appSpy.mockRestore();
     }
   });

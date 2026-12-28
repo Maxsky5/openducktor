@@ -181,10 +181,15 @@ describe("SessionCreateSplitAction", () => {
           name: "Import tasks from GitHub Issues",
         });
         expect(item.hasAttribute("disabled")).toBe(false);
+        // The sessions of the checkout ask with the same scope, so both share one read.
         expect(getContext).toHaveBeenCalledWith(
-          { workspaceId: workspace.workspaceId },
+          {
+            workspaceId: workspace.workspaceId,
+            ...(status === "online" && { targetRunnerId: TEST_RUNNER_ID }),
+          },
           { signal: expect.any(AbortSignal) },
         );
+        expect(getContext).toHaveBeenCalledTimes(1);
         expect(
           within(menu)
             .getAllByRole("button")

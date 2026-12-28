@@ -102,6 +102,41 @@ test("prefetches one catalog for each enabled and ready runtime", async () => {
   }
 });
 
+test("a load reads only the catalogs of the saved active workspace", async () => {
+  const client = new QueryClient();
+  const loadRepoRuntimeCatalog = mock(async (_ref: RuntimeWorkingDirectoryRef) => runtimeCatalog);
+  const workspaces = ["other", "workspace"].map((workspaceId) => ({
+    workspaceId,
+    workspaceName: workspaceId,
+    checkouts: testWorkspaceRecordCheckouts(`/${workspaceId}`),
+    isActive: workspaceId === "workspace",
+  }));
+  const args = {
+    workspaces,
+    activeWorkspace: null,
+    runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
+    statusForRunner: () => ({
+      isCurrent: true,
+      readError: null,
+      streamError: null,
+      statusByKind: { opencode: createHostRuntimeStatusFixture() },
+    }),
+    loadRepoRuntimeCatalog,
+  };
+  const harness = createHarness(client, args);
+  try {
+    await harness.mount();
+    // The app selects the saved workspace after the first render.
+    await harness.update({ ...args, activeWorkspace: workspaces[1]! });
+    expect(loadRepoRuntimeCatalog.mock.calls.map(([ref]) => ref.workspaceId)).toEqual([
+      "workspace",
+    ]);
+  } finally {
+    await harness.unmount();
+    client.clear();
+  }
+});
+
 test("warms one checkout per runner, including favorites outside the active workspace", async () => {
   const client = new QueryClient();
   const { list, remote, checkouts } = testTwoRunnerWorkspace();

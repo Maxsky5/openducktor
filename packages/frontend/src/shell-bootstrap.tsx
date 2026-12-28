@@ -2,6 +2,7 @@ import { StrictMode, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { ClientConnectionProvider } from "@openducktor/frontend-core/connection/client-connection-react";
 import { createClientQueryClient } from "@openducktor/frontend-core/connection/client-query-client";
+import { runnersListQueryOptions } from "@openducktor/frontend-core/queries/runners";
 import { settingsSnapshotQueryOptions } from "@openducktor/frontend-core/queries/workspace";
 import { App } from "./App";
 import { AppCrashShell } from "./components/errors/app-crash-shell";
@@ -164,11 +165,9 @@ export async function bootstrapOpenDucktorShell(
   // draft can stop a host change.
   if (target.kind === "local") saveDrafts = () => connection.saveDrafts();
   const { client } = bridge;
-  const settings = {
-    ...settingsSnapshotQueryOptions(),
-    networkMode: "always",
-    retry: false,
-  } as const;
+  // A lost host fails these reads at once, because only the rendered app can show it.
+  const preload = { networkMode: "always", retry: false } as const;
+  const settings = { ...settingsSnapshotQueryOptions(), ...preload };
   const loadTheme = async () => {
     try {
       const theme =
@@ -182,10 +181,13 @@ export async function bootstrapOpenDucktorShell(
     }
   };
   if (target.kind === "local") {
-    // The settings can wait for a slow runner, so only the theme holds the first render. Both reads
-    // fail at once for a lost host, because only the rendered app can show it.
+    // The settings can wait for a slow runner, so only the theme holds the first render.
     void queryClient.prefetchQuery(settings);
-    await loadTheme();
+    const theme = loadTheme();
+    // The runtime status and the model lists wait for the runners. The workspaces load after the
+    // task stream opens, because a stream that opens later reads every task list a second time.
+    void queryClient.prefetchQuery({ ...runnersListQueryOptions(), ...preload });
+    await theme;
   } else void loadTheme();
   const mode = target.kind === "remote" ? "hash" : (options.routerMode ?? DEFAULT_ROUTER_MODE);
   root.render(

@@ -55,9 +55,9 @@ export function WorkspaceActivityProvider({ children }: PropsWithChildren): Reac
           try {
             const stop = await host.observeAgentSessionLive(input, (envelope) => {
               if (envelope.type === "snapshot" && envelope.isConnectionSnapshot) {
-                void refreshSideChatInventory(queryClient, envelope.workspaceId, "all");
                 const missed = missedRef.current.delete(runnerWorkspaceKey(input));
                 if (attached || missed || envelope.historyReplayGap) {
+                  void refreshSideChatInventory(queryClient, envelope.workspaceId);
                   void refreshSessionSnoozes(queryClient, envelope.workspaceId);
                   void refreshSubagentInventory(queryClient, envelope.workspaceId);
                 }

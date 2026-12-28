@@ -1,4 +1,4 @@
-// The Settings dialog of settings-modal.tsx over a window: the header, the section menu of
+// The Settings dialog of settings-dialog.tsx over a window: the header, the section menu of
 // SettingsSidebar in settings-modal-sidebars.tsx, the panes of the sections that a scene shows, and
 // the footer of settings-modal-footer.tsx. The window is at least md wide, so the menu is a column
 // of buttons. The static frame shows the pane of `section`, and settings-dialog.ts shows one pane
@@ -11,7 +11,7 @@ import "./SettingsDialog.css";
 
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number]["label"];
 
-/** The words of the dialog: settings-modal.tsx and settings-modal-footer.tsx. */
+/** The words of the dialog: settings-dialog.tsx and settings-modal-footer.tsx. */
 export const SETTINGS_TEXT = {
   title: "Settings",
   description: "Manage your agents, workspaces and app preferences.",

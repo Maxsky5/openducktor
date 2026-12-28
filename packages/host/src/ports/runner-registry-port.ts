@@ -25,6 +25,11 @@ export type RunnerRegistryPort = {
   listBindings: RunnerRegistrationPort["listBindings"];
   resolve(target: RunnerTarget, capability?: string): Effect.Effect<RunnerConnection, HostError>;
   check(connection: RunnerConnection, workspaceId?: string): Effect.Effect<void, HostError>;
+  /**
+   * The check of a host event. A session streams many events, so it reads the saved binding of a
+   * workspace once, until a binding changes. A revoked runner loses its link.
+   */
+  checkEvent(connection: RunnerConnection, workspaceId?: string): Effect.Effect<void, HostError>;
   isCurrent(connection: RunnerConnection): boolean;
 };
 export type RunnerManagementPort = Pick<

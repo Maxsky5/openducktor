@@ -15,6 +15,8 @@ type Entry = {
   status: "recovering" | "online";
   reason?: string;
   recovery: Deferred.Deferred<void>;
+  /** The workspaces that the last binding change left on the runner, as far as events named them. */
+  eventWorkspaces: Set<string>;
 };
 
 export const createRunnerRegistry = ({
@@ -93,6 +95,19 @@ export const createRunnerRegistry = ({
           entry.reason,
         );
     });
+  const checkEvent: RunnerRegistryPort["checkEvent"] = (connection, workspaceId) =>
+    Effect.suspend(() => {
+      const known = entryOf(connection)?.eventWorkspaces;
+      if (isCurrent(connection) && (workspaceId === undefined || known?.has(workspaceId)))
+        return Effect.void;
+      return check(connection, workspaceId).pipe(
+        Effect.tap(() =>
+          Effect.sync(() => {
+            if (workspaceId !== undefined) known?.add(workspaceId);
+          }),
+        ),
+      );
+    });
   const awaitOnline = (connection: RunnerConnection) =>
     Effect.gen(function* () {
       const entry = entryOf(connection);
@@ -147,7 +162,12 @@ export const createRunnerRegistry = ({
         return yield* runnerFailure(runnerId, "runner_mismatch");
       yield* store.describe(authority, metadata);
       disconnect(runnerId);
-      links.set(runnerId, { connection, status: "recovering", recovery: Deferred.makeUnsafe() });
+      links.set(runnerId, {
+        connection,
+        status: "recovering",
+        recovery: Deferred.makeUnsafe(),
+        eventWorkspaces: new Set(),
+      });
       yield* changed(runnerId);
     });
   const detached = (connection: RunnerConnection) =>
@@ -226,6 +246,7 @@ export const createRunnerRegistry = ({
     listBindings: store.listBindings,
     resolve,
     check,
+    checkEvent,
     isCurrent,
   };
   const setEndpoint = (next: string | null) => {
@@ -245,7 +266,12 @@ export const createRunnerRegistry = ({
     detached,
     setStatus,
     refresh,
-    publishBindings: () => publishList(true),
+    publishBindings: () =>
+      Effect.suspend(() => {
+        // A running check keeps the previous set, so it cannot restore a removed binding.
+        for (const entry of links.values()) entry.eventWorkspaces = new Set();
+        return publishList(true);
+      }),
     close: () => {
       for (const id of links.keys()) disconnect(id);
     },

@@ -49,7 +49,7 @@ export const createRunnerHostEventForwarder = ({
   observeLive: (envelope: AgentSessionLiveEnvelope) => void;
   reportFailure: (failure: HostOperationErrorAggregate) => Effect.Effect<void>;
 }): RunnerHostEventForwarder => {
-  const { connection, authorize, isCurrent, journaled } = scope;
+  const { connection, authorizeEvent, isCurrent, journaled } = scope;
   const { runnerId, kind } = connection.authority;
   const queueFeed = createLiveChangeQueueFeed({
     observeChanges: (items) =>
@@ -69,7 +69,7 @@ export const createRunnerHostEventForwarder = ({
           field: "event",
           message: "Only the server can publish queue, snooze or child session records.",
         });
-      yield* authorize(source);
+      yield* authorizeEvent(source);
       let payload: AgentSessionLiveEnvelope = source;
       if (payload.type === "snapshot") {
         payload = {
@@ -103,7 +103,7 @@ export const createRunnerHostEventForwarder = ({
         case "openducktor://runtime-changed":
         case "openducktor://usage-index-progress":
         case "openducktor://browser-event":
-          if (kind === "remote") yield* authorize(envelope.payload);
+          if (kind === "remote") yield* authorizeEvent(envelope.payload);
           else if (referencesOtherRunner(resourceScope(envelope.payload).runnerIds, runnerId))
             return yield* runnerFailure(runnerId, "runner_mismatch");
           if (!isCurrent()) return;

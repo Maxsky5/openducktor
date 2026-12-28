@@ -45,7 +45,7 @@ describe("the Settings dialog copied from the app", () => {
 
   test("the header and the footer have the words of the app", async () => {
     const dialog = await readProductWords([
-      `${SETTINGS}/settings-modal.tsx`,
+      `${SETTINGS}/settings-dialog.tsx`,
       `${SETTINGS}/settings-modal-footer.tsx`,
     ]);
     expect(dialog).toContain(`<DialogTitle>${SETTINGS_TEXT.title}</DialogTitle>`);

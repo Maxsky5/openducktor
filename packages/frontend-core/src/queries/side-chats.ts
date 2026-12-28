@@ -77,7 +77,7 @@ export function updateSideChat(client: QueryClient, change: RecordChange) {
 export function refreshSideChatInventory(
   client: QueryClient,
   workspaceId: string,
-  refetchType: "none" | "active" | "all" = "active",
+  refetchType: "none" | "active" = "active",
 ) {
   return client.invalidateQueries({ queryKey: inventoryKey({ workspaceId }), refetchType });
 }
