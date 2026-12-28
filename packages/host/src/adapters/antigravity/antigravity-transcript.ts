@@ -10,6 +10,7 @@ import type {
   AgentEvent,
   AgentModelSelection,
   AgentSessionHistoryMessage,
+  AgentStreamPart,
   AgentUserMessageDisplayPart,
 } from "@openducktor/core";
 import { ANTIGRAVITY_COMPACT_COMMAND, compactionNotice } from "./antigravity-compaction";
@@ -370,13 +371,20 @@ export class AntigravityTranscript {
       type: "assistant_part",
       externalSessionId: this.sessionId,
       timestamp: this.now(),
-      part: {
-        kind: "reasoning",
-        messageId: item.messageId,
-        partId: `${item.messageId}:reasoning`,
-        text: item.text,
-        completed,
-      },
+      part: this.reasoningPart(item, completed),
+    };
+  }
+
+  private reasoningPart(
+    item: OpenItem,
+    completed: boolean,
+  ): Extract<AgentStreamPart, { kind: "reasoning" }> {
+    return {
+      kind: "reasoning",
+      messageId: item.messageId,
+      partId: `${item.messageId}:reasoning`,
+      text: item.text,
+      completed,
     };
   }
 
@@ -387,15 +395,7 @@ export class AntigravityTranscript {
       message.text = item.text;
       return;
     }
-    message.parts = [
-      {
-        kind: "reasoning",
-        messageId: item.messageId,
-        partId: `${item.messageId}:reasoning`,
-        text: item.text,
-        completed,
-      },
-    ];
+    message.parts = [this.reasoningPart(item, completed)];
   }
 
   /**

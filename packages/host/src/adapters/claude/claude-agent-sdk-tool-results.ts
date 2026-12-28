@@ -99,9 +99,10 @@ export const handleClaudeUserToolResultMessage = ({
       state: session,
       tool,
     });
-    const completedResultInput: Parameters<typeof projectClaudeCompletedToolResult>[0] = {
+    const { part: completedPart, todos } = projectClaudeCompletedToolResult({
       callId: result.toolUseId,
       endedAtMs,
+      input,
       isError: result.isError,
       messageId,
       raw: result.raw,
@@ -109,16 +110,10 @@ export const handleClaudeUserToolResultMessage = ({
         result.isError && session.disabledTools?.has(tool)
           ? `${disabledToolReason(tool)}\n${result.text}`
           : result.text,
+      startedAtMs,
       state: session.todosById,
       tool,
-    };
-    if (input) {
-      completedResultInput.input = input;
-    }
-    if (startedAtMs !== undefined) {
-      completedResultInput.startedAtMs = startedAtMs;
-    }
-    const { part: completedPart, todos } = projectClaudeCompletedToolResult(completedResultInput);
+    });
     const part = projectClaudeBackgroundToolResult(
       session,
       result.toolUseId,

@@ -9,6 +9,7 @@ import {
 } from "../../ports/agent-session-send-error";
 import { createAgentMessageDeliveryService } from "./agent-message-delivery-service";
 import { createSessionOperationOwner } from "./session-operation-owner";
+import { operationPolicyStub } from "./test-support/operation-policy-stub";
 
 const target = {
   runnerId: TEST_RUNNER_ID,
@@ -23,22 +24,10 @@ test.each(["default", "steer"] as const)(
   "%s retains acceptance observed between native failure classification and host settlement",
   async (mode) => {
     const observations: AgentSessionLiveEnvelope[] = [];
-    const unexpected = () => Effect.die(new Error("Unexpected policy preparation"));
     const owner = createSessionOperationOwner({
       resolveRoot: () => Effect.succeed(target),
       retain: () => Effect.void,
-      policyFor: () => ({
-        run: (_ref, _operation, work) => work,
-        runSend: (_ref, work) => work,
-        validateRef: unexpected,
-        prepareForkSource: () => Effect.die(new Error("unexpected fork source read")),
-        prepareDelivery: unexpected,
-        prepareSend: unexpected,
-        prepareResume: unexpected,
-        prepareModelUpdate: unexpected,
-        recordAcceptedMessage: unexpected,
-        recordAcceptedGoal: unexpected,
-      }),
+      policyFor: () => operationPolicyStub(),
       publish: (envelope) =>
         Effect.sync(() => {
           observations.push(envelope);

@@ -4,7 +4,6 @@ import { Effect } from "effect";
 import type { HostOperationErrorAggregate } from "../../effect/host-errors";
 import type { ClaudeAgentSdkEvent } from "./claude-agent-sdk-types";
 import {
-  CLAUDE_CONTEXT_USAGE_TIMEOUT_MS,
   flushClaudeLiveContextUsageRefresh,
   readClaudeContextUsageFromQuery,
   scheduleClaudeLiveContextUsageRefresh,
@@ -18,10 +17,6 @@ import {
 } from "./claude-agent-sdk-session-io.test-support";
 
 describe("readClaudeContextUsageFromQuery", () => {
-  test("allows real Claude SDK context usage control calls to take several seconds", () => {
-    expect(CLAUDE_CONTEXT_USAGE_TIMEOUT_MS).toBeGreaterThanOrEqual(30_000);
-  });
-
   const response = (
     totalTokens: number,
     messageTokens: number,

@@ -9,13 +9,13 @@ import {
 } from "@openducktor/adapters-opencode-sdk";
 import type { AgentMessageTarget, AgentSessionLiveEnvelope } from "@openducktor/contracts";
 import { createSessionOperationOwner } from "../../application/agent-sessions/session-operation-owner";
-import type { AgentSessionOperationPolicy } from "../../application/agent-sessions/agent-session-operation-policy";
 import { createOpenCodeSessionControlAdapter } from "./opencode-session-control-adapter";
 import { createOpenCodeLiveSessionState } from "./opencode-live-session-state";
 import {
   createRuntimeHarness,
   runtime as runtimeFixture,
 } from "./opencode-live-session-adapter.test-support";
+import { operationPolicyStub } from "../../application/agent-sessions/test-support/operation-policy-stub";
 
 const ref = {
   runnerId: TEST_RUNNER_ID,
@@ -116,23 +116,10 @@ const createHarness = async (loseModelResponse = false) => {
     systemPrompt: "Current Builder instructions.",
   });
   const events: AgentSessionLiveEnvelope[] = [];
-  const unexpected = () => Effect.die(new Error("Unexpected preparation"));
-  const policy: AgentSessionOperationPolicy = {
-    run: (_target, _operation, work) => work,
-    runSend: (_target, work) => work,
-    validateRef: unexpected,
-    prepareForkSource: () => Effect.die(new Error("unexpected fork source read")),
-    prepareDelivery: unexpected,
-    prepareSend: unexpected,
-    prepareResume: unexpected,
-    prepareModelUpdate: unexpected,
-    recordAcceptedMessage: unexpected,
-    recordAcceptedGoal: unexpected,
-  };
   const owner = createSessionOperationOwner({
     resolveRoot: () => Effect.succeed(target),
     retain: () => Effect.void,
-    policyFor: () => policy,
+    policyFor: () => operationPolicyStub(),
     publish: (event) =>
       Effect.sync(() => {
         events.push(event);

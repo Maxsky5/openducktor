@@ -23,8 +23,9 @@ import {
 import { buildClaudeAgentSdkBaseOptions } from "./claude-agent-sdk-options";
 import { formatClaudeAuthErrorMessage } from "./claude-auth-error";
 import { AsyncInputQueue } from "./claude-agent-sdk-queue";
-import { INIT_TIMEOUT_MS, withTimeout } from "./claude-agent-sdk-utils";
+import { INIT_TIMEOUT_MS } from "./claude-agent-sdk-utils";
 import { disableLimit } from "./claude-tool-availability";
+import { withTimeout } from "../../infrastructure/with-timeout";
 
 /** Global Settings needs its own query so catalog reads do not alter a live session. */
 export const readClaudeToolCatalog = (

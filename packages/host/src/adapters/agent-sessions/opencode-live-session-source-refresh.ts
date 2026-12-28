@@ -118,13 +118,16 @@ export const applyOpenCodeSessionSources = ({
     let contextUsage = sessions.get(refKey)?.snapshot.contextUsage ?? earlyContext.get(ref);
     if (source.contextUsage !== undefined)
       contextUsage = source.contextUsage === null ? null : toContextUsage(source.contextUsage);
-    const snapshotInput: OpenCodeLiveSnapshotInput = {
-      ref,
-      activity: source.runtimeActivity,
-      title: source.title,
-      startedAt: source.startedAt,
+    const pending = {
       pendingApprovals: approvals.map(({ request }) => request),
       pendingQuestions: questions.map(({ request }) => request),
+    };
+    const snapshotInput: OpenCodeLiveSnapshotInput = {
+      ref,
+      activity: openCodeActivityForPending(pending, source.runtimeActivity),
+      title: source.title,
+      startedAt: source.startedAt,
+      ...pending,
       contextUsage,
     };
     if (source.parentExternalSessionId) {
@@ -133,19 +136,14 @@ export const applyOpenCodeSessionSources = ({
     if (source.sessionAssociation.kind === "repository") {
       snapshotInput.repositoryScope = toClientRepositoryScope(source.sessionAssociation);
     }
-    const base: OpenCodeLiveSession = {
+    const session: OpenCodeLiveSession = {
       runtimeActivity: source.runtimeActivity,
       snapshot: parseOpenCodeLiveSnapshot(snapshotInput, "opencode-live-session.refresh-source"),
     };
-    if (source.sessionAssociation.kind !== "unbound") base.sessionScope = source.sessionAssociation;
+    if (source.sessionAssociation.kind !== "unbound")
+      session.sessionScope = source.sessionAssociation;
     stagedSessions.push({
-      session: {
-        ...base,
-        snapshot: parseOpenCodeLiveSnapshot(
-          { ...base.snapshot, activity: openCodeActivityForPending(base) },
-          "opencode-live-session.refresh-activity",
-        ),
-      },
+      session,
       requests: [...approvals, ...questions],
       queuedMessages: (source.queuedMessages ?? []).map((event) => ({
         type: "transcript_event",

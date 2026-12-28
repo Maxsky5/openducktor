@@ -2,9 +2,7 @@ import {
   type ModelInfo,
   type Options,
   type Query,
-  query,
   type SDKUserMessage,
-  type SlashCommand,
 } from "@anthropic-ai/claude-agent-sdk";
 import { CLAUDE_RUNTIME_DESCRIPTOR, type AgentSpeedAvailability } from "@openducktor/contracts";
 import {
@@ -24,12 +22,9 @@ import {
 import { formatClaudeAuthErrorMessage, isClaudeAuthenticationError } from "./claude-auth-error";
 import { buildClaudeAgentSdkBaseOptions } from "./claude-agent-sdk-options";
 import { AsyncInputQueue } from "./claude-agent-sdk-queue";
-import { INIT_TIMEOUT_MS, withTimeout } from "./claude-agent-sdk-utils";
+import { INIT_TIMEOUT_MS } from "./claude-agent-sdk-utils";
 import { CLAUDE_FAST_SPEED_LEVEL, readClaudeSpeedAvailability } from "./claude-speed-metadata";
-
-export { toClaudeHistoryMessages } from "./claude-agent-sdk-history";
-export { loadClaudeHistory } from "./claude-agent-sdk-history-loader";
-export { toClaudeSkillCatalog, toClaudeSlashCommandCatalog };
+import { withTimeout } from "../../infrastructure/with-timeout";
 
 export type ClaudeCatalogQueryFactory = (input: {
   prompt: AsyncIterable<SDKUserMessage>;
@@ -156,22 +151,16 @@ const formatClaudeCatalogError = (
   cause: unknown,
   launchOptions?: ClaudeCatalogLaunchOptions,
 ): Error => {
-  const redact = launchOptions?.redact ?? ((text: string) => text);
-  if (isClaudeAuthenticationError(cause)) {
-    const detail = cause instanceof Error ? redact(cause.message) : redact(String(cause));
-    return new AgentRuntimeQueryError(
-      "request_failed",
-      formatClaudeAuthErrorMessage(
-        launchOptions?.profileLabel ?? "Claude",
-        launchOptions?.loginFolder ?? null,
-        detail,
-      ),
-    );
-  }
-  if (launchOptions?.redact) {
-    return redactError(cause, redact);
-  }
-  return cause instanceof Error ? cause : new Error(String(cause));
+  const error = redactError(cause, launchOptions?.redact ?? ((text) => text));
+  if (!isClaudeAuthenticationError(cause)) return error;
+  return new AgentRuntimeQueryError(
+    "request_failed",
+    formatClaudeAuthErrorMessage(
+      launchOptions?.profileLabel ?? "Claude",
+      launchOptions?.loginFolder ?? null,
+      error.message,
+    ),
+  );
 };
 
 const openClaudeCatalogSession = async (
@@ -183,7 +172,6 @@ const openClaudeCatalogSession = async (
   readOptions: Partial<Options> = {},
 ): Promise<ClaudeCatalogSession> => {
   const queue = new AsyncInputQueue<SDKUserMessage>();
-  const abortController = new AbortController();
   const options = {
     ...buildClaudeAgentSdkBaseOptions({
       claudeExecutablePath,
@@ -193,8 +181,7 @@ const openClaudeCatalogSession = async (
       redact: launchOptions?.redact,
     }),
     ...readOptions,
-    abortController,
-  } satisfies NonNullable<Parameters<typeof query>[0]>["options"];
+  } satisfies Options;
   const sdkQuery = createQuery({
     prompt: queue,
     options,
@@ -278,15 +265,11 @@ const readClaudeCatalogSurfaces = async (
   session: ClaudeCatalogSession,
 ): Promise<AgentRuntimeCatalogRead> => {
   const { sdkQuery } = session;
-  let commands: Promise<SlashCommand[]> | undefined;
-  const readCommands = (): Promise<SlashCommand[]> => {
-    commands ??= sdkQuery.supportedCommands();
-    return commands;
-  };
+  const commands = sdkQuery.supportedCommands();
   const [models, slashCommands, skills, subagents] = await Promise.all([
     readClaudeModelSurface(session),
-    readCatalogSurface(async () => toClaudeSlashCommandCatalog(await readCommands())),
-    readCatalogSurface(async () => toClaudeSkillCatalog(await readCommands())),
+    readCatalogSurface(async () => toClaudeSlashCommandCatalog(await commands)),
+    readCatalogSurface(async () => toClaudeSkillCatalog(await commands)),
     readCatalogSurface(async () => toClaudeSubagentCatalog(await sdkQuery.supportedAgents())),
   ]);
   return {

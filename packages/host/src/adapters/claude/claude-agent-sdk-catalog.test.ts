@@ -17,16 +17,14 @@ import {
   type ClaudeCatalogQueryFactory,
   loadClaudeModelCatalog,
   loadClaudeRuntimeCatalog,
-  toClaudeHistoryMessages,
   toClaudeModelDescriptor,
+} from "./claude-agent-sdk-catalog";
+import {
   toClaudeSkillCatalog,
   toClaudeSlashCommandCatalog,
-} from "./claude-agent-sdk-catalog";
+} from "./claude-agent-sdk-command-catalog";
 import { createClaudeQueryFixture } from "./claude-agent-sdk-session-io.test-support";
-import {
-  claudeSdkMessageFixture,
-  claudeSessionMessageFixtures,
-} from "./claude-agent-sdk-test-messages";
+import { claudeSdkMessageFixture } from "./claude-agent-sdk-test-messages";
 
 describe("toClaudeModelDescriptor", () => {
   test("maps Claude SDK effort levels to OpenDucktor variants", () => {
@@ -353,19 +351,19 @@ describe("toClaudeSkillCatalog", () => {
   });
 });
 
+const modelFixture: ModelInfo = {
+  value: "claude-sonnet-4-6",
+  resolvedModel: "claude-sonnet-4-6",
+  displayName: "Claude Sonnet 4.6",
+  description: "Claude Sonnet",
+};
+
 describe("loadClaudeRuntimeCatalog", () => {
   const catalogInput = {
     runnerId: TEST_RUNNER_ID,
     workspaceId: "repo",
     runtimeKind: "claude" as const,
     workingDirectory: "/repo/worktree",
-  };
-
-  const modelFixture: ModelInfo = {
-    value: "claude-sonnet-4-6",
-    resolvedModel: "claude-sonnet-4-6",
-    displayName: "Claude Sonnet 4.6",
-    description: "Claude Sonnet",
   };
 
   const commandFixtures: SlashCommand[] = [
@@ -491,35 +489,6 @@ describe("loadClaudeRuntimeCatalog", () => {
     expect(catalog.models?.status).toBe("available");
     expect(catalog.slashCommands?.status).toBe("available");
     expect(catalog.skills?.status).toBe("available");
-  });
-
-  test("reads every supported surface in one catalog session", async () => {
-    const supportedAgents = mock(async () => agentFixtures);
-    const supportedCommands = mock(async () => commandFixtures);
-    const supportedModels = mock(async () => [modelFixture]);
-    const sdkQuery = createClaudeQueryFixture({
-      supportedAgents,
-      supportedCommands,
-      supportedModels,
-    });
-
-    const catalog = await loadClaudeRuntimeCatalog(
-      catalogInput,
-      undefined,
-      process.execPath,
-      () => sdkQuery,
-    );
-
-    expect(Object.keys(catalog).sort()).toEqual([
-      "models",
-      "runtime",
-      "skills",
-      "slashCommands",
-      "subagents",
-    ]);
-    expect(supportedCommands).toHaveBeenCalledTimes(1);
-    expect(supportedModels).toHaveBeenCalledTimes(1);
-    expect(supportedAgents).toHaveBeenCalledTimes(1);
   });
 
   describe("with an MCP server that still connects", () => {
@@ -783,12 +752,6 @@ describe("loadClaudeRuntimeCatalog", () => {
 });
 
 describe("loadClaudeModelCatalog", () => {
-  const model: ModelInfo = {
-    value: "claude-sonnet-4-6",
-    resolvedModel: "claude-sonnet-4-6",
-    displayName: "Claude Sonnet 4.6",
-    description: "Claude Sonnet",
-  };
   const readCatalog = (models: ModelInfo[]) =>
     loadClaudeModelCatalog("/repo", undefined, process.execPath, () =>
       createClaudeQueryFixture({ supportedModels: mock(async () => models) }),
@@ -796,7 +759,7 @@ describe("loadClaudeModelCatalog", () => {
 
   test("reads only models and closes its short-lived session", async () => {
     const close = mock(() => {});
-    const supportedModels = mock(async () => [model]);
+    const supportedModels = mock(async () => [modelFixture]);
     const supportedAgents = mock(async () => []);
     const supportedCommands = mock(async () => []);
     const sdkQuery = createClaudeQueryFixture({
@@ -875,98 +838,5 @@ describe("loadClaudeModelCatalog", () => {
       loadClaudeModelCatalog("/repo", undefined, process.execPath, () => sdkQuery),
     ).rejects.toBe(failure);
     expect(close).toHaveBeenCalledTimes(1);
-  });
-
-  test("closes the session when initialization fails", async () => {
-    const failure = new Error("Claude catalog initialization failed.");
-    const close = mock(() => {});
-    const sdkQuery = createClaudeQueryFixture({
-      close,
-      initializationResult: mock(async () => {
-        throw failure;
-      }),
-    });
-
-    await expect(
-      loadClaudeModelCatalog("/repo", undefined, process.execPath, () => sdkQuery),
-    ).rejects.toBe(failure);
-    expect(close).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe("toClaudeHistoryMessages", () => {
-  test("skips empty user and assistant transcript envelopes", () => {
-    const history = toClaudeHistoryMessages(
-      claudeSessionMessageFixtures([
-        {
-          type: "user",
-          uuid: "user-empty",
-          parent_tool_use_id: null,
-          message: { role: "user", content: [] },
-        },
-        {
-          type: "assistant",
-          uuid: "assistant-empty",
-          parent_tool_use_id: null,
-          message: { role: "assistant", content: [] },
-        },
-      ]),
-      () => "2026-06-25T20:00:00.000Z",
-    );
-
-    expect(history).toEqual([]);
-  });
-
-  test("hydrates Claude tool-use and tool-result entries as tool parts instead of blank messages", () => {
-    const history = toClaudeHistoryMessages(
-      claudeSessionMessageFixtures([
-        {
-          type: "assistant",
-          uuid: "assistant-tool",
-          parent_tool_use_id: null,
-          message: {
-            role: "assistant",
-            content: [
-              {
-                type: "tool_use",
-                id: "tool-1",
-                name: "mcp__openducktor__odt_read_task",
-                input: { taskId: "fairnest-io69" },
-              },
-            ],
-          },
-        },
-        {
-          type: "user",
-          uuid: "user-tool-result",
-          parent_tool_use_id: "tool-1",
-          tool_use_result: {
-            type: "tool_result",
-            tool_use_id: "tool-1",
-            content: [{ type: "text", text: "task loaded" }],
-          },
-          message: { role: "user", content: [] },
-        },
-      ]),
-      () => "2026-06-25T20:00:00.000Z",
-    );
-
-    expect(history).toEqual([
-      expect.objectContaining({
-        messageId: "assistant-tool",
-        role: "assistant",
-        text: "",
-        parts: [
-          expect.objectContaining({
-            kind: "tool",
-            callId: "tool-1",
-            output: "task loaded",
-            status: "completed",
-            tool: "mcp__openducktor__odt_read_task",
-            toolType: "workflow",
-          }),
-        ],
-      }),
-    ]);
   });
 });

@@ -14,6 +14,7 @@ import {
 } from "./claude-transcript-json";
 import { scanClaudeTranscriptInWorkers } from "./claude-transcript-parallel-scan";
 import type { ClaudeTranscriptReadMode } from "./claude-transcript-retention";
+import { readBoundedFileBytes } from "../filesystem/bounded-file-read";
 
 export const CLAUDE_TRANSCRIPT_MISSING_MESSAGE =
   "The selected Claude session is unavailable. Check its history on the host.";
@@ -309,14 +310,10 @@ export const readClaudeTranscriptSidecar = (path: string): Effect.Effect<string,
         try: async () => {
           if ((await file.stat()).size > 64 * 1024)
             throw new Error("The subagent sidecar must be at most 64 KiB.");
-          const buffer = Buffer.allocUnsafe(64 * 1024 + 1);
-          let size = 0;
-          while (size < buffer.length) {
-            const { bytesRead } = await file.read(buffer, size, buffer.length - size, size);
-            if (bytesRead === 0) return buffer.subarray(0, size).toString("utf8");
-            size += bytesRead;
-          }
-          throw new Error("The subagent sidecar must be at most 64 KiB.");
+          const bytes = await readBoundedFileBytes(file, 64 * 1024 + 1);
+          if (bytes.length > 64 * 1024)
+            throw new Error("The subagent sidecar must be at most 64 KiB.");
+          return bytes.toString("utf8");
         },
         catch: (cause) => sourceError("read sidecar", path, cause),
       }),

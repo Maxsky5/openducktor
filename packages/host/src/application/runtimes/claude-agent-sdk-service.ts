@@ -146,10 +146,7 @@ export type ClaudeAgentSdkService = {
   resolvePendingApproval(
     input: import("@openducktor/contracts").AgentSessionLiveRef & { requestId: string },
   ): Effect.Effect<
-    {
-      owner: import("@openducktor/contracts").AgentSessionLiveRef;
-      root: import("@openducktor/contracts").AgentSessionLiveRef;
-    },
+    { owner: import("@openducktor/contracts").AgentSessionLiveRef },
     ClaudeAgentSdkServiceError
   >;
   prepareQuestionReply(

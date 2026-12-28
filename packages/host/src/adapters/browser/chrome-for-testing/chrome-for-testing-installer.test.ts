@@ -134,13 +134,10 @@ describe("createChromeForTestingInstallation", () => {
     const { root, install, installation } = await setUp({ fetch: serve(tampered) });
     await mkdir(path.join(root, "120.0.0.0"), { recursive: true });
 
-    const result = await Effect.runPromise(Effect.result(install()));
+    const failure = await Effect.runPromise(Effect.flip(install()));
 
-    expect(result._tag).toBe("Failure");
-    if (result._tag === "Failure") {
-      expect(result.failure.message).toContain("does not match the pinned SHA-256 checksum");
-      expect(result.failure.message).toContain("OpenDucktor deleted the file");
-    }
+    expect(failure.message).toContain("does not match the pinned SHA-256 checksum");
+    expect(failure.message).toContain("OpenDucktor deleted the file");
     expect(await readdir(root)).toEqual(["120.0.0.0"]);
     expect(await Effect.runPromise(installation.isInstalled)).toBe(false);
   });
@@ -152,13 +149,10 @@ describe("createChromeForTestingInstallation", () => {
       },
     });
 
-    const result = await Effect.runPromise(Effect.result(install()));
+    const failure = await Effect.runPromise(Effect.flip(install()));
 
-    expect(result._tag).toBe("Failure");
-    if (result._tag === "Failure") {
-      expect(result.failure.message).toContain("getaddrinfo ENOTFOUND storage.googleapis.com");
-      expect(result.failure.message).toContain("Check the network connection");
-    }
+    expect(failure.message).toContain("getaddrinfo ENOTFOUND storage.googleapis.com");
+    expect(failure.message).toContain("Check the network connection");
     expect(await readdir(root)).toEqual([]);
   });
 
@@ -167,12 +161,9 @@ describe("createChromeForTestingInstallation", () => {
       fetch: async () => new Response("missing", { status: 404, statusText: "Not Found" }),
     });
 
-    const result = await Effect.runPromise(Effect.result(install()));
+    const failure = await Effect.runPromise(Effect.flip(install()));
 
-    expect(result._tag).toBe("Failure");
-    if (result._tag === "Failure") {
-      expect(result.failure.message).toContain("HTTP 404 Not Found");
-    }
+    expect(failure.message).toContain("HTTP 404 Not Found");
   });
 
   test("stops a download that is larger than the pin", async () => {
@@ -180,12 +171,9 @@ describe("createChromeForTestingInstallation", () => {
       archive: archiveFor(ARCHIVE_BYTES.slice(0, 1024)),
     });
 
-    const result = await Effect.runPromise(Effect.result(install()));
+    const failure = await Effect.runPromise(Effect.flip(install()));
 
-    expect(result._tag).toBe("Failure");
-    if (result._tag === "Failure") {
-      expect(result.failure.message).toContain("larger than the pinned 1024 bytes");
-    }
+    expect(failure.message).toContain("larger than the pinned 1024 bytes");
   });
 
   test("an interrupted download leaves no file behind", async () => {

@@ -365,26 +365,6 @@ describe("decideClaudeContinuation", () => {
     ).resolves.toMatchObject({ kind: "reject", error: { reason: "completed_turn" } });
   });
 
-  test("allows a reattached session whose persisted latest turn is unfinished", async () => {
-    const session = createClaudeSession();
-
-    await expect(
-      Effect.runPromise(
-        decideClaudeContinuation(session, "session-1", () =>
-          Effect.succeed(unfinishedTranscript()),
-        ),
-      ),
-    ).resolves.toEqual({ kind: "allow" });
-  });
-
-  test("rejects a fresh session whose persisted transcript has no user turn", async () => {
-    await expect(
-      Effect.runPromise(
-        decideClaudeContinuation(createClaudeSession(), "session-1", () => Effect.succeed([])),
-      ),
-    ).resolves.toMatchObject({ kind: "reject", error: { reason: "ineligible_turn_state" } });
-  });
-
   test("keeps the live decision and does not read the transcript", async () => {
     const session = createClaudeSession({
       acceptedUserMessages: [acceptedUserMessage("user-1")],

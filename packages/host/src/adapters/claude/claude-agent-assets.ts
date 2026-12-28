@@ -8,13 +8,15 @@ import {
 } from "@anthropic-ai/claude-agent-sdk";
 import { Effect } from "effect";
 import {
+  errorMessage,
   HostOperationError,
   type HostOperationErrorAggregate,
   toHostOperationError,
 } from "../../effect/host-errors";
 import { buildClaudeAgentSdkBaseOptions } from "./claude-agent-sdk-options";
 import { AsyncInputQueue } from "./claude-agent-sdk-queue";
-import { INIT_TIMEOUT_MS, withTimeout } from "./claude-agent-sdk-utils";
+import { INIT_TIMEOUT_MS } from "./claude-agent-sdk-utils";
+import { withTimeout } from "../../infrastructure/with-timeout";
 
 export type ClaudeAssetRuntime = {
   readonly claudeExecutablePath: string;
@@ -157,7 +159,7 @@ export const createClaudeCliRunner =
       catch: (cause) =>
         new HostOperationError({
           operation: "claudeAssets.cli",
-          message: `${command} failed (${cause instanceof Error ? cause.message : String(cause)}). Run it in a terminal to see the reason.`,
+          message: `${command} failed (${errorMessage(cause)}). Run it in a terminal to see the reason.`,
         }),
     });
   };

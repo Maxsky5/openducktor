@@ -2,7 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { toClaudeHistoryMessages } from "./claude-agent-sdk-history";
 import { claudeDeniedActionConsent } from "./claude-agent-sdk-tool-denials";
 import { toClaudeMessageFromParts } from "./claude-agent-sdk-messages";
-import { claudeSessionMessageFixture as toSessionMessage } from "./claude-agent-sdk-test-messages";
+import {
+  claudeSessionMessageFixture as toSessionMessage,
+  claudeSessionMessageFixtures,
+} from "./claude-agent-sdk-test-messages";
 
 describe("claude-agent-sdk-history", () => {
   test("preserves Claude transcript timestamps when loading history", () => {
@@ -985,5 +988,27 @@ describe("claude-agent-sdk-history", () => {
       text: "/grill-me",
       displayParts: [{ kind: "text", text: "/grill-me" }],
     });
+  });
+
+  test("skips empty user and assistant transcript envelopes", () => {
+    const history = toClaudeHistoryMessages(
+      claudeSessionMessageFixtures([
+        {
+          type: "user",
+          uuid: "user-empty",
+          parent_tool_use_id: null,
+          message: { role: "user", content: [] },
+        },
+        {
+          type: "assistant",
+          uuid: "assistant-empty",
+          parent_tool_use_id: null,
+          message: { role: "assistant", content: [] },
+        },
+      ]),
+      () => "2026-06-25T20:00:00.000Z",
+    );
+
+    expect(history).toEqual([]);
   });
 });

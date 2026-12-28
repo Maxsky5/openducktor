@@ -139,13 +139,13 @@ export const createClaudeCompletedToolPart = ({
 }: {
   callId: string;
   endedAtMs: number;
-  input?: ClaudeToolInput;
+  input?: ClaudeToolInput | undefined;
   isError: boolean;
   messageId: string;
-  metadata?: NonNullable<ClaudeToolPart["metadata"]>;
-  preview?: string;
+  metadata?: ClaudeToolPart["metadata"] | undefined;
+  preview?: string | undefined;
   raw?: ClaudeDecodedToolResult["raw"];
-  startedAtMs?: number;
+  startedAtMs?: number | undefined;
   text: string;
   tool: string;
 }): ClaudeToolPart => {

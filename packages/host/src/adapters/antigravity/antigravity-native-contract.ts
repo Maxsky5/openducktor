@@ -6,6 +6,7 @@ import {
 } from "@agentclientprotocol/sdk/unstable";
 import { compareRuntimeVersion } from "@openducktor/core";
 import { advertisesAntigravitySystemPrompt, readAcpErrorCode } from "./antigravity-native-payloads";
+import { errorMessage } from "../../effect/host-errors";
 
 /** The first Antigravity CLI that OpenDucktor checked: ACP v1 with a client system prompt. */
 export const ANTIGRAVITY_MINIMUM_VERSION = "1.5.14";
@@ -88,6 +89,4 @@ type AntigravitySessionMeta = {
 export const describeAntigravityRequestError = (cause: unknown): string =>
   readAcpErrorCode(cause) === ACP_AUTH_REQUIRED_CODE
     ? `Antigravity needs a sign-in. ${ANTIGRAVITY_SIGN_IN_ACTION}`
-    : cause instanceof Error
-      ? cause.message
-      : String(cause);
+    : errorMessage(cause);

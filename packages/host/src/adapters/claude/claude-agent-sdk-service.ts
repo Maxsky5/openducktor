@@ -45,7 +45,8 @@ import type {
 import { Effect } from "effect";
 import { toHostOperationError } from "../../effect/host-errors";
 import type { RuntimeSessionTarget } from "../../ports/runtime-registry-port";
-import { loadClaudeHistory, loadClaudeRuntimeCatalog } from "./claude-agent-sdk-catalog";
+import { loadClaudeRuntimeCatalog } from "./claude-agent-sdk-catalog";
+import { loadClaudeHistory } from "./claude-agent-sdk-history-loader";
 import {
   type WorkspaceFileSearch,
   createWorkspaceFileSearch,

@@ -134,7 +134,7 @@ export const createAntigravityLiveSessionAdapterPreparer =
       const projection = createAntigravityLiveSessionProjection({ runtimeId, binding });
       const fileSearch = createFileSearch();
       const redactCause = (cause: unknown): Error => redactError(cause, redact);
-      const connection = new AntigravityAgentConnection(undefined, redact);
+      const connection = new AntigravityAgentConnection(redact);
       const sessions = new AntigravitySessionRegistry();
       const controller = new AntigravitySessionController({
         connection,
@@ -328,7 +328,6 @@ export const createAntigravityLiveSessionAdapterPreparer =
               const ref = toLiveSessionRef(input);
               return {
                 owner: ref,
-                root: ref,
                 request: sessions.require(ref).pendingApproval(input.requestId),
               };
             },

@@ -3,7 +3,7 @@ import { emitBackgroundTaskSnapshot } from "./claude-agent-sdk-background-task-e
 import type { AgentEvent, AgentModelSelection } from "@openducktor/core";
 import { handleAssistantError, updateRateLimit } from "./claude-agent-sdk-errors";
 import { projectClaudeBackgroundTaskEdge } from "./claude-agent-sdk-background-tools";
-import { toClaudeSlashCommandCatalog } from "./claude-agent-sdk-catalog";
+import { toClaudeSlashCommandCatalog } from "./claude-agent-sdk-command-catalog";
 import { handleClaudeCompactionBoundary } from "./claude-agent-sdk-compaction";
 import {
   advanceStreamAssistantMessageIdentity,

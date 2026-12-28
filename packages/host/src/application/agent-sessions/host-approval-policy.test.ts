@@ -173,7 +173,7 @@ describe("host workflow approval policy", () => {
       resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
       live: {
         resolvePendingApproval: () =>
-          Effect.succeed({ owner: child, root, request, runtimeId: "generation-1" }),
+          Effect.succeed({ owner: child, request, runtimeId: "generation-1" }),
         list: () => Effect.succeed([snapshot(), snapshot(root, undefined)]),
         replyApproval: (input, options) =>
           Effect.gen(function* () {
@@ -227,7 +227,7 @@ describe("host workflow approval policy", () => {
       resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
       live: {
         resolvePendingApproval: () =>
-          Effect.succeed({ owner: child, root, request, runtimeId: "generation-1" }),
+          Effect.succeed({ owner: child, request, runtimeId: "generation-1" }),
         list: () => Effect.succeed([snapshot(), snapshot(root, undefined)]),
         replyApproval: (input) => Effect.sync(() => void calls.push(input)),
         reportApprovalPolicyFailure: (_ref, message) =>
@@ -263,7 +263,7 @@ describe("host workflow approval policy", () => {
       resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
       live: {
         resolvePendingApproval: () =>
-          Effect.succeed({ owner: child, root, request, runtimeId: "generation-1" }),
+          Effect.succeed({ owner: child, request, runtimeId: "generation-1" }),
         list: () => Effect.succeed([snapshot(), snapshot(root, undefined)]),
         replyApproval: (_input, options) =>
           Effect.gen(function* () {
@@ -305,7 +305,7 @@ describe("host workflow approval policy", () => {
     const policy = createHostApprovalPolicy({
       resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
       live: {
-        resolvePendingApproval: () => Effect.succeed({ owner: child, root, request, runtimeId }),
+        resolvePendingApproval: () => Effect.succeed({ owner: child, request, runtimeId }),
         list: () => Effect.succeed([snapshot(), snapshot(root, undefined)]),
         replyApproval: (_input, options) =>
           Effect.gen(function* () {

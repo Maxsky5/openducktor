@@ -3,6 +3,7 @@ import { constants as fsConstants } from "node:fs";
 import { lstat, open, type FileHandle } from "node:fs/promises";
 import path from "node:path";
 import { Effect } from "effect";
+import { readBoundedFileBytes } from "../filesystem/bounded-file-read";
 
 export const isPathWithinRoot = (
   candidate: string,
@@ -46,14 +47,8 @@ export const readRegularFileNoFollow = (
       if (!info.isFile()) return { kind: "unreadable" };
       if (options.requireSingleLink && info.nlink !== 1) return { kind: "hardlink" };
       if (info.size > options.maxBytes) return { kind: "too_large", size: info.size };
-      const buffer = Buffer.alloc(info.size);
-      let filled = 0;
-      while (filled < buffer.length) {
-        const { bytesRead } = await handle.read(buffer, filled, buffer.length - filled, filled);
-        if (bytesRead === 0) break;
-        filled += bytesRead;
-      }
-      return { kind: "ok", bytes: buffer.subarray(0, filled), size: filled };
+      const bytes = await readBoundedFileBytes(handle, info.size);
+      return { kind: "ok", bytes, size: bytes.length };
     } catch (cause) {
       if (cause instanceof Error && "code" in cause) {
         if (cause.code === "ELOOP") return { kind: "symlink" };

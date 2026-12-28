@@ -119,9 +119,7 @@ export const openCodeSessionTreeRefs = (
 ): AgentSessionLiveRef[] => {
   const all = [...sessions];
   const refs = [toLiveSessionRef(ref)];
-  for (let index = 0; index < refs.length; index += 1) {
-    const parent = refs[index];
-    if (!parent) continue;
+  for (const parent of refs) {
     for (const session of all)
       if (
         session.snapshot.parentExternalSessionId === parent.externalSessionId &&
@@ -177,25 +175,29 @@ export const withStatusUnavailable = (
 export const withReadStatus = (
   session: OpenCodeLiveSession,
   runtimeActivity: AgentSessionActivity,
-): OpenCodeLiveSession => {
-  const next = { ...session, runtimeActivity, snapshot: withConfirmedStatus(session.snapshot) };
-  return {
-    ...next,
-    snapshot: parseOpenCodeLiveSnapshot(
-      { ...next.snapshot, activity: openCodeActivityForPending(next) },
-      "opencode-live-session.refresh-status",
-    ),
-  };
-};
+): OpenCodeLiveSession => ({
+  ...session,
+  runtimeActivity,
+  snapshot: parseOpenCodeLiveSnapshot(
+    {
+      ...withConfirmedStatus(session.snapshot),
+      activity: openCodeActivityForPending(session.snapshot, runtimeActivity),
+    },
+    "opencode-live-session.refresh-status",
+  ),
+});
 
-export const openCodeActivityForPending = (session: OpenCodeLiveSession): AgentSessionActivity => {
-  if (session.snapshot.pendingQuestions.length > 0) {
+export const openCodeActivityForPending = (
+  pending: Pick<AgentSessionLiveSnapshot, "pendingApprovals" | "pendingQuestions">,
+  runtimeActivity: AgentSessionActivity,
+): AgentSessionActivity => {
+  if (pending.pendingQuestions.length > 0) {
     return "waiting_for_question";
   }
-  if (session.snapshot.pendingApprovals.length > 0) {
+  if (pending.pendingApprovals.length > 0) {
     return "waiting_for_permission";
   }
-  return session.runtimeActivity;
+  return runtimeActivity;
 };
 
 export const parseOpenCodeLiveSnapshot = (

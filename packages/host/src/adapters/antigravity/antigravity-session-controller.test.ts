@@ -15,7 +15,11 @@ import {
   type SessionUpdate,
 } from "@agentclientprotocol/sdk/unstable";
 import { type AgentSessionScope, slashCommandCatalogSchema } from "@openducktor/contracts";
-import { AgentSessionMessageRefusedError, AgentSessionTurnActiveError } from "@openducktor/core";
+import {
+  type AgentModelSelection,
+  AgentSessionMessageRefusedError,
+  AgentSessionTurnActiveError,
+} from "@openducktor/core";
 import { createHash } from "node:crypto";
 import { prepareRuntimeHandoffHistory } from "../../application/agent-sessions/runtime-handoff-history";
 import {
@@ -24,6 +28,7 @@ import {
 } from "./antigravity-test-agent.test-support";
 
 type Harness = Awaited<ReturnType<typeof createConnectedController>>;
+type OpenPrompt = Awaited<ReturnType<Harness["fake"]["waitForPrompts"]>>;
 
 const workflowScope = (role: "build" | "qa"): AgentSessionScope => ({
   kind: "workflow",
@@ -32,19 +37,26 @@ const workflowScope = (role: "build" | "qa"): AgentSessionScope => ({
   role,
 });
 
-const startBuildSession = async (harness: Harness, role: "build" | "qa" = "build") => {
+const defaultModel: AgentModelSelection = {
+  runtimeKind: "antigravity",
+  providerId: "antigravity",
+  modelId: "gemini-3.8-flash",
+  variant: "low",
+};
+
+/** A null model starts the session without a model selection. */
+const startBuildSession = async (
+  harness: Harness,
+  role: "build" | "qa" = "build",
+  model: AgentModelSelection | null = defaultModel,
+) => {
   const summary = await harness.controller.startSession({
     runnerId: TEST_RUNNER_ID,
     workspaceId: "workspace-1",
     workingDirectory: "/repo/worktree",
     sessionScope: workflowScope(role),
     systemPrompt: "Build the task.",
-    model: {
-      runtimeKind: "antigravity",
-      providerId: "antigravity",
-      modelId: "gemini-3.8-flash",
-      variant: "low",
-    },
+    ...(model && { model }),
   });
   return {
     summary,
@@ -57,6 +69,15 @@ const startBuildSession = async (harness: Harness, role: "build" | "qa" = "build
     },
   };
 };
+
+/** The ref of a saved session that this runtime does not hold. */
+const savedRef = {
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "workspace-1",
+  runtimeKind: "antigravity",
+  workingDirectory: "/repo/worktree",
+  externalSessionId: "saved-1",
+} as const;
 
 const workspaceScope = (designer: boolean): AgentSessionScope => ({
   kind: "repository",
@@ -125,6 +146,17 @@ const lastSnapshot = (harness: Harness) =>
   harness.changes.flatMap((change) => change.snapshots).at(-1);
 
 /** Runs the pending callbacks. Fake timers do not hold `setImmediate`. */
+/** Sends one text chunk of the reply to a prompt. */
+const sendChunk = (
+  prompt: OpenPrompt,
+  text: string,
+  sessionUpdate: "agent_message_chunk" | "agent_thought_chunk" = "agent_message_chunk",
+) =>
+  prompt.client.notify(methods.client.session.update, {
+    sessionId: prompt.params.sessionId,
+    update: { sessionUpdate, content: { type: "text", text } },
+  });
+
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
 /** Resolves when the session activation starts to wait for its workflows server. */
@@ -356,10 +388,7 @@ describe("AntigravitySessionController", () => {
     expect(accepted.message).toBe("Hello");
     expect(userMessages(harness)).toEqual([{ state: "read", submissionId: undefined }]);
     expect(lastSnapshot(harness)?.activity).toBe("running");
-    await prompt.client.notify(methods.client.session.update, {
-      sessionId: ref.externalSessionId,
-      update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Hi there" } },
-    });
+    await sendChunk(prompt, "Hi there");
 
     prompt.respond({ stopReason: "end_turn" });
     await settle();
@@ -393,10 +422,7 @@ describe("AntigravitySessionController", () => {
     expect(content.text).toContain(admissionId);
     expect(content.text).toEndWith("Continue.");
 
-    await prompt.client.notify(methods.client.session.update, {
-      sessionId: ref.externalSessionId,
-      update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Ready." } },
-    });
+    await sendChunk(prompt, "Ready.");
     expect(await sent).toMatchObject({ messageId: admissionId, state: "read" });
     prompt.respond({ stopReason: "end_turn" });
     await settle();
@@ -465,10 +491,7 @@ describe("AntigravitySessionController", () => {
     const { ref } = await startBuildSession(harness);
     void sendText(harness, ref, "Hello");
     const prompt = await harness.fake.waitForPrompts(1);
-    await prompt.client.notify(methods.client.session.update, {
-      sessionId: ref.externalSessionId,
-      update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Hi there" } },
-    });
+    await sendChunk(prompt, "Hi there");
     prompt.respond({ stopReason: "end_turn" });
     await settle();
 
@@ -494,10 +517,7 @@ describe("AntigravitySessionController", () => {
 
     const second = sendText(harness, ref, "Second");
     const secondPrompt = await harness.fake.waitForPrompts(2);
-    await secondPrompt.client.notify(methods.client.session.update, {
-      sessionId: ref.externalSessionId,
-      update: { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "Thinking" } },
-    });
+    await sendChunk(secondPrompt, "Thinking", "agent_thought_chunk");
     await second;
 
     const busy = await sendText(harness, ref, "Third").catch((cause: unknown) => cause);
@@ -509,10 +529,7 @@ describe("AntigravitySessionController", () => {
     await settle();
     // The earlier answer does not admit the steer. Turn content after it does.
     expect(harness.controller.hasRunningTurn(ref.externalSessionId)).toBe(true);
-    await steerPrompt.client.notify(methods.client.session.update, {
-      sessionId: ref.externalSessionId,
-      update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Both" } },
-    });
+    await sendChunk(steerPrompt, "Both");
     const steered = await steer;
     expect(steered.messageId).toBe(`${ref.externalSessionId}:t3:user`);
     await settle();
@@ -582,19 +599,7 @@ describe("AntigravitySessionController", () => {
 
   test("restores the native model of an opened session when the selection rolls back to none", async () => {
     const harness = await createConnectedController();
-    const summary = await harness.controller.startSession({
-      runnerId: TEST_RUNNER_ID,
-      workspaceId: "workspace-1",
-      workingDirectory: "/repo/worktree",
-      sessionScope: workflowScope("build"),
-      systemPrompt: "Build the task.",
-    });
-    const ref = {
-      ...summary,
-      runnerId: TEST_RUNNER_ID,
-      workspaceId: "workspace-1",
-      runtimeKind: "antigravity" as const,
-    };
+    const { ref } = await startBuildSession(harness, "build", null);
     const selection = {
       runtimeKind: "antigravity" as const,
       providerId: "antigravity",
@@ -648,19 +653,7 @@ describe("AntigravitySessionController", () => {
   test("refuses messages after a failed change when Antigravity reported no earlier model", async () => {
     const harness = await createConnectedController();
     harness.fake.settings.omitOpenConfigOptions = true;
-    const summary = await harness.controller.startSession({
-      runnerId: TEST_RUNNER_ID,
-      workspaceId: "workspace-1",
-      workingDirectory: "/repo/worktree",
-      sessionScope: workflowScope("build"),
-      systemPrompt: "Build the task.",
-    });
-    const ref = {
-      ...summary,
-      runnerId: TEST_RUNNER_ID,
-      workspaceId: "workspace-1",
-      runtimeKind: "antigravity" as const,
-    };
+    const { ref } = await startBuildSession(harness, "build", null);
 
     const failure = await harness.controller
       .updateModel(ref, {
@@ -682,19 +675,13 @@ describe("AntigravitySessionController", () => {
     const { ref } = await startBuildSession(harness);
     const first = sendText(harness, ref, "First");
     const firstPrompt = await harness.fake.waitForPrompts(1);
-    await firstPrompt.client.notify(methods.client.session.update, {
-      sessionId: ref.externalSessionId,
-      update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Hello" } },
-    });
+    await sendChunk(firstPrompt, "Hello");
     await first;
 
     const steer = sendText(harness, ref, "Also this", "steer");
     const steerPrompt = await harness.fake.waitForPrompts(2);
     // Content of the running turn does not admit the steer.
-    await firstPrompt.client.notify(methods.client.session.update, {
-      sessionId: ref.externalSessionId,
-      update: { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "More" } },
-    });
+    await sendChunk(firstPrompt, "More", "agent_thought_chunk");
     steerPrompt.respond(RequestError.invalidParams(undefined, "Steer refused"));
 
     const refused = await steer.catch((cause: unknown) => cause);
@@ -725,10 +712,7 @@ describe("AntigravitySessionController", () => {
     const { ref } = await startBuildSession(harness);
     const first = sendText(harness, ref, "First");
     const firstPrompt = await harness.fake.waitForPrompts(1);
-    await firstPrompt.client.notify(methods.client.session.update, {
-      sessionId: ref.externalSessionId,
-      update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Done" } },
-    });
+    await sendChunk(firstPrompt, "Done");
     await first;
 
     const steer = sendText(harness, ref, "Also this", "steer");
@@ -754,10 +738,7 @@ describe("AntigravitySessionController", () => {
     const { ref } = await startBuildSession(harness);
     const first = sendText(harness, ref, "First");
     const firstPrompt = await harness.fake.waitForPrompts(1);
-    await firstPrompt.client.notify(methods.client.session.update, {
-      sessionId: ref.externalSessionId,
-      update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Partial" } },
-    });
+    await sendChunk(firstPrompt, "Partial");
     await first;
     const steer = sendText(harness, ref, "Also this", "steer");
     const steerPrompt = await harness.fake.waitForPrompts(2);
@@ -788,20 +769,14 @@ describe("AntigravitySessionController", () => {
     await settle();
     const second = sendText(harness, ref, "Second");
     const secondPrompt = await harness.fake.waitForPrompts(2);
-    await secondPrompt.client.notify(methods.client.session.update, {
-      sessionId: ref.externalSessionId,
-      update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Hi" } },
-    });
+    await sendChunk(secondPrompt, "Hi");
     await second;
     const steer = sendText(harness, ref, "Steer one", "steer");
     const steerPrompt = await harness.fake.waitForPrompts(3);
     // The earlier prompt answers at once when the runtime takes the steer.
     secondPrompt.respond({ stopReason: "end_turn" });
     await settle();
-    await steerPrompt.client.notify(methods.client.session.update, {
-      sessionId: ref.externalSessionId,
-      update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "More" } },
-    });
+    await sendChunk(steerPrompt, "More");
     await steer;
     const lastSteer = sendText(harness, ref, "Steer two", "steer");
     const lastSteerPrompt = await harness.fake.waitForPrompts(4);
@@ -989,11 +964,8 @@ describe("AntigravitySessionController", () => {
     harness.fake.sessions.push({ sessionId: "saved-1", cwd: "/repo", title: "Saved" });
 
     await harness.controller.reattachSession({
-      runnerId: TEST_RUNNER_ID,
-      workspaceId: "workspace-1",
-      runtimeKind: "antigravity",
+      ...savedRef,
       workingDirectory: "/repo",
-      externalSessionId: "saved-1",
       sessionScope: workspaceScope(true),
       systemPrompt: "Current designer instructions.",
     });
@@ -1075,11 +1047,8 @@ describe("AntigravitySessionController", () => {
     reattach: async (harness: Harness) => {
       harness.fake.sessions.push({ sessionId: "saved-1", cwd: "/repo", title: "Saved" });
       await harness.controller.reattachSession({
-        runnerId: TEST_RUNNER_ID,
-        workspaceId: "workspace-1",
-        runtimeKind: "antigravity",
+        ...savedRef,
         workingDirectory: "/repo",
-        externalSessionId: "saved-1",
         sessionScope: workspaceScope(true),
         systemPrompt: "Design workflows.",
       });
@@ -1373,10 +1342,7 @@ describe("AntigravitySessionController", () => {
     const { ref } = await startBuildSession(harness);
     void sendText(harness, ref, "Work");
     const prompt = await harness.fake.waitForPrompts(1);
-    await prompt.client.notify(methods.client.session.update, {
-      sessionId: ref.externalSessionId,
-      update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Working" } },
-    });
+    await sendChunk(prompt, "Working");
     await prompt.client.notify(methods.client.session.update, {
       sessionId: ref.externalSessionId,
       update: {
@@ -1418,12 +1384,22 @@ describe("AntigravitySessionController", () => {
   });
 
   test("fails Stop with the reason when the runtime does not end the turn", async () => {
-    const harness = await createConnectedController({ stopDeadlineMs: 20 });
+    const harness = await createConnectedController();
     const { ref } = await startBuildSession(harness);
     void sendText(harness, ref, "Work");
     await harness.fake.waitForPrompts(1);
 
-    const failure = await harness.controller.stopSession(ref).catch((cause: unknown) => cause);
+    jest.useFakeTimers();
+    let failure: unknown;
+    try {
+      const stopped = harness.controller.stopSession(ref).catch((cause: unknown) => cause);
+      // The deadline starts after the cancel notification.
+      await settle();
+      jest.advanceTimersByTime(10_000);
+      failure = await stopped;
+    } finally {
+      jest.useRealTimers();
+    }
 
     expect(failure).toBeInstanceOf(Error);
     expect(String(failure)).toContain("did not stop the turn");
@@ -1439,11 +1415,7 @@ describe("AntigravitySessionController", () => {
     ]);
 
     const history = await harness.controller.loadHistory({
-      runnerId: TEST_RUNNER_ID,
-      workspaceId: "workspace-1",
-      runtimeKind: "antigravity",
-      workingDirectory: "/repo/worktree",
-      externalSessionId: "saved-1",
+      ...savedRef,
     });
 
     expect(harness.fake.loaded[0]?.mcpServers).toEqual([]);
@@ -1471,11 +1443,7 @@ describe("AntigravitySessionController", () => {
     });
 
     await harness.controller.reattachSession({
-      runnerId: TEST_RUNNER_ID,
-      workspaceId: "workspace-1",
-      runtimeKind: "antigravity",
-      workingDirectory: "/repo/worktree",
-      externalSessionId: "saved-1",
+      ...savedRef,
       sessionScope: workflowScope("build"),
       model: { runtimeKind: "antigravity", providerId: "antigravity", modelId: "gemini-pro" },
     });
@@ -1493,11 +1461,7 @@ describe("AntigravitySessionController", () => {
 
     const failure = await harness.controller
       .reattachSession({
-        runnerId: TEST_RUNNER_ID,
-        workspaceId: "workspace-1",
-        runtimeKind: "antigravity",
-        workingDirectory: "/repo/worktree",
-        externalSessionId: "saved-1",
+        ...savedRef,
         sessionScope: workflowScope("build"),
         model: { runtimeKind: "antigravity", providerId: "antigravity", modelId: "unknown-model" },
       })
@@ -1523,11 +1487,7 @@ describe("AntigravitySessionController", () => {
     ]);
 
     await harness.controller.reattachSession({
-      runnerId: TEST_RUNNER_ID,
-      workspaceId: "workspace-1",
-      runtimeKind: "antigravity",
-      workingDirectory: "/repo/worktree",
-      externalSessionId: "saved-1",
+      ...savedRef,
       sessionScope: workflowScope("build"),
     });
 
@@ -1551,11 +1511,7 @@ describe("AntigravitySessionController", () => {
     ]);
 
     const summary = await harness.controller.reattachSession({
-      runnerId: TEST_RUNNER_ID,
-      workspaceId: "workspace-1",
-      runtimeKind: "antigravity",
-      workingDirectory: "/repo/worktree",
-      externalSessionId: "saved-1",
+      ...savedRef,
       sessionScope: workflowScope("build"),
       systemPrompt: "Build the task.",
     });

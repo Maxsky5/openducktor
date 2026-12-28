@@ -65,7 +65,6 @@ export type AntigravitySessionControllerOptions = {
   readonly publish: AntigravityLivePublisher;
   /** ACP reports no MCP server status, so a designer session waits for the connected call. */
   readonly workflowsReadiness: Pick<WorkflowsMcpReadiness, "watch">;
-  readonly stopDeadlineMs?: number;
 };
 
 export type AntigravityStartInput = {
@@ -236,16 +235,14 @@ export class AntigravitySessionController {
     return this.activate(input.sessionScope, async (callerBindingId, workflowsServer) => {
       const agent = this.connection.agent();
       const mcpServers = this.mcpServers(input, callerBindingId, null);
-      const { result: response, earlyUpdates } = await this.sessions.openNativeSession(
-        () =>
-          this.connection.request(() =>
-            agent.request(methods.agent.session.new, {
-              cwd: input.workingDirectory,
-              mcpServers,
-              _meta: antigravitySessionMeta(input.systemPrompt, mcpServers),
-            }),
-          ),
-        (result) => result.sessionId,
+      const { result: response, earlyUpdates } = await this.sessions.openNativeSession(() =>
+        this.connection.request(() =>
+          agent.request(methods.agent.session.new, {
+            cwd: input.workingDirectory,
+            mcpServers,
+            _meta: antigravitySessionMeta(input.systemPrompt, mcpServers),
+          }),
+        ),
       );
       const ref: AgentSessionLiveRef = {
         runnerId: input.runnerId,
@@ -391,10 +388,8 @@ export class AntigravitySessionController {
     });
     return this.finishSetup(session, async () => {
       const agent = this.connection.agent();
-      // The loading session is registered, so its replay goes to it and nothing waits.
-      const { result: loaded } = await this.sessions.openNativeSession(
-        () => this.connection.request(() => agent.request(methods.agent.session.load, loadRequest)),
-        () => input.externalSessionId,
+      const loaded = await this.connection.request(() =>
+        agent.request(methods.agent.session.load, loadRequest),
       );
       session.open(loaded.configOptions);
       session.finishReplay();
@@ -439,9 +434,7 @@ export class AntigravitySessionController {
 
   /** Stops the turn of the exact session. Other sessions continue. */
   async stopSession(ref: Pick<AgentSessionLiveRef, "externalSessionId">): Promise<void> {
-    await this.sessions
-      .get(ref.externalSessionId)
-      ?.stop(this.options.stopDeadlineMs ?? STOP_DEADLINE_MS);
+    await this.sessions.get(ref.externalSessionId)?.stop(STOP_DEADLINE_MS);
   }
 
   /** Closes the native session and removes it from the live state. */

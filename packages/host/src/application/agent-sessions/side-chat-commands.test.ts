@@ -1,3 +1,7 @@
+import {
+  workspaceCheckoutFixture,
+  workspaceRecordFixture,
+} from "../../test-support/workspace-record-fixture";
 import { UncommittedReceiptError } from "./agent-message-send-outcome";
 import { agentSessionMessageFingerprint } from "../../domain/agent-session-message-fingerprint";
 import { createDefaultGlobalConfig } from "../../config/global-config";
@@ -17,7 +21,6 @@ import {
 import { Effect } from "effect";
 import { GOAL_COMMAND_ACCEPTED } from "@openducktor/core";
 import { allowAllGoalCommands } from "../../test-support/service-test-doubles";
-import type { AgentSessionOperationPolicy } from "./agent-session-operation-policy";
 import { createSessionGoalCommands } from "./session-goal-commands";
 import { createSessionOperationOwner } from "./session-operation-owner";
 import { createSessionCommandReadiness } from "./session-command-readiness";
@@ -55,6 +58,7 @@ import {
   type SideChatCommands,
   type SideChatCommandDependencies,
 } from "./side-chat-commands";
+import { operationPolicyStub } from "./test-support/operation-policy-stub";
 import { runOnTestRunner, serviceOnTestRunner } from "../../test-support/test-runner";
 
 const timestamp = "2026-01-01T00:00:00.000Z";
@@ -210,25 +214,10 @@ const setup = async (
         Effect.succeed({
           catalogRevision: 0,
           openWorkspaces: [
-            {
+            workspaceRecordFixture({
               ...db.scope,
-              workspaceName: "Repo",
-              abbreviation: null,
-              tileColor: null,
-              isActive: true,
-              checkouts: [
-                {
-                  runnerId,
-                  checkout: {
-                    repoPath,
-                    hasConfig: true,
-                    configuredWorktreeBasePath: null,
-                    defaultWorktreeBasePath: null,
-                    effectiveWorktreeBasePath: null,
-                  },
-                },
-              ],
-            },
+              checkouts: [{ runnerId, checkout: workspaceCheckoutFixture(repoPath) }],
+            }),
           ],
           closedWorkspaces: [],
           incompleteRemovals: [],
@@ -551,19 +540,10 @@ test("generation errors and missing child history preserve the current name", as
 
 const goalFixture = (h: Awaited<ReturnType<typeof setup>>) => {
   const commands: string[] = [];
-  const unexpected = () => Effect.die("Unexpected operation");
-  const policy: AgentSessionOperationPolicy = {
-    run: (_ref, _op, work) => work,
-    runSend: (_ref, work) => work,
-    validateRef: unexpected,
-    prepareForkSource: unexpected,
-    prepareDelivery: unexpected,
-    prepareSend: unexpected,
-    prepareResume: unexpected,
-    prepareModelUpdate: unexpected,
+  const policy = operationPolicyStub({
     recordAcceptedMessage: () => Effect.void,
     recordAcceptedGoal: () => Effect.void,
-  };
+  });
   const owner = createSessionOperationOwner({
     resolveRoot: () => Effect.succeed(h.target),
     policyFor: () => policy,

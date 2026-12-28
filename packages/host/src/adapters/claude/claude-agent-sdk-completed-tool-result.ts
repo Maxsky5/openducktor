@@ -13,14 +13,14 @@ type CompletedToolPart = Extract<AgentStreamPart, { kind: "tool" }>;
 type ProjectClaudeCompletedToolResultInput = {
   callId: string;
   endedAtMs: number;
-  input?: ClaudeDecodedToolUse["input"];
+  input?: ClaudeDecodedToolUse["input"] | undefined;
   isError: boolean;
   messageId: string;
-  metadata?: CompletedToolPart["metadata"];
-  preview?: string;
+  metadata?: CompletedToolPart["metadata"] | undefined;
+  preview?: string | undefined;
   raw: ClaudeDecodedToolResult["raw"];
   resultText: string;
-  startedAtMs?: number;
+  startedAtMs?: number | undefined;
   state: ClaudeTodoState;
   tool: string;
 };
@@ -41,36 +41,23 @@ export const projectClaudeCompletedToolResult = ({
 }: ProjectClaudeCompletedToolResultInput) => {
   const todos = applyClaudeTaskToolResult({ input, isError, raw, state, tool });
   const todoPresentation = todos ? claudeTodoToolPresentation(todos) : null;
-  const completedToolInput: Parameters<typeof createClaudeCompletedToolPart>[0] = {
-    callId,
-    endedAtMs,
-    isError,
-    messageId,
-    raw,
-    text: todoPresentation?.text ?? resultText,
-    tool,
-  };
-  const resolvedInput = todoPresentation?.input ?? input;
-  if (resolvedInput) {
-    completedToolInput.input = resolvedInput;
-  }
-  if (!todoPresentation && preview) {
-    completedToolInput.preview = preview;
-  }
   // The tool part keeps the answers of a question as OpenCode does: one group for each question.
   const answers = readClaudeAskUserQuestionResultAnswers(tool, input, raw.toolUseResult);
-  const resolvedMetadata = answers ? { ...metadata, answers } : metadata;
-  if (resolvedMetadata) {
-    completedToolInput.metadata = resolvedMetadata;
-  }
-  if (startedAtMs !== undefined) {
-    completedToolInput.startedAtMs = startedAtMs;
-  }
   return {
     todos,
-    part: createClaudeCompletedToolPart(completedToolInput),
-  } satisfies {
-    part: CompletedToolPart;
-    todos: ReturnType<typeof applyClaudeTaskToolResult>;
+    part: createClaudeCompletedToolPart({
+      callId,
+      endedAtMs,
+      input: todoPresentation?.input ?? input,
+      isError,
+      messageId,
+      metadata: answers ? { ...metadata, answers } : metadata,
+      // An empty preview must not hide the preview of the input.
+      preview: todoPresentation ? undefined : preview || undefined,
+      raw,
+      startedAtMs,
+      text: todoPresentation?.text ?? resultText,
+      tool,
+    }),
   };
 };

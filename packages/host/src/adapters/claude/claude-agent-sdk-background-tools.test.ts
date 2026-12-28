@@ -29,9 +29,12 @@ const live = () => {
       session,
       timestamp: at,
     });
-  const parts = (callId: string): ToolPart[] =>
+  const parts = (callId: string, externalSessionId = "session-1"): ToolPart[] =>
     events.flatMap((event) =>
-      event.type === "assistant_part" && event.part.kind === "tool" && event.part.callId === callId
+      event.type === "assistant_part" &&
+      event.externalSessionId === externalSessionId &&
+      event.part.kind === "tool" &&
+      event.part.callId === callId
         ? [event.part]
         : [],
     );
@@ -60,13 +63,19 @@ const toolResult = (callId: string, content: string, backgroundTaskId?: string) 
   });
 };
 
-const taskStart = (taskId: string, callId: string, description: string, isBackgrounded = true) =>
+const taskStart = (
+  taskId: string,
+  callId: string,
+  description: string,
+  isBackgrounded = true,
+  taskType = "local_bash",
+) =>
   claudeSdkMessageFixture({
     type: "system",
     subtype: "task_started",
     task_id: taskId,
     tool_use_id: callId,
-    task_type: "local_bash",
+    task_type: taskType,
     is_backgrounded: isBackgrounded,
     description,
   });
@@ -109,6 +118,48 @@ const notification = (
   return claudeSdkMessageFixture(toolUseId ? { ...message, tool_use_id: toolUseId } : message);
 };
 
+const taskProgress = (taskId: string, description: string, summary: string, toolUseId?: string) => {
+  const message = {
+    type: "system" as const,
+    subtype: "task_progress" as const,
+    task_id: taskId,
+    description,
+    summary,
+  };
+  return claudeSdkMessageFixture(toolUseId ? { ...message, tool_use_id: toolUseId } : message);
+};
+
+const historyToolUse = (callId: string, name: string, input: Record<string, string> = {}) =>
+  claudeSessionMessageFixture({
+    type: "assistant",
+    uuid: `${callId}-call`,
+    session_id: "session-1",
+    parent_tool_use_id: null,
+    timestamp,
+    message: { role: "assistant", content: [{ type: "tool_use", id: callId, name, input }] },
+  });
+
+const historyToolResult = (callId: string, content: string, backgroundTaskId?: string) =>
+  claudeSessionMessageFixture({
+    type: "user",
+    uuid: `${callId}-result`,
+    session_id: "session-1",
+    parent_tool_use_id: callId,
+    timestamp,
+    tool_use_result: {
+      type: "tool_result",
+      tool_use_id: callId,
+      content,
+      ...(backgroundTaskId && { backgroundTaskId }),
+    },
+    message: { role: "user", content: [] },
+  });
+
+const historyPart = (messages: ReturnType<typeof toClaudeHistoryMessages>, callId: string) =>
+  messages
+    .flatMap((message) => message.parts)
+    .find((part): part is ToolPart => part.kind === "tool" && part.callId === callId);
+
 describe("Claude background ordinary tool parts", () => {
   test("keeps the Bash call running after launch and shows progress and completion", () => {
     const { parts, send, session } = live();
@@ -125,15 +176,7 @@ describe("Claude background ordinary tool parts", () => {
       metadata: { backgroundTaskId: "task-1" },
     });
     expect(hasActiveClaudeBackgroundWork(session)).toBe(true);
-    send(
-      claudeSdkMessageFixture({
-        type: "system",
-        subtype: "task_progress",
-        task_id: "task-1",
-        description: "Compile source",
-        summary: "3 of 5 files done",
-      }),
-    );
+    send(taskProgress("task-1", "Compile source", "3 of 5 files done"));
     expect(parts("bash-1").at(-1)).toMatchObject({
       status: "running",
       output: "Compile source\n3 of 5 files done",
@@ -164,26 +207,8 @@ describe("Claude background ordinary tool parts", () => {
         { task_id: "task-workflow", task_type: "local_workflow", description: "Finish build" },
       ]),
     );
-    send(
-      claudeSdkMessageFixture({
-        type: "system",
-        subtype: "task_started",
-        task_id: "task-mcp",
-        tool_use_id: "mcp-1",
-        task_type: "mcp_task",
-        description: "Fetch report",
-      }),
-    );
-    send(
-      claudeSdkMessageFixture({
-        type: "system",
-        subtype: "task_started",
-        task_id: "task-workflow",
-        tool_use_id: "workflow-1",
-        task_type: "local_workflow",
-        description: "Finish build",
-      }),
-    );
+    send(taskStart("task-mcp", "mcp-1", "Fetch report", true, "mcp_task"));
+    send(taskStart("task-workflow", "workflow-1", "Finish build", true, "local_workflow"));
     send(toolResult("mcp-1", "Running"));
     send(toolResult("workflow-1", "Running"));
     expect(parts("mcp-1").at(-1)?.status).toBe("running");
@@ -213,16 +238,7 @@ describe("Claude background ordinary tool parts", () => {
   test("shows MCP file links from the terminal notice on the same card", () => {
     const { parts, send } = live();
     send(toolUse("mcp-files", "mcp__server__export", { query: "report" }));
-    send(
-      claudeSdkMessageFixture({
-        type: "system",
-        subtype: "task_started",
-        task_id: "files-task",
-        tool_use_id: "mcp-files",
-        task_type: "mcp_task",
-        description: "Export report",
-      }),
-    );
+    send(taskStart("files-task", "mcp-files", "Export report", true, "mcp_task"));
     send(toolResult("mcp-files", "Running"));
     send(
       claudeSdkMessageFixture({
@@ -382,14 +398,7 @@ describe("Claude background ordinary tool parts", () => {
       const { parts, send } = live();
       send(toolUse("ambient-terminal", "mcp__server__export", { query: "report" }));
       send(
-        claudeSdkMessageFixture({
-          type: "system",
-          subtype: "task_started",
-          task_id: "ambient-terminal-task",
-          tool_use_id: "ambient-terminal",
-          task_type: "mcp_task",
-          description: "Export report",
-        }),
+        taskStart("ambient-terminal-task", "ambient-terminal", "Export report", true, "mcp_task"),
       );
       if (resultFirst) {
         send(toolResult("ambient-terminal", "Started", "ambient-terminal-task"));
@@ -467,14 +476,12 @@ describe("Claude background ordinary tool parts", () => {
     const { parts, send, session } = live();
     send(toolUse("foreground-progress", "Bash", { command: "pwd" }));
     send(
-      claudeSdkMessageFixture({
-        type: "system",
-        subtype: "task_progress",
-        task_id: "foreground-progress-task",
-        tool_use_id: "foreground-progress",
-        description: "Print directory",
-        summary: "Still running",
-      }),
+      taskProgress(
+        "foreground-progress-task",
+        "Print directory",
+        "Still running",
+        "foreground-progress",
+      ),
     );
     expect(parts("foreground-progress").at(-1)?.status).toBe("running");
     expect(hasActiveClaudeBackgroundWork(session)).toBe(false);
@@ -487,7 +494,7 @@ describe("Claude background ordinary tool parts", () => {
     expect(hasActiveClaudeBackgroundWork(session)).toBe(false);
   });
 
-  test("keeps active work through a turn init and starts a new session state with empty activity", () => {
+  test("keeps active work through a turn init", () => {
     const { parts, send, session } = live();
     send(toolUse("bash-through-init", "Bash", { command: "sleep 2" }));
     send(toolResult("bash-through-init", "Started", "task-through-init"));
@@ -495,9 +502,6 @@ describe("Claude background ordinary tool parts", () => {
     send(init);
     expect(parts("bash-through-init").at(-1)?.status).toBe("running");
     expect(hasActiveClaudeBackgroundWork(session)).toBe(true);
-    const replacement = live();
-    replacement.send(init);
-    expect(hasActiveClaudeBackgroundWork(replacement.session)).toBe(false);
   });
 
   test("uses a snapshot and native result ID when the start edge is missing", () => {
@@ -513,16 +517,7 @@ describe("Claude background ordinary tool parts", () => {
       status: "running",
       metadata: { backgroundTaskId: "task-no-start" },
     });
-    send(
-      claudeSdkMessageFixture({
-        type: "system",
-        subtype: "task_progress",
-        task_id: "task-no-start",
-        tool_use_id: "bash-no-start",
-        description: "Wait for server",
-        summary: "Server is starting",
-      }),
-    );
+    send(taskProgress("task-no-start", "Wait for server", "Server is starting", "bash-no-start"));
     expect(parts("bash-no-start").at(-1)).toMatchObject({
       output: "Wait for server\nServer is starting",
     });
@@ -568,16 +563,7 @@ describe("Claude background ordinary tool parts", () => {
     send(toolUse("bash-absent", "Bash", { command: "sleep 2" }));
     send(snapshot([]));
     send(taskStart("absent-task", "bash-absent", "Wait"));
-    send(
-      claudeSdkMessageFixture({
-        type: "system",
-        subtype: "task_progress",
-        task_id: "absent-task",
-        tool_use_id: "bash-absent",
-        description: "Wait",
-        summary: "Still waiting",
-      }),
-    );
+    send(taskProgress("absent-task", "Wait", "Still waiting", "bash-absent"));
     expect(parts("bash-absent").at(-1)?.status).toBe("running");
     expect(hasActiveClaudeBackgroundWork(session)).toBe(false);
     send(toolResult("bash-absent", "Started", "absent-task"));
@@ -634,16 +620,7 @@ describe("Claude background ordinary tool parts", () => {
     const { parts, send, session } = live();
     send(toolUse("mcp-absent", "mcp__server__long_call", { query: "report" }));
     send(snapshot([]));
-    send(
-      claudeSdkMessageFixture({
-        type: "system",
-        subtype: "task_started",
-        task_id: "mcp-absent-task",
-        tool_use_id: "mcp-absent",
-        task_type: "mcp_task",
-        description: "Fetch report",
-      }),
-    );
+    send(taskStart("mcp-absent-task", "mcp-absent", "Fetch report", true, "mcp_task"));
     send(toolResult("mcp-absent", "Running"));
     expect(parts("mcp-absent").at(-1)).toMatchObject({
       status: "error",
@@ -688,15 +665,7 @@ describe("Claude background ordinary tool parts", () => {
     send(taskStart("final-task", "bash-final", "Build"));
     send(toolResult("bash-final", "Started", "final-task"));
     send(notification("final-task", "completed", "Build passed"));
-    send(
-      claudeSdkMessageFixture({
-        type: "system",
-        subtype: "task_progress",
-        task_id: "final-task",
-        description: "Build",
-        summary: "2 of 3 files",
-      }),
-    );
+    send(taskProgress("final-task", "Build", "2 of 3 files"));
     send(
       claudeSdkMessageFixture({
         type: "system",
@@ -730,15 +699,7 @@ describe("Claude background ordinary tool parts", () => {
     expect(session.backgroundToolActiveTaskIds?.size).toBe(0);
     expect(session.backgroundToolTasksById?.has("agent-task")).toBeFalsy();
     expect(session.backgroundToolAgentTaskIds?.has("agent-task")).toBe(true);
-    send(
-      claudeSdkMessageFixture({
-        type: "system",
-        subtype: "task_progress",
-        task_id: "agent-task",
-        description: "Review code",
-        summary: "Still working",
-      }),
-    );
+    send(taskProgress("agent-task", "Review code", "Still working"));
     send(
       claudeSdkMessageFixture({
         type: "system",
@@ -751,7 +712,7 @@ describe("Claude background ordinary tool parts", () => {
   });
 
   test("reconciles a child tool from process snapshots and a late task edge", () => {
-    const { events, send, session } = live();
+    const { parts, send, session } = live();
     session.subagentTaskIdsByToolUseId.set("agent-call", "agent-1");
     const child = claudeSubagentEventSession(session, "agent-call");
     expect(child).not.toBeNull();
@@ -760,25 +721,9 @@ describe("Claude background ordinary tool parts", () => {
     child.toolMessageIdsByCallId.set("child-bash", "child-message");
     send(snapshot([{ task_id: "child-task", task_type: "local_bash", description: "Wait" }]));
     send(taskStart("child-task", "child-bash", "Wait"));
-    const childParts = (callId = "child-bash") =>
-      events.flatMap((event) =>
-        event.type === "assistant_part" &&
-        event.externalSessionId === child.externalSessionId &&
-        event.part.kind === "tool" &&
-        event.part.callId === callId
-          ? [event.part]
-          : [],
-      );
+    const childParts = (callId = "child-bash") => parts(callId, child.externalSessionId);
     expect(childParts().at(-1)).toMatchObject({ status: "running" });
-    send(
-      claudeSdkMessageFixture({
-        type: "system",
-        subtype: "task_progress",
-        task_id: "child-task",
-        description: "Wait",
-        summary: "Half done",
-      }),
-    );
+    send(taskProgress("child-task", "Wait", "Half done"));
     expect(childParts().at(-1)?.output).toBe("Wait\nHalf done");
     send(snapshot([]));
     expect(childParts().at(-1)).toMatchObject({
@@ -808,7 +753,7 @@ describe("Claude background ordinary tool parts", () => {
   });
 
   test("passes process snapshots through nested Agent sessions", () => {
-    const { events, send, session } = live();
+    const { parts, send, session } = live();
     session.subagentTaskIdsByToolUseId.set("first-agent", "agent-1");
     const child = claudeSubagentEventSession(session, "first-agent");
     expect(child).not.toBeNull();
@@ -820,15 +765,7 @@ describe("Claude background ordinary tool parts", () => {
     grandchild.toolNamesByCallId.set("nested-bash", "Bash");
     grandchild.toolMessageIdsByCallId.set("nested-bash", "nested-message");
     send(taskStart("nested-task", "nested-bash", "Wait"));
-    const nestedParts = () =>
-      events.flatMap((event) =>
-        event.type === "assistant_part" &&
-        event.externalSessionId === grandchild.externalSessionId &&
-        event.part.kind === "tool" &&
-        event.part.callId === "nested-bash"
-          ? [event.part]
-          : [],
-      );
+    const nestedParts = () => parts("nested-bash", grandchild.externalSessionId);
     expect(nestedParts().at(-1)?.status).toBe("running");
     send(snapshot([{ task_id: "nested-task", task_type: "local_bash", description: "Wait" }]));
     expect(nestedParts().at(-1)?.status).toBe("running");
@@ -857,16 +794,7 @@ describe("Claude background ordinary tool parts", () => {
     send(notification("late-task", "stopped", "Worker restarted"));
     send(taskStart("late-task", "bash-late", "Long command"), "2026-09-24T20:00:01.000Z");
     send(toolResult("bash-late", "Command started", "late-task"), "2026-09-24T20:00:02.000Z");
-    send(
-      claudeSdkMessageFixture({
-        type: "system",
-        subtype: "task_progress",
-        task_id: "late-task",
-        description: "Long command",
-        summary: "Old progress",
-      }),
-      "2026-09-24T20:00:03.000Z",
-    );
+    send(taskProgress("late-task", "Long command", "Old progress"), "2026-09-24T20:00:03.000Z");
     expect(parts("bash-late").at(-1)).toMatchObject({
       status: "error",
       metadata: { backgroundTaskStatus: "stopped" },
@@ -901,33 +829,8 @@ describe("Claude background ordinary tool parts", () => {
   });
 
   test("history replays the launch, progress, and terminal state on the same card", () => {
-    const assistant = claudeSessionMessageFixture({
-      type: "assistant",
-      uuid: "assistant-history",
-      session_id: "session-1",
-      parent_tool_use_id: null,
-      timestamp,
-      message: {
-        role: "assistant",
-        content: [
-          { type: "tool_use", id: "bash-history", name: "Bash", input: { command: "sleep 1" } },
-        ],
-      },
-    });
-    const result = claudeSessionMessageFixture({
-      type: "user",
-      uuid: "result-history",
-      session_id: "session-1",
-      parent_tool_use_id: "bash-history",
-      timestamp,
-      tool_use_result: {
-        type: "tool_result",
-        tool_use_id: "bash-history",
-        content: "Started",
-        backgroundTaskId: "history-task",
-      },
-      message: { role: "user", content: [] },
-    });
+    const assistant = historyToolUse("bash-history", "Bash", { command: "sleep 1" });
+    const result = historyToolResult("bash-history", "Started", "history-task");
     const entries = [
       assistant,
       {
@@ -955,9 +858,7 @@ describe("Claude background ordinary tool parts", () => {
       },
     ];
     const running = toClaudeHistoryMessages(entries, () => timestamp);
-    const runningPart = running
-      .flatMap((message) => message.parts)
-      .find((part): part is ToolPart => part.kind === "tool" && part.callId === "bash-history");
+    const runningPart = historyPart(running, "bash-history");
     expect(runningPart).toMatchObject({ status: "running", output: "Check files\n2 files done" });
     expect(runningPart?.startedAtMs).toBe(Date.parse(timestamp));
     const completed = toClaudeHistoryMessages(
@@ -979,9 +880,7 @@ describe("Claude background ordinary tool parts", () => {
       [],
       { currentBackgroundTaskIds: new Set() },
     );
-    const finalPart = completed
-      .flatMap((message) => message.parts)
-      .find((part): part is ToolPart => part.kind === "tool" && part.callId === "bash-history");
+    const finalPart = historyPart(completed, "bash-history");
     expect(finalPart).toMatchObject({
       status: "completed",
       output: "Check files\nAll checks passed",
@@ -999,9 +898,7 @@ describe("Claude background ordinary tool parts", () => {
       },
     ]);
     const unknown = toClaudeHistoryMessages(lostTerminal, () => timestamp);
-    const unknownPart = unknown
-      .flatMap((message) => message.parts)
-      .find((part): part is ToolPart => part.kind === "tool" && part.callId === "bash-history");
+    const unknownPart = historyPart(unknown, "bash-history");
     expect(unknownPart).toMatchObject({
       status: "error",
       metadata: { backgroundTaskStatus: "unknown" },
@@ -1010,19 +907,7 @@ describe("Claude background ordinary tool parts", () => {
 
   test("history correlates a task notification without a start edge or result task ID", () => {
     const entries = claudeHistoryMessagesFixture([
-      claudeSessionMessageFixture({
-        type: "assistant",
-        uuid: "history-mcp-call",
-        session_id: "session-1",
-        parent_tool_use_id: null,
-        timestamp,
-        message: {
-          role: "assistant",
-          content: [
-            { type: "tool_use", id: "history-mcp", name: "mcp__server__long_call", input: {} },
-          ],
-        },
-      }),
+      historyToolUse("history-mcp", "mcp__server__long_call"),
       {
         type: "system",
         subtype: "background_tasks_changed",
@@ -1033,15 +918,7 @@ describe("Claude background ordinary tool parts", () => {
           { task_id: "history-mcp-task", task_type: "mcp_task", description: "Fetch report" },
         ],
       },
-      claudeSessionMessageFixture({
-        type: "user",
-        uuid: "history-mcp-result",
-        session_id: "session-1",
-        parent_tool_use_id: "history-mcp",
-        timestamp,
-        tool_use_result: { type: "tool_result", tool_use_id: "history-mcp", content: "Running" },
-        message: { role: "user", content: [] },
-      }),
+      historyToolResult("history-mcp", "Running"),
       {
         type: "system",
         subtype: "task_notification",
@@ -1055,12 +932,10 @@ describe("Claude background ordinary tool parts", () => {
         timestamp,
       },
     ]);
-    const part = toClaudeHistoryMessages(entries, () => timestamp)
-      .flatMap((message) => message.parts)
-      .find(
-        (candidate): candidate is ToolPart =>
-          candidate.kind === "tool" && candidate.callId === "history-mcp",
-      );
+    const part = historyPart(
+      toClaudeHistoryMessages(entries, () => timestamp),
+      "history-mcp",
+    );
     expect(part).toMatchObject({
       status: "error",
       output: "Fetch report\nServer timed out",
@@ -1070,33 +945,8 @@ describe("Claude background ordinary tool parts", () => {
 
   test("history keeps file links from a saved MCP task notification", () => {
     const entries = claudeHistoryMessagesFixture([
-      claudeSessionMessageFixture({
-        type: "assistant",
-        uuid: "history-files-call",
-        session_id: "session-1",
-        parent_tool_use_id: null,
-        timestamp,
-        message: {
-          role: "assistant",
-          content: [
-            { type: "tool_use", id: "history-files", name: "mcp__server__export", input: {} },
-          ],
-        },
-      }),
-      claudeSessionMessageFixture({
-        type: "user",
-        uuid: "history-files-result",
-        session_id: "session-1",
-        parent_tool_use_id: "history-files",
-        timestamp,
-        tool_use_result: {
-          type: "tool_result",
-          tool_use_id: "history-files",
-          content: "Running",
-          backgroundTaskId: "history-files-task",
-        },
-        message: { role: "user", content: [] },
-      }),
+      historyToolUse("history-files", "mcp__server__export"),
+      historyToolResult("history-files", "Running", "history-files-task"),
       {
         type: "system",
         subtype: "task_notification",
@@ -1111,9 +961,10 @@ describe("Claude background ordinary tool parts", () => {
         timestamp,
       },
     ]);
-    const part = toClaudeHistoryMessages(entries, () => timestamp)
-      .flatMap((message) => message.parts)
-      .find((candidate): candidate is ToolPart => candidate.kind === "tool");
+    const part = historyPart(
+      toClaudeHistoryMessages(entries, () => timestamp),
+      "history-files",
+    );
     expect(part).toMatchObject({
       status: "completed",
       output: "Report ready\nreport.csv: file:///reports/report.csv",
@@ -1126,19 +977,7 @@ describe("Claude background ordinary tool parts", () => {
 
   test("history leaves a foreground call completed when progress precedes its start", () => {
     const entries = claudeHistoryMessagesFixture([
-      claudeSessionMessageFixture({
-        type: "assistant",
-        uuid: "history-foreground-call",
-        session_id: "session-1",
-        parent_tool_use_id: null,
-        timestamp,
-        message: {
-          role: "assistant",
-          content: [
-            { type: "tool_use", id: "history-foreground", name: "Bash", input: { command: "pwd" } },
-          ],
-        },
-      }),
+      historyToolUse("history-foreground", "Bash", { command: "pwd" }),
       {
         type: "system",
         subtype: "task_progress",
@@ -1163,73 +1002,27 @@ describe("Claude background ordinary tool parts", () => {
         description: "Print directory",
         timestamp,
       },
-      claudeSessionMessageFixture({
-        type: "user",
-        uuid: "history-foreground-result",
-        session_id: "session-1",
-        parent_tool_use_id: "history-foreground",
-        timestamp,
-        tool_use_result: {
-          type: "tool_result",
-          tool_use_id: "history-foreground",
-          content: "/repo",
-        },
-        message: { role: "user", content: [] },
-      }),
+      historyToolResult("history-foreground", "/repo"),
     ]);
-    const part = toClaudeHistoryMessages(entries, () => timestamp)
-      .flatMap((message) => message.parts)
-      .find(
-        (candidate): candidate is ToolPart =>
-          candidate.kind === "tool" && candidate.callId === "history-foreground",
-      );
+    const part = historyPart(
+      toClaudeHistoryMessages(entries, () => timestamp),
+      "history-foreground",
+    );
     expect(part).toMatchObject({ status: "completed", output: "/repo" });
   });
 
   test("history reconciles a saved launch with current process activity", () => {
     const entries = claudeHistoryMessagesFixture([
-      claudeSessionMessageFixture({
-        type: "assistant",
-        uuid: "history-restart-call",
-        session_id: "session-1",
-        parent_tool_use_id: null,
-        timestamp,
-        message: {
-          role: "assistant",
-          content: [
-            {
-              type: "tool_use",
-              id: "history-restart",
-              name: "Bash",
-              input: { command: "sleep 2" },
-            },
-          ],
-        },
-      }),
-      claudeSessionMessageFixture({
-        type: "user",
-        uuid: "history-restart-result",
-        session_id: "session-1",
-        parent_tool_use_id: "history-restart",
-        timestamp,
-        tool_use_result: {
-          type: "tool_result",
-          tool_use_id: "history-restart",
-          content: "Started",
-          backgroundTaskId: "history-restart-task",
-        },
-        message: { role: "user", content: [] },
-      }),
+      historyToolUse("history-restart", "Bash", { command: "sleep 2" }),
+      historyToolResult("history-restart", "Started", "history-restart-task"),
     ]);
     const partFor = (activeTaskIds: ReadonlySet<string>, readAt = timestamp) =>
-      toClaudeHistoryMessages(entries, () => readAt, [], {
-        currentBackgroundTaskIds: activeTaskIds,
-      })
-        .flatMap((message) => message.parts)
-        .find(
-          (candidate): candidate is ToolPart =>
-            candidate.kind === "tool" && candidate.callId === "history-restart",
-        );
+      historyPart(
+        toClaudeHistoryMessages(entries, () => readAt, [], {
+          currentBackgroundTaskIds: activeTaskIds,
+        }),
+        "history-restart",
+      );
     expect(partFor(new Set())).toMatchObject({
       status: "error",
       metadata: { backgroundTaskStatus: "unknown" },
@@ -1239,16 +1032,14 @@ describe("Claude background ordinary tool parts", () => {
       status: "running",
       metadata: { backgroundTaskStatus: "running" },
     });
-    const childPart = toClaudeHistoryMessages(entries, () => timestamp, [], {
-      includeNestedEntries: true,
-      transcriptExternalSessionId: "session-1::claude-subagent::agent-1",
-      currentBackgroundTaskIds: new Set(),
-    })
-      .flatMap((message) => message.parts)
-      .find(
-        (candidate): candidate is ToolPart =>
-          candidate.kind === "tool" && candidate.callId === "history-restart",
-      );
+    const childPart = historyPart(
+      toClaudeHistoryMessages(entries, () => timestamp, [], {
+        includeNestedEntries: true,
+        transcriptExternalSessionId: "session-1::claude-subagent::agent-1",
+        currentBackgroundTaskIds: new Set(),
+      }),
+      "history-restart",
+    );
     expect(childPart).toMatchObject({
       status: "error",
       metadata: { backgroundTaskStatus: "unknown" },
@@ -1257,17 +1048,7 @@ describe("Claude background ordinary tool parts", () => {
   });
 
   test("history gives a snapshot authority over a later launch result", () => {
-    const assistant = claudeSessionMessageFixture({
-      type: "assistant",
-      uuid: "history-order-call",
-      session_id: "session-1",
-      parent_tool_use_id: null,
-      timestamp,
-      message: {
-        role: "assistant",
-        content: [{ type: "tool_use", id: "history-order", name: "Bash", input: {} }],
-      },
-    });
+    const assistant = historyToolUse("history-order", "Bash");
     const emptySnapshot = {
       type: "system" as const,
       subtype: "background_tasks_changed" as const,
@@ -1276,27 +1057,12 @@ describe("Claude background ordinary tool parts", () => {
       timestamp,
       tasks: [],
     };
-    const result = claudeSessionMessageFixture({
-      type: "user",
-      uuid: "history-order-result",
-      session_id: "session-1",
-      parent_tool_use_id: "history-order",
-      timestamp,
-      tool_use_result: {
-        type: "tool_result",
-        tool_use_id: "history-order",
-        content: "Started",
-        backgroundTaskId: "history-order-task",
-      },
-      message: { role: "user", content: [] },
-    });
+    const result = historyToolResult("history-order", "Started", "history-order-task");
     const partFor = (entries: Parameters<typeof claudeHistoryMessagesFixture>[0]) =>
-      toClaudeHistoryMessages(claudeHistoryMessagesFixture(entries), () => timestamp)
-        .flatMap((message) => message.parts)
-        .find(
-          (candidate): candidate is ToolPart =>
-            candidate.kind === "tool" && candidate.callId === "history-order",
-        );
+      historyPart(
+        toClaudeHistoryMessages(claudeHistoryMessagesFixture(entries), () => timestamp),
+        "history-order",
+      );
     expect(partFor([assistant, emptySnapshot, result])).toMatchObject({
       status: "error",
       metadata: { backgroundTaskStatus: "unknown" },

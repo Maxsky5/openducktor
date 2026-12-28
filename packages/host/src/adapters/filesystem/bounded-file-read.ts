@@ -10,8 +10,8 @@ type ReadableFileHandle = {
 export const readBoundedFileBytes = async (
   file: ReadableFileHandle,
   maxBytes: number,
-): Promise<Uint8Array> => {
-  const bytes = new Uint8Array(maxBytes);
+): Promise<Buffer<ArrayBuffer>> => {
+  const bytes = Buffer.alloc(maxBytes);
   let offset = 0;
 
   while (offset < maxBytes) {

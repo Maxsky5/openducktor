@@ -40,7 +40,6 @@ export type CreateAntigravityRuntimeStarterInput = {
   /** The composer prediction setting. The process reads it once, when it starts. */
   composerPredictionsEnabled: () => boolean;
   clientVersion?: string;
-  now?: () => Date;
   runtimeId?: () => string;
 };
 
@@ -57,7 +56,6 @@ export const createAntigravityRuntimeStarter = ({
   readEnv,
   composerPredictionsEnabled,
   clientVersion = readEnv().npm_package_version ?? "0.0.0",
-  now = () => new Date(),
   runtimeId = () => randomUUID(),
 }: CreateAntigravityRuntimeStarterInput): RuntimeStarterPort => ({
   startRuntime(input) {
@@ -79,7 +77,7 @@ export const createAntigravityRuntimeStarter = ({
         runtimeId: nextRuntimeId,
         runtimeRoute: { type: "stdio", identity: nextRuntimeId },
         descriptor: input.descriptor,
-        startedAt: now(),
+        startedAt: new Date(),
       });
       const prepared = yield* prepareLiveSessionAdapter(runtime, executablePath, {
         env: processEnv,
@@ -142,8 +140,7 @@ export const createAntigravityRuntimeStarter = ({
       acp = started;
       // The child can exit, or the SDK can close the connection while the child still runs.
       const reportUnexpectedEnd = (description: string) => {
-        const unexpected = startupComplete && !stopping;
-        if (!unexpected) return;
+        if (!startupComplete || stopping) return;
         stopping = true;
         const stderr = started.stderrTail();
         input.onRuntimeExit(
@@ -152,14 +149,11 @@ export const createAntigravityRuntimeStarter = ({
           ),
         );
         reporting = Effect.runFork(
-          Effect.gen(function* () {
-            const result = yield* Effect.result(cleanup);
-            if (result._tag === "Failure") {
-              yield* Effect.sync(() =>
-                input.onRuntimeCleanupFailed(launch.redact(result.failure.message)),
-              );
-            }
-          }),
+          cleanup.pipe(
+            Effect.catch((failure) =>
+              Effect.sync(() => input.onRuntimeCleanupFailed(launch.redact(failure.message))),
+            ),
+          ),
         );
       };
       started.child.once("close", () =>

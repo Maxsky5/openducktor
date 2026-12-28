@@ -204,22 +204,13 @@ export const projectClaudeBackgroundTaskSnapshot = (
       if (knownTask || task.ambient) taskFor(state, task.task_id).ambient = task.ambient === true;
     }
   }
-  const visibleTasks = message.tasks.filter(
-    (task) => !task.ambient && !isAgentTask(task.task_type, undefined),
-  );
-  return applyActiveTasks(
+  return projectClaudeBackgroundActiveTasks(
     state,
-    new Set(visibleTasks.map((task) => task.task_id)),
+    new Set(message.tasks.map((task) => task.task_id)),
     timestamp,
-    new Map(visibleTasks.map((task) => [task.task_id, task.description])),
+    new Map(message.tasks.map((task) => [task.task_id, task.description])),
   );
 };
-
-export const projectClaudeBackgroundActiveTasks = (
-  state: ClaudeBackgroundToolState,
-  activeTaskIds: ReadonlySet<string>,
-  timestamp: string,
-): ToolPart[] => applyActiveTasks(state, activeTaskIds, timestamp);
 
 export const projectClaudeBackgroundToolResult = (
   state: ClaudeBackgroundToolState,
@@ -351,24 +342,19 @@ const presentTask = (
     next.title = task.description;
   }
   const text = taskText(task);
+  if (text) next.output = text;
   if (task.outcome === "failed") {
     next.error = task.error ?? task.summary ?? `Claude background task ${taskId} failed.`;
-    if (text) next.output = text;
   } else if (task.outcome === "stopped") {
     next.error = task.summary ? `Stopped: ${task.summary}` : "Stopped";
-    if (text) next.output = text;
   } else if (task.outcome === "unknown") {
     next.error = task.ambient
       ? "Claude moved the background task out of visible activity."
       : "Claude ended the background task without a terminal outcome.";
-    if (text) next.output = text;
   } else {
     delete next.error;
-    if (text) next.output = text;
   }
-  if (task.outcome === "unknown") {
-    delete next.endedAtMs;
-  } else if (task.outcome) {
+  if (task.outcome && task.outcome !== "unknown") {
     next.endedAtMs = task.endedAtMs ?? endedAtMs;
   } else {
     delete next.endedAtMs;
@@ -406,16 +392,15 @@ const projectTask = (
     task.part ??
     createClaudeRunningToolPart({
       messageId,
-      startedAtMs: startedAtMs ?? Date.parse(timestamp),
+      startedAtMs,
       toolUse,
     });
-  if (!task.part && startedAtMs === undefined) delete base.startedAtMs;
   task.part = presentTask(taskId, task, base, Date.parse(timestamp));
   task.shown = true;
   return task.part;
 };
 
-const applyActiveTasks = (
+export const projectClaudeBackgroundActiveTasks = (
   state: ClaudeBackgroundToolState,
   activeTaskIds: ReadonlySet<string>,
   timestamp: string,
@@ -451,7 +436,6 @@ const applyActiveTasks = (
       task.outcome = "unknown";
       delete task.endedAtMs;
     }
-    if (task.ambient && !task.outcome) continue;
     const part = projectTask(state, taskId, task, timestamp);
     if (part) parts.push(part);
   }

@@ -131,18 +131,6 @@ export const toAntigravityUserMessage = (
   };
 };
 
-/** The text of a reference part in the message text. */
-const referenceMarker = (part: AgentUserMessageDisplayPart): string | null => {
-  switch (part.kind) {
-    case "skill_mention":
-      return `/${part.skill.name}`;
-    case "file_reference":
-      return `@${part.file.path}`;
-    default:
-      return null;
-  }
-};
-
 /** Gives each reference the place of its text in the message, so its chip takes that place. */
 const withSourceText = (
   text: string,
@@ -150,9 +138,8 @@ const withSourceText = (
 ): AgentUserMessageDisplayPart[] => {
   let cursor = 0;
   return parts.map((part) => {
-    const marker = referenceMarker(part);
-    if (marker === null || (part.kind !== "skill_mention" && part.kind !== "file_reference"))
-      return part;
+    if (part.kind !== "skill_mention" && part.kind !== "file_reference") return part;
+    const marker = part.kind === "skill_mention" ? `/${part.skill.name}` : `@${part.file.path}`;
     const start = text.indexOf(marker, cursor);
     if (start < 0) return part;
     cursor = start + marker.length;

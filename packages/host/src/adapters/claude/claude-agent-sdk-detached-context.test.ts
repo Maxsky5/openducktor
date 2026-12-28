@@ -1,32 +1,21 @@
-import type { SDKControlInitializeResponse } from "@anthropic-ai/claude-agent-sdk";
 import { describe, expect, mock, test } from "bun:test";
 import {
   type ClaudeContextUsageQueryFactory,
   loadClaudeDetachedSessionContextUsage,
 } from "./claude-agent-sdk-detached-context";
-import { createClaudeContextUsageResponse } from "./claude-agent-sdk-session-io.test-support";
+import {
+  createClaudeContextUsageResponse,
+  createClaudeQueryFixture,
+} from "./claude-agent-sdk-session-io.test-support";
 
 const contextUsageResponse = createClaudeContextUsageResponse(176_005, 200_000);
-
-const initializationResponse = (): SDKControlInitializeResponse => ({
-  account: {},
-  agents: [],
-  available_output_styles: [],
-  commands: [],
-  models: [],
-  output_style: "default",
-});
 
 describe("loadClaudeDetachedSessionContextUsage", () => {
   test("resumes an idle persisted session only to read its context usage, without saving it", async () => {
     const close = mock(() => {});
-    const initializationResult = mock(async () => initializationResponse());
     const getContextUsage = mock(async () => contextUsageResponse);
-    const createQuery = mock((_input: Parameters<ClaudeContextUsageQueryFactory>[0]) => ({
-      close,
-      getContextUsage,
-      initializationResult,
-    }));
+    const sdkQuery = createClaudeQueryFixture({ close, getContextUsage });
+    const createQuery = mock((_input: Parameters<ClaudeContextUsageQueryFactory>[0]) => sdkQuery);
 
     await expect(
       loadClaudeDetachedSessionContextUsage({
@@ -54,20 +43,20 @@ describe("loadClaudeDetachedSessionContextUsage", () => {
     expect(createQuery.mock.calls[0]?.[0]).toMatchObject({
       prompt: { [Symbol.asyncIterator]: expect.any(Function) },
     });
-    expect(initializationResult).toHaveBeenCalledTimes(1);
+    expect(sdkQuery.initializationResult).toHaveBeenCalledTimes(1);
     expect(getContextUsage).toHaveBeenCalledTimes(1);
     expect(close).toHaveBeenCalledTimes(1);
   });
 
   test("closes the resumed query when the context read fails", async () => {
     const close = mock(() => {});
-    const createQuery = mock((_input: Parameters<ClaudeContextUsageQueryFactory>[0]) => ({
-      close,
-      getContextUsage: async () => {
-        throw new Error("context unavailable");
-      },
-      initializationResult: async () => initializationResponse(),
-    }));
+    const createQuery = () =>
+      createClaudeQueryFixture({
+        close,
+        getContextUsage: async () => {
+          throw new Error("context unavailable");
+        },
+      });
 
     await expect(
       loadClaudeDetachedSessionContextUsage({

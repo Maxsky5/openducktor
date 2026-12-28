@@ -7,13 +7,14 @@ import type { Options, Query } from "@anthropic-ai/claude-agent-sdk";
 import { type RuntimeSessionScope, withAgentSessionTitle } from "@openducktor/core";
 import { Effect } from "effect";
 import { errorMessage, HostOperationError, HostValidationError } from "../../effect/host-errors";
-import { INIT_TIMEOUT_MS, toClaudeServiceError, withTimeout } from "./claude-agent-sdk-utils";
+import { INIT_TIMEOUT_MS, toClaudeServiceError } from "./claude-agent-sdk-utils";
 import { loadClaudeTodos } from "./claude-agent-sdk-todos";
 import type {
   ClaudeSessionInput,
   CreateClaudeAgentSdkServiceInput,
 } from "./claude-agent-sdk-types";
 import type { ClaudeTranscriptReadOwner } from "./claude-transcript-read-owner";
+import { withTimeout } from "../../infrastructure/with-timeout";
 
 export const requireClaudeSessionScope = (
   scope: RuntimeSessionScope | undefined,

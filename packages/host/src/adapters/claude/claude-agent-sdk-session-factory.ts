@@ -34,15 +34,12 @@ import type {
   ClaudeSessionStore,
   CreateClaudeAgentSdkServiceInput,
 } from "./claude-agent-sdk-types";
-import {
-  CONTINUATION_ADMISSION_TIMEOUT_MS,
-  INIT_TIMEOUT_MS,
-  withTimeout,
-} from "./claude-agent-sdk-utils";
+import { CONTINUATION_ADMISSION_TIMEOUT_MS, INIT_TIMEOUT_MS } from "./claude-agent-sdk-utils";
 import {
   reconcileClaudeSessionTitle,
   renameClaudeSessionIfNeeded,
 } from "./claude-session-title-update";
+import { withTimeout } from "../../infrastructure/with-timeout";
 
 export type CreateClaudeAgentSdkSessionInput = {
   checkoutPath: string;

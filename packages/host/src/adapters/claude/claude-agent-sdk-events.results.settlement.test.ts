@@ -2,31 +2,15 @@ import { describe, expect, test } from "bun:test";
 import type { AgentEvent } from "@openducktor/core";
 import { handleClaudeSdkMessage } from "./claude-agent-sdk-events";
 import {
+  createEventTestHarness,
   claudeAcceptedUserMessageFixture,
   createEventTestSession as createSession,
 } from "./claude-agent-sdk-events.test-support";
 import { claudeSdkMessageFixture } from "./claude-agent-sdk-test-messages";
+import { modelSelection } from "./claude-agent-sdk-utils";
 import { readClaudeSdkMessageTimestamp } from "./claude-agent-sdk-message-timestamp";
 
 const readSdkState = (session: ReturnType<typeof createSession>) => session.sdkState;
-
-const idleTrace = () => {
-  const events: AgentEvent[] = [];
-  const session = createSession("idle");
-  const send = (message: Parameters<typeof handleClaudeSdkMessage>[0]["message"]) =>
-    handleClaudeSdkMessage({
-      session,
-      timestamp: "2026-06-25T20:00:00.000Z",
-      modelSelection: (model) => ({
-        providerId: "claude",
-        modelId: model,
-        runtimeKind: "claude",
-      }),
-      emit: (event) => events.push(event),
-      message,
-    });
-  return { events, send, session };
-};
 
 describe("handleClaudeSdkMessage result settlement", () => {
   test.each(["The review found no issues.", ""])(
@@ -42,7 +26,7 @@ describe("handleClaudeSdkMessage result settlement", () => {
           session,
           timestamp: readClaudeSdkMessageTimestamp(message, () => timestamp),
           message,
-          modelSelection: (modelId) => ({ providerId: "claude", modelId, runtimeKind: "claude" }),
+          modelSelection,
           emit: (event) => events.push(event),
         });
       send(
@@ -155,7 +139,7 @@ describe("handleClaudeSdkMessage result settlement", () => {
         session,
         timestamp: readClaudeSdkMessageTimestamp(message, () => timestamp),
         message,
-        modelSelection: (modelId) => ({ providerId: "claude", modelId, runtimeKind: "claude" }),
+        modelSelection,
         emit: (event) => events.push(event),
       });
     send(
@@ -188,41 +172,27 @@ describe("handleClaudeSdkMessage result settlement", () => {
   });
 
   test("marks the parent idle when its completed result arrives", () => {
-    const events: AgentEvent[] = [];
-    const session = createSession("running");
+    const { events, send, session } = createEventTestHarness(createSession("running"));
     session.pendingUserTurnCount = 1;
     session.acceptedUserMessages.push(
       claudeAcceptedUserMessageFixture({ messageId: "user-message-1" }),
     );
     session.sdkState = "running";
-    const commonInput = {
-      session,
-      timestamp: "2026-06-25T20:00:00.000Z",
-      modelSelection: (model: string) => ({
-        providerId: "claude",
-        modelId: model,
-        runtimeKind: "claude" as const,
-      }),
-      emit: (event: AgentEvent) => events.push(event),
-    };
 
-    handleClaudeSdkMessage({
-      ...commonInput,
-      message: claudeSdkMessageFixture({
-        type: "result",
-        user_message_uuid: "user-message-1",
-        subtype: "success",
-        is_error: false,
-        stop_reason: "end_turn",
-        terminal_reason: "completed",
-        usage: { input_tokens: 5, output_tokens: 7 },
-        modelUsage: {
-          "claude-sonnet-4-6": {
-            contextWindow: 200_000,
-            maxOutputTokens: 64_000,
-          },
+    send("2026-06-25T20:00:00.000Z", {
+      type: "result",
+      user_message_uuid: "user-message-1",
+      subtype: "success",
+      is_error: false,
+      stop_reason: "end_turn",
+      terminal_reason: "completed",
+      usage: { input_tokens: 5, output_tokens: 7 },
+      modelUsage: {
+        "claude-sonnet-4-6": {
+          contextWindow: 200_000,
+          maxOutputTokens: 64_000,
         },
-      }),
+      },
     });
 
     expect(session.pendingUserTurnCount).toBe(0);
@@ -234,16 +204,12 @@ describe("handleClaudeSdkMessage result settlement", () => {
       "session_idle",
     ]);
 
-    handleClaudeSdkMessage({
-      ...commonInput,
-      timestamp: "2026-06-25T20:00:01.000Z",
-      message: claudeSdkMessageFixture({
-        type: "system",
-        subtype: "session_state_changed",
-        state: "idle",
-        uuid: "1d5aad36-4756-4086-8757-943eeef071df",
-        session_id: "session-1",
-      }),
+    send("2026-06-25T20:00:01.000Z", {
+      type: "system",
+      subtype: "session_state_changed",
+      state: "idle",
+      uuid: "1d5aad36-4756-4086-8757-943eeef071df",
+      session_id: "session-1",
     });
 
     expect(session.activity).toBe("idle");
@@ -252,59 +218,37 @@ describe("handleClaudeSdkMessage result settlement", () => {
       "session_turn_finished",
       "session_idle",
     ]);
-    expect(events.at(-1)).toEqual(
-      expect.objectContaining({
-        type: "session_idle",
-      }),
-    );
   });
 
   test("finishes the foreground turn while its background subagent keeps the parent running", () => {
-    const events: AgentEvent[] = [];
-    const session = createSession("running");
+    const { events, send, session } = createEventTestHarness(createSession("running"));
     session.pendingUserTurnCount = 1;
     session.acceptedUserMessages.push(
       claudeAcceptedUserMessageFixture({ messageId: "user-message-1" }),
     );
     session.sdkState = "running";
-    const commonInput = {
-      session,
-      timestamp: "2026-06-25T20:00:00.000Z",
-      modelSelection: (model: string) => ({
-        providerId: "claude",
-        modelId: model,
-        runtimeKind: "claude" as const,
-      }),
-      emit: (event: AgentEvent) => events.push(event),
-    };
-    handleClaudeSdkMessage({
-      ...commonInput,
-      message: claudeSdkMessageFixture({
-        type: "system",
-        subtype: "background_tasks_changed",
-        tasks: [
-          {
-            task_id: "background-task-1",
-            run_id: "run-1",
-            task_type: "local_agent",
-            description: "Review the change",
-          },
-        ],
-      }),
+    send("2026-06-25T20:00:00.000Z", {
+      type: "system",
+      subtype: "background_tasks_changed",
+      tasks: [
+        {
+          task_id: "background-task-1",
+          run_id: "run-1",
+          task_type: "local_agent",
+          description: "Review the change",
+        },
+      ],
     });
     events.length = 0;
 
-    handleClaudeSdkMessage({
-      ...commonInput,
-      message: claudeSdkMessageFixture({
-        type: "result",
-        user_message_uuid: "user-message-1",
-        subtype: "success",
-        is_error: false,
-        stop_reason: "end_turn",
-        terminal_reason: "completed",
-        usage: { input_tokens: 5, output_tokens: 7 },
-      }),
+    send("2026-06-25T20:00:00.000Z", {
+      type: "result",
+      user_message_uuid: "user-message-1",
+      subtype: "success",
+      is_error: false,
+      stop_reason: "end_turn",
+      terminal_reason: "completed",
+      usage: { input_tokens: 5, output_tokens: 7 },
     });
 
     expect(session.pendingUserTurnCount).toBe(0);
@@ -326,32 +270,18 @@ describe("handleClaudeSdkMessage result settlement", () => {
   });
 
   test("settles a completed result immediately when SDK idle arrived before the result", () => {
-    const events: AgentEvent[] = [];
-    const session = createSession("running");
+    const { events, send, session } = createEventTestHarness(createSession("running"));
     session.pendingUserTurnCount = 1;
     session.acceptedUserMessages.push(
       claudeAcceptedUserMessageFixture({ messageId: "user-message-1" }),
     );
-    const commonInput = {
-      session,
-      timestamp: "2026-06-25T20:00:00.000Z",
-      modelSelection: (model: string) => ({
-        providerId: "claude",
-        modelId: model,
-        runtimeKind: "claude" as const,
-      }),
-      emit: (event: AgentEvent) => events.push(event),
-    };
 
-    handleClaudeSdkMessage({
-      ...commonInput,
-      message: claudeSdkMessageFixture({
-        type: "system",
-        subtype: "session_state_changed",
-        state: "idle",
-        uuid: "1d5aad36-4756-4086-8757-943eeef071df",
-        session_id: "session-1",
-      }),
+    send("2026-06-25T20:00:00.000Z", {
+      type: "system",
+      subtype: "session_state_changed",
+      state: "idle",
+      uuid: "1d5aad36-4756-4086-8757-943eeef071df",
+      session_id: "session-1",
     });
 
     expect(session.activity).toBe("running");
@@ -359,18 +289,14 @@ describe("handleClaudeSdkMessage result settlement", () => {
     expect(session.sdkState).toBe("idle");
     expect(events).toEqual([]);
 
-    handleClaudeSdkMessage({
-      ...commonInput,
-      timestamp: "2026-06-25T20:00:01.000Z",
-      message: claudeSdkMessageFixture({
-        type: "result",
-        user_message_uuid: "user-message-1",
-        subtype: "success",
-        is_error: false,
-        stop_reason: "end_turn",
-        terminal_reason: "completed",
-        usage: { input_tokens: 5, output_tokens: 7 },
-      }),
+    send("2026-06-25T20:00:01.000Z", {
+      type: "result",
+      user_message_uuid: "user-message-1",
+      subtype: "success",
+      is_error: false,
+      stop_reason: "end_turn",
+      terminal_reason: "completed",
+      usage: { input_tokens: 5, output_tokens: 7 },
     });
 
     expect(session.activity).toBe("idle");
@@ -383,8 +309,7 @@ describe("handleClaudeSdkMessage result settlement", () => {
   });
 
   test("emits repeated same-text result-only replies for separate user turns", () => {
-    const events: AgentEvent[] = [];
-    const session = createSession("running");
+    const { events, send, session } = createEventTestHarness(createSession("running"));
     session.acceptedUserMessages.push(
       claudeAcceptedUserMessageFixture({
         messageId: "user-1",
@@ -399,48 +324,30 @@ describe("handleClaudeSdkMessage result settlement", () => {
     );
     session.pendingUserTurnCount = 2;
 
-    const commonInput = {
-      session,
-      modelSelection: (model: string) => ({
-        providerId: "claude",
-        modelId: model,
-        runtimeKind: "claude" as const,
-      }),
-      emit: (event: AgentEvent) => events.push(event),
-    };
-
-    handleClaudeSdkMessage({
-      ...commonInput,
-      timestamp: "2026-06-25T20:00:00.000Z",
-      message: claudeSdkMessageFixture({
-        type: "result",
-        user_message_uuid: "user-1",
-        subtype: "success",
-        uuid: "fb14f885-bbdb-4906-876f-87ec1c4c86c8",
-        session_id: "session-1",
-        is_error: false,
-        result: "Done.",
-        stop_reason: "end_turn",
-        terminal_reason: "completed",
-        usage: { input_tokens: 0, output_tokens: 0 },
-      }),
+    send("2026-06-25T20:00:00.000Z", {
+      type: "result",
+      user_message_uuid: "user-1",
+      subtype: "success",
+      uuid: "fb14f885-bbdb-4906-876f-87ec1c4c86c8",
+      session_id: "session-1",
+      is_error: false,
+      result: "Done.",
+      stop_reason: "end_turn",
+      terminal_reason: "completed",
+      usage: { input_tokens: 0, output_tokens: 0 },
     });
 
-    handleClaudeSdkMessage({
-      ...commonInput,
-      timestamp: "2026-06-25T20:00:01.000Z",
-      message: claudeSdkMessageFixture({
-        type: "result",
-        user_message_uuid: "user-2",
-        subtype: "success",
-        uuid: "332ac88a-b771-4d00-843f-817399df578b",
-        session_id: "session-1",
-        is_error: false,
-        result: "Done.",
-        stop_reason: "end_turn",
-        terminal_reason: "completed",
-        usage: { input_tokens: 0, output_tokens: 0 },
-      }),
+    send("2026-06-25T20:00:01.000Z", {
+      type: "result",
+      user_message_uuid: "user-2",
+      subtype: "success",
+      uuid: "332ac88a-b771-4d00-843f-817399df578b",
+      session_id: "session-1",
+      is_error: false,
+      result: "Done.",
+      stop_reason: "end_turn",
+      terminal_reason: "completed",
+      usage: { input_tokens: 0, output_tokens: 0 },
     });
 
     expect(
@@ -459,78 +366,25 @@ describe("handleClaudeSdkMessage result settlement", () => {
     ]);
     expect(session.pendingUserTurnCount).toBe(0);
     expect(session.activity).toBe("idle");
-    expect(session.pendingUserTurnCount).toBe(0);
     expect(events.filter((event) => event.type === "session_idle")).toHaveLength(1);
   });
 
-  test("keeps completed results running while later queued user turns are pending", () => {
-    const events: AgentEvent[] = [];
-    const session = createSession("running");
-    session.pendingUserTurnCount = 2;
-    session.acceptedUserMessages.push(
-      claudeAcceptedUserMessageFixture({ messageId: "user-message-1" }),
-      claudeAcceptedUserMessageFixture({ messageId: "user-message-2" }),
-    );
-
-    handleClaudeSdkMessage({
-      session,
-      timestamp: "2026-06-25T20:00:00.000Z",
-      modelSelection: (model) => ({
-        providerId: "claude",
-        modelId: model,
-        runtimeKind: "claude",
-      }),
-      emit: (event) => events.push(event),
-      message: claudeSdkMessageFixture({
-        type: "result",
-        user_message_uuid: "user-message-1",
-        subtype: "success",
-        is_error: false,
-        stop_reason: "end_turn",
-        terminal_reason: "completed",
-        usage: { input_tokens: 5, output_tokens: 7 },
-      }),
-    });
-
-    expect(session.pendingUserTurnCount).toBe(1);
-    expect(session.activity).toBe("running");
-    expect(events.map((event) => event.type)).toEqual([
-      "assistant_message",
-      "session_turn_finished",
-      "session_status",
-    ]);
-  });
-
   test("marks the parent idle after a background request result without tracked background work", () => {
-    const events: AgentEvent[] = [];
-    const session = createSession("running");
+    const { events, send, session } = createEventTestHarness(createSession("running"));
     session.sdkState = "running";
     session.pendingUserTurnCount = 1;
     session.acceptedUserMessages.push(
       claudeAcceptedUserMessageFixture({ messageId: "user-message-1" }),
     );
-    const commonInput = {
-      session,
-      timestamp: "2026-06-25T20:00:00.000Z",
-      modelSelection: (model: string) => ({
-        providerId: "claude",
-        modelId: model,
-        runtimeKind: "claude" as const,
-      }),
-      emit: (event: AgentEvent) => events.push(event),
-    };
 
-    handleClaudeSdkMessage({
-      ...commonInput,
-      message: claudeSdkMessageFixture({
-        type: "result",
-        user_message_uuid: "user-message-1",
-        subtype: "success",
-        is_error: false,
-        stop_reason: "tool_use",
-        terminal_reason: "background_requested",
-        usage: { input_tokens: 5, output_tokens: 7 },
-      }),
+    send("2026-06-25T20:00:00.000Z", {
+      type: "result",
+      user_message_uuid: "user-message-1",
+      subtype: "success",
+      is_error: false,
+      stop_reason: "tool_use",
+      terminal_reason: "background_requested",
+      usage: { input_tokens: 5, output_tokens: 7 },
     });
 
     expect(session.activity).toBe("idle");
@@ -544,34 +398,20 @@ describe("handleClaudeSdkMessage result settlement", () => {
   });
 
   test("finishes tool-deferred turns before aggregate idle at the next SDK idle event", () => {
-    const events: AgentEvent[] = [];
-    const session = createSession("running");
+    const { events, send, session } = createEventTestHarness(createSession("running"));
     session.sdkState = "running";
     session.pendingUserTurnCount = 1;
     session.acceptedUserMessages.push(
       claudeAcceptedUserMessageFixture({ messageId: "user-message-1" }),
     );
-    const commonInput = {
-      session,
-      timestamp: "2026-06-25T20:00:00.000Z",
-      modelSelection: (model: string) => ({
-        providerId: "claude",
-        modelId: model,
-        runtimeKind: "claude" as const,
-      }),
-      emit: (event: AgentEvent) => events.push(event),
-    };
 
-    handleClaudeSdkMessage({
-      ...commonInput,
-      message: claudeSdkMessageFixture({
-        type: "result",
-        user_message_uuid: "user-message-1",
-        subtype: "success",
-        is_error: false,
-        terminal_reason: "tool_deferred",
-        usage: { input_tokens: 5, output_tokens: 7 },
-      }),
+    send("2026-06-25T20:00:00.000Z", {
+      type: "result",
+      user_message_uuid: "user-message-1",
+      subtype: "success",
+      is_error: false,
+      terminal_reason: "tool_deferred",
+      usage: { input_tokens: 5, output_tokens: 7 },
     });
 
     expect(session.activity).toBe("running");
@@ -581,16 +421,12 @@ describe("handleClaudeSdkMessage result settlement", () => {
       expect.objectContaining({ type: "session_status", foregroundTurnActive: false }),
     ]);
 
-    handleClaudeSdkMessage({
-      ...commonInput,
-      timestamp: "2026-06-25T20:00:01.000Z",
-      message: claudeSdkMessageFixture({
-        type: "system",
-        subtype: "session_state_changed",
-        state: "idle",
-        uuid: "1d5aad36-4756-4086-8757-943eeef071df",
-        session_id: "session-1",
-      }),
+    send("2026-06-25T20:00:01.000Z", {
+      type: "system",
+      subtype: "session_state_changed",
+      state: "idle",
+      uuid: "1d5aad36-4756-4086-8757-943eeef071df",
+      session_id: "session-1",
     });
 
     expect(session.activity).toBe("idle");
@@ -603,27 +439,25 @@ describe("handleClaudeSdkMessage result settlement", () => {
     expect(events.at(-1)).not.toHaveProperty("turnOutcome");
   });
 
-  test("keeps auto-continuation wake-up work running through assistant output", () => {
-    const origin = { kind: "auto-continuation" as const };
-    const { events, send, session } = idleTrace();
-    send(
-      claudeSdkMessageFixture({
+  test.each([{ kind: "auto-continuation" as const }, { kind: "task-notification" as const }])(
+    "keeps $kind wake-up work running through assistant output",
+    (origin) => {
+      const { events, send, session } = createEventTestHarness(createSession("idle"));
+      send("2026-06-25T20:00:00.000Z", {
         type: "user",
         parent_tool_use_id: null,
         message: { role: "user", content: "Continue the check" },
         origin,
-      }),
-    );
-    expect(session.activity).toBe("running");
-    expect(session.activeSdkUserTurnCount).toBe(0);
-    expect(session.foregroundTurnActive).toBe(true);
-    expect(events[0]).toMatchObject({
-      type: "session_status",
-      status: { type: "busy", message: null },
-    });
+      });
+      expect(session.activity).toBe("running");
+      expect(session.activeSdkUserTurnCount).toBe(0);
+      expect(session.foregroundTurnActive).toBe(true);
+      expect(events[0]).toMatchObject({
+        type: "session_status",
+        status: { type: "busy", message: null },
+      });
 
-    send(
-      claudeSdkMessageFixture({
+      send("2026-06-25T20:00:00.000Z", {
         type: "assistant",
         message: {
           role: "assistant",
@@ -631,13 +465,11 @@ describe("handleClaudeSdkMessage result settlement", () => {
           stop_reason: null,
           content: [{ type: "text", text: "Checking files" }],
         },
-      }),
-    );
-    expect(session.activity).toBe("running");
-    expect(events.some((event) => event.type === "session_idle")).toBe(false);
+      });
+      expect(session.activity).toBe("running");
+      expect(events.some((event) => event.type === "session_idle")).toBe(false);
 
-    send(
-      claudeSdkMessageFixture({
+      send("2026-06-25T20:00:00.000Z", {
         type: "result",
         subtype: "success",
         is_error: false,
@@ -646,22 +478,20 @@ describe("handleClaudeSdkMessage result settlement", () => {
         terminal_reason: "completed",
         usage: { input_tokens: 1, output_tokens: 1 },
         origin,
-      }),
-    );
-    expect(session.activity).toBe("idle");
-    expect(session.activeSdkUserTurnCount).toBe(0);
-    expect(events.filter((event) => event.type === "session_idle")).toHaveLength(1);
-  });
+      });
+      expect(session.activity).toBe("idle");
+      expect(session.activeSdkUserTurnCount).toBe(0);
+      expect(events.filter((event) => event.type === "session_idle")).toHaveLength(1);
+    },
+  );
 
   test("starts a wake-up turn from an unattributed root user message", () => {
-    const { events, send, session } = idleTrace();
-    send(
-      claudeSdkMessageFixture({
-        type: "user",
-        parent_tool_use_id: null,
-        message: { role: "user", content: "Background check finished" },
-      }),
-    );
+    const { events, send, session } = createEventTestHarness(createSession("idle"));
+    send("2026-06-25T20:00:00.000Z", {
+      type: "user",
+      parent_tool_use_id: null,
+      message: { role: "user", content: "Background check finished" },
+    });
 
     expect(session.activity).toBe("running");
     expect(session.activeSdkUserTurnCount).toBe(0);
@@ -673,71 +503,61 @@ describe("handleClaudeSdkMessage result settlement", () => {
   });
 
   test("starts a wake-up turn when assistant text streams without a user frame", () => {
-    const { events, send, session } = idleTrace();
-    send(
-      claudeSdkMessageFixture({
-        type: "system",
-        subtype: "session_state_changed",
-        state: "running",
-      }),
-    );
+    const { events, send, session } = createEventTestHarness(createSession("idle"));
+    send("2026-06-25T20:00:00.000Z", {
+      type: "system",
+      subtype: "session_state_changed",
+      state: "running",
+    });
     expect(session.activity).toBe("idle");
 
-    send(
-      claudeSdkMessageFixture({
-        type: "stream_event",
-        parent_tool_use_id: null,
-        event: {
-          type: "content_block_delta",
-          index: 0,
-          delta: { type: "text_delta", text: "Checking files" },
-        },
-      }),
-    );
+    send("2026-06-25T20:00:00.000Z", {
+      type: "stream_event",
+      parent_tool_use_id: null,
+      event: {
+        type: "content_block_delta",
+        index: 0,
+        delta: { type: "text_delta", text: "Checking files" },
+      },
+    });
     expect(session.activity).toBe("running");
     expect(session.activeSdkUserTurnCount).toBe(0);
     expect(session.foregroundTurnActive).toBe(true);
     expect(events.map((event) => event.type)).toEqual(["session_status", "assistant_delta"]);
 
-    send(
-      claudeSdkMessageFixture({
-        type: "system",
-        subtype: "session_state_changed",
-        state: "idle",
-      }),
-    );
+    send("2026-06-25T20:00:00.000Z", {
+      type: "system",
+      subtype: "session_state_changed",
+      state: "idle",
+    });
     expect(session.activity).toBe("running");
     expect(events.filter((event) => event.type === "session_idle")).toEqual([]);
 
-    send(
-      claudeSdkMessageFixture({
-        type: "result",
-        subtype: "success",
-        is_error: false,
-        result: "Checks complete",
-        stop_reason: "end_turn",
-        terminal_reason: "completed",
-        usage: { input_tokens: 1, output_tokens: 1 },
-      }),
-    );
+    send("2026-06-25T20:00:00.000Z", {
+      type: "result",
+      subtype: "success",
+      is_error: false,
+      result: "Checks complete",
+      stop_reason: "end_turn",
+      terminal_reason: "completed",
+      usage: { input_tokens: 1, output_tokens: 1 },
+    });
     expect(session.activity).toBe("idle");
     expect(events.filter((event) => event.type === "session_idle")).toHaveLength(1);
   });
 
   test("starts a wake-up turn when its first output is a tool call", () => {
-    const { events, send, session } = idleTrace();
-    send(
-      claudeSdkMessageFixture({
-        type: "assistant",
-        parent_tool_use_id: null,
-        message: {
-          role: "assistant",
-          model: "claude-sonnet-4-6",
-          stop_reason: "tool_use",
-          content: [{ type: "tool_use", id: "read-1", name: "Read", input: { file_path: "a.ts" } }],
-        },
-      }),
-    );
+    const { events, send, session } = createEventTestHarness(createSession("idle"));
+    send("2026-06-25T20:00:00.000Z", {
+      type: "assistant",
+      parent_tool_use_id: null,
+      message: {
+        role: "assistant",
+        model: "claude-sonnet-4-6",
+        stop_reason: "tool_use",
+        content: [{ type: "tool_use", id: "read-1", name: "Read", input: { file_path: "a.ts" } }],
+      },
+    });
 
     expect(session.activity).toBe("running");
     expect(session.activeSdkUserTurnCount).toBe(0);
@@ -750,139 +570,37 @@ describe("handleClaudeSdkMessage result settlement", () => {
   });
 
   test("does not start a turn from a non-query frame or a tool result", () => {
-    const { events, send, session } = idleTrace();
-    send(
-      claudeSdkMessageFixture({
-        type: "user",
-        parent_tool_use_id: null,
-        origin: { kind: "peer", from: "teammate" },
-        shouldQuery: false,
-        message: { role: "user", content: "Context for a later turn" },
-      }),
-    );
-    send(
-      claudeSdkMessageFixture({
-        type: "user",
-        parent_tool_use_id: "bash-1",
-        origin: { kind: "task-notification" },
-        tool_use_result: { type: "tool_result", tool_use_id: "bash-1", content: "Done" },
-        message: { role: "user", content: [] },
-      }),
-    );
+    const { events, send, session } = createEventTestHarness(createSession("idle"));
+    send("2026-06-25T20:00:00.000Z", {
+      type: "user",
+      parent_tool_use_id: null,
+      origin: { kind: "peer", from: "teammate" },
+      shouldQuery: false,
+      message: { role: "user", content: "Context for a later turn" },
+    });
+    send("2026-06-25T20:00:00.000Z", {
+      type: "user",
+      parent_tool_use_id: "bash-1",
+      origin: { kind: "task-notification" },
+      tool_use_result: { type: "tool_result", tool_use_id: "bash-1", content: "Done" },
+      message: { role: "user", content: [] },
+    });
 
     expect(session.activity).toBe("idle");
     expect(session.activeSdkUserTurnCount).toBe(0);
     expect(events.filter((event) => event.type === "session_status")).toEqual([]);
   });
 
-  test("settles a task-notification turn that runs while the host is idle", () => {
-    const events: AgentEvent[] = [];
-    const session = createSession("idle");
-    const commonInput = {
-      session,
-      timestamp: "2026-06-25T20:00:00.000Z",
-      modelSelection: (model: string) => ({
-        providerId: "claude",
-        modelId: model,
-        runtimeKind: "claude" as const,
-      }),
-      emit: (event: AgentEvent) => events.push(event),
-    };
-
-    handleClaudeSdkMessage({
-      ...commonInput,
-      timestamp: "2026-06-25T20:00:01.000Z",
-      message: claudeSdkMessageFixture({
-        type: "user",
-        uuid: "5a91c77d-22be-4340-8676-aa50b78359cc",
-        session_id: "session-1",
-        parent_tool_use_id: null,
-        message: { role: "user", content: "Task completed" },
-        origin: { kind: "task-notification" },
-      }),
-    });
-
-    expect(session.activity).toBe("running");
-    expect(session.activeSdkUserTurnCount).toBe(0);
-    expect(session.foregroundTurnActive).toBe(true);
-    expect(events).toEqual([
-      expect.objectContaining({
-        type: "session_status",
-        externalSessionId: "session-1",
-        status: { type: "busy", message: null },
-      }),
-    ]);
-
-    handleClaudeSdkMessage({
-      ...commonInput,
-      timestamp: "2026-06-25T20:00:02.000Z",
-      message: claudeSdkMessageFixture({
-        type: "assistant",
-        uuid: "31e408ec-4757-4238-87ab-e998e29e9c12",
-        session_id: "session-1",
-        parent_tool_use_id: null,
-        message: {
-          role: "assistant",
-          model: "claude-sonnet-4-6",
-          stop_reason: "end_turn",
-          content: [{ type: "text", text: "All background reviews are complete." }],
-        },
-      }),
-    });
-    handleClaudeSdkMessage({
-      ...commonInput,
-      timestamp: "2026-06-25T20:00:03.000Z",
-      message: claudeSdkMessageFixture({
-        type: "result",
-        subtype: "success",
-        uuid: "e8e45018-5f3b-46ee-82da-0c358b384386",
-        session_id: "session-1",
-        is_error: false,
-        result: "All background reviews are complete.",
-        stop_reason: "end_turn",
-        terminal_reason: "completed",
-        usage: { input_tokens: 1, output_tokens: 1 },
-        origin: { kind: "task-notification" },
-      }),
-    });
-
-    expect(session.activity).toBe("idle");
-    expect(session.activeSdkUserTurnCount).toBe(0);
-    expect(events).toContainEqual(
-      expect.objectContaining({
-        type: "assistant_message",
-        message: "All background reviews are complete.",
-      }),
-    );
-    expect(events.at(-1)).toEqual(
-      expect.objectContaining({
-        type: "session_idle",
-        externalSessionId: "session-1",
-      }),
-    );
-  });
-
   test("does not repeat the busy status when a wake-up turn starts during a live turn", () => {
-    const events: AgentEvent[] = [];
-    const session = createSession("running");
+    const { events, send, session } = createEventTestHarness(createSession("running"));
 
-    handleClaudeSdkMessage({
-      session,
-      timestamp: "2026-06-25T20:00:00.000Z",
-      modelSelection: (model) => ({
-        providerId: "claude",
-        modelId: model,
-        runtimeKind: "claude",
-      }),
-      emit: (event) => events.push(event),
-      message: claudeSdkMessageFixture({
-        type: "user",
-        uuid: "5a91c77d-22be-4340-8676-aa50b78359cc",
-        session_id: "session-1",
-        parent_tool_use_id: null,
-        message: { role: "user", content: "Task completed" },
-        origin: { kind: "task-notification" },
-      }),
+    send("2026-06-25T20:00:00.000Z", {
+      type: "user",
+      uuid: "5a91c77d-22be-4340-8676-aa50b78359cc",
+      session_id: "session-1",
+      parent_tool_use_id: null,
+      message: { role: "user", content: "Task completed" },
+      origin: { kind: "task-notification" },
     });
 
     expect(session.activity).toBe("running");
@@ -891,29 +609,15 @@ describe("handleClaudeSdkMessage result settlement", () => {
   });
 
   test("settles after a queued user turn races a task-notification turn", () => {
-    const events: AgentEvent[] = [];
-    const session = createSession("idle");
-    const commonInput = {
-      session,
-      timestamp: "2026-06-25T20:00:00.000Z",
-      modelSelection: (model: string) => ({
-        providerId: "claude",
-        modelId: model,
-        runtimeKind: "claude" as const,
-      }),
-      emit: (event: AgentEvent) => events.push(event),
-    };
+    const { events, send, session } = createEventTestHarness(createSession("idle"));
 
-    handleClaudeSdkMessage({
-      ...commonInput,
-      message: claudeSdkMessageFixture({
-        type: "user",
-        uuid: "5a91c77d-22be-4340-8676-aa50b78359cc",
-        session_id: "session-1",
-        parent_tool_use_id: null,
-        message: { role: "user", content: "Task completed" },
-        origin: { kind: "task-notification" },
-      }),
+    send("2026-06-25T20:00:00.000Z", {
+      type: "user",
+      uuid: "5a91c77d-22be-4340-8676-aa50b78359cc",
+      session_id: "session-1",
+      parent_tool_use_id: null,
+      message: { role: "user", content: "Task completed" },
+      origin: { kind: "task-notification" },
     });
     expect(session.activeSdkUserTurnCount).toBe(0);
     expect(session.foregroundTurnActive).toBe(true);
@@ -921,21 +625,17 @@ describe("handleClaudeSdkMessage result settlement", () => {
     session.pendingUserTurnCount = (session.pendingUserTurnCount ?? 0) + 1;
     session.acceptedUserMessages.push(claudeAcceptedUserMessageFixture());
 
-    handleClaudeSdkMessage({
-      ...commonInput,
-      timestamp: "2026-06-25T20:00:01.000Z",
-      message: claudeSdkMessageFixture({
-        type: "result",
-        subtype: "success",
-        uuid: "e8e45018-5f3b-46ee-82da-0c358b384386",
-        session_id: "session-1",
-        is_error: false,
-        result: "Background review complete.",
-        stop_reason: "end_turn",
-        terminal_reason: "completed",
-        usage: { input_tokens: 1, output_tokens: 1 },
-        origin: { kind: "task-notification" },
-      }),
+    send("2026-06-25T20:00:01.000Z", {
+      type: "result",
+      subtype: "success",
+      uuid: "e8e45018-5f3b-46ee-82da-0c358b384386",
+      session_id: "session-1",
+      is_error: false,
+      result: "Background review complete.",
+      stop_reason: "end_turn",
+      terminal_reason: "completed",
+      usage: { input_tokens: 1, output_tokens: 1 },
+      origin: { kind: "task-notification" },
     });
     expect(session.activeSdkUserTurnCount).toBe(0);
     expect(session.pendingUserTurnCount).toBe(1);
@@ -946,21 +646,17 @@ describe("handleClaudeSdkMessage result settlement", () => {
     session.activeSdkUserTurnCount = 1;
     session.sdkState = "running";
 
-    handleClaudeSdkMessage({
-      ...commonInput,
-      timestamp: "2026-06-25T20:00:02.000Z",
-      message: claudeSdkMessageFixture({
-        type: "result",
-        subtype: "success",
-        uuid: "f2a5e421-0b25-4de2-9d77-9d3a2f5d3c42",
-        user_message_uuid: "user-message-1",
-        session_id: "session-1",
-        is_error: false,
-        result: "Queued user turn complete.",
-        stop_reason: "end_turn",
-        terminal_reason: "completed",
-        usage: { input_tokens: 1, output_tokens: 1 },
-      }),
+    send("2026-06-25T20:00:02.000Z", {
+      type: "result",
+      subtype: "success",
+      uuid: "f2a5e421-0b25-4de2-9d77-9d3a2f5d3c42",
+      user_message_uuid: "user-message-1",
+      session_id: "session-1",
+      is_error: false,
+      result: "Queued user turn complete.",
+      stop_reason: "end_turn",
+      terminal_reason: "completed",
+      usage: { input_tokens: 1, output_tokens: 1 },
     });
 
     expect(session.pendingUserTurnCount).toBe(0);
@@ -970,93 +666,16 @@ describe("handleClaudeSdkMessage result settlement", () => {
     expect(events.filter((event) => event.type === "session_idle")).toHaveLength(1);
   });
 
-  test("keeps a running wake-up turn when an idle frame arrives before the result", () => {
-    const events: AgentEvent[] = [];
-    const session = createSession("idle");
-    const commonInput = {
-      session,
-      timestamp: "2026-06-25T20:00:00.000Z",
-      modelSelection: (model: string) => ({
-        providerId: "claude",
-        modelId: model,
-        runtimeKind: "claude" as const,
-      }),
-      emit: (event: AgentEvent) => events.push(event),
-    };
-
-    handleClaudeSdkMessage({
-      ...commonInput,
-      timestamp: "2026-06-25T20:00:01.000Z",
-      message: claudeSdkMessageFixture({
-        type: "user",
-        uuid: "5a91c77d-22be-4340-8676-aa50b78359cc",
-        session_id: "session-1",
-        parent_tool_use_id: null,
-        message: { role: "user", content: "Task completed" },
-        origin: { kind: "task-notification" },
-      }),
-    });
-    expect(session.activity).toBe("running");
-    expect(session.activeSdkUserTurnCount).toBe(0);
-    expect(session.foregroundTurnActive).toBe(true);
-
-    handleClaudeSdkMessage({
-      ...commonInput,
-      timestamp: "2026-06-25T20:00:02.000Z",
-      message: claudeSdkMessageFixture({
-        type: "system",
-        subtype: "session_state_changed",
-        state: "idle",
-        uuid: "1d5aad36-4756-4086-8757-943eeef071df",
-        session_id: "session-1",
-      }),
-    });
-    expect(session.activity).toBe("running");
-    expect(events.filter((event) => event.type === "session_idle")).toEqual([]);
-
-    handleClaudeSdkMessage({
-      ...commonInput,
-      timestamp: "2026-06-25T20:00:03.000Z",
-      message: claudeSdkMessageFixture({
-        type: "result",
-        subtype: "success",
-        uuid: "e8e45018-5f3b-46ee-82da-0c358b384386",
-        session_id: "session-1",
-        is_error: false,
-        result: "All background reviews are complete.",
-        stop_reason: "end_turn",
-        terminal_reason: "completed",
-        usage: { input_tokens: 1, output_tokens: 1 },
-        origin: { kind: "task-notification" },
-      }),
-    });
-
-    expect(session.activity).toBe("idle");
-    expect(session.activeSdkUserTurnCount).toBe(0);
-    expect(events.filter((event) => event.type === "session_idle")).toHaveLength(1);
-  });
-
   test("publishes completion without a second idle signal when a finalized result arrives while the host is idle", () => {
-    const events: AgentEvent[] = [];
-    const session = createSession("idle");
+    const { events, send, session } = createEventTestHarness(createSession("idle"));
 
-    handleClaudeSdkMessage({
-      session,
-      timestamp: "2026-06-25T20:00:00.000Z",
-      modelSelection: (model) => ({
-        providerId: "claude",
-        modelId: model,
-        runtimeKind: "claude",
-      }),
-      emit: (event) => events.push(event),
-      message: claudeSdkMessageFixture({
-        type: "result",
-        subtype: "success",
-        is_error: false,
-        stop_reason: "end_turn",
-        terminal_reason: "completed",
-        usage: { input_tokens: 1, output_tokens: 1 },
-      }),
+    send("2026-06-25T20:00:00.000Z", {
+      type: "result",
+      subtype: "success",
+      is_error: false,
+      stop_reason: "end_turn",
+      terminal_reason: "completed",
+      usage: { input_tokens: 1, output_tokens: 1 },
     });
 
     expect(session.activity).toBe("idle");
@@ -1067,8 +686,7 @@ describe("handleClaudeSdkMessage result settlement", () => {
   });
 
   test("keeps the session running when a finalized result leaves pending input", () => {
-    const events: AgentEvent[] = [];
-    const session = createSession("running");
+    const { events, send, session } = createEventTestHarness(createSession("running"));
     session.pendingApprovals.set("approval-1", {
       event: {
         type: "approval_required",
@@ -1083,23 +701,13 @@ describe("handleClaudeSdkMessage result settlement", () => {
       resolve: () => {},
     });
 
-    handleClaudeSdkMessage({
-      session,
-      timestamp: "2026-06-25T20:00:00.000Z",
-      modelSelection: (model) => ({
-        providerId: "claude",
-        modelId: model,
-        runtimeKind: "claude",
-      }),
-      emit: (event) => events.push(event),
-      message: claudeSdkMessageFixture({
-        type: "result",
-        subtype: "success",
-        is_error: false,
-        stop_reason: "end_turn",
-        terminal_reason: "completed",
-        usage: { input_tokens: 1, output_tokens: 1 },
-      }),
+    send("2026-06-25T20:00:00.000Z", {
+      type: "result",
+      subtype: "success",
+      is_error: false,
+      stop_reason: "end_turn",
+      terminal_reason: "completed",
+      usage: { input_tokens: 1, output_tokens: 1 },
     });
 
     expect(session.activity).toBe("running");

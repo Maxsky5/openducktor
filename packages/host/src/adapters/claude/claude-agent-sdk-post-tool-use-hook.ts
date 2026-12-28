@@ -38,7 +38,7 @@ const emitFileEditResult = ({
   const toolInput = input.tool_input;
   const startedAtMs = session.toolStartedAtMsByCallId.get(input.tool_use_id);
   const endedAtMs = session.toolEndedAtMsByCallId.get(input.tool_use_id) ?? timestampMs(timestamp);
-  const completedToolInput: Parameters<typeof createClaudeCompletedToolPart>[0] = {
+  const part = createClaudeCompletedToolPart({
     callId: input.tool_use_id,
     endedAtMs,
     input: toolInput,
@@ -46,12 +46,9 @@ const emitFileEditResult = ({
     messageId: session.toolMessageIdsByCallId.get(input.tool_use_id) ?? input.tool_use_id,
     raw: toolResponse,
     text: hookResponseText(toolResponse),
+    startedAtMs,
     tool: input.tool_name,
-  };
-  if (startedAtMs !== undefined) {
-    completedToolInput.startedAtMs = startedAtMs;
-  }
-  const part = createClaudeCompletedToolPart(completedToolInput);
+  });
   if (!part.fileDiffs) {
     return;
   }

@@ -150,6 +150,7 @@ describe("claude-agent-sdk-history tool projection", () => {
       () => "2026-06-26T12:00:00.000Z",
     );
 
+    expect(history).toHaveLength(1);
     const tool = history[0]?.parts[0];
     expect(tool).toMatchObject({
       kind: "tool",

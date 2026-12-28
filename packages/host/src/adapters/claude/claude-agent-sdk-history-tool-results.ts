@@ -344,29 +344,20 @@ export const projectClaudeHistoryToolResults = ({
       state: state.todoProjectionState,
       tool,
     });
-    const completedToolInput: Parameters<typeof projectClaudeCompletedToolResult>[0] = {
+    const { part: ordinaryCompletedPart } = projectClaudeCompletedToolResult({
       callId: result.toolUseId,
       endedAtMs: timestampMs(timestamp),
+      input,
       isError: result.isError,
       messageId: existingMessage?.messageId ?? entry.uuid ?? result.toolUseId,
+      metadata: existingPart?.metadata,
+      preview: existingPart?.preview,
       raw: result.raw,
       resultText: result.text,
+      startedAtMs: existingPart?.startedAtMs,
       state: state.todosById,
       tool,
-    };
-    if (input) {
-      completedToolInput.input = input;
-    }
-    if (existingPart?.metadata) {
-      completedToolInput.metadata = existingPart.metadata;
-    }
-    if (existingPart?.preview) {
-      completedToolInput.preview = existingPart.preview;
-    }
-    if (existingPart?.startedAtMs !== undefined) {
-      completedToolInput.startedAtMs = existingPart.startedAtMs;
-    }
-    const { part: ordinaryCompletedPart } = projectClaudeCompletedToolResult(completedToolInput);
+    });
     // Only an error result can be a denial, so other results skip the parse.
     const denial = result.isError
       ? claudeHistoryToolDenial(readText(entry.toolDenialKind), result.text)

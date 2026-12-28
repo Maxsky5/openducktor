@@ -7,7 +7,6 @@ import { loadClaudeDetachedSessionContextUsage } from "./claude-agent-sdk-detach
 import { requireClaudeOpenDucktorMcpForScope } from "./claude-agent-sdk-session-policy";
 import { assertClaudeSessionRef } from "./claude-agent-sdk-session-shape";
 import type {
-  ClaudeAgentSdkEvent,
   ClaudeAgentSdkEventEmitter,
   ClaudeSession,
   ClaudeSessionStore,
@@ -15,22 +14,16 @@ import type {
 } from "./claude-agent-sdk-types";
 import { parseClaudeTranscriptTarget } from "./claude-agent-sdk-subagent-transcripts";
 import { contextUsageFromClaudeControlResponse } from "./claude-agent-sdk-usage";
-import { fromPromise, withTimeout } from "./claude-agent-sdk-utils";
+import { fromPromise } from "./claude-agent-sdk-utils";
+import { withTimeout } from "../../infrastructure/with-timeout";
 
-export const CLAUDE_CONTEXT_USAGE_TIMEOUT_MS = 30_000;
-const CONTEXT_USAGE_REFRESH_MIN_INTERVAL_MS = process.env.NODE_ENV === "test" ? 0 : 250;
+/** A real SDK context usage read can take several seconds. */
+const CLAUDE_CONTEXT_USAGE_TIMEOUT_MS = 30_000;
+const CONTEXT_USAGE_REFRESH_MIN_INTERVAL_MS = 250;
 
 type ContextUsageRefreshState = {
-  inFlight: boolean;
   promise?: Promise<void>;
   queuedTimestamp?: string;
-};
-
-type EmitContextUsageInput = {
-  externalSessionId: string;
-  query: Pick<ClaudeSession["query"], "getContextUsage">;
-  timestamp: string;
-  emit: (event: ClaudeAgentSdkEvent) => void;
 };
 
 type LiveContextUsageRefreshInput = {
@@ -47,12 +40,8 @@ type ClaudeContextUsageResponse = Pick<
 
 const refreshStates = new WeakMap<ClaudeSession, ContextUsageRefreshState>();
 
-const waitBeforeNextContextUsageRefresh = async (): Promise<void> => {
-  if (CONTEXT_USAGE_REFRESH_MIN_INTERVAL_MS <= 0) {
-    return;
-  }
-  await new Promise<void>((resolve) => setTimeout(resolve, CONTEXT_USAGE_REFRESH_MIN_INTERVAL_MS));
-};
+const waitBeforeNextContextUsageRefresh = (): Promise<void> =>
+  new Promise((resolve) => setTimeout(resolve, CONTEXT_USAGE_REFRESH_MIN_INTERVAL_MS));
 
 /**
  * The count of the fixed content can be larger than its estimate, mostly for text that is not in a
@@ -110,25 +99,6 @@ export const readClaudeContextUsageFromQuery = async (
   };
 };
 
-const emitClaudeContextUsageFromQuery = async ({
-  emit,
-  externalSessionId,
-  query: sdkQuery,
-  timestamp,
-}: EmitContextUsageInput): Promise<void> => {
-  const contextUsage = await readClaudeContextUsageFromQuery(sdkQuery);
-  if (!contextUsage) {
-    return;
-  }
-  emit({
-    type: "session_context_updated",
-    externalSessionId,
-    timestamp,
-    totalTokens: contextUsage.usedTokens,
-    contextWindow: contextUsage.maxTokens,
-  });
-};
-
 const emitContextRefreshError = ({
   emit,
   error,
@@ -158,11 +128,16 @@ const refreshClaudeLiveContextUsage = async ({
   session,
   timestamp,
 }: Pick<LiveContextUsageRefreshInput, "emit" | "session" | "timestamp">): Promise<void> => {
-  await emitClaudeContextUsageFromQuery({
+  const contextUsage = await readClaudeContextUsageFromQuery(session.query);
+  if (!contextUsage) {
+    return;
+  }
+  emit(session, {
+    type: "session_context_updated",
     externalSessionId: session.externalSessionId,
-    query: session.query,
     timestamp,
-    emit: (event) => emit(session, event),
+    totalTokens: contextUsage.usedTokens,
+    contextWindow: contextUsage.maxTokens,
   });
 };
 
@@ -191,12 +166,12 @@ export const scheduleClaudeLiveContextUsageRefresh = ({
   timestamp,
 }: LiveContextUsageRefreshInput): void => {
   const existing = refreshStates.get(session);
-  if (existing?.inFlight) {
+  if (existing) {
     existing.queuedTimestamp = timestamp;
     return;
   }
 
-  const state: ContextUsageRefreshState = { inFlight: true };
+  const state: ContextUsageRefreshState = {};
   refreshStates.set(session, state);
 
   const refreshPromise = (async () => {
@@ -217,7 +192,6 @@ export const scheduleClaudeLiveContextUsageRefresh = ({
     }
   })();
   state.promise = refreshPromise.finally(() => {
-    state.inFlight = false;
     refreshStates.delete(session);
   });
   void state.promise.catch((cause) => {
@@ -229,9 +203,6 @@ export const flushClaudeLiveContextUsageRefresh = async (session: ClaudeSession)
   await refreshStates.get(session)?.promise;
 };
 
-const readStreamEventType = (message: SDKMessage): string | undefined =>
-  message.type === "stream_event" ? message.event.type : undefined;
-
 export const shouldRefreshClaudeContextUsageForMessage = (message: SDKMessage): boolean => {
   if (message.type === "assistant" || message.type === "user") {
     return true;
@@ -239,7 +210,7 @@ export const shouldRefreshClaudeContextUsageForMessage = (message: SDKMessage): 
   if (message.type === "result") {
     return message.stop_reason !== "tool_use";
   }
-  return readStreamEventType(message) === "message_stop";
+  return message.type === "stream_event" && message.event.type === "message_stop";
 };
 
 export type ClaudeContextUsageDependencies = {
@@ -282,23 +253,14 @@ export const loadClaudeSessionContextUsage = ({
         return usage ? { totalTokens: usage.usedTokens, contextWindow: usage.maxTokens } : null;
       });
     }
-    const detachedUsageInput: Parameters<
-      ClaudeContextUsageDependencies["loadDetachedSessionContextUsage"]
-    >[0] = {
-      claudeExecutablePath: serviceInput.claudeExecutablePath,
-      externalSessionId: target.sessionId,
-      workingDirectory: input.workingDirectory,
-    };
-    if (serviceInput.processEnv) {
-      detachedUsageInput.processEnv = serviceInput.processEnv;
-    }
-    if (serviceInput.profileArguments) {
-      detachedUsageInput.profileArguments = serviceInput.profileArguments;
-    }
-    if (serviceInput.redact) {
-      detachedUsageInput.redact = serviceInput.redact;
-    }
     return yield* fromPromise("claudeRuntime.loadSessionContextUsage", () =>
-      dependencies.loadDetachedSessionContextUsage(detachedUsageInput),
+      dependencies.loadDetachedSessionContextUsage({
+        claudeExecutablePath: serviceInput.claudeExecutablePath,
+        externalSessionId: target.sessionId,
+        processEnv: serviceInput.processEnv,
+        profileArguments: serviceInput.profileArguments,
+        redact: serviceInput.redact,
+        workingDirectory: input.workingDirectory,
+      }),
     );
   });

@@ -4,8 +4,8 @@ import type { Options, SpawnedProcess } from "@anthropic-ai/claude-agent-sdk";
 import { redactError } from "../../domain/runtimes/secret-redaction";
 import { errorMessage, HostOperationError } from "../../effect/host-errors";
 import type { ClaudeSessionContext } from "./claude-agent-sdk-types";
-import { withTimeout } from "./claude-agent-sdk-utils";
 import { trackManagedProcess } from "../../infrastructure/process/managed-processes";
+import { withTimeout } from "../../infrastructure/with-timeout";
 
 type ProcessState = {
   closing: boolean;

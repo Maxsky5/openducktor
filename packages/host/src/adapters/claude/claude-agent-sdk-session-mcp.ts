@@ -9,7 +9,8 @@ import {
 } from "@openducktor/contracts";
 import { compareRuntimeVersion, type StartAgentSessionInput } from "@openducktor/core";
 import { HostOperationError, HostValidationError } from "../../effect/host-errors";
-import { INIT_TIMEOUT_MS, withTimeout } from "./claude-agent-sdk-utils";
+import { INIT_TIMEOUT_MS } from "./claude-agent-sdk-utils";
+import { withTimeout } from "../../infrastructure/with-timeout";
 
 const CLAUDE_INITIALIZE_MCP_MIN_VERSION = "2.1.332";
 

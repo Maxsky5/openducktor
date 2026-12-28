@@ -55,13 +55,16 @@ export const toOpenCodeLiveSession = ({
   // A summary status can be older than the live events. Keep the current activity
   // for a control result that does not describe the turn, such as a title update.
   const runtimeActivity = keepActivity && previous ? previous.runtimeActivity : summaryActivity;
-  const snapshotInput: OpenCodeLiveSnapshotInput = {
-    ref,
-    activity: runtimeActivity,
-    title: summary.title ?? previous?.snapshot.title ?? OPENCODE_RUNTIME_DESCRIPTOR.label,
-    startedAt: summary.startedAt,
+  const pending = {
     pendingApprovals: previous?.snapshot.pendingApprovals ?? [],
     pendingQuestions: previous?.snapshot.pendingQuestions ?? [],
+  };
+  const snapshotInput: OpenCodeLiveSnapshotInput = {
+    ref,
+    activity: openCodeActivityForPending(pending, runtimeActivity),
+    title: summary.title ?? previous?.snapshot.title ?? OPENCODE_RUNTIME_DESCRIPTOR.label,
+    startedAt: summary.startedAt,
+    ...pending,
     contextUsage: previous?.snapshot.contextUsage ?? earlyUsage,
   };
   if (summary.sessionAssociation.kind === "repository") {
@@ -78,9 +81,5 @@ export const toOpenCodeLiveSession = ({
   };
   if (summary.sessionAssociation.kind !== "unbound")
     session.sessionScope = summary.sessionAssociation;
-  session.snapshot = parseOpenCodeLiveSnapshot(
-    { ...session.snapshot, activity: openCodeActivityForPending(session) },
-    "opencode-live-session.control-activity",
-  );
   return session;
 };

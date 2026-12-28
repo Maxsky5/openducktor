@@ -1,30 +1,22 @@
 import { describe, expect, test } from "bun:test";
 import type { AgentEvent } from "@openducktor/core";
 import { handleClaudeSdkMessage } from "./claude-agent-sdk-events";
-import { createEventTestSession as createSession } from "./claude-agent-sdk-events.test-support";
-import { claudeSdkMessageFixture } from "./claude-agent-sdk-test-messages";
+import {
+  createEventTestHarness,
+  createEventTestSession as createSession,
+} from "./claude-agent-sdk-events.test-support";
+import { modelSelection } from "./claude-agent-sdk-utils";
 
 describe("handleClaudeSdkMessage session state and catalog events", () => {
   test("ignores duplicate SDK idle transitions when local session activity is already idle", () => {
-    const events: AgentEvent[] = [];
-    const session = createSession("idle");
+    const { events, send, session } = createEventTestHarness(createSession("idle"));
 
-    handleClaudeSdkMessage({
-      session,
-      timestamp: "2026-06-25T20:00:00.000Z",
-      modelSelection: (model) => ({
-        providerId: "claude",
-        modelId: model,
-        runtimeKind: "claude",
-      }),
-      emit: (event) => events.push(event),
-      message: claudeSdkMessageFixture({
-        type: "system",
-        subtype: "session_state_changed",
-        state: "idle",
-        uuid: "7b7fe9e0-fd84-476f-8610-4c9ce2beb135",
-        session_id: "session-1",
-      }),
+    send("2026-06-25T20:00:00.000Z", {
+      type: "system",
+      subtype: "session_state_changed",
+      state: "idle",
+      uuid: "7b7fe9e0-fd84-476f-8610-4c9ce2beb135",
+      session_id: "session-1",
     });
 
     expect(session.activity).toBe("idle");
@@ -32,25 +24,14 @@ describe("handleClaudeSdkMessage session state and catalog events", () => {
   });
 
   test("ignores replayed running state when a resumed session has no local turn", () => {
-    const events: AgentEvent[] = [];
-    const session = createSession("idle");
+    const { events, send, session } = createEventTestHarness(createSession("idle"));
 
-    handleClaudeSdkMessage({
-      session,
-      timestamp: "2026-06-25T20:00:00.000Z",
-      modelSelection: (model) => ({
-        providerId: "claude",
-        modelId: model,
-        runtimeKind: "claude",
-      }),
-      emit: (event) => events.push(event),
-      message: claudeSdkMessageFixture({
-        type: "system",
-        subtype: "session_state_changed",
-        state: "running",
-        uuid: "7b7fe9e0-fd84-476f-8610-4c9ce2beb135",
-        session_id: "session-1",
-      }),
+    send("2026-06-25T20:00:00.000Z", {
+      type: "system",
+      subtype: "session_state_changed",
+      state: "running",
+      uuid: "7b7fe9e0-fd84-476f-8610-4c9ce2beb135",
+      session_id: "session-1",
     });
 
     expect(session.activity).toBe("idle");
@@ -65,11 +46,7 @@ describe("handleClaudeSdkMessage session state and catalog events", () => {
     handleClaudeSdkMessage({
       session,
       timestamp: "2026-06-25T20:00:00.000Z",
-      modelSelection: (model) => ({
-        providerId: "claude",
-        modelId: model,
-        runtimeKind: "claude",
-      }),
+      modelSelection,
       emit: (event) => events.push(event),
       message: {
         type: "user",
@@ -87,26 +64,15 @@ describe("handleClaudeSdkMessage session state and catalog events", () => {
   });
 
   test("emits busy status for running SDK state during an active local turn", () => {
-    const events: AgentEvent[] = [];
-    const session = createSession("running");
+    const { events, send, session } = createEventTestHarness(createSession("running"));
     session.activeSdkUserTurnCount = 1;
 
-    handleClaudeSdkMessage({
-      session,
-      timestamp: "2026-06-25T20:00:00.000Z",
-      modelSelection: (model) => ({
-        providerId: "claude",
-        modelId: model,
-        runtimeKind: "claude",
-      }),
-      emit: (event) => events.push(event),
-      message: claudeSdkMessageFixture({
-        type: "system",
-        subtype: "session_state_changed",
-        state: "running",
-        uuid: "7b7fe9e0-fd84-476f-8610-4c9ce2beb135",
-        session_id: "session-1",
-      }),
+    send("2026-06-25T20:00:00.000Z", {
+      type: "system",
+      subtype: "session_state_changed",
+      state: "running",
+      uuid: "7b7fe9e0-fd84-476f-8610-4c9ce2beb135",
+      session_id: "session-1",
     });
 
     expect(session.activity).toBe("running");
@@ -119,26 +85,15 @@ describe("handleClaudeSdkMessage session state and catalog events", () => {
   });
 
   test("ignores SDK idle transitions while OpenDucktor has queued user turns", () => {
-    const events: AgentEvent[] = [];
-    const session = createSession("running");
+    const { events, send, session } = createEventTestHarness(createSession("running"));
     session.pendingUserTurnCount = 1;
 
-    handleClaudeSdkMessage({
-      session,
-      timestamp: "2026-06-25T20:00:00.000Z",
-      modelSelection: (model) => ({
-        providerId: "claude",
-        modelId: model,
-        runtimeKind: "claude",
-      }),
-      emit: (event) => events.push(event),
-      message: claudeSdkMessageFixture({
-        type: "system",
-        subtype: "session_state_changed",
-        state: "idle",
-        uuid: "7b7fe9e0-fd84-476f-8610-4c9ce2beb135",
-        session_id: "session-1",
-      }),
+    send("2026-06-25T20:00:00.000Z", {
+      type: "system",
+      subtype: "session_state_changed",
+      state: "idle",
+      uuid: "7b7fe9e0-fd84-476f-8610-4c9ce2beb135",
+      session_id: "session-1",
     });
 
     expect(session.activity).toBe("running");
@@ -146,25 +101,14 @@ describe("handleClaudeSdkMessage session state and catalog events", () => {
   });
 
   test("keeps requires_action running while pending input registration catches up", () => {
-    const events: AgentEvent[] = [];
-    const session = createSession("running");
+    const { events, send, session } = createEventTestHarness(createSession("running"));
 
-    handleClaudeSdkMessage({
-      session,
-      timestamp: "2026-06-25T20:00:00.000Z",
-      modelSelection: (model) => ({
-        providerId: "claude",
-        modelId: model,
-        runtimeKind: "claude",
-      }),
-      emit: (event) => events.push(event),
-      message: claudeSdkMessageFixture({
-        type: "system",
-        subtype: "session_state_changed",
-        state: "requires_action",
-        uuid: "7b7fe9e0-fd84-476f-8610-4c9ce2beb135",
-        session_id: "session-1",
-      }),
+    send("2026-06-25T20:00:00.000Z", {
+      type: "system",
+      subtype: "session_state_changed",
+      state: "requires_action",
+      uuid: "7b7fe9e0-fd84-476f-8610-4c9ce2beb135",
+      session_id: "session-1",
     });
 
     expect(session.activity).toBe("running");
@@ -173,31 +117,20 @@ describe("handleClaudeSdkMessage session state and catalog events", () => {
   });
 
   test("emits Claude slash command cache replacement events", () => {
-    const events: AgentEvent[] = [];
-    const session = createSession("running");
+    const { events, send } = createEventTestHarness(createSession("running"));
 
-    handleClaudeSdkMessage({
-      session,
-      timestamp: "2026-06-25T20:00:00.000Z",
-      modelSelection: (model) => ({
-        providerId: "claude",
-        modelId: model,
-        runtimeKind: "claude",
-      }),
-      emit: (event) => events.push(event),
-      message: claudeSdkMessageFixture({
-        type: "system",
-        subtype: "commands_changed",
-        commands: [
-          {
-            name: "review",
-            description: "Review the current work",
-            argumentHint: "[focus]",
-          },
-        ],
-        uuid: "88b86b46-2fc8-4031-88d5-fb068b53f034",
-        session_id: "session-1",
-      }),
+    send("2026-06-25T20:00:00.000Z", {
+      type: "system",
+      subtype: "commands_changed",
+      commands: [
+        {
+          name: "review",
+          description: "Review the current work",
+          argumentHint: "[focus]",
+        },
+      ],
+      uuid: "88b86b46-2fc8-4031-88d5-fb068b53f034",
+      session_id: "session-1",
     });
 
     expect(events).toEqual([

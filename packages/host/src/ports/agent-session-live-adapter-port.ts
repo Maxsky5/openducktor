@@ -195,7 +195,6 @@ type AgentSessionLiveAdapterBase = {
   ) => Effect.Effect<
     {
       owner: AgentSessionLiveRef;
-      root: AgentSessionLiveRef;
       request: import("@openducktor/contracts").AgentSessionLivePendingApprovalRequest;
     },
     HostError

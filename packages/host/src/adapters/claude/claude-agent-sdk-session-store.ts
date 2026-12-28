@@ -37,7 +37,7 @@ import type {
   ClaudeSessionStore,
 } from "./claude-agent-sdk-types";
 import { rejectPendingAdmissions } from "./claude-agent-sdk-user-message-admission";
-import { withTimeout } from "./claude-agent-sdk-utils";
+import { withTimeout } from "../../infrastructure/with-timeout";
 
 export type CreateClaudeAgentSdkSessionStoreInput = {
   emit?: ClaudeAgentSdkEventEmitter;

@@ -15,6 +15,7 @@ import { ensureCopiedLinkStaysInWorktree, validateSourceTree } from "./worktree-
 import { copyFolder } from "./worktree-folder-copy";
 import { countLeftoverFiles } from "./worktree-leftover-files";
 import { plainFiles } from "./plain-files";
+import { isStrictPathDescendant } from "../../infrastructure/strict-path-descendant";
 
 const normalizeMissingPath = (inputPath: string): string => path.resolve(inputPath);
 const resolvePathThroughExistingAncestor = (
@@ -37,15 +38,6 @@ const resolvePathThroughExistingAncestor = (
         ...missingSegments,
       ]);
     },
-  );
-};
-const isStrictPathDescendant = (root: string, candidate: string): boolean => {
-  const relativePath = path.relative(root, candidate);
-  return (
-    relativePath !== "" &&
-    !path.isAbsolute(relativePath) &&
-    relativePath !== ".." &&
-    !relativePath.startsWith(`..${path.sep}`)
   );
 };
 const pathUsesSymlinkedComponent = async (

@@ -22,18 +22,9 @@ import {
 } from "../../effect/host-errors";
 import type { LocalAttachmentPort } from "../../ports/local-attachment-port";
 import type { QueueAttachments, QueueEntryRef } from "../../ports/queue-attachment-port";
+import { isStrictPathDescendant } from "../../infrastructure/strict-path-descendant";
 
 type Part = AgentSessionUserMessagePart;
-
-const inside = (root: string, file: string) => {
-  const relative = path.relative(root, file);
-  return (
-    relative !== "" &&
-    relative !== ".." &&
-    !relative.startsWith(`..${path.sep}`) &&
-    !path.isAbsolute(relative)
-  );
-};
 
 const io = <A>(message: string, run: () => Promise<A>) =>
   Effect.tryPromise({
@@ -132,14 +123,14 @@ export const createQueueAttachments = (
             const dest = path.join(folder, path.basename(attachment.path));
             const source = await requireFile(attachment.path);
             if (path.resolve(attachment.path) === dest) {
-              if (!inside(await realpath(folder), source))
+              if (!isStrictPathDescendant(await realpath(folder), source))
                 throw new Error("Attachment is outside its queue folder");
               return part;
             }
-            if (!inside(await realpath(port.stageDirectory()), source))
+            if (!isStrictPathDescendant(await realpath(port.stageDirectory()), source))
               throw new Error("Attachment is outside the staging directory");
             await mkdir(folder, { recursive: true, mode: 0o700 });
-            if (!inside(await realpath(queueDirectory), await realpath(folder)))
+            if (!isStrictPathDescendant(await realpath(queueDirectory), await realpath(folder)))
               throw new Error("Queue attachment folder is outside host storage");
             await copyAtomically(source, dest);
             return { ...part, attachment: { ...attachment, path: dest } };
@@ -161,21 +152,24 @@ export const createQueueAttachments = (
             message: `Cannot read queued attachments: ${unavailable.map(({ name }) => name).join(", ")}. Remove or replace these attachments before sending.`,
           });
         return yield* Effect.forEach(parts, (part): Effect.Effect<Part, HostOperationError> => {
-          if (part.kind !== "attachment" || !inside(queueDirectory, part.attachment.path))
+          if (
+            part.kind !== "attachment" ||
+            !isStrictPathDescendant(queueDirectory, part.attachment.path)
+          )
             return Effect.succeed(part);
           const { attachment } = part;
           return io(
             `Could not prepare ${attachment.name} for delivery. Remove or replace it and try again.`,
             async () => {
               const source = await requireFile(attachment.path);
-              if (!inside(await realpath(queueDirectory), source))
+              if (!isStrictPathDescendant(await realpath(queueDirectory), source))
                 throw new Error("Attachment is outside the queue directory");
               const stageDirectory = port.stageDirectory();
               await mkdir(stageDirectory, { recursive: true, mode: 0o700 });
               const stage = path.join(stageDirectory, path.basename(attachment.path));
               try {
                 const existing = await requireFile(stage);
-                if (!inside(await realpath(stageDirectory), existing))
+                if (!isStrictPathDescendant(await realpath(stageDirectory), existing))
                   throw new Error("Staged attachment is outside the staging directory");
               } catch (cause) {
                 if (!isPathNotFoundError(cause)) throw cause;

@@ -218,28 +218,24 @@ const emitClaudePermissionDeniedToolPart = ({
   session.toolMessageIdsByCallId.set(permission.toolUseId, messageId);
   session.toolNamesByCallId.set(permission.toolUseId, toolName);
   const startedAtMs = session.toolStartedAtMsByCallId.get(permission.toolUseId);
-  const completedToolInput: Parameters<typeof createClaudeCompletedToolPart>[0] = {
+  const part = createClaudeCompletedToolPart({
     callId: permission.toolUseId,
     endedAtMs: timestampMs(timestamp),
+    input,
     isError: true,
     messageId,
     metadata: permission.metadata,
+    startedAtMs,
     text: session.disabledTools?.has(toolName)
       ? `${disabledToolReason(toolName)}\n${permission.message}`
       : permission.message,
     tool: toolName,
-  };
-  if (input) {
-    completedToolInput.input = input;
-  }
-  if (startedAtMs !== undefined) {
-    completedToolInput.startedAtMs = startedAtMs;
-  }
+  });
   emit({
     type: "assistant_part",
     externalSessionId: session.externalSessionId,
     timestamp,
-    part: createClaudeCompletedToolPart(completedToolInput),
+    part,
   });
 };
 
