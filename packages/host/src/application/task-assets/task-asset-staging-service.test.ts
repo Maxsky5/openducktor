@@ -9,6 +9,29 @@ import { createTaskAssetStagingService } from "./task-asset-staging-service";
 const PNG_BASE64 =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
 
+const JPEG = Buffer.from(
+  "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////2wBDAf//////////////////////////////////////////////////////////////////////////////////////wAARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAL/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAAAQP/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCQAo//2Q==",
+  "base64",
+);
+// The EXIF segment of a camera photo holds a complete JPEG thumbnail with its own end marker.
+const JPEG_WITH_THUMBNAIL = Buffer.concat([
+  JPEG.subarray(0, 2),
+  Buffer.from([0xff, 0xe1, (JPEG.length + 2) >> 8, (JPEG.length + 2) & 0xff]),
+  JPEG,
+  JPEG.subarray(2),
+]);
+const GIF = Buffer.from("R0lGODlhAQABAPAAAP8AAAAAACH5BAAAAAAALAAAAAABAAEAAAICRAEAOw==", "base64");
+// The comment holds ";", which is also the end marker of a GIF.
+const GIF_WITH_COMMENT = Buffer.concat([
+  GIF.subarray(0, 19),
+  Buffer.from([0x21, 0xfe, 1, 0x3b, 0]),
+  GIF.subarray(19),
+]);
+const WEBP = Buffer.from(
+  "UklGRjwAAABXRUJQVlA4IDAAAADQAQCdASoBAAEAAgA0JaACdLoB+AADsAD+8MQL/yC5YXXI1/8gP+QH/ID/+PIAAAA=",
+  "base64",
+);
+
 const cleanups = new Set<() => Promise<void>>();
 
 afterEach(async () => {
@@ -94,6 +117,33 @@ describe("task asset staging", () => {
       ),
     ).rejects.toThrow("10 MiB");
   });
+
+  test.each([
+    ["image/png", Buffer.from(PNG_BASE64, "base64")],
+    ["image/jpeg", JPEG_WITH_THUMBNAIL],
+    ["image/gif", GIF_WITH_COMMENT],
+    ["image/webp", WEBP],
+  ] as const)(
+    "stages a complete %s with data after its end and rejects a truncated one",
+    async (declaredMediaType, image) => {
+      const { service } = await createHarness();
+      const stage = (bytes: Buffer) =>
+        Effect.runPromise(
+          service.stage({
+            workspaceId: "workspace-1",
+            scope: "description",
+            originalName: "image",
+            declaredMediaType,
+            bytesBase64: bytes.toString("base64"),
+          }),
+        );
+
+      // A Samsung camera writes its own data after the image, and "SEFT" ends that data.
+      const withTrailer = Buffer.concat([image, Buffer.from("SEFT")]);
+      expect(await stage(withTrailer)).toMatchObject({ byteSize: withTrailer.byteLength });
+      await expect(stage(image.subarray(0, -1))).rejects.toThrow("truncated or malformed");
+    },
+  );
 
   test("rejects malformed base64 and nonzero padding bits", async () => {
     const { service } = await createHarness();
