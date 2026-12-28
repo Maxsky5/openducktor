@@ -1,6 +1,5 @@
 import { normalizeSessionErrorMessage } from "@openducktor/core";
 import {
-  notificationOccurrenceSchema,
   notificationKindSettingOf,
   notificationSettingsSchema,
   type NotificationDeliveryPermission,
@@ -9,6 +8,7 @@ import {
   type NotificationSettings,
   type NotificationTarget,
 } from "@openducktor/contracts";
+import { errorMessage } from "../lib/errors";
 import { buildNotificationCopy } from "./notification-copy";
 import { resolveNotificationCue } from "./notification-cue";
 import type {
@@ -79,11 +79,10 @@ export const createNotificationPolicy = ({
   };
 
   const dispatch = async (
-    rawOccurrence: NotificationOccurrence,
+    occurrence: NotificationOccurrence,
     context: NotificationDispatchContext,
     settings: NotificationSettings,
   ): Promise<NotificationDispatchResult> => {
-    const occurrence = notificationOccurrenceSchema.parse(rawOccurrence);
     const selectedSettings = notificationSettingsSchema.removeDefault().parse(settings);
     const kindSettings = notificationKindSettingOf(selectedSettings, occurrence.kind);
     if (!kindSettings) {
@@ -146,7 +145,7 @@ export const createNotificationPolicy = ({
         if (delivery) {
           reportFailure(occurrence, {
             channel: delivery.channel,
-            message: errorMessage(result.reason),
+            message: errorMessage(result.reason).slice(0, 500),
           });
         }
       }
@@ -167,11 +166,6 @@ export const createNotificationPolicy = ({
   };
 
   return { dispatch };
-};
-
-const errorMessage = (cause: unknown): string => {
-  const message = cause instanceof Error ? cause.message : String(cause);
-  return message.slice(0, 500);
 };
 
 const targetIncludesInApp = (target: NotificationTarget): boolean =>

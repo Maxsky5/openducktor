@@ -11,6 +11,7 @@ import {
   type NotificationCursor,
   type NotificationHealth,
 } from "@openducktor/contracts";
+import { prepareNotificationOccurrence } from "@openducktor/core";
 import type { NotificationBridge } from "../platform/notification-bridge";
 import {
   createShellOsNotificationAdapter,
@@ -18,13 +19,13 @@ import {
   type SoundNotificationAdapter,
 } from "./notification-delivery-ports";
 import { boundNotificationOccurrenceId } from "./notification-occurrence-id";
-import { prepareNotificationOccurrence } from "./notification-occurrence";
 import {
   createNotificationPolicy,
   type NotificationDispatchFailure,
   type NotificationDispatchContext,
 } from "./notification-policy";
 import { isConnectionFailure } from "../lib/command-outcome";
+import { errorMessage } from "../lib/errors";
 
 type CoordinationFailurePhase = "stream" | "publication" | "external_delivery";
 
@@ -94,12 +95,9 @@ export const createNotificationRuntime = ({
     },
   };
 
-  const playConfiguredCue = async (
-    settings: NotificationSettings,
-    cue: NotificationCue = settings.globalCue,
-  ): Promise<void> => {
+  const playConfiguredCue = async (settings: NotificationSettings): Promise<void> => {
     if (settings.volumePercent > 0) {
-      await playSound(cue, settings.volumePercent);
+      await playSound(settings.globalCue, settings.volumePercent);
     }
   };
 
@@ -111,13 +109,12 @@ export const createNotificationRuntime = ({
     // The host connection state shows a lost connection.
     if (isConnectionFailure(cause)) return;
     activeCoordinationFailures.add(phase);
-    const message = cause instanceof Error ? cause.message : String(cause);
     onFailure({
       channel: "coordination",
       kind: occurrence.kind,
       occurrenceId: occurrence.occurrenceId,
       workspaceId: occurrence.workspaceId,
-      message: message.slice(0, 500),
+      message: errorMessage(cause).slice(0, 500),
     });
   };
 
@@ -135,12 +132,12 @@ export const createNotificationRuntime = ({
   const dispatch = async (
     rawOccurrence: NotificationOccurrence,
     suppliedSettings: NotificationSettings,
-    errorMessage?: string,
+    localErrorMessage?: string,
     inAppFeedbackHandled = false,
   ): Promise<boolean> => {
     const occurrence = notificationOccurrenceSchema.parse(rawOccurrence);
     const context: NotificationDispatchContext = { phase: "local", inAppFeedbackHandled };
-    if (errorMessage !== undefined) context.errorMessage = errorMessage;
+    if (localErrorMessage !== undefined) context.errorMessage = localErrorMessage;
     const localResult = await policy.dispatch(occurrence, context, suppliedSettings);
     const externalPlan = localResult.externalPlan;
     if (!coordinatedOccurrences.has(occurrence.occurrenceId)) {
@@ -319,9 +316,7 @@ export const createNotificationRuntime = ({
     getCapability: () => bridge.getCapability(),
     requestPermission,
     openSystemSettings: () => bridge.openSystemSettings(),
-    previewCue(cue: NotificationCue, volumePercent: number): Promise<void> {
-      return playSound(cue, volumePercent);
-    },
+    previewCue: playSound,
     async testInApp(rawSettings: NotificationSettings): Promise<void> {
       const settings = notificationSettingsSchema.parse(rawSettings);
       await inApp.deliver(

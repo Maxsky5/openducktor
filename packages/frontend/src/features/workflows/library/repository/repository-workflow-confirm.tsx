@@ -63,7 +63,7 @@ export function RepositoryWorkflowRemoveConfirm({
             {
               scope: scopeOf(request.workspace),
               path: request.file.path,
-              revision: request.file.revision,
+              expectedRevision: request.file.revision,
             },
             { onSuccess: close },
           );

@@ -203,12 +203,6 @@ export const refreshWorkspaceFileQueries = (
   );
 };
 
-export const invalidateWorkspaceFileQueries = (
-  queryClient: QueryClient,
-  runnerId: RunnerId,
-  rootPath: string,
-): Promise<void> => refreshWorkspaceFileQueries(queryClient, runnerId, rootPath, "full");
-
 export type WorkspaceFileTreeView = WorkspaceFileTree & {
   cursor?: WorkspaceFileTreeCursor;
   context?: WorkspaceFileTreeContext;
@@ -380,11 +374,7 @@ const imageReadOptions = (
       runImagePreview(context.signal, async () => {
         const result = await read.queryFn(context);
         if (result.kind === "image") {
-          recordCachedImageBytes(
-            context.client,
-            queryKey,
-            result.size || Math.ceil((result.base64.length * 3) / 4),
-          );
+          recordCachedImageBytes(context.client, queryKey, result.size);
         }
         return result;
       }),

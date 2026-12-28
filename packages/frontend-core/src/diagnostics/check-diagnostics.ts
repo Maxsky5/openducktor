@@ -1,5 +1,4 @@
 import type { GitCheck, PathCheck, TaskStoreCheck } from "@openducktor/contracts";
-import { isRepoStoreReady } from "../lib/repo-store-health";
 import type { ObservedCheck } from "../types/diagnostics";
 import type { ActiveWorkspace } from "../types/session-slices";
 
@@ -29,7 +28,7 @@ export const buildDiagnosticsToastIssues = ({
   if (taskStoreCheck.failureKind === "timeout") return issues;
   const store = taskStoreCheck.data;
   let storeDetail = taskStoreCheck.error;
-  if (storeDetail === null && store !== null && !isRepoStoreReady(store)) {
+  if (storeDetail === null && store !== null && !store.repoStoreHealth.isReady) {
     storeDetail = store.repoStoreHealth.detail ?? store.taskStoreError;
   }
   if (storeDetail) {

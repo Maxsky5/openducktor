@@ -29,9 +29,6 @@ const ACTIVE_AGENT_SESSION_ACTIVITY_PRIMARY_RANK = {
   starting: 2,
 } satisfies Record<ActiveAgentSessionActivityState, number>;
 
-/** The short label of the Background style of a running session. */
-export const AGENT_SESSION_BACKGROUND_LABEL = "Background";
-
 /** The long text of the Background style, for tooltips and assistive technology. */
 export const AGENT_SESSION_BACKGROUND_DESCRIPTION = "Running and waiting on background tasks";
 
@@ -114,24 +111,7 @@ export const getAgentSessionActivityState = ({
 }: {
   status: AgentSessionStatus;
   hasPendingInput: boolean;
-}): AgentSessionActivityState => {
-  if (hasPendingInput) {
-    return "waiting_input";
-  }
-  if (status === "starting") {
-    return "starting";
-  }
-  if (status === "running") {
-    return "running";
-  }
-  if (status === "error") {
-    return "error";
-  }
-  if (status === "stopped") {
-    return "stopped";
-  }
-  return "idle";
-};
+}): AgentSessionActivityState => (hasPendingInput ? "waiting_input" : status);
 
 export const getAgentSessionActivityStateFromSession = (
   session: Pick<AgentSessionState, "status" | "pendingApprovals" | "pendingQuestions">,

@@ -87,7 +87,7 @@ export function AgentChatHtmlPreview({ preview }: { preview: HtmlPreviewToolCall
     };
   }, [getArtifactPreviewEnvironment]);
 
-  const { html, loading, error, retry } = useSessionHtmlPreview(preview.previewId, undefined, {
+  const { html, loading, error, retry } = useSessionHtmlPreview(preview.previewId, {
     enabled: hasEnteredViewport,
   });
 

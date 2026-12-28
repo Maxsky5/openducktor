@@ -28,9 +28,6 @@ import type { HostClient } from "@openducktor/host-client";
 import { connectionHost } from "../connection/client-connection";
 import type { WorkspaceCheckoutRef } from "../workspaces/workspace-runner";
 
-type GitCurrentBranchQueryHost = Pick<HostClient, "gitGetCurrentBranch">;
-type GitWorktreeStatusQueryHost = Pick<HostClient, "gitGetWorktreeStatus">;
-
 const BRANCH_DATA_STALE_TIME_MS = 60_000;
 const WORKTREE_STATUS_STALE_TIME_MS = 0;
 
@@ -195,8 +192,7 @@ export const currentBranchQueryOptions = (checkout: WorkspaceCheckoutRef | null)
       })
     : queryOptions<GitCurrentBranch, Error, GitCurrentBranch, QueryKey>({
         queryKey: gitQueryKeys.currentBranch(checkout),
-        queryFn: ({ client }) =>
-          readCurrentBranch(client, { checkout, workingDir: undefined }, connectionHost(client)),
+        queryFn: ({ client }) => readCurrentBranch(client, { checkout, workingDir: undefined }),
         staleTime: BRANCH_DATA_STALE_TIME_MS,
       });
 
@@ -212,8 +208,7 @@ export const worktreeBranchQueryOptions = (
       })
     : queryOptions<GitCurrentBranch, Error, GitCurrentBranch, QueryKey>({
         queryKey: gitQueryKeys.worktreeBranch(checkout, workingDir),
-        queryFn: ({ client }) =>
-          readCurrentBranch(client, { checkout, workingDir }, connectionHost(client)),
+        queryFn: ({ client }) => readCurrentBranch(client, { checkout, workingDir }),
         staleTime: 0,
       });
 
@@ -367,21 +362,14 @@ export const worktreeStatusQueryOptions = (
   // A plain key type lets a view swap these options for the skipped options.
   queryOptions<GitWorktreeStatus, Error, GitWorktreeStatus, QueryKey>({
     queryKey: gitQueryKeys.worktreeStatus(checkout, targetBranch, workingDir, branchKey),
-    queryFn: ({ client }): Promise<GitWorktreeStatus> => {
-      const args: Parameters<GitWorktreeStatusQueryHost["gitGetWorktreeStatus"]> = [
+    queryFn: ({ client }): Promise<GitWorktreeStatus> =>
+      connectionHost(client).gitGetWorktreeStatus(
         checkout,
         targetBranch,
         "target",
         workingDir ?? undefined,
-      ];
-      const readContext = workspaceReadContext(
-        client,
-        checkout.runnerId,
-        workingDir ?? checkout.repoPath,
-      );
-      if (readContext) args.push(readContext);
-      return connectionHost(client).gitGetWorktreeStatus(...args);
-    },
+        workspaceReadContext(client, checkout.runnerId, workingDir ?? checkout.repoPath),
+      ),
     staleTime: WORKTREE_STATUS_STALE_TIME_MS,
   });
 
@@ -543,7 +531,6 @@ async function readCurrentBranch(
   read:
     | { checkout: WorkspaceCheckoutRef; workingDir: undefined }
     | { checkout: RunnerWorkspaceRef; workingDir: string },
-  hostClient: GitCurrentBranchQueryHost,
 ): Promise<GitCurrentBranch> {
   const { checkout, workingDir } = read;
   const directory = read.workingDir ?? read.checkout.repoPath;
@@ -552,7 +539,7 @@ async function readCurrentBranch(
       ? gitQueryKeys.currentBranch(read.checkout)
       : gitQueryKeys.worktreeBranch(read.checkout, read.workingDir);
   const before = client.getQueryData<GitCurrentBranch>(key);
-  const args: Parameters<GitCurrentBranchQueryHost["gitGetCurrentBranch"]> = [
+  const args: Parameters<HostClient["gitGetCurrentBranch"]> = [
     { runnerId: checkout.runnerId, workspaceId: checkout.workspaceId },
   ];
   if (workingDir !== undefined) {
@@ -561,7 +548,7 @@ async function readCurrentBranch(
     const readContext = workspaceReadContext(client, checkout.runnerId, workingDir);
     if (readContext) args.push(readContext);
   }
-  const branch = await hostClient.gitGetCurrentBranch(...args);
+  const branch = await connectionHost(client).gitGetCurrentBranch(...args);
   if (
     before &&
     (before.name !== branch.name ||

@@ -1,6 +1,5 @@
 import { workspaceScopeValue } from "./workspace-scope";
-import type { WorkspaceRef } from "@openducktor/contracts";
-import type { TaskWorktreeSummary } from "@openducktor/contracts";
+import type { TaskWorktreeSummary, WorkspaceRef } from "@openducktor/contracts";
 import { queryOptions } from "@tanstack/react-query";
 import type { ScheduleTask } from "../lib/scheduling";
 import { withTimeout } from "../lib/with-timeout";

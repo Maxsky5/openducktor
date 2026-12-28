@@ -1,21 +1,16 @@
-import { workspaceScopeValue } from "./workspace-scope";
-import { queryMatchesWorkspace } from "./workspace-scope";
-import { type WorkspaceRef } from "@openducktor/contracts";
+import { queryMatchesWorkspace, workspaceScopeValue } from "./workspace-scope";
 import {
   type Query,
   type QueryClient,
   queryOptions,
   replaceEqualDeep,
 } from "@tanstack/react-query";
-import { z } from "zod";
-import type { TaskArtifactSaveResult, TaskEventCursor } from "@openducktor/contracts";
+import type { TaskArtifactSaveResult, TaskEventCursor, WorkspaceRef } from "@openducktor/contracts";
 import type { TaskDocumentPayload } from "../types/task-documents";
 import { connectionHost } from "../connection/client-connection";
 import { resolveLatestDocumentPayload } from "./document-utils";
 
 export const TASK_DOCUMENT_STALE_TIME_MS = 60_000;
-
-const queryKeyStringSchema = z.string();
 
 // Keep read ownership when an observer replaces the query's options before acceptance.
 const reads = new WeakMap<
@@ -28,18 +23,12 @@ const versions = new WeakMap<object, number>();
 const commits = new WeakMap<object, TaskEventCursor>();
 const saveEpochs = new WeakMap<object, symbol>();
 
-export type TaskDocument = {
-  markdown: string;
-  updatedAt: string | null;
-  error?: string | null;
-};
-
 /** Reads one workflow artifact of a task by its code. */
 export type TaskDocumentReader = (
   workspace: WorkspaceRef,
   taskId: string,
   code: string,
-) => Promise<TaskDocument>;
+) => Promise<TaskDocumentPayload>;
 
 export const documentQueryKeys = {
   all: ["task-documents"] as const,
@@ -204,17 +193,8 @@ export const invalidateCachedTaskDocumentQueries = async (
   const taskIdSet = new Set(taskIds);
   await queryClient.invalidateQueries({
     queryKey: documentQueryKeys.all,
-    exact: false,
-    predicate: (query) => {
-      const [scope, _section, _cachedWorkspace, cachedTaskId] = query.queryKey;
-      const cachedTaskIdResult = queryKeyStringSchema.safeParse(cachedTaskId);
-      return (
-        scope === documentQueryKeys.all[0] &&
-        queryMatchesWorkspace(query, workspace) &&
-        cachedTaskIdResult.success &&
-        taskIdSet.has(cachedTaskIdResult.data)
-      );
-    },
+    predicate: (query) =>
+      queryMatchesWorkspace(query, workspace) && taskIdSet.has(String(query.queryKey[3])),
     refetchType: "none",
   });
 };
@@ -224,5 +204,5 @@ export const loadTaskDocumentFromQuery = (
   workspace: WorkspaceRef,
   taskId: string,
   code: string,
-): Promise<TaskDocument> =>
+): Promise<TaskDocumentPayload> =>
   queryClient.fetchQuery(taskDocumentQueryOptions(queryClient, workspace, taskId, code));

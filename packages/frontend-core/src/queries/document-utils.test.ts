@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { TaskDocumentPayload } from "../types/task-documents";
-import { resolveLatestDocumentPayload, toUpdatedAtTimestamp } from "./document-utils";
+import { resolveLatestDocumentPayload } from "./document-utils";
 
 const payload = (overrides: Partial<TaskDocumentPayload>): TaskDocumentPayload => ({
   markdown: "",
@@ -9,11 +9,6 @@ const payload = (overrides: Partial<TaskDocumentPayload>): TaskDocumentPayload =
 });
 
 describe("document-utils", () => {
-  test("toUpdatedAtTimestamp returns null for invalid values", () => {
-    expect(toUpdatedAtTimestamp(null)).toBeNull();
-    expect(toUpdatedAtTimestamp("not-a-date")).toBeNull();
-  });
-
   test("resolveLatestDocumentPayload keeps newer timestamped payload", () => {
     const current = payload({ markdown: "# Current", updatedAt: "2026-03-26T20:00:00.000Z" });
     const incoming = payload({ markdown: "# Incoming old", updatedAt: "2026-03-26T19:59:00.000Z" });

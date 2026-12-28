@@ -8,38 +8,6 @@ const createHarness = (scope: AgentSessionScope | null | undefined) =>
   createHookHarness(useStableAgentSessionScope, scope);
 
 describe("useStableAgentSessionScope", () => {
-  test("returns repository scope", async () => {
-    const harness = createHarness({ kind: "repository", workspaceId: "workspace-1" });
-
-    try {
-      await harness.mount();
-      expect(harness.getLatest()).toEqual({ kind: "repository", workspaceId: "workspace-1" });
-    } finally {
-      await harness.unmount();
-    }
-  });
-
-  test("returns workflow scope", async () => {
-    const harness = createHarness({
-      kind: "workflow",
-      workspaceId: "workspace-1",
-      taskId: "task-1",
-      role: "build",
-    });
-
-    try {
-      await harness.mount();
-      expect(harness.getLatest()).toEqual({
-        kind: "workflow",
-        workspaceId: "workspace-1",
-        taskId: "task-1",
-        role: "build",
-      });
-    } finally {
-      await harness.unmount();
-    }
-  });
-
   test("maps null and undefined scope to null", async () => {
     const harness = createHarness(null);
 
@@ -103,6 +71,12 @@ describe("useStableAgentSessionScope", () => {
     try {
       await harness.mount();
       const initialScope = harness.getLatest();
+      expect(initialScope).toEqual({
+        kind: "workflow",
+        workspaceId: "workspace-1",
+        taskId: "task-1",
+        role: "build",
+      });
 
       await harness.update({
         kind: "workflow",

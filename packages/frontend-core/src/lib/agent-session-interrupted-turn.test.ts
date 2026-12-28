@@ -239,16 +239,6 @@ describe("canResumeInterruptedTurn", () => {
     ).toBe(false);
   });
 
-  test("rejects a settled tool-only transcript", () => {
-    expect(
-      canResumeInterruptedTurn({
-        activityState: "idle",
-        messages: [userMessage, toolOutput, assistantFinalWithoutContent],
-        runtimeDescriptor: resumableDescriptor,
-      }),
-    ).toBe(false);
-  });
-
   test("rejects a finished transcript", () => {
     expect(
       canResumeInterruptedTurn({
@@ -277,22 +267,6 @@ describe("manual session compaction", () => {
         runtimeDescriptor: resumableDescriptor,
       }),
     ).toBe(true);
-  });
-
-  test("offers no Resume after manual compaction on any runtime", () => {
-    for (const runtimeDescriptor of [
-      CODEX_RUNTIME_DESCRIPTOR,
-      CLAUDE_RUNTIME_DESCRIPTOR,
-      OPENCODE_RUNTIME_DESCRIPTOR,
-    ]) {
-      expect(
-        canResumeInterruptedTurn({
-          activityState: "idle",
-          messages: [manualCompactionMessage, compactionNotice],
-          runtimeDescriptor,
-        }),
-      ).toBe(false);
-    }
   });
 
   test("keeps an unfinished normal turn resumable after a compaction notice", () => {

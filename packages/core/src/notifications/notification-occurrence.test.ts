@@ -1,4 +1,3 @@
-import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
 import type { NotificationOccurrence } from "@openducktor/contracts";
 import { prepareNotificationOccurrence } from "./notification-occurrence";
@@ -15,7 +14,7 @@ const occurrence = (overrides: Partial<NotificationOccurrence> = {}): Notificati
     type: "agent_session",
     workspaceId: "workspace-1",
     session: {
-      runnerId: TEST_RUNNER_ID,
+      runnerId: "00000000-0000-4000-8000-000000000001",
       externalSessionId: "session-1",
       runtimeKind: "codex",
       workingDirectory: "/repo/worktree",

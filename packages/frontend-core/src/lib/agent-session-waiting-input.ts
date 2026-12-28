@@ -24,24 +24,21 @@ export const isAgentSessionWaitingInput = (session: AgentSessionPendingInput): b
 
 export { isAgentSessionBlockedOnInput } from "@openducktor/core";
 
-const getAgentSessionWaitingInputPlaceholderFromCounts = ({
-  pendingApprovalCount,
-  pendingQuestionCount,
-}: {
-  pendingApprovalCount: number;
-  pendingQuestionCount: number;
-}): string | null => {
-  if (pendingQuestionCount > 0 && pendingApprovalCount > 0) {
+export const getAgentSessionWaitingInputPlaceholder = ({
+  pendingApprovals,
+  pendingQuestions,
+}: AgentSessionPendingInput): string | null => {
+  if (pendingQuestions.length > 0 && pendingApprovals.length > 0) {
     return "Resolve the pending questions and approval requests above to continue";
   }
 
-  if (pendingQuestionCount > 0) {
-    return `Answer the pending ${pendingInputNoun(pendingQuestionCount, "question", "questions")} above to continue`;
+  if (pendingQuestions.length > 0) {
+    return `Answer the pending ${pendingInputNoun(pendingQuestions.length, "question", "questions")} above to continue`;
   }
 
-  if (pendingApprovalCount > 0) {
+  if (pendingApprovals.length > 0) {
     return `Respond to the pending ${pendingInputNoun(
-      pendingApprovalCount,
+      pendingApprovals.length,
       "approval request",
       "approval requests",
     )} above to continue`;
@@ -49,11 +46,3 @@ const getAgentSessionWaitingInputPlaceholderFromCounts = ({
 
   return null;
 };
-
-export const getAgentSessionWaitingInputPlaceholder = (
-  session: AgentSessionPendingInput,
-): string | null =>
-  getAgentSessionWaitingInputPlaceholderFromCounts({
-    pendingApprovalCount: session.pendingApprovals.length,
-    pendingQuestionCount: session.pendingQuestions.length,
-  });

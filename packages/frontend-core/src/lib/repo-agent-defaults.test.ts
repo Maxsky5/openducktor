@@ -1,11 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import type { RepoAgentDefaultInput } from "../types/session-slices";
-import { createRepoSettingsInputFixture } from "../test-support/shared-test-fixtures";
 import {
   normalizeRepoAgentDefaultForSave,
   pickRepoAgentDefault,
   repoAgentDefaultRuntimeKindError,
-  resolveConfiguredAgentRuntimeKind,
 } from "./repo-agent-defaults";
 
 describe("repo-agent-defaults", () => {
@@ -28,45 +26,6 @@ describe("repo-agent-defaults", () => {
     expect(pickRepoAgentDefault(roleDefault, defaultModel)).toBe(roleDefault);
     expect(pickRepoAgentDefault(null, defaultModel)).toBe(defaultModel);
     expect(pickRepoAgentDefault(undefined, null)).toBeNull();
-  });
-
-  test("resolves role runtime kind before repository default runtime kind", () => {
-    expect(
-      resolveConfiguredAgentRuntimeKind(
-        createRepoSettingsInputFixture({
-          agentDefaults: {
-            spec: null,
-            planner: null,
-            build: {
-              runtimeKind: "codex",
-              providerId: "openai",
-              modelId: "gpt-5",
-              variant: "",
-              profileId: "",
-            },
-            qa: null,
-          },
-        }),
-        "build",
-      ),
-    ).toBe("codex");
-  });
-
-  test("falls back to the repository default model runtime kind", () => {
-    expect(
-      resolveConfiguredAgentRuntimeKind(
-        createRepoSettingsInputFixture({
-          defaultModel: {
-            runtimeKind: "codex",
-            providerId: "openai",
-            modelId: "gpt-5",
-            variant: "",
-            profileId: "",
-          },
-        }),
-        "qa",
-      ),
-    ).toBe("codex");
   });
 
   test("keeps configured agent default runtime kinds unchanged", () => {

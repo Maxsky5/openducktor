@@ -147,10 +147,19 @@ const renderChatSend = (
     statusByKind: {
       opencode: createHostRuntimeStatusFixture({ kind: "opencode", version: runtimeVersion }),
     },
-    statusByProfileId:
+    profilesById:
       workProfileVersion === undefined
         ? {}
-        : { work: createHostRuntimeStatusFixture({ version: workProfileVersion }) },
+        : {
+            work: {
+              id: "work",
+              runtimeKind: "opencode",
+              name: "Work",
+              removed: false,
+              revision: 1,
+              status: createHostRuntimeStatusFixture({ version: workProfileVersion }),
+            },
+          },
   });
   const queues = createAgentMessageQueuesStore();
   const connection = createTestClientConnection(stageAttachment ? { stageAttachment } : {});

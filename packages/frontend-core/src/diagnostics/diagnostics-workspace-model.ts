@@ -8,9 +8,7 @@ import {
 import {
   getRepoStoreCategoryLabel,
   getRepoStoreDetail,
-  getRepoStoreHealth,
   getRepoStoreStatusLabel,
-  isRepoStoreReady,
 } from "../lib/repo-store-health";
 import type { ObservedCheck } from "../types/diagnostics";
 import { buildObservedCheck, refreshFailureMessage } from "./diagnostics-check-section";
@@ -59,10 +57,10 @@ export const collectWorkspaceState = (
   const reasons: string[] = [];
   // A failed refresh takes priority over a retained earlier result. Without a live connection,
   // every read fails, so the earlier result stays.
-  const repoStoreHealth = getRepoStoreHealth(taskStoreRead.data);
+  const repoStoreHealth = taskStoreRead.data?.repoStoreHealth ?? null;
   if (taskStoreRead.error !== null && input.connectionLive) {
     reasons.push(refreshFailureMessage(TASK_STORE_TITLE, taskStoreRead.error));
-  } else if (repoStoreHealth !== null && !isRepoStoreReady(repoStoreHealth)) {
+  } else if (repoStoreHealth !== null && !repoStoreHealth.isReady) {
     reasons.push(getRepoStoreDetail(repoStoreHealth));
   }
   return {
@@ -127,7 +125,7 @@ const buildTaskStoreCheck = (
   read: ObservedCheck<TaskStoreCheck>,
   connectionLive: boolean,
 ): DiagnosticsCheckModel => {
-  const repoStoreHealth = getRepoStoreHealth(read.data);
+  const repoStoreHealth = read.data?.repoStoreHealth ?? null;
   const base: DiagnosticsCheckBase = {
     key: "task-store",
     title: TASK_STORE_TITLE,
@@ -136,7 +134,7 @@ const buildTaskStoreCheck = (
   };
   return buildObservedCheck(base, read, connectionLive, ({ repoStoreHealth: health }) => ({
     status: getTaskStoreStatus(health),
-    errors: isRepoStoreReady(health) ? [] : [getRepoStoreDetail(health)],
+    errors: health.isReady ? [] : [getRepoStoreDetail(health)],
   }));
 };
 
@@ -154,7 +152,7 @@ const getTaskStoreStatus = (repoStoreHealth: RepoStoreHealth): DiagnosticsStatus
 
 const buildTaskStoreDetails = (repoStoreHealth: RepoStoreHealth): DiagnosticsDetailModel[] => {
   const details: DiagnosticsDetailModel[] = [];
-  if (!isRepoStoreReady(repoStoreHealth)) {
+  if (!repoStoreHealth.isReady) {
     details.push({
       label: "Health",
       value: getRepoStoreCategoryLabel(repoStoreHealth),

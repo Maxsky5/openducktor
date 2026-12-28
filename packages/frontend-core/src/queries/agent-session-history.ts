@@ -60,6 +60,45 @@ type SessionHistoryPagesInput = DistributiveOmit<
 const historyVersions = new WeakMap<AgentSessionHistoryMessage[], SessionHistoryVersion | null>();
 const historyPageVersions = new WeakMap<AgentSessionHistoryPage, SessionHistoryVersion | null>();
 
+/** The key of one history page, or of all pages of a history. */
+const historyPageKey = (
+  segment: "page" | "pages",
+  {
+    runnerId,
+    workspaceId,
+    runtimeKind,
+    workingDirectory,
+    externalSessionId,
+    sessionScope,
+    limit,
+    beforeMessageId,
+    maxBytes,
+    includeSystemPrompt,
+    systemPromptContext,
+    systemPrompt,
+    model,
+    runtimePolicy,
+  }: LoadAgentSessionHistoryPageInput,
+) =>
+  [
+    ...agentSessionHistoryQueryKeys.workspace({ runnerId, workspaceId }),
+    runtimeKind,
+    normalizeWorkingDirectory(workingDirectory),
+    externalSessionId,
+    segment,
+    {
+      sessionScope,
+      limit,
+      beforeMessageId,
+      maxBytes,
+      includeSystemPrompt,
+      systemPromptContext,
+      systemPrompt,
+      model,
+      runtimePolicy,
+    },
+  ] as const;
+
 export const agentSessionHistoryQueryKeys = {
   all: ["agent-session-history"] as const,
   /** Prefix key of the histories of one workspace on one runner. */
@@ -85,72 +124,8 @@ export const agentSessionHistoryQueryKeys = {
       externalSessionId,
       { sessionScope, limit, systemPromptContext, systemPrompt, model, runtimePolicy },
     ] as const,
-  historyPage: ({
-    runnerId,
-    workspaceId,
-    runtimeKind,
-    workingDirectory,
-    externalSessionId,
-    sessionScope,
-    limit,
-    beforeMessageId,
-    maxBytes,
-    includeSystemPrompt,
-    systemPromptContext,
-    systemPrompt,
-    model,
-    runtimePolicy,
-  }: LoadAgentSessionHistoryPageInput) =>
-    [
-      ...agentSessionHistoryQueryKeys.workspace({ runnerId, workspaceId }),
-      runtimeKind,
-      normalizeWorkingDirectory(workingDirectory),
-      externalSessionId,
-      "page",
-      {
-        sessionScope,
-        limit,
-        beforeMessageId,
-        maxBytes,
-        includeSystemPrompt,
-        systemPromptContext,
-        systemPrompt,
-        model,
-        runtimePolicy,
-      },
-    ] as const,
-  historyPages: ({
-    runnerId,
-    workspaceId,
-    runtimeKind,
-    workingDirectory,
-    externalSessionId,
-    sessionScope,
-    limit,
-    maxBytes,
-    includeSystemPrompt,
-    systemPromptContext,
-    systemPrompt,
-    model,
-    runtimePolicy,
-  }: SessionHistoryPagesInput) =>
-    [
-      ...agentSessionHistoryQueryKeys.workspace({ runnerId, workspaceId }),
-      runtimeKind,
-      normalizeWorkingDirectory(workingDirectory),
-      externalSessionId,
-      "pages",
-      {
-        sessionScope,
-        limit,
-        maxBytes,
-        includeSystemPrompt,
-        systemPromptContext,
-        systemPrompt,
-        model,
-        runtimePolicy,
-      },
-    ] as const,
+  historyPage: (input: LoadAgentSessionHistoryPageInput) => historyPageKey("page", input),
+  historyPages: (input: SessionHistoryPagesInput) => historyPageKey("pages", input),
   /** True for a history key of this runtime kind in any workspace or directory. */
   matchesRuntimeKind: (key: QueryKey, runtimeKind: RuntimeKind): boolean =>
     key[0] === agentSessionHistoryQueryKeys.all[0] && key[3] === runtimeKind,
@@ -193,9 +168,7 @@ export const runtimeSessionHistoryRefQueryOptions = (
           );
         },
       });
-      const sessionRef: PolicyBoundSessionRef = {
-        ...toRuntimeSessionRefWithPolicy(input.workspaceId, input, runtimePolicy),
-      };
+      const sessionRef = toRuntimeSessionRefWithPolicy(input.workspaceId, input, runtimePolicy);
       if (input.sessionScope) {
         sessionRef.sessionScope = input.sessionScope;
       }

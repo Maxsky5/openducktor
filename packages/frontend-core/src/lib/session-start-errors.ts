@@ -3,10 +3,8 @@ import type { RuntimeKind } from "@openducktor/contracts";
 
 const SETTINGS_REPO_AGENTS_LOCATION = "Settings > Repositories > Agents";
 
-export const missingSessionDefaultModelError = (role: AgentRole): string => {
-  const label = role;
-  return `No model is configured for the ${label} session. Set a ${label} default or the repository Default Model in ${SETTINGS_REPO_AGENTS_LOCATION}.`;
-};
+export const missingSessionDefaultModelError = (role: AgentRole): string =>
+  `No model is configured for the ${role} session. Set a ${role} default or the repository Default Model in ${SETTINGS_REPO_AGENTS_LOCATION}.`;
 
 export const unavailableSessionDefaultModelError = ({
   role,

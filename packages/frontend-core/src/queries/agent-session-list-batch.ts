@@ -1,6 +1,5 @@
 import { workspaceScopeKey } from "./workspace-scope";
-import { type WorkspaceRef } from "@openducktor/contracts";
-import type { AgentSessionRecord, TaskAgentSessions } from "@openducktor/contracts";
+import type { AgentSessionRecord, TaskAgentSessions, WorkspaceRef } from "@openducktor/contracts";
 import { CancelledError, type QueryClient, replaceEqualDeep } from "@tanstack/react-query";
 import type { AgentSessionReadPort } from "./agent-sessions";
 

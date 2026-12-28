@@ -8,12 +8,6 @@ import type { DiagnosticsFailureKind } from "../types/diagnostics";
 import { connectionHost } from "../connection/client-connection";
 import { SKIPPED_QUERY_KEY_SEGMENT, skippedQueryOptions } from "./skipped-query";
 
-export type ChecksQueryDependencies = {
-  pathCheck: (force: boolean, signal: AbortSignal) => Promise<PathCheck>;
-  gitCheck: (signal: AbortSignal) => Promise<GitCheck>;
-  taskStoreCheck: (scope: WorkspaceRef, signal: AbortSignal) => Promise<TaskStoreCheck>;
-};
-
 const HOST_CHECK_STALE_TIME_MS = 5 * 60_000;
 const TASK_STORE_CHECK_STALE_TIME_MS = 60_000;
 const DIAGNOSTICS_QUERY_TIMEOUT_MS = 15_000;
@@ -21,13 +15,9 @@ const DIAGNOSTICS_QUERY_TIMEOUT_MS = 15_000;
 const PATH_CHECK_TIMEOUT_MS = 30_000;
 
 export class DiagnosticsQueryTimeoutError extends Error {
-  readonly failureKind = "timeout" as const;
-  readonly timeoutMs: number;
-
   constructor(timeoutMs: number) {
     super(`Timed out after ${timeoutMs}ms`);
     this.name = "DiagnosticsQueryTimeoutError";
-    this.timeoutMs = timeoutMs;
   }
 }
 
@@ -44,7 +34,6 @@ export const checksQueryKeys = {
 export const pathCheckQueryOptions = (
   runnerId: string | null,
   force = false,
-  pathCheck?: ChecksQueryDependencies["pathCheck"],
   scheduler: ScheduleTask = scheduleTask,
 ) =>
   queryOptions({
@@ -53,9 +42,7 @@ export const pathCheckQueryOptions = (
       ? ({ client, signal }): Promise<PathCheck> =>
           withDiagnosticsQueryTimeout(
             (timeoutSignal) =>
-              pathCheck
-                ? pathCheck(force, timeoutSignal)
-                : connectionHost(client).pathCheck(runnerId, force, { signal: timeoutSignal }),
+              connectionHost(client).pathCheck(runnerId, force, { signal: timeoutSignal }),
             scheduler,
             signal,
             PATH_CHECK_TIMEOUT_MS,
@@ -66,7 +53,6 @@ export const pathCheckQueryOptions = (
 
 export const gitCheckQueryOptions = (
   runnerId: string | null,
-  gitCheck?: ChecksQueryDependencies["gitCheck"],
   scheduler: ScheduleTask = scheduleTask,
 ) =>
   queryOptions({
@@ -74,10 +60,7 @@ export const gitCheckQueryOptions = (
     queryFn: runnerId
       ? ({ client, signal }): Promise<GitCheck> =>
           withDiagnosticsQueryTimeout(
-            (timeoutSignal) =>
-              gitCheck
-                ? gitCheck(timeoutSignal)
-                : connectionHost(client).gitCheck(runnerId, { signal: timeoutSignal }),
+            (timeoutSignal) => connectionHost(client).gitCheck(runnerId, { signal: timeoutSignal }),
             scheduler,
             signal,
           )
@@ -85,9 +68,8 @@ export const gitCheckQueryOptions = (
     staleTime: HOST_CHECK_STALE_TIME_MS,
   });
 
-export const taskStoreCheckQueryOptions = (
+const taskStoreCheckQueryOptions = (
   workspace: WorkspaceRef,
-  taskStoreCheck?: ChecksQueryDependencies["taskStoreCheck"],
   scheduler: ScheduleTask = scheduleTask,
 ) =>
   queryOptions<TaskStoreCheck, Error, TaskStoreCheck, QueryKey>({
@@ -95,35 +77,34 @@ export const taskStoreCheckQueryOptions = (
     queryFn: ({ client, signal }): Promise<TaskStoreCheck> =>
       withDiagnosticsQueryTimeout(
         (timeoutSignal) =>
-          taskStoreCheck
-            ? taskStoreCheck(workspace, timeoutSignal)
-            : connectionHost(client).taskStoreCheck(workspace, { signal: timeoutSignal }),
+          connectionHost(client).taskStoreCheck(workspace, { signal: timeoutSignal }),
         scheduler,
         signal,
       ),
     staleTime: TASK_STORE_CHECK_STALE_TIME_MS,
   });
 
-export const taskStoreCheckQueryOptionsOrSkip = (workspace: WorkspaceRef | null) =>
+export const taskStoreCheckQueryOptionsOrSkip = (
+  workspace: WorkspaceRef | null,
+  scheduler?: ScheduleTask,
+) =>
   workspace === null
     ? skippedQueryOptions<TaskStoreCheck, QueryKey>({
         queryKey: checksQueryKeys.taskStoreSkipped(),
         staleTime: TASK_STORE_CHECK_STALE_TIME_MS,
       })
-    : taskStoreCheckQueryOptions(workspace);
+    : taskStoreCheckQueryOptions(workspace, scheduler);
 
 /** Refresh PATH before Git, and keep each failure in its own query. */
 export const refreshPathAndGitChecks = async (
   queryClient: QueryClient,
   runnerId: string,
-  pathCheck?: ChecksQueryDependencies["pathCheck"],
-  gitCheck?: ChecksQueryDependencies["gitCheck"],
   scheduler: ScheduleTask = scheduleTask,
 ): Promise<void> => {
   // Query reuses a pending request for the same key. Wait before forcing a new PATH read.
   if (queryClient.isFetching({ queryKey: checksQueryKeys.path(runnerId), exact: true }) > 0) {
     await Promise.allSettled([
-      queryClient.fetchQuery(pathCheckQueryOptions(runnerId, false, pathCheck, scheduler)),
+      queryClient.fetchQuery(pathCheckQueryOptions(runnerId, false, scheduler)),
     ]);
   }
   await queryClient.invalidateQueries({
@@ -133,25 +114,22 @@ export const refreshPathAndGitChecks = async (
   });
   // Git needs the refreshed PATH. A failed PATH read must not block the Git check.
   await Promise.allSettled([
-    queryClient.fetchQuery(pathCheckQueryOptions(runnerId, true, pathCheck, scheduler)),
+    queryClient.fetchQuery(pathCheckQueryOptions(runnerId, true, scheduler)),
   ]);
   if (queryClient.isFetching({ queryKey: checksQueryKeys.git(runnerId), exact: true }) > 0) {
-    await Promise.allSettled([
-      queryClient.fetchQuery(gitCheckQueryOptions(runnerId, gitCheck, scheduler)),
-    ]);
+    await Promise.allSettled([queryClient.fetchQuery(gitCheckQueryOptions(runnerId, scheduler))]);
   }
   await queryClient.invalidateQueries({
     queryKey: checksQueryKeys.git(runnerId),
     exact: true,
     refetchType: "none",
   });
-  await queryClient.fetchQuery(gitCheckQueryOptions(runnerId, gitCheck, scheduler));
+  await queryClient.fetchQuery(gitCheckQueryOptions(runnerId, scheduler));
 };
 
 export const loadTaskStoreCheck = async (
   queryClient: QueryClient,
   workspace: WorkspaceRef,
-  taskStoreCheck?: ChecksQueryDependencies["taskStoreCheck"],
   scheduler: ScheduleTask = scheduleTask,
   force = false,
 ): Promise<TaskStoreCheck> => {
@@ -162,7 +140,7 @@ export const loadTaskStoreCheck = async (
       refetchType: "none",
     });
   }
-  return queryClient.fetchQuery(taskStoreCheckQueryOptions(workspace, taskStoreCheck, scheduler));
+  return queryClient.fetchQuery(taskStoreCheckQueryOptions(workspace, scheduler));
 };
 
 type CheckFailure = {
@@ -170,19 +148,10 @@ type CheckFailure = {
   failureKind: Exclude<DiagnosticsFailureKind, null>;
 };
 
-export const classifyDiagnosticsQueryError = (cause: unknown): CheckFailure => {
-  if (cause instanceof DiagnosticsQueryTimeoutError) {
-    return {
-      message: cause.message,
-      failureKind: cause.failureKind,
-    };
-  }
-
-  return {
-    message: errorMessage(cause),
-    failureKind: "error",
-  };
-};
+export const classifyDiagnosticsQueryError = (cause: unknown): CheckFailure => ({
+  message: errorMessage(cause),
+  failureKind: cause instanceof DiagnosticsQueryTimeoutError ? "timeout" : "error",
+});
 
 /**
  * Runs a diagnostics read with a deadline. The timeout aborts the request, so it releases its

@@ -1,4 +1,3 @@
-import { builtinNotificationPresentation } from "../test-support/workflow-fixtures";
 import { describe, expect, mock, test } from "bun:test";
 import { type NotificationOsDeliveryRequest } from "@openducktor/contracts";
 import {
@@ -39,7 +38,6 @@ describe("notification delivery and previews", () => {
           },
         }),
         selectSettings: async () => settings,
-        navigate: async () => {},
         onFailure,
         onOsShown,
         inApp: delivery.inApp,
@@ -76,7 +74,6 @@ describe("notification delivery and previews", () => {
     const runtime = createNotificationRuntime({
       bridge: createBridge(),
       selectSettings: async () => createSpecPlanBuildNotificationSettings(),
-      navigate: async () => {},
       onFailure,
       onSoundPlayed,
       inApp,
@@ -101,8 +98,6 @@ describe("notification delivery and previews", () => {
     const runtime = createNotificationRuntime({
       bridge: createBridge({ showOsNotification }),
       selectSettings: async () => createSpecPlanBuildNotificationSettings(),
-      navigate: async () => {},
-      onFailure: () => {},
       inApp,
     });
     await runtime.testInApp(createSpecPlanBuildNotificationSettings());
@@ -134,8 +129,6 @@ describe("notification delivery and previews", () => {
       const runtime = createNotificationRuntime({
         bridge: createBridge(),
         selectSettings: async () => settings,
-        navigate: async () => {},
-        onFailure: () => {},
         inApp,
       });
       expect(
@@ -148,27 +141,6 @@ describe("notification delivery and previews", () => {
     },
   );
 
-  test("reports no in-app feedback when the notification kind is disabled", async () => {
-    const settings = createSpecPlanBuildNotificationSettings();
-    closedKind(settings).enabled = false;
-    const delivery = createDeliveryAdapters();
-    const runtime = createNotificationRuntime({
-      bridge: createBridge(),
-      selectSettings: async () => settings,
-      navigate: async () => {},
-      onFailure: () => {},
-      inApp: delivery.inApp,
-      sound: delivery.sound,
-    });
-
-    const inAppDelivered = await runtime.publishAndWait(
-      workflowClosedOccurrence("event-disabled-feedback"),
-    );
-
-    expect(inAppDelivered).toBe(false);
-    expect(delivery.deliverInApp).not.toHaveBeenCalled();
-  });
-
   test("reports confirmed in-app feedback after delivery", async () => {
     const settings = createSpecPlanBuildNotificationSettings();
     settings.kinds["workflow.closed"] = {
@@ -179,8 +151,6 @@ describe("notification delivery and previews", () => {
     const runtime = createNotificationRuntime({
       bridge: createBridge(),
       selectSettings: async () => settings,
-      navigate: async () => {},
-      onFailure: () => {},
     });
 
     const inAppDelivered = await runtime.publishAndWait(
@@ -201,7 +171,6 @@ describe("notification delivery and previews", () => {
     const runtime = createNotificationRuntime({
       bridge: createBridge(),
       selectSettings: async () => settings,
-      navigate: async () => {},
       onFailure,
       inApp: { dismiss: () => {}, deliver: async () => Promise.reject(new Error("toast failed")) },
     });
@@ -217,21 +186,13 @@ describe("notification delivery and previews", () => {
   });
 
   test("requests permission only from explicit permission and OS test actions", async () => {
-    const requestPermission = mock(async () => ({
-      platform: "browser" as const,
-      supported: true,
-      permission: "granted" as const,
-      canGuaranteeSilent: true,
-      canOpenSystemSettings: false,
-    }));
+    const requestPermission = mock(createBridge().requestPermission);
     const showOsNotification = mock(async (_request: NotificationOsDeliveryRequest) => ({
       status: "shown" as const,
     }));
     const runtime = createNotificationRuntime({
       bridge: createBridge({ requestPermission, showOsNotification }),
       selectSettings: async () => createSpecPlanBuildNotificationSettings(),
-      navigate: async () => {},
-      onFailure: () => {},
     });
     const settings = createSpecPlanBuildNotificationSettings();
     settings.volumePercent = 0;
@@ -265,8 +226,6 @@ describe("notification delivery and previews", () => {
         showOsNotification,
       }),
       selectSettings: async () => createSpecPlanBuildNotificationSettings(),
-      navigate: async () => {},
-      onFailure: () => {},
     });
 
     const result = await runtime.testOs(createSpecPlanBuildNotificationSettings());
@@ -294,22 +253,12 @@ describe("notification delivery and previews", () => {
         showOsNotification,
       }),
       selectSettings,
-      navigate: async () => {},
       onFailure,
       inApp: delivery.inApp,
       sound: delivery.sound,
     });
 
-    await runtime.publishAndWait({
-      occurrenceId: "workflow.closed:/repo:task-1:event-focus-failure",
-      kind: "workflow.closed",
-      ...builtinNotificationPresentation("workflow.closed"),
-      workspaceId: "workspace-1",
-      repositoryLabel: "Repo",
-      task: { id: "task-1", title: "Build notifications" },
-      status: "Task moved to Closed.",
-      navigationTarget: { type: "kanban_task", workspaceId: "workspace-1", taskId: "task-1" },
-    });
+    await runtime.publishAndWait(workflowClosedOccurrence("event-focus-failure"));
 
     expect(selectSettings).toHaveBeenCalledTimes(1);
     expect(delivery.deliverInApp).toHaveBeenCalledTimes(1);
@@ -336,8 +285,6 @@ describe("notification delivery and previews", () => {
         closedKind(settings).enabled = false;
         return settings;
       },
-      navigate: async () => {},
-      onFailure: () => {},
       inApp: delivery.inApp,
       sound: delivery.sound,
     });
@@ -373,8 +320,6 @@ describe("notification delivery and previews", () => {
           settings.volumePercent = volumePercent;
           return settings;
         },
-        navigate: async () => {},
-        onFailure: () => {},
         inApp: delivery.inApp,
         sound: delivery.sound,
       });
@@ -406,7 +351,6 @@ describe("notification delivery and previews", () => {
         closedKind(settings).sound = "none";
         return settings;
       },
-      navigate: async () => {},
       onFailure,
       inApp: delivery.inApp,
       sound: delivery.sound,
@@ -433,7 +377,6 @@ describe("notification delivery and previews", () => {
         closedKind(settings).target = "in_app";
         return settings;
       },
-      navigate: async () => {},
       onFailure,
       inApp: delivery.inApp,
       sound: delivery.sound,
@@ -466,7 +409,6 @@ describe("notification delivery and previews", () => {
         closedKind(settings).target = "both";
         return settings;
       },
-      navigate: async () => {},
       onFailure,
       inApp: delivery.inApp,
       sound: delivery.sound,

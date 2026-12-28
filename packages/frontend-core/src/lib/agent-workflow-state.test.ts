@@ -19,17 +19,17 @@ import type { WorkflowStepLiveSession, WorkflowStepPresentation } from "../types
 import { buildRoleWorkflowState, workflowStepRailState } from "./agent-workflow-state";
 import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 
-const rejectedTask = (status: TaskCard["status"]) => {
+/** A feature of the built-in workflow in a status, with the given artifacts. */
+const builtInTask = (
+  status: string,
+  artifactSummary: Parameters<typeof specPlanBuildWorkflow.project>[0]["artifactSummary"],
+): TaskCard => {
   const record = {
     id: "task-1",
     title: "Task 1",
     issueType: "feature" as const,
     status,
-    artifactSummary: {
-      spec: { present: true },
-      plan: { present: true },
-      qaReport: { present: true, verdict: "rejected" },
-    },
+    artifactSummary,
     updatedAt: "2026-02-22T12:00:00.000Z",
     createdAt: "2026-02-22T12:00:00.000Z",
   };
@@ -37,56 +37,30 @@ const rejectedTask = (status: TaskCard["status"]) => {
   return createTaskCardFixture({ ...record, agentWorkflows, availableActions });
 };
 
+const rejectedTask = (status: string) =>
+  builtInTask(status, {
+    spec: { present: true },
+    plan: { present: true },
+    qaReport: { present: true, verdict: "rejected" },
+  });
+
 describe("built-in workflow rail state", () => {
   test("marks Builder done and QA rejected while QA feedback waits for rework", () => {
     const task = rejectedTask("in_progress");
-    expect(
-      buildRoleWorkflowState({
-        task,
-        role: "build",
-        workflow: task.agentWorkflows.build,
-        liveSession: "none",
-        hasSession: false,
-        waitingOnBackground: false,
-      }),
-    ).toMatchObject({ tone: "done", completion: "done" });
-    expect(
-      buildRoleWorkflowState({
-        task,
-        role: "qa",
-        workflow: task.agentWorkflows.qa,
-        liveSession: "none",
-        hasSession: false,
-        waitingOnBackground: false,
-      }),
-    ).toMatchObject({ tone: "rejected", completion: "rejected" });
+    expect(stateOf(task, "build", "none")).toMatchObject({ tone: "done", completion: "done" });
+    expect(stateOf(task, "qa", "none")).toMatchObject({ tone: "rejected", completion: "rejected" });
   });
 
   test("shows an active QA retry on a blocked task ahead of the saved rejection", () => {
     const task = rejectedTask("blocked");
-    const qa = (liveSession: "running" | "idle") =>
-      buildRoleWorkflowState({
-        task,
-        role: "qa",
-        workflow: task.agentWorkflows.qa,
-        liveSession,
-        hasSession: false,
-        waitingOnBackground: false,
-      });
+    const qa = (liveSession: "running" | "idle") => stateOf(task, "qa", liveSession);
     expect(qa("running")).toMatchObject({ tone: "in_progress", completion: "in_progress" });
     expect(qa("idle")).toMatchObject({ tone: "rejected", completion: "rejected" });
   });
 
   test("asks for input on a blocked Builder that is not working", () => {
     const task = rejectedTask("blocked");
-    const state = buildRoleWorkflowState({
-      task,
-      role: "build",
-      workflow: task.agentWorkflows.build,
-      liveSession: "stopped",
-      hasSession: false,
-      waitingOnBackground: false,
-    });
+    const state = stateOf(task, "build", "stopped");
     expect(state.tone).toBe("waiting_input");
     expect(workflowStepRailState({ state, hasSession: false })).toEqual({
       attentionVariant: "blocked_task",
@@ -273,42 +247,22 @@ describe("workflow rail state of any workflow", () => {
 
 describe("built-in workflow rail state after a QA rejection", () => {
   test("shows only the Builder as done, not Spec and Planner that never ran", () => {
-    const record = {
-      id: "task-1",
-      title: "Task 1",
-      issueType: "feature" as const,
-      status: "in_progress",
-      artifactSummary: {
-        spec: { present: false },
-        plan: { present: false },
-        qaReport: { present: true, verdict: "rejected" },
-      },
-      updatedAt: "2026-02-22T12:00:00.000Z",
-      createdAt: "2026-02-22T12:00:00.000Z",
-    };
-    const { agentWorkflows, availableActions } = specPlanBuildWorkflow.project(record);
-    const task = createTaskCardFixture({ ...record, agentWorkflows, availableActions });
+    const task = builtInTask("in_progress", {
+      spec: { present: false },
+      plan: { present: false },
+      qaReport: { present: true, verdict: "rejected" },
+    });
     expect(stateOf(task, "spec", "none").completion).toBe("not_started");
     expect(stateOf(task, "planner", "none").completion).toBe("not_started");
     expect(stateOf(task, "build", "none").completion).toBe("done");
   });
 
   test("shows a role of a closed task as done only when it ran", () => {
-    const record = {
-      id: "task-1",
-      title: "Task 1",
-      issueType: "feature" as const,
-      status: "closed",
-      artifactSummary: {
-        spec: { present: true },
-        plan: { present: false },
-        qaReport: { present: false },
-      },
-      updatedAt: "2026-02-22T12:00:00.000Z",
-      createdAt: "2026-02-22T12:00:00.000Z",
-    };
-    const { agentWorkflows, availableActions } = specPlanBuildWorkflow.project(record);
-    const task = createTaskCardFixture({ ...record, agentWorkflows, availableActions });
+    const task = builtInTask("closed", {
+      spec: { present: true },
+      plan: { present: false },
+      qaReport: { present: false },
+    });
     expect(stateOf(task, "build", "none")).toMatchObject({
       completion: "not_started",
       tone: "blocked",

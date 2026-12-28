@@ -1,6 +1,6 @@
 import type { TaskDocumentPayload } from "../types/task-documents";
 
-export const toUpdatedAtTimestamp = (updatedAt: string | null): number | null => {
+const toUpdatedAtTimestamp = (updatedAt: string | null): number | null => {
   if (!updatedAt) {
     return null;
   }

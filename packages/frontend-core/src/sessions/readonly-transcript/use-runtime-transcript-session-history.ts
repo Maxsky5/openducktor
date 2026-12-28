@@ -470,11 +470,9 @@ export const getTranscriptScope = ({
 const skippedTranscriptHistoryQueryOptions = skippedQueryOptions<AgentSessionHistoryMessage[]>({
   queryKey: ["runtime-transcript-session-history", "skipped"] as const,
   staleTime: SESSION_HISTORY_STALE_TIME_MS,
-  refetchOnWindowFocus: false,
 });
 
 const skippedRuntimeSessionRefQueryOptions = skippedQueryOptions<PolicyBoundSessionRef>({
   queryKey: ["runtime-session-history-ref", "skipped"] as const,
   staleTime: Number.POSITIVE_INFINITY,
-  refetchOnWindowFocus: false,
 });

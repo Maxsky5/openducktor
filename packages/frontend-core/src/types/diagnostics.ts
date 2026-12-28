@@ -11,7 +11,6 @@ import type {
 export type DiagnosticsFailureKind = FailureKind | null;
 
 export type HostRuntimeStatusMap = Partial<Record<RuntimeKind, HostRuntimeStatus>>;
-export type HostRuntimeProfileStatusMap = Record<RuntimeProfileId, HostRuntimeStatus>;
 export type HostRuntimeProfileEntryMap = Record<RuntimeProfileId, RuntimeProfileEntry>;
 
 /**

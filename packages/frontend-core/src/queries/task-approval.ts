@@ -1,6 +1,5 @@
 import { workspaceScopeValue } from "./workspace-scope";
-import type { WorkspaceRef } from "@openducktor/contracts";
-import type { TaskApprovalContextLoadResult } from "@openducktor/contracts";
+import type { TaskApprovalContextLoadResult, WorkspaceRef } from "@openducktor/contracts";
 import { type QueryClient, queryOptions } from "@tanstack/react-query";
 import { connectionHost } from "../connection/client-connection";
 
@@ -24,12 +23,3 @@ export const loadTaskApprovalContextFromQuery = (
   taskId: string,
 ): Promise<TaskApprovalContextLoadResult> =>
   queryClient.fetchQuery(taskApprovalContextQueryOptions(workspace, taskId));
-
-export const invalidateTaskApprovalContextQuery = (
-  queryClient: QueryClient,
-  workspace: WorkspaceRef,
-  taskId: string,
-): Promise<void> =>
-  queryClient.invalidateQueries({
-    queryKey: taskApprovalQueryKeys.context(workspace, taskId),
-  });

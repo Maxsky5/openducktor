@@ -39,10 +39,8 @@ const buildExecutableInputs = (
     byKey.set(key, { kind, path, enabled });
   };
 
-  if (profiles && profiles.length > 0) {
-    for (const profile of profiles) {
-      add(profile.runtimeKind, profile.executablePath, profile.enabled);
-    }
+  for (const profile of profiles ?? []) {
+    add(profile.runtimeKind, profile.executablePath, profile.enabled);
   }
   for (const kind of knownRuntimeKindValues) {
     const hasProfile = profiles?.some((profile) => profile.runtimeKind === kind) ?? false;
@@ -60,7 +58,7 @@ const buildExecutableInputs = (
 const useKindsValidatingOtherPaths = (
   runnerId: string | null,
   inputs: ExecutableInput[],
-): ReadonlySet<RuntimeKind> => {
+): ReadonlySet<string> => {
   const queryClient = useQueryClient();
   // Only the events of validation queries can change the busy kinds. The other events, such as
   // the options update of each `useQuery` render, schedule no read.
@@ -74,36 +72,18 @@ const useKindsValidatingOtherPaths = (
     },
     [queryClient],
   );
-  const pathsByKind = useMemo(() => {
-    const map = new Map<RuntimeKind, Set<unknown>>();
-    for (const { kind, path } of inputs) {
-      let set = map.get(kind);
-      if (!set) {
-        set = new Set();
-        map.set(kind, set);
-      }
-      set.add(path);
-    }
-    return map;
-  }, [inputs]);
   const readBusyKinds = () =>
     knownRuntimeKindValues
-      .filter((kind) => {
-        const currentPaths = pathsByKind.get(kind);
-        if (!currentPaths) return false;
-        return (
+      .filter(
+        (kind) =>
           queryClient.isFetching({
             queryKey: runtimeQueryKeys.executableKind(runnerId, kind),
-            predicate: (query) => !currentPaths.has(query.queryKey.at(-1)),
-          }) > 0
-        );
-      })
+            predicate: (query) =>
+              !inputs.some((input) => input.kind === kind && input.path === query.queryKey.at(-1)),
+          }) > 0,
+      )
       .join(" ");
-  const busyKinds = useSyncExternalStore(subscribe, readBusyKinds, readBusyKinds);
-  return useMemo(() => {
-    const busy = new Set(busyKinds.split(" "));
-    return new Set(knownRuntimeKindValues.filter((kind) => busy.has(kind)));
-  }, [busyKinds]);
+  return new Set(useSyncExternalStore(subscribe, readBusyKinds, readBusyKinds).split(" "));
 };
 
 export const useRuntimeExecutableValidation = (

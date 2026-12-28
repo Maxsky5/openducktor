@@ -1,7 +1,4 @@
-export const pendingInputIdentity = (entry: {
-  requestId: string;
-  requestInstanceId?: string | undefined;
-}): string => entry.requestInstanceId ?? entry.requestId;
+import { pendingInputIdentity } from "@openducktor/core";
 
 export const pendingRequestsByIdentity = <Request extends { requestId: string }>(
   requests: Request[],

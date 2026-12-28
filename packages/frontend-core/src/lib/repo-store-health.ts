@@ -1,4 +1,4 @@
-import type { RepoStoreHealth, TaskStoreCheck } from "@openducktor/contracts";
+import type { RepoStoreHealth } from "@openducktor/contracts";
 
 const defaultRepoStoreDetail = (health: RepoStoreHealth): string => {
   switch (health.category) {
@@ -9,24 +9,6 @@ const defaultRepoStoreDetail = (health: RepoStoreHealth): string => {
     case "database_unavailable":
       return "SQLite task store database is unavailable.";
   }
-};
-
-export const getRepoStoreHealth = (
-  taskStoreCheck: TaskStoreCheck | null,
-): RepoStoreHealth | null => {
-  return taskStoreCheck?.repoStoreHealth ?? null;
-};
-
-export const isRepoStoreReady = (input: TaskStoreCheck | RepoStoreHealth | null): boolean => {
-  if (!input) {
-    return false;
-  }
-
-  if ("taskStoreOk" in input) {
-    return input.repoStoreHealth.isReady;
-  }
-
-  return input.isReady;
 };
 
 export const getRepoStoreDetail = (health: RepoStoreHealth): string => {

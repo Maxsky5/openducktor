@@ -46,7 +46,7 @@ import type {
 import type { HostRuntimeStatusMap, ObservedCheck } from "../types/diagnostics";
 import type { HostRuntimeStatusContextValue, RepoSettingsInput } from "../types/session-slices";
 import type { TasksStateContextValue } from "../types/state-slices";
-import { toProfileById, toStatusByProfileId } from "../lib/runtime-profile-labels";
+import { toProfileById } from "../lib/runtime-profile-labels";
 import { type ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 import { createSpecPlanBuildNotificationSettings } from "@openducktor/workflows/test-support";
 
@@ -538,7 +538,6 @@ export const createHostRuntimeStatusContextValue = (
       subscribeEvents: () => () => {},
       getStreamHealth: () => ({ error: null, epoch: 0 }),
     },
-    statusByProfileId: toStatusByProfileId(snapshot),
     profilesById: toProfileById(snapshot),
     ...overrides,
     statusByKind,

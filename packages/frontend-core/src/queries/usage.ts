@@ -33,7 +33,6 @@ const USAGE_REPORT_KEY = "usage-report";
 const pendingRefreshKeys = new WeakMap<QueryClient, { keyHash: string; runtimesKey: string }>();
 
 const canonicalUsageRuntimes = (enabledRuntimes: readonly RuntimeKind[]): RuntimeKind[] => {
-  if (enabledRuntimes.length === 0) return [];
   const enabled = new Set(enabledRuntimes);
   return knownRuntimeKindValues.filter((runtime) => enabled.has(runtime));
 };
@@ -175,7 +174,5 @@ export const pruneUsageReportsForRuntimes = (
 
 /** Reads the open Usage report again after a reconnect, without holding up the connection. */
 export const refreshUsageReports = (queryClient: QueryClient): void => {
-  void queryClient
-    .refetchQueries({ queryKey: [USAGE_REPORT_KEY], type: "active" })
-    .catch(() => undefined);
+  void queryClient.refetchQueries({ queryKey: [USAGE_REPORT_KEY], type: "active" });
 };

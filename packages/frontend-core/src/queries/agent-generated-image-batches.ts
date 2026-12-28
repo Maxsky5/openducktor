@@ -4,7 +4,11 @@ import {
   type AgentGeneratedImageReadInput,
   type AgentGeneratedImageReadResult,
 } from "@openducktor/contracts";
-import type { AgentGeneratedImageReadPort } from "@openducktor/core";
+import {
+  type AgentGeneratedImageReadPort,
+  agentSessionRefKey,
+  agentSessionRefsEqual,
+} from "@openducktor/core";
 
 /** The host reads that a generated image preview uses. */
 export type GeneratedImageBatchReader = Pick<
@@ -76,13 +80,7 @@ export const createGeneratedImageBatcher = <Value>() => {
       sessions = new Map();
       queues.set(reader.beginGeneratedImageBatch, sessions);
     }
-    const key = JSON.stringify([
-      input.ref.runnerId,
-      input.ref.workspaceId,
-      input.ref.runtimeKind,
-      input.ref.workingDirectory,
-      input.ref.externalSessionId,
-    ]);
+    const key = agentSessionRefKey(input.ref);
     let queue = sessions.get(key);
     if (!queue) {
       queue = { jobs: [], running: false };
@@ -141,13 +139,7 @@ const drain = async <Value>(
       let results: PromiseSettledResult<Value>[];
       let admitted: Job<Value>[] = [];
       try {
-        if (
-          batch.ref.runnerId !== first.input.ref.runnerId ||
-          batch.ref.workspaceId !== first.input.ref.workspaceId ||
-          batch.ref.runtimeKind !== first.input.ref.runtimeKind ||
-          batch.ref.workingDirectory !== first.input.ref.workingDirectory ||
-          batch.ref.externalSessionId !== first.input.ref.externalSessionId
-        )
+        if (!agentSessionRefsEqual(batch.ref, first.input.ref))
           throw new Error("The preview batch belongs to another session. Reopen the session.");
         const keys = new Set(
           batch.admittedImages.map((image) =>

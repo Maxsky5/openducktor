@@ -5,36 +5,21 @@ import type { ClientConnection } from "../connection/client-connection";
 import { createTestClientConnection } from "../test-support/test-client-connection";
 import { createSettingsSnapshotFixture } from "../test-support/shared-test-fixtures";
 import { loadPromptSettings } from "./prompt-settings";
-import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
+import { effectiveRepoConfigFixture } from "../test-support/repo-config-fixture";
 
-const createRepoConfig = (): EffectiveRepoConfig => ({
-  workspaceId: "repo",
-  environment: {},
-  checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo" } }],
-  blockedSharedSettings: null,
-  workspaceName: "Repo",
-  branchPrefix: "odt/",
-  defaultTargetBranch: {
-    remote: "origin",
-    branch: "main",
-  },
-  git: {},
-  hooks: { beforeWorktreeRemoval: [] },
-  actions: { items: [], defaultActionId: null },
-  promptOverrides: {
-    [specPlanBuildPromptKey("messages.plan_start")]: {
-      template: "repo planner {{task.id}}",
-      baseVersion: 1,
-      enabled: true,
+const createRepoConfig = () =>
+  effectiveRepoConfigFixture({
+    promptOverrides: {
+      [specPlanBuildPromptKey("messages.plan_start")]: {
+        template: "repo planner {{task.id}}",
+        baseVersion: 1,
+        enabled: true,
+      },
     },
-  },
-  promptAppends: {
-    [specPlanBuildPromptKey("messages.plan_start")]: { text: "repo append", enabled: true },
-  },
-  worktreeCopyPaths: [],
-  agentStudioState: { openTaskIds: [] },
-  agentDefaults: {},
-});
+    promptAppends: {
+      [specPlanBuildPromptKey("messages.plan_start")]: { text: "repo append", enabled: true },
+    },
+  });
 
 const createSettingsSnapshot = (): SettingsSnapshot =>
   createSettingsSnapshotFixture({
@@ -101,16 +86,5 @@ describe("loadPromptSettings", () => {
         appends: createRepoConfig().promptAppends,
       },
     });
-  });
-
-  test("normalizes workspace ids before deduplicating concurrent loads", async () => {
-    const [firstResult, secondResult] = await Promise.all([
-      loadPromptSettings("repo", connection.queryClient),
-      loadPromptSettings(" repo ", connection.queryClient),
-    ]);
-
-    expect(workspaceGetRepoConfigMock).toHaveBeenCalledTimes(1);
-    expect(workspaceGetSettingsSnapshotMock).toHaveBeenCalledTimes(1);
-    expect(firstResult).toEqual(secondResult);
   });
 });

@@ -194,21 +194,5 @@ export const useWorkflowRepositoryWrites = () => {
  * Deletes a file of the shared workflow folder of a checkout. The removal names the revision of
  * the review, so it stops when the file changed since.
  */
-export const useRemoveWorkflowFromRepository = () => {
-  const client = useHostClient();
-  const queryClient = useQueryClient();
-  return useSingleFlightMutation({
-    mutationFn: (input: {
-      readonly scope: RunnerWorkspaceRef;
-      readonly path: string;
-      readonly revision: string;
-    }) =>
-      client.workflowRepositoryRemove({
-        runnerId: input.scope.runnerId,
-        scope: { workspaceId: input.scope.workspaceId },
-        path: input.path,
-        expectedRevision: input.revision,
-      }),
-    onSettled: (_result, _error, input) => void invalidateSharedRepoFiles(queryClient, input.scope),
-  });
-};
+export const useRemoveWorkflowFromRepository = () =>
+  useSingleFlightMutation({ mutationFn: useWorkflowRepositoryWrites().remove });

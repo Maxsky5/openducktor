@@ -4,7 +4,7 @@ import type {
   AgentSessionLiveRef,
   AgentImageGenerationPart,
 } from "@openducktor/contracts";
-import type { AgentGeneratedImageReadPort } from "@openducktor/core";
+import { type AgentGeneratedImageReadPort, agentSessionRefsEqual } from "@openducktor/core";
 import { queryOptions } from "@tanstack/react-query";
 import { runImagePreview } from "../lib/image-preview-queue";
 
@@ -108,8 +108,7 @@ const describeBatch = async (describe: Describe, jobs: MetadataJob[]): Promise<v
       });
       const parts = new Map(result.images.map((part) => [imageKey(part), part]));
       if (
-        JSON.stringify(generatedImageMetadataSessionKey(result.ref)) !==
-          JSON.stringify(generatedImageMetadataSessionKey(first.input.ref)) ||
+        !agentSessionRefsEqual(result.ref, first.input.ref) ||
         result.images.length !== identities.size ||
         parts.size !== identities.size ||
         [...identities.keys()].some((key) => !parts.has(key))

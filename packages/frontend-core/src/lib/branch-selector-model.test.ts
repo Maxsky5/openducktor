@@ -25,28 +25,6 @@ describe("toBranchSelectorOptions", () => {
       },
     ]);
   });
-
-  test("includes configured branch when missing from branch list", () => {
-    const branches: GitBranch[] = [{ name: "main", isRemote: false, isCurrent: true }];
-
-    expect(
-      toBranchSelectorOptions(branches, { includeBranchNames: ["release/1.0", "main", ""] }),
-    ).toEqual([
-      {
-        value: "main",
-        label: "main",
-        secondaryLabel: "local",
-        description: "current",
-        searchKeywords: ["main"],
-      },
-      {
-        value: "release/1.0",
-        label: "release/1.0",
-        secondaryLabel: "configured",
-        searchKeywords: ["release", "1.0"],
-      },
-    ]);
-  });
 });
 
 describe("targetBranchOptions", () => {

@@ -332,34 +332,15 @@ describe("useAgentSessionLists", () => {
     }
   });
 
-  test("stays pending without reading when disabled", async () => {
+  test.each([
+    { state: "disabled", workspaceId: "workspace-1", enabled: false },
+    { state: "no workspace is selected", workspaceId: null, enabled: true },
+  ])("stays pending without reading when $state", async ({ workspaceId, enabled }) => {
     const batchList = mock(async () => []);
     const harness = createHarness({
+      workspaceId,
       taskIds: ["task-1"],
-      enabled: false,
-      readPort: { agentSessionsListForTasks: batchList },
-    });
-
-    try {
-      await harness.mount();
-      expect(harness.getLatest()).toEqual({
-        data: { "task-1": [] },
-        loadedTaskIds: [],
-        error: null,
-        isPending: true,
-      });
-      expect(batchList).not.toHaveBeenCalled();
-    } finally {
-      await harness.unmount();
-    }
-  });
-
-  test("stays pending without reading when no workspace is selected", async () => {
-    const batchList = mock(async () => []);
-    const harness = createHarness({
-      workspaceId: null,
-      taskIds: ["task-1"],
-      enabled: true,
+      enabled,
       readPort: { agentSessionsListForTasks: batchList },
     });
 

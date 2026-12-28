@@ -1,7 +1,6 @@
-import type { WorkspaceRef } from "@openducktor/contracts";
 import { workspaceRefFixture } from "../test-support/workspace-ref-fixture";
 import { describe, expect, mock, spyOn, test } from "bun:test";
-import type { AgentSessionRecord, TaskAgentSessions } from "@openducktor/contracts";
+import type { AgentSessionRecord, TaskAgentSessions, WorkspaceRef } from "@openducktor/contracts";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import {
   agentSessionListQueryOptions,

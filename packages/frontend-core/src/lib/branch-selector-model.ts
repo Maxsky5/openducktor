@@ -19,7 +19,6 @@ const branchOptionValue = (branch: GitBranch, valueFormat: "name" | "full_ref"):
 };
 
 type BranchSelectorOptionsArgs = {
-  includeBranchNames?: string[];
   includeOptions?: SelectOption[];
   valueFormat?: "name" | "full_ref";
 };
@@ -28,7 +27,7 @@ export const toBranchSelectorOptions = (
   branches: GitBranch[],
   args: BranchSelectorOptionsArgs = {},
 ): SelectOption[] => {
-  const { includeBranchNames = [], includeOptions = [], valueFormat = "name" } = args;
+  const { includeOptions = [], valueFormat = "name" } = args;
   const options: SelectOption[] = branches.map((branch) => {
     const option: SelectOption = {
       value: branchOptionValue(branch, valueFormat),
@@ -44,31 +43,10 @@ export const toBranchSelectorOptions = (
 
   const existingValues = new Set(options.map((option) => option.value));
   for (const option of includeOptions) {
-    const trimmedValue = option.value.trim();
-    if (trimmedValue.length === 0 || existingValues.has(trimmedValue)) {
-      continue;
-    }
-    options.push({
-      ...option,
-      value: trimmedValue,
-    });
-    existingValues.add(trimmedValue);
+    if (existingValues.has(option.value)) continue;
+    options.push(option);
+    existingValues.add(option.value);
   }
-  for (const branchName of includeBranchNames) {
-    const trimmed = branchName.trim();
-    if (trimmed.length === 0 || existingValues.has(trimmed)) {
-      continue;
-    }
-
-    options.push({
-      value: trimmed,
-      label: trimmed,
-      secondaryLabel: "configured",
-      searchKeywords: trimmed.split("/").filter(Boolean),
-    });
-    existingValues.add(trimmed);
-  }
-
   return options;
 };
 

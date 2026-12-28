@@ -22,7 +22,6 @@ import {
   documentQueryKeys,
   loadTaskDocumentFromQuery,
   taskDocumentQueryOptions,
-  type TaskDocument,
 } from "@openducktor/frontend-core/queries/documents";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createElement, useState } from "react";
@@ -33,6 +32,7 @@ import {
   TaskArtifactsView,
 } from "./task-artifacts";
 import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
+import type { TaskDocumentPayload } from "@openducktor/frontend-core/types/task-documents";
 
 /** The session panel with local selection, as its page model owns it. */
 function StatefulPanel(props: TaskArtifactsProps) {
@@ -93,7 +93,11 @@ const setup = (
     return content(artifact);
   });
   const readWorkflow = mock(
-    async (_workspace: WorkspaceRef, _taskId: string, _code: string): Promise<TaskDocument> => ({
+    async (
+      _workspace: WorkspaceRef,
+      _taskId: string,
+      _code: string,
+    ): Promise<TaskDocumentPayload> => ({
       markdown: "hello",
       updatedAt: null,
     }),
@@ -246,9 +250,13 @@ describe("task artifacts collection", () => {
       workflowArtifact("plan", "Implementation Plan"),
     ];
     const pendingCollection = Promise.withResolvers<TaskArtifactCollection>();
-    const pendingDocument = Promise.withResolvers<TaskDocument>();
+    const pendingDocument = Promise.withResolvers<TaskDocumentPayload>();
     const read = mock(
-      async (_workspace: WorkspaceRef, _taskId: string, _code: string): Promise<TaskDocument> => ({
+      async (
+        _workspace: WorkspaceRef,
+        _taskId: string,
+        _code: string,
+      ): Promise<TaskDocumentPayload> => ({
         markdown: "hello",
         updatedAt: null,
       }),

@@ -16,7 +16,6 @@ import {
   createTestClientConnection,
   createTestHostConnection,
 } from "../test-support/test-client-connection";
-import { autopilotQueryKeys } from "./autopilot";
 import { taskQueryKeys } from "./tasks";
 import {
   observeWorkflowLibraryChanges,
@@ -69,7 +68,6 @@ const setup = async () => {
     selectedSettings,
     workspaceQueryKeys.settingsSnapshot(),
     workspaceQueryKeys.repoConfig(scope.workspaceId),
-    autopilotQueryKeys.settings(),
     taskQueryKeys.repoData(scope),
   ])
     queryClient.setQueryData(key, {});
@@ -110,7 +108,6 @@ describe("workflow library changes", () => {
         expect(h.stale(selectedSettings)).toBe(true);
         expect(h.stale(workspaceQueryKeys.settingsSnapshot())).toBe(true);
         expect(h.stale(workspaceQueryKeys.repoConfig(scope.workspaceId))).toBe(true);
-        expect(h.stale(autopilotQueryKeys.settings())).toBe(true);
         // Task cards resolve again against the new catalog, so role changes reach them.
         expect(h.stale(taskQueryKeys.repoData(scope))).toBe(true);
       } finally {
@@ -139,7 +136,6 @@ describe("workflow library changes", () => {
       expect(h.stale(taskQueryKeys.repoData(scope))).toBe(false);
       expect(h.stale(workspaceQueryKeys.settingsSnapshot())).toBe(false);
       expect(h.stale(workspaceQueryKeys.repoConfig(scope.workspaceId))).toBe(false);
-      expect(h.stale(autopilotQueryKeys.settings())).toBe(false);
       expect(h.reads).toEqual({ catalog: 1, context: 1 });
     } finally {
       h.stop();

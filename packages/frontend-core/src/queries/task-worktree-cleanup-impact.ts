@@ -1,6 +1,5 @@
 import { workspaceScopeValue } from "./workspace-scope";
-import type { WorkspaceRef } from "@openducktor/contracts";
-import type { TaskWorktreeCleanupImpact } from "@openducktor/contracts";
+import type { TaskWorktreeCleanupImpact, WorkspaceRef } from "@openducktor/contracts";
 import { type QueryClient, type QueryKey, queryOptions } from "@tanstack/react-query";
 import { connectionHost } from "../connection/client-connection";
 import { SKIPPED_QUERY_KEY_SEGMENT, skippedQueryOptions } from "./skipped-query";

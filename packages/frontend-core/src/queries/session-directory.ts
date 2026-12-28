@@ -206,10 +206,9 @@ const entryFieldsKey = (session: DirectoryRecordFields): string =>
   ]);
 
 /**
- * Marks stale the picker searches after a Workspace Session record changes, and its entry when
- * a field that the entry shows changed: its title, its archive state, its runtime, or its model.
- * Activity updates leave the entry, so chips that name an active chat do not read the directory
- * again on each turn.
+ * Marks stale the entry of a chat and the picker searches when a field that the entry shows
+ * changed: its title, its archive state, its runtime, or its model. Activity updates change
+ * neither, so chips that name an active chat do not read the directory again on each turn.
  */
 export const invalidateWorkspaceSessionDirectoryEntry = (
   queryClient: QueryClient,

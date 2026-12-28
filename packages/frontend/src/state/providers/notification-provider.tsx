@@ -16,9 +16,7 @@ import {
 } from "@/features/notifications/notification-delivery";
 import { createNotificationRuntime } from "@openducktor/frontend-core/notifications/notification-runtime";
 import {
-  clearCoordinationNotificationFailure,
-  clearOsNotificationFailure,
-  clearSoundNotificationFailure,
+  clearNotificationFailure,
   createNotificationFailureState,
   type NotificationFailureState,
   recordNotificationFailure,
@@ -50,6 +48,8 @@ export function NotificationProvider({ children }: PropsWithChildren): ReactElem
 
   const runtime = useMemo(() => {
     const navigate: NotificationNavigator = (target) => navigatorRef.current(target);
+    const clearFailure = (channel: keyof NotificationFailureState): void =>
+      setFailureState((state) => clearNotificationFailure(state, channel));
     return createNotificationRuntime({
       bridge: shellNotifications,
       publishAction: host.client.notificationPublishAction,
@@ -88,10 +88,10 @@ export function NotificationProvider({ children }: PropsWithChildren): ReactElem
         // react-doctor-disable-next-line react-doctor/no-side-effect-in-state-updater-function
         setFailureState((state) => recordNotificationFailure(state, failure));
       },
-      onCoordinationRecovered: () => setFailureState(clearCoordinationNotificationFailure),
+      onCoordinationRecovered: () => clearFailure("coordination"),
       onPermissionGranted: () => setFailureState(clearDeniedOsNotificationFailure),
-      onOsShown: () => setFailureState(clearOsNotificationFailure),
-      onSoundPlayed: () => setFailureState(clearSoundNotificationFailure),
+      onOsShown: () => clearFailure("os"),
+      onSoundPlayed: () => clearFailure("sound"),
     });
   }, [host, shellNotifications]);
 
@@ -177,4 +177,4 @@ const unavailableNotificationNavigator: NotificationNavigator = async () => {
 const clearDeniedOsNotificationFailure = (
   state: NotificationFailureState,
 ): NotificationFailureState =>
-  state.os?.osStatus === "denied" ? clearOsNotificationFailure(state) : state;
+  state.os?.osStatus === "denied" ? clearNotificationFailure(state, "os") : state;

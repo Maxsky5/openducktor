@@ -3,13 +3,12 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo, useState } from "react";
 import type { ScheduleTask } from "../lib/scheduling";
 import {
-  type ChecksQueryDependencies,
   classifyDiagnosticsQueryError,
   gitCheckQueryOptions,
   loadTaskStoreCheck,
   pathCheckQueryOptions,
   refreshPathAndGitChecks,
-  taskStoreCheckQueryOptions,
+  taskStoreCheckQueryOptionsOrSkip,
 } from "../queries/checks";
 import type { ObservedCheck } from "../types/diagnostics";
 import type { ActiveWorkspace } from "../types/session-slices";
@@ -18,9 +17,6 @@ export type UseDiagnosticsChecksArgs = {
   activeWorkspace: ActiveWorkspace | null;
   runnerId: string | null;
   refreshHostRuntimeStatus: () => Promise<void>;
-  pathCheck?: ChecksQueryDependencies["pathCheck"] | undefined;
-  gitCheck?: ChecksQueryDependencies["gitCheck"] | undefined;
-  taskStoreCheck?: ChecksQueryDependencies["taskStoreCheck"] | undefined;
   scheduleTask?: ScheduleTask | undefined;
 };
 
@@ -41,29 +37,24 @@ export function useDiagnosticsChecks({
   activeWorkspace,
   runnerId,
   refreshHostRuntimeStatus,
-  pathCheck,
-  gitCheck,
-  taskStoreCheck,
   scheduleTask,
 }: UseDiagnosticsChecksArgs): DiagnosticsChecks {
   const activeWorkspaceId = activeWorkspace?.workspaceId ?? null;
   const queryClient = useQueryClient();
   const [isRefreshingChecks, setIsRefreshingChecks] = useState(false);
-  const pathCheckQuery = useQuery(pathCheckQueryOptions(runnerId, false, pathCheck, scheduleTask));
-  const gitCheckQuery = useQuery(gitCheckQueryOptions(runnerId, gitCheck, scheduleTask));
-  const taskStoreCheckQuery = useQuery({
-    ...taskStoreCheckQueryOptions(
-      { workspaceId: activeWorkspaceId ?? "__disabled__" },
-      taskStoreCheck,
+  const pathCheckQuery = useQuery(pathCheckQueryOptions(runnerId, false, scheduleTask));
+  const gitCheckQuery = useQuery(gitCheckQueryOptions(runnerId, scheduleTask));
+  const taskStoreCheckQuery = useQuery(
+    taskStoreCheckQueryOptionsOrSkip(
+      activeWorkspaceId === null ? null : { workspaceId: activeWorkspaceId },
       scheduleTask,
     ),
-    enabled: activeWorkspaceId !== null,
-  });
+  );
 
   const refreshTaskStoreCheckForRepo = useCallback(
     (scope: WorkspaceRef, force = false): Promise<TaskStoreCheck> =>
-      loadTaskStoreCheck(queryClient, scope, taskStoreCheck, scheduleTask, force),
-    [taskStoreCheck, queryClient, scheduleTask],
+      loadTaskStoreCheck(queryClient, scope, scheduleTask, force),
+    [queryClient, scheduleTask],
   );
 
   const refreshChecks = useCallback(async (): Promise<void> => {
@@ -71,9 +62,7 @@ export function useDiagnosticsChecks({
     try {
       const checks: Promise<void | TaskStoreCheck>[] = [
         refreshHostRuntimeStatus(),
-        ...(runnerId
-          ? [refreshPathAndGitChecks(queryClient, runnerId, pathCheck, gitCheck, scheduleTask)]
-          : []),
+        ...(runnerId ? [refreshPathAndGitChecks(queryClient, runnerId, scheduleTask)] : []),
       ];
       if (activeWorkspaceId !== null) {
         checks.push(refreshTaskStoreCheckForRepo({ workspaceId: activeWorkspaceId }, true));
@@ -87,8 +76,6 @@ export function useDiagnosticsChecks({
     runnerId,
     refreshHostRuntimeStatus,
     queryClient,
-    pathCheck,
-    gitCheck,
     scheduleTask,
     refreshTaskStoreCheckForRepo,
   ]);
@@ -101,19 +88,15 @@ export function useDiagnosticsChecks({
     () => toObservedCheck(gitCheckQuery.data, gitCheckQuery.dataUpdatedAt, gitCheckQuery.error),
     [gitCheckQuery.data, gitCheckQuery.dataUpdatedAt, gitCheckQuery.error],
   );
-  const taskStoreCheckState = useMemo((): ObservedCheck<TaskStoreCheck> => {
-    const check = toObservedCheck(
-      taskStoreCheckQuery.data,
-      taskStoreCheckQuery.dataUpdatedAt,
-      taskStoreCheckQuery.error,
-    );
-    return activeWorkspaceId === null ? { ...check, data: null } : check;
-  }, [
-    activeWorkspaceId,
-    taskStoreCheckQuery.data,
-    taskStoreCheckQuery.dataUpdatedAt,
-    taskStoreCheckQuery.error,
-  ]);
+  const taskStoreCheckState = useMemo(
+    () =>
+      toObservedCheck(
+        taskStoreCheckQuery.data,
+        taskStoreCheckQuery.dataUpdatedAt,
+        taskStoreCheckQuery.error,
+      ),
+    [taskStoreCheckQuery.data, taskStoreCheckQuery.dataUpdatedAt, taskStoreCheckQuery.error],
+  );
 
   return {
     pathCheck: pathCheckState,

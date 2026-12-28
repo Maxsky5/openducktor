@@ -1,10 +1,9 @@
 import { workspaceScopeValue } from "./workspace-scope";
-import { queryMatchesWorkspace, queryWorkspaceScope, workspaceScopeKey } from "./workspace-scope";
-import { type WorkspaceRef } from "@openducktor/contracts";
 import type {
   AgentSessionLiveEnvelope,
   AgentSessionRecord,
   TaskAgentSessions,
+  WorkspaceRef,
 } from "@openducktor/contracts";
 import {
   CancelledError,
@@ -14,14 +13,12 @@ import {
   queryOptions,
   replaceEqualDeep,
 } from "@tanstack/react-query";
-import { z } from "zod";
 import type { HostClient } from "@openducktor/host-client";
 import { connectionHost } from "../connection/client-connection";
 import { getAgentSessionListBatch, shareAgentSessionList } from "./agent-session-list-batch";
 import { invalidateTaskSessionDirectoryForRecords } from "./session-directory";
 
 const AGENT_SESSION_LIST_STALE_TIME = Number.POSITIVE_INFINITY;
-const queryKeyStringSchema = z.string();
 
 export type AgentSessionReadPort = Pick<HostClient, "agentSessionsListForTasks">;
 
@@ -390,14 +387,8 @@ export const cachedAgentSessionTaskIds = (
 ): string[] =>
   queryClient
     .getQueryCache()
-    .findAll({ queryKey: agentSessionQueryKeys.all, exact: false })
-    .flatMap((query) => {
-      const [, kind, _cachedWorkspace, taskId] = query.queryKey;
-      const taskIdResult = queryKeyStringSchema.safeParse(taskId);
-      return kind === "list" && queryMatchesWorkspace(query, workspace) && taskIdResult.success
-        ? [taskIdResult.data]
-        : [];
-    });
+    .findAll({ queryKey: agentSessionQueryKeys.repoLists(workspace) })
+    .map((query) => String(query.queryKey[3]));
 
 /**
  * Keeps the list cache current from one live observation of a repository. Only the first
@@ -413,18 +404,9 @@ export const createAgentSessionListLiveSync = (queryClient: QueryClient) => {
     }
     if (envelope.type !== "snapshot" || !envelope.isConnectionSnapshot) return;
     if (attached) {
-      const scopes = new Map<string, WorkspaceRef>();
-      for (const query of queryClient
-        .getQueryCache()
-        .findAll({ queryKey: agentSessionQueryKeys.all })) {
-        const scope = queryWorkspaceScope(query);
-        if (scope?.workspaceId === envelope.workspaceId)
-          scopes.set(workspaceScopeKey(scope), scope);
-      }
-      for (const scope of scopes.values()) {
-        const taskIds = cachedAgentSessionTaskIds(queryClient, scope);
-        void refreshAgentSessionLists(queryClient, scope, taskIds).catch(() => []);
-      }
+      const workspace = workspaceScopeValue(envelope);
+      const taskIds = cachedAgentSessionTaskIds(queryClient, workspace);
+      void refreshAgentSessionLists(queryClient, workspace, taskIds).catch(() => []);
     }
     attached = true;
   };

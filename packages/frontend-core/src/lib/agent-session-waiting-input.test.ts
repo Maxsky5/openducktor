@@ -1,10 +1,22 @@
 import { describe, expect, test } from "bun:test";
+import type { AgentApprovalRequest } from "../types/agent-orchestrator";
 import {
   getAgentSessionWaitingInputPlaceholder,
   hasAgentSessionPendingApprovals,
   hasAgentSessionPendingQuestions,
   isAgentSessionWaitingInput,
 } from "./agent-session-waiting-input";
+
+const readApproval: AgentApprovalRequest = {
+  requestId: "permission-1",
+  requestType: "permission_grant",
+  title: "Approve permission: read",
+  summary: "Approval request for read.",
+  affectedPaths: ["**/*"],
+  action: { name: "read" },
+  mutation: "read_only",
+  supportedReplyOutcomes: ["approve_once", "approve_session", "reject"],
+};
 
 describe("agent-session-waiting-input", () => {
   test("returns false and no placeholder when nothing is pending", () => {
@@ -35,22 +47,7 @@ describe("agent-session-waiting-input", () => {
 
   test("returns a permission-specific placeholder when permissions are pending", () => {
     const session = {
-      pendingApprovals: [
-        {
-          requestId: "permission-1",
-          requestType: "permission_grant" as const,
-          title: `Approve permission: ${"read"}`,
-          summary: `Approval request for ${"read"}.`,
-          affectedPaths: ["**/*"],
-          action: { name: "read" },
-          mutation: "read_only" as const,
-          supportedReplyOutcomes: [
-            "approve_once" as const,
-            "approve_session" as const,
-            "reject" as const,
-          ],
-        },
-      ],
+      pendingApprovals: [readApproval],
       pendingQuestions: [],
     };
 
@@ -64,22 +61,7 @@ describe("agent-session-waiting-input", () => {
 
   test("returns a combined placeholder when questions and permissions are pending", () => {
     const session = {
-      pendingApprovals: [
-        {
-          requestId: "permission-1",
-          requestType: "permission_grant" as const,
-          title: `Approve permission: ${"read"}`,
-          summary: `Approval request for ${"read"}.`,
-          affectedPaths: ["**/*"],
-          action: { name: "read" },
-          mutation: "read_only" as const,
-          supportedReplyOutcomes: [
-            "approve_once" as const,
-            "approve_session" as const,
-            "reject" as const,
-          ],
-        },
-      ],
+      pendingApprovals: [readApproval],
       pendingQuestions: [{ requestId: "question-1", questions: [] }],
     };
 

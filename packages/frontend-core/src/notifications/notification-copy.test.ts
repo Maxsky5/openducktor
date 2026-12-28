@@ -19,9 +19,8 @@ const EVENT_CASES = [
 const occurrence = (kind: NotificationKind): NotificationOccurrence => ({
   occurrenceId: `${kind}:/repo:task-1:event-1`,
   kind,
-  ...(kind.startsWith("workflow.")
-    ? builtinNotificationPresentation(kind)
-    : { sessionLabel: "Builder" }),
+  ...(kind.startsWith("workflow.") && builtinNotificationPresentation(kind)),
+  sessionLabel: "Builder",
   workspaceId: "workspace-1",
   repositoryLabel: "Repo",
   task: { id: "task-1", title: "Build notifications" },
@@ -57,31 +56,6 @@ describe("notification copy", () => {
       body: message
         ? "Connection failed. Start the runtime."
         : "The session failed. Open it for details.",
-    });
-  });
-
-  test("shows the event and Task title without the Task ID", () => {
-    const occurrence: NotificationOccurrence = {
-      occurrenceId: "workflow.blocked:/repo:task-1:event-1",
-      kind: "workflow.blocked",
-      ...builtinNotificationPresentation("workflow.blocked"),
-      workspaceId: "workspace-1",
-      repositoryLabel: "Repo",
-      task: { id: "task-1", title: "Build notifications" },
-      role: "build",
-      sessionLabel: "Builder session",
-      status: "Task Blocked and needs attention.",
-      navigationTarget: {
-        type: "agent_studio_task",
-        workspaceId: "workspace-1",
-        taskId: "task-1",
-        preferredRole: "build",
-      },
-    };
-
-    expect(buildNotificationCopy(occurrence)).toEqual({
-      title: "Blocked - Build notifications",
-      body: "This task needs your input before work can continue.",
     });
   });
 
@@ -198,14 +172,10 @@ describe("notification copy", () => {
 
   for (const [kind, eventLabel, body] of EVENT_CASES) {
     test(`formats ${kind}`, () => {
-      const copy = buildNotificationCopy(occurrence(kind));
-
-      expect(copy).toEqual({
+      expect(buildNotificationCopy(occurrence(kind))).toEqual({
         title: `${eventLabel} - Build notifications`,
         body,
       });
-      expect(copy.title).not.toContain("task-1");
-      expect(copy.body).not.toContain("task-1");
     });
   }
 

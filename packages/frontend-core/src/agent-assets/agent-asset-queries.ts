@@ -17,7 +17,7 @@ import {
 } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { connectionHost } from "../connection/client-connection";
-import { readRuntimeKindReadiness } from "../lib/runtime-readiness";
+import { readRuntimeProfileReadiness } from "../lib/runtime-readiness";
 import { useHostRuntimeStatusContext } from "../sessions/session-contexts";
 import { runtimeCatalogQueryKeys } from "../queries/runtime-catalog";
 import { agentAssetQueryKeys } from "./agent-asset-query-keys";
@@ -98,7 +98,7 @@ export const useAgentAssetSnapshots = (
     useMemo(
       () =>
         AGENT_ASSET_RUNTIME_KINDS.map((runtimeKind) => ({
-          readiness: readRuntimeKindReadiness(
+          readiness: readRuntimeProfileReadiness(
             runtimeStatus,
             RUNTIME_DESCRIPTORS_BY_KIND[runtimeKind],
           ),

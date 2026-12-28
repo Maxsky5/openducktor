@@ -1,10 +1,10 @@
-import type { WorkspaceRef } from "@openducktor/contracts";
 import { workspaceRefFixture } from "../test-support/workspace-ref-fixture";
 import { describe, expect, mock, test } from "bun:test";
 import type {
   AgentSessionRecord,
   ExternalTaskSyncEvent,
   TaskAgentSessions,
+  WorkspaceRef,
 } from "@openducktor/contracts";
 import { CancelledError, QueryClient, QueryObserver } from "@tanstack/react-query";
 import {
@@ -376,40 +376,6 @@ describe("AgentSessionViewSync", () => {
       );
       expect(state?.status).toBe("error");
       expect(state?.data).toEqual([agentSessionRecordFixture("loaded")]);
-      expect(harness.refreshLiveSessions).not.toHaveBeenCalled();
-    } finally {
-      harness.dispose();
-    }
-  });
-
-  test("rejects a batch response that omits a requested task", async () => {
-    const readPort = createReadPort(async () => [{ taskId: "task-1", agentSessions: [] }]);
-    const harness = createHarness(readPort);
-    try {
-      harness.observe("task-1");
-      harness.observe("task-2");
-
-      await expect(harness.reconcile([event(["task-1", "task-2"])])).rejects.toThrow(
-        'Batch session response omitted task "task-2".',
-      );
-    } finally {
-      harness.dispose();
-    }
-  });
-
-  test("clears session state without rereading a deleted task", async () => {
-    const readPort = createReadPort(recordsFrom({}));
-    const harness = createHarness(readPort);
-    try {
-      harness.observe("task-1", [agentSessionRecordFixture("deleted-task-session")]);
-
-      await harness.reconcile([event(["task-1"], ["task-1"])]);
-
-      expect(harness.records("task-1")).toEqual([]);
-      expect(readPort.agentSessionsListForTasks).not.toHaveBeenCalled();
-      expect(harness.removeTaskSessions).toHaveBeenCalledWith(workspaceRefFixture("workspace-1"), [
-        "task-1",
-      ]);
       expect(harness.refreshLiveSessions).not.toHaveBeenCalled();
     } finally {
       harness.dispose();

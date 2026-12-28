@@ -1,7 +1,6 @@
 import { onlineManager, QueryClient } from "@tanstack/react-query";
 import { isConnectionFailure } from "../lib/command-outcome";
 import { attachGitFilePatchCache } from "../queries/git";
-import { attachImageCacheBudget } from "../queries/image-cache-budget";
 
 const MINUTE_MS = 60_000;
 
@@ -35,6 +34,5 @@ export const createClientQueryClient = (): QueryClient => {
     },
   });
   attachGitFilePatchCache(client);
-  attachImageCacheBudget(client);
   return client;
 };

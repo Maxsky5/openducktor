@@ -8,8 +8,7 @@ import {
   type NotificationSessionIdentity,
   odtWorkflowDesignerApprovalText,
 } from "@openducktor/contracts";
-import { agentSessionRefKey } from "@openducktor/core";
-import { pendingInputIdentity } from "./pending-input-identity";
+import { agentSessionRefKey, pendingInputIdentity } from "@openducktor/core";
 
 /**
  * A notification of a live session, before the observer decorates it. The observer adds the

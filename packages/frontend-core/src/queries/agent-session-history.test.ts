@@ -346,11 +346,31 @@ describe("agent session history queries", () => {
     const client = new QueryClient();
     const result = Promise.withResolvers<AgentSessionHistoryMessage[]>();
     const reader = mock(() => result.promise);
+    const codexInput = (
+      sandboxMode: "read-only" | "workspace-write",
+    ): LoadAgentSessionHistoryInput => ({
+      ...SCOPE,
+      runtimeKind: "codex",
+      workingDirectory: "/repo/worktree",
+      externalSessionId: "session-1",
+      runtimePolicy: {
+        kind: "codex",
+        policy: {
+          sandboxMode,
+          approvalPolicy: "on-request",
+          approvalsReviewer: "auto_review",
+          approvalsReviewerApplies: true,
+          commandNetworkAccess: true,
+        },
+      },
+    });
     const inputs: LoadAgentSessionHistoryInput[] = [
       sessionRefFixture,
       { ...sessionRefFixture, limit: 5 },
       { ...sessionRefFixture, systemPrompt: "Read only" },
       { ...sessionRefFixture, sessionScope: { kind: "repository", workspaceId: "workspace-1" } },
+      codexInput("read-only"),
+      codexInput("workspace-write"),
     ];
     const reads = inputs.flatMap((input) => [
       client.fetchQuery(sessionHistoryQueryOptions(input, reader, client)),
@@ -360,25 +380,6 @@ describe("agent session history queries", () => {
     result.resolve([historyMessageFixture]);
     await Promise.all(reads);
   });
-  test("keys session history by the concrete runtime session identity", () => {
-    expect(agentSessionHistoryQueryKeys.history(sessionRefFixture)).toEqual([
-      "agent-session-history",
-      TEST_RUNNER_ID,
-      "workspace-1",
-      "opencode",
-      "/repo/worktree",
-      "session-1",
-      {
-        runtimePolicy: { kind: "opencode" },
-        sessionScope: undefined,
-        limit: undefined,
-        systemPromptContext: undefined,
-        systemPrompt: undefined,
-        model: undefined,
-      },
-    ]);
-  });
-
   test("resolves after the directory entries of the sessions that the history names", async () => {
     const address: SessionAddress = {
       workspaceId: "ws-1",

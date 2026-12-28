@@ -79,7 +79,6 @@ const skippedRemovedSegmentRefQueryOptions = (segmentKey: string) =>
   skippedQueryOptions<PolicyBoundSessionRef>({
     queryKey: ["runtime-session-history-ref", "removed-profile", segmentKey] as const,
     staleTime: Number.POSITIVE_INFINITY,
-    refetchOnWindowFocus: false,
   });
 
 type ResolvedSegmentRef = {

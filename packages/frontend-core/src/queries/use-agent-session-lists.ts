@@ -285,9 +285,7 @@ const useQueryList = (
         subscribeNext();
       };
       if (targets.length > LIST_OBSERVERS_PER_FRAME) {
-        frame = requestAnimationFrame(() => {
-          startLargeRead();
-        });
+        frame = requestAnimationFrame(startLargeRead);
       } else {
         subscribeNext();
       }

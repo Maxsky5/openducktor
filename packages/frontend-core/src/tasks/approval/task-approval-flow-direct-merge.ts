@@ -10,10 +10,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import type { GitConflict } from "../../git/contracts";
 import { canonicalTargetBranch } from "../../lib/target-branch";
 import { runTaskMutationWithChatDraftCleanup } from "../operations/task-chat-draft-cleanup";
-import {
-  invalidateTaskApprovalContextQuery,
-  loadTaskApprovalContextFromQuery,
-} from "../../queries/task-approval";
+import { loadTaskApprovalContextFromQuery } from "../../queries/task-approval";
 import type { TaskApprovalFlowReadyState } from "./task-approval-flow-state";
 import { connectionHost } from "../../connection/client-connection";
 import type { HostClient } from "@openducktor/host-client";
@@ -99,7 +96,6 @@ export async function submitDirectMergeApproval({
     };
   }
 
-  await invalidateTaskApprovalContextQuery(queryClient, scope, approval.taskId);
   const nextApprovalContext = await loadTaskApprovalContextFromQuery(
     queryClient,
     scope,

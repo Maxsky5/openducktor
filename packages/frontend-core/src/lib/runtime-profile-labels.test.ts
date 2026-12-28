@@ -8,7 +8,6 @@ import {
   resolveSessionProfileBadge,
   runtimeProfilesOfSnapshot,
   toProfileById,
-  toStatusByProfileId,
 } from "./runtime-profile-labels";
 
 describe("runtime-profile-labels", () => {
@@ -35,7 +34,6 @@ describe("runtime-profile-labels", () => {
       status: codexStatus,
     });
     expect(toProfileById(snapshot).codex?.name).toBe("Codex");
-    expect(toStatusByProfileId(snapshot).codex).toEqual(codexStatus);
   });
 
   test("shows harness label only for single non-removed default profile", () => {
@@ -47,7 +45,6 @@ describe("runtime-profile-labels", () => {
     expect(formatted).toEqual({
       label: "Codex",
       profileName: "Codex",
-      harnessLabel: "Codex",
       showProfileName: false,
       removed: false,
     });
@@ -94,7 +91,6 @@ describe("runtime-profile-labels", () => {
     expect(formatted).toEqual({
       label: "Claude · Work",
       profileName: "Work",
-      harnessLabel: "Claude",
       showProfileName: true,
       removed: true,
     });

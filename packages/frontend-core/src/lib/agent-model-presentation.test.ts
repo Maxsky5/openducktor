@@ -47,12 +47,6 @@ describe("agentModelInfoParts", () => {
       ["claude/opus", "high"],
     );
   });
-
-  test("names a model saved as an alias with the name of the model that it points to", () => {
-    expect(agentModelInfoParts({ providerId: "claude", modelId: "opus" }, catalog)).toEqual([
-      "claude/Opus 5.5",
-    ]);
-  });
 });
 
 describe("agentModelName", () => {

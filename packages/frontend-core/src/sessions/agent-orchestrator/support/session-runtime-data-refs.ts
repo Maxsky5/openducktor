@@ -4,7 +4,7 @@ import type {
   PolicyBoundSessionRef,
   RuntimeWorkingDirectoryRef,
 } from "@openducktor/core";
-import { findRuntimeDefinition, runtimeSupportsCapability } from "../../../lib/agent-runtime";
+import { findRuntimeDefinition } from "../../../lib/agent-runtime";
 import type { RuntimeCatalogRef } from "../../../queries/runtime-catalog";
 import type { AgentSessionIdentity, AgentSessionState } from "../../../types/agent-orchestrator";
 import { toRuntimeSessionRefWithPolicy } from "./session-runtime-ref";
@@ -41,9 +41,7 @@ const runtimeSupportsTodos = (
     runtimeDefinitions,
     selectedSessionIdentity.runtimeKind,
   );
-  return runtimeDefinition
-    ? runtimeSupportsCapability(runtimeDefinition, "optionalSurfaces.supportsTodos")
-    : false;
+  return runtimeDefinition?.capabilities.optionalSurfaces.supportsTodos ?? false;
 };
 
 export const resolveSessionRuntimeDataRefs = ({

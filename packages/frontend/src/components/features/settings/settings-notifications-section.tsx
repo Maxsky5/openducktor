@@ -9,6 +9,7 @@ import {
   notificationCueSchema,
   notificationSoundSchema,
   type NotificationCue,
+  type NotificationKind,
   type NotificationKindSetting,
   type NotificationSettings,
   type NotificationTarget,
@@ -25,7 +26,6 @@ import { useWorkflowSettings } from "@openducktor/frontend-core/queries/workflow
 import {
   NOTIFICATION_KIND_DESCRIPTIONS,
   NOTIFICATION_KIND_LABELS,
-  type SettingsNotificationKind,
 } from "@openducktor/frontend-core/notifications/catalogue";
 import { useNotificationContext } from "@/state/notifications/notification-context";
 import {
@@ -51,7 +51,7 @@ type NotificationKindEntry = {
 
 /** A kind of `kinds`. */
 const kindEntry = (
-  id: SettingsNotificationKind,
+  id: NotificationKind,
   label: string,
   description: string,
 ): NotificationKindEntry => ({

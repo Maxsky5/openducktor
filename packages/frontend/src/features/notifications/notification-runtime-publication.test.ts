@@ -47,8 +47,6 @@ describe("notification publication and coordination", () => {
         },
       }),
       selectSettings: async () => createSpecPlanBuildNotificationSettings(),
-      navigate: async () => {},
-      onFailure: () => {},
       inApp: { dismiss: () => {}, deliver: deliverInApp },
     });
     const stop = runtime.subscribe();
@@ -92,8 +90,6 @@ describe("notification publication and coordination", () => {
           },
         }),
         selectSettings: async () => createSpecPlanBuildNotificationSettings(),
-        navigate: async () => {},
-        onFailure: () => {},
       });
       expect(
         await runtime.publishAndWait({
@@ -122,8 +118,6 @@ describe("notification publication and coordination", () => {
     const runtime = createNotificationRuntime({
       bridge: createBridge({ publishOccurrence }),
       selectSettings: async () => createSpecPlanBuildNotificationSettings(),
-      navigate: async () => {},
-      onFailure: () => {},
     });
 
     runtime.publish({
@@ -169,8 +163,6 @@ describe("notification publication and coordination", () => {
     const runtime = createNotificationRuntime({
       bridge: createBridge({ publishOccurrence }),
       selectSettings: async () => settings,
-      navigate: async () => {},
-      onFailure: () => {},
       inApp: delivery.inApp,
       sound: delivery.sound,
     });
@@ -199,8 +191,6 @@ describe("notification publication and coordination", () => {
         },
       }),
       selectSettings: recipientLoadSettings,
-      navigate: async () => {},
-      onFailure: () => {},
       inApp: { dismiss: () => {}, deliver: recipientInApp },
       sound: { play: async () => {} },
     });
@@ -221,8 +211,6 @@ describe("notification publication and coordination", () => {
         },
       }),
       selectSettings: async () => publisherSettings,
-      navigate: async () => {},
-      onFailure: () => {},
       inApp: publisherDelivery.inApp,
       sound: publisherDelivery.sound,
     });
@@ -307,7 +295,6 @@ describe("notification publication and coordination", () => {
         settings.kinds["workflow.closed"] = { enabled: true, target: "both", sound: "inherit" };
         return settings;
       },
-      navigate: async () => {},
       onFailure,
     });
 
@@ -349,7 +336,6 @@ describe("notification publication and coordination", () => {
         settings.kinds["workflow.closed"] = { enabled: true, target: "both", sound: "inherit" };
         return settings;
       },
-      navigate: async () => {},
       onFailure,
       inApp: delivery.inApp,
       sound: delivery.sound,
@@ -382,8 +368,6 @@ describe("notification publication and coordination", () => {
         },
       }),
       selectSettings: async () => createSpecPlanBuildNotificationSettings(),
-      navigate: async () => {},
-      onFailure: () => {},
       onCoordinationRecovered,
     });
     const occurrence = workflowClosedOccurrence("event-coordination-recovery");
@@ -419,7 +403,6 @@ describe("notification publication and coordination", () => {
         withExternalDeliveryOwnership: async (_occurrenceId, dispatch) => dispatch(false),
       }),
       selectSettings: async () => createSpecPlanBuildNotificationSettings(),
-      navigate: async () => {},
       onFailure,
       onCoordinationRecovered,
       inApp: { dismiss: () => {}, deliver: async () => resolveDelivery() },
@@ -460,8 +443,6 @@ describe("notification publication and coordination", () => {
         settings.kinds["workflow.closed"] = { enabled: true, target: "both", sound: "inherit" };
         return settings;
       },
-      navigate: async () => {},
-      onFailure: () => {},
       inApp: delivery.inApp,
       sound: delivery.sound,
     });
@@ -484,7 +465,6 @@ describe("notification publication and coordination", () => {
     const runtime = createNotificationRuntime({
       bridge: createBridge({ isAppFocused, withExternalDeliveryOwnership }),
       selectSettings: async () => createSpecPlanBuildNotificationSettings(),
-      navigate: async () => {},
       onFailure,
       inApp: delivery.inApp,
       sound: delivery.sound,
@@ -514,7 +494,6 @@ describe("notification publication and coordination", () => {
         },
       }),
       selectSettings: async () => createSpecPlanBuildNotificationSettings(),
-      navigate: async () => {},
       onFailure,
     });
     const item: NotificationOccurrence = {
@@ -539,7 +518,6 @@ describe("notification publication and coordination", () => {
     const runtime = createNotificationRuntime({
       bridge: createBridge(),
       selectSettings: async () => createSpecPlanBuildNotificationSettings(),
-      navigate: async () => {},
       onFailure,
     });
     const item: NotificationOccurrence = {

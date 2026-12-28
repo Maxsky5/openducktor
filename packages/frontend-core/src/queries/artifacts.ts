@@ -1,6 +1,4 @@
-import { workspaceScopeValue } from "./workspace-scope";
-import { queryMatchesWorkspace } from "./workspace-scope";
-import type { WorkspaceRef } from "@openducktor/contracts";
+import { queryMatchesWorkspace, workspaceScopeValue } from "./workspace-scope";
 import { decodeBase64 } from "../lib/base64";
 import { unfilteredRepoTaskDataQueryOptions } from "./tasks";
 import type {
@@ -11,6 +9,7 @@ import type {
   TaskArtifactChange,
   TaskArtifactCollection,
   TaskEventCursor,
+  WorkspaceRef,
 } from "@openducktor/contracts";
 import {
   CancelledError,
