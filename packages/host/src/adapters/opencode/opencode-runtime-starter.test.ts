@@ -291,8 +291,9 @@ if (environmentCapturePath) {
   }));
   renameSync(environmentCapturePath + ".tmp", environmentCapturePath);
 }
+let child = null;
 if (childPidPath) {
-  const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000);"], {
+  child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000);"], {
     stdio: "ignore",
   });
   writeFileSync(childPidPath + ".tmp", String(child.pid));
@@ -317,6 +318,13 @@ const stop = () => {
 };
 process.on("SIGTERM", stop);
 process.on("SIGINT", stop);
+// A killed test run cannot stop this process, but it closes stdin. The delay is longer than the
+// cleanup timeouts of the tests, so they still prove that the host stops the process tree.
+process.stdin.resume();
+process.stdin.on("end", () => setTimeout(() => {
+  child?.kill();
+  stop();
+}, 10_000));
 `,
   );
   return writeFakeRuntimeCommand(root, "opencode", "opencode.mjs");
