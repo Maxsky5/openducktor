@@ -34,7 +34,6 @@ export type DiffScopeState = {
   error: string | null;
   hashVersion: number | null;
   statusHash: string | null;
-  diffHash: string | null;
 };
 
 /** The Git data of one panel. Local fields come from the uncommitted scope. */
@@ -65,9 +64,6 @@ export type DiffDataState = {
   upstreamError?: string | null;
   fileStatuses: FileStatus[];
   statusSnapshotKey?: string | null;
-  hashVersion: number | null;
-  statusHash: string | null;
-  diffHash: string | null;
   uncommittedFileCount: number;
   isLoading: boolean;
 };

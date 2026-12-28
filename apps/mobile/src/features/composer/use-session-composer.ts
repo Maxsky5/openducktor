@@ -165,7 +165,9 @@ export function useSessionComposer({ onSent }: { onSent: () => void }) {
   const { target, interaction } = useSessionScreen();
   const gate = useCommandGate();
   const operations = useAgentOperationsContext();
-  const { allRuntimeDefinitions } = useRuntimeAvailabilityContext(target.identity.runnerId);
+  const { allRuntimeDefinitions: runtimeDefinitions } = useRuntimeAvailabilityContext(
+    target.identity.runnerId,
+  );
   const facts = useSessionFacts();
   const composerFacts = useSessionSelector(target.identity, selectComposerFacts);
   const runtimeInfo = useSessionRuntimeInfo();
@@ -181,7 +183,7 @@ export function useSessionComposer({ onSent }: { onSent: () => void }) {
     identity,
   );
   const descriptor =
-    allRuntimeDefinitions.find((definition) => definition.kind === identity.runtimeKind) ?? null;
+    runtimeDefinitions.find((definition) => definition.kind === identity.runtimeKind) ?? null;
   const promptInput = useSessionPromptInput({
     checkout: target.checkout,
     runtimeKind: identity.runtimeKind,

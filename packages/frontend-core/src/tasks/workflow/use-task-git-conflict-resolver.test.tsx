@@ -27,17 +27,11 @@ import {
 } from "../../test-support/shared-test-fixtures";
 import { createTestClientConnection } from "../../test-support/test-client-connection";
 import { useTaskGitConflictResolver } from "./use-task-git-conflict-resolver";
+import { createGitConflictFixture } from "../../test-support/local-changes-fixture";
 
 const CONFLICT_DIRECTORY = "/repo/worktrees/task-1";
 
-const conflict = {
-  operation: "rebase" as const,
-  currentBranch: "feature/task-1",
-  targetBranch: "origin/main",
-  conflictedFiles: ["src/conflict.ts"],
-  output: "CONFLICT (content): Merge conflict in src/conflict.ts",
-  workingDir: CONFLICT_DIRECTORY,
-};
+const conflict = createGitConflictFixture({ workingDir: CONFLICT_DIRECTORY });
 
 const repoConfig = (workspaceId: string): EffectiveRepoConfig => ({
   blockedSharedSettings: null,

@@ -1,5 +1,6 @@
+import { catalogModel } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import { QueryProvider } from "@/test-utils/query-provider";
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import type { RenderOptions } from "@testing-library/react";
 import { act, fireEvent, render as renderView, screen, waitFor } from "@testing-library/react";
 import { type ReactNode } from "react";
@@ -12,7 +13,10 @@ import {
   type AgentChatDraftStore,
   createAgentChatDraftStore,
 } from "@openducktor/frontend-core/drafts/agent-chat-draft-store";
-import type { ClientStorage } from "@openducktor/frontend-core/platform/client-storage";
+import {
+  type ClientStorage,
+  createMemoryClientStorage,
+} from "@openducktor/frontend-core/platform/client-storage";
 import {
   memoryDeviceFiles,
   type DeviceFileStore,
@@ -21,7 +25,6 @@ import {
   AgentChatComposer,
   attachFile,
   buildModel,
-  createMemoryStorage,
   getEditorRoot,
   typeIntoComposer,
 } from "./agent-chat-composer-test-helpers";
@@ -76,17 +79,13 @@ const persistedDraftScope = (
   },
 });
 
-const pdfModelDescriptor = ({ image }: { image: boolean }) => ({
-  id: "openai/gpt-5.3-codex",
-  providerId: "openai",
-  providerName: "OpenAI",
-  modelId: "gpt-5.3-codex",
-  modelName: "GPT-5.3 Codex",
-  variants: ["high"],
-  contextWindow: 400_000,
-  outputLimit: 128_000,
-  attachmentSupport: { image, audio: false, video: false, pdf: true },
-});
+const pdfModelDescriptor = ({ image }: { image: boolean }) =>
+  catalogModel("openai", "OpenAI", "gpt-5.3-codex", "GPT-5.3 Codex", {
+    variants: ["high"],
+    contextWindow: 400_000,
+    outputLimit: 128_000,
+    attachmentSupport: { image, audio: false, video: false, pdf: true },
+  });
 
 const createClipboardData = ({ itemFile, files }: { itemFile?: File; files?: File[] }) => ({
   items: itemFile
@@ -110,7 +109,7 @@ describe("AgentChatComposer attachments", () => {
   });
 
   test("restores independent in-memory drafts when switching sessions", async () => {
-    const storage = createMemoryStorage();
+    const storage = createMemoryClientStorage();
     const drafts = createDraftStore(storage);
     const sessionA = sessionIdentity("session-shared", "/repo-a");
     const sessionB = sessionIdentity("session-shared", "/repo-b");
@@ -156,8 +155,8 @@ describe("AgentChatComposer attachments", () => {
   });
 
   test("does not reread localStorage after a session has hydrated into memory", async () => {
-    const getItem = mock((_key: string) => {});
-    const storage = createMemoryStorage({ getItem });
+    const storage = createMemoryClientStorage();
+    const getItem = spyOn(storage, "getItem");
     const drafts = createDraftStore(storage);
     const sessionA = sessionIdentity("session-a");
     const sessionB = sessionIdentity("session-b");
@@ -199,7 +198,7 @@ describe("AgentChatComposer attachments", () => {
   });
 
   test("restores a persisted draft when the selected session loads", async () => {
-    const storage = createMemoryStorage();
+    const storage = createMemoryClientStorage();
     const identity = sessionIdentity("session-a");
     const drafts = createDraftStore(storage);
     writeAgentChatDraftToStorage({
@@ -226,7 +225,7 @@ describe("AgentChatComposer attachments", () => {
   });
 
   test("clears the submitted session draft after a successful send", async () => {
-    const storage = createMemoryStorage();
+    const storage = createMemoryClientStorage();
     const identity = sessionIdentity("session-a");
     const onSend = mock(async () => true);
     const drafts = createDraftStore(storage);
@@ -275,7 +274,7 @@ describe("AgentChatComposer attachments", () => {
   });
 
   test("does not rehydrate a submitted slash command while its send is pending", async () => {
-    const storage = createMemoryStorage();
+    const storage = createMemoryClientStorage();
     const identity = sessionIdentity("session-a");
     const sendResult = Promise.withResolvers<boolean>();
     const onSend = mock(() => sendResult.promise);
@@ -322,7 +321,7 @@ describe("AgentChatComposer attachments", () => {
   });
 
   test("keeps the composer empty when equivalent persistence refreshes during send", async () => {
-    const storage = createMemoryStorage();
+    const storage = createMemoryClientStorage();
     const identity = sessionIdentity("session-a");
     const sendResult = Promise.withResolvers<boolean>();
     const onSend = mock(() => sendResult.promise);
@@ -360,7 +359,7 @@ describe("AgentChatComposer attachments", () => {
   });
 
   test("cancels attachment draft persistence when send starts", async () => {
-    const storage = createMemoryStorage();
+    const storage = createMemoryClientStorage();
     const identity = sessionIdentity("session-a");
     const stagedPath = Promise.withResolvers<void>();
     const sendResult = Promise.withResolvers<boolean>();
@@ -405,7 +404,7 @@ describe("AgentChatComposer attachments", () => {
   test("restores the submitted draft when send returns false", async () => {
     const sendResult = Promise.withResolvers<boolean>();
     const onSend = mock(() => sendResult.promise);
-    const storage = createMemoryStorage();
+    const storage = createMemoryClientStorage();
     const identity = sessionIdentity("session-a");
     const drafts = createDraftStore(storage);
     const { container } = render(

@@ -18,7 +18,6 @@ const createEmptyScopeStateFixture = (): ScopeState => ({
   error: null,
   hashVersion: null,
   statusHash: null,
-  diffHash: null,
 });
 
 export const createBuildToolsSnapshotFixture = ({
@@ -47,9 +46,6 @@ export const createBuildToolsSnapshotFixture = ({
     loadedScopesByScope: { target: false, uncommitted: true },
     upstreamStatus: "tracking",
     commitsAheadBehind: null,
-    hashVersion: null,
-    statusHash: null,
-    diffHash: null,
     upstreamAheadBehind: null,
     isLoading: false,
     statusSnapshotKey: null,
@@ -64,12 +60,10 @@ export const createBuildToolsSnapshotFixture = ({
   },
   worktree: {
     path: "/repo/.worktrees/task-1",
-    status: "resolved",
     error: null,
     retry: async () => {},
     isResolving: false,
     shouldBlockDiffLoading: false,
-    resolutionTaskId: null,
   },
   refreshWorktree,
   applyLocalChanges: async () => {},

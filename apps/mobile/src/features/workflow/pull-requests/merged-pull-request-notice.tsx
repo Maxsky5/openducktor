@@ -2,10 +2,8 @@ import {
   TasksStateContext,
   useRequiredContext,
 } from "@openducktor/frontend-core/app-state/app-state-contexts";
-import {
-  formatMergedAt,
-  MERGED_PULL_REQUEST_CONFIRM_COPY as COPY,
-} from "@openducktor/frontend-core/tasks/pull-requests/merged-pull-request-confirm-copy";
+import { formatDateTime } from "@openducktor/frontend-core/lib/date-time";
+import { MERGED_PULL_REQUEST_CONFIRM_COPY as COPY } from "@openducktor/frontend-core/tasks/pull-requests/merged-pull-request-confirm-copy";
 import { pullRequestLabel } from "@openducktor/frontend-core/tasks/pull-requests/pull-request-presentation";
 import { type ReactElement, useState } from "react";
 import { View } from "react-native";
@@ -70,7 +68,7 @@ export function MergedPullRequestNotice({ taskId }: { taskId?: string }): ReactE
             <PullRequestLinkButton pullRequest={pullRequest} />
             {pullRequest.mergedAt ? (
               <Text variant="footnote" tone="secondary" numberOfLines={1}>
-                {formatMergedAt(pullRequest.mergedAt)}
+                {formatDateTime(pullRequest.mergedAt)}
               </Text>
             ) : null}
           </View>

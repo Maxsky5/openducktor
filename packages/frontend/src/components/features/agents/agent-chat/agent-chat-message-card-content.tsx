@@ -17,7 +17,6 @@ import { cn } from "@/lib/utils";
 import type { AgentChatMessage } from "@openducktor/frontend-core/types/agent-orchestrator";
 import type { AgentChatToolCallPresentation } from "@openducktor/frontend-core/sessions/send/agent-chat.types";
 import { AgentChatAttachmentChip } from "./agent-chat-attachment-chip";
-import { toTranscriptAttachment } from "@openducktor/frontend-core/drafts/agent-chat-attachments";
 import { BrowserToolMessage } from "./agent-chat-browser-tool";
 import { ComputerUseToolMessage } from "./agent-chat-computer-use";
 import { AgentChatHtmlPreview } from "./agent-chat-html-preview";
@@ -250,7 +249,7 @@ const UserMessageDisplayContent = ({ display }: { display: UserMessageDisplay })
           {attachments.map((part) => (
             <AgentChatAttachmentChip
               key={part.attachment.id}
-              attachment={toTranscriptAttachment(part.attachment)}
+              attachment={part.attachment}
               className="w-32"
             />
           ))}

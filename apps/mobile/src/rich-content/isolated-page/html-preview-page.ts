@@ -2,6 +2,7 @@ import {
   buildHtmlPreviewHostControllerScript,
   HTML_PREVIEW_CONTENT_SECURITY_POLICY,
   HTML_PREVIEW_MOBILE_MAX_INLINE_HEIGHT,
+  parseJsonWith,
 } from "@openducktor/contracts";
 import { buildHtmlPreviewDocument } from "@openducktor/frontend-core/sessions/html-preview-document";
 import { z } from "zod";
@@ -48,15 +49,9 @@ export const parseHtmlPreviewWebViewMessage = (
   expectedToken: string,
 ): HtmlPreviewWebViewMessage | null => {
   if (expectedToken.length === 0) return null;
-  let raw: unknown;
-  try {
-    raw = JSON.parse(rawData);
-  } catch {
-    return null;
-  }
-  const parsed = webViewMessageSchema.safeParse(raw);
-  if (!parsed.success) return null;
-  const { token, ...message } = parsed.data;
+  const parsed = parseJsonWith(webViewMessageSchema, rawData);
+  if (!parsed) return null;
+  const { token, ...message } = parsed;
   return token === expectedToken ? message : null;
 };
 

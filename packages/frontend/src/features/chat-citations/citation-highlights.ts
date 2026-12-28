@@ -5,6 +5,7 @@ import {
 } from "@openducktor/frontend-core/citations/chat-citations";
 import { type CitationText, readCitationText, toDomRange } from "./citation-dom";
 import type { CitationSourceRegistry } from "./citation-source-registry";
+import { createStore } from "zustand/vanilla";
 
 /** The CSS highlight of the sent citation that the user opened in its source. */
 const OPENED_HIGHLIGHT = "chat-citation";
@@ -40,34 +41,25 @@ export type OpenedCitation = {
 };
 
 // The page has one opened citation, so one mark shows at a time.
-let openedCitation: OpenedCitation | null = null;
-const openedListeners = new Set<() => void>();
-
-const setOpenedCitation = (next: OpenedCitation | null): void => {
-  openedCitation = next;
-  for (const listener of openedListeners) listener();
-};
+const openedCitation = createStore<OpenedCitation | null>(() => null);
 
 /** The opened citation, for `useSyncExternalStore`. Its source root shows its comment at a pin. */
 export const openedCitationStore = {
-  read: (): OpenedCitation | null => openedCitation,
-  subscribe: (listener: () => void): (() => void) => {
-    openedListeners.add(listener);
-    return () => openedListeners.delete(listener);
-  },
+  read: openedCitation.getState,
+  subscribe: openedCitation.subscribe,
 };
 
 /** Marks the passage of an opened citation. It replaces the mark of the last opened citation. */
 export const showOpenedCitation = (range: Range, opened: OpenedCitation): void => {
   CSS.highlights.set(OPENED_HIGHLIGHT, new Highlight(range));
-  setOpenedCitation(opened);
+  openedCitation.setState(opened, true);
 };
 
 /** Removes the mark of the last opened citation. */
 export const clearOpenedCitation = (): void => {
-  if (openedCitation === null) return;
+  if (openedCitation.getState() === null) return;
   CSS.highlights.delete(OPENED_HIGHLIGHT);
-  setOpenedCitation(null);
+  openedCitation.setState(null, true);
 };
 
 /** The pending ranges of each comment layer on the page. Two layers can show at once. */

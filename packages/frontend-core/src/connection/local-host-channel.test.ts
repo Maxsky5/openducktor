@@ -127,12 +127,10 @@ type Setup = {
   connectionStates: HostConnectionState[];
 };
 
-const channels: LocalHostChannel[] = [];
 const releases: Array<() => void> = [];
 
 afterEach(() => {
   for (const release of releases.splice(0)) release();
-  channels.length = 0;
 });
 
 const setup = (options: FakeHostChannelOptions = {}): Setup => {
@@ -153,7 +151,6 @@ const setup = (options: FakeHostChannelOptions = {}): Setup => {
     onConnectionChange: (state) => connectionStates.push(state),
     schedule: timers.schedule,
   });
-  channels.push(channel);
   return {
     channel,
     timers,

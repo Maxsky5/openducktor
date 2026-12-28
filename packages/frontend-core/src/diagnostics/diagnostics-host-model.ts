@@ -53,40 +53,20 @@ export const collectHostState = (
   if (input.connectionLive && input.runtimeDefinitionsError) {
     reasons.push(input.runtimeDefinitionsError);
   }
-  if (
-    input.connectionLive &&
-    (input.runtimeStatus.streamError !== null || input.runtimeStatus.readError !== null)
-  ) {
-    reasons.push(runtimes.notice ?? "Runtime status is not current.");
-  }
+  if (runtimes.notice !== null) reasons.push(runtimes.notice);
   // The runtime row shows the full cause. The issue list stays short.
-  const knownProfiles = listKnownProfileEntries(input);
-  for (const profile of knownProfiles) {
-    const status = resolveProfileStatus(profile, input);
+  for (const { status, label } of listRuntimes(input)) {
     if (status?.state !== "error") continue;
     const summary = status.failure ? FAILURE_SUMMARIES[status.failure.phase] : "has an error";
-    const label = formatRuntimeProfileLabel({
-      runtimeKind: profile.runtimeKind,
-      runtimeProfileId: profile.id,
-      profiles: knownProfiles,
-      descriptorLabel: runtimeLabel(input.runtimeDefinitions, profile.runtimeKind),
-    }).label;
     reasons.push(`The ${label} runtime ${summary}.`);
   }
-  const mcpBridge = input.runtimeStatus.snapshot?.mcpBridge ?? null;
-  for (const check of host.tools) {
-    if (check.key === "path" || check.key === "git") reasons.push(...check.errors);
-  }
-  if (mcpBridge?.state === "failed") {
-    reasons.push(mcpBridge.failure ?? "The OpenDucktor MCP bridge did not start.");
-  }
+  for (const check of host.tools) reasons.push(...check.errors);
   const isLoading =
     input.connectionLive &&
     (input.isLoadingRuntimeDefinitions ||
       input.runtimeStatus.isLoading ||
       runtimes.entries.some((entry) => entry.status.health === "busy") ||
-      host.tools.some((check) => check.status.health === "loading") ||
-      mcpBridge?.state === "starting");
+      host.tools.some(({ status }) => status.health === "loading" || status.health === "busy"));
   return { reasons, isLoading };
 };
 
@@ -95,14 +75,29 @@ const runtimeStatusLoading = (input: BuildDiagnosticsPanelModelInput): boolean =
   input.connectionLive && input.runtimeStatus.isLoading;
 
 const listKnownProfileEntries = (input: BuildDiagnosticsPanelModelInput): RuntimeProfileEntry[] => {
-  const raw = input.runtimeStatus.profilesById
-    ? Object.values(input.runtimeStatus.profilesById)
-    : runtimeProfilesOfSnapshot(input.runtimeStatus.snapshot);
   const definitions = knownRuntimeKindValues.map((kind) => ({
     kind,
     label: runtimeLabel(input.runtimeDefinitions, kind),
   }));
-  return resolveKnownRuntimeProfiles(raw, definitions);
+  return resolveKnownRuntimeProfiles(
+    runtimeProfilesOfSnapshot(input.runtimeStatus.snapshot),
+    definitions,
+  );
+};
+
+/** Each known runtime profile with its status and its label. */
+const listRuntimes = (input: BuildDiagnosticsPanelModelInput) => {
+  const profiles = listKnownProfileEntries(input);
+  return profiles.map((profile) => ({
+    profile,
+    status: resolveProfileStatus(profile, input),
+    label: formatRuntimeProfileLabel({
+      runtimeKind: profile.runtimeKind,
+      runtimeProfileId: profile.id,
+      profiles,
+      descriptorLabel: runtimeLabel(input.runtimeDefinitions, profile.runtimeKind),
+    }).label,
+  }));
 };
 
 const resolveProfileStatus = (
@@ -113,22 +108,9 @@ const resolveProfileStatus = (
 
 /** Without a live connection, the overview says once that the shown states can be out of date. */
 const buildRuntimesModel = (input: BuildDiagnosticsPanelModelInput): DiagnosticsRuntimesModel => {
-  const knownProfiles = listKnownProfileEntries(input);
-  const entries = knownProfiles.map((profile) => {
-    const label = formatRuntimeProfileLabel({
-      runtimeKind: profile.runtimeKind,
-      runtimeProfileId: profile.id,
-      profiles: knownProfiles,
-      descriptorLabel: runtimeLabel(input.runtimeDefinitions, profile.runtimeKind),
-    }).label;
-    return buildRuntimeEntry(
-      profile.runtimeKind,
-      profile.id,
-      label,
-      resolveProfileStatus(profile, input),
-      input,
-    );
-  });
+  const entries = listRuntimes(input).map(({ profile, status, label }) =>
+    buildRuntimeEntry(profile.runtimeKind, profile.id, label, status, input),
+  );
   return {
     notice: input.connectionLive ? buildRuntimeStatusNotice(input.runtimeStatus) : null,
     entries,

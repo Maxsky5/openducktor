@@ -10,7 +10,7 @@ import {
   reservedSystemSlashCommandMessage,
 } from "@openducktor/core";
 import {
-  type AgentChatComposerSegment,
+  isMeaningfulSegment,
   normalizeComposerDraft,
   type OutgoingComposerDraft,
 } from "../../drafts/agent-chat-composer-draft";
@@ -37,13 +37,6 @@ export const toReusablePromptSlashCommand = (prompt: ReusablePrompt): AgentSlash
 
 export const isReusablePromptSlashCommand = (command: AgentSlashCommand): boolean =>
   command.source === "custom" && command.id.startsWith(REUSABLE_PROMPT_COMMAND_ID_PREFIX);
-
-const isMeaningfulSegment = (segment: AgentChatComposerSegment): boolean => {
-  if (segment.kind === "text") {
-    return segment.text.trim().length > 0;
-  }
-  return true;
-};
 
 /** The arguments in reading order, with the whitespace around them trimmed. */
 const trimArgumentParts = (parts: MessageContextBodyPart[]): MessageContextBodyPart[] => {

@@ -18,12 +18,9 @@ import {
   createTextSegment,
 } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import { draftToSerializedText } from "@openducktor/frontend-core/drafts/agent-chat-composer-message-parts";
-import {
-  buildModel,
-  createMemoryStorage,
-  typeIntoComposer,
-} from "./agent-chat-composer-test-helpers";
+import { buildModel, typeIntoComposer } from "./agent-chat-composer-test-helpers";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { createMemoryClientStorage } from "@openducktor/frontend-core/platform/client-storage";
 
 const openConnections = new Set<ClientConnection>();
 
@@ -48,7 +45,7 @@ describe("AgentChatComposer review comments", () => {
   ] as const)(
     "settles %s comments and the original composer draft after %s",
     async (kind, outcome) => {
-      const storage = createMemoryStorage();
+      const storage = createMemoryClientStorage();
       const connection = createTestClientConnection({
         storage,
         stageAttachment: async () => "/tmp/brief.pdf",

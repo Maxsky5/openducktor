@@ -56,7 +56,6 @@ export function useTaskOperations({
     isForegroundLoadingTasks: taskReadFlow.isForegroundLoadingTasks,
     isRefreshingTasksInBackground: taskReadFlow.isRefreshingTasksInBackground,
     isLoadingTasks: taskReadFlow.isLoadingTasks,
-    setIsLoadingTasks: taskReadFlow.setIsLoadingTasks,
     clearTaskData: clearTaskReadState,
     refreshTaskData: taskReadFlow.refreshTaskData,
     loadWorkspaceTasks: taskReadFlow.loadWorkspaceTasks,

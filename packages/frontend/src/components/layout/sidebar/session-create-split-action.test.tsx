@@ -93,7 +93,6 @@ const renderSplitAction = ({
                   loadWorkspaceTasks: async () => {},
                   refreshTasksWithOptions: async () => {},
                   clearTaskData: () => {},
-                  setIsLoadingTasks: () => {},
                 }}
               >
                 <VisibleSessionTargetProvider>

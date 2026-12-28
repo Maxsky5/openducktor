@@ -51,9 +51,8 @@ export const workspaceConflictRecipientBlockedReason = (
   if (record.archivedAt !== null)
     return "Restore the saved workspace session before asking for assistance.";
   if (
-    !record.executionTarget.workingDirectory.trim() ||
-    (record.executionTarget.kind === "local_worktree" &&
-      record.executionTarget.worktreeState === "removed")
+    record.executionTarget.kind === "local_worktree" &&
+    record.executionTarget.worktreeState === "removed"
   )
     return "Restore this session's saved working directory before asking for assistance.";
   return null;
@@ -112,13 +111,9 @@ export const buildTaskConflictPrompt = ({
 }: {
   conflict: GitConflict;
   taskId: string;
-  task: TaskCard | null;
+  task: TaskCard;
   settings: PromptSettings;
 }): string => {
-  if (!task)
-    throw new Error(
-      "Task workflow is unavailable. Reload the task before asking for conflict assistance.",
-    );
   const launch = taskGitConflictLaunch(task);
   if (!launch) throw new Error(`Task "${taskId}" declares no Git conflict launch.`);
   const git = conflictRequestContext(conflict);

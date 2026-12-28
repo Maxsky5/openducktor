@@ -45,7 +45,6 @@ describe("buildAgentAssetRows", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]?.copies).toHaveLength(1);
     expect(rows[0]?.copies[0]?.activeIn).toEqual(["codex", "opencode"]);
-    expect(rows[0]?.levels).toEqual(["repository"]);
     expect(rows[0]?.cells.claude).toEqual({ state: "not_present" });
     expect(rows[0]?.cells.codex?.state).toBe("enabled");
   });
@@ -75,7 +74,6 @@ describe("buildAgentAssetRows", () => {
       "skill",
     );
 
-    expect(row?.levels).toEqual(["user", "repository"]);
     expect(row?.cells.claude).toMatchObject({ state: "disabled", definition: { id: "repo" } });
   });
 

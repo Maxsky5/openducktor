@@ -1,8 +1,7 @@
-import { agentToolDataSchema, type AgentToolData } from "@openducktor/contracts";
+import { agentToolDataSchema, type AgentToolData, parseJsonWith } from "@openducktor/contracts";
 import { questionOptionDescription } from "../pending-input/pending-input-labels";
 import type { ToolMeta } from "./agent-chat-message-card-model.types";
 import { hasNonEmptyText } from "./tool-lifecycle";
-import { parseToolOutput } from "./tool-output-utils";
 
 type QuestionToolOption = {
   label: string;
@@ -151,7 +150,7 @@ export const questionToolDetails = (meta: ToolMeta): QuestionToolDetail[] => {
 
   const input = meta.input;
   const metadata = meta.metadata;
-  const output = parseToolOutput(agentToolDataSchema, meta.output);
+  const output = parseJsonWith(agentToolDataSchema, meta.output);
   const inputQuestions = collectQuestionDetails(input?.questions);
   const metadataQuestions = collectQuestionDetails(metadata?.questions);
   const outputQuestions = collectQuestionDetails(output?.questions);

@@ -29,13 +29,16 @@ export function useRuntimeReadiness({
   runnerId,
   runtimeTarget = allRuntimeReadinessTarget,
 }: UseRuntimeReadinessArgs): RuntimeReadiness {
-  const { allRuntimeDefinitions, isLoadingRuntimeDefinitions, runtimeDefinitionsError } =
-    useRuntimeAvailabilityContext(runnerId);
+  const {
+    allRuntimeDefinitions: runtimeDefinitions,
+    isLoadingRuntimeDefinitions,
+    runtimeDefinitionsError,
+  } = useRuntimeAvailabilityContext(runnerId);
   const runtimeStatus = useHostRuntimeStatusContext(runnerId);
   const { isRefreshing, refresh } = runtimeStatus;
   const { state, message } = deriveRuntimeReadiness({
     hasWorkspace,
-    runtimeDefinitions: allRuntimeDefinitions,
+    runtimeDefinitions,
     isLoadingRuntimeDefinitions,
     runtimeDefinitionsError,
     runtimeStatus,
@@ -55,19 +58,22 @@ export function useRuntimeReadiness({
 
 /** A function that tells whether a runtime is ready for agent sessions now. */
 export function useIsRuntimeReady(): (runtimeKind: RuntimeKind, runnerId: string) => boolean {
-  const { allRuntimeDefinitions, isLoadingRuntimeDefinitions, runtimeDefinitionsError } =
-    useRuntimeAvailabilityContext();
+  const {
+    allRuntimeDefinitions: runtimeDefinitions,
+    isLoadingRuntimeDefinitions,
+    runtimeDefinitionsError,
+  } = useRuntimeAvailabilityContext();
   const runtimeStatus = useHostRuntimeStatusDirectory();
   return useCallback(
     (runtimeKind: RuntimeKind, runnerId: string) =>
       deriveRuntimeReadiness({
         hasWorkspace: true,
-        runtimeDefinitions: allRuntimeDefinitions,
+        runtimeDefinitions,
         isLoadingRuntimeDefinitions,
         runtimeDefinitionsError,
         runtimeStatus: runtimeStatus.forRunner(runnerId),
         runtimeTarget: { kind: "runtime", runtimeKind },
       }).state === "ready",
-    [allRuntimeDefinitions, isLoadingRuntimeDefinitions, runtimeDefinitionsError, runtimeStatus],
+    [runtimeDefinitions, isLoadingRuntimeDefinitions, runtimeDefinitionsError, runtimeStatus],
   );
 }

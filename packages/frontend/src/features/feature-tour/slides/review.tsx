@@ -100,7 +100,6 @@ const REVIEW_COMMENT: InlineCommentDraft = {
   revision: 1,
   submissionId: null,
   createdAt: 0,
-  updatedAt: 0,
   status: "pending",
 };
 

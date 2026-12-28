@@ -2,6 +2,7 @@ import { z } from "zod";
 import { isDefaultRuntimeProfileId } from "./runtime-profile-schemas";
 import { RUNTIME_DESCRIPTORS_BY_KIND } from "./runtime-descriptors";
 import { agentModelSelectionSchema } from "./agent-session-schemas";
+import { parseJsonWith } from "./json-text";
 
 export const MODEL_DELEGATION_GUIDANCE =
   "When delegating to model:{...}, pass each exact object as model to odt_start_subagent, plus variant for the effort. If you don't know the efforts, omit variant and the error lists them. Skip discovery and native subagents. Use mode 'wait' for immediate answers. After a timeout, question reply or follow-up, don't fetch the result. End your turn or do other work. It arrives automatically.";
@@ -24,17 +25,6 @@ export type ModelMention = { start: number; end: number; target: ModelTarget };
 
 const promptModel = modelTargetSchema.partial({ runtimeProfileId: true }).strict();
 
-function parseModelJson<T>(source: string, schema: z.ZodType<T>) {
-  let value: unknown;
-  try {
-    value = JSON.parse(source);
-  } catch {
-    return null;
-  }
-  const result = schema.safeParse(value);
-  return result.success ? result.data : null;
-}
-
 function isJsonMember(text: string, start: number, end: number) {
   const before = text.slice(0, start).trimEnd();
   if (before.endsWith(":") && before.slice(0, -1).trimEnd().endsWith('"')) return true;
@@ -49,7 +39,7 @@ export function* delegatedModelObjects(text: string) {
     const start = match.index;
     const end = start + source.length;
     if (!object?.includes('"modelId"') || isJsonMember(text, start, end)) continue;
-    const model = parseModelJson(object, promptModel);
+    const model = parseJsonWith(promptModel, object);
     if (model) yield { start, end, model };
   }
 }
@@ -60,7 +50,7 @@ export const modelMentions = (text: string): ModelMention[] => {
   const mentions: ModelMention[] = [];
   for (const match of text.matchAll(/model:(\{(?:"(?:[^"\\\r\n]|\\.)*"|[:,])+\})/g)) {
     if (!match[1]) continue;
-    const target = parseModelJson(match[1], modelTargetSchema);
+    const target = parseJsonWith(modelTargetSchema, match[1]);
     if (target && formatModelMention(target) === match[0]) {
       mentions.push({
         start: match.index,

@@ -1,4 +1,4 @@
-import { taskGitConflictLaunch, type PromptSettings } from "@openducktor/workflows";
+import { taskGitConflictLaunch } from "@openducktor/workflows";
 import { useCallback, useLayoutEffect, useRef } from "react";
 import type { GitConflict } from "@openducktor/frontend-core/git/contracts";
 import {
@@ -36,7 +36,6 @@ type UseAgentStudioRebaseConflictResolutionArgs = {
   startSessionRequest: (
     request: ConflictResolutionStartRequest,
   ) => Promise<SessionStartWorkflowResult | undefined>;
-  loadPromptSettings?: ((workspaceId: string) => Promise<PromptSettings>) | undefined;
 };
 
 type UseAgentStudioRebaseConflictResolutionResult = {
@@ -49,7 +48,6 @@ export function useAgentStudioRebaseConflictResolution({
   selection,
   scheduleQueryUpdate,
   startSessionRequest,
-  loadPromptSettings,
 }: UseAgentStudioRebaseConflictResolutionArgs): UseAgentStudioRebaseConflictResolutionResult {
   const startConflictResolutionSession = useCallback(
     (request: StartGitConflictResolutionSessionInput) =>
@@ -60,7 +58,6 @@ export function useAgentStudioRebaseConflictResolution({
   const { handleResolveGitConflict } = useGitConflictResolution({
     workspaceId,
     startConflictResolutionSession,
-    loadPromptSettings,
   });
   const { view } = selection;
   const selectionKey = JSON.stringify([workspaceId, view.taskId, view.selectedSession.identity]);

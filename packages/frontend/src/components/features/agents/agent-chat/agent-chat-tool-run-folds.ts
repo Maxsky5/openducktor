@@ -8,6 +8,7 @@ import {
 } from "@openducktor/frontend-core/sessions/transcript/tool-runs";
 import { createContext, useSyncExternalStore } from "react";
 import type { ToolRunFoldChoice, ToolRunFolds } from "./agent-chat-tool-run-layout";
+import { createStore } from "zustand/vanilla";
 
 /**
  * The actions of the tool runs of a transcript. A transcript that follows its end stops following
@@ -42,33 +43,25 @@ const withoutKey = (map: ReadonlyMap<string, number>, key: string): ReadonlyMap<
 };
 
 export const createToolRunFoldStore = (): ToolRunFoldStore => {
-  let folds: ToolRunFolds = { choices: new Map(), keptHidden: new Map() };
-  const listeners = new Set<() => void>();
-  const update = (next: ToolRunFolds): void => {
-    folds = next;
-    for (const listener of listeners) listener();
-  };
+  const store = createStore<ToolRunFolds>(() => ({ choices: new Map(), keptHidden: new Map() }));
   return {
-    read: () => folds,
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
+    read: store.getState,
+    subscribe: store.subscribe,
     choose: (runKey, choice) => {
+      const folds = store.getState();
       const choices = new Map(folds.choices).set(runKey, choice);
       // A long run shows its latest calls again when the reader opens it again.
       const keptHidden =
         choice === "folded" ? withoutKey(folds.keptHidden, runKey) : folds.keptHidden;
-      update({ choices, keptHidden });
+      store.setState({ choices, keptHidden });
     },
     showEarlier: (runKey, keptHidden) => {
-      update({
-        choices: folds.choices,
-        keptHidden: new Map(folds.keptHidden).set(runKey, keptHidden),
+      store.setState({
+        keptHidden: new Map(store.getState().keptHidden).set(runKey, keptHidden),
       });
     },
     hideEarlier: (runKey) => {
-      update({ choices: folds.choices, keptHidden: withoutKey(folds.keptHidden, runKey) });
+      store.setState({ keptHidden: withoutKey(store.getState().keptHidden, runKey) });
     },
   };
 };

@@ -13,7 +13,6 @@ export const createEmptyScopeState = (): DiffScopeState => ({
   error: null,
   hashVersion: null,
   statusHash: null,
-  diffHash: null,
 });
 
 /**
@@ -28,7 +27,6 @@ export const toFailedScopeState = (previous: DiffScopeState, error: string): Dif
   commitsAheadBehind: null,
   hashVersion: null,
   statusHash: null,
-  diffHash: null,
 });
 
 /** Identifies the file statuses that a Git action reviewed. */

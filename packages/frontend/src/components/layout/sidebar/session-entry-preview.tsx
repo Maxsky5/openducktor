@@ -26,6 +26,7 @@ import {
 import { SessionPreviewContent } from "./session-preview-content";
 import { SessionEntryMenu } from "./session-entry-menu";
 import { SessionHistoryPreloadContext } from "@openducktor/frontend-core/sessions/agent-orchestrator/history/session-history-preload-context";
+import { createStore } from "zustand/vanilla";
 
 type PreviewController = {
   isOpen: (key: string) => boolean;
@@ -107,15 +108,9 @@ const PRELOAD_DELAY_MS = 80;
 const PreviewContext = createContext<PreviewController | null>(null);
 
 const createPreviewController = (onRowHidden: (key: string) => void): PreviewController => {
-  let activeKey: string | null = null;
-  let pinnedKey: string | null = null;
+  const activeKey = createStore<string | null>(() => null);
   let hoveredKey: string | null = null;
-  const listeners = new Set<() => void>();
-  const setActiveKey = (next: string | null): void => {
-    if (next === activeKey) return;
-    activeKey = next;
-    for (const listener of listeners) listener();
-  };
+  let pinnedKey: string | null = null;
   const rows = new Map<string, RowHandle>();
   const aside = new Set<string>();
   const places = new Map<string, RowPlace>();
@@ -135,21 +130,16 @@ const createPreviewController = (onRowHidden: (key: string) => void): PreviewCon
     return true;
   };
   return {
-    isOpen: (key) => activeKey === key,
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    isOpen: (key) => activeKey.getState() === key,
+    subscribe: activeKey.subscribe,
     open(key, fromKeyboard = false) {
       if (pinnedKey !== null && pinnedKey !== key && !fromKeyboard) return;
       if (pinnedKey !== key) pinnedKey = null;
-      setActiveKey(key);
+      activeKey.setState(key, true);
     },
     close(key) {
       if (pinnedKey === key) pinnedKey = null;
-      if (activeKey === key) setActiveKey(null);
+      if (activeKey.getState() === key) activeKey.setState(null, true);
     },
     pin(key) {
       pinnedKey = key;
@@ -161,7 +151,8 @@ const createPreviewController = (onRowHidden: (key: string) => void): PreviewCon
       if (hoveredKey !== null) rows.get(hoveredKey)?.cancelHover();
     },
     dismissActive(returnFocus) {
-      if (activeKey !== null) rows.get(activeKey)?.dismiss(returnFocus);
+      const key = activeKey.getState();
+      if (key !== null) rows.get(key)?.dismiss(returnFocus);
     },
     registerRow(key, row) {
       rows.set(key, row);

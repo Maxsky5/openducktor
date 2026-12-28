@@ -3,13 +3,13 @@ import { describe, expect, test } from "bun:test";
 import { formatMessageContextText, type ReusablePrompt } from "@openducktor/contracts";
 import { normalizeAgentUserMessageParts } from "@openducktor/core";
 import {
-  appendTerminalExcerptToDraft,
+  type AgentChatComposerDraft,
+  applyComposerDraftEdit,
   createEmptyComposerDraft,
   createFileReferenceSegment,
   createSlashCommandSegment,
   createTextSegment,
   insertTerminalExcerptInDraft,
-  removeTerminalExcerptFromDraft,
 } from "../drafts/agent-chat-composer-draft";
 import {
   draftHasMeaningfulContent,
@@ -38,6 +38,7 @@ import {
   isValidTerminalExcerpt,
   type TerminalExcerpt,
 } from "./terminal-excerpt";
+import { appendTerminalExcerptToDraft } from "../test-support/terminal-excerpt-draft";
 
 /** The text that the Message Context codec writes for one excerpt as the whole message. */
 const excerptMessage = (excerpt: TerminalExcerpt, before = "", after = ""): string =>
@@ -49,6 +50,9 @@ const excerptMessage = (excerpt: TerminalExcerpt, before = "", after = ""): stri
       { kind: "text", text: after },
     ],
   });
+
+const removeExcerpt = (draft: AgentChatComposerDraft, segmentId: string): AgentChatComposerDraft =>
+  applyComposerDraftEdit(draft, { type: "remove_chip", segmentId })!.draft;
 
 describe("terminal excerpt capture and formatting", () => {
   test("converts zero-based buffer rows for linear and rectangular selections through capture", () => {
@@ -186,7 +190,7 @@ describe("terminal excerpt draft editing, projection, and reusable prompts", () 
       appendTerminalExcerptToDraft(withSecond, { ...sampleExcerpt, firstRow: 5, lastRow: 2 }),
     ).toBe(withSecond);
 
-    const afterRemovingFirst = removeTerminalExcerptFromDraft(withSecond, "excerpt-1");
+    const afterRemovingFirst = removeExcerpt(withSecond, "excerpt-1");
     expect(
       afterRemovingFirst.segments
         .filter((segment) => segment.kind === "terminal_excerpt")
@@ -194,7 +198,7 @@ describe("terminal excerpt draft editing, projection, and reusable prompts", () 
     ).toEqual(["excerpt-2"]);
     expect(afterRemovingFirst.attachments).toEqual(initial.attachments);
 
-    const afterRemovingAll = removeTerminalExcerptFromDraft(afterRemovingFirst, "excerpt-2");
+    const afterRemovingAll = removeExcerpt(afterRemovingFirst, "excerpt-2");
     expect(
       afterRemovingAll.segments.filter((segment) => segment.kind === "terminal_excerpt"),
     ).toEqual([]);
@@ -262,7 +266,7 @@ describe("terminal excerpt draft editing, projection, and reusable prompts", () 
     ]);
     expect(normalizeAgentUserMessageParts(parts)).toEqual(parts);
 
-    const cleared = removeTerminalExcerptFromDraft(draft, "excerpt-space");
+    const cleared = removeExcerpt(draft, "excerpt-space");
     expect(draftHasMeaningfulContent(cleared)).toBe(false);
   });
 

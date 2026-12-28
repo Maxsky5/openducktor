@@ -7,6 +7,7 @@ import {
   ODT_SUBAGENT_TOOL_RESPONSE_SCHEMAS,
   type OdtSubagentToolName,
   parseSessionLink,
+  parseJsonWith,
 } from "@openducktor/contracts";
 import { compactSingleLineText, OUTPUT_IGNORED_TOOL_NAMES } from "@openducktor/core";
 import { z } from "zod";
@@ -21,7 +22,6 @@ import { ODT_TOOL_CARDS, readOdtToolName, readOdtWorkflowsToolCallName } from ".
 import { questionToolDetails } from "./question-tool-parser";
 import { plural } from "../../lib/plural";
 import { runStatus } from "../session-view/subagent-run-details";
-import { parseToolOutput } from "./tool-output-utils";
 
 const RETIRED_DOCUMENT_READERS = new Set([
   "read_task_documents",
@@ -96,7 +96,7 @@ const summarizeSearchToolInput = (
 };
 
 const parseStructuredOutputSummary = (output: string): string | null => {
-  const record = parseToolOutput(agentToolDataSchema, output);
+  const record = parseJsonWith(agentToolDataSchema, output);
   const text = [record?.message, record?.result].find(hasNonEmptyText);
   return text === undefined ? null : compactSingleLineText(text, 160);
 };
@@ -127,7 +127,7 @@ const countTodosFromInput = (input: AgentToolData | undefined): number | null =>
 };
 
 const countTodosFromOutput = (output: string | undefined): number | null =>
-  countTodos(parseToolOutput(z.json(), output));
+  countTodos(parseJsonWith(z.json(), output));
 
 const normalizeDisplaySummary = (
   tool: string,
@@ -163,7 +163,7 @@ function subagentToolSummary(tool: OdtSubagentToolName, meta: ToolMeta): string 
   const output = getToolLifecyclePhase(meta) === "completed" ? meta.output : undefined;
   switch (tool) {
     case "odt_list_subagent_models": {
-      const page = parseToolOutput(ODT_SUBAGENT_TOOL_RESPONSE_SCHEMAS[tool], output);
+      const page = parseJsonWith(ODT_SUBAGENT_TOOL_RESPONSE_SCHEMAS[tool], output);
       return [
         readInputString(meta.input, ["query"]),
         page && (page.models.length || !page.problem) ? plural(page.models.length, "model") : null,
@@ -174,7 +174,7 @@ function subagentToolSummary(tool: OdtSubagentToolName, meta: ToolMeta): string 
         .join(" · ");
     }
     case "odt_get_subagent": {
-      const run = parseToolOutput(ODT_SUBAGENT_TOOL_RESPONSE_SCHEMAS[tool], output);
+      const run = parseJsonWith(ODT_SUBAGENT_TOOL_RESPONSE_SCHEMAS[tool], output);
       return run ? `${run.title} · ${runStatus(run)}` : "";
     }
     case "odt_start_subagent":

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { parseJsonWith } from "./json-text";
 
 /**
  * The block of the browser annotations that ends a message. Every client and the host read it back
@@ -107,11 +108,5 @@ const readElementSummary = (summary: string): SentBrowserAnnotation["element"] |
   return name === null ? null : { tag: match[1] ?? "", name, role: match[3] ?? "" };
 };
 
-const readJsonString = (value: string): string | null => {
-  try {
-    return z.string().parse(JSON.parse(value));
-  } catch {
-    // The text is not one of our JSON strings, so the message shows as it is.
-    return null;
-  }
-};
+/** Null for a text that is not one of our JSON strings, so the message shows as it is. */
+const readJsonString = (value: string): string | null => parseJsonWith(z.string(), value);

@@ -14,6 +14,7 @@ import {
   type RemoteAccessState,
   type RemoteFailure,
   type TaskEventLease as TaskEventLeaseResult,
+  parseJsonWith,
 } from "@openducktor/contracts";
 import {
   createHostChannelResponder,
@@ -403,16 +404,8 @@ const handleRequest = (socket: HostChannelSocket, request: HostChannelRequestMes
   }
 };
 
-const parseMessage = (raw: string | Buffer): HostChannelClientMessage | null => {
-  try {
-    const parsed = hostChannelClientMessageSchema.safeParse(
-      JSON.parse(Buffer.isBuffer(raw) ? raw.toString("utf8") : raw),
-    );
-    return parsed.success ? parsed.data : null;
-  } catch {
-    return null;
-  }
-};
+const parseMessage = (raw: string | Buffer): HostChannelClientMessage | null =>
+  parseJsonWith(hostChannelClientMessageSchema, raw.toString());
 
 export const hostChannelWebSocketHandler = {
   open(socket: HostChannelSocket): void {

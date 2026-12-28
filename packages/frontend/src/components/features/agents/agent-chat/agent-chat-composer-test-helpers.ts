@@ -85,28 +85,6 @@ export const buildModel = () => ({
   scrollToBottomOnSendRef: { current: null } satisfies { current: (() => void) | null },
 });
 
-type TestStorage = Pick<Storage, "length" | "key" | "getItem" | "setItem" | "removeItem">;
-
-export const createMemoryStorage = (spies?: { getItem?: (key: string) => void }): TestStorage => {
-  const store = new Map<string, string>();
-  return {
-    get length() {
-      return store.size;
-    },
-    key: (index) => Array.from(store.keys())[index] ?? null,
-    getItem: (key) => {
-      spies?.getItem?.(key);
-      return store.get(key) ?? null;
-    },
-    setItem: (key, value) => {
-      store.set(key, value);
-    },
-    removeItem: (key) => {
-      store.delete(key);
-    },
-  };
-};
-
 export const getEditorRoot = (container: HTMLElement): HTMLElement => {
   const editorRoot = container.querySelector('[contenteditable="true"]');
   if (!(editorRoot instanceof HTMLElement)) {

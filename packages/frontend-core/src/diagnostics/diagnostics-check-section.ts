@@ -1,4 +1,5 @@
 import type { RuntimeDescriptor, RuntimeKind } from "@openducktor/contracts";
+import { formatDateTime } from "../lib/date-time";
 import type { DiagnosticsFailureKind, ObservedCheck } from "../types/diagnostics";
 import type {
   DiagnosticsCheckBase,
@@ -8,20 +9,6 @@ import type {
 
 export const LOADING_STATUS: DiagnosticsStatus = { health: "loading", label: "Checking" };
 export const UNAVAILABLE_STATUS: DiagnosticsStatus = { health: "neutral", label: "Unavailable" };
-
-type RefreshFailure = { error: string; failureKind: DiagnosticsFailureKind };
-
-/** A failed refresh controls the check. A retained result shows only as an earlier result. */
-const buildRefreshFailedCheck = (
-  check: DiagnosticsCheckBase,
-  failure: RefreshFailure,
-  observedAt: string | null,
-): DiagnosticsCheckModel => ({
-  ...check,
-  status: refreshFailureStatus(failure.failureKind),
-  notice: observedAt === null ? null : earlierResultNotice(observedAt),
-  errors: [refreshFailureMessage(check.title, failure.error)],
-});
 
 /**
  * A check from its latest read. Without a live host connection, every read fails, so a read failure
@@ -35,11 +22,16 @@ export const buildObservedCheck = <T>(
   fromData: (data: T) => Pick<DiagnosticsCheckModel, "status" | "errors">,
 ): DiagnosticsCheckModel => {
   if (read.error !== null && connectionLive) {
-    return buildRefreshFailedCheck(
-      check,
-      { error: read.error, failureKind: read.failureKind },
-      read.data === null ? null : read.observedAt,
-    );
+    // A failed refresh controls the check. A retained result shows only as an earlier result.
+    return {
+      ...check,
+      status: refreshFailureStatus(read.failureKind),
+      notice:
+        read.data === null || read.observedAt === null
+          ? null
+          : earlierResultNotice(read.observedAt),
+      errors: [refreshFailureMessage(check.title, read.error)],
+    };
   }
   if (read.data === null) {
     const status = connectionLive ? LOADING_STATUS : UNAVAILABLE_STATUS;
@@ -56,15 +48,8 @@ const refreshFailureStatus = (failureKind: DiagnosticsFailureKind): DiagnosticsS
 export const refreshFailureMessage = (checkTitle: string, error: string): string =>
   `${checkTitle} check could not be read: ${error} Select Refresh to try again.`;
 
-const CHECK_TIME_FORMAT = new Intl.DateTimeFormat(undefined, {
-  dateStyle: "medium",
-  timeStyle: "short",
-});
-
-const formatCheckTime = (isoTime: string): string => CHECK_TIME_FORMAT.format(new Date(isoTime));
-
 const earlierResultNotice = (observedAt: string): string =>
-  `Showing the result from ${formatCheckTime(observedAt)}. It may be out of date.`;
+  `Showing the result from ${formatDateTime(observedAt)}. It may be out of date.`;
 
 export const runtimeLabel = (runtimeDefinitions: RuntimeDescriptor[], kind: RuntimeKind): string =>
   runtimeDefinitions.find((definition) => definition.kind === kind)?.label ?? kind;

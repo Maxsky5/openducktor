@@ -6,10 +6,8 @@ import {
   useTaskCloseImpact,
   useTaskCloseReadsPending,
 } from "@openducktor/frontend-core/tasks/details/use-task-close-impact";
-import {
-  formatMergedAt,
-  MERGED_PULL_REQUEST_CONFIRM_COPY as COPY,
-} from "@openducktor/frontend-core/tasks/pull-requests/merged-pull-request-confirm-copy";
+import { formatDateTime } from "@openducktor/frontend-core/lib/date-time";
+import { MERGED_PULL_REQUEST_CONFIRM_COPY as COPY } from "@openducktor/frontend-core/tasks/pull-requests/merged-pull-request-confirm-copy";
 import type { CloseTaskOptions } from "@openducktor/frontend-core/types/task-close";
 import type { ReactElement } from "react";
 import { View } from "react-native";
@@ -93,7 +91,7 @@ export function MergedPullRequestConfirm({
       <View style={styles.group}>
         {pullRequest.mergedAt ? (
           <Text variant="footnote" style={styles.muted}>
-            {`${COPY.mergedAtHeading}: ${formatMergedAt(pullRequest.mergedAt)}`}
+            {`${COPY.mergedAtHeading}: ${formatDateTime(pullRequest.mergedAt)}`}
           </Text>
         ) : null}
       </View>

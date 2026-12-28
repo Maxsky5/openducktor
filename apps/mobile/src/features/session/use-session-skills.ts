@@ -12,9 +12,8 @@ import { useSessionRuntimeReadiness, useSessionTarget } from "./session-target";
  */
 export function useSessionSkills(): readonly AgentSkillReference[] {
   const target = useSessionTarget();
-  const { allRuntimeDefinitions, loadRepoRuntimeCatalog } = useRuntimeAvailabilityContext(
-    target.identity.runnerId,
-  );
+  const { allRuntimeDefinitions: runtimeDefinitions, loadRepoRuntimeCatalog } =
+    useRuntimeAvailabilityContext(target.identity.runnerId);
   const { state: runtimeReadinessState } = useSessionRuntimeReadiness();
   const promptInputRuntime = useMemo(
     () =>
@@ -30,7 +29,7 @@ export function useSessionSkills(): readonly AgentSkillReference[] {
     [runtimeReadinessState, target.checkout, target.identity, target.runtimeProfileId],
   );
   const support = resolveRuntimePromptInputSupport({
-    runtimeDefinitions: allRuntimeDefinitions,
+    runtimeDefinitions,
     runtimeKind: target.identity.runtimeKind,
   });
   return useChatComposerSkills({

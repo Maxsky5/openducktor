@@ -86,7 +86,6 @@ const holdsPastedText = (draft: AgentChatComposerDraft, range: PastedTextRange):
   const segment = draft.segments.find(({ id }) => id === range.segmentId);
   return (
     segment?.kind === "text" &&
-    range.start >= 0 &&
     segment.text.slice(range.start, range.start + range.text.length) === range.text
   );
 };
@@ -236,21 +235,9 @@ const insertSegmentsInDraft = (
   const inserted = last?.kind === "text" ? segments.slice(0, -1) : segments;
   const next = normalized.segments.slice();
   next.splice(index, 1, before, ...inserted, after);
-  const draftResult = normalizeComposerDraft({ ...normalized, segments: next });
-  // Normalization merges text that no chip separates into the text segment before it.
-  const lastChip = inserted.findLastIndex((segment) => segment.kind !== "text");
-  if (lastChip >= 0) {
-    return { draft: draftResult, focusTarget: { segmentId: after.id, offset: caretOffset } };
-  }
-  const insertedLength = inserted.reduce(
-    (length, segment) => length + (segment.kind === "text" ? segment.text.length : 0),
-    0,
-  );
+  // A chip always goes before `after`, so normalization keeps `after` and its ID.
   return {
-    draft: draftResult,
-    focusTarget: {
-      segmentId: before.id,
-      offset: before.text.length + insertedLength + caretOffset,
-    },
+    draft: normalizeComposerDraft({ ...normalized, segments: next }),
+    focusTarget: { segmentId: after.id, offset: caretOffset },
   };
 };

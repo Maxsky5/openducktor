@@ -54,11 +54,14 @@ const DIFF_SCOPE_LABELS = {
 } satisfies Record<GitDiffScope, string>;
 
 /** The selected code lines, or all context lines when none is selected. */
-const formatCodeLines = (codeContext: ReviewComment["codeContext"]): string[] => {
+export const reviewCommentCodeLines = (
+  codeContext: ReviewComment["codeContext"],
+): SentReviewComment["codeLines"] => {
   const selected = codeContext.filter((line) => line.isSelected);
-  return (selected.length > 0 ? selected : codeContext).map(
-    ({ lineNumber, text }) => `${lineNumber} | ${text}`,
-  );
+  return (selected.length > 0 ? selected : codeContext).map(({ lineNumber, text }) => ({
+    lineNumber,
+    text,
+  }));
 };
 
 /**
@@ -76,6 +79,9 @@ export const formatReviewCommentsBlock = (
     const startLine = Math.min(comment.startLine, comment.endLine);
     const endLine = Math.max(comment.startLine, comment.endLine);
     const fence = comment.language && comment.language.length > 0 ? comment.language : "text";
+    const codeLines = reviewCommentCodeLines(comment.codeContext).map(
+      ({ lineNumber, text }) => `${lineNumber} | ${text}`,
+    );
     return [
       `### Comment ${index + 1}`,
       `File: \`${comment.filePath}\``,
@@ -85,7 +91,7 @@ export const formatReviewCommentsBlock = (
       `Diff: ${DIFF_SCOPE_LABELS[comment.diffScope]}`,
       `Change: ${comment.side === "old" ? "removed" : "added"}`,
       `Lines: ${startLine === endLine ? startLine : `${startLine}-${endLine}`}`,
-      ["Context:", `\`\`\`${fence}`, ...formatCodeLines(comment.codeContext), "```"].join("\n"),
+      ["Context:", `\`\`\`${fence}`, ...codeLines, "```"].join("\n"),
       `Instruction: ${comment.text}`,
     ].join("\n");
   });

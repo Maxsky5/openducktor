@@ -17,7 +17,7 @@ import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import { useChecksState, useWorkspaceState } from "@/state";
-import { useRuntimeAvailabilityContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
+import { useRuntimeDefinitionsContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
 import { useHostRuntimeStatusContext } from "@openducktor/frontend-core/sessions/session-contexts";
 import { useHostConnectionState } from "@openducktor/frontend-core/connection/use-host-connection-state";
 import { useDiagnosticsAutoOpenOwner } from "@/state/providers/diagnostics-auto-open-provider";
@@ -44,11 +44,8 @@ export function useDiagnosticsPanel(): DiagnosticsPanelContextValue {
 /** Owns the one diagnostics sheet and its automatic opening. Triggers and commands open it. */
 export function DiagnosticsPanelProvider({ children }: PropsWithChildren): ReactElement {
   const { activeWorkspace } = useWorkspaceState();
-  const {
-    allRuntimeDefinitions: runtimeDefinitions,
-    isLoadingRuntimeDefinitions,
-    runtimeDefinitionsError,
-  } = useRuntimeAvailabilityContext();
+  const { runtimeDefinitions, isLoadingRuntimeDefinitions, runtimeDefinitionsError } =
+    useRuntimeDefinitionsContext();
   const runner = useRunnerSelection();
   const runtimeStatus = useHostRuntimeStatusContext(runner.runnerId);
   const checks = useChecksState();
@@ -107,7 +104,7 @@ export function DiagnosticsPanelProvider({ children }: PropsWithChildren): React
     <DiagnosticsPanelContext value={value}>
       {children}
       <Sheet open={isOpen} onOpenChange={setOpen}>
-        <SheetContent side="right" className="gap-0 p-0 sm:max-w-xl" aria-describedby={undefined}>
+        <SheetContent className="gap-0 p-0 sm:max-w-xl" aria-describedby={undefined}>
           <SheetHeader className="border-b border-border px-6 pb-4 pt-5">
             <div className="flex items-center justify-between gap-3 pr-8">
               <SheetTitle className="flex items-center gap-2">

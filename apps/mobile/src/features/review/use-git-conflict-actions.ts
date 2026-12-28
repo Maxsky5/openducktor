@@ -19,7 +19,7 @@ import {
 import {
   CONFLICT_ABORT_REFRESH_FAILED_TITLE,
   CONFLICT_ABORT_UNAVAILABLE_MESSAGE,
-  UNIDENTIFIED_GIT_CONFLICT_ASK_BLOCKED_REASON,
+  UNIDENTIFIED_GIT_CONFLICT_MESSAGE,
 } from "@openducktor/frontend-core/git/conflicts/conflict-copy";
 import {
   type StartGitConflictResolutionSessionInput,
@@ -164,7 +164,7 @@ export function useGitConflictActions({
       : null;
   let askBlockedReason: string | null = null;
   if (!conflict?.operation || !conflict.workingDir) {
-    askBlockedReason = UNIDENTIFIED_GIT_CONFLICT_ASK_BLOCKED_REASON;
+    askBlockedReason = UNIDENTIFIED_GIT_CONFLICT_MESSAGE;
   } else if (record) {
     askBlockedReason = chatConflictBlockedReason(record, conflict);
   } else if (builderSessions === null) {

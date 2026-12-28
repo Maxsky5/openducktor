@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
   type AgentChatComposerDraft,
-  appendTerminalExcerptToDraft,
   createEmptyComposerDraft,
   createTextSegment,
 } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
@@ -22,6 +21,7 @@ import {
   usePublishComposerTerminalTarget,
 } from "./agent-chat-terminal-target";
 import { buildUserMessageContent } from "@openducktor/frontend-core/sessions/messages/agent-chat-user-message-content";
+import { appendTerminalExcerptToDraft } from "@openducktor/frontend-core/test-support/terminal-excerpt-draft";
 
 afterEach(cleanup);
 

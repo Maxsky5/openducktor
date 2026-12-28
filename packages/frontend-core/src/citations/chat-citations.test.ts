@@ -5,7 +5,6 @@ import {
   citationChipText,
   createCitationSelector,
   findCitationSourceMessage,
-  readCitationSource,
   readCitationSources,
   resolveCitationSelector,
 } from "./chat-citations";
@@ -37,12 +36,9 @@ describe("citation sources", () => {
   test("gives the same reply ID live and after a history reload", () => {
     const live = [reply("msg_x", "Final answer")];
     const history = [reply("text:msg_x:msg_x:text", "Final answer", "msg_x")];
-    expect(readCitationSource(live, live[0]!)).toEqual({
-      kind: "reply",
-      messageId: "msg_x",
-      textIndex: 0,
-    });
-    expect(readCitationSource(history, history[0]!)).toEqual(readCitationSource(live, live[0]!));
+    const source = { kind: "reply" as const, messageId: "msg_x", textIndex: 0 };
+    expect(readCitationSources(live).get("msg_x")).toEqual(source);
+    expect(readCitationSources(history).get("text:msg_x:msg_x:text")).toEqual(source);
   });
 
   test("counts the reply rows of one runtime message and finds each row again", () => {
@@ -51,7 +47,7 @@ describe("citation sources", () => {
       tool("t", { tool: "bash", toolType: "bash" }),
       reply("b", "Second part", "msg_1"),
     ];
-    const source = readCitationSource(messages, messages[2]!);
+    const source = readCitationSources(messages).get("b");
     expect(source).toEqual({ kind: "reply", messageId: "msg_1", textIndex: 1 });
     expect(findCitationSourceMessage(messages, source!)?.id).toBe("b");
     expect(
@@ -67,15 +63,16 @@ describe("citation sources", () => {
       reply("c", "Other", "msg_2"),
     ];
     const sources = readCitationSources(messages);
-    expect([...sources.keys()]).toEqual(["a", "b", "c"]);
-    for (const message of messages) {
-      expect(sources.get(message.id) ?? null).toEqual(readCitationSource(messages, message));
-    }
+    expect([...sources]).toEqual([
+      ["a", { kind: "reply", messageId: "msg_1", textIndex: 0 }],
+      ["b", { kind: "reply", messageId: "msg_1", textIndex: 1 }],
+      ["c", { kind: "reply", messageId: "msg_2", textIndex: 0 }],
+    ]);
   });
 
   test("cites no tool row, so a plan is cited from its artifact", () => {
     const saved = tool("p", { input: { code: "plan", content: "# Plan\n\nStep one." } });
-    expect(readCitationSource([saved], saved)).toBeNull();
+    expect(readCitationSources([saved]).size).toBe(0);
   });
 });
 

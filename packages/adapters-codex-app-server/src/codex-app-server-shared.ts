@@ -4,6 +4,7 @@ import {
   type CodexAppServerJsonValue,
   type CodexAppServerThreadItem,
   isJsonObject,
+  parseJsonWith,
 } from "@openducktor/contracts";
 import type { CodexSessionState, CodexTurnStartResult } from "./types";
 
@@ -58,18 +59,8 @@ export const readNonEmptyCodexString = (
 
 const parseCodexJsonObjectString = (
   value: CodexAppServerJsonValue | undefined,
-): Record<string, CodexAppServerJsonValue> | null => {
-  const text = readCodexString(value);
-  if (text === null) {
-    return null;
-  }
-
-  try {
-    return codexJsonObjectSchema.safeParse(JSON.parse(text)).data ?? null;
-  } catch {
-    return null;
-  }
-};
+): Record<string, CodexAppServerJsonValue> | null =>
+  parseJsonWith(codexJsonObjectSchema, readCodexString(value));
 
 /** Reads an object, or the JSON text of an object. */
 export const readCodexObject = (

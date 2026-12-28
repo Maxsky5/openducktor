@@ -23,7 +23,6 @@ export type UseTaskReadFlowResult = {
   isForegroundLoadingTasks: boolean;
   isRefreshingTasksInBackground: boolean;
   isLoadingTasks: boolean;
-  setIsLoadingTasks: (value: boolean) => void;
   clearTaskReadState: () => void;
   refreshTaskData: (scope: WorkspaceRef, taskIdOrIds?: string | string[]) => Promise<void>;
   loadWorkspaceTasks: (scope: WorkspaceRef) => Promise<void>;
@@ -93,7 +92,6 @@ export function useTaskReadFlow({ activeWorkspaceId }: UseTaskReadFlowArgs): Use
   return {
     tasks: readModel.tasks,
     ...loadingState,
-    setIsLoadingTasks: refreshFlow.setIsLoadingTasks,
     clearTaskReadState,
     refreshTaskData,
     loadWorkspaceTasks: taskViewSync.loadWorkspace,

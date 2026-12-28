@@ -81,7 +81,6 @@ export type AgentChatDraftStore = {
   flush(identity: AgentChatDraftIdentity): Promise<void>;
   /** Removes the drafts of each target. It throws one error after it tried every target. */
   clearForTargets(targets: AgentChatDraftCleanupTarget[]): void;
-  cleanupExpired(): void;
   /**
    * Writes every unsaved draft now. Each write starts before the first await. Thus a page that
    * unloads next keeps each draft that has no attachment to save. It rejects when it could not
@@ -101,7 +100,6 @@ type DraftMemoryEntry = {
   persistedVersion: number;
   cancelMaxFlush: (() => void) | null;
   cancelTrailingFlush: (() => void) | null;
-  isFlushing: boolean;
   flushPromise: Promise<void> | null;
   savedFiles: Map<DeviceFileReference | NonNullable<AgentChatComposerAttachment["source"]>, string>;
   /** Why the last flush failed. A successful flush sets it to `null`. */
@@ -124,7 +122,6 @@ const createEntry = (
   persistedVersion: 0,
   cancelMaxFlush: null,
   cancelTrailingFlush: null,
-  isFlushing: false,
   flushPromise: null,
   savedFiles: new Map(),
   saveError: null,
@@ -183,7 +180,7 @@ export const createAgentChatDraftStore = ({
   };
 
   const scheduleEntryFlush = (entry: DraftMemoryEntry): void => {
-    if (entry.isFlushing) return;
+    if (entry.flushPromise) return;
 
     if (entry.cancelMaxFlush === null) {
       entry.cancelMaxFlush = scheduleDraftTask(() => {
@@ -247,23 +244,15 @@ export const createAgentChatDraftStore = ({
     }
   };
 
-  const cleanupExpired = (): void => {
-    cleanupExpiredDraftStorage({ storage, now: now() });
-  };
-
   const cleanupExpiredOnce = (): void => {
     if (didRunExpiredCleanup) {
       return;
     }
     didRunExpiredCleanup = true;
     try {
-      cleanupExpired();
+      cleanupExpiredDraftStorage({ storage, now: now() });
     } catch (error) {
-      reportPersistenceError(
-        error instanceof Error
-          ? error
-          : new Error("Failed to clean expired message drafts from storage.", { cause: error }),
-      );
+      reportPersistenceError(error);
     }
   };
 
@@ -288,27 +277,16 @@ export const createAgentChatDraftStore = ({
       return false;
     }
 
-    if (options?.throwOnStorageError) {
+    try {
       removeAgentChatDraftFromStorage({ storage, identity });
-      if (entry) {
-        clearEntryTimers(entry);
-        draftEntries.delete(key);
-      }
-      clearListeners.get(key)?.forEach((listener) => listener());
-      return true;
+    } catch (error) {
+      if (options?.throwOnStorageError) throw error;
+      reportPersistenceError(error);
     }
-
     if (entry) {
       clearEntryTimers(entry);
       draftEntries.delete(key);
     }
-
-    try {
-      removeAgentChatDraftFromStorage({ storage, identity });
-    } catch (error) {
-      reportPersistenceError(error);
-    }
-
     clearListeners.get(key)?.forEach((listener) => listener());
     return true;
   };
@@ -319,10 +297,9 @@ export const createAgentChatDraftStore = ({
       return Promise.resolve();
     }
 
-    if (entry.isFlushing) return entry.flushPromise ?? Promise.resolve();
+    if (entry.flushPromise) return entry.flushPromise;
 
     clearEntryTimers(entry);
-    entry.isFlushing = true;
     const userVersion = entry.userVersion;
     const flushPromise = persistEntrySnapshot(entry)
       .then(() => {
@@ -336,7 +313,6 @@ export const createAgentChatDraftStore = ({
         if (readEntry(entry.identity) !== entry) {
           return;
         }
-        entry.isFlushing = false;
         entry.flushPromise = null;
         const hasNewUserChanges = entry.userVersion !== userVersion;
         if (entry.saveError) {
@@ -355,7 +331,7 @@ export const createAgentChatDraftStore = ({
   };
 
   const isUnsaved = (entry: DraftMemoryEntry): boolean =>
-    entry.isFlushing || entry.version !== entry.persistedVersion;
+    entry.flushPromise !== null || entry.version !== entry.persistedVersion;
 
   const saveAll = async (): Promise<void> => {
     const unsaved = [...draftEntries.values()].filter(isUnsaved);
@@ -466,21 +442,10 @@ export const createAgentChatDraftStore = ({
     clear,
     flush,
     clearForTargets: (targets) => {
-      const uniqueIdentities = new Map<string, AgentChatDraftSessionIdentity>();
-      for (const target of targets) {
-        uniqueIdentities.set(toAgentChatDraftStorageKey(target), {
-          workspaceId: target.workspaceId,
-          runnerId: target.runnerId,
-          externalSessionId: target.externalSessionId,
-          runtimeKind: target.runtimeKind,
-          workingDirectory: target.workingDirectory,
-        });
-      }
-
       const errors: Error[] = [];
-      for (const identity of uniqueIdentities.values()) {
+      for (const target of targets) {
         try {
-          clear(identity, { throwOnStorageError: true });
+          clear(target, { throwOnStorageError: true });
         } catch (error) {
           errors.push(error instanceof Error ? error : new Error(String(error)));
         }
@@ -492,7 +457,6 @@ export const createAgentChatDraftStore = ({
         });
       }
     },
-    cleanupExpired,
     saveAll,
     dispose: async () => {
       const current = [...draftEntries.values()];

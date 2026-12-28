@@ -12,7 +12,7 @@ import {
 import type { GitConflict } from "@openducktor/frontend-core/git/contracts";
 import {
   getGitConflictCopy,
-  getGitConflictTitle,
+  UNIDENTIFIED_GIT_CONFLICT_MESSAGE,
 } from "@openducktor/frontend-core/git/conflicts/conflict-copy";
 import { INLINE_CODE_CLASS_NAME } from "@/components/ui/inline-code-text";
 import { GIT_CONFLICT_TEST_IDS } from "./constants";
@@ -51,7 +51,7 @@ export const GitConflictDialog = memo(function GitConflictDialog({
       <DialogContent className="max-w-xl" data-testid={testId}>
         <DialogHeader>
           <DialogTitle>
-            {conflict ? getGitConflictTitle(conflict) : "Git conflict detected"}
+            {conflict ? getGitConflictCopy(conflict.operation).title : "Git conflict detected"}
           </DialogTitle>
           <DialogDescription>
             {conflict ? toConflictDescription(conflict, actions.help?.recipientLabel) : null}
@@ -106,8 +106,7 @@ export const GitConflictDialog = memo(function GitConflictDialog({
 
 const toConflictDescription = (conflict: GitConflict, recipient: string | undefined): ReactNode => {
   const { operationLabel } = getGitConflictCopy(conflict.operation);
-  if (!conflict.operation)
-    return "Git could not identify the operation. Resolve the conflicting files in your repository before continuing.";
+  if (!conflict.operation) return UNIDENTIFIED_GIT_CONFLICT_MESSAGE;
 
   return (
     <>

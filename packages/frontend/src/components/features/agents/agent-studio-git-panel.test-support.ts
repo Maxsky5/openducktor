@@ -30,7 +30,6 @@ export const toScopeState = (overrides: Partial<DiffScopeState> = {}): DiffScope
   error: null,
   hashVersion: 1,
   statusHash: "0123456789abcdef",
-  diffHash: "fedcba9876543210",
   ...overrides,
 });
 
@@ -157,9 +156,6 @@ export const baseModel = ({
     upstreamAheadBehind: { ahead: 1, behind: 0 },
     upstreamStatus: "tracking",
     fileStatuses: DEFAULT_FILE_STATUSES,
-    hashVersion: 1,
-    statusHash: "0123456789abcdef",
-    diffHash: "fedcba9876543210",
     uncommittedFileCount: (overrides.fileStatuses ?? DEFAULT_FILE_STATUSES).length,
     isLoading: false,
     refresh: async () => {},
@@ -189,9 +185,6 @@ export const baseModel = ({
       upstreamAheadBehind: model.upstreamAheadBehind,
       upstreamStatus: model.upstreamStatus,
       error,
-      hashVersion: model.hashVersion,
-      statusHash: model.statusHash,
-      diffHash: model.diffHash,
     });
     model.scopeStatesByScope = {
       target: derivedScopeState,
@@ -343,7 +336,6 @@ const emptyDiffScopeState: DiffScopeState = {
   error: null,
   hashVersion: 1,
   statusHash: "0123456789abcdef",
-  diffHash: "fedcba9876543210",
 };
 
 /** A Git panel of a task worktree without changes. */
@@ -366,9 +358,6 @@ export const cleanGitPanelModel: AgentStudioGitPanelModel = {
   upstreamAheadBehind: null,
   upstreamStatus: "tracking",
   fileStatuses: [],
-  hashVersion: 1,
-  statusHash: "0123456789abcdef",
-  diffHash: "fedcba9876543210",
   uncommittedFileCount: 0,
   isLoading: false,
   refresh: async () => {},

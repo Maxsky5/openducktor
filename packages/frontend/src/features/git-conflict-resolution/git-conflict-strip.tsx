@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import type { GitConflict } from "@openducktor/frontend-core/git/contracts";
 import {
   getGitConflictCopy,
-  UNIDENTIFIED_GIT_CONFLICT_DESCRIPTION,
+  UNIDENTIFIED_GIT_CONFLICT_MESSAGE,
 } from "@openducktor/frontend-core/git/conflicts/conflict-copy";
 import { GIT_CONFLICT_TEST_IDS } from "./constants";
 import { GitConflictActions } from "./git-conflict-actions";
@@ -18,7 +18,7 @@ type GitConflictStripProps = {
 
 const toConflictDescription = (conflict: GitConflict): ReactNode => {
   const { operationLabel } = getGitConflictCopy(conflict.operation);
-  if (!conflict.operation) return UNIDENTIFIED_GIT_CONFLICT_DESCRIPTION;
+  if (!conflict.operation) return UNIDENTIFIED_GIT_CONFLICT_MESSAGE;
   return (
     <>
       The {operationLabel}

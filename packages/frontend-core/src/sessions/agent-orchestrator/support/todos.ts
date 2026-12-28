@@ -2,10 +2,10 @@ import {
   agentSessionTodoPayloadListSchema,
   agentToolDataSchema,
   type AgentToolData,
+  parseJsonWith,
 } from "@openducktor/contracts";
 import { z } from "zod";
 import { type AgentSessionTodoItem, normalizeAgentSessionTodoList } from "@openducktor/core";
-import { parseToolOutput } from "../../messages/tool-output-utils";
 
 const todoOutputListSchema = agentSessionTodoPayloadListSchema();
 const todoInputListSchema = agentSessionTodoPayloadListSchema({ allowStringEntries: true });
@@ -13,7 +13,7 @@ const todoInputListSchema = agentSessionTodoPayloadListSchema({ allowStringEntri
 export const parseTodosFromToolOutput = (
   output: string | undefined,
 ): AgentSessionTodoItem[] | null => {
-  const parsed = parseToolOutput(z.json(), output);
+  const parsed = parseJsonWith(z.json(), output);
   const todos = Array.isArray(parsed) ? parsed : agentToolDataSchema.safeParse(parsed).data?.todos;
   return Array.isArray(todos)
     ? normalizeAgentSessionTodoList(todoOutputListSchema.parse(todos))

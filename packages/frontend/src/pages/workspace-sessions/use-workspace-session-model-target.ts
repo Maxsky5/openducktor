@@ -1,6 +1,6 @@
 import type { WorkspaceSession } from "@openducktor/contracts";
 import { useMemo } from "react";
-import { useRuntimeAvailabilityContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
+import { useRuntimeDefinitionsContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
 import type { RuntimeCatalogRef } from "@openducktor/frontend-core/queries/runtime-catalog";
 import { useRuntimeModelCatalogQuery } from "@openducktor/frontend-core/queries/use-runtime-model-catalogs";
 import type { SessionModelTarget } from "./workspace-session-model-resources";
@@ -32,7 +32,7 @@ export function useWorkspaceSessionModelTarget({
     }
     return ref;
   }, [runnerId, workspaceId, runtimeKind, runtimeProfileId, workingDirectory]);
-  const { loadRepoRuntimeCatalog } = useRuntimeAvailabilityContext();
+  const { loadRepoRuntimeCatalog } = useRuntimeDefinitionsContext();
   const { catalog, error, isLoading, retry } = useRuntimeModelCatalogQuery({
     runtimeRef,
     loadRuntimeCatalog: loadRepoRuntimeCatalog,

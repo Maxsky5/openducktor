@@ -32,9 +32,8 @@ const selectRuntimeDataInput = (session: AgentSessionState | null): RuntimeDataI
 export function useSessionRuntimeInfo(): SelectedSessionRuntimeData {
   const target = useSessionTarget();
   const runtimeReadiness = useSessionRuntimeReadiness();
-  const { allRuntimeDefinitions, loadRepoRuntimeCatalog } = useRuntimeAvailabilityContext(
-    target.identity.runnerId,
-  );
+  const { allRuntimeDefinitions: runtimeDefinitions, loadRepoRuntimeCatalog } =
+    useRuntimeAvailabilityContext(target.identity.runnerId);
   const { readSessionTodos } = useAgentOperationsContext();
   const input = useSessionSelector(target.identity, selectRuntimeDataInput);
   const selectedSession = useMemo<SessionRuntimeDataTarget | null>(() => {
@@ -56,7 +55,7 @@ export function useSessionRuntimeInfo(): SelectedSessionRuntimeData {
     workspaceId: target.workspace.workspaceId,
     selectedSession,
     sessionState: input.awaitingKickoff,
-    runtimeDefinitions: allRuntimeDefinitions,
+    runtimeDefinitions,
     runtimeReadinessState: runtimeReadiness.state,
     loadRuntimeCatalog: loadRepoRuntimeCatalog,
     readSessionTodos,

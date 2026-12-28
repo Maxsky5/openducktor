@@ -1,4 +1,3 @@
-import { toTranscriptAttachment } from "@openducktor/frontend-core/drafts/agent-chat-attachments";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import type { UserAttachmentPart } from "@openducktor/frontend-core/sessions/messages/agent-chat-user-message-content";
 import { useQuery } from "@tanstack/react-query";
@@ -36,7 +35,7 @@ export const AttachmentPreview = memo(function AttachmentPreview({
   rowKey: string;
 }): ReactElement {
   const theme = useAppTheme();
-  const attachment = toTranscriptAttachment(part.attachment);
+  const { attachment } = part;
   const previewable =
     attachment.kind === "image" &&
     attachment.localPreviewAvailable !== false &&

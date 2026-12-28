@@ -19,7 +19,7 @@ import { cn } from "@/lib/utils";
 import { workflowPath, workflowVersionPath } from "../workflow-routes";
 import { STATUS_PILL_CLASS, StatusLabel, StatusMark } from "../workflow-status";
 import type { StatusText } from "../workflow-status-text";
-import { publishedAtText } from "./published-at";
+import { formatDateTime } from "@openducktor/frontend-core/lib/date-time";
 
 function MenuHeading({ children }: { children: string }): ReactElement {
   return (
@@ -160,7 +160,7 @@ export function VersionSwitcher({
             key={version.version}
             title={`Version ${version.version}`}
             {...(version.version === latestVersion ? { badge: "Latest" } : {})}
-            detail={`${publishedAtText(version.publishedAt)} · ${plural(version.taskCount, "task")}`}
+            detail={`${formatDateTime(version.publishedAt)} · ${plural(version.taskCount, "task")}`}
             current={routeVersion === version.version}
             mark={<StatusMark tone="locked" />}
             onSelect={() => navigate(workflowVersionPath(workflowId, version.version))}

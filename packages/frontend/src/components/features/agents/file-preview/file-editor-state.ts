@@ -4,6 +4,7 @@ import type {
   WorkspaceTextFileWriteResult,
 } from "@openducktor/contracts";
 import type { ArchiveFileDraft } from "@openducktor/frontend-core/operations/background-operation-store";
+import { createStore } from "zustand/vanilla";
 
 export type TextFileResult = Extract<WorkspaceTextFileReadResult, { kind: "text" }>;
 
@@ -238,27 +239,22 @@ export type FileEditorStore = {
 };
 
 export const createFileEditorStore = (): FileEditorStore => {
-  let state = INITIAL_FILE_EDITOR_STATE;
+  const store = createStore<FileEditorState>(() => INITIAL_FILE_EDITOR_STATE);
   let lastDraft: ArchiveFileDraft | null = null;
   let editedAt: number | null = null;
-  const listeners = new Set<() => void>();
   return {
-    get: () => state,
+    get: store.getState,
     dispatch: (action) => {
+      const state = store.getState();
       const next = fileEditorReducer(state, action);
       if (next === state) return;
+      // The listeners read this time, so it changes before the state.
       if (action.type === "edit") editedAt = Date.now();
-      state = next;
-      for (const listener of listeners) listener();
+      store.setState(next, true);
     },
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: store.subscribe,
     draft: () => {
-      const { session, draftContents, isDirty } = state;
+      const { session, draftContents, isDirty } = store.getState();
       if (!session || !isDirty) return null;
       if (
         lastDraft?.fileId !== session.id ||

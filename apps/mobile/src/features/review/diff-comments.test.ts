@@ -225,7 +225,6 @@ const draft = (id: string, overrides: Partial<InlineCommentDraft> = {}): InlineC
   revision: 1,
   submissionId: null,
   createdAt: 1,
-  updatedAt: 1,
   status: "pending",
   ...overrides,
 });
@@ -295,9 +294,6 @@ const partlyStaged = (staged: string): DiffDataState => ({
   upstreamAheadBehind: null,
   upstreamStatus: "tracking",
   fileStatuses: [],
-  hashVersion: null,
-  statusHash: null,
-  diffHash: null,
   uncommittedFileCount: 1,
   isLoading: false,
 });

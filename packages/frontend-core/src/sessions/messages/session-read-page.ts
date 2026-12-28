@@ -3,13 +3,13 @@ import {
   parseSessionLink,
   type ReadSessionMessage,
   readSessionResultSchema,
+  parseJsonWith,
 } from "@openducktor/contracts";
 import type { ToolMeta } from "./agent-chat-message-card-model.types";
 import { TOOLS_SENDER_NAME } from "./agent-chat-user-message-content";
 import { formatTime } from "./message-formatting";
 import { readOdtToolName } from "./odt-tool-call";
 import type { SessionToolTarget } from "./session-tool-call";
-import { parseToolOutput } from "./tool-output-utils";
 
 /** Who wrote a message of a read session: the user, its agent, an automation, or another agent. */
 export type SessionReadSender =
@@ -71,7 +71,7 @@ export const readSessionReadPage = (meta: ToolMeta): SessionReadPage | null => {
   if (readOdtToolName(meta.tool) !== ODT_READ_SESSION_TOOL_NAME) return null;
   const known = pages.get(meta);
   if (known !== undefined) return known;
-  const result = parseToolOutput(readSessionResultSchema, meta.output);
+  const result = parseJsonWith(readSessionResultSchema, meta.output);
   const page = result
     ? {
         // A read names only a cut message, so the list keys each message by its place.

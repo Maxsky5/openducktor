@@ -4,7 +4,6 @@ import { describe, expect, test } from "bun:test";
 import type { WorkspaceSession } from "@openducktor/contracts";
 import { createAgentMessageSendReceipt } from "../../test-support/agent-message-send-fixture";
 import { createTaskCardFixture } from "../../test-support/shared-test-fixtures";
-import type { GitConflict } from "../contracts";
 import {
   buildTaskConflictPrompt,
   CHAT_CONFLICT_DIRECTORY_MISMATCH_REASON,
@@ -16,18 +15,12 @@ import {
 import {
   detectedGitConflict,
   gitConflictDescription,
-  UNIDENTIFIED_GIT_CONFLICT_DESCRIPTION,
+  UNIDENTIFIED_GIT_CONFLICT_MESSAGE,
 } from "./conflict-copy";
 import { workspaceSessionRecord } from "../../test-support/workspace-session-fixtures";
+import { createGitConflictFixture } from "../../test-support/local-changes-fixture";
 
-const conflict: GitConflict = {
-  operation: "rebase",
-  currentBranch: "feature/task-1",
-  targetBranch: "origin/main",
-  conflictedFiles: ["src/conflict.ts"],
-  output: "CONFLICT (content): Merge conflict in src/conflict.ts",
-  workingDir: "/repo/worktrees/task-1",
-};
+const conflict = createGitConflictFixture();
 
 const builder = (externalSessionId: string, workingDirectory: string) => ({
   runnerId: TEST_RUNNER_ID,
@@ -45,7 +38,7 @@ describe("conflict copy", () => {
       "The rebase is still paused on conflicts.",
     );
     expect(gitConflictDescription({ ...conflict, operation: null })).toBe(
-      UNIDENTIFIED_GIT_CONFLICT_DESCRIPTION,
+      UNIDENTIFIED_GIT_CONFLICT_MESSAGE,
     );
   });
 

@@ -6,14 +6,12 @@ import type {
 } from "@openducktor/contracts";
 import {
   type AgentModelCatalog,
+  type AttachmentToCheck,
   BLOCKED_ON_INPUT_REASON,
   goalDrivesWork,
   steeringPartsBlockedReason,
 } from "@openducktor/core";
-import {
-  type AttachmentToCheck,
-  runningTurnAttachmentBlockedReason,
-} from "../../drafts/agent-chat-attachments";
+import { runningTurnAttachmentBlockedReason } from "../../drafts/agent-chat-attachments";
 import { type AgentChatComposerDraft } from "../../drafts/agent-chat-composer-draft";
 import { segmentsToUserMessageParts } from "../../drafts/agent-chat-composer-message-parts";
 import { isReusablePromptSlashCommand } from "./agent-chat-reusable-prompts";

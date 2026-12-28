@@ -12,10 +12,8 @@ import {
 import { GitConfirmationDialog } from "@/components/features/agents/agent-studio-git-panel/git-confirmation-dialog";
 import { PullRequestLink } from "@/components/features/pull-request-link";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import {
-  formatMergedAt,
-  MERGED_PULL_REQUEST_CONFIRM_COPY as COPY,
-} from "@openducktor/frontend-core/tasks/pull-requests/merged-pull-request-confirm-copy";
+import { formatDateTime } from "@openducktor/frontend-core/lib/date-time";
+import { MERGED_PULL_REQUEST_CONFIRM_COPY as COPY } from "@openducktor/frontend-core/tasks/pull-requests/merged-pull-request-confirm-copy";
 import type { CloseTaskOptions } from "@openducktor/frontend-core/types/task-close";
 
 type MergedPullRequestConfirmDialogProps = {
@@ -94,7 +92,7 @@ export const MergedPullRequestConfirmDialog = memo(function MergedPullRequestCon
                   {COPY.mergedAtHeading}
                 </p>
                 <p className="mt-1 text-sm text-foreground">
-                  {formatMergedAt(pullRequest.mergedAt)}
+                  {formatDateTime(pullRequest.mergedAt)}
                 </p>
               </div>
             ) : null}

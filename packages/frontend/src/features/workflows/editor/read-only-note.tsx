@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Lock } from "lucide-react";
 import type { ReactElement } from "react";
 import { useEditorState } from "./editor-context";
-import { publishedAtText } from "./published-at";
+import { formatDateTime } from "@openducktor/frontend-core/lib/date-time";
 
 function NoteChip({ text }: { text: string }): ReactElement {
   return (
@@ -31,7 +31,7 @@ function VersionNote({ routeVersion }: { routeVersion: number }): ReactElement |
   if (!version) return null;
   return (
     <NoteChip
-      text={`Published ${publishedAtText(version.publishedAt)} · ${
+      text={`Published ${formatDateTime(version.publishedAt)} · ${
         version.taskCount === 0 ? "No task uses it" : `Used by ${plural(version.taskCount, "task")}`
       }`}
     />

@@ -7,6 +7,7 @@ import {
   parseSessionLink,
   type SessionAddress,
 } from "./session-link";
+import { parseJsonWith } from "./json-text";
 
 /**
  * The Message Context codec writes and reads every piece of text that OpenDucktor adds to a user
@@ -317,13 +318,7 @@ const jsonStringSchema = z.string();
 
 const readValue = (raw: string | undefined): string | null => {
   if (raw === undefined) return null;
-  if (!raw.startsWith('"')) return raw;
-  try {
-    const value = jsonStringSchema.safeParse(JSON.parse(raw));
-    return value.success ? value.data : null;
-  } catch {
-    return null;
-  }
+  return raw.startsWith('"') ? parseJsonWith(jsonStringSchema, raw) : raw;
 };
 
 const readRange = (raw: string | undefined): { start: number; end: number } | null => {

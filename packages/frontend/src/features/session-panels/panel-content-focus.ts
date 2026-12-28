@@ -1,4 +1,5 @@
 import { useState, useSyncExternalStore } from "react";
+import { createStore } from "zustand/vanilla";
 
 /**
  * A request to move keyboard focus into the content of a tab, such as the editor of a file tab or
@@ -19,28 +20,16 @@ export type PanelContentFocusStore = {
 };
 
 export const createPanelContentFocusStore = (): PanelContentFocusStore => {
-  let focus: PanelContentFocus | null = null;
+  const store = createStore<PanelContentFocus | null>(() => null);
   let lastRequest = 0;
-  const listeners = new Set<() => void>();
-  const set = (next: PanelContentFocus | null): void => {
-    focus = next;
-    for (const listener of listeners) listener();
-  };
   return {
     request: (entryId) => {
       lastRequest += 1;
-      set({ entryId, request: lastRequest });
+      store.setState({ entryId, request: lastRequest }, true);
     },
-    done: () => {
-      if (focus !== null) set(null);
-    },
-    read: () => focus,
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    done: () => store.setState(null, true),
+    read: store.getState,
+    subscribe: store.subscribe,
   };
 };
 

@@ -18,13 +18,14 @@ import {
   type SessionKey,
   type SessionWaitStatus,
   waitSessionReplyResultSchema,
+  parseJsonWith,
 } from "@openducktor/contracts";
 import { plural } from "../../lib/plural";
 import type { ToolMeta } from "./agent-chat-message-card-model.types";
 import { readOdtToolName } from "./odt-tool-call";
 import { readInputString } from "./tool-input-utils";
 import { isToolMessageActive } from "./tool-lifecycle";
-import { parseCompletedToolOutput, parseToolOutput } from "./tool-output-utils";
+import { parseCompletedToolOutput } from "./tool-output-utils";
 
 /** The names of session and subagent tools in the transcript and tool details. */
 export const SESSION_TOOL_DISPLAY_NAMES: ReadonlyMap<OdtToolName, string> = new Map([
@@ -335,7 +336,7 @@ export const readSessionToolLine = (meta: ToolMeta): SessionToolLine | null => {
 export const readSessionSendId = (meta: ToolMeta): string | null => {
   const odtTool = readOdtToolName(meta.tool);
   if (odtTool === ODT_SEND_SESSION_MESSAGE_TOOL_NAME) {
-    return parseToolOutput(sendSessionMessageResultSchema, meta.output)?.sendId ?? null;
+    return parseJsonWith(sendSessionMessageResultSchema, meta.output)?.sendId ?? null;
   }
   if (odtTool === ODT_WAIT_SESSION_REPLY_TOOL_NAME) return readInputString(meta.input, ["sendId"]);
   return null;

@@ -8,6 +8,7 @@ import type {
   SessionNavigationEntry,
   SessionNavigationModel,
 } from "@openducktor/frontend-core/sessions/navigation/session-navigation-read-model";
+import { createStore } from "zustand/vanilla";
 
 export type SessionSelection = {
   visibleKey: string | null;
@@ -25,21 +26,15 @@ export type SessionSelectionStore = {
 };
 
 export const createSessionSelectionStore = (initial: SessionSelection): SessionSelectionStore => {
-  let current = initial;
-  const listeners = new Set<() => void>();
+  const store = createStore<SessionSelection>(() => initial);
   return {
-    get: () => current,
+    get: store.getState,
     set(next) {
+      const current = store.getState();
       if (next.entryKey === current.entryKey && next.visibleKey === current.visibleKey) return;
-      current = next;
-      for (const listener of listeners) listener();
+      store.setState(next, true);
     },
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: store.subscribe,
   };
 };
 

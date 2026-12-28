@@ -4,6 +4,7 @@ import { ODT_MCP_BRIDGE_VERSION } from "./odt-mcp-schemas";
 import { knownRuntimeKindSchema } from "./runtime-kind-schemas";
 import { workflowIdSchema } from "./workflow-condition-schemas";
 import { workflowSourceSchema } from "./workflow-library-schemas";
+import { parseJsonWith } from "./json-text";
 
 /** The `HostValidationError.details.reason` of a draft save that read an older draft. */
 export const WORKFLOW_DRAFT_STALE_REASON = "workflow_draft_stale" as const;
@@ -76,15 +77,8 @@ export const splitWorkflowEditorContext = (text: string): WorkflowEditorContextS
     openIndex + WORKFLOW_CONTEXT_OPEN_TAG.length,
     trimmedEnd.length - WORKFLOW_CONTEXT_CLOSE_TAG.length,
   );
-  let value: unknown;
-  try {
-    value = JSON.parse(json);
-  } catch {
-    return { text, context: null };
-  }
-  const parsed = workflowEditorChatContextSchema.safeParse(value);
-  if (!parsed.success) return { text, context: null };
-  return { text: trimmedEnd.slice(0, openIndex).trimEnd(), context: parsed.data };
+  const context = parseJsonWith(workflowEditorChatContextSchema, json);
+  return context ? { text: trimmedEnd.slice(0, openIndex).trimEnd(), context } : { text, context };
 };
 
 /** The text of a user message without a valid trailing open workflow context block. */

@@ -62,7 +62,6 @@ describe("diff-normalization", () => {
       upstreamStatus: "tracking",
       hashVersion: 1,
       statusHash: "status-1",
-      diffHash: "diff-1",
     });
     expect(snapshot.fileStatuses.map((fileStatus) => fileStatus.path)).toEqual([
       "src/main.ts",

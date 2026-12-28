@@ -10,9 +10,6 @@ export type DiagnosticsToastIssue = {
   severity: "error";
 };
 
-export const hasTaskStoreCheckFailure = (check: TaskStoreCheck | null): boolean =>
-  check !== null && !isRepoStoreReady(check);
-
 export const buildDiagnosticsToastIssues = ({
   activeWorkspace,
   pathCheck,
@@ -32,7 +29,7 @@ export const buildDiagnosticsToastIssues = ({
   if (taskStoreCheck.failureKind === "timeout") return issues;
   const store = taskStoreCheck.data;
   let storeDetail = taskStoreCheck.error;
-  if (storeDetail === null && store !== null && hasTaskStoreCheckFailure(store)) {
+  if (storeDetail === null && store !== null && !isRepoStoreReady(store)) {
     storeDetail = store.repoStoreHealth.detail ?? store.taskStoreError;
   }
   if (storeDetail) {

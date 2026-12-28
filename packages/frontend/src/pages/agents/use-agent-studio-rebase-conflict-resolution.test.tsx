@@ -1,6 +1,4 @@
-import { EMPTY_PROMPT_SETTINGS } from "@openducktor/workflows";
 import { describe, expect, mock, test } from "bun:test";
-import type { GitConflict } from "@openducktor/frontend-core/git/contracts";
 import { GitConflictRequestCancelled } from "@openducktor/frontend-core/git/conflicts/conflict-assistance";
 import {
   type SessionStartWorkflowResult,
@@ -24,11 +22,22 @@ import {
 } from "./agent-studio-test-utils";
 import { useAgentStudioRebaseConflictResolution } from "./use-agent-studio-rebase-conflict-resolution";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { createGitConflictFixture } from "@openducktor/frontend-core/test-support/local-changes-fixture";
+import { effectiveRepoConfigFixture } from "@openducktor/frontend-core/test-support/repo-config-fixture";
+import { createSettingsSnapshotFixture } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
+import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 
 type HookArgs = Parameters<typeof useAgentStudioRebaseConflictResolution>[0];
 
 const createHookHarness = (initialProps: HookArgs) =>
-  createSharedHookHarness(useAgentStudioRebaseConflictResolution, initialProps);
+  createSharedHookHarness(useAgentStudioRebaseConflictResolution, initialProps, {
+    connection: createTestClientConnection({
+      client: {
+        workspaceGetRepoConfig: async (workspaceId) => effectiveRepoConfigFixture({ workspaceId }),
+        workspaceGetSettingsSnapshot: async () => createSettingsSnapshotFixture(),
+      },
+    }),
+  });
 
 const sessionWorkflowResult = (externalSessionId: string) => ({
   runnerId: TEST_RUNNER_ID,
@@ -52,16 +61,6 @@ const buildSession = (overrides: Parameters<typeof createAgentSessionSummaryFixt
     status: "running",
     ...overrides,
   });
-
-const createConflict = (overrides: Partial<GitConflict> = {}) => ({
-  operation: "rebase" as const,
-  currentBranch: "feature/task-1",
-  targetBranch: "origin/main",
-  conflictedFiles: ["src/conflict.ts"],
-  output: "CONFLICT (content): Merge conflict in src/conflict.ts",
-  workingDir: "/repo/worktrees/task-1",
-  ...overrides,
-});
 
 const createBaseArgs = (overrides: Partial<HookArgs> = {}): HookArgs => {
   const builderSession = buildSession({
@@ -102,7 +101,6 @@ const createBaseArgs = (overrides: Partial<HookArgs> = {}): HookArgs => {
     },
     scheduleQueryUpdate: mock(() => {}),
     startSessionRequest: mock(async () => sessionWorkflowResult("build-new-1")),
-    loadPromptSettings: mock(async () => EMPTY_PROMPT_SETTINGS),
     ...overrides,
   };
 };
@@ -280,7 +278,9 @@ describe("useAgentStudioRebaseConflictResolution", () => {
     try {
       await harness.mount();
 
-      const resolved = await harness.getLatest().handleResolveRebaseConflict(createConflict());
+      const resolved = await harness
+        .getLatest()
+        .handleResolveRebaseConflict(createGitConflictFixture());
 
       expect(resolved).toEqual(
         expect.objectContaining({ acceptedMessage: expect.objectContaining({ state: "read" }) }),
@@ -318,7 +318,9 @@ describe("useAgentStudioRebaseConflictResolution", () => {
     try {
       await harness.mount();
 
-      const resolved = await harness.getLatest().handleResolveRebaseConflict(createConflict());
+      const resolved = await harness
+        .getLatest()
+        .handleResolveRebaseConflict(createGitConflictFixture());
 
       expect(resolved).toBe(false);
       expect(args.scheduleQueryUpdate).toHaveBeenCalledTimes(0);
@@ -360,7 +362,9 @@ describe("useAgentStudioRebaseConflictResolution", () => {
     try {
       await harness.mount();
 
-      const resolved = await harness.getLatest().handleResolveRebaseConflict(createConflict());
+      const resolved = await harness
+        .getLatest()
+        .handleResolveRebaseConflict(createGitConflictFixture());
 
       expect(resolved).toEqual(
         expect.objectContaining({ acceptedMessage: expect.objectContaining({ state: "read" }) }),
@@ -483,7 +487,7 @@ function createRetryHarness(overrides: Partial<Pick<HookArgs, "assertSessionCanS
     send,
     start: async (ownerGuard?: () => void): Promise<SessionStartWorkflowResult> => {
       await expect(
-        harness.getLatest().handleResolveRebaseConflict(createConflict(), ownerGuard),
+        harness.getLatest().handleResolveRebaseConflict(createGitConflictFixture(), ownerGuard),
       ).rejects.toThrow(failure);
       const workflow = workflows.at(-1);
       if (!workflow?.retryPostStartMessage) throw new Error("Message retry is missing");

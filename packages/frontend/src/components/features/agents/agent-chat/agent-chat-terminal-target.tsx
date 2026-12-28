@@ -11,6 +11,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { createStore } from "zustand/vanilla";
 
 type ComposerTerminalTargetStore = {
   read: () => TerminalChatTarget | null;
@@ -25,24 +26,11 @@ type ComposerTerminalTargetChannel = Readonly<{
 
 const createComposerTerminalTargetStore = (): ComposerTerminalTargetStore => {
   const targetsByOwner = new Map<symbol, TerminalChatTarget>();
-  let published: TerminalChatTarget | null = null;
-  const listeners = new Set<() => void>();
-
-  const sync = (): void => {
-    const next = [...targetsByOwner.values()].at(-1) ?? null;
-    if (next === published) return;
-    published = next;
-    for (const listener of listeners) listener();
-  };
+  const store = createStore<TerminalChatTarget | null>(() => null);
 
   return {
-    read: () => published,
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    read: store.getState,
+    subscribe: store.subscribe,
     publish: (owner, target) => {
       if (target === null) {
         if (!targetsByOwner.delete(owner)) return;
@@ -51,7 +39,7 @@ const createComposerTerminalTargetStore = (): ComposerTerminalTargetStore => {
         targetsByOwner.delete(owner);
         targetsByOwner.set(owner, target);
       }
-      sync();
+      store.setState([...targetsByOwner.values()].at(-1) ?? null, true);
     },
   };
 };

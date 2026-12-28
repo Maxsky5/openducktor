@@ -9,8 +9,8 @@ import {
   appendAttachmentsToDraft,
   applyComposerDraftEdit,
   removeAttachmentFromDraft,
-  type TerminalExcerpt,
 } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
+import type { TerminalExcerpt } from "@openducktor/frontend-core/terminals/terminal-excerpt";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   applyComposerTextChange,

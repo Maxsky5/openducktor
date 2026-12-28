@@ -9,7 +9,7 @@ import type {
   AgentRuntimeCatalog,
   RuntimeWorkingDirectoryRef,
 } from "@openducktor/core";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { createElement, type PropsWithChildren, type ReactElement, useMemo, useState } from "react";
 import { getAvailableRuntimeDefinitions } from "../../lib/agent-runtime";
 import { errorMessage } from "../../lib/errors";
@@ -19,7 +19,7 @@ import {
   RuntimeDefinitionsContext,
   type RuntimeDefinitionsContextValue,
 } from "../app-state-contexts";
-import { runtimeDefinitionsQueryOptions, runtimeQueryKeys } from "../../queries/runtime";
+import { runtimeDefinitionsQueryOptions } from "../../queries/runtime";
 import { settingsSnapshotQueryOptions } from "../../queries/workspace";
 
 type AppRuntimeProviderProps = PropsWithChildren<{
@@ -37,7 +37,6 @@ export function AppRuntimeProvider({
 }: AppRuntimeProviderProps): ReactElement {
   const [activeWorkspace, setActiveWorkspace] =
     useState<ActiveWorkspaceContextValue["activeWorkspace"]>(null);
-  const queryClient = useQueryClient();
   const selection = useRunnerSelection();
   const {
     data: runtimeDefinitions = [],
@@ -91,9 +90,6 @@ export function AppRuntimeProvider({
       isLoadingRuntimeDefinitions,
       runtimeDefinitionsError,
       refreshRuntimeDefinitions: async (): Promise<RuntimeDescriptor[]> => {
-        await queryClient.invalidateQueries({
-          queryKey: runtimeQueryKeys.definitions(),
-        });
         const refreshResult = await refetch();
         if (refreshResult.error) {
           throw refreshResult.error;
@@ -121,7 +117,6 @@ export function AppRuntimeProvider({
       isLoadingRuntimeDefinitions,
       isLoadingRuntimeSettings,
       hasSettingsSnapshot,
-      queryClient,
       refetch,
       refetchRuntimeSettings,
       runtimeDefinitions,

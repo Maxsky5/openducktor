@@ -10,17 +10,14 @@ import {
 } from "./task-worktree-paths";
 
 export type TaskWorktreeState = {
-  path: string | null;
   status: TaskWorktreeStatus;
+  path: string | null;
   error: string | null;
   /** Reads the worktree again. Rejects when the read fails. */
   retry: () => Promise<void>;
   isResolving: boolean;
   shouldBlockDiffLoading: boolean;
-  resolutionTaskId: string | null;
 };
-
-const EMPTY_ASYNC_RETRY = async (): Promise<void> => {};
 
 export function useTaskWorktree({
   workspaceId,
@@ -86,21 +83,11 @@ export function useTaskWorktree({
       path: read.path,
       status: read.status,
       error: read.error,
-      retry: plan.queryEnabled ? retry : EMPTY_ASYNC_RETRY,
+      retry,
       isResolving: read.isResolving,
       shouldBlockDiffLoading: read.shouldBlockDiffLoading,
-      resolutionTaskId: plan.queryEnabled ? taskId : null,
     }),
-    [
-      read.path,
-      read.status,
-      read.error,
-      read.isResolving,
-      read.shouldBlockDiffLoading,
-      plan.queryEnabled,
-      retry,
-      taskId,
-    ],
+    [read.path, read.status, read.error, read.isResolving, read.shouldBlockDiffLoading, retry],
   );
   return {
     worktree,

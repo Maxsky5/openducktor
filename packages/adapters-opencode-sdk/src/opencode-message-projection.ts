@@ -28,6 +28,7 @@ import {
   type AgentToolDenial,
   type AgentToolResultContent,
   type AgentUserMessageOrigin,
+  parseJsonWith,
 } from "@openducktor/contracts";
 import {
   completedOpenCodeReplies,
@@ -440,14 +441,7 @@ export const messageProjectionContext = (
  * text: the claude-agent provider sends none, and OpenCode fails a tool with malformed text and
  * reports it. `session.tool.called` then brings the parsed arguments.
  */
-const settledToolInput = (text: string) => {
-  if (!text) return undefined;
-  try {
-    return agentToolDataSchema.safeParse(JSON.parse(text)).data;
-  } catch {
-    return undefined;
-  }
-};
+const settledToolInput = (text: string) => parseJsonWith(agentToolDataSchema, text) ?? undefined;
 
 /**
  * OpenCode records that the transcript shows elsewhere or that only the model reads. A switch of

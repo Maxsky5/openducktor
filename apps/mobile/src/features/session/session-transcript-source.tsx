@@ -1,5 +1,5 @@
 import { useSessionTranscript } from "./use-session-transcript";
-import { useRuntimeAvailabilityContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
+import { useRuntimeDefinitionsContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
 import { matchesAgentSessionIdentity } from "@openducktor/frontend-core/lib/agent-session-identity";
 import { isAgentSessionTranscriptLoading } from "@openducktor/frontend-core/sessions/agent-orchestrator/transcript/session-transcript-state";
 import { useRuntimeTranscriptNoticeActions } from "@openducktor/frontend-core/sessions/readonly-transcript/use-runtime-transcript-notice-actions";
@@ -49,14 +49,14 @@ const gatedAction = (
   action && !gateOpen ? { ...action, disabled: true } : action;
 
 const useRuntimePresentation = (runtimeKind: AgentSessionIdentity["runtimeKind"]) => {
-  const { allRuntimeDefinitions } = useRuntimeAvailabilityContext();
+  const { runtimeDefinitions } = useRuntimeDefinitionsContext();
   return useMemo(
     () =>
       resolveAgentChatRuntimePresentation({
-        runtimeDefinitions: allRuntimeDefinitions,
+        runtimeDefinitions,
         runtimeKind,
       }),
-    [allRuntimeDefinitions, runtimeKind],
+    [runtimeDefinitions, runtimeKind],
   );
 };
 

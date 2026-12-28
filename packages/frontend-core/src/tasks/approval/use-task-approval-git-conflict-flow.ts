@@ -160,7 +160,7 @@ export function useTaskApprovalGitConflictFlow({
       } catch (error) {
         const description = errorMessage(error);
         if (!(error instanceof GitConflictRequestCancelled))
-          feedback.show("error", getGitConflictCopy(conflict.operation).builderFailureMessage, {
+          feedback.show("error", "Could not send conflict request to Builder", {
             description,
           });
         setGitConflictState((current) => ({

@@ -18,6 +18,7 @@ import {
   READ_EVENTS,
   READ_RECORDS,
 } from "./usage-codex-lines";
+import { parseJsonWith } from "@openducktor/contracts";
 
 const count = z.number().int().nonnegative();
 const label = z.string().min(1).optional().catch(undefined);
@@ -176,14 +177,8 @@ const rootOf = (payload: SessionMeta): string | null => {
 
 /** The root session of a rollout from its first line, or null when it is not session metadata. */
 export const codexRootOfFirstLine = (line: Buffer): string | null => {
-  let value: unknown;
-  try {
-    value = JSON.parse(line.toString("utf8"));
-  } catch {
-    return null;
-  }
-  const parsed = recordSchema.safeParse(value);
-  return parsed.success && parsed.data.type === "session_meta" ? rootOf(parsed.data.payload) : null;
+  const record = parseJsonWith(recordSchema, line.toString("utf8"));
+  return record?.type === "session_meta" ? rootOf(record.payload) : null;
 };
 
 const readSessionMeta = (state: CodexParserState, payload: SessionMeta) => {

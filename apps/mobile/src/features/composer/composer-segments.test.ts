@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { formatModelMention } from "@openducktor/contracts";
 import {
   type AgentChatComposerDraft,
-  appendTerminalExcerptToDraft,
   applyComposerDraftEdit,
   createFileReferenceSegment,
   createSkillReferenceSegment,
@@ -21,6 +20,7 @@ import {
   toReferenceSuggestion,
 } from "./composer-segments";
 import { sessionEntryFixture } from "@openducktor/frontend-core/test-support/session-directory-fixtures";
+import { appendTerminalExcerptToDraft } from "@openducktor/frontend-core/test-support/terminal-excerpt-draft";
 
 const allSupport = {
   supportsSlashCommands: true,

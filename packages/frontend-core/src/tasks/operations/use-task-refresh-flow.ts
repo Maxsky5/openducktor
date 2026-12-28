@@ -19,7 +19,6 @@ type UseTaskRefreshFlowArgs = {
 
 export type TaskRefreshFlow = {
   isManualLoadingTasks: boolean;
-  setIsLoadingTasks: (value: boolean) => void;
   resetManualLoading: () => void;
   refreshTasksWithOptions: (options?: TaskRefreshOptions) => Promise<void>;
   refreshTasks: () => Promise<void>;
@@ -67,7 +66,6 @@ export function useTaskRefreshFlow({
 
   return {
     isManualLoadingTasks,
-    setIsLoadingTasks: setIsManualLoadingTasks,
     resetManualLoading,
     refreshTasksWithOptions,
     refreshTasks,

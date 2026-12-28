@@ -22,7 +22,6 @@ export function TasksStateProvider({ children }: PropsWithChildren): ReactElemen
     linkingMergedPullRequestTaskId,
     unlinkingPullRequestTaskIds,
     pendingMergedPullRequest,
-    setIsLoadingTasks,
     clearTaskData,
     refreshTaskData,
     loadWorkspaceTasks,
@@ -109,15 +108,8 @@ export function TasksStateProvider({ children }: PropsWithChildren): ReactElemen
       loadWorkspaceTasks,
       refreshTasksWithOptions,
       clearTaskData,
-      setIsLoadingTasks,
     }),
-    [
-      clearTaskData,
-      loadWorkspaceTasks,
-      refreshTaskData,
-      refreshTasksWithOptions,
-      setIsLoadingTasks,
-    ],
+    [clearTaskData, loadWorkspaceTasks, refreshTaskData, refreshTasksWithOptions],
   );
 
   return createElement(

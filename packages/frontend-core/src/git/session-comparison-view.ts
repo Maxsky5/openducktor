@@ -110,9 +110,6 @@ function buildComparisonView(
     upstreamError: local.upstreamError ?? null,
     fileStatuses: local.fileStatuses,
     statusSnapshotKey: loadedScopesByScope.uncommitted ? toStatusSnapshotKey(local) : null,
-    hashVersion: local.hashVersion,
-    statusHash: local.statusHash,
-    diffHash: local.diffHash,
     uncommittedFileCount: local.uncommittedFileCount,
     isLoading: reads.isLoading,
   };

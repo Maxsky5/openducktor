@@ -1,5 +1,9 @@
 import { Effect } from "effect";
-import { type HostErrorResponse, hostErrorResponseSchema } from "@openducktor/contracts";
+import {
+  type HostErrorResponse,
+  hostErrorResponseSchema,
+  parseJsonWith,
+} from "@openducktor/contracts";
 import {
   type WebDependencyError,
   webDependencyFailure,
@@ -9,16 +13,9 @@ export type LocalHostErrorPayload = { message: string; payload: HostErrorRespons
 
 /** The structured payload of a JSON error body, or null for another body. */
 const parseStructuredErrorPayload = (trimmedText: string): LocalHostErrorPayload | null => {
-  let value: unknown;
-  try {
-    value = JSON.parse(trimmedText);
-  } catch {
-    return null;
-  }
-  const parsed = hostErrorResponseSchema.safeParse(value);
-  const message = parsed.success ? (parsed.data.error ?? parsed.data.message) : undefined;
-  if (!parsed.success || !message) return null;
-  return { message, payload: parsed.data };
+  const payload = parseJsonWith(hostErrorResponseSchema, trimmedText);
+  const message = payload?.error ?? payload?.message;
+  return payload && message ? { message, payload } : null;
 };
 
 export const readLocalHostErrorPayloadEffect = (

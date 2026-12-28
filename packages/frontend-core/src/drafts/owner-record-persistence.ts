@@ -22,7 +22,7 @@ const TRAILING_WAIT_MS = 1_000;
  */
 export type OwnerRecordPersistence<Item> = {
   /** Reads the saved items of the owner, or null when it has none. It sets a warning on failure. */
-  read: (ownerKey: string) => { items: Item[]; updatedAt: number } | null;
+  read: (ownerKey: string) => { items: Item[] } | null;
   /** Saves the owner after a short wait. */
   markChanged: (ownerKey: string) => void;
   /** Saves the owner now. */
@@ -133,9 +133,7 @@ export const createOwnerRecordPersistence = <Item>({
       try {
         const result = codec.read({ storage, ownerKey, now: new Date() });
         startCleanup();
-        return result.status === "restored"
-          ? { items: result.items, updatedAt: Date.parse(result.updatedAt) }
-          : null;
+        return result.status === "restored" ? { items: result.items } : null;
       } catch (error) {
         setWarning(ownerKey, "storage_unavailable");
         report(error);

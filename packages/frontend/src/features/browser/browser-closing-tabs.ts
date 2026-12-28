@@ -1,5 +1,6 @@
 import type { BrowserTabsStore } from "@openducktor/frontend-core/browser/browser-tabs-store";
 import { withId, withoutId } from "./tab-id-set";
+import { createStore } from "zustand/vanilla";
 
 /**
  * The browser tabs that this client asked the host to close. All views of the app share them, so
@@ -7,28 +8,20 @@ import { withId, withoutId } from "./tab-id-set";
  * when its close fails.
  */
 export const createBrowserClosingTabs = (store: Pick<BrowserTabsStore, "onChange">) => {
-  let ids: ReadonlySet<string> = new Set();
-  const listeners = new Set<() => void>();
-  const set = (next: ReadonlySet<string>): void => {
-    ids = next;
-    for (const listener of listeners) listener();
-  };
+  const closing = createStore<ReadonlySet<string>>(() => new Set());
   const remove = (tabId: string): void => {
-    if (!ids.has(tabId)) return;
-    set(withoutId(ids, tabId));
+    const ids = closing.getState();
+    if (ids.has(tabId)) closing.setState(withoutId(ids, tabId), true);
   };
   store.onChange((change) => {
     if (change.kind === "tab_closed") remove(change.tabId);
   });
   return {
-    subscribe(listener: () => void): () => void {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    ids: (): ReadonlySet<string> => ids,
+    subscribe: closing.subscribe,
+    ids: closing.getState,
     add(tabId: string): void {
-      if (ids.has(tabId)) return;
-      set(withId(ids, tabId));
+      const ids = closing.getState();
+      if (!ids.has(tabId)) closing.setState(withId(ids, tabId), true);
     },
     remove,
   };

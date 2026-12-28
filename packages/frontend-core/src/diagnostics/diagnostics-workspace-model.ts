@@ -13,7 +13,6 @@ import {
   isRepoStoreReady,
 } from "../lib/repo-store-health";
 import type { ObservedCheck } from "../types/diagnostics";
-import { hasTaskStoreCheckFailure } from "./check-diagnostics";
 import { buildObservedCheck, refreshFailureMessage } from "./diagnostics-check-section";
 import type {
   BuildDiagnosticsPanelModelInput,
@@ -63,7 +62,7 @@ export const collectWorkspaceState = (
   const repoStoreHealth = getRepoStoreHealth(taskStoreRead.data);
   if (taskStoreRead.error !== null && input.connectionLive) {
     reasons.push(refreshFailureMessage(TASK_STORE_TITLE, taskStoreRead.error));
-  } else if (repoStoreHealth !== null && hasTaskStoreCheckFailure(taskStoreRead.data)) {
+  } else if (repoStoreHealth !== null && !isRepoStoreReady(repoStoreHealth)) {
     reasons.push(getRepoStoreDetail(repoStoreHealth));
   }
   return {

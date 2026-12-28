@@ -24,7 +24,6 @@ export type AgentAssetActions = {
   deleteCopies: (copies: readonly AgentAssetCopy[]) => Promise<AgentAssetDeleteFailure[]>;
   setEnabled: (input: {
     definition: Omit<AgentAssetDefinitionRef, "revision">;
-    kind: AgentAssetKind;
     enabled: boolean;
   }) => Promise<void>;
   signIn: (input: {

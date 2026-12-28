@@ -18,7 +18,6 @@ export type GitRefreshComparison = {
 };
 
 /** The steps of one render. Each step uses the query keys of that render. */
-/** The reads come from the panel reads of the same render. */
 export type GitRefreshSteps = Pick<
   GitPanelReads,
   "readLocal" | "readComparison" | "readInBackground" | "markStale"

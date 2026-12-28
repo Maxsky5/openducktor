@@ -3,11 +3,9 @@ import { LOCAL_ATTACHMENT_BYTE_LIMIT } from "@openducktor/contracts";
 import type { DeviceFileReference } from "../platform/device-file";
 import {
   buildComposerAttachmentFromDeviceFile,
-  buildComposerAttachmentFromPath,
   classifyAttachment,
   inferAttachmentMime,
   readAttachmentFileName,
-  readAttachmentNameFromPath,
   validateComposerAttachments,
 } from "./agent-chat-attachments";
 import { createComposerAttachment } from "./agent-chat-composer-draft";
@@ -45,46 +43,22 @@ describe("agent-chat-attachments", () => {
     ).toBe(" report .pdf ");
   });
 
-  test("rehydrates uncommon supported extensions from their path", () => {
-    const attachment = buildComposerAttachmentFromPath("/tmp/preview.avif");
-
-    expect(attachment).toMatchObject({
-      name: "preview.avif",
-      kind: "image",
-      mime: "image/avif",
-      path: "/tmp/preview.avif",
-    });
-  });
-
-  test("reads attachment names from slash and backslash separated paths", () => {
-    expect(readAttachmentNameFromPath("/tmp/screenshots/preview.png")).toBe("preview.png");
-    expect(readAttachmentNameFromPath("C:\\Users\\max\\Downloads\\recording.webm")).toBe(
-      "recording.webm",
-    );
-    expect(readAttachmentNameFromPath("/tmp/screenshots/")).toBe("screenshots");
-  });
-
-  test("prefers persisted metadata when rebuilding from path", () => {
-    const attachment = buildComposerAttachmentFromPath("/tmp/blob.bin", {
-      name: "recording-from-runtime",
-      kind: "audio",
-      mime: "audio/ogg",
-    });
-
-    expect(attachment).toMatchObject({
-      name: "recording-from-runtime",
-      kind: "audio",
-      mime: "audio/ogg",
-      path: "/tmp/blob.bin",
-    });
+  test("classifies uncommon supported extensions without a MIME type", () => {
+    expect(classifyAttachment({ name: "preview.avif" })).toBe("image");
+    expect(inferAttachmentMime("preview.avif")).toBe("image/avif");
   });
 
   test("validates staged attachments against model capability data", () => {
-    const pdfAttachment = buildComposerAttachmentFromPath("/tmp/brief.pdf");
-    const imageAttachment = buildComposerAttachmentFromPath("/tmp/photo.png");
-    if (!pdfAttachment || !imageAttachment) {
-      throw new Error("Expected fixture attachments to classify");
-    }
+    const pdfAttachment = createComposerAttachment({
+      name: "brief.pdf",
+      kind: "pdf",
+      path: "/tmp/brief.pdf",
+    });
+    const imageAttachment = createComposerAttachment({
+      name: "photo.png",
+      kind: "image",
+      path: "/tmp/photo.png",
+    });
 
     expect(validateComposerAttachments([pdfAttachment], null)).toEqual({
       [pdfAttachment.id]: "The selected model does not expose attachment capability data.",
@@ -103,11 +77,18 @@ describe("agent-chat-attachments", () => {
   });
 
   test("validates staged attachments against model MIME constraints", () => {
-    const heicAttachment = buildComposerAttachmentFromPath("/tmp/photo.heic");
-    const pngAttachment = buildComposerAttachmentFromPath("/tmp/photo.png");
-    if (!heicAttachment || !pngAttachment) {
-      throw new Error("Expected fixture attachments to classify");
-    }
+    const heicAttachment = createComposerAttachment({
+      name: "photo.heic",
+      kind: "image",
+      mime: "image/heic",
+      path: "/tmp/photo.heic",
+    });
+    const pngAttachment = createComposerAttachment({
+      name: "photo.png",
+      kind: "image",
+      mime: "image/png",
+      path: "/tmp/photo.png",
+    });
 
     expect(
       validateComposerAttachments([heicAttachment, pngAttachment], {

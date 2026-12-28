@@ -1,4 +1,4 @@
-import type { SentReviewComment } from "@openducktor/contracts";
+import { reviewCommentCodeLines, type SentReviewComment } from "@openducktor/contracts";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import type { InlineCommentDraft } from "@openducktor/frontend-core/drafts/inline-comment-draft-store";
 import { reviewCommentTarget } from "@openducktor/frontend-core/drafts/review-comment-target";
@@ -49,14 +49,6 @@ function DiffDetails({
   );
 }
 
-const pendingDiffLines = (draft: InlineCommentDraft): DiffLines => {
-  const selected = draft.codeContext.filter((line) => line.isSelected);
-  return (selected.length > 0 ? selected : draft.codeContext).map(({ lineNumber, text }) => ({
-    lineNumber,
-    text,
-  }));
-};
-
 /**
  * A pending diff comment of the composer: the lines and the comment, read-only first, with
  * Remove and Edit, and Show in Changes. A diff comment cannot be empty.
@@ -87,7 +79,7 @@ export function PendingDiffCommentSheet({
               filePath={draft.filePath}
               diffScope={draft.diffScope}
               change={draft.side === "old" ? "removed" : "added"}
-              lines={pendingDiffLines(draft)}
+              lines={reviewCommentCodeLines(draft.codeContext)}
             />
             {workOwner ? (
               <Button

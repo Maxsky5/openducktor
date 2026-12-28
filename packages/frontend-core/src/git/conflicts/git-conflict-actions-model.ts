@@ -1,5 +1,5 @@
 import type { GitConflictAction, GitConflictOperation } from "../contracts";
-import { getGitConflictCopy, UNIDENTIFIED_GIT_CONFLICT_ASK_BLOCKED_REASON } from "./conflict-copy";
+import { getGitConflictCopy, UNIDENTIFIED_GIT_CONFLICT_MESSAGE } from "./conflict-copy";
 
 export type GitConflictActionsModel = {
   isDisabled: boolean;
@@ -45,8 +45,7 @@ export const createGitConflictActionsModel = ({
     actions.help = {
       isDisabled: isHandlingConflict || blockedReason !== null || operation === null,
       recipientLabel,
-      blockedReason:
-        operation === null ? UNIDENTIFIED_GIT_CONFLICT_ASK_BLOCKED_REASON : blockedReason,
+      blockedReason: operation === null ? UNIDENTIFIED_GIT_CONFLICT_MESSAGE : blockedReason,
       isPending: conflictAction === "ask_builder",
       label,
       onClick: onAsk,

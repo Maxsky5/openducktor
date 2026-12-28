@@ -30,7 +30,6 @@ const draft = (
   revision: 1,
   submissionId: null,
   createdAt: 1,
-  updatedAt: 1,
   status: "pending",
   ...overrides,
 });

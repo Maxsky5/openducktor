@@ -9,7 +9,7 @@ import type { ClientConnection } from "@openducktor/frontend-core/connection/cli
 import { ClientConnectionProvider } from "@openducktor/frontend-core/connection/client-connection-react";
 import {
   CONFLICT_ABORT_REFRESH_FAILED_TITLE,
-  UNIDENTIFIED_GIT_CONFLICT_ASK_BLOCKED_REASON,
+  UNIDENTIFIED_GIT_CONFLICT_MESSAGE,
 } from "@openducktor/frontend-core/git/conflicts/conflict-copy";
 import type { DiffDataState, GitConflict } from "@openducktor/frontend-core/git/contracts";
 import { createEmptyScopeState } from "@openducktor/frontend-core/git/model/scope-state";
@@ -56,9 +56,6 @@ const diffData = (): DiffDataState => ({
   upstreamAheadBehind: null,
   upstreamStatus: "tracking",
   fileStatuses: [],
-  hashVersion: null,
-  statusHash: null,
-  diffHash: null,
   uncommittedFileCount: 0,
   isLoading: false,
 });
@@ -256,7 +253,7 @@ describe("Git conflict request", () => {
       owner: taskOwner(async () => {}),
       gitConflict: conflict({ operation: null }),
     });
-    expect(view.result.current.askBlockedReason).toBe(UNIDENTIFIED_GIT_CONFLICT_ASK_BLOCKED_REASON);
+    expect(view.result.current.askBlockedReason).toBe(UNIDENTIFIED_GIT_CONFLICT_MESSAGE);
 
     await act(() => view.result.current.askAgent());
 
@@ -264,7 +261,7 @@ describe("Git conflict request", () => {
     expect(view.result.current.notice).toEqual({
       tone: "destructive",
       title: "Cannot contact the Builder",
-      message: UNIDENTIFIED_GIT_CONFLICT_ASK_BLOCKED_REASON,
+      message: UNIDENTIFIED_GIT_CONFLICT_MESSAGE,
     });
     view.unmount();
   });

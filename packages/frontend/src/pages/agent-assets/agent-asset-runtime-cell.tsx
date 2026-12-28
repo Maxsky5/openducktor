@@ -260,7 +260,6 @@ function ToggleSwitch({
     mutationFn: (next: boolean) =>
       actions.setEnabled({
         definition: { runtimeKind: runtimeKind, id: definition.id },
-        kind: definition.kind,
         enabled: next,
       }),
     onError: (cause) =>

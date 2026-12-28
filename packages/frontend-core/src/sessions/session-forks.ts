@@ -32,6 +32,7 @@ import type { StartupPresentation } from "./startup/startup-attempt-store";
 import { installStartupSessionRepair } from "./startup/repair-startup-session";
 import { errorMessage } from "../lib/errors";
 import { perConnection } from "../lib/per-connection";
+import { createStore } from "zustand/vanilla";
 
 type ForkStartupOptions = {
   onAttempt?: (id: string) => void;
@@ -226,20 +227,11 @@ const applyForkSummary = (store: AgentSessionsStore, summary: AgentSessionContro
 
 const createForkRequests = () => {
   const pending = new Map<string, Promise<unknown>>();
-  const listeners = new Set<() => void>();
-  let snapshot: ReadonlySet<string> = new Set();
-  const publish = () => {
-    snapshot = new Set(pending.keys());
-    for (const listener of listeners) listener();
-  };
+  const store = createStore<ReadonlySet<string>>(() => new Set());
+  const publish = () => store.setState(new Set(pending.keys()), true);
   return {
-    subscribe: (listener: () => void) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
-    getSnapshot: () => snapshot,
+    subscribe: store.subscribe,
+    getSnapshot: store.getState,
     run: <T>(key: string, perform: () => Promise<T>): Promise<T> => {
       const existing = pending.get(key);
       if (existing) {

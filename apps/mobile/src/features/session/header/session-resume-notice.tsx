@@ -84,9 +84,11 @@ export function SessionResumeNotice(): ReactElement | null {
 function ResumeNotice(): ReactElement | null {
   const { target, interaction } = useSessionScreen();
   const { identity, sessionKey } = target;
-  const { allRuntimeDefinitions } = useRuntimeAvailabilityContext(target.identity.runnerId);
+  const { allRuntimeDefinitions: runtimeDefinitions } = useRuntimeAvailabilityContext(
+    target.identity.runnerId,
+  );
   const runtimeDescriptor =
-    allRuntimeDefinitions.find((definition) => definition.kind === identity.runtimeKind) ?? null;
+    runtimeDefinitions.find((definition) => definition.kind === identity.runtimeKind) ?? null;
   const select = useMemo(
     () => (session: AgentSessionState | null) => selectResumeFacts(session, runtimeDescriptor),
     [runtimeDescriptor],

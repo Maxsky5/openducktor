@@ -33,7 +33,6 @@ import { cn } from "@/lib/utils";
 import type { AgentChatMessageQueueAction } from "@openducktor/frontend-core/sessions/send/agent-chat.types";
 import type { QueuedMessageActionRun } from "@openducktor/frontend-core/sessions/send/use-queued-message-action-runs";
 import { AgentChatAttachmentChip } from "./agent-chat-attachment-chip";
-import { toTranscriptAttachment } from "@openducktor/frontend-core/drafts/agent-chat-attachments";
 import {
   type QueuedMessage,
   readQueuedMessage,
@@ -443,7 +442,7 @@ function QueuedMessageBody({
           {attachmentParts.map((part) => (
             <AgentChatAttachmentChip
               key={part.attachment.id}
-              attachment={toTranscriptAttachment(part.attachment)}
+              attachment={part.attachment}
               error={
                 unavailable.has(part.attachment.id) ? LOCAL_ATTACHMENT_UNAVAILABLE_MESSAGE : null
               }

@@ -1,4 +1,4 @@
-import type { SentReviewComment } from "@openducktor/contracts";
+import { reviewCommentCodeLines, type SentReviewComment } from "@openducktor/contracts";
 import type {
   InlineCommentDraft,
   InlineCommentDraftStoreApi,
@@ -41,21 +41,15 @@ function DiffLines({ lines }: { lines: DiffTarget["codeLines"] }): ReactElement 
   );
 }
 
-const pendingTarget = (draft: InlineCommentDraft): DiffTarget => {
-  const selected = draft.codeContext.filter((line) => line.isSelected);
-  return {
-    filePath: draft.filePath,
-    folder: draft.workingDirectory ?? null,
-    diffScope: draft.diffScope,
-    startLine: draft.startLine,
-    endLine: draft.endLine,
-    change: draft.side === "old" ? "removed" : "added",
-    codeLines: (selected.length > 0 ? selected : draft.codeContext).map(({ lineNumber, text }) => ({
-      lineNumber,
-      text,
-    })),
-  };
-};
+const pendingTarget = (draft: InlineCommentDraft): DiffTarget => ({
+  filePath: draft.filePath,
+  folder: draft.workingDirectory ?? null,
+  diffScope: draft.diffScope,
+  startLine: draft.startLine,
+  endLine: draft.endLine,
+  change: draft.side === "old" ? "removed" : "added",
+  codeLines: reviewCommentCodeLines(draft.codeContext),
+});
 
 /** A diff comment as a feedback item, without its pending actions. */
 const diffItem = (target: DiffTarget, comment: string): FeedbackItem => {
