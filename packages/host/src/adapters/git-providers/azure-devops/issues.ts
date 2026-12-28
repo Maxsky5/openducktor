@@ -3,6 +3,7 @@ import { azureDevOpsCollectionUrl } from "@openducktor/core";
 import { Effect } from "effect";
 import { z } from "zod";
 import { HostOperationError, HostValidationError } from "../../../effect/host-errors";
+import { readTogether } from "../../../effect/read-together";
 import type { AzureAreaPathsPort } from "../../../ports/azure-area-paths-port";
 import type { GitProviderRepositoryPort, IssueReaderPort } from "../../../ports/git-provider-port";
 import type { AzureDevOpsRestClient } from "./rest-client";
@@ -131,6 +132,29 @@ const selectedArea = (config: GitProviderWorkspace, paths: string[]) => {
 };
 
 type TypeStates = Map<string, Map<string, string>>;
+/** The state requests of the work item types that run at the same time. */
+const TYPE_READS_TOGETHER = 8;
+
+const readStatesOfType = (
+  client: AzureDevOpsRestClient,
+  config: GitProviderWorkspace,
+  repository: AzureDevOpsRepository,
+  type: string,
+) =>
+  Effect.gen(function* () {
+    const response = yield* client.request(config, repository, {
+      operation: `list states for ${type}`,
+      path: `wit/workitemtypes/${encodeURIComponent(type)}/states`,
+      apiVersion: issueApiVersion(repository),
+    });
+    const states = yield* parse(
+      response.body,
+      workItemTypeStatesSchema,
+      "azureDevOps.states.parse",
+    );
+    return new Map(states.value.map((state) => [state.name, state.category]));
+  });
+
 const readTypeStates = (
   client: AzureDevOpsRestClient,
   config: GitProviderWorkspace,
@@ -143,24 +167,15 @@ const readTypeStates = (
       apiVersion: issueApiVersion(repository),
     });
     const types = yield* parse(response.body, workItemTypesSchema, "azureDevOps.states.parse");
+    const enabled = types.value.filter((type) => !type.isDisabled);
     const states: TypeStates = new Map();
-    for (const type of types.value) {
-      if (!type.isDisabled) {
-        const response = yield* client.request(config, repository, {
-          operation: `list states for ${type.name}`,
-          path: `wit/workitemtypes/${encodeURIComponent(type.name)}/states`,
-          apiVersion: issueApiVersion(repository),
-        });
-        const typeStates = yield* parse(
-          response.body,
-          workItemTypeStatesSchema,
-          "azureDevOps.states.parse",
-        );
-        states.set(
-          type.name,
-          new Map(typeStates.value.map((state) => [state.name, state.category])),
-        );
-      }
+    for (let start = 0; start < enabled.length; start += TYPE_READS_TOGETHER) {
+      const reads = yield* readTogether(
+        enabled.slice(start, start + TYPE_READS_TOGETHER).map(({ name }) => name),
+        (type) => readStatesOfType(client, config, repository, type),
+      );
+      // The first failure in the order of the types ends the read, as it names its type.
+      for (const [type, read] of reads) states.set(type, yield* read);
     }
     return states;
   });

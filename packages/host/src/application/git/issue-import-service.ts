@@ -22,6 +22,7 @@ import {
   HostOperationError,
   HostValidationError,
 } from "../../effect/host-errors";
+import { readTogether, type TogetherReads } from "../../effect/read-together";
 import type { IssueImportStorePort } from "../../ports/issue-import-store-port";
 import type { IssueReaderPort } from "../../ports/git-provider-port";
 import type { WorkspaceSettingsService } from "../workspaces/workspace-settings-service";
@@ -70,6 +71,9 @@ const readCursor = (
       "This Issue page is no longer valid for the current repository or search. Start from the first page.",
   });
 };
+
+/** The items of one import that the provider reads at the same time. */
+const ITEM_READS_TOGETHER = 6;
 
 const nextCursor = (cursor: Cursor): string =>
   Buffer.from(JSON.stringify(cursor)).toString("base64url");
@@ -353,8 +357,26 @@ export const createIssueImportService = ({
         const preparedGet = yield* Effect.result(reader.prepareGet(repoConfig, scope));
         const seen = new Set<string>();
         const results: IssueItemsImportResult["results"] = [];
-        for (const review of input.items) {
-          if (seen.has(review.sourceId)) {
+        const readItem = (sourceId: string) =>
+          preparedGet._tag === "Success"
+            ? preparedGet.success(sourceId)
+            : Effect.fail(preparedGet.failure);
+        let reads: TogetherReads<
+          string,
+          SourceIssue,
+          Effect.Error<ReturnType<typeof readItem>>
+        > = new Map();
+        for (const [index, review] of input.items.entries()) {
+          // The tasks of a group are created before the next group is read.
+          if (index % ITEM_READS_TOGETHER === 0) {
+            const group = input.items.slice(index, index + ITEM_READS_TOGETHER);
+            reads = yield* readTogether(
+              group.map(({ sourceId }) => sourceId).filter((sourceId) => !seen.has(sourceId)),
+              readItem,
+            );
+          }
+          const read = reads.get(review.sourceId);
+          if (seen.has(review.sourceId) || read === undefined) {
             results.push({
               sourceId: review.sourceId,
               outcome: "failed",
@@ -363,17 +385,9 @@ export const createIssueImportService = ({
             continue;
           }
           seen.add(review.sourceId);
-          if (preparedGet._tag === "Failure") {
-            results.push({
-              sourceId: review.sourceId,
-              outcome: "failed",
-              reason: errorMessage(preparedGet.failure),
-            });
-            continue;
-          }
           const outcome = yield* Effect.result(
             Effect.gen(function* () {
-              const source = yield* preparedGet.success(review.sourceId);
+              const source = yield* read;
               if (
                 source.sourceId !== review.sourceId ||
                 source.providerId !== reader.providerId ||
