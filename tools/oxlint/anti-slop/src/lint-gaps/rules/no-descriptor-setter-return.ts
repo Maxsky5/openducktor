@@ -7,9 +7,8 @@ const propertyNamed = (object: ESTree.Node | undefined, name: string): ESTree.No
   for (const property of object.properties) {
     if (
       property.type === "Property" &&
-      !property.computed &&
-      property.key.type === "Identifier" &&
-      property.key.name === name
+      ((!property.computed && property.key.type === "Identifier" && property.key.name === name) ||
+        (property.key.type === "Literal" && property.key.value === name))
     ) {
       return property.value;
     }

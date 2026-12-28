@@ -2,6 +2,14 @@ import { defineRule } from "@oxlint/plugins";
 
 import type { ESTree } from "@oxlint/plugins";
 
+const isRepeatable = (node: ESTree.Node): boolean => {
+  if (node.type === "MemberExpression") {
+    return isRepeatable(node.object) && (!node.computed || isRepeatable(node.property));
+  }
+  if (node.type === "BinaryExpression") return isRepeatable(node.left) && isRepeatable(node.right);
+  return node.type === "Identifier" || node.type === "ThisExpression" || node.type === "Literal";
+};
+
 /** Returns the list of `list.length > 0` and `list.length !== 0`. */
 const listWithLengthCheck = (test: ESTree.Expression): ESTree.Expression | null => {
   if (
@@ -17,8 +25,9 @@ const listWithLengthCheck = (test: ESTree.Expression): ESTree.Expression | null 
     return null;
   }
   const list = test.left.object;
-  // A call can return a new list each time, so the check and the loop can see different lists.
-  return list.type === "Identifier" || list.type === "MemberExpression" ? list : null;
+  return list.type === "Identifier" || (list.type === "MemberExpression" && isRepeatable(list))
+    ? list
+    : null;
 };
 
 const onlyStatement = (body: ESTree.Statement): ESTree.Statement | undefined => {
