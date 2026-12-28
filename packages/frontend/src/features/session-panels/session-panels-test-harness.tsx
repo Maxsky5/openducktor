@@ -36,6 +36,7 @@ import {
 import { savedBottomOpen } from "./session-panel-bottom-rules";
 import { type SessionPanelBrowserModel, useSessionPanels } from "./use-session-panels";
 import { SessionViewContext } from "@openducktor/frontend-core/sessions/navigation/session-view-context";
+import { terminalSummaryFixture } from "@openducktor/frontend-core/test-support/terminal-summary-fixture";
 
 export const WITHOUT_CI_CHECKS: ReadonlySet<ToolTabKind> = new Set(["ci_checks"]);
 export const NO_TERMINAL_TABS: TerminalTab[] = [];
@@ -105,16 +106,7 @@ export const terminalTab = (
   terminalId: string,
   startedBy: TerminalSummary["startedBy"] = "user",
 ) => {
-  const summary: TerminalSummary = {
-    terminalId,
-    label: `Shell ${terminalId}`,
-    context: { workspaceId: "repo", taskId: "task-1" },
-    initialWorkingDir: "/repo",
-    createdAt: "2026-10-09T00:00:00.000Z",
-    lifecycle: "running",
-    exit: null,
-    startedBy,
-  };
+  const summary = terminalSummaryFixture(terminalId, { label: `Shell ${terminalId}`, startedBy });
   const tab: TerminalTab = {
     tabId: `tab:${terminalId}`,
     terminalId,

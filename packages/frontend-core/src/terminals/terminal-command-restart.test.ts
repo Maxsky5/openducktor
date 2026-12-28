@@ -3,20 +3,12 @@ import { describe, expect, test } from "bun:test";
 import type { TerminalActivity, TerminalRestartRequest } from "@openducktor/contracts";
 import type { TerminalActivityState } from "./terminal-activity-store";
 import { findTerminalActivity, restartTerminalCommand } from "./terminal-command-restart";
+import { terminalSummaryFixture } from "../test-support/terminal-summary-fixture";
 
 const activity = (command: string, terminalId = "terminal-1"): TerminalActivity => ({
   command,
   restartable: true,
-  summary: {
-    terminalId,
-    label: command,
-    initialWorkingDir: "/repo",
-    context: { workspaceId: "repo", taskId: "task-1" },
-    lifecycle: "running",
-    createdAt: "2026-10-14T00:00:00Z",
-    exit: null,
-    startedBy: "user",
-  },
+  summary: terminalSummaryFixture(terminalId, { label: command }),
 });
 const ready = (...commands: TerminalActivity[]): TerminalActivityState => ({
   status: "ready",

@@ -1,18 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import type { TerminalSummary } from "@openducktor/contracts";
 import type { TerminalTab } from "./terminal-presentation-state";
 import { terminalCloseNeedsConfirmation } from "./terminal-tab-presentation";
+import { terminalSummaryFixture } from "../test-support/terminal-summary-fixture";
 
-const summary: TerminalSummary = {
-  terminalId: "terminal-1",
-  label: "Shell",
-  context: { workspaceId: "repo", taskId: "task-1" },
-  initialWorkingDir: "/repo/task-1",
-  createdAt: "2026-07-17T00:00:00.000Z",
-  lifecycle: "running",
-  exit: null,
-  startedBy: "user",
-};
+const summary = terminalSummaryFixture("terminal-1");
 
 const readyTab: TerminalTab = {
   tabId: "tab:terminal-1",

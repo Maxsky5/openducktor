@@ -740,10 +740,7 @@ const AgentChatBottomStack = memo(function AgentChatBottomStack({
       )}
     >
       {interruptedTurnResume ? (
-        <AgentChatInterruptedTurnResume
-          {...interruptedTurnResume}
-          disabled={resumeDisabled || interruptedTurnResume.isDisabled === true}
-        />
+        <AgentChatInterruptedTurnResume {...interruptedTurnResume} disabled={resumeDisabled} />
       ) : null}
 
       {pendingQuestions.map((request) => (

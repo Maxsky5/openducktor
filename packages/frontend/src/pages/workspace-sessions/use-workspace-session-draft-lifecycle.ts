@@ -102,11 +102,9 @@ export function useWorkspaceSessionDraftLifecycle({
   const shownDraftIdRef = useRef<string | null>(null);
   const switchingDraftIdRef = useRef<string | null>(null);
   const workspaceIdRef = useRef(workspaceId);
-  const isActiveRef = useRef(isLive);
   const currentDraftIdRef = useRef<string | null>(isLive ? draftId : null);
   useLayoutEffect(() => {
     workspaceIdRef.current = workspaceId;
-    isActiveRef.current = isLive;
     currentDraftIdRef.current = isLive ? draftId : null;
     if (matchingDraftId !== null) shownDraftIdRef.current = matchingDraftId;
     if (!isLive || matchingDraftId !== null) {
@@ -187,7 +185,6 @@ export function useWorkspaceSessionDraftLifecycle({
         () => {
           if (
             !mounted.current ||
-            !isActiveRef.current ||
             workspaceIdRef.current !== workspaceId ||
             currentDraftIdRef.current !== matchingDraftId ||
             !draftStore.getDraft(matchingDraftId)
@@ -271,19 +268,16 @@ export function useWorkspaceSessionDraftLifecycle({
   }
 
   const handleSavedDraftRecord = useCallback(
-    (record: WorkspaceSession, _startupAttemptId: string, savedDraftId: string): boolean => {
+    (record: WorkspaceSession, savedDraftId: string): void => {
       if (
         mounted.current &&
-        isActiveRef.current &&
         workspaceIdRef.current === workspaceId &&
         currentDraftIdRef.current === savedDraftId
       ) {
         switchingDraftIdRef.current = savedDraftId;
         setHandedOffSession({ id: record.id, workspaceId, record, revealed: false });
         updateNavigation({ draftId: null, sessionId: record.id }, true);
-        return true;
       }
-      return false;
     },
     [mounted, updateNavigation, workspaceId],
   );

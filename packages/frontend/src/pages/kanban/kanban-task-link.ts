@@ -1,9 +1,7 @@
 export const KANBAN_PATH = "/kanban";
 
-/** Query keys that open the task details sheet on the Kanban page. */
-export const KANBAN_TASK_QUERY_KEYS = {
-  task: "task",
-} as const;
+/** The query key that opens the task details sheet on the Kanban page. */
+export const KANBAN_TASK_QUERY_KEY = "task";
 
 /** The query key that names the workspace of the Kanban page. */
 const KANBAN_WORKSPACE_QUERY_KEY = "workspace";
@@ -18,6 +16,6 @@ export const buildKanbanWorkspaceHref = (workspaceId: string): string => {
 /** The Kanban page with the details sheet of a task. */
 export const buildKanbanTaskHref = (taskId: string): string => {
   const params = new URLSearchParams();
-  params.set(KANBAN_TASK_QUERY_KEYS.task, taskId);
+  params.set(KANBAN_TASK_QUERY_KEY, taskId);
   return `${KANBAN_PATH}?${params.toString()}`;
 };

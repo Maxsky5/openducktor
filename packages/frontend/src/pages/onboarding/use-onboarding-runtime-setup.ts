@@ -28,16 +28,13 @@ import type { RuntimeStageActivity } from "./onboarding-stages";
 
 const runtimeStageActivity = ({
   isLoading,
-  isValidating,
   isRediscovering,
 }: {
   isLoading: boolean;
-  isValidating: boolean;
   isRediscovering: boolean;
 }): RuntimeStageActivity => {
   if (isRediscovering) return "rediscovering";
   if (isLoading) return "loading";
-  if (isValidating) return "validating";
   return "idle";
 };
 
@@ -61,14 +58,8 @@ export const useOnboardingRuntimeSetup = ({
   const focusStageError = useRef(false);
   const explicitRuntimeChoices = useRef(new Set<RuntimeKind>());
   const editedRuntimePaths = useRef(new Set<RuntimeKind>());
-  const settingsQuery = useQuery({
-    ...settingsSnapshotQueryOptions(runnerId),
-    enabled: true,
-  });
-  const definitionsQuery = useQuery({
-    ...runtimeDefinitionsQueryOptions(),
-    enabled: true,
-  });
+  const settingsQuery = useQuery(settingsSnapshotQueryOptions(runnerId));
+  const definitionsQuery = useQuery(runtimeDefinitionsQueryOptions());
   const savedAgentRuntimes = settingsQuery.data?.agentRuntimes;
   const runtimeDraft = runtimeDraftOverride ?? savedAgentRuntimes ?? null;
   const runtimeValidation = useRuntimeExecutableValidation(
@@ -163,7 +154,6 @@ export const useOnboardingRuntimeSetup = ({
     validEnabledRuntimeCount === 0;
   const activity = runtimeStageActivity({
     isLoading: runtimeLoading,
-    isValidating: validationPending,
     isRediscovering: isChecking,
   });
   const continueDisabled =

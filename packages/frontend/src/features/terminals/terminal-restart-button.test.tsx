@@ -4,12 +4,12 @@ import {
   TERMINAL_PROTOCOL_VERSION,
   type TerminalActivity,
   TerminalRestartResponse,
-  TerminalSummary,
 } from "@openducktor/contracts";
 import { act, fireEvent, render as renderComponent } from "@testing-library/react";
 import { createTerminalActivityStore } from "@openducktor/frontend-core/terminals/terminal-activity-store";
 import { SessionViewShownContext } from "@openducktor/frontend-core/sessions/navigation/session-view-context";
 import { TerminalRestartButton } from "./terminal-restart-button";
+import { terminalSummaryFixture } from "@openducktor/frontend-core/test-support/terminal-summary-fixture";
 
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { ReactElement } from "react";
@@ -23,16 +23,7 @@ const sessionView = (element: ReactElement, isShown: boolean) => (
   </SessionViewShownContext>
 );
 
-const summary: TerminalSummary = {
-  terminalId: "terminal-1",
-  label: "Dev",
-  context: { workspaceId: "repo", taskId: "task-1" },
-  initialWorkingDir: "/repo",
-  createdAt: "2026-10-14T00:00:00Z",
-  lifecycle: "running",
-  exit: null,
-  startedBy: "user",
-};
+const summary = terminalSummaryFixture("terminal-1", { label: "Dev" });
 const harness = () => {
   const store = createTerminalActivityStore();
   store.apply({ version: TERMINAL_PROTOCOL_VERSION, type: "activity_snapshot_start" });

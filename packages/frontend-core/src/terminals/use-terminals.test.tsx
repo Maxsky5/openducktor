@@ -23,6 +23,7 @@ import {
 } from "../test-support/terminal-bridge-fake";
 import { setupTestingLibraryFakeTimers } from "../test-support/testing-library-fake-timers";
 import { useTerminals, type TerminalScope } from "./use-terminals";
+import { terminalSummaryFixture } from "../test-support/terminal-summary-fixture";
 
 setupTestingLibraryFakeTimers();
 
@@ -695,16 +696,10 @@ describe("useTerminals", () => {
 
   test("keeps Workspace Session tabs separate through switches and a renderer remount", async () => {
     const terminals: TerminalSummary[] = [
-      {
-        terminalId: "task-terminal",
+      terminalSummaryFixture("task-terminal", {
         label: "Task",
         context: { workspaceId: "repo", taskId: "task" },
-        initialWorkingDir: "/repo",
-        createdAt: "2026-07-19T00:00:00.000Z",
-        lifecycle: "running",
-        exit: null,
-        startedBy: "user",
-      },
+      }),
     ];
     const filters: string[] = [];
     const hostReads: Partial<HostClient> = {
@@ -725,16 +720,11 @@ describe("useTerminals", () => {
       },
       terminalCreate: async (request) => {
         const terminalId = `session-terminal-${terminals.length}`;
-        const summary: TerminalSummary = {
-          terminalId,
+        const summary = terminalSummaryFixture(terminalId, {
           label: request.workingDir,
           context: request.context,
           initialWorkingDir: request.workingDir,
-          createdAt: "2026-07-19T00:00:00.000Z",
-          lifecycle: "running",
-          exit: null,
-          startedBy: "user",
-        };
+        });
         terminals.push(summary);
         return terminalCreation(
           summary,
@@ -1121,16 +1111,7 @@ describe("useTerminals", () => {
 });
 
 function existingTerminal(): TerminalSummary {
-  return {
-    terminalId: "existing-terminal",
-    label: "Existing shell",
-    context: { workspaceId: "repo", taskId: "task-1" },
-    initialWorkingDir: "/repo",
-    createdAt: "2026-07-19T00:00:00.000Z",
-    lifecycle: "running",
-    exit: null,
-    startedBy: "user",
-  };
+  return terminalSummaryFixture("existing-terminal", { label: "Existing shell" });
 }
 
 function renderModel(

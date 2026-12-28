@@ -96,7 +96,6 @@ const WorkspaceSessionChatPaneContent = memo(function WorkspaceSessionChatPaneCo
   const { chatSettings, chatSettingsError, retryChatSettingsLoad } = useWorkspaceChatSettings({
     hasWorkspace: true,
   });
-  const settingsError = chatSettingsError ?? settings.error;
   return (
     <ChatWorkspaceSessionContext value={chatSession}>
       <ChatFileLinkProvider owner={owner}>
@@ -106,9 +105,9 @@ const WorkspaceSessionChatPaneContent = memo(function WorkspaceSessionChatPaneCo
               Loading session settings...
             </p>
           ) : null}
-          {settingsError ? (
+          {chatSettingsError ? (
             <div role="alert" className="p-4">
-              <p className="text-destructive">{errorMessage(settingsError)}</p>
+              <p className="text-destructive">{errorMessage(chatSettingsError)}</p>
               <Button onClick={retryChatSettingsLoad}>Retry settings</Button>
             </div>
           ) : null}

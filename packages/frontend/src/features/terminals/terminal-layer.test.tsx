@@ -15,6 +15,7 @@ import { QueryProvider } from "@/test-utils/query-provider";
 import { createTerminalSessionsFixture } from "@/test-utils/session-panel-fixtures";
 import { TerminalLayer, TerminalStatusMessages } from "./terminal-layer";
 import { terminalViewportLoader } from "./terminal-viewport-loader";
+import { terminalSummaryFixture } from "@openducktor/frontend-core/test-support/terminal-summary-fixture";
 
 // Load the lazy viewport before the test timeout starts.
 await import("./terminal-viewport");
@@ -43,16 +44,9 @@ const readyTab = (terminalId: string): TerminalTab => ({
   awaitingLifecycleSync: false,
   error: null,
   requestState: "ready",
-  summary: {
-    terminalId,
-    label: "Shell",
+  summary: terminalSummaryFixture(terminalId, {
     context: { workspaceId: "workspace", taskId: "task" },
-    initialWorkingDir: "/repo",
-    createdAt: "2026-11-07T00:00:00.000Z",
-    lifecycle: "running",
-    exit: null,
-    startedBy: "user",
-  },
+  }),
 });
 
 test("mounts a terminal without the loading surface when its code is ready", async () => {

@@ -2,22 +2,14 @@ import { describe, expect, mock, test } from "bun:test";
 import type { TerminalTab } from "@openducktor/frontend-core/terminals/terminal-presentation-state";
 import { remoteError } from "@openducktor/host-client/remote";
 import { closeTerminalTab, type TerminalCloseModel } from "./terminal-close";
+import { terminalSummaryFixture } from "@openducktor/frontend-core/test-support/terminal-summary-fixture";
 
 type CloseResult = Awaited<ReturnType<TerminalCloseModel["onClose"]>>;
 
 const tab: TerminalTab = {
   tabId: "tab:t-1",
   terminalId: "t-1",
-  summary: {
-    terminalId: "t-1",
-    label: "dev server",
-    context: { workspaceId: "repo", taskId: "task-1" },
-    initialWorkingDir: "/repo",
-    createdAt: "2026-10-19T00:00:00.000Z",
-    lifecycle: "running",
-    exit: null,
-    startedBy: "user",
-  },
+  summary: terminalSummaryFixture("t-1", { label: "dev server" }),
   awaitingLifecycleSync: false,
   error: null,
   requestState: "ready",

@@ -12,6 +12,7 @@ import {
 } from "./terminals";
 import { createTestClientConnection } from "../test-support/test-client-connection";
 import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
+import { terminalSummaryFixture } from "../test-support/terminal-summary-fixture";
 
 test("a terminal read with no owner cannot fetch a broad list", () => {
   const options = terminalListByFilterQueryOptions({ runnerId: TEST_RUNNER_ID, filter: null });
@@ -30,16 +31,11 @@ test.each(["host", "replacement-host"])(
     });
     const filter = { kind: "task" as const, workspaceId: "workspace", taskId: "task" };
     const options = terminalListByFilterQueryOptions({ runnerId: TEST_RUNNER_ID, filter });
-    const terminal = {
-      terminalId: "action-terminal",
+    const terminal = terminalSummaryFixture("action-terminal", {
       label: "Install dependencies",
       context: { workspaceId: "workspace", taskId: "task" },
-      initialWorkingDir: "/repo",
-      createdAt: "2026-10-27T12:00:00.000Z",
-      lifecycle: "running" as const,
-      exit: null,
-      startedBy: "host" as const,
-    };
+      startedBy: "host",
+    });
     connection.queryClient.setQueryData(options.queryKey, {
       hostInstanceId: "host",
       revision: 1,

@@ -12,11 +12,7 @@ import { CommandPaletteRegistryContext } from "../command-palette/command-palett
 import { CommandPaletteContext } from "../command-palette/command-palette-context";
 import type { CommandPalettePageCommand } from "../command-palette/command-palette-types";
 import { describe, expect, mock, spyOn, test } from "bun:test";
-import {
-  type BrowserTabSummary,
-  TERMINAL_PROTOCOL_VERSION,
-  type TerminalSummary,
-} from "@openducktor/contracts";
+import { type BrowserTabSummary, TERMINAL_PROTOCOL_VERSION } from "@openducktor/contracts";
 import { act, fireEvent, render, screen, within, waitFor } from "@testing-library/react";
 import { type ReactElement, useCallback, useState } from "react";
 import type { TerminalTab } from "@openducktor/frontend-core/terminals/terminal-presentation-state";
@@ -40,20 +36,12 @@ import type { ResolvedBrowserTab, ResolvedPanelTab } from "./session-panel-layou
 import { SessionPanelsRoot } from "./session-panels-root";
 import { ShellPlatformContext } from "@/lib/shell-platform";
 import { createUnavailableShellBridge } from "@/lib/shell-bridge";
+import { terminalSummaryFixture } from "@openducktor/frontend-core/test-support/terminal-summary-fixture";
 
 const terminal: TerminalTab = {
   tabId: "tab:terminal-1",
   terminalId: "terminal-1",
-  summary: {
-    terminalId: "terminal-1",
-    label: "bun run dev",
-    context: { workspaceId: "repo", taskId: "task-1" },
-    initialWorkingDir: "/repo",
-    createdAt: "2026-10-09T00:00:00.000Z",
-    lifecycle: "running",
-    exit: null,
-    startedBy: "user",
-  } satisfies TerminalSummary,
+  summary: terminalSummaryFixture("terminal-1", { label: "bun run dev" }),
   awaitingLifecycleSync: false,
   error: null,
   requestState: "ready",

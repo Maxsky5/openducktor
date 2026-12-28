@@ -79,7 +79,7 @@ function mountFork(
   record = source,
   overrides: TestHostConnectionOverrides = {},
 ) {
-  const store = createAgentSessionsStore("/repo");
+  const store = createAgentSessionsStore("workspace");
   const host = createTestHostConnection({
     ...overrides,
     client: {
@@ -143,7 +143,7 @@ function mountFork(
             source={identity}
             point={point}
             disabledReason={null}
-            pending={pending.has(sessionForkRequestKey("/repo", identity, point))}
+            pending={pending.has(sessionForkRequestKey(workspace.workspaceId, identity, point))}
             onClose={() => {
               closed += 1;
               setOpen(false);
@@ -175,12 +175,7 @@ function mountFork(
     </MemoryRouter>,
   );
   return {
-    view: {
-      ...view,
-      unmount: () => {
-        view.unmount();
-      },
-    },
+    view,
     completed,
     connection,
     live,

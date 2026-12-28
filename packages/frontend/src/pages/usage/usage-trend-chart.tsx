@@ -1,4 +1,4 @@
-import type { RuntimeKind, UsageGranularity, UsagePeriod } from "@openducktor/contracts";
+import type { UsageGranularity, UsagePeriod } from "@openducktor/contracts";
 import { areaY, defineChart, dot, lineY } from "@tanstack/charts";
 import { crosshair } from "@tanstack/charts/crosshair";
 import { d3Curve } from "@tanstack/charts/d3/shape";
@@ -24,8 +24,6 @@ import {
   periodName,
   periodSeriesTotal,
   shareOf,
-  USAGE_RUNTIME_COLORS,
-  USAGE_RUNTIME_LABELS,
   type UsageMetric,
   type UsageSeriesItem,
 } from "./usage-format";
@@ -143,11 +141,11 @@ function TrendTooltip({
         </div>
       ) : null}
       {total.parts.map((part) => {
-        const { id, runtime, label, color, value } = part;
+        const { id, label, color, value } = part;
         const share = series.length > 1 ? partShare(part, total.value, metric) : null;
         return (
           <div key={id} className="flex items-center gap-2">
-            <RuntimeDot runtime={runtime} color={color} />
+            <RuntimeDot color={color} />
             <span className="min-w-0 flex-1 truncate text-muted-foreground">{label}</span>
             {share === null ? null : (
               <span className="text-muted-foreground tabular-nums">{formatShare(share)}</span>
@@ -177,40 +175,26 @@ function TrendTooltip({
 export function UsageTrendChart({
   periods,
   granularity,
-  runtimes,
   series,
   metric,
   inProgress,
 }: {
   periods: readonly UsagePeriod[];
   granularity: UsageGranularity;
-  runtimes: readonly RuntimeKind[];
-  series?: readonly UsageSeriesItem[];
+  series: readonly UsageSeriesItem[];
   metric: UsageMetric;
   inProgress: boolean;
 }): ReactElement {
   const { ref, width } = useWidth();
   const narrow = width > 0 && width < 480;
   const labelCount = labelCountFor(width);
-  const effectiveSeries = useMemo<readonly UsageSeriesItem[]>(
-    () =>
-      series ??
-      runtimes.map((runtime) => ({
-        id: runtime,
-        runtime,
-        label: USAGE_RUNTIME_LABELS[runtime],
-        color: USAGE_RUNTIME_COLORS[runtime],
-        isSource: false,
-      })),
-    [runtimes, series],
-  );
   const definition = useMemo(() => {
     const last = periods.length - 1;
     const ticks = labelDates(periods, labelCount, granularity);
     const firstTick = ticks[0]?.getTime();
     const lastTick = ticks.at(-1)?.getTime();
-    const { bands, totals } = stackOf(periods, effectiveSeries, metric);
-    const single = effectiveSeries.length === 1 ? effectiveSeries[0] : undefined;
+    const { bands, totals } = stackOf(periods, series, metric);
+    const single = series.length === 1 ? series[0] : undefined;
     // With one series, its band is the total: the line takes its color.
     const totalColor = single ? single.color : "var(--foreground)";
     const [settled, current] = segmentsOf(totals, inProgress);
@@ -219,7 +203,7 @@ export function UsageTrendChart({
     return defineChart({
       margin: narrow ? NARROW_MARGIN : MARGIN,
       marks: [
-        ...effectiveSeries.flatMap((item) =>
+        ...series.flatMap((item) =>
           segmentsOf(bands.get(item.id) ?? [], inProgress).map((segment) =>
             decorative(
               areaY(segment.rows, {
@@ -236,7 +220,7 @@ export function UsageTrendChart({
         // The top of each band, so neighbors stay apart where their colors meet.
         ...(single
           ? []
-          : effectiveSeries.flatMap((item) =>
+          : series.flatMap((item) =>
               segmentsOf(bands.get(item.id) ?? [], inProgress).map((segment) =>
                 decorative(
                   lineY(segment.rows, {
@@ -361,7 +345,7 @@ export function UsageTrendChart({
         offset: 16,
       },
     });
-  }, [periods, effectiveSeries, metric, granularity, inProgress, narrow, labelCount]);
+  }, [periods, series, metric, granularity, inProgress, narrow, labelCount]);
 
   const renderTooltipBody = ({ points }: ChartTooltipBodyRenderContext<TotalRow>) => {
     const index = points[0]?.datum.index;
@@ -370,7 +354,7 @@ export function UsageTrendChart({
     return (
       <TrendTooltip
         period={period}
-        series={effectiveSeries}
+        series={series}
         granularity={granularity}
         metric={metric}
         inProgress={inProgress && index === periods.length - 1}

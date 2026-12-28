@@ -4,17 +4,10 @@ import {
   createTerminalPresentationState,
   terminalPresentationReducer,
 } from "./terminal-presentation-state";
+import { terminalSummaryFixture } from "../test-support/terminal-summary-fixture";
 
-const summary = (terminalId: string): TerminalSummary => ({
-  terminalId,
-  label: terminalId,
-  context: { workspaceId: "repo", taskId: "task-1" },
-  initialWorkingDir: "/repo/task-1",
-  createdAt: "2026-07-17T00:00:00.000Z",
-  lifecycle: "running",
-  exit: null,
-  startedBy: "user",
-});
+const summary = (terminalId: string): TerminalSummary =>
+  terminalSummaryFixture(terminalId, { label: terminalId });
 
 describe("terminalPresentationReducer", () => {
   test("ignores the command result that an older host sends", () => {

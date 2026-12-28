@@ -7,18 +7,14 @@ import {
   terminalLimitText,
   terminalScreenStatus,
 } from "./terminal-list-model";
+import { terminalSummaryFixture } from "@openducktor/frontend-core/test-support/terminal-summary-fixture";
 
-const summary = (overrides: Partial<TerminalSummary> = {}): TerminalSummary => ({
-  terminalId: "t-1",
-  label: "zsh",
-  context: { workspaceId: "repo", taskId: "task-1" },
-  initialWorkingDir: "/worktrees/task-1",
-  createdAt: "2026-10-19T00:00:00.000Z",
-  lifecycle: "running",
-  exit: null,
-  startedBy: "user",
-  ...overrides,
-});
+const summary = (overrides: Partial<TerminalSummary> = {}): TerminalSummary =>
+  terminalSummaryFixture("t-1", {
+    label: "zsh",
+    initialWorkingDir: "/worktrees/task-1",
+    ...overrides,
+  });
 const ready = (overrides: Partial<TerminalSummary> = {}): TerminalTab => {
   const value = summary(overrides);
   return {

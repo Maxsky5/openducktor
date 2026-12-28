@@ -32,7 +32,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryProvider } from "@/test-utils/query-provider";
 import type { createSettingsSnapshotFixture } from "@/test-utils/shared-test-fixtures";
 import { UsagePage } from "./usage-page";
-import { SKELETON_MIN_MS } from "./use-skeleton-hold";
+import { MINIMUM_LOADER_MS } from "@openducktor/frontend-core/lib/use-minimum-loader";
 
 export const configuredRuntimes = (
   overrides: Partial<Record<RuntimeKind, { enabled: boolean; executablePath: string }>> = {},
@@ -97,6 +97,14 @@ export const report = (overrides: Partial<UsageReport> = {}): UsageReport =>
     byProject: [{ id: "p1", label: "openducktor", figure: figure() }],
     coverage: [{ runtime: "claude", state: "complete", issues: [] }],
     ...overrides,
+  });
+
+/** A report whose only runtime has the given number of sessions. */
+export const runtimeReport = (runtime: RuntimeKind, sessions: number): UsageReport =>
+  report({
+    totals: figure({ sessions }),
+    byRuntime: [{ runtime, figure: figure({ sessions }) }],
+    coverage: [{ runtime, state: "complete", issues: [] }],
   });
 
 export const emptyFigure = (): UsageFigure =>
@@ -239,7 +247,7 @@ export const renderAfterInitialRead = async (
   try {
     const result = renderPage(usageReportRead, { listener: null }, agentRuntimes);
     await flushQueryResult();
-    advanceClock(SKELETON_MIN_MS);
+    advanceClock(MINIMUM_LOADER_MS);
     return result.read;
   } finally {
     jest.useRealTimers();

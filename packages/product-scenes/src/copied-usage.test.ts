@@ -206,7 +206,7 @@ describe("usage scene copies", () => {
       `${PAGE}/usage-overview.tsx`,
       `${PAGE}/usage-highlights.tsx`,
       `${PAGE}/usage-trend-chart.tsx`,
-      `${PAGE}/use-skeleton-hold.ts`,
+      "packages/frontend-core/src/lib/use-minimum-loader.ts",
       "packages/frontend/src/components/layout/sidebar/sidebar-navigation.tsx",
     ]);
     for (const tab of RANGE_TABS)
@@ -232,7 +232,7 @@ describe("usage scene copies", () => {
       "const narrow = width > 0 && width < 480;",
       'anchor: { x: "value", y: "plot-top" }, placement: ["right", "left"], offset: 16,',
       // The first read: the skeleton stays 500 ms, and the report fades in with usage-enter.
-      "SKELETON_MIN_MS = 500",
+      "MINIMUM_LOADER_MS = 500",
       "animate-[usage-enter_320ms_var(--motion-ease-out)]",
       // The Usage link of the sidebar footer and its look as the current page.
       '{ route: USAGE_PATH, label: "Usage", title: usageTitle, icon: ChartSpline,',

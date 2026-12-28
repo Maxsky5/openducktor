@@ -1,4 +1,4 @@
-import type { RuntimeKind, UsageFigure } from "@openducktor/contracts";
+import type { UsageFigure } from "@openducktor/contracts";
 import { TriangleAlert } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -9,7 +9,6 @@ import {
   GAP_TEXT,
   missingReason,
   shownValue,
-  USAGE_RUNTIME_COLORS,
   type UsageMetric,
 } from "./usage-format";
 
@@ -73,17 +72,11 @@ export function MetricValue({
   return <>{exact ? formatTableMetric(value, metric) : formatMetric(value, metric)}</>;
 }
 
-export function RuntimeDot({
-  runtime,
-  color,
-}: {
-  runtime: RuntimeKind;
-  color?: string;
-}): ReactElement {
+export function RuntimeDot({ color }: { color: string }): ReactElement {
   return (
     <span
       className="size-2 shrink-0 rounded-full"
-      style={{ background: color ?? USAGE_RUNTIME_COLORS[runtime] }}
+      style={{ background: color }}
       aria-hidden="true"
     />
   );

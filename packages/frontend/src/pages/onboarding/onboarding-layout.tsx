@@ -80,14 +80,11 @@ function OnboardingHeader({ actions }: { actions?: ReactNode }): ReactElement {
  */
 export function OnboardingFrame({
   ref,
-  stage,
   headerActions,
   className,
   children,
 }: {
   ref?: Ref<HTMLElement>;
-  /** The onboarding stage, which resets the scroll position when it changes. */
-  stage?: OnboardingStage;
   headerActions?: ReactNode;
   /** The width of the content column. */
   className: string;
@@ -96,7 +93,6 @@ export function OnboardingFrame({
   return (
     <main
       ref={ref}
-      data-stage={stage}
       className="onboarding-shell h-[100dvh] min-h-0 overflow-y-auto bg-background text-foreground"
     >
       <div
@@ -125,16 +121,12 @@ export function OnboardingLayout({
   const scrollContainerRef = useRef<HTMLElement>(null);
 
   useLayoutEffect(() => {
-    const scrollContainer = scrollContainerRef.current;
-    if (scrollContainer?.dataset.stage === stage) {
-      scrollContainer.scrollTop = 0;
-    }
+    if (scrollContainerRef.current) scrollContainerRef.current.scrollTop = 0;
   }, [stage]);
 
   return (
     <OnboardingFrame
       ref={scrollContainerRef}
-      stage={stage}
       headerActions={headerActions}
       className="max-w-[1120px]"
     >

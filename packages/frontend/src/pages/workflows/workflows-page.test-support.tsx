@@ -7,16 +7,12 @@ import {
   agentRoleDefinitionSchema,
   type RepoSharedSettingsReview,
   type WorkflowLibrary,
-  type WorkflowLibraryInputs,
   type WorkflowAvailability,
-  type WorkflowImportPreview,
-  type WorkflowPublishResult,
-  type WorkflowRepositoryVersions,
-  type WorkflowTaskMoveGroup,
   type WorkflowTaskUse,
   type WorkspaceRecord,
   type WorkspaceRef,
 } from "@openducktor/contracts";
+import type { HostClient } from "@openducktor/host-client";
 import { createWorkspaceRecordFixture } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import {
   createTestClientConnection,
@@ -142,18 +138,15 @@ export const otherRepoUse: WorkflowTaskUse = {
   closedTaskCount: 1,
 };
 
-/** The workspace of the fixture. */
-const FIXTURE_SCOPE: WorkspaceRef = { workspaceId: "workspace-1" };
-
 /** The repository folder of each workspace of the fixture. */
 const repoPathOf = (scope: WorkspaceRef): string =>
   scope.workspaceId === "workspace-2" ? "/team" : "/repo";
 
 /** The review of the shared files of a workspace: no settings file, and `workflows`. */
 const repositoryReview = (
-  workflows: RepoSharedSettingsReview["workflows"] = [],
-  trust: RepoSharedSettingsReview["trust"] = "trusted",
-  scope: WorkspaceRef = FIXTURE_SCOPE,
+  workflows: RepoSharedSettingsReview["workflows"],
+  trust: RepoSharedSettingsReview["trust"],
+  scope: WorkspaceRef,
 ): RepoSharedSettingsReview => ({
   workspaceId: scope.workspaceId,
   runnerId: TEST_RUNNER_ID,
@@ -183,26 +176,21 @@ const repositoryReview = (
   inactive: [],
 });
 
-/** The host commands of the shared workflow files of the checkouts. */
-export type RepositoryCommands = {
-  workspaceGetSharedRepoSettings?: (scope: WorkspaceRef) => Promise<RepoSharedSettingsReview>;
-  /** The revisions of the published versions, which tell older and changed files apart. */
-  workflowRepositoryVersions?: (
-    input: WorkflowLibraryInputs["workflow_repository_versions"],
-  ) => Promise<WorkflowRepositoryVersions>;
-  workflowImportPreview?: (
-    input: WorkflowLibraryInputs["workflow_import_preview"],
-  ) => Promise<WorkflowImportPreview>;
-  workflowImportCommit?: (
-    input: WorkflowLibraryInputs["workflow_import_commit"],
-  ) => Promise<{ workflowId: string }>;
-  workflowRepositorySave?: (
-    input: WorkflowLibraryInputs["workflow_repository_save"],
-  ) => Promise<{ path: string; revision: string }>;
-  workflowRepositoryRemove?: (
-    input: WorkflowLibraryInputs["workflow_repository_remove"],
-  ) => Promise<void>;
-};
+/**
+ * The host commands of the shared workflow files of the checkouts. `workflowRepositoryVersions`
+ * gives the revisions of the published versions, which tell older and changed files apart.
+ */
+export type RepositoryCommands = Partial<
+  Pick<
+    HostClient,
+    | "workspaceGetSharedRepoSettings"
+    | "workflowRepositoryVersions"
+    | "workflowImportPreview"
+    | "workflowImportCommit"
+    | "workflowRepositorySave"
+    | "workflowRepositoryRemove"
+  >
+>;
 
 /** The path of the page, so a test sees where an action leads. */
 function LocationProbe() {
@@ -242,18 +230,14 @@ export const renderPage = ({
    */
   sharedFiles?: boolean;
   builtinOnly?: boolean;
-  workflowAvailabilitySet?: (
-    input: WorkflowLibraryInputs["workflow_availability_set"],
-  ) => Promise<void>;
-  workflowDefaultSet?: (input: WorkflowLibraryInputs["workflow_default_set"]) => Promise<void>;
-  workflowPublish?: (
-    input: WorkflowLibraryInputs["workflow_publish"],
-  ) => Promise<WorkflowPublishResult>;
-  workflowTaskMovesGet?: () => Promise<WorkflowTaskMoveGroup[]>;
+  workflowAvailabilitySet?: HostClient["workflowAvailabilitySet"];
+  workflowDefaultSet?: HostClient["workflowDefaultSet"];
+  workflowPublish?: HostClient["workflowPublish"];
+  workflowTaskMovesGet?: HostClient["workflowTaskMovesGet"];
   libraryOptions?: Parameters<typeof library>[0];
   /** The tasks that use the published workflow. */
   taskUse?: WorkflowTaskUse;
-  workflowTaskUseGet?: () => Promise<WorkflowTaskUse>;
+  workflowTaskUseGet?: HostClient["workflowTaskUseGet"];
   /** The host deletes a workflow only when this resolves. */
   deleteHeld?: Promise<void>;
   tasksState?: ReturnType<typeof createTasksStateFixture>;

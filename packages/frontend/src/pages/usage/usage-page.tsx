@@ -16,26 +16,19 @@ import {
   RefreshButton,
   RuntimeFilter,
 } from "./usage-filters";
-import {
-  formatRange,
-  formatTime,
-  reportRuntimes,
-  reportSeries,
-  type UsageMetric,
-} from "./usage-format";
+import { formatRange, formatTime, reportSeries, type UsageMetric } from "./usage-format";
 import { UsagePageFrame } from "./usage-layout";
 import { UsageHighlights } from "./usage-highlights";
 import { UsageOverview } from "./usage-overview";
 import { UsagePageSkeleton } from "./usage-page-skeleton";
 import { emptyStateOf, hasActivity } from "./usage-report";
 import { UsageTokenTypes } from "./usage-token-types";
-import { useSkeletonHold } from "./use-skeleton-hold";
+import { useMinimumLoader } from "@openducktor/frontend-core/lib/use-minimum-loader";
 import type { UsageProgressState } from "./use-usage-progress";
 import { type UsageReportState, useUsageReport } from "./use-usage-report";
 
 /** The reason of a failed read and, when the host gives one, what to do next. */
-const errorText = (error: Error | null): string => {
-  if (!error) return "The usage read failed.";
+const errorText = (error: Error): string => {
   const { message, nextAction } = describeRemoteConnectionFailure(error);
   return nextAction ? `${message} ${nextAction}` : message;
 };
@@ -79,9 +72,6 @@ const UsageReportView = memo(function UsageReportView({
   report: UsageReport;
   metric: UsageMetric;
 }): ReactElement {
-  // A refresh with the same runtimes keeps the chart definition.
-  const { byRuntime } = report;
-  const runtimes = useMemo(() => reportRuntimes(byRuntime), [byRuntime]);
   const series = useMemo(() => reportSeries(report), [report]);
   if (!hasActivity(report)) {
     const { title, text } = emptyStateOf(report);
@@ -96,10 +86,10 @@ const UsageReportView = memo(function UsageReportView({
   }
   return (
     <div className="flex flex-col gap-12">
-      <UsageOverview report={report} runtimes={runtimes} series={series} metric={metric} />
+      <UsageOverview report={report} series={series} metric={metric} />
       <UsageHighlights report={report} metric={metric} />
       <UsageTokenTypes figure={report.totals} />
-      <UsageBreakdown report={report} runtimes={runtimes} series={series} metric={metric} />
+      <UsageBreakdown report={report} series={series} metric={metric} />
       <UsageCoverage report={report} />
     </div>
   );
@@ -112,7 +102,7 @@ function StaleResultAlert({
   onRetry,
 }: {
   report: UsageReport;
-  error: Error | null;
+  error: Error;
   onRetry: () => void;
 }): ReactElement {
   return (
@@ -145,7 +135,7 @@ function UsageResult({
 }): ReactElement {
   const { report, error, progress, configuredRuntimes } = state;
   // Without data, the skeleton shows at once and stays for at least half a second.
-  const skeleton = useSkeletonHold(
+  const skeleton = useMinimumLoader(
     !state.noResult && report === undefined && error === null && progress === null,
   );
   if (state.noResult && !error)
@@ -348,5 +338,3 @@ export function UsagePage(): ReactElement {
     </UsagePageFrame>
   );
 }
-
-export default UsagePage;

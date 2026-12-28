@@ -21,19 +21,15 @@ import {
   taskSessionEntry,
   workspaceSessionEntry,
 } from "./session-navigation.test-support";
+import { terminalSummaryFixture } from "@openducktor/frontend-core/test-support/terminal-summary-fixture";
 
 const command = (terminalId: string, context: TerminalContext): TerminalActivity => ({
   command: "bun test",
-  summary: {
-    terminalId,
+  summary: terminalSummaryFixture(terminalId, {
     label: "bun test",
-    initialWorkingDir: "/repo/worktree",
-    lifecycle: "running",
-    createdAt: "2026-10-04T12:00:00.000Z",
-    exit: null,
-    startedBy: "user",
     context,
-  },
+    initialWorkingDir: "/repo/worktree",
+  }),
 });
 
 const harness = async () => {

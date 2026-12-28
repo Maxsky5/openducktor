@@ -19,7 +19,6 @@ import {
 } from "@/components/ui/dialog";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { SwitchCard } from "@/components/ui/switch-card";
-import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { workspaceSessionTitle } from "@openducktor/frontend-core/sessions/agent-orchestrator/session-read-model/workspace-session-records";
 import { workspaceSessionArchivePreviewQueryOptions } from "@openducktor/frontend-core/queries/workspace-session-archive";
 import {
@@ -39,7 +38,6 @@ type Props = {
   workspaceId: string;
   record: WorkspaceSession;
   isArchiving: boolean;
-  error?: Error | null;
   onArchive: (
     removeWorktree: boolean,
     confirmation?: WorkspaceSessionArchiveInput["worktreeConfirmation"],
@@ -115,7 +113,6 @@ function ArchiveDialog({
   open,
   record,
   isArchiving,
-  error,
   onClose,
   onCloseAutoFocus,
   onConfirm,
@@ -181,11 +178,6 @@ function ArchiveDialog({
                 {ARCHIVE_CHAT_TEXT.stopsWorkAndSideChats}
               </p>
               {children}
-              {error && (
-                <p role="alert" className="text-sm text-destructive-muted">
-                  {errorMessage(error)}
-                </p>
-              )}
             </DialogBody>
             <DialogFooter className="mt-0 border-t border-border px-5 py-4">
               <Button type="button" variant="outline" disabled={isArchiving} onClick={onClose}>

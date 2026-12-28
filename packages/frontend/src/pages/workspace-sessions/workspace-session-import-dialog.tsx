@@ -49,7 +49,6 @@ type Props = {
 type ImportRuntimeOption = {
   value: RuntimeProfileId;
   runtimeKind: RuntimeKind;
-  runtimeProfileId: RuntimeProfileId;
   label: string;
   description: string;
 };
@@ -82,7 +81,6 @@ export function WorkspaceSessionImportDialog(props: Props) {
       return {
         value: entry.id,
         runtimeKind: entry.runtimeKind,
-        runtimeProfileId: entry.id,
         label: formatted.label,
         description: enabled
           ? ""
@@ -93,10 +91,9 @@ export function WorkspaceSessionImportDialog(props: Props) {
     });
   }, [hostProfiles, runtime.allRuntimeDefinitions, runtime.availableRuntimeDefinitions]);
 
-  const selectedOption =
-    choice.ready && selectedProfileId
-      ? (importOptions.find((option) => option.value === selectedProfileId) ?? null)
-      : null;
+  const selectedOption = choice.ready
+    ? importOptions.find((option) => option.value === selectedProfileId)
+    : undefined;
 
   return (
     <Dialog
@@ -155,11 +152,11 @@ export function WorkspaceSessionImportDialog(props: Props) {
           )}
           {selectedOption && runnerId && (
             <RuntimeSessionResults
-              key={JSON.stringify([runnerId, selectedOption.runtimeProfileId])}
+              key={JSON.stringify([runnerId, selectedOption.value])}
               runnerId={runnerId}
               {...props}
               runtimeKind={selectedOption.runtimeKind}
-              runtimeProfileId={selectedOption.runtimeProfileId}
+              runtimeProfileId={selectedOption.value}
               setPending={setPending}
             />
           )}

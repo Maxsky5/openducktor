@@ -14,14 +14,12 @@ export type Carried = { last: UsageIndexProgress; earlier: ReadonlyMap<RuntimeKi
 export const carryProgress = (carried: Carried | null, event: UsageIndexProgress): Carried => {
   if (!carried || carried.last.startedAt === event.startedAt)
     return { last: event, earlier: carried?.earlier ?? new Map() };
-  const earlier = new Map<RuntimeKind, Earlier>();
-  for (const runtime of new Set([
-    ...carried.earlier.keys(),
-    ...carried.last.runtimes.map((entry) => entry.runtime),
-  ])) {
-    const shown = shownProgress(carried).runtimes.find((entry) => entry.runtime === runtime);
-    if (shown) earlier.set(runtime, { sessions: shown.sessions.done, progress: shown.progress });
-  }
+  const earlier = new Map(
+    shownProgress(carried).runtimes.map(({ runtime, sessions, progress }) => [
+      runtime,
+      { sessions: sessions.done, progress },
+    ]),
+  );
   return { last: event, earlier };
 };
 

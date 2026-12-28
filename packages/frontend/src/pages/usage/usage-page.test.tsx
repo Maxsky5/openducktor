@@ -13,7 +13,7 @@ import {
 } from "@openducktor/contracts";
 import { RemoteConnectionError } from "@openducktor/host-client/remote";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { SKELETON_MIN_MS } from "./use-skeleton-hold";
+import { MINIMUM_LOADER_MS } from "@openducktor/frontend-core/lib/use-minimum-loader";
 import { reconcileUsageSelection } from "./use-usage-report";
 import {
   advanceClock,
@@ -252,7 +252,7 @@ describe("UsagePage", () => {
         }),
       );
       // The skeleton stays half a second, then the card fades in.
-      advanceClock(SKELETON_MIN_MS);
+      advanceClock(MINIMUM_LOADER_MS);
       expect(screen.getByText("Finding your agent history")).toBeTruthy();
       expect(screen.getAllByText("Finding sessions…")).toHaveLength(4);
       await act(() =>
@@ -378,7 +378,6 @@ describe("UsagePage", () => {
     });
     expect(screen.getByText("Loading the selected usage…")).toBeTruthy();
     expect(screen.getByText("Processed tokens")).toBeTruthy();
-    expect(screen.queryByText(/first read of a large history/)).toBeNull();
     finish(report({ range: { start: "2026-08-24", end: "2026-11-21" } }));
     expect(await screen.findByText(/Aug 24 – Nov 21, 2026/)).toBeTruthy();
     expect(screen.queryByText("Loading the selected usage…")).toBeNull();
@@ -451,23 +450,6 @@ describe("UsagePage", () => {
       range: { kind: "custom", start: "2026-11-10", end: "2026-11-15" },
       runtime: null,
     });
-  });
-
-  test("says when the host has no runtime history", async () => {
-    await renderAfterInitialRead(async () =>
-      report({
-        totals: emptyFigure(),
-        periods: [],
-        byRuntime: [],
-        byModel: [],
-        byProject: [],
-        coverage: [
-          { runtime: "claude", state: "no_history", issues: [] },
-          { runtime: "codex", state: "no_history", issues: [] },
-        ],
-      }),
-    );
-    expect(screen.getByText("No runtime history on this host")).toBeTruthy();
   });
 
   test("says when unreadable history can hide activity", async () => {
@@ -665,7 +647,7 @@ describe("UsagePage", () => {
           availableSources,
         }),
       );
-      advanceClock(SKELETON_MIN_MS);
+      advanceClock(MINIMUM_LOADER_MS);
       expect(screen.getByText("Codex")).toBeTruthy();
       expect(screen.getByText("Codex · Work")).toBeTruthy();
       expect(screen.getAllByText("Finding sessions…")).toHaveLength(2);
@@ -700,15 +682,15 @@ describe("UsagePage", () => {
       { id: "codex-work", runtimeKind: "codex" as const, runtimeProfileNames: ["Work"] },
     ];
     const selected = { id: "codex-work", runtimeKind: "codex" as const };
-    expect(reconcileUsageSelection("codex", selected, ["codex"], sources, [])).toEqual({
+    expect(reconcileUsageSelection("codex", selected, ["codex"], sources)).toEqual({
       runtime: "codex",
       sourceId: "codex-work",
     });
-    expect(reconcileUsageSelection("codex", selected, ["codex"], [sources[0]!], [])).toEqual({
+    expect(reconcileUsageSelection("codex", selected, ["codex"], [sources[0]!])).toEqual({
       runtime: null,
       sourceId: null,
     });
-    expect(reconcileUsageSelection("codex", selected, ["claude"], sources, [])).toEqual({
+    expect(reconcileUsageSelection("codex", selected, ["claude"], sources)).toEqual({
       runtime: null,
       sourceId: null,
     });
@@ -745,7 +727,7 @@ describe("UsagePage", () => {
       await flushQueryResult();
       advanceClock(1);
       await flushQueryResult();
-      advanceClock(SKELETON_MIN_MS);
+      advanceClock(MINIMUM_LOADER_MS);
       expect(screen.getByText("Processed tokens")).toBeTruthy();
 
       fireEvent.click(screen.getByRole("button", { name: "Runtime" }));
@@ -758,7 +740,7 @@ describe("UsagePage", () => {
       await flushQueryResult();
       advanceClock(1);
       await flushQueryResult();
-      advanceClock(SKELETON_MIN_MS);
+      advanceClock(MINIMUM_LOADER_MS);
       expect(read.mock.calls.at(-1)?.[0]).toEqual({
         range: { kind: "last_30_days" },
         runtime: null,

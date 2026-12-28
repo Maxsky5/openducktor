@@ -13,7 +13,7 @@ import { editorLibraryOf } from "@/features/workflows/editor/model/editor-deriva
 import { WorkflowEditor } from "@/features/workflows/editor/workflow-editor";
 import { WORKFLOWS_ROUTE } from "@/features/workflows/workflow-routes";
 
-/** A version route segment as a version number, or null when it is not one. */
+/** A version route segment as a number, null without a segment, or "invalid" when it is no version. */
 const parseVersion = (value: string | undefined): number | null | "invalid" => {
   if (value === undefined) return null;
   const version = Number(value);

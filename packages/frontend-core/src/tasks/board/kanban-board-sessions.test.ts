@@ -69,7 +69,7 @@ const createSession = (overrides: AgentSessionFixtureOverrides = {}): AgentSessi
   return toAgentSessionSummary(session);
 };
 
-describe("use-kanban-board-model helpers", () => {
+describe("kanban board sessions", () => {
   test("keeps unavailable sessions visible without counting stale work as active", () => {
     const unavailable = createSession({
       statusUnavailableReason: "Update Claude Code and reconnect the runtime.",

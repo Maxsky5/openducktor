@@ -19,17 +19,14 @@ import { createUnavailableShellBridge } from "@/lib/shell-bridge";
 import { ShellPlatformContext } from "@/lib/shell-platform";
 import { useAgentStudioTerminals } from "./use-agent-studio-terminals";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { terminalSummaryFixture } from "@openducktor/frontend-core/test-support/terminal-summary-fixture";
 
-export const summaryForTask = (taskId: string): TerminalSummary => ({
-  terminalId: `terminal-${taskId}`,
-  label: "Shell 1",
-  context: { workspaceId: "workspace-1", taskId },
-  initialWorkingDir: `/repo/worktrees/${taskId}`,
-  createdAt: "2026-07-13T00:00:00.000Z",
-  lifecycle: "running",
-  exit: null,
-  startedBy: "user",
-});
+export const summaryForTask = (taskId: string): TerminalSummary =>
+  terminalSummaryFixture(`terminal-${taskId}`, {
+    label: "Shell 1",
+    context: { workspaceId: "workspace-1", taskId },
+    initialWorkingDir: `/repo/worktrees/${taskId}`,
+  });
 
 export const requireTab = (tab: TerminalTab | undefined): TerminalTab => {
   if (!tab) throw new Error("Expected a terminal tab.");

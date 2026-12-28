@@ -13,7 +13,7 @@ import type { UsageMetric } from "./format";
  */
 const READ = 0.1;
 
-/** Seconds that the skeleton stays at least: SKELETON_MIN_MS of use-skeleton-hold.ts. */
+/** Seconds that the skeleton stays at least: MINIMUM_LOADER_MS of use-minimum-loader.ts. */
 const SKELETON_HOLD = 0.5;
 
 /** Seconds of usage-enter, the fade of the report that replaces the skeleton. */

@@ -21,7 +21,6 @@ import {
   seedTestRunner,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 import type {
-  TerminalSummary,
   BackgroundOperationProgressEvent,
   WorkspaceSession,
   WorkspaceSessionArchiveInput,
@@ -110,6 +109,7 @@ import type { ActiveWorkspace } from "@/types/state-slices";
 import { SessionsPage } from "@/pages/sessions/sessions-page";
 import { createRuntimeDefinitionsContextValue } from "@openducktor/frontend-core/test-support/runtime-hook-harness";
 import * as terminalMount from "@/features/terminals/terminal-viewport-mount";
+import { terminalSummaryFixture } from "@openducktor/frontend-core/test-support/terminal-summary-fixture";
 
 // Every test here renders the full workspace session page, which can exceed 1000 ms on a loaded
 // CI runner. Each test sets a 5_000 ms budget for that render.
@@ -749,16 +749,9 @@ function createChatTerminalClient(
     workspaceGetSettingsSnapshot: async () => createSettingsSnapshotFixture(),
     terminalList: async ({ filter }) => {
       if (filter.kind !== "workspace_session") throw new Error("Expected a chat terminal filter.");
-      const summary: TerminalSummary = {
-        terminalId: `${filter.workspaceId}:${filter.sessionId}`,
-        label: "Shell",
+      const summary = terminalSummaryFixture(`${filter.workspaceId}:${filter.sessionId}`, {
         context: { ...filter },
-        initialWorkingDir: "/repo",
-        createdAt: "2026-10-18T00:00:00.000Z",
-        lifecycle: "running",
-        exit: null,
-        startedBy: "user",
-      };
+      });
       return { hostInstanceId: "host", revision: 1, terminals: [summary] };
     },
     ...overrides,
@@ -1933,7 +1926,7 @@ test("late save callback from an earlier draft does not redirect away from the c
   const workspaceId = crypto.randomUUID();
   const capturedCallbacks = new Map<
     string,
-    (record: WorkspaceSession, attemptId: string, savedDraftId: string) => boolean | void
+    (record: WorkspaceSession, savedDraftId: string) => void
   >();
   const draftStub = spyOn(draftView, "WorkspaceSessionDraftView").mockImplementation(
     ({ draft, onSavedRecord }) => {
@@ -2001,11 +1994,9 @@ test("late save callback from an earlier draft does not redirect away from the c
     await clickAndSettle(view, "Open draft B");
     await waitFor(() => expect(view.getByTestId("active-draft").textContent).toBe(draftBId));
 
-    let handedOff: boolean | undefined;
     await act(async () => {
-      handedOff = draftACallback?.(sessionRecord("SavedFromA"), "attempt-a", draftAId) ?? undefined;
+      draftACallback?.(sessionRecord("SavedFromA"), draftAId);
     });
-    expect(handedOff).toBe(false);
     expect(view.getByTestId("active-draft").textContent).toBe(draftBId);
     expect(view.getByTestId("session-url").textContent).toBe(`/chats?draft=${draftBId}`);
   } finally {
@@ -2027,9 +2018,7 @@ test("archiving a running chat started from a draft leaves it without React erro
     },
     archivedAt: 2000,
   };
-  let saveRecord:
-    | ((record: WorkspaceSession, attemptId: string, savedDraftId: string) => boolean | void)
-    | undefined;
+  let saveRecord: ((record: WorkspaceSession, savedDraftId: string) => void) | undefined;
   const draftStub = spyOn(draftView, "WorkspaceSessionDraftView").mockImplementation(
     ({ onSavedRecord }) => {
       saveRecord = onSavedRecord;
@@ -2087,7 +2076,7 @@ test("archiving a running chat started from a draft leaves it without React erro
     await clickAndSettle(view, "Open draft");
     await view.findByTestId("active-draft");
     await act(async () => {
-      saveRecord?.(saved, "attempt", draftId);
+      saveRecord?.(saved, draftId);
     });
     await view.findByRole("heading", { name: "Saved", level: 2 }, { timeout: 800 });
     // The record event of the saved session reaches the list.
@@ -2266,7 +2255,7 @@ test("switching workspace from a draft keeps the draft view mounted and visible 
       return (
         <div>
           <div data-testid="draft-workspace">{`${workspace.workspaceId}:${draft.workspaceId}:${draft.id}`}</div>
-          <button type="button" onClick={() => onSwitchWorkspace?.(beta.workspaceId)}>
+          <button type="button" onClick={() => onSwitchWorkspace(beta.workspaceId)}>
             Switch draft to Beta
           </button>
         </div>

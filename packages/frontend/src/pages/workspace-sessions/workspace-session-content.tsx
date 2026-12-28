@@ -201,7 +201,6 @@ export function WorkspaceSessionContent({
     (file: TaskExecutionSelectedFile) => openFile(file, { focus: true }),
     [openFile],
   );
-  const onToolRefresh = refreshAfterChange;
   const owner = useMemo(() => ({ workspaceId, sessionId }), [workspaceId, sessionId]);
   const chat = useMemo(
     () =>
@@ -211,7 +210,7 @@ export function WorkspaceSessionContent({
           workspace={workspace}
           record={record}
           isActive={isActive}
-          onToolRefresh={onToolRefresh}
+          onToolRefresh={refreshAfterChange}
           onSelectFile={onSelectLinkedFile}
           workingDirectory={workingDirectory}
           branchKey={branchKey}
@@ -223,7 +222,7 @@ export function WorkspaceSessionContent({
       isActive,
       onActionsReady,
       onSelectLinkedFile,
-      onToolRefresh,
+      refreshAfterChange,
       record,
       selectedKey,
       workingDirectory,
@@ -327,12 +326,12 @@ export function WorkspaceSessionContent({
             workingDirectory={workingDirectory}
             branchKey={branchKey}
             isActive={isActive}
-            onToolRefresh={onToolRefresh}
+            onToolRefresh={refreshAfterChange}
             onSelectFile={onSelectLinkedFile}
           />
         ),
     }),
-    [branchKey, isActive, onSelectLinkedFile, onToolRefresh, workingDirectory, workspace],
+    [branchKey, isActive, onSelectLinkedFile, refreshAfterChange, workingDirectory, workspace],
   );
   const panelFolder = useMemo(
     () => ({ directory: workingDirectory, isDraft }),

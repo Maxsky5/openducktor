@@ -1,7 +1,8 @@
 import { specPlanBuildWorkflow, roleDefaultPanel } from "@openducktor/workflows";
+import { terminalSummaryFixture } from "@openducktor/frontend-core/test-support/terminal-summary-fixture";
 
 import { describe, expect, test } from "bun:test";
-import type { BrowserTabSummary, TerminalSummary } from "@openducktor/contracts";
+import type { BrowserTabSummary } from "@openducktor/contracts";
 import type { TerminalTab } from "@openducktor/frontend-core/terminals/terminal-presentation-state";
 import { sessionPanelContext as context } from "@/test-utils/session-panel-fixtures";
 import {
@@ -35,16 +36,7 @@ import {
 import type { SideChatRow } from "@openducktor/frontend-core/sessions/side-chats";
 
 const readyTab = (terminalId: string, tabId = `tab:${terminalId}`): TerminalTab => {
-  const summary: TerminalSummary = {
-    terminalId,
-    label: terminalId,
-    context: { workspaceId: "repo", taskId: "task-1" },
-    initialWorkingDir: "/repo",
-    createdAt: "2026-10-09T00:00:00.000Z",
-    lifecycle: "running",
-    exit: null,
-    startedBy: "user",
-  };
+  const summary = terminalSummaryFixture(terminalId, { label: terminalId });
   return {
     tabId,
     terminalId,

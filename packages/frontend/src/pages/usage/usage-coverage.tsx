@@ -40,7 +40,7 @@ const coverageRowsOf = (report: UsageReport): CoverageRow[] => {
     hasMultipleUsageSourcesForAnyRuntime(sources)
   ) {
     const coverageBySource = new Map(sourceCoverage.map((entry) => [entry.source, entry]));
-    const rows = orderUsageSources(sources).flatMap((source): CoverageRow[] => {
+    return orderUsageSources(sources).flatMap((source): CoverageRow[] => {
       const entry = coverageBySource.get(source.id);
       if (!entry) return [];
       return [
@@ -53,7 +53,6 @@ const coverageRowsOf = (report: UsageReport): CoverageRow[] => {
         },
       ];
     });
-    if (rows.length > 0) return rows;
   }
 
   return USAGE_RUNTIMES.flatMap((runtime) =>

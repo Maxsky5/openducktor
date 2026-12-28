@@ -1,4 +1,4 @@
-import type { RuntimeKind, UsageFigure, UsagePeriod, UsageReport } from "@openducktor/contracts";
+import type { UsageFigure, UsagePeriod, UsageReport } from "@openducktor/contracts";
 import { ChevronDown } from "lucide-react";
 import { type ReactElement, type ReactNode, useState } from "react";
 import { AgentRuntimeIcon } from "@/components/features/agents/agent-runtime-icon";
@@ -21,8 +21,6 @@ import {
   periodName,
   shareOf,
   shownValue,
-  USAGE_RUNTIME_COLORS,
-  USAGE_RUNTIME_LABELS,
   type UsageMetric,
   type UsageSeriesItem,
 } from "./usage-format";
@@ -367,25 +365,14 @@ const projectRows = (report: UsageReport): RankedRow[] =>
 /** Models, projects, or periods of the report in one table. */
 export function UsageBreakdown({
   report,
-  runtimes,
   series,
   metric,
 }: {
   report: UsageReport;
-  runtimes: readonly RuntimeKind[];
-  series?: readonly UsageSeriesItem[];
+  series: readonly UsageSeriesItem[];
   metric: UsageMetric;
 }): ReactElement {
   const [view, setView] = useState<BreakdownView>("model");
-  const effectiveSeries: readonly UsageSeriesItem[] =
-    series ??
-    runtimes.map((runtime) => ({
-      id: runtime,
-      runtime,
-      label: USAGE_RUNTIME_LABELS[runtime],
-      color: USAGE_RUNTIME_COLORS[runtime],
-      isSource: false,
-    }));
   let table: ReactNode;
   if (view === "model")
     table = (
@@ -405,7 +392,7 @@ export function UsageBreakdown({
         metric={metric}
       />
     );
-  else table = <PeriodTable report={report} series={effectiveSeries} metric={metric} />;
+  else table = <PeriodTable report={report} series={series} metric={metric} />;
   return (
     <section aria-labelledby="usage-breakdown" className="flex flex-col gap-2">
       <SectionHeading

@@ -1,9 +1,9 @@
-import { expect, mock, test } from "bun:test";
+import { afterEach, expect, mock, test } from "bun:test";
 import {
   TEST_RUNNER_ID,
   testWorkspaceRecordCheckouts,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { memo, type ReactElement, type ReactNode, useEffect, useMemo, useState } from "react";
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router";
 import { AgentsPage } from "@/pages/agents/shell/agents-page";
@@ -45,10 +45,18 @@ import {
 import type { ActiveWorkspace } from "@/types/state-slices";
 import { useQueryClient } from "@tanstack/react-query";
 import { taskQueryKeys } from "@openducktor/frontend-core/queries/tasks";
+import { terminalSummaryFixture } from "@openducktor/frontend-core/test-support/terminal-summary-fixture";
 
 const realAgentsPage = { AgentsPage };
 const realWorkspacePage = { default: WorkspaceSessionsPage };
 const workspace = createWorkspaceRecordFixture({ workspaceId: "alpha" });
+
+// Unmount first, so no mounted view reads the restored page modules.
+afterEach(() => {
+  cleanup();
+  mock.module("@/pages/agents/shell/agents-page", () => realAgentsPage);
+  mock.module("@/pages/workspace-sessions/workspace-sessions-page", () => realWorkspacePage);
+});
 
 function KanbanBoard(): ReactElement {
   return (
@@ -109,20 +117,6 @@ function Harness({
                   </button>
                   <button type="button" onClick={() => navigate(-1)}>
                     Back
-                  </button>
-                  <button
-                    onClick={() =>
-                      navigate(
-                        "/sessions?workspace=alpha&kind=task&task=current&session=task-native&agent=planner",
-                      )
-                    }
-                  >
-                    Open task
-                  </button>
-                  <button
-                    onClick={() => navigate("/sessions?workspace=beta&kind=workspace&session=chat")}
-                  >
-                    Open session
                   </button>
                   {visits.map((href, index) => (
                     <button key={href} onClick={() => navigate(href)}>
@@ -209,21 +203,16 @@ test.each(["partial", "fresh"] as const)(
         <Harness visits={[href("opencode"), href("codex")]} />
       </MemoryRouter>,
     );
-    try {
-      const first = view.getByLabelText("opencode draft");
-      fireEvent.change(first, { target: { value: "Kept draft" } });
-      fireEvent.click(view.getByRole("button", { name: "Open visit 1" }));
-      expect(view.getByLabelText("codex draft") === first).toBe(false);
-      expect(first.isConnected).toBe(true);
-      expect(view.container.querySelectorAll("input")).toHaveLength(2);
-      fireEvent.click(view.getByRole("button", { name: "Open visit 0" }));
-      expect(view.getAllByLabelText("opencode draft")).toHaveLength(1);
-      expect(view.getByLabelText("opencode draft") === first).toBe(true);
-      expect(view.getByDisplayValue("Kept draft")).toBe(first);
-    } finally {
-      view.unmount();
-      mock.module("@/pages/agents/shell/agents-page", () => realAgentsPage);
-    }
+    const first = view.getByLabelText("opencode draft");
+    fireEvent.change(first, { target: { value: "Kept draft" } });
+    fireEvent.click(view.getByRole("button", { name: "Open visit 1" }));
+    expect(view.getByLabelText("codex draft") === first).toBe(false);
+    expect(first.isConnected).toBe(true);
+    expect(view.container.querySelectorAll("input")).toHaveLength(2);
+    fireEvent.click(view.getByRole("button", { name: "Open visit 0" }));
+    expect(view.getAllByLabelText("opencode draft")).toHaveLength(1);
+    expect(view.getByLabelText("opencode draft") === first).toBe(true);
+    expect(view.getByDisplayValue("Kept draft")).toBe(first);
   },
 );
 
@@ -269,23 +258,17 @@ test.each([
         <Address />
       </MemoryRouter>,
     );
-    try {
-      const kept = view.getByLabelText("alpha draft");
-      fireEvent.change(kept, { target: { value: "Kept draft" } });
-      for (let round = 0; round < 3; round += 1) {
-        fireEvent.click(view.getByRole("button", { name: "Select beta from the rail" }));
-        await view.findByLabelText("beta draft");
-        fireEvent.click(view.getByRole("button", { name: "Select alpha from the rail" }));
-        await waitFor(() => expect(view.getByLabelText("Address").textContent).toBe(keptHref));
-      }
-      expect(view.getByLabelText("alpha draft")).toBe(kept);
-      expect(view.getByDisplayValue("Kept draft")).toBe(kept);
-      expect(mounts).toBe(2);
-    } finally {
-      view.unmount();
-      mock.module("@/pages/agents/shell/agents-page", () => realAgentsPage);
-      mock.module("@/pages/workspace-sessions/workspace-sessions-page", () => realWorkspacePage);
+    const kept = view.getByLabelText("alpha draft");
+    fireEvent.change(kept, { target: { value: "Kept draft" } });
+    for (let round = 0; round < 3; round += 1) {
+      fireEvent.click(view.getByRole("button", { name: "Select beta from the rail" }));
+      await view.findByLabelText("beta draft");
+      fireEvent.click(view.getByRole("button", { name: "Select alpha from the rail" }));
+      await waitFor(() => expect(view.getByLabelText("Address").textContent).toBe(keptHref));
     }
+    expect(view.getByLabelText("alpha draft")).toBe(kept);
+    expect(view.getByDisplayValue("Kept draft")).toBe(kept);
+    expect(mounts).toBe(2);
   },
 );
 
@@ -304,45 +287,34 @@ test("a workspace switch shows the kept view of the address while the workspace 
   }));
   const alphaHref = "/sessions?workspace=alpha&kind=workspace&session=chat";
   const betaHref = "/sessions?workspace=beta&kind=workspace&session=chat";
-  let finishSwitch = () => {};
+  const pendingSwitch = Promise.withResolvers<void>();
   let holdsSwitch = false;
   const view = render(
     <MemoryRouter initialEntries={[alphaHref]}>
       <Harness
         visits={[betaHref, alphaHref]}
-        beforeSelect={() =>
-          holdsSwitch
-            ? new Promise<void>((resolve) => {
-                finishSwitch = resolve;
-              })
-            : Promise.resolve()
-        }
+        beforeSelect={() => (holdsSwitch ? pendingSwitch.promise : Promise.resolve())}
       />
     </MemoryRouter>,
   );
-  try {
-    const alphaDraft = view.getByLabelText("alpha draft");
-    fireEvent.click(view.getByRole("button", { name: "Open visit 0" }));
-    await view.findByLabelText("beta draft");
-    holdsSwitch = true;
+  const alphaDraft = view.getByLabelText("alpha draft");
+  fireEvent.click(view.getByRole("button", { name: "Open visit 0" }));
+  await view.findByLabelText("beta draft");
+  holdsSwitch = true;
 
-    fireEvent.click(view.getByRole("button", { name: "Open visit 1" }));
+  fireEvent.click(view.getByRole("button", { name: "Open visit 1" }));
 
-    await waitFor(() => expect(alphaDraft.closest("[inert]")).not.toBeNull());
-    expect(alphaDraft.closest('[style*="display: none"]')).toBeNull();
-    // Only screen readers get the status, because the preview shows in its place.
-    expect(view.getByRole("status").textContent).toBe("Opening workspace…");
-    expect(view.getByRole("status").classList.contains("sr-only")).toBe(true);
+  await waitFor(() => expect(alphaDraft.closest("[inert]")).not.toBeNull());
+  expect(alphaDraft.closest('[style*="display: none"]')).toBeNull();
+  // Only screen readers get the status, because the preview shows in its place.
+  expect(view.getByRole("status").textContent).toBe("Opening workspace…");
+  expect(view.getByRole("status").classList.contains("sr-only")).toBe(true);
 
-    await act(async () => finishSwitch());
-    // The preview is on screen already, so its content turns active without a frame wait.
-    expect(alphaDraft.closest("[inert]") === null).toBe(true);
-    expect(view.queryByRole("status")).toBeNull();
-    expect(view.getByLabelText("alpha draft")).toBe(alphaDraft);
-  } finally {
-    view.unmount();
-    mock.module("@/pages/workspace-sessions/workspace-sessions-page", () => realWorkspacePage);
-  }
+  await act(async () => pendingSwitch.resolve());
+  // The preview is on screen already, so its content turns active without a frame wait.
+  expect(alphaDraft.closest("[inert]") === null).toBe(true);
+  expect(view.queryByRole("status")).toBeNull();
+  expect(view.getByLabelText("alpha draft")).toBe(alphaDraft);
 });
 
 test("view content that reads only its activity does not render again when its scope changes", () => {
@@ -361,17 +333,12 @@ test("view content that reads only its activity does not render again when its s
       <Harness />
     </MemoryRouter>,
   );
-  try {
-    expect(view.getByLabelText("Activity").textContent).toBe("true");
-    const rendersBefore = renders;
+  expect(view.getByLabelText("Activity").textContent).toBe("true");
+  const rendersBefore = renders;
 
-    fireEvent.click(view.getByRole("button", { name: "Refresh workspace state" }));
+  fireEvent.click(view.getByRole("button", { name: "Refresh workspace state" }));
 
-    expect(renders).toBe(rendersBefore);
-  } finally {
-    view.unmount();
-    mock.module("@/pages/agents/shell/agents-page", () => realAgentsPage);
-  }
+  expect(renders).toBe(rendersBefore);
 });
 
 test("task and chat views share six slots and removed tasks release their kept views", async () => {
@@ -397,29 +364,23 @@ test("task and chat views share six slots and removed tasks release their kept v
       <Harness visits={visits} />
     </MemoryRouter>,
   );
-  try {
-    const first = view.getByLabelText("first");
-    for (let index = 0; index < visits.length; index += 1) {
-      fireEvent.click(view.getByRole("button", { name: `Open visit ${index}` }));
-      const input = await view.findByLabelText(`visit-${index}`);
-      fireEvent.change(input, { target: { value: `Draft ${index}` } });
-      if (index < 5) expect(first.isConnected).toBe(true);
-    }
-    expect(first.isConnected).toBe(false);
-    expect(view.container.querySelectorAll("input")).toHaveLength(6);
-    const task = view.getByLabelText("visit-1");
-    const chat = view.getByLabelText("visit-0");
-    if (!(chat instanceof HTMLInputElement)) throw new Error("Expected a chat draft input");
-    fireEvent.click(view.getByRole("button", { name: "Remove task" }));
-    expect(task.isConnected).toBe(false);
-    expect(chat.isConnected).toBe(true);
-    expect(chat.value).toBe("Draft 0");
-    expect(view.container.querySelectorAll("input")).toHaveLength(4);
-  } finally {
-    view.unmount();
-    mock.module("@/pages/agents/shell/agents-page", () => realAgentsPage);
-    mock.module("@/pages/workspace-sessions/workspace-sessions-page", () => realWorkspacePage);
+  const first = view.getByLabelText("first");
+  for (let index = 0; index < visits.length; index += 1) {
+    fireEvent.click(view.getByRole("button", { name: `Open visit ${index}` }));
+    const input = await view.findByLabelText(`visit-${index}`);
+    fireEvent.change(input, { target: { value: `Draft ${index}` } });
+    if (index < 5) expect(first.isConnected).toBe(true);
   }
+  expect(first.isConnected).toBe(false);
+  expect(view.container.querySelectorAll("input")).toHaveLength(6);
+  const task = view.getByLabelText("visit-1");
+  const chat = view.getByLabelText("visit-0");
+  if (!(chat instanceof HTMLInputElement)) throw new Error("Expected a chat draft input");
+  fireEvent.click(view.getByRole("button", { name: "Remove task" }));
+  expect(task.isConnected).toBe(false);
+  expect(chat.isConnected).toBe(true);
+  expect(chat.value).toBe("Draft 0");
+  expect(view.container.querySelectorAll("input")).toHaveLength(4);
 });
 
 test("task and chat switches keep their inputs and terminal viewports and stop hidden effects", async () => {
@@ -448,19 +409,13 @@ test("task and chat switches keep their inputs and terminal viewports and stop h
       awaitingLifecycleSync: false,
       error: null,
       requestState: "ready",
-      summary: {
-        terminalId: key,
+      summary: terminalSummaryFixture(key, {
         label: key,
         context: {
           workspaceId: current.workspaceId,
           taskId: "current",
         },
-        initialWorkingDir: "/repo",
-        createdAt: "2026-10-18T00:00:00.000Z",
-        lifecycle: "running",
-        exit: null,
-        startedBy: "user",
-      },
+      }),
     };
     const panel = createSessionPanelFixture({
       tabs: [{ id: key, kind: "terminal", terminal: tab }],
@@ -484,40 +439,33 @@ test("task and chat switches keep their inputs and terminal viewports and stop h
   mock.module("@/pages/workspace-sessions/workspace-sessions-page", () => ({
     default: Conversation,
   }));
+  const taskHref =
+    "/sessions?workspace=alpha&kind=task&task=current&session=task-native&agent=planner";
+  const chatHref = "/sessions?workspace=beta&kind=workspace&session=chat";
   const view = render(
-    <MemoryRouter
-      initialEntries={[
-        "/sessions?workspace=alpha&kind=task&task=current&session=task-native&agent=planner",
-      ]}
-    >
-      <Harness />
+    <MemoryRouter initialEntries={[taskHref]}>
+      <Harness visits={[taskHref, chatHref]} />
     </MemoryRouter>,
   );
-  try {
-    const task = view.getByLabelText("alpha:task draft");
-    if (!(task instanceof HTMLInputElement)) throw new Error("Expected a task draft input");
-    const terminal = view.container.querySelector("[data-terminal-viewport]");
-    fireEvent.change(task, { target: { value: "Task draft" } });
-    fireEvent.click(view.getByRole("button", { name: "Open session" }));
-    const chat = await view.findByLabelText("beta:workspace draft");
-    if (!(chat instanceof HTMLInputElement)) throw new Error("Expected a chat draft input");
-    expect(task.isConnected).toBe(true);
-    expect(terminal?.isConnected).toBe(true);
-    // The hidden view turns inactive after the switch paints.
-    await waitFor(() => expect([...activeEffects]).toEqual(["beta:workspace"]));
-    fireEvent.change(chat, { target: { value: "Chat draft" } });
-    fireEvent.click(view.getByRole("button", { name: "Open task" }));
-    await waitFor(() => expect([...activeEffects]).toEqual(["alpha:task"]));
-    expect(view.getByLabelText("alpha:task draft")).toBe(task);
-    expect(task.value).toBe("Task draft");
-    expect(chat.isConnected).toBe(true);
-    expect(chat.value).toBe("Chat draft");
-    expect(terminal?.isConnected).toBe(true);
-  } finally {
-    view.unmount();
-    mock.module("@/pages/agents/shell/agents-page", () => realAgentsPage);
-    mock.module("@/pages/workspace-sessions/workspace-sessions-page", () => realWorkspacePage);
-  }
+  const task = view.getByLabelText("alpha:task draft");
+  if (!(task instanceof HTMLInputElement)) throw new Error("Expected a task draft input");
+  const terminal = view.container.querySelector("[data-terminal-viewport]");
+  fireEvent.change(task, { target: { value: "Task draft" } });
+  fireEvent.click(view.getByRole("button", { name: "Open visit 1" }));
+  const chat = await view.findByLabelText("beta:workspace draft");
+  if (!(chat instanceof HTMLInputElement)) throw new Error("Expected a chat draft input");
+  expect(task.isConnected).toBe(true);
+  expect(terminal?.isConnected).toBe(true);
+  // The hidden view turns inactive after the switch paints.
+  await waitFor(() => expect([...activeEffects]).toEqual(["beta:workspace"]));
+  fireEvent.change(chat, { target: { value: "Chat draft" } });
+  fireEvent.click(view.getByRole("button", { name: "Open visit 0" }));
+  await waitFor(() => expect([...activeEffects]).toEqual(["alpha:task"]));
+  expect(view.getByLabelText("alpha:task draft")).toBe(task);
+  expect(task.value).toBe("Task draft");
+  expect(chat.isConnected).toBe(true);
+  expect(chat.value).toBe("Chat draft");
+  expect(terminal?.isConnected).toBe(true);
 });
 
 test("drops the task view when its workspace leaves the list before the active workspace changes", () => {
@@ -532,60 +480,45 @@ test("drops the task view when its workspace leaves the list before the active w
       <Harness />
     </MemoryRouter>,
   );
-  try {
-    const draft = view.getByLabelText("Task draft");
-    fireEvent.click(view.getByRole("button", { name: "Unlist active workspace" }));
-    expect(draft.isConnected).toBe(false);
-    expect(view.getByRole("button", { name: "Unlist active workspace" })).toBeTruthy();
-  } finally {
-    view.unmount();
-    mock.module("@/pages/agents/shell/agents-page", () => realAgentsPage);
-  }
+  const draft = view.getByLabelText("Task draft");
+  fireEvent.click(view.getByRole("button", { name: "Unlist active workspace" }));
+  expect(draft.isConnected).toBe(false);
+  expect(view.getByRole("button", { name: "Unlist active workspace" })).toBeTruthy();
 });
 
 test("leaves an open task visible, then replaces its closed session route with Kanban", async () => {
   mock.module("@/pages/agents/shell/agents-page", () => ({
     AgentsPage: () => <p>Task conversation</p>,
   }));
-  const view = render(
+  render(
     <MemoryRouter
       initialEntries={["/before-session", "/sessions?workspace=alpha&kind=task&task=current"]}
     >
       <Harness />
     </MemoryRouter>,
   );
-  try {
-    expect(screen.getByText("Task conversation")).toBeTruthy();
-    expect(screen.queryByText("Kanban board")).toBeNull();
+  expect(screen.getByText("Task conversation")).toBeTruthy();
+  expect(screen.queryByText("Kanban board")).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "Close current task" }));
-    await waitFor(() => expect(screen.getByText("Kanban board")).toBeTruthy());
-    expect(screen.queryByText("Task conversation")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Close current task" }));
+  await waitFor(() => expect(screen.getByText("Kanban board")).toBeTruthy());
+  expect(screen.queryByText("Task conversation")).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "Back" }));
-    await waitFor(() => expect(screen.getByText("Previous page")).toBeTruthy());
-  } finally {
-    view.unmount();
-    mock.module("@/pages/agents/shell/agents-page", () => realAgentsPage);
-  }
+  fireEvent.click(screen.getByRole("button", { name: "Back" }));
+  await waitFor(() => expect(screen.getByText("Previous page")).toBeTruthy());
 });
 
 test("redirects a saved closed-task address before mounting its conversation", async () => {
   const mountConversation = mock(() => <p>Task conversation</p>);
   mock.module("@/pages/agents/shell/agents-page", () => ({ AgentsPage: mountConversation }));
-  const view = render(
+  render(
     <MemoryRouter initialEntries={["/sessions?workspace=alpha&kind=task&task=current"]}>
       <Harness initiallyClosed />
     </MemoryRouter>,
   );
-  try {
-    await waitFor(() => expect(screen.getByText("Kanban board")).toBeTruthy());
-    expect(screen.getByText("?workspace=alpha")).toBeTruthy();
-    expect(mountConversation).not.toHaveBeenCalled();
-  } finally {
-    view.unmount();
-    mock.module("@/pages/agents/shell/agents-page", () => realAgentsPage);
-  }
+  await waitFor(() => expect(screen.getByText("Kanban board")).toBeTruthy());
+  expect(screen.getByText("?workspace=alpha")).toBeTruthy();
+  expect(mountConversation).not.toHaveBeenCalled();
 });
 
 test("the session list marks a kept view in the paint that shows it", async () => {
@@ -624,20 +557,15 @@ test("the session list marks a kept view in the paint that shows it", async () =
       <Harness visits={[first, second]} probe={<VisibleTarget />} />
     </MemoryRouter>,
   );
-  try {
-    await waitFor(() => expect(visible()).toBe("workspace_session:alpha:first"));
-    fireEvent.click(view.getByRole("button", { name: "Open visit 1" }));
-    await waitFor(() => expect(visible()).toBe("workspace_session:alpha:second"));
+  await waitFor(() => expect(visible()).toBe("workspace_session:alpha:first"));
+  fireEvent.click(view.getByRole("button", { name: "Open visit 1" }));
+  await waitFor(() => expect(visible()).toBe("workspace_session:alpha:second"));
 
-    fireEvent.click(view.getByRole("button", { name: "Open visit 0" }));
-    // The content turns active after the paint, so this mark comes from its last target.
-    expect(view.getByLabelText("first draft").closest("[inert]") === null).toBe(false);
-    expect(visible()).toBe("workspace_session:alpha:first");
-    // Only active content marks its session as read.
-    expect(screen.getByLabelText("Read key").textContent).toBe("none");
-    await waitFor(() => expect(screen.getByLabelText("Read key").textContent).not.toBe("none"));
-  } finally {
-    view.unmount();
-    mock.module("@/pages/workspace-sessions/workspace-sessions-page", () => realWorkspacePage);
-  }
+  fireEvent.click(view.getByRole("button", { name: "Open visit 0" }));
+  // The content turns active after the paint, so this mark comes from its last target.
+  expect(view.getByLabelText("first draft").closest("[inert]") === null).toBe(false);
+  expect(visible()).toBe("workspace_session:alpha:first");
+  // Only active content marks its session as read.
+  expect(screen.getByLabelText("Read key").textContent).toBe("none");
+  await waitFor(() => expect(screen.getByLabelText("Read key").textContent).not.toBe("none"));
 });

@@ -39,7 +39,7 @@ export const useOnboardingNotificationSetup = ({
     [settingsSnapshot?.notifications],
   );
 
-  const saveNotifications = useCallback(async (): Promise<void> => {
+  const saveNotifications = async (): Promise<void> => {
     if (saveInFlight.current) return;
     if (!settingsSnapshot || !notifications) {
       setSaveError("Notification settings must load before you can continue.");
@@ -75,7 +75,7 @@ export const useOnboardingNotificationSetup = ({
       saveInFlight.current = false;
       setIsSaving(false);
     }
-  }, [notificationDraft, notifications, onContinue, saveSettingsSnapshot, settingsSnapshot]);
+  };
 
   return {
     notifications,

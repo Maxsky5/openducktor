@@ -28,7 +28,6 @@ export const buildWorkspaceInterruptedTurnResume = ({
   const autoResume = session?.usageLimitAutoResume;
   return {
     isPending: actions.isResumingSession,
-    isDisabled: false,
     error: actions.resumeSessionError,
     usageLimit: latestTurnUsageLimit(session?.messages.items ?? []),
     autoResume,

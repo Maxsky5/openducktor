@@ -29,32 +29,30 @@ import { savedSettingsResult } from "@/test-utils/settings-save-fixtures";
 const { cleanup, renderOnboarding } = createOnboardingTestHarness();
 afterEach(cleanup);
 
+/** The default runtimes, with each given runtime enabled at its path. */
+const enabledRuntimes = (paths: Partial<Record<RuntimeKind, string>>): AgentRuntimes => {
+  const runtimes = structuredClone(DEFAULT_AGENT_RUNTIMES);
+  for (const { kind } of runtimeDefinitions) {
+    const path = paths[kind];
+    if (path === undefined) continue;
+    runtimes[kind].enabled = true;
+    runtimes[kind].executablePath = path;
+  }
+  return runtimes;
+};
+
+const opencodeCheck = (path: string): RuntimeExecutableCheck => ({
+  runtimes: [{ kind: "opencode", path, ok: true, version: "1.0.0", error: null }],
+});
+
 describe("useOnboardingRuntimeSetup", () => {
   test("keeps runtime cards neutral while exact paths are being checked", async () => {
-    const runtimes: AgentRuntimes = {
-      opencode: {
-        defaults: { rules: [] },
-        roleOverrides: {},
-        enabled: true,
-        executablePath: "/valid/opencode",
-      },
-      codex: {
-        ...DEFAULT_AGENT_RUNTIMES.codex,
-        enabled: true,
-        executablePath: "/valid/codex",
-      },
-      claude: {
-        ...DEFAULT_AGENT_RUNTIMES.claude,
-        enabled: true,
-        executablePath: "/valid/claude",
-      },
-      antigravity: {
-        enabled: true,
-        executablePath: "/valid/agy",
-        defaults: { mode: "auto" },
-        roleOverrides: {},
-      },
-    };
+    const runtimes = enabledRuntimes({
+      opencode: "/valid/opencode",
+      codex: "/valid/codex",
+      claude: "/valid/claude",
+      antigravity: "/valid/agy",
+    });
     const validation = Promise.withResolvers<RuntimeExecutableCheck>();
     const client: Partial<HostClient> = {};
     client.runtimeExecutablesCheck = mock(async () => validation.promise);
@@ -67,7 +65,6 @@ describe("useOnboardingRuntimeSetup", () => {
     await screen.findByRole("heading", { name: "Configure coding agents" });
     expect(screen.getAllByText("Checking")).toHaveLength(runtimeDefinitions.length);
     expect(screen.queryByText("Unavailable")).toBeNull();
-    expect(screen.queryByText("Enter a path, then check it.")).toBeNull();
     expect(screen.getAllByText("Checking executable path…")).toHaveLength(
       runtimeDefinitions.length,
     );
@@ -80,26 +77,10 @@ describe("useOnboardingRuntimeSetup", () => {
     });
     await within(opencodeSection()).findByText("Available");
     expect(within(opencodeSection()).getByText("1.0.0")).toBeTruthy();
-    expect(within(opencodeSection()).queryByText("1.0.0 at /valid/opencode")).toBeNull();
   });
 
   test("uses runtime brand marks and opens Browse in the configured executable directory", async () => {
-    const runtimes: AgentRuntimes = {
-      opencode: {
-        defaults: { rules: [] },
-        roleOverrides: {},
-        enabled: true,
-        executablePath: "/Users/dev/.local/bin/opencode",
-      },
-      codex: { ...DEFAULT_AGENT_RUNTIMES.codex, enabled: false, executablePath: "" },
-      claude: { enabled: false, executablePath: "", defaults: {}, roleOverrides: {} },
-      antigravity: {
-        enabled: false,
-        executablePath: "",
-        defaults: { mode: "auto" },
-        roleOverrides: {},
-      },
-    };
+    const runtimes = enabledRuntimes({ opencode: "/Users/dev/.local/bin/opencode" });
     const queryClient = renderOnboarding({
       client: { runtimeExecutablesCheck: async () => createCheck(runtimes, true) },
       runtimes,
@@ -135,19 +116,29 @@ describe("useOnboardingRuntimeSetup", () => {
     await act(async () => fireEvent.click(picker.getByRole("button", { name: "Cancel" })));
   });
 
-  test("shows and retries a settings snapshot failure before a draft exists", async () => {
+  test.each([
+    ["workspaceGetSettingsSnapshot", "Settings snapshot failed"],
+    ["runtimeDefinitionsList", "Runtime definitions failed"],
+  ] as const)("shows and retries a failed %s before a draft exists", async (command, message) => {
     const runtimes = DEFAULT_AGENT_RUNTIMES;
-    const snapshot = createSettingsSnapshotFixture({ agentRuntimes: runtimes });
-    let attempts = 0;
     const validation = Promise.withResolvers<RuntimeExecutableCheck>();
-    const client: Partial<HostClient> = {};
-    client.runtimeExecutablesCheck = mock(async () => validation.promise);
-    client.runtimeDefinitionsList = mock(async () => runtimeDefinitions);
-    client.workspaceGetSettingsSnapshot = mock(async () => {
+    let attempts = 0;
+    const failFirstRead = (readCommand: typeof command): void => {
+      if (readCommand !== command) return;
       attempts += 1;
-      if (attempts === 1) throw new Error("Settings snapshot failed");
-      return snapshot;
-    });
+      if (attempts === 1) throw new Error(message);
+    };
+    const client: Partial<HostClient> = {
+      runtimeExecutablesCheck: async () => validation.promise,
+      runtimeDefinitionsList: async () => {
+        failFirstRead("runtimeDefinitionsList");
+        return runtimeDefinitions;
+      },
+      workspaceGetSettingsSnapshot: async () => {
+        failFirstRead("workspaceGetSettingsSnapshot");
+        return createSettingsSnapshotFixture({ agentRuntimes: runtimes });
+      },
+    };
 
     renderOnboarding({ client, runtimes, prefillSettings: false, prefillDefinitions: false });
     await act(async () => {
@@ -156,7 +147,7 @@ describe("useOnboardingRuntimeSetup", () => {
       );
     });
 
-    await screen.findByText("Settings snapshot failed");
+    await screen.findByText(message);
     expect(screen.queryByLabelText("Loading coding agent settings")).toBeNull();
     await act(async () => {
       fireEvent.click(screen.getByRole<HTMLButtonElement>("button", { name: "Retry" }));
@@ -176,64 +167,8 @@ describe("useOnboardingRuntimeSetup", () => {
     );
   });
 
-  test("shows and retries a runtime definition failure before a draft exists", async () => {
-    const runtimes = DEFAULT_AGENT_RUNTIMES;
-    const snapshot = createSettingsSnapshotFixture({ agentRuntimes: runtimes });
-    let attempts = 0;
-    const validation = Promise.withResolvers<RuntimeExecutableCheck>();
-    const client: Partial<HostClient> = {};
-    client.runtimeExecutablesCheck = mock(async () => validation.promise);
-    client.workspaceGetSettingsSnapshot = mock(async () => snapshot);
-    client.runtimeDefinitionsList = mock(async () => {
-      attempts += 1;
-      if (attempts === 1) throw new Error("Runtime definitions failed");
-      return runtimeDefinitions;
-    });
-
-    renderOnboarding({ client, runtimes, prefillSettings: false, prefillDefinitions: false });
-    await act(async () => {
-      fireEvent.click(
-        screen.getByRole<HTMLButtonElement>("button", { name: "Configure coding agents" }),
-      );
-    });
-
-    await screen.findByText("Runtime definitions failed");
-    await act(async () => {
-      fireEvent.click(screen.getByRole<HTMLButtonElement>("button", { name: "Retry" }));
-    });
-
-    await waitFor(() => expect(attempts).toBe(2));
-    await screen.findByRole("heading", { name: "OpenCode" });
-    // The executable check ends after the retried read, so no wait above ends while it lands.
-    await act(async () => {
-      validation.resolve(createCheck(runtimes));
-    });
-    await within(opencodeSection()).findByText("OpenCode executable is invalid.");
-    await waitFor(() =>
-      expect(screen.getByRole<HTMLButtonElement>("button", { name: /Continue/ }).disabled).toBe(
-        false,
-      ),
-    );
-  });
-
   test("keeps runtime controls available after a runtime validation request fails", async () => {
-    const runtimes: AgentRuntimes = {
-      opencode: {
-        defaults: { rules: [] },
-        roleOverrides: {},
-        enabled: true,
-        executablePath: "/valid/opencode",
-      },
-      codex: { ...DEFAULT_AGENT_RUNTIMES.codex, enabled: false, executablePath: "" },
-      claude: { enabled: false, executablePath: "", defaults: {}, roleOverrides: {} },
-      antigravity: {
-        enabled: false,
-        executablePath: "",
-        defaults: { mode: "auto" },
-        roleOverrides: {},
-      },
-    };
-    const snapshot = createSettingsSnapshotFixture({ agentRuntimes: runtimes });
+    const runtimes = enabledRuntimes({ opencode: "/valid/opencode" });
     const client: Partial<HostClient> = {};
     client.runtimeExecutablesCheck = mock(async (input) => {
       if (input.mode === "validate" && Object.hasOwn(input.paths, "opencode")) {
@@ -241,16 +176,9 @@ describe("useOnboardingRuntimeSetup", () => {
       }
       return createCheck(runtimes, true);
     });
-    client.runtimeDefinitionsList = mock(async () => runtimeDefinitions);
-    client.workspaceGetSettingsSnapshot = mock(async () => snapshot);
 
     renderOnboarding({ client, runtimes });
-    await act(async () => {
-      fireEvent.click(
-        screen.getByRole<HTMLButtonElement>("button", { name: "Configure coding agents" }),
-      );
-      await Promise.resolve();
-    });
+    await enterRuntimeStage();
     await screen.findByText("Runtime validation failed");
     expect(screen.queryByText("Coding agent setup could not load")).toBeNull();
     expect(
@@ -265,22 +193,7 @@ describe("useOnboardingRuntimeSetup", () => {
   });
 
   test("waits for an active runtime validation before checking the latest edited path", async () => {
-    const runtimes: AgentRuntimes = {
-      opencode: {
-        defaults: { rules: [] },
-        roleOverrides: {},
-        enabled: true,
-        executablePath: "/initial/opencode",
-      },
-      codex: { ...DEFAULT_AGENT_RUNTIMES.codex, enabled: false, executablePath: "" },
-      claude: { enabled: false, executablePath: "", defaults: {}, roleOverrides: {} },
-      antigravity: {
-        enabled: false,
-        executablePath: "",
-        defaults: { mode: "auto" },
-        roleOverrides: {},
-      },
-    };
+    const runtimes = enabledRuntimes({ opencode: "/initial/opencode" });
     const initialValidation = Promise.withResolvers<RuntimeExecutableCheck>();
     const latestValidation = Promise.withResolvers<RuntimeExecutableCheck>();
     const opencodePaths: string[] = [];
@@ -316,34 +229,14 @@ describe("useOnboardingRuntimeSetup", () => {
       expect(opencodePaths).toEqual(["/initial/opencode"]);
 
       await act(async () => {
-        initialValidation.resolve({
-          runtimes: [
-            {
-              kind: "opencode",
-              path: "/initial/opencode",
-              ok: true,
-              version: "1.0.0",
-              error: null,
-            },
-          ],
-        });
+        initialValidation.resolve(opencodeCheck("/initial/opencode"));
         await Promise.resolve();
       });
 
       await waitFor(() => expect(opencodePaths).toEqual(["/initial/opencode", "/latest/opencode"]));
       expect(opencodePaths).not.toContain("/intermediate/opencode");
       await act(async () => {
-        latestValidation.resolve({
-          runtimes: [
-            {
-              kind: "opencode",
-              path: "/latest/opencode",
-              ok: true,
-              version: "1.0.0",
-              error: null,
-            },
-          ],
-        });
+        latestValidation.resolve(opencodeCheck("/latest/opencode"));
         await Promise.resolve();
       });
       await within(opencodeSection()).findByText("Available");
@@ -355,22 +248,8 @@ describe("useOnboardingRuntimeSetup", () => {
   }, 2_500);
 
   test("keeps an enabled runtime usable while a disabled runtime check is pending and after it fails", async () => {
-    const runtimes: AgentRuntimes = {
-      opencode: {
-        defaults: { rules: [] },
-        roleOverrides: {},
-        enabled: true,
-        executablePath: "/valid/opencode",
-      },
-      codex: { ...DEFAULT_AGENT_RUNTIMES.codex, enabled: false, executablePath: "" },
-      claude: { enabled: false, executablePath: "/slow/claude", defaults: {}, roleOverrides: {} },
-      antigravity: {
-        enabled: false,
-        executablePath: "",
-        defaults: { mode: "auto" },
-        roleOverrides: {},
-      },
-    };
+    const runtimes = enabledRuntimes({ opencode: "/valid/opencode" });
+    runtimes.claude.executablePath = "/slow/claude";
     const claudeValidation = Promise.withResolvers<RuntimeExecutableCheck>();
     const opencodePaths: string[] = [];
     const client: Partial<HostClient> = {};
@@ -380,17 +259,7 @@ describe("useOnboardingRuntimeSetup", () => {
       }
       if (input.mode === "validate" && input.paths.opencode !== undefined) {
         opencodePaths.push(input.paths.opencode);
-        return {
-          runtimes: [
-            {
-              kind: "opencode",
-              path: input.paths.opencode,
-              ok: true,
-              version: "1.0.0",
-              error: null,
-            },
-          ],
-        } satisfies RuntimeExecutableCheck;
+        return opencodeCheck(input.paths.opencode);
       }
       return createCheck(runtimes, true);
     });
@@ -434,22 +303,7 @@ describe("useOnboardingRuntimeSetup", () => {
   });
 
   test("keeps Continue available after an optional runtime rediscovery fails", async () => {
-    const runtimes: AgentRuntimes = {
-      opencode: {
-        defaults: { rules: [] },
-        roleOverrides: {},
-        enabled: true,
-        executablePath: "/valid/opencode",
-      },
-      codex: { ...DEFAULT_AGENT_RUNTIMES.codex, enabled: false, executablePath: "" },
-      claude: { enabled: false, executablePath: "", defaults: {}, roleOverrides: {} },
-      antigravity: {
-        enabled: false,
-        executablePath: "",
-        defaults: { mode: "auto" },
-        roleOverrides: {},
-      },
-    };
+    const runtimes = enabledRuntimes({ opencode: "/valid/opencode" });
     const saveSettingsSnapshot = mock(async () => savedSettingsResult());
     let discoveryAttempts = 0;
     const client: Partial<HostClient> = {};
@@ -484,22 +338,7 @@ describe("useOnboardingRuntimeSetup", () => {
   }, 2_500);
 
   test("locks runtime edits during discovery and applies the cached result for the new path", async () => {
-    const runtimes: AgentRuntimes = {
-      opencode: {
-        defaults: { rules: [] },
-        roleOverrides: {},
-        enabled: true,
-        executablePath: "/valid/opencode",
-      },
-      codex: { ...DEFAULT_AGENT_RUNTIMES.codex, enabled: false, executablePath: "" },
-      claude: { enabled: false, executablePath: "", defaults: {}, roleOverrides: {} },
-      antigravity: {
-        enabled: false,
-        executablePath: "",
-        defaults: { mode: "auto" },
-        roleOverrides: {},
-      },
-    };
+    const runtimes = enabledRuntimes({ opencode: "/valid/opencode" });
     const discovered = createCheck(
       {
         ...runtimes,
@@ -597,35 +436,14 @@ describe("useOnboardingRuntimeSetup", () => {
   });
 
   test("shows fresh discovery status when a runtime changes at the same path", async () => {
-    const runtimes: AgentRuntimes = {
-      opencode: {
-        defaults: { rules: [] },
-        roleOverrides: {},
-        enabled: true,
-        executablePath: "/tools/opencode",
-      },
-      codex: { ...DEFAULT_AGENT_RUNTIMES.codex, enabled: false, executablePath: "" },
-      claude: { enabled: false, executablePath: "", defaults: {}, roleOverrides: {} },
-      antigravity: {
-        enabled: false,
-        executablePath: "",
-        defaults: { mode: "auto" },
-        roleOverrides: {},
-      },
-    };
+    const runtimes = enabledRuntimes({ opencode: "/tools/opencode" });
     const client: Partial<HostClient> = {};
     client.runtimeExecutablesCheck = mock(async (input) =>
       input.mode === "discover" ? createCheck(runtimes, true) : createCheck(runtimes, false),
     );
 
     renderOnboarding({ client, runtimes });
-    await act(async () => {
-      fireEvent.click(
-        screen.getByRole<HTMLButtonElement>("button", { name: "Configure coding agents" }),
-      );
-    });
-
-    await screen.findByRole("heading", { name: "Configure coding agents" });
+    await enterRuntimeStage();
     await within(opencodeSection()).findByText("Needs attention");
     await act(async () => {
       fireEvent.click(
@@ -638,22 +456,7 @@ describe("useOnboardingRuntimeSetup", () => {
   });
 
   test("shows the update steps and found version of an incompatible runtime", async () => {
-    const runtimes: AgentRuntimes = {
-      opencode: {
-        defaults: { rules: [] },
-        roleOverrides: {},
-        enabled: true,
-        executablePath: "/tools/opencode",
-      },
-      codex: { ...DEFAULT_AGENT_RUNTIMES.codex, enabled: false, executablePath: "" },
-      claude: { enabled: false, executablePath: "", defaults: {}, roleOverrides: {} },
-      antigravity: {
-        enabled: false,
-        executablePath: "",
-        defaults: { mode: "auto" },
-        roleOverrides: {},
-      },
-    };
+    const runtimes = enabledRuntimes({ opencode: "/tools/opencode" });
     const error =
       "OpenCode at '/tools/opencode' is not compatible with OpenDucktor. OpenDucktor needs OpenCode 2 or later. Run `opencode upgrade`, or select another OpenCode executable. Then try again.";
     const client: Partial<HostClient> = {};
@@ -667,11 +470,7 @@ describe("useOnboardingRuntimeSetup", () => {
     });
 
     renderOnboarding({ client, runtimes });
-    await act(async () => {
-      fireEvent.click(
-        screen.getByRole<HTMLButtonElement>("button", { name: "Configure coding agents" }),
-      );
-    });
+    await enterRuntimeStage();
 
     await within(opencodeSection()).findByText("Needs attention");
     const status = document.getElementById("runtime-executable-opencode-status");
@@ -681,53 +480,20 @@ describe("useOnboardingRuntimeSetup", () => {
   });
 
   test("shows a disabled runtime that fails its check as unavailable, not missing", async () => {
-    const runtimes: AgentRuntimes = {
-      opencode: {
-        defaults: { rules: [] },
-        roleOverrides: {},
-        enabled: false,
-        executablePath: "/tools/opencode",
-      },
-      codex: { ...DEFAULT_AGENT_RUNTIMES.codex, enabled: false, executablePath: "" },
-      claude: { enabled: false, executablePath: "", defaults: {}, roleOverrides: {} },
-      antigravity: {
-        enabled: false,
-        executablePath: "",
-        defaults: { mode: "auto" },
-        roleOverrides: {},
-      },
-    };
+    const runtimes = structuredClone(DEFAULT_AGENT_RUNTIMES);
+    runtimes.opencode.executablePath = "/tools/opencode";
     const client: Partial<HostClient> = {};
     client.runtimeExecutablesCheck = mock(async () => createCheck(runtimes));
 
     renderOnboarding({ client, runtimes });
-    await act(async () => {
-      fireEvent.click(
-        screen.getByRole<HTMLButtonElement>("button", { name: "Configure coding agents" }),
-      );
-    });
+    await enterRuntimeStage();
 
     await within(opencodeSection()).findByText("Unavailable");
     expect(within(opencodeSection()).queryByText("Not found")).toBeNull();
   });
 
   test("blocks Continue while a changed path is being checked and rejects the new invalid path", async () => {
-    const initialRuntimes: AgentRuntimes = {
-      opencode: {
-        defaults: { rules: [] },
-        roleOverrides: {},
-        enabled: true,
-        executablePath: "/valid/opencode",
-      },
-      codex: { ...DEFAULT_AGENT_RUNTIMES.codex, enabled: false, executablePath: "" },
-      claude: { enabled: false, executablePath: "", defaults: {}, roleOverrides: {} },
-      antigravity: {
-        enabled: false,
-        executablePath: "",
-        defaults: { mode: "auto" },
-        roleOverrides: {},
-      },
-    };
+    const initialRuntimes = enabledRuntimes({ opencode: "/valid/opencode" });
     const invalidCheck = Promise.withResolvers<RuntimeExecutableCheck>();
     const runtimeExecutablesCheck = mock(async (input) => {
       if (input.mode === "validate" && input.paths.opencode === "/invalid/opencode") {
@@ -787,22 +553,11 @@ describe("useOnboardingRuntimeSetup", () => {
   });
 
   test("checks only the runtime whose executable path changed", async () => {
-    const runtimes: AgentRuntimes = {
-      opencode: {
-        defaults: { rules: [] },
-        roleOverrides: {},
-        enabled: true,
-        executablePath: "/valid/opencode",
-      },
-      codex: { ...DEFAULT_AGENT_RUNTIMES.codex, enabled: true, executablePath: "/valid/codex" },
-      claude: { enabled: true, executablePath: "/valid/claude", defaults: {}, roleOverrides: {} },
-      antigravity: {
-        enabled: false,
-        executablePath: "",
-        defaults: { mode: "auto" },
-        roleOverrides: {},
-      },
-    };
+    const runtimes = enabledRuntimes({
+      opencode: "/valid/opencode",
+      codex: "/valid/codex",
+      claude: "/valid/claude",
+    });
     const requests: RuntimeKind[][] = [];
     const changedCheck = Promise.withResolvers<RuntimeExecutableCheck>();
     const client: Partial<HostClient> = {};
@@ -842,34 +597,14 @@ describe("useOnboardingRuntimeSetup", () => {
     expect(within(codexSection).queryByText("Checking")).toBeNull();
 
     await act(async () => {
-      changedCheck.resolve({
-        runtimes: [
-          {
-            kind: "opencode",
-            path: "/changed/opencode",
-            ok: true,
-            version: "opencode 1.0.0",
-            error: null,
-          },
-        ],
-      });
+      changedCheck.resolve(opencodeCheck("/changed/opencode"));
     });
-    await within(opencodeSection()).findByText("opencode 1.0.0");
+    await within(opencodeSection()).findByText("1.0.0");
     expect(within(opencodeSection()).queryByText(/\/changed\/opencode/)).toBeNull();
   });
 
   test("auto-enables a valid custom path unless the user changed the switch", async () => {
-    const runtimes: AgentRuntimes = {
-      opencode: { defaults: { rules: [] }, roleOverrides: {}, enabled: false, executablePath: "" },
-      codex: { ...DEFAULT_AGENT_RUNTIMES.codex, enabled: false, executablePath: "" },
-      claude: { enabled: false, executablePath: "", defaults: {}, roleOverrides: {} },
-      antigravity: {
-        enabled: false,
-        executablePath: "",
-        defaults: { mode: "auto" },
-        roleOverrides: {},
-      },
-    };
+    const runtimes = DEFAULT_AGENT_RUNTIMES;
     const client: Partial<HostClient> = {};
     client.runtimeExecutablesCheck = mock(async (input) => {
       if (input.mode !== "validate") return createCheck(runtimes);
@@ -911,17 +646,7 @@ describe("useOnboardingRuntimeSetup", () => {
   });
 
   test("preserves the user-entered path when validation resolves another executable path", async () => {
-    const runtimes: AgentRuntimes = {
-      opencode: { defaults: { rules: [] }, roleOverrides: {}, enabled: false, executablePath: "" },
-      codex: { ...DEFAULT_AGENT_RUNTIMES.codex, enabled: false, executablePath: "" },
-      claude: { enabled: false, executablePath: "", defaults: {}, roleOverrides: {} },
-      antigravity: {
-        enabled: false,
-        executablePath: "",
-        defaults: { mode: "auto" },
-        roleOverrides: {},
-      },
-    };
+    const runtimes = DEFAULT_AGENT_RUNTIMES;
     const client: Partial<HostClient> = {};
     client.runtimeExecutablesCheck = mock(async (input) => {
       if (input.mode !== "validate") return createCheck(runtimes);
@@ -962,17 +687,7 @@ describe("useOnboardingRuntimeSetup", () => {
 
   // This test renders and visits three onboarding stages before it checks Back navigation.
   test("keeps the runtime step on save failure and supports retry, Workspace, and Back", async () => {
-    const runtimes: AgentRuntimes = {
-      opencode: { defaults: { rules: [] }, roleOverrides: {}, enabled: false, executablePath: "" },
-      codex: { ...DEFAULT_AGENT_RUNTIMES.codex, enabled: false, executablePath: "" },
-      claude: { enabled: false, executablePath: "", defaults: {}, roleOverrides: {} },
-      antigravity: {
-        enabled: false,
-        executablePath: "",
-        defaults: { mode: "auto" },
-        roleOverrides: {},
-      },
-    };
+    const runtimes = DEFAULT_AGENT_RUNTIMES;
     let saveCalls = 0;
     const saveSettingsSnapshot = mock(async () => {
       saveCalls += 1;
@@ -984,7 +699,6 @@ describe("useOnboardingRuntimeSetup", () => {
 
     renderOnboarding({ client, runtimes, saveSettingsSnapshot });
     await enterRuntimeStage();
-    expect(screen.queryByText("Agent tools")).toBeNull();
     await waitFor(() =>
       expect(screen.getByRole<HTMLButtonElement>("button", { name: /Continue/ }).disabled).toBe(
         false,
@@ -1006,33 +720,20 @@ describe("useOnboardingRuntimeSetup", () => {
       fireEvent.click(screen.getByRole("button", { name: "Continue without a coding agent" }));
     });
     await continueFromNotificationsToWorkspace();
-    expect(screen.queryByText("Repository boundary")).toBeNull();
     fireEvent.click(screen.getByRole<HTMLButtonElement>("button", { name: /Back/ }));
     await screen.findByRole("heading", { name: "Configure notifications" });
     fireEvent.click(screen.getByRole<HTMLButtonElement>("button", { name: /Back/ }));
     expect(screen.getByRole("heading", { name: "Configure coding agents" })).toBeTruthy();
     expect(saveSettingsSnapshot).toHaveBeenCalledTimes(2);
-    // This test renders a failed save, a retry, and two stage changes.
   }, 5_000);
 
   // This test renders the full coding-agent form and waits for an async save.
   test("keeps the coding-agent form visually stable while save is pending", async () => {
-    const runtimes: AgentRuntimes = {
-      opencode: {
-        defaults: { rules: [] },
-        roleOverrides: {},
-        enabled: true,
-        executablePath: "/valid/opencode",
-      },
-      codex: { ...DEFAULT_AGENT_RUNTIMES.codex, enabled: true, executablePath: "/valid/codex" },
-      claude: { enabled: true, executablePath: "/valid/claude", defaults: {}, roleOverrides: {} },
-      antigravity: {
-        enabled: false,
-        executablePath: "",
-        defaults: { mode: "auto" },
-        roleOverrides: {},
-      },
-    };
+    const runtimes = enabledRuntimes({
+      opencode: "/valid/opencode",
+      codex: "/valid/codex",
+      claude: "/valid/claude",
+    });
     const availableCheck: RuntimeExecutableCheck = {
       runtimes: runtimeDefinitions.map(({ kind }) => ({
         kind,
@@ -1090,7 +791,6 @@ describe("useOnboardingRuntimeSetup", () => {
 
     await act(async () => save.resolve());
     await continueFromNotificationsToWorkspace();
-    // This test keeps three runtime cards mounted during a pending save.
   }, 5_000);
 
   test("submits the no-runtime confirmation only once while saving", async () => {

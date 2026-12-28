@@ -32,7 +32,7 @@ export function useWorkspaceSessionToolRefresh(
       seen.current = {
         sessionKey,
         wasLoading: isLoading,
-        ids: completedToolIds(session, sessionKey),
+        ids: completedToolIds(session),
       };
       return;
     }
@@ -41,20 +41,19 @@ export function useWorkspaceSessionToolRefresh(
     forEachSessionMessage(session, (message) => {
       const meta = message.meta;
       if (meta?.kind !== "tool" || meta.status !== "completed") return;
-      const id = `${sessionKey}:${message.id}`;
-      if (seen.current?.ids.has(id)) return;
-      seen.current?.ids.add(id);
+      if (seen.current?.ids.has(message.id)) return;
+      seen.current?.ids.add(message.id);
       if (shouldRefreshGitPanelAfterToolCompletion(meta)) changedFiles = true;
     });
     if (changedFiles) refresh();
   }, [session, refresh]);
 }
 
-function completedToolIds(session: AgentSessionState, sessionKey: string): Set<string> {
+function completedToolIds(session: AgentSessionState): Set<string> {
   const ids = new Set<string>();
   forEachSessionMessage(session, (message) => {
     if (message.meta?.kind === "tool" && message.meta.status === "completed") {
-      ids.add(`${sessionKey}:${message.id}`);
+      ids.add(message.id);
     }
   });
   return ids;

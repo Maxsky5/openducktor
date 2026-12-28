@@ -26,21 +26,15 @@ import { workspaceConflictChatKey } from "./workspace-git-conflict-assistance";
 import { toast } from "sonner";
 import { Tabs } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import {
-  useWorkspacePreviewTransitionGuard,
-  WorkspacePreviewTransitionGuardProvider,
-} from "@/components/layout/workspace-preview-transition-guard";
+import { WorkspacePreviewTransitionGuardProvider } from "@/components/layout/workspace-preview-transition-guard";
 import { WorkspaceBranchStateContext } from "@/state/app-state-contexts";
 import { AgentSessionReadModelStateContext } from "@openducktor/frontend-core/sessions/session-contexts";
 import {
   filesystemQueryKeys,
-  invalidateWorkspaceFileQueries,
+  refreshWorkspaceFileQueries,
 } from "@openducktor/frontend-core/queries/filesystem";
 import { currentBranchQueryOptions } from "@openducktor/frontend-core/queries/git";
-import {
-  repoConfigQueryOptions,
-  settingsSnapshotQueryOptions,
-} from "@openducktor/frontend-core/queries/workspace";
+import { settingsSnapshotQueryOptions } from "@openducktor/frontend-core/queries/workspace";
 import type { HostClient } from "@openducktor/host-client";
 import { connectionOf } from "@openducktor/frontend-core/connection/client-connection";
 import { ClientConnectionProvider } from "@openducktor/frontend-core/connection/client-connection-react";
@@ -68,7 +62,6 @@ import { sessionPanelOwnerKey } from "@/features/session-panels";
 import { fileEntryId } from "@/features/session-panels/session-panel-layout";
 import { sessionWorkFolder } from "@openducktor/frontend-core/workspace-sessions/session-work-folder";
 import { requireWorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
-import { effectiveRepoConfigFixture } from "@openducktor/frontend-core/test-support/repo-config-fixture";
 
 function mockTools(
   renderTools: (props: Parameters<typeof toolsModule.useWorkspaceSessionTools>[0]) => ReactElement,
@@ -122,12 +115,14 @@ const sessionProps = (owner: ActiveWorkspace, sessionRecord: WorkspaceSession) =
   return { runner, subject, folder: sessionWorkFolder(subject, runner.repoPath) };
 };
 
-function WorkspaceChange({ apply }: { apply: () => Promise<boolean> }) {
-  const { run } = useWorkspacePreviewTransitionGuard();
+function DraftPreview() {
+  const [draft, setDraft] = useState("");
   return (
-    <button onClick={() => run(apply, undefined, { waitForSuccess: true })}>
-      Change workspace
-    </button>
+    <input
+      aria-label="File draft"
+      value={draft}
+      onChange={(event) => setDraft(event.target.value)}
+    />
   );
 }
 
@@ -140,7 +135,6 @@ function renderClosedSession(
     rootPath: sessionRecord.executionTarget.workingDirectory,
     relativePath: "file.ts",
   },
-  switchWorkspace?: () => Promise<boolean>,
   panelOpen = false,
 ) {
   let currentWorkspace: ActiveWorkspace = workspace;
@@ -217,7 +211,6 @@ function renderClosedSession(
         }}
       >
         <WorkspacePreviewTransitionGuardProvider>
-          {switchWorkspace ? <WorkspaceChange apply={switchWorkspace} /> : null}
           <Content />
         </WorkspacePreviewTransitionGuardProvider>
       </WorkspaceBranchStateContext.Provider>
@@ -275,7 +268,7 @@ test("an inactive chat keeps its tool content and closes a tool dialog on hide",
   const chat = spyOn(sessionChat, "WorkspaceSessionChat").mockImplementation(() => <p>Chat</p>);
   const tools = mockTools(() => <Tools />);
   const queryClient = newQueryClient();
-  const view = renderClosedSession(queryClient, "main", undefined, record, null, undefined, true);
+  const view = renderClosedSession(queryClient, "main", undefined, record, null, true);
   try {
     const discard = view.getByRole("button", { name: "Discard changes" });
     fireEvent.click(discard);
@@ -339,7 +332,7 @@ test("conflict assistance follows the selected chat after switching away and bac
     </button>
   ));
   const queryClient = newQueryClient();
-  const view = renderClosedSession(queryClient, "main", undefined, record, null, undefined, true);
+  const view = renderClosedSession(queryClient, "main", undefined, record, null, true);
   try {
     fireEvent.click(screen.getByRole("button", { name: "Resolve conflicts" }));
     await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
@@ -376,19 +369,7 @@ test("changing the chat owner resets its input and file preview", () => {
   ));
   const queryClient = newQueryClient();
   const firstFile = { rootPath: "/repo", relativePath: "first.ts" };
-  queryClient.setQueryData(
-    repoConfigQueryOptions(workspace.workspaceId).queryKey,
-    effectiveRepoConfigFixture({ ...workspace, agentStudioState: { openTaskIds: [] } }),
-  );
-  const view = renderClosedSession(
-    queryClient,
-    "main",
-    undefined,
-    record,
-    firstFile,
-    undefined,
-    true,
-  );
+  const view = renderClosedSession(queryClient, "main", undefined, record, firstFile, true);
   try {
     const toolsInput = screen.getByRole("textbox", { name: "Tools input" });
     const chatInput = view.container.querySelector<HTMLInputElement>('[aria-label="Chat input"]');
@@ -445,12 +426,6 @@ test("changing the workspace owner resets its chat input and active effects", ()
     workspaceName: "Other",
     checkouts: testWorkspaceRecordCheckouts("/other"),
   };
-  for (const scope of [workspace, otherWorkspace]) {
-    queryClient.setQueryData(
-      repoConfigQueryOptions(scope.workspaceId).queryKey,
-      effectiveRepoConfigFixture({ ...scope, agentStudioState: { openTaskIds: [] } }),
-    );
-  }
   const otherRecord = {
     ...record,
     executionTarget: { kind: "local_repo_root" as const, workingDirectory: "/other" },
@@ -492,10 +467,6 @@ test("opening and closing tools preserves question drafts, tabs, and collapse ch
   ));
   const tools = mockTools(() => <div>Workspace tools</div>);
   const queryClient = newQueryClient();
-  queryClient.setQueryData(
-    repoConfigQueryOptions(workspace.workspaceId).queryKey,
-    effectiveRepoConfigFixture({ ...workspace, agentStudioState: { openTaskIds: [] } }),
-  );
   const view = renderClosedSession(queryClient, "main", undefined, record, null);
   try {
     fireEvent.change(screen.getByPlaceholderText("Write your answer..."), {
@@ -615,17 +586,7 @@ test.each([
 );
 
 test("an outside branch change keeps a dirty preview and refreshes file queries", async () => {
-  function Preview() {
-    const [draft, setDraft] = useState("");
-    return (
-      <input
-        aria-label="File draft"
-        value={draft}
-        onChange={(event) => setDraft(event.target.value)}
-      />
-    );
-  }
-  const preview = mockFilePreview(Preview);
+  const preview = mockFilePreview(DraftPreview);
   const chat = spyOn(sessionChat, "WorkspaceSessionChat").mockImplementation(() => <div />);
   const queryClient = newQueryClient();
   const view = renderClosedSession(queryClient, "main");
@@ -652,10 +613,6 @@ test("the tools panel stays beside the chat", () => {
   const chat = spyOn(sessionChat, "WorkspaceSessionChat").mockImplementation(() => <div>Chat</div>);
   const tools = mockTools(() => <div>Tools</div>);
   const queryClient = newQueryClient();
-  queryClient.setQueryData(
-    repoConfigQueryOptions(workspace.workspaceId).queryKey,
-    effectiveRepoConfigFixture({ ...workspace, agentStudioState: { openTaskIds: [] } }),
-  );
   const view = render(
     <ClientConnectionProvider connection={connectionOf(queryClient)}>
       <WorkspaceBranchStateContext.Provider
@@ -720,7 +677,7 @@ test("a branch change and later refresh each obtain a current read", async () =>
 
     await act(async () => view.setBranch("feature", undefined, true));
     await act(async () => {
-      await invalidateWorkspaceFileQueries(queryClient, TEST_RUNNER_ID, "/repo");
+      await refreshWorkspaceFileQueries(queryClient, TEST_RUNNER_ID, "/repo", "full");
     });
     expect(treeReads).toBe(2);
 
@@ -736,17 +693,7 @@ test("a branch change and later refresh each obtain a current read", async () =>
 });
 
 test("a closed worktree panel tracks branch changes without losing a draft", async () => {
-  function Preview() {
-    const [draft, setDraft] = useState("");
-    return (
-      <input
-        aria-label="File draft"
-        value={draft}
-        onChange={(event) => setDraft(event.target.value)}
-      />
-    );
-  }
-  const preview = mockFilePreview(Preview);
+  const preview = mockFilePreview(DraftPreview);
   let refreshTools = () => {};
   const chat = spyOn(sessionChat, "WorkspaceSessionChat").mockImplementation(
     ({ onToolRefresh }) => {
@@ -772,15 +719,6 @@ test("a closed worktree panel tracks branch changes without losing a draft", asy
     },
   };
   const queryClient = newQueryClient(hostClient);
-  const worktreeRecord: WorkspaceSession = {
-    ...record,
-    executionTarget: {
-      kind: "local_worktree",
-      workingDirectory: worktreePath,
-      branchName: "main",
-      worktreeState: "present",
-    },
-  };
   const view = renderClosedSession(queryClient, "main", undefined, worktreeRecord);
   try {
     await waitFor(() => expect(preview.mock.calls.at(-1)?.[0].branch).toBe("branch:main"));
@@ -828,17 +766,7 @@ test("a closed worktree panel tracks branch changes without losing a draft", asy
 });
 
 test("a root chat checks the branch after a tool runs and keeps its draft on read failure", async () => {
-  function Preview() {
-    const [draft, setDraft] = useState("");
-    return (
-      <input
-        aria-label="File draft"
-        value={draft}
-        onChange={(event) => setDraft(event.target.value)}
-      />
-    );
-  }
-  const preview = mockFilePreview(Preview);
+  const preview = mockFilePreview(DraftPreview);
   let refreshTools = () => {};
   const chat = spyOn(sessionChat, "WorkspaceSessionChat").mockImplementation(
     ({ onToolRefresh }) => {
@@ -903,10 +831,7 @@ test("a root chat checks the branch after a tool runs and keeps its draft on rea
 });
 
 test("a root chat waits for its first branch before opening a file draft", async () => {
-  function Preview() {
-    return <input aria-label="File draft" />;
-  }
-  const preview = mockFilePreview(Preview);
+  const preview = mockFilePreview(() => <input aria-label="File draft" />);
   const chat = spyOn(sessionChat, "WorkspaceSessionChat").mockImplementation(() => <div />);
   const queryClient = newQueryClient();
   const view = renderClosedSession(queryClient, undefined);
@@ -933,10 +858,7 @@ test("a root chat waits for its first branch before opening a file draft", async
 });
 
 test("a detached HEAD change gets a new preview branch identity", () => {
-  function Preview() {
-    return <div />;
-  }
-  const preview = mockFilePreview(Preview);
+  const preview = mockFilePreview(() => <div />);
   const chat = spyOn(sessionChat, "WorkspaceSessionChat").mockImplementation(() => <div />);
   const queryClient = newQueryClient();
   const view = renderClosedSession(queryClient, null, "first");
@@ -955,10 +877,7 @@ test("a detached HEAD change gets a new preview branch identity", () => {
 });
 
 test("a file edit refreshes file queries while the tools panel is closed", async () => {
-  function Preview() {
-    return <div />;
-  }
-  const preview = mockFilePreview(Preview);
+  const preview = mockFilePreview(() => <div />);
   let finishEdit = () => {};
   const chat = spyOn(sessionChat, "WorkspaceSessionChat").mockImplementation(
     ({ onToolRefresh }) => {

@@ -6,7 +6,7 @@ import { RemoteConnectionError } from "@openducktor/host-client/remote";
 import { notifyManager, onlineManager } from "@tanstack/react-query";
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import { createSettingsSnapshotFixture } from "@/test-utils/shared-test-fixtures";
-import { SKELETON_MIN_MS } from "./use-skeleton-hold";
+import { MINIMUM_LOADER_MS } from "@openducktor/frontend-core/lib/use-minimum-loader";
 import {
   advanceClock,
   configuredRuntimes,
@@ -19,20 +19,22 @@ import {
   renderPage,
   renderPageWithAppRuntime,
   report,
+  runtimeReport,
 } from "./usage-page.test-support";
 
 describe("UsagePage runtime filtering and refresh", () => {
+  const onlyClaudeUsable = configuredRuntimes({
+    claude: { enabled: true, executablePath: "/bin/claude" },
+    codex: { enabled: false, executablePath: "/bin/codex" },
+    opencode: { enabled: true, executablePath: "" },
+    antigravity: { enabled: false, executablePath: "" },
+  });
+
   test("omits disabled and unconfigured runtimes from progress rows", async () => {
-    const runtimes = configuredRuntimes({
-      claude: { enabled: true, executablePath: "/bin/claude" },
-      codex: { enabled: false, executablePath: "/bin/codex" },
-      opencode: { enabled: true, executablePath: "" },
-      antigravity: { enabled: false, executablePath: "" },
-    });
     const progress: ProgressChannel = { listener: null };
     jest.useFakeTimers();
     try {
-      renderPage(() => new Promise<UsageReport>(() => {}), progress, runtimes);
+      renderPage(() => new Promise<UsageReport>(() => {}), progress, onlyClaudeUsable);
       await act(() =>
         progress.listener?.({
           phase: "preparing",
@@ -42,7 +44,7 @@ describe("UsagePage runtime filtering and refresh", () => {
           runtimes: [],
         }),
       );
-      advanceClock(SKELETON_MIN_MS);
+      advanceClock(MINIMUM_LOADER_MS);
       expect(screen.getAllByText("Finding sessions…")).toHaveLength(1);
       expect(screen.getByText("Claude Code")).toBeTruthy();
       expect(screen.queryByText("Codex")).toBeNull();
@@ -54,16 +56,10 @@ describe("UsagePage runtime filtering and refresh", () => {
   });
 
   test("omits disabled and unconfigured runtimes from the runtime menu", async () => {
-    const runtimes = configuredRuntimes({
-      claude: { enabled: true, executablePath: "/bin/claude" },
-      codex: { enabled: false, executablePath: "/bin/codex" },
-      opencode: { enabled: true, executablePath: "" },
-      antigravity: { enabled: false, executablePath: "" },
-    });
     const read = await renderAfterInitialRead(
       async ({ runtime }) =>
         runtime === "claude" ? report({ totals: figure({ sessions: 3 }) }) : report(),
-      runtimes,
+      onlyClaudeUsable,
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Runtime" }));
@@ -118,7 +114,7 @@ describe("UsagePage runtime filtering and refresh", () => {
       read = rendered.read;
       rerenderWithRuntimes = rendered.rerenderWithRuntimes;
       await flushQueryResult();
-      advanceClock(SKELETON_MIN_MS);
+      advanceClock(MINIMUM_LOADER_MS);
     } finally {
       jest.useRealTimers();
     }
@@ -134,7 +130,7 @@ describe("UsagePage runtime filtering and refresh", () => {
         rerenderWithRuntimes(nextRuntimes);
       });
       await flushQueryResult();
-      advanceClock(SKELETON_MIN_MS);
+      advanceClock(MINIMUM_LOADER_MS);
     } finally {
       jest.useRealTimers();
     }
@@ -175,7 +171,7 @@ describe("UsagePage runtime filtering and refresh", () => {
       // Wait for settings snapshot, then for the initial usage read and skeleton hold.
       await flushQueryResult();
       await flushQueryResult();
-      advanceClock(SKELETON_MIN_MS);
+      advanceClock(MINIMUM_LOADER_MS);
       expect(
         within(screen.getByRole("list", { name: "By runtime" })).getByText("Codex"),
       ).toBeTruthy();
@@ -194,14 +190,9 @@ describe("UsagePage runtime filtering and refresh", () => {
       expect(screen.queryByRole("list", { name: "By runtime" })).toBeNull();
       expect(usageReportRead).toHaveBeenCalledTimes(2);
 
-      finishSecondRead(
-        report({
-          byRuntime: [{ runtime: "claude", figure: figure({ sessions: 3 }) }],
-          coverage: [{ runtime: "claude", state: "complete", issues: [] }],
-        }),
-      );
+      finishSecondRead(runtimeReport("claude", 3));
       await flushQueryResult();
-      advanceClock(SKELETON_MIN_MS);
+      advanceClock(MINIMUM_LOADER_MS);
     } finally {
       jest.useRealTimers();
     }
@@ -255,7 +246,7 @@ describe("UsagePage runtime filtering and refresh", () => {
 
       await flushQueryResult();
       await flushQueryResult();
-      advanceClock(SKELETON_MIN_MS);
+      advanceClock(MINIMUM_LOADER_MS);
       expect(screen.getByText("Host settings unavailable.")).toBeTruthy();
       expect(screen.getByRole<HTMLButtonElement>("button", { name: "Refresh" }).disabled).toBe(
         true,
@@ -265,7 +256,7 @@ describe("UsagePage runtime filtering and refresh", () => {
       fireEvent.click(screen.getByRole("button", { name: "Retry" }));
       await flushQueryResult();
       await flushQueryResult();
-      advanceClock(SKELETON_MIN_MS);
+      advanceClock(MINIMUM_LOADER_MS);
       expect(workspaceGetSettingsSnapshot).toHaveBeenCalledTimes(2);
       expect(screen.getByText("Host settings unavailable.")).toBeTruthy();
       expect(unhandledCount).toBe(0);
@@ -275,7 +266,7 @@ describe("UsagePage runtime filtering and refresh", () => {
       await flushQueryResult();
       await flushQueryResult();
       await flushQueryResult();
-      advanceClock(SKELETON_MIN_MS);
+      advanceClock(MINIMUM_LOADER_MS);
       expect(screen.getByText("Processed tokens")).toBeTruthy();
       expect(usageReportRead).toHaveBeenCalledTimes(1);
       jest.useRealTimers();
@@ -316,7 +307,7 @@ describe("UsagePage runtime filtering and refresh", () => {
           ],
         }),
       );
-      advanceClock(SKELETON_MIN_MS);
+      advanceClock(MINIMUM_LOADER_MS);
       expect(screen.getByRole("progressbar", { name: "Claude Code history read" })).toBeTruthy();
       expect(screen.getByRole("progressbar", { name: "Codex history read" })).toBeTruthy();
       expect(screen.getByText("of 9")).toBeTruthy();
@@ -348,7 +339,7 @@ describe("UsagePage runtime filtering and refresh", () => {
           ],
         }),
       );
-      advanceClock(SKELETON_MIN_MS);
+      advanceClock(MINIMUM_LOADER_MS);
       expect(screen.getByRole("progressbar", { name: "Claude Code history read" })).toBeTruthy();
       expect(screen.queryByRole("progressbar", { name: "Codex history read" })).toBeNull();
       expect(screen.getByText("of 4")).toBeTruthy();
@@ -382,7 +373,7 @@ describe("UsagePage runtime filtering and refresh", () => {
           ],
         }),
       );
-      advanceClock(SKELETON_MIN_MS);
+      advanceClock(MINIMUM_LOADER_MS);
       expect(screen.getByText("of 20")).toBeTruthy();
 
       // Toggle Codex off, then immediately back on without any intermediate progress event.
@@ -410,17 +401,9 @@ describe("UsagePage runtime filtering and refresh", () => {
     const workspaceGetSettingsSnapshot = mock(async () => snapshot);
     const usageReportRead = mock(async ({ runtime }: UsageReportReadInput) => {
       if (runtime === "codex") {
-        return report({
-          totals: figure({ sessions: 2 }),
-          byRuntime: [{ runtime: "codex", figure: figure({ sessions: 2 }) }],
-          coverage: [{ runtime: "codex", state: "complete", issues: [] }],
-        });
+        return runtimeReport("codex", 2);
       }
-      return report({
-        totals: figure({ sessions: 3 }),
-        byRuntime: [{ runtime: "claude", figure: figure({ sessions: 3 }) }],
-        coverage: [{ runtime: "claude", state: "complete", issues: [] }],
-      });
+      return runtimeReport("claude", 3);
     });
     // One fake clock for the whole flow: each step settles in a fixed number of flushes, and no
     // step waits on real timers or loses a pending fake timer to a clock switch.
@@ -430,7 +413,7 @@ describe("UsagePage runtime filtering and refresh", () => {
 
       await flushQueryResult();
       await flushQueryResult();
-      advanceClock(SKELETON_MIN_MS);
+      advanceClock(MINIMUM_LOADER_MS);
 
       // Select Codex while it is still enabled.
       fireEvent.click(screen.getByRole("button", { name: "Runtime" }));
@@ -446,7 +429,7 @@ describe("UsagePage runtime filtering and refresh", () => {
       await flushQueryResult();
       await flushQueryResult();
       await flushQueryResult();
-      advanceClock(SKELETON_MIN_MS);
+      advanceClock(MINIMUM_LOADER_MS);
     } finally {
       jest.useRealTimers();
     }
@@ -467,7 +450,7 @@ describe("UsagePage runtime filtering and refresh", () => {
     try {
       fireEvent.click(screen.getByRole("radio", { name: "7 days" }));
       await flushQueryResult();
-      advanceClock(SKELETON_MIN_MS);
+      advanceClock(MINIMUM_LOADER_MS);
     } finally {
       jest.useRealTimers();
     }
@@ -492,17 +475,9 @@ describe("UsagePage runtime filtering and refresh", () => {
         throw new Error("Codex is disabled or not configured.");
       }
       if (runtime === "codex") {
-        return report({
-          totals: figure({ sessions: 2 }),
-          byRuntime: [{ runtime: "codex", figure: figure({ sessions: 2 }) }],
-          coverage: [{ runtime: "codex", state: "complete", issues: [] }],
-        });
+        return runtimeReport("codex", 2);
       }
-      return report({
-        totals: figure({ sessions: 3 }),
-        byRuntime: [{ runtime: "claude", figure: figure({ sessions: 3 }) }],
-        coverage: [{ runtime: "claude", state: "complete", issues: [] }],
-      });
+      return runtimeReport("claude", 3);
     });
     // One fake clock for the whole flow: each step settles in a fixed number of flushes, and no
     // step waits on real timers or loses a pending fake timer to a clock switch.
@@ -512,7 +487,7 @@ describe("UsagePage runtime filtering and refresh", () => {
 
       await flushQueryResult();
       await flushQueryResult();
-      advanceClock(SKELETON_MIN_MS);
+      advanceClock(MINIMUM_LOADER_MS);
 
       fireEvent.click(screen.getByRole("button", { name: "Runtime" }));
       fireEvent.click(screen.getByRole("option", { name: /Codex/ }));
@@ -529,7 +504,7 @@ describe("UsagePage runtime filtering and refresh", () => {
       await flushQueryResult();
       await flushQueryResult();
       await flushQueryResult();
-      advanceClock(SKELETON_MIN_MS);
+      advanceClock(MINIMUM_LOADER_MS);
     } finally {
       jest.useRealTimers();
     }
@@ -577,11 +552,7 @@ describe("UsagePage runtime filtering and refresh", () => {
         });
       }
       const sessions = refresh ? 3 : 1;
-      return report({
-        totals: figure({ sessions }),
-        byRuntime: [{ runtime: "claude", figure: figure({ sessions }) }],
-        coverage: [{ runtime: "claude", state: "complete", issues: [] }],
-      });
+      return runtimeReport("claude", sessions);
     });
     jest.useFakeTimers();
     try {
@@ -592,7 +563,7 @@ describe("UsagePage runtime filtering and refresh", () => {
 
       await flushQueryResult();
       await flushQueryResult();
-      advanceClock(SKELETON_MIN_MS);
+      advanceClock(MINIMUM_LOADER_MS);
       expect(screen.getByText("1 session · $12.50")).toBeTruthy();
 
       // Another process disables Codex; Refresh fires, loses connection on first attempt, then reconnects.
@@ -610,7 +581,7 @@ describe("UsagePage runtime filtering and refresh", () => {
       // TanStack Query's default retryDelay is 1000ms for the first retry.
       advanceClock(1_000);
       await flushQueryResult();
-      advanceClock(SKELETON_MIN_MS);
+      advanceClock(MINIMUM_LOADER_MS);
 
       expect(usageReportRead.mock.calls.map((call) => [call[0].runtime, call[0].refresh])).toEqual([
         [null, undefined],
@@ -622,7 +593,7 @@ describe("UsagePage runtime filtering and refresh", () => {
       // A later ordinary range change omits the refresh flag.
       fireEvent.click(screen.getByRole("radio", { name: "7 days" }));
       await flushQueryResult();
-      advanceClock(SKELETON_MIN_MS);
+      advanceClock(MINIMUM_LOADER_MS);
       expect(usageReportRead.mock.calls[3]?.[0]).toEqual({
         range: { kind: "last_7_days" },
         runtime: null,
@@ -642,13 +613,7 @@ describe("UsagePage runtime filtering and refresh", () => {
       return createSettingsSnapshotFixture({ agentRuntimes: enabledRuntimes });
     });
     const usageReportRead = mock(async ({ range }: UsageReportReadInput) =>
-      report({
-        totals: figure({ sessions: range.kind === "last_7_days" ? 4 : 1 }),
-        byRuntime: [
-          { runtime: "claude", figure: figure({ sessions: range.kind === "last_7_days" ? 4 : 1 }) },
-        ],
-        coverage: [{ runtime: "claude", state: "complete", issues: [] }],
-      }),
+      runtimeReport("claude", range.kind === "last_7_days" ? 4 : 1),
     );
     jest.useFakeTimers();
     try {
@@ -656,7 +621,7 @@ describe("UsagePage runtime filtering and refresh", () => {
 
       await flushQueryResult();
       await flushQueryResult();
-      advanceClock(SKELETON_MIN_MS);
+      advanceClock(MINIMUM_LOADER_MS);
       expect(screen.getByText("1 session · $12.50")).toBeTruthy();
 
       fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
@@ -689,13 +654,7 @@ describe("UsagePage runtime filtering and refresh", () => {
       return createSettingsSnapshotFixture({ agentRuntimes: enabledRuntimes });
     });
     const usageReportRead = mock(async ({ range }: UsageReportReadInput) =>
-      report({
-        totals: figure({ sessions: range.kind === "last_7_days" ? 5 : 1 }),
-        byRuntime: [
-          { runtime: "claude", figure: figure({ sessions: range.kind === "last_7_days" ? 5 : 1 }) },
-        ],
-        coverage: [{ runtime: "claude", state: "complete", issues: [] }],
-      }),
+      runtimeReport("claude", range.kind === "last_7_days" ? 5 : 1),
     );
     jest.useFakeTimers();
     try {
@@ -703,7 +662,7 @@ describe("UsagePage runtime filtering and refresh", () => {
 
       await flushQueryResult();
       await flushQueryResult();
-      advanceClock(SKELETON_MIN_MS);
+      advanceClock(MINIMUM_LOADER_MS);
       expect(screen.getByText("1 session · $12.50")).toBeTruthy();
 
       fireEvent.click(screen.getByRole("button", { name: "Refresh" }));

@@ -10,7 +10,6 @@ import {
   decodeTerminalProtocolFrame,
   encodeTerminalProtocolFrame,
   TERMINAL_PROTOCOL_VERSION,
-  type TerminalSummary,
 } from "@openducktor/contracts";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { terminalQueryKeys } from "@openducktor/frontend-core/queries/terminals";
@@ -25,6 +24,7 @@ import {
   SessionViewContext,
   SessionViewShownContext,
 } from "@openducktor/frontend-core/sessions/navigation/session-view-context";
+import { terminalSummaryFixture } from "@openducktor/frontend-core/test-support/terminal-summary-fixture";
 
 // The terminal layer loads the viewport lazily. A load here keeps the xterm import out of the time
 // limit of the first test that shows a terminal.
@@ -37,16 +37,7 @@ const tab: TerminalTab = {
   awaitingLifecycleSync: false,
   error: null,
   requestState: "ready",
-  summary: {
-    terminalId: "shell",
-    label: "Shell",
-    context: { workspaceId: "repo", taskId: "task" },
-    initialWorkingDir: "/repo",
-    createdAt: "2026-10-18T00:00:00.000Z",
-    lifecycle: "running",
-    exit: null,
-    startedBy: "user",
-  },
+  summary: terminalSummaryFixture("shell", { context: { workspaceId: "repo", taskId: "task" } }),
 };
 
 test("task views share one viewport from the first shown frame through eviction and panel closure", () => {
@@ -270,16 +261,7 @@ test.each(["discovered", "created", "stale-failed", "evict-created"] as const)(
       workingDirectory: "/repo",
       workingDirectoryError: "Missing directory",
     };
-    const summary: TerminalSummary = {
-      terminalId: "shell",
-      label: "Shell",
-      context: scope.context,
-      initialWorkingDir: "/repo",
-      createdAt: "2026-10-18T00:00:00.000Z",
-      lifecycle: "running",
-      exit: null,
-      startedBy: "user",
-    };
+    const summary = terminalSummaryFixture("shell", { context: scope.context });
     let summaries = mode.includes("created") ? [] : [summary];
     let failDiscovery = false;
     const sentTypes: string[] = [];
