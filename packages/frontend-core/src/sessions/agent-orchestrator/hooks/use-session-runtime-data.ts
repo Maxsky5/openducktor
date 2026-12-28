@@ -154,14 +154,15 @@ function useWorkflowSessionRuntimePolicy(
     sessionScope: ReturnType<typeof resolveSessionRuntimeScope>;
   } | null,
 ) {
+  const needsSettings = runtimePolicyTarget?.runtimeKind === "codex";
   const settingsSnapshotQuery = useQuery({
     ...settingsSnapshotQueryOptions(),
-    enabled: runtimePolicyTarget?.runtimeKind === "codex",
+    enabled: needsSettings,
   });
   const taskQuery = useTaskWorkflowContextQuery(
     selectedWorkspaceId ? { workspaceId: selectedWorkspaceId } : null,
     selectedTaskId ?? "",
-    runtimePolicyTarget?.runtimeKind === "codex" && !!selectedWorkspaceId && !!selectedTaskId,
+    needsSettings && !!selectedWorkspaceId && !!selectedTaskId,
   );
   const runtimePolicyResult = useMemo(() => {
     if (!runtimePolicyTarget) {
@@ -199,11 +200,10 @@ function useWorkflowSessionRuntimePolicy(
       };
     }
   }, [runtimePolicyTarget, settingsSnapshotQuery.data, taskQuery.data, selectedRole]);
+  // A disabled query still reports the failure that another view left in the shared cache.
+  const settingsError = needsSettings ? settingsSnapshotQuery.error : null;
   const runtimePolicyError =
-    runtimePolicyResult.error ??
-    taskQuery.error?.message ??
-    settingsSnapshotQuery.error?.message ??
-    null;
+    runtimePolicyResult.error ?? taskQuery.error?.message ?? settingsError?.message ?? null;
   const runtimePolicy = runtimePolicyResult.runtimePolicy;
   return { runtimePolicy, runtimePolicyError };
 }
