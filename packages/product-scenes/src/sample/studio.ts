@@ -1,5 +1,6 @@
 // Shared values of the session window replica. The model names are fictional.
 import type { ArtifactLabels, GitFile, StudioFrame } from "../replicas/studio/model";
+import type { StartupStep } from "../replicas/studio/StartupProgress";
 import type { Session } from "./sessions";
 import { settled, studioNav } from "./studio-nav";
 import { taskId } from "./workspace";
@@ -244,3 +245,14 @@ export const FRAMES = {
     nav: studioNav(),
   },
 } as const satisfies Record<string, StudioFrame>;
+
+/**
+ * The startup steps of the Builder: a new task worktree on a new branch from the remote target
+ * origin/main, without copied files or worktree actions. The worktree and the upstream steps have
+ * details.
+ */
+export const TASK_STARTUP_STEPS: readonly StartupStep[] = [
+  { id: "checkout", label: "Create task worktree", details: true },
+  { id: "upstream", label: "Set branch upstream", details: true },
+  { id: "session", label: "Start session", details: false },
+];

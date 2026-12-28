@@ -2,7 +2,8 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import type { ViewPropsOf } from "./frame/SceneFrame";
 import type { SceneBuilder } from "./motion/scene";
-import { SCENE_NAMES, type SceneName, type SceneOptions } from "./registry";
+import { SCENE_NAMES, type SceneName, type SceneOptions, SCENES } from "./registry";
+import { MAC_KEYS } from "./replicas/keys";
 import type { SceneViewLoaders } from "./views";
 
 // Each scene of the registry renders its static view, builds its timeline from that markup, and
@@ -74,8 +75,6 @@ const modules = await Promise.all([
   import("react-dom/server"),
   import("./motion/gsap"),
   import("./motion/scene"),
-  import("./replicas/keys"),
-  import("./registry"),
   import("./views"),
 ]);
 
@@ -88,7 +87,7 @@ afterAll(async () => {
 
 /** Renders the static view of the scene `name` to markup. */
 async function renderMarkup<Name extends SceneName>(name: Name): Promise<string> {
-  const [{ createElement }, { renderToStaticMarkup }, , , { MAC_KEYS }, , { VIEWS }] = modules;
+  const [{ createElement }, { renderToStaticMarkup }, , , { VIEWS }] = modules;
   const views: SceneViewLoaders = VIEWS;
   const View = await views[name]();
   const props: ViewPropsOf<Name> = {
@@ -121,7 +120,6 @@ type RunCase = {
 const RUN_CASES: RunCase[] = (
   await Promise.all(
     SCENE_NAMES.map(async (name): Promise<RunCase[]> => {
-      const [, , , , , { SCENES }] = modules;
       const entry = SCENES[name];
       const markup = await renderMarkup(name);
       if (!("chapters" in entry)) {

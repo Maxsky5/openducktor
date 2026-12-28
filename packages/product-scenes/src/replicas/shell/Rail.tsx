@@ -1,9 +1,9 @@
 // The workspace rail of components/layout/workspace-rail.tsx. The selected row takes the sidebar
 // surface, so it joins the sidebar next to it. The badges over a tile show sessions that wait for
-// input and running sessions, in the order of workspace-rail-activity-badges-model.ts. With
-// `hintKeys`, each tile has the position hint of its workspace under it. The bottom of the rail
-// holds the Processes button of processes-surfaces.tsx and the host button of host-connection.tsx
-// for the local host.
+// input and running sessions, in the order of workspace-activity-badges.ts in
+// packages/frontend-core. With `hintKeys`, each tile has the position hint of its workspace under
+// it. The bottom of the rail holds the Processes button of processes-surfaces.tsx and the host
+// button of host-connection.tsx for the local host.
 import { Cpu, Laptop, Plus } from "lucide-react";
 import type { ReactElement } from "react";
 import { WORKSPACES } from "../../sample/workspace";

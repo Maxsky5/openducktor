@@ -39,14 +39,12 @@ export function MobilePairView(props: SceneViewProps): ReactElement {
         lead={
           <RemoteControl
             pairing="paired"
-            tab="qr"
             endpoint={HOST_ENDPOINT}
             code={PAIRING_CODE}
             expires={opened.text}
             left={opened.left}
             qr={PAIRING_QR}
             device={DEVICE_REFERENCE}
-            paired
           />
         }
         phone={

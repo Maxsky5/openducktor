@@ -45,7 +45,6 @@ export const build: SceneBuilder = (scene) => {
   const chosen = tap(() => item, opened + 1.4);
   menu.close("quick", chosen);
   const presented = phone.present("approve", chosen);
-  scene.mark("approve", presented);
 
   // The sheet opens on Pull request. Direct merge shows the merge methods, and Squash adds the
   // suggested message, and the form scrolls until the message shows in full.
@@ -56,7 +55,6 @@ export const build: SceneBuilder = (scene) => {
   approval.choose("direct_merge", "merge_commit", direct);
   const squash = tap(() => must(approval.sheet, '[data-option="squash"]'), direct + 1.3);
   approval.choose("direct_merge", "squash", squash);
-  scene.mark("squash", squash);
   const scrolled = approval.reveal(
     () => must(approval.sheet, '[data-for-method="squash"]'),
     squash + 0.4,
@@ -68,7 +66,6 @@ export const build: SceneBuilder = (scene) => {
   const mergeButton = must(approval.sheet, "[data-merge-locally]");
   const merged = tap(() => mergeButton, scrolled + 2.4);
   phone.busy("approve", mergeButton, merged);
-  scene.mark("merge", merged);
   // The sheet keeps its place, and the next step of the approval takes the place of the first
   // at once: the title, the lead, and the form change in one frame, as in the app.
   const asked = merged + MERGE;
@@ -77,7 +74,6 @@ export const build: SceneBuilder = (scene) => {
     approval.sheet.hidden = true;
     publish.hidden = false;
   });
-  scene.mark("publish", asked);
 
   // The visitor reads Local merge ready and the push target. Push main and mark done publishes
   // the merge: the button reads Pushing main, and the push disables the other controls. The
@@ -88,8 +84,6 @@ export const build: SceneBuilder = (scene) => {
   const pushButton = must(publish, "[data-publish]");
   const pushed = tap(() => pushButton, asked + 3.6);
   phone.busy("publish", pushButton, pushed);
-  scene.mark("push", pushed);
   const done = phone.dismiss("publish", pushed + PUSH);
-  scene.mark("done", done);
   scene.endAt(doneToast.show(done) + 1.4);
 };

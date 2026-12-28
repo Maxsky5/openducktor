@@ -1,5 +1,0 @@
-@layer views {
-  :where(.stage) {
-    /* Pull Request: the shared layout of MobileStage.tsx. The view adds no rule of its own. */
-  }
-}

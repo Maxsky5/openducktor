@@ -18,28 +18,25 @@ export function switchStatus(connected: number): string {
 
 type RemoteControlProps = {
   pairing: PairingView;
-  tab: "code" | "qr";
   endpoint: string;
   code: string;
   expires: string;
   left: number;
   qr: readonly string[];
-  /** The reference of the paired mobile app. The row shows once `paired` is true. */
+  /** The reference of the paired mobile app. */
   device: string;
-  paired: boolean;
 };
 
 export function RemoteControl({
   pairing,
-  tab,
   endpoint,
   code,
   expires,
   left,
   qr,
   device,
-  paired,
 }: RemoteControlProps): ReactElement {
+  const paired = pairing === "paired";
   return (
     <div className="rc-window">
       <div className="rc-content">
@@ -56,7 +53,6 @@ export function RemoteControl({
         </div>
         <PairingPanel
           view={pairing}
-          tab={tab}
           endpoint={endpoint}
           code={code}
           expires={expires}

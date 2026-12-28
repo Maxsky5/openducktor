@@ -39,7 +39,6 @@ import {
 } from "../../sample/mobile-review";
 import { BUILDER_FIX_SESSION, KICKOFF } from "../../sample/studio";
 import {
-  EFFORTS,
   NOTES,
   PULL_REQUEST,
   REPORT,
@@ -54,7 +53,6 @@ import {
   TOOLS,
   WORKED,
 } from "./sample";
-import "./view.css";
 
 /** The fix turn of the Builder, which ended before the review. */
 function FixTurn(): ReactElement {
@@ -146,7 +144,6 @@ export function MobilePullRequestView(props: SceneViewProps): ReactElement {
               role="Builder"
               session={BUILDER_FIX_SESSION}
               target={TARGET}
-              efforts={EFFORTS}
               startModes={START_MODES}
               hidden
             />

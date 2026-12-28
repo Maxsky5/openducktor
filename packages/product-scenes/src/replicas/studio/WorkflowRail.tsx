@@ -36,34 +36,29 @@ export function WorkflowRail({
   return (
     <div className="wr" data-size={compact ? "compact" : card ? "card" : undefined}>
       <div className="wr-steps">
-        {ROLES.map((role, index) => {
-          const next = ROLES[index + 1];
-          return (
-            <span className="wr-item" key={role}>
-              <span
-                className="st-step"
-                data-step={role}
-                data-tone={tones[index]}
-                aria-pressed={role === selected ? "true" : "false"}
-              >
-                <RoleIcon role={role} className="st-step-icon" />
-                {ROLE_LABELS[role]}
-                <span className="st-step-state">
-                  <Check className="i14 done" />
-                  <LoaderCircle className="i14 spin working" />
-                  <CircleDotDashed className="i14 idle" />
-                  <CircleDashed className="i14 waiting" />
-                  <CircleDashed className="i12 optional" />
-                  <TriangleAlert className="i14 alert" />
-                  <Circle className="i12 available" />
-                </span>
+        {ROLES.map((role, index) => (
+          <span className="wr-item" key={role}>
+            <span
+              className="st-step"
+              data-step={role}
+              data-tone={tones[index]}
+              aria-pressed={role === selected}
+            >
+              <RoleIcon role={role} className="st-step-icon" />
+              {ROLE_LABELS[role]}
+              <span className="st-step-state">
+                <Check className="i14 done" />
+                <LoaderCircle className="i14 spin working" />
+                <CircleDotDashed className="i14 idle" />
+                <CircleDashed className="i14 waiting" />
+                <CircleDashed className="i12 optional" />
+                <TriangleAlert className="i14 alert" />
+                <Circle className="i12 available" />
               </span>
-              {next && (
-                <ChevronRight className="st-link" data-link={next} data-tone={tones[index + 1]} />
-              )}
             </span>
-          );
-        })}
+            {index < ROLES.length - 1 && <ChevronRight className="st-link" />}
+          </span>
+        ))}
       </div>
     </div>
   );

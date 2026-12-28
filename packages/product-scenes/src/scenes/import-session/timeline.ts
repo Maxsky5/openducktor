@@ -61,7 +61,6 @@ export const build: SceneBuilder<ImportSessionTemplate> = (scene) => {
   // The visitor opens the runtime list and chooses Claude. The highlight follows the pointer down
   // the list. The dialog grows, and the list loads.
   const [first, second] = RUNTIMES;
-  if (!first || !second) throw new Error("The scene needs two runtimes before Claude.");
   const listed = cursor.click(dialog.trigger, picked + 0.8, 0.7);
   dialog.openOptions(listed + 0.05, first.kind);
   const chosen = cursor.click(dialog.option(RUNTIME.kind), listed + 0.55, 0.5);

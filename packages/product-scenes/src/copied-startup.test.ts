@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { CONTINUE_IN_BACKGROUND, STARTUP_PHASES } from "./replicas/mobile/StartupTrace";
 import { STARTING_ACTIVITY, startupToastTitles } from "./replicas/shell/StartupToast";
+import { TASK_STARTUP_STEPS } from "./sample/studio";
 import { WORKSPACE } from "./sample/workspace";
-import { ORIGIN, STEPS } from "./scenes/chat/sample";
+import { ORIGIN } from "./scenes/chat/sample";
 import { STARTUP_STEPS } from "./scenes/mobile-start-builder/sample";
 import { PLANNER_ORIGIN } from "./scenes/palette/sample";
 import { importProduct, readProduct } from "./test-support/product-source";
@@ -81,7 +82,9 @@ describe("the startup notification copied from the app", () => {
 
   test("a new task worktree shows its steps, then the session start", () => {
     const rows = startupTraceRows(attempt("Builder", "fieldnotes-w5j3", "running", plan));
-    expect(rows.map(({ step }) => step.label)).toEqual(STEPS.map((step) => step.label));
+    expect(rows.map(({ step }) => step.label)).toEqual(
+      TASK_STARTUP_STEPS.map((step) => step.label),
+    );
   });
 
   test("the start sheet of the mobile app shows the steps, the phases, and the action of the app", async () => {

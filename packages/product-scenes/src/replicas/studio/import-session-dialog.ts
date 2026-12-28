@@ -152,14 +152,13 @@ export function importSessionDialog(scene: Scene, root: HTMLElement) {
       typed.toggleAttribute("data-typing", true);
     });
     // The search waits for its debounce from the first letter, so the loading state shows then.
-    const end = typeText(scene, typed, text, at, {
+    return typeText(scene, typed, text, at, {
       charsPerSecond: 12,
       onText: (shown) => {
         search.toggleAttribute("data-filled", shown !== "");
         if (shown !== "" && loading.hidden) showLoading(IMPORT_TEXT.searching);
       },
     });
-    return end;
   };
 
   /**

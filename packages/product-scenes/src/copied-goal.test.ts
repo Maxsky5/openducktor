@@ -1,16 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { GOAL_MODE_LAUNCHES } from "./replicas/studio/GoalField";
-import {
-  GOAL_ACTION_LABELS,
-  GOAL_STATUS_LABELS,
-  GOAL_STATUS_TONES,
-  type GoalStatus,
-} from "./replicas/studio/GoalRow";
+import { GOAL_STATUS_LABELS, GOAL_STATUS_TONES, type GoalStatus } from "./replicas/studio/GoalRow";
 import { START_FOOTER_TEXT } from "./replicas/studio/StartDialog";
 import { GOAL_CHIP_LABEL } from "./replicas/transcript/ReferenceChip";
-import { COMPACT_COMMAND, GOAL_COMMAND, SLASH_COMMANDS } from "./scenes/composer/sample";
-import { COMMAND_SESSION, GOAL_COMMAND as COMMAND_OF_SCENE } from "./scenes/goal-command/sample";
+import { COMPACT_COMMAND, SLASH_COMMANDS } from "./scenes/composer/sample";
+import { COMMAND_SESSION } from "./scenes/goal-command/sample";
 import { DEFAULT_GOAL, GOAL_SESSION } from "./scenes/goal-mode/sample";
+import { GOAL_COMMAND } from "./sample/commands";
 import { TASK_ID } from "./sample/studio";
 import { TASKS } from "./sample/tasks";
 import { importProduct, readProduct } from "./test-support/product-source";
@@ -67,23 +62,18 @@ const runtimes = await importProduct<{
   CLAUDE_RUNTIME_CAPABILITIES: Capabilities;
 }>("packages/contracts/src/runtime-descriptors.ts");
 
-const STATUSES: readonly GoalStatus[] = [
-  "active",
-  "paused",
-  "blocked",
-  "limit_reached",
-  "complete",
-  "waiting_for_message",
-  "ended",
-];
+const STATUSES: readonly GoalStatus[] = ["active", "paused", "complete"];
 const LAUNCHES = SPEC_PLAN_BUILD_DEFINITION.steps.flatMap((step) => step.launchActions ?? []);
 
 describe("the goal copied from the app", () => {
   test("the /goal command has the trigger, the source, the hints, and the text of the app", () => {
-    const { trigger, source: kind, description, hints } = commands.GOAL_SLASH_COMMAND;
-    const copied = [trigger, kind, description, hints.join(" ")];
-    for (const command of [GOAL_COMMAND, COMMAND_OF_SCENE])
-      expect([command.trigger, command.source, command.description, command.hint]).toEqual(copied);
+    const { trigger, source, description, hints } = commands.GOAL_SLASH_COMMAND;
+    expect<object>(GOAL_COMMAND).toEqual({
+      trigger,
+      source,
+      description,
+      hint: hints.join(" "),
+    });
   });
 
   test("the slash menu lists /compact, then /goal, as the composer merges them", () => {
@@ -115,7 +105,12 @@ describe("the goal copied from the app", () => {
     const labels = Object.entries(goalRow.AGENT_SESSION_GOAL_ACTION_LABELS).map(
       ([action, label]) => [action, `${label} goal`],
     );
-    expect(Object.fromEntries(labels)).toEqual(GOAL_ACTION_LABELS);
+    // The text alternatives of the scenes name the actions with these words.
+    expect(Object.fromEntries(labels)).toEqual({
+      pause: "Pause goal",
+      resume: "Resume goal",
+      clear: "Clear goal",
+    });
     const actions = (status: GoalStatus, pausable: boolean): readonly string[] =>
       goalRow.buildAgentSessionGoalRow({ objective: "o", status }, pausable).actions;
     expect(actions("active", true)).toEqual(["pause", "clear"]);
@@ -132,7 +127,7 @@ describe("the goal copied from the app", () => {
 
   test("only the launches with a goal offer Goal mode", () => {
     const offered = LAUNCHES.filter((launch) => launch.goal).map((launch) => launch.label);
-    expect(offered).toEqual([...GOAL_MODE_LAUNCHES]);
+    expect(offered).toEqual(["Start Implementation", "Fix QA Rejection", "Apply Human Changes"]);
   });
 
   test("Start Implementation fills the default goal of the workflow", () => {

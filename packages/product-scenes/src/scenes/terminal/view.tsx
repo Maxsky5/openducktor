@@ -28,6 +28,7 @@ import { SHELL_LABEL, TERMINAL_ACTIONS } from "../../sample/terminal";
 import { storySessions } from "../../sample/transcripts";
 import { GIT_STATUS_OUTPUT, TEST_OUTPUT, TYPED_COMMAND } from "./sample";
 import { TerminalScreen } from "./TerminalScreen";
+import "../../replicas/shell/AppWindow.css";
 import "./view.css";
 
 const TEST = TERMINAL_ACTIONS.test.name;

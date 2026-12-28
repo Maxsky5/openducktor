@@ -22,7 +22,6 @@ import { BUILDER_SESSION } from "../../sample/studio";
 import {
   AGENT_BADGE_TIP,
   type BrowserCall,
-  CALL_ORDER,
   CALLS,
   CHECK_MESSAGE,
   CHECK_REPLY,
@@ -48,25 +47,22 @@ export function AgentBrowserView(props: SceneViewProps): ReactElement {
           <AgentText row="plan">
             <p>{PLAN_TEXT}</p>
           </AgentText>
-          {CALL_ORDER.map((name) => {
-            const call: BrowserCall = CALLS[name];
-            return (
-              <BrowserToolCard
-                key={name}
-                title={call.title}
-                duration={call.duration}
-                time={call.time}
-                screenshot={
-                  call.screenshot && (
-                    <div className="abr-shot">
-                      <FieldnotesPage notebook="travel" version="before" />
-                    </div>
-                  )
-                }
-                row={name}
-              />
-            );
-          })}
+          {Object.entries<BrowserCall>(CALLS).map(([name, call]) => (
+            <BrowserToolCard
+              key={name}
+              title={call.title}
+              duration={call.duration}
+              time={call.time}
+              screenshot={
+                call.screenshot && (
+                  <div className="abr-shot">
+                    <FieldnotesPage notebook="travel" version="before" />
+                  </div>
+                )
+              }
+              row={name}
+            />
+          ))}
           <AgentText signature={signature(BUILDER_SESSION)} worked={CHECK_WORKED} row="answer">
             <p>{CHECK_REPLY}</p>
           </AgentText>

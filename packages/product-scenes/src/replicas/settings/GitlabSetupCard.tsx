@@ -113,7 +113,7 @@ export function GitlabSetupCard({
               <b>{text.project}</b>
               <p>{text.projectHint}</p>
             </div>
-            <Button variant="outline" size="sm" className="glc-detect" data-detect>
+            <Button variant="outline" size="sm" data-detect>
               <Search className="ui-idle-icon" />
               <LoaderCircle className="spin ui-busy-icon" />
               {text.detect}

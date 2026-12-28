@@ -96,8 +96,6 @@
     /* CopyIconButton: size-9. */
     .repo-cfg-square.ui-button {
       flex: none;
-      width: calc(36 * var(--u));
-      height: calc(36 * var(--u));
     }
     .repo-cfg-square svg {
       width: calc(14 * var(--u));

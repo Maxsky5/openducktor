@@ -155,22 +155,6 @@
       text-overflow: ellipsis;
       white-space: nowrap;
     }
-    /* The summary of another call, after the icon of the type of its file: flex min-w-0
-       items-center gap-1.5 self-center, then min-w-0 truncate text-foreground/75. */
-    .st-call-summary {
-      display: flex;
-      align-self: center;
-      align-items: center;
-      gap: calc(6 * var(--u));
-      min-width: 0;
-    }
-    .st-call-summary > span {
-      min-width: 0;
-      overflow: hidden;
-      color: color-mix(in oklab, var(--foreground) 75%, transparent);
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
     /* The lines that an edit changes: flex shrink-0 items-center gap-1.5 font-mono text-[11px]
        tabular-nums. */
     .st-call-changes {
@@ -187,16 +171,6 @@
     }
     .st-call-del {
       color: var(--destructive-muted);
-    }
-    /* ToolMessageTiming with ml-0 text-muted-foreground: inline-flex shrink-0 items-center gap-2
-       text-[11px]. */
-    .st-call-time {
-      display: inline-flex;
-      flex-shrink: 0;
-      align-items: center;
-      gap: calc(8 * var(--u));
-      color: var(--muted-foreground);
-      font-size: calc(11 * var(--u));
     }
   }
 }

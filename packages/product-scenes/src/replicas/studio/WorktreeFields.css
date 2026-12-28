@@ -9,9 +9,6 @@
     .wt-path {
       word-break: break-all;
     }
-    .wt-path[hidden] {
-      display: none;
-    }
     /* The new branch line has mt-1. */
     .wt-branch {
       margin-top: calc(4 * var(--u));

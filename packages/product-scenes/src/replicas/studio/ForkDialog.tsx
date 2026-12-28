@@ -55,7 +55,6 @@ export type ForkSource = { name: string; branch: string; directory: string };
 export type ForkWorktree = { name: string; directory: string; branch: string };
 
 type ForkDialogProps = {
-  location: ForkLocation;
   source: ForkSource;
   worktree: ForkWorktree;
   /** The runtime of the source session, which gives its MCP servers. */
@@ -88,15 +87,9 @@ function SourceFolder({ source }: { source: ForkSource }): ReactElement {
  * The fields of New worktree: the worktree name with its directory, the optional branch name that
  * shows the default branch, the new branch, and the note on uncommitted changes.
  */
-function WorktreeFields({
-  worktree,
-  hidden,
-}: {
-  worktree: ForkWorktree;
-  hidden: boolean;
-}): ReactElement {
+function WorktreeFields({ worktree }: { worktree: ForkWorktree }): ReactElement {
   return (
-    <div className="fd-worktree" hidden={hidden} data-worktree-fields="">
+    <div className="fd-worktree" data-worktree-fields="">
       <WorktreeNameField name={worktree.name} directory={worktree.directory} />
       <div>
         <div className="st-field fd-branch">
@@ -114,13 +107,7 @@ function WorktreeFields({
   );
 }
 
-export function ForkDialog({
-  location,
-  source,
-  worktree,
-  runtime,
-  progress,
-}: ForkDialogProps): ReactElement {
+export function ForkDialog({ source, runtime, worktree, progress }: ForkDialogProps): ReactElement {
   return (
     <div className="st-overlay sc-overlay" data-fork-dialog="">
       <div className="sc-dialog fd-dialog" data-dialog-box="">
@@ -129,9 +116,9 @@ export function ForkDialog({
           <p>{FORK_TEXT.description}</p>
         </div>
         <div className="sc-body fd-body" data-dialog-body="">
-          <WorkLocationField value={location} options={LOCATIONS} />
+          <WorkLocationField value="new_worktree" options={LOCATIONS} />
           <SourceFolder source={source} />
-          <WorktreeFields worktree={worktree} hidden={location !== "new_worktree"} />
+          <WorktreeFields worktree={worktree} />
           <McpServersField runtime={runtime} />
         </div>
         <div className="sc-progress">{progress}</div>
@@ -144,7 +131,7 @@ export function ForkDialog({
             <span className="sc-starting-label">{FORK_TEXT.confirming}</span>
           </Button>
         </div>
-        <span className="sc-close">
+        <span className="st-dialog-close">
           <X />
         </span>
       </div>

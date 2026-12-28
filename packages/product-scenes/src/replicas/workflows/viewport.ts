@@ -134,8 +134,7 @@ export function polylineOf(path: string): Polyline {
       x: Number(parts[index + offset]),
       y: Number(parts[index + offset + 1]),
     });
-    if (command === "M") points.push(read(1));
-    else if (command === "Q") points.push(read(1));
+    if (command === "M" || command === "Q") points.push(read(1));
     else if (command === "L") last = read(1);
   }
   if (last) points.push(last);

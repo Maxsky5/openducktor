@@ -11,10 +11,6 @@
       background: var(--dialog);
       color: var(--foreground);
     }
-    .set-dialog[hidden],
-    .set-section[hidden] {
-      display: none;
-    }
     .app-window:has(> .set-dialog:not([hidden])) > .traffic {
       z-index: 26;
     }
@@ -80,9 +76,6 @@
       align-items: center;
       gap: calc(8 * var(--u));
       min-width: 0;
-    }
-    .set-menu-label > svg {
-      flex: none;
     }
     .set-menu-label > span {
       overflow: hidden;

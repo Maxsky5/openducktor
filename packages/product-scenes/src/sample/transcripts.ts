@@ -17,6 +17,7 @@ import {
   TASK_ID,
   TEST_PATH,
 } from "./studio";
+import { SPEC_QUESTIONS } from "./question";
 import { signature } from "./sessions";
 import { TASK_BRANCH } from "./worktree";
 import type { Row, SessionData } from "../replicas/transcript/model";
@@ -61,10 +62,7 @@ const TURNS = {
       kind: "question",
       id: "question",
       summary: "2 questions",
-      answers: [
-        { label: "Shortcut", answer: "Cmd+K / Ctrl+K" },
-        { label: "Text fields", answer: "No, ignore it in text fields" },
-      ],
+      answers: SPEC_QUESTIONS.map(({ header, answer }) => ({ label: header, answer })),
       duration: "38s",
       time: "09:41:22 AM",
     },

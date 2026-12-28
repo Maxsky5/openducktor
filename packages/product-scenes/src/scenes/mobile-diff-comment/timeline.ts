@@ -12,9 +12,6 @@ import { toolRuns } from "../../replicas/mobile/tool-runs";
 import { composerActivity } from "../../replicas/shell/composer";
 import { COMMENT_TEXT, HOOK, RAIL, RANGE, TYPED } from "./sample";
 
-/** The messages that come after the sent message. The tool run shows its call as it comes. */
-const LATER_ROWS = ["sent", "answer"];
-
 /**
  * The visitor comments on two diff lines for the Builder. The session menu opens Changes, the tab
  * shows Branch changes, and a tap shows the diff of the hook under its row. Its menu opens the
@@ -51,15 +48,9 @@ export const build: SceneBuilder = (scene) => {
   const menuButton = (): HTMLElement => must(session, "[data-session-menu]");
   const fileMenu = (): HTMLElement => must(hook, "[data-file-menu]");
 
-  // Start: the Builder ended its turn, and Changes shows Uncommitted changes with no diff open.
+  // Start: the Builder ended its turn, and the visitor has not sent a message.
   phone.only("session");
-  tabs.dataset.scope = "uncommitted";
-  hook.dataset.expanded = "false";
-  inline.hidden = true;
-  inlineComment.hidden = true;
-  pending.hidden = true;
-  count.hidden = true;
-  for (const id of LATER_ROWS) row(id).hidden = true;
+  row("sent").hidden = true;
   runs.later("keymap");
 
   // The session menu opens Changes.
@@ -68,7 +59,6 @@ export const build: SceneBuilder = (scene) => {
   const chosen = tap(() => menu.item("session", "changes"), opened + 1);
   menu.close("session", chosen);
   phone.push("session", "changes", chosen + 0.1);
-  scene.mark("changes", chosen);
 
   // Branch changes lists the files. A tap shows the diff of the hook, and its menu opens the full
   // diff. Each step lights up when the last tap of the step before it ends, at least 1.2 s
@@ -90,25 +80,21 @@ export const build: SceneBuilder = (scene) => {
   const full = tap(() => menu.item("file", "open-diff"), more + 1);
   menu.close("file", full);
   phone.push("changes", "diff", full + 0.1);
-  scene.mark("diff", full);
 
   // A tap selects the first line, and a tap on the last line extends the range.
   steps.show(2, full);
   const first = tap(() => flow.line(RANGE.first), full + 1.4);
   flow.select(RANGE.first, first);
-  scene.mark("select", first);
   const last = tap(() => flow.line(RANGE.last), first + 0.9);
   flow.extend(RANGE.last, last);
   const started = tap(() => must(diff, "[data-comment-start]"), last + 0.9);
   flow.start(started);
-  scene.mark("comment", started);
 
   // The visitor writes the comment and saves it. It shows Pending under the range.
   steps.show(3, started + 0.2);
   const typed = flow.type(COMMENT_TEXT, started + 0.6);
   const saved = tap(() => must(diff, "[data-comment-save]"), typed + 0.5);
   flow.save(saved);
-  scene.mark("saved", saved);
 
   // Back in Changes, the pending card offers Send, which opens the session.
   steps.show(4, saved + 0.6);
@@ -121,7 +107,6 @@ export const build: SceneBuilder = (scene) => {
   const returned = phone.pop("diff", "changes", back);
   const sent = tap(() => must(changes, "[data-send-feedback]"), returned + 1);
   const session2 = phone.push("changes", "reply", sent);
-  scene.mark("send", sent);
 
   // The composer shows the chip of the comment. The visitor sends a message, and the comment goes
   // with it.
@@ -130,7 +115,6 @@ export const build: SceneBuilder = (scene) => {
   const written = draft.type(TYPED, focused + 0.2);
   const delivered = tap(() => must(reply, "[data-send]"), written + 0.5);
   draft.send(delivered);
-  scene.mark("delivered", delivered);
   scene.at(delivered, () => {
     composer.removeAttribute("data-comments");
     setActivity("working");

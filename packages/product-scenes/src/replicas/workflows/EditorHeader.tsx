@@ -23,22 +23,11 @@ import { Button } from "../ui/Button";
 import { HEADER_TEXT, versionLabel } from "./text";
 import "./EditorHeader.css";
 
-type EditorHeaderProps = {
-  workflow: string;
-  version: number;
-  /** The workflow has unpublished changes: the status says so, and Publish shows. */
-  draft: boolean;
-  /** The editor has an edit to undo. */
-  canUndo: boolean;
-  /** The right panel of the editor layout is open, so its toggle hides it. */
-  panels?: boolean;
-};
+type EditorHeaderProps = { workflow: string; version: number; panels?: boolean };
 
 export function EditorHeader({
   workflow,
   version,
-  draft,
-  canUndo,
   panels = false,
 }: EditorHeaderProps): ReactElement {
   return (
@@ -51,11 +40,9 @@ export function EditorHeader({
         <PanelLeftClose />
       </span>
       <span className="wfe-name">{workflow}</span>
-      <span className="wfe-version" data-version="" data-tone={draft ? "draft" : "published"}>
+      <span className="wfe-version" data-version="" data-tone="published">
         <span className="wfe-version-dot" data-version-dot="" />
-        <span className="wfe-version-label" data-version-label="">
-          {versionLabel(version, draft)}
-        </span>
+        <span data-version-label="">{versionLabel(version, false)}</span>
         <ChevronDown className="i14" />
       </span>
       <div className="wfe-commands">
@@ -64,7 +51,7 @@ export function EditorHeader({
           <Check className="i14 wfe-saved-icon" />
           <span data-save-text="">{HEADER_TEXT.saved}</span>
         </span>
-        <span className="wfe-icon-button" data-undo="" data-disabled={flag(!canUndo)}>
+        <span className="wfe-icon-button" data-undo="" data-disabled="">
           <Undo2 />
         </span>
         <span className="wfe-icon-button" data-disabled="">
@@ -73,7 +60,7 @@ export function EditorHeader({
         <span className="wfe-icon-button wfe-more">
           <Ellipsis />
         </span>
-        <span className="wfe-publish" data-publish="" hidden={!draft}>
+        <span className="wfe-publish" data-publish="" hidden>
           <Button size="sm" data-publish-button="">
             <Upload className="i14" />
             {HEADER_TEXT.publish}

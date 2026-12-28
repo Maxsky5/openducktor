@@ -18,8 +18,6 @@ type WorkflowEditorProps = {
   problems: ComponentProps<typeof ProblemsBar>;
   /** The details of each element that the scene selects. */
   details: ReactNode;
-  /** An element is selected, so its details show. */
-  detailsOpen: boolean;
   /** The right panel of the editor layout, such as the chat of the Workflow designer. */
   side?: ReactNode;
 };
@@ -30,7 +28,6 @@ export function WorkflowEditor({
   canvas,
   problems,
   details,
-  detailsOpen,
   side,
 }: WorkflowEditorProps): ReactElement {
   return (
@@ -45,8 +42,8 @@ export function WorkflowEditor({
           <Canvas {...canvas} />
           <ProblemsBar {...problems} />
         </div>
-        <ResizeHandle orientation="vertical" data-details-handle hidden={!detailsOpen} />
-        <div className="wfe-details" data-details="" hidden={!detailsOpen}>
+        <ResizeHandle orientation="vertical" data-details-handle hidden />
+        <div className="wfe-details" data-details="" hidden>
           {details}
         </div>
         {side && (

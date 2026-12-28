@@ -44,8 +44,7 @@
       font-size: calc(13 * var(--u));
       line-height: calc(20 * var(--u));
     }
-    /* The tone of the status: text-info-muted, text-warning-muted, text-success-muted, and
-       text-destructive-muted. */
+    /* The tone of the status: text-info-muted, text-warning-muted, and text-success-muted. */
     .gr[data-tone="info"] {
       --gr-tone: var(--info-muted);
     }
@@ -54,9 +53,6 @@
     }
     .gr[data-tone="success"] {
       --gr-tone: var(--success-muted);
-    }
-    .gr[data-tone="danger"] {
-      --gr-tone: var(--destructive-muted);
     }
     .gr-toggle {
       display: flex;
@@ -87,9 +83,7 @@
     }
     :where(.gr[data-icon="target"]) .gr-icon[data-icon="target"],
     :where(.gr[data-icon="pause"]) .gr-icon[data-icon="pause"],
-    :where(.gr[data-icon="alert"]) .gr-icon[data-icon="alert"],
-    :where(.gr[data-icon="check"]) .gr-icon[data-icon="check"],
-    :where(.gr[data-icon="dashed"]) .gr-icon[data-icon="dashed"] {
+    :where(.gr[data-icon="check"]) .gr-icon[data-icon="check"] {
       display: inline-block;
     }
     .gr-label {
@@ -128,23 +122,14 @@
       border-radius: calc(10 * var(--u));
       color: var(--muted-foreground);
     }
-    .gr-action[data-hover] {
-      background: var(--muted);
-      color: var(--foreground);
-    }
     .gr-action .lucide {
       width: calc(14 * var(--u));
       height: calc(14 * var(--u));
     }
-    /* Pause shows while the goal is active, and Resume while it waits. Clear always shows. */
+    /* Pause shows while the goal is active, and Resume while it is paused. Clear always shows. */
     .gr-action[data-goal-action="clear"],
-    .gr[data-pausable][data-status="active"] .gr-action[data-goal-action="pause"],
-    .gr[data-pausable]:is(
-        [data-status="paused"],
-        [data-status="blocked"],
-        [data-status="limit_reached"]
-      )
-      .gr-action[data-goal-action="resume"] {
+    .gr[data-status="active"] .gr-action[data-goal-action="pause"],
+    .gr[data-status="paused"] .gr-action[data-goal-action="resume"] {
       display: grid;
     }
   }

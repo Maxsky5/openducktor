@@ -28,9 +28,7 @@
       background: var(--dialog);
       color: var(--popover-foreground);
       box-shadow: var(--shadow-xl);
-    }
-    /* A card in the dialog keeps its edge and takes the dialog color, as styles.css. */
-    .st-dialog {
+      /* A card in the dialog keeps its edge and takes the dialog color, as styles.css. */
       --card: var(--dialog);
     }
     /* The close button: absolute right-3 top-3 size-9 rounded-md, with an X in size-4. In the start

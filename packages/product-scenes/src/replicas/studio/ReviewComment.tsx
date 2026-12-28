@@ -1,9 +1,8 @@
 // The comment cards under the lines of a diff: comment-card.tsx of the feedback feature, as
 // file-diff-comments.tsx shows them. Without `text` it is the form of a new comment, which a scene
 // types into. With `text` it is the saved comment, which waits for the next message. The lines show
-// just above, so the card shows only the comment. The Trash2 icon of the product is Trash in
-// Lucide 1.
-import { Check, Pencil, Trash } from "lucide-react";
+// just above, so the card shows only the comment.
+import { Check, Pencil, Trash2 } from "lucide-react";
 import type { ReactElement } from "react";
 import { FeedbackIcon } from "../feedback/FeedbackChip";
 import { CommentField, COMMENT_TEXT } from "../feedback/PassageComment";
@@ -57,7 +56,7 @@ function SavedComment({ text }: { text: string }): ReactElement {
           {REVIEW_COMMENT_TEXT.edit}
         </Button>
         <Button variant="destructive" size="sm">
-          <Trash className="i14" />
+          <Trash2 className="i14" />
           {REVIEW_COMMENT_TEXT.remove}
         </Button>
       </div>

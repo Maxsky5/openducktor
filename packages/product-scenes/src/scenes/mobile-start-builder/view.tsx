@@ -29,7 +29,6 @@ import { TASKS } from "../../sample/tasks";
 import {
   CARDS,
   COUNTS,
-  EFFORTS,
   PLAN,
   READY_LANE,
   RUNS,
@@ -40,7 +39,6 @@ import {
   TARGET,
   TOOLS,
 } from "./sample";
-import "./view.css";
 
 export function MobileStartBuilderView(props: SceneViewProps): ReactElement {
   return (
@@ -76,7 +74,6 @@ export function MobileStartBuilderView(props: SceneViewProps): ReactElement {
               role="Builder"
               session={BUILDER_SESSION}
               target={TARGET}
-              efforts={EFFORTS}
               goal
               progress={<StartupTrace origin={STARTUP_ORIGIN} steps={STARTUP_STEPS} />}
             />

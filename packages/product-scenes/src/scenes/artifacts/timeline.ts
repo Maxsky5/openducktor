@@ -16,8 +16,7 @@ const EXPAND = "Expand";
  * card of the call runs, then shows the saved file with Open, and the Artifacts tab adds the file
  * under the workflow documents. The Builder ends its turn. The visitor opens the file from its row,
  * and the tab shows the rendered page. Expand opens the page in a large dialog. The visitor reads
- * it and closes the dialog. The marks name the card, the new row, and the full preview. The markup
- * holds the last frame.
+ * it and closes the dialog. The markup holds the last frame.
  */
 export const build: SceneBuilder<ArtifactsTemplate> = (scene) => {
   const studio = studioWindow(scene);
@@ -45,11 +44,9 @@ export const build: SceneBuilder<ArtifactsTemplate> = (scene) => {
   // The tab reads the collection again and adds the file under the workflow documents.
   const listed = saved + 0.5;
   tab.addFiles(listed);
-  scene.mark("listed", listed);
 
   // The Builder ends its turn. Its step on the rail stops the spinner.
   const ended = rows.say(row("saved"), saved + 0.5);
-  scene.mark("said", ended);
   // The marks of each wait keep a short margin to the changes of the screen, so a film can play the
   // wait faster: the rests and the travel of the pointer to the file.
   scene.mark("said-rest", ended + 0.05);
@@ -65,7 +62,6 @@ export const build: SceneBuilder<ArtifactsTemplate> = (scene) => {
   const pointed = cursor.point(() => file, ended + 0.4, 0.9);
   scene.at(pointed, () => file.toggleAttribute("data-hover", true));
   const opened = cursor.click(() => file, pointed + 0.3, 0.05);
-  scene.mark("file", opened);
   scene.mark("to-file-end", opened - 0.36);
   scene.mark("file-rest", opened + 0.5);
   scene.mark("file-rest-end", opened + 1.15);
@@ -73,7 +69,6 @@ export const build: SceneBuilder<ArtifactsTemplate> = (scene) => {
 
   // Expand opens the page in a large dialog.
   const onExpand = cursor.point(() => tab.expand, opened + 1.2, 0.7);
-  scene.mark("expand", onExpand);
   scene.mark("expand-rest", onExpand + 0.25);
   scene.mark("expand-rest-end", onExpand + 0.6);
   scene.at(onExpand, () => {

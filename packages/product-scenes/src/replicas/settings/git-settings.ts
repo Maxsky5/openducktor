@@ -30,8 +30,7 @@ export function gitSettings(scene: Scene, root: HTMLElement): GitSettingsSteps {
     must(account, `[data-account-step="${name}"]`);
   const tile = (provider: GitProviderId): HTMLElement =>
     must(root, `[data-provider="${provider}"]`);
-  const field = (name: "instance-url" | "project-path"): HTMLElement =>
-    must(card, `[data-field="${name}"]`);
+  const projectPathField = must(card, '[data-field="project-path"]');
 
   const selectNow = (provider: GitProviderId): void => {
     for (const option of all(root, "[data-provider]"))
@@ -45,11 +44,10 @@ export function gitSettings(scene: Scene, root: HTMLElement): GitSettingsSteps {
     badge.textContent = label;
   };
 
-  /** Writes the value of a field. An empty Project path shows its error. */
-  const setField = (name: "instance-url" | "project-path", value: string): void => {
-    const input = field(name);
-    must(input, "[data-typed]").textContent = value;
-    input.toggleAttribute("data-filled", value !== "");
+  /** Writes the Project path. An empty path shows its error. */
+  const setProjectPath = (value: string): void => {
+    must(projectPathField, "[data-typed]").textContent = value;
+    projectPathField.toggleAttribute("data-filled", value !== "");
   };
 
   const showStep = (name: GitlabAccountStep): void => {
@@ -65,7 +63,7 @@ export function gitSettings(scene: Scene, root: HTMLElement): GitSettingsSteps {
   const reset = (): void => {
     selectNow("none");
     setReadiness("link");
-    setField("project-path", "");
+    setProjectPath("");
     showStep("connect");
   };
 
@@ -86,7 +84,7 @@ export function gitSettings(scene: Scene, root: HTMLElement): GitSettingsSteps {
     const done = at + seconds;
     scene.at(done, () => {
       busy(false);
-      setField("project-path", projectPath);
+      setProjectPath(projectPath);
       setReadiness("connect");
     });
     return done;

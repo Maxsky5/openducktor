@@ -41,7 +41,7 @@ function Actions({ size }: { size: "sm" | "default" }): ReactElement {
 /** The strip under the header of the Diffs tab while the rebase waits on its conflicts. */
 export function ConflictStrip({ target, files }: Omit<GitConflictProps, "output">): ReactElement {
   return (
-    <div className="gc-strip" data-conflict-strip="">
+    <div className="gc-strip">
       <div className="gc-strip-top">
         <span className="gc-strip-icon">
           <AlertTriangle className="i16" />

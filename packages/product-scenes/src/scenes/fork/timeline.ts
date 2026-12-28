@@ -57,14 +57,12 @@ export const build: SceneBuilder = (scene) => {
   scene.at(forked, () => tip.hide());
   scene.at(forked + 0.2, () => fork.removeAttribute("data-hover"));
   dialog.open(forked + 0.15);
-  scene.mark("dialog", forked + 0.15);
   scene.mark("dialog-open", forked + 0.15 + 0.25);
 
   // New worktree shows its fields with the suggested name. The window shows the whole dialog, and
   // on a phone stage the body scrolls to the fields.
   const selected = cursor.click(() => dialog.location("new_worktree"), forked + 0.8, 0.8);
   dialog.select("new_worktree", selected);
-  scene.mark("worktree", selected);
   // The marks of each wait keep a short margin to the changes of the screen, so a film can play the
   // wait faster: the travels of the pointer, its rest on the worktree name, and the startup steps.
   scene.mark("to-name", selected + 0.5);
@@ -77,7 +75,6 @@ export const build: SceneBuilder = (scene) => {
   const confirmed = cursor.click(dialog.confirm, checked + 0.6, 0.7);
   const progress = confirmed + 0.6;
   dialog.start(confirmed, progress);
-  scene.mark("confirm", confirmed);
   scene.mark("to-confirm", confirmed - 0.72);
   scene.mark("to-confirm-end", confirmed - 0.02);
   scene.mark("startup", confirmed + 0.95);
@@ -107,7 +104,6 @@ export const build: SceneBuilder = (scene) => {
   const written = composer.type(FOLLOW_UP, clicked + 0.3, 28);
   const sent = cursor.click(() => composer.button, written + 0.25, 0.7);
   composer.send(sent);
-  scene.mark("sent", sent);
   scene.at(sent, () => setActivity("working"));
   rows.show(followUp, sent + 0.1);
   sessions.update(FORK_ENTRY.id, sent + 0.1, { running: true });

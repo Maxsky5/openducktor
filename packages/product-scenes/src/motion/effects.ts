@@ -90,6 +90,7 @@ export function riseIn(
   rise: number,
   duration = 0.35,
   stagger = 0,
+  ease: string = EASE.enter,
 ): gsap.core.Tween {
   return gsap.fromTo(
     targets,
@@ -99,7 +100,7 @@ export function riseIn(
       y: 0,
       duration,
       stagger,
-      ease: EASE.enter,
+      ease,
       clearProps: "opacity,visibility,transform",
     },
   );

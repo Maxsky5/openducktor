@@ -101,7 +101,7 @@ export function NavRow({ entry, hint }: NavRowProps): ReactElement {
           </span>
           <RowRuntime entry={entry} />
         </span>
-        <span className="nav-check" data-nav-check="">
+        <span className="nav-check">
           <Check />
         </span>
         {entry.snoozable && (

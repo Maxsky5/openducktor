@@ -8,9 +8,6 @@
       border-radius: calc(10 * var(--u));
       background: var(--card);
     }
-    .cc-card[hidden] {
-      display: none;
-    }
     .cc-card > header {
       display: grid;
       grid-template-columns: minmax(0, 1fr) auto;

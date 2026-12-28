@@ -86,9 +86,6 @@
       flex-direction: column;
       gap: calc(12 * var(--u));
     }
-    .fd-worktree[hidden] {
-      display: none;
-    }
     .fd-branch {
       padding-top: calc(8 * var(--u));
     }

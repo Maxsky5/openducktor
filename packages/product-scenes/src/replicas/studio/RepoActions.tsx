@@ -4,11 +4,8 @@
 // view can give its own actions in place of the sample repository actions. A repository without
 // actions shows `AddAction`.
 import {
-  Bug,
   ChevronDown,
   FlaskConical,
-  Hammer,
-  ListChecks,
   type LucideIcon,
   Play,
   Plus,
@@ -22,10 +19,7 @@ import "./RepoActions.css";
 const ICONS = {
   play: Play,
   test: FlaskConical,
-  lint: ListChecks,
   configure: Wrench,
-  build: Hammer,
-  debug: Bug,
 } as const satisfies Record<RepoActionIcon, LucideIcon>;
 
 type RepoActionsProps = {

@@ -18,8 +18,6 @@
     }
     .sut-icon > svg {
       grid-area: 1 / 1;
-      width: calc(16 * var(--u));
-      height: calc(16 * var(--u));
     }
     .sut-icon > .sut-running {
       color: var(--info-surface-foreground);

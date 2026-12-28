@@ -1,7 +1,7 @@
 // The session list of the sidebar: session-navigation-list.tsx and session-navigation-rail.tsx
 // show the same entries in four groups. Sources: session-navigation-read-model.ts for the groups,
 // session-navigation-parts.tsx for the dot and the attention pills, and
-// workspace-rail-activity-badges-model.ts for the badges of the workspace rail.
+// workspace-activity-badges.ts of packages/frontend-core for the badges of the workspace rail.
 import type { RuntimeKind } from "../../sample/models";
 import type { WorkspaceName } from "../../sample/workspace";
 import { type KeyLabels, type KeyPlatform, keyPlatform } from "../keys";

@@ -5,6 +5,7 @@
 // Studio cards. A scene hides the problems with `hidden`.
 import { Bell, Bot, Columns3, Spline } from "lucide-react";
 import type { ReactElement } from "react";
+import { flag } from "../flag";
 import { Switch } from "../ui/Switch";
 import {
   AddLink,
@@ -40,11 +41,7 @@ export function StateInspector({ state, problem }: StateInspectorProps): ReactEl
           <Field label={text.colour}>
             <span className="wfe-swatches">
               {STATE_TONES.map((tone) => (
-                <span
-                  className="wfe-swatch"
-                  data-checked={tone === state.tone ? "" : undefined}
-                  key={tone}
-                >
+                <span className="wfe-swatch" data-checked={flag(tone === state.tone)} key={tone}>
                   <i className="wfe-accent" data-tone={tone} />
                 </span>
               ))}

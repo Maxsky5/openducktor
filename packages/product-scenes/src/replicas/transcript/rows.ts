@@ -137,7 +137,7 @@ export function transcript(scene: Scene, root: HTMLElement) {
     return ender(head);
   };
 
-  /** Shows a tool call that runs for `runs` seconds. Returns the end time. */
+  /** Shows a tool call that runs for `seconds`. Returns the end time. */
   const tool = (row: HTMLElement, at: number, seconds: number): number => {
     start(row, at)(at + seconds);
     return at + seconds;

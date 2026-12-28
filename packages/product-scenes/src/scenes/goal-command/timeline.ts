@@ -70,7 +70,6 @@ export const build: SceneBuilder = (scene) => {
   // The visitor clicks the composer and sets the goal.
   const focused = cursor.click(() => composer.editor, 0.3, 0.7);
   cursor.hide(focused + 0.3);
-  scene.mark("type", focused + 0.2);
   const written = goalDraft(focused + 0.2, OBJECTIVE);
   const sent = written + 0.4;
   sendDraft(sent);
@@ -79,7 +78,6 @@ export const build: SceneBuilder = (scene) => {
   // calls come in one tool run.
   rows.show(row("goal"), sent + 0.15);
   goal.show(sent + 0.5);
-  scene.mark("goal", sent);
   scene.at(sent + 0.3, () => setActivity("working"));
   const read = rows.tool(row("read"), sent + 0.9, 0.3);
   rows.show(row("fix"), read + 0.4);
@@ -91,7 +89,6 @@ export const build: SceneBuilder = (scene) => {
   const paused = goalDraft(testing + 0.3, PAUSE) + 0.35;
   sendDraft(paused);
   goal.status(paused + 0.3, "paused");
-  scene.mark("paused", paused + 0.3);
 
   // The tests end, and the agent ends its turn. Its final message folds the tool run. The paused
   // goal starts no next turn.

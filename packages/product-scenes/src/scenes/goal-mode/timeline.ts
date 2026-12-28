@@ -13,7 +13,6 @@ import {
   type TurnId,
 } from "./sample";
 
-/** The files of the change by path, in the order that the Builder writes them. */
 const SHELL_PATH = "src/app/app-shell.tsx";
 
 /** Seconds from the click on Start session to the first startup snapshot of the host. */
@@ -49,7 +48,6 @@ export const build: SceneBuilder<GoalModeTemplate> = (scene) => {
 
   // Goal mode on: the default goal shows, and Customize first message closes.
   const on = dialog.turnOn(clicked + 0.9);
-  scene.mark("goal-on", on);
   // The marks of each wait keep a short margin to the changes of the screen, so a film can play the
   // wait faster: the rest after the switch, the travel of the pointer, and the wait for the model.
   scene.mark("goal-on-rest", on + 0.35);
@@ -58,11 +56,9 @@ export const build: SceneBuilder<GoalModeTemplate> = (scene) => {
   // The start waits for the goal.
   const generated = on + 4;
   dialog.generateGoal(on + 2, generated, GENERATED_GOAL);
-  scene.mark("generate", on + 2);
   scene.mark("to-generate", on + 2 - 0.05);
   scene.mark("to-generate-end", on + 2 + 0.78);
   scene.mark("model", on + 2 + 0.95);
-  scene.mark("generated", generated);
   scene.mark("model-end", generated - 0.1);
   scene.mark("generated-rest", generated + 0.4);
   scene.mark("to-start", generated + 1.55);
@@ -105,7 +101,6 @@ export const build: SceneBuilder<GoalModeTemplate> = (scene) => {
     selected: true,
   });
   goal.show(opened + 0.35);
-  scene.mark("session", opened);
   scene.mark("startup-end", opened - 0.05);
   // The Builder works turn after turn by itself, up to the goal row that shows Complete.
   scene.mark("turns", opened + 0.3);
@@ -127,13 +122,11 @@ export const build: SceneBuilder<GoalModeTemplate> = (scene) => {
 
   // Turn 2: OpenCode starts the next goal turn by itself. The Builder writes and runs the tests.
   at = land(row("test", "test"), TEST_PATH, wrote + 0.5);
-  scene.mark("turn-2", wrote + 0.5);
   const tested = studio.rows.tool(row("test", "run"), at + 0.2, 1.2);
   const ran = studio.rows.say(row("test", "final"), tested + 0.3);
   studio.context({ ...GOAL_SESSION, used: TURN_USE[1] }, TURN_USE[0], wrote, ran);
 
   // Turn 3: the checks pass, and the Builder commits the change and reports the build as completed.
-  scene.mark("turn-3", ran + 0.5);
   at = studio.rows.tool(row("submit", "checks"), ran + 0.5, 1);
   const committed = studio.rows.tool(row("submit", "commit"), at + 0.25, 0.3);
   studio.panels.ahead(1, committed);

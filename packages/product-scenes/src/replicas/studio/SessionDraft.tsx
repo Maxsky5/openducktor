@@ -24,16 +24,14 @@ import type { ReactElement, ReactNode } from "react";
 import { WORKSPACES, type WorkspaceName } from "../../sample/workspace";
 import { PanelToggles } from "./PanelToggles";
 import { SessionHeader } from "./SessionHeader";
+import type { WorkLocationOption } from "./WorkLocationField";
 import "./SessionDraft.css";
 
 /** The work locations of a new session, by the values of workspace-session-draft-config-bar.tsx. */
 export type WorkLocation = "local_repo_root" | "local_worktree" | "existing_worktree";
 
-/** A work location: its value, its label, its description, and its icon. */
-type LocationOption = { value: WorkLocation; label: string; description: string; Icon: LucideIcon };
-
 /** LOCATION_OPTIONS of workspace-session-draft-config-bar.tsx. */
-export const WORK_LOCATIONS: readonly LocationOption[] = [
+export const WORK_LOCATIONS: readonly WorkLocationOption<WorkLocation>[] = [
   {
     value: "local_repo_root",
     label: "Current checkout",

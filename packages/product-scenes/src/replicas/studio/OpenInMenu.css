@@ -8,24 +8,18 @@
       font-size: calc(11 * var(--u));
       font-weight: 500;
     }
-    /* The default tool and the menu trigger: two outline buttons in one group. */
+    /* The default tool and the menu trigger: two outline buttons in one group, with the app icon,
+       regular text, and a shadow. */
     .oi > .ui-button {
       height: calc(28 * var(--u));
       font-size: calc(11 * var(--u));
-      box-shadow: none;
+      font-weight: 400;
+      box-shadow: var(--shadow-sm);
     }
     .oi-default {
       gap: calc(6 * var(--u));
-      padding: 0 calc(8 * var(--u));
-      border-radius: calc(10 * var(--u)) 0 0 calc(10 * var(--u));
-    }
-    /* The group of the session top bar: the app icon, regular text, and a shadow. */
-    .oi[data-app-icon] > .ui-button {
-      box-shadow: var(--shadow-sm);
-      font-weight: 400;
-    }
-    .oi[data-app-icon] > .oi-default {
       padding: 0 calc(8 * var(--u)) 0 calc(4 * var(--u));
+      border-radius: calc(10 * var(--u)) 0 0 calc(10 * var(--u));
     }
     .oi-app {
       display: grid;

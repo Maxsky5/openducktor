@@ -135,7 +135,7 @@ export function ImportSessionDialog({
             Cancel
           </Button>
         </div>
-        <span className="sc-close" data-close="">
+        <span className="st-dialog-close" data-close="">
           <X />
         </span>
       </div>

@@ -7,7 +7,7 @@ The package holds the animated copies of the product UI. The website, the app to
 | Path | Holds |
 |---|---|
 | `src/replicas/<area>/` | Stateless React components of one product area, their stylesheets, and their controllers |
-| `src/scenes/<name>/` | `view.tsx`, `view.css`, `timeline.ts`, and `sample.ts` of one scene |
+| `src/scenes/<name>/` | `view.tsx`, `timeline.ts`, and `sample.ts` of one scene, and `view.css` when the view has rules of its own |
 | `src/motion/` | GSAP setup, players, the mount with a handle, the pause control of the page, and the play state on the root of a view. Only the page players watch the play zone of a view |
 | `src/frame/` | `SceneFrame`, the root, stage, and stock of every scene, and `Stock`, one template |
 | `src/test-support/` | The helpers of the tests: `importProduct` and `readProduct`, which the `copied-*` tests use to compare a replica with the product source from the repository root, and the IntersectionObserver of the player tests |
@@ -65,7 +65,7 @@ Build these parts from their replicas. Do not copy their markup, their styles, o
 
 ## Add a scene
 
-1. Create `src/scenes/<name>/` with `view.tsx`, `view.css`, `timeline.ts` (exports `build`), and `sample.ts`. The view renders the static frame, and the timeline builds each run from it.
+1. Create `src/scenes/<name>/` with `view.tsx`, `timeline.ts` (exports `build`), and `sample.ts`, and with `view.css` when the view has rules of its own. The view renders the static frame, and the timeline builds each run from it.
 2. Add the entry to `SCENES` in `src/registry.ts` and to `VIEWS` in `src/views.ts`.
 3. For a scene of the website, add the view to `ASTRO_VIEWS` and the timeline to `ASTRO_TIMELINES` or `ASTRO_CHAPTERS` in `src/astro/`. `PAGE_VIEWS` in `src/react/page-views.ts` gets the view from `ASTRO_VIEWS`.
 4. For a scene that only the documentation shows, add the view to `PAGE_VIEWS` in `src/react/page-views.ts` only. The Astro maps do not hold it, so the website loads none of its styles and none of its timeline.

@@ -39,7 +39,10 @@ export const WORKING = {
   }),
 } as const satisfies StudioFrame;
 
-/** The file that the Builder saves with odt_set_task_artifact: an HTML page of 6.2 KiB. */
+/**
+ * The file that the Builder saves with odt_set_task_artifact: an HTML page of 6.2 KiB. Its id is
+ * the code that the Builder chooses.
+ */
 export const MOCKUP = {
   id: "search-dialog-wireframe",
   name: "Search dialog wireframe",
@@ -48,8 +51,7 @@ export const MOCKUP = {
   updated: "just now",
 } satisfies ArtifactEntry;
 
-/** The code of the file, which the Builder chooses, and its file name. */
-export const MOCKUP_CODE = MOCKUP.id;
+/** The file name of the wireframe. */
 export const MOCKUP_FILE = "search-dialog-wireframe.html";
 
 /** The collection after the save: the documents of the Spec and the Planner, then the wireframe. */

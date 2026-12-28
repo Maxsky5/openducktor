@@ -8,9 +8,5 @@ import "./ChatColumn.css";
 type ChatColumnProps = { className?: string; children?: ReactNode };
 
 export function ChatColumn({ className, children }: ChatColumnProps): ReactElement {
-  return (
-    <div className={classes("st-chat", className)} data-chat="">
-      {children}
-    </div>
-  );
+  return <div className={classes("st-chat", className)}>{children}</div>;
 }

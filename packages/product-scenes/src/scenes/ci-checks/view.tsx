@@ -20,7 +20,6 @@ import { WorkflowCard } from "../../replicas/transcript/WorkflowCard";
 import { signature } from "../../sample/sessions";
 import { BUILDER_PR_SESSION, PR_TITLE } from "../../sample/studio";
 import { CAUSE, CHECKS, FINAL, PR_NUMBER, READS, RUNS } from "./sample";
-import "../../replicas/studio/PanelTabs.css";
 import "./view.css";
 
 /**

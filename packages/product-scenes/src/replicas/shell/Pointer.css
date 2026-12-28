@@ -10,8 +10,6 @@
       pointer-events: none;
       opacity: 0;
       filter: drop-shadow(0 calc(2 * var(--u)) calc(3 * var(--u)) rgb(0 0 0 / 0.3));
-    }
-    .cursor {
       overflow: visible;
     }
     .cursor .cursor-arrow {

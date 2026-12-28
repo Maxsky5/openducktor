@@ -27,9 +27,6 @@
       font-size: calc(14 * var(--u));
       line-height: calc(20 * var(--u));
     }
-    .nc-item > svg {
-      flex: none;
-    }
     /* ShortcutHint of shortcut-controls.tsx: ml-auto pl-3 font-mono text-xs opacity-75. */
     .nc-hint {
       flex: none;

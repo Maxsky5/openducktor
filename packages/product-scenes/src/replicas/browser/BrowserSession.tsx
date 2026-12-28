@@ -37,6 +37,7 @@ import { Browser } from "./Browser";
 import { BrowserTab } from "./BrowserTab";
 import type { Notebook, PageVersion } from "./FieldnotesPage";
 import type { BrowserOwner } from "./model";
+import "../shell/AppWindow.css";
 import "../studio/BottomPanel.css";
 import "./BrowserSession.css";
 

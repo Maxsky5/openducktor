@@ -89,27 +89,6 @@
       background: var(--card);
       box-shadow: 0 calc(1 * var(--u)) rgb(0 0 0 / 0.05);
     }
-    /* ToolMessageTiming: ml-auto inline-flex shrink-0 items-center gap-2 text-[11px]. */
-    .st-action-time {
-      display: inline-flex;
-      flex-shrink: 0;
-      align-items: center;
-      gap: calc(8 * var(--u));
-      margin-left: auto;
-      color: var(--muted-foreground);
-      font-size: calc(11 * var(--u));
-      font-variant-numeric: tabular-nums;
-    }
-    /* The three bars of a running call, in place of its duration. */
-    .st-action-time > .st-action-running {
-      display: none;
-    }
-    [data-running] .st-action-time > .st-action-running {
-      display: inline-flex;
-    }
-    [data-running] .st-action-duration {
-      display: none;
-    }
     .st-action-chevron.lucide {
       flex-shrink: 0;
       align-self: center;

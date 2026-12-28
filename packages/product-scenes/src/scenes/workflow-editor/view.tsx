@@ -122,7 +122,7 @@ export function WorkflowEditorView(props: SceneViewProps): ReactElement {
         }
       >
         <WorkflowEditor
-          header={{ workflow: WORKFLOW, version: NEXT, draft: false, canUndo: false }}
+          header={{ workflow: WORKFLOW, version: NEXT }}
           outline={{
             states: STATE_LIST,
             transitions: OUTLINE_TRANSITIONS,
@@ -139,10 +139,9 @@ export function WorkflowEditorView(props: SceneViewProps): ReactElement {
           details={
             <>
               <StateInspector state={NEW_STATE} problem={STATE_PROBLEM} />
-              <EventInspector event={NEW_EVENT} states={STATE_LIST} triggered />
+              <EventInspector event={NEW_EVENT} states={STATE_LIST} />
             </>
           }
-          detailsOpen={false}
         />
       </AppWindow>
     </SceneFrame>

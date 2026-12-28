@@ -8,7 +8,7 @@
       width: calc(768 * var(--u));
       padding-right: calc(10 * var(--u));
     }
-    .is-dialog > .sc-close {
+    .is-dialog > .st-dialog-close {
       right: calc(22 * var(--u));
     }
     .is-dialog[data-chosen] {
@@ -40,9 +40,6 @@
       gap: calc(8 * var(--u));
       min-width: 0;
     }
-    :is(.is-placeholder, .is-value)[hidden] {
-      display: none;
-    }
     /* PopoverContent of the combobox: z-50 rounded-lg border bg-popover p-0 shadow-lg, 6px under
        the trigger and with its width. The scene sets the position and the width. */
     .is-options {
@@ -54,9 +51,6 @@
       background: var(--popover);
       color: var(--popover-foreground);
       box-shadow: var(--shadow-lg);
-    }
-    .is-options[hidden] {
-      display: none;
     }
     /* CommandGroup: p-1, and the free 10 pixels of the scrollbar of the list. */
     .is-options-group {
@@ -101,9 +95,6 @@
       border: calc(1 * var(--u)) solid var(--border);
       border-radius: calc(12 * var(--u));
     }
-    .is-results[hidden] {
-      display: none;
-    }
     /* The search: grid shrink-0 gap-2.5 border-b bg-muted/20 p-4. The field has a size-4 search
        icon at left-3 and pl-9, and a clear button when it has text. */
     .is-search {
@@ -132,7 +123,7 @@
     }
     /* While the import runs, the search field and the close button are disabled: opacity-50. */
     .is-search-input[data-disabled],
-    .is-dialog .sc-close[data-disabled] {
+    .is-dialog .st-dialog-close[data-disabled] {
       opacity: 0.5;
     }
     /* The loading state: flex-1 flex-col items-center justify-center gap-2 py-6 text-center
@@ -151,9 +142,6 @@
       line-height: calc(20 * var(--u));
       text-align: center;
     }
-    .is-loading[hidden] {
-      display: none;
-    }
     .is-loading-icon {
       width: calc(20 * var(--u));
       height: calc(20 * var(--u));
@@ -168,10 +156,6 @@
       flex: 1 1 auto;
       min-height: 0;
       overflow: hidden;
-    }
-    .is-list[hidden],
-    .is-row[hidden] {
-      display: none;
     }
     /* A row: flex items-center gap-4 p-4, with divide-y between the rows. The text column has
        space-y-2. */
@@ -257,11 +241,8 @@
       font-size: calc(12 * var(--u));
       line-height: calc(16 * var(--u));
     }
-    .is-count[hidden] {
-      display: none;
-    }
-    /* Below the sm breakpoint, the dialog is at the top and narrower, and a row stacks its text
-       over the time and Import, which share one row. */
+    /* Below the sm breakpoint, the dialog is at the top and narrower, and a row stacks its text over the time
+       and Import, which share one row. */
     @container stage (width <= 699px) {
       /* The positioner has items-start below sm, so the dialog stays at the top and grows down. */
       .is-overlay {

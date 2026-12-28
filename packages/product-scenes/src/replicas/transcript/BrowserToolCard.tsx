@@ -7,8 +7,7 @@
 // sets `data-running` on the `data-tool` summary.
 import { ChevronDown, Globe, ImageIcon } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
-import { flag } from "../flag";
-import { RunningBars } from "./RunningBars";
+import { RowTime } from "./RowTime";
 import "./BrowserToolCard.css";
 
 type BrowserToolCardProps = {
@@ -18,7 +17,6 @@ type BrowserToolCardProps = {
   time: string;
   /** The screenshot that the call saved: a copy of the page, which fills the thumbnail. */
   screenshot?: ReactNode;
-  running?: boolean;
   row?: string;
 };
 
@@ -27,13 +25,12 @@ export function BrowserToolCard({
   duration,
   time,
   screenshot,
-  running = false,
   row,
 }: BrowserToolCardProps): ReactElement {
   return (
     <div className="st-action-row" data-row={row}>
       <div className="st-action">
-        <div className="st-action-summary" data-tool="" data-running={flag(running)}>
+        <div className="st-action-summary" data-tool="">
           <Globe className="st-action-icon" />
           <span className="st-action-label">Browser</span>
           <p className="st-action-title">{title}</p>
@@ -43,11 +40,7 @@ export function BrowserToolCard({
               Screenshot
             </span>
           )}
-          <span className="st-action-time">
-            <RunningBars className="st-action-running" />
-            <span className="st-action-duration">{duration}</span>
-            <span>{time}</span>
-          </span>
+          <RowTime duration={duration} time={time} />
           <ChevronDown className="st-action-chevron" />
         </div>
         {screenshot && (

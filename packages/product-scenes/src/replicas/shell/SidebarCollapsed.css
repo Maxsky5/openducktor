@@ -38,12 +38,6 @@
       width: calc(36 * var(--u));
       height: calc(36 * var(--u));
     }
-    .sbc-button[aria-current="true"],
-    .sbc-button[aria-pressed="true"] {
-      background: var(--sidebar-accent);
-      color: var(--sidebar-accent-foreground);
-      box-shadow: var(--shadow-sm);
-    }
     .sbc-button.primary {
       background: var(--primary);
       color: var(--primary-foreground);

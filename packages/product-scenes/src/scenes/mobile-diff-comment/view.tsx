@@ -44,7 +44,6 @@ import {
   TYPED,
   WORKED,
 } from "./sample";
-import "./view.css";
 
 /** The rows of the session before the visitor opens Changes. */
 function EarlierRows(): ReactElement {

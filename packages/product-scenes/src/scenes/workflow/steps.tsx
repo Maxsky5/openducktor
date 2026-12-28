@@ -248,7 +248,7 @@ function ReviewStage({ keys }: StageProps): ReactElement {
             files={REVIEW_FILES}
             ahead={3}
             pullRequest
-            diff={<DiffView lines={REVIEWED_HOOK_LINES} kind="add" />}
+            diff={<DiffView lines={REVIEWED_HOOK_LINES} />}
           />
         ),
         ci_checks: (
@@ -277,7 +277,7 @@ function ReviewStock(): ReactElement {
   return (
     <StepStock>
       <Stock name={"old-diff" satisfies ReviewTemplate}>
-        <DiffView lines={FIXED_HOOK_LINES} kind="add" />
+        <DiffView lines={FIXED_HOOK_LINES} />
       </Stock>
       <Stock name={"comment-form" satisfies ReviewTemplate}>
         <ReviewComment />

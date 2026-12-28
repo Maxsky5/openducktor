@@ -92,15 +92,12 @@ export const build: SceneBuilder<NewSessionTemplate> = (scene) => {
   scene.at(drafted + 0.1, () => kanban.removeAttribute("aria-current"));
   sessions.update(ENTRY.id, drafted + 0.1, { selected: true });
   composer.focus(drafted);
-  scene.mark("draft", drafted);
 
   // The visitor selects New worktree in the work location menu, and Auto branch shows next to it.
   const located = draft.pickLocation("local_worktree", drafted + 0.7);
-  scene.mark("location", located);
 
   // Auto branch opens its popover: an empty branch name names the branch from the first message.
   const branched = draft.openBranch(located + 0.4);
-  scene.mark("branch", branched);
 
   // The pointer rests on the empty branch name, which the hint explains, with the I-beam of a
   // text field.
@@ -135,7 +132,6 @@ export const build: SceneBuilder<NewSessionTemplate> = (scene) => {
   card.show(sent + 0.05);
   draft.showSent(message, sent + 0.05);
   sessions.update(ENTRY.id, sent + 0.1, { title: MESSAGE, draft: "starting", running: true });
-  scene.mark("sent", sent);
 
   // The naming model names the branch and the title of the session. The pointer waits in the
   // padding after the chevron, so the state and the chevron stay in view, and when the check and
@@ -154,7 +150,6 @@ export const build: SceneBuilder<NewSessionTemplate> = (scene) => {
   cursor.point(nearChevron, inspected + 0.1, 0.25);
   card.openDetails("naming", waiting, inspected, inspected + 0.8);
   cursor.hide(inspected + 0.8);
-  scene.mark("named", inspected);
 
   // The host creates the worktree and saves the session, which takes the place of the draft with
   // the title of the naming model. Then the session starts and gets the first message.
@@ -186,7 +181,6 @@ export const build: SceneBuilder<NewSessionTemplate> = (scene) => {
     setActivity("working");
   });
   sessions.update(ENTRY.id, ready, { draft: undefined });
-  scene.mark("ready", ready);
 
   // The agent searches the code for searchNotes, then reads the note index. The context meter shows the
   // context that the session uses.

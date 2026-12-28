@@ -16,7 +16,7 @@ import { StartupProgress } from "../../replicas/studio/StartupProgress";
 import { PlanDocument } from "../../replicas/studio/StoryDocuments";
 import { StudioWindow } from "../../replicas/studio/StudioWindow";
 import { Transcript } from "../../replicas/transcript/Transcript";
-import { ARTIFACTS, FRAMES } from "../../sample/studio";
+import { ARTIFACTS, FRAMES, TASK_STARTUP_STEPS } from "../../sample/studio";
 import { storySessions } from "../../sample/transcripts";
 import {
   DEFAULT_GOAL,
@@ -26,7 +26,6 @@ import {
   GOAL_TRANSCRIPT,
   type GoalModeTemplate,
   ORIGIN,
-  STEPS,
 } from "./sample";
 import "./view.css";
 
@@ -44,15 +43,15 @@ export function GoalModeView(props: SceneViewProps): ReactElement {
             target="origin/main"
             goal
             goalText={DEFAULT_GOAL}
-            progress={<StartupProgress origin={ORIGIN} steps={STEPS} />}
+            progress={<StartupProgress origin={ORIGIN} steps={TASK_STARTUP_STEPS} />}
           />
         </Stock>
       }
     >
       <StudioWindow
+        className="gm-window"
         frame={{ ...FRAMES.build, session: GOAL_SESSION }}
         keys={props.keys}
-        className="gm-window"
         panels={{
           document: (
             <ArtifactPanel labels={ARTIFACTS.plan}>
@@ -61,7 +60,7 @@ export function GoalModeView(props: SceneViewProps): ReactElement {
           ),
           diffs: <GitPanel files={GOAL_FILES} ahead={1} />,
         }}
-        composer={{ goal: <GoalRow objective={GENERATED_GOAL} status="complete" pausable /> }}
+        composer={{ goal: <GoalRow objective={GENERATED_GOAL} status="complete" /> }}
       >
         <Transcript
           sessions={[...storySessions([{ id: "planner", turns: 1 }]), GOAL_TRANSCRIPT]}

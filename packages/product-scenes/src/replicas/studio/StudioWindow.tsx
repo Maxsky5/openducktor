@@ -2,9 +2,8 @@
 // column, the right panel with its tabs, and an optional bottom panel. Sources:
 // pages/agents/shell/agents-page-layout.tsx, agent-studio-header.tsx, and
 // features/session-panels in packages/frontend/src. The sidebar is collapsed, so the session has
-// room, and it groups the sessions by task. The History icon of the product is RotateCcwClock in
-// Lucide 1.
-import { RotateCcwClock, Zap } from "lucide-react";
+// room, and it groups the sessions by task.
+import { History, Zap } from "lucide-react";
 import type { ComponentProps, ReactElement, ReactNode } from "react";
 import { OPEN_IN_TERMINAL } from "../../sample/worktree";
 import { classes } from "../classes";
@@ -64,10 +63,10 @@ function StudioHeader({
       <SessionDetails />
       <RepoActions />
       <span className="sh-icon sh-hide-narrow">
-        <RotateCcwClock />
+        <History />
       </span>
       <SplitAction icon={Zap} label={frame.action} disabled={frame.actionDisabled} quickAction />
-      {openIn ?? <OpenInMenu tool={OPEN_IN_TERMINAL} appIcon />}
+      {openIn ?? <OpenInMenu tool={OPEN_IN_TERMINAL} />}
       <PanelToggles bottom={bottom} />
     </SessionHeader>
   );

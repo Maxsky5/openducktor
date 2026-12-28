@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { artifactFormat, fileSize } from "./replicas/format";
 import { artifactCardTitle } from "./replicas/transcript/ArtifactCard";
 import { TASK_ID } from "./sample/studio";
-import { MOCKUP, MOCKUP_CODE, MOCKUP_FILE } from "./scenes/artifacts/sample";
+import { MOCKUP, MOCKUP_FILE } from "./scenes/artifacts/sample";
 import { importProduct } from "./test-support/product-source";
 
 type ToolCall = {
@@ -26,7 +26,7 @@ const { readArtifactToolCall } = await importProduct<{
 /** The odt_set_task_artifact call of the Builder that saves the mockup. */
 const input = {
   taskId: TASK_ID,
-  code: MOCKUP_CODE,
+  code: MOCKUP.id,
   name: MOCKUP.name,
   fileName: MOCKUP_FILE,
   mediaType: MOCKUP.mediaType,
@@ -60,7 +60,7 @@ describe("the artifacts copied from the app", () => {
           revision: 1,
           updatedAt: "2026-11-15T09:47:31.000Z",
           classification: "free",
-          code: MOCKUP_CODE,
+          code: MOCKUP.id,
           fileName: MOCKUP_FILE,
           mediaType: MOCKUP.mediaType,
           byteSize: MOCKUP.bytes,

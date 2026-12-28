@@ -22,9 +22,6 @@ const DETAILS = 0.6;
 /** Seconds that the host takes to send the pull request prompt to the reused session. */
 const SEND = 0.9;
 
-/** The rows of the pull request turn that come after the prompt, as the Builder writes them. */
-const LATER_ROWS = ["plan", "save", "worked", "report"];
-
 /** Shows the state of the session in `screen`: its workflow rail and its composer. */
 function sessionState(
   screen: HTMLElement,
@@ -70,7 +67,7 @@ export const build: SceneBuilder = (scene) => {
   sessionState(builder, WORKING_RAIL, "working");
   runs.later(...RUNS.publish);
   cards.later("set-pull-request");
-  for (const id of LATER_ROWS) row(builder, id).hidden = true;
+  row(builder, "worked").hidden = true;
 
   // The zap button opens Quick Actions, and Approve Task opens the approval sheet. On Android, the
   // chosen action opens its sheet at once, while the menu fades over it. The sheet shows its
@@ -82,8 +79,7 @@ export const build: SceneBuilder = (scene) => {
   const chosen = tap(() => item, opened + 1.4);
   menu.close("quick", chosen);
   scene.at(chosen, () => approval.sheet.toggleAttribute("data-preparing", true));
-  const presented = phone.present("approve", chosen);
-  scene.mark("approve", presented);
+  phone.present("approve", chosen);
   const loaded = chosen + DETAILS;
   scene.at(loaded, () => approval.sheet.removeAttribute("data-preparing"));
 
@@ -92,13 +88,11 @@ export const build: SceneBuilder = (scene) => {
   // Builder session opens the start of the pull request launch in the same sheet, at once.
   steps.show(2, loaded + 0.2);
   const asked = tap(() => must(approval.sheet, '[data-option="generate_ai"]'), loaded + 1.4);
-  scene.mark("draft", asked);
   const confirmed = tap(() => must(approval.sheet, "[data-choose-session]"), asked + 1.7);
   scene.at(confirmed, () => {
     approval.sheet.hidden = true;
     start.hidden = false;
   });
-  scene.mark("confirm", confirmed);
 
   // The visitor checks the choices and starts the session. The button shows the progress, the
   // start disables the other controls of the sheet, and Run in background becomes Continue in
@@ -117,7 +111,6 @@ export const build: SceneBuilder = (scene) => {
   });
   phone.dismiss("start", sent);
   const arrived = phone.push("session", "pull-request", sent);
-  scene.mark("session", arrived);
 
   // The Builder says what it does, then runs the tests, pushes the branch, and creates the pull
   // request in one tool run. Its next message folds the run. The Set Pull Request card comes after
@@ -132,17 +125,14 @@ export const build: SceneBuilder = (scene) => {
   rows.say(row(builder, "save"), saying);
   runs.fold("publish", saying);
   const created = cards.call("set-pull-request", saying + 1.3, 2.1);
-  scene.mark("created", created);
 
   // The last reply ends the turn. Its first line names the pull request. When the turn ends, the
   // separator, the footer, the idle composer, and the done rail show together.
   const reported = created + 0.7;
-  scene.mark("report", reported);
   const said = rows.say(row(builder, "report"), reported);
   rows.show(row(builder, "worked"), said);
   scene.at(said, () => {
     sessionState(builder, REVIEW_RAIL, "idle");
   });
-  scene.mark("done", said);
   scene.endAt(said + 3.4);
 };

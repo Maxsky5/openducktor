@@ -77,9 +77,6 @@
       background: var(--popover);
       box-shadow: var(--shadow-lg);
     }
-    .cl-menu[hidden] {
-      display: none;
-    }
     .cl-menu > div {
       display: flex;
       align-items: center;

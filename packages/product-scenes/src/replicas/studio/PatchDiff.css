@@ -1,34 +1,20 @@
 @layer replica {
   :where(.stage) {
-    /* A patch in the unified style of @pierre/diffs, with the colors of the pierre-light and
-       pierre-dark themes. The diff fills its box, and long lines wrap. */
+    /* A patch in the unified style of @pierre/diffs. DiffView.css has the colors that both diffs
+       share. The diff fills its box, and long lines wrap. */
     .pd-diff {
-      --diff-add: #18a46c;
       --diff-del: #d52c36;
-      --diff-number: #595959;
       --diff-line-mix: 88%;
       --diff-number-mix: 91%;
-      --syntax-keyword: #cf222e;
-      --syntax-string: #0a3069;
-      --syntax-function: #8250df;
-      --syntax-constant: #0550ae;
-      --syntax-comment: #6e7781;
       background: var(--card);
       font-family: var(--mono);
       font-size: calc(12 * var(--u));
       line-height: 1.5;
     }
     :where([data-theme="dark"]) & .pd-diff {
-      --diff-add: #07c480;
       --diff-del: #ff2e3f;
-      --diff-number: #8f9aab;
       --diff-line-mix: 80%;
       --diff-number-mix: 85%;
-      --syntax-keyword: #ff7b72;
-      --syntax-string: #a5d6ff;
-      --syntax-function: #d2a8ff;
-      --syntax-constant: #79c0ff;
-      --syntax-comment: #8b949e;
     }
     /* The number column: 2ch on the left, 3ch of digits, 1ch on the right, and a 2 pixel gap.
        Each line has its own grid, so the digits have a fixed width. */

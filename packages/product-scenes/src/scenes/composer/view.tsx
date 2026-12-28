@@ -148,7 +148,7 @@ export function ComposerView(props: SceneViewProps): ReactElement {
         data-runtime={COMPOSER_SESSION.runtime}
         overlay={<Pointer />}
       >
-        <ChatColumn className="cv-column">
+        <ChatColumn>
           <ComposerThread />
           <Composer session={COMPOSER_SESSION} keys={props.keys} menu={<Menus />}>
             <Draft />

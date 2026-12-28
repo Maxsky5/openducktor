@@ -84,7 +84,6 @@ export function progressDialog(
     unmount,
     resize,
     scrollToEnd: scrollBody,
-    progress,
     start,
     setStep,
     runSteps,

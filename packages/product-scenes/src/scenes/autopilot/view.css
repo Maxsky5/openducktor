@@ -10,14 +10,7 @@
     }
     .auto-board {
       position: relative;
-      display: flex;
-      flex-direction: column;
       height: calc(576 * var(--u));
-      overflow: hidden;
-      border: calc(1 * var(--u)) solid var(--input);
-      border-radius: calc(14 * var(--u));
-      background: var(--sidebar);
-      box-shadow: var(--shadow-window);
     }
     /* The static frame shows Human Review, the last camera position, when the lanes do not fit.
        Human Review ends 1240 design pixels after the start of the track, the track leaves 16 pixels

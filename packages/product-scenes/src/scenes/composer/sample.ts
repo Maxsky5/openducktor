@@ -3,7 +3,7 @@
 // The slash menu merges the catalog of Claude Code with the reusable prompts of the workspace, as
 // use-chat-composer-slash-commands.ts does. The skills, the prompts, and the files are fictional.
 import type { FileKind } from "../../replicas/transcript/ReferenceChip";
-import { COMMANDS } from "../../sample/commands";
+import { COMMANDS, GOAL_COMMAND } from "../../sample/commands";
 import type { Session } from "../../sample/sessions";
 
 export const COMPOSER_SESSION = {
@@ -84,20 +84,9 @@ export const COMPACT_COMMAND: SlashCommand = {
 };
 
 /**
- * The /goal command of OpenDucktor: GOAL_SLASH_COMMAND of slash-command-schemas.ts. A session on
- * a runtime with native goals lists it after /compact.
- */
-export const GOAL_COMMAND: SlashCommand = {
-  trigger: "goal",
-  source: "system",
-  description: "Keep working until the objective is met",
-  hint: "<objective> | pause | resume | clear",
-};
-
-/**
  * The slash menu of the session, as mergeSlashCommands of use-chat-composer-slash-commands.ts
- * orders it: /compact and /goal first, then the Claude Code commands and skills in trigger order,
- * then the reusable prompts.
+ * orders it: /compact, then /goal on a runtime with native goals, then the Claude Code commands
+ * and skills in trigger order, then the reusable prompts.
  */
 export const SLASH_COMMANDS: readonly SlashCommand[] = [
   COMPACT_COMMAND,

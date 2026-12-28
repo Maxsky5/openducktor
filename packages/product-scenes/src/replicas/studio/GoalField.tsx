@@ -9,13 +9,6 @@ import { Button } from "../ui/Button";
 import { Switch } from "../ui/Switch";
 import "./GoalField.css";
 
-/** The launch actions of the built-in workflow that declare a goal, so their dialogs offer it. */
-export const GOAL_MODE_LAUNCHES = [
-  "Start Implementation",
-  "Fix QA Rejection",
-  "Apply Human Changes",
-] as const;
-
 /** The fixed text of the goal field. */
 const GOAL_FIELD_TEXT = {
   label: "Goal mode",
@@ -27,19 +20,17 @@ const GOAL_FIELD_TEXT = {
 type GoalFieldProps = {
   /** The default goal of the launch. Without it, the dialog shows only the switch. */
   text?: string | undefined;
-  /** The scene turns Goal mode on. */
-  on?: boolean;
 };
 
-export function GoalField({ text, on = false }: GoalFieldProps): ReactElement {
+export function GoalField({ text }: GoalFieldProps): ReactElement {
   return (
-    <div className="st-goal" data-goal-field="">
+    <div className="st-goal">
       <div className="st-switch-row">
-        <Switch checked={on} data-goal-switch />
+        <Switch data-goal-switch />
         {GOAL_FIELD_TEXT.label}
       </div>
       {text !== undefined && (
-        <div className="st-goal-reveal" hidden={!on} data-goal-reveal="">
+        <div className="st-goal-reveal" hidden data-goal-reveal="">
           <div className="st-goal-group">
             <p className="st-goal-text" data-goal-text="">
               {text}

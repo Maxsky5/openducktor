@@ -91,7 +91,6 @@
       color: var(--success-accent);
     }
     .toast-icon > svg {
-      flex: none;
       width: calc(20 * var(--u));
       height: calc(20 * var(--u));
       margin-left: calc(-1 * var(--u));

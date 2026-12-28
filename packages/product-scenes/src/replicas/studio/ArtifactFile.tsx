@@ -15,19 +15,12 @@ import "./ArtifactFile.css";
 type ArtifactFileProps = {
   artifact: ArtifactEntry;
   fileName: string;
-  /** The collection shows, so the file waits for a click on its row. */
-  hidden?: boolean;
   children: ReactNode;
 };
 
-export function ArtifactFile({
-  artifact,
-  fileName,
-  hidden = false,
-  children,
-}: ArtifactFileProps): ReactElement {
+export function ArtifactFile({ artifact, fileName, children }: ArtifactFileProps): ReactElement {
   return (
-    <div className="st-artifact ar-file" data-artifact-view="file" hidden={hidden}>
+    <div className="st-artifact ar-file" data-artifact-view="file">
       <div className="st-artifact-head">
         <Button variant="ghost" size="icon" className="st-artifact-button">
           <ArrowLeft />

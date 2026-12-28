@@ -42,7 +42,6 @@ import {
   TASK,
   TITLE,
 } from "./sample";
-import "./view.css";
 
 export function MobileApproveView(props: SceneViewProps): ReactElement {
   return (
