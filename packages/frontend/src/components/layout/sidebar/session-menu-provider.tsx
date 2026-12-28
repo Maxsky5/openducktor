@@ -11,6 +11,7 @@ import {
   createContext,
   useCallback,
   useMemo,
+  useRef,
   useState,
   type ReactElement,
   type ReactNode,
@@ -42,13 +43,16 @@ import type { SessionNavigationWorkspace } from "@openducktor/frontend-core/sess
 import { agentChatKey } from "@openducktor/frontend-core/lib/agent-session-identity";
 import { SessionSnoozeDialog } from "./session-snooze-dialog";
 
+type SavedSessionDialogRequest = {
+  workspace: SessionNavigationWorkspace;
+  record: WorkspaceSession;
+} & (
+  | { action: "archive"; source: "row"; onCancelAutoFocus: (event: Event) => void }
+  | { action: "rename" | "archive"; source?: never; onCloseAutoFocus: (event: Event) => void }
+);
+
 type SessionMenuTarget =
-  | {
-      action: "rename" | "archive";
-      workspace: SessionNavigationWorkspace;
-      record: WorkspaceSession;
-      onCloseAutoFocus: (event: Event) => void;
-    }
+  | SavedSessionDialogRequest
   | {
       action: "discard_draft";
       workspaceId: string;
@@ -72,7 +76,7 @@ type DiscardDraftRequest = Omit<
 >;
 
 type SessionMenuActions = {
-  requestDialog: (target: Extract<SessionMenuTarget, { action: "rename" | "archive" }>) => void;
+  requestDialog: (target: SavedSessionDialogRequest) => void;
   /** Discards a session draft. It asks first when the user would lose work. */
   requestDiscardDraft: (target: DiscardDraftRequest) => void;
   /** Opens the Custom snooze dialog of a saved session. */
@@ -105,8 +109,7 @@ export function SessionMenuProvider({ children }: { children: ReactNode }): Reac
   const [dialog, setDialog] = useState<(SessionMenuTarget & { open: boolean }) | null>(null);
   const mounted = useDialogPresence(dialog?.open === true);
   const request = useCallback(
-    (target: Extract<SessionMenuTarget, { action: "rename" | "archive" }>) =>
-      setDialog({ ...target, open: true }),
+    (target: SavedSessionDialogRequest) => setDialog({ ...target, open: true }),
     [],
   );
   const requestDiscardDraft = useCallback(
@@ -229,7 +232,7 @@ function SavedSessionMenuDialogs({
   dialog,
   onClose,
 }: {
-  dialog: Extract<SessionMenuTarget, { action: "rename" | "archive" }> & { open: boolean };
+  dialog: SavedSessionDialogRequest & { open: boolean };
   onClose: () => void;
 }): ReactElement {
   const { record, workspace } = dialog;
@@ -244,6 +247,7 @@ function SavedSessionMenuDialogs({
   );
   const { run: guardTransition } = useWorkspacePreviewTransitionGuard();
   const archive = useArchiveWorkspaceSession(workspace.workspaceId, record.id);
+  const confirmed = useRef(false);
 
   if (dialog.action === "rename") {
     return (
@@ -257,10 +261,16 @@ function SavedSessionMenuDialogs({
     );
   }
 
+  const fromRow = dialog.source === "row";
   const beginArchive = (
     removeWorktree: boolean,
     worktreeConfirmation?: WorkspaceSessionArchiveInput["worktreeConfirmation"],
   ) => {
+    // A row hands the request to the guard before it can wait for file saves.
+    if (fromRow) {
+      confirmed.current = true;
+      onClose();
+    }
     const apply = (archiveDrafts?: readonly ArchiveFileDraft[]) => {
       const archived = archive.submit(
         {
@@ -274,7 +284,7 @@ function SavedSessionMenuDialogs({
         { workspaceLabel: workspace.workspaceName, targetLabel: workspaceSessionTitle(record) },
         archiveDrafts,
       );
-      onClose();
+      if (!fromRow) onClose();
       return archived;
     };
     if (isSelected)
@@ -289,7 +299,14 @@ function SavedSessionMenuDialogs({
       isArchiving={archive.isPending}
       onArchive={beginArchive}
       onClose={onClose}
-      onCloseAutoFocus={dialog.onCloseAutoFocus}
+      onCloseAutoFocus={
+        fromRow
+          ? (event) => {
+              if (confirmed.current) event.preventDefault();
+              else dialog.onCancelAutoFocus(event);
+            }
+          : dialog.onCloseAutoFocus
+      }
     />
   );
 }

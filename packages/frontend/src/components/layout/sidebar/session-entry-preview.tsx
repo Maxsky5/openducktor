@@ -6,13 +6,16 @@ import {
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
+  type PointerEvent,
   type ReactElement,
   type ReactNode,
 } from "react";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { ContextMenu, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { useSetSessionUnread } from "@openducktor/frontend-core/sessions/navigation/session-read-state";
 import { useRequiredContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
@@ -31,6 +34,7 @@ type PreviewController = {
   open: (key: string, fromKeyboard?: boolean) => void;
   close: (key: string) => void;
   pin: (key: string) => void;
+  dismissActive: (returnFocus: boolean) => void;
   /** Adds the row on screen for an entry. Returns the removal. */
   registerRow: (key: string, row: RowHandle) => () => void;
   /** Marks a row that the user sets aside, such as with a snooze, so the focus keeps its place. */
@@ -45,7 +49,17 @@ type PreviewController = {
   focusRow: (key: string) => void;
 };
 
-type RowHandle = { focus: () => void; element: () => HTMLElement | null };
+type RowHandle = {
+  focus: () => void;
+  element: () => HTMLElement | null;
+  dismiss: (returnFocus: boolean) => void;
+};
+
+export type RowActionEvents = {
+  onActivate: () => void;
+  onEscapeKeyDown: () => void;
+  onCancelAutoFocus: (event: Event) => void;
+};
 
 /** The rows beside a row that left, and the header of its group. */
 type RowPlace = { keys: string[]; header: HTMLElement | null };
@@ -136,6 +150,9 @@ const createPreviewController = (onRowHidden: (key: string) => void): PreviewCon
     pin(key) {
       pinnedKey = key;
     },
+    dismissActive(returnFocus) {
+      if (activeKey !== null) rows.get(activeKey)?.dismiss(returnFocus);
+    },
     registerRow(key, row) {
       rows.set(key, row);
       // The row that moved mounts in the commit that moved it, so it takes the focus at once.
@@ -202,20 +219,38 @@ export const useFocusSessionRow = (): ((key: string) => void) =>
 export const useSetSessionRowAside = (): ((key: string) => void) =>
   useRequiredContext(PreviewContext, "useSetSessionRowAside").setAside;
 
-/** Closes the preview of an entry, so a control beside the row does not share its space. */
-export const useCloseSessionPreview = (): ((key: string) => void) =>
-  useRequiredContext(PreviewContext, "useCloseSessionPreview").close;
+function useRowHistoryPreload(entry: SessionNavigationEntry, isVisible: boolean) {
+  const preload = use(SessionHistoryPreloadContext);
+  const preloadTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearPreload = useCallback(() => {
+    if (preloadTimer.current !== null) clearTimeout(preloadTimer.current);
+    preloadTimer.current = null;
+  }, []);
+  // The entry on screen already loads its session.
+  const preloadEntry = () => {
+    if (!preload || isVisible) return;
+    const identity = readSessionEntryIdentity(entry);
+    if (identity) preload(identity);
+  };
+  const schedulePreload = () => {
+    clearPreload();
+    preloadTimer.current = setTimeout(preloadEntry, PRELOAD_DELAY_MS);
+  };
+  return { schedulePreload, clearPreload };
+}
 
 /** Hover shows details; ArrowRight or Tab enters the preview without opening the session. */
 export function SessionEntryPreview({
   entry,
   isVisible,
   onOpen,
+  renderActions,
   children,
 }: {
   entry: SessionNavigationEntry;
   isVisible: boolean;
   onOpen: (entry: SessionNavigationEntry, target?: SessionNavigationTarget) => void;
+  renderActions?: (events: RowActionEvents) => ReactElement | null;
   children: ReactElement;
 }): ReactElement {
   const controller = useRequiredContext(PreviewContext, "SessionEntryPreview");
@@ -230,22 +265,12 @@ export function SessionEntryPreview({
   const previewOpen = useSyncExternalStore(controller.subscribe, () =>
     controller.isOpen(entry.key),
   );
-  const preload = use(SessionHistoryPreloadContext);
+  const { schedulePreload, clearPreload } = useRowHistoryPreload(entry, isVisible);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [tooltipKey, setTooltipKey] = useState(0);
   const setUnread = useSetSessionUnread();
   const open = !menuOpen && previewOpen;
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const preloadTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const clearPreload = useCallback(() => {
-    if (preloadTimer.current !== null) clearTimeout(preloadTimer.current);
-    preloadTimer.current = null;
-  }, []);
-  // The entry on screen already loads its session.
-  const preloadEntry = () => {
-    if (!preload || isVisible) return;
-    const identity = readSessionEntryIdentity(entry);
-    if (identity) preload(identity);
-  };
   const anchor = useRef<HTMLDivElement | null>(null);
   const content = useRef<HTMLDivElement | null>(null);
   const interacting = useRef(false);
@@ -257,19 +282,16 @@ export function SessionEntryPreview({
     if (timer.current !== null) clearTimeout(timer.current);
     timer.current = null;
   }, []);
-  const close = useCallback(() => {
+  const clearTimers = useCallback(() => {
     clearTimer();
+    clearPreload();
+  }, [clearPreload, clearTimer]);
+  const close = useCallback(() => {
+    clearTimers();
     interacting.current = false;
     closePreview(entry.key);
-  }, [clearTimer, closePreview, entry.key]);
-  useEffect(
-    () => () => {
-      clearTimer();
-      clearPreload();
-      closePreview(entry.key);
-    },
-    [clearPreload, clearTimer, closePreview, entry.key],
-  );
+  }, [clearTimers, closePreview, entry.key]);
+  useEffect(() => close, [close]);
   const scheduleClose = () => {
     clearTimer();
     // Gives the pointer time to cross the gap between the row and its portal.
@@ -286,17 +308,25 @@ export function SessionEntryPreview({
     content.current?.focus();
   };
   // The menu or dialog of a row that moved returns the focus to the row in its new group.
-  const restoreFocus = (event: Event) => {
-    event.preventDefault();
-    focusRow(entry.key);
-  };
+  const restoreFocus = useCallback(
+    (event: Event) => {
+      event.preventDefault();
+      focusRow(entry.key);
+    },
+    [entry.key, focusRow],
+  );
   useLayoutEffect(() => {
     const unregister = registerRow(entry.key, {
       focus: () => {
+        clearTimers();
         suppressFocus.current = true;
         anchor.current?.focus({ preventScroll: true });
       },
       element: () => anchor.current,
+      dismiss: (returnFocus) => {
+        if (!returnFocus) keyboard.current = false;
+        close();
+      },
     });
     const row = anchor.current;
     return () => {
@@ -307,7 +337,102 @@ export function SessionEntryPreview({
       // A focused row that leaves hands the focus to its row in another group, or to its place.
       if (focused) focusRow(entry.key);
     };
-  }, [entry.key, focusRow, leaveRow, registerRow]);
+  }, [clearTimers, close, entry.key, focusRow, leaveRow, registerRow]);
+  const hover = {
+    onPointerEnter(event: PointerEvent) {
+      if (event.pointerType === "touch" || menuOpen) return;
+      // React also sends enter events from the Snooze menu in its portal.
+      if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
+      clearTimer();
+      // Closing a modal can expose a row under a stationary pointer after focus returns.
+      if (
+        open ||
+        (renderActions &&
+          event.nativeEvent.relatedTarget === document.body &&
+          document.activeElement === anchor.current)
+      )
+        return;
+      schedulePreload();
+      timer.current = setTimeout(() => {
+        keyboard.current = false;
+        openPreview(entry.key);
+      }, 180);
+    },
+    onPointerLeave() {
+      clearPreload();
+      scheduleClose();
+    },
+  };
+  const actions = useMemo(() => {
+    if (!renderActions) return null;
+    // A different row can own a pinned preview while this row waits to open.
+    const dismiss = (returnFocus: boolean) => {
+      clearTimers();
+      controller.dismissActive(returnFocus);
+    };
+    return renderActions({
+      onActivate: () => dismiss(false),
+      onEscapeKeyDown: () => dismiss(true),
+      onCancelAutoFocus: restoreFocus,
+    });
+  }, [clearTimers, controller, renderActions, restoreFocus]);
+  const navigation = (
+    <PopoverAnchor
+      asChild
+      ref={anchor}
+      data-session-row={entry.key}
+      aria-haspopup="dialog"
+      aria-expanded={open}
+      aria-controls={open ? `${titleId}-preview` : undefined}
+      onPointerEnter={renderActions ? undefined : hover.onPointerEnter}
+      onPointerLeave={() => {
+        pressed.current = false;
+        if (!renderActions) hover.onPointerLeave();
+      }}
+      onPointerDown={() => {
+        pressed.current = true;
+      }}
+      onPointerUp={() => {
+        pressed.current = false;
+      }}
+      onPointerCancel={() => {
+        pressed.current = false;
+      }}
+      onFocus={() => {
+        if (suppressFocus.current) {
+          suppressFocus.current = false;
+          return;
+        }
+        // A press focuses the row to open its session. Hover opens the preview of a pointer.
+        if (!menuOpen && !pressed.current) {
+          openPreview(entry.key, true);
+          schedulePreload();
+        }
+      }}
+      onBlur={(event) => {
+        if (
+          !(event.relatedTarget instanceof Node) ||
+          !content.current?.contains(event.relatedTarget)
+        ) {
+          clearPreload();
+          scheduleClose();
+        }
+      }}
+      onKeyDown={(event) => {
+        if (menuOpen) return;
+        if (event.key === "ArrowRight" || (event.key === "Tab" && open && !event.shiftKey)) {
+          event.preventDefault();
+          enterFromKeyboard();
+        } else if (event.key === "Escape") close();
+      }}
+      onClickCapture={() => {
+        close();
+        if (isVisible) setUnread(entry, false);
+      }}
+    >
+      <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
+    </PopoverAnchor>
+  );
   return (
     <ContextMenu
       onOpenChange={(next) => {
@@ -322,73 +447,18 @@ export function SessionEntryPreview({
           if (!next) close();
         }}
       >
-        <PopoverAnchor
-          asChild
-          ref={anchor}
-          data-session-row={entry.key}
-          aria-haspopup="dialog"
-          aria-expanded={open}
-          aria-controls={open ? `${titleId}-preview` : undefined}
-          onPointerEnter={(event) => {
-            if (event.pointerType === "touch" || menuOpen) return;
-            clearPreload();
-            preloadTimer.current = setTimeout(preloadEntry, PRELOAD_DELAY_MS);
-            clearTimer();
-            timer.current = setTimeout(() => {
-              keyboard.current = false;
-              openPreview(entry.key);
-            }, 180);
-          }}
-          onPointerLeave={() => {
-            // A press that leaves the row can end outside it, where the row gets no pointerup.
-            pressed.current = false;
-            clearPreload();
-            scheduleClose();
-          }}
-          onPointerDown={() => {
-            pressed.current = true;
-          }}
-          onPointerUp={() => {
-            pressed.current = false;
-          }}
-          onPointerCancel={() => {
-            pressed.current = false;
-          }}
-          onFocus={() => {
-            if (suppressFocus.current) {
-              suppressFocus.current = false;
-              return;
-            }
-            // A press focuses the row to open its session. Hover opens the preview of a pointer.
-            if (!menuOpen && !pressed.current) {
-              openPreview(entry.key, true);
-              clearPreload();
-              preloadTimer.current = setTimeout(preloadEntry, PRELOAD_DELAY_MS);
-            }
-          }}
-          onBlur={(event) => {
-            if (
-              !(event.relatedTarget instanceof Node) ||
-              !content.current?.contains(event.relatedTarget)
-            ) {
-              clearPreload();
-              scheduleClose();
-            }
-          }}
-          onKeyDown={(event) => {
-            if (menuOpen) return;
-            if (event.key === "ArrowRight" || (event.key === "Tab" && open && !event.shiftKey)) {
-              event.preventDefault();
-              enterFromKeyboard();
-            } else if (event.key === "Escape") close();
-          }}
-          onClickCapture={() => {
-            close();
-            if (isVisible) setUnread(entry, false);
-          }}
-        >
-          <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
-        </PopoverAnchor>
+        {renderActions ? (
+          <div className="group/session-row relative" {...hover}>
+            {navigation}
+            {actions && (
+              <TooltipProvider key={tooltipKey} disableHoverableContent>
+                {actions}
+              </TooltipProvider>
+            )}
+          </div>
+        ) : (
+          navigation
+        )}
         <PopoverContent
           ref={content}
           id={`${titleId}-preview`}
@@ -421,10 +491,20 @@ export function SessionEntryPreview({
             interacting.current = true;
             pinPreview(entry.key);
           }}
+          onPointerDownOutside={(event) => {
+            // Radix can dismiss on pointerdown before the action receives its click.
+            if (event.target instanceof Element && event.target.closest("[data-row-action]"))
+              keyboard.current = false;
+          }}
           onFocusOutside={(event) => {
             if (event.target === anchor.current) event.preventDefault();
           }}
-          onEscapeKeyDown={close}
+          onEscapeKeyDown={() => {
+            // Radix sends Escape only to the top layer. Reset this row's provider
+            // to dismiss visible tooltips and cancel any delayed opening.
+            if (actions) setTooltipKey((key) => key + 1);
+            close();
+          }}
         >
           <SessionPreviewContent
             entry={entry}

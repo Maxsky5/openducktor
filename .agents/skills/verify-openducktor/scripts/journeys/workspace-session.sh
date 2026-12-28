@@ -26,6 +26,20 @@ info "session: $session"
 # an older one than the newest. Each session of the workspace is older than the newest, so only the
 # runtime needs a check here.
 [[ $session != *", Codex runtime"* ]] || fail "The first workspace session of '$W' in Recent uses Codex. Set W to another workspace."
+ab find role button hover --name "$session" --exact >/dev/null || fail "Could not hover the session row."
+wait_for "the session preview opens" --fn "!!document.querySelector('[data-slot=popover-content][data-state=open]')"
+ab eval "window.sessionPreview = document.querySelector('[data-slot=popover-content]'); true" >/dev/null
+for action in 'Snooze session' 'Archive session'; do
+  ab hover "li:has([data-session-row][aria-expanded=true]) button[aria-label=\"$action\"]" >/dev/null || fail "Could not hover '$action'."
+  wait_for "the tooltip of '$action' shows" --fn "document.querySelector('[role=tooltip]')?.textContent === '$action'"
+  # Stay on the button beyond the 240 ms close delay of the preview.
+  ab wait 300 >/dev/null
+  expect_equal "the same preview stays open over '$action'" open "$(eval_text "window.sessionPreview.isConnected && window.sessionPreview.dataset.state")"
+done
+ab eval "delete window.sessionPreview" >/dev/null
+ab screenshot "$E/20-row-actions.png" >/dev/null
+ab press Escape >/dev/null
+wait_for "Escape dismisses the tooltip and preview" --fn "!document.querySelector('[role=tooltip], [data-slot=popover-content]')"
 press "$session"
 wait_for "the session page opens" --url "**/sessions?*session=*"
 wait_for "the transcript or an unavailable-transcript error shows" --fn "document.querySelectorAll('main article').length >= 2 || document.body.innerText.includes('session is unavailable')"

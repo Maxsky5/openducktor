@@ -27,7 +27,7 @@ import { useSessionUnread } from "@openducktor/frontend-core/sessions/navigation
 import { sessionEntryTitleTone } from "@openducktor/frontend-core/sessions/navigation/session-entry-presentation";
 import { cn } from "@/lib/utils";
 import { SessionEntryPreview, SessionPreviewProvider } from "./session-entry-preview";
-import { SessionRowSnoozeButton } from "./session-row-snooze-button";
+import { SessionRowActions, useSessionRowActions } from "./session-row-actions";
 import {
   SESSION_GROUP_LABELS,
   sessionEntryAccessibleName,
@@ -61,6 +61,7 @@ import {
   sessionEntryTitleWeightClassName,
   sessionEntryWorkspaceClassName,
   sessionRowClassName,
+  sessionRowMetadataClassName,
 } from "./session-navigation-styles";
 import { useSessionCommands } from "@/features/session-navigation/use-session-commands";
 import { SessionCommandIcon } from "./session-command-activity";
@@ -155,7 +156,6 @@ function SessionRowMetadata({
   // Each row follows the minute clock itself, so a tick renders only the rows whose time changed.
   const liveTime = useMinuteClockLabel((now) => sessionEntryShortTime(entry, now));
   const shortTime = sampleNow === undefined ? liveTime : sessionEntryShortTime(entry, sampleNow);
-  if (entry.attention.length > 0) return <AttentionBadges entry={entry} />;
   return (
     <span className="flex shrink-0 items-center gap-1">
       {runnerProblem && entry.status.kind === "unavailable" ? null : (
@@ -190,6 +190,7 @@ export function SessionRowContent({
   commandCount,
   isSelected,
   positionHint,
+  actionCount = 0,
   sampleNow,
 }: {
   entry: SessionNavigationEntry;
@@ -199,11 +200,13 @@ export function SessionRowContent({
   commandCount: number;
   isSelected: boolean;
   positionHint?: ReactElement;
+  actionCount?: number;
   /** The fixed time of sample rows, such as in the feature tour. Live rows follow the clock. */
   sampleNow?: number;
 }): ReactElement {
   // The title and icon of the viewed row read at full strength, also when its session is read.
   const fullStrength = unread || isSelected;
+  const needsAttention = entry.attention.length > 0;
   const titleClassName = SESSION_TITLE_CLASSES[sessionEntryTitleTone(entry, fullStrength)];
   const task = entry.context.kind === "task" ? entry.context.task : null;
   const draft = entry.context.kind === "workspace_draft" ? entry.context : null;
@@ -246,13 +249,16 @@ export function SessionRowContent({
             {isSavedWorkspaceStarting || draft?.isStarting ? "Starting" : "Draft"}
           </Badge>
         )}
-        {/* The slot fits the snooze button that a hovered row shows in place of the time. */}
-        <span data-row-meta="" className="flex min-w-5 shrink-0 justify-end">
-          <SessionRowMetadata
-            entry={entry}
-            sampleNow={sampleNow}
-            runnerProblem={!!runner?.problem}
-          />
+        <span className={sessionRowMetadataClassName(needsAttention, actionCount)}>
+          {needsAttention ? (
+            <AttentionBadges entry={entry} />
+          ) : (
+            <SessionRowMetadata
+              entry={entry}
+              sampleNow={sampleNow}
+              runnerProblem={!!runner?.problem}
+            />
+          )}
         </span>
       </span>
       <span className="flex w-full min-w-0 items-center gap-2">
@@ -371,52 +377,53 @@ const SessionRow = memo(function SessionRow({
   onOpen: (entry: SessionNavigationEntry, target?: SessionNavigationTarget) => void;
 }): ReactElement {
   const unread = useSessionUnread(entry);
+  const actions = useSessionRowActions(entry);
+  const actionCount =
+    Number(actions.snoozeAction !== null) + Number(actions.archiveRecord !== null);
   const readStatusId = useId();
   const commands = useSessionCommands(entry);
   const runner = useRunnerIdentity(sessionEntryRunnerId(entry));
   const commandCount = commands.status === "ready" ? commands.commands.length : 0;
   const accessibleName = useMinuteClockLabel((now) => sessionEntryAccessibleName(entry, now));
   return (
-    <div
-      className={cn(
-        "group/session-row relative",
-        // A hovered row, or a row with an open snooze menu, shows the snooze button in its time slot.
-        "[&:has([data-row-snooze]):hover_[data-row-meta]]:invisible",
-        "[&:has([data-row-snooze][aria-expanded=true])_[data-row-meta]]:invisible",
-      )}
+    <SessionEntryPreview
+      entry={entry}
+      isVisible={isVisible}
+      onOpen={onOpen}
+      renderActions={(events) =>
+        actionCount > 0 ? <SessionRowActions entry={entry} {...actions} {...events} /> : null
+      }
     >
-      <SessionEntryPreview entry={entry} isVisible={isVisible} onOpen={onOpen}>
-        <button
-          type="button"
-          aria-current={isSelected ? "true" : undefined}
-          aria-label={
-            (accessibleName ?? "") +
-            (runner ? `, ${runner.label}` : "") +
-            (commandCount > 0
-              ? `, ${commandCount} active ${commandCount === 1 ? "command" : "commands"}`
-              : "")
-          }
-          aria-describedby={readStatusId}
-          onClick={() => onOpen(entry)}
-          className={cn(
-            // The margin keeps the group header in view when the list scrolls to this row.
-            "scroll-mt-10",
-            sessionRowClassName(entry, isSelected),
-          )}
-        >
-          <SessionRowContent
-            runner={runner}
-            entry={entry}
-            unread={unread}
-            readStatusId={readStatusId}
-            commandCount={commandCount}
-            isSelected={isSelected}
-            positionHint={<SessionPositionHint entryKey={entry.key} />}
-          />
-        </button>
-      </SessionEntryPreview>
-      <SessionRowSnoozeButton entry={entry} />
-    </div>
+      <button
+        type="button"
+        aria-current={isSelected ? "true" : undefined}
+        aria-label={
+          (accessibleName ?? "") +
+          (runner ? `, ${runner.label}` : "") +
+          (commandCount > 0
+            ? `, ${commandCount} active ${commandCount === 1 ? "command" : "commands"}`
+            : "")
+        }
+        aria-describedby={readStatusId}
+        onClick={() => onOpen(entry)}
+        className={cn(
+          // The margin keeps the group header in view when the list scrolls to this row.
+          "scroll-mt-10",
+          sessionRowClassName(entry, isSelected),
+        )}
+      >
+        <SessionRowContent
+          runner={runner}
+          entry={entry}
+          unread={unread}
+          actionCount={actionCount}
+          readStatusId={readStatusId}
+          commandCount={commandCount}
+          isSelected={isSelected}
+          positionHint={<SessionPositionHint entryKey={entry.key} />}
+        />
+      </button>
+    </SessionEntryPreview>
   );
 });
 
