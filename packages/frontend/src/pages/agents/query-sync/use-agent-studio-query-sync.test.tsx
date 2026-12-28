@@ -243,6 +243,37 @@ describe("useAgentStudioQuerySync", () => {
     await harness.unmount();
   });
 
+  test("keeps the task and session of the URL over the saved workspace selection", async () => {
+    const setSearchParams = mock<SetURLSearchParams>(() => {});
+    const harness = createHookHarness({
+      activeWorkspaceId: "repo-a",
+      agentStudioState: {
+        openTaskIds: ["task-saved"],
+        activeTask: {
+          taskId: "task-saved",
+          role: "planner",
+          externalSessionId: "session-saved",
+        },
+      },
+      searchParams: new URLSearchParams("task=task-url&session=native&agent=qa"),
+      setSearchParams,
+    });
+
+    try {
+      await harness.mount();
+
+      expect(harness.getLatest()).toMatchObject({
+        taskIdParam: "task-url",
+        sessionExternalIdParam: "native",
+        roleFromQuery: "qa",
+        isNavigationPending: false,
+      });
+      expect(setSearchParams).not.toHaveBeenCalled();
+    } finally {
+      await harness.unmount();
+    }
+  });
+
   test("keeps an explicit URL selection while a different workspace selection loads", async () => {
     const props: HookArgs = {
       activeWorkspaceId: "repo-a",
