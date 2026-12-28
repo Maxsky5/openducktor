@@ -1,31 +1,8 @@
 import { basename, dirname } from "node:path";
-import { Effect } from "effect";
-import type { AgentAssetRecord, AgentAssetStore } from "../../ports/runtime-agent-asset-port";
-import { listAssetFolder, realAssetPath } from "./asset-files";
+import type { AgentAssetRecord } from "../../ports/runtime-agent-asset-port";
 import { configSourceLevel, type Context } from "./opencode-asset-settings";
 import { skillDenied } from "./opencode-skill-policies";
 import { apiRecord } from "./runtime-agent-asset-adapter";
-
-export const readSkillRealPaths = (stores: ReadonlyArray<AgentAssetStore>) =>
-  Effect.forEach(
-    stores,
-    (store) =>
-      listAssetFolder(store.path).pipe(
-        Effect.map((items) =>
-          items.flatMap((item) => (item.isDirectory ? [store.targetPath(null, item.name)] : [])),
-        ),
-      ),
-    { concurrency: "unbounded" },
-  ).pipe(
-    Effect.flatMap((paths) =>
-      Effect.forEach(
-        paths.flat(),
-        (path) => realAssetPath(path).pipe(Effect.map((real) => [path, real] as const)),
-        { concurrency: "unbounded" },
-      ),
-    ),
-    Effect.map((paths): ReadonlyMap<string, string> => new Map(paths)),
-  );
 
 const nativeId = (path: string) => basename(dirname(path));
 

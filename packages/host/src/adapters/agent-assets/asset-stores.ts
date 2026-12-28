@@ -22,7 +22,13 @@ import {
   skillInvocationFields,
   skillInvocationIssues,
 } from "./agent-asset-settings";
-import { listAssetFolder, readAssetText, removeAssetPath, writeAssetText } from "./asset-files";
+import {
+  listAssetFolder,
+  readAssetText,
+  realAssetPath,
+  removeAssetPath,
+  writeAssetText,
+} from "./asset-files";
 import {
   commitFileEntry,
   definitionFields,
@@ -338,6 +344,28 @@ export const createSkillFolderStore = (input: StoreBase & { path: string }): Age
       ),
     }),
   });
+
+/** The real path of each skill file in the stores, because a skill folder can be a link. */
+export const readSkillRealPaths = (stores: ReadonlyArray<AgentAssetStore>) =>
+  Effect.forEach(
+    stores,
+    (store) =>
+      listAssetFolder(store.path).pipe(
+        Effect.map((items) =>
+          items.flatMap((item) => (item.isDirectory ? [store.targetPath(null, item.name)] : [])),
+        ),
+      ),
+    { concurrency: "unbounded" },
+  ).pipe(
+    Effect.flatMap((paths) =>
+      Effect.forEach(
+        paths.flat(),
+        (path) => realAssetPath(path).pipe(Effect.map((real) => [path, real] as const)),
+        { concurrency: "unbounded" },
+      ),
+    ),
+    Effect.map((paths): ReadonlyMap<string, string> => new Map(paths)),
+  );
 
 export const createMarkdownAgentStore = (
   input: StoreBase & {

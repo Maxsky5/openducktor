@@ -6,8 +6,9 @@ import {
   HostValidationError,
   toHostOperationError,
 } from "../../effect/host-errors";
-import type { AgentAssetRecord } from "../../ports/runtime-agent-asset-port";
+import type { AgentAssetRecord, AgentAssetStore } from "../../ports/runtime-agent-asset-port";
 import { editAssetFile, readAssetText, realAssetPath } from "./asset-files";
+import { readSkillRealPaths } from "./asset-stores";
 import {
   isJsonObject,
   type JsonObject,
@@ -37,7 +38,6 @@ const userConfigSchema = z
 type SkillConfigEntry = z.infer<typeof skillConfigEntrySchema>;
 
 type CodexSkillToggle = {
-  readonly path: string | null;
   readonly realPath: string | null;
   readonly name: string | null;
   readonly enabled: boolean;
@@ -51,6 +51,8 @@ export type CodexManagedMcpLocks = {
 export type CodexAssetSettings = {
   readonly userConfigPath: string;
   readonly skillConfig: ReadonlyArray<CodexSkillToggle>;
+  /** Codex matches a skill to its config entry by the real path of the skill file. */
+  readonly skillRealPaths: ReadonlyMap<string, string>;
   readonly untrustedReason: string | null;
   readonly managedMcpLocks: CodexManagedMcpLocks;
 };
@@ -110,6 +112,7 @@ export const readCodexAssetSettings = (input: {
   userConfigPath: string;
   repoRoot: string | null;
   codexHome: string;
+  skillStores: ReadonlyArray<AgentAssetStore>;
 }): Effect.Effect<CodexAssetSettings, HostError> =>
   Effect.gen(function* () {
     const file = yield* readAssetText(input.userConfigPath);
@@ -119,7 +122,6 @@ export const readCodexAssetSettings = (input: {
       (entry) =>
         Effect.gen(function* () {
           return {
-            path: entry.path ?? null,
             realPath: entry.path ? yield* realAssetPath(entry.path) : null,
             name: entry.name ?? null,
             enabled: entry.enabled !== false,
@@ -131,6 +133,7 @@ export const readCodexAssetSettings = (input: {
     return {
       userConfigPath: input.userConfigPath,
       skillConfig,
+      skillRealPaths: yield* readSkillRealPaths(input.skillStores),
       untrustedReason: repoRealPath
         ? trustReason(parsed.projects, repoRealPath, input.codexHome)
         : null,
@@ -140,15 +143,13 @@ export const readCodexAssetSettings = (input: {
 
 export const codexSkillEnabled = (
   settings: CodexAssetSettings,
-  path: string | null,
+  path: string,
   name: string,
 ): boolean => {
+  const realPath = settings.skillRealPaths.get(path);
   let enabled = true;
   for (const entry of settings.skillConfig) {
-    const matches =
-      entry.path !== null
-        ? path !== null && (entry.path === path || entry.realPath === path)
-        : entry.name === name;
+    const matches = entry.realPath !== null ? entry.realPath === realPath : entry.name === name;
     if (matches) enabled = entry.enabled;
   }
   return enabled;
