@@ -144,12 +144,7 @@ export const routes = {
    */
   htmlPreview: (
     identity: AgentSessionIdentity,
-    preview: {
-      partId: string;
-      callId: string;
-      title: string;
-      mode: "preview" | "source";
-    },
+    preview: { partId: string; callId: string; title: string },
   ) =>
     ({
       pathname: "/html-preview",

@@ -49,7 +49,7 @@ describe("buildQuestionFlowView", () => {
   });
 
   test("moves through each question, then reviews the summary before submit", () => {
-    const multi = request([question("Scope"), question("Tests"), question("Docs")]);
+    const multi = request([question("Scope"), question("Tests"), question("")]);
     const draft = createAgentQuestionDraft(multi);
     const first = buildQuestionFlowView({
       request: multi,
@@ -59,7 +59,12 @@ describe("buildQuestionFlowView", () => {
     });
     expect(first.progressLabel).toBe("Question 1 of 3");
     expect(first.action).toEqual({ kind: "next", label: "Next", tabId: "1" });
-    expect(first.steps.map((step) => step.title)).toEqual(["Scope", "Tests", "Docs", "Summary"]);
+    expect(first.steps.map((step) => step.title)).toEqual([
+      "Scope",
+      "Tests",
+      "Question 3",
+      "Summary",
+    ]);
 
     const last = buildQuestionFlowView({
       request: multi,
@@ -120,16 +125,5 @@ describe("buildQuestionFlowView", () => {
     ]);
     expect(summary.steps.every((step) => step.answered)).toBe(true);
     expect(summary.action).toMatchObject({ kind: "submit", enabled: true });
-  });
-
-  test("titles a question without a header by its position", () => {
-    const multi = request([question(" "), question("")]);
-    const view = buildQuestionFlowView({
-      request: multi,
-      draft: createAgentQuestionDraft(multi),
-      activeTabId: "1",
-      isComplete: false,
-    });
-    expect(view.steps.slice(0, 2).map((step) => step.title)).toEqual(["Question 1", "Question 2"]);
   });
 });

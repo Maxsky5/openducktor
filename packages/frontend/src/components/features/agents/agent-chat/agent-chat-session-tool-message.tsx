@@ -1,9 +1,10 @@
 import { readMessageTimeLabel } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-kind";
 import { getToolDuration } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model";
 import type { ToolMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
-import type {
-  SessionToolLine,
-  SessionToolTarget,
+import {
+  previewLine,
+  type SessionToolLine,
+  type SessionToolTarget,
 } from "@openducktor/frontend-core/sessions/messages/session-tool-call";
 import { formatAgentDuration } from "@openducktor/frontend-core/sessions/transcript/format-agent-duration";
 import type { AgentChatMessage } from "@openducktor/frontend-core/types/agent-orchestrator";
@@ -22,13 +23,6 @@ export type AgentExchangeCall = {
   meta: ToolMeta;
   line: SessionToolLine;
 };
-
-/** The first line of a Markdown text with its marks removed, for a one-line preview. */
-const previewLine = (text: string): string =>
-  (text.split("\n").find((line) => line.trim().length > 0) ?? "")
-    .replace(/^\s*(?:[#>*-]+\s*)+/, "")
-    .replace(/[`*_]/g, "")
-    .trim();
 
 /** The other session, as the chip that the other session tool lines show. A press opens it. */
 const SessionName = ({ target }: { target: SessionToolTarget | null }): ReactElement =>

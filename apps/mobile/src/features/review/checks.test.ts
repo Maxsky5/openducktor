@@ -1,4 +1,3 @@
-import "@openducktor/frontend-core/test-support/dom-environment";
 import { describe, expect, test } from "bun:test";
 import type {
   PullRequest,
@@ -7,20 +6,12 @@ import type {
   PullRequestReviewContext,
   RepositoryGitProviderContext,
 } from "@openducktor/contracts";
-import { ClientConnectionProvider } from "@openducktor/frontend-core/connection/client-connection-react";
-import { createMemoryClientStorage } from "@openducktor/frontend-core/platform/client-storage";
-import { useHideResolvedComments } from "@openducktor/frontend-core/review/pull-request-comment-filters";
-import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { RemoteConnectionError } from "@openducktor/host-client/remote";
-import { act, renderHook } from "@testing-library/react";
-import { createElement, type PropsWithChildren } from "react";
 import {
   buildChecksListItems,
   checkDetails,
-  checkTimeLabel,
   commentChoiceKey,
   ciChecksViewState,
-  ciReviewQueryInput,
   formatCheckDuration,
   isCommentOpen,
 } from "./checks-model";
@@ -113,41 +104,9 @@ const loaded: Extract<PullRequestReviewContext, { status: "loaded" }> = {
 const read = <Data>(data: Data | undefined, error: Error | null = null) => ({
   data,
   error,
-  isPending: data === undefined && error === null,
 });
 
 describe("CI Checks state", () => {
-  test("reads only a linked pull request that the provider can review", () => {
-    expect(
-      ciReviewQueryInput({
-        workspaceId: "repo",
-        taskId: "task-1",
-        pullRequest,
-        unavailableReason: null,
-      }),
-    ).toEqual({
-      workspaceId: "repo",
-      taskId: "task-1",
-      pullRequest: { providerId: "github", number: 7 },
-    });
-    expect(
-      ciReviewQueryInput({
-        workspaceId: "repo",
-        taskId: "task-1",
-        pullRequest: undefined,
-        unavailableReason: null,
-      }),
-    ).toBeNull();
-    expect(
-      ciReviewQueryInput({
-        workspaceId: "repo",
-        taskId: "task-1",
-        pullRequest,
-        unavailableReason: "Sign in.",
-      }),
-    ).toBeNull();
-  });
-
   test("tells why no pull request review shows", () => {
     expect(
       ciChecksViewState({ provider: read(undefined), pullRequest, review: read(undefined) }).kind,
@@ -274,22 +233,6 @@ describe("pull request comment list", () => {
       ),
     ).toBe(true);
   });
-
-  test("the hide resolved choice stays for the host across views", () => {
-    const storage = createMemoryClientStorage();
-    const wrapper = ({ children }: PropsWithChildren) =>
-      createElement(
-        ClientConnectionProvider,
-        { connection: createTestClientConnection({ storage }) },
-        children,
-      );
-    const first = renderHook(useHideResolvedComments, { wrapper });
-    act(() => first.result.current.setHideResolved(true));
-    first.unmount();
-    const second = renderHook(useHideResolvedComments, { wrapper });
-    expect(second.result.current.hideResolved).toBe(true);
-    second.unmount();
-  });
 });
 
 describe("check groups", () => {
@@ -325,16 +268,14 @@ describe("check groups", () => {
       "all",
       false,
     );
-    expect(
-      items.flatMap((item) => (item.kind === "check" ? [`${item.group} ${item.check.name}`] : [])),
-    ).toEqual([
-      "failed lint",
-      "failed test",
-      "pending e2e",
-      "neutral label",
-      "neutral e2e-optional",
-      "passed unit",
-      "skipped docs",
+    expect(items.flatMap((item) => (item.kind === "check" ? [item.check.name] : []))).toEqual([
+      "lint",
+      "test",
+      "e2e",
+      "label",
+      "e2e-optional",
+      "unit",
+      "docs",
     ]);
   });
 
@@ -361,7 +302,6 @@ describe("check groups", () => {
         key: "checks_header",
         aggregateStatus: "failure",
         summary: "No checks",
-        count: 0,
         open: true,
       },
       { kind: "no_checks", key: "no_checks" },
@@ -386,16 +326,12 @@ describe("check groups", () => {
   });
 
   test("lists the details of an opened check with its run time", () => {
-    const now = Date.parse("2026-10-01T12:10:00Z");
-    const details = checkDetails(
-      {
-        ...check("test", "completed", "success"),
-        details: "All tests passed",
-        startedAt: "2026-10-01T12:00:00Z",
-        completedAt: "2026-10-01T12:02:14Z",
-      },
-      now,
-    );
+    const details = checkDetails({
+      ...check("test", "completed", "success"),
+      details: "All tests passed",
+      startedAt: "2026-10-01T12:00:00Z",
+      completedAt: "2026-10-01T12:02:14Z",
+    });
     expect(details.map((detail) => detail.label)).toEqual([
       "Workflow",
       "Details",
@@ -404,28 +340,10 @@ describe("check groups", () => {
       "Duration",
     ]);
     expect(details.at(-1)?.value).toBe("2m 14s");
-    expect(checkDetails({ ...check("lint", "queued", null), workflow: null }, now)).toEqual([]);
+    expect(checkDetails({ ...check("lint", "queued", null), workflow: null })).toEqual([]);
   });
 
-  test("shows the run time of a completed check and the start of a running check", () => {
-    const now = Date.parse("2026-10-01T12:10:00Z");
-    expect(
-      checkTimeLabel(
-        {
-          ...check("test", "completed", "success"),
-          startedAt: "2026-10-01T12:00:00Z",
-          completedAt: "2026-10-01T12:02:14Z",
-        },
-        now,
-      ),
-    ).toBe("2m 14s");
-    expect(
-      checkTimeLabel(
-        { ...check("e2e", "in_progress", null), startedAt: "2026-10-01T12:07:00Z" },
-        now,
-      ),
-    ).toBe("Started 3m ago");
-    expect(checkTimeLabel(check("lint", "queued", null), now)).toBeNull();
+  test("formats the run time of a check in seconds, minutes, and hours", () => {
     expect(formatCheckDuration(45_000)).toBe("45s");
     expect(formatCheckDuration(120_000)).toBe("2m");
     expect(formatCheckDuration(3_900_000)).toBe("1h 5m");

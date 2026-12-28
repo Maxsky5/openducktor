@@ -4,7 +4,6 @@ import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import {
   resolveToolPartSession,
   sessionToolPartQueryKey,
-  type ToolPartSession,
 } from "@openducktor/frontend-core/queries/agent-session-tool-part";
 import {
   areToolImageSourcesEqual,
@@ -99,18 +98,19 @@ const resolveMobileStripTile = (
   localQueryById: LocalResourceTileMap,
   deferredById: DeferredToolImageResolutionMap,
 ): ResolvedTile => {
+  const loading = (width: number, pending = false): ResolvedTile => ({
+    kind: "loading",
+    id: source.id,
+    name: source.name,
+    width,
+    pending,
+  });
   switch (source.kind) {
     case "unavailable":
       return { kind: "error", id: source.id, name: source.name, message: source.reason };
     case "data_uri":
       if (!visible) {
-        return {
-          kind: "loading",
-          id: source.id,
-          name: source.name,
-          width: DEFAULT_TILE_WIDTH,
-          pending: false,
-        };
+        return loading(DEFAULT_TILE_WIDTH);
       }
       return {
         kind: "ready",
@@ -125,13 +125,7 @@ const resolveMobileStripTile = (
       };
     case "deferred_tool_image": {
       if (!visible) {
-        return {
-          kind: "loading",
-          id: source.id,
-          name: source.name,
-          width: DEFAULT_TILE_WIDTH,
-          pending: false,
-        };
+        return loading(DEFAULT_TILE_WIDTH);
       }
       const resolved = deferredById[source.id];
       if (resolved?.kind === "ready") {
@@ -154,25 +148,13 @@ const resolveMobileStripTile = (
           retrySource: source,
         };
       }
-      return {
-        kind: "loading",
-        id: source.id,
-        name: source.name,
-        width: DEFAULT_TILE_WIDTH,
-        pending: false,
-      };
+      return loading(DEFAULT_TILE_WIDTH);
     }
     case "local_file": {
       const recyclingKey = localImageRecyclingKey(runnerId, source.path);
       const width = tileWidthForRatio(knownAspectRatio(recyclingKey));
       if (source.pending || !visible) {
-        return {
-          kind: "loading",
-          id: source.id,
-          name: source.name,
-          width,
-          pending: source.pending,
-        };
+        return loading(width, source.pending);
       }
       const query = localQueryById[source.id];
       if (query?.kind === "error") {
@@ -195,29 +177,9 @@ const resolveMobileStripTile = (
           mediaType: query.mediaType,
         };
       }
-      return { kind: "loading", id: source.id, name: source.name, width, pending: false };
+      return loading(width);
     }
   }
-};
-
-type ToolImageStripWithQueriesProps = {
-  images: readonly ToolImageSource[];
-  localSources: readonly LocalFileToolImage[];
-  deferredSources: readonly DeferredToolImage[];
-  runnerId: RunnerId;
-  toolPartSession: ToolPartSession;
-  visible: boolean;
-  indented: boolean;
-};
-
-type ToolImageStripViewProps = {
-  images: readonly ToolImageSource[];
-  runnerId: RunnerId;
-  visible: boolean;
-  indented: boolean;
-  localQueryById: LocalResourceTileMap;
-  deferredById: DeferredToolImageResolutionMap;
-  onRetryDeferred: (source: DeferredToolImage) => void;
 };
 
 type ReadyImageTileProps = {
@@ -240,6 +202,8 @@ export type ToolImageStripProps = {
   indented?: boolean | undefined;
 };
 
+const tileKeyExtractor = (tile: ResolvedTile): string => tile.id;
+
 const areMobileImageStripPropsEqual = (
   previous: ToolImageStripProps,
   next: ToolImageStripProps,
@@ -259,8 +223,11 @@ export const ToolImageStrip = memo(function ToolImageStrip({
   rowKey,
   alwaysVisible = false,
   indented = false,
-}: ToolImageStripProps): ReactElement | null {
-  const { sessionRef, visibleRows } = useTranscriptRows();
+}: ToolImageStripProps): ReactElement {
+  const {
+    sessionRef: { runnerId },
+    visibleRows,
+  } = useTranscriptRows();
   const toolPartSession = useToolPartSession();
   const rowVisible = useRowVisible(visibleRows, rowKey);
   const visible = alwaysVisible || rowVisible;
@@ -275,30 +242,6 @@ export const ToolImageStrip = memo(function ToolImageStrip({
     return { localSources: local, deferredSources: deferred };
   }, [images]);
 
-  if (images.length === 0) return null;
-  // Always keep the query wrapper mounted so appending local/deferred images never resets strip scroll.
-  return (
-    <ToolImageStripWithQueries
-      images={images}
-      localSources={localSources}
-      deferredSources={deferredSources}
-      runnerId={sessionRef.runnerId}
-      toolPartSession={toolPartSession}
-      visible={visible}
-      indented={indented}
-    />
-  );
-}, areMobileImageStripPropsEqual);
-
-function ToolImageStripWithQueries({
-  images,
-  localSources,
-  deferredSources,
-  runnerId,
-  toolPartSession,
-  visible,
-  indented,
-}: ToolImageStripWithQueriesProps): ReactElement {
   const { host } = useClientConnection();
   const files = useResourceFiles();
   const queryClient = useQueryClient();
@@ -353,30 +296,6 @@ function ToolImageStripWithQueries({
     toolPartSession,
   );
 
-  return (
-    <ToolImageStripView
-      images={images}
-      runnerId={runnerId}
-      visible={visible}
-      indented={indented}
-      localQueryById={localQueryById}
-      deferredById={deferredById}
-      onRetryDeferred={onRetryDeferred}
-    />
-  );
-}
-
-const tileKeyExtractor = (tile: ResolvedTile): string => tile.id;
-
-function ToolImageStripView({
-  images,
-  runnerId,
-  visible,
-  indented,
-  localQueryById,
-  deferredById,
-  onRetryDeferred,
-}: ToolImageStripViewProps): ReactElement {
   const { desktop } = useAppTheme();
   const gallery = useOptionalImageGallery();
 
@@ -490,7 +409,7 @@ function ToolImageStripView({
       />
     </View>
   );
-}
+}, areMobileImageStripPropsEqual);
 
 const ReadyImageTile = memo(function ReadyImageTile({
   tile,

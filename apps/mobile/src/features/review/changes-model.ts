@@ -184,27 +184,6 @@ export const findChangedFileDiff = (
   return changes?.[group].fileDiffs.find((diff) => diff.file === path) ?? null;
 };
 
-/** The diff of each listed file of a scope, by `changedFileKey`. */
-export const changedFileDiffs = (
-  diffData: DiffDataState,
-  scope: DiffScope,
-): ReadonlyMap<string, GitFileDiff> => {
-  const diffs = new Map<string, GitFileDiff>();
-  const add = (group: ChangedFileGroup, list: readonly GitFileDiff[]): void => {
-    for (const diff of list) diffs.set(changedFileKey(group, diff.file), diff);
-  };
-  if (scope === "target") {
-    add("target", diffData.scopeStatesByScope.target.fileDiffs);
-    return diffs;
-  }
-  const changes = diffData.scopeStatesByScope.uncommitted.localChanges;
-  if (!changes) return diffs;
-  add("conflicted", changes.conflicted.fileDiffs);
-  add("unstaged", changes.unstaged.fileDiffs);
-  add("staged", changes.staged.fileDiffs);
-  return diffs;
-};
-
 export const isChangedFileGroup = (value: string): value is ChangedFileGroup =>
   value === "conflicted" || value === "unstaged" || value === "staged" || value === "target";
 

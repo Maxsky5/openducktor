@@ -41,7 +41,7 @@ describe("findToolCall", () => {
     };
     const rows = [toolRow("call", "running"), answer];
 
-    expect(findToolCall(rows, "call")?.meta.status).toBe("running");
+    expect(findToolCall(rows, "call")?.meta).toMatchObject({ status: "running" });
     expect(findToolCall(rows, "answer")).toBeNull();
     expect(findToolCall(rows, "missing")).toBeNull();
   });
@@ -51,7 +51,7 @@ describe("findHtmlPreviewCall", () => {
   test("finds a live call by its part and call IDs, and nothing for other IDs", () => {
     const rows = [toolRow("call", "running")];
 
-    expect(findHtmlPreviewCall(rows, "call-part", "call-call")?.message.id).toBe("call");
+    expect(findHtmlPreviewCall(rows, "call-part", "call-call")?.id).toBe("call");
     expect(findHtmlPreviewCall(rows, "other-part", "call-call")).toBeNull();
     expect(findHtmlPreviewCall(rows, "call-part", "other-call")).toBeNull();
   });
@@ -72,7 +72,9 @@ describe("createToolCallSources", () => {
     sources.publish("session", next);
 
     expect(calls).toBe(2);
-    expect(findToolCall(sources.get("session")?.rows ?? [], "call")?.meta.status).toBe("completed");
+    expect(findToolCall(sources.get("session")?.rows ?? [], "call")?.meta).toMatchObject({
+      status: "completed",
+    });
     unsubscribe();
     sources.publish("session", first);
     expect(calls).toBe(2);

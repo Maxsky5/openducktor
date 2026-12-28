@@ -127,9 +127,3 @@ export const useSessionRuntimeReadiness = (): RuntimeReadiness => {
 
 /** The session target alone. Its readers do not render again when the interaction changes. */
 export const useSessionTarget = (): SessionTarget => useSessionRoute().target;
-
-/** True when the route asked to scroll to and focus the pending input. */
-export const useFocusPendingInput = (): boolean => useSessionRoute().focusPendingInput;
-
-/** The startup attempt ID passed on the session route, or null. */
-export const useRouteStartupAttemptId = (): string | null => useSessionRoute().startupAttemptId;

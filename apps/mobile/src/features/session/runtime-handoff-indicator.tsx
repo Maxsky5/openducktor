@@ -9,33 +9,25 @@ import { RuntimeIcon } from "@/ui/brand-icons";
 import { Icon } from "@/ui/icon";
 import { Text } from "@/ui/text";
 
-const runtimeLabel = (
-  kind: RuntimeKind,
-  labelOverride?: string | undefined,
-  model?: string | undefined,
-) => {
-  const label = labelOverride ?? RUNTIME_DESCRIPTORS_BY_KIND[kind].label;
-  return model ? `${label}, ${model}` : label;
-};
+const runtimeLabel = (label: string, model: string | undefined) =>
+  model ? `${label}, ${model}` : label;
 
 function RuntimeLabel({
   kind,
-  labelOverride,
+  label,
   model,
-  showRuntimeWithModel = false,
+  showRuntimeWithModel,
 }: {
   kind: RuntimeKind;
-  labelOverride?: string | undefined;
-  model?: string | undefined;
-  showRuntimeWithModel?: boolean;
+  label: string;
+  model: string | undefined;
+  showRuntimeWithModel: boolean;
 }) {
-  const baseLabel = RUNTIME_DESCRIPTORS_BY_KIND[kind].label;
-  const runtimeText = labelOverride ?? baseLabel;
   const displayText = model
-    ? showRuntimeWithModel || (labelOverride && labelOverride !== baseLabel)
-      ? `${runtimeText} · ${model}`
+    ? showRuntimeWithModel || label !== RUNTIME_DESCRIPTORS_BY_KIND[kind].label
+      ? `${label} · ${model}`
       : model
-    : runtimeText;
+    : label;
   return (
     <View style={styles.endpoint}>
       <RuntimeIcon runtimeKind={kind} size={14} />
@@ -78,19 +70,19 @@ export function RuntimeHandoffIndicator({
         <View
           accessible
           accessibilityRole="text"
-          accessibilityLabel={`${runtimeLabel(direction.from, compactSourceLabel, sourceModel)} to ${runtimeLabel(direction.to, compactDestinationLabel, destinationModel)}`}
+          accessibilityLabel={`${runtimeLabel(compactSourceLabel, sourceModel)} to ${runtimeLabel(compactDestinationLabel, destinationModel)}`}
           style={styles.route}
         >
           <RuntimeLabel
             kind={direction.from}
-            labelOverride={compactSourceLabel}
+            label={compactSourceLabel}
             model={sourceModel}
             showRuntimeWithModel={sameHarness}
           />
           <Icon name="arrow-right" color="secondaryLabel" size={14} />
           <RuntimeLabel
             kind={direction.to}
-            labelOverride={compactDestinationLabel}
+            label={compactDestinationLabel}
             model={destinationModel}
             showRuntimeWithModel={sameHarness}
           />

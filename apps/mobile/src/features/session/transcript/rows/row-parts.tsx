@@ -30,34 +30,28 @@ import { useDisclosure } from "./disclosure";
 import { ToolCallIcon, ToolRunningBars } from "./tool-status";
 import type { ToolActivity } from "./tool-status-presentation";
 
-/**
- * The marker of a desktop `<details>` summary: a small chevron that turns down when open. A
- * `down` marker points down and turns up when open.
- */
+/** The marker of a desktop `<details>` summary: a small chevron that turns down when open. */
 export function DisclosureMarker({
   open,
   animated,
   color,
   size = 11,
-  direction = "right",
 }: {
   open: boolean;
   animated: boolean;
   color: string;
   size?: number;
-  direction?: "right" | "down";
 }): ReactElement {
   const reducedMotion = useReducedMotion();
-  const openTurn = direction === "down" ? "180deg" : "90deg";
   const turn: CSSStyle<ViewStyle> = {
-    transform: [{ rotate: open ? openTurn : "0deg" }],
+    transform: [{ rotate: open ? "90deg" : "0deg" }],
     transitionProperty: "transform",
     transitionDuration: animated && !reducedMotion ? motion.fast : 0,
     transitionTimingFunction: motion.easeOut,
   };
   return (
     <Animated.View style={turn}>
-      <Icon name={`chevron-${direction}`} size={size} colorValue={color} />
+      <Icon name="chevron-right" size={size} colorValue={color} />
     </Animated.View>
   );
 }
@@ -255,7 +249,6 @@ export const ToolLine = memo(function ToolLine({
       accessibilityState={{ busy }}
       accessibilityActions={accessibilityActions}
       onAccessibilityAction={onAccessibilityAction}
-      containerStyle={styles.lineTouch}
       style={[styles.line, preparing && styles.linePreparing]}
     >
       {content}
@@ -283,26 +276,18 @@ export function ToolErrorPreview({ text }: { text: string }): ReactElement {
 export function DetailsBox({
   label,
   resetKey,
-  defaultOpen = false,
   frameStyle,
   textColor,
-  copyText,
-  divided = false,
   children,
 }: {
   label: string;
   /** The message or item that owns the box. */
   resetKey: string;
-  defaultOpen?: boolean;
   frameStyle: StyleProp<ViewStyle>;
   textColor: string;
-  /** Adds a copy control to the open summary. The box reads the text only while it is open. */
-  copyText?: (() => string) | undefined;
-  /** A hairline between the summary and the content. */
-  divided?: boolean;
   children: ReactNode;
 }): ReactElement {
-  const disclosure = useDisclosure(defaultOpen, resetKey);
+  const disclosure = useDisclosure(false, resetKey);
   return (
     <View style={[styles.box, frameStyle]}>
       <Touchable
@@ -315,18 +300,8 @@ export function DetailsBox({
       >
         <DisclosureMarker open={disclosure.open} animated={disclosure.pressed} color={textColor} />
         <Text style={[styles.boxLabel, { color: textColor }]}>{label}</Text>
-        {disclosure.open && copyText !== undefined ? (
-          <CopyControl
-            text={copyText()}
-            what={label}
-            accessibilityLabel={`Copy ${label.toLowerCase()}`}
-            color={textColor}
-          />
-        ) : null}
       </Touchable>
-      {disclosure.open ? (
-        <View style={[styles.boxBody, divided && styles.boxDivided]}>{children}</View>
-      ) : null}
+      {disclosure.open ? <View style={styles.boxBody}>{children}</View> : null}
     </View>
   );
 }
@@ -359,20 +334,15 @@ export const StatusPill = memo(function StatusPill({
   surface,
   border,
   text,
-  weight = "semibold",
 }: {
   label: string;
   surface: string;
   border: string;
   text: string;
-  weight?: "medium" | "semibold";
 }): ReactElement {
   return (
     <View style={[styles.pill, { backgroundColor: surface, borderColor: border }]}>
-      <Text
-        numberOfLines={1}
-        style={[styles.pillText, weight === "medium" ? styles.pillMedium : null, { color: text }]}
-      >
+      <Text numberOfLines={1} style={[styles.pillText, { color: text }]}>
         {label}
       </Text>
     </View>
@@ -397,7 +367,6 @@ const styles = StyleSheet.create((theme) => ({
     fontVariant: ["tabular-nums"],
   },
   // The desktop tool container has `px-1`; the press highlight spans the whole row.
-  lineTouch: {},
   line: {
     flexDirection: "row",
     alignItems: "center",
@@ -441,8 +410,6 @@ const styles = StyleSheet.create((theme) => ({
     paddingHorizontal: theme.space.sm,
     paddingBottom: theme.space.sm,
     gap: theme.space.sm,
-  },
-  boxDivided: {
     borderTopWidth: 1,
     borderTopColor: theme.desktop.border,
     paddingTop: theme.space.sm,
@@ -462,5 +429,4 @@ const styles = StyleSheet.create((theme) => ({
     letterSpacing: 0.5,
     textTransform: "uppercase",
   },
-  pillMedium: sansWeight("medium"),
 }));

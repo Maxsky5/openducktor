@@ -1,8 +1,10 @@
 import type {
+  AgentGeneratedImageReadInput,
   AgentImageGenerationPart,
   AgentSessionLiveRef,
   RuntimeDescriptor,
 } from "@openducktor/contracts";
+import type { GeneratedImageMetadataInput } from "../../queries/agent-generated-image-metadata";
 import type { AgentImageGenerationMessageMeta } from "../../types/agent-orchestrator";
 
 /** The status label of an image generation row. */
@@ -67,14 +69,8 @@ export type GeneratedImagePreviewPlan =
   | { kind: "unsupported"; message: string }
   | { kind: "unavailable"; message: string }
   /** The runtime saved the image file. Its metadata names the revision to read. */
-  | { kind: "metadata"; ref: AgentSessionLiveRef; itemId: string; turnId?: string }
-  | {
-      kind: "revision";
-      ref: AgentSessionLiveRef;
-      itemId: string;
-      turnId?: string;
-      revision: string;
-    };
+  | { kind: "metadata"; input: GeneratedImageMetadataInput }
+  | { kind: "revision"; input: AgentGeneratedImageReadInput };
 
 export const resolveGeneratedImagePreviewPlan = (
   part: AgentImageGenerationMessageMeta,
@@ -89,31 +85,22 @@ export const resolveGeneratedImagePreviewPlan = (
   if (!supportsImageGeneration) {
     return { kind: "unsupported", message: IMAGE_GENERATION_UNSUPPORTED_TEXT };
   }
-  if (!part.output && part.savedPath !== undefined && !part.previewUnavailableReason) {
-    const plan: GeneratedImagePreviewPlan = {
-      kind: "metadata",
-      ref: sessionRef,
-      itemId: part.itemId,
-    };
-    if (part.turnId !== undefined) plan.turnId = part.turnId;
-    return plan;
-  }
-  if (!part.output) {
-    return {
-      kind: "unavailable",
-      message:
-        part.previewUnavailableReason ??
-        "Preview unavailable: the runtime did not report image output. Check the session in the runtime.",
-    };
-  }
-  const plan: GeneratedImagePreviewPlan = {
-    kind: "revision",
+  const image: GeneratedImageMetadataInput = {
+    runnerId: sessionRef.runnerId,
     ref: sessionRef,
     itemId: part.itemId,
-    revision: part.output.revision,
   };
-  if (part.turnId !== undefined) plan.turnId = part.turnId;
-  return plan;
+  if (part.turnId !== undefined) image.turnId = part.turnId;
+  if (part.output) return { kind: "revision", input: { ...image, revision: part.output.revision } };
+  if (part.savedPath !== undefined && !part.previewUnavailableReason) {
+    return { kind: "metadata", input: image };
+  }
+  return {
+    kind: "unavailable",
+    message:
+      part.previewUnavailableReason ??
+      "Preview unavailable: the runtime did not report image output. Check the session in the runtime.",
+  };
 };
 
 const GENERATED_IMAGE_DEFAULT_ALT = "Generated image";

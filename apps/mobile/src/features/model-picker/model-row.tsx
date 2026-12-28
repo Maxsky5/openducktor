@@ -7,6 +7,7 @@ import {
 import { memo, type ReactElement } from "react";
 import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
+import { ATTACHMENT_KIND_ICONS } from "@/features/composer/composer-attachments";
 import { RuntimeIcon } from "@/ui/brand-icons";
 import { haptics } from "@/ui/haptics";
 import { Icon } from "@/ui/icon";
@@ -14,14 +15,6 @@ import { Text } from "@/ui/text";
 import { Touchable } from "@/ui/touchable";
 import { FavoriteStar } from "./favorite-star";
 import type { ModelPickerHeaderRow, ModelPickerModelRow } from "./model-picker-rows";
-
-/** The desktop icon of each attachment kind that a model accepts. */
-const CAPABILITY_ICONS = {
-  image: "image",
-  video: "film",
-  audio: "file-audio-2",
-  pdf: "file-text",
-} as const;
 
 function CapabilityIcons({
   support,
@@ -36,7 +29,7 @@ function CapabilityIcons({
       {capabilities.map((capability) => (
         <Icon
           key={capability.key}
-          name={CAPABILITY_ICONS[capability.key]}
+          name={ATTACHMENT_KIND_ICONS[capability.key]}
           size={14}
           color="tertiaryLabel"
         />

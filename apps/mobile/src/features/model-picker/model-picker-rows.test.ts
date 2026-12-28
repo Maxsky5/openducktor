@@ -114,29 +114,15 @@ describe("buildModelPickerRows", () => {
 
 describe("modelPickerTabs", () => {
   test("offers Favorites first when a runtime has a favorite model, then each runtime", () => {
-    expect(modelPickerTabs(runtimes, favorites, null).map((tab) => tab.view)).toEqual([
+    expect(modelPickerTabs(runtimes, favorites).map((tab) => tab.view)).toEqual([
       "favorites",
       "opencode",
       "codex",
     ]);
-    expect(modelPickerTabs(runtimes, [], null).map((tab) => tab.view)).toEqual([
-      "opencode",
-      "codex",
-    ]);
+    expect(modelPickerTabs(runtimes, []).map((tab) => tab.view)).toEqual(["opencode", "codex"]);
   });
 
-  test("a locked runtime disables the other runtimes with the lock reason", () => {
-    const tabs = modelPickerTabs(runtimes, null, {
-      runtimeKind: "codex",
-      reason: "An existing session cannot change its runtime.",
-    });
-    expect(tabs.map((tab) => tab.disabledReason)).toEqual([
-      "An existing session cannot change its runtime.",
-      null,
-    ]);
-  });
-
-  test("scopes the Favorites tab and rows to each runtime profile", () => {
+  test("scopes the Favorites rows to each runtime profile", () => {
     const profiledRuntimes: ModelPickerRuntime[] = [
       {
         descriptor: CODEX_RUNTIME_DESCRIPTOR,
@@ -159,22 +145,6 @@ describe("modelPickerTabs", () => {
       providerId: "openai",
       modelId: "gpt-5-codex",
     };
-
-    expect(
-      modelPickerTabs(profiledRuntimes, [defaultCodexFavorite], {
-        runtimeKind: "codex",
-        runtimeProfileId: "codex:work",
-        reason: "Locked to Work.",
-      }).map((tab) => tab.view),
-    ).toEqual(["codex", "codex:work"]);
-
-    expect(
-      modelPickerTabs(profiledRuntimes, [defaultCodexFavorite], {
-        runtimeKind: "codex",
-        runtimeProfileId: "codex",
-        reason: "Locked to Codex.",
-      }).map((tab) => tab.view),
-    ).toEqual(["favorites", "codex", "codex:work"]);
 
     const favoriteRows = buildModelPickerRows({
       items: buildModelPickerItems({
@@ -200,15 +170,14 @@ describe("model picker view", () => {
   ) =>
     shownModelPickerView({
       view,
-      tabs: modelPickerTabs(runtimes, nextFavorites, null),
+      tabs: modelPickerTabs(runtimes, nextFavorites),
       runtimes,
       favorites: nextFavorites,
-      lock: null,
       selectionRuntimeKind,
     });
 
   test("opens on Favorites, else on the runtime of the selection", () => {
-    const input = { runtimes, lock: null, selectionRuntimeKind: "codex" as const };
+    const input = { runtimes, selectionRuntimeKind: "codex" as const };
     expect(openingModelPickerView({ ...input, favorites })).toBe("favorites");
     expect(openingModelPickerView({ ...input, favorites: [] })).toBe("codex");
     expect(openingModelPickerView({ ...input, favorites: [], selectionRuntimeKind: null })).toBe(

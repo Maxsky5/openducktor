@@ -432,9 +432,8 @@ describe("deriveLiveTranscriptState", () => {
   });
 
   test("hides the transcript of a working session while the app resumes", () => {
-    const ready: AgentSessionReadModelLoadState = { kind: "ready", workspaceId: "ws-1" };
     const kind = (status: "idle" | "running", resuming: boolean) =>
-      deriveLiveTranscriptState({ ...live("loaded", status, resuming), readModelLoadState: ready })
+      deriveLiveTranscriptState({ ...live("loaded", status, resuming), readModelLoadState: READY })
         .kind;
     expect(kind("running", true)).toBe("session_loading");
     expect(kind("idle", true)).toBe("visible");

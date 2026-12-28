@@ -11,7 +11,7 @@ import {
   type SessionReadSender,
 } from "@openducktor/frontend-core/sessions/messages/session-read-page";
 import type { ReactElement, ReactNode } from "react";
-import { ScrollView, View } from "react-native";
+import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { MarkdownView } from "@/rich-content/markdown/markdown-view";
 import { useAppTheme } from "@/theme/app-theme-context";
@@ -21,7 +21,7 @@ import { Text } from "@/ui/text";
 import { CopyControl } from "./row-parts";
 import { useTranscriptRows } from "../transcript-rows-context";
 import { SessionToolStatusIcon, SessionToolTargetChip } from "./session-tool-target";
-import { DetailsError, type DetailsTiming, RawCallData, StatusLine } from "./tool-details-parts";
+import { DetailsError, DetailsScroll, type DetailsTiming, RawCallData } from "./tool-details-parts";
 
 /** A labeled part of the details, such as the session or the message. */
 function DetailsSection({
@@ -176,14 +176,7 @@ export function SessionToolDetails({
   const { message, status, detail } = line;
   const isSend = line.kind === "send";
   return (
-    <ScrollView style={styles.fillHeight} contentContainerStyle={styles.padded}>
-      <StatusLine
-        meta={meta}
-        messageTimestamp={messageTimestamp}
-        timeLabel={timeLabel}
-        exitCode={null}
-        timeoutMs={null}
-      />
+    <DetailsScroll meta={meta} messageTimestamp={messageTimestamp} timeLabel={timeLabel}>
       {error ? <DetailsError error={error} /> : null}
       {line.target ? (
         <DetailsSection label="Session">
@@ -220,18 +213,11 @@ export function SessionToolDetails({
         <Text style={[styles.statusText, { color: desktop.mutedForeground }]}>{detail}</Text>
       ) : null}
       <RawCallData meta={meta} />
-    </ScrollView>
+    </DetailsScroll>
   );
 }
 
 const styles = StyleSheet.create((theme) => ({
-  fillHeight: { flex: 1 },
-  padded: {
-    gap: theme.space.md,
-    paddingHorizontal: theme.layout.screenPadding,
-    paddingTop: theme.space.sm,
-    paddingBottom: theme.space.lg,
-  },
   section: { gap: 6 },
   sectionHeader: {
     flexDirection: "row",

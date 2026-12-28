@@ -97,7 +97,6 @@ export function WorkspaceStateProvider({ children }: PropsWithChildren): ReactEl
     detectGithubRepository,
     previewSettingsSnapshotRuntime,
     saveSettingsSnapshot,
-    saveAgentModelFavorites,
   } = useRepoSettingsOperations({
     activeWorkspace: resolvedActiveWorkspace,
     applyWorkspaceRecords,
@@ -129,7 +128,6 @@ export function WorkspaceStateProvider({ children }: PropsWithChildren): ReactEl
         detectGithubRepository,
         previewSettingsSnapshotRuntime,
         saveSettingsSnapshot,
-        saveAgentModelFavorites,
       }),
     [
       activeBranch,
@@ -152,7 +150,6 @@ export function WorkspaceStateProvider({ children }: PropsWithChildren): ReactEl
       refreshBranches,
       previewSettingsSnapshotRuntime,
       saveSettingsSnapshot,
-      saveAgentModelFavorites,
       selectWorkspace,
       switchBranch,
       workspaces,

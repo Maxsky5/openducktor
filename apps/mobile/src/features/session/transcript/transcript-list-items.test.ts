@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import type { ToolMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
 import type { AgentChatTranscriptRow } from "@openducktor/frontend-core/sessions/transcript/agent-chat-transcript-model";
 import { resolveAgentChatRuntimePresentation } from "@openducktor/frontend-core/sessions/send/agent-chat-runtime-presentation";
 import { readToolRunClassifier } from "@openducktor/frontend-core/sessions/transcript/tool-runs";
@@ -89,42 +90,34 @@ describe("transcript list items", () => {
   });
 });
 
-const toolRow = (key: string, tool: string): AgentChatTranscriptRow => ({
+/** A row with one tool call. The tests read no message text. */
+const toolCallRow = (
+  key: string,
+  meta: Partial<ToolMeta> & Pick<ToolMeta, "tool">,
+): AgentChatTranscriptRow => ({
   kind: "message",
   key,
-  message: buildMessage("tool", `Tool ${key}`, {
+  message: buildMessage("tool", "", {
     id: key,
     meta: {
       kind: "tool",
       partId: `${key}-part`,
       callId: `${key}-call`,
-      tool,
       toolType: "generic",
       status: "completed",
-      input: { query: key },
+      ...meta,
     },
   }),
 });
 
+const toolRow = (key: string, tool: string): AgentChatTranscriptRow =>
+  toolCallRow(key, { tool, input: { query: key } });
+
 const shellRow = (
   key: string,
   status: "completed" | "error" | "running" = "completed",
-): AgentChatTranscriptRow => ({
-  kind: "message",
-  key,
-  message: buildMessage("tool", `Tool ${key}`, {
-    id: key,
-    meta: {
-      kind: "tool",
-      partId: `${key}-part`,
-      callId: `${key}-call`,
-      tool: "bash",
-      toolType: "bash",
-      status,
-      input: { command: `echo ${key}` },
-    },
-  }),
-});
+): AgentChatTranscriptRow =>
+  toolCallRow(key, { tool: "bash", toolType: "bash", status, input: { command: `echo ${key}` } });
 
 describe("tool runs", () => {
   const runRows = [
@@ -247,44 +240,23 @@ describe("tool runs", () => {
   });
 });
 
-const sendRow = (key: string, sendId: string): AgentChatTranscriptRow => ({
-  kind: "message",
-  key,
-  message: buildMessage("tool", "", {
-    id: key,
-    meta: {
-      kind: "tool",
-      partId: `${key}-part`,
-      callId: `${key}-call`,
-      tool: "openducktor_odt_send_session_message",
-      toolType: "generic",
-      status: "completed",
-      input: { session: "chat:c-1", message: "Check the build." },
-      output: JSON.stringify({ sendId, delivery: "started" }),
-    },
-  }),
-});
+const sendRow = (key: string, sendId: string): AgentChatTranscriptRow =>
+  toolCallRow(key, {
+    tool: "openducktor_odt_send_session_message",
+    input: { session: "chat:c-1", message: "Check the build." },
+    output: JSON.stringify({ sendId, delivery: "started" }),
+  });
 
 const waitRow = (
   key: string,
   sendId: string,
   status: "running" | "error" = "running",
-): AgentChatTranscriptRow => ({
-  kind: "message",
-  key,
-  message: buildMessage("tool", "", {
-    id: key,
-    meta: {
-      kind: "tool",
-      partId: `${key}-part`,
-      callId: `${key}-call`,
-      tool: "odt_wait_session_reply",
-      toolType: "generic",
-      status,
-      input: { session: "chat:c-1", sendId },
-    },
-  }),
-});
+): AgentChatTranscriptRow =>
+  toolCallRow(key, {
+    tool: "odt_wait_session_reply",
+    status,
+    input: { session: "chat:c-1", sendId },
+  });
 
 describe("exchanges between agents", () => {
   const keys = (kind: TranscriptListKind, transcript: readonly AgentChatTranscriptRow[]) =>

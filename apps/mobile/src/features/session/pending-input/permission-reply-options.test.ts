@@ -12,14 +12,13 @@ const approval = (overrides: Partial<AgentApprovalRequest> = {}): AgentApprovalR
 
 describe("buildPermissionReplyOptions", () => {
   test("offers only the replies that the request and the runtime both support", () => {
-    const { options, warning } = buildPermissionReplyOptions(approval(), [
-      "approve_once",
-      "approve_always",
-      "reject",
-    ]);
+    const { options, warning } = buildPermissionReplyOptions(
+      approval({ persistentGrant: { scope: "project", projectDirectory: "/repo" } }),
+      ["approve_once", "approve_always", "reject"],
+    );
     expect(options).toEqual([
       { outcome: "approve_once", label: "Approve once", variant: "default" },
-      { outcome: "approve_always", label: "Always allow", variant: "outline" },
+      { outcome: "approve_always", label: "Allow for project", variant: "outline" },
       { outcome: "reject", label: "Reject", variant: "destructive" },
     ]);
     expect(warning).toBeNull();
@@ -31,14 +30,6 @@ describe("buildPermissionReplyOptions", () => {
       ["approve_session", "reject"],
     );
     expect(options.map((option) => option.label)).toEqual(["Approve for session", "Reject"]);
-  });
-
-  test("names a project grant as Allow for project", () => {
-    const { options } = buildPermissionReplyOptions(
-      approval({ persistentGrant: { scope: "project", projectDirectory: "/repo" } }),
-      ["approve_always"],
-    );
-    expect(options[0]?.label).toBe("Allow for project");
   });
 
   test("explains a request without a supported reply", () => {

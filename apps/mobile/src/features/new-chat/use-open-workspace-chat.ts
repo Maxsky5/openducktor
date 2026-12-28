@@ -105,19 +105,16 @@ export function useOpenWorkspaceChat(): OpenWorkspaceChat {
         record.id,
       );
       const boundRoute = workspaceSessionRoute(workspace.workspaceId, record, matchedAttempt?.id);
+      if (matchedAttempt?.presentation === "notification") {
+        startupAttempts.returnToInline(matchedAttempt.id);
+      }
       if (boundRoute) {
         setFailure(null);
-        if (matchedAttempt?.presentation === "notification") {
-          startupAttempts.returnToInline(matchedAttempt.id);
-        }
         pushAncestorSingletonScreen(navigation, "session", boundRoute.params);
         return;
       }
       if (matchedAttempt) {
         setFailure(null);
-        if (matchedAttempt.presentation === "notification") {
-          startupAttempts.returnToInline(matchedAttempt.id);
-        }
         router.push(routes.newChat(workspace.workspaceId, undefined, matchedAttempt.id));
         return;
       }

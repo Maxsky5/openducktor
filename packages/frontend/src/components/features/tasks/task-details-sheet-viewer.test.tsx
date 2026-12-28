@@ -84,9 +84,6 @@ const createWorkspaceState = (): WorkspaceStateContextValue => ({
     runtimeApplications: [],
     refreshError: null,
   }),
-  saveAgentModelFavorites: async () => {
-    throw new Error("Unused");
-  },
 });
 
 function createHarness(

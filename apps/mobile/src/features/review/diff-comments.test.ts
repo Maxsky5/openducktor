@@ -87,7 +87,6 @@ describe("line range selection", () => {
     expect(isLineSelected(selection, { side: "new", line: 3 })).toBe(true);
     expect(isLineSelected(selection, { side: "old", line: 3 })).toBe(false);
     expect(isLineSelected(selection, { side: "new", line: 5 })).toBe(false);
-    expect(isLineSelected(null, { side: "new", line: 3 })).toBe(false);
   });
 });
 

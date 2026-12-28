@@ -16,7 +16,6 @@ import type { IconName } from "@/ui/icon";
 import { StepTrack, type StepTrackFill } from "@/ui/step-track/step-track";
 import { useShake } from "@/ui/use-shake";
 import { effortControlKind, modelSummary, speedChoices } from "./model-field-model";
-import type { ModelPickerLock } from "./model-picker-rows";
 import { ModelPickerSheet } from "./model-picker-sheet";
 
 /** The AICSS Reasoning Effort fill: a blue gradient, with a light blue tick beside the thumb. */
@@ -207,7 +206,6 @@ export function ModelField({
   runnerId,
   runtimes,
   favorites,
-  lock = null,
   selection,
   fallbackRuntimeKind = null,
   placeholder,
@@ -222,7 +220,6 @@ export function ModelField({
   runnerId: string | null;
   runtimes: readonly ModelPickerRuntime[];
   favorites: readonly AgentModelFavorite[] | null;
-  lock?: ModelPickerLock | null | undefined;
   selection: AgentModelSelection | null;
   /** The runtime of a session selection that does not name its runtime. */
   fallbackRuntimeKind?: RuntimeKind | null | undefined;
@@ -267,7 +264,6 @@ export function ModelField({
         runtimes={runtimes}
         selection={selection}
         favorites={favorites}
-        lock={lock}
         disabled={pickerDisabled}
         onChoose={onChoose}
         onClose={close}

@@ -25,7 +25,7 @@ const STEP_LABELS = {
   failed: "Failed",
   not_run: "Did not run",
 } satisfies Record<StartupStepDisplayState, string>;
-function StepOutcomeNote({ step }: { step: StartupStep }): ReactElement | null {
+export function StepOutcomeNote({ step }: { step: StartupStep }): ReactElement | null {
   if (step.failure) {
     return (
       <Text variant="footnote" selectable style={toastStyles.errorText}>

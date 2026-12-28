@@ -82,14 +82,12 @@ export const CheckRow = memo(function CheckRow({
   rowKey,
   check,
   open,
-  now,
   onToggle,
   onOpenLink,
 }: {
   rowKey: string;
   check: PullRequestReviewCheck;
   open: boolean;
-  now: number;
   onToggle: (key: string) => void;
   onOpenLink: (url: string) => void;
 }): ReactElement {
@@ -97,7 +95,7 @@ export const CheckRow = memo(function CheckRow({
   const presentation = CHECK_STATUS_PRESENTATION[checkBadgeVariant(check)];
   const color = ciStatusTextColor(theme, presentation.text);
   const label = checkLabel(check);
-  const details = useMemo(() => (open ? checkDetails(check, now) : []), [check, now, open]);
+  const details = useMemo(() => (open ? checkDetails(check) : []), [check, open]);
   const url = check.url;
   return (
     <View style={styles.check}>
@@ -206,7 +204,7 @@ export const CommentsHeaderRow = memo(function CommentsHeaderRow({
     [hideResolved],
   );
   return (
-    <View style={styles.commentsHeader}>
+    <View>
       <Touchable
         feedback="highlight"
         onPress={onToggle}
@@ -310,7 +308,6 @@ const styles = StyleSheet.create((theme) => ({
   detail: { flexDirection: "row", gap: theme.space.md },
   detailLabel: { width: 88, color: theme.desktop.mutedForeground },
   detailValue: { flex: 1, minWidth: 0, color: theme.desktop.foreground },
-  commentsHeader: {},
   filters: {
     flexDirection: "row",
     alignItems: "center",

@@ -52,7 +52,7 @@ export type SessionTranscriptProps = {
   onOpenSubagent: (target: AgentSessionTranscriptTarget) => void;
   /** Loads the next earlier history page when the transcript was loaded page by page. */
   onLoadEarlier?: (() => void) | null | undefined;
-  /** Increases after the user sends a message. The list then jumps to the latest message. */
+  /** Fires after the user sends a message. The list then jumps to the latest message. */
   latestSignal: JumpToLatestSignal;
 };
 

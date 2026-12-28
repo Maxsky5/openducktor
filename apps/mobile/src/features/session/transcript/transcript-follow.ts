@@ -130,11 +130,5 @@ export const isPureTranscriptPrepend = <Row extends { readonly key: string }>(
   for (let index = previousRows.length - 2; index >= 1; index -= 1) {
     if (previousRows[index] !== nextRows[offset + index]) return false;
   }
-  if (offset === 0) {
-    return previousRows[0] === nextRows[0];
-  }
-  if (previousRows.length === 1) {
-    return previousRows[0] === nextRows[offset];
-  }
-  return true;
+  return offset > 0 || previousRows[0] === nextRows[0];
 };

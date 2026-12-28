@@ -17,6 +17,7 @@ describe("transcript list slots", () => {
   test("measures the near jump distance from the start of each kind", () => {
     const place = { fromTop: 300, fromBottom: 5000, viewportHeight: 800 };
     expect(isNearListStart("first", place)).toBe(true);
+    expect(isNearListStart("first", { ...place, fromTop: 1601 })).toBe(false);
     expect(isNearListStart("latest", place)).toBe(false);
     expect(isNearListStart("latest", { ...place, fromBottom: 1600 })).toBe(true);
     expect(isNearListStart("latest", { ...place, fromBottom: 1601 })).toBe(false);
@@ -33,13 +34,5 @@ describe("transcript list slots", () => {
       fromBottom: 4100,
       viewportHeight: 800,
     });
-  });
-
-  test("places each list near its start from its offset only", () => {
-    for (const kind of ["latest", "first"] as const) {
-      expect(isNearListStart(kind, placeOf(kind, 1600, 5000, 800))).toBe(true);
-      expect(isNearListStart(kind, placeOf(kind, 1601, 5000, 800))).toBe(false);
-      expect(isNearListStart(kind, placeOf(kind, 1601, 90000, 800))).toBe(false);
-    }
   });
 });

@@ -18,10 +18,7 @@ import {
   generatedImageMetadataQueryOptions,
   type GeneratedImageMetadataInput,
 } from "@openducktor/frontend-core/queries/agent-generated-image-metadata";
-import {
-  agentGeneratedImageQueryKeys,
-  type AgentGeneratedImageQueryInput,
-} from "@/state/queries/agent-generated-images";
+import { type AgentGeneratedImageQueryInput } from "@/state/queries/agent-generated-images";
 import { AgentChatImageSessionContext } from "./agent-chat-image-session-context";
 import { AgentChatGeneratedImageActions } from "./agent-chat-generated-image-actions";
 import { useAgentGeneratedImagePreview } from "./use-agent-generated-image-preview";
@@ -251,29 +248,7 @@ function CompletedImage({
         <p className="text-sm text-muted-foreground">{plan.message}</p>
       </>
     );
-  if (plan.kind === "metadata") {
-    const input: GeneratedImageMetadataInput = {
-      runnerId: plan.ref.runnerId,
-      ref: plan.ref,
-      itemId: plan.itemId,
-    };
-    if (plan.turnId !== undefined) input.turnId = plan.turnId;
-    return <GeneratedImagePreview key={JSON.stringify(input)} input={input} alt={alt} />;
-  }
-  const input: AgentGeneratedImageQueryInput = {
-    runnerId: plan.ref.runnerId,
-    ref: plan.ref,
-    itemId: plan.itemId,
-    revision: plan.revision,
-  };
-  if (plan.turnId !== undefined) input.turnId = plan.turnId;
-  return (
-    <GeneratedImagePreview
-      key={JSON.stringify(agentGeneratedImageQueryKeys.image(input))}
-      input={input}
-      alt={alt}
-    />
-  );
+  return <GeneratedImagePreview key={JSON.stringify(plan.input)} input={plan.input} alt={alt} />;
 }
 
 function ImageFailure({ failure }: { failure: AgentImageGenerationPart["failure"] }): ReactElement {

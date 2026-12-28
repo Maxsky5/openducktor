@@ -4,8 +4,6 @@ import { StyleSheet } from "react-native-unistyles";
 import { sansWeight } from "@/theme/tokens";
 import { Text } from "@/ui/text";
 
-export type SessionPanelVariant = "inline" | "side";
-
 /** A section of the side panel of a wide screen: the desktop panel header and an open list. */
 export function SidePanelSection({
   title,

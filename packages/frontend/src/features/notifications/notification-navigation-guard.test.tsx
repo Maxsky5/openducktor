@@ -75,9 +75,6 @@ const renderRegistrar = (
       runtimeApplications: [],
       refreshError: null,
     }),
-    saveAgentModelFavorites: async () => {
-      throw new Error("Not used in this test");
-    },
   } satisfies WorkspaceStateContextValue;
   const notificationContext = createNotificationContextFixture({
     registerNavigator: (navigator) => {

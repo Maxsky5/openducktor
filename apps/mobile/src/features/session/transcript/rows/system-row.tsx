@@ -1,7 +1,4 @@
-import {
-  resolveInstructionsMessage,
-  systemMessageLabel,
-} from "@openducktor/frontend-core/sessions/messages/agent-chat-message-kind";
+import { systemMessageLabel } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-kind";
 import { roleLabel } from "@openducktor/frontend-core/sessions/messages/message-formatting";
 import type { AgentChatMessage } from "@openducktor/frontend-core/types/agent-orchestrator";
 import { memo, type ReactElement } from "react";
@@ -11,7 +8,6 @@ import { useAppTheme } from "@/theme/app-theme-context";
 import { sansWeight } from "@/theme/tokens";
 import { Icon } from "@/ui/icon";
 import { Text } from "@/ui/text";
-import { TranscriptMarkdown } from "./markdown-blocks";
 import { foldsSystemText } from "../transcript-row-type";
 import { useTranscriptRows } from "../transcript-rows-context";
 import { DetailsBox } from "./row-parts";
@@ -42,10 +38,9 @@ function MessageHeader({
 }
 
 /**
- * A system message or a thinking message without reasoning parts. An instruction update shows as
- * the desktop `<details>` box that opens compact Markdown, and other OpenCode system text as a box
- * that opens the text. Other messages show as plain text. The mobile transcript leaves out the
- * system prompt.
+ * A system message or a thinking message without reasoning parts. OpenCode system text shows as
+ * the desktop `<details>` box that opens the text. Other messages show as plain text. The mobile
+ * transcript leaves out the system prompt.
  */
 export const SystemRow = memo(function SystemRow({
   message,
@@ -58,33 +53,16 @@ export const SystemRow = memo(function SystemRow({
 }): ReactElement {
   const theme = useAppTheme();
   const { runtimeKind } = useTranscriptRows();
-  const instructions = resolveInstructionsMessage(message, "");
   const folded = foldsSystemText(message, runtimeKind);
   return (
-    <View style={instructions || folded ? styles.promptRow : styles.row}>
+    <View style={folded ? styles.promptRow : styles.row}>
       <MessageHeader message={message} timeLabel={timeLabel} />
-      {instructions ? (
-        <DetailsBox
-          label={instructions.toggleLabel}
-          resetKey={`${rowKey}:instructions`}
-          frameStyle={styles.promptFrame}
-          textColor={theme.desktop.foreground}
-          divided
-        >
-          <TranscriptMarkdown
-            markdown={instructions.markdown}
-            revision={`${message.id}:instructions`}
-            rowKey={rowKey}
-            variant="compact"
-          />
-        </DetailsBox>
-      ) : folded ? (
+      {folded ? (
         <DetailsBox
           label={systemMessageLabel(message)}
           resetKey={`${rowKey}:system`}
           frameStyle={styles.promptFrame}
           textColor={theme.desktop.foreground}
-          divided
         >
           <Text selectable style={styles.prose}>
             {message.content}

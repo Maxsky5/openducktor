@@ -99,22 +99,3 @@ export const PULL_REQUEST_STATE_PRESENTATION = {
   merged: { label: "Merged", icon: "git-merge" },
   closed: { label: "Closed", icon: "git-pull-request-closed" },
 } as const satisfies Record<PullRequestReviewState, { label: string; icon: IconName }>;
-
-/**
- * The icon color of a pull request status: green 700, or zinc, violet, or rose 600, in light mode,
- * and 400 in dark mode.
- */
-export const pullRequestStateColor = (theme: AppTheme, state: PullRequestReviewState): string => {
-  const light = theme.scheme === "light";
-  const { palette } = theme;
-  switch (state) {
-    case "open":
-      return light ? palette.green700 : palette.green400;
-    case "draft":
-      return light ? palette.zinc600 : palette.zinc400;
-    case "merged":
-      return light ? palette.violet600 : palette.violet400;
-    case "closed":
-      return light ? palette.rose600 : palette.rose400;
-  }
-};

@@ -32,7 +32,6 @@ export type OpenRepositoryModalView = "add" | "reopen";
 
 type OpenRepositoryModalProps = {
   open: boolean;
-  canClose: boolean;
   /** The first screen. Without it, the modal shows the choices when a closed workspace exists. */
   initialView?: OpenRepositoryModalView | undefined;
   onOpenChange: (open: boolean) => void;
@@ -126,8 +125,7 @@ function OpenRepositoryModalFooter({
   cancel,
   children,
 }: {
-  /** Null when the app needs a workspace, so the user cannot close the modal. */
-  close: { disabled: boolean; onClose: () => void } | null;
+  close: { disabled: boolean; onClose: () => void };
   cancel?: ReactNode;
   children: ReactNode;
 }): ReactElement {
@@ -137,10 +135,9 @@ function OpenRepositoryModalFooter({
       role="group"
       aria-label="Repository actions"
     >
-      {cancel ??
-        (close && (
-          <FooterAction icon={X} label="Close" disabled={close.disabled} onClick={close.onClose} />
-        ))}
+      {cancel ?? (
+        <FooterAction icon={X} label="Close" disabled={close.disabled} onClick={close.onClose} />
+      )}
       <div className="ml-auto flex min-w-0 justify-end gap-2 @max-sm/actions:[&>button]:px-2 @max-xs/actions:[&>button]:text-xs">
         {children}
       </div>
@@ -150,7 +147,6 @@ function OpenRepositoryModalFooter({
 
 function OpenRepositoryModalSession({
   open,
-  canClose,
   initialView,
   onOpenChange,
   requestTransition,
@@ -196,7 +192,7 @@ function OpenRepositoryModalSession({
   const workspaceChangeLocked = isSwitchingWorkspace || isCreatingWorkspace || isChangingWorkspace;
   const interactionLocked = workspaceChangeLocked || creation.busy;
   const cancellationLocked = workspaceChangeLocked || !creation.canAbandon;
-  const canDismiss = canClose && !cancellationLocked;
+  const canDismiss = !cancellationLocked;
   const close = async () => {
     if (await creation.abandon()) onOpenChange(false);
   };
@@ -206,9 +202,7 @@ function OpenRepositoryModalSession({
     onOpenChange,
     disabled: interactionLocked,
   });
-  const closeAction = canClose
-    ? { disabled: cancellationLocked, onClose: () => void close() }
-    : null;
+  const closeAction = { disabled: cancellationLocked, onClose: () => void close() };
   const backToWorkspaces = async () => {
     if (await creation.abandon()) setShowCreationFlow(false);
   };
@@ -227,8 +221,7 @@ function OpenRepositoryModalSession({
     <Dialog
       open={open}
       onOpenChange={(nextOpen) => {
-        if (nextOpen) onOpenChange(true);
-        else if (canDismiss) void close();
+        if (!nextOpen && canDismiss) void close();
       }}
     >
       <DialogContent

@@ -7,9 +7,7 @@ import type {
   RepositoryGitProviderContext,
 } from "@openducktor/contracts";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
-import type { PullRequestReviewContextQueryInput } from "@openducktor/frontend-core/queries/pull-request-review";
 import { gitProviderReadError } from "@openducktor/frontend-core/review/git-provider-health";
-import { formatCiRelativeTime } from "@openducktor/frontend-core/review/task-execution-ci-relative-time-format";
 import {
   checksSummaryLabel,
   isFailingCheck,
@@ -43,8 +41,8 @@ export type CiChecksViewState =
       kind: "state";
       copy: TaskExecutionCiPanelStateCopy;
       /**
-       * The action that reads the review again, with the desktop label: Retry after a failed or
-       * empty read, Refresh for a provider state. Null when a read cannot change the state.
+       * The action that reads the review again, with the desktop label: Retry after a failed
+       * read, Refresh for a provider state. Null when a read cannot change the state.
        */
       action: CiChecksStateAction | null;
     }
@@ -58,7 +56,7 @@ export type CiChecksViewState =
       refreshError: string | null;
     };
 
-type Read<Data> = { data: Data | undefined; error: Error | null; isPending: boolean };
+type Read<Data> = { data: Data | undefined; error: Error | null };
 
 const READING_PROVIDER: TaskExecutionCiPanelStateCopy = {
   title: "Reading the Git provider",
@@ -70,26 +68,6 @@ const withDetail = (
   copy: TaskExecutionCiPanelStateCopy,
   detail: string | null | undefined,
 ): TaskExecutionCiPanelStateCopy => (detail ? { ...copy, detail } : copy);
-
-/** The review query of a task, as desktop builds it: only for a linked pull request it can read. */
-export const ciReviewQueryInput = ({
-  workspaceId,
-  taskId,
-  pullRequest,
-  unavailableReason,
-}: {
-  workspaceId: string;
-  taskId: string;
-  pullRequest: PullRequest | undefined;
-  unavailableReason: string | null;
-}): PullRequestReviewContextQueryInput | null =>
-  pullRequest && unavailableReason === null
-    ? {
-        workspaceId,
-        taskId,
-        pullRequest: { providerId: pullRequest.providerId, number: pullRequest.number },
-      }
-    : null;
 
 /** The availability of the review: the desktop rule with the provider read of this view. */
 export const ciReviewAvailability = (
@@ -145,9 +123,7 @@ export const ciChecksViewState = ({
         action: "retry",
       };
     }
-    return review.isPending
-      ? { kind: "loading", copy: TASK_EXECUTION_CI_PANEL_COPY.loading }
-      : { kind: "state", copy: TASK_EXECUTION_CI_PANEL_COPY.noData, action: "retry" };
+    return { kind: "loading", copy: TASK_EXECUTION_CI_PANEL_COPY.loading };
   }
   if (review.data.status !== "loaded") {
     return {
@@ -195,39 +171,24 @@ export const formatCheckDuration = (durationMs: number): string => {
   return minutes % 60 === 0 ? `${hours}h` : `${hours}h ${minutes % 60}m`;
 };
 
-/**
- * The time of a check: the run time of a completed check, or the start of a running check. Null
- * when the provider reports no start time.
- */
-export const checkTimeLabel = (check: PullRequestReviewCheck, now: number): string | null => {
-  if (check.startedAt === null) return null;
-  const started = Date.parse(check.startedAt);
-  if (!Number.isFinite(started)) return null;
-  if (check.completedAt !== null) {
-    const completed = Date.parse(check.completedAt);
-    return Number.isFinite(completed) ? formatCheckDuration(completed - started) : null;
-  }
-  return isPendingCheck(check) ? `Started ${formatCiRelativeTime(check.startedAt, now)}` : null;
-};
-
 /** One line of the details of an opened check, as the desktop check card. */
-export type CheckDetail = { label: string; value: string; mono: boolean };
+export type CheckDetail = { label: string; value: string };
 
 /**
  * The details of an opened check: the workflow, the provider details, the start and end times,
  * and the run time of a completed check.
  */
-export const checkDetails = (check: PullRequestReviewCheck, now: number): CheckDetail[] => {
+export const checkDetails = (check: PullRequestReviewCheck): CheckDetail[] => {
   const details: CheckDetail[] = [];
-  if (check.workflow) details.push({ label: "Workflow", value: check.workflow, mono: false });
-  if (check.details) details.push({ label: "Details", value: check.details, mono: false });
-  if (check.startedAt) {
-    details.push({ label: "Started", value: humanDate(check.startedAt), mono: false });
-  }
+  if (check.workflow) details.push({ label: "Workflow", value: check.workflow });
+  if (check.details) details.push({ label: "Details", value: check.details });
+  if (check.startedAt) details.push({ label: "Started", value: humanDate(check.startedAt) });
   if (check.completedAt) {
-    details.push({ label: "Completed", value: humanDate(check.completedAt), mono: false });
-    const duration = checkTimeLabel(check, now);
-    if (duration) details.push({ label: "Duration", value: duration, mono: false });
+    details.push({ label: "Completed", value: humanDate(check.completedAt) });
+    const duration = Date.parse(check.completedAt) - Date.parse(check.startedAt ?? "");
+    if (Number.isFinite(duration)) {
+      details.push({ label: "Duration", value: formatCheckDuration(duration) });
+    }
   }
   return details;
 };
@@ -244,10 +205,9 @@ export type ChecksListItem =
       aggregateStatus: PullRequestReviewAggregateStatus;
       /** Such as "1 failing", from the desktop summary. */
       summary: string;
-      count: number;
       open: boolean;
     }
-  | { kind: "check"; key: string; check: PullRequestReviewCheck; group: CheckGroup }
+  | { kind: "check"; key: string; check: PullRequestReviewCheck }
   | { kind: "no_checks"; key: "no_checks" }
   | {
       kind: "comments_header";
@@ -276,7 +236,6 @@ const sortedCheckItems = (checks: readonly PullRequestReviewCheck[]): ChecksList
       kind: "check",
       key: occurrence === 0 ? `check:${identity}` : `check:${identity}:${occurrence}`,
       check,
-      group,
     };
     const items = grouped.get(group);
     if (items) items.push(item);
@@ -302,7 +261,6 @@ export const buildChecksListItems = (
       key: "checks_header",
       aggregateStatus: context.aggregateStatus,
       summary: checksSummaryLabel(context.checks),
-      count: context.checks.length,
       open: sections.checks,
     },
   ];

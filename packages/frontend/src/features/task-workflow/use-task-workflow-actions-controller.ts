@@ -123,13 +123,7 @@ export function useTaskWorkflowActionsController(): TaskWorkflowActionsControlle
     [],
   );
   const closeTaskDetails = useCallback((taskId: string): void => {
-    const closers = taskDetailsCloseByTaskIdRef.current.get(taskId);
-    if (!closers) {
-      return;
-    }
-    for (const close of Array.from(closers)) {
-      close();
-    }
+    for (const close of taskDetailsCloseByTaskIdRef.current.get(taskId) ?? []) close();
   }, []);
 
   const {
@@ -212,35 +206,26 @@ export function useTaskWorkflowActionsController(): TaskWorkflowActionsControlle
     tasks,
   });
 
-  const onDelete = deleteTask;
-  const { onConfirmTaskAction: openConfirmation, model: taskConfirmDialog } =
-    useTaskConfirmDialogHost({
-      workspaceIdentity,
-      tasks,
-      onResetTask: resetTask,
-      onDelete,
-      onCloseTask: closeTask,
-      // A details sheet of the task also closes, as after a confirmation in the sheet.
-      onSucceeded: closeTaskDetails,
-    });
-
-  const onConfirmTaskAction = useCallback<TaskWorkflowActions["onConfirmTaskAction"]>(
-    (taskId, action) => openConfirmation(taskId, action),
-    [openConfirmation],
-  );
+  const { onConfirmTaskAction, model: taskConfirmDialog } = useTaskConfirmDialogHost({
+    workspaceIdentity,
+    tasks,
+    onResetTask: resetTask,
+    onDelete: deleteTask,
+    onCloseTask: closeTask,
+    // A details sheet of the task also closes, as after a confirmation in the sheet.
+    onSucceeded: closeTaskDetails,
+  });
 
   const taskSessionsByTaskId = useMemo(() => buildTaskSessionsByTaskId(sessions), [sessions]);
   const activeTaskSessionContextByTaskId = useMemo(
     () => deriveActiveTaskSessionContextByTaskId(taskSessionsByTaskId),
     [taskSessionsByTaskId],
   );
-  const { approvingTaskId, requestingChangesTaskId, resettingImplementationTaskId } =
-    buildWorkflowPendingState({
-      isSessionStarting,
-      taskApprovalModal,
-      humanReviewFeedbackModal,
-      resetImplementationModal,
-    });
+  const { approvingTaskId, requestingChangesTaskId } = buildWorkflowPendingState({
+    isSessionStarting,
+    taskApprovalModal,
+    humanReviewFeedbackModal,
+  });
   // The shared dialogs that a task details sheet opens. The composer also shows New task.
   const { workflowDialogOwner, claimWorkflowDialog } = useWorkflowDialogOwner(
     [
@@ -257,9 +242,8 @@ export function useTaskWorkflowActionsController(): TaskWorkflowActionsControlle
       isSessionStarting,
       approvingTaskId,
       requestingChangesTaskId,
-      resettingImplementationTaskId,
     }),
-    [isSessionStarting, approvingTaskId, requestingChangesTaskId, resettingImplementationTaskId],
+    [isSessionStarting, approvingTaskId, requestingChangesTaskId],
   );
 
   const { onApplyEvent } = useWorkflowEventActions(activeWorkspaceId, tasks, onLaunch);
@@ -272,7 +256,7 @@ export function useTaskWorkflowActionsController(): TaskWorkflowActionsControlle
         onOpenSession,
         onHumanApprove: (taskId) => openTaskApproval(taskId),
         onHumanFeedback,
-        onConfirm: (taskId, _action, eventId, onCommitted) =>
+        onConfirm: (taskId, eventId, onCommitted) =>
           openResetImplementation(taskId, eventId, { closeDetailsAfterReset: true, onCommitted }),
         continueTaskWorkflow,
         showError: showWorkflowActionError,
@@ -300,7 +284,7 @@ export function useTaskWorkflowActionsController(): TaskWorkflowActionsControlle
       onResetTask: resetTask,
       onCloseTask: closeTask,
       onRemoveTaskWorktree: removeTaskWorktree,
-      onDelete,
+      onDelete: deleteTask,
       onConfirmTaskAction,
       onDetectPullRequest: (taskId) => {
         void syncPullRequests(taskId);
@@ -328,7 +312,7 @@ export function useTaskWorkflowActionsController(): TaskWorkflowActionsControlle
       gitProvider.error,
       onConfirmTaskAction,
       onCreateTask,
-      onDelete,
+      deleteTask,
       onEdit,
       onOpenSession,
       onOpenTaskDetails,

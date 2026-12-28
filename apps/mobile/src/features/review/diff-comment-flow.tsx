@@ -180,7 +180,6 @@ export function DiffCommentBar({
               ? "Add a comment for the Builder"
               : "Add a comment for this session"
           }
-          saveLabel={composer.mode === "edit" ? "Save" : "Comment"}
           editing={composer.mode === "edit"}
           onSave={flow.saveComment}
           onCancel={flow.cancelComposer}

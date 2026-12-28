@@ -13,6 +13,7 @@ import {
 } from "react";
 import { Pressable, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
+import { LruCache } from "@/rich-content/lru-cache";
 import { useInViewport } from "@/rich-content/viewport/use-in-viewport";
 import { Button } from "@/ui/button";
 import { Icon } from "@/ui/icon";
@@ -30,19 +31,7 @@ const INITIAL_INLINE_PREVIEW_HEIGHT = 240;
 const FOOTER_BAR_FRAME = 17;
 const FOOTER_LINE_HEIGHT = 16;
 const MEASURED_HEIGHT_LIMIT = 200;
-const measuredMobilePreviewHeights = new Map<string, number>();
-
-const readMobilePreviewHeight = (previewId: string): number =>
-  measuredMobilePreviewHeights.get(previewId) ?? INITIAL_INLINE_PREVIEW_HEIGHT;
-
-const rememberMobilePreviewHeight = (previewId: string, height: number): void => {
-  measuredMobilePreviewHeights.delete(previewId);
-  measuredMobilePreviewHeights.set(previewId, height);
-  if (measuredMobilePreviewHeights.size > MEASURED_HEIGHT_LIMIT) {
-    const oldest = measuredMobilePreviewHeights.keys().next().value;
-    if (oldest !== undefined) measuredMobilePreviewHeights.delete(oldest);
-  }
-};
+const measuredMobilePreviewHeights = new LruCache<string, number>(MEASURED_HEIGHT_LIMIT);
 
 /**
  * A published HTML page at the position of its `odt_publish_html` call. The row fits its content
@@ -95,7 +84,10 @@ function HtmlPreviewRowContent({
   const { html, loading, error, retry } = useSessionHtmlPreview(previewId);
   // Keep initialHeight stable per previewId so height updates never re-render the memoized
   // HtmlPreviewViewer (on Android, re-rendering WebView with an inline HTML source reloads it).
-  const initialHeight = useMemo(() => readMobilePreviewHeight(previewId), [previewId]);
+  const initialHeight = useMemo(
+    () => measuredMobilePreviewHeights.get(previewId) ?? INITIAL_INLINE_PREVIEW_HEIGHT,
+    [previewId],
+  );
   const [measured, setMeasured] = useState<{ previewId: string; height: number } | null>(null);
   const height = measured?.previewId === previewId ? measured.height : initialHeight;
   const heightRef = useRef({ previewId, height });
@@ -116,7 +108,7 @@ function HtmlPreviewRowContent({
       const nextFooter = nextHeight >= HTML_PREVIEW_MOBILE_MAX_INLINE_HEIGHT ? footerHeight : 0;
       const delta = frameDelta + (nextFooter - prevFooter);
       heightRef.current = { previewId, height: nextHeight };
-      rememberMobilePreviewHeight(previewId, nextHeight);
+      measuredMobilePreviewHeights.set(previewId, nextHeight);
       setMeasured({ previewId, height: nextHeight });
       if (foldList && cellIndex !== null) {
         foldList.resizeRow(cellIndex.current, delta);
@@ -126,8 +118,10 @@ function HtmlPreviewRowContent({
   );
 
   let body: ReactElement;
-  if (html !== null) {
-    body = shouldMount ? (
+  if (!shouldMount) {
+    body = <View />;
+  } else if (html !== null) {
+    body = (
       <HtmlPreviewViewer
         key={previewId}
         html={html}
@@ -136,11 +130,7 @@ function HtmlPreviewRowContent({
         initialHeight={initialHeight}
         onHeightChange={handleHeightChange}
       />
-    ) : (
-      <View />
     );
-  } else if (!shouldMount) {
-    body = <View />;
   } else if (loading) {
     body = (
       <View style={styles.state}>
@@ -173,7 +163,7 @@ function HtmlPreviewRowContent({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`Open ${title} full screen`}
-          onPress={() => openFullView({ ...previewRoute(meta, title), mode: "preview" })}
+          onPress={() => openFullView(previewRoute(meta, title))}
           style={styles.open}
           hitSlop={8}
         >
@@ -184,7 +174,7 @@ function HtmlPreviewRowContent({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`Open full ${title} preview`}
-          onPress={() => openFullView({ ...previewRoute(meta, title), mode: "preview" })}
+          onPress={() => openFullView(previewRoute(meta, title))}
           style={styles.more}
         >
           <Icon name="expand" size={13} color="secondaryLabel" />

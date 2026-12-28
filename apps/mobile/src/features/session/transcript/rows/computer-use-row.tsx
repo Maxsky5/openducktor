@@ -69,18 +69,13 @@ const useComputerUseGallery = (meta: ToolMeta, rowKey: string) => {
     [stripImages],
   );
   const rowVisible = useRowVisible(visibleRows, deferredImages.length > 0 ? rowKey : null);
-  const deferredById = useDeferredToolImages(
-    deferredImages,
-    rowVisible && deferredImages.length > 0,
-    toolPartSession,
-  );
+  const deferredById = useDeferredToolImages(deferredImages, rowVisible, toolPartSession);
   const galleryItems = useMemo(
     () => buildComputerUseGalleryItems(stripImages, deferredById),
     [deferredById, stripImages],
   );
   const openScreenshots = useCallback(() => {
-    if (!gallery || galleryItems.length === 0) return;
-    gallery.openGallery(galleryItems, 0);
+    gallery?.openGallery(galleryItems, 0);
   }, [gallery, galleryItems]);
   return { stripImages, galleryReady: galleryItems.length > 0, openScreenshots };
 };

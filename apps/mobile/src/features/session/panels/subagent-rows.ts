@@ -9,7 +9,6 @@ import {
 } from "@openducktor/frontend-core/sessions/session-view/subagent-activity";
 import {
   isActiveSubagentRowState,
-  subagentPendingCount,
   subagentTitle,
 } from "@openducktor/frontend-core/sessions/session-view/subagent-list";
 import type {
@@ -50,7 +49,7 @@ export type SubagentRow = SubagentView & {
   active: boolean;
   /** 0 for a subagent of the session, 1 for its subagents, and so on. */
   depth: number;
-  runtime: ParentSessionRuntimeContext;
+  runtime: Pick<ParentSessionRuntimeContext, "runtimeKind" | "runtimeProfileId">;
   startedAtMs?: number | undefined;
 };
 
@@ -64,7 +63,8 @@ const STATUS_TONES = {
 
 /**
  * One Subagent with its status, task, and pending input. `session` is its Subagent session, and
- * `pendingInputCount` counts the pending approvals and questions of that session.
+ * `pendingInputCount` counts the pending approvals and questions of that session. The caller
+ * resolves the count.
  */
 export const describeSubagent = (
   meta: SubagentMeta,
@@ -81,7 +81,7 @@ export const describeSubagent = (
     summary,
     error: readSubagentError(meta) ?? null,
     durationMs: readSubagentDurationMs(meta),
-    pendingInputCount: subagentPendingCount(meta, pendingInputCount),
+    pendingInputCount,
     mode: meta.executionMode ?? null,
     session,
   };
@@ -122,13 +122,7 @@ export const subagentTreeRow = (item: SubagentTreeItem): SubagentRow => {
     active: isActiveSubagentRowState(item.state),
     title,
     depth: item.depth,
-    runtime: {
-      ...(meta.sourceSession ?? parent),
-      ...(meta.managed?.run && {
-        runtimeKind: meta.managed.run.model.runtimeKind,
-        runtimeProfileId: meta.managed.run.model.runtimeProfileId,
-      }),
-    },
+    runtime: meta.managed?.run?.model ?? meta.sourceSession ?? parent,
     startedAtMs: meta.startedAtMs,
   };
 };

@@ -76,9 +76,6 @@ function renderTaskCard() {
     detectGithubRepository: async () => null,
     previewSettingsSnapshotRuntime: async () => ({ impact: null }),
     saveSettingsSnapshot: async () => savedSettingsResult(),
-    saveAgentModelFavorites: async () => {
-      throw new Error("Unexpected model mutation");
-    },
   };
   // The detail sheet links to the workflow of the task, so the chat has a router.
   return render(

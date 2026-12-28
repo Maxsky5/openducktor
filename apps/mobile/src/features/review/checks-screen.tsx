@@ -36,7 +36,6 @@ import {
   type CiChecksStateAction,
   ciChecksViewState,
   ciReviewAvailability,
-  ciReviewQueryInput,
   commentChoiceKey,
   isCommentOpen,
   type LoadedPullRequestReviewContext,
@@ -108,35 +107,21 @@ function ChecksContent({
   const inView = useScreenInView();
   const gate = useCommandGate();
   const provider = useQuery(repositoryGitProviderContextQueryOptionsOrSkip(workspace));
-  const providerRead = {
-    data: provider.data,
-    error: provider.error,
-    isPending: provider.isPending,
-  };
-  const availability = ciReviewAvailability(providerRead, task.pullRequest);
-  const queryInput = ciReviewQueryInput({
-    workspaceId: workspace.workspaceId,
-    taskId: task.id,
-    pullRequest: task.pullRequest,
-    unavailableReason: availability.unavailableReason,
-  });
+  const availability = ciReviewAvailability(provider, task.pullRequest);
+  // As on desktop, only a linked pull request that the provider can review is read.
+  const readsReview = task.pullRequest !== undefined && availability.unavailableReason === null;
   const review = useQuery({
     ...pullRequestReviewContextQueryOptions({
       ...workspace,
       taskId: task.id,
       ...(task.pullRequest && { pullRequest: task.pullRequest }),
     }),
-    enabled: inView && queryInput !== null,
+    enabled: inView && readsReview,
   });
-  const state = ciChecksViewState({
-    provider: providerRead,
-    pullRequest: task.pullRequest,
-    review: { data: review.data, error: review.error, isPending: review.isPending },
-  });
+  const state = ciChecksViewState({ provider, pullRequest: task.pullRequest, review });
   const { refetch: refetchProvider } = provider;
   const { refetch: refetchReview } = review;
   const isFetching = provider.isFetching || review.isFetching;
-  const readsReview = queryInput !== null;
   // Refresh reads the provider again too, so a failed provider read can recover.
   const refresh = useCallback(
     () => Promise.all([refetchProvider(), readsReview ? refetchReview() : null]),
@@ -149,7 +134,7 @@ function ChecksContent({
   const { pulling, pull: pullRefresh } = usePullRefresh(refresh);
   const headerRight = useCallback(
     () =>
-      queryInput ? (
+      readsReview ? (
         <IconButton
           icon="refresh"
           accessibilityLabel={isFetching ? "Refreshing CI checks" : "Refresh CI checks"}
@@ -158,7 +143,7 @@ function ChecksContent({
           disabled={isFetching}
         />
       ) : null,
-    [isFetching, pressRefresh, queryInput],
+    [isFetching, pressRefresh, readsReview],
   );
   let content: ReactElement;
   if (state.kind === "loaded") {
@@ -262,7 +247,6 @@ function LoadedChecks({
               rowKey={item.key}
               check={item.check}
               open={openChecks.has(item.key)}
-              now={now}
               onToggle={toggleCheck}
               onOpenLink={openLink}
             />

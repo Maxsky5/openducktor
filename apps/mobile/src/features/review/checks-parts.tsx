@@ -3,6 +3,7 @@ import type { TaskExecutionCiPanelStateKind } from "@openducktor/frontend-core/r
 import { memo, type ReactElement } from "react";
 import { ActivityIndicator, ScrollView, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
+import { pullRequestIconColor } from "@/features/tasks/presentation/task-chip-paint";
 import { useAppTheme } from "@/theme/app-theme-context";
 import { Button } from "@/ui/button";
 import { Icon, type IconName } from "@/ui/icon";
@@ -13,7 +14,6 @@ import {
   type CiBadgeVariant,
   ciBadgeColors,
   PULL_REQUEST_STATE_PRESENTATION,
-  pullRequestStateColor,
 } from "./checks-presentation";
 
 /**
@@ -158,7 +158,11 @@ export function PullRequestChip({
       accessibilityHint="Opens the pull request in the device browser."
       style={styles.chip}
     >
-      <Icon name={presentation.icon} size={14} colorValue={pullRequestStateColor(theme, state)} />
+      <Icon
+        name={presentation.icon}
+        size={14}
+        colorValue={pullRequestIconColor(theme, state === "closed" ? "closed_unmerged" : state)}
+      />
       <Text variant="caption2" style={styles.chipText}>{`PR #${number}`}</Text>
       <Icon name="external-link" size={12} colorValue={theme.desktop.mutedForeground} />
     </Touchable>

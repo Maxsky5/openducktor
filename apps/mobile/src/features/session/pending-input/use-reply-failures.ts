@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useState } from "react";
 import { type CommandFailure, toCommandFailure } from "@/host-session/command-outcome";
 
 export type ReplyFailures = {
@@ -16,7 +16,7 @@ const EMPTY: ReadonlyMap<string, CommandFailure> = new Map();
  * "Result not confirmed" with the host guidance. Nothing sends it again: the reconnect refetch shows
  * whether the host still waits for the reply, and the user decides.
  */
-export function useReplyFailures(pendingRequestIds: readonly string[]): ReplyFailures {
+export function useReplyFailures(): ReplyFailures {
   const [failures, setFailures] = useState<ReadonlyMap<string, CommandFailure>>(EMPTY);
   const record = useCallback((requestId: string, cause: unknown, failureTitle: string) => {
     setFailures((current) =>
@@ -31,14 +31,5 @@ export function useReplyFailures(pendingRequestIds: readonly string[]): ReplyFai
       return next;
     });
   }, []);
-  // A request that the host answered leaves the store, and its failure goes with it.
-  const byRequestId = useMemo(() => {
-    const pending = new Set(pendingRequestIds);
-    const kept = new Map<string, CommandFailure>();
-    for (const [requestId, failure] of failures) {
-      if (pending.has(requestId)) kept.set(requestId, failure);
-    }
-    return kept.size === failures.size ? failures : kept;
-  }, [failures, pendingRequestIds]);
-  return useMemo(() => ({ byRequestId, record, clear }), [byRequestId, clear, record]);
+  return { byRequestId: failures, record, clear };
 }

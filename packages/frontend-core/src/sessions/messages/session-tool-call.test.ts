@@ -9,7 +9,7 @@ import {
   type WaitSessionReplyResult,
 } from "@openducktor/contracts";
 import type { ToolMeta } from "./agent-chat-message-card-model.types";
-import { readSessionToolLine, sessionToolTargetKey } from "./session-tool-call";
+import { previewLine, readSessionToolLine, sessionToolTargetKey } from "./session-tool-call";
 
 const ADDRESS = { workspaceId: "ws-1", kind: "workspace" as const, workspaceSessionId: "c-1" };
 const LINK = formatSessionLink(ADDRESS);
@@ -244,5 +244,12 @@ describe("sessionToolTargetKey", () => {
     expect(
       sessionToolTargetKey({ address: null, sessionId: null, label: "x", title: null }, "ws-2"),
     ).toBeNull();
+  });
+});
+
+describe("previewLine", () => {
+  test("gives the first line of a Markdown text without its marks", () => {
+    expect(previewLine("\n## **Ready** to `ship`.\nMore")).toBe("Ready to ship.");
+    expect(previewLine("- [x] _Done_")).toBe("[x] Done");
   });
 });

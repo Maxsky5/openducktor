@@ -354,3 +354,10 @@ export const readSessionSendId = (meta: ToolMeta): string | null => {
 /** A send, a wait, or a reply: the session tool calls that show as an exchange between agents. */
 export const isAgentExchangeLine = (line: SessionToolLine): boolean =>
   line.kind === "send" || line.kind === "wait" || line.kind === "reply";
+
+/** The first line of a Markdown text with its marks removed, for a one-line preview. */
+export const previewLine = (text: string): string =>
+  (text.split("\n").find((line) => line.trim().length > 0) ?? "")
+    .replace(/^\s*(?:[#>*-]+\s*)+/, "")
+    .replace(/[`*_]/g, "")
+    .trim();

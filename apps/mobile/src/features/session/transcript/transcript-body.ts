@@ -12,9 +12,6 @@ export type TranscriptBody<Session> =
   | { kind: "emptySession" }
   | { kind: "list"; session: Session };
 
-const EMPTY_NOTE_BODY = Object.freeze({ kind: "emptyNote" as const });
-const EMPTY_SESSION_BODY = Object.freeze({ kind: "emptySession" as const });
-
 /** The body of the transcript: its wait first, then its session and rows. */
 export const selectTranscriptBody = <Session>({
   view,
@@ -28,6 +25,6 @@ export const selectTranscriptBody = <Session>({
   rowCount: number;
 }): TranscriptBody<Session> => {
   if (view.kind !== "content") return view;
-  if (session === null) return notice ? { kind: "notice", notice } : EMPTY_NOTE_BODY;
-  return rowCount === 0 ? EMPTY_SESSION_BODY : { kind: "list", session };
+  if (session === null) return notice ? { kind: "notice", notice } : { kind: "emptyNote" };
+  return rowCount === 0 ? { kind: "emptySession" } : { kind: "list", session };
 };

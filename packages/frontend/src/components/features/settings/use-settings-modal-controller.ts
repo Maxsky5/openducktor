@@ -32,7 +32,7 @@ import {
   useRuntimeAvailabilityContext,
 } from "@openducktor/frontend-core/app-state/app-state-contexts";
 import type { WorkspaceStateContextValue } from "@/types/state-slices";
-import { WorkspaceStateContext, useWorkspacePresenceContext } from "@/state/app-state-contexts";
+import { WorkspaceStateContext, WorkspacePresenceContext } from "@/state/app-state-contexts";
 import type { RuntimeExecutableValidationState } from "@openducktor/frontend-core/queries/use-runtime-executable-validation";
 import { useAgentModelFavorites } from "@openducktor/frontend-core/sessions/model-selection/use-agent-model-favorites";
 import {
@@ -56,8 +56,8 @@ import {
   useRuntimeState,
   useWorkspacePolicy,
 } from "./use-settings-modal-controller-helpers";
-import { useSettingsModalDirtyDraftActions } from "./use-settings-modal-dirty-draft-actions";
 import { useSettingsModalDirtyState } from "./use-settings-modal-dirty-state";
+import { useSettingsModalDirtyDraftActions } from "./use-settings-modal-dirty-draft-actions";
 import {
   createRepoConfigActions,
   type SettingsModalDraftActions,
@@ -106,10 +106,6 @@ export type SettingsModalController = SettingsModalDraftActions & {
     runtimeKind: RuntimeKind,
     runtimeProfileId?: RuntimeProfileId,
   ) => AgentModelCatalog | null;
-  getCatalogErrorForRuntime: (
-    runtimeKind: RuntimeKind,
-    runtimeProfileId?: RuntimeProfileId,
-  ) => string | null;
   isCatalogLoadingForRuntime: (
     runtimeKind: RuntimeKind,
     runtimeProfileId?: RuntimeProfileId,
@@ -138,14 +134,11 @@ export type SettingsModalController = SettingsModalDraftActions & {
   openCodePermissionErrorCount: number;
   /** The invalid paths of Files copied to worktrees in every repository. */
   worktreeCopyPathErrorCount: number;
-  hasPromptValidationErrors: boolean;
   selectedRepoPromptValidationErrors: PromptValidationErrors;
   selectedRepoPromptValidationErrorCount: number;
   settingsSectionErrorCountById: Record<SettingsSectionId, number>;
   reusablePromptValidationState: ReusablePromptValidationState;
-  hasReusablePromptValidationErrors: boolean;
   runtimeAvailabilityValidationState: RuntimeAvailabilityValidationState;
-  hasRuntimeAvailabilityErrors: boolean;
   hasUnacknowledgedCodexDangerousSettings: boolean;
   claudeSettingsSaveError: string | null;
   requiresClaudeDangerAcknowledgement: boolean;
@@ -197,32 +190,20 @@ const buildControllerValidation = (
 ) => ({
   openCodePermissions,
   gitProvider: {
-    hasErrors: gitProvider.errorCount > 0,
     errorCount: gitProvider.errorCount,
     invalidWorkspaceIds: gitProvider.invalidWorkspaceIds,
     selectedWorkspaceId: gitProvider.selectedWorkspaceId,
   },
-  customAgentRoles: {
-    hasErrors: customAgentRolesErrorCount > 0,
-    errorCount: customAgentRolesErrorCount,
-  },
+  customAgentRoles: { errorCount: customAgentRolesErrorCount },
   worktreeCopyPaths: { errorCount: worktreeCopyPathErrorCount },
-  prompt: {
-    hasErrors: promptValidation.hasPromptValidationErrors,
-    errorCount: promptValidation.promptValidationState.totalErrorCount,
-  },
-  reusablePrompts: {
-    hasErrors: reusablePromptsErrorCount > 0,
-    errorCount: reusablePromptsErrorCount,
-  },
+  prompt: { errorCount: promptValidation.promptValidationState.totalErrorCount },
+  reusablePrompts: { errorCount: reusablePromptsErrorCount },
   runtimeRequest,
   runtimeAvailability: {
-    hasErrors: runtimeState.hasRuntimeAvailabilityErrors,
     errorCount: runtimeState.runtimeAvailabilityValidationState.totalErrorCount,
     invalidKind: runtimeState.invalidRuntimeKind,
   },
   runtimeProfiles: {
-    hasErrors: runtimeProfileValidation.totalErrorCount > 0,
     errorCount: runtimeProfileValidation.totalErrorCount,
     firstError: runtimeProfileValidation.errors[0] ?? null,
     firstInvalidKind: runtimeProfileValidation.firstInvalidKind,
@@ -243,7 +224,10 @@ function useSettingsReads(
 ) {
   const { machine, runnerId, selectedCheckout, selectedWorkspace, snapshotState } = target;
   const { snapshotDraft: draft, draftBaseline } = snapshotState;
-  const { workspaceRecordsAreCurrent } = useWorkspacePresenceContext();
+  const { workspaceRecordsAreCurrent } = useRequiredContext(
+    WorkspacePresenceContext,
+    "useSettingsReads",
+  );
   const readFiles = section === "repositories";
   const checkout =
     section === "runtimes" && machine.ready && runnerId
@@ -411,6 +395,7 @@ export const useSettingsModalController = ({
 
   const {
     pendingRuntimeProfileSecrets,
+    hasPendingSecrets,
     clearPendingSecrets,
     secretValues,
     setSecretValues,
@@ -419,7 +404,6 @@ export const useSettingsModalController = ({
     baselineRuntimeProfiles,
     runtimeProfileValidation,
     visibleRuntimeProfileValidation,
-    hasPendingSecrets,
   } = useRuntimeProfileSecretsState({ open, snapshotDraft, draftBaseline });
 
   const { availableRuntimeDefinitions, runtimeExecutableSetup, catalogRuntimeKinds } =
@@ -444,7 +428,6 @@ export const useSettingsModalController = ({
     () => validateCustomAgentRoleDrafts(snapshotDraft?.customAgentRoles ?? []),
     [snapshotDraft?.customAgentRoles],
   );
-  const hasReusablePromptValidationErrors = reusablePromptValidationState.totalErrorCount > 0;
   const runtimeState = useRuntimeState({
     runtimeDefinitions,
     snapshotDraft,
@@ -473,37 +456,25 @@ export const useSettingsModalController = ({
     sharing.discard();
   }
   const worktreeCopyPathErrorCount = countCopyPathErrors(snapshotDraft, sharing.view);
-  const { dirtySections, machineDirty, hasUnsavedChanges, unavailableTargetError } =
-    useSettingsModalDirtyState({
-      open,
-      target,
-      sharedFilesDirty: sharing.dirty,
-      hasPendingSecrets,
-    });
+  const { machineDirty, hasUnsavedChanges, unavailableTargetError } = useSettingsModalDirtyState({
+    open,
+    target,
+    sharedFilesDirty: sharing.dirty,
+    hasPendingSecrets,
+  });
 
-  const settingsSectionErrorCountByIdWithValidation = useMemo(
-    () => ({
-      ...promptValidation.settingsSectionErrorCountById,
-      repositories:
-        promptValidation.settingsSectionErrorCountById.repositories +
-        gitProviderValidationErrorCount +
-        worktreeCopyPathErrorCount,
-      runtimes:
-        runtimeState.runtimeAvailabilityValidationState.runtimeExecutableErrors.length +
-        visibleRuntimeProfileValidation.totalErrorCount,
-      "reusable-prompts": reusablePromptValidationState.totalErrorCount,
-      "custom-agent-roles": customAgentRoleValidationState.totalErrorCount,
-    }),
-    [
-      customAgentRoleValidationState.totalErrorCount,
-      gitProviderValidationErrorCount,
+  const settingsSectionErrorCountByIdWithValidation = {
+    ...promptValidation.settingsSectionErrorCountById,
+    repositories:
+      promptValidation.settingsSectionErrorCountById.repositories +
+      gitProviderValidationErrorCount +
       worktreeCopyPathErrorCount,
-      promptValidation.settingsSectionErrorCountById,
-      reusablePromptValidationState.totalErrorCount,
+    runtimes:
+      runtimeState.runtimeAvailabilityValidationState.runtimeExecutableErrors.length +
       visibleRuntimeProfileValidation.totalErrorCount,
-      runtimeState.runtimeAvailabilityValidationState.runtimeExecutableErrors.length,
-    ],
-  );
+    "reusable-prompts": reusablePromptValidationState.totalErrorCount,
+    "custom-agent-roles": customAgentRoleValidationState.totalErrorCount,
+  };
 
   const openCodePermissionErrors = validateOpenCodePermissions(
     snapshotDraft?.agentRuntimes.opencode,
@@ -537,7 +508,6 @@ export const useSettingsModalController = ({
     workspaces,
     pendingSecrets: pendingRuntimeProfileSecrets,
     clearPendingSecrets,
-    dirtySections,
     sharedFiles: sharing,
     validation: saveValidation,
     onRuntimeAvailabilityError,
@@ -575,36 +545,20 @@ export const useSettingsModalController = ({
   const supportsRuntimeProfiles = draftBaseline?.runtimeProfiles !== undefined;
   const { updateRuntimeProfiles } = dirtyDraftActions;
   const { profileConfirmEntries, confirmProfileConfirm, cancelProfileConfirm } = saveOrchestration;
-  const runtimeProfilesSlice = useMemo<RuntimeProfilesControllerSlice>(
-    () => ({
-      runnerId,
-      draft: runtimeProfilesDraft,
-      baseline: baselineRuntimeProfiles,
-      supportsRuntimeProfiles,
-      secretValues,
-      validation: visibleRuntimeProfileValidation,
-      confirmEntries: profileConfirmEntries,
-      confirm: confirmProfileConfirm,
-      cancelConfirm: cancelProfileConfirm,
-      updateProfiles: updateRuntimeProfiles,
-      setSecretValues,
-      setActiveIncompleteEnvironmentRow,
-    }),
-    [
-      baselineRuntimeProfiles,
-      cancelProfileConfirm,
-      confirmProfileConfirm,
-      secretValues,
-      profileConfirmEntries,
-      runnerId,
-      runtimeProfilesDraft,
-      setActiveIncompleteEnvironmentRow,
-      setSecretValues,
-      supportsRuntimeProfiles,
-      updateRuntimeProfiles,
-      visibleRuntimeProfileValidation,
-    ],
-  );
+  const runtimeProfilesSlice: RuntimeProfilesControllerSlice = {
+    runnerId,
+    draft: runtimeProfilesDraft,
+    baseline: baselineRuntimeProfiles,
+    supportsRuntimeProfiles,
+    secretValues,
+    validation: visibleRuntimeProfileValidation,
+    confirmEntries: profileConfirmEntries,
+    confirm: confirmProfileConfirm,
+    cancelConfirm: cancelProfileConfirm,
+    updateProfiles: updateRuntimeProfiles,
+    setSecretValues,
+    setActiveIncompleteEnvironmentRow,
+  };
 
   const isSaving = saveOrchestration.isSaving || checkoutBusy;
   return {
@@ -632,7 +586,6 @@ export const useSettingsModalController = ({
     runtimeDefinitions,
     availableRuntimeDefinitions,
     getCatalogForRuntime: catalogState.getCatalogForRuntime,
-    getCatalogErrorForRuntime: catalogState.getCatalogErrorForRuntime,
     isCatalogLoadingForRuntime: catalogState.isCatalogLoadingForRuntime,
     catalogResources: catalogState.resources,
     modelSelection: reads.modelSelection(catalogState.resources, sharing.modelDefaults),
@@ -653,14 +606,11 @@ export const useSettingsModalController = ({
     promptValidationState: promptValidation.promptValidationState,
     openCodePermissionErrorCount: openCodePermissionErrors.length,
     worktreeCopyPathErrorCount,
-    hasPromptValidationErrors: promptValidation.hasPromptValidationErrors,
     selectedRepoPromptValidationErrors: promptValidation.selectedRepoPromptValidationErrors,
     selectedRepoPromptValidationErrorCount: promptValidation.selectedRepoPromptValidationErrorCount,
     settingsSectionErrorCountById: settingsSectionErrorCountByIdWithValidation,
     reusablePromptValidationState,
-    hasReusablePromptValidationErrors,
     runtimeAvailabilityValidationState: runtimeState.runtimeAvailabilityValidationState,
-    hasRuntimeAvailabilityErrors: runtimeState.hasRuntimeAvailabilityErrors,
     hasUnacknowledgedCodexDangerousSettings:
       codexDangerState.hasUnacknowledgedCodexDangerousSettings,
     claudeSettingsSaveError: claudePolicyState.claudeSettingsSaveError,

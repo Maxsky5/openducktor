@@ -348,5 +348,4 @@ const createWorkspaceState = (): WorkspaceStateContextValue => ({
   detectGithubRepository: unused,
   saveSettingsSnapshot: unused,
   previewSettingsSnapshotRuntime: unused,
-  saveAgentModelFavorites: unused,
 });

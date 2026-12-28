@@ -1,9 +1,5 @@
 import { formatSessionLink } from "@openducktor/contracts";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
-import {
-  isOutcomeUnknown,
-  RESULT_UNKNOWN_TITLE,
-} from "@openducktor/frontend-core/lib/command-outcome";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { resolveSessionProfileBadge } from "@openducktor/frontend-core/lib/runtime-profile-labels";
 import { isSubagentChat } from "@openducktor/frontend-core/queries/subagents";
@@ -19,6 +15,7 @@ import { type ReactElement, useState } from "react";
 import { Platform, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { StyleSheet } from "react-native-unistyles";
+import { toCommandFailure } from "@/host-session/command-outcome";
 import { InlineStackHeader } from "@/navigation/inline-stack-header";
 import { routes } from "@/navigation/routes";
 import { useClipboardCopy } from "@/platform/use-clipboard-copy";
@@ -73,14 +70,10 @@ export function SessionChildHeader({
       void naming.regenerate().then(
         () => feedback.show("success", "Side chat renamed"),
         (cause: unknown) => {
-          const unknown = isOutcomeUnknown(cause);
-          feedback.show(
-            unknown ? "warning" : "error",
-            unknown ? RESULT_UNKNOWN_TITLE : "Could not rename side chat",
-            {
-              description: errorMessage(cause),
-            },
-          );
+          const failure = toCommandFailure(cause, "Could not rename side chat");
+          feedback.show(failure.kind === "unknown" ? "warning" : "error", failure.title, {
+            description: failure.message,
+          });
         },
       );
       return;

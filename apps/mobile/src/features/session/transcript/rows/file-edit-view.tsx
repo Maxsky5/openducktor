@@ -74,9 +74,6 @@ const fileEditLabel = (data: FileEditData, status: FileEditStatus): string => {
   return `${STATUS_LABELS[status]} file ${data.filePath}${suffix}`;
 };
 
-const hasInlineFileEditContent = (data: FileEditData, isDeferred: boolean): boolean =>
-  !isDeferred && data.kind !== "path";
-
 function FileEditHeader({
   data,
   status,
@@ -122,28 +119,6 @@ function FileEditHeader({
   );
 }
 
-function FileEditBody({
-  hasContent,
-  data,
-  deferredMeta,
-  userPressed,
-}: {
-  hasContent: boolean;
-  data: FileEditData;
-  deferredMeta: ToolMeta | null;
-  userPressed: boolean;
-}): ReactElement | null {
-  if (hasContent) return <FileEditContent data={data} />;
-  if (!deferredMeta) return null;
-  return (
-    <DeferredFileEditContent
-      meta={deferredMeta}
-      filePath={data.filePath}
-      userPressed={userPressed}
-    />
-  );
-}
-
 /**
  * The desktop `AgentChatFileEditCard`: an outlined card with a header of the status icon, the
  * path in monospace with a bold file name, the M, A, or D badge, and the added and deleted line
@@ -162,9 +137,7 @@ export const FileEditView = memo(function FileEditView({
   resetKey: string;
   defaultOpen: boolean;
 }): ReactElement {
-  const isDeferred = deferredMeta !== null;
-  const hasContent = hasInlineFileEditContent(data, isDeferred);
-  const canExpand = hasContent || isDeferred;
+  const canExpand = deferredMeta !== null || data.kind !== "path";
   // The card follows the default until the reader presses it, so a running edit opens when its
   // diff arrives, as it does after a reload.
   const disclosure = useDisclosure(canExpand && defaultOpen, resetKey);
@@ -203,12 +176,15 @@ export const FileEditView = memo(function FileEditView({
         </View>
       )}
       {open ? (
-        <FileEditBody
-          hasContent={hasContent}
-          data={data}
-          deferredMeta={deferredMeta}
-          userPressed={disclosure.pressed}
-        />
+        deferredMeta ? (
+          <DeferredFileEditContent
+            meta={deferredMeta}
+            filePath={data.filePath}
+            userPressed={disclosure.pressed}
+          />
+        ) : (
+          <FileEditContent data={data} />
+        )
       ) : null}
     </View>
   );

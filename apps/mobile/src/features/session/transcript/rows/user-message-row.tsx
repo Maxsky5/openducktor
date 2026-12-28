@@ -1,6 +1,5 @@
 import { ModelMentionText } from "../../model-mention";
 import { pullRequestChipLabel } from "@openducktor/frontend-core/tasks/pull-requests/pull-request-presentation";
-import type { SentChatCitation } from "@openducktor/frontend-core/citations/chat-citation-block";
 import {
   buildUserMessageContent,
   type UserMessageContentNode,
@@ -23,7 +22,7 @@ import { StyleSheet } from "react-native-unistyles";
 import { TerminalExcerptLogSheet } from "@/features/composer/composer-terminal-excerpt-sheet";
 import { TranscriptSentFeedback } from "@/features/feedback/sent-feedback";
 import { ReferenceChip } from "@/features/session/reference-chip";
-import type { PullRequestReference, SentReviewComment } from "@openducktor/contracts";
+import type { PullRequestReference } from "@openducktor/contracts";
 import { useLinkOpener } from "@/rich-content/links/use-link-opener";
 import { MarkdownView } from "@/rich-content/markdown/markdown-view";
 import { SessionMentionChip } from "@/features/session/session-mention-chip";
@@ -208,10 +207,14 @@ function UserMessageBody({
     <>
       {/* The feedback comes first, so the message reads as a reply to it. */}
       {hasFeedback ? (
-        <BubbleFeedback
+        <TranscriptSentFeedback
           citations={citations}
           reviewComments={reviewComments}
-          beforeContent={nodes !== null || attachments.length > 0}
+          style={
+            nodes !== null || attachments.length > 0
+              ? styles.feedbackBeforeContent
+              : styles.feedbackAlone
+          }
         />
       ) : null}
       {nodes &&
@@ -305,7 +308,6 @@ export const UserMessageRow = memo(function UserMessageRow({
   const closeExcerpt = useCallback(() => setInspectedExcerpt(null), []);
 
   const { origin, isUnread } = display;
-  // A message that another agent or the tools sent names its sender above the bubble.
   const agentParty = readAgentParty(origin);
   return (
     <>
@@ -326,26 +328,6 @@ export const UserMessageRow = memo(function UserMessageRow({
     </>
   );
 });
-
-/** The read-only feedback chips in the bubble. A chip opens its comment. */
-function BubbleFeedback({
-  citations,
-  reviewComments,
-  beforeContent,
-}: {
-  citations: readonly SentChatCitation[];
-  reviewComments: readonly SentReviewComment[];
-  /** The bubble has text, contexts, or attachments under the chips. */
-  beforeContent: boolean;
-}): ReactElement {
-  return (
-    <TranscriptSentFeedback
-      citations={citations}
-      reviewComments={reviewComments}
-      style={beforeContent ? styles.feedbackBeforeContent : styles.feedbackAlone}
-    />
-  );
-}
 
 /** The automation, the Unread pill, and the time under the bubble, or nothing when the row has none. */
 function MessageMeta({

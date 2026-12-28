@@ -13,9 +13,6 @@ export type ToolCallSource = {
   rows: readonly AgentChatTranscriptRow[];
 };
 
-/** A tool call and its message, as the tool call screen shows it. */
-export type ShownToolCall = { message: AgentChatMessage; meta: ToolMeta };
-
 /**
  * The live transcripts of the open session screens, by session key. The tool call screen sits
  * above the session screen in the stack, so it reads the transcript that the session screen keeps
@@ -80,32 +77,31 @@ export const usePublishToolCallSource = (sessionKey: string, source: ToolCallSou
 /** The live call that matches in the rows of a transcript, or null when they lack it. */
 const findToolCallMatching = (
   rows: readonly AgentChatTranscriptRow[],
-  matches: (call: ShownToolCall) => boolean,
-): ShownToolCall | null => {
+  matches: (message: AgentChatMessage, meta: ToolMeta) => boolean,
+): AgentChatMessage | null => {
   // Recent calls are near the end, so the search starts there.
   const row = rows.findLast(
     (item) =>
       item.kind === "message" &&
       item.message.meta?.kind === "tool" &&
-      matches({ message: item.message, meta: item.message.meta }),
+      matches(item.message, item.message.meta),
   );
-  if (row?.kind !== "message" || row.message.meta?.kind !== "tool") return null;
-  return { message: row.message, meta: row.message.meta };
+  return row?.kind === "message" ? row.message : null;
 };
 
 /** The live call with this message ID in the rows of a transcript, or null when they lack it. */
 export const findToolCall = (
   rows: readonly AgentChatTranscriptRow[],
   messageId: string,
-): ShownToolCall | null => findToolCallMatching(rows, ({ message }) => message.id === messageId);
+): AgentChatMessage | null => findToolCallMatching(rows, (message) => message.id === messageId);
 
 /** The live call with these part and call IDs in the rows of a transcript, or null. */
 export const findHtmlPreviewCall = (
   rows: readonly AgentChatTranscriptRow[],
   partId: string,
   callId: string,
-): ShownToolCall | null =>
-  findToolCallMatching(rows, ({ meta }) => meta.partId === partId && meta.callId === callId);
+): AgentChatMessage | null =>
+  findToolCallMatching(rows, (_message, meta) => meta.partId === partId && meta.callId === callId);
 
 /** The session facts of a transcript, and the live message of one of its calls. */
 export type LiveToolCall = {
@@ -119,7 +115,7 @@ export type LiveToolCall = {
  */
 const useLiveToolCall = (
   sessionKey: string,
-  findCall: (rows: readonly AgentChatTranscriptRow[]) => ShownToolCall | null,
+  findCall: (rows: readonly AgentChatTranscriptRow[]) => AgentChatMessage | null,
 ): LiveToolCall => {
   const sources = useToolCallSources();
   const subscribe = useCallback(
@@ -129,7 +125,7 @@ const useLiveToolCall = (
   const context = useSyncExternalStore(subscribe, () => sources.get(sessionKey)?.context ?? null);
   const message = useSyncExternalStore(subscribe, () => {
     const source = sources.get(sessionKey);
-    return source ? (findCall(source.rows)?.message ?? null) : null;
+    return source ? findCall(source.rows) : null;
   });
   return { context, message };
 };

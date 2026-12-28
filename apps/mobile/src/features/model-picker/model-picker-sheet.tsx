@@ -1,7 +1,8 @@
 import { disabledSelectionMessage } from "@openducktor/core";
-import type { AgentModelFavorite } from "@openducktor/contracts";
 import type { AgentModelSelection } from "@openducktor/core";
 import type {
+  ModelPickerFavoriteState,
+  ModelPickerItem,
   ModelPickerRuntime,
   ModelPickerValue,
 } from "@openducktor/frontend-core/sessions/model-selection/model-picker-model";
@@ -16,17 +17,13 @@ import { KEEP_TOP_VISIBLE } from "@/ui/list-position";
 import { SearchField } from "@/ui/search-field";
 import { EmptyState } from "@/ui/states";
 import { Callout } from "@/ui/callout";
-import {
-  type ModelPickerListRow,
-  type ModelPickerLock,
-  selectedModelRowIndex,
-} from "./model-picker-rows";
+import { type ModelPickerListRow, selectedModelRowIndex } from "./model-picker-rows";
 import { ModelGroupHeader, ModelRow } from "./model-row";
 import { RuntimeRail } from "./runtime-rail";
 import { type ModelPicker, useModelPicker } from "./use-model-picker";
 import { modelPickerFavoriteDisabledReason } from "@openducktor/frontend-core/sessions/model-selection/model-picker-presentation";
-import type { AgentModelFavoritesState } from "@openducktor/frontend-core/sessions/model-selection/use-agent-model-favorites";
 import { useModelFavorites } from "./use-model-favorites";
+import type { AgentModelFavorite } from "@openducktor/contracts";
 import { useCommandGate } from "@/host-session/active-session-context";
 
 const keyOf = (row: ModelPickerListRow): string => row.key;
@@ -73,7 +70,7 @@ function CatalogNotices({ runtimes }: { runtimes: readonly ModelPickerRuntime[] 
 }
 
 /** A failed favorites read or save, with its retry, as the desktop picker shows it. */
-function FavoriteNotice({ state }: { state: AgentModelFavoritesState }): ReactElement | null {
+function FavoriteNotice({ state }: { state: ModelPickerFavoriteState }): ReactElement | null {
   if (state.readError) {
     return (
       <View style={styles.favoriteNotice}>
@@ -158,17 +155,7 @@ function ModelPickerContent({
   onChoose: ((value: ModelPickerValue) => void) | undefined;
 }): ReactElement {
   const { rows } = picker;
-  const valuesByKey = useMemo(
-    () => new Map(rows.flatMap((row) => (row.type === "model" ? [[row.key, row.item.value]] : []))),
-    [rows],
-  );
-  const choose = useCallback(
-    (key: string) => {
-      const value = valuesByKey.get(key);
-      if (value) onChoose?.(value);
-    },
-    [onChoose, valuesByKey],
-  );
+  const choose = useCallback((item: ModelPickerItem) => onChoose?.(item.value), [onChoose]);
   // A star change is a host command, so it waits for a live host connection, as Send does.
   const favoriteState = useModelFavorites(runnerId);
   const gate = useCommandGate();
@@ -176,16 +163,9 @@ function ModelPickerContent({
     ? modelPickerFavoriteDisabledReason(favoriteState)
     : "Available when the host connection is live.";
   const { toggleFavorite } = favoriteState;
-  const itemsByKey = useMemo(
-    () => new Map(rows.flatMap((row) => (row.type === "model" ? [[row.key, row.item]] : []))),
-    [rows],
-  );
   const toggle = useCallback(
-    (key: string) => {
-      const item = itemsByKey.get(key);
-      if (item) toggleFavorite(item.value, item.savedFavorites);
-    },
-    [itemsByKey, toggleFavorite],
+    (item: ModelPickerItem) => toggleFavorite(item.value, item.savedFavorites),
+    [toggleFavorite],
   );
   const renderItem = useCallback(
     ({ item }: { item: ModelPickerListRow }) =>
@@ -263,8 +243,7 @@ export function ModelPickerSheet({
   visible,
   runtimes,
   selection,
-  favorites = null,
-  lock = null,
+  favorites,
   disabled = false,
   onChoose,
   onClose,
@@ -275,10 +254,7 @@ export function ModelPickerSheet({
   /** One runtime shows its models without a choice of runtime. */
   runtimes: readonly ModelPickerRuntime[];
   selection: AgentModelSelection | null;
-  /** The favorite models of the host. The star of a row adds or removes one. */
-  favorites?: readonly AgentModelFavorite[] | null | undefined;
-  /** The runtime that the choice must keep, such as the runtime of an existing session. */
-  lock?: ModelPickerLock | null | undefined;
+  favorites: readonly AgentModelFavorite[] | null;
   /** True while a choice cannot apply, such as while the host connection is down. */
   disabled?: boolean | undefined;
   /** Without it, the sheet edits the favorites: a row does the same as its star. */
@@ -286,7 +262,7 @@ export function ModelPickerSheet({
   onClose: () => void;
 }): ReactElement {
   const runtimesPending = useAreRuntimesPending(runnerId);
-  const picker = useModelPicker({ visible, runtimes, selection, favorites, lock });
+  const picker = useModelPicker({ visible, runtimes, selection, favorites });
   const choose = useCallback(
     (value: ModelPickerValue) => {
       onChoose?.(value);

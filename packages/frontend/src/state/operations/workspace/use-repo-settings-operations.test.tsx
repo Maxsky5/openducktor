@@ -3,7 +3,6 @@ import { describe, expect, mock, test } from "bun:test";
 import {
   DEFAULT_AGENT_RUNTIMES,
   diffSettingsSnapshot,
-  type EffectiveRepoConfig,
   type RepositoryGitProviderContext,
   type SettingsSnapshot,
   type SettingsSnapshotSaveResult,
@@ -44,8 +43,11 @@ import {
   repoConfigQueryOptions,
   settingsSnapshotQueryOptions,
   workspaceQueryKeys,
+  writeWorkspaceListToQuery,
 } from "@openducktor/frontend-core/queries/workspace";
 import { customAgentRolesQueryOptions } from "@openducktor/frontend-core/queries/workspace-sessions";
+import { effectiveRepoConfigFixture } from "@openducktor/frontend-core/test-support/repo-config-fixture";
+import { useWorkspaceRepositorySettings } from "@/state/queries/use-workspace-repository-settings";
 import { useRepoSettingsOperations } from "./use-repo-settings-operations";
 import {
   TEST_RUNNER_ID,
@@ -76,7 +78,6 @@ const mountOperations = (
   const view = renderHook(
     () =>
       useRepoSettingsOperations({
-        activeWorkspace: workspace(),
         applyWorkspaceRecords: () => {},
         ...args,
       }),
@@ -161,37 +162,30 @@ const createRepoActions = (): RepoActions => ({
   defaultActionId: "test",
 });
 
-const createRepoConfig = (): EffectiveRepoConfig => ({
-  workspaceId: "repo-a",
-  blockedSharedSettings: null,
-  workspaceName: "repo-a",
-  environment: {},
-  checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo-a" } }],
-  branchPrefix: "codex/",
-  defaultTargetBranch: { remote: "origin", branch: "main" },
-  git: {},
-  hooks: { beforeWorktreeRemoval: ["b"] },
-  actions: createRepoActions(),
-  worktreeCopyPaths: [],
-  promptOverrides: {},
-  promptAppends: {},
-  agentStudioState: { openTaskIds: [] },
-  agentDefaults: {
-    spec: { runtimeKind: "opencode" as const, providerId: "openai", modelId: "gpt-5" },
-    build: {
-      runtimeKind: "opencode" as const,
-      providerId: "anthropic",
-      modelId: "claude-4",
-      variant: "v1",
+const createRepoConfig = () =>
+  effectiveRepoConfigFixture({
+    workspaceId: "repo-a",
+    workspaceName: "repo-a",
+    checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo-a" } }],
+    branchPrefix: "codex/",
+    hooks: { beforeWorktreeRemoval: ["b"] },
+    actions: createRepoActions(),
+    agentDefaults: {
+      spec: { runtimeKind: "opencode", providerId: "openai", modelId: "gpt-5" },
+      build: {
+        runtimeKind: "opencode",
+        providerId: "anthropic",
+        modelId: "claude-4",
+        variant: "v1",
+      },
+      qa: {
+        runtimeKind: "opencode",
+        providerId: "xai",
+        modelId: "grok",
+        profileId: "qa",
+      },
     },
-    qa: {
-      runtimeKind: "opencode" as const,
-      providerId: "xai",
-      modelId: "grok",
-      profileId: "qa",
-    },
-  },
-});
+  });
 
 describe("use-repo-settings-operations", () => {
   test("a favorite edit goes to its runner without loading settings and a failed edit preserves the cache", async () => {
@@ -224,20 +218,23 @@ describe("use-repo-settings-operations", () => {
     }
   });
 
-  test("throws when loading without an active workspace", async () => {
-    const { loadRepoSettings, cleanup } = mountOperations({}, { activeWorkspace: null });
-    try {
-      await expect(loadRepoSettings()).rejects.toThrow("Select a workspace first.");
-    } finally {
-      await cleanup();
-    }
-  });
-
   test("loads the selected runner's settings into normalized form values", async () => {
     const workspaceGetRepoConfig = mock(async () => createRepoConfig());
-    const { loadRepoSettings, cleanup } = mountOperations({ workspaceGetRepoConfig });
+    const connection = createTestClientConnection({
+      client: { workspaceGetRepoConfig, workspaceGetGitProviderContext: async () => null },
+    });
+    const view = renderHook(
+      () =>
+        useWorkspaceRepositorySettings({ activeWorkspaceId: "repo-a", runnerId: TEST_RUNNER_ID }),
+      {
+        wrapper: ({ children }) => (
+          <QueryProvider connection={connection}>{children}</QueryProvider>
+        ),
+      },
+    );
+    const unmount = restoreAfterTestBody(view.unmount);
     try {
-      const loaded = await loadRepoSettings();
+      const loaded = await view.result.current.loadRepoSettings();
       expect(workspaceGetRepoConfig).toHaveBeenCalledWith("repo-a", TEST_RUNNER_ID);
       expect(loaded).toEqual({
         worktreeBasePath: "",
@@ -273,7 +270,8 @@ describe("use-repo-settings-operations", () => {
         },
       });
     } finally {
-      await cleanup();
+      unmount();
+      await connection.dispose();
     }
   });
 
@@ -418,7 +416,9 @@ describe("use-repo-settings-operations", () => {
     "reports a reload failure after a $type result and preserves the previous snapshot (cached $cached)",
     async ({ type, cached }) => {
       const workspaces = [workspace()];
-      const applyWorkspaceRecords = mock(() => {});
+      const applyWorkspaceRecords = mock((records: WorkspaceRecord[]) => {
+        writeWorkspaceListToQuery(queryClient, records);
+      });
       const { queryClient, saveSettingsSnapshot, cleanup } = mountOperations(
         {
           workspaceSaveSettingsSnapshot: async () => ({

@@ -16,7 +16,7 @@ import {
 import { useAgentChatComposerDraftState } from "@openducktor/frontend-core/sessions/composer/use-agent-chat-composer-draft-state";
 import { useWorkspaceSessionDraftCore } from "@openducktor/frontend-core/workspace-sessions/create/use-workspace-session-draft-core";
 import { useNavigation, useRouter } from "expo-router";
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { useFeedbackStore } from "@/app-shell/app-services";
 import { draftFlushVisibility } from "@/composition/app-visibility";
 import { useMobileWorkspaces } from "@/composition/workspace-selection";
@@ -29,7 +29,6 @@ import {
 import { useSessionMentions } from "@/features/composer/use-session-mentions";
 import { useComposerDraftEditor } from "@/features/composer/use-composer-draft-editor";
 import { useComposerInteractions } from "@/features/composer/use-composer-interactions";
-import { useModelFavorites } from "@/features/model-picker/use-model-favorites";
 import { useCommandGate } from "@/host-session/active-session-context";
 import { closeScreen } from "@/navigation/close-screen";
 import { workspaceSessionRoute } from "@/navigation/routes";
@@ -62,7 +61,6 @@ export function useNewChatDraftController({
   const { workspaces } = useMobileWorkspaces();
   const runner = useWorkspaceDraftRunner(workspace, draft);
   const { choice, checkout, target } = runner;
-  const { favorites } = useModelFavorites(choice.runnerId);
   const gate = useCommandGate();
   const navigation = useNavigation();
   const router = useRouter();
@@ -116,20 +114,14 @@ export function useNewChatDraftController({
     : null;
   const model = useMemo(
     () =>
-      toNewChatModel(
-        core.model,
-        core.defaultModelSelection,
-        {
-          pending: core.optionsModel.repoConfig.isPending,
-          error: repoSettingsError,
-        },
-        favorites,
-      ),
+      toNewChatModel(core.model, core.defaultModelSelection, {
+        pending: core.optionsModel.repoConfig.isPending,
+        error: repoSettingsError,
+      }),
     [
       core.defaultModelSelection,
       core.model,
       core.optionsModel.repoConfig.isPending,
-      favorites,
       repoSettingsError,
     ],
   );
@@ -181,25 +173,15 @@ export function useNewChatDraftController({
   });
   const fieldText = composerFieldText(policy, policyModel, useCompactHeight());
 
-  const submitStateRef = useRef({
-    canSubmit: core.validation.canSubmit,
-    sendDisabled: policy.sendDisabled,
-  });
-  useLayoutEffect(() => {
-    submitStateRef.current = {
-      canSubmit: core.validation.canSubmit,
-      sendDisabled: policy.sendDisabled,
-    };
-  }, [core.validation.canSubmit, policy.sendDisabled]);
-
   const { submit: submitCore, switchWorkspace: switchWorkspaceCore, discardPolicy } = core.actions;
   const { setPreSaveError } = core;
   const { isStarting } = core.startup;
   const { workspaceId } = workspace;
+  const { canSubmit } = core.validation;
+  const { sendDisabled } = policy;
 
   const handleSend = useCallback(async () => {
-    const currentSubmit = submitStateRef.current;
-    if (isStarting || !currentSubmit.canSubmit || currentSubmit.sendDisabled) return;
+    if (isStarting || !canSubmit || sendDisabled) return;
     const submittedDraft = editor.draftRef.current;
     if (!draftHasMeaningfulContent(submittedDraft)) return;
     haptics.light();
@@ -230,6 +212,7 @@ export function useNewChatDraftController({
       feedback.show("error", "Could not start session", { description: err.message });
     }
   }, [
+    canSubmit,
     editor.draftRef,
     feedback,
     isHandedOff,
@@ -238,6 +221,7 @@ export function useNewChatDraftController({
     navigation,
     onSavedUnbound,
     router,
+    sendDisabled,
     setPreSaveError,
     submitCore,
     workspaceId,
@@ -248,7 +232,6 @@ export function useNewChatDraftController({
   }, [handleSend]);
 
   const handleDiscard = useCallback(() => {
-    if (discardPolicy === "blocked") return;
     blurFocusedField();
     discardDraft(draftId, discardPolicy, () => {
       markHandedOff();

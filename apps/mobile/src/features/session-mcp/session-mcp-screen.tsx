@@ -1,10 +1,8 @@
-import type { SessionMcpNotice } from "@openducktor/contracts";
-import type { AgentSessionState } from "@openducktor/frontend-core/types/agent-orchestrator";
+import { useAgentSessionField } from "@openducktor/frontend-core/sessions/session-store-hooks";
 import { Stack, useLocalSearchParams } from "expo-router";
 import type { ReactElement } from "react";
 import { ScrollView } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
-import { useSessionSelector } from "@/features/session/use-session-selector";
 import { routeParam } from "@/navigation/route-params";
 import { readRouteSessionIdentity } from "@/navigation/session-route-params";
 import { Screen, useScreenEndSpace } from "@/ui/screen";
@@ -12,10 +10,6 @@ import { EmptyState } from "@/ui/states";
 import { ReadOnlySessionMcpBody } from "./session-mcp-readonly-body";
 
 const TITLE = "MCP Servers";
-
-const selectMcpNotices = (
-  session: AgentSessionState | null,
-): readonly SessionMcpNotice[] | undefined => session?.mcpNotices;
 
 /**
  * The MCP servers of a session, as a work view that the session menu opens, such as Files or
@@ -26,7 +20,7 @@ export function SessionMcpScreen(): ReactElement {
   const workspaceId = routeParam(params["workspaceId"]);
   const parsed = readRouteSessionIdentity(params);
   const identity = parsed.ok ? parsed.identity : null;
-  const mcpNotices = useSessionSelector(identity, selectMcpNotices, Object.is);
+  const mcpNotices = useAgentSessionField(identity, "mcpNotices");
   const endSpace = useScreenEndSpace(16);
   return (
     <Screen background="grouped">

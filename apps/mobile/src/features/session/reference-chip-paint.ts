@@ -99,6 +99,7 @@ export const referenceChipColors = (
         borderColor: "transparent",
         color: dark ? palette.amber200 : desktop.secondaryForeground,
       };
+    case "terminal_excerpt":
     case "pull_request":
       return {
         backgroundColor: dark ? fill(palette.emerald500) : palette.emerald100,
@@ -110,12 +111,6 @@ export const referenceChipColors = (
         backgroundColor: desktop.infoSurface,
         borderColor: desktop.infoBorder,
         color: desktop.infoSurfaceForeground,
-      };
-    case "terminal_excerpt":
-      return {
-        backgroundColor: dark ? fill(palette.emerald500) : palette.emerald100,
-        borderColor: dark ? edge(palette.emerald800) : palette.emerald200,
-        color: dark ? palette.emerald200 : palette.emerald800,
       };
     case "session_task":
     case "session_chat":

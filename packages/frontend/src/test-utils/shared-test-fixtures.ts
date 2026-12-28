@@ -146,9 +146,6 @@ export const createWorkspaceStateFixture = (
       throw new Error("previewSettingsSnapshotRuntime is not configured for this test.");
     },
     saveSettingsSnapshot: async () => savedSettingsResult(),
-    saveAgentModelFavorites: async () => {
-      throw new Error("saveAgentModelFavorites is not configured for this test.");
-    },
     ...overrides,
   };
 };

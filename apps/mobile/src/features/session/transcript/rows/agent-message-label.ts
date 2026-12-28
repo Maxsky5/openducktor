@@ -1,9 +1,10 @@
 import type { SessionKey } from "@openducktor/contracts";
 import type { SessionDirectoryLookup } from "@openducktor/frontend-core/queries/session-directory";
 import { TOOLS_SENDER_NAME } from "@openducktor/frontend-core/sessions/messages/agent-chat-user-message-content";
-import type {
-  SessionToolLine,
-  SessionToolStatus,
+import {
+  previewLine,
+  type SessionToolLine,
+  type SessionToolStatus,
 } from "@openducktor/frontend-core/sessions/messages/session-tool-call";
 import { SESSION_PLACEHOLDER_LABEL } from "@openducktor/frontend-core/sessions/session-directory-presentation";
 import { formatAgentDuration } from "@openducktor/frontend-core/sessions/transcript/format-agent-duration";
@@ -36,13 +37,6 @@ export const agentPartyTitle = (party: AgentParty, lookup: SessionDirectoryLooku
   if (lookup.status === "available") return lookup.entry.displayName;
   return party.title ?? (party.session ? SESSION_PLACEHOLDER_LABEL : party.label);
 };
-
-/** The desktop `previewLine`: the first line of a Markdown text without its marks. */
-export const previewLine = (text: string): string =>
-  (text.split("\n").find((line) => line.trim().length > 0) ?? "")
-    .replace(/^\s*(?:[#>*-]+\s*)+/, "")
-    .replace(/[`*_]/g, "")
-    .trim();
 
 /** The states of a wait: running, the reply, or why no reply came. */
 export type ExchangeReply =

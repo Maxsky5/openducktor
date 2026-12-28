@@ -5,11 +5,10 @@ import { closeScreen } from "@/navigation/close-screen";
 export function useGuardedStartupSheetClose(
   navigation: Parameters<typeof closeScreen>[0],
   preventRemove: boolean,
-  onPreventedRemove?: () => void,
 ): () => void {
   const [closing, setClosing] = useState(false);
   const closed = useRef(false);
-  const allowRemoval = usePreventRemove(!closing && preventRemove, onPreventedRemove);
+  const allowRemoval = usePreventRemove(!closing && preventRemove);
   return useCallback(() => {
     if (closed.current) return;
     closed.current = true;

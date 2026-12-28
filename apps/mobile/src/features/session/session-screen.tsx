@@ -379,10 +379,11 @@ function SessionTargetResolver({
       acceptedLink?.to.runtimeProfileId ??
       (ownerRecord.kind === "chat" ? ownerRecord.record.runtimeProfileId : undefined) ??
       sessionProfileId;
-    const resolvedTarget: SessionTarget = {
+    return {
       workspace,
       checkout,
       identity: displayIdentity,
+      runtimeProfileId,
       sessionKey: agentSessionIdentityKey(displayIdentity),
       readOnly: readOnly || isReadOnlyByHandoff,
       owner: ownerRecord,
@@ -391,10 +392,6 @@ function SessionTargetResolver({
       sessionScope: transcriptScope ?? resolution.sessionScope,
       workOwner,
     };
-    if (runtimeProfileId) {
-      resolvedTarget.runtimeProfileId = runtimeProfileId;
-    }
-    return resolvedTarget;
   }, [
     acceptedIdentities,
     acceptedLink,

@@ -67,11 +67,7 @@ function PendingInputList({ focus, scrollRef }: PendingInputProps): ReactElement
     [allRuntimeDefinitions, identity.runtimeKind],
   );
 
-  const approvalIds = useMemo(
-    () => pendingApprovals.map((request) => request.requestId),
-    [pendingApprovals],
-  );
-  const failures = useReplyFailures(approvalIds);
+  const failures = useReplyFailures();
   const { record, clear } = failures;
   const replyWithOutcome = useCallback(
     async (

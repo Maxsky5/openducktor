@@ -1,4 +1,3 @@
-import { plural } from "@openducktor/frontend-core/lib/plural";
 import {
   formatToolInput,
   readToolDetailAvailability,
@@ -9,7 +8,7 @@ import { getToolDuration } from "@openducktor/frontend-core/sessions/messages/to
 import { getToolLifecyclePhase } from "@openducktor/frontend-core/sessions/messages/tool-lifecycle";
 import { formatAgentDuration } from "@openducktor/frontend-core/sessions/transcript/format-agent-duration";
 import { type ReactElement, type ReactNode, useMemo } from "react";
-import { View } from "react-native";
+import { ScrollView, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { useAppTheme } from "@/theme/app-theme-context";
 import { monoWeight, sansWeight } from "@/theme/tokens";
@@ -33,12 +32,10 @@ export function StatusLine({
   timeLabel,
   exitCode,
   timeoutMs,
-  lineCount = 0,
 }: {
   meta: ToolMeta;
   exitCode: number | null;
   timeoutMs: number | null;
-  lineCount?: number;
 } & DetailsTiming): ReactElement {
   const { desktop } = useAppTheme();
   const phase = getToolLifecyclePhase(meta);
@@ -47,12 +44,11 @@ export function StatusLine({
     durationMs === null ? null : formatAgentDuration(durationMs),
     timeLabel || null,
     timeoutMs === null ? null : `Timeout ${formatAgentDuration(timeoutMs)}`,
-    lineCount > 0 ? plural(lineCount, "line") : null,
   ].filter((fact) => fact !== null);
   const failedExit = exitCode !== null && exitCode !== 0 ? exitCode : null;
   return (
     <View style={styles.statusLine}>
-      <ToolStatusIcon phase={phase} decorative />
+      <ToolStatusIcon phase={phase} />
       <ToolStatusLabel phase={phase} style={styles.status} />
       {failedExit === null ? null : (
         <Text
@@ -73,6 +69,27 @@ export function StatusLine({
         </Text>
       ))}
     </View>
+  );
+}
+
+/** The scroll view of the details of a call that ran no command, with its status line first. */
+export function DetailsScroll({
+  meta,
+  messageTimestamp,
+  timeLabel,
+  children,
+}: { meta: ToolMeta; children: ReactNode } & DetailsTiming): ReactElement {
+  return (
+    <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
+      <StatusLine
+        meta={meta}
+        messageTimestamp={messageTimestamp}
+        timeLabel={timeLabel}
+        exitCode={null}
+        timeoutMs={null}
+      />
+      {children}
+    </ScrollView>
   );
 }
 
@@ -205,6 +222,13 @@ function DetailsBlock({
 }
 
 const styles = StyleSheet.create((theme) => ({
+  scroll: { flex: 1 },
+  scrollContent: {
+    gap: theme.space.md,
+    paddingHorizontal: theme.layout.screenPadding,
+    paddingTop: theme.space.sm,
+    paddingBottom: theme.space.lg,
+  },
   exitChip: {
     ...monoWeight("regular"),
     fontSize: 11.5,

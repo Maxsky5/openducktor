@@ -297,7 +297,6 @@ export function TranscriptList({
             partId: view.partId,
             callId: view.callId,
             title: view.title,
-            mode: view.mode,
           }).params,
         );
         return;

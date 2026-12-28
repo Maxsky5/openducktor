@@ -16,7 +16,6 @@ export function CommentComposer({
   title,
   initialText,
   placeholder,
-  saveLabel,
   editing,
   onSave,
   onCancel,
@@ -25,7 +24,6 @@ export function CommentComposer({
   title: string;
   initialText: string;
   placeholder: string;
-  saveLabel: string;
   /** True for an edit of a saved comment: the save control shows a check mark. */
   editing: boolean;
   onSave: (text: string) => void;
@@ -79,8 +77,7 @@ export function CommentComposer({
           radius={16}
           hitSlop={8}
           accessibilityRole="button"
-          accessibilityLabel={saveLabel}
-          accessibilityState={{ disabled: !canSave }}
+          accessibilityLabel={editing ? "Save" : "Comment"}
           style={[styles.send, canSave ? styles.sendReady : styles.sendIdle]}
         >
           <Icon

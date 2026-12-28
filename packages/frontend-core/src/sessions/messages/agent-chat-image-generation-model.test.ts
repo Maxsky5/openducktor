@@ -51,18 +51,14 @@ describe("image generation model", () => {
       ),
     ).toEqual({
       kind: "metadata",
-      ref,
-      itemId: "item-1",
-      turnId: "t1",
+      input: { runnerId: ref.runnerId, ref, itemId: "item-1", turnId: "t1" },
     });
   });
 
   test("plans a revision read for an image with output", () => {
     expect(resolveGeneratedImagePreviewPlan(part({ output: OUTPUT }), ref, runtimes)).toEqual({
       kind: "revision",
-      ref,
-      itemId: "item-1",
-      revision: "r1",
+      input: { runnerId: ref.runnerId, ref, itemId: "item-1", revision: "r1" },
     });
   });
 

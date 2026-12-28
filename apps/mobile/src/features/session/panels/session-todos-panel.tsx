@@ -18,9 +18,7 @@ import { LoaderSpinner } from "@/ui/loader-spinner";
 import { useSessionTarget } from "../session-target";
 import { useSessionFacts } from "../use-session-facts";
 import { useSessionRuntimeInfo } from "../use-session-runtime-info";
-import { type SessionPanelVariant, SidePanelSection } from "./panel-frames";
-
-export type { SessionPanelVariant } from "./panel-frames";
+import { SidePanelSection } from "./panel-frames";
 
 const STATUS_TEXT = {
   completed: "done",
@@ -49,7 +47,7 @@ export const useVisibleSessionTodos = () => {
 export function SessionTodosPanel({
   variant,
 }: {
-  variant: SessionPanelVariant;
+  variant: "inline" | "side";
 }): ReactElement | null {
   const facts = useSessionFacts();
   const visible = useVisibleSessionTodos();

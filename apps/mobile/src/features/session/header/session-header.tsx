@@ -4,19 +4,14 @@ import { isChildChat, SideChatContext } from "@openducktor/frontend-core/session
 import { SessionSideChatsSheet } from "../panels/session-side-chats-sheet";
 import { SessionNoticeRow } from "../session-notice-row";
 import { type ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
-import {
-  formatSessionLink,
-  type PullRequest,
-  type SessionMcpNotice,
-  type WorkspaceSession,
-} from "@openducktor/contracts";
+import { formatSessionLink, type PullRequest, type WorkspaceSession } from "@openducktor/contracts";
 import {
   SESSION_PULL_REQUEST_MERGE_ACTION_LABEL,
   useSessionPullRequestMergeAction,
 } from "@openducktor/frontend-core/sessions/pull-requests/session-pull-request-merge-action";
 import { SessionPullRequestMergeSheet } from "./session-pull-request-merge-sheet";
+import { useAgentSessionField } from "@openducktor/frontend-core/sessions/session-store-hooks";
 import { useSessionMcpCapability } from "@openducktor/frontend-core/session-mcp/session-mcp-capabilities";
-import type { AgentSessionState } from "@openducktor/frontend-core/types/agent-orchestrator";
 import { SESSION_LINK_COPIED_MESSAGE } from "@openducktor/frontend-core/workspace-sessions/workspace-session-menu";
 import { agentSessionIdentityKey } from "@openducktor/frontend-core/lib/agent-session-identity";
 
@@ -41,7 +36,6 @@ import { type ActionMenuItem, ActionMenu } from "@/ui/action-menu";
 import { type IconName } from "@/ui/icon";
 import { IconButton } from "@/ui/icon-button";
 import { useOpenedOnce } from "@/ui/use-opened-once";
-import { useSessionSelector } from "../use-session-selector";
 import { useSessionSubagents } from "../panels/session-subagents-sheet";
 import { type SessionTarget, useSessionTarget } from "../session-target";
 import { sessionAddressOfTarget } from "../session-visible-target";
@@ -358,7 +352,7 @@ function useSessionHeaderMenu(target: SessionTarget, pullRequest: PullRequest | 
   // A Subagent session only shows its own activity, so it lists no Subagents.
   const subagents = useSessionSubagents(!readOnly);
   const mcpSupported = useSessionMcpCapability();
-  const mcpNotices = useSessionSelector(identity, selectMcpNotices, Object.is);
+  const mcpNotices = useAgentSessionField(identity, "mcpNotices");
   const router = useRouter();
   const openMcp = useCallback(
     () => router.push(routes.mcpServers(workspace.workspaceId, identity)),
@@ -406,9 +400,8 @@ function useSessionHeaderMenu(target: SessionTarget, pullRequest: PullRequest | 
  * The desktop session page header in the navigation bar. The title of a task session opens the
  * task details, as the desktop title button. A task session has the desktop session selector and
  * quick actions as two menus, and on a phone in portrait the desktop workflow rail under the bar,
- * which shows the role and the state of each session. A menu holds the task details and Copy Task ID of a task session,
- * Rename, Copy Working Directory, and Archive Chat of a chat, and the work views. The composer
- * shows the model and the context use; the runtime status shows above the composer.
+ * which shows the role and the state of each session. The composer shows the model and the context
+ * use; the runtime status shows above the composer.
  */
 export function SessionHeader({
   showsRail,
@@ -564,11 +557,6 @@ function useChatPullRequestMergeMenu(workspaceId: string, chat: WorkspaceSession
     ) : null,
   };
 }
-
-/** The MCP notices of a session, for its menu item. */
-const selectMcpNotices = (
-  session: AgentSessionState | null,
-): readonly SessionMcpNotice[] | undefined => session?.mcpNotices;
 
 /** The detail of the MCP Servers item: how many notices the servers have. */
 const mcpNoticeDetail = (count: number): string => (count === 1 ? "1 notice" : `${count} notices`);

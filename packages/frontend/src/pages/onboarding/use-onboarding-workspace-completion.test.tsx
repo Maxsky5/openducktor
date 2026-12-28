@@ -67,7 +67,6 @@ describe("useOnboardingWorkspaceCompletion", () => {
         runtimeApplications: [],
         refreshError: null,
       }),
-      saveAgentModelFavorites: async () => settingsSnapshot.agentModelFavorites,
     } satisfies WorkspaceStateContextValue;
     const wrapper = ({ children }: PropsWithChildren): React.ReactElement => (
       <ClientConnectionProvider connection={connection}>

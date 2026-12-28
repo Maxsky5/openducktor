@@ -1,8 +1,4 @@
-import type { AgentAttachmentKind } from "@openducktor/core";
-import {
-  isPreviewableAttachmentKind,
-  toTranscriptAttachment,
-} from "@openducktor/frontend-core/drafts/agent-chat-attachments";
+import { toTranscriptAttachment } from "@openducktor/frontend-core/drafts/agent-chat-attachments";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import type { UserAttachmentPart } from "@openducktor/frontend-core/sessions/messages/agent-chat-user-message-content";
 import { useQuery } from "@tanstack/react-query";
@@ -10,6 +6,10 @@ import { Image } from "expo-image";
 import { memo, type ReactElement, useMemo } from "react";
 import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
+import {
+  ATTACHMENT_KIND_ICONS,
+  ATTACHMENT_KIND_LABELS,
+} from "@/features/composer/composer-attachments";
 import { useActiveSession } from "@/host-session/active-session-context";
 import { resourceFileQueryOptions } from "@/platform/resource-files";
 import { useResourceFiles } from "@/platform/resource-files-context";
@@ -17,26 +17,11 @@ import { useImageActions } from "@/rich-content/images/use-image-actions";
 import { useAppTheme } from "@/theme/app-theme-context";
 import { sansWeight } from "@/theme/tokens";
 import { LoaderSpinner } from "@/ui/loader-spinner";
-import { Icon, type IconName } from "@/ui/icon";
+import { Icon } from "@/ui/icon";
 import { Text } from "@/ui/text";
 import { Touchable } from "@/ui/touchable";
 import { useTranscriptRows } from "../transcript-rows-context";
 import { useRowVisible } from "../transcript-visibility";
-
-/** The desktop `ATTACHMENT_ICON` of each attachment kind. */
-const KIND_ICONS = {
-  image: "image",
-  audio: "file-audio-2",
-  video: "film",
-  pdf: "file-text",
-} satisfies Record<AgentAttachmentKind, IconName>;
-
-const KIND_LABELS = {
-  image: "Image",
-  audio: "Audio",
-  video: "Video",
-  pdf: "PDF",
-} satisfies Record<AgentAttachmentKind, string>;
 
 /**
  * The desktop transcript attachment chip: a card 128 wide with an image thumbnail from the host
@@ -54,10 +39,9 @@ export const AttachmentPreview = memo(function AttachmentPreview({
   const attachment = toTranscriptAttachment(part.attachment);
   const previewable =
     attachment.kind === "image" &&
-    isPreviewableAttachmentKind(attachment.kind) &&
     attachment.localPreviewAvailable !== false &&
     attachment.path.trim().length > 0;
-  const label = `${KIND_LABELS[attachment.kind]} attachment ${attachment.name}`;
+  const label = `${ATTACHMENT_KIND_LABELS[attachment.kind]} attachment ${attachment.name}`;
   return (
     <View
       style={styles.chip}
@@ -79,7 +63,7 @@ export const AttachmentPreview = memo(function AttachmentPreview({
       ) : null}
       <View style={styles.name}>
         <Icon
-          name={KIND_ICONS[attachment.kind]}
+          name={ATTACHMENT_KIND_ICONS[attachment.kind]}
           size={16}
           colorValue={theme.desktop.mutedForeground}
         />

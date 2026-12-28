@@ -1,4 +1,5 @@
 import "@openducktor/frontend-core/test-support/dom-environment";
+import { catalogModel } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import { describe, expect, test } from "bun:test";
 import { CODEX_RUNTIME_DESCRIPTOR, OPENCODE_RUNTIME_DESCRIPTOR } from "@openducktor/contracts";
 import type { ModelPickerRuntime } from "@openducktor/frontend-core/sessions/model-selection/model-picker-model";
@@ -11,7 +12,6 @@ const inputs = (): Input => ({
   visible: true,
   selection: { runtimeKind: "opencode", providerId: "openai", modelId: "model" },
   favorites: [],
-  lock: null,
   runtimes: [
     {
       descriptor: OPENCODE_RUNTIME_DESCRIPTOR,
@@ -19,16 +19,7 @@ const inputs = (): Input => ({
       resource: {
         status: "ready",
         catalog: {
-          models: [
-            {
-              id: "openai/model",
-              providerId: "openai",
-              providerName: "OpenAI",
-              modelId: "model",
-              modelName: "Ready model",
-              variants: [],
-            },
-          ],
+          models: [catalogModel("openai", "OpenAI", "model", "Ready model")],
           defaultModelsByProvider: {},
         },
       },
@@ -75,32 +66,18 @@ describe("useModelPicker", () => {
     }
   });
 
-  test.each([false, true])(
-    "shows a ready model without waiting for another runtime, locked=%s",
-    async (locked) => {
-      const input = inputs();
-      if (locked) input.lock = { runtimeKind: "opencode", reason: "Keep the session runtime." };
-      const harness = createHookHarness(useModelPicker, input);
-      try {
-        await harness.mount();
-        expect(
-          harness
-            .getLatest()
-            .rows.some((row) => row.type === "model" && row.item.model.modelName === "Ready model"),
-        ).toBe(true);
-      } finally {
-        await harness.unmount();
-      }
-    },
-  );
-
-  test("waits for the locked runtime even when another runtime has models", async () => {
-    const input = inputs();
-    input.lock = { runtimeKind: "codex", reason: "Keep the session runtime." };
-    const harness = createHookHarness(useModelPicker, input);
+  test("shows a ready model without waiting for another runtime", async () => {
+    const harness = createHookHarness(useModelPicker, inputs());
     try {
       await harness.mount();
-      expect(harness.getLatest().rows.some((row) => row.type === "model")).toBe(false);
+      expect(
+        harness
+          .getLatest()
+          .rows.some((row) => row.type === "model" && row.item.model.modelName === "Ready model"),
+      ).toBe(true);
+      expect(
+        harness.getLatest().shownRuntimes.some((runtime) => runtime.resource.status === "loading"),
+      ).toBe(false);
     } finally {
       await harness.unmount();
     }

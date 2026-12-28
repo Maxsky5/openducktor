@@ -66,9 +66,6 @@ const workspaceState = {
   detectGithubRepository: async () => null,
   previewSettingsSnapshotRuntime: async () => ({ impact: null }),
   saveSettingsSnapshot: async () => savedSettingsResult(),
-  saveAgentModelFavorites: async () => {
-    throw new Error("saveAgentModelFavorites is not used in this test");
-  },
 } satisfies WorkspaceStateContextValue;
 
 const documentState = {
