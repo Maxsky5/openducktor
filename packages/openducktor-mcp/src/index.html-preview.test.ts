@@ -10,6 +10,7 @@ import {
   connectClientWithEnv,
   MANAGED_TOOLS,
   startMockBridge,
+  startupRequestsInOrder,
   useMcpServerTestLifecycle,
 } from "./test-support/mcp-server-harness";
 
@@ -53,7 +54,7 @@ describe("odt_publish_html", () => {
     };
     expect(odtPublishHtmlResultSchema.parse(JSON.parse(text.text))).toEqual(expected);
     expect(result.structuredContent).toEqual(expected);
-    expect(bridge.requests).toEqual([
+    expect(startupRequestsInOrder(bridge.requests)).toEqual([
       { url: "/invoke/odt_mcp_ready", body: {} },
       { url: "/invoke/odt_list_workspaces", body: {} },
       {

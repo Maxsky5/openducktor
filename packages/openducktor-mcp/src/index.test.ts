@@ -5,6 +5,7 @@ import {
   expectToolError,
   readToolInputProperties,
   startMockBridge,
+  startupRequestsInOrder,
   taskReadPayload,
   taskSummaryPayload,
   useMcpServerTestLifecycle,
@@ -59,7 +60,7 @@ describe("MCP server tool results", () => {
         },
       ]);
       expect(error.details).toEqual({ toolName: "odt_read_task" });
-      expect(bridge.requests).toEqual([
+      expect(startupRequestsInOrder(bridge.requests)).toEqual([
         { url: "/invoke/odt_mcp_ready", body: {} },
         { url: "/invoke/odt_list_workspaces", body: {} },
       ]);
@@ -373,7 +374,7 @@ describe("MCP server tool results", () => {
           },
         ],
       });
-      expect(bridge.requests).toEqual([
+      expect(startupRequestsInOrder(bridge.requests)).toEqual([
         { url: "/invoke/odt_mcp_ready", body: {} },
         { url: "/invoke/odt_list_workspaces", body: {} },
       ]);
@@ -450,7 +451,7 @@ describe("MCP server tool results", () => {
         },
         { type: "image", data: "BAU=", mimeType: "image/webp" },
       ]);
-      expect(bridge.requests).toEqual([
+      expect(startupRequestsInOrder(bridge.requests)).toEqual([
         { url: "/invoke/odt_mcp_ready", body: {} },
         { url: "/invoke/odt_list_workspaces", body: {} },
         {
@@ -483,7 +484,7 @@ describe("MCP server tool results", () => {
       const contentResult = result;
 
       expect(contentResult.structuredContent).toEqual(taskReadPayload);
-      expect(bridge.requests).toEqual([
+      expect(startupRequestsInOrder(bridge.requests)).toEqual([
         { url: "/invoke/odt_mcp_ready", body: {} },
         { url: "/invoke/odt_list_workspaces", body: {} },
         {

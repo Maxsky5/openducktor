@@ -132,6 +132,12 @@ export const MANAGED_TOOLS = ODT_MCP_TOOL_NAMES.join(",");
 export const BROWSER_CLOSE_FAILURE =
   "The user shares this tab. You can close only your agent tabs.";
 
+/** The server sends its two startup requests at the same time, so the bridge gets them in any order. */
+export const startupRequestsInOrder = (requests: RecordedRequest[]): RecordedRequest[] => [
+  ...requests.slice(0, 2).toSorted((left, right) => right.url.localeCompare(left.url)),
+  ...requests.slice(2),
+];
+
 export const startMockBridge = async (
   options: {
     artifactReadResult?: ReadTaskArtifactsResult;
