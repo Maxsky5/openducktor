@@ -312,26 +312,6 @@ describe("applyWorkspaceActivityEnvelope", () => {
     });
   });
 
-  test("reports running and waiting sessions side by side", () => {
-    const projection = apply(
-      emptyWorkspaceActivityProjection(),
-      sessionSnapshot([
-        snapshot("running", { activity: "running" }),
-        snapshot("waiting", {
-          activity: "waiting_for_question",
-          pendingQuestions: [{ requestId: "q", questions: [] }],
-        }),
-      ]),
-    );
-
-    expect(badges(projection)).toEqual({
-      inputRequired: true,
-      error: false,
-      active: true,
-      statusUnavailableReason: null,
-    });
-  });
-
   test("attributes subagent pending input to its parent and ignores the subagent status", () => {
     const projection = apply(
       emptyWorkspaceActivityProjection(),

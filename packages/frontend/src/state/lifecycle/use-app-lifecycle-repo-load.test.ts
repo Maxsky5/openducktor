@@ -38,21 +38,18 @@ const createNotifications = (): LifecycleNotificationPort => ({
 
 const readyCheck = (): TaskStoreCheck => createTaskStoreCheckFixture();
 const blockingCheck = (): TaskStoreCheck =>
-  createTaskStoreCheckFixture(
-    {},
-    {
-      taskStoreOk: false,
-      taskStorePath: null,
-      taskStoreError: "SQLite task store database is unavailable",
-      repoStoreHealth: {
-        category: "database_unavailable",
-        status: "blocking",
-        isReady: false,
-        detail: "SQLite task store database is unavailable",
-        databasePath: null,
-      },
+  createTaskStoreCheckFixture({
+    taskStoreOk: false,
+    taskStorePath: null,
+    taskStoreError: "SQLite task store database is unavailable",
+    repoStoreHealth: {
+      category: "database_unavailable",
+      status: "blocking",
+      isReady: false,
+      detail: "SQLite task store database is unavailable",
+      databasePath: null,
     },
-  );
+  });
 
 type StartOverrides = Partial<
   Omit<Parameters<typeof startRepositoryLoad>[0], "notifications" | "scheduleTask">

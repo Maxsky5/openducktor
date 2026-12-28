@@ -176,18 +176,18 @@ export type TaskConfirmControlState = { isBusy: boolean; disabled: boolean; labe
 
 export function taskResetImplementationConfirmState(
   state: {
-    isSubmitting: boolean;
     isLoadingImpact: boolean;
     activeSessionCountError: string | null;
     worktreeOwners: TaskWorktreeOwnersRead;
   },
   copy: Pick<TaskConfirmCopy, "confirmLabel">,
 ): TaskConfirmControlState {
-  const isBusy = state.isSubmitting || state.isLoadingImpact;
-  let label = copy.confirmLabel.idle;
-  if (state.isSubmitting) label = copy.confirmLabel.pending;
-  else if (state.isLoadingImpact) label = copy.confirmLabel.checking;
-  return { isBusy, disabled: isBusy || isConfirmBlockedByImpact(state), label };
+  const isBusy = state.isLoadingImpact;
+  return {
+    isBusy,
+    disabled: isBusy || isConfirmBlockedByImpact(state),
+    label: isBusy ? copy.confirmLabel.checking : copy.confirmLabel.idle,
+  };
 }
 
 function stoppedWork(impact: {

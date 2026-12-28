@@ -12,28 +12,22 @@ const workspace = {
   checkouts: testWorkspaceRecordCheckouts("/repo"),
 };
 
-const unavailableTaskStore = createTaskStoreCheckFixture(
-  {},
-  {
-    taskStoreOk: false,
-    taskStorePath: null,
-    taskStoreError: "task store unavailable",
-    repoStoreHealth: {
-      category: "database_unavailable",
-      status: "blocking",
-      isReady: false,
-      detail: "task store unavailable",
-    },
+const unavailableTaskStore = createTaskStoreCheckFixture({
+  taskStoreOk: false,
+  taskStorePath: null,
+  taskStoreError: "task store unavailable",
+  repoStoreHealth: {
+    category: "database_unavailable",
+    status: "blocking",
+    isReady: false,
+    detail: "task store unavailable",
   },
-);
+});
 
-const readyTaskStore = createTaskStoreCheckFixture(
-  {},
-  {
-    taskStorePath: "/tmp/task-store/database.sqlite",
-    repoStoreHealth: { databasePath: "/tmp/task-store/database.sqlite" },
-  },
-);
+const readyTaskStore = createTaskStoreCheckFixture({
+  taskStorePath: "/tmp/task-store/database.sqlite",
+  repoStoreHealth: { databasePath: "/tmp/task-store/database.sqlite" },
+});
 
 describe("isKanbanTaskCreationDisabled", () => {
   test("disables task creation when no repository is active", () => {

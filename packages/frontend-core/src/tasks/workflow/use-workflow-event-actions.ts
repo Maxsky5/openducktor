@@ -4,6 +4,7 @@ import { useCallback, useRef, useMemo } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { type ResolvedTaskCard } from "@openducktor/workflows";
 import { useClientConnection } from "../../connection/client-connection-react";
+import { errorMessage } from "../../lib/errors";
 import {
   createProductionTaskChatDraftCleanup,
   runClosingTaskMutation,
@@ -32,7 +33,7 @@ export function useWorkflowEventActions(
       void operation()
         .catch((cause) =>
           feedback.show("error", "Could not update task", {
-            description: cause instanceof Error ? cause.message : String(cause),
+            description: errorMessage(cause),
           }),
         )
         .finally(() => {

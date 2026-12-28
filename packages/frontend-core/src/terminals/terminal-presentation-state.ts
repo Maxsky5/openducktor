@@ -1,5 +1,6 @@
 import { sameItems } from "../lib/same-items";
 import type { TerminalLifecycle, TerminalSummary } from "@openducktor/contracts";
+import { replaceEqualDeep } from "@tanstack/react-query";
 
 type ReadyTerminalTab = {
   tabId: string;
@@ -95,64 +96,6 @@ export const terminalTabLabel = (tab: TerminalTab): string =>
 export const terminalTabLifecycle = (tab: TerminalTab): TerminalLifecycle | null =>
   tab.requestState === "ready" ? tab.summary.lifecycle : null;
 
-const terminalContextsEqual = (
-  left: TerminalSummary["context"],
-  right: TerminalSummary["context"],
-): boolean => {
-  if ("taskId" in left || "taskId" in right) {
-    return (
-      "taskId" in left &&
-      "taskId" in right &&
-      left.workspaceId === right.workspaceId &&
-      left.taskId === right.taskId
-    );
-  }
-  if ("kind" in left || "kind" in right) {
-    return (
-      "kind" in left &&
-      "kind" in right &&
-      left.workspaceId === right.workspaceId &&
-      left.sessionId === right.sessionId
-    );
-  }
-  return true;
-};
-
-const terminalExitsEqual = (
-  left: TerminalSummary["exit"],
-  right: TerminalSummary["exit"],
-): boolean => {
-  if (!left || !right) return left === right;
-  return (
-    left.exitCode === right.exitCode &&
-    left.signal === right.signal &&
-    left.finalSequence === right.finalSequence &&
-    left.exitedAt === right.exitedAt
-  );
-};
-
-type TerminalSummaryComparator = (left: TerminalSummary, right: TerminalSummary) => boolean;
-
-const terminalSummaryComparators = {
-  terminalId: (left, right) => left.terminalId === right.terminalId,
-  label: (left, right) => left.label === right.label,
-  context: (left, right) => terminalContextsEqual(left.context, right.context),
-  initialWorkingDir: (left, right) => left.initialWorkingDir === right.initialWorkingDir,
-  createdAt: (left, right) => left.createdAt === right.createdAt,
-  lifecycle: (left, right) => left.lifecycle === right.lifecycle,
-  exit: (left, right) => terminalExitsEqual(left.exit, right.exit),
-  startedBy: (left, right) => left.startedBy === right.startedBy,
-  // Only older hosts send this field, and no view reads it.
-  initialCommandResult: () => true,
-} satisfies Record<keyof TerminalSummary, TerminalSummaryComparator>;
-
-const terminalSummaryFieldComparators = Object.values<TerminalSummaryComparator>(
-  terminalSummaryComparators,
-);
-
-const terminalSummariesEqual = (left: TerminalSummary, right: TerminalSummary): boolean =>
-  terminalSummaryFieldComparators.every((compare) => compare(left, right));
-
 export type TerminalScopePresentation = {
   hostInstanceId: string | null;
   tabs: TerminalTab[];
@@ -203,21 +146,17 @@ export const emptyTerminalScopePresentation = (): TerminalScopePresentation => (
 export const createTerminalPresentationState = (): TerminalPresentationState => ({ scopes: {} });
 
 const toHostTab = (summary: TerminalSummary, previous?: TerminalTab): ReadyTerminalTab => {
-  const previousSummary = previous?.requestState === "ready" ? previous.summary : null;
   const preserveLiveLifecycle =
     previous?.requestState === "ready" &&
     previous.awaitingLifecycleSync &&
     previous.summary.lifecycle !== summary.lifecycle;
-  const nextSummary = previousSummary
-    ? {
-        ...summary,
-        lifecycle: preserveLiveLifecycle ? previousSummary.lifecycle : summary.lifecycle,
-      }
-    : { ...summary };
+  const nextSummary = preserveLiveLifecycle
+    ? { ...summary, lifecycle: previous.summary.lifecycle }
+    : summary;
   if (
     previous?.requestState === "ready" &&
     previous.awaitingLifecycleSync === preserveLiveLifecycle &&
-    terminalSummariesEqual(previous.summary, nextSummary)
+    replaceEqualDeep(previous.summary, nextSummary) === previous.summary
   ) {
     return previous;
   }
@@ -267,7 +206,7 @@ const updateScope = (
 const updateReadyTab = (
   scope: TerminalScopePresentation,
   terminalId: string,
-  update: (tab: ReadyTerminalTab) => ReadyTerminalTab,
+  update: (tab: ReadyTerminalTab) => TerminalTab,
 ): TerminalScopePresentation => {
   const tabs = scope.tabs.map((tab) =>
     tab.terminalId === terminalId && tab.requestState === "ready" ? update(tab) : tab,
@@ -422,16 +361,10 @@ export const terminalPresentationReducer = (
             },
       );
     }
-    const forgottenTab = scope.tabs.find((tab) => tab.terminalId === event.terminalId);
-    if (!forgottenTab) return scope;
-    if (scope.closingTabIds.includes(forgottenTab.tabId)) return scope;
-    return {
-      ...scope,
-      tabs: scope.tabs.map((tab) =>
-        tab.terminalId === event.terminalId && tab.requestState === "ready"
-          ? toLostTab(tab, scope.hostInstanceId, event.message)
-          : tab,
-      ),
-    };
+    return updateReadyTab(scope, event.terminalId, (tab) =>
+      scope.closingTabIds.includes(tab.tabId)
+        ? tab
+        : toLostTab(tab, scope.hostInstanceId, event.message),
+    );
   });
 };

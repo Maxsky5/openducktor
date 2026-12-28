@@ -21,7 +21,6 @@ import type {
   AgentQuestionRequest,
   AgentSessionIdentity,
 } from "@openducktor/frontend-core/types/agent-orchestrator";
-import { branchNamingNotice } from "@openducktor/frontend-core/workspace-sessions/chat/workspace-session-branch-naming";
 import { type ReactElement, useCallback, useDeferredValue, useMemo } from "react";
 import { useCommandGate, useResuming } from "@/host-session/active-session-context";
 import { useRetryOnReconnect } from "@/host-session/use-retry-on-reconnect";
@@ -72,7 +71,7 @@ export function LiveSessionTranscript({
   const target = useSessionTarget();
   const runtimeReadiness = useSessionRuntimeReadiness();
   const { open: gateOpen } = useCommandGate();
-  const { identity, sessionKey, owner, sessionScope } = target;
+  const { identity, sessionKey, sessionScope } = target;
   const { workspaceId } = target.workspace;
   const liveSession = useAgentSession(identity);
   // The transcript renders after more urgent work, so a burst of streamed changes renders once. The
@@ -130,9 +129,7 @@ export function LiveSessionTranscript({
     session: presentation.transcriptSession,
     target: transcriptTarget,
     state: transcriptState,
-    notice:
-      readiness.transcriptNotice ??
-      (owner.kind === "chat" ? branchNamingNotice(owner.record, session) : null),
+    notice: readiness.transcriptNotice,
   });
   const runtimePresentation = useRuntimePresentation(identity.runtimeKind);
   const pendingCounts = useMemo(

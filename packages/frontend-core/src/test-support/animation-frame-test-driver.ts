@@ -6,7 +6,6 @@ type AnimationFrameGlobals = typeof globalThis & {
 };
 
 export type AnimationFrameTestDriver = {
-  clear: () => void;
   flushFrame: () => Promise<void>;
   flushFrames: () => Promise<void>;
   flushMicrotasks: () => Promise<void>;
@@ -168,7 +167,6 @@ export const createAnimationFrameTestDriver = (): AnimationFrameTestDriver => {
   };
 
   return {
-    clear,
     flushFrame,
     flushFrames,
     flushMicrotasks,

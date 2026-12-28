@@ -17,14 +17,12 @@ export function TaskResetImplementationModal({
   return (
     <TaskConfirmDialog
       open={model.open}
-      onOpenChange={(open) => {
-        if (!model.isSubmitting) model.onOpenChange(open);
-      }}
+      onOpenChange={model.onOpenChange}
       onCancel={model.onCancel}
       onConfirm={model.onConfirm}
       copy={copy}
       confirm={taskResetImplementationConfirmState(model, copy)}
-      pending={model.isSubmitting}
+      pending={false}
       error={model.errorMessage}
       icon={RotateCcw}
     />

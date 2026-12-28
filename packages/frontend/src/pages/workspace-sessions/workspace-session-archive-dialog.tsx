@@ -77,7 +77,6 @@ function WorktreeArchiveDialog({ workspaceId, record, ...props }: Props): ReactE
     removeWorktree,
     preview,
     isArchiving: props.isArchiving,
-    checking: isChecking,
   });
   return (
     <ArchiveDialog

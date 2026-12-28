@@ -169,11 +169,10 @@ describe("taskResetImplementationConfirmState", () => {
     confirmLabel: { idle: "Reset", pending: "Resetting...", checking: "Checking impact…" },
   };
 
-  test("waits for the impact reads and the reset", () => {
+  test("waits for the impact reads", () => {
     expect(
       taskResetImplementationConfirmState(
         {
-          isSubmitting: false,
           isLoadingImpact: true,
           activeSessionCountError: null,
           worktreeOwners: worktreeOwnersRead(),
@@ -181,24 +180,12 @@ describe("taskResetImplementationConfirmState", () => {
         copy,
       ),
     ).toEqual({ isBusy: true, disabled: true, label: "Checking impact…" });
-    expect(
-      taskResetImplementationConfirmState(
-        {
-          isSubmitting: true,
-          isLoadingImpact: false,
-          activeSessionCountError: null,
-          worktreeOwners: worktreeOwnersRead(),
-        },
-        copy,
-      ),
-    ).toEqual({ isBusy: true, disabled: true, label: "Resetting..." });
   });
 
   test("blocks the reset when the active session check failed", () => {
     expect(
       taskResetImplementationConfirmState(
         {
-          isSubmitting: false,
           isLoadingImpact: false,
           activeSessionCountError: "Host error.",
           worktreeOwners: worktreeOwnersRead(),

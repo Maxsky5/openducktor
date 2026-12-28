@@ -45,8 +45,6 @@ export const archiveChatForm = ({
   isArchiving: boolean;
 }): ArchiveChatForm => {
   const offersWorktreeRemoval = isWorktreeChat(record);
-  // A refresh keeps the choice but must finish before confirmation.
-  const checking = offersWorktreeRemoval && preview.isFetching;
   const removeWorktree = effectiveWorktreeRemoval(wantsWorktreeRemoval, preview);
   return {
     offersWorktreeRemoval,
@@ -58,7 +56,6 @@ export const archiveChatForm = ({
       removeWorktree,
       preview,
       isArchiving,
-      checking,
     }),
     destructive: offersWorktreeRemoval && removeWorktree,
     notice: offersWorktreeRemoval

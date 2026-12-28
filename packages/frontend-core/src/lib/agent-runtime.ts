@@ -28,7 +28,7 @@ export const getAvailableRuntimeDefinitions = ({
 };
 
 export const findRuntimeDefinition = (
-  runtimeDefinitions: RuntimeDescriptor[],
+  runtimeDefinitions: readonly RuntimeDescriptor[],
   runtimeKind: RuntimeKind,
 ): RuntimeDescriptor | null => {
   return runtimeDefinitions.find((definition) => definition.kind === runtimeKind) ?? null;

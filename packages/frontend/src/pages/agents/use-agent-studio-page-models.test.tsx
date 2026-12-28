@@ -503,7 +503,6 @@ describe("useAgentStudioPageModels", () => {
       kind: "subagent" as const,
       parentExternalSessionId: "parent",
       childExternalSessionId: "shared-child",
-      subagentCorrelationKey: "child-part",
     };
     const parent = createSession("parent", {
       pendingApprovals: [

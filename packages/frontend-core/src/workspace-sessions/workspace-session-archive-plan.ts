@@ -19,7 +19,6 @@ export const ARCHIVE_CHAT_TEXT = {
     "Archiving stops the terminals, development servers, and running agent of this session. Its history stays available in Archived sessions.",
   repositoryFilesStay: "Your repository files will stay on disk.",
   removeWorktree: "Remove worktree and branch",
-  checkingChanges: "Loading worktree details…",
   checkingWorktree: "Loading worktree details…",
   retryCheck: "Retry check",
   confirm: "Archive session",
@@ -84,17 +83,17 @@ export const canArchiveWorkspaceSession = ({
   removeWorktree,
   preview,
   isArchiving,
-  checking,
 }: {
   record: WorkspaceSession;
   removeWorktree: boolean;
   preview: WorkspaceSessionArchivePreviewRead;
   isArchiving: boolean;
-  /** True while the worktree check runs. */
-  checking: boolean;
 }): boolean => {
-  if (isArchiving || checking) return false;
-  if (!isWorktreeChat(record) || !removeWorktree) return true;
+  if (isArchiving) return false;
+  if (!isWorktreeChat(record)) return true;
+  // A refresh keeps the choice but must finish before confirmation.
+  if (preview.isFetching) return false;
+  if (!removeWorktree) return true;
   return preview.isSuccess && preview.data !== undefined && preview.data.branchName !== null;
 };
 

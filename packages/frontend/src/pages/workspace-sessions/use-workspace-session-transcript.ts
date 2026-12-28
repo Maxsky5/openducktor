@@ -12,7 +12,6 @@ import type {
   AgentSessionReadModelStateContextValue,
 } from "@/types/state-slices";
 import type { projectWorkspaceSessionChatState } from "@openducktor/frontend-core/workspace-sessions/chat/workspace-session-chat-state";
-import type { AgentChatTranscriptNotice } from "@openducktor/frontend-core/sessions/send/agent-chat.types";
 
 export function useWorkspaceSessionTranscript({
   workspace,
@@ -25,7 +24,6 @@ export function useWorkspaceSessionTranscript({
   runtimeReadiness,
   readModel,
   loadHistory,
-  branchNaming,
   suppressLoadingNotice = false,
 }: {
   workspace: WorkspaceRef;
@@ -38,8 +36,6 @@ export function useWorkspaceSessionTranscript({
   runtimeReadiness: RuntimeReadiness;
   readModel: AgentSessionReadModelStateContextValue;
   loadHistory: AgentOperationsContextValue["loadAgentSessionHistory"];
-  /** The notice of a first message that waits while the host names the branch, or null. */
-  branchNaming: AgentChatTranscriptNotice | null;
   /** Suppresses the duplicate loading banner while inline startup steps are already active. */
   suppressLoadingNotice?: boolean;
 }) {
@@ -100,14 +96,8 @@ export function useWorkspaceSessionTranscript({
       };
       if (recovery.action) next.action = recovery.action;
     }
-    return next ?? branchNaming;
-  }, [
-    branchNaming,
-    readiness.transcriptNotice,
-    recovery.action,
-    suppressLoadingNotice,
-    targetFaultMessage,
-  ]);
+    return next;
+  }, [readiness.transcriptNotice, recovery.action, suppressLoadingNotice, targetFaultMessage]);
   const transcript = useMemo(
     () =>
       resolveAgentChatTranscriptPresentation({

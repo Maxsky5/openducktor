@@ -197,34 +197,17 @@ const BASE_AGENT_SESSION_FIXTURE: AgentSessionState = {
 };
 
 export const createGitProviderConfigFixture = ({
-  owner = "example",
   name = "repo",
   enabled = true,
 }: {
-  owner?: string;
   name?: string;
   enabled?: boolean;
 } = {}): NonNullable<RepoGitConfig["provider"]> => ({
   id: "github",
   enabled,
   autoDetected: false,
-  repository: { host: "github.com", owner, name },
+  repository: { host: "github.com", owner: "example", name },
 });
-
-const BASE_GIT_PROVIDER_CONTEXT_FIXTURE = {
-  descriptor: GITHUB_PROVIDER_DESCRIPTOR,
-  config: createGitProviderConfigFixture(),
-  health: {
-    providerId: "github",
-    enabled: true,
-    available: true,
-    executablePath: "gh",
-    version: "gh version 2.95.0",
-    authenticated: true,
-    account: "octocat",
-    repositoryMappingValid: true,
-  },
-} satisfies NonNullable<RepositoryGitProviderContext>;
 
 type GitProviderContextFixtureOptions = {
   available?: boolean;
@@ -240,20 +223,18 @@ export const createGitProviderContextFixture = ({
   supportsPullRequestReview = true,
 }: GitProviderContextFixtureOptions = {}): NonNullable<RepositoryGitProviderContext> => {
   const context = {
-    ...BASE_GIT_PROVIDER_CONTEXT_FIXTURE,
     descriptor: {
-      ...BASE_GIT_PROVIDER_CONTEXT_FIXTURE.descriptor,
+      ...GITHUB_PROVIDER_DESCRIPTOR,
       capabilities: {
         supportsPullRequests,
         supportsPullRequestReview: supportsPullRequests && supportsPullRequestReview,
       },
     },
-    config: {
-      ...BASE_GIT_PROVIDER_CONTEXT_FIXTURE.config,
-      enabled,
-    },
+    config: createGitProviderConfigFixture({ enabled }),
     health: {
-      ...BASE_GIT_PROVIDER_CONTEXT_FIXTURE.health,
+      providerId: "github",
+      executablePath: "gh",
+      version: "gh version 2.95.0",
       enabled,
       available,
       reason: available ? undefined : "Sign in to GitHub CLI.",
@@ -350,16 +331,13 @@ export const createRepoSettingsInputFixture = (
 });
 
 export const createTaskStoreCheckFixture = (
-  defaults: TaskStoreCheckFixtureOverrides = {},
   overrides: TaskStoreCheckFixtureOverrides = {},
 ): TaskStoreCheck => {
   const merged = {
     ...BASE_TASK_STORE_CHECK_FIXTURE,
-    ...defaults,
     ...overrides,
     repoStoreHealth: {
       ...BASE_TASK_STORE_CHECK_FIXTURE.repoStoreHealth,
-      ...defaults.repoStoreHealth,
       ...overrides.repoStoreHealth,
     },
   } satisfies TaskStoreCheck;
@@ -448,10 +426,8 @@ export const toWireTaskCard = (card: TaskCard | WireTaskCard): WireTaskCard =>
   });
 
 /** A host wire card of the built-in workflow, as a host read or command returns it. */
-export const createWireTaskCardFixture = (
-  defaults: Partial<TaskCard> = {},
-  overrides: Partial<TaskCard> = {},
-): WireTaskCard => toWireTaskCard(createTaskCardFixture(defaults, overrides));
+export const createWireTaskCardFixture = (overrides: Partial<TaskCard> = {}): WireTaskCard =>
+  toWireTaskCard(createTaskCardFixture(overrides));
 
 type AgentSessionFixtureMessages = SessionMessagesState | AgentChatMessage[];
 
@@ -494,9 +470,8 @@ export const createAgentSessionFixture = (
 };
 
 export const createAgentSessionSummaryFixture = (
-  defaults: AgentSessionFixtureOverrides = {},
   overrides: AgentSessionFixtureOverrides = {},
-): AgentSessionSummary => toAgentSessionSummary(createAgentSessionFixture(defaults, overrides));
+): AgentSessionSummary => toAgentSessionSummary(createAgentSessionFixture(overrides));
 
 export const createHostMcpBridgeStatusFixture = (
   overrides: Partial<HostMcpBridgeStatus> = {},

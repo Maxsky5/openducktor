@@ -1,4 +1,4 @@
-import type { AgentSessionMessages, AgentSessionState } from "../../types/agent-orchestrator";
+import type { AgentSessionState, SessionMessagesState } from "../../types/agent-orchestrator";
 import type { AgentStreamPart } from "@openducktor/core";
 import {
   appendSessionMessage,
@@ -36,7 +36,7 @@ const settleRunningToolMessages = (
   timestamp: string,
   todoOnly: boolean,
   errorMessage?: string,
-): AgentSessionMessages => {
+): SessionMessagesState => {
   const updatedStatus: ToolStatus = errorMessage === undefined ? "completed" : "error";
   const parsedEndedAt = Date.parse(timestamp);
   const endedAtMs = Number.isNaN(parsedEndedAt) ? undefined : parsedEndedAt;
@@ -73,7 +73,7 @@ export const settleDanglingTodoToolMessages = (
   session: SessionMessageOwner,
   timestamp: string,
   errorMessage?: string,
-): AgentSessionMessages => settleRunningToolMessages(session, timestamp, true, errorMessage);
+): SessionMessagesState => settleRunningToolMessages(session, timestamp, true, errorMessage);
 
 /**
  * Ends every tool call that still runs when the user stops the session, and adds the stop notice.
@@ -84,7 +84,7 @@ export const settleUserStopMessages = (
   session: Pick<AgentSessionState, "externalSessionId" | "messages">,
   timestamp: string,
   stopReason: string,
-): AgentSessionMessages =>
+): SessionMessagesState =>
   appendSessionMessage(
     {
       externalSessionId: session.externalSessionId,

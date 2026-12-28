@@ -1,33 +1,20 @@
 import { describe, expect, test } from "bun:test";
-import type { WorkspaceSession } from "@openducktor/contracts";
 import { QueryClient } from "@tanstack/react-query";
 import { agentSessionIdentityKey } from "../lib/agent-session-identity";
 import { workspaceSessionQueryKeys } from "../queries/workspace-sessions";
 import { createWorkspaceArchivedSessionsPort } from "./archived-sessions-port";
 import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
+import { workspaceSessionRecord } from "../test-support/workspace-session-fixtures";
 
-const archivedRecord = (externalSessionId: string): WorkspaceSession => ({
-  id: externalSessionId,
-  runnerId: TEST_RUNNER_ID,
-  runtimeKind: "codex",
-  externalSessionId,
-  executionTarget: { kind: "local_repo_root", workingDirectory: "/alpha" },
-  roleSnapshot: null,
-  selectedModel: null,
-  generatedTitle: null,
-  manualTitle: null,
-  targetBranch: null,
-  createdAt: 1000,
-  updatedAt: 1000,
-  archivedAt: 2000,
-});
+const archivedRecord = (externalSessionId: string) =>
+  workspaceSessionRecord(externalSessionId, { externalSessionId, archivedAt: 2000 });
 
 const archivedKey = (externalSessionId: string): string =>
   agentSessionIdentityKey({
     runnerId: TEST_RUNNER_ID,
     runtimeKind: "codex",
     externalSessionId,
-    workingDirectory: "/alpha",
+    workingDirectory: "/repos/alpha",
   });
 
 const failLatestRead = async (client: QueryClient, workspaceId: string): Promise<void> => {

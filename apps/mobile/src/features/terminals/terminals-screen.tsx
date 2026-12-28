@@ -225,7 +225,7 @@ function TerminalList({
       ) {
         return;
       }
-      onRetryCreate(scopeKey, tab.tabId, tab.actionId);
+      onRetryCreate(scopeKey, tab.tabId);
     },
     [onRetryCreate, scopeKey, tabs],
   );

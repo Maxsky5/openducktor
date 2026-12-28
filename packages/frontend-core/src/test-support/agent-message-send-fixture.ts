@@ -5,10 +5,7 @@ import type {
   AgentMessageTarget,
   AgentQueuedMessage,
 } from "@openducktor/contracts";
-import type {
-  AcceptedAgentMessageSendReceipt,
-  AgentSessionIdentity,
-} from "../types/agent-orchestrator";
+import type { AgentMessageSendReceipt, AgentSessionIdentity } from "../types/agent-orchestrator";
 
 export const createAgentMessageSendReceipt = (
   recipient: AgentSessionIdentity = {
@@ -17,7 +14,7 @@ export const createAgentMessageSendReceipt = (
     externalSessionId: "builder",
     workingDirectory: "/tmp/worktree/task-10",
   },
-): AcceptedAgentMessageSendReceipt => ({
+): Extract<AgentMessageSendReceipt, { outcome: "accepted" }> => ({
   outcome: "accepted",
   recipient,
   acceptedMessage: {

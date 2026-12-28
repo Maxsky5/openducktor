@@ -7,11 +7,10 @@ import {
 } from "./workspace-session-role-choices";
 
 const sameNameRole = { id: "role-1", name: "Workflow designer", systemPrompt: "Mine" };
-const roleRead = () => ({ data: [{ ...sameNameRole }], isPending: false });
 
 describe("projectRoleChoices", () => {
   test("lists the built-in role beside No role and keeps a user role with the same name", () => {
-    const choices = projectRoleChoices(roleRead(), null);
+    const choices = projectRoleChoices([sameNameRole], null);
     expect(choices).toEqual([
       { value: NO_CUSTOM_AGENT_ROLE, label: "No role" },
       {
@@ -19,14 +18,13 @@ describe("projectRoleChoices", () => {
         label: "Workflow designer",
         description: expect.any(String),
         secondaryLabel: "Built-in",
-        isBuiltin: true,
       },
       { value: "role-1", label: "Workflow designer" },
     ]);
   });
 
   test("shows a selected role that no longer exists as a disabled choice", () => {
-    const choices = projectRoleChoices(roleRead(), "role-deleted");
+    const choices = projectRoleChoices([sameNameRole], "role-deleted");
     expect(choices?.map((choice) => choice.value)).toEqual([
       NO_CUSTOM_AGENT_ROLE,
       BUILTIN_WORKFLOW_DESIGNER_ROLE_ID,
@@ -37,7 +35,7 @@ describe("projectRoleChoices", () => {
   });
 
   test("waits for the user roles", () => {
-    expect(projectRoleChoices({ data: undefined, isPending: true }, null)).toBeUndefined();
+    expect(projectRoleChoices(undefined, null)).toBeUndefined();
   });
 });
 

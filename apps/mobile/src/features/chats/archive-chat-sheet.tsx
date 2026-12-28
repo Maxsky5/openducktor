@@ -55,7 +55,7 @@ function WorktreeNotice({
         <View style={styles.checking} accessibilityRole="progressbar">
           <LoaderSpinner size={14} color={theme.desktop.mutedForeground} />
           <Text variant="footnote" style={styles.checkingText}>
-            {ARCHIVE_CHAT_TEXT.checkingChanges}
+            {ARCHIVE_CHAT_TEXT.checkingWorktree}
           </Text>
         </View>
       ) : null}

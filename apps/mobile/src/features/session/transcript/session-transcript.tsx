@@ -231,7 +231,7 @@ function EmptyTranscriptScroll({
         <TranscriptEarlierEdge pagination={historyPagination} onLoadEarlier={onLoadEarlier} />
       ) : null}
       {notice ? <TranscriptNotice notice={notice} /> : null}
-      {/* Work that the notice shows, such as branch naming, brings the first message. */}
+      {/* The work that a loading notice shows brings the messages. */}
       {notice?.severity === "loading" || startupAttemptId || showEarlier ? null : (
         <EmptyTranscript />
       )}

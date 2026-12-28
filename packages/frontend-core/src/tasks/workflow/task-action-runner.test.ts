@@ -40,12 +40,8 @@ describe("createTaskActionRunner", () => {
     const handlers = { ...createHandlers(), onConfirm };
     createTaskActionRunner(handlers)(task, "reset_implementation");
 
-    const [taskId, action, eventId, onCommitted] = onConfirm.mock.calls[0]!;
-    expect([taskId, action, eventId]).toEqual([
-      "T-1",
-      "reset_implementation",
-      "reset-implementation",
-    ]);
+    const [taskId, eventId, onCommitted] = onConfirm.mock.calls[0]!;
+    expect([taskId, eventId]).toEqual(["T-1", "reset-implementation"]);
     await onCommitted?.(toWireTaskCard(task));
     expect(handlers.continueTaskWorkflow).toHaveBeenCalledWith(toWireTaskCard(task), {
       workflow: task.workflow,
@@ -65,12 +61,7 @@ describe("createTaskActionRunner", () => {
     const run = createTaskActionRunner(handlers);
 
     run(task, "drop_review");
-    expect(handlers.onConfirm).toHaveBeenCalledWith(
-      "T-1",
-      "reset_implementation",
-      "drop-review",
-      undefined,
-    );
+    expect(handlers.onConfirm).toHaveBeenCalledWith("T-1", "drop-review", undefined);
     run(task, "request_rewrite");
     expect(handlers.onHumanFeedback).toHaveBeenCalledWith("T-1", "request-rewrite", {
       workflow: task.workflow,

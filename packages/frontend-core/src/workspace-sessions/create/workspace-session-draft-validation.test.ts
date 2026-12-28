@@ -16,19 +16,16 @@ const baseInput = () => ({
   composer: { segments: [{ id: "t1", kind: "text" as const, text: "Hello" }], attachments: [] },
   repoConfig: {
     isPending: false,
-    isError: false,
     errorMessage: null,
     data: { defaultTargetBranch: { remote: "origin", branch: "main" } },
   },
   roles: {
     isPending: false,
-    isError: false,
     errorMessage: null,
     data: [{ id: "role-1", name: "Reviewer", systemPrompt: "Review code" }],
   },
   branches: {
     isPending: false,
-    isError: false,
     errorMessage: null,
     data: [
       { name: "main", isCurrent: true, isRemote: false },
@@ -37,7 +34,6 @@ const baseInput = () => ({
   },
   worktrees: {
     isPending: false,
-    isError: false,
     errorMessage: null,
     data: { worktrees: [{ workingDirectory: "/wt/one", branchName: "feat/one" }] },
   },

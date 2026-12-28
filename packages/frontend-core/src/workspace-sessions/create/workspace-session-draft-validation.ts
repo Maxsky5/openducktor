@@ -35,7 +35,6 @@ import {
 
 export type DraftQueryReadState<Data> = {
   isPending: boolean;
-  isError: boolean;
   errorMessage: string | null;
   data: Data | undefined;
 };
@@ -134,9 +133,7 @@ export function validateWorkspaceSessionDraft(
       ? null
       : (connectionBlockedReason ?? "Wait for the host connection before starting a session.");
 
-  const repoConfigError = repoConfig.isError
-    ? (repoConfig.errorMessage ?? "Could not load workspace settings.")
-    : null;
+  const repoConfigError = repoConfig.errorMessage;
 
   const missingSelection =
     !effectiveSelection?.runtimeKind && !repoConfig.isPending && !isModelCatalogLoading;
@@ -150,11 +147,10 @@ export function validateWorkspaceSessionDraft(
   const selectedRoleId = options.customAgentRoleId;
   // A built-in role needs no read of the custom roles.
   if (selectedRoleId === null || !isBuiltinWorkspaceSessionRoleId(selectedRoleId)) {
-    if (roles.isError) {
-      roleError = roles.errorMessage ?? "Could not load custom agent roles.";
+    if (roles.errorMessage !== null) {
+      roleError = roles.errorMessage;
     } else if (
       selectedRoleId !== null &&
-      !roles.isPending &&
       roles.data &&
       !roles.data.some((role) => role.id === selectedRoleId)
     ) {
@@ -168,13 +164,11 @@ export function validateWorkspaceSessionDraft(
     !workspaceSessionAllowsTargetBranch(options.location, options.targetBranch)
   ) {
     targetBranchError = "Tracked upstream is available only for the current checkout.";
-  } else if (!repoConfig.isPending && !repoConfig.isError && effectiveTargetBranch === null) {
+  } else if (!repoConfig.isPending && repoConfigError === null && effectiveTargetBranch === null) {
     targetBranchError = "Select a target branch for this worktree.";
   }
 
-  const branchesError = branches.isError
-    ? (branches.errorMessage ?? "Could not load repository branches.")
-    : null;
+  const branchesError = branches.errorMessage;
 
   const localBranches = localWorktreeBranches(branches.data);
   let worktreeNameErr: string | null = null;
@@ -219,12 +213,11 @@ export function validateWorkspaceSessionDraft(
       }
     }
   } else if (options.location === "existing_worktree") {
-    if (worktrees.isError) {
-      existingWorktreeErr = worktrees.errorMessage ?? "Could not load existing worktrees.";
+    if (worktrees.errorMessage !== null) {
+      existingWorktreeErr = worktrees.errorMessage;
     } else if (!options.existingWorktreeDirectory) {
       existingWorktreeErr = "Select an existing worktree.";
     } else if (
-      !worktrees.isPending &&
       worktrees.data &&
       !worktrees.data.worktrees.some(
         (entry) => entry.workingDirectory === options.existingWorktreeDirectory,
@@ -356,7 +349,6 @@ export type WorkspaceSessionDraftChoices = Pick<
 
 const READ_NOT_NEEDED: DraftQueryReadState<never> = {
   isPending: false,
-  isError: false,
   errorMessage: null,
   data: undefined,
 };

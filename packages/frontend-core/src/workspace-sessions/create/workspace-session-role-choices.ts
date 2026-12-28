@@ -13,13 +13,8 @@ export type DraftRoleChoice = {
   description?: string;
   /** A short tag beside the label, such as `Built-in`. */
   secondaryLabel?: string;
-  /** Marks a role that OpenDucktor supplies. Settings cannot change it. */
-  isBuiltin?: true;
   disabled?: boolean;
 };
-
-/** The role read of a draft: the user custom roles, and whether the read still runs. */
-type RoleRead = { data: readonly CustomAgentRole[] | undefined; isPending: boolean };
 
 /**
  * The role choices of a new Workspace Session: `No role`, the built-in roles, and the user
@@ -27,10 +22,10 @@ type RoleRead = { data: readonly CustomAgentRole[] | undefined; isPending: boole
  * role that is not available shows as a disabled choice.
  */
 export const projectRoleChoices = (
-  roles: RoleRead,
+  roles: readonly CustomAgentRole[] | undefined,
   selectedRoleId: string | null,
 ): DraftRoleChoice[] | undefined => {
-  if (!roles.data) return undefined;
+  if (!roles) return undefined;
   const choices: DraftRoleChoice[] = [
     { value: NO_CUSTOM_AGENT_ROLE, label: "No role" },
     ...BUILTIN_WORKSPACE_SESSION_ROLES.map((role): DraftRoleChoice => ({
@@ -38,15 +33,10 @@ export const projectRoleChoices = (
       label: role.name,
       description: role.description,
       secondaryLabel: BUILTIN_ROLE_LABEL,
-      isBuiltin: true,
     })),
-    ...roles.data.map((role) => ({ value: role.id, label: role.name })),
+    ...roles.map((role) => ({ value: role.id, label: role.name })),
   ];
-  if (
-    selectedRoleId !== null &&
-    !roles.isPending &&
-    !choices.some((choice) => choice.value === selectedRoleId)
-  ) {
+  if (selectedRoleId !== null && !choices.some((choice) => choice.value === selectedRoleId)) {
     choices.push({
       value: selectedRoleId,
       label: "Unavailable role",

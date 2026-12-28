@@ -51,10 +51,7 @@ export const createTaskWorkflowActionsFixture = (
         onOpenSession: actions.onOpenSession,
         onHumanApprove: () => {},
         onHumanFeedback: () => {},
-        onConfirm: (taskId, confirmation) => {
-          if (confirmation !== "reset_implementation")
-            actions.onConfirmTaskAction(taskId, confirmation);
-        },
+        onConfirm: () => {},
         continueTaskWorkflow: async () => {},
         showError: (title, description) => {
           throw new Error(`${title}: ${description}`);

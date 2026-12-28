@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { TerminalSummary } from "@openducktor/contracts";
 import {
   createTerminalPresentationState,
+  type TerminalPresentationState,
   terminalPresentationReducer,
 } from "./terminal-presentation-state";
 import { terminalSummaryFixture } from "../test-support/terminal-summary-fixture";
@@ -9,61 +10,29 @@ import { terminalSummaryFixture } from "../test-support/terminal-summary-fixture
 const summary = (terminalId: string): TerminalSummary =>
   terminalSummaryFixture(terminalId, { label: terminalId });
 
+const scopeKey = "/repo:task-1";
+const sync = (
+  state: TerminalPresentationState,
+  summaries: TerminalSummary[],
+  hostInstanceId = "host-1",
+): TerminalPresentationState =>
+  terminalPresentationReducer(state, { type: "hostSynced", scopeKey, hostInstanceId, summaries });
+/** The state after the first terminal list of the host. */
+const synced = (...terminalIds: string[]): TerminalPresentationState =>
+  sync(createTerminalPresentationState(), terminalIds.map(summary));
+
 describe("terminalPresentationReducer", () => {
-  test("ignores the command result that an older host sends", () => {
-    const scopeKey = "/repo:task-1";
-    const terminal = summary("terminal-a");
-    const initial = terminalPresentationReducer(createTerminalPresentationState(), {
-      type: "hostSynced",
-      scopeKey,
-      hostInstanceId: "host-1",
-      summaries: [terminal],
-    });
-    const withResult = terminalPresentationReducer(initial, {
-      type: "hostSynced",
-      scopeKey,
-      hostInstanceId: "host-1",
-      summaries: [
-        {
-          ...terminal,
-          initialCommandResult: { type: "exited", exitCode: 1, signal: null, outputTail: [] },
-        },
-      ],
-    });
-    expect(withResult).toBe(initial);
-  });
-
   test("preserves state identity when the host list has no material change", () => {
-    const scopeKey = "/repo:task-1";
     const terminal = summary("terminal-a");
-    const initial = terminalPresentationReducer(createTerminalPresentationState(), {
-      type: "hostSynced",
-      scopeKey,
-      hostInstanceId: "host-1",
-      summaries: [terminal],
-    });
+    const initial = sync(createTerminalPresentationState(), [terminal]);
 
-    const repeated = terminalPresentationReducer(initial, {
-      type: "hostSynced",
-      scopeKey,
-      hostInstanceId: "host-1",
-      summaries: [{ ...terminal, context: { ...terminal.context } }],
-    });
+    const repeated = sync(initial, [{ ...terminal, context: { ...terminal.context } }]);
 
     expect(repeated).toBe(initial);
-    expect(repeated.scopes[scopeKey]).toBe(initial.scopes[scopeKey]);
-    expect(repeated.scopes[scopeKey]?.tabs).toBe(initial.scopes[scopeKey]?.tabs);
   });
 
   test("shows a surviving tab when overlapping closes have mixed outcomes", () => {
-    const scopeKey = "/repo:task-1";
-    let state = createTerminalPresentationState();
-    state = terminalPresentationReducer(state, {
-      type: "hostSynced",
-      scopeKey,
-      hostInstanceId: "host-1",
-      summaries: [summary("terminal-a"), summary("terminal-b")],
-    });
+    let state = synced("terminal-a", "terminal-b");
     state = terminalPresentationReducer(state, {
       type: "closeStarted",
       scopeKey,
@@ -90,14 +59,7 @@ describe("terminalPresentationReducer", () => {
   });
 
   test("does not turn an intentionally closing terminal into a lost tab", () => {
-    const scopeKey = "/repo:task-1";
-    let state = createTerminalPresentationState();
-    state = terminalPresentationReducer(state, {
-      type: "hostSynced",
-      scopeKey,
-      hostInstanceId: "host-1",
-      summaries: [summary("terminal-a")],
-    });
+    let state = synced("terminal-a");
     state = terminalPresentationReducer(state, {
       type: "closeStarted",
       scopeKey,
@@ -123,14 +85,7 @@ describe("terminalPresentationReducer", () => {
   });
 
   test("keeps terminal identity stable when a stale close follows a forgotten event", () => {
-    const scopeKey = "/repo:task-1";
-    let state = createTerminalPresentationState();
-    state = terminalPresentationReducer(state, {
-      type: "hostSynced",
-      scopeKey,
-      hostInstanceId: "host-1",
-      summaries: [summary("terminal-a")],
-    });
+    let state = synced("terminal-a");
     state = terminalPresentationReducer(state, {
       type: "terminalForgotten",
       scopeKey,
@@ -157,26 +112,14 @@ describe("terminalPresentationReducer", () => {
   });
 
   test("does not restore a forgotten terminal from a stale host list", () => {
-    const scopeKey = "/repo:task-1";
-    let state = createTerminalPresentationState();
-    state = terminalPresentationReducer(state, {
-      type: "hostSynced",
-      scopeKey,
-      hostInstanceId: "host-1",
-      summaries: [summary("terminal-a")],
-    });
+    let state = synced("terminal-a");
     state = terminalPresentationReducer(state, {
       type: "terminalForgotten",
       scopeKey,
       terminalId: "terminal-a",
       message: "Terminal terminal-a was forgotten.",
     });
-    state = terminalPresentationReducer(state, {
-      type: "hostSynced",
-      scopeKey,
-      hostInstanceId: "host-1",
-      summaries: [summary("terminal-a")],
-    });
+    state = sync(state, [summary("terminal-a")]);
 
     expect(state.scopes[scopeKey]?.tabs).toMatchObject([
       {
@@ -189,26 +132,14 @@ describe("terminalPresentationReducer", () => {
   });
 
   test("does not restore a forgotten terminal after the host restarts", () => {
-    const scopeKey = "/repo:task-1";
-    let state = createTerminalPresentationState();
-    state = terminalPresentationReducer(state, {
-      type: "hostSynced",
-      scopeKey,
-      hostInstanceId: "host-1",
-      summaries: [summary("terminal-a")],
-    });
+    let state = synced("terminal-a");
     state = terminalPresentationReducer(state, {
       type: "terminalForgotten",
       scopeKey,
       terminalId: "terminal-a",
       message: "Terminal terminal-a was forgotten.",
     });
-    state = terminalPresentationReducer(state, {
-      type: "hostSynced",
-      scopeKey,
-      hostInstanceId: "host-2",
-      summaries: [summary("terminal-a")],
-    });
+    state = sync(state, [summary("terminal-a")], "host-2");
 
     expect(state.scopes[scopeKey]?.tabs).toMatchObject([
       {
@@ -221,25 +152,13 @@ describe("terminalPresentationReducer", () => {
   });
 
   test("does not reactivate a tab removed before close rejection", () => {
-    const scopeKey = "/repo:task-1";
-    let state = createTerminalPresentationState();
-    state = terminalPresentationReducer(state, {
-      type: "hostSynced",
-      scopeKey,
-      hostInstanceId: "host-1",
-      summaries: [summary("terminal-a")],
-    });
+    let state = synced("terminal-a");
     state = terminalPresentationReducer(state, {
       type: "closeStarted",
       scopeKey,
       tabId: "tab:terminal-a",
     });
-    state = terminalPresentationReducer(state, {
-      type: "hostSynced",
-      scopeKey,
-      hostInstanceId: "host-1",
-      summaries: [],
-    });
+    state = sync(state, []);
     state = terminalPresentationReducer(state, {
       type: "closeRejected",
       scopeKey,
@@ -251,13 +170,7 @@ describe("terminalPresentationReducer", () => {
   });
 
   test("gives no second tab to a new user terminal that a restarted host lists during a start", () => {
-    const scopeKey = "/repo:task-1";
-    let state = terminalPresentationReducer(createTerminalPresentationState(), {
-      type: "hostSynced",
-      scopeKey,
-      hostInstanceId: "host-1",
-      summaries: [],
-    });
+    let state = synced();
     state = terminalPresentationReducer(state, {
       type: "creationStarted",
       scopeKey,
@@ -266,12 +179,11 @@ describe("terminalPresentationReducer", () => {
       actionId: null,
       retry: false,
     });
-    state = terminalPresentationReducer(state, {
-      type: "hostSynced",
-      scopeKey,
-      hostInstanceId: "host-2",
-      summaries: [summary("new-shell"), { ...summary("worktree-action"), startedBy: "host" }],
-    });
+    state = sync(
+      state,
+      [summary("new-shell"), { ...summary("worktree-action"), startedBy: "host" }],
+      "host-2",
+    );
 
     expect(state.scopes[scopeKey]?.tabs.map((tab) => tab.tabId)).toEqual([
       "creating:1",

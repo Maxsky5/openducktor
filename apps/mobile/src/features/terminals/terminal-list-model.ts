@@ -1,4 +1,8 @@
-import type { TerminalLifecycle, TerminalSummary } from "@openducktor/contracts";
+import {
+  MAX_OWNER_TERMINALS,
+  type TerminalLifecycle,
+  type TerminalSummary,
+} from "@openducktor/contracts";
 import {
   canRetryTerminalCreation,
   type TerminalTab,
@@ -6,10 +10,7 @@ import {
 } from "@openducktor/frontend-core/terminals/terminal-presentation-state";
 import { terminalTabLifecycleText } from "@openducktor/frontend-core/terminals/terminal-tab-presentation";
 import { terminalExitText } from "@openducktor/frontend-core/terminals/terminal-viewport-policy";
-import {
-  MAX_SCOPE_TERMINALS,
-  type TerminalSessionsModel,
-} from "@openducktor/frontend-core/terminals/use-terminals";
+import type { TerminalSessionsModel } from "@openducktor/frontend-core/terminals/use-terminals";
 import type { Tone } from "@/theme/tokens";
 
 export type TerminalRow = {
@@ -131,7 +132,7 @@ export const terminalLimitText = (
   model: Pick<TerminalSessionsModel, "tabs" | "closingTabIds">,
 ): string => {
   const open = model.tabs.filter((tab) => !model.closingTabIds.has(tab.tabId)).length;
-  return `${open} of ${MAX_SCOPE_TERMINALS} terminals`;
+  return `${open} of ${MAX_OWNER_TERMINALS} terminals`;
 };
 
 /** The stable tab identity survives creation and a lost host terminal. */

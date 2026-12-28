@@ -1,5 +1,5 @@
 import { useSessionStartContext } from "../../sessions/start/use-session-start-context";
-import type { TaskCard as WireTaskCard } from "@openducktor/contracts";
+import type { TaskCard as WireTaskCard, WorkspaceRef } from "@openducktor/contracts";
 import type { OnTaskCommitted } from "./task-workflow-continuation";
 import {
   type ResolvedTaskCard as TaskCard,
@@ -25,7 +25,6 @@ export type TaskResetImplementationModalModel = {
   worktreeRoleLabels: readonly string[];
   /** A local direct merge waits for its publication. The reset drops its record. */
   dropsLocalMerge: boolean;
-  isSubmitting: boolean;
   activeSessionCount: number | null;
   activeSessionCountError: string | null;
   isLoadingImpact: boolean;
@@ -37,30 +36,23 @@ export type TaskResetImplementationModalModel = {
   worktreeOwners: TaskWorktreeOwnersRead;
   impactError: string | null;
   errorMessage: string | null;
-  /** True when the connection lost the result of the reset. The host may have run it. */
-  errorOutcomeUnknown: boolean;
   onOpenChange: (open: boolean) => void;
   onCancel: () => void;
   onConfirm: () => void;
 };
 
-type ResetImplementationModalModel = TaskResetImplementationModalModel;
 type ResetImplementationOptions = {
   closeDetailsAfterReset?: boolean;
   onCommitted?: OnTaskCommitted | undefined;
 };
 
-type ResetFlowWorkspaceIdentity = {
-  workspaceId: string;
-};
-
 /** The labels of the roles whose session history the reset event clears. */
-const resetRoleLabels = (task: TaskCard, eventId: string | undefined): string[] => {
-  const reset = eventId === undefined ? undefined : task.taskWorkflow.worktreeReset(eventId);
+const resetRoleLabels = (task: TaskCard, eventId: string): string[] => {
+  const reset = task.taskWorkflow.worktreeReset(eventId);
   return (reset?.clearsSessionsOf ?? []).map((role) => task.taskWorkflow.role(role).label);
 };
 
-type ResetFlowRequest = ResetFlowWorkspaceIdentity & {
+type ResetFlowRequest = WorkspaceRef & {
   taskId: string;
   /** The workflow event whose `worktree.reset` effect resets the implementation. */
   eventId: string;
@@ -70,12 +62,20 @@ type ResetFlowRequest = ResetFlowWorkspaceIdentity & {
 
 type UseTaskResetFlowArgs = {
   tasks: TaskCard[];
-  workspaceIdentity: ResetFlowWorkspaceIdentity | null;
+  workspaceIdentity: WorkspaceRef | null;
   resetTaskImplementation: (taskId: string, eventId: string) => Promise<WireTaskCard>;
   closeTaskDetails: (taskId: string) => void;
 };
 
-/** A task that does not admit the event keeps its status, and the host rejects the request. */
+type UseTaskResetFlowResult = {
+  resetImplementationModal: TaskResetImplementationModalModel | null;
+  openResetImplementation: (
+    taskId: string,
+    eventId: string,
+    options?: ResetImplementationOptions,
+  ) => boolean;
+};
+
 /** The label of the event action of the reset, so the dialog uses the workflow's own name. */
 const resetActionLabel = (task: TaskCard, eventId: string): string => {
   const action = task.taskWorkflow.definition.actions.find(
@@ -86,6 +86,7 @@ const resetActionLabel = (task: TaskCard, eventId: string): string => {
   return action.label;
 };
 
+/** A task that does not admit the event keeps its status, and the host rejects the request. */
 const deriveRollbackLabel = (task: TaskCard, eventId: string): string => {
   const workflow = task.taskWorkflow;
   const decision = workflow.decide(eventId, task);
@@ -99,13 +100,11 @@ export function useTaskResetFlow({
   workspaceIdentity,
   resetTaskImplementation,
   closeTaskDetails,
-}: UseTaskResetFlowArgs) {
+}: UseTaskResetFlowArgs): UseTaskResetFlowResult {
   const [request, setRequest] = useState<ResetFlowRequest | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const { feedback, backgroundOperations } = useClientConnection();
-  const isCurrent = useSessionStartContext(
-    workspaceIdentity ? JSON.stringify(workspaceIdentity) : null,
-  );
+  const isCurrent = useSessionStartContext(workspaceIdentity?.workspaceId ?? null);
   const submitted = useRef<ResetFlowRequest | null>(null);
 
   const isWorkspaceCurrent =
@@ -174,7 +173,7 @@ export function useTaskResetFlow({
   );
 
   const confirmReset = useCallback((): void => {
-    if (!task || !request || submitted.current === request || !isWorkspaceCurrent) {
+    if (!task || !request || submitted.current === request) {
       return;
     }
     const refusal = backgroundOperations.admissionError(request, { kind: "task", taskId: task.id });
@@ -194,66 +193,38 @@ export function useTaskResetFlow({
       .catch(() => {
         // The background operation reports the command outcome.
       });
-  }, [
-    backgroundOperations,
-    closeTaskDetails,
-    isCurrent,
-    isWorkspaceCurrent,
-    request,
-    resetTaskImplementation,
-    task,
-  ]);
-
-  if (!task) {
-    return {
-      resetImplementationModal: null,
-      openResetImplementation,
-    } satisfies {
-      resetImplementationModal: ResetImplementationModalModel | null;
-      openResetImplementation: (
-        taskId: string,
-        eventId: string,
-        options?: ResetImplementationOptions,
-      ) => boolean;
-    };
-  }
+  }, [backgroundOperations, closeTaskDetails, isCurrent, request, resetTaskImplementation, task]);
 
   return {
-    resetImplementationModal: {
-      open,
-      taskId: task.id,
-      taskTitle: task.title,
-      actionLabel: request ? resetActionLabel(task, request.eventId) : "",
-      targetStatusLabel: request ? deriveRollbackLabel(task, request.eventId) : "",
-      worktreeRoleLabels: resetRoleLabels(task, request?.eventId),
-      dropsLocalMerge: taskWaitsForMergePublication(task),
-      isSubmitting: false,
-      activeSessionCount,
-      activeSessionCountError: stopImpactError,
-      isLoadingImpact: isLoadingImpact || isLoadingStopImpact || worktreeOwners.isLoading,
-      hasCanonicalWorktree,
-      managedWorktreeCount,
-      legacyWorktreeCount,
-      terminalCount,
-      worktreeOwners,
-      impactError,
-      errorMessage,
-      errorOutcomeUnknown: false,
-      onOpenChange: (nextOpen) => {
-        if (!nextOpen) {
-          closeModal();
-        }
-      },
-      onCancel: closeModal,
-      onConfirm: confirmReset,
-    },
+    resetImplementationModal:
+      task && request
+        ? {
+            open,
+            taskId: task.id,
+            taskTitle: task.title,
+            actionLabel: resetActionLabel(task, request.eventId),
+            targetStatusLabel: deriveRollbackLabel(task, request.eventId),
+            worktreeRoleLabels: resetRoleLabels(task, request.eventId),
+            dropsLocalMerge: taskWaitsForMergePublication(task),
+            activeSessionCount,
+            activeSessionCountError: stopImpactError,
+            isLoadingImpact: isLoadingImpact || isLoadingStopImpact || worktreeOwners.isLoading,
+            hasCanonicalWorktree,
+            managedWorktreeCount,
+            legacyWorktreeCount,
+            terminalCount,
+            worktreeOwners,
+            impactError,
+            errorMessage,
+            onOpenChange: (nextOpen) => {
+              if (!nextOpen) {
+                closeModal();
+              }
+            },
+            onCancel: closeModal,
+            onConfirm: confirmReset,
+          }
+        : null,
     openResetImplementation,
-  } satisfies {
-    resetImplementationModal: ResetImplementationModalModel | null;
-    openResetImplementation: (
-      taskId: string,
-      eventId: string,
-      options?: ResetImplementationOptions,
-    ) => boolean;
   };
 }

@@ -59,11 +59,7 @@ function Card(props: CardTestProps) {
           <TaskWorkflowActionsContext
             value={createTaskWorkflowActionsFixture(
               { onLaunch: props.onLaunch, onOpenSession: props.onOpenSession },
-              {
-                onConfirm: (taskId, action) => {
-                  if (action === "reset_implementation") props.onResetImplementation(taskId);
-                },
-              },
+              { onConfirm: (taskId) => props.onResetImplementation(taskId) },
             )}
           >
             <KanbanTaskCard {...props} />
@@ -428,13 +424,12 @@ describe("Kanban card session shortcuts", () => {
     const props = cardProps();
     props.task = {
       ...props.task,
-      availableActions: ["build_start", "set_plan", "qa_start", "reset_implementation"],
+      availableActions: ["build_start", "set_plan", "qa_start"],
     };
     props.pendingState = {
       isSessionStarting: true,
       approvingTaskId: null,
       requestingChangesTaskId: null,
-      resettingImplementationTaskId: props.task.id,
     };
     const view = render(<Card {...props} />);
     try {
@@ -446,20 +441,11 @@ describe("Kanban card session shortcuts", () => {
         view.getByRole("button", { name: "Open Planner session" }).hasAttribute("disabled"),
       ).toBe(false);
       fireEvent.click(view.getByRole("button", { name: "Open workflow actions menu" }));
-      for (const name of ["Start Planner", "Request QA Review", "Reset Implementation"])
+      for (const name of ["Start Planner", "Request QA Review"])
         expect(view.getByRole("button", { name }).hasAttribute("disabled")).toBe(true);
-      fireEvent.click(view.getByRole("button", { name: "Reset Implementation" }));
-      expect(props.onResetImplementation).not.toHaveBeenCalled();
       expect(props.onOpenDetails).not.toHaveBeenCalled();
       view.rerender(
-        <Card
-          {...props}
-          pendingState={{
-            ...props.pendingState,
-            isSessionStarting: false,
-            resettingImplementationTaskId: null,
-          }}
-        />,
+        <Card {...props} pendingState={{ ...props.pendingState, isSessionStarting: false }} />,
       );
       fireEvent.click(view.getByRole("button", { name: "Start Builder" }));
       expect(props.onLaunch).toHaveBeenCalledTimes(1);

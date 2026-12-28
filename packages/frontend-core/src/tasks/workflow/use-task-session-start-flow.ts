@@ -8,7 +8,6 @@ import type { SessionStartWorkflowResult } from "../../sessions/start/session-st
 import { useSessionStartContext } from "../../sessions/start/use-session-start-context";
 import { PULL_REQUEST_LAUNCH_ID } from "@openducktor/contracts";
 import {
-  defaultSessionLaunchActionForRole,
   type WorkflowRoleId as AgentRole,
   type ResolvedTaskCard as TaskCard,
   launchSessionCommand,
@@ -16,7 +15,7 @@ import {
 import { useCallback, useMemo } from "react";
 import { useClientConnection } from "../../connection/client-connection-react";
 import type { SessionStartModalModel } from "../../sessions/start/session-start-modal-model";
-import { isKanbanActiveTaskSession, toKanbanTaskSession } from "../board/kanban-task-activity";
+import { toKanbanTaskSession } from "../board/kanban-task-activity";
 import type { SessionTargetOptions } from "../board/session-target-resolution";
 import { resolvePreferredActiveSession } from "../board/session-target-resolution";
 import type { HumanReviewFeedbackModalModel } from "./human-review-feedback-types";
@@ -28,10 +27,8 @@ import {
 } from "../../sessions/start/session-start-orchestration";
 import { useSessionStartModalRunner } from "../../sessions/start/use-session-start-modal-runner";
 import type { SessionNavigationTarget } from "../../sessions/navigation/session-navigation-target";
-import {
-  matchesAgentSessionIdentity,
-  toAgentSessionIdentity,
-} from "../../lib/agent-session-identity";
+import { toAgentSessionIdentity } from "../../lib/agent-session-identity";
+import { errorMessage } from "../../lib/errors";
 import type { AgentSessionSummary } from "../../sessions/agent-sessions-store";
 import type { AgentSessionIdentity } from "../../types/agent-orchestrator";
 import type { SessionStartFlowRequest } from "../../sessions/start/session-start-types";
@@ -79,51 +76,6 @@ export type UseTaskSessionStartFlowResult = {
   onLaunch: (taskId: string, launchActionId: string, committedTask?: TaskCard) => void;
 };
 
-const findLatestSessionByRoleForTask = (
-  sessions: AgentSessionSummary[],
-  taskId: string,
-  role: AgentRole,
-): AgentSessionSummary | null => {
-  return findSessionsByRoleForTask(sessions, taskId, role)[0] ?? null;
-};
-
-const findPreferredSessionByRoleForTask = (
-  sessions: AgentSessionSummary[],
-  taskId: string,
-  role: AgentRole,
-): AgentSessionSummary | null => {
-  const matchingSessions = findSessionsByRoleForTask(sessions, taskId, role).filter(
-    isKanbanActiveTaskSession,
-  );
-  if (matchingSessions.length === 0) {
-    return null;
-  }
-
-  const preferredSession = resolvePreferredActiveSession(
-    matchingSessions.map(toKanbanTaskSession),
-    role,
-  );
-
-  if (!preferredSession) {
-    return null;
-  }
-
-  return (
-    matchingSessions.find((session) => matchesAgentSessionIdentity(session, preferredSession)) ??
-    null
-  );
-};
-
-const findSessionsByRoleForTask = (
-  sessions: AgentSessionSummary[],
-  taskId: string,
-  role: AgentRole,
-): AgentSessionSummary[] => {
-  return sessions
-    .filter((session) => session.taskId === taskId && session.role === role)
-    .sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt));
-};
-
 /**
  * Starts and opens the sessions of task workflow actions. Each start shows the session start
  * choices first, then runs the workflow launch.
@@ -162,15 +114,18 @@ export function useTaskSessionStartFlow({
   );
 
   const openStartedSession = useCallback(
-    (intent: SessionStartFlowRequest, session: AgentSessionIdentity): void | Promise<void> => {
+    (
+      { taskId, role }: Pick<SessionStartFlowRequest, "taskId" | "role">,
+      session: AgentSessionIdentity,
+    ): void | Promise<void> => {
       if (!activeWorkspaceId) {
         throw new Error("No active workspace is selected.");
       }
       return openTaskView({
         kind: "task_session",
         workspaceId: activeWorkspaceId,
-        taskId: intent.taskId,
-        role: intent.role,
+        taskId,
+        role,
         identity: toAgentSessionIdentity(session),
       });
     },
@@ -197,17 +152,14 @@ export function useTaskSessionStartFlow({
           selectedTask,
         }),
         async ({ decision, runInBackground, startupAttemptId, request }) => {
-          const input: Parameters<typeof startKanbanSessionFlow>[0] = {
+          return startKanbanSessionFlow({
             startupAttemptId,
-            workspaceId: activeWorkspaceId,
             // The selected source session can give another role, as for a pull request launch.
             request: { ...intent, role: request.role },
             decision,
             startInBackground: runInBackground,
             isCurrent: isCurrentContext,
-            tasks: committedTask
-              ? [...tasks.filter((task) => task.id !== committedTask.id), committedTask]
-              : tasks,
+            task: selectedTask,
             runSessionStartWorkflow,
             openStartedSession: (request, session) => {
               const attempt = startupAttempts.getAttempt(startupAttemptId);
@@ -218,9 +170,7 @@ export function useTaskSessionStartFlow({
               )
                 return openStartedSession(request, session);
             },
-          };
-          const session = await startKanbanSessionFlow(input);
-          return session;
+          });
         },
       );
     },
@@ -265,7 +215,7 @@ export function useTaskSessionStartFlow({
       };
       void startSessionIntent(request, task).catch((cause) =>
         feedback.show("error", "Could not start session", {
-          description: cause instanceof Error ? cause.message : String(cause),
+          description: errorMessage(cause),
         }),
       );
     },
@@ -319,38 +269,20 @@ export function useTaskSessionStartFlow({
           );
         } catch (error) {
           feedback.show("error", "Could not open session", {
-            description: error instanceof Error ? error.message : "Unknown error",
+            description: errorMessage(error),
           });
         }
         return;
       }
 
-      const preferredSessionByRole = findPreferredSessionByRoleForTask(sessions, taskId, role);
-      const fallbackLatestSessionByRole = findLatestSessionByRoleForTask(sessions, taskId, role);
-      const sessionToOpen = preferredSessionByRole ?? fallbackLatestSessionByRole;
-      if (sessionToOpen) {
-        const task = tasks.find((task) => task.id === taskId);
-        if (!task) {
-          feedback.show("error", "Could not open session", {
-            description: "The task workflow is not available. Reload the task.",
-          });
-          return;
-        }
-        openStartedSession(
-          {
-            taskId,
-            role,
-            launchActionId: defaultSessionLaunchActionForRole(role, task.taskWorkflow),
-            postStartAction: "none",
-          },
-          sessionToOpen,
-        );
-        return;
-      }
-
-      openAgents(taskId, role);
+      const sessionToOpen = resolvePreferredActiveSession(
+        sessions.filter((session) => session.taskId === taskId).map(toKanbanTaskSession),
+        role,
+      );
+      if (sessionToOpen) openStartedSession({ taskId, role }, sessionToOpen);
+      else openAgents(taskId, role);
     },
-    [activeWorkspaceId, feedback, openTaskView, openAgents, openStartedSession, sessions, tasks],
+    [activeWorkspaceId, feedback, openTaskView, openAgents, openStartedSession, sessions],
   );
 
   const onHumanFeedback = useCallback(

@@ -31,6 +31,9 @@ export const terminalContextSchema = z.union([
 ]);
 export type TerminalContext = z.infer<typeof terminalContextSchema>;
 
+/** The host runs at most this many terminals for one task or chat. */
+export const MAX_OWNER_TERMINALS = 8;
+
 export const terminalOwnedContextSchema = z.union([
   taskTerminalContextSchema,
   workspaceSessionTerminalContextSchema,

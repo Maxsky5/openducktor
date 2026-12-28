@@ -49,13 +49,7 @@ export const deriveWorkspaceInitials = (workspaceName: string): string => {
   // starts life as a directory name.
   const segments = trimmedName
     .split(/[^\p{L}\p{N}\p{M}]+/u)
-    .reduce<string[]>((nextSegments, segment) => {
-      const trimmedSegment = segment.trim();
-      if (trimmedSegment.length > 0) {
-        nextSegments.push(trimmedSegment);
-      }
-      return nextSegments;
-    }, []);
+    .filter((segment) => segment.length > 0);
 
   if (segments.length >= 2) {
     return `${firstGraphemes(segments[0] ?? "", 1)}${firstGraphemes(segments[1] ?? "", 1)}`.toUpperCase();

@@ -1,7 +1,9 @@
+import { MAX_OWNER_TERMINALS } from "@openducktor/contracts";
+
 export const TERMINAL_LIMITS = {
   livePerHost: 32,
-  livePerTask: 8,
-  livePerWorkspaceSession: 8,
+  livePerTask: MAX_OWNER_TERMINALS,
+  livePerWorkspaceSession: MAX_OWNER_TERMINALS,
   liveUnassociated: 8,
   listSubscriptionsPerClient: 32,
   inputBytes: 64 * 1024,

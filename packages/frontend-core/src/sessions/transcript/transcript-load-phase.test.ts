@@ -63,7 +63,6 @@ describe("readTranscriptWait", () => {
       { kind: "failed" },
     ],
     ["waits for a load without a notice", { transcriptLoading: true }, pending("Loading session")],
-    ["does not wait for a branch name", { notice: notice("branch_naming", "loading") }, NONE],
   ])("%s", (_title, input, expected) => {
     expect(readTranscriptWait({ ...IDLE, ...input })).toEqual(expected);
   });

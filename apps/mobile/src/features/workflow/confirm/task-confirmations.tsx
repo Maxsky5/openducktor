@@ -172,13 +172,9 @@ export function ResetImplementationConfirmation({
       visible={model.open}
       copy={copy}
       confirm={confirm}
-      isPending={model.isSubmitting}
+      isPending={false}
       loading={model.isLoadingImpact}
-      failure={
-        model.errorMessage
-          ? toFlowFailure(model.errorMessage, model.errorOutcomeUnknown, "Reset failed")
-          : null
-      }
+      failure={model.errorMessage ? toFlowFailure(model.errorMessage, false, "Reset failed") : null}
       icon="rotate-ccw"
       onCancel={model.onCancel}
       onConfirm={model.onConfirm}

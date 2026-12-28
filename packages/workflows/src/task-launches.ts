@@ -30,8 +30,6 @@ export const launchSessionCommand = (
   launch: Pick<TaskWorkflowLaunchAction, "template">,
 ): "kickoff" | "send_message" => (launch.template.kind === "kickoff" ? "kickoff" : "send_message");
 
-export const defaultSessionLaunchActionForRole = (role: string, workflow: TaskWorkflow): string =>
-  agentStepOfRole(workflow, role).launchActions[0]!.id;
 export const resolveSessionContinuationLaunchAction = (
   role: string,
   task: ResolvedTaskCard | null | undefined,

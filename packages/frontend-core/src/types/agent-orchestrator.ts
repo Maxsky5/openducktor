@@ -232,24 +232,16 @@ export type AgentMessageSendReceipt =
       recipient: AgentSessionIdentity;
       submissionId: string;
     };
-export type AcceptedAgentMessageSendReceipt = Extract<
-  AgentMessageSendReceipt,
-  { outcome: "accepted" }
->;
-
 export type SessionMessagesState = {
   readonly externalSessionId: string;
   readonly items: readonly AgentChatMessage[];
   readonly version: number;
 };
 
-export type AgentSessionMessages = SessionMessagesState;
-
 export type AgentPendingInputSource = {
   kind: "subagent";
   parentExternalSessionId: string;
   childExternalSessionId: string;
-  subagentCorrelationKey?: string;
 };
 
 type AgentPendingInputRouting = {
@@ -332,9 +324,8 @@ export type AgentSessionState = {
   historyLoadState: AgentSessionHistoryLoadState;
   historyLoadFailure?: SessionHistoryFailure | null;
   historyPagination?: SessionHistoryPaginationState | undefined;
-  messages: AgentSessionMessages;
+  messages: SessionMessagesState;
   contextUsage?: AgentSessionContextUsage | null;
-  contextUsageError?: string | null;
   pendingApprovals: AgentApprovalRequest[];
   pendingQuestions: AgentQuestionRequest[];
   selectedModel: AgentModelSelection | null;

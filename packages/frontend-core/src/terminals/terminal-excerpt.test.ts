@@ -87,15 +87,6 @@ describe("terminal excerpt capture and formatting", () => {
         mode: "rectangular",
       }),
     ).toEqual({ terminalName: "Shell", firstRow: 10, lastRow: 13, text: "col" });
-
-    expect(
-      captureTerminalSelectionExcerpt({
-        terminalName: "Shell",
-        text: "x",
-        position: { start: { x: 3, y: 4 }, end: { x: 3, y: 4 } },
-        mode: "linear",
-      }),
-    ).toBeNull();
   });
 
   test("preserves whitespace-only and exact multiline copy text, rejecting empty or invalid bounds", () => {

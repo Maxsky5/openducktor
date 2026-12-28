@@ -944,9 +944,7 @@ describe("useTerminals", () => {
       const failedTab = view.result.current.tabs[0];
       if (failedTab?.requestState !== "creation_failed") throw new Error("Expected a failed tab.");
 
-      await act(async () =>
-        view.result.current.onRetryCreate("/repo:task-1", failedTab.tabId, failedTab.actionId),
-      );
+      await act(async () => view.result.current.onRetryCreate("/repo:task-1", failedTab.tabId));
 
       await waitFor(() => expect(view.result.current.tabs[0]?.terminalId).toBe("action-terminal"), {
         timeout: 500,
@@ -987,9 +985,7 @@ describe("useTerminals", () => {
       expect(failedTab?.error).toBe("The host result was lost. Check the terminal list.");
       if (!failedTab) throw new Error("Expected the failed tab.");
 
-      await act(async () =>
-        view.result.current.onRetryCreate("/repo:task-1", failedTab.tabId, null),
-      );
+      await act(async () => view.result.current.onRetryCreate("/repo:task-1", failedTab.tabId));
 
       expect(view.terminalCreate).toHaveBeenCalledTimes(1);
       expect(view.terminalRunAction).not.toHaveBeenCalled();
@@ -1136,48 +1132,20 @@ function renderModel(
       terminalClose,
     },
   });
-  const view = renderHook(
-    ({ scope, isScopeLoading }: { scope: TerminalScope; isScopeLoading: boolean }) =>
-      useTerminals({ scope, isScopeLoading, ...scopeLoad }, dependencies),
-    {
-      initialProps: {
-        scope: {
-          runnerId: TEST_RUNNER_ID,
-          key: "/repo:task-1",
-          context: { workspaceId: "repo", taskId: "task-1" },
-          workingDirectory,
-          workingDirectoryError: "Task task-1 has no available worktree.",
-        },
-        isScopeLoading: false,
-      },
+  const scope: TerminalScope = {
+    runnerId: TEST_RUNNER_ID,
+    key: "/repo:task-1",
+    context: { workspaceId: "repo", taskId: "task-1" },
+    workingDirectory,
+    workingDirectoryError: "Task task-1 has no available worktree.",
+  };
+  const mountConsumer = () =>
+    renderHook(() => useTerminals({ scope, isScopeLoading: false, ...scopeLoad }, dependencies), {
       wrapper: ({ children }: PropsWithChildren) => (
         <ClientConnectionProvider connection={connection}>{children}</ClientConnectionProvider>
       ),
-    },
-  );
-  const mountConsumer = () =>
-    renderHook(
-      () =>
-        useTerminals(
-          {
-            scope: {
-              runnerId: TEST_RUNNER_ID,
-              key: "/repo:task-1",
-              context: { workspaceId: "repo", taskId: "task-1" },
-              workingDirectory,
-              workingDirectoryError: "Task task-1 has no available worktree.",
-            },
-            isScopeLoading: false,
-            ...scopeLoad,
-          },
-          dependencies,
-        ),
-      {
-        wrapper: ({ children }: PropsWithChildren) => (
-          <ClientConnectionProvider connection={connection}>{children}</ClientConnectionProvider>
-        ),
-      },
-    );
+    });
+  const view = mountConsumer();
   return {
     ...view,
     terminalCreate,

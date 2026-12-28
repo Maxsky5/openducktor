@@ -71,12 +71,9 @@ export function TerminalLayer({
   useLayoutEffect(() => {
     retryCreateRef.current = terminals.onRetryCreate;
   }, [terminals.onRetryCreate]);
-  const retryTerminalCreation = useCallback(
-    (ownerScopeKey: string, tabId: string, actionId: string | null): void => {
-      retryCreateRef.current(ownerScopeKey, tabId, actionId);
-    },
-    [],
-  );
+  const retryTerminalCreation = useCallback((ownerScopeKey: string, tabId: string): void => {
+    retryCreateRef.current(ownerScopeKey, tabId);
+  }, []);
   const hasActiveTerminal = activeKey !== null && mounts.some((mount) => mount.key === activeKey);
   return (
     <div
@@ -252,7 +249,7 @@ const TerminalViewport = memo(function TerminalViewport({
           <Button
             type="button"
             variant="outline"
-            onClick={() => onRetryCreate(scopeKey, tab.tabId, tab.actionId)}
+            onClick={() => onRetryCreate(scopeKey, tab.tabId)}
           >
             Retry terminal creation
           </Button>

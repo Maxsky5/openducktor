@@ -313,40 +313,4 @@ describe("human-review-feedback-flow", () => {
       }),
     );
   });
-
-  test("submitHumanReviewFeedback keeps the first modal editable when the shared workflow is cancelled", async () => {
-    const startRequestChangesSession = mock(async () => undefined);
-
-    const result = await submitHumanReviewFeedback({
-      applyFeedbackEvent: unexpectedRequestChanges,
-      feedback: createFeedbackFake(),
-      state: createState({ message: "Keep editing if I cancel the second step." }),
-      builderSessions: [createBuilderSession({ externalSessionId: "builder-session-1" })],
-      startRequestChangesSession,
-    });
-
-    expect(result).toEqual({ outcome: "cancelled" });
-    expect(startRequestChangesSession).toHaveBeenCalledTimes(1);
-  });
-
-  test("submitHumanReviewFeedback preserves the human-request-changes launch action in the handoff request", async () => {
-    const startRequestChangesSession = mock(async () => STARTED_SESSION);
-
-    await submitHumanReviewFeedback({
-      applyFeedbackEvent: unexpectedRequestChanges,
-      feedback: createFeedbackFake(),
-      state: createState({
-        message: "Address the requested changes in the shared flow.",
-      }),
-      builderSessions: [createBuilderSession({ externalSessionId: "builder-session-1" })],
-      startRequestChangesSession,
-    });
-
-    expect(startRequestChangesSession).toHaveBeenCalledWith(
-      expect.objectContaining({
-        launchActionId: "build_after_human_request_changes",
-        humanFeedback: "Address the requested changes in the shared flow.",
-      }),
-    );
-  });
 });

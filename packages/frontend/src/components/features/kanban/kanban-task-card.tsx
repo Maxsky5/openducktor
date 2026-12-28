@@ -222,8 +222,6 @@ function sameProps(previous: CardProps, next: CardProps): boolean {
     previous.pendingState?.isSessionStarting === next.pendingState?.isSessionStarting &&
     previous.pendingState?.approvingTaskId === next.pendingState?.approvingTaskId &&
     previous.pendingState?.requestingChangesTaskId === next.pendingState?.requestingChangesTaskId &&
-    previous.pendingState?.resettingImplementationTaskId ===
-      next.pendingState?.resettingImplementationTaskId &&
     previous.onOpenDetails === next.onOpenDetails &&
     previous.mergedTarget === next.mergedTarget &&
     previous.autoCloseFailure === next.autoCloseFailure
