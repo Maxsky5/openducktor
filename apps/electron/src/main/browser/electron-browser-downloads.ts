@@ -8,6 +8,7 @@ export type ElectronDownloadItem = {
   getReceivedBytes(): number;
   getTotalBytes(): number;
   setSavePath(savePath: string): void;
+  cancel(): void;
   on(
     event: "updated",
     listener: (event: { preventDefault(): void }, state: "progressing" | "interrupted") => void,
@@ -88,12 +89,21 @@ export const createBrowserDownloads = (input: BrowserDownloadsInput) => {
       });
     };
 
-    item.on("updated", () => report("in_progress", null));
+    let interrupted = false;
+    item.on("updated", (_event, state) => {
+      if (state === "interrupted") {
+        // Chromium does not resume this download by itself, and no action resumes it, so end it.
+        interrupted = true;
+        item.cancel();
+      } else {
+        report("in_progress", null);
+      }
+    });
     item.once("done", (_event, state) => {
       reservedPaths.delete(savePath);
       if (state === "completed") {
         report("completed", null);
-      } else if (state === "cancelled") {
+      } else if (state === "cancelled" && !interrupted) {
         report("canceled", null);
       } else {
         report("failed", BROWSER_DOWNLOAD_FAILED_MESSAGE);

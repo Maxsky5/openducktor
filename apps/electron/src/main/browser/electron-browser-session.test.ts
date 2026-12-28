@@ -200,6 +200,7 @@ describe("configureBrowserPartitionSession", () => {
       getReceivedBytes: () => 0,
       getTotalBytes: () => 0,
       setSavePath: () => {},
+      cancel: () => {},
       on: () => {},
       once: () => {},
     };
