@@ -183,6 +183,7 @@ export function AgentChatThread({
     turnsRef,
     renderedTurns,
     windowStart,
+    historyPagination,
     transcriptSessions,
     view: transcriptView,
     isNearBottom,
@@ -240,7 +241,7 @@ export function AgentChatThread({
                             <AgentChatTranscript
                               topContent={topContent}
                               windowStart={windowStart}
-                              historyPagination={session?.historyPagination ?? null}
+                              historyPagination={historyPagination}
                               onLoadEarlierHistory={handleLoadEarlierHistory}
                               emptyState={transcriptEmptyState}
                               modelCatalog={modelCatalog}

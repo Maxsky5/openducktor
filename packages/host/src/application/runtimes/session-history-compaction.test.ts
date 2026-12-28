@@ -237,6 +237,35 @@ describe("compactHistoryMessage", () => {
     }
   });
 
+  test.each(["", "\n"])(
+    "keeps the count of lines of a cut shell command that ends with %j",
+    (end) => {
+      const command = `cat > notes.md <<'EOF'\n${"a line of the notes\n".repeat(200)}EOF${end}`;
+      const compacted = compactHistoryMessage(
+        assistantWithParts([
+          {
+            kind: "tool",
+            messageId: "m-1",
+            partId: "p-bash",
+            callId: "p-bash",
+            tool: "bash",
+            toolType: "bash",
+            status: "completed",
+            input: { command },
+            output: "ok",
+          },
+        ]),
+      );
+      const part = compacted.role === "assistant" ? compacted.parts[0] : undefined;
+      const kept = part?.kind === "tool" ? String(part.input?.command) : "";
+
+      expect(kept.length).toBeLessThan(command.length);
+      expect(kept.split("\n")).toHaveLength(command.split("\n").length);
+      expect(kept.endsWith("\n")).toBe(command.endsWith("\n"));
+      expect(part?.kind === "tool" && part.detailsOmitted?.input).toBe(true);
+    },
+  );
+
   test("preserves inline card inputs, multi-line shell commands, priority arrays, and subagent prompts", () => {
     const longNote = `## Summary\n${"- Completed step\n".repeat(80)}`;
     const longDescription = `Detailed task spec:\n${"Requirement paragraph.\n".repeat(60)}`;

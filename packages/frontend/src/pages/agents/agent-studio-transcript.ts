@@ -50,6 +50,7 @@ export const toAgentStudioTranscriptSession = ({
     runtimeStatusMessage: loadedSession.runtimeStatusMessage,
     messages: toSessionMessagesState(loadedSession),
     pendingQuestions: loadedSession.pendingQuestions,
+    historyPagination: loadedSession.historyPagination,
   };
   if (loadedSession.title) {
     transcriptSession.title = loadedSession.title;

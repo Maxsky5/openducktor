@@ -4,9 +4,10 @@ import { memo, type ReactElement } from "react";
 import { Button } from "@/components/ui/button";
 
 /**
- * Top-of-transcript control shown when a remote host served a bounded page of session history.
+ * Top-of-transcript control shown when the host served a bounded page of session history.
  * Shows progress while an earlier page loads, an inline retry banner on failure, or a button to
- * load the next earlier page.
+ * load the next earlier page. Every state has the height of the button, so the messages keep their
+ * place.
  */
 export const AgentChatEarlierMessagesBar = memo(function AgentChatEarlierMessagesBar({
   pagination,
@@ -19,7 +20,7 @@ export const AgentChatEarlierMessagesBar = memo(function AgentChatEarlierMessage
     return (
       <div
         role="status"
-        className="mb-3 flex items-center justify-center gap-2 py-1 text-xs text-muted-foreground"
+        className="mb-3 flex h-8 items-center justify-center gap-2 text-xs text-muted-foreground"
       >
         <LoaderCircle
           aria-hidden="true"
@@ -34,7 +35,7 @@ export const AgentChatEarlierMessagesBar = memo(function AgentChatEarlierMessage
     return (
       <div
         role="alert"
-        className="mx-auto mb-3 flex max-w-3xl items-center gap-3 rounded-lg border border-destructive-border bg-destructive-surface px-3 py-2 text-xs text-destructive-surface-foreground"
+        className="mx-auto mb-3 flex min-h-8 max-w-3xl items-center gap-3 rounded-lg border border-destructive-border bg-destructive-surface px-3 py-0.5 text-xs text-destructive-surface-foreground"
       >
         <span className="min-w-0 flex-1 break-words">{pagination.earlierError}</span>
         {onLoadEarlier ? (

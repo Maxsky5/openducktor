@@ -8,7 +8,8 @@ import {
 import type { AgentSessionsStore } from "../agent-sessions-store";
 import { loadAgentSessionContextFromQuery } from "../../queries/agent-session-context";
 import {
-  DEFAULT_REMOTE_HISTORY_PAGING,
+  DEFAULT_HISTORY_PAGING,
+  LOCAL_HISTORY_IN_PAGES,
   sessionHistoryPageQueryOptions,
   sessionHistoryQueryOptions,
 } from "../../queries/agent-session-history";
@@ -17,6 +18,7 @@ import { updateSessionTodosQueryData } from "../../queries/agent-session-todos";
 import { invalidateRepoTaskQueries } from "../../queries/tasks";
 import { loadTaskWorkflowRole } from "../../queries/task-workflow-context";
 import { loadSettingsSnapshotFromQuery } from "../../queries/workspace";
+import type { AgentSessionIdentity } from "../../types/agent-orchestrator";
 import type {
   ActiveWorkspace,
   AgentOperationsContextValue,
@@ -43,7 +45,6 @@ import {
   toContextUsage,
 } from "./session-read-model/agent-session-live-projection";
 import { useClientConnection } from "../../connection/client-connection-react";
-import { hasRemoteHostCapability } from "../../connection/use-host-capability";
 import { createAgentOrchestratorDependencies } from "./support/orchestrator-dependencies";
 import type { AgentOrchestratorDependencies } from "./support/orchestrator-ports";
 import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
@@ -60,7 +61,7 @@ type UseAgentOrchestratorOperationsArgs = {
    * Keep this object stable. An inline object rebuilds session history callbacks on each render.
    */
   dependencies?: AgentOrchestratorDependencies;
-  /** Optional page sizing used on remote hosts that advertise `history.compact_pages.v1`. */
+  /** Page sizing of the chats that load their history in pages. */
   historyPaging?: SessionHistoryPagingOptions | undefined;
 };
 
@@ -156,12 +157,16 @@ export function useAgentOrchestratorOperations({
       updateSession,
     ],
   );
-  const resolveHistoryPaging = useCallback((): SessionHistoryPagingOptions | null => {
-    if (!hasRemoteHostCapability(connection.host, REMOTE_COMPACT_HISTORY_PAGES_CAPABILITY)) {
-      return null;
-    }
-    return historyPaging ?? DEFAULT_REMOTE_HISTORY_PAGING;
-  }, [connection.host, historyPaging]);
+  const resolveHistoryPaging = useCallback(
+    ({ runtimeKind }: AgentSessionIdentity): SessionHistoryPagingOptions | null => {
+      // Only a remote host negotiates capabilities.
+      const readsPages =
+        connection.host.hasCapability?.(REMOTE_COMPACT_HISTORY_PAGES_CAPABILITY) ??
+        LOCAL_HISTORY_IN_PAGES[runtimeKind];
+      return readsPages ? (historyPaging ?? DEFAULT_HISTORY_PAGING) : null;
+    },
+    [connection.host, historyPaging],
+  );
   const historyReadGeneration = useMemo(() => createSessionHistoryReadGeneration(), []);
   const sessionHistoryLoaders = useMemo(() => {
     const adapter: SessionHistoryLoaderAdapter = {
