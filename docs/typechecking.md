@@ -18,7 +18,7 @@ Bun `1.4.5` and later include fixes for stalled inference, missed loop diagnosti
 
 When a compiler hangs, crashes, or disagrees with the matching TypeScript version, keep the failure visible. Record the failing configuration and a small reproduction for upstream. A temporary `tsc -p <config> --noEmit` comparison can help diagnose it. It is not a second required standalone gate.
 
-The [Bun checker contract](https://bun.com/docs/runtime/check) states that `bun check` only checks types. It does not emit JavaScript, declarations, source maps, or `.tsbuildinfo`. It does not read or reuse TypeScript's `.tsbuildinfo` caches. Bun `1.5.0` saves its own results in `dist/tsconfig.bun-check.tsbuildinfo` for a project with `composite`, and reuses them in the next run. Pass `--force` to check the whole project. Use `tsc` to generate declarations for packages that export a library API.
+The [Bun checker contract](https://bun.com/docs/runtime/check) states that `bun check` only checks types. It does not emit JavaScript, declarations, source maps, or `.tsbuildinfo`. It does not read or reuse TypeScript's `.tsbuildinfo` caches. Use `tsc` to generate declarations for packages that export a library API.
 
 Bun upgrades can change compiler behavior even when the installed `typescript` package does not change. After an upgrade, inspect `bun -p process.versions.typescript` and align the root TypeScript version. Run all five repository checks, compare all standalone configurations when compiler behavior changes, and check published declaration output. Editors must continue to use a TypeScript 7 language service as described in [Contributing](../CONTRIBUTING.md#local-tooling-reference).
 
@@ -34,6 +34,12 @@ The docs website runs `bun check -p tsconfig.json` as its required `typecheck` s
 
 ## Parallelism and verification
 
-`bun run --workspaces typecheck` keeps workspace parallelism. Each `bun check` uses one thread per CPU core by default. Measure total workspace time and memory before adding a `--threads` limit, because simultaneous workspace processes already share the runner's CPUs and memory. See the [Bun CI contract](https://bun.com/docs/runtime/check#run-in-ci).
+Each `typecheck` script passes `--incremental --threads=2` to `bun check`. [The toolchain contract test](../scripts/toolchain-contract.test.ts) rejects a command without these flags.
+
+- `--incremental` saves the results in `*.bun-check.tsbuildinfo` files, which Git ignores. The next run checks only the files that a change can affect, and reports the saved errors of the other files. The first run in a new worktree checks every file. CI starts without these files, so it also checks every file.
+- For some recursive types and for arrays without a type annotation, an incremental check can report other errors than a full check. When a local result differs from CI, run the `bun check` command of that project with `--force`.
+- `--threads=2` limits the load on a computer that several agents share. The default is one thread per CPU core for each workspace, and the root command checks several workspaces at the same time. More threads end sooner on an idle computer, but they repeat work: a check of every file used about 66 seconds of CPU time with 18 threads and 42 seconds with two.
+
+Compare the CPU time, not only the duration, before you change these flags. See [incremental checks](https://bun.com/docs/runtime/check#incremental-checks).
 
 See [migration verification](verification/bun-check-migration.md) for local comparison results, failure probes, declaration output checks, and hosted CI evidence.

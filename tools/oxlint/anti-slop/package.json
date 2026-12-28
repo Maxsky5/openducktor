@@ -5,7 +5,7 @@
   "scripts": {
     "build": "bun run typecheck",
     "test": "bun test --only-failures --timeout 5000",
-    "typecheck": "bun check -p tsconfig.json"
+    "typecheck": "bun check --incremental --threads=2 -p tsconfig.json"
   },
   "devDependencies": {
     "@oxlint/plugins": "1.98.0",

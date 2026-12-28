@@ -102,6 +102,12 @@ const commandProblems = ({ source, command }: Command): string[] => {
   const tool = /\bbun (lint|fmt)(?=\s|$)/u.exec(command)?.[1];
   if (tool !== undefined && !/\s--no-script(?=\s|$)/u.test(command)) report("add --no-script");
   if (tool === "lint" && !/\s--threads=[1-9]\d*(?=\s|$)/u.test(command)) report("add --threads=4");
+  if (
+    /\bbun check(?=\s|$)/u.test(command) &&
+    !/\s--incremental --threads=2(?=\s|$)/u.test(command)
+  ) {
+    report("add --incremental --threads=2");
+  }
   return problems;
 };
 
@@ -194,7 +200,7 @@ describe("formatter and linter", () => {
     ).toEqual([]);
   });
 
-  test("each command runs bun fmt and bun lint with their required flags", () => {
+  test("each command runs bun fmt, bun lint, and bun check with their required flags", () => {
     expect(commands.flatMap(commandProblems)).toEqual([]);
   });
 
@@ -219,6 +225,8 @@ describe("formatter and linter", () => {
     "bun lint --no-script .",
     "bun lint --no-script --threads=0 .",
     "bun fmt --check .",
+    "bun check -p tsconfig.json",
+    "bun check --incremental -p tsconfig.json",
   ])("rejects %s", (command) => {
     expect(commandProblems({ source: "package.json (check)", command })).not.toEqual([]);
   });

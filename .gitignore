@@ -19,7 +19,7 @@ apps/electron/.electron-dev/
 .desloppify/
 .agents/skills/desloppify/
 scorecard.png
-packages/openducktor-mcp/tsconfig.tsbuildinfo
+*.tsbuildinfo
 .effect/
 .husky/_/
 # Added by code-review-graph
