@@ -38,8 +38,6 @@ const blockPageColorsSchema = z.strictObject({
   /** The rules between table rows and under the table header. */
   tableRule: colorSchema,
   tableHeaderRule: colorSchema,
-  /** The borders of diagram nodes. */
-  tint: colorSchema,
   /** Diagram groups and notes. */
   fill: colorSchema,
   /** Code blocks, quotes, and diagram nodes. */

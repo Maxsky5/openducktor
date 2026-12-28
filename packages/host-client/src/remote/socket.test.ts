@@ -7,55 +7,12 @@ import {
   TERMINAL_PROTOCOL_SUBPROTOCOL,
 } from "@openducktor/contracts";
 import { openRemoteSocket, openWebSocket } from "./socket";
-
-class FakeSocket {
-  binaryType: "blob" | "arraybuffer" = "blob";
-  protocol = "";
-  readyState: WebSocket["readyState"] = 0;
-  onopen: (() => void) | null = null;
-  onmessage: ((event: { data?: ArrayBuffer | string }) => void) | null = null;
-  onerror: (() => void) | null = null;
-  onclose: (() => void) | null = null;
-  readonly sent: Uint8Array[] = [];
-  closeCalls = 0;
-
-  constructor(readonly protocols: string[]) {}
-
-  send(data: Parameters<WebSocket["send"]>[0]): void {
-    if (!(data instanceof Uint8Array)) throw new Error("The socket sends only binary frames.");
-    this.sent.push(data);
-  }
-
-  close(): void {
-    this.closeCalls += 1;
-  }
-
-  open(protocol: string): void {
-    this.protocol = protocol;
-    this.readyState = 1;
-    this.onopen?.();
-  }
-
-  closeFromHost(): void {
-    this.readyState = 3;
-    this.onclose?.();
-  }
-}
-
-const rejection = async <T>(operation: Promise<T>): Promise<Error> => {
-  try {
-    await operation;
-  } catch (cause) {
-    if (cause instanceof Error) return cause;
-    throw new Error("The operation rejected without an Error.", { cause });
-  }
-  throw new Error("The operation did not reject.");
-};
+import { RecordingClientSocket, rejection } from "./test-support/host-channel";
 
 const setup = () => {
-  const sockets: FakeSocket[] = [];
+  const sockets: RecordingClientSocket[] = [];
   const create = (protocols: string[]) => {
-    const socket = new FakeSocket(protocols);
+    const socket = new RecordingClientSocket(protocols);
     sockets.push(socket);
     return socket;
   };

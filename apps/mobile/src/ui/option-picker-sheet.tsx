@@ -3,9 +3,7 @@ import { FlashList } from "@/ui/flash-list";
 import {
   type ComponentRef,
   type ReactElement,
-  type RefObject,
   useCallback,
-  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -21,7 +19,6 @@ import { EmptyState, ErrorState } from "./states";
 import { Text } from "./text";
 import { type OptionChoice, type OptionPickerRow, optionPickerRows } from "./option-picker-model";
 import { PickerRow } from "./picker-row";
-import { ModalLoadingContext } from "./modal-loading-context";
 
 const keyOf = (row: OptionPickerRow): string => row.value;
 
@@ -62,22 +59,20 @@ function OptionList({
   emptyIcon,
   mono,
   autoFocus,
-  searchRef,
   onChoose,
 }: Omit<
   OptionPickerSheetProps,
   "title" | "error" | "errorTitle" | "loadingLabel" | "onRetry" | "onSelect" | "onClose"
 > & {
   choices: readonly OptionChoice[];
-  searchRef: RefObject<ComponentRef<typeof TextInput> | null>;
   onChoose: (value: string) => void;
 }): ReactElement {
   const [query, setQuery] = useState("");
-  const loading = useContext(ModalLoadingContext);
-  // The native helper waits for window focus; the loader can outlast the sheet's onShow event.
+  const search = useRef<ComponentRef<typeof TextInput>>(null);
+  // The native helper waits for window focus.
   useEffect(() => {
-    if (visible && autoFocus && !loading) focusWithKeyboard(searchRef.current);
-  }, [visible, autoFocus, loading, searchRef]);
+    if (visible && autoFocus) focusWithKeyboard(search.current);
+  }, [visible, autoFocus]);
   // FlashList changes its state during render, so its rows must not come from a deferred render.
   const rows = useMemo(
     () => optionPickerRows(choices, selected, query),
@@ -102,12 +97,12 @@ function OptionList({
     <View style={styles.root}>
       <View style={styles.controls}>
         <SearchField
-          ref={searchRef}
+          ref={search}
           value={query}
           onChangeText={setQuery}
           placeholder={searchPlaceholder}
           accessibilityLabel={searchPlaceholder}
-          autoFocus={visible && autoFocus && !loading}
+          autoFocus={visible && autoFocus}
         />
         {hint ? (
           <Text variant="footnote" tone="tertiary">
@@ -159,20 +154,11 @@ export function OptionPickerSheet({
     },
     [onClose, onSelect],
   );
-  const search = useRef<ComponentRef<typeof TextInput>>(null);
   // The modal keeps its content while it slides out, and drops it after it closes, so the next
   // open starts with an empty search.
   let content: ReactElement | null = null;
   if (choices) {
-    content = (
-      <OptionList
-        {...list}
-        visible={visible}
-        choices={choices}
-        searchRef={search}
-        onChoose={choose}
-      />
-    );
+    content = <OptionList {...list} visible={visible} choices={choices} onChoose={choose} />;
   } else if (error) {
     content = <ErrorState title={errorTitle} message={errorMessage(error)} onRetry={onRetry} />;
   }

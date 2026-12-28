@@ -190,9 +190,6 @@ const PALETTE_FAMILIES = [
   "green",
   "blue",
   "red",
-  "purple",
-  "teal",
-  "yellow",
 ] as const;
 const PALETTE_SHADES = [
   "50",
@@ -204,7 +201,6 @@ const PALETTE_SHADES = [
   "600",
   "700",
   "800",
-  "900",
   "950",
 ] as const;
 

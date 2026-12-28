@@ -1,6 +1,6 @@
 import type { ResolvedTaskCard } from "@openducktor/workflows";
 import { splitTaskDescriptionFrontMatter } from "@openducktor/frontend-core/tasks/description/task-description-front-matter";
-import type { Tone } from "@/ui/tones";
+import type { Tone } from "@/theme/tokens";
 
 /** The description that read views show: a valid front matter block stays hidden. */
 export const taskDescriptionForReading = (description: string): string => {

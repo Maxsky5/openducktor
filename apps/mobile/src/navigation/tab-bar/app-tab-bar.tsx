@@ -1,6 +1,6 @@
 import type { BottomTabBarProps } from "expo-router/js-tabs";
 import { useFocusEffect } from "expo-router/react-navigation";
-import { memo, type ReactElement, useCallback, useLayoutEffect, useMemo, useRef } from "react";
+import { memo, type ReactElement, useCallback, useMemo } from "react";
 import { useWindowDimensions, View } from "react-native";
 import { useKeyboardContext } from "react-native-keyboard-controller";
 import Animated, {
@@ -26,7 +26,7 @@ import {
   tabBarPath,
 } from "./tab-bar-geometry";
 import { TabButtons } from "./tab-button";
-import { pressTabRoute, TAB_ROW_ROLE } from "./tab-route";
+import { TAB_ROW_ROLE, useTabPress } from "./tab-route";
 import { useCreateFan } from "./use-create-fan";
 
 /** The room above the top edge of the bar for its hairline. */
@@ -74,7 +74,7 @@ export function AppTabBar(props: BottomTabBarProps): ReactElement {
 /**
  * The bottom bar: a full-width surface on the bottom edge, with Sessions and Tasks on the left,
  * Host and Settings on the right, and the create button in a cradle in the middle. The surface
- * goes under the Android navigation buttons. The create button opens New Task, New Chat, and
+ * goes under the Android navigation buttons. The create button opens New Task, New Session, and
  * Import on an arc over the screen. The bar hides while the keyboard of a tab shows.
  */
 function BottomTabBar({ state, descriptors, emitter, navigateToTab }: BottomTabBarProps) {
@@ -105,17 +105,7 @@ function BottomTabBar({ state, descriptors, emitter, navigateToTab }: BottomTabB
   const visibility = useAnimatedStyle(() => ({ display: hidden.get() ? "none" : "flex" }));
   const { progress, open, menuMounted, close, toggle } = useCreateFan();
 
-  // A tab press reads the latest state, so each tab keeps one press handler and a tab change
-  // renders only the two tabs whose focus changed.
-  const latest = useRef({ open, close, state, emitter, navigateToTab });
-  useLayoutEffect(() => {
-    latest.current = { open, close, state, emitter, navigateToTab };
-  });
-  const pressTab = useCallback((routeKey: string): void => {
-    const { open, close } = latest.current;
-    if (open) close();
-    pressTabRoute(routeKey, latest.current);
-  }, []);
+  const pressTab = useTabPress({ state, emitter, navigateToTab }, { open, close });
 
   return (
     <>

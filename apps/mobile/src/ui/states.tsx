@@ -8,7 +8,6 @@ import { Button } from "./button";
 import { haptics } from "./haptics";
 import { Icon, type IconName } from "./icon";
 import { Text } from "./text";
-import { toneColors } from "./tones";
 import { useAnnounce } from "./use-announce";
 import { usePendingAction } from "./use-pending-action";
 
@@ -39,7 +38,7 @@ function StateIcon({
   tone: Tone;
 }): ReactElement {
   const theme = useAppTheme();
-  const colors = toneColors(theme, tone);
+  const colors = theme.tones[tone];
   return (
     <View
       style={[styles.iconTile, { backgroundColor: colors.surface, borderColor: colors.border }]}

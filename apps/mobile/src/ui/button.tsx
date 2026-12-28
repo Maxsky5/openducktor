@@ -50,7 +50,6 @@ export type ButtonProps = {
   /** Stretches the button to the width of its container. */
   fill?: boolean | undefined;
   style?: StyleProp<ViewStyle>;
-  testID?: string | undefined;
 };
 
 const HEIGHTS = { sm: 32, md: 40, lg: 48 } as const;
@@ -93,7 +92,6 @@ export function Button({
   accessibilityHint,
   fill = false,
   style,
-  testID,
 }: ButtonProps): ReactElement {
   const blockedByConnection = useCommandBlocked(command, label);
   const inactive = disabled || loading || blockedByConnection;
@@ -103,7 +101,6 @@ export function Button({
   const iconSize = ICON_SIZES[size];
   return (
     <Touchable
-      testID={testID}
       feedback={variant === "plain" ? "opacity" : "scale"}
       onPress={onPress}
       disabled={inactive}

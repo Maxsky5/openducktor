@@ -116,31 +116,21 @@ export const createFeedbackStore = () => {
     return () =>
       store.setState(({ windows }) => ({ windows: windows.filter((entry) => entry !== id) }));
   };
+  /** Counts one more holder of `counter`, until the returned function runs. */
+  const hold = (counter: "menus" | "startupCovers" | "nativeModalCount"): (() => void) => {
+    store.setState((state) => ({ [counter]: state[counter] + 1 }));
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      store.setState((state) => ({ [counter]: state[counter] - 1 }));
+    };
+  };
   /** Hides the toasts while a menu is open, until the returned function runs. */
-  const openMenu = (): (() => void) => {
-    store.setState(({ menus }) => ({ menus: menus + 1 }));
-    let closed = false;
-    return () => {
-      if (closed) return;
-      closed = true;
-      store.setState(({ menus }) => ({ menus: menus - 1 }));
-    };
-  };
+  const openMenu = () => hold("menus");
   /** Startup cards can fill a sheet, so sheets hide them while short feedback stays visible. */
-  const coverStartup = (): (() => void) => {
-    store.setState(({ startupCovers }) => ({ startupCovers: startupCovers + 1 }));
-    let closed = false;
-    return () => {
-      if (closed) return;
-      closed = true;
-      store.setState(({ startupCovers }) => ({ startupCovers: startupCovers - 1 }));
-    };
-  };
-  const openNativeModal = () => {
-    store.setState(({ nativeModalCount }) => ({ nativeModalCount: nativeModalCount + 1 }));
-    return () =>
-      store.setState(({ nativeModalCount }) => ({ nativeModalCount: nativeModalCount - 1 }));
-  };
+  const coverStartup = () => hold("startupCovers");
+  const openNativeModal = () => hold("nativeModalCount");
   /** A window showed the toast of message `id`. */
   const markPresented = (id: string) => {
     if (store.getState().messages.some((entry) => entry.id === id)) presented.add(id);

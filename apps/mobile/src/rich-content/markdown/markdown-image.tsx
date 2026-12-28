@@ -1,19 +1,18 @@
 import { type ReactElement, useCallback, useMemo } from "react";
 import { View } from "react-native";
 import { useOptionalIsDemo } from "@/host-session/active-session-context";
+import type { ResourceFile } from "@/platform/resource-files";
 import { Callout } from "@/ui/callout";
 import { FittedImage } from "../images/fitted-image";
-import { HostImage, type HostImageFile, ImagePlaceholder } from "../images/host-image";
-import { useOptionalImageGallery } from "../images/image-gallery-context";
+import { HostImage, ImagePlaceholder } from "../images/host-image";
+import { useImageGallery } from "../images/image-gallery-context";
 import { classifyImageSource } from "../images/image-source";
 import { IssueImage } from "../images/issue-image";
 import { LocalHostImage } from "../images/local-host-image";
-import { useImageActions } from "../images/use-image-actions";
 import { useInViewport } from "../viewport/use-in-viewport";
 import { useMarkdownContext, useMarkdownVisible } from "./markdown-context";
 
 const GALLERY_HINT = "Opens the full-screen image gallery.";
-const SHARE_HINT = "Opens the share sheet.";
 const BROWSER_HINT = "Opens the image in the browser.";
 
 /**
@@ -41,41 +40,32 @@ function MarkdownImageContent({
   inView: boolean;
 }): ReactElement {
   const { imageContext, workingDirectory, runnerId, stagedImages } = useMarkdownContext();
-  const gallery = useOptionalImageGallery();
-  const { action, share } = useImageActions();
+  const gallery = useImageGallery();
   const source = useMemo(
     () => classifyImageSource(url, imageContext, workingDirectory),
     [imageContext, url, workingDirectory],
   );
   const title = alt.length > 0 ? `Image: ${alt}` : "Image";
   const displayTitle = alt.trim() || "Image";
-  const openHint = gallery ? GALLERY_HINT : SHARE_HINT;
 
   const openFile = useCallback(
     (file: { uri: string; mediaType?: string }, subtitle?: string) => {
-      if (gallery) {
-        gallery.openGallery(
-          [
-            {
-              id: `${url}:${file.uri}`,
-              uri: file.uri,
-              title: displayTitle,
-              subtitle,
-              mediaType: file.mediaType,
-            },
-          ],
-          0,
-        );
-        return;
-      }
-      if (action === null) void share(file.uri, alt, file.mediaType);
+      gallery.openGallery([
+        {
+          id: `${url}:${file.uri}`,
+          uri: file.uri,
+          title: displayTitle,
+          subtitle,
+          mediaType: file.mediaType,
+        },
+      ]);
     },
-    [action, alt, displayTitle, gallery, share, url],
+    [displayTitle, gallery, url],
   );
 
   const localPath = source.kind === "local_file" ? source.path : undefined;
   const openLocalFile = useCallback(
-    (file: HostImageFile) => openFile(file, localPath),
+    (file: ResourceFile) => openFile(file, localPath),
     [localPath, openFile],
   );
 
@@ -95,7 +85,7 @@ function MarkdownImageContent({
             alt={alt}
             cachePolicy="memory"
             onPress={openStaged}
-            accessibilityHint={openHint}
+            accessibilityHint={GALLERY_HINT}
           />
         ) : (
           <ImagePlaceholder alt={alt} loading={false} recyclingKey={stagedUri} />
@@ -110,7 +100,7 @@ function MarkdownImageContent({
           alt={alt}
           visible={inView}
           onPress={openFile}
-          accessibilityHint={openHint}
+          accessibilityHint={GALLERY_HINT}
         />
       );
     }
@@ -122,7 +112,7 @@ function MarkdownImageContent({
           runnerId={runnerId}
           visible={inView}
           onPress={openLocalFile}
-          accessibilityHint={openHint}
+          accessibilityHint={GALLERY_HINT}
         />
       );
     case "issue_image":
@@ -134,7 +124,7 @@ function MarkdownImageContent({
           alt={alt}
           visible={inView}
           onPress={openFile}
-          accessibilityHint={openHint}
+          accessibilityHint={GALLERY_HINT}
         />
       ) : (
         <Callout tone="info" title={title} message="This issue image shows only in its task." />

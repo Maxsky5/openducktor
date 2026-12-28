@@ -15,23 +15,13 @@ import { Text } from "@/ui/text";
 import { Touchable } from "@/ui/touchable";
 import { needsYouBadgeText, needsYouSpokenText } from "./needs-you";
 
-type TabMeta = { label: string; icon: IconName };
-
-/** The label and icon of each tab. */
-const tabMeta = (routeName: string): TabMeta | null => {
-  switch (routeName) {
-    case "(sessions)":
-      return { label: "Sessions", icon: "messages-square" };
-    case "(tasks)":
-      return { label: "Tasks", icon: "square-kanban" };
-    case "(host)":
-      return { label: "Host", icon: "server" };
-    case "(settings)":
-      return { label: "Settings", icon: "settings" };
-    default:
-      return null;
-  }
-};
+/** The icon of each tab. Its label is the title of its screen. */
+const TAB_ICONS = new Map<string, IconName>([
+  ["(sessions)", "messages-square"],
+  ["(tasks)", "square-kanban"],
+  ["(host)", "server"],
+  ["(settings)", "settings"],
+]);
 
 /** The size of a tab icon over its label. */
 const TAB_ICON_SIZE = 25;
@@ -62,12 +52,12 @@ export function TabButtons({
   createSlot: ReactElement;
 }): ReactElement {
   const buttons = state.routes.flatMap((route, index) => {
-    const meta = tabMeta(route.name);
-    if (!meta) return [];
+    const icon = TAB_ICONS.get(route.name);
+    if (!icon) return [];
     const tab: TabButtonProps = {
       routeKey: route.key,
-      label: descriptors[route.key]?.options.title ?? meta.label,
-      icon: meta.icon,
+      label: descriptors[route.key]?.options.title ?? route.name,
+      icon,
       focused: state.index === index,
       progress,
       placement,

@@ -4,6 +4,7 @@
  * line washes, gutters, separators, and emphasis follow the `@pierre/diffs` stylesheet mixes.
  */
 import type { HighlightTone } from "@/rich-content/code/highlight";
+import { mixColors } from "@/theme/color-alpha";
 
 type Scheme = "light" | "dark";
 
@@ -86,18 +87,6 @@ const PIERRE = {
   },
 } as const satisfies Record<Scheme, PierreTheme>;
 
-/** Mixes two `#rrggbb` colors. `share` is the part of `base`. */
-const mix = (base: string, target: string, share: number): string => {
-  const channel = (hex: string, index: number): number =>
-    Number.parseInt(hex.slice(1 + index * 2, 3 + index * 2), 16);
-  const parts = [0, 1, 2].map((index) =>
-    Math.round(channel(base, index) * share + channel(target, index) * (1 - share))
-      .toString(16)
-      .padStart(2, "0"),
-  );
-  return `#${parts.join("")}`;
-};
-
 export type PierreColors = {
   /** The page of a code or diff view. */
   background: string;
@@ -127,19 +116,19 @@ const buildColors = (scheme: Scheme): PierreColors => {
   return {
     background: page,
     foreground: pierre.foreground,
-    lineNumber: mix(pierre.foreground, page, pierre.numberMix),
-    separator: mix(page, pierre.mixer, pierre.separatorMix),
+    lineNumber: mixColors(page, pierre.foreground, pierre.numberMix),
+    separator: mixColors(pierre.mixer, page, pierre.separatorMix),
     addition: pierre.addition,
     deletion: pierre.deletion,
-    additionLine: mix(page, pierre.addition, pierre.lineMix),
-    deletionLine: mix(page, pierre.deletion, pierre.lineMix),
-    additionGutter: mix(page, pierre.addition, pierre.gutterMix),
-    deletionGutter: mix(page, pierre.deletion, pierre.gutterMix),
+    additionLine: mixColors(pierre.addition, page, pierre.lineMix),
+    deletionLine: mixColors(pierre.deletion, page, pierre.lineMix),
+    additionGutter: mixColors(pierre.addition, page, pierre.gutterMix),
+    deletionGutter: mixColors(pierre.deletion, page, pierre.gutterMix),
     additionEmphasis: `${pierre.addition}${pierre.emphasisAlpha}`,
     deletionEmphasis: `${pierre.deletion}${pierre.emphasisAlpha}`,
-    selectionLine: mix(page, pierre.selection, pierre.lineMix),
-    selectionGutter: mix(page, pierre.selection, pierre.gutterMix - 0.16),
-    selectionNumber: mix(pierre.selection, pierre.mixer, scheme === "light" ? 0.65 : 0.75),
+    selectionLine: mixColors(pierre.selection, page, pierre.lineMix),
+    selectionGutter: mixColors(pierre.selection, page, pierre.gutterMix - 0.16),
+    selectionNumber: mixColors(pierre.mixer, pierre.selection, scheme === "light" ? 0.65 : 0.75),
     syntax: pierre.syntax,
   };
 };

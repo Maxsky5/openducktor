@@ -25,7 +25,7 @@ import {
 } from "@openducktor/frontend-core/lib/agent-session-activity-state";
 import type { AgentSessionActivityState } from "@openducktor/frontend-core/types/agent-session-activity";
 import type { IconName } from "@/ui/icon-names";
-import type { Tone } from "@/ui/tones";
+import type { Tone } from "@/theme/tokens";
 
 export type TaskSessionRow = {
   key: string;

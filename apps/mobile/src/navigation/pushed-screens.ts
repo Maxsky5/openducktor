@@ -44,7 +44,7 @@ export const canPushSingletonRoute = (
   return topRoute?.name !== routeName;
 };
 
-type AncestorNavigationNode = {
+export type AncestorNavigationNode = {
   getState: () =>
     | {
         type?: string | undefined;

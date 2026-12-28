@@ -3,7 +3,7 @@
  * with a change bar, washed changed lines, washed changed words, and "N unmodified lines" bars
  * between hunks. Build rows with `buildDiffRows(diff)` or `buildFileDiffRows(diff, path)` of
  * `diff-row-model.ts`, then render `DiffRowView` rows. Line rows report presses through
- * `onLinePress` and `onLineLongPress`, so a comment view can select a line or a range.
+ * `onLinePress`, so a comment view can select a line or a range.
  */
 import { memo, type ReactElement, useCallback, useMemo } from "react";
 import { Text, View, type ViewStyle } from "react-native";
@@ -31,7 +31,6 @@ export type DiffRowViewProps = {
   /** The digits of the largest line number of the file, so every row has one gutter width. */
   numberDigits?: number | undefined;
   onLinePress?: ((row: DiffLineRow) => void) | undefined;
-  onLineLongPress?: ((row: DiffLineRow) => void) | undefined;
   /**
    * False keeps each line on one row, for a diff that scrolls sideways. Put all rows in one
    * horizontal `ScrollView` then, so the lines scroll together. Long lines wrap by default.
@@ -45,7 +44,6 @@ export const DiffRowView = memo(function DiffRowView({
   tokens = null,
   numberDigits = DEFAULT_NUMBER_DIGITS,
   onLinePress,
-  onLineLongPress,
   wrap = true,
 }: DiffRowViewProps): ReactElement {
   switch (row.kind) {
@@ -64,7 +62,6 @@ export const DiffRowView = memo(function DiffRowView({
           numberDigits={numberDigits}
           wrap={wrap}
           onPress={onLinePress}
-          onLongPress={onLineLongPress}
         />
       );
   }
@@ -168,7 +165,6 @@ function LineRow({
   numberDigits,
   wrap,
   onPress,
-  onLongPress,
 }: {
   row: DiffLineRow;
   selected: boolean;
@@ -176,13 +172,11 @@ function LineRow({
   numberDigits: number;
   wrap: boolean;
   onPress: ((row: DiffLineRow) => void) | undefined;
-  onLongPress: ((row: DiffLineRow) => void) | undefined;
 }): ReactElement {
   const change = changeStyles(row.change);
   const gutter = useGutter(numberDigits);
   const wash = [change.wash, selected && styles.lineSelected];
   const press = useCallback(() => onPress?.(row), [onPress, row]);
-  const longPress = useCallback(() => onLongPress?.(row), [onLongPress, row]);
   // A line without syntax tokens still shows its changed words.
   const shownTokens = useMemo<HighlightedLine | null>(
     () => tokens ?? (row.emphasis === null ? null : [{ text: row.text, tone: "plain" }]),
@@ -211,7 +205,7 @@ function LineRow({
       </Text>
     </>
   );
-  if (onPress === undefined && onLongPress === undefined) {
+  if (onPress === undefined) {
     return (
       <View
         style={[wash, styles.line]}
@@ -227,8 +221,7 @@ function LineRow({
   return (
     <Touchable
       feedback="highlight"
-      onPress={onPress === undefined ? undefined : press}
-      onLongPress={onLongPress === undefined ? undefined : longPress}
+      onPress={press}
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ selected }}

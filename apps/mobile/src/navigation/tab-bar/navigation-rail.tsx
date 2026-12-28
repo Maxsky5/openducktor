@@ -1,5 +1,5 @@
 import type { BottomTabBarProps } from "expo-router/js-tabs";
-import { type ReactElement, useCallback, useLayoutEffect, useRef, useState } from "react";
+import { type ReactElement, useCallback, useState } from "react";
 import { type LayoutChangeEvent, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Path } from "react-native-svg";
@@ -17,7 +17,7 @@ import {
   tabBarPath,
 } from "./tab-bar-geometry";
 import { TabButtons } from "./tab-button";
-import { pressTabRoute, TAB_ROW_ROLE } from "./tab-route";
+import { TAB_ROW_ROLE, useTabPress } from "./tab-route";
 import { useCreateFan } from "./use-create-fan";
 
 /** The room beside the right edge of the rail for its hairline. */
@@ -27,7 +27,7 @@ const EDGE_ROOM = 1;
  * The tabs on the left edge of a low window, such as a phone in landscape: the surface of the
  * bottom bar turned to the left edge. Sessions and Tasks sit above the create button, Host and
  * Settings under it, and the five slots share the height. The create button sits in a cradle in
- * the middle of the right edge and opens New Task, New Chat, and Import on an arc to its right.
+ * the middle of the right edge and opens New Task, New Session, and Import on an arc to its right.
  * The rail takes the left safe area.
  */
 export function NavigationRail({
@@ -41,17 +41,7 @@ export function NavigationRail({
   const width = left + RAIL_WIDTH;
   const [height, setHeight] = useState(0);
   const { progress, open, menuMounted, close, toggle } = useCreateFan();
-  // A tab press reads the latest state, so each tab keeps one press handler and a tab change
-  // renders only the two tabs whose focus changed.
-  const latest = useRef({ open, close, state, emitter, navigateToTab });
-  useLayoutEffect(() => {
-    latest.current = { open, close, state, emitter, navigateToTab };
-  });
-  const pressTab = useCallback((routeKey: string): void => {
-    const { open, close } = latest.current;
-    if (open) close();
-    pressTabRoute(routeKey, latest.current);
-  }, []);
+  const pressTab = useTabPress({ state, emitter, navigateToTab }, { open, close });
   const measure = useCallback((event: LayoutChangeEvent) => {
     setHeight(event.nativeEvent.layout.height);
   }, []);

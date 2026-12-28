@@ -243,7 +243,7 @@ function PopoverCard({
   children,
 }: CardProps & { popover: PopoverView; placement: OpenPlacement }): ReactElement {
   const theme = useAppTheme();
-  useMenuCoversToasts(true);
+  useMenuCoversToasts();
   const { closing, close, hide } = popover;
   const progress = useSharedValue(Platform.OS === "android" ? 1 : 0);
   useEffect(() => {

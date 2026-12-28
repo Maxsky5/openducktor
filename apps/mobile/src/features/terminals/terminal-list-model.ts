@@ -10,7 +10,7 @@ import {
   MAX_SCOPE_TERMINALS,
   type TerminalSessionsModel,
 } from "@openducktor/frontend-core/terminals/use-terminals";
-import type { Tone } from "@/ui/tones";
+import type { Tone } from "@/theme/tokens";
 
 export type TerminalRow = {
   tabId: string;

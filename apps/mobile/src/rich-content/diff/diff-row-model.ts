@@ -18,11 +18,9 @@ type DiffLineChange = "context" | "add" | "delete";
 export type DiffFileRow = {
   readonly kind: "file";
   readonly key: string;
-  readonly fileIndex: number;
   /** The new path, or the old path of a deleted file. */
   readonly path: string;
   readonly oldPath: string | null;
-  readonly newPath: string | null;
   readonly status: DiffFileStatus;
   readonly additions: number;
   readonly deletions: number;
@@ -31,11 +29,8 @@ export type DiffFileRow = {
 export type DiffHunkRow = {
   readonly kind: "hunk";
   readonly key: string;
-  readonly fileIndex: number;
   readonly hunkIndex: number;
   readonly header: string;
-  /** The section text after the second `@@`, such as a function name. */
-  readonly section: string;
   /** The unchanged lines that the diff skips before this hunk, or null without line numbers. */
   readonly hiddenBefore: number | null;
 };
@@ -43,9 +38,6 @@ export type DiffHunkRow = {
 export type DiffLineRow = {
   readonly kind: "line";
   readonly key: string;
-  readonly fileIndex: number;
-  readonly hunkIndex: number;
-  readonly path: string;
   readonly change: DiffLineChange;
   readonly text: string;
   /** `null` on an added line, or when the hunk header has no line numbers. */
@@ -60,7 +52,6 @@ export type DiffLineRow = {
 export type DiffNoteRow = {
   readonly kind: "note";
   readonly key: string;
-  readonly fileIndex: number;
   readonly text: string;
 };
 
@@ -86,7 +77,6 @@ export const buildDiffRows = (diff: string): DiffRow[] =>
         {
           kind: "note",
           key: `${fileIndex}:0`,
-          fileIndex,
           text: "This text has no diff changes to show.",
         },
       ];
@@ -138,9 +128,6 @@ export const buildReplacementDiffRows = (
       body.push({
         kind: "line",
         key: `0:${body.length + 1}`,
-        fileIndex: 0,
-        hunkIndex: 0,
-        path,
         change,
         text,
         oldLine: null,
@@ -157,10 +144,8 @@ export const buildReplacementDiffRows = (
   const fileRow: DiffFileRow = {
     kind: "file",
     key: "0:0",
-    fileIndex: 0,
     path,
     oldPath: path,
-    newPath: path,
     status: "modified",
     additions: newLines.length - start - end,
     deletions: oldLines.length - start - end,
@@ -188,7 +173,7 @@ export const diffLineTarget = (row: DiffLineRow): DiffLineTarget | null => {
   return row.newLine === null ? null : { side: "new", line: row.newLine };
 };
 
-const HUNK_HEADER = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@ ?(.*)$/;
+const HUNK_HEADER = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@.*$/;
 // File header lines that the file row already shows.
 const FILE_HEADER =
   /^(?:diff --git |index |--- |\+\+\+ |new file mode |deleted file mode |similarity index |dissimilarity index |rename (?:from|to) |copy (?:from|to) )/;
@@ -271,7 +256,7 @@ const parseFilePatch = (patch: string, fileIndex: number, requestedPath: string)
   const body: DiffRow[] = [];
   const nextKey = (): string => `${fileIndex}:${body.length + 1}`;
   const note = (text: string): void => {
-    body.push({ kind: "note", key: nextKey(), fileIndex, text });
+    body.push({ kind: "note", key: nextKey(), text });
   };
   let hunk: HunkState | null = null;
   let hunkCount = 0;
@@ -296,10 +281,8 @@ const parseFilePatch = (patch: string, fileIndex: number, requestedPath: string)
       body.push({
         kind: "hunk",
         key: nextKey(),
-        fileIndex,
         hunkIndex: hunk.index,
         header: line,
-        section: (match?.[5] ?? line.replace(/^@@/, "")).trim(),
         hiddenBefore: oldStart === null ? null : Math.max(0, oldStart - (oldEnd ?? 1)),
       });
       // An empty side, such as the old side of a new file, starts at line 0.
@@ -318,9 +301,6 @@ const parseFilePatch = (patch: string, fileIndex: number, requestedPath: string)
     body.push({
       kind: "line",
       key: nextKey(),
-      fileIndex,
-      hunkIndex: hunk.index,
-      path,
       change,
       text: line.slice(1),
       oldLine: change === "add" ? null : hunk.oldLine,
@@ -342,12 +322,9 @@ const parseFilePatch = (patch: string, fileIndex: number, requestedPath: string)
   const fileRow: DiffFileRow = {
     kind: "file",
     key: `${fileIndex}:0`,
-    fileIndex,
     path,
     oldPath:
       header.oldPath === undefined ? (header.status === "added" ? null : path) : header.oldPath,
-    newPath:
-      header.newPath === undefined ? (header.status === "deleted" ? null : path) : header.newPath,
     status: header.status,
     additions,
     deletions,

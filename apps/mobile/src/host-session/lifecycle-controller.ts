@@ -199,10 +199,7 @@ export const startLifecycleController = (
       setResuming(false);
       return;
     }
-    resumeTimer = setTimeout(() => {
-      resumeTimer = null;
-      if (!stopped && target.remote.readState().status !== "connected") setResuming(false);
-    }, left);
+    resumeTimer = setTimeout(() => setResuming(false), left);
   });
 
   const stopActivity = activitySource.subscribe((next) => {

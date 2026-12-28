@@ -3,9 +3,9 @@ import { type StyleProp, View, type ViewStyle } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { useAppTheme } from "@/theme/app-theme-context";
 import { themeStyleCache } from "@/theme/theme-style-cache";
+import type { Tone } from "@/theme/tokens";
 import { Icon, type IconName } from "./icon";
 import { Text } from "./text";
-import type { Tone } from "./tones";
 import { useFontScale } from "./window-metrics";
 
 export type BadgeProps = {
@@ -80,7 +80,8 @@ export const StatusLabel = memo(function StatusLabel({
   const toned = toneStyles(useAppTheme(), tone);
   return (
     <View style={styles.status} accessible accessibilityLabel={label}>
-      <StatusDot tone={tone} pulse={pulse} />
+      {/* A static halo marks live rows without drawing animation frames. */}
+      <View style={[styles.statusDot, toned.dot, pulse ? toned.halo : null]} />
       <Text variant="footnote" weight="medium" numberOfLines={1} style={toned.text}>
         {label}
       </Text>
@@ -131,6 +132,7 @@ const styles = StyleSheet.create((theme) => ({
     borderColor: theme.colors.fill,
   }),
   dot: { width: 6, height: 6, borderRadius: 3 },
+  statusDot: { width: 8, height: 8, borderRadius: 4 },
   label: { flexShrink: 1 },
   status: { flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 1 },
 }));

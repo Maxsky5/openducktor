@@ -98,7 +98,7 @@ export const IsolatedBlockView = memo(function IsolatedBlockView({
             type: "block_render",
             markdown,
             theme: theme.scheme,
-            // The colors of the native Markdown views. Diagrams also use the tint and fill.
+            // The colors of the native Markdown views. Diagrams also use the fill.
             colors: {
               background: theme.colors.background,
               label: muted ? theme.desktop.mutedForeground : theme.desktop.foreground,
@@ -111,7 +111,6 @@ export const IsolatedBlockView = memo(function IsolatedBlockView({
               listBullet: theme.colors.markdownBullet,
               tableRule: theme.desktop.border,
               tableHeaderRule: theme.desktop.input,
-              tint: theme.colors.tint,
               fill: theme.colors.fill,
               codeBackground: theme.colors.insetFill,
               error: theme.desktop.destructiveMuted,

@@ -327,7 +327,6 @@ function GalleryFilmstrip({
 
   const scrollFilmstrip = useCallback(
     (index: number, animated: boolean) => {
-      if (viewportWidth <= 0) return;
       const offset = filmstripScrollOffset({
         activeIndex: index,
         itemCount: items.length,
@@ -399,17 +398,15 @@ function ImageGalleryContent({ session, onClose }: ImageGalleryContentProps): Re
   const reducedMotion = useReducedMotion();
 
   const items = session.items;
-  const initialIndex = clampGalleryIndex(session.initialIndex, items.length);
-  const [activeIndex, setActiveIndex] = useState(initialIndex);
+  const [activeIndex, setActiveIndex] = useState(session.initialIndex);
   const [isZoomed, setIsZoomed] = useState(false);
   const pagerRef = useRef<FlatList<ImageGalleryItem>>(null);
   const lastAlignedWidthRef = useRef(0);
   const dismissProgress = useSharedValue(0);
 
-  const clampedIndex = clampGalleryIndex(activeIndex, items.length);
-  const activeItem = items[clampedIndex] ?? null;
+  const activeItem = items[activeIndex] ?? null;
   const hasMultiple = items.length > 1;
-  const counterLabel = galleryCounterLabel(clampedIndex, items.length);
+  const counterLabel = galleryCounterLabel(activeIndex, items.length);
 
   // Align the pager once children finish measuring on open and after viewport rotation.
   const alignPagerIfNeeded = useCallback(
@@ -418,9 +415,9 @@ function ImageGalleryContent({ session, onClose }: ImageGalleryContentProps): Re
       if (width <= 0 || expectedWidth <= 0 || contentWidth < expectedWidth - 1) return;
       if (lastAlignedWidthRef.current === width) return;
       lastAlignedWidthRef.current = width;
-      pagerRef.current?.scrollToOffset({ offset: clampedIndex * width, animated: false });
+      pagerRef.current?.scrollToOffset({ offset: activeIndex * width, animated: false });
     },
-    [clampedIndex, items.length, width],
+    [activeIndex, items.length, width],
   );
 
   const selectSlide = useCallback(
@@ -466,11 +463,11 @@ function ImageGalleryContent({ session, onClose }: ImageGalleryContentProps): Re
   const renderSlide = useCallback(
     ({ item, index }: ListRenderItemInfo<ImageGalleryItem>): ReactElement =>
       // Mount only the active slide and its immediate neighbors to bound native memory and gestures.
-      Math.abs(index - clampedIndex) <= 1 ? (
+      Math.abs(index - activeIndex) <= 1 ? (
         <ZoomableGallerySlide
           item={item}
-          isActive={index === clampedIndex}
-          isZoomed={isZoomed && index === clampedIndex}
+          isActive={index === activeIndex}
+          isZoomed={isZoomed && index === activeIndex}
           width={width}
           height={stageHeight}
           dismissProgress={dismissProgress}
@@ -480,12 +477,12 @@ function ImageGalleryContent({ session, onClose }: ImageGalleryContentProps): Re
       ) : (
         <View style={[styles.slide, { width, height: stageHeight }]} />
       ),
-    [clampedIndex, dismissProgress, isZoomed, onClose, stageHeight, width],
+    [activeIndex, dismissProgress, isZoomed, onClose, stageHeight, width],
   );
 
   const pagerExtraData = useMemo(
-    () => ({ clampedIndex, isZoomed, width, stageHeight }),
-    [clampedIndex, isZoomed, stageHeight, width],
+    () => ({ activeIndex, isZoomed, width, stageHeight }),
+    [activeIndex, isZoomed, stageHeight, width],
   );
 
   return (
@@ -506,7 +503,7 @@ function ImageGalleryContent({ session, onClose }: ImageGalleryContentProps): Re
         keyExtractor={galleryPagerKey}
         renderItem={renderSlide}
         getItemLayout={getPagerLayout}
-        initialScrollIndex={items.length > 0 ? initialIndex : undefined}
+        initialScrollIndex={session.initialIndex}
         extraData={pagerExtraData}
         windowSize={3}
         initialNumToRender={3}
@@ -521,7 +518,7 @@ function ImageGalleryContent({ session, onClose }: ImageGalleryContentProps): Re
       {hasMultiple ? (
         <GalleryFilmstrip
           items={items}
-          activeIndex={clampedIndex}
+          activeIndex={activeIndex}
           viewportWidth={width}
           paddingBottom={insets.bottom + 10}
           reducedMotion={reducedMotion}

@@ -1,9 +1,8 @@
 /*
  * The block page look, from the native Markdown views in `src/rich-content/markdown/`: Space
  * Grotesk text, IBM Plex Mono code, and the same sizes, gaps, and colors. The app sends the
- * colors, the body text metrics, and the variant in each render message. The values in `:root`
- * only apply before the first message, while the root is empty. Gaps keep their size, and text
- * follows the font scale, as in native views.
+ * colors, the body text metrics, and the variant in each render message. Gaps keep their size,
+ * and text follows the font scale, as in native views.
  */
 @font-face {
   font-family: "Space Grotesk";
@@ -39,19 +38,6 @@
 }
 
 :root {
-  --font-size: 15px;
-  --line-height: 1.6;
-  --font-scale: 1;
-  --font-style: normal;
-  --label: #020618;
-  --secondary-label: #62748e;
-  --foreground: #020618;
-  --separator: #cad5e2;
-  --list-number: #62748e;
-  --list-bullet: #cad5e2;
-  --table-rule: #e2e8f0;
-  --table-header-rule: #cad5e2;
-  --code-background: #f1f5f94d;
   /* The `document` variant: `prose-p:my-2` gaps and `prose-li:my-0.5` items. */
   --block-gap: 8px;
   --item-gap: 2px;

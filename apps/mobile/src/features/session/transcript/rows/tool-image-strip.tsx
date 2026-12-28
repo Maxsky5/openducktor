@@ -26,7 +26,7 @@ import type { ResourceFile } from "@/platform/resource-files";
 import { useResourceFiles } from "@/platform/resource-files-context";
 import type { ImageGalleryItem } from "@/rich-content/images/gallery-model";
 import { knownAspectRatio } from "@/rich-content/images/image-aspect-ratio";
-import { useOptionalImageGallery } from "@/rich-content/images/image-gallery-context";
+import { useImageGallery } from "@/rich-content/images/image-gallery-context";
 import {
   localImageRecyclingKey,
   localImageResourceQueryOptions,
@@ -296,7 +296,7 @@ export const ToolImageStrip = memo(function ToolImageStrip({
   );
 
   const { desktop } = useAppTheme();
-  const gallery = useOptionalImageGallery();
+  const gallery = useImageGallery();
 
   const resolvedTiles = useMemo<ResolvedTile[]>(
     () =>
@@ -314,7 +314,6 @@ export const ToolImageStrip = memo(function ToolImageStrip({
   // Build gallery items lazily on tap so idle transcript rows do not hold extra gallery arrays.
   const openTile = useCallback(
     (tileId: string) => {
-      if (!gallery) return;
       const items: ImageGalleryItem[] = [];
       let targetIndex = 0;
       for (const tile of resolvedTilesRef.current) {

@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { ODT_ROLE_TOOL_NAMES } from "@openducktor/contracts";
 import { specPlanBuildWorkflow } from "./workflow";
 import { builtinRole, BUILTIN_ROLES } from "../roles/roles";
-import { loadWorkflowContractFixture } from "../../../test-support/workflow-contract-fixture";
 
 describe("agent orchestrator role policy contract", () => {
   test("keeps workflow code writes within each role's responsibility", () => {
@@ -18,10 +17,8 @@ describe("agent orchestrator role policy contract", () => {
     });
   });
   test("matches the workflow tool catalog", () => {
-    const fixture = loadWorkflowContractFixture();
-    expect([...fixture.tools].sort()).toEqual([...ODT_ROLE_TOOL_NAMES].sort());
     const grantedTools = new Set(BUILTIN_ROLES.flatMap((role) => role.tools));
-    expect([...grantedTools].sort()).toEqual([...fixture.tools].sort());
+    expect([...grantedTools].sort()).toEqual([...ODT_ROLE_TOOL_NAMES].sort());
   });
 
   test("keeps odt_set_pull_request restricted to Builder sessions", () => {

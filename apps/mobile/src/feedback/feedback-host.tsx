@@ -357,9 +357,9 @@ export function ModalFeedbackHost(): ReactElement | null {
 }
 
 /** Hides the toasts while a menu is open, so a toast never covers its first items. */
-export function useMenuCoversToasts(open: boolean): void {
+export function useMenuCoversToasts(): void {
   const feedback = useFeedbackStore();
-  useEffect(() => (open ? feedback.openMenu() : undefined), [feedback, open]);
+  useEffect(() => feedback.openMenu(), [feedback]);
 }
 
 const styles = StyleSheet.create((theme) => ({
@@ -367,7 +367,6 @@ const styles = StyleSheet.create((theme) => ({
     position: "absolute",
     left: 0,
     right: 0,
-    gap: theme.space.sm,
     alignItems: "center",
   },
   toast: { gap: theme.space.sm, padding: theme.space.md },

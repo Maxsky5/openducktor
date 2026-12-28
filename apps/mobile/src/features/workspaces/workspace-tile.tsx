@@ -77,7 +77,6 @@ const styles = StyleSheet.create((theme) => ({
         true: { backgroundColor: theme.desktop.workspaceRailTileActive },
         false: { backgroundColor: theme.desktop.workspaceRailTile },
       },
-      long: { true: {}, false: {} },
     },
   },
   image: { borderRadius: 4 },

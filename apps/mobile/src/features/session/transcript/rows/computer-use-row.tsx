@@ -13,7 +13,7 @@ import { memo, type ReactElement, useCallback, useMemo } from "react";
 import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import type { ImageGalleryItem } from "@/rich-content/images/gallery-model";
-import { useOptionalImageGallery } from "@/rich-content/images/image-gallery-context";
+import { useImageGallery } from "@/rich-content/images/image-gallery-context";
 import { useAppTheme } from "@/theme/app-theme-context";
 import { sansWeight } from "@/theme/tokens";
 import { Icon } from "@/ui/icon";
@@ -57,7 +57,7 @@ const buildComputerUseGalleryItems = (
 };
 
 const useComputerUseGallery = (meta: ToolMeta, rowKey: string) => {
-  const gallery = useOptionalImageGallery();
+  const gallery = useImageGallery();
   const { visibleRows } = useTranscriptRows();
   const toolPartSession = useToolPartSession();
   const stripImages = computerUseToolImages(meta);
@@ -75,7 +75,7 @@ const useComputerUseGallery = (meta: ToolMeta, rowKey: string) => {
     [deferredById, stripImages],
   );
   const openScreenshots = useCallback(() => {
-    gallery?.openGallery(galleryItems, 0);
+    gallery.openGallery(galleryItems, 0);
   }, [gallery, galleryItems]);
   return { stripImages, galleryReady: galleryItems.length > 0, openScreenshots };
 };

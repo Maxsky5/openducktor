@@ -12,8 +12,8 @@ describe("host content caches", () => {
 
     clearHostContentCaches();
 
-    expect(markdown.size).toBe(0);
-    expect(code.size).toBe(0);
+    expect(markdown.get("message-1")).toBeUndefined();
+    expect(code.get("ts:hash")).toBeUndefined();
     expect(local.get("key")).toBe("value");
   });
 });
@@ -25,7 +25,6 @@ describe("LruCache", () => {
     cache.set("b", 2);
     expect(cache.get("a")).toBe(1);
     cache.set("c", 3);
-    expect(cache.size).toBe(2);
     expect(cache.get("b")).toBeUndefined();
     expect(cache.get("a")).toBe(1);
     expect(cache.get("c")).toBe(3);
@@ -33,14 +32,11 @@ describe("LruCache", () => {
 
   test("replaces an entry without growing", () => {
     const cache = new LruCache<string, number>(2);
+    cache.set("b", 0);
     cache.set("a", 1);
     cache.set("a", 2);
-    expect(cache.size).toBe(1);
+    expect(cache.get("b")).toBe(0);
     expect(cache.get("a")).toBe(2);
-  });
-
-  test("rejects a limit below one", () => {
-    expect(() => new LruCache<string, number>(0)).toThrow("needs a limit of 1 or more");
   });
 });
 

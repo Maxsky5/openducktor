@@ -1,4 +1,4 @@
-import { createContext, type PropsWithChildren, type ReactElement, use } from "react";
+import { type Context, createContext, type PropsWithChildren, type ReactElement, use } from "react";
 import { useWindowDimensions } from "react-native";
 import { breakpoints } from "@/theme/unistyles";
 
@@ -37,45 +37,27 @@ export function PaneWidthProvider({
   return <PaneWidthContext value={value}>{children}</PaneWidthContext>;
 }
 
-/** The width in whole points of the pane around, or of the window outside a narrower pane. */
-export const usePaneWidth = (): number => {
-  const width = use(PaneWidthContext);
-  if (width === null) {
-    throw new Error("usePaneWidth needs a WindowMetricsProvider above it.");
-  }
-  return width;
+const useMetric = <Value,>(context: Context<Value | null>, hook: string): Value => {
+  const value = use(context);
+  if (value === null) throw new Error(`${hook} needs a WindowMetricsProvider above it.`);
+  return value;
 };
 
+/** The width in whole points of the pane around, or of the window outside a narrower pane. */
+export const usePaneWidth = (): number => useMetric(PaneWidthContext, "usePaneWidth");
+
 /** The current system font scale. Consumers re-render only when `fontScale` changes. */
-export const useFontScale = (): number => {
-  const fontScale = use(FontScaleContext);
-  if (fontScale === null) {
-    throw new Error("useFontScale needs a WindowMetricsProvider above it.");
-  }
-  return fontScale;
-};
+export const useFontScale = (): number => useMetric(FontScaleContext, "useFontScale");
 
 /**
  * True from the `md` breakpoint on a window with room in both directions, as on a tablet. Screens
  * then show two panes side by side, such as a list and its selected item.
  */
-export const useWideLayout = (): boolean => {
-  const wide = use(WideLayoutContext);
-  if (wide === null) {
-    throw new Error("useWideLayout needs a WindowMetricsProvider above it.");
-  }
-  return wide;
-};
+export const useWideLayout = (): boolean => useMetric(WideLayoutContext, "useWideLayout");
 
 /**
  * True for a low window, such as a phone in landscape. The navigation then moves to a rail on
  * the left edge, and screens move side information to the right edge, so the content keeps the
  * height.
  */
-export const useCompactHeight = (): boolean => {
-  const compactHeight = use(CompactHeightContext);
-  if (compactHeight === null) {
-    throw new Error("useCompactHeight needs a WindowMetricsProvider above it.");
-  }
-  return compactHeight;
-};
+export const useCompactHeight = (): boolean => useMetric(CompactHeightContext, "useCompactHeight");

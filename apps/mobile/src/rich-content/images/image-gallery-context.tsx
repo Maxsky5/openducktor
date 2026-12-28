@@ -66,5 +66,8 @@ export function ImageGalleryProvider({ children }: PropsWithChildren): ReactElem
   );
 }
 
-export const useOptionalImageGallery = (): ImageGalleryContextValue | null =>
-  use(ImageGalleryContext);
+export const useImageGallery = (): ImageGalleryContextValue => {
+  const gallery = use(ImageGalleryContext);
+  if (gallery === null) throw new Error("useImageGallery needs an ImageGalleryProvider above it.");
+  return gallery;
+};

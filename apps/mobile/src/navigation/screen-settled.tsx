@@ -10,16 +10,6 @@ import {
 } from "react";
 import { runAfterTransition } from "./after-transition";
 
-type Opening = { ended: Promise<void>; end: () => void };
-
-const createOpening = (): Opening => {
-  let end = (): void => {};
-  const ended = new Promise<void>((resolve) => {
-    end = resolve;
-  });
-  return { ended, end };
-};
-
 const SettledContext = createContext<boolean | null>(null);
 const OpeningContext = createContext<Promise<void> | null>(null);
 
@@ -31,17 +21,17 @@ const OpeningContext = createContext<Promise<void> | null>(null);
 export function ScreenSettledProvider({ children }: PropsWithChildren): ReactElement {
   const navigation = useNavigation<NativeStackNavigationProp<ReactNavigation.RootParamList>>();
   const { isPreloaded } = useRoute();
-  const [opening] = useState(createOpening);
+  const [opening] = useState(() => Promise.withResolvers<void>());
   const [settled, setSettled] = useState(false);
   useEffect(() => {
     if (isPreloaded || settled) return;
     return runAfterTransition(navigation, () => {
       setSettled(true);
-      opening.end();
+      opening.resolve();
     });
   }, [isPreloaded, navigation, opening, settled]);
   return (
-    <OpeningContext value={opening.ended}>
+    <OpeningContext value={opening.promise}>
       <SettledContext value={settled}>{children}</SettledContext>
     </OpeningContext>
   );

@@ -29,12 +29,7 @@ export const localImageResourceQueryOptions = (
     async (signal): Promise<Base64Resource> => {
       const result = await host.client.localImageRead({ runnerId, path });
       signal.throwIfAborted();
-      if (
-        result.width !== undefined &&
-        result.height !== undefined &&
-        result.width > 0 &&
-        result.height > 0
-      ) {
+      if (result.width !== undefined && result.height !== undefined) {
         keepAspectRatio(recyclingKey, result.width / result.height);
       }
       return { base64: result.bytesBase64, mediaType: result.mediaType };

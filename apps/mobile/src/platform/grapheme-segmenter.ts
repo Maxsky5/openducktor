@@ -5,7 +5,6 @@
  * initials and labels that shared code builds.
  */
 type GraphemeSegment = { segment: string; index: number; input: string };
-type GraphemeSegmenterOptions = { locale: string; granularity: "grapheme" };
 
 const isExtender = (codePoint: number): boolean =>
   (codePoint >= 0x0300 && codePoint <= 0x036f) ||
@@ -74,9 +73,5 @@ export class GraphemeSegmenter {
 
   segment(input: string): GraphemeSegment[] {
     return segmentGraphemes(input);
-  }
-
-  resolvedOptions(): GraphemeSegmenterOptions {
-    return { locale: "en", granularity: "grapheme" };
   }
 }

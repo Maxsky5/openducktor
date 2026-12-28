@@ -24,7 +24,6 @@ const render: BlockRenderMessage = {
     listBullet: "#cad5e2",
     tableRule: "#e2e8f0",
     tableHeaderRule: "#cad5e2",
-    tint: "#a996ff",
     fill: "#7676803d",
     codeBackground: "#2c2c2e",
     error: "#ff6961",

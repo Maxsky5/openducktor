@@ -162,9 +162,10 @@ export const RoleTile = memo(function RoleTile({
   );
 });
 
-/** The role icon of a tile. A theme change renders only this icon again. */
 const roleTone = (hint: WorkflowIcon | undefined): Tone =>
   (hint && ROLE_TONES.get(hint)) ?? "neutral";
+
+/** The role icon of a tile. A theme change renders only this icon again. */
 function TileRoleIcon({ hint }: { hint?: WorkflowIcon | undefined }): ReactElement {
   const theme = useAppTheme();
   return <RoleIcon hint={hint} size={17} color={theme.tones[roleTone(hint)].text} />;

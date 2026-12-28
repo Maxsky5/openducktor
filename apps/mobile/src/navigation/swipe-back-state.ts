@@ -61,9 +61,7 @@ export function setSwipeRevealedRouteKey(next: string | null): void {
 }
 
 export function clearSwipeRevealedRouteKey(expectedKey: string): void {
-  if (revealedRouteKey !== expectedKey) return;
-  revealedRouteKey = null;
-  for (const listener of listeners) listener();
+  if (revealedRouteKey === expectedKey) setSwipeRevealedRouteKey(null);
 }
 
 export function getSwipeRevealedRouteKey(): string | null {

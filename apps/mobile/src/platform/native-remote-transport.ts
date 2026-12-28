@@ -6,7 +6,11 @@
  */
 import { z } from "zod";
 import type { RemoteFailure } from "@openducktor/contracts";
-import { RemoteConnectionError, type RemoteTransport } from "@openducktor/host-client/remote";
+import {
+  RemoteConnectionError,
+  type RemoteTransport,
+  waitWithAbort,
+} from "@openducktor/host-client/remote";
 import { openRemoteSocket, type RemoteSocket } from "@openducktor/host-client/remote/socket";
 import type {
   NativeHttpHead,
@@ -92,21 +96,12 @@ const transportError = (cause: unknown): RemoteConnectionError | null => {
 
 /** Waits for a native call. An abort rejects at once with the abort reason. */
 const untilSettled = <T>(operation: Promise<T>, signal: AbortSignal): Promise<T> =>
-  new Promise((resolve, reject) => {
-    const abort = () => reject(signal.reason);
-    signal.addEventListener("abort", abort, { once: true });
-    if (signal.aborted) abort();
-    operation.then(
-      (value) => {
-        signal.removeEventListener("abort", abort);
-        resolve(value);
-      },
-      (cause) => {
-        signal.removeEventListener("abort", abort);
-        reject(signal.aborted ? signal.reason : (transportError(cause) ?? cause));
-      },
-    );
-  });
+  waitWithAbort(
+    operation.catch((cause: unknown) => {
+      throw transportError(cause) ?? cause;
+    }),
+    signal,
+  );
 
 /** Ties one native request to its abort signal. `cancel` releases the native request once. */
 const trackRequest = (

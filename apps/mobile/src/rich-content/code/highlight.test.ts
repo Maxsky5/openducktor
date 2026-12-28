@@ -85,7 +85,7 @@ describe("highlightLines", () => {
   test("keeps empty lines and drops only the final line break", () => {
     const code = highlightLines("a\n\nb\n", "json");
     expect(code.lineCount).toBe(3);
-    expect(code.lineText(2)).toBe("b");
+    expect(code.line(2)).toEqual([{ text: "b", tone: "plain" }]);
     expect(code.line(1)).toEqual([]);
     expect(code.line(9)).toEqual([]);
   });

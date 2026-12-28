@@ -1,19 +1,14 @@
 import { StackActions } from "expo-router/react-navigation";
-import { canPushSingletonRoute, findAncestorStack } from "./pushed-screens";
+import {
+  type AncestorNavigationNode,
+  canPushSingletonRoute,
+  findAncestorStack,
+} from "./pushed-screens";
 import type { RawRouteParams } from "./route-params";
 
 type PushAction = ReturnType<typeof StackActions.push>;
 
-type StackLikeNavigation = {
-  getState: () =>
-    | {
-        type?: string | undefined;
-        index?: number | undefined;
-        routeNames?: readonly string[] | undefined;
-        routes: readonly { name: string }[];
-      }
-    | undefined;
-  getParent?: (() => StackLikeNavigation | undefined) | undefined;
+type StackLikeNavigation = AncestorNavigationNode & {
   dispatchSync: (action: PushAction) => void;
 };
 

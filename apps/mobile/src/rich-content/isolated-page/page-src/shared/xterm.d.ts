@@ -130,7 +130,6 @@ declare module "@xterm/xterm/lib/xterm.mjs" {
     options: XtermOptions;
     readonly onData: XtermEvent<string>;
     readonly onResize: XtermEvent<{ cols: number; rows: number }>;
-    readonly onRender: XtermEvent<{ start: number; end: number }>;
     readonly onScroll: XtermEvent<number>;
     readonly onSelectionChange: XtermEvent<void>;
     readonly onWriteParsed: XtermEvent<void>;

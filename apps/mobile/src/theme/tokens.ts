@@ -1,8 +1,8 @@
-import { themeAppearance, type WorkflowTone } from "@openducktor/contracts";
+import { type Theme, themeAppearance, type WorkflowTone } from "@openducktor/contracts";
 import { type Insets, Platform, type TextStyle, type ViewStyle } from "react-native";
 import { type CSSStyle, cubicBezier, Easing } from "react-native-reanimated";
-import { withAlpha } from "./color-alpha";
-import { type SemanticColors, semanticColors, type ThemeName } from "./colors";
+import { mixColors, withAlpha } from "./color-alpha";
+import { type SemanticColors, semanticColors } from "./colors";
 import { desktopChipRecipes, desktopColors, paletteColors } from "./desktop-colors";
 
 export type FontWeightName = "regular" | "medium" | "semibold" | "bold";
@@ -79,19 +79,6 @@ type TypeStyle = {
   letterSpacing: number;
 };
 
-type TypeVariant =
-  | "largeTitle"
-  | "title1"
-  | "title2"
-  | "title3"
-  | "headline"
-  | "body"
-  | "callout"
-  | "subhead"
-  | "footnote"
-  | "caption1"
-  | "caption2";
-
 const step = (
   fontSize: number,
   lineHeight: number,
@@ -104,7 +91,6 @@ const step = (
  * 15-point body reads like a 16-point system font. Sizes follow the system text size.
  */
 const type = {
-  largeTitle: step(28, 34, "bold", -0.6),
   title1: step(24, 30, "bold", -0.5),
   title2: step(20, 26, "semibold", -0.3),
   title3: step(17, 22, "semibold", -0.2),
@@ -115,7 +101,7 @@ const type = {
   footnote: step(12, 16, "regular", 0.1),
   caption1: step(12, 16, "medium", 0.1),
   caption2: step(11, 14, "semibold", 0.2),
-} satisfies Record<TypeVariant, TypeStyle>;
+};
 
 /** A 4-point spacing scale. Row gaps are smaller than group gaps, and group gaps than section gaps. */
 const space = {
@@ -140,8 +126,6 @@ export const fieldShadow = (boxShadow: string): { boxShadow?: string } =>
 /** Screen edge padding and the readable width on tablets. */
 const layout = {
   screenPadding: 16,
-  /** The leading inset of a row separator after a 32-point leading tile. */
-  rowIconInset: 60,
   readableWidth: 680,
 } as const;
 
@@ -167,9 +151,6 @@ const shadows = {
     raised: "0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 16px -4px rgba(15, 23, 42, 0.12)",
     overlay: "0 16px 40px -12px rgba(15, 23, 42, 0.28)",
     primary: "0 1px 2px rgba(81, 0, 255, 0.2), 0 4px 12px -4px rgba(81, 0, 255, 0.45)",
-    /** The desktop chat card shadows: `shadow-chat` and `shadow-chat-focus`. */
-    chat: "0 1px 2px 0 rgba(15, 23, 42, 0.04), 0 4px 16px -4px rgba(15, 23, 42, 0.1)",
-    chatFocus: "0 1px 3px 0 rgba(15, 23, 42, 0.06), 0 8px 20px -8px rgba(15, 23, 42, 0.2)",
     /** The thumb of a switch. */
     thumb: "0 1px 3px rgba(15, 23, 42, 0.25)",
   },
@@ -178,8 +159,6 @@ const shadows = {
     raised: "0 1px 2px rgba(0, 0, 0, 0.25), 0 4px 16px -4px rgba(0, 0, 0, 0.4)",
     overlay: "0 16px 40px -12px rgba(0, 0, 0, 0.7)",
     primary: "0 4px 14px -4px rgba(81, 0, 255, 0.6)",
-    chat: "0 1px 2px 0 rgba(0, 0, 0, 0.25), 0 4px 16px -4px rgba(0, 0, 0, 0.35)",
-    chatFocus: "0 1px 3px 0 rgba(0, 0, 0, 0.3), 0 8px 20px -8px rgba(0, 0, 0, 0.6)",
     thumb: "0 1px 3px rgba(15, 23, 42, 0.25)",
   },
 } as const;
@@ -194,14 +173,10 @@ export const motion = {
   base: 240,
   /** For Reanimated CSS transitions and animations. */
   easeOut: cubicBezier(0.23, 1, 0.32, 1),
-  easeInOut: cubicBezier(0.77, 0, 0.175, 1),
-  /** The same curves for `withTiming` and layout animations. */
+  /** The same curve for `withTiming` and layout animations. */
   easeOutCurve: Easing.bezier(0.23, 1, 0.32, 1),
-  easeInOutCurve: Easing.bezier(0.77, 0, 0.175, 1),
   /** A settle without overshoot, for a press release or a moved indicator. */
   settle: { duration: 320, dampingRatio: 1 },
-  /** A spring for a moved or dismissed element after a gesture. */
-  spring: { duration: 380, dampingRatio: 0.82 },
 } as const;
 
 /** The slow pulse of a loading placeholder, as the desktop skeletons. */
@@ -249,7 +224,7 @@ export const DELAYED_FADE_IN: CSSStyle<ViewStyle> = {
 };
 
 /** `surface` washes a badge, `border` outlines it, `text` colors its label, `accent` a dot. */
-export type ToneColors = { surface: string; border: string; text: string; accent: string };
+type ToneColors = { surface: string; border: string; text: string; accent: string };
 
 /** The fill, the outline, and the text of a badge, one style in every place. */
 type BadgeColors = { surface: string; border: string; text: string };
@@ -298,18 +273,6 @@ const buildTones = (c: SemanticColors) => {
   } satisfies Record<Tone, ToneColors>;
 };
 
-/** Mixes two `#rrggbb` colors. `amount` is the share of `top`. */
-const mix = (top: string, bottom: string, amount: number): string => {
-  const channel = (hex: string, index: number) =>
-    Number.parseInt(hex.slice(1 + index * 2, 3 + index * 2), 16);
-  const parts = [0, 1, 2].map((index) =>
-    Math.round(channel(top, index) * amount + channel(bottom, index) * (1 - amount))
-      .toString(16)
-      .padStart(2, "0"),
-  );
-  return `#${parts.join("")}`;
-};
-
 /**
  * The colors of each board lane, as the desktop columns: a tinted board surface, an outline, an
  * accent bar, and the count text. Tinted surfaces are solid, so the board can blend them.
@@ -327,8 +290,8 @@ const buildLanes = (
     const neutral = laneTone === "neutral";
     const wash =
       scheme === "light"
-        ? mix(tone.surface.slice(0, 7), c.background, neutral ? 0 : 0.7)
-        : mix(tone.accent, c.background, neutral ? 0 : 0.07);
+        ? mixColors(c.background, tone.surface.slice(0, 7), neutral ? 0 : 0.7)
+        : mixColors(c.background, tone.accent, neutral ? 0 : 0.07);
     return { wash, border: tone.border, accent: tone.accent, text: tone.text };
   };
   return {
@@ -343,17 +306,6 @@ const buildLanes = (
   } satisfies Record<WorkflowTone, LaneColors>;
 };
 
-/** The desktop task status badge families. */
-type BadgeFamily =
-  | "neutral"
-  | "info"
-  | "success"
-  | "warning"
-  | "destructive"
-  | "pending"
-  | "review"
-  | "approval";
-
 /**
  * The badge colors of each tone. A tone of a desktop badge family takes the `*-badge`,
  * `*-badge-border`, and `*-badge-foreground` tokens of that family in every theme. Primary and
@@ -361,18 +313,18 @@ type BadgeFamily =
  * fill of their 500 color at 30% on the page.
  */
 const buildBadges = (
-  name: ThemeName,
+  name: Theme,
   tones: Record<Tone, ToneColors>,
-  desktop: (typeof desktopColors)[ThemeName],
+  desktop: (typeof desktopColors)[Theme],
 ) => {
-  const familyBadge = (family: BadgeFamily): BadgeColors => ({
+  const familyBadge = (family: WorkflowTone): BadgeColors => ({
     surface: desktop[`${family}Badge`],
     border: desktop[`${family}BadgeBorder`],
     text: desktop[`${family}BadgeForeground`],
   });
   const toneBadge = ({ surface, border, text }: ToneColors, hue: string): BadgeColors => {
     if (name !== "dark") return { surface, border, text };
-    const fill = mix(hue, desktop.background, 0.3);
+    const fill = mixColors(desktop.background, hue, 0.3);
     return { surface: fill, border: fill, text };
   };
   return {
@@ -391,7 +343,7 @@ const buildBadges = (
   } satisfies Record<Tone, BadgeColors>;
 };
 
-const buildTheme = (name: ThemeName) => {
+const buildTheme = (name: Theme) => {
   // `scheme` gives the light or dark look of native views and libraries.
   const scheme = themeAppearance(name);
   const semantic = semanticColors[name];

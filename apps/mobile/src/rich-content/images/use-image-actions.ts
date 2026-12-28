@@ -7,10 +7,6 @@ import { useClipboardCopy } from "@/platform/use-clipboard-copy";
 
 export type ImageAction = "share" | "copy";
 
-/**
- * Share and Copy for an image in a device file. The share sheet also previews and saves the
- * image. The image bytes enter JavaScript only for a copy. `action` names the action that runs.
- */
 /** Opens the share sheet for a device file. False when the device cannot share files. */
 export const shareDeviceFile = async (
   uri: string,
@@ -25,6 +21,10 @@ export const shareDeviceFile = async (
   return true;
 };
 
+/**
+ * Share and Copy for an image in a device file. The share sheet also previews and saves the
+ * image. The image bytes enter JavaScript only for a copy. `action` names the action that runs.
+ */
 export const useImageActions = () => {
   const { feedback } = useFeedbackStore();
   const { copyImage } = useClipboardCopy();

@@ -6,7 +6,7 @@ import {
 } from "@/rich-content/markdown/markdown-document";
 import { markdownBlockGap } from "@/rich-content/markdown/markdown-spacing";
 import type { MarkdownBlock, MarkdownDefinitions } from "@/rich-content/markdown/markdown-view";
-import type { Tone } from "@/ui/tones";
+import type { Tone } from "@/theme/tokens";
 import type { DocumentSource } from "./document-rows";
 
 export type WorkflowDocumentSource = Omit<

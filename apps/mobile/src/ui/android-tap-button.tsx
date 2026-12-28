@@ -34,8 +34,6 @@ type SurfaceAccessibilityProps = Pick<
   | "accessibilityHint"
   | "accessibilityValue"
   | "accessibilityState"
-  | "testID"
-  | "nativeID"
 >;
 
 type AndroidTapButtonProps = SurfaceAccessibilityProps &
@@ -186,8 +184,6 @@ export function AndroidTapButton({
   style,
   accessibilityActions,
   onAccessibilityAction,
-  testID,
-  nativeID,
   children,
   ...accessibility
 }: AndroidTapButtonProps): ReactElement {
@@ -195,8 +191,6 @@ export function AndroidTapButton({
     ...accessibility,
     accessible: true,
     focusable: !disabled,
-    testID,
-    nativeID,
     accessibilityActions,
     onAccessibilityAction,
     onClick: disabled ? undefined : onPress,

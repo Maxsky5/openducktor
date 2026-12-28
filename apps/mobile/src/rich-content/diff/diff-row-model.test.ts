@@ -41,19 +41,18 @@ const lineCells = (rows: DiffRow[]): Array<[string, string, number | null, numbe
 
 describe("buildDiffRows", () => {
   test("numbers context, added, and deleted lines across hunks", () => {
-    const rows = buildDiffRows(GIT_DIFF).filter((row) => row.fileIndex === 0);
+    const rows = buildDiffRows(GIT_DIFF).filter((row) => row.key.startsWith("0:"));
     expect(rows[0]).toMatchObject({
       kind: "file",
       path: "src/app.ts",
       oldPath: "src/app.ts",
-      newPath: "src/app.ts",
       status: "modified",
       additions: 3,
       deletions: 2,
     });
     expect(rows.filter((row) => row.kind === "hunk")).toMatchObject([
-      { hunkIndex: 0, section: "export function main() {" },
-      { hunkIndex: 1, section: "" },
+      { hunkIndex: 0 },
+      { hunkIndex: 1 },
     ]);
     expect(lineCells(rows)).toEqual([
       ["context", "const a = 1;", 1, 1],
@@ -70,7 +69,7 @@ describe("buildDiffRows", () => {
 
   test("reads each file of a multi-file diff with its status and notes", () => {
     const rows = buildDiffRows(GIT_DIFF);
-    const readme = rows.filter((row) => row.fileIndex === 1);
+    const readme = rows.filter((row) => row.key.startsWith("1:"));
     expect(readme[0]).toMatchObject({
       kind: "file",
       path: "README.md",
@@ -102,7 +101,7 @@ describe("buildDiffRows", () => {
     );
     expect(rows.filter((row) => row.kind === "file")).toMatchObject([
       { path: "new.ts", status: "renamed" },
-      { path: "gone.ts", newPath: null, status: "deleted", deletions: 1 },
+      { path: "gone.ts", status: "deleted", deletions: 1 },
       { path: "logo.png", status: "modified" },
     ]);
     expect(rows.at(-1)).toMatchObject({
@@ -132,7 +131,7 @@ describe("buildDiffRows", () => {
 
   test("shows a note for text without diff markers", () => {
     expect(buildDiffRows("just words")).toEqual([
-      { kind: "note", key: "0:0", fileIndex: 0, text: "This text has no diff changes to show." },
+      { kind: "note", key: "0:0", text: "This text has no diff changes to show." },
     ]);
   });
 });
@@ -154,7 +153,7 @@ describe("diffRowType", () => {
 describe("buildFileDiffRows", () => {
   test("selects the rows of one file", () => {
     const rows = buildFileDiffRows(GIT_DIFF, "README.md");
-    expect(rows?.[0]).toMatchObject({ kind: "file", path: "README.md", fileIndex: 0 });
+    expect(rows?.[0]).toMatchObject({ kind: "file", path: "README.md", key: "0:0" });
     expect(buildFileDiffRows(GIT_DIFF, "missing.ts")).toBeNull();
   });
 });
@@ -174,11 +173,11 @@ describe("desktop diff details", () => {
   test("counts the unchanged lines that each hunk skips", () => {
     const rows = buildDiffRows(GIT_DIFF);
     expect(
-      rows.flatMap((row) => (row.kind === "hunk" ? [[row.fileIndex, row.hiddenBefore]] : [])),
+      rows.flatMap((row) => (row.kind === "hunk" ? [[row.key, row.hiddenBefore]] : [])),
     ).toEqual([
-      [0, 0],
-      [0, 15],
-      [1, 0],
+      ["0:1", 0],
+      ["0:8", 15],
+      ["1:1", 0],
     ]);
     const apply = buildDiffRows("*** Begin Patch\n*** Update File: a.rs\n@@ fn main\n-a\n+b\n");
     expect(apply.find((row) => row.kind === "hunk")).toMatchObject({ hiddenBefore: null });
