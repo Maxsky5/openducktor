@@ -101,8 +101,8 @@ describe("RepositoryConfigurationSection", () => {
       wrapper: ({ children }) => createElement(QueryProvider, { connection, children }),
     });
     expect(screen.getByRole("heading", { name: "Folders" })).toBeTruthy();
-    expect(screen.getByTitle("/repos/atlas")).toBeTruthy();
-    expect(screen.getByTitle("/data/worktrees/atlas")).toBeTruthy();
+    expect(screen.getByText("/repos/atlas")).toBeTruthy();
+    expect(screen.getByText("/data/worktrees/atlas")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Change repository folder" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Change worktree folder" })).toBeTruthy();
     view.rerender(

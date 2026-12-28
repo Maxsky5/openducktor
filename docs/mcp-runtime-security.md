@@ -35,7 +35,8 @@ The runner of a machine serves the MCP host bridge. The server owns the tasks, t
 The server checks a caller chain of a runner as follows:
 
 - The server checks the hello against the embedded identity or the runner credential. It uses this authenticated link for the caller ID.
-- Workspace calls require a binding on the calling runner. The body must match the workspace of the request. Only `odt_list_sessions` can list another workspace. The server verifies the saved caller in its startup workspace before it lists that target.
+- Workspace calls require a binding on the calling runner. The body must match the workspace of the request. `odt_list_sessions` can also name another workspace. The server verifies the saved caller in its startup workspace before it lists that target.
+- Sessions can exchange messages with sessions of other workspaces and other runners. The Session Link in a tool input names its own workspace, which can have no checkout on the calling runner. The server reads and messages the target on the runner of the target.
 - The server reads owners by runtime kind, session IDs, and runner. A runner cannot claim a session that another runner saved.
 - The server cannot check the live parent links and the caller bindings, because they are live state of the runner. A runner speaks for its own sessions only.
 - Tool input never names the caller. The runner sends the caller beside the body, and the strict tool schemas refuse a `caller` field in the body.
@@ -63,7 +64,7 @@ Registration and reconnection use different bearer proofs. Pairing grants client
 
 The [session tools](external-mcp.md#session-tools) can use a session link to read or message a session in another workspace. Only the direct parent can send a message to its OpenDucktor subagent. Other session messages have no task lock.
 
-- The server resolves the saved target in the authorized workspace. Native history, files, live state and messages use that target's runner, even when the caller uses another runner. A link loss does not change ownership.
+- The server resolves the saved target in the workspace that its Session Link names. Native history, files, live state and messages use that target's runner, even when the caller uses another runner. A link loss does not change ownership.
 - A send names the calling root session as its sender. The server resolves the caller chain of the runner as it does for task tools.
 - The target acts with its own role and permissions. A read-only agent can ask a Builder to change code, and the Builder decides with its own permissions.
 - Except for delegated targets, any agent can send a message to a write-capable session with `odt_send_session_message`, and that session acts with its own permissions. Prompt guidance is the only guard, so text that an agent reads, such as a web page, can cause such a message.

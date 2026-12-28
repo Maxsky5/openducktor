@@ -72,13 +72,13 @@ A new task session uses the first model that is set.
     { at: "favorites", title: "Favorites", text: "The models that you starred, from all harnesses." },
     { at: "harnesses", title: "Harnesses", text: "One icon for each harness. Select one to see its models." },
     { at: "search-models", title: "Search models", text: "Searches the models of all harnesses." },
-    { at: "star", title: "Star", text: "Adds the model to Favorites at once, for all workspaces." },
+    { at: "star", title: "Star", text: "Adds the model to Favorites at once, for all workspaces on the same runner." },
     { at: "effort", title: "Effort", text: "Drag the slider. With a higher effort, the model thinks longer before it answers." },
     { at: "speed", title: "Speed", text: "Standard or Fast. Only some models have it." },
   ]}
 />
 
-The start dialog, the composer, and Settings use the same picker. When you have favorites, the picker opens on them. In the composer, a model of another harness moves the session to that harness. See [Continue a session in another harness](#runtime-handoff).
+The start dialog, the composer, and Settings use the same picker. When you have favorites, the picker opens on them. Each [runner](/settings-reference/#runners) has its own favorites. In the composer, a model of another harness moves the session to that harness. See [Continue a session in another harness](#runtime-handoff).
 
 <AnnotatedScreenshot
   id="session-composer-model"

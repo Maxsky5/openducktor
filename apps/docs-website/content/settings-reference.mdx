@@ -213,6 +213,13 @@ A runner is a computer that runs your agents. This section shows the status of e
 - You can also right-click the workspace icon in the sidebar and select **Link another runner**. The link does not change the current runner of the workspace. Existing tasks and sessions stay on their original runner.
 - Open a repository to review [shared files](#repository-sharing) and change settings for this computer. Each folder has its own trust decision.
 
+### Reconnect or remove a computer [#runner-access]
+
+- **Reconnect** shows on a computer that is offline. A runner that still runs reconnects by itself. If it stopped, run the shown command on that computer again.
+- **Revoke access** is in the computer menu. Confirm with **Revoke runner**. A connected runner stops with its agents and terminals. New work cannot start on that computer.
+- After you revoke access, select **Reconnect** to get a new token and register the same computer again with its original data.
+- **Forget runner** shows after you revoke access. Use it for a computer that you lost. It deletes the saved sessions of that computer, and you cannot undo it. The tasks stay and can start on another computer. The files on that computer do not change.
+
 ### Repository folder [#repository-configuration-repository-path]
 
 - Shows the Git folder on this computer. If the repository moves, select **Change** and choose its new folder.
@@ -228,6 +235,9 @@ A runner is a computer that runs your agents. This section shows the status of e
 - Use **Repository actions**, **Before worktree removal** and **Files to copy to worktrees** to set commands and copied files on this computer.
 - Use **Environment variables** to change a [workspace variable](#repository-environment) on this computer. For example, use `BUILD_JOBS=2` on a laptop with fewer processors.
 - Select **Customize** to set a different value. Select **Reset** to use the workspace default or the trusted repository file again. A blank variable value sets an empty string.
+- Select **Set as default** to make an action the default action of the workspace.
+- An action from an earlier version can be on this computer only. It shows here and in the [Scripts](#repository-scripts) of the repository. Use **Move up** and **Move down** to change its order, or **Delete** to remove it. Select **Save in repository** to add it to the shared file.
+- **Before worktree removal** and **Files to copy to worktrees** also have **Edit**, **Delete** and **Save in repository** when an earlier version left their values on this computer only.
 
 ## Git [#git]
 
@@ -500,7 +510,7 @@ Sets what Antigravity approves without asking you. The change applies to Antigra
 
 ## Repositories [#repositories]
 
-This section holds the defaults for a workspace. To change settings on one computer, open [Runners](#runners).
+This section holds the defaults for a workspace, and the folders and scripts that a computer keeps for itself. To add a setting for one computer, open [Runners](#runners).
 
 - To switch repositories, select the repository name above **Configuration**.
 - If several computers have this repository, use **Runner** at the bottom of the repository menu to choose where to read branches and shared settings. This choice applies only to Settings.
@@ -509,7 +519,7 @@ This section holds the defaults for a workspace. To change settings on one compu
 
 ### Configuration [#repository-configuration]
 
-Use **Workspace** to change the name and tile or copy the ID. Use **Branches** to set the branch prefix and the default target branch.
+Use **Workspace** to change the name and tile or copy the ID. Use **Folders** to change the [repository folder](#repository-configuration-repository-path) or the [worktree folder](#repository-configuration-worktree-base-path). A folder change saves without **Save settings**. Use **Branches** to set the branch prefix and the default target branch.
 
 #### Name [#repository-configuration-workspace-name]
 
@@ -553,6 +563,8 @@ Sets the repository actions and the worktree scripts. For the steps, see [Action
 #### Actions [#repository-scripts-actions]
 
 - Sets the commands that you run from the session top bar. Each run opens a new terminal in the task worktree, or in the directory of the workspace session.
+- The actions apply on every computer that has the workspace. An action can also belong to one computer. See [Settings for one computer](#runner-repository-settings).
+- When you update from a version without **Runners**, your actions stay on the computer that had them. They show below the actions of the workspace, under **Changes save immediately**. You can move, edit and delete them there. **Save settings** and **Cancel** do not change them.
 - The default is no actions.
 - The list order is the menu order and the run order at worktree creation. For the 5-minute limit of an action that the agent waits for, see [Run setup commands](/customize-openducktor/#run-setup-commands).
 - The first action is the [default action](/customize-openducktor/#add-repository-actions) until you select another one. When you delete the default action, the first action becomes the default again. A new action does not change the default.
@@ -572,7 +584,7 @@ The dialog errors are `Enter an action name.`, `Enter a command.`, and `Add a co
 
 - **Before worktree removal script (one command per line)** sets commands that run in a task worktree right before OpenDucktor removes that worktree.
 - **Close Task**, **Delete Task**, **Reset Task**, **Reset Implementation**, **Remove Worktree**, and the cleanup of a merged task run the script. A worktree that no longer exists has no script run.
-- The default is blank.
+- The default is blank. When the computer keeps its own commands, they show below the field as **In use**.
 - OpenDucktor runs the lines in order. Each line runs as a program, not in a shell, with a 5-minute limit.
 - For shell features, call a shell, for example `sh -c "npm run clean && rm -rf tmp"`.
 - The first failed command stops the removal. OpenDucktor keeps the worktree, deletes no branch, and does not change the task status. See [Before worktree removal script command failed:](/troubleshooting/#before-worktree-removal-failed).
@@ -580,7 +592,7 @@ The dialog errors are `Enter an action name.`, `Enter a command.`, and `Add a co
 #### Files copied to worktrees [#repository-scripts-files-copied-to-worktrees]
 
 - **Files copied to worktrees (one path per line)** sets the files and folders that OpenDucktor copies from the repository into each new task worktree or workspace session worktree, such as `.env`. A folder copies with its content.
-- The default is blank.
+- The default is blank. When the computer keeps its own list, it shows below the field as **In use**. Select **Edit** or **Delete** to change it at once. If you type in the field, **Save settings** replaces the list. Select **Use it** to go back.
 - Give each path relative to the repository root. Keep each path inside the repository, and leave out `.git`. The field lists each path that breaks a rule, with its fix, and you cannot save until you correct it.
 - Settings does not check that a file exists. A missing file stops the worktree setup with `Configured worktree copy source is unavailable:` and the path. Correct the line, then start the work again.
 

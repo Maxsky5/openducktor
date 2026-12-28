@@ -4,7 +4,7 @@ title: Remote control
 description: Use your OpenDucktor host from a phone or another computer, with the devices that you pair.
 ---
 
-Remote control shares your host with the devices that you pair. The host is the computer that runs OpenDucktor, with the desktop app or the [browser runner](/install-and-update/#browser-runner). The other devices control the host, but the agents always run on the host.
+Remote control shares your host with the devices that you pair. The host is the computer that runs OpenDucktor, with the desktop app or the [browser runner](/install-and-update/#browser-runner). The other devices control the host. The agents run on the host, or on another computer that you connect as a [runner](#runners).
 
 <Diagram name="remoteAccess" />
 
@@ -93,6 +93,62 @@ For other proxies, see [Web entry points and proxies](https://github.com/Maxsky5
 
 When this browser is already paired with the host, leave the code empty and select <Action>Connect to host</Action>. To leave the host, select the host icon, then <Action>Disconnect</Action>. If you open the host address directly in a browser tab, it shows JSON. Enter the address in a client instead.
 
+## Run the agents on another computer [#runners]
+
+A runner is a computer that runs agents for your host, for example a faster machine. It needs Git, Node.js 24.14 or later, and your [harnesses](/harnesses/).
+
+<Steps>
+<Step>On the host, open **Settings**, then **Runners**, and select <Action>Connect runner</Action>. If Remote control is off, turn it on in the dialog.</Step>
+<Step>
+Copy the command of the dialog, and run it in a terminal on the other computer. It looks like this:
+
+```sh title="Runner computer"
+npx @openducktor/web runner --server https://my-computer.example.ts.net
+```
+</Step>
+<Step>Copy the token of the dialog, paste it in the terminal, and press <kbd>Enter</kbd>. The dialog shows **Runner connected**.</Step>
+<Step>Select <Action>Set up repositories</Action>, and link a Git folder of that computer to a workspace.</Step>
+</Steps>
+
+<Screenshot id="runner-connect-dialog" alt="The Connect a runner dialog with the badge Waiting for connection. Step 1 has the npx and Installed CLI tabs and the command npx @openducktor/web runner with the server address https://my-computer.example.ts.net. Step 2 has the hidden token, its countdown, and the buttons to show and copy it." />
+
+Keep the terminal open while you use the runner. When you close it, the runner and its agents stop. To connect again, run the command without `--server`. The runner needs no new token:
+
+```sh title="Runner computer"
+npx @openducktor/web runner
+```
+
+**Runners** shows the status of each computer and the repositories that you linked.
+
+<Screenshot id="settings-runners" alt="Runners in Settings. The list has MacBook Pro and Studio Mac. Studio Mac is selected and Online. Its repository fieldnotes shows the folder /Users/you/projects/fieldnotes and the Configure button." />
+
+For the settings of each computer, see [Runners](/settings-reference/#runners).
+
+## Run the host without an app [#server]
+
+`openducktor server` runs a host with no window and no agents, for example on a machine that is always on. Your runners do the work.
+
+<Steps>
+<Step>
+Start the server with the HTTPS address that your devices use:
+
+```sh title="Server"
+npx @openducktor/web server --remote-endpoint https://my-computer.example.ts.net
+```
+</Step>
+<Step>Forward that address to port `14328`, as [Give the host an HTTPS address](#https-host-address) shows.</Step>
+<Step>
+In a second terminal, get a pairing code. Then [connect a device](#connect-from-another-computer) with it:
+
+```sh title="Server"
+npx @openducktor/web server pair
+```
+</Step>
+<Step>On that device, [connect a runner](#runners).</Step>
+</Steps>
+
+For all options, such as several runners on one computer or a Linux machine without a keychain, see [Run a solo server](https://github.com/Maxsky5/openducktor/blob/main/docs/web-runner.md#run-a-solo-server) in the developer guide.
+
 ## Compatibility [#compatibility]
 
 A client and a host work together when they use the same remote protocol. Their app versions can be different. When the protocols do not match, the client tells you to [update](/install-and-update/) the host or the client. To update app.openducktor.dev, reload its tab.
@@ -103,6 +159,7 @@ When the host is newer than the mobile app, some items can be hidden. The app th
 
 <Cards>
   <Card title="Mobile" href="/mobile/">Pair your phone with a shared host.</Card>
+  <Card title="Runner settings" href="/settings-reference/#runners">Manage the computers that run your agents.</Card>
   <Card title="Remote control settings" href="/settings-reference/#remote-control">Look up each Remote control field.</Card>
   <Card title="Troubleshooting" href="/troubleshooting/#remote-control">Fix pairing and connection problems.</Card>
 </Cards>

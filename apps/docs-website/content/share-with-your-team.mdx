@@ -27,7 +27,7 @@ The control of each setting shows where its value comes from:
 | **Save in repository** | Only this checkout has the value. |
 | **In repository** | The setting uses the repository value, and its field edits that value. |
 | **In repository** with a shield | The repository has a value, but you do not trust this checkout yet. |
-| **Local value** | You keep your own value. The line under the field shows the repository value. |
+| **Server value** | You keep your own value. The line under the field shows the repository value. |
 | **Blocked** | OpenDucktor cannot use the setting. The line under the field tells you what to do. |
 
 To take a value out of the file, open its control and select **Remove from repository**. The setting keeps it as a local value. If you clear a model or a prompt in its field instead, it leaves the file and your local settings. An empty list of files or commands stays in the file, and it applies to the whole team.
@@ -41,7 +41,7 @@ Both changes apply when you select <Action>Save settings</Action>.
 <Step>Select <Action>Save settings</Action>, then commit and push the file.</Step>
 </Steps>
 
-The actions of the repository come first in the list, and your local actions follow them. The default action stays your own choice. If you delete an **In repository** action, it leaves the repository too. To keep it for yourself, select **Remove from repository** instead.
+The actions of the repository come first in the list, and your local actions follow them. The actions that you added for [one computer](/settings-reference/#runner-repository-settings) come last. The default action stays your own choice. If you delete an **In repository** action, it leaves the repository too. To keep it for yourself, select **Remove from repository** instead.
 
 ## Trust a checkout [#trust-a-checkout]
 
@@ -49,7 +49,7 @@ Shared actions are commands that run on your computer, so OpenDucktor asks each 
 
 <Steps>
 <Step>Pull the shared files.</Step>
-<Step>Open **Settings**, then **Repositories**, and select the repository. The top of its settings shows **Review the settings of this repository**.</Step>
+<Step>Open **Settings**, then **Repositories**, and select the repository. The top of its settings shows **Shared settings and workflows are off**.</Step>
 <Step>Select **Review and trust**. Read the settings, the commands, and the workflows.</Step>
 <Step>Select <Action>Trust repository</Action>.</Step>
 </Steps>
@@ -67,7 +67,7 @@ Trust applies to one folder on one computer. To go back to your local settings, 
 ## Keep your own value [#local-override]
 
 <Steps>
-<Step>Open the control of an **In repository** setting, and select **Use a local value**. If you have no value of your own, it starts as a copy of the repository value.</Step>
+<Step>Open the control of an **In repository** setting, and select **Use a server value**. If you have no value of your own, it starts as a copy of the repository value.</Step>
 <Step>Change it, then select <Action>Save settings</Action>. Your value then wins in this checkout.</Step>
 </Steps>
 

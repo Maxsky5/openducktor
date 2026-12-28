@@ -81,7 +81,7 @@ Each embedded or standalone runner serves its own loopback bridge. A headless se
 | Workflow designer tools | Server, through `mcp.toolInvoke` | Required |
 
 - The runner reads the calling session and its live parent sessions into a caller chain. The server finds the saved owner in the chain.
-- The server checks the tool input and the calling runner's workspace binding. It resolves a session target in that workspace and uses the target's saved runner for machine work. An unavailable target cannot move to the caller's machine.
+- The server checks the tool input and the calling runner's binding to the workspace of the call. The target of a session tool can be in another workspace and on another runner, because its Session Link names its workspace. The server uses the target's saved runner for machine work. An unavailable target cannot move to the caller's machine.
 - The runner sends the error payload of the server to the client unchanged.
 - If the runner cannot send a call to the server, the forwarded tool fails with `The OpenDucktor server is not reachable` and the cause. The tool did not run, so the agent can call it again.
 - If the link ends after the runner sent the call, the tool fails with `The result of <tool> is unknown` and the cause. The server may have run it. The agent must read the current task or session before it calls the tool again.
