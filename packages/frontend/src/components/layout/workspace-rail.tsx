@@ -25,10 +25,8 @@ import {
   type MouseEvent as ReactMouseEvent,
   type RefCallback,
   startTransition,
-  useEffect,
   useId,
   useOptimistic,
-  useRef,
   useState,
 } from "react";
 import { Button } from "@/components/ui/button";
@@ -53,14 +51,6 @@ import { MOTION_EASE_OUT } from "@/components/ui/motion";
 
 const DRAG_DISTANCE_PX = 6;
 
-const cancelPendingAnimationFrame = (frameRef: { current: number | null }): void => {
-  const pendingFrame = frameRef.current;
-  if (pendingFrame !== null) {
-    globalThis.cancelAnimationFrame(pendingFrame);
-    frameRef.current = null;
-  }
-};
-
 type WorkspaceRailButtonShellProps = {
   workspace: WorkspaceRecord;
   position?: number;
@@ -70,7 +60,6 @@ type WorkspaceRailButtonShellProps = {
   dragState: {
     isSource?: boolean;
     isOverlay?: boolean;
-    shouldSuppressSelection?: boolean;
   };
   interactionState: {
     isSwitchingWorkspace: boolean;
@@ -90,7 +79,6 @@ function WorkspaceRailButtonShell({
 }: WorkspaceRailButtonShellProps): ReactElement {
   const isDragSource = dragState.isSource === true;
   const isDragOverlay = dragState.isOverlay === true;
-  const shouldSuppressSelection = dragState.shouldSuppressSelection === true;
   const { isSwitchingWorkspace } = interactionState;
   const isInteractionDisabled = isSwitchingWorkspace && !isDragOverlay;
   const activityBadges = workspaceActivityBadges(useWorkspaceActivity(workspace.workspaceId));
@@ -135,12 +123,7 @@ function WorkspaceRailButtonShell({
           event.preventDefault();
         }}
         onClick={(event: ReactMouseEvent<HTMLButtonElement>) => {
-          if (
-            isDragOverlay ||
-            shouldSuppressSelection ||
-            isActiveWorkspace ||
-            isInteractionDisabled
-          ) {
+          if (isDragOverlay || isActiveWorkspace || isInteractionDisabled) {
             event.preventDefault();
             event.stopPropagation();
             return;
@@ -167,7 +150,6 @@ function SortableWorkspaceRailButton({
   workspace,
   position,
   isActiveDrag,
-  shouldSuppressSelection,
   isSwitchingWorkspace,
   onSelectWorkspace,
   onRequestCloseWorkspace,
@@ -176,7 +158,6 @@ function SortableWorkspaceRailButton({
   workspace: WorkspaceRecord;
   position: number;
   isActiveDrag: boolean;
-  shouldSuppressSelection: boolean;
   isSwitchingWorkspace: boolean;
   onSelectWorkspace: (workspaceId: string) => void;
   onRequestCloseWorkspace: (workspace: WorkspaceRecord) => void;
@@ -199,10 +180,7 @@ function SortableWorkspaceRailButton({
           position={position}
           shellRef={setNodeRef}
           dragListeners={isSwitchingWorkspace ? undefined : listeners}
-          dragState={{
-            isSource: (isDragging || isActiveDrag) && !isSwitchingWorkspace,
-            shouldSuppressSelection,
-          }}
+          dragState={{ isSource: (isDragging || isActiveDrag) && !isSwitchingWorkspace }}
           interactionState={{ isSwitchingWorkspace }}
           onSelectWorkspace={onSelectWorkspace}
           style={{
@@ -256,8 +234,6 @@ export function WorkspaceRail({
     | null
   >(null);
   const [activeWorkspaceId, setActiveWorkspaceId] = useState<string | null>(null);
-  const suppressedSelectionWorkspaceIdRef = useRef<string | null>(null);
-  const selectionSuppressionFrameRef = useRef<number | null>(null);
   const activeDragWorkspace = activeWorkspaceId
     ? (workspaces.find((workspace) => workspace.workspaceId === activeWorkspaceId) ?? null)
     : null;
@@ -270,35 +246,18 @@ export function WorkspaceRail({
     }),
   );
 
-  const scheduleSelectionSuppressionClear = (): void => {
-    cancelPendingAnimationFrame(selectionSuppressionFrameRef);
-
-    selectionSuppressionFrameRef.current = globalThis.requestAnimationFrame(() => {
-      suppressedSelectionWorkspaceIdRef.current = null;
-      selectionSuppressionFrameRef.current = null;
-    });
-  };
-
-  useEffect(() => {
-    return () => cancelPendingAnimationFrame(selectionSuppressionFrameRef);
-  }, []);
-
   const handleDragStart = (event: DragStartEvent): void => {
-    const workspaceId = String(event.active.id);
-    suppressedSelectionWorkspaceIdRef.current = workspaceId;
-    setActiveWorkspaceId(workspaceId);
+    setActiveWorkspaceId(String(event.active.id));
   };
 
   const handleDragCancel = (): void => {
     setActiveWorkspaceId(null);
-    scheduleSelectionSuppressionClear();
   };
 
   const handleDragEnd = (event: DragEndEvent): void => {
     const draggedWorkspaceId = String(event.active.id);
     const overWorkspaceId = event.over ? String(event.over.id) : null;
     setActiveWorkspaceId(null);
-    scheduleSelectionSuppressionClear();
 
     if (!overWorkspaceId) {
       return;
@@ -416,9 +375,6 @@ export function WorkspaceRail({
                         workspace={shownWorkspace(workspace)}
                         position={index + 1}
                         isActiveDrag={activeWorkspaceId === workspace.workspaceId}
-                        shouldSuppressSelection={
-                          suppressedSelectionWorkspaceIdRef.current === workspace.workspaceId
-                        }
                         isSwitchingWorkspace={isSwitchingWorkspace}
                         onSelectWorkspace={selectGuardedWorkspace}
                         onRequestCloseWorkspace={(workspace) =>
