@@ -18,10 +18,13 @@ import type {
 import type { SideChatStorePort } from "../../ports/side-chat-store-port";
 import type {
   AgentMessageDeliveryDependencies,
+  AgentMessageDeliveryService,
   SubagentMessageDelivery,
 } from "../agent-sessions/agent-message-delivery-service";
 import type { AgentSessionLiveControlPort } from "../agent-sessions/agent-session-live-state-service";
+import { hasQueuedMessages } from "../agent-sessions/queued-messages";
 import type { SubagentTools, SubagentCaller } from "../mcp/odt-mcp-bridge-subagent-tools";
+import { hasSessionWork } from "../agent-sessions/session-foreground-readiness";
 import { withHistoryTurnReads } from "../runtimes/session-history-turn-reads";
 import type { createModelDiscovery } from "./model-discovery";
 import { createSubagentAnswers } from "./subagent-answers";
@@ -38,6 +41,7 @@ import {
   latestRun,
   statusOf,
 } from "./subagent-runs";
+import { createSubagentRelease } from "./subagent-release";
 import { createSubagentStop } from "./subagent-stop";
 import type { SubagentWork } from "./subagent-work";
 
@@ -46,13 +50,17 @@ type Dependencies = Omit<
   "runs" | "events" | "stopped" | "parents" | "restore" | "inspect"
 > &
   Parameters<typeof createSubagentParents>[0] &
-  Pick<Parameters<typeof createSubagentHistory>[0], "readHistory" | "owners"> & {
+  Pick<Parameters<typeof createSubagentHistory>[0], "readHistory" | "owners"> &
+  Pick<
+    Parameters<typeof createSubagentRelease>[0],
+    "runSessionOperation" | "releaseSession" | "reattachSession" | "log"
+  > & {
     live: Pick<AgentSessionLiveControlPort, "hasScheduledAutoResume">;
     turns: Pick<AgentSessionTurnStorePort, "listTurns" | "relateTurn" | "recordTurnEnd">;
     store: SideChatStorePort;
     awaitJournal: () => Effect.Effect<void, HostError>;
     persist: (write: Effect.Effect<void, HostError>) => void;
-    messages: SubagentMessageDelivery;
+    messages: SubagentMessageDelivery & Pick<AgentMessageDeliveryService, "listQueues">;
     publish: AgentMessageDeliveryDependencies["publish"];
     observeWork: (work: SubagentWork) => void;
     discover: ReturnType<typeof createModelDiscovery>;
@@ -72,8 +80,35 @@ export function createSubagentCoordinator(deps: Dependencies) {
     stopped: (ref): boolean => stop.stopped(ref),
     schedule,
     publish: deps.publish,
-    observeWork: deps.observeWork,
+    observeWork: (work) => {
+      deps.observeWork(work);
+      if (work.subagent) release.check(runs.byRef(work.subagent));
+    },
     releaseQueue: messages.releaseQueue,
+  });
+  // Checks coordinator work. The caller also checks live activity and queues in the family.
+  const hasWork = (ref: AgentSessionLiveRef) => {
+    if (runs.open(ref)) return true;
+    const children = runs.descendants(ref);
+    for (const session of children) {
+      if (
+        session.stopping ||
+        session.launch ||
+        session.stopUnowned ||
+        session.runs.some(
+          (run) =>
+            !run.historical && (!isTerminal(run.view) || hasActiveSubagentDelivery(run.view)),
+        )
+      )
+        return true;
+    }
+    return false;
+  };
+  const release = createSubagentRelease({
+    ...deps,
+    runs,
+    hasWork,
+    hasQueuedMessages: (ref) => hasQueuedMessages(messages.listQueues, ref),
   });
   const history = createSubagentHistory({ ...deps, runs, parents });
   const relate = (
@@ -100,6 +135,7 @@ export function createSubagentCoordinator(deps: Dependencies) {
     stopNative: deps.stopNative,
     revokeStaleWorkStarts: deps.revokeStaleWorkStarts,
     cancelled: (ref, id, runId) => relate(ref, id, { runId, terminal: "cancelled" }),
+    settled: release.check,
   });
   const events = createSubagentEvents({
     runs,
@@ -126,6 +162,7 @@ export function createSubagentCoordinator(deps: Dependencies) {
     newId,
     stopped: stop.stopped,
     refreshReceipts: history.refreshReceipts,
+    reopen: release.reopen,
   });
   const launcher = createSubagentLauncher({
     ...deps,
@@ -210,6 +247,7 @@ export function createSubagentCoordinator(deps: Dependencies) {
     );
   };
   const queues: NonNullable<AgentMessageDeliveryDependencies["subagents"]> = {
+    reopen: release.reopen,
     hold: (key) => shouldHold(key, "new_turn"),
     holdSteer: (key) => shouldHold(key, "steer"),
     queueChanged: (ref, paused) => {
@@ -219,6 +257,7 @@ export function createSubagentCoordinator(deps: Dependencies) {
         runs.changed(run);
       }
       if (!paused) runs.scheduleParent(ref);
+      release.check(runs.byRef(ref));
     },
   };
   const rebind = (chat: AgentChatRef, target: AgentSessionLiveRef) =>
@@ -234,6 +273,7 @@ export function createSubagentCoordinator(deps: Dependencies) {
         Effect.flatMap((session) =>
           session
             ? Effect.sync(() => {
+                session.usedByUser = true;
                 rebind(chat, target);
                 stop.resumed(target);
               })
@@ -285,7 +325,15 @@ export function createSubagentCoordinator(deps: Dependencies) {
       events.forget(keys);
       stop.forget(keys);
     },
-    observe: (changes: readonly AgentSessionLiveEnvelope[]) => events.observe(changes),
+    observe: (changes: readonly AgentSessionLiveEnvelope[]) => {
+      events.observe(changes);
+      for (const change of changes) {
+        if (change.type === "session_upsert" && !hasSessionWork(change.session))
+          release.check(runs.byRef(change.session.ref));
+        else if (change.type === "usage_limit_auto_resume_updated")
+          release.check(runs.byRef(change.ref));
+      }
+    },
     resend: (scope: SubagentResultResend) =>
       Effect.gen(function* () {
         // Delivery must see receipts that arrived while runtime history was loading.
@@ -301,23 +349,11 @@ export function createSubagentCoordinator(deps: Dependencies) {
             ...[...runs.descendants(ref)].flatMap(({ child }) => (child ? [child.target] : [])),
           ]),
         ),
-    // Checks coordinator work. The caller also checks live activity and queues in the family.
-    hasWork: (ref: AgentSessionLiveRef) => {
-      if (runs.open(ref)) return true;
-      const children = runs.descendants(ref);
-      for (const session of children) {
-        if (
-          session.stopping ||
-          session.launch ||
-          session.stopUnowned ||
-          session.runs.some(
-            (run) =>
-              !run.historical && (!isTerminal(run.view) || hasActiveSubagentDelivery(run.view)),
-          )
-        )
-          return true;
-      }
-      return false;
+    hasWork,
+    /** Only client commands call it. A follow-up of the parent does not. */
+    acceptUserMessage: (ref: AgentSessionLiveRef) => {
+      const session = runs.byRef(ref);
+      if (session) session.usedByUser = true;
     },
     shutdown: () => launcher.shutdown().pipe(Effect.andThen(stop.shutdown())),
   };

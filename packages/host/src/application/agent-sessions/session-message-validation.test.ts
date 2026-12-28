@@ -6,7 +6,7 @@ import { prepareNoRolePolicy } from "../../test-support/workflow-role-policy";
 import { allowAllGoalCommands } from "../../test-support/service-test-doubles";
 import { builtinTaskWorkflows } from "../../test-support/task-workflows";
 import { describe, expect, test } from "bun:test";
-import { Deferred, Effect, Exit } from "effect";
+import { Deferred, Effect, Exit, Fiber } from "effect";
 import {
   RUNTIME_DESCRIPTORS_BY_KIND,
   type AgentRuntimeCatalog,
@@ -257,6 +257,15 @@ const setup = (
     send: commands.sendUserMessage,
     steeringAvailability: () => Effect.succeed({ available: true }),
     publish: () => {},
+    subagents: {
+      reopen: () =>
+        Effect.sync(() => {
+          attached = true;
+        }),
+      hold: () => false,
+      holdSteer: () => false,
+      queueChanged: () => {},
+    },
     runInBackground: (effect) => background.push(effect),
     now: () => "2026-10-13T12:00:00Z",
   });
@@ -288,6 +297,50 @@ const setup = (
 };
 
 describe("message delivery uses prepared session settings", () => {
+  test.each(["default", "steer", "result notice"] as const)(
+    "a %s message that arrives during the release of a finished subagent is sent once",
+    async (mode) => {
+      const h = setup("claude");
+      try {
+        const entered = Deferred.makeUnsafe<void>();
+        const release = Deferred.makeUnsafe<void>();
+        const input = {
+          ...h.target,
+          submissionId: "follow-up",
+          parts: [{ kind: "text" as const, text: "One more thing" }],
+        };
+        const result = await Effect.runPromise(
+          Effect.gen(function* () {
+            const releasing = yield* Effect.forkChild(
+              h.commands.runForkSourceOperation(
+                h.target,
+                Deferred.succeed(entered, undefined).pipe(
+                  Effect.andThen(Deferred.await(release)),
+                  Effect.andThen(Effect.sync(h.detach)),
+                ),
+              ),
+            );
+            yield* Deferred.await(entered);
+            const sending = yield* Effect.forkChild(
+              mode === "result notice"
+                ? h.delivery.sendNotice({ ...input, delivery: "new_turn" }, {})
+                : h.delivery.submit({ ...input, mode }),
+              { startImmediately: true },
+            );
+            yield* Effect.yieldNow;
+            yield* Deferred.succeed(release, undefined);
+            yield* Fiber.join(releasing);
+            return yield* Fiber.join(sending);
+          }),
+        );
+        expect(result.kind).toBe("accepted");
+        expect(h.native.sends).toBe(1);
+      } finally {
+        await Effect.runPromise(h.commands.shutdownOperations());
+      }
+    },
+  );
+
   test.each([
     ["steer", "running", "idle"],
     ["new_turn", "idle", "running"],

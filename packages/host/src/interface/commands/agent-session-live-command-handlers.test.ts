@@ -82,6 +82,7 @@ const createHarness = async (
   const queueActions: AgentMessageQueueManageInput[] = [];
   const goalActions: unknown[] = [];
   const userMessages: unknown[] = [];
+  const subagentMessages: unknown[] = [];
   const backgroundTaskStops: unknown[] = [];
   const diffLoads: unknown[] = [];
   const starts: AgentSessionControlStartInput[] = [];
@@ -207,6 +208,12 @@ const createHarness = async (
         {
           ...service,
           sideChats,
+          subagents: {
+            list: () => Effect.die(new Error("unexpected subagent list")),
+            stop: () => Effect.die(new Error("unexpected subagent stop")),
+            resend: () => Effect.die(new Error("unexpected result resend")),
+            acceptUserMessage: (ref) => subagentMessages.push(ref),
+          },
           forkWorkflowSession: () => Effect.die(new Error("unexpected workflow fork")),
           startWorkflowSession,
           applyGoalAction: (input) =>
@@ -232,6 +239,7 @@ const createHarness = async (
     queueActions,
     goalActions,
     userMessages,
+    subagentMessages,
     backgroundTaskStops,
     sends,
     starts,
@@ -447,7 +455,7 @@ describe("createAgentSessionLiveCommandHandlers", () => {
   });
 
   test("passes attachment intent to the host delivery owner", async () => {
-    const { router, submits, userMessages } = await createHarness();
+    const { router, submits, userMessages, subagentMessages } = await createHarness();
     const input = {
       submissionId: "submission-1",
       mode: "default" as const,
@@ -481,6 +489,8 @@ describe("createAgentSessionLiveCommandHandlers", () => {
     expect(submits).toEqual([input]);
     // A message that the user sends ends the snooze of its conversation.
     expect(userMessages).toEqual([{ session: input }]);
+    // A subagent that the user writes to keeps its process.
+    expect(subagentMessages).toEqual([input]);
   });
 
   test("passes edited attachment intent and edit identity to the queue owner", async () => {

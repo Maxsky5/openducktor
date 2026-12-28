@@ -381,7 +381,7 @@ A prompt cannot mix a slash command and attachments because a slash command uses
 - A runtime without subagents has no subagent execution modes.
 - A runtime without goals cannot pause or resume a goal.
 
-Shared code reads runtime behavior from the descriptor or the host traits, never from the runtime kind. Clients read the descriptor. Only the host and its MCP server read `RUNTIME_HOST_TRAITS_BY_KIND`, so its fields stay out of the remote protocol.
+Shared code reads runtime behavior from the descriptor or the host traits, never from the runtime kind. Clients read the descriptor. Only the host and its MCP server read `RUNTIME_HOST_TRAITS_BY_KIND`, so its fields stay out of the remote protocol. Set `sessionOwnsProcess` only when a release ends the process of the session and the native history keeps what the transcript shows. The host then releases a completed [subagent](external-mcp.md#subagent-tools).
 
 | Field | Source | Meaning |
 |---|---|---|
