@@ -13,6 +13,7 @@ import {
   type AgentModelSelection,
   type AgentSessionStartMode,
   findCatalogModel,
+  resolveInitialModelSelection,
   resolveSavedModelAlias,
 } from "@openducktor/core";
 import { useCallback, useMemo, useState } from "react";
@@ -44,9 +45,6 @@ import { defaultSessionSelectionFor } from "../session-start-selection";
 import type { SessionStartExistingSessionOption } from "./session-start-types";
 import { resolveSessionStartTargetBranchChoices } from "./session-start-target-branch";
 import { useSessionStartModalSelectionState } from "./use-session-start-modal-selection-state";
-
-export type { SessionStartModalIntent, SessionStartModalSource } from "./session-start-modal-types";
-export type { SessionStartPostAction } from "./session-start-workflow";
 
 type UseSessionStartModalStateArgs = {
   intent: SessionStartModalIntent | null;
@@ -251,7 +249,6 @@ export function useSessionStartModalState({
     setRequestedRuntimeKind,
     setRequestedRuntimeProfileId,
   } = useSessionStartModalRuntimeState({
-    defaultRuntimeKind: activeRoleDefaultSelection?.runtimeKind ?? null,
     defaultRuntimeProfileId: activeRoleDefaultSelection?.runtimeKind
       ? resolveRuntimeProfileId(
           activeRoleDefaultSelection.runtimeKind,
@@ -300,8 +297,6 @@ export function useSessionStartModalState({
   const {
     resolvedSelection,
     disabledModelReason,
-    resetSelection,
-    initializeSelection,
     handleSelectRuntimeProfile,
     handleSelectPair,
     handleSelectVariant,
@@ -326,12 +321,11 @@ export function useSessionStartModalState({
     setForkLockedProfileId(null);
     setRequestedRuntimeKind(null);
     setRequestedRuntimeProfileId(null);
-    resetSelection();
+    setSelection(null);
     resetStartState();
   }, [
     setIntent,
     setSelectedTargetBranch,
-    resetSelection,
     resetStartState,
     setRequestedRuntimeKind,
     setRequestedRuntimeProfileId,
@@ -346,20 +340,31 @@ export function useSessionStartModalState({
         roleDefault?.runtimeKind ??
         null;
       const requestedRuntimeProfileId =
-        nextIntent.requestedRuntimeProfileId ??
-        nextIntent.selectedModel?.runtimeProfileId ??
-        roleDefault?.runtimeProfileId ??
-        null;
-      const initialStartState = initializeStartState(nextIntent);
-      const initialStartMode = initialStartState.selectedStartMode;
-      const initialRuntimeKind = resolveRuntimeKindSelection({
-        runtimeDefinitions: filterRuntimeDefinitionsForStartMode(
-          availableRuntimeDefinitions,
-          initialStartMode,
-        ),
-        requestedRuntimeKind,
-      });
+        nextIntent.selectedModel?.runtimeProfileId ?? roleDefault?.runtimeProfileId ?? null;
+      const initialStartMode = initializeStartState(nextIntent);
       if (initialStartMode === "fresh") {
+        const initialRuntimeKind = resolveRuntimeKindSelection({
+          runtimeDefinitions: filterRuntimeDefinitionsForStartMode(
+            availableRuntimeDefinitions,
+            initialStartMode,
+          ),
+          requestedRuntimeKind,
+        });
+        // The open dialog keeps its model and target branch when the repository defaults change.
+        setSelection(
+          repoSettings || nextIntent.selectedModel
+            ? resolveInitialModelSelection({
+                catalog,
+                defaultSelection: roleDefault,
+                runtimeKind: initialRuntimeKind,
+                runtimeProfileId:
+                  requestedRuntimeProfileId !== initialRuntimeKind
+                    ? requestedRuntimeProfileId
+                    : null,
+                selectedModel: nextIntent.selectedModel ?? null,
+              })
+            : null,
+        );
         setForkLockedProfileId(null);
         setRequestedRuntimeKind(requestedRuntimeKind);
         setRequestedRuntimeProfileId(
@@ -381,25 +386,13 @@ export function useSessionStartModalState({
             )
           : null,
       );
-      if (initialStartMode === "fresh") {
-        if (repoSettings || nextIntent.selectedModel) {
-          initializeSelection(
-            roleDefault,
-            initialRuntimeKind,
-            nextIntent.selectedModel ?? null,
-            requestedRuntimeProfileId,
-          );
-        } else {
-          setSelection(null);
-        }
-      }
     },
     [
       setIntent,
       setSelectedTargetBranch,
-      initializeSelection,
-      initializeStartState,
       availableRuntimeDefinitions,
+      catalog,
+      initializeStartState,
       repoSettings,
       setRequestedRuntimeKind,
       setRequestedRuntimeProfileId,
@@ -409,11 +402,10 @@ export function useSessionStartModalState({
   const switchedRunner = useRunnerSwitch(intent, workspaceCheckout?.runnerId);
   if (intent && switchedRunner) {
     setSelectedTargetBranch(null);
-    resetSelection();
+    setSelection(null);
     if (selectedStartMode === "fresh") {
       const {
         selectedModel: _,
-        requestedRuntimeProfileId: _profile,
         requestedRuntimeKind: _runtime,
         targetWorkingDirectory: _directory,
         ...next

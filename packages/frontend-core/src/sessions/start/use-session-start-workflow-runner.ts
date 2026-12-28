@@ -11,6 +11,7 @@ import {
   type SessionStartNotificationPublisher,
 } from "./session-start-orchestration";
 import { withWorktreeRefresh } from "./with-worktree-refresh";
+import { startupPhaseEnded } from "../startup/startup-navigation";
 import { observeStartupPreparation } from "../startup/startup-prepared-handoff";
 import { errorMessage } from "../../lib/errors";
 import type { WorkflowLaunchRequest, WorkspaceRecord } from "@openducktor/contracts";
@@ -149,7 +150,7 @@ export function useSessionStartWorkflowRunner({
       } catch (cause) {
         const attempt = startupAttempts.getAttempt(id);
         if (!launchRequest) startupAttempts.rejectBeforeDispatch(id, errorMessage(cause));
-        else if (attempt && !["ready", "failed", "canceled"].includes(attempt.status.phase))
+        else if (attempt && !startupPhaseEnded(attempt))
           startupAttempts.fail(id, errorMessage(cause), false);
         if (launchRequest)
           installWorkflowStartupRecovery({

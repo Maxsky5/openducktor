@@ -40,14 +40,14 @@ const workflows = await importProduct<{
 const { taskActionTone } = await importProduct<{
   taskActionTone: (action: string, task: TaskCard) => string;
 }>("packages/frontend-core/src/tasks/board/task-action-presentation.ts");
-// SAFETY: use-session-start-modal-coordinator.ts exports these functions.
+// SAFETY: session-start-modal-text.ts exports these functions.
 const start = await importProduct<{
   buildSessionStartModalTitle: (role: string, workflow: TaskCard["taskWorkflow"]) => string;
   buildSessionStartModalDescription: (args: {
     launchActionId: string;
     taskWorkflow: TaskCard["taskWorkflow"];
   }) => string;
-}>("packages/frontend-core/src/sessions/start/use-session-start-modal-coordinator.ts");
+}>("packages/frontend-core/src/sessions/start/session-start-modal-text.ts");
 // SAFETY: task-approval-copy.ts exports these values.
 const approval = await importProduct<{
   TASK_APPROVAL_MODE_OPTIONS: readonly { value: string; label: string }[];

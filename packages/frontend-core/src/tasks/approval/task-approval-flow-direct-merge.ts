@@ -1,7 +1,11 @@
 import { requireWorkspaceRef } from "../operations/task-operations-model";
 import { resolveTaskCards } from "../../queries/workflows";
 import { TASK_CLOSED_STATE, taskStatusSchema } from "@openducktor/contracts";
-import type { TaskApprovalContext, TaskCard } from "@openducktor/contracts";
+import type {
+  GitConflict as HostGitConflict,
+  TaskApprovalContext,
+  TaskCard,
+} from "@openducktor/contracts";
 import type { QueryClient } from "@tanstack/react-query";
 import type { GitConflict } from "../../git/contracts";
 import { canonicalTargetBranch } from "../../lib/target-branch";
@@ -37,15 +41,7 @@ export type SubmitDirectMergeApprovalResult =
       approvalContext: TaskApprovalContext;
     };
 
-const normalizeConflict = (
-  conflict: NonNullable<
-    Awaited<ReturnType<HostClient["taskDirectMerge"]>> extends infer TResult
-      ? TResult extends { outcome: "conflicts"; conflict: infer TConflict }
-        ? TConflict
-        : never
-      : never
-  >,
-): GitConflict => ({
+const normalizeConflict = (conflict: HostGitConflict): GitConflict => ({
   ...conflict,
   currentBranch: conflict.currentBranch ?? null,
   workingDir: conflict.workingDir ?? null,

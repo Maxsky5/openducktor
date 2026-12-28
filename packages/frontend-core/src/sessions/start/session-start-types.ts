@@ -1,6 +1,5 @@
 import type {
   GitTargetBranch,
-  RuntimeKind,
   RuntimeProfileId,
   AgentSessionUserMessagePart,
   SessionMcpServerOverrides,
@@ -24,22 +23,9 @@ export type SessionStartExistingSessionOption = {
   label: string;
   description: string;
   secondaryLabel?: string;
-  runtimeKind?: RuntimeKind | null;
   runtimeProfileId?: RuntimeProfileId | null;
   selectedModel?: AgentModelSelection | null;
   mcpServerOverrides?: SessionMcpServerOverrides | undefined;
-};
-
-export type NewSessionStartRequest = {
-  taskId: string;
-  role: AgentRole;
-  launchActionId: SessionLaunchActionId;
-  selectedModel: AgentModelSelection | null;
-  targetWorkingDirectory?: string | null;
-  initialTargetBranch?: GitTargetBranch | null;
-  initialTargetBranchError?: string | null;
-  existingSessionOptions?: SessionStartExistingSessionOption[];
-  initialSourceSession?: AgentSessionIdentity | null;
 };
 
 type FreshSessionStartDecision = {
@@ -74,13 +60,11 @@ type ForkSessionStartDecision = {
   mcpServerOverrides?: SessionMcpServerOverrides;
 };
 
-export type NewSessionStartDecision =
-  | ((FreshSessionStartDecision | ReuseSessionStartDecision | ForkSessionStartDecision) & {
-      runnerId?: string;
-    })
-  | null;
-
-export type ResolvedSessionStartDecision = Exclude<NewSessionStartDecision, null>;
+export type ResolvedSessionStartDecision = (
+  | FreshSessionStartDecision
+  | ReuseSessionStartDecision
+  | ForkSessionStartDecision
+) & { runnerId?: string };
 
 export type SessionStartPostAction = "none" | "kickoff" | "send_message";
 
@@ -90,7 +74,13 @@ export type SessionStartBeforeAction = {
   note?: string;
 };
 
-export type SessionStartFlowRequest = Omit<NewSessionStartRequest, "selectedModel"> & {
+export type SessionStartFlowRequest = {
+  taskId: string;
+  role: AgentRole;
+  launchActionId: SessionLaunchActionId;
+  targetWorkingDirectory?: string | null;
+  existingSessionOptions?: SessionStartExistingSessionOption[];
+  initialSourceSession?: AgentSessionIdentity | null;
   initialStartMode?: AgentSessionStartMode;
   postStartAction: SessionStartPostAction;
   /** Collected context for the declared prompt, not a complete instruction. */

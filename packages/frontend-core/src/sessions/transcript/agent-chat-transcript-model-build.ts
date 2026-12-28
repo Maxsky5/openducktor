@@ -64,11 +64,8 @@ export const updateTranscriptModelAtOnce = ({
 }: {
   session: AgentChatTranscriptSession;
   showThinkingMessages: boolean;
-  previous: TranscriptModelCacheEntry | null;
+  previous: TranscriptModelCacheEntry;
 }): AgentChatTranscriptModel | null => {
-  if (!previous) {
-    return null;
-  }
   const plan = planUpdate(previous, session, showThinkingMessages);
   if (plan) {
     return (
@@ -122,8 +119,6 @@ const replaceStreamingAnswer = (
     rows,
     turnAnchors: previous.turnAnchors,
     userMessageAnchors: previous.userMessageAnchors,
-    hasAttachmentMessages: previous.hasAttachmentMessages,
-    lastUserMessageKey: previous.lastUserMessageKey,
     activeStreamingAssistantMessageId: previous.activeStreamingAssistantMessageId,
   };
 };
@@ -141,15 +136,9 @@ export const buildTranscriptModelInChunks = ({
   onComplete: (model: AgentChatTranscriptModel) => void;
 }): (() => void) => {
   const builder = createAgentChatTranscriptModelBuilder(session, { showThinkingMessages });
-  let stopped = false;
-  let cancelChunk: (() => void) | null = null;
+  let cancelChunk = (): void => {};
   const scheduleChunk = (): void => {
     cancelChunk = scheduleTask(() => {
-      cancelChunk = null;
-      if (stopped) {
-        return;
-      }
-
       const startedAt = now();
       let processed = 0;
       while (
@@ -171,10 +160,7 @@ export const buildTranscriptModelInChunks = ({
   };
   scheduleChunk();
 
-  return () => {
-    stopped = true;
-    cancelChunk?.();
-  };
+  return () => cancelChunk();
 };
 
 /**
@@ -184,14 +170,10 @@ export const buildTranscriptModelInChunks = ({
  * id and its row, so the cut falls at its place.
  */
 const planUpdate = (
-  previous: TranscriptModelCacheEntry | null,
+  previous: TranscriptModelCacheEntry,
   session: AgentChatTranscriptSession,
   showThinkingMessages: boolean,
 ): UpdatePlan | null => {
-  if (!previous) {
-    return null;
-  }
-
   const startIndex = findFirstChangedSessionMessageIndex(previous.session.messages, session);
   if (startIndex < 0) {
     return null;

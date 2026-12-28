@@ -4,6 +4,7 @@ import type {
   WorkspaceSessionLaunchResult,
   WorkspaceSessionRefInput,
 } from "@openducktor/contracts";
+import { setBoundedMapEntry } from "@openducktor/core";
 import { Effect } from "effect";
 import { workspaceSessionKey } from "./workspace-session-operation-gate";
 
@@ -14,14 +15,7 @@ export const rememberLaunch = <Value>(
   launches: Map<string, Value>,
   key: string,
   value: Value,
-): void => {
-  launches.delete(key);
-  if (launches.size >= MAX_REMEMBERED_LAUNCHES) {
-    const oldestKey = launches.keys().next().value;
-    if (oldestKey !== undefined) launches.delete(oldestKey);
-  }
-  launches.set(key, value);
-};
+): void => setBoundedMapEntry(launches, key, value, MAX_REMEMBERED_LAUNCHES);
 
 type ReservedLaunch = {
   request: WorkspaceSessionLaunchRequest;

@@ -82,21 +82,6 @@ describe("resolveSessionStartAvailability", () => {
     });
   });
 
-  test("blocks a fresh start while the catalog loads or failed", () => {
-    expect(
-      resolveSessionStartAvailability(
-        createModel({ isSelectionCatalogLoading: true }),
-        validKickoff,
-      ).confirmDisabled,
-    ).toBe(true);
-    expect(
-      resolveSessionStartAvailability(
-        createModel({ selectionCatalogError: "Catalog failed" }),
-        validKickoff,
-      ).confirmDisabled,
-    ).toBe(true);
-  });
-
   test("lets a reuse start ignore the catalog but requires a source session", () => {
     const reuse = createModel({
       selectedStartMode: "reuse",
@@ -117,34 +102,6 @@ describe("resolveSessionStartAvailability", () => {
       ).confirmDisabled,
     ).toBe(true);
   });
-
-  test("blocks a start while the kickoff prompt loads or failed", () => {
-    expect(
-      resolveSessionStartAvailability(createModel({ isKickoffPromptLoading: true }), validKickoff)
-        .confirmDisabled,
-    ).toBe(true);
-    expect(
-      resolveSessionStartAvailability(
-        createModel({ kickoffPromptError: "No prompt" }),
-        validKickoff,
-      ).confirmDisabled,
-    ).toBe(true);
-  });
-
-  test("blocks a start until runtime settings exist", () => {
-    expect(
-      resolveSessionStartAvailability(
-        createModel({ hasRuntimeSettingsSnapshot: false, isRuntimeSettingsLoading: true }),
-        validKickoff,
-      ).confirmDisabled,
-    ).toBe(true);
-    expect(
-      resolveSessionStartAvailability(
-        createModel({ hasRuntimeSettingsSnapshot: true, runtimeSettingsError: "Stale" }),
-        validKickoff,
-      ).confirmDisabled,
-    ).toBe(false);
-  });
 });
 
 describe("session start blocked reason", () => {
@@ -161,9 +118,13 @@ describe("session start blocked reason", () => {
     expect(blockedReasonOf({ isRuntimeDefinitionsLoading: true })).toBe("Loading the runtimes…");
     expect(blockedReasonOf({ runtimeDefinitionsError: "Down" })).toBe("The runtimes did not load.");
     expect(
+      blockedReasonOf({ hasRuntimeSettingsSnapshot: false, isRuntimeSettingsLoading: true }),
+    ).toBe("Loading the runtime settings…");
+    expect(
       blockedReasonOf({ hasRuntimeSettingsSnapshot: false, runtimeSettingsError: "Down" }),
     ).toBe("The runtime settings did not load.");
     expect(blockedReasonOf({ runtimeSettingsError: "Down" })).toBeNull();
+    expect(blockedReasonOf({ isKickoffPromptLoading: true })).toBe("Loading the first message…");
     expect(blockedReasonOf({ kickoffPromptError: "Down" })).toBe(
       "Could not load the first message.",
     );
@@ -182,6 +143,7 @@ describe("session start blocked reason", () => {
   test("asks for a model, except in reuse mode", () => {
     expect(blockedReasonOf({ selectedModelSelection: null })).toBe("Choose a model to start.");
     expect(blockedReasonOf({ isSelectionCatalogLoading: true })).toBe("Loading the models…");
+    expect(blockedReasonOf({ selectionCatalogError: "Down" })).toBe("The models did not load.");
     expect(
       blockedReasonOf({ selectedStartMode: "reuse", selectedModelSelection: null }),
     ).toBeNull();

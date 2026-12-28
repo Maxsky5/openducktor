@@ -1,7 +1,11 @@
 import type { TaskCard as WireTaskCard } from "@openducktor/contracts";
 import type { OnTaskCommitted } from "../workflow/task-workflow-continuation";
 import type { GitConflictAssistanceResult } from "../../git/conflicts/conflict-assistance";
-import type { PullRequest, RepositoryGitProviderContext } from "@openducktor/contracts";
+import type {
+  PullRequest,
+  RepositoryGitProviderContext,
+  WorkspaceRef,
+} from "@openducktor/contracts";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useLayoutEffect, useMemo, useReducer, useRef } from "react";
 import type { GitConflict } from "../../git/contracts";
@@ -29,7 +33,6 @@ import {
   isTaskApprovalOpen,
   isTaskApprovalReady,
   taskApprovalFlowReducer,
-  type TaskApprovalWorkspaceIdentity,
 } from "./task-approval-flow-state";
 import { buildTaskApprovalModalModel } from "./task-approval-modal-model";
 import {
@@ -69,10 +72,8 @@ type UseTaskApprovalFlowResult = {
   openTaskApproval: (taskId: string, options?: TaskApprovalOpenOptions) => void;
 };
 
-const hasSameWorkspaceIdentity = (
-  left: TaskApprovalWorkspaceIdentity | null,
-  right: TaskApprovalWorkspaceIdentity | null,
-): boolean => left?.workspaceId === right?.workspaceId;
+const hasSameWorkspaceIdentity = (left: WorkspaceRef | null, right: WorkspaceRef | null): boolean =>
+  left?.workspaceId === right?.workspaceId;
 
 export function useTaskApprovalFlow({
   activeWorkspace,
@@ -112,7 +113,7 @@ export function useTaskApprovalFlow({
   const removeWorktree = isTaskApprovalOpen(state) ? closeChoice.removeWorktree : null;
   const continuationRef = useRef<OnTaskCommitted | undefined>(undefined);
   const approvalRequestVersionRef = useRef(0);
-  const workspaceIdentityRef = useRef<TaskApprovalWorkspaceIdentity | null>(workspaceIdentity);
+  const workspaceIdentityRef = useRef<WorkspaceRef | null>(workspaceIdentity);
 
   const reset = useCallback(() => {
     approvalRequestVersionRef.current += 1;
@@ -140,7 +141,7 @@ export function useTaskApprovalFlow({
   }, [reset, workspaceIdentity]);
 
   const isApprovalRequestCurrent = useCallback(
-    (requestVersion: number, requestWorkspace: TaskApprovalWorkspaceIdentity): boolean =>
+    (requestVersion: number, requestWorkspace: WorkspaceRef): boolean =>
       approvalRequestVersionRef.current === requestVersion &&
       hasSameWorkspaceIdentity(workspaceIdentityRef.current, requestWorkspace),
     [],

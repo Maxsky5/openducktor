@@ -94,14 +94,14 @@ const approval = await importProduct<{
     isPreparing: boolean,
   ) => { confirmLabel: string; confirmDisabled: boolean };
 }>("packages/frontend-core/src/tasks/approval/task-approval-copy.ts");
-// SAFETY: use-session-start-modal-coordinator.ts exports these functions.
+// SAFETY: session-start-modal-text.ts exports these functions.
 const start = await importProduct<{
   buildSessionStartModalTitle: (role: string, workflow: TaskWorkflow) => string;
   buildSessionStartModalDescription: (args: {
     launchActionId: string;
     taskWorkflow: TaskWorkflow;
   }) => string;
-}>("packages/frontend-core/src/sessions/start/use-session-start-modal-coordinator.ts");
+}>("packages/frontend-core/src/sessions/start/session-start-modal-text.ts");
 // SAFETY: session-start-display.ts exports these functions.
 const display = await importProduct<{
   orderStartModesForDisplay: (modes: readonly string[]) => string[];

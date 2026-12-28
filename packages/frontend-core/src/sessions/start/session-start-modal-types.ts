@@ -1,4 +1,4 @@
-import type { GitTargetBranch, RuntimeKind, RuntimeProfileId } from "@openducktor/contracts";
+import type { GitTargetBranch, RuntimeKind } from "@openducktor/contracts";
 import type { AgentModelSelection, AgentSessionStartMode } from "@openducktor/core";
 import type { AgentSessionIdentity } from "../../types/agent-orchestrator";
 import type { SessionStartExistingSessionOption } from "./session-start-types";
@@ -9,12 +9,8 @@ import type {
   WorkflowRoleId as AgentRole,
 } from "@openducktor/workflows";
 
-/** Where the start began: an Agent Studio session view, or a task action on any task view. */
-export type SessionStartModalSource = "agent_studio" | "task_action";
-
 export type SessionStartModalIntent = {
   taskWorkflow: import("@openducktor/workflows").TaskWorkflow;
-  source: SessionStartModalSource;
   requestId?: string;
   kickoff?: SessionStartKickoffInput;
   placement?: import("../../connection/runner-selection").TaskPlacement;
@@ -28,9 +24,6 @@ export type SessionStartModalIntent = {
   initialTargetBranch?: GitTargetBranch | null;
   initialTargetBranchError?: string | null;
   postStartAction: SessionStartPostAction;
-  message?: string;
   requestedRuntimeKind?: RuntimeKind | null;
-  requestedRuntimeProfileId?: RuntimeProfileId | null;
   selectedModel?: AgentModelSelection | null;
-  title: string;
 };

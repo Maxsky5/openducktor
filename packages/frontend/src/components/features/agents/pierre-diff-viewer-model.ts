@@ -6,6 +6,8 @@ import type {
   SelectionSide,
 } from "@pierre/diffs";
 import { getFiletypeFromFileName } from "@pierre/diffs";
+import { setBoundedMapEntry } from "@openducktor/core";
+import { fnv1a32 } from "@openducktor/frontend-core/lib/fnv1a";
 import { z } from "zod";
 import type {
   InlineCommentContextLine,
@@ -29,19 +31,15 @@ export type PierreDiffSelection = {
   language: string | null;
 };
 
-export type HunkActionAnnotationMetadata = {
-  kind: "hunk-actions";
-  hunkIndex: number;
-};
-
 export const hunkActionAnnotationMetadataSchema = z.object({
   kind: z.literal("hunk-actions"),
   hunkIndex: z.number().int().nonnegative(),
 });
 
+type HunkActionAnnotationMetadata = z.infer<typeof hunkActionAnnotationMetadataSchema>;
+
 type RenderableFileDiff = {
   fileDiff: FileDiffMetadata | null;
-  normalizedPatch: string | null;
   fallbackPatch: string;
 };
 
@@ -99,15 +97,8 @@ const resolveHunkActionAnchor = (
 export const getHunkActionAnnotations = (
   fileDiff: FileDiffMetadata,
 ): DiffLineAnnotation<HunkActionAnnotationMetadata>[] => {
-  return fileDiff.hunks.reduce<DiffLineAnnotation<HunkActionAnnotationMetadata>[]>(
-    (annotations, hunk, hunkIndex) => {
-      const annotation = resolveHunkActionAnchor(hunk, hunkIndex);
-      if (annotation) {
-        annotations.push(annotation);
-      }
-      return annotations;
-    },
-    [],
+  return fileDiff.hunks.flatMap(
+    (hunk, hunkIndex) => resolveHunkActionAnchor(hunk, hunkIndex) ?? [],
   );
 };
 
@@ -116,35 +107,10 @@ const normalizeDiffLineText = (value: string): string => value.replace(/\n$/, ""
 const renderableFileDiffCache = new Map<string, RenderableFileDiff>();
 const largeDiffCache = new Map<string, RenderableFileDiff>();
 
-const hashRenderableDiffCacheInput = (value: string): string => {
-  let hash = 0x811c9dc5;
-  for (let index = 0; index < value.length; index += 1) {
-    hash ^= value.charCodeAt(index);
-    hash = Math.imul(hash, 0x01000193);
-  }
-  return (hash >>> 0).toString(36);
-};
-
 const workerCacheKeyForRenderableDiff = (filePath: string, normalizedPatch: string): string => {
-  const patchHash = hashRenderableDiffCacheInput(normalizedPatch);
+  const patchHash = fnv1a32(normalizedPatch);
   const patchLength = normalizedPatch.length.toString(36);
   return `renderable-diff:${patchHash}:${patchLength}:${filePath}`;
-};
-
-const withWorkerCacheKey = (
-  fileDiff: FileDiffMetadata | null,
-  filePath: string,
-  normalizedPatch: string | null,
-): FileDiffMetadata | null => {
-  if (fileDiff == null || normalizedPatch == null) {
-    return fileDiff;
-  }
-
-  return {
-    ...fileDiff,
-    lang: getFiletypeFromFileName(filePath),
-    cacheKey: fileDiff.cacheKey ?? workerCacheKeyForRenderableDiff(filePath, normalizedPatch),
-  };
 };
 
 export const getRenderableFileDiff = (patch: string, filePath: string) => {
@@ -159,123 +125,56 @@ export const getRenderableFileDiff = (patch: string, filePath: string) => {
   }
 
   const normalizedPatch = selectRenderableDiff(patch, filePath);
-  const fileDiff = withWorkerCacheKey(
-    normalizedPatch ? parseRenderablePatch(normalizedPatch) : null,
-    filePath,
-    normalizedPatch,
-  );
+  const parsed = normalizedPatch ? parseRenderablePatch(normalizedPatch) : null;
+  const fileDiff: FileDiffMetadata | null =
+    parsed && normalizedPatch
+      ? {
+          ...parsed,
+          lang: getFiletypeFromFileName(filePath),
+          cacheKey: workerCacheKeyForRenderableDiff(filePath, normalizedPatch),
+        }
+      : null;
   const result = {
     fileDiff,
-    normalizedPatch,
     fallbackPatch: normalizedPatch ?? patch,
   } satisfies RenderableFileDiff;
 
-  cache.set(cacheKey, result);
-  if (cache.size > (large ? 3 : MAX_RENDERABLE_DIFF_CACHE_ENTRIES)) {
-    const oldestKey = cache.keys().next().value;
-    if (oldestKey !== undefined) {
-      cache.delete(oldestKey);
-    }
-  }
+  setBoundedMapEntry(cache, cacheKey, result, large ? 3 : MAX_RENDERABLE_DIFF_CACHE_ENTRIES);
 
   return result;
 };
 
-const normalizeSelectedLineRange = (selectedLines: SelectedLineRange): SelectedLineRange => {
-  const normalizedStartSide = selectedLines.side;
-  const normalizedEndSide = selectedLines.endSide ?? normalizedStartSide;
-
-  const withOptionalSides = (
-    range: Pick<SelectedLineRange, "start" | "end">,
-    startSide: SelectionSide | undefined,
-    endSide: SelectionSide | undefined,
-  ): SelectedLineRange => {
-    const normalizedRange: SelectedLineRange = { ...range };
-    if (startSide) {
-      normalizedRange.side = startSide;
-    }
-    if (endSide) {
-      normalizedRange.endSide = endSide;
-    }
-    return normalizedRange;
-  };
-
-  if (selectedLines.start < selectedLines.end) {
-    return withOptionalSides(selectedLines, normalizedStartSide, normalizedEndSide);
-  }
-
-  if (selectedLines.start === selectedLines.end) {
-    return withOptionalSides(
-      {
-        start: selectedLines.start,
-        end: selectedLines.end,
-      },
-      normalizedStartSide,
-      normalizedEndSide,
-    );
-  }
-
-  return withOptionalSides(
-    {
-      start: selectedLines.end,
-      end: selectedLines.start,
-    },
-    normalizedEndSide,
-    normalizedStartSide,
-  );
-};
-
-const mapSelectionSide = (side: SelectionSide | undefined): InlineCommentSide => {
-  return side === "deletions" ? "old" : "new";
+/** Puts the ends of a selection in document order. An upward drag starts at the lower line. */
+const normalizeSelectedLineRange = ({
+  start,
+  end,
+  side,
+  endSide = side,
+}: SelectedLineRange): SelectedLineRange => {
+  const [firstSide, lastSide] = start <= end ? [side, endSide] : [endSide, side];
+  const range: SelectedLineRange = { start: Math.min(start, end), end: Math.max(start, end) };
+  if (firstSide) range.side = firstSide;
+  if (lastSide) range.endSide = lastSide;
+  return range;
 };
 
 const buildSideLines = (fileDiff: FileDiffMetadata, side: SelectionSide): DiffSideLine[] => {
-  const lines = side === "deletions" ? fileDiff.deletionLines : fileDiff.additionLines;
+  const isDeletions = side === "deletions";
+  const lines = isDeletions ? fileDiff.deletionLines : fileDiff.additionLines;
   const sideLines: DiffSideLine[] = [];
 
   for (const hunk of fileDiff.hunks) {
-    let additionLineNumber = hunk.additionStart;
-    let deletionLineNumber = hunk.deletionStart;
-
+    let lineNumber = isDeletions ? hunk.deletionStart : hunk.additionStart;
     for (const content of hunk.hunkContent) {
-      if (content.type === "context") {
-        for (let index = 0; index < content.lines; index += 1) {
-          sideLines.push({
-            lineNumber:
-              side === "deletions" ? deletionLineNumber + index : additionLineNumber + index,
-            text: normalizeDiffLineText(
-              lines[
-                (side === "deletions" ? content.deletionLineIndex : content.additionLineIndex) +
-                  index
-              ] ?? "",
-            ),
-          });
-        }
-        additionLineNumber += content.lines;
-        deletionLineNumber += content.lines;
-        continue;
+      const firstLine = isDeletions ? content.deletionLineIndex : content.additionLineIndex;
+      const count = content.type === "context" ? content.lines : content[side];
+      for (let index = 0; index < count; index += 1) {
+        sideLines.push({
+          lineNumber: lineNumber + index,
+          text: normalizeDiffLineText(lines[firstLine + index] ?? ""),
+        });
       }
-
-      if (side === "deletions") {
-        for (let index = 0; index < content.deletions; index += 1) {
-          sideLines.push({
-            lineNumber: deletionLineNumber + index,
-            text: normalizeDiffLineText(lines[content.deletionLineIndex + index] ?? ""),
-          });
-        }
-      }
-
-      if (side === "additions") {
-        for (let index = 0; index < content.additions; index += 1) {
-          sideLines.push({
-            lineNumber: additionLineNumber + index,
-            text: normalizeDiffLineText(lines[content.additionLineIndex + index] ?? ""),
-          });
-        }
-      }
-
-      additionLineNumber += content.additions;
-      deletionLineNumber += content.deletions;
+      lineNumber += count;
     }
   }
 
@@ -308,7 +207,7 @@ export const buildPierreDiffSelection = (
 
   return {
     selectedLines: normalizedSelection,
-    side: mapSelectionSide(startSide),
+    side: startSide === "deletions" ? "old" : "new",
     startLine: normalizedSelection.start,
     endLine: normalizedSelection.end,
     codeContext,

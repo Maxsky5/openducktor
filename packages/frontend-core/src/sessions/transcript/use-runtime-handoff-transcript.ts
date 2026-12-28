@@ -230,11 +230,7 @@ const resolveActiveHandoffSegments = (
 ) => {
   const last = links?.at(-1);
   const hasEarlierHandoffLinks = Boolean(
-    session &&
-    last &&
-    links &&
-    links.length > 0 &&
-    matchesAgentSessionIdentity(session, handoffLinkIdentities(last).to),
+    session && last && matchesAgentSessionIdentity(session, handoffLinkIdentities(last).to),
   );
   // Defer fetching earlier handoff segments while the active segment still has unloaded pages.
   const segments =
@@ -400,14 +396,13 @@ export const useRuntimeHandoffTranscript = <Session extends HandoffTranscriptSou
   return useMemo<(Session & { hasEarlierHandoffSegments?: true }) | null>(() => {
     if (!session) return null;
     const nextMessages = projected && projected !== session.messages ? projected : null;
-    const hasEarlier = Boolean(messages) || hasEarlierHandoffLinks;
-    if (!nextMessages && !hasEarlier) return session;
+    if (!nextMessages && !hasEarlierHandoffLinks) return session;
     const next: Session & { hasEarlierHandoffSegments?: true } = nextMessages
       ? { ...session, messages: nextMessages }
       : { ...session };
-    if (hasEarlier) {
+    if (hasEarlierHandoffLinks) {
       next.hasEarlierHandoffSegments = true;
     }
     return next;
-  }, [hasEarlierHandoffLinks, messages, projected, session]);
+  }, [hasEarlierHandoffLinks, projected, session]);
 };

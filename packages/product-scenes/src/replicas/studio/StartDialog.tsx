@@ -5,7 +5,7 @@
 // use-session-start-modal-runner.ts offers Run in background for each start: the dialog then
 // closes, and the startup notification shows the progress. Runtime and model is one model picker
 // trigger with the model, the effort, and a speed above Standard. A start with a new session then
-// shows its MCP servers. The title names the role, as use-session-start-modal-coordinator.ts builds
+// shows its MCP servers. The title names the role, as session-start-modal-text.ts builds
 // it. A launch with a goal shows the Goal mode switch above Customize first message, and a start that
 // makes a new worktree shows its startup progress in the dialog. While the start runs, the dialog
 // has `data-starting`: the fields and Cancel are disabled, the close button goes, Start session
@@ -70,7 +70,7 @@ function ModeField({
   return (
     <div className="st-field">
       <b>Session mode</b>
-      <Segmented size="lg" className="st-modes">
+      <Segmented className="st-modes">
         {modes.map((item) => (
           <Segment
             active={item === mode}

@@ -28,13 +28,6 @@ type UseSessionStartModalSelectionStateArgs = {
 type UseSessionStartModalSelectionStateResult = {
   resolvedSelection: AgentModelSelection | null;
   disabledModelReason: string | null;
-  resetSelection: () => void;
-  initializeSelection: (
-    defaultSelection: AgentModelSelection | null,
-    runtimeKind: RuntimeKind | null,
-    selectedModel: AgentModelSelection | null,
-    runtimeProfileId?: RuntimeProfileId | null,
-  ) => void;
   handleSelectRuntimeProfile: (profileId: string) => void;
   handleSelectPair: (value: ModelPickerValue, targetCatalog: AgentModelCatalog) => void;
   handleSelectVariant: (variant: string) => void;
@@ -109,32 +102,6 @@ export function useSessionStartModalSelectionState({
     ],
   );
 
-  const resetSelection = useCallback((): void => {
-    setSelection(null);
-  }, [setSelection]);
-
-  const initializeSelection = useCallback(
-    (
-      nextDefaultSelection: AgentModelSelection | null,
-      runtimeKind: RuntimeKind | null,
-      selectedModel: AgentModelSelection | null,
-      runtimeProfileId?: RuntimeProfileId | null,
-    ): void => {
-      const nonDefaultProfileId =
-        runtimeProfileId && runtimeProfileId !== runtimeKind ? runtimeProfileId : null;
-      setSelection(
-        resolveInitialModelSelection({
-          catalog,
-          defaultSelection: nextDefaultSelection,
-          runtimeKind,
-          runtimeProfileId: nonDefaultProfileId,
-          selectedModel,
-        }),
-      );
-    },
-    [catalog, setSelection],
-  );
-
   const handleSelectRuntimeProfile = useCallback(
     (profileId: string): void => {
       if (!selectedRuntimeKind) {
@@ -189,8 +156,6 @@ export function useSessionStartModalSelectionState({
       !resolvedSelection && selectedStartMode !== "reuse"
         ? disabledSelectionMessage(catalog, selection ?? intentSelectedModel ?? defaultSelection)
         : null,
-    resetSelection,
-    initializeSelection,
     handleSelectRuntimeProfile,
     handleSelectPair,
     handleSelectVariant,

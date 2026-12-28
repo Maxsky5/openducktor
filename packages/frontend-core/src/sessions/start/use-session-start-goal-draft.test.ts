@@ -13,16 +13,6 @@ const goalMode: SessionStartGoalMode = {
   generation: { kind: "unavailable", reason: "Set a default model." },
 };
 
-const deferred = () => {
-  let resolve: (text: string) => void = () => {};
-  let reject: (cause: Error) => void = () => {};
-  const promise = new Promise<string>((onResolve, onReject) => {
-    resolve = onResolve;
-    reject = onReject;
-  });
-  return { promise, resolve, reject };
-};
-
 describe("useSessionStartGoalDraft", () => {
   test("starts off, fills the default text, and checks the text", async () => {
     const props: Props = { requestId: "one", open: true, goalMode };
@@ -93,7 +83,7 @@ describe("useSessionStartGoalDraft", () => {
   });
 
   test("replaces the goal text with the generated goal, and shows a failure", async () => {
-    const answers = [deferred(), deferred()];
+    const answers = [Promise.withResolvers<string>(), Promise.withResolvers<string>()];
     let call = 0;
     const props: Props = {
       requestId: "one",
@@ -128,7 +118,7 @@ describe("useSessionStartGoalDraft", () => {
   });
 
   test("drops a generated goal that arrives after the form reopened", async () => {
-    const answer = deferred();
+    const answer = Promise.withResolvers<string>();
     const props: Props = {
       requestId: "one",
       open: true,

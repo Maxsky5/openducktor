@@ -686,7 +686,6 @@ describe("useAgentStudioSendTarget", () => {
           message: "The remote launch did not return.",
           nextAction: "Read current host state before sending again.",
         }),
-        true,
       );
       const runSessionStartWorkflow = mock<RunSessionStartWorkflow>(async () => {
         throw error;

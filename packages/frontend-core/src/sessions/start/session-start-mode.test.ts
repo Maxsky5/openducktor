@@ -46,26 +46,4 @@ describe("resolveLaunchStartMode", () => {
       }),
     ).toBe("reuse");
   });
-
-  test("keeps reuse as the manual QA default when a QA session exists", () => {
-    expect(
-      resolveLaunchStartMode({
-        taskWorkflow: specPlanBuildWorkflow,
-        launchActionId: "qa_review",
-        existingSessionOptions: [
-          {
-            value: "qa-session-1",
-            sourceSession: {
-              runnerId: TEST_RUNNER_ID,
-              externalSessionId: "qa-session-1",
-              runtimeKind: "opencode",
-              workingDirectory: "/repo/worktree",
-            },
-            label: "QA #1",
-            description: "Existing QA session",
-          },
-        ],
-      }),
-    ).toBe("reuse");
-  });
 });

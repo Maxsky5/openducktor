@@ -1,5 +1,5 @@
-import type { AgentEvent } from "@openducktor/core";
-import { MAX_CODEX_BUFFERED_THREAD_COUNT, trimOldestMapKeys } from "./codex-app-server-shared";
+import { type AgentEvent, setBoundedMapEntry } from "@openducktor/core";
+import { MAX_CODEX_BUFFERED_THREAD_COUNT } from "./codex-app-server-shared";
 import type { CodexSessionLookup } from "./codex-local-session-state";
 import {
   type CodexSubagentLifecycleUpdate,
@@ -145,11 +145,19 @@ export class CodexSubagentLifecycleProjector {
     const lifecycleByThreadId = this.pendingLifecycleByRuntimeId.get(runtimeId) ?? new Map();
     const existing = lifecycleByThreadId.get(childThreadId);
     if (!existing || isNewerLifecycleUpdate(existing, update)) {
-      lifecycleByThreadId.set(childThreadId, update);
+      setBoundedMapEntry(
+        lifecycleByThreadId,
+        childThreadId,
+        update,
+        MAX_CODEX_BUFFERED_THREAD_COUNT,
+      );
     }
-    trimOldestMapKeys(lifecycleByThreadId, MAX_CODEX_BUFFERED_THREAD_COUNT);
-    this.pendingLifecycleByRuntimeId.set(runtimeId, lifecycleByThreadId);
-    trimOldestMapKeys(this.pendingLifecycleByRuntimeId, MAX_CODEX_BUFFERED_THREAD_COUNT);
+    setBoundedMapEntry(
+      this.pendingLifecycleByRuntimeId,
+      runtimeId,
+      lifecycleByThreadId,
+      MAX_CODEX_BUFFERED_THREAD_COUNT,
+    );
   }
 
   private deletePendingLifecycle(runtimeId: string, childThreadId: string): void {

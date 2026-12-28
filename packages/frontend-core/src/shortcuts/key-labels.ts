@@ -32,14 +32,16 @@ const OTHER_KEY_NAMES = new Map([
 const namedKey = (key: string): string =>
   NAMED_SHORTCUT_KEYS.find((name) => name.toLowerCase() === key.toLowerCase()) ?? key.toUpperCase();
 
-const keyName = (key: ShortcutCombination["key"], platform: AppPlatform): string => {
+/** The platform-independent name of a key. */
+const plainKeyName = (key: ShortcutCombination["key"]): string => {
   if (key.kind === "number-row") return key.digit;
-  if (key.key === " ") return "Space";
-  const named = (platform === "darwin" ? MAC_KEY_NAMES : OTHER_KEY_NAMES).get(
-    key.key.toLowerCase(),
-  );
-  if (named) return named;
-  return Array.from(key.key).length === 1 ? key.key.toUpperCase() : namedKey(key.key);
+  return key.key === " " ? "Space" : namedKey(key.key);
+};
+
+const keyName = (key: ShortcutCombination["key"], platform: AppPlatform): string => {
+  const platformNames = platform === "darwin" ? MAC_KEY_NAMES : OTHER_KEY_NAMES;
+  const symbol = key.kind === "number-row" ? undefined : platformNames.get(key.key.toLowerCase());
+  return symbol ?? plainKeyName(key);
 };
 
 /**
@@ -93,16 +95,7 @@ export const ariaKeyShortcut = (
   if (meta) parts.push("Meta");
   if (alt) parts.push("Alt");
   if (shift) parts.push("Shift");
-  const key = combination.key;
-  parts.push(
-    key.kind === "number-row"
-      ? key.digit
-      : key.key === " "
-        ? "Space"
-        : Array.from(key.key).length === 1
-          ? key.key.toUpperCase()
-          : namedKey(key.key),
-  );
+  parts.push(plainKeyName(combination.key));
   return parts.join("+");
 };
 

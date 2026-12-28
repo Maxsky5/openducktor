@@ -91,7 +91,7 @@ describe("useGitConflictResolution", () => {
       const { postStartMessageReceipt: _receipt, ...identity } = sessionIdentity("build-new");
       const started = {
         ...identity,
-        postStartActionError: new SessionStartWorkflowError(error, true),
+        postStartActionError: new SessionStartWorkflowError(error),
       };
       const startConflictResolutionSession = mock(async () => started);
       const opened = mock(() => {});

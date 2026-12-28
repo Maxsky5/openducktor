@@ -1,9 +1,9 @@
 import { specPlanBuildWorkflow } from "@openducktor/workflows";
 
 import { describe, expect, test } from "bun:test";
-import { buildSessionStartModalTitle } from "./use-session-start-modal-coordinator";
+import { buildSessionStartModalTitle } from "./session-start-modal-text";
 
-describe("use-session-start-modal-coordinator", () => {
+describe("session start modal text", () => {
   test("builds role-specific session start titles", () => {
     expect(buildSessionStartModalTitle("spec", specPlanBuildWorkflow)).toBe("Start Spec session");
     expect(buildSessionStartModalTitle("planner", specPlanBuildWorkflow)).toBe(

@@ -9,6 +9,7 @@ import {
   releaseStartupPreparationAttempt,
 } from "../startup/startup-prepared-handoff";
 import type { StartupAttemptStore } from "../startup/startup-attempt-store";
+import { startupInstructionDelivered } from "../startup/startup-navigation";
 import type { AgentMessageSendReceipt } from "../../types/agent-orchestrator";
 import type { SessionStartWorkflowResult } from "./session-start-workflow";
 import { WorkflowLaunchFailure } from "./session-start-workflow";
@@ -87,6 +88,8 @@ export function installWorkflowStartupRecovery({
     attempt.status.confirmation !== "current"
   )
     return;
+  const reinstall = (): void =>
+    installWorkflowStartupRecovery({ queryClient, sessions, id, request, retryInstruction });
   if (attempt.prepared) {
     if (!retryInstruction) return;
     attempts.setRecoveryActions(id, [
@@ -107,15 +110,7 @@ export function installWorkflowStartupRecovery({
             id,
             receipt,
             failure,
-            onNotSent: () => {
-              installWorkflowStartupRecovery({
-                queryClient,
-                sessions,
-                id,
-                request,
-                retryInstruction,
-              });
-            },
+            onNotSent: reinstall,
           });
         },
       },
@@ -179,31 +174,17 @@ export function installWorkflowStartupRecovery({
             throw new Error("The session start is not confirmed. Check the session.");
           await attempts.complete(id);
           if (attempts.getAttempt(id)?.status.confirmation !== "current") return;
-          if (
-            current.instructionRequired &&
-            (!current.instruction || !["accepted", "queued"].includes(current.instruction.state))
-          ) {
+          if (current.instructionRequired && !startupInstructionDelivered(current.instruction)) {
             if (retryInstruction) {
               attempts.fail(id, "The session is ready, but the first message was not sent.");
-              installWorkflowStartupRecovery({
-                queryClient,
-                sessions,
-                id,
-                request,
-                retryInstruction,
-              });
-            } else
-              attempts.fail(
-                id,
-                "The message is not confirmed. Check the session before you send it again.",
-                false,
-              );
+              reinstall();
+            } else attempts.fail(id, UNCONFIRMED_INSTRUCTION_DELIVERY_MESSAGE, false);
           }
         } catch (cause) {
           const latest = attempts.getAttempt(id);
           if (latest && !["failed", "canceled"].includes(latest.status.phase))
             attempts.fail(id, errorMessage(cause), false);
-          installWorkflowStartupRecovery({ queryClient, sessions, id, request, retryInstruction });
+          reinstall();
         }
       },
     },

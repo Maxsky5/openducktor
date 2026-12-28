@@ -50,8 +50,6 @@ export type AgentChatUserMessageAnchor = {
 };
 
 type AgentChatTranscriptMetadata = {
-  hasAttachmentMessages: boolean;
-  lastUserMessageKey: string | null;
   activeStreamingAssistantMessageId: string | null;
 };
 
@@ -95,8 +93,6 @@ export function prependAgentChatTranscriptModel({
   const sessionKey = agentSessionIdentityKey(session);
   const prefixRows: AgentChatTranscriptRow[] = [];
   const prefixMetadata: AgentChatTranscriptMetadata = {
-    hasAttachmentMessages: false,
-    lastUserMessageKey: null,
     activeStreamingAssistantMessageId: null,
   };
   const occurrences = new Map<string, number>();
@@ -107,26 +103,10 @@ export function prependAgentChatTranscriptModel({
     updateAggregateMetadataForMessage({ message, metadata: prefixMetadata });
     const occurrence = occurrences.get(message.id) ?? 0;
     occurrences.set(message.id, occurrence + 1);
-    if (!isVisibleTranscriptMessage(message, showThinkingMessages)) {
-      continue;
-    }
-    const rowKey = appendMessageRows(
-      prefixRows,
-      sessionKey,
-      message,
-      occurrence,
-      showThinkingMessages,
-    );
-    if (message.role === "user") {
-      prefixMetadata.lastUserMessageKey = rowKey;
-    }
+    appendMessageRows(prefixRows, sessionKey, message, occurrence, showThinkingMessages);
   }
 
   const metadata: AgentChatTranscriptMetadata = {
-    hasAttachmentMessages:
-      previousTranscriptModel.hasAttachmentMessages || prefixMetadata.hasAttachmentMessages,
-    lastUserMessageKey:
-      previousTranscriptModel.lastUserMessageKey ?? prefixMetadata.lastUserMessageKey,
     activeStreamingAssistantMessageId:
       previousTranscriptModel.activeStreamingAssistantMessageId ??
       prefixMetadata.activeStreamingAssistantMessageId,
@@ -134,10 +114,8 @@ export function prependAgentChatTranscriptModel({
 
   if (prefixRows.length === 0) {
     if (
-      metadata.hasAttachmentMessages === previousTranscriptModel.hasAttachmentMessages &&
-      metadata.lastUserMessageKey === previousTranscriptModel.lastUserMessageKey &&
       metadata.activeStreamingAssistantMessageId ===
-        previousTranscriptModel.activeStreamingAssistantMessageId
+      previousTranscriptModel.activeStreamingAssistantMessageId
     ) {
       return previousTranscriptModel;
     }
@@ -171,15 +149,6 @@ const updateAggregateMetadataForMessage = ({
   message: AgentChatMessage;
   metadata: AgentChatTranscriptMetadata;
 }): void => {
-  if (
-    !metadata.hasAttachmentMessages &&
-    (message.meta?.kind === "image_generation" ||
-      (message.meta?.kind === "user" &&
-        message.meta.parts?.some((part) => part.kind === "attachment")))
-  ) {
-    metadata.hasAttachmentMessages = true;
-  }
-
   if (isAssistantMessageStreaming(message)) {
     metadata.activeStreamingAssistantMessageId = message.id;
   }
@@ -191,9 +160,9 @@ const appendMessageRows = (
   message: AgentChatMessage,
   occurrence: number,
   showThinkingMessages: boolean,
-): string | null => {
-  if (message.role === "thinking" && !showThinkingMessages) {
-    return null;
+): void => {
+  if (!isVisibleTranscriptMessage(message, showThinkingMessages)) {
+    return;
   }
 
   const assistantMeta = message.meta?.kind === "assistant" ? message.meta : null;
@@ -213,7 +182,7 @@ const appendMessageRows = (
       label: context ? "Compacted" : message.content.trim() || "Compacted",
       context,
     });
-    return rowKey;
+    return;
   }
 
   if (notice?.reason === "session_forked") {
@@ -223,7 +192,7 @@ const appendMessageRows = (
       label: notice.title,
       parentExternalSessionId: notice.parentExternalSessionId,
     });
-    return rowKey;
+    return;
   }
 
   if (shouldShowTurnDuration) {
@@ -239,7 +208,7 @@ const appendMessageRows = (
     message.meta?.kind === "assistant" &&
     message.content.length === 0
   ) {
-    return rowKey;
+    return;
   }
 
   rows.push({
@@ -247,8 +216,6 @@ const appendMessageRows = (
     key: rowKey,
     message,
   });
-
-  return rowKey;
 };
 
 const placeInitialSystemPrompt = (rows: AgentChatTranscriptRow[]): AgentChatTranscriptRow[] => {
@@ -274,8 +241,6 @@ export function createAgentChatTranscriptModelBuilder(
   const sessionKey = agentSessionIdentityKey(session);
   const messageCount = getSessionMessageCount(session);
   const metadata: AgentChatTranscriptMetadata = {
-    hasAttachmentMessages: false,
-    lastUserMessageKey: null,
     activeStreamingAssistantMessageId: null,
   };
   let nextMessageIndex = 0;
@@ -286,14 +251,7 @@ export function createAgentChatTranscriptModelBuilder(
     const occurrence = occurrences.get(message.id) ?? 0;
     occurrences.set(message.id, occurrence + 1);
 
-    if (!isVisibleTranscriptMessage(message, showThinkingMessages)) {
-      return;
-    }
-
-    const rowKey = appendMessageRows(rows, sessionKey, message, occurrence, showThinkingMessages);
-    if (message.role === "user") {
-      metadata.lastUserMessageKey = rowKey;
-    }
+    appendMessageRows(rows, sessionKey, message, occurrence, showThinkingMessages);
   };
 
   return {
@@ -352,17 +310,12 @@ const findRowIndexForMessage = (rows: AgentChatTranscriptRow[], messageId: strin
 
 const buildMetadataFromRows = (rows: AgentChatTranscriptRow[]): AgentChatTranscriptMetadata => {
   const metadata: AgentChatTranscriptMetadata = {
-    hasAttachmentMessages: false,
-    lastUserMessageKey: null,
     activeStreamingAssistantMessageId: null,
   };
 
   for (const row of rows) {
     if (row.kind === "message") {
       updateAggregateMetadataForMessage({ message: row.message, metadata });
-      if (row.message.role === "user") {
-        metadata.lastUserMessageKey = row.key;
-      }
     }
   }
 
@@ -428,8 +381,6 @@ export function updateAgentChatTranscriptModelFromPrefix({
     : previousTranscriptModel.rows.slice(0, firstTailRowIndex);
   const metadata = isAppendMode
     ? {
-        hasAttachmentMessages: previousTranscriptModel.hasAttachmentMessages,
-        lastUserMessageKey: previousTranscriptModel.lastUserMessageKey,
         activeStreamingAssistantMessageId:
           previousTranscriptModel.activeStreamingAssistantMessageId,
       }
@@ -450,27 +401,13 @@ export function updateAgentChatTranscriptModelFromPrefix({
     const occurrence = occurrences.get(message.id) ?? 0;
     occurrences.set(message.id, occurrence + 1);
     updateAggregateMetadataForMessage({ message, metadata });
-    if (!isVisibleTranscriptMessage(message, showThinkingMessages)) {
-      return;
-    }
-    const rowKey = appendMessageRows(
-      tailRows,
-      sessionKey,
-      message,
-      occurrence,
-      showThinkingMessages,
-    );
-    if (message.role === "user") {
-      metadata.lastUserMessageKey = rowKey;
-    }
+    appendMessageRows(tailRows, sessionKey, message, occurrence, showThinkingMessages);
   });
 
   if (isAppendMode && tailRows.length === 0) {
     if (
-      metadata.hasAttachmentMessages === previousTranscriptModel.hasAttachmentMessages &&
-      metadata.lastUserMessageKey === previousTranscriptModel.lastUserMessageKey &&
       metadata.activeStreamingAssistantMessageId ===
-        previousTranscriptModel.activeStreamingAssistantMessageId
+      previousTranscriptModel.activeStreamingAssistantMessageId
     ) {
       return previousTranscriptModel;
     }

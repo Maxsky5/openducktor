@@ -105,6 +105,29 @@ describe("model-selection-state", () => {
     ).toBeNull();
   });
 
+  test("falls back from a missing requested model only to a default that the catalog has", () => {
+    const missingModel = { ...EXPLICIT_SELECTION, modelId: "missing" };
+    const input = {
+      catalog: CATALOG,
+      runtimeKind: "opencode",
+      selectedModel: missingModel,
+    } as const;
+    expect(
+      resolveInitialModelSelection({ ...input, defaultSelection: EXPLICIT_SELECTION }),
+    ).toEqual(EXPLICIT_SELECTION);
+    expect(resolveInitialModelSelection({ ...input, defaultSelection: missingModel })).toBeNull();
+  });
+
+  test("does not create a variant-only selection", () => {
+    expect(
+      resolveModelSelectionForVariantChange({
+        catalog: CATALOG,
+        currentSelection: null,
+        variant: "high",
+      }),
+    ).toBeNull();
+  });
+
   test("changes runtime from caller-owned inputs without a workflow role", () => {
     expect(
       resolveModelSelectionForRuntimeChange({

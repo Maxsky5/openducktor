@@ -187,7 +187,6 @@ export function useTaskSessionStartFlow({
       const taskSessions = sessions.filter((session) => session.taskId === intent.taskId);
       return runSessionStartRequest(
         buildSessionStartModalRequest({
-          source: "task_action",
           kickoff:
             intent.postStartAction === "kickoff"
               ? { workspaceId: activeWorkspaceId, task: selectedTask, request: intent }

@@ -5,10 +5,9 @@ import {
 } from "./session-start-prompt-context";
 
 describe("resolveSessionStartKickoffPromptContext", () => {
-  test("returns no context for messages.spec_start", () => {
+  test("returns no context for a launch without a prompt context", () => {
     expect(
       resolveSessionStartKickoffPromptContext({
-        templateId: "messages.spec_start",
         context: "none",
         repoDefaultTargetBranch: { remote: "origin", branch: "main" },
       }),
@@ -18,22 +17,18 @@ describe("resolveSessionStartKickoffPromptContext", () => {
   test("maps human review feedback to its prompt placeholder", () => {
     expect(
       resolveSessionStartKickoffPromptContext({
-        templateId: "messages.build_requested_changes",
         context: "human_feedback",
         message: "  Address every review comment.  ",
         repoDefaultTargetBranch: null,
       }),
     ).toEqual({
-      extraPlaceholders: {
-        humanFeedback: "Address every review comment.",
-      },
+      humanFeedback: "Address every review comment.",
     });
   });
 
   test("rejects missing human review feedback", () => {
     expect(() =>
       resolveSessionStartKickoffPromptContext({
-        templateId: "messages.build_requested_changes",
         context: "human_feedback",
         message: "   ",
         repoDefaultTargetBranch: null,
@@ -41,10 +36,9 @@ describe("resolveSessionStartKickoffPromptContext", () => {
     ).toThrow(FEEDBACK_MESSAGE_REQUIRED_ERROR);
   });
 
-  test("maps the selected pull request target into nested Git context", () => {
+  test("maps the selected pull request target into the context", () => {
     expect(
       resolveSessionStartKickoffPromptContext({
-        templateId: "messages.pull_request",
         context: "pull_request",
         taskTargetBranch: {
           remote: "upstream",
@@ -53,11 +47,9 @@ describe("resolveSessionStartKickoffPromptContext", () => {
         repoDefaultTargetBranch: { remote: "origin", branch: "main" },
       }),
     ).toEqual({
-      git: {
-        targetBranch: {
-          remote: "upstream",
-          branch: "release/2026.04",
-        },
+      targetBranch: {
+        remote: "upstream",
+        branch: "release/2026.04",
       },
     });
   });
@@ -65,16 +57,13 @@ describe("resolveSessionStartKickoffPromptContext", () => {
   test("uses the repository default for pull request context when the task has no target", () => {
     expect(
       resolveSessionStartKickoffPromptContext({
-        templateId: "messages.pull_request",
         context: "pull_request",
         repoDefaultTargetBranch: { remote: "upstream", branch: "develop" },
       }),
     ).toEqual({
-      git: {
-        targetBranch: {
-          remote: "upstream",
-          branch: "develop",
-        },
+      targetBranch: {
+        remote: "upstream",
+        branch: "develop",
       },
     });
   });

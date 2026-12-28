@@ -55,8 +55,6 @@ const model = (rows: AgentChatTranscriptRow[]): AgentChatTranscriptModel => ({
   rows,
   turnAnchors: [{ key: "turn-1", startRow: 0, endRowExclusive: rows.length }],
   userMessageAnchors: [],
-  hasAttachmentMessages: false,
-  lastUserMessageKey: null,
   activeStreamingAssistantMessageId: null,
 });
 

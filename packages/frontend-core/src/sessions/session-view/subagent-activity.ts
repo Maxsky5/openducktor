@@ -4,23 +4,14 @@ import type { SubagentMeta } from "../messages/agent-chat-message-card-model.typ
 import type { AgentChatMessage } from "../../types/agent-orchestrator";
 import { areDifferentSubagentCalls } from "../agent-orchestrator/support/subagent-messages";
 
-/** The status label of a Subagent. Both clients show the same words. */
-export const subagentStatusLabel = (status: SubagentMeta["status"]): string => {
-  if (status === "running") {
-    return "Running";
-  }
-  if (status === "completed") {
-    return "Completed";
-  }
-  if (status === "cancelled") {
-    return "Cancelled";
-  }
-  if (status === "error") {
-    return "Failed";
-  }
-
-  return "Queued";
-};
+/** The status labels of a Subagent. Both clients show the same words. */
+const SUBAGENT_STATUS_LABELS = {
+  pending: "Queued",
+  running: "Running",
+  completed: "Completed",
+  cancelled: "Cancelled",
+  error: "Failed",
+} as const satisfies Record<SubagentMeta["status"], string>;
 
 const SUBAGENT_WAITING_FOR_INPUT_LABEL = "Waiting for input";
 
@@ -55,7 +46,7 @@ export function subagentActivity(meta: SubagentMeta, pendingCount: number) {
     ? runStatus(meta.managed.run)
     : waiting
       ? SUBAGENT_WAITING_FOR_INPUT_LABEL
-      : subagentStatusLabel(meta.status);
+      : SUBAGENT_STATUS_LABELS[meta.status];
   return { waiting, label };
 }
 
@@ -68,7 +59,7 @@ export const subagentCardDetail = (meta: SubagentMeta, pendingCount: number): st
   }
   if (isSubagentWaitingForInput(meta, pendingCount)) return SUBAGENT_WAITING_FOR_INPUT_LABEL;
   if (meta.status === "completed" && meta.responsePreview) return meta.responsePreview;
-  return readSubagentError(meta) || subagentStatusLabel(meta.status);
+  return readSubagentError(meta) || SUBAGENT_STATUS_LABELS[meta.status];
 };
 
 /** The run time of a finished Subagent, or null while it runs or without timestamps. */

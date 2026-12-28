@@ -167,26 +167,15 @@ const shownRowRange = (
   shownRowKeys: ReadonlySet<string> | null,
   isReady: (row: AgentChatTranscriptRow) => boolean,
 ): ShownRowRange => {
-  if (shownRowKeys === null || shownRowKeys.size === 0) {
-    return rows.every(isReady) ? { start: 0, end: rows.length } : { start: 0, end: 0 };
-  }
-  const firstShownIndex = rows.findIndex((row) => shownRowKeys.has(row.key));
+  const firstShownIndex = rows.findIndex((row) => shownRowKeys?.has(row.key));
   if (firstShownIndex < 0) {
     return rows.every(isReady) ? { start: 0, end: rows.length } : { start: 0, end: 0 };
   }
-  let prefixReady = true;
-  for (let index = 0; index < firstShownIndex; index += 1) {
-    const row = rows[index];
-    if (row && !isReady(row)) {
-      prefixReady = false;
-      break;
-    }
-  }
-  const start = prefixReady ? 0 : firstShownIndex;
+  const start = rows.slice(0, firstShownIndex).every(isReady) ? 0 : firstShownIndex;
   let end = firstShownIndex;
   for (let index = firstShownIndex; index < rows.length; index += 1) {
     const row = rows[index];
-    if (row && !shownRowKeys.has(row.key) && !isReady(row)) break;
+    if (row && !shownRowKeys?.has(row.key) && !isReady(row)) break;
     end = index + 1;
   }
   return { start, end };

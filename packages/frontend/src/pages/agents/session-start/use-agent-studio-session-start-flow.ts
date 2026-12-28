@@ -107,7 +107,6 @@ export function useAgentStudioSessionStartFlow({
       const isSameTaskAndRole = request.taskId === taskId && request.role === role;
       return runInternalSessionStartRequest(
         buildSessionStartModalRequest({
-          source: "agent_studio",
           kickoff:
             request.postStartAction === "kickoff"
               ? { workspaceId, task: request.taskId === taskId ? selectedTask : null, request }
@@ -122,7 +121,6 @@ export function useAgentStudioSessionStartFlow({
             ? {
                 ...loadedSession,
                 taskId: loadedSession.sessionAssociation.taskId,
-                role: loadedSession.sessionAssociation.role,
               }
             : null,
           selectedTask: request.taskId === taskId ? selectedTask : null,

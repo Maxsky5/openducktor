@@ -97,14 +97,10 @@ const harness = (
 test("registers feedback before dispatch and keeps command order across a background transfer", async () => {
   const { store, id, admit } = harness();
   let dispatched = false;
-  const first = store.operation(
-    id,
-    async (context) => {
-      dispatched = true;
-      return { startupProgress: progress(context, 2, { phase: "completed" }) };
-    },
-    { final: false },
-  );
+  const first = store.operation(id, async (context) => {
+    dispatched = true;
+    return { startupProgress: progress(context, 2, { phase: "completed" }) };
+  });
   expect(store.getAttempt(id)?.status.phase).toBe("submitting");
   expect(dispatched).toBe(false);
   admit();
@@ -293,7 +289,7 @@ test("a closed toast of a pending start hides until the start ends or returns in
   store.dispose();
 });
 
-test("a hidden toast shows again when its start fails without confirmation", async () => {
+test("a hidden toast shows again when its start fails without confirmation, and then closes for good", async () => {
   const { store, id, admit } = harness(undefined, "notification");
   const command = store.operation(id, async (context) => ({
     startupProgress: progress(context, 1),
@@ -308,17 +304,6 @@ test("a hidden toast shows again when its start fails without confirmation", asy
     confirmation: "unconfirmed",
   });
   expect(store.getAttempt(id)?.toastHidden).toBeUndefined();
-  store.dispose();
-});
-
-test("a closed toast of a start that failed without confirmation closes for good", async () => {
-  const { store, id, admit } = harness(undefined, "notification");
-  const command = store.operation(id, async (context) => ({
-    startupProgress: progress(context, 1),
-  }));
-  admit();
-  await command;
-  store.fail(id, "The reply was lost.", false);
   store.dismiss(id);
   expect(store.getAttempt(id)).toBeNull();
   store.dispose();

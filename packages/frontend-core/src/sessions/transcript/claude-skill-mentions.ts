@@ -9,7 +9,6 @@ import type { AgentChatTranscriptSession } from "./agent-chat-transcript.types";
 
 const REFERENCE_START_BOUNDARY_PATTERN = /[\s([{"']/u;
 const REFERENCE_END_BOUNDARY_PATTERN = /[\s,.;!?)}\]}"']/u;
-const EMPTY_REVISION_KEYS: readonly string[] = [];
 
 type SkillMention = Extract<AgentUserMessageDisplayPart, { kind: "skill_mention" }>;
 type SkillToken = { skill: AgentSkillReference; value: string };
@@ -93,7 +92,7 @@ export const withClaudeSkillMentions = (
 
   let nextItems: AgentChatMessage[] | null = null;
   let version = session.messages.version;
-  let revisionKeys: string[] | null = null;
+  const revisionKeys: string[] = [];
   const sourceItems = session.messages.items;
   for (let index = 0; index < sourceItems.length; index += 1) {
     const message = sourceItems[index]!;
@@ -104,21 +103,18 @@ export const withClaudeSkillMentions = (
     if (projection.message === message) {
       continue;
     }
-    if (nextItems === null) {
-      nextItems = sourceItems.slice();
-      revisionKeys = [];
-    }
+    nextItems ??= sourceItems.slice();
     nextItems[index] = projection.message;
     for (const key of projection.revisionKeys) {
       version = hashText(version, key);
-      revisionKeys!.push(key);
+      revisionKeys.push(key);
     }
   }
 
   if (nextItems === null) {
     catalog.states.set(session.messages, {
       messages: null,
-      revisionKeys: EMPTY_REVISION_KEYS,
+      revisionKeys,
     });
     return session;
   }
@@ -130,7 +126,7 @@ export const withClaudeSkillMentions = (
   };
   catalog.states.set(session.messages, {
     messages: projectedMessages,
-    revisionKeys: revisionKeys ?? EMPTY_REVISION_KEYS,
+    revisionKeys,
   });
   return {
     ...session,

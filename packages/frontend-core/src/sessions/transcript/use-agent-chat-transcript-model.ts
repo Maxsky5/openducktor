@@ -3,7 +3,6 @@ import {
   useContext,
   useEffect,
   useLayoutEffect,
-  useMemo,
   useReducer,
   useRef,
   useState,
@@ -35,25 +34,11 @@ import {
   createAgentChatTranscriptModelBuilder,
 } from "./agent-chat-transcript-model";
 import {
-  createTranscriptModelCache,
   readTranscriptModelCache,
   type TranscriptModelCache,
   type TranscriptModelCacheLookup,
   writeTranscriptModelCacheEntry,
 } from "./agent-chat-transcript-model-cache";
-
-type Revision = {
-  sessionKey: string | null;
-  activityState: AgentChatTranscriptSession["activityState"];
-  showThinkingMessages: boolean;
-  messagesSessionKey: string | null;
-  version: number | null;
-  count: number | null;
-};
-
-export type TranscriptModelState = AgentChatTranscriptModel & {
-  revision: Revision;
-};
 
 export const useAgentChatTranscriptModel = ({
   session,
@@ -73,35 +58,21 @@ export const useAgentChatTranscriptModel = ({
     readLifetime,
     readLifetime,
   );
-  const [cache] = useState(() => keeper?.cache ?? createTranscriptModelCache());
+  const [cache] = useState<TranscriptModelCache>(() => keeper?.cache ?? new Map());
   const sessionRef = useRef(session);
   const shownKeyRef = useRef<string | null>(null);
-  const revision = useMemo(
-    () => buildRevision(session, showThinkingMessages),
-    [session, showThinkingMessages],
-  );
-  const buildKey = JSON.stringify([
-    revision.sessionKey,
-    revision.messagesSessionKey,
-    revision.version,
-    revision.count,
-  ]);
+  const sessionKey = session ? agentSessionIdentityKey(session) : null;
+  const messagesRevision = session ? getSessionMessagesRevision(session) : null;
+  const buildKey = JSON.stringify([sessionKey, messagesRevision?.version, messagesRevision?.count]);
   const [, publishCacheWrite] = useReducer((generation: number) => generation + 1, 0);
   const cacheLookup = session
     ? readCurrentTranscriptModel({ session, showThinkingMessages, cache, lifetime, sessionStore })
     : EMPTY_LOOKUP;
   const shownModel =
-    cacheLookup.current ??
-    (shownKeyRef.current === revision.sessionKey ? cacheLookup.latest : null);
+    cacheLookup.current ?? (shownKeyRef.current === sessionKey ? cacheLookup.latest : null);
   let transcriptState = EMPTY_STATE;
   if (session && shownModel) {
-    transcriptState = toModelState({
-      session,
-      revision: cacheLookup.current
-        ? revision
-        : buildRevision(session, showThinkingMessages, shownModel.session.messages),
-      transcriptModel: shownModel,
-    });
+    transcriptState = toModelState({ session, transcriptModel: shownModel });
   }
   const hasRowsForActiveSession = shownModel !== null;
   const hasCurrentRowsForActiveSession = cacheLookup.current !== null;
@@ -110,8 +81,8 @@ export const useAgentChatTranscriptModel = ({
 
   useLayoutEffect(() => {
     sessionRef.current = session;
-    shownKeyRef.current = shownModel ? revision.sessionKey : null;
-  }, [session, shownModel, revision.sessionKey]);
+    shownKeyRef.current = shownModel ? sessionKey : null;
+  }, [session, shownModel, sessionKey]);
   useLayoutEffect(
     () => () => {
       // A hidden chat must require current rows when it returns.
@@ -120,11 +91,10 @@ export const useAgentChatTranscriptModel = ({
     [],
   );
   // This chat builds its own session, so the keeper leaves it while the chat shows.
-  const shownSessionKey = revision.sessionKey;
   useLayoutEffect(() => {
-    if (!keeper || shownSessionKey === null) return;
-    return keeper.show(shownSessionKey);
-  }, [keeper, shownSessionKey]);
+    if (!keeper || sessionKey === null) return;
+    return keeper.show(sessionKey);
+  }, [keeper, sessionKey]);
 
   useEffect(() => {
     void buildKey;
@@ -172,7 +142,7 @@ export const useAgentChatTranscriptModel = ({
     isTranscriptModelMissing,
     isTranscriptModelPending,
   } satisfies {
-    transcriptState: TranscriptModelState;
+    transcriptState: AgentChatTranscriptModel;
     hasRowsForActiveSession: boolean;
     hasCurrentRowsForActiveSession: boolean;
     isTranscriptModelMissing: boolean;
@@ -248,69 +218,26 @@ const readLiveMessages = (
   return areSessionMessagesSameRevision(projected, session) ? source.messages : null;
 };
 
-const buildRevision = (
-  session: AgentChatTranscriptSession | null,
-  showThinkingMessages: boolean,
-  messages: AgentChatTranscriptSession["messages"] | null = session?.messages ?? null,
-): Revision => {
-  if (!session || !messages) {
-    return EMPTY_REVISION;
-  }
-
-  const messagesRevision = getSessionMessagesRevision({
-    externalSessionId: session.externalSessionId,
-    messages,
-  });
-  const sessionKey = agentSessionIdentityKey(session);
-
-  return {
-    sessionKey,
-    activityState: session.activityState,
-    showThinkingMessages,
-    messagesSessionKey:
-      messagesRevision.externalSessionId === session.externalSessionId ? sessionKey : null,
-    version: messagesRevision.version,
-    count: messagesRevision.count,
-  };
-};
-
 const toModelState = ({
   session,
-  revision,
   transcriptModel,
 }: {
   session: AgentChatTranscriptSession;
-  revision: Revision;
   transcriptModel: AgentChatTranscriptModel;
-}): TranscriptModelState => {
+}): AgentChatTranscriptModel => {
   return {
-    revision,
     rows: transcriptModel.rows,
     turnAnchors: transcriptModel.turnAnchors,
     userMessageAnchors: transcriptModel.userMessageAnchors,
-    hasAttachmentMessages: transcriptModel.hasAttachmentMessages,
-    lastUserMessageKey: transcriptModel.lastUserMessageKey,
     activeStreamingAssistantMessageId: isAgentSessionActivityWorking(session.activityState)
       ? transcriptModel.activeStreamingAssistantMessageId
       : null,
   };
 };
 
-const EMPTY_REVISION: Revision = Object.freeze({
-  sessionKey: null,
-  activityState: null,
-  showThinkingMessages: false,
-  messagesSessionKey: null,
-  version: null,
-  count: null,
-});
-
-const EMPTY_STATE: TranscriptModelState = Object.freeze({
-  revision: EMPTY_REVISION,
+const EMPTY_STATE: AgentChatTranscriptModel = Object.freeze({
   rows: new Array<AgentChatTranscriptRow>(),
   turnAnchors: new Array<AgentChatTurnAnchor>(),
   userMessageAnchors: new Array<AgentChatUserMessageAnchor>(),
-  hasAttachmentMessages: false,
-  lastUserMessageKey: null,
   activeStreamingAssistantMessageId: null,
 });

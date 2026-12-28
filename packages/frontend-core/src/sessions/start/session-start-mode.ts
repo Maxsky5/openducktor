@@ -6,22 +6,17 @@ export const resolveLaunchStartMode = ({
   launchActionId,
   taskWorkflow,
   existingSessionOptions,
+  initialStartMode,
 }: {
   launchActionId: SessionLaunchActionId;
   taskWorkflow: import("@openducktor/workflows").TaskWorkflow;
   existingSessionOptions: SessionStartExistingSessionOption[];
+  /** The mode that the request asks for. It replaces the default when the launch allows it. */
+  initialStartMode?: AgentSessionStartMode | undefined;
 }): AgentSessionStartMode => {
-  const launchAction = taskWorkflow.launchDefinition(launchActionId);
-  const preferredStartMode = launchAction.defaultStartMode;
-  const hasExistingSession = existingSessionOptions.length > 0;
-  const canStartFresh = launchAction.startModes.includes("fresh");
-
-  switch (preferredStartMode) {
-    case "fresh":
-      return "fresh";
-    case "reuse":
-      return hasExistingSession ? "reuse" : canStartFresh ? "fresh" : "reuse";
-    case "fork":
-      return hasExistingSession ? "fork" : canStartFresh ? "fresh" : "fork";
-  }
+  const { startModes, defaultStartMode } = taskWorkflow.launchDefinition(launchActionId);
+  const preferredStartMode =
+    initialStartMode && startModes.includes(initialStartMode) ? initialStartMode : defaultStartMode;
+  const needsMissingSession = preferredStartMode !== "fresh" && existingSessionOptions.length === 0;
+  return needsMissingSession && startModes.includes("fresh") ? "fresh" : preferredStartMode;
 };

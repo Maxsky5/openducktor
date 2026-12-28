@@ -4,7 +4,7 @@ import type { AgentModelSelection } from "@openducktor/core";
 import { agentSessionIdentityKey, toAgentSessionIdentity } from "../../lib/agent-session-identity";
 import type { AgentSessionSummary } from "../agent-sessions-store";
 import type { AgentSessionIdentity } from "../../types/agent-orchestrator";
-import type { SessionStartModalSource } from "./session-start-modal-types";
+import type { SessionStartModalIntent } from "./session-start-modal-types";
 import { sessionLaunchTask } from "./session-start-kickoff";
 import {
   buildPullRequestSessionOptions,
@@ -19,22 +19,13 @@ import {
   startSessionWorkflow,
   type WorkflowLaunchClient,
 } from "./session-start-workflow";
-import type { SessionStartModalOpenRequest } from "./use-session-start-modal-coordinator";
 
 export type SessionStartLaunchRequest = SessionStartFlowRequest;
 
-type SessionStartContextSession = {
-  runnerId: AgentSessionSummary["runnerId"];
-  externalSessionId: string;
-  runtimeKind: AgentSessionSummary["runtimeKind"];
-  workingDirectory: string;
-  taskId: string;
-  role: AgentSessionSummary["role"];
-};
+type SessionStartContextSession = AgentSessionIdentity & { taskId: string };
 
 type BuildSessionStartModalRequestArgs = {
-  source: SessionStartModalSource;
-  kickoff?: SessionStartModalOpenRequest["kickoff"];
+  kickoff?: SessionStartModalIntent["kickoff"];
   request: SessionStartFlowRequest;
   requestedRuntimeKind?: RuntimeKind | null;
   selectedModel: AgentModelSelection | null;
@@ -80,17 +71,14 @@ export type SessionStartNotificationPublisher = {
 };
 
 export class SessionStartWorkflowError extends Error {
-  constructor(
-    readonly originalCause: Error,
-    readonly feedbackHandled: boolean,
-  ) {
+  constructor(readonly originalCause: Error) {
     super(originalCause.message);
     this.name = "SessionStartWorkflowError";
   }
 }
 
 export const isSessionStartFailureFeedbackHandled = (cause: unknown): boolean =>
-  cause instanceof SessionStartWorkflowError && cause.feedbackHandled;
+  cause instanceof SessionStartWorkflowError;
 
 /** Publishes a start error once while the startup trace owns in-app feedback. */
 const publishSessionStartError = async (
@@ -181,7 +169,7 @@ export const createSessionStartWorkflowRunner = ({
     } catch (cause) {
       const startError = cause instanceof Error ? cause : new Error(String(cause));
       await publishFailure(startError, notificationInput);
-      throw new SessionStartWorkflowError(startError, true);
+      throw new SessionStartWorkflowError(startError);
     }
 
     const { postStartActionError } = result;
@@ -191,7 +179,7 @@ export const createSessionStartWorkflowRunner = ({
       await publishFailure(postStartActionError, notificationWithSession);
       return {
         ...result,
-        postStartActionError: new SessionStartWorkflowError(postStartActionError, true),
+        postStartActionError: new SessionStartWorkflowError(postStartActionError),
       };
     }
     try {
@@ -206,7 +194,6 @@ export const createSessionStartWorkflowRunner = ({
 };
 
 export const buildSessionStartModalRequest = ({
-  source,
   kickoff,
   request,
   requestedRuntimeKind,
@@ -214,7 +201,7 @@ export const buildSessionStartModalRequest = ({
   taskSessions,
   preferredSourceSession,
   selectedTask,
-}: BuildSessionStartModalRequestArgs): SessionStartModalOpenRequest => {
+}: BuildSessionStartModalRequestArgs): SessionStartModalIntent => {
   if (!selectedTask)
     throw new Error("Task workflow is unavailable. Reload the task before starting a session.");
   const { taskWorkflow } = selectedTask;
@@ -239,11 +226,7 @@ export const buildSessionStartModalRequest = ({
     existingSessionOptions,
     preferredSourceSession,
   });
-  const initialTargetBranch = request.initialTargetBranch ?? selectedTask?.targetBranch ?? null;
-  const initialTargetBranchError =
-    request.initialTargetBranchError ?? selectedTask?.targetBranchError ?? null;
-  const modalRequest: SessionStartModalOpenRequest = {
-    source,
+  const modalRequest: SessionStartModalIntent = {
     taskWorkflow: selectedTask.taskWorkflow,
     ...((selectedTask.runnerId || selectedTask.pendingRunnerId) && {
       placement: { runnerId: selectedTask.runnerId, pendingRunnerId: selectedTask.pendingRunnerId },
@@ -253,7 +236,7 @@ export const buildSessionStartModalRequest = ({
     launchActionId: request.launchActionId,
     postStartAction: request.postStartAction,
     selectedModel,
-    initialTargetBranch,
+    initialTargetBranch: selectedTask.targetBranch ?? null,
   };
 
   if (kickoff) modalRequest.kickoff = kickoff;
@@ -262,8 +245,8 @@ export const buildSessionStartModalRequest = ({
     modalRequest.requestedRuntimeKind = requestedRuntimeKind;
   }
 
-  if (initialTargetBranchError) {
-    modalRequest.initialTargetBranchError = initialTargetBranchError;
+  if (selectedTask.targetBranchError) {
+    modalRequest.initialTargetBranchError = selectedTask.targetBranchError;
   }
 
   if (request.targetWorkingDirectory !== undefined) {

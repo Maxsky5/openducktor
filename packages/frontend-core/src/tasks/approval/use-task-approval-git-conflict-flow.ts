@@ -13,7 +13,6 @@ import {
 } from "../../git/conflicts/conflict-assistance";
 import { errorMessage } from "../../lib/errors";
 import type { TaskApprovalOpenOptions, TaskGitConflictDialogModel } from "./task-approval-types";
-import { askBuilderToResolveTaskApprovalGitConflict } from "./task-approval-flow-git-conflict";
 import { useClientConnection, useHostClient } from "../../connection/client-connection-react";
 import type { ActiveWorkspace } from "../../types/session-slices";
 import {
@@ -142,11 +141,7 @@ export function useTaskApprovalGitConflictFlow({
         conflictAction: "ask_builder",
       }));
       try {
-        const receipt = await askBuilderToResolveTaskApprovalGitConflict(
-          conflict,
-          taskId,
-          onResolveGitConflict,
-        );
+        const receipt = await onResolveGitConflict(conflict, taskId);
         if (!receipt) {
           setGitConflictState((current) => ({
             ...current,

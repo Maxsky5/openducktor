@@ -7,9 +7,9 @@ import {
   startupStepDisplayState,
   startupTraceRows,
 } from "@openducktor/frontend-core/sessions/startup/startup-trace";
+import type { StartupPresentation } from "@openducktor/frontend-core/sessions/startup/startup-attempt-store";
 import {
   useStartupAttempt,
-  type StartupPresentation,
   type StartupAttempt,
 } from "@openducktor/frontend-core/sessions/startup/use-startup-attempts";
 import {

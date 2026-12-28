@@ -1,12 +1,7 @@
-import type { TaskApprovalContext } from "@openducktor/contracts";
+import type { GitMergeMethod, TaskApprovalContext, WorkspaceRef } from "@openducktor/contracts";
 import type { PullRequestDraftMode, TaskApprovalMode } from "./task-approval-types";
 
 type TaskApprovalFlowStage = "approval" | "complete_direct_merge" | "missing_worktree";
-export type TaskApprovalMergeMethod = "merge_commit" | "squash" | "rebase";
-
-export type TaskApprovalWorkspaceIdentity = {
-  workspaceId: string;
-};
 
 export type TaskApprovalFlowOpenState = {
   kind: "open";
@@ -14,7 +9,7 @@ export type TaskApprovalFlowOpenState = {
   stage: TaskApprovalFlowStage;
   taskId: string;
   mode: TaskApprovalMode;
-  mergeMethod: TaskApprovalMergeMethod;
+  mergeMethod: GitMergeMethod;
   pullRequestDraftMode: PullRequestDraftMode;
   title: string;
   body: string;
@@ -26,7 +21,7 @@ export type TaskApprovalFlowOpenState = {
   approvalContext: TaskApprovalContext | null;
   /** The approval context read failed. Only Close Task works, because it needs no merge data. */
   approvalContextError: string | null;
-  workspaceIdentity: TaskApprovalWorkspaceIdentity;
+  workspaceIdentity: WorkspaceRef;
 };
 
 export type TaskApprovalFlowReadyState = TaskApprovalFlowOpenState & {
@@ -47,7 +42,7 @@ type TaskApprovalFlowOpenPayload = {
   title: string;
   body: string;
   errorMessage: string | null;
-  workspaceIdentity: TaskApprovalWorkspaceIdentity;
+  workspaceIdentity: WorkspaceRef;
 };
 
 export type TaskApprovalFlowAction =
@@ -63,7 +58,7 @@ export type TaskApprovalFlowAction =
   | { type: "return_to_editable"; errorMessage: string | null; errorOutcomeUnknown: boolean }
   | { type: "set_error"; errorMessage: string | null }
   | { type: "set_mode"; mode: TaskApprovalMode }
-  | { type: "set_merge_method"; mergeMethod: TaskApprovalMergeMethod }
+  | { type: "set_merge_method"; mergeMethod: GitMergeMethod }
   | {
       type: "set_pull_request_draft_mode";
       pullRequestDraftMode: PullRequestDraftMode;
@@ -76,10 +71,6 @@ export type TaskApprovalFlowAction =
 export const CLOSED_TASK_APPROVAL_STATE: TaskApprovalFlowState = {
   kind: "closed",
 };
-
-const resolveTaskApprovalStage = (
-  approvalContext: TaskApprovalContext | null,
-): TaskApprovalFlowStage => (approvalContext?.directMerge ? "complete_direct_merge" : "approval");
 
 export const isTaskApprovalOpen = (
   state: TaskApprovalFlowState,
@@ -118,44 +109,22 @@ const buildTaskApprovalLoadingState = (
 const buildTaskApprovalLoadedState = (
   payload: TaskApprovalFlowOpenPayload & { approvalContext: TaskApprovalContext },
 ): TaskApprovalFlowOpenState => ({
-  kind: "open",
+  ...buildTaskApprovalLoadingState(payload),
   phase: "ready",
-  stage: resolveTaskApprovalStage(payload.approvalContext),
-  taskId: payload.taskId,
-  mode: payload.mode,
+  stage: payload.approvalContext.directMerge ? "complete_direct_merge" : "approval",
   mergeMethod: payload.approvalContext.defaultMergeMethod,
-  pullRequestDraftMode: payload.pullRequestDraftMode,
-  title: payload.title,
-  body: payload.body,
   squashCommitMessage: payload.approvalContext.suggestedSquashCommitMessage ?? "",
-  squashCommitMessageTouched: false,
-  errorMessage: payload.errorMessage,
-  errorOutcomeUnknown: false,
   approvalContext: payload.approvalContext,
-  approvalContextError: null,
-  workspaceIdentity: payload.workspaceIdentity,
 });
 
-const buildMissingWorktreeState = (
-  payload: TaskApprovalFlowOpenPayload,
-): TaskApprovalFlowOpenState => ({
-  kind: "open",
-  phase: "ready",
-  stage: "missing_worktree",
-  taskId: payload.taskId,
-  mode: payload.mode,
-  mergeMethod: "merge_commit",
-  pullRequestDraftMode: payload.pullRequestDraftMode,
-  title: payload.title,
-  body: payload.body,
-  squashCommitMessage: "",
-  squashCommitMessageTouched: false,
-  errorMessage: payload.errorMessage,
-  errorOutcomeUnknown: false,
-  approvalContext: null,
-  approvalContextError: null,
-  workspaceIdentity: payload.workspaceIdentity,
-});
+/** Changes an open approval. An edit clears the last error, unless it sets a new one. */
+const editOpenState = (
+  state: TaskApprovalFlowState,
+  changes: Partial<TaskApprovalFlowOpenState>,
+): TaskApprovalFlowState =>
+  state.kind === "open"
+    ? { ...state, errorMessage: null, errorOutcomeUnknown: false, ...changes }
+    : state;
 
 export function taskApprovalFlowReducer(
   state: TaskApprovalFlowState,
@@ -167,7 +136,11 @@ export function taskApprovalFlowReducer(
     case "load_succeeded":
       return buildTaskApprovalLoadedState(action);
     case "load_missing_worktree":
-      return buildMissingWorktreeState(action);
+      return {
+        ...buildTaskApprovalLoadingState(action),
+        phase: "ready",
+        stage: "missing_worktree",
+      };
     case "load_failed":
       return {
         ...buildTaskApprovalLoadingState(action),
@@ -188,61 +161,27 @@ export function taskApprovalFlowReducer(
           }
         : state;
     case "set_error":
-      return state.kind === "open"
-        ? { ...state, errorMessage: action.errorMessage, errorOutcomeUnknown: false }
-        : state;
+      return editOpenState(state, { errorMessage: action.errorMessage });
     case "set_mode":
-      return state.kind === "open"
-        ? { ...state, mode: action.mode, errorMessage: null, errorOutcomeUnknown: false }
-        : state;
+      return editOpenState(state, { mode: action.mode });
     case "set_merge_method":
-      return state.kind === "open"
-        ? {
-            ...state,
-            mergeMethod: action.mergeMethod,
-            errorMessage: null,
-            errorOutcomeUnknown: false,
-          }
-        : state;
+      return editOpenState(state, { mergeMethod: action.mergeMethod });
     case "set_pull_request_draft_mode":
-      return state.kind === "open"
-        ? {
-            ...state,
-            pullRequestDraftMode: action.pullRequestDraftMode,
-            errorMessage: null,
-            errorOutcomeUnknown: false,
-          }
-        : state;
+      return editOpenState(state, { pullRequestDraftMode: action.pullRequestDraftMode });
     case "set_title":
-      return state.kind === "open"
-        ? { ...state, title: action.title, errorMessage: null, errorOutcomeUnknown: false }
-        : state;
+      return editOpenState(state, { title: action.title });
     case "set_body":
-      return state.kind === "open"
-        ? { ...state, body: action.body, errorMessage: null, errorOutcomeUnknown: false }
-        : state;
+      return editOpenState(state, { body: action.body });
     case "set_squash_commit_message":
-      return state.kind === "open"
-        ? {
-            ...state,
-            squashCommitMessage: action.squashCommitMessage,
-            squashCommitMessageTouched: true,
-            errorMessage: null,
-            errorOutcomeUnknown: false,
-          }
-        : state;
+      return editOpenState(state, {
+        squashCommitMessage: action.squashCommitMessage,
+        squashCommitMessageTouched: true,
+      });
     case "enter_direct_merge_completion":
-      return state.kind === "open"
-        ? {
-            ...state,
-            phase: "ready",
-            stage: "complete_direct_merge",
-            approvalContext: action.approvalContext,
-            errorMessage: null,
-            errorOutcomeUnknown: false,
-          }
-        : state;
-    default:
-      return state;
+      return editOpenState(state, {
+        phase: "ready",
+        stage: "complete_direct_merge",
+        approvalContext: action.approvalContext,
+      });
   }
 }

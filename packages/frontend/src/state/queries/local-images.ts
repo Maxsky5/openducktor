@@ -1,5 +1,6 @@
 import "@openducktor/frontend-core/queries/query-meta";
 import type { LocalImageReadResult, RunnerId } from "@openducktor/contracts";
+import { setBoundedMapEntry } from "@openducktor/core";
 import { connectionHost } from "@openducktor/frontend-core/connection/client-connection";
 import { recordCachedImageBytes } from "@openducktor/frontend-core/queries/image-cache-budget";
 import {
@@ -35,13 +36,7 @@ const rememberLocalImageDimensions = (
     sizes = new Map();
     dimensionsByClient.set(client, sizes);
   }
-  const key = hashKey(queryKey);
-  sizes.delete(key);
-  if (sizes.size >= MAX_KNOWN_DIMENSIONS) {
-    const oldest = sizes.keys().next().value;
-    if (oldest !== undefined) sizes.delete(oldest);
-  }
-  sizes.set(key, { width, height });
+  setBoundedMapEntry(sizes, hashKey(queryKey), { width, height }, MAX_KNOWN_DIMENSIONS);
 };
 
 export const getKnownLocalImageDimensions = (

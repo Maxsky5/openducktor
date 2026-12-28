@@ -60,10 +60,8 @@ const resolveSessionStartSpeedState = (model: SessionStartModalModel, draft: Spe
     !isReuseMode && preference.id !== STANDARD_SPEED && catalogModel !== null && !matchedLevel;
   const choice = matchedLevel?.id ?? (unsupported ? STANDARD_SPEED : preference.id);
   let nextDraft: SpeedDraft | null = null;
-  let unsupportedNoticeKey: string | null = activeDraft?.resetNoticeKey ?? null;
   if (unsupported) {
     const resetNoticeKey = `${key}|${selectedModelSelection?.runtimeKind ?? ""}|${selectedModelSelection?.providerId ?? ""}|${selectedModelSelection?.modelId ?? ""}|${preference.id}`;
-    unsupportedNoticeKey = resetNoticeKey;
     nextDraft = { key, choice: { id: STANDARD_SPEED }, resetNoticeKey };
   } else if (
     !isReuseMode &&
@@ -81,7 +79,7 @@ const resolveSessionStartSpeedState = (model: SessionStartModalModel, draft: Spe
     catalogModel,
     choice,
     nextDraft,
-    unsupportedNoticeKey,
+    unsupportedNoticeKey: activeDraft?.resetNoticeKey ?? null,
   };
 };
 

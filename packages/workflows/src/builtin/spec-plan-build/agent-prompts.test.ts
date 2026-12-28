@@ -522,6 +522,17 @@ describe("kickoff and permission prompts", () => {
     expect(prompt).not.toContain("Choose implementation details");
   });
 
+  test("rejects a kickoff of a launch that sends a message", () => {
+    expect(() =>
+      specPlanBuildWorkflow.prompts.kickoffPrompt({
+        role: "build",
+        launchActionId: "build_rebase_conflict_resolution",
+        task: { taskId: "task-1" },
+        settings: EMPTY_PROMPT_SETTINGS,
+      }),
+    ).toThrow('Launch action "build_rebase_conflict_resolution" sends a message prompt.');
+  });
+
   test("QA rework kickoff directs finding triage and resubmission", () => {
     const prompt = specPlanBuildWorkflow.prompts.kickoffPrompt({
       role: "build",

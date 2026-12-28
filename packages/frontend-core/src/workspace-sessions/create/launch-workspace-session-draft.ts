@@ -32,6 +32,7 @@ import { installStartupSessionRepair } from "../../sessions/startup/repair-start
 import {
   findDraftStartupAttempt,
   startupIsPending,
+  startupPhaseEnded,
 } from "../../sessions/startup/startup-navigation";
 import {
   observeStartupPreparation,
@@ -385,7 +386,7 @@ export async function launchWorkspaceSessionDraft(
       });
     }
     const latest = startupAttempts.getAttempt(startupAttemptId);
-    if (latest && !["ready", "failed", "canceled"].includes(latest.status.phase)) {
+    if (latest && !startupPhaseEnded(latest)) {
       startupAttempts.fail(startupAttemptId, err.message, true);
     }
     const settled = startupAttempts.getAttempt(startupAttemptId);

@@ -65,6 +65,7 @@ export * from "./notifications/notification-occurrence";
 export * from "./notifications/notification-replay-reason";
 export * from "./notifications/session-error-message";
 export * from "./notifications/session-start-occurrences";
+export * from "./services/bounded-map";
 export * from "./services/session-launch-failure";
 export * from "./services/model-catalog-selection";
 export * from "./services/model-availability";

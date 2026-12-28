@@ -1,7 +1,7 @@
 import type { AgentChatComposerDraft } from "../../drafts/agent-chat-composer-draft";
 import { draftIsGoalCommand } from "../goals/goal-send-rules";
 import type { StartupAttempt } from "./startup-attempt-store";
-import type { StartupOwnership } from "@openducktor/contracts";
+import type { StartupInstruction, StartupOwnership } from "@openducktor/contracts";
 import type { WorkflowRoleId as AgentRole } from "@openducktor/workflows";
 import type { SessionNavigationTarget } from "../navigation/session-navigation-target";
 
@@ -49,6 +49,17 @@ export function matchesStartupScope(attempt: StartupAttempt, scope: StartupScope
 export function startupPhaseEnded(attempt: StartupAttempt): boolean {
   return ["ready", "failed", "canceled"].includes(attempt.status.phase);
 }
+
+/** Whether the host accepted or queued the first message. */
+export const startupInstructionDelivered = (instruction: StartupInstruction | undefined): boolean =>
+  instruction?.state === "accepted" || instruction?.state === "queued";
+
+/** Whether the notification of a successful start passed its deadline. */
+export const isExpiredNotification = (attempt: StartupAttempt, now: number): boolean =>
+  attempt.presentation === "notification" &&
+  attempt.status.phase === "ready" &&
+  attempt.status.successExpiresAt !== undefined &&
+  attempt.status.successExpiresAt <= now;
 
 export function startupIsPending(attempt: StartupAttempt | null | undefined): boolean {
   if (!attempt) return false;
@@ -141,13 +152,10 @@ export function findDraftStartupAttempt(
   attempts: readonly StartupAttempt[],
   draftId: string,
 ): StartupAttempt | null {
-  for (let index = attempts.length - 1; index >= 0; index -= 1) {
-    const attempt = attempts[index];
-    if (attempt?.origin.scope.kind === "workspace" && attempt.origin.scope.draftId === draftId) {
-      return attempt;
-    }
-  }
-  return null;
+  return (
+    attempts.findLast((attempt) => matchesStartupScope(attempt, { kind: "workspace", draftId })) ??
+    null
+  );
 }
 
 /**
@@ -160,13 +168,11 @@ export function findWorkspaceSessionStartupAttempt(
   workspaceId: string,
   sessionId: string,
 ): StartupAttempt | null {
-  for (let index = attempts.length - 1; index >= 0; index -= 1) {
-    const attempt = attempts[index];
-    if (attempt && matchesStartupScope(attempt, { kind: "workspace", workspaceId, sessionId })) {
-      return attempt;
-    }
-  }
-  return null;
+  return (
+    attempts.findLast((attempt) =>
+      matchesStartupScope(attempt, { kind: "workspace", workspaceId, sessionId }),
+    ) ?? null
+  );
 }
 
 /** Finds a saved workspace session startup attempt originated by `draftId`, if any. */
@@ -174,18 +180,13 @@ export function findSavedWorkspaceStartupAttemptForDraft(
   attempts: readonly StartupAttempt[],
   draftId: string,
 ): SavedWorkspaceStartupAttempt | null {
-  for (let index = attempts.length - 1; index >= 0; index -= 1) {
-    const attempt = attempts[index];
-    if (
-      attempt &&
-      attempt.origin.scope.kind === "workspace" &&
-      attempt.origin.scope.draftId === draftId &&
-      canOpenWorkspaceStartupRecovery(attempt)
-    ) {
-      return attempt;
-    }
-  }
-  return null;
+  return (
+    attempts.findLast(
+      (attempt): attempt is SavedWorkspaceStartupAttempt =>
+        matchesStartupScope(attempt, { kind: "workspace", draftId }) &&
+        canOpenWorkspaceStartupRecovery(attempt),
+    ) ?? null
+  );
 }
 
 /**

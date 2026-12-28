@@ -71,39 +71,6 @@ export const useInterruptedTurnResume = (
   const [failures, setFailures] =
     useState<ReadonlyMap<string, InterruptedTurnResumeFailure>>(EMPTY_FAILURES);
 
-  const resume = useCallback(
-    (identity: AgentSessionIdentity): void => {
-      const sessionKey = agentSessionIdentityKey(identity);
-      if (activeSessionKeysRef.current.has(sessionKey)) {
-        return;
-      }
-      activeSessionKeysRef.current.add(sessionKey);
-      setResumingSessionKeys(new Set(activeSessionKeysRef.current));
-      setFailures((current) => {
-        if (!current.has(sessionKey)) {
-          return current;
-        }
-        const next = new Map(current);
-        next.delete(sessionKey);
-        return next;
-      });
-      void continueInterruptedTurn(identity)
-        .catch((cause: unknown) => {
-          if (!activeSessionKeysRef.current.has(sessionKey)) {
-            return;
-          }
-          setFailures((current) => new Map(current).set(sessionKey, toResumeFailure(cause)));
-        })
-        .finally(() => {
-          if (!activeSessionKeysRef.current.delete(sessionKey)) {
-            return;
-          }
-          setResumingSessionKeys(new Set(activeSessionKeysRef.current));
-        });
-    },
-    [continueInterruptedTurn],
-  );
-
   const clearResumeFailureForSession = useCallback((sessionKey: string): void => {
     setFailures((current) => {
       if (!current.has(sessionKey)) {
@@ -114,6 +81,27 @@ export const useInterruptedTurnResume = (
       return next;
     });
   }, []);
+
+  const resume = useCallback(
+    (identity: AgentSessionIdentity): void => {
+      const sessionKey = agentSessionIdentityKey(identity);
+      if (activeSessionKeysRef.current.has(sessionKey)) {
+        return;
+      }
+      activeSessionKeysRef.current.add(sessionKey);
+      setResumingSessionKeys(new Set(activeSessionKeysRef.current));
+      clearResumeFailureForSession(sessionKey);
+      void continueInterruptedTurn(identity)
+        .catch((cause: unknown) => {
+          setFailures((current) => new Map(current).set(sessionKey, toResumeFailure(cause)));
+        })
+        .finally(() => {
+          activeSessionKeysRef.current.delete(sessionKey);
+          setResumingSessionKeys(new Set(activeSessionKeysRef.current));
+        });
+    },
+    [clearResumeFailureForSession, continueInterruptedTurn],
+  );
 
   const { isLatestTurnSettled, sessionKey } = turnState;
   const hasFailureForSession = sessionKey !== null && failures.has(sessionKey);

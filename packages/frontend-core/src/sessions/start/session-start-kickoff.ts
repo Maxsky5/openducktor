@@ -9,7 +9,6 @@ import { loadRepoConfigFromQuery } from "../../queries/workspace";
 import type { GitTargetBranch } from "@openducktor/contracts";
 import type { PromptSettings } from "@openducktor/workflows";
 import { resolveSessionStartKickoffPromptContext } from "./session-start-prompt-context";
-import { kickoffPromptForLaunchAction } from "./session-start-prompts";
 import type { SessionStartFlowRequest, ResolvedSessionStartDecision } from "./session-start-types";
 
 type KickoffPreview = Pick<
@@ -41,53 +40,42 @@ export const buildSessionStartKickoffPrompt = ({
   repoDefaultTargetBranch,
 }: {
   intent: KickoffPreview;
-  task: TaskCard | null;
+  task: TaskCard;
   /** The saved prompt layers. */
   settings: PromptSettings;
   repoDefaultTargetBranch: GitTargetBranch | null;
 }): string => {
-  if (!task)
-    throw new Error("Task workflow is unavailable. Reload the task before preparing a prompt.");
   const launchAction = task.taskWorkflow.launchAction(intent.launchActionId, intent.role);
-  const { template } = launchAction;
-  if (template.kind !== "kickoff") {
+  if (launchAction.template.kind !== "kickoff") {
     throw new Error(`Launch action "${intent.launchActionId}" does not define a kickoff prompt.`);
   }
   if (intent.kickoffPrompt !== undefined && !intent.kickoffPrompt.trim()) {
     throw new Error("Enter a first message.");
   }
-  const taskTargetBranch = intent.targetBranch ?? task.targetBranch;
-  const promptContextInput: Parameters<typeof resolveSessionStartKickoffPromptContext>[0] = {
-    templateId: template.id,
+  const promptContext = resolveSessionStartKickoffPromptContext({
     context: launchPromptContext(launchAction),
+    message: intent.humanFeedback,
+    taskTargetBranch: intent.targetBranch ?? task.targetBranch,
     repoDefaultTargetBranch,
-  };
-
-  if (intent.humanFeedback !== undefined) {
-    promptContextInput.message = intent.humanFeedback;
-  }
-
-  if (taskTargetBranch) {
-    promptContextInput.taskTargetBranch = taskTargetBranch;
-  }
-
-  const promptContext = resolveSessionStartKickoffPromptContext(promptContextInput);
+  });
   if (intent.kickoffPrompt !== undefined) return intent.kickoffPrompt;
   const launchTask = sessionLaunchTask(task, intent.beforeStartAction);
 
-  return kickoffPromptForLaunchAction(intent.launchActionId, intent.taskId, {
-    settings,
+  return task.taskWorkflow.prompts.kickoffPrompt({
+    launchActionId: intent.launchActionId,
     role: intent.role,
-    taskWorkflow: task.taskWorkflow,
-    ...promptContext,
     task: {
+      taskId: intent.taskId,
       title: launchTask.title,
       issueType: launchTask.issueType,
       status: launchTask.status,
       description: launchTask.description,
     },
-  });
+    ...promptContext,
+    settings,
+  }).prompt;
 };
+
 /** Message launches without an explicit instruction use their declared template and context. */
 export const prepareSessionStartInstruction = async ({
   runnerId,
@@ -120,15 +108,12 @@ export const prepareSessionStartInstruction = async ({
         loadPromptSettings(workspaceId, queryClient, runnerId ?? task.runnerId),
       ])
     : [null, EMPTY_PROMPT_SETTINGS];
-  const effectiveTargetBranch = targetBranch ?? task.targetBranch;
-  const contextInput: Parameters<typeof resolveSessionStartKickoffPromptContext>[0] = {
-    templateId: launch.template.id,
+  const context = resolveSessionStartKickoffPromptContext({
     context: launchPromptContext(launch),
+    message: request.humanFeedback,
+    taskTargetBranch: targetBranch ?? task.targetBranch,
     repoDefaultTargetBranch: repoConfig?.defaultTargetBranch ?? null,
-  };
-  if (effectiveTargetBranch) contextInput.taskTargetBranch = effectiveTargetBranch;
-  if (request.humanFeedback !== undefined) contextInput.message = request.humanFeedback;
-  const context = resolveSessionStartKickoffPromptContext(contextInput);
+  });
   const launchTask = sessionLaunchTask(task, request.beforeStartAction);
   const message = workflow.prompts.messagePrompt({
     launchActionId: launch.id,
@@ -140,8 +125,7 @@ export const prepareSessionStartInstruction = async ({
       status: launchTask.status,
       description: launchTask.description,
     },
-    humanFeedback: context.extraPlaceholders?.humanFeedback,
-    targetBranch: context.git?.targetBranch,
+    ...context,
     settings,
   }).prompt;
   if (!message.trim())

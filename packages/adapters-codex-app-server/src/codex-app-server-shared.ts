@@ -77,16 +77,6 @@ export const readCodexObject = (
 ): Record<string, CodexAppServerJsonValue> | null =>
   isPlainObject(value) ? value : parseCodexJsonObjectString(value);
 
-export const trimOldestMapKeys = <Value>(map: Map<string, Value>, maxSize: number): void => {
-  while (map.size > maxSize) {
-    const oldestKey = map.keys().next().value;
-    if (!oldestKey) {
-      return;
-    }
-    map.delete(oldestKey);
-  }
-};
-
 const rpcErrorSchema = z.object({ code: z.number(), message: z.string().min(1) });
 
 export const readCodexRpcError = (cause: unknown) => {

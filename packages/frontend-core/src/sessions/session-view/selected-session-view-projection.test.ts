@@ -55,24 +55,17 @@ const repoSettings = createRepoSettingsInputFixture({
 
 type ProjectionInput = Parameters<typeof deriveSelectedSessionViewProjection>[0];
 
-type ProjectOverrides = Partial<ProjectionInput>;
-
-const project = (overrides: ProjectOverrides = {}) => {
-  const projectionOverrides = overrides;
-  const selectedSessionIdentity = projectionOverrides.selectedSessionIdentity ?? null;
-  const selectedTask = projectionOverrides.selectedTask ?? null;
-
-  return deriveSelectedSessionViewProjection({
+const project = (overrides: Partial<ProjectionInput> = {}) =>
+  deriveSelectedSessionViewProjection({
+    selectedSessionIdentity: null,
+    selectedTask: null,
     session: null,
     sessionSummary: null,
     sessionFault: null,
     readModelLoadState,
     runtimeReadinessState: "ready",
-    ...projectionOverrides,
-    selectedSessionIdentity,
-    selectedTask,
+    ...overrides,
   });
-};
 
 describe("selected-session-view-projection", () => {
   test("uses the loaded session as the selected-session projection when available", () => {

@@ -11,7 +11,7 @@ import {
   type WorkspaceRef,
   type WorkspaceSession,
 } from "@openducktor/contracts";
-import { prepareNotificationOccurrence } from "@openducktor/core";
+import { prepareNotificationOccurrence, setBoundedMapEntry } from "@openducktor/core";
 import { Effect } from "effect";
 import { HostOperationError, type HostError } from "../../effect/host-errors";
 import type { TaskService } from "../tasks/task-service";
@@ -122,11 +122,7 @@ export const createNotificationService = ({
           return structuredClone(previous);
         }
         const selected = { occurrence, settings: structuredClone(preferences), preferenceRevision };
-        selections.set(occurrence.occurrenceId, selected);
-        if (selections.size > 256) {
-          const oldest = selections.keys().next().value;
-          if (oldest) selections.delete(oldest);
-        }
+        setBoundedMapEntry(selections, occurrence.occurrenceId, selected, 256);
         stream.publishOccurrence(selected);
         return structuredClone(selected);
       },

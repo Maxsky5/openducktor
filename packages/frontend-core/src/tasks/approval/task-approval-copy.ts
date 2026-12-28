@@ -1,4 +1,4 @@
-import type { GitTargetBranch } from "@openducktor/contracts";
+import type { GitMergeMethod, GitTargetBranch } from "@openducktor/contracts";
 import { canonicalTargetBranch } from "../../lib/target-branch";
 import { taskCloseConfirmLabel } from "../details/task-close-copy";
 import {
@@ -15,8 +15,6 @@ import type {
   TaskApprovalMode,
 } from "./task-approval-types";
 
-type TaskApprovalMergeMethod = TaskApprovalApprovalModalModel["mergeMethod"];
-
 /** A sentence with a branch or path in it. Platforms show `code` in the code font. */
 export type TaskApprovalTextWithCode = { before: string; code: string; after: string };
 
@@ -30,7 +28,7 @@ export const TASK_APPROVAL_MODE_OPTIONS: ReadonlyArray<{
 ];
 
 export const TASK_APPROVAL_MERGE_METHOD_OPTIONS: ReadonlyArray<{
-  value: TaskApprovalMergeMethod;
+  value: GitMergeMethod;
   label: string;
   description: string;
 }> = [

@@ -28,7 +28,6 @@ type RepositoryEvidence = {
   targets: Set<string>;
   removed: Map<string, number>;
 };
-type Receipt = { handoff: StartupPreparedHandoff; epoch: number };
 type Owner = {
   source: WorkspaceSessionLiveSource | null;
   /** The live evidence of each workspace checkout, by `runnerWorkspaceKey`. */
@@ -41,7 +40,7 @@ type Owner = {
   runtimeStates: Map<RuntimeProfileId, { state: string; runtimeId: string | null }>;
   /** Maps a live runtimeId to the profile that owns it so handoffs resolve their profile epoch. */
   profileByRuntimeId: Map<string, RuntimeProfileId>;
-  receipts: Map<string, Receipt>;
+  receipts: Map<string, StartupPreparedHandoff>;
   listeners: Set<() => void>;
   stopRuntime: () => void;
   released: boolean;
@@ -180,7 +179,7 @@ export async function adoptStartupPreparedHandoff(
           reject(new Error("The runtime changed during the session start. Check the session."));
           return;
         }
-        owner.receipts.set(key, { handoff, epoch: evidence.epoch });
+        owner.receipts.set(key, handoff);
         resolve();
         notify(owner);
       }
@@ -198,12 +197,7 @@ export function hasStartupPreparedHandoff(
   const owner = owners.get(queryClient);
   const receipt = owner?.receipts.get(agentSessionRefKey(ref));
   const evidence = owner?.repositories.get(runnerWorkspaceKey(ref));
-  return (
-    receipt !== undefined &&
-    evidence !== undefined &&
-    receipt.epoch === evidence.epoch &&
-    isCovered(evidence, receipt.handoff)
-  );
+  return receipt !== undefined && evidence !== undefined && isCovered(evidence, receipt);
 }
 
 export function isStartupPreparedHandoffCurrent(
@@ -220,13 +214,12 @@ export function isStartupPreparedHandoffCurrent(
     hostRuntimeStatusQueryKeys.snapshot(handoff.ref.runnerId),
   );
   const profileId = handoffProfileId(owner, status, handoff);
+  const runtimeKey = JSON.stringify([handoff.ref.runnerId, profileId]);
   return (
     attempt.scopeKey === runnerWorkspaceKey(handoff.ref) &&
     attempt.epoch === evidence.epoch &&
-    receipt.epoch === evidence.epoch &&
-    (attempt.runtimes.get(JSON.stringify([handoff.ref.runnerId, profileId])) ?? 0) ===
-      (owner.runtimeEpochs.get(JSON.stringify([handoff.ref.runnerId, profileId])) ?? 0) &&
-    receipt.handoff.runtimeId === handoff.runtimeId &&
+    (attempt.runtimes.get(runtimeKey) ?? 0) === (owner.runtimeEpochs.get(runtimeKey) ?? 0) &&
+    receipt.runtimeId === handoff.runtimeId &&
     isCovered(evidence, handoff)
   );
 }
@@ -267,7 +260,7 @@ export function releaseStartupPreparationCheckout(
   for (const [id, attempt] of owner.attempts)
     if (attempt.scopeKey === scopeKey) owner.attempts.delete(id);
   for (const [key, receipt] of owner.receipts)
-    if (runnerWorkspaceKey(receipt.handoff.ref) === scopeKey) owner.receipts.delete(key);
+    if (runnerWorkspaceKey(receipt.ref) === scopeKey) owner.receipts.delete(key);
   notify(owner);
 }
 
@@ -335,13 +328,13 @@ function ownerFor(queryClient: QueryClient): Owner {
       entry.runtimeStates.set(runtimeKey, nextState);
     }
     for (const [key, receipt] of entry.receipts) {
-      if (receipt.handoff.ref.runnerId !== runnerId) continue;
-      const profileId = handoffProfileId(entry, status, receipt.handoff);
+      if (receipt.ref.runnerId !== runnerId) continue;
+      const profileId = handoffProfileId(entry, status, receipt);
       const profile = profilesById.get(profileId);
       const runtime = profile?.status;
       if (
         profile?.removed ||
-        (runtime && (runtime.state !== "ready" || runtime.runtimeId !== receipt.handoff.runtimeId))
+        (runtime && (runtime.state !== "ready" || runtime.runtimeId !== receipt.runtimeId))
       ) {
         entry.receipts.delete(key);
         changed = true;
@@ -368,7 +361,7 @@ function accept(
     if (envelope.historyReplayGap) {
       evidence.epoch += 1;
       for (const [key, receipt] of owner.receipts)
-        if (runnerWorkspaceKey(receipt.handoff.ref) === scopeKey) owner.receipts.delete(key);
+        if (runnerWorkspaceKey(receipt.ref) === scopeKey) owner.receipts.delete(key);
     }
     if (envelope.sequence !== undefined) {
       evidence.baseline = envelope.sequence;
@@ -405,10 +398,7 @@ function accept(
     }
   }
   for (const [key, receipt] of owner.receipts)
-    if (
-      runnerWorkspaceKey(receipt.handoff.ref) === scopeKey &&
-      !isCovered(evidence, receipt.handoff)
-    )
+    if (runnerWorkspaceKey(receipt.ref) === scopeKey && !isCovered(evidence, receipt))
       owner.receipts.delete(key);
   notify(owner);
 }

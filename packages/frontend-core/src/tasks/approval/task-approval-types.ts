@@ -1,5 +1,10 @@
 import type { OnTaskCommitted } from "../workflow/task-workflow-continuation";
-import type { GitPublicationPreview, GitTargetBranch, RunnerId } from "@openducktor/contracts";
+import type {
+  GitMergeMethod,
+  GitPublicationPreview,
+  GitTargetBranch,
+  RunnerId,
+} from "@openducktor/contracts";
 import type { GitConflict, GitConflictAction } from "../../git/contracts";
 
 export type TaskApprovalMode = "direct_merge" | "pull_request" | "close_task";
@@ -31,7 +36,7 @@ export type TaskApprovalApprovalModalModel = TaskApprovalModalBase & {
   stage: "approval";
   isLoading: boolean;
   mode: TaskApprovalMode;
-  mergeMethod: "merge_commit" | "squash" | "rebase";
+  mergeMethod: GitMergeMethod;
   pullRequestDraftMode: PullRequestDraftMode;
   /** The label of the one pull request role of the workflow. Null for zero or several roles. */
   pullRequestRoleLabel: string | null;
@@ -50,7 +55,7 @@ export type TaskApprovalApprovalModalModel = TaskApprovalModalBase & {
   hasSuggestedSquashCommitMessage: boolean;
   targetBranch: GitTargetBranch | null;
   onModeChange: (mode: TaskApprovalMode) => void;
-  onMergeMethodChange: (mergeMethod: "merge_commit" | "squash" | "rebase") => void;
+  onMergeMethodChange: (mergeMethod: GitMergeMethod) => void;
   onPullRequestDraftModeChange: (mode: PullRequestDraftMode) => void;
   onTitleChange: (value: string) => void;
   onBodyChange: (value: string) => void;

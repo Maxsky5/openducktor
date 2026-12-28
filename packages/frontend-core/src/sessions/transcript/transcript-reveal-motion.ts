@@ -16,8 +16,3 @@ export const TRANSCRIPT_REVEAL_MOTION = Object.freeze({
 /** The delay of the row at `step`, where step 0 is the latest visible row. */
 export const transcriptRevealDelayMs = (step: number): number =>
   Math.min(step, TRANSCRIPT_REVEAL_MOTION.staggeredRows) * TRANSCRIPT_REVEAL_MOTION.staggerMs;
-
-/** The time from the reveal until the last row is in place. */
-export const TRANSCRIPT_REVEAL_WINDOW_MS =
-  TRANSCRIPT_REVEAL_MOTION.durationMs +
-  transcriptRevealDelayMs(TRANSCRIPT_REVEAL_MOTION.staggeredRows);

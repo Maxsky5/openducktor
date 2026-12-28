@@ -6,7 +6,6 @@ import {
   listSessionSubagents,
   readSubagentDurationMs,
   subagentDisplayName,
-  subagentStatusLabel,
 } from "./subagent-activity";
 
 const subagentMeta = (overrides: Partial<SubagentMeta> = {}): SubagentMeta => ({
@@ -26,14 +25,6 @@ const subagentMessage = (id: string, meta: SubagentMeta): AgentChatMessage => ({
 });
 
 describe("subagent activity", () => {
-  test("labels every status", () => {
-    expect(subagentStatusLabel("pending")).toBe("Queued");
-    expect(subagentStatusLabel("running")).toBe("Running");
-    expect(subagentStatusLabel("completed")).toBe("Completed");
-    expect(subagentStatusLabel("cancelled")).toBe("Cancelled");
-    expect(subagentStatusLabel("error")).toBe("Failed");
-  });
-
   test("names a Subagent without an agent name", () => {
     expect(subagentDisplayName({ agent: "  " })).toBe("Subagent");
     expect(subagentDisplayName({ agent: "explore" })).toBe("explore");

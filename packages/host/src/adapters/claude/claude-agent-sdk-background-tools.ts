@@ -1,5 +1,5 @@
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
-import type { AgentStreamPart } from "@openducktor/core";
+import { type AgentStreamPart, setBoundedMapEntry } from "@openducktor/core";
 import {
   claudeProtocolObjectSchema,
   isClaudeProtocolObject,
@@ -225,12 +225,7 @@ export const projectClaudeBackgroundToolResult = (
   const taskId = taskIdsByCall(state).get(callId) ?? resultTaskId;
   if (!taskId) {
     const unmatched = (state.backgroundToolCompletedPartsByCallId ??= new Map());
-    unmatched.delete(callId);
-    unmatched.set(callId, completedPart);
-    if (unmatched.size > MAX_UNMATCHED_RESULTS) {
-      const oldest = unmatched.keys().next().value;
-      if (oldest !== undefined) unmatched.delete(oldest);
-    }
+    setBoundedMapEntry(unmatched, callId, completedPart, MAX_UNMATCHED_RESULTS);
     return completedPart;
   }
   state.backgroundToolCompletedPartsByCallId?.delete(callId);
