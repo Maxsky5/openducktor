@@ -48,9 +48,6 @@ const createToolDiscovery = ({
   claudePath?: string | null;
 } = {}): ToolDiscoveryPort => ({
   discoverTool(toolId) {
-    return this.resolveTool(toolId);
-  },
-  resolveTool(toolId) {
     return this.resolveToolPath(toolId).pipe(
       Effect.map((path) => ({
         displayLabel: "Test tool",

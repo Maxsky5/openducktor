@@ -17,7 +17,6 @@ import {
   parseCloseTaskInput,
   parseCreateTaskInput,
   parseApplyTaskEventInput,
-  parseDeleteTaskInput,
   parseDirectMergeInput,
   parseDirectMergeCompleteInput,
   parseListAgentSessionsForTasksInput,
@@ -80,7 +79,9 @@ export const createTaskCommandHandlers = (taskService: TaskCommandService) =>
       taskService.upsertPullRequest(parsePullRequestUpsertInput(args)),
     task_create: (args) => taskService.createTask(parseCreateTaskInput(args)),
     task_delete: (args) =>
-      taskService.deleteTask(parseDeleteTaskInput(args)).pipe(Effect.map(({ ok }) => ({ ok }))),
+      taskService
+        .deleteTask(parseTaskIdInput(args, "task_delete input"))
+        .pipe(Effect.map(({ ok }) => ({ ok }))),
     task_artifacts_list: (args) =>
       taskService.listTaskArtifacts(parseTaskIdInput(args, "task_artifacts_list input")),
     task_artifact_read: (args) =>

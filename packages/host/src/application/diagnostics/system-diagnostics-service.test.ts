@@ -191,7 +191,7 @@ describe("createSystemDiagnosticsService", () => {
       toolDiscovery,
     });
     // Prime the normal tool cache. Diagnostics must still discover Git again after PATH changes.
-    await Effect.runPromise(toolDiscovery.resolveTool("git"));
+    await Effect.runPromise(toolDiscovery.resolveToolPath("git"));
     expect(await Effect.runPromise(service.pathCheck())).toEqual({ ok: false, error });
     expect(await Effect.runPromise(service.gitCheck())).toMatchObject({
       ok: true,
@@ -231,6 +231,6 @@ describe("createSystemDiagnosticsService", () => {
       taskStorePath: health.databasePath,
       taskStoreError: health.detail,
     });
-    expect(calls).toEqual([{ workspaceId: "repo", prepare: true }]);
+    expect(calls).toEqual([{ workspaceId: "repo" }]);
   });
 });

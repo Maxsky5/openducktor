@@ -7,7 +7,7 @@ import { HostOperationError, toHostOperationError } from "../../effect/host-erro
 import type { RuntimeLiveSessionLifecyclePort } from "../../ports/runtime-live-session-lifecycle-port";
 import type { RuntimeProfileLaunchResolver } from "../../ports/runtime-profile-launch-port";
 import type { RuntimeStarterPort } from "../../ports/runtime-registry-port";
-import { type ToolDiscoveryPort, validateExactToolPath } from "../../ports/tool-discovery-port";
+import type { ToolDiscoveryPort } from "../../ports/tool-discovery-port";
 import type { OpenCodeLiveSessionAdapterPreparer } from "../agent-sessions/opencode-live-session-adapter";
 import { withNoProxyEntry } from "../../domain/runtimes/loopback-no-proxy";
 import { withoutOpenDucktorMcpEnvironment } from "../mcp/openducktor-mcp-environment";
@@ -45,8 +45,7 @@ export const createOpenCodeRuntimeStarter = (
     return Effect.uninterruptibleMask((restore) =>
       Effect.gen(function* () {
         const profileLabel = formatRuntimeProfileLabel(input.profile);
-        const { path: binary } = yield* validateExactToolPath(
-          options.toolDiscovery,
+        const { path: binary } = yield* options.toolDiscovery.validateToolPath(
           "opencode",
           input.configuredExecutablePath,
         );

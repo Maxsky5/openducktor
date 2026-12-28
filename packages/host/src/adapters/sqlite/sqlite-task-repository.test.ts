@@ -7,12 +7,12 @@ import { sql } from "drizzle-orm";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { Effect, Result } from "effect";
 import { HostOperationError } from "../../effect/host-errors";
-import { createDirectMergeRecord } from "../../ports/task-store-port-contract-fixtures";
 import {
+  createDirectMergeRecord,
   createAgentSessionRecord,
   createPullRequestRecord,
   expectFailureTag,
-} from "../../ports/task-store-port-contract.test-support";
+} from "../../ports/task-store-port-contract-fixtures";
 import {
   createSqliteTaskStoreHarness,
   insertRawTask,

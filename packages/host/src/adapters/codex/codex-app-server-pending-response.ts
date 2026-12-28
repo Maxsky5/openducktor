@@ -7,7 +7,7 @@ import {
 import type {
   CodexAppServerRequestMethod,
   CodexAppServerRequestResult,
-} from "../../ports/codex-app-server-port";
+} from "@openducktor/contracts";
 import type {
   CodexAppServerTransportError,
   PendingCodexAppServerRequest,

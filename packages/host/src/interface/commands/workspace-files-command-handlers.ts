@@ -2,12 +2,10 @@ import {
   workspaceFileDownloadInputSchema,
   workspaceFileTreeRefreshInputSchema,
   workspaceTextFileReadInputSchema,
-  type WorkspaceTextFileWriteInput,
   workspaceTextFileWriteInputSchema,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import type { WorkspaceFilesService } from "../../application/filesystem/workspace-files-service";
-import { HostValidationError } from "../../effect/host-errors";
 import type { HostCommandHandlerDefinitions } from "../router/host-command-router";
 import {
   decodeCommandInput,
@@ -16,6 +14,7 @@ import {
   commandInputStringSchema,
   type HostCommandArgs,
   optionalString,
+  parseCommandInput,
   requireRecord,
   requireStringPreservingWhitespace,
 } from "./command-inputs";
@@ -43,46 +42,19 @@ const parseListTreeInput = (
   return input;
 };
 
-const parseReadTextFileInput = (args: HostCommandArgs) => {
-  const parsed = workspaceTextFileReadInputSchema.safeParse(args);
-  if (!parsed.success)
-    throw new HostValidationError({
-      field: "filesystem_read_text_file input",
-      message: `filesystem_read_text_file input is invalid: ${parsed.error.message}`,
-      cause: parsed.error,
-    });
-  return parsed.data;
-};
-
-const parseWriteTextFileInput = (args: HostCommandArgs): WorkspaceTextFileWriteInput => {
-  const parsed = workspaceTextFileWriteInputSchema.safeParse(args);
-  if (parsed.success) {
-    return parsed.data;
-  }
-  throw new HostValidationError({
-    field: "filesystem_write_text_file input",
-    message: `filesystem_write_text_file input is invalid: ${parsed.error.message}`,
-    cause: parsed.error,
-  });
-};
-
 export const createWorkspaceFilesCommandHandlers = <E>(
   workspaceFilesService: WorkspaceFilesService<E>,
 ) =>
   ({
-    filesystem_refresh_tree: (args) => {
-      const parsed = workspaceFileTreeRefreshInputSchema.safeParse(args);
-      if (!parsed.success)
-        throw new HostValidationError({
-          field: "filesystem_refresh_tree input",
-          message: parsed.error.message,
-          cause: parsed.error,
-        });
-      return workspaceFilesService.refreshTree(parsed.data);
-    },
+    filesystem_refresh_tree: (args) =>
+      workspaceFilesService.refreshTree(
+        parseCommandInput(workspaceFileTreeRefreshInputSchema, args, "filesystem_refresh_tree"),
+      ),
     filesystem_list_tree: (args) => workspaceFilesService.listTree(parseListTreeInput(args)),
     filesystem_read_text_file: (args) =>
-      workspaceFilesService.readTextFile(parseReadTextFileInput(args)),
+      workspaceFilesService.readTextFile(
+        parseCommandInput(workspaceTextFileReadInputSchema, args, "filesystem_read_text_file"),
+      ),
     filesystem_prepare_file_download: (args) =>
       decodeCommandInput(
         workspaceFileDownloadInputSchema,
@@ -90,5 +62,7 @@ export const createWorkspaceFilesCommandHandlers = <E>(
         "filesystem_prepare_file_download",
       ).pipe(Effect.flatMap((input) => workspaceFilesService.prepareDownload(input))),
     filesystem_write_text_file: (args) =>
-      workspaceFilesService.writeTextFile(parseWriteTextFileInput(args)),
+      workspaceFilesService.writeTextFile(
+        parseCommandInput(workspaceTextFileWriteInputSchema, args, "filesystem_write_text_file"),
+      ),
   }) satisfies HostCommandHandlerDefinitions;

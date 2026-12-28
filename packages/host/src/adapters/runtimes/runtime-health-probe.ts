@@ -7,7 +7,7 @@ import type {
 } from "../../ports/runtime-executable-probe-port";
 import type { RuntimeHealth, RuntimeHealthPort } from "../../ports/runtime-health-port";
 import type { SystemCommandPort } from "../../ports/system-command-port";
-import { type ToolDiscoveryPort, validateExactToolPath } from "../../ports/tool-discovery-port";
+import type { ToolDiscoveryPort } from "../../ports/tool-discovery-port";
 
 // The shared version command keeps the output plain. This timeout limits a slow version read.
 const VERSION_TIMEOUT_MS = 2_000;
@@ -48,7 +48,7 @@ export const createRuntimeHealthProbe = (
     ) {
       return Effect.gen(function* () {
         const validatedPath = yield* Effect.result(
-          validateExactToolPath(toolDiscovery, kind, executablePath),
+          toolDiscovery.validateToolPath(kind, executablePath),
         );
         if (validatedPath._tag === "Failure") {
           return runtimeHealth(kind, executablePath, null, errorMessage(validatedPath.failure));

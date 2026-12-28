@@ -97,7 +97,6 @@ test("bounded history chunks preserve Unicode, oversized revisions, and native o
   const lengths: number[] = [];
   const post = interceptPost(({ request }) => {
     if (request.kind === "history-chunk") lengths.push(request.chunk.length);
-    if (request.kind === "history-start") expect(request.image.item.result).toBe("");
   });
   try {
     expect(await workers.prepareHistory([...images, oversized])).toEqual([
@@ -243,7 +242,7 @@ test("admission bounds file allocations and cancels queued work before reading",
 test("the Promise callback propagates abort and frees capacity", async () => {
   const started = Promise.withResolvers<Worker>();
   const post = interceptPost(({ worker, request }) => {
-    if (request.kind === "history-start") {
+    if (request.kind === "history-chunk") {
       started.resolve(worker);
       return "hold";
     }

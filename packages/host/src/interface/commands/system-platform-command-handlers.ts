@@ -5,10 +5,7 @@ import type { HostCommandHandlerDefinitions } from "../router/host-command-route
 
 type PlatformSource = () => string;
 
-const supportedPlatformsText =
-  APP_PLATFORM_VALUES.length > 1
-    ? `${APP_PLATFORM_VALUES.slice(0, -1).join(", ")}, and ${APP_PLATFORM_VALUES.at(-1)}`
-    : (APP_PLATFORM_VALUES[0] ?? "");
+const supportedPlatformsText = `${APP_PLATFORM_VALUES.slice(0, -1).join(", ")}, and ${APP_PLATFORM_VALUES.at(-1)}`;
 
 export const createSystemPlatformCommandHandlers = (
   platformSource: PlatformSource = () => process.platform,

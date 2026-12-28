@@ -3,10 +3,8 @@ import type {
   CodexJsonRpcTransport,
 } from "@openducktor/adapters-codex-app-server";
 import { errorMessage } from "../../effect/host-errors";
-import type {
-  CodexAppServerRequestResult,
-  CodexAppServerStreamEvent,
-} from "../../ports/codex-app-server-port";
+import type { CodexAppServerRequestResult } from "@openducktor/contracts";
+import type { CodexAppServerStreamEvent } from "../../ports/codex-app-server-port";
 import { mapCodexTurnCompletedError } from "../codex/codex-app-server-transport-messages";
 import { formatCodexAuthErrorMessage, isCodexUnauthorizedCause } from "../codex/codex-auth-error";
 

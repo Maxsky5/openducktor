@@ -5,7 +5,7 @@ import { expect, test } from "bun:test";
 import { Effect, Result } from "effect";
 import { createReviewTaskWorkflow } from "@openducktor/workflows/test-support";
 import { builtinTaskWorkflows, singleTaskWorkflow } from "../../test-support/task-workflows";
-import { createPullRequestRecord } from "../../ports/task-store-port-contract.test-support";
+import { createPullRequestRecord } from "../../ports/task-store-port-contract-fixtures";
 import { createSqliteSharedSettingsDatabase } from "./sqlite-shared-settings-database";
 import { findTaskRecord, getTaskRecord, listTasksInDatabase } from "./sqlite-task-card-read-model";
 import { taskMetadata } from "./sqlite-task-metadata-read-model";

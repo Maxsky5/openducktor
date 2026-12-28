@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import type { RepoConfig } from "@openducktor/contracts";
 import type { McpToolInvokeInput, OdtRequestCaller } from "@openducktor/contracts/runner-link";
 import { Effect } from "effect";
 import type { JSONType } from "zod";
@@ -10,6 +9,7 @@ import { HostValidationError } from "../../../effect/host-errors";
 import type { WorkspaceRuntimeSessionOwner } from "../../../ports/workspace-session-store-port";
 import { testCallerChain } from "../../../test-support/managed-caller-stubs";
 import { openRunnerCoreLink } from "../../../test-support/runner-core-link";
+import { repoConfigFixture } from "../../../test-support/repo-config-fixture";
 import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
 import { bridgeErrorPayload, errorMessage } from "../../../application/mcp/mcp-host-bridge-errors";
 import {
@@ -28,23 +28,6 @@ const taskOwner: WorkspaceRuntimeSessionOwner = {
   runtimeProfileId: "codex",
   externalSessionId: "thread-1",
 };
-
-const repoConfig = {
-  workspaceId: "repo",
-  workspaceName: "Repo",
-  environment: {},
-  checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo" } }],
-  branchPrefix: "odt",
-  defaultTargetBranch: { remote: "origin", branch: "main" },
-  git: {},
-  hooks: { beforeWorktreeRemoval: [] },
-  actions: { items: [], defaultActionId: null },
-  worktreeCopyPaths: [],
-  promptOverrides: {},
-  promptAppends: {},
-  agentDefaults: {},
-  agentStudioState: { openTaskIds: [] },
-} satisfies RepoConfig;
 
 const unexpected = () => Effect.die(new Error("Unexpected server tool call."));
 
@@ -65,7 +48,7 @@ const openLink = async (services: Partial<CreateMcpServerRequestHandlersInput> =
     workflowsService: { invokeForwarded: unexpected },
     savedOwners: createSavedOwnerResolver({
       runnerId: TEST_RUNNER_ID,
-      workspaceSettings: { getLocalRepoConfig: () => Effect.succeed(repoConfig) },
+      workspaceSettings: { getLocalRepoConfig: () => Effect.succeed(repoConfigFixture()) },
       workspaceSessions: { listRuntimeOwners: () => Effect.succeed([taskOwner]) },
     }),
     browserOwners: { requireOwner: () => Effect.void },

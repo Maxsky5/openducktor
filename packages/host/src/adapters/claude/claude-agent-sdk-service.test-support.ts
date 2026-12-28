@@ -40,7 +40,6 @@ export const createClaudeServiceFixture = (
     sessionStore,
     toolDiscovery: {
       discoverTool: () => Effect.die("unused"),
-      resolveTool: () => Effect.die("unused"),
       resolveToolPath: (toolId) =>
         toolId === "claude" ? Effect.succeed(process.execPath) : Effect.die("unused"),
       validateToolPath: (toolId, executablePath) =>

@@ -24,8 +24,8 @@ export type AgentSessionResumeErrorInput = {
   readonly operation: string;
   readonly message: string;
   readonly cause?: unknown;
-  readonly nextAction?: string;
-  nativeOutcome?: "accepted" | "uncertain" | "refused" | "not_issued";
+  readonly nextAction?: string | undefined;
+  readonly nativeOutcome?: "accepted" | "uncertain" | "refused" | "not_issued" | undefined;
 };
 
 export type AgentSessionResumeNextActionOverrides = Partial<
@@ -70,26 +70,22 @@ export const toAgentSessionResumeError = (
     return toAgentSessionResumeError(cause.cause, sessionRef, operation, nextActionOverrides);
   }
   if (cause instanceof InterruptedTurnResumeError) {
-    // SAFETY: the core reasons are a subset of the wire reasons, so the cast cannot widen.
-    const reason = cause.reason as AgentSessionResumeFailureReason;
-    const input: AgentSessionResumeErrorInput = {
-      reason,
+    return new AgentSessionResumeError({
+      reason: cause.reason,
       sessionRef,
       operation,
       message: cause.message,
       cause: cause.cause ?? cause,
-    };
-    if (cause.nativeOutcome) input.nativeOutcome = cause.nativeOutcome;
-    const nextAction = nextActionOverrides[reason];
-    return new AgentSessionResumeError(nextAction === undefined ? input : { ...input, nextAction });
+      nativeOutcome: cause.nativeOutcome,
+      nextAction: nextActionOverrides[cause.reason],
+    });
   }
-  const input = {
+  return new AgentSessionResumeError({
     reason: "continuation_failed",
     sessionRef,
     operation,
     message: cause instanceof Error ? cause.message : String(cause),
     cause,
-  } as const;
-  const nextAction = nextActionOverrides.continuation_failed;
-  return new AgentSessionResumeError(nextAction === undefined ? input : { ...input, nextAction });
+    nextAction: nextActionOverrides.continuation_failed,
+  });
 };

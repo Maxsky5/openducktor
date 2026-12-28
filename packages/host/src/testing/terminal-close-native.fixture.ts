@@ -5,12 +5,11 @@ import { createNodePtyPort } from "../adapters/node/pty-process-adapter";
 import { createTerminalSessionEngine } from "../application/terminals/terminal-session-engine";
 import { HostOperationError } from "../effect/host-errors";
 import { terminateProcessTree } from "../infrastructure/process/process-tree";
-import { createTerminalLaunchEnvironment } from "../infrastructure/terminals/terminal-launch-environment";
 import type { TerminalNativeFixture } from "./terminal-action-native.fixture";
 
 export async function checkClose({
   root,
-  shell,
+  launchEnvironment,
   wait,
   notifyTerminalChange,
 }: TerminalNativeFixture) {
@@ -33,16 +32,6 @@ export async function checkClose({
         }),
     }),
   });
-  const environment = createTerminalLaunchEnvironment({
-    readEnv: () => ({
-      HOME: root,
-      ZDOTDIR: root,
-      PATH: process.env.PATH!,
-      SHELL: shell,
-      TERM: "xterm-256color",
-    }),
-    readUserShell: () => shell,
-  });
   // The shell can stop on SIGTERM once the injected close failure is past.
   const lines = [
     "trap 'exit 0' TERM; print COMMAND_READY; read answer; print COMMAND_DONE",
@@ -56,7 +45,7 @@ export async function checkClose({
     notifyTerminalChange();
   });
   try {
-    const plans = await Effect.runPromise(environment.command(lines));
+    const plans = await Effect.runPromise(launchEnvironment.command(lines));
     const grid = { columns: 120, rows: 24 };
     const action = await Effect.runPromise(
       engine.startCommand(

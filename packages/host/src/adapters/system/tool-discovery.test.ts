@@ -5,7 +5,6 @@ import { join, posix } from "node:path";
 import { Cause, Effect, Exit } from "effect";
 import type { SystemCommandPort } from "../../ports/system-command-port";
 import type { ResolvedTool, ToolDiscoveryId } from "../../ports/tool-discovery-port";
-import { discoverToolFresh, validateExactToolPath } from "../../ports/tool-discovery-port";
 import { createSystemCommandRunner } from "./system-command-runner";
 import { createToolDiscoveryAdapter, type ToolDiscoveryPathOptions } from "./tool-discovery";
 
@@ -72,7 +71,7 @@ const discoverBuiltInToolResult = ({
   toolId: ToolDiscoveryId;
 }): Promise<ResolvedTool> => {
   const adapter = createToolDiscoveryAdapter({ readEnv: () => env, options, systemCommands });
-  return Effect.runPromise(adapter.resolveTool(toolId));
+  return Effect.runPromise(adapter.discoverTool(toolId));
 };
 
 const discoverBuiltInTool = async (input: Parameters<typeof discoverBuiltInToolResult>[0]) =>
@@ -497,9 +496,9 @@ describe("discoverToolPath", () => {
       systemCommands,
     });
 
-    await Effect.runPromise(adapter.resolveTool("codex"));
-    await Effect.runPromise(adapter.resolveTool("codex"));
-    await Effect.runPromise(discoverToolFresh(adapter, "codex"));
+    await Effect.runPromise(adapter.resolveToolPath("codex"));
+    await Effect.runPromise(adapter.resolveToolPath("codex"));
+    await Effect.runPromise(adapter.discoverTool("codex"));
 
     expect(resolveCalls).toBe(2);
   });
@@ -519,7 +518,7 @@ describe("discoverToolPath", () => {
       });
 
       await expect(
-        Effect.runPromise(validateExactToolPath(adapter, "codex", executable)),
+        Effect.runPromise(adapter.validateToolPath("codex", executable)),
       ).resolves.toEqual({
         displayLabel: "Saved path",
         path: executable,
@@ -527,7 +526,7 @@ describe("discoverToolPath", () => {
       });
       await expect(
         Effect.runPromise(
-          validateExactToolPath(adapter, "codex", join(root, `missing-${executableName}`)),
+          adapter.validateToolPath("codex", join(root, `missing-${executableName}`)),
         ),
       ).rejects.toThrow(`Saved Codex path points to a missing or non-executable file`);
     });
@@ -547,12 +546,12 @@ describe("discoverToolPath", () => {
       systemCommands,
     });
 
-    await expect(
-      Effect.runPromise(validateExactToolPath(adapter, "codex", "codex")),
-    ).rejects.toThrow('Saved Codex path "codex" must be absolute');
-    await expect(
-      Effect.runPromise(validateExactToolPath(adapter, "codex", "bin/codex")),
-    ).rejects.toThrow('Saved Codex path "bin/codex" must be absolute');
+    await expect(Effect.runPromise(adapter.validateToolPath("codex", "codex"))).rejects.toThrow(
+      'Saved Codex path "codex" must be absolute',
+    );
+    await expect(Effect.runPromise(adapter.validateToolPath("codex", "bin/codex"))).rejects.toThrow(
+      'Saved Codex path "bin/codex" must be absolute',
+    );
     expect(resolveCalls).toBe(0);
   });
 });

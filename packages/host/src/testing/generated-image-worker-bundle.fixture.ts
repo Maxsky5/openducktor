@@ -78,34 +78,11 @@ try {
     payload: { mime: "image/png", byteLength: 68, base64: png },
   });
   assert.equal(bytes.buffer.byteLength, 0);
-  assert.deepEqual(
-    await send({
-      kind: "history-start",
-      image: {
-        item: {
-          type: "imageGeneration",
-          id: "history",
-          status: "completed",
-          result: "",
-          revisedPrompt: null,
-          failure: null,
-        },
-        context: {},
-      },
-      hasInlineOutput: true,
-    }),
-    { kind: "ack" },
-  );
   assert.deepEqual(await send({ kind: "history-chunk", chunk: png }), { kind: "ack" });
-  const history = await send({ kind: "history-end" });
-  if (history.kind !== "history") {
-    throw new Error(`Expected a history result, received ${history.kind}.`);
-  }
-  const output = history.part.output;
-  if (output === undefined) {
-    throw new Error("Expected the history result to have an output.");
-  }
-  assert.equal(output.revision, createHash("sha256").update(`inline\0${png}`).digest("hex"));
+  assert.deepEqual(await send({ kind: "history-end" }), {
+    kind: "revision",
+    revision: createHash("sha256").update(`inline\0${png}`).digest("hex"),
+  });
   const limit = 32 * 1024 * 1024;
   const boundary = Buffer.alloc(limit + 1);
   Buffer.from(png, "base64").copy(boundary);

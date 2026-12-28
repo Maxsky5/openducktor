@@ -8,7 +8,7 @@ import { Effect } from "effect";
 import {
   createAgentSessionRecord,
   expectFailureTag,
-} from "../../ports/task-store-port-contract.test-support";
+} from "../../ports/task-store-port-contract-fixtures";
 import { createSqliteWorkspaceSessionStore } from "./sqlite-workspace-session-store";
 import { workspaces } from "./sqlite-host-settings-schema";
 import { tasks, taskSessions } from "./sqlite-host-database-schema";

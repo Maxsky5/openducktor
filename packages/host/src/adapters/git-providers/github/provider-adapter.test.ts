@@ -38,7 +38,6 @@ const createHealthDependencies = ({
     systemCommands,
     toolDiscovery: {
       discoverTool: () => Effect.die("Unexpected discoverTool call"),
-      resolveTool: () => Effect.die("Unexpected resolveTool call"),
       resolveToolPath: () => Effect.succeed("gh"),
       validateToolPath: () => Effect.die("Unexpected validateToolPath call"),
     },

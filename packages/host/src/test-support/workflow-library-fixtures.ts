@@ -11,9 +11,6 @@ import {
   reviewTaskRoles,
 } from "@openducktor/workflows/test-support";
 import { Effect } from "effect";
-import { createSqliteWorkflowLibraryStore } from "../adapters/sqlite/sqlite-workflow-library-store";
-import type { SqliteHostDatabaseProvider } from "../adapters/sqlite/sqlite-task-repository-context";
-import type { TaskWorkflowVersionCache } from "../ports/task-workflow-port";
 import type { WorkflowLibraryStorePort } from "../ports/workflow-library-store-port";
 
 /** A version document from a definition and its prompt templates. */
@@ -33,17 +30,6 @@ export const versionDocumentOf = (
 /** The review workflow of the tests as a published version document. */
 export const reviewVersionDocument = (revision = 1): WorkflowVersionDocument =>
   versionDocumentOf({ ...reviewTaskDefinition(), revision }, reviewTaskPromptTemplates);
-
-export const createTestWorkflowLibraryStore = (harness: {
-  withHostDatabase: SqliteHostDatabaseProvider;
-  databasePath: string;
-  cache: TaskWorkflowVersionCache;
-}): WorkflowLibraryStorePort =>
-  createSqliteWorkflowLibraryStore({
-    withHostDatabase: harness.withHostDatabase,
-    databasePath: harness.databasePath,
-    cache: harness.cache,
-  });
 
 /** Publishes versions of a custom workflow and saves its custom roles, as a publication does. */
 export const publishTestWorkflow = (

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
-import { createAgentSessionRecord } from "../../ports/task-store-port-contract.test-support";
+import { createAgentSessionRecord } from "../../ports/task-store-port-contract-fixtures";
 import { workspaces } from "./sqlite-host-settings-schema";
 import { createSqliteTaskStoreHarness, insertRawTask } from "./sqlite-task-store-test-support";
 

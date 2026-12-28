@@ -19,17 +19,14 @@ const createService = <Overrides extends Partial<TerminalCommandService>>(
   ...overrides,
 });
 
-const invokeClose = (service: TerminalCommandService) => {
-  const handler = createTerminalCommandHandlers(service).terminal_close;
-  if (!handler) throw new Error("Expected the terminal_close handler.");
-  return Effect.runPromise(handler(closeInput));
-};
+const invokeClose = (service: TerminalCommandService) =>
+  Effect.runPromise(createTerminalCommandHandlers(service).terminal_close(closeInput));
 
 const invokePreparePathInput = (service: TerminalCommandService) => {
   const input = { runnerId: TEST_RUNNER_ID, terminalId: "terminal-1", paths: ["/tmp/image.png"] };
-  const handler = createTerminalCommandHandlers(service).terminal_prepare_path_input;
-  if (!handler) throw new Error("Expected the terminal_prepare_path_input handler.");
-  return Effect.runPromise(handler(input));
+  return Effect.runPromise(
+    createTerminalCommandHandlers(service).terminal_prepare_path_input(input),
+  );
 };
 
 describe("createTerminalCommandHandlers", () => {

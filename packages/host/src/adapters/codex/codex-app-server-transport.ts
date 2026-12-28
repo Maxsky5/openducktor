@@ -1,5 +1,9 @@
 import { createInterface } from "node:readline";
-import { type CodexAppServerJsonObject } from "@openducktor/contracts";
+import {
+  type CodexAppServerClientRequest,
+  type CodexAppServerJsonObject,
+  parseCodexAppServerRequestResult,
+} from "@openducktor/contracts";
 import { Effect, Exit } from "effect";
 import { redactError } from "../../domain/runtimes/secret-redaction";
 import { describeProcessExit } from "../../infrastructure/process/process-tree";
@@ -14,10 +18,6 @@ import {
   type CodexAppServerRespondInput,
   type CodexAppServerStreamEvent,
 } from "../../ports/codex-app-server-port";
-import {
-  type CodexAppServerClientRequest,
-  parseCodexAppServerRequestResult,
-} from "../../ports/codex-app-server-protocol";
 import { acquirePendingResponse } from "./codex-app-server-pending-response";
 import {
   appendCapturedStderr,

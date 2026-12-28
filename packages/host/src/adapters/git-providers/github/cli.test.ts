@@ -16,7 +16,6 @@ type RunCall = {
 
 const createToolDiscovery = (executablePath = "/usr/local/bin/gh"): ToolDiscoveryPort => ({
   discoverTool: () => Effect.die(new Error("Unexpected discoverTool call")),
-  resolveTool: () => Effect.die(new Error("Unexpected resolveTool call")),
   resolveToolPath: () => Effect.succeed(executablePath),
   validateToolPath: () => Effect.die(new Error("Unexpected validateToolPath call")),
 });

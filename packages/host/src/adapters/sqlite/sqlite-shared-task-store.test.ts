@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { and, eq } from "drizzle-orm";
 import { Deferred, Effect, Result } from "effect";
-import { createAgentSessionRecord } from "../../ports/task-store-port-contract.test-support";
+import { createAgentSessionRecord } from "../../ports/task-store-port-contract-fixtures";
 import { createSqliteTaskRepository } from "./sqlite-task-repository";
 import { createSqliteIssueImportStore } from "./sqlite-issue-import-store";
 import { createSqliteTaskAssetRegistry } from "./sqlite-task-asset-registry";

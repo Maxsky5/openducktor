@@ -1,4 +1,4 @@
-import { Effect, Exit, Scope } from "effect";
+import { Effect } from "effect";
 import { openCdpProxyClient } from "../application/browser/browser-cdp-proxy";
 import type { BrowserAutomationMessage } from "../ports/browser-automation-port";
 import { evaluateResultSchema, targetInfoResultSchema } from "../ports/browser-cdp-schemas";
@@ -17,7 +17,6 @@ import {
   evaluateValue,
   isTabAttached,
   nextSessionEvent,
-  openTab,
   recordEngineEvents,
   run,
   WAIT_TIMEOUT_MS,
@@ -97,37 +96,32 @@ const verifyConfirmDialog = (input: BrowserConformanceInput): Promise<void> =>
   );
 
 /** `closeTab` ends a page with a `beforeunload` handler at once. */
-const verifyCloseIgnoresBeforeUnload = async (input: BrowserConformanceInput): Promise<void> => {
-  const tabId = await openTab(input, "/beforeunload");
-  const scope = await run(Scope.make());
-  try {
-    const session = await run(Scope.provide(input.engine.openSession(tabId), scope));
-    await waitForPage(session, "Before unload page");
-    // `beforeunload` asks only after a user gesture on the page.
-    for (const type of ["mousePressed", "mouseReleased"]) {
-      await session.request("Input.dispatchMouseEvent", {
-        type,
-        x: 10,
-        y: 10,
-        button: "left",
-        clickCount: 1,
-      });
-    }
-    const ended = withTimeout(
-      new Promise<void>((resolve) => session.onDetached(() => resolve())),
-      "the page to end",
-    );
-    const started = Date.now();
-    await run(input.engine.closeTab(tabId));
-    await ended;
-    if (Date.now() - started > 3_000) {
-      throw new Error("closeTab waited for the beforeunload handler.");
-    }
-  } finally {
-    await run(Scope.close(scope, Exit.void));
-    await closeTab(input, tabId);
-  }
-};
+const verifyCloseIgnoresBeforeUnload = (input: BrowserConformanceInput): Promise<void> =>
+  withTab(input, "/beforeunload", (tabId) =>
+    withSession(input, tabId, async (session) => {
+      await waitForPage(session, "Before unload page");
+      // `beforeunload` asks only after a user gesture on the page.
+      for (const type of ["mousePressed", "mouseReleased"]) {
+        await session.request("Input.dispatchMouseEvent", {
+          type,
+          x: 10,
+          y: 10,
+          button: "left",
+          clickCount: 1,
+        });
+      }
+      const ended = withTimeout(
+        new Promise<void>((resolve) => session.onDetached(() => resolve())),
+        "the page to end",
+      );
+      const started = Date.now();
+      await run(input.engine.closeTab(tabId));
+      await ended;
+      if (Date.now() - started > 3_000) {
+        throw new Error("closeTab waited for the beforeunload handler.");
+      }
+    }),
+  );
 
 /** `window.open` gives `popup_opened` and a new attached tab. */
 const verifyPopup = (input: BrowserConformanceInput): Promise<void> =>

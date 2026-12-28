@@ -12,7 +12,7 @@ export type TaskWorktreeService = {
     input: TaskWorktreeInput,
   ): Effect.Effect<TaskWorktreeSummary | null, TaskWorktreeServiceError>;
 };
-export type TaskWorktreeInput = WorkspaceRef & {
+type TaskWorktreeInput = WorkspaceRef & {
   taskId: string;
 };
 export type CreateTaskWorktreeServiceInput = {

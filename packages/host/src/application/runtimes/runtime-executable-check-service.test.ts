@@ -32,22 +32,7 @@ const toolDiscovery: ToolDiscoveryPort = {
       sourceCategory: "system_path",
     });
   },
-  resolveTool(toolId) {
-    if (toolId === "opencode" || toolId === "codex" || toolId === "claude") {
-      return Effect.succeed({
-        path: paths[toolId],
-        provenance: "path",
-        displayLabel: "test discovery",
-        sourceCategory: "system_path",
-      });
-    }
-    return Effect.fail(
-      new HostDependencyError({ dependency: toolId, message: `${toolId} missing` }),
-    );
-  },
-  resolveToolPath(toolId) {
-    return this.resolveTool(toolId).pipe(Effect.map((tool) => tool.path));
-  },
+  resolveToolPath: () => Effect.die(new Error("Unexpected resolveToolPath call")),
   validateToolPath(toolId, executablePath) {
     if (executablePath.length === 0) {
       return Effect.fail(

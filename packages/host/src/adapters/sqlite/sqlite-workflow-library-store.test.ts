@@ -1,3 +1,4 @@
+import { createSqliteWorkflowLibraryStore } from "./sqlite-workflow-library-store";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { type AgentRoleDefinition } from "@openducktor/contracts";
@@ -15,7 +16,6 @@ import {
 import type { TaskWorkflowVersionCache, WorkflowVersionKey } from "../../ports/task-workflow-port";
 import type { WorkflowLibraryStorePort } from "../../ports/workflow-library-store-port";
 import {
-  createTestWorkflowLibraryStore,
   publishReviewWorkflow,
   publishTestWorkflow,
   reviewVersionDocument,
@@ -39,7 +39,7 @@ let library: WorkflowLibraryStorePort;
 beforeEach(async () => {
   cache = createTaskWorkflowVersionCache();
   harness = await createSqliteTaskStoreHarness({ taskWorkflows: cache });
-  library = createTestWorkflowLibraryStore({ ...harness, cache });
+  library = createSqliteWorkflowLibraryStore({ ...harness, cache });
 });
 
 afterEach(async () => {
@@ -311,7 +311,7 @@ describe("version cache on task reads", () => {
     // Another host published the versions, so this host has none of them.
     await run(
       publishReviewWorkflow(
-        createTestWorkflowLibraryStore({ ...harness, cache: createTaskWorkflowVersionCache() }),
+        createSqliteWorkflowLibraryStore({ ...harness, cache: createTaskWorkflowVersionCache() }),
         [1, 2],
       ),
     );
@@ -534,7 +534,7 @@ describe("workspace workflows", () => {
     expect((await editorOf()).workspaceAccess).toBe("read");
 
     const editor = reviewTaskRoles.find(({ id }) => id === "editor")!;
-    const otherHost = createTestWorkflowLibraryStore({
+    const otherHost = createSqliteWorkflowLibraryStore({
       ...harness,
       cache: createTaskWorkflowVersionCache(),
     });
@@ -587,7 +587,7 @@ describe("version cache after a workflow is deleted and created again", () => {
     }
 
     // Another host deletes the workflow, then creates and publishes it again with other content.
-    const deleting = createTestWorkflowLibraryStore({ ...harness, cache: caches.deleting });
+    const deleting = createSqliteWorkflowLibraryStore({ ...harness, cache: caches.deleting });
     await run(deleting.transact("test.delete", (store) => store.deleteWorkflow("review")));
     expect(caches.deleting.cached(reviewKey)).toBeUndefined();
     const recreated = reviewVersionDocument();

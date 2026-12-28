@@ -51,14 +51,12 @@ const createTaskServiceDefaults = () =>
     upsertPullRequest: unexpectedTaskServiceCall("upsertPullRequest"),
   }) satisfies TaskCommandService & TaskServiceWithMutationProgress;
 
-export const createTaskServiceTestDouble = <Overrides extends Partial<TaskCommandService>>(
-  overrides: Overrides,
+export const createTaskServiceTestDouble = (
+  overrides: Partial<TaskCommandService>,
 ): TaskCommandService => ({ ...createTaskServiceDefaults(), ...overrides });
 
-export const createTaskServiceWithMutationProgressTestDouble = <
-  Overrides extends Partial<TaskServiceWithMutationProgress>,
->(
-  overrides: Overrides,
+export const createTaskServiceWithMutationProgressTestDouble = (
+  overrides: Partial<TaskServiceWithMutationProgress>,
 ): TaskServiceWithMutationProgress => ({
   ...createTaskServiceDefaults(),
   ...overrides,

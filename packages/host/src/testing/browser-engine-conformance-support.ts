@@ -17,61 +17,46 @@ const html = (title: string, body: string): string =>
   `<!doctype html><html><head><meta charset="utf-8"><title>${title}</title></head><body>${body}</body></html>`;
 
 /** The test pages. Each check loads one of them from a loopback HTTP server. */
-const conformancePage = (pathname: string): { type: string; body: string } | null => {
+const conformancePage = (pathname: string): string | null => {
   switch (pathname) {
     case "/page":
-      return { type: "text/html", body: html("Conformance page", "<h1>Conformance</h1>") };
+      return html("Conformance page", "<h1>Conformance</h1>");
     case "/second":
-      return { type: "text/html", body: html("Second page", "<h1>Second</h1>") };
+      return html("Second page", "<h1>Second</h1>");
     case "/agent":
-      return {
-        type: "text/html",
-        body: html(
-          "Agent page",
-          `<button onclick="document.title = 'Pressed'; console.log('pressed')">Press</button>`,
-        ),
-      };
+      return html(
+        "Agent page",
+        `<button onclick="document.title = 'Pressed'; console.log('pressed')">Press</button>`,
+      );
     case "/form":
-      return {
-        type: "text/html",
-        body: html(
-          "Form page",
-          `<label>Name <input id="name" required></label><label>Note <input id="note"></label><label>Yes <input type="radio" required></label>`,
-        ),
-      };
+      return html(
+        "Form page",
+        `<label>Name <input id="name" required></label><label>Note <input id="note"></label><label>Yes <input type="radio" required></label>`,
+      );
     case "/wide":
-      return {
-        type: "text/html",
-        body: html(
-          "Wide page",
-          `<div id="table" style="width:300px;height:100px;overflow-x:auto"><div style="width:2000px;height:80px"></div></div>
+      return html(
+        "Wide page",
+        `<div id="table" style="width:300px;height:100px;overflow-x:auto"><div style="width:2000px;height:80px"></div></div>
 <div id="trap" style="width:300px;height:100px"></div>
 <div id="plain" style="width:300px;height:100px"></div>
 <div id="rtl" dir="rtl" style="width:300px;height:100px;overflow-x:auto"><div style="width:2000px;height:80px"></div></div>
 <script>document.getElementById("trap").addEventListener("wheel", (event) => event.preventDefault(), { passive: false });</script>`,
-        ),
-      };
+      );
     case "/smooth":
-      return {
-        type: "text/html",
-        body: html(
-          "Smooth page",
-          `<style>html { scroll-behavior: smooth; }</style>
+      return html(
+        "Smooth page",
+        `<style>html { scroll-behavior: smooth; }</style>
 <div style="height:3000px"></div><button id="target" style="height:40px">Target</button><div style="height:3000px"></div>`,
-        ),
-      };
+      );
     case "/kid":
-      return { type: "text/html", body: html("Kid page", "<p>Saved</p>") };
+      return html("Kid page", "<p>Saved</p>");
     case "/wait":
-      return { type: "text/html", body: html("Wait page", `<div id="root"></div>`) };
+      return html("Wait page", `<div id="root"></div>`);
     case "/beforeunload":
-      return {
-        type: "text/html",
-        body: html(
-          "Before unload page",
-          `<script>addEventListener("beforeunload", (event) => { event.preventDefault(); event.returnValue = "stay"; });</script>`,
-        ),
-      };
+      return html(
+        "Before unload page",
+        `<script>addEventListener("beforeunload", (event) => { event.preventDefault(); event.returnValue = "stay"; });</script>`,
+      );
     default:
       return null;
   }
@@ -92,8 +77,8 @@ export const startBrowserConformancePages = async (): Promise<BrowserConformance
       response.end("Not found");
       return;
     }
-    response.writeHead(200, { "content-type": page.type });
-    response.end(page.body);
+    response.writeHead(200, { "content-type": "text/html" });
+    response.end(page);
   });
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
@@ -171,15 +156,11 @@ export const recordEngineEvents = (engine: BrowserEnginePort) => {
   };
 };
 
-export const nextSessionEvent = (
-  session: CdpSession,
-  method: string,
-  matches: (event: CdpEvent) => boolean = () => true,
-): Promise<CdpEvent> =>
+export const nextSessionEvent = (session: CdpSession, method: string): Promise<CdpEvent> =>
   withTimeout(
     new Promise<CdpEvent>((resolve) => {
       const unsubscribe = session.subscribe((event) => {
-        if (event.method === method && matches(event)) {
+        if (event.method === method) {
           unsubscribe();
           resolve(event);
         }
@@ -216,7 +197,7 @@ export const isTabAttached =
     event.type === "tab_attached" && event.tabId === tabId;
 
 /** Opens a tab and waits until its page accepts sessions. */
-export const openTab = async (input: BrowserConformanceInput, path: string): Promise<string> => {
+const openTab = async (input: BrowserConformanceInput, path: string): Promise<string> => {
   const events = recordEngineEvents(input.engine);
   const tabId = randomUUID();
   try {

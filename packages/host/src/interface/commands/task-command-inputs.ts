@@ -33,16 +33,10 @@ import type {
 import { HostValidationError } from "../../effect/host-errors";
 import {
   normalizedAgentSessionIdentitySchema,
-  parseAgentSessionIdentity,
-  parseCreateInput,
-  parseDescriptionAssets,
-  parsePullRequest,
   parsePullRequestContent,
   parseRequiredBoolean,
   parseRequiredMarkdown,
-  parseTaskDirectMergeInput,
-  parseUpdatePatch,
-  requireString,
+  requireValid,
 } from "./task-command-parsing";
 import {
   commandInputRecordSchema,
@@ -51,6 +45,7 @@ import {
   type HostCommandArgs,
   parseCommandInput,
   requireRecord,
+  requireString,
 } from "./command-inputs";
 
 const requiredBooleanSchema = z.boolean();
@@ -136,8 +131,10 @@ export const parseAgentSessionDeleteInput = (input: HostCommandArgs): AgentSessi
   return {
     workspaceId: readRequiredString(record, "workspaceId"),
     taskId: readRequiredString(record, "taskId"),
-    identity: parseAgentSessionIdentity(
+    identity: requireValid(
       normalizedAgentSessionIdentitySchema.safeParse(record.identity),
+      "agent_session_delete input.identity",
+      "input.identity",
     ),
   };
 };
@@ -164,7 +161,11 @@ export const parsePullRequestLinkMergedInput = (
   return {
     workspaceId: readRequiredString(record, "workspaceId"),
     taskId: readRequiredString(record, "taskId"),
-    pullRequest: parsePullRequest(pullRequestSchema.safeParse(record.pullRequest)),
+    pullRequest: requireValid(
+      pullRequestSchema.safeParse(record.pullRequest),
+      "task_pull_request_link_merged input.pullRequest",
+      "input.pullRequest",
+    ),
     removeWorktree: parseRequiredBoolean(
       requiredBooleanSchema.safeParse(record.removeWorktree),
       "removeWorktree",
@@ -180,18 +181,28 @@ export const parseDirectMergeInput = (input: HostCommandArgs): DirectMergeInput 
   return {
     workspaceId: readRequiredString(record, "workspaceId"),
     taskId: readRequiredString(record, "taskId"),
-    input: parseTaskDirectMergeInput(taskDirectMergeInputSchema.safeParse(record.input)),
+    input: requireValid(
+      taskDirectMergeInputSchema.safeParse(record.input),
+      "task_direct_merge input.input",
+      "input.input",
+    ),
   };
 };
 
 export const parseCreateTaskInput = (input: HostCommandArgs): CreateTaskUseCaseInput => {
   const record = requireRecord(commandInputRecordSchema.safeParse(input), "task_create input");
-  const descriptionAssets = parseDescriptionAssets(
+  const descriptionAssets = requireValid(
     optionalDescriptionAssetsSchema.safeParse(record.descriptionAssets),
+    "descriptionAssets",
+    "descriptionAssets",
   );
   const result: CreateTaskUseCaseInput = {
     workspaceId: readRequiredString(record, "workspaceId"),
-    task: parseCreateInput(taskCreateInputSchema.safeParse(record.input)),
+    task: requireValid(
+      taskCreateInputSchema.safeParse(record.input),
+      "task_create input.input",
+      "input.input",
+    ),
   };
   if (descriptionAssets) {
     result.descriptionAssets = descriptionAssets;
@@ -199,19 +210,17 @@ export const parseCreateTaskInput = (input: HostCommandArgs): CreateTaskUseCaseI
   return result;
 };
 
-export const parseDeleteTaskInput = (input: HostCommandArgs): TaskIdInput => {
-  const record = requireRecord(commandInputRecordSchema.safeParse(input), "task_delete input");
-  return {
-    workspaceId: readRequiredString(record, "workspaceId"),
-    taskId: readRequiredString(record, "taskId"),
-  };
-};
-
 export const parseUpdateTaskInput = (input: HostCommandArgs): UpdateTaskInput => {
   const record = requireRecord(commandInputRecordSchema.safeParse(input), "task_update input");
-  const patch = parseUpdatePatch(taskUpdatePatchSchema.safeParse(record.patch));
-  const descriptionAssets = parseDescriptionAssets(
+  const patch = requireValid(
+    taskUpdatePatchSchema.safeParse(record.patch),
+    "task_update input.patch",
+    "input.patch",
+  );
+  const descriptionAssets = requireValid(
     optionalDescriptionAssetsSchema.safeParse(record.descriptionAssets),
+    "descriptionAssets",
+    "descriptionAssets",
   );
   if (descriptionAssets && !Object.hasOwn(patch, "description")) {
     throw new HostValidationError({

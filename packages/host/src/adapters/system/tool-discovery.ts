@@ -234,7 +234,7 @@ export const createToolDiscoveryAdapter = ({
   const cachedTools = new Map<ToolDiscoveryId, ResolvedTool>();
   const flight = createKeyedSharedFlight<ToolDiscoveryId, ResolvedTool, ToolDiscoveryError>();
 
-  const resolveTool: ToolDiscoveryPort["resolveTool"] = (toolId) =>
+  const resolveTool = (toolId: ToolDiscoveryId): Effect.Effect<ResolvedTool, ToolDiscoveryError> =>
     Effect.suspend(() => {
       const cachedTool = cachedTools.get(toolId);
       if (cachedTool !== undefined) {
@@ -256,7 +256,6 @@ export const createToolDiscoveryAdapter = ({
     discoverTool(toolId) {
       return discoverToolPath(toolId, systemCommands, readEnv(), options);
     },
-    resolveTool,
     resolveToolPath(toolId) {
       return resolveTool(toolId).pipe(Effect.map((resolvedTool) => resolvedTool.path));
     },

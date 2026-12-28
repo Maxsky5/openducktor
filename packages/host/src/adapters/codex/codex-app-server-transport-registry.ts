@@ -2,8 +2,10 @@ import { randomUUID } from "node:crypto";
 import {
   parseCodexAppServerClientRequest,
   parseCodexAppServerRequestResult,
+  type CodexAppServerClientRequest,
   type CodexAppServerClientRequestMap,
   type CodexAppServerRequestMethod,
+  type CodexAppServerRequestResult,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import {
@@ -15,10 +17,8 @@ import {
 } from "../../effect/host-errors";
 import type {
   CodexAppServerPort,
-  CodexAppServerRequestResult,
   CodexAppServerRespondInput,
 } from "../../ports/codex-app-server-port";
-import type { CodexAppServerClientRequest } from "../../ports/codex-app-server-protocol";
 import { CodexSessionHistoryError } from "../../ports/codex-session-history-error";
 import type { CodexSessionHistoryPort } from "../../ports/codex-session-history-port";
 import type { CodexAppServerTransportError } from "./codex-app-server-transport-types";

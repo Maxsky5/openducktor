@@ -39,7 +39,6 @@ const githubCliForPayload = (payload: string, calls: string[][] = []) =>
     },
     toolDiscovery: {
       discoverTool: () => Effect.die("unexpected discoverTool call"),
-      resolveTool: () => Effect.die("unexpected resolveTool call"),
       resolveToolPath: () => Effect.succeed("gh"),
       validateToolPath: () => Effect.die("unexpected validateToolPath call"),
     },

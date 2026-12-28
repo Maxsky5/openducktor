@@ -4,9 +4,6 @@ import type { ToolDiscoveryId, ToolDiscoveryPort } from "../ports/tool-discovery
 /** Finds each tool at its given path. A tool or a saved path that the test does not give dies. */
 export const stubTools = (paths: Partial<Record<ToolDiscoveryId, string>>): ToolDiscoveryPort => ({
   discoverTool(toolId) {
-    return this.resolveTool(toolId);
-  },
-  resolveTool(toolId) {
     const path = paths[toolId];
     return path === undefined
       ? Effect.die(new Error(`Missing fake tool path for ${toolId}`))

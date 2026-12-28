@@ -5,7 +5,7 @@ import { workspaceSessionOwnership } from "../../../test-support/workspace-sessi
 import { createOpenSessionWorkspaceReader } from "../../../application/workspaces/workspace-session-runtime-owners";
 import { createSqliteTaskStoreHarness } from "../../../adapters/sqlite/sqlite-task-store-test-support";
 import { createSqliteWorkspaceSessionStore } from "../../../adapters/sqlite/sqlite-workspace-session-store";
-import { createAgentSessionRecord } from "../../../ports/task-store-port-contract.test-support";
+import { createAgentSessionRecord } from "../../../ports/task-store-port-contract-fixtures";
 import { createLiveSessionRootRefsReader } from "./live-session-root-refs";
 import { repoConfigFixture } from "../../../test-support/repo-config-fixture";
 import { TEST_RUNNER_ID } from "../../../test-support/runner-id";

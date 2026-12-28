@@ -1,5 +1,4 @@
 import type { Effect } from "effect";
-import type { CodexAppServerRuntimeStreamEvent } from "@openducktor/contracts";
 import {
   HostOperationError,
   type HostOperationErrorAggregate,
@@ -8,13 +7,13 @@ import {
 } from "../effect/host-errors";
 import type {
   CodexAppServerClientRequest,
-  CodexAppServerProtocolMessage,
   CodexAppServerRequestId,
   CodexAppServerRequestMethod,
   CodexAppServerRequestResult,
   CodexAppServerRespondError,
   CodexAppServerRespondResult,
-} from "./codex-app-server-protocol";
+  CodexAppServerRuntimeStreamEvent,
+} from "@openducktor/contracts";
 
 /** Codex answered the request with a JSON-RPC error, so it did not run the request. */
 export class CodexAppServerRpcError extends HostOperationError<{
@@ -36,12 +35,6 @@ export type CodexAppServerError =
   | HostOperationErrorAggregate
   | HostResourceErrorAggregate
   | HostValidationErrorAggregate;
-
-export type {
-  CodexAppServerProtocolMessage,
-  CodexAppServerRequestMethod,
-  CodexAppServerRequestResult,
-};
 
 type CodexAppServerRequestInput = { runtimeId: string } & CodexAppServerClientRequest;
 export type CodexAppServerRespondInput = {

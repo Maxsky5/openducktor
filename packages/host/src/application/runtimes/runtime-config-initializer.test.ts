@@ -32,7 +32,6 @@ const createToolDiscovery = (
   };
   return {
     discoverTool: discover,
-    resolveTool: discover,
     resolveToolPath: (toolId) => discover(toolId).pipe(Effect.map(({ path }) => path)),
     validateToolPath: (toolId, executablePath) =>
       Effect.succeed({

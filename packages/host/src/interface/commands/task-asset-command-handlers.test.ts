@@ -31,17 +31,16 @@ describe("task asset command handlers", () => {
     const handlers = createTaskAssetCommandHandlers(service);
 
     await Effect.runPromise(
-      handlers.task_asset_stage?.({
+      handlers.task_asset_stage({
         workspaceId,
         scope: "description",
         originalName: "diagram.png",
         declaredMediaType: "image/png",
         bytesBase64: "YWJj",
-      }) ?? Effect.die("missing stage handler"),
+      }),
     );
     await Effect.runPromise(
-      handlers.task_asset_discard_staged?.({ workspaceId, assetIds: [assetId] }) ??
-        Effect.die("missing discard handler"),
+      handlers.task_asset_discard_staged({ workspaceId, assetIds: [assetId] }),
     );
 
     expect(inputs).toEqual([
@@ -66,7 +65,7 @@ describe("task asset command handlers", () => {
     };
     const handler = createTaskAssetCommandHandlers(service).task_asset_stage;
 
-    expect(() => handler?.({ workspaceId, scope: "description" })).toThrow(
+    expect(() => handler({ workspaceId, scope: "description" })).toThrow(
       "task_asset_stage input is invalid",
     );
   });

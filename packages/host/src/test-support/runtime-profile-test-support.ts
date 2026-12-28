@@ -122,17 +122,12 @@ export const createTestRuntimeProfileService = (options?: {
         Effect.map((agentRuntimes) => {
           const merged = new Map(stored);
           for (const profile of defaultRuntimeProfilesFromAgentRuntimes(agentRuntimes)) {
-            const existing = merged.get(profile.id);
-            merged.set(
-              profile.id,
-              existing
-                ? {
-                    ...existing,
-                    enabled: profile.enabled,
-                    executablePath: profile.executablePath,
-                  }
-                : toStoredProfile(profile),
-            );
+            merged.set(profile.id, {
+              ...toStoredProfile(profile),
+              ...merged.get(profile.id),
+              enabled: profile.enabled,
+              executablePath: profile.executablePath,
+            });
           }
           return merged;
         }),

@@ -1,10 +1,10 @@
 import { describe, expect, jest, test } from "bun:test";
 import { EventEmitter, once } from "node:events";
 import { PassThrough, Writable } from "node:stream";
+import type { CodexAppServerProtocolMessage } from "@openducktor/contracts";
 import { Effect, Fiber } from "effect";
 import {
   CodexAppServerClosedError,
-  type CodexAppServerProtocolMessage,
   type CodexAppServerStreamEvent,
 } from "../../ports/codex-app-server-port";
 import { HostValidationError } from "../../effect/host-errors";

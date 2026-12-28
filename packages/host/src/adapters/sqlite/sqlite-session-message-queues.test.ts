@@ -16,7 +16,7 @@ import { createQueueAttachments } from "../attachments/queue-attachment-adapter"
 import { BUILTIN_TASK_ASSIGNMENT } from "../../application/tasks/task-workflows";
 import { type HostError, toHostOperationError } from "../../effect/host-errors";
 import { AgentSessionBusyError } from "../../ports/agent-session-send-error";
-import { createAgentSessionRecord } from "../../ports/task-store-port-contract.test-support";
+import { createAgentSessionRecord } from "../../ports/task-store-port-contract-fixtures";
 import { createLocalAttachmentAdapter } from "../attachments/local-attachment-adapter";
 import { createSqliteTaskRepository } from "./sqlite-task-repository";
 import { createSqliteHostDatabaseManager } from "./sqlite-task-repository-context";

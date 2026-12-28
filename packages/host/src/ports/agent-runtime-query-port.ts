@@ -29,14 +29,12 @@ type NativeAgentRuntimeQueryPort = {
 type HostQueryResponse<Method extends keyof NativeAgentRuntimeQueries> =
   Method extends "loadRuntimeCatalog" ? AgentRuntimeCatalog : NativeQueryResponse<Method>;
 
-type HostQueries = {
+/** Application reads. Catalog failures carry user-facing messages. */
+export type AgentRuntimeQueryPort = {
   readonly [Method in keyof NativeAgentRuntimeQueries]: (
     input: Parameters<NativeAgentRuntimeQueries[Method]>[0],
   ) => Effect.Effect<HostQueryResponse<Method>, RuntimeQueryError>;
 };
-
-/** Application reads. Catalog failures carry user-facing messages. */
-export type AgentRuntimeQueryPort = HostQueries;
 
 export type ReadLatestUsageLimitStop = (
   input: AgentSessionLiveRef,

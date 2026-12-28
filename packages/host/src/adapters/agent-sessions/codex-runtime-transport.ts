@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { CodexJsonRpcRequest } from "@openducktor/adapters-codex-app-server";
+import type { CodexAppServerRequestResult } from "@openducktor/contracts";
 import { AgentRuntimeQueryError, AgentSessionMessageRefusedError } from "@openducktor/core";
 import { Effect, Exit } from "effect";
 import {
@@ -11,7 +12,6 @@ import {
 import {
   type CodexAppServerPort,
   type CodexAppServerError,
-  type CodexAppServerRequestResult,
   CodexAppServerRpcError,
 } from "../../ports/codex-app-server-port";
 import type { CodexSessionHistoryError } from "../../ports/codex-session-history-error";

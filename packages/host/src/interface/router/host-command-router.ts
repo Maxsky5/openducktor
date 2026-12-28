@@ -2,7 +2,7 @@ import { backgroundOperationIdSchema, type HostCommandInputRecord } from "@opend
 import { Effect, Exit } from "effect";
 import type { RuntimeQueryError } from "../../ports/runtime-query-error";
 import type { FilesystemListDirectoryError } from "../../application/filesystem/filesystem-service";
-import { WorkspaceTextFileWriteError } from "../../application/filesystem/workspace-text-file-service";
+import type { WorkspaceTextFileWriteError } from "../../application/filesystem/workspace-text-file-service";
 import type { TerminalServiceError } from "../../application/terminals/terminal-service-error";
 import type { BrowserServiceError } from "../../application/browser/browser-service-error";
 import type { TaskPolicyError } from "../../domain/task/task-policy-error";
@@ -14,9 +14,9 @@ import {
   HostValidationError,
   isHostError,
 } from "../../effect/host-errors";
-import { TaskAssetError } from "../../effect/task-asset-error";
+import type { TaskAssetError } from "../../effect/task-asset-error";
 import type { CodexSessionHistoryError } from "../../ports/codex-session-history-error";
-import {
+import type {
   GitProviderCapabilityError,
   GitProviderRepositoryError,
   GitProviderResolutionError,
@@ -113,24 +113,8 @@ const backgroundCommands = new Set<HostCommandName>([
   "workspace_session_archive",
 ]);
 
-const toHostCommandHandlerError = (
-  cause: unknown,
-  command: HostCommandName,
-): HostCommandHandlerError => {
+const toHostCommandHandlerError = (cause: unknown, command: string): HostCommandHandlerError => {
   if (isHostError(cause)) {
-    return cause;
-  }
-  if (
-    cause instanceof GitProviderCapabilityError ||
-    cause instanceof GitProviderRepositoryError ||
-    cause instanceof GitProviderResolutionError
-  ) {
-    return cause;
-  }
-  if (cause instanceof TaskAssetError) {
-    return cause;
-  }
-  if (cause instanceof WorkspaceTextFileWriteError) {
     return cause;
   }
   return toHostOperationError(cause, "host-command-router.invoke", { command });
@@ -168,16 +152,7 @@ export const createEffectHostCommandRouter = ({
     return Effect.gen(function* () {
       const hostCommand = yield* Effect.try({
         try: () => parseHostCommandName(command),
-        catch: (cause) =>
-          isHostError(cause)
-            ? cause
-            : new HostResourceError({
-                message: cause instanceof Error ? cause.message : String(cause),
-                resource: "host-command-name",
-                operation: "host-command-router.parse",
-                cause,
-                details: { command },
-              }),
+        catch: (cause) => toHostCommandHandlerError(cause, command),
       });
       const handler = handlers[hostCommand];
       if (!handler) {

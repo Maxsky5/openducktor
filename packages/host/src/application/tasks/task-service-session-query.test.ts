@@ -7,7 +7,7 @@ import { createSqliteTaskRepository } from "../../adapters/sqlite/sqlite-task-re
 import { hostDatabaseSchema } from "../../adapters/sqlite/sqlite-host-database-schema";
 import { createSqliteTaskStoreHarness } from "../../adapters/sqlite/sqlite-task-store-test-support";
 import { openSqliteDrizzleConnection } from "../../infrastructure/sqlite/sqlite-drizzle-client";
-import { createAgentSessionRecord } from "../../ports/task-store-port-contract.test-support";
+import { createAgentSessionRecord } from "../../ports/task-store-port-contract-fixtures";
 import { createTaskStoreTestDouble } from "../../test-support/task-store-test-double";
 import { createTaskService } from "../../test-support/test-task-service";
 

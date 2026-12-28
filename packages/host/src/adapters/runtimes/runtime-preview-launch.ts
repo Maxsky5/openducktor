@@ -6,7 +6,7 @@ import {
 import { Effect } from "effect";
 import { formatRuntimeProfileLabel } from "../../domain/runtimes/runtime-profile-launch-fields";
 import type { RuntimeProfileLaunchResolver } from "../../ports/runtime-profile-launch-port";
-import { type ToolDiscoveryPort, validateExactToolPath } from "../../ports/tool-discovery-port";
+import type { ToolDiscoveryPort } from "../../ports/tool-discovery-port";
 
 /** Resolves profile launch settings and validated executable path for a model-catalog preview. */
 export const resolveRuntimePreviewLaunch = ({
@@ -25,8 +25,7 @@ export const resolveRuntimePreviewLaunch = ({
       runtimeProfileId ?? defaultRuntimeProfileId(kind),
       { includeSecrets: true, expectedKind: kind },
     );
-    const { path: executablePath } = yield* validateExactToolPath(
-      toolDiscovery,
+    const { path: executablePath } = yield* toolDiscovery.validateToolPath(
       kind,
       launch.profile.executablePath,
     );

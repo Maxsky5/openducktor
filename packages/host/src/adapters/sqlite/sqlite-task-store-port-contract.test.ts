@@ -4,10 +4,8 @@ import type { AgentSessionRecord } from "@openducktor/contracts";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import type { TaskStorePort } from "../../ports/task-repository-ports";
-import {
-  createAgentSessionRecord,
-  describeTaskStorePortContract,
-} from "../../ports/task-store-port-contract.test-support";
+import { createAgentSessionRecord } from "../../ports/task-store-port-contract-fixtures";
+import { describeTaskStorePortContract } from "../../ports/task-store-port-contract.test-support";
 import { createSqliteTaskRepository } from "./sqlite-task-repository";
 import { createSqliteTaskStoreHarness, insertRawTask } from "./sqlite-task-store-test-support";
 import { tasks, taskSessions } from "./sqlite-host-database-schema";

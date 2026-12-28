@@ -219,7 +219,6 @@ const serviceOverrides: Parameters<typeof createClaudeServiceFixture>[3] = {
   processEnv: { ...process.env },
   toolDiscovery: {
     discoverTool: () => Effect.die("unused"),
-    resolveTool: () => Effect.die("unused"),
     resolveToolPath: (toolId) =>
       Effect.succeed(toolId === "git" ? gitExecutable : process.execPath),
     validateToolPath: () =>

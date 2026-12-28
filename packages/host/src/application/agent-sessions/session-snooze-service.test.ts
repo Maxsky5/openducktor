@@ -18,7 +18,7 @@ import { TestClock } from "effect/testing";
 import { handoffChatKey } from "../../domain/handoff-chat-key";
 import { HostOperationError, HostValidationError } from "../../effect/host-errors";
 import type { SessionSnoozeStorePort } from "../../ports/session-snooze-store-port";
-import { createAgentSessionRecord } from "../../ports/task-store-port-contract.test-support";
+import { createAgentSessionRecord } from "../../ports/task-store-port-contract-fixtures";
 import { taskCardFixture } from "../../test-support/task-card-fixture";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { createTestRunnerRegistry } from "../../test-support/runner-registry";

@@ -1,7 +1,7 @@
 import type { AgentSessionLiveRef, RuntimeKind } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { BUILTIN_TASK_ASSIGNMENT } from "../../application/tasks/task-workflows";
-import { createAgentSessionRecord } from "../../ports/task-store-port-contract.test-support";
+import { createAgentSessionRecord } from "../../ports/task-store-port-contract-fixtures";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { workspaceSessionOwnership } from "../../test-support/workspace-session-ownership";
 import type { SqliteTaskStoreTestHarness } from "./sqlite-task-store-test-support";

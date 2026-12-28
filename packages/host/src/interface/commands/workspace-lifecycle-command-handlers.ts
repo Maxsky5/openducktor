@@ -5,39 +5,18 @@ import type { WorkspaceLifecycleService } from "../../application/workspaces/wor
 import type { WorkspaceSettingsService } from "../../application/workspaces/workspace-settings-service";
 import { HostValidationError } from "../../effect/host-errors";
 import type { HostCommandHandlerDefinitions } from "../router/host-command-router";
-import {
-  commandInputRecordSchema,
-  commandInputStringSchema,
-  type CommandInputRecord,
-  type HostCommandArgs,
-  parseCommandInput,
-  requireNoArgs,
-  requireRecord,
-  requireString,
-} from "./command-inputs";
+import { commandInputStringSchema, parseCommandInput, requireNoArgs } from "./command-inputs";
+import { parseRepoPathInput } from "./task-command-inputs";
 
 const workspaceRemoveInputSchema = z.object({
   workspaceId: commandInputStringSchema,
   removeTaskWorktrees: z.boolean(),
 });
 
-const requireWorkspaceTarget = (command: string, args: HostCommandArgs) => {
-  const record: CommandInputRecord = requireRecord(
-    commandInputRecordSchema.safeParse(args),
-    `${command} input`,
-  );
-  return {
-    workspaceId: requireString(
-      commandInputStringSchema.safeParse(record.workspaceId),
-      "workspaceId",
-    ),
-  };
-};
-
 export const createWorkspaceLifecycleCommandHandlers = (
   workspaceSettingsService: Pick<
     WorkspaceSettingsService,
-    "getWorkspaceCatalog" | "reopenWorkspace" | "resolveWorkspacePath"
+    "getWorkspaceCatalog" | "resolveWorkspacePath"
   >,
   lifecycleService: Pick<
     WorkspaceLifecycleService,
@@ -54,9 +33,9 @@ export const createWorkspaceLifecycleCommandHandlers = (
         parseCommandInput(workspaceResolvePathInputSchema, args, "workspace_resolve_path").repoPath,
       ),
     workspace_close: (args) =>
-      lifecycleService.closeWorkspace(requireWorkspaceTarget("workspace_close", args)),
+      lifecycleService.closeWorkspace(parseRepoPathInput(args, "workspace_close input")),
     workspace_reopen: (args) =>
-      lifecycleService.reopenWorkspace(requireWorkspaceTarget("workspace_reopen", args)),
+      lifecycleService.reopenWorkspace(parseRepoPathInput(args, "workspace_reopen input")),
     workspace_remove: (args) => {
       const parsed = workspaceRemoveInputSchema.safeParse(args);
       if (!parsed.success) {

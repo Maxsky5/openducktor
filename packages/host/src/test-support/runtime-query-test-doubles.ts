@@ -18,29 +18,17 @@ export const unexpectedRuntimeQueries = {
   readUsageLimitRecovery: () => Effect.die(new Error("Unexpected query: readUsageLimitRecovery")),
 } satisfies AgentRuntimeQueryAdapterPort;
 
+const unexpectedNativeQuery = (name: string) => async (): Promise<never> => {
+  throw new Error(`Unexpected query: ${name}`);
+};
+
 export const unexpectedNativeRuntimeQueries = {
-  resolveSessionParent: async () => {
-    throw new Error("Unexpected query: resolveSessionParent");
-  },
-  loadRuntimeCatalog: async () => {
-    throw new Error("Unexpected query: loadRuntimeCatalog");
-  },
-  searchFiles: async () => {
-    throw new Error("Unexpected query: searchFiles");
-  },
-  loadSessionHistory: async () => {
-    throw new Error("Unexpected query: loadSessionHistory");
-  },
-  loadSessionTodos: async () => {
-    throw new Error("Unexpected query: loadSessionTodos");
-  },
-  loadSessionDiff: async () => {
-    throw new Error("Unexpected query: loadSessionDiff");
-  },
-  loadFileStatus: async () => {
-    throw new Error("Unexpected query: loadFileStatus");
-  },
-  loadSessionMcpServers: async () => {
-    throw new Error("Unexpected query: loadSessionMcpServers");
-  },
+  resolveSessionParent: unexpectedNativeQuery("resolveSessionParent"),
+  loadRuntimeCatalog: unexpectedNativeQuery("loadRuntimeCatalog"),
+  searchFiles: unexpectedNativeQuery("searchFiles"),
+  loadSessionHistory: unexpectedNativeQuery("loadSessionHistory"),
+  loadSessionTodos: unexpectedNativeQuery("loadSessionTodos"),
+  loadSessionDiff: unexpectedNativeQuery("loadSessionDiff"),
+  loadFileStatus: unexpectedNativeQuery("loadFileStatus"),
+  loadSessionMcpServers: unexpectedNativeQuery("loadSessionMcpServers"),
 } satisfies NativeAgentRuntimeQueries & import("@openducktor/core").AgentSessionQueryParentPort;

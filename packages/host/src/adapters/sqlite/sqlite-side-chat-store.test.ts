@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { SideChat, WorkspaceRef } from "@openducktor/contracts";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { Effect, Result } from "effect";
-import { createAgentSessionRecord } from "../../ports/task-store-port-contract.test-support";
+import { createAgentSessionRecord } from "../../ports/task-store-port-contract-fixtures";
 import { createSqliteRuntimeHandoffStore } from "./sqlite-runtime-handoffs";
 import { createSqliteSideChatStore } from "./sqlite-side-chat-store";
 import { createSqliteTaskRepository } from "./sqlite-task-repository";

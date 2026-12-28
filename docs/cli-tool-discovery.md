@@ -6,10 +6,10 @@ A consumer asks `ToolDiscoveryPort` for a tool. It does not search files, read `
 
 ```ts
 const codexPath = yield* toolDiscovery.resolveToolPath("codex");
-const githubCli = yield* toolDiscovery.resolveTool("githubCli");
+const githubCli = yield* toolDiscovery.discoverTool("githubCli");
 ```
 
-`resolveToolPath` returns the executable path. `resolveTool` also returns the source data that diagnostics can show. Failure uses a typed host error with an install or settings action.
+`resolveToolPath` returns the executable path and keeps it for the next call. `discoverTool` searches again on each call, and it also returns the source data that diagnostics can show. Failure uses a typed host error with an install or settings action.
 
 ## Saved runtime paths
 

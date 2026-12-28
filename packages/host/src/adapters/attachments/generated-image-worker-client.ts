@@ -59,41 +59,29 @@ const prepareHistoryImage = (
       if (result.kind !== "revision") return yield* imageWorkerFailure(item.id, "protocol");
       return codexImageGenerationPart(item, context, result.revision);
     }
-    if (item.result === undefined) return codexImageGenerationPart(item, context);
-    yield* exchangeImageWorkerMessage(
-      channel,
-      {
-        kind: "history-start",
-        image: { item: { ...item, result: "" }, context },
-        hasInlineOutput: item.result.length > 0,
-      },
-      item.id,
-      "ack",
-    );
-    if (item.status === "completed" && item.savedPath === undefined) {
-      let offset = 0;
-      while (offset < item.result.length) {
-        let end = Math.min(offset + HISTORY_CHUNK_CHARACTERS, item.result.length);
-        // Match whole-string UTF-8 encoding when a surrogate pair crosses a chunk boundary.
-        const tail = item.result.charCodeAt(end - 1);
-        if (end < item.result.length && tail >= 0xd800 && tail <= 0xdbff) end--;
-        yield* exchangeImageWorkerMessage(
-          channel,
-          { kind: "history-chunk", chunk: item.result.slice(offset, end) },
-          item.id,
-          "ack",
-        );
-        offset = end;
-      }
+    if (item.status !== "completed" || !item.result) return codexImageGenerationPart(item, context);
+    let offset = 0;
+    while (offset < item.result.length) {
+      let end = Math.min(offset + HISTORY_CHUNK_CHARACTERS, item.result.length);
+      // Match whole-string UTF-8 encoding when a surrogate pair crosses a chunk boundary.
+      const tail = item.result.charCodeAt(end - 1);
+      if (end < item.result.length && tail >= 0xd800 && tail <= 0xdbff) end--;
+      yield* exchangeImageWorkerMessage(
+        channel,
+        { kind: "history-chunk", chunk: item.result.slice(offset, end) },
+        item.id,
+        "ack",
+      );
+      offset = end;
     }
     const result = yield* exchangeImageWorkerMessage(
       channel,
       { kind: "history-end" },
       item.id,
-      "history",
+      "revision",
     );
-    if (result.kind !== "history") return yield* imageWorkerFailure(item.id, "protocol");
-    return result.part;
+    if (result.kind !== "revision") return yield* imageWorkerFailure(item.id, "protocol");
+    return codexImageGenerationPart(item, context, result.revision);
   });
 
 /** The host owns this pool and must await shutdown before it exits. */

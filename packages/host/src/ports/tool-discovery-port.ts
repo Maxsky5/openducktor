@@ -33,20 +33,11 @@ export type ResolvedTool = {
 };
 
 export type ToolDiscoveryPort = {
+  /** Searches again on each call. It does not use the paths that `resolveToolPath` keeps. */
   discoverTool(toolId: ToolDiscoveryId): Effect.Effect<ResolvedTool, ToolDiscoveryError>;
-  resolveTool(toolId: ToolDiscoveryId): Effect.Effect<ResolvedTool, ToolDiscoveryError>;
   resolveToolPath(toolId: ToolDiscoveryId): Effect.Effect<string, ToolDiscoveryError>;
   validateToolPath(
     toolId: ToolDiscoveryId,
     executablePath: string,
   ): Effect.Effect<ResolvedTool, ToolDiscoveryError>;
 };
-
-export const discoverToolFresh = (port: ToolDiscoveryPort, toolId: ToolDiscoveryId) =>
-  port.discoverTool(toolId);
-
-export const validateExactToolPath = (
-  port: Pick<ToolDiscoveryPort, "validateToolPath">,
-  toolId: ToolDiscoveryId,
-  executablePath: string,
-) => port.validateToolPath(toolId, executablePath);

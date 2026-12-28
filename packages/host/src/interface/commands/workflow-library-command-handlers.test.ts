@@ -4,32 +4,8 @@ import type { WorkflowLibraryService } from "../../application/workflow-library/
 import { createWorkflowLibraryCommandHandlers } from "./workflow-library-command-handlers";
 
 const handlersWith = (service: Partial<WorkflowLibraryService>) =>
-  // SAFETY: every service member exists; the members that a test does not name fail when called.
-  createWorkflowLibraryCommandHandlers({
-    ...Object.fromEntries(
-      [
-        "library",
-        "document",
-        "versions",
-        "taskMoves",
-        "roleImpact",
-        "exportWorkflow",
-        "importPreview",
-        "create",
-        "duplicate",
-        "saveDraft",
-        "discardDraft",
-        "publish",
-        "moveTasks",
-        "deleteWorkflow",
-        "importCommit",
-        "saveRole",
-        "deleteRole",
-        "setWorkspaceWorkflows",
-      ].map((name) => [name, () => Effect.die(`${name} was not expected`)]),
-    ),
-    ...service,
-  } as WorkflowLibraryService);
+  // SAFETY: each test gives the service members that its commands call.
+  createWorkflowLibraryCommandHandlers(service as WorkflowLibraryService);
 
 describe("workflow library command handlers", () => {
   test("passes the parsed input to the service", async () => {

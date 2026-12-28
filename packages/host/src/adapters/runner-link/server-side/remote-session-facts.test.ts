@@ -88,7 +88,6 @@ const openFactLink = async (
     live.registerRuntimeAdapter(
       createAgentSessionRuntimeAdapterTestDouble(registration, {
         listSnapshots: () => Effect.succeed([]),
-        listRetainedSnapshots: () => Effect.succeed([]),
       }),
     ),
   );

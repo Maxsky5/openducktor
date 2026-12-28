@@ -3,25 +3,14 @@ import { TEST_RUNNER_ID } from "../test-support/runner-id";
 import { Effect } from "effect";
 import { createNodePtyPort } from "../adapters/node/pty-process-adapter";
 import { createTerminalSessionEngine } from "../application/terminals/terminal-session-engine";
-import { createTerminalLaunchEnvironment } from "../infrastructure/terminals/terminal-launch-environment";
 import type { TerminalNativeFixture } from "./terminal-action-native.fixture";
 
 export async function checkSubmit({
   root,
-  shell,
+  launchEnvironment,
   wait,
   notifyTerminalChange,
 }: TerminalNativeFixture) {
-  const environment = createTerminalLaunchEnvironment({
-    readEnv: () => ({
-      HOME: root,
-      ZDOTDIR: root,
-      PATH: process.env.PATH!,
-      SHELL: shell,
-      TERM: "xterm-256color",
-    }),
-    readUserShell: () => shell,
-  });
   const engine = createTerminalSessionEngine({
     runnerId: TEST_RUNNER_ID,
     hostInstanceId: "native-test-host",
@@ -46,7 +35,7 @@ export async function checkSubmit({
       let message = "";
       let typed = false;
       const exited = Promise.withResolvers<void>();
-      const plans = await Effect.runPromise(environment.command(lines));
+      const plans = await Effect.runPromise(launchEnvironment.command(lines));
       const grid = { columns: 120, rows: 24 };
       const action = await Effect.runPromise(
         engine.startCommand(

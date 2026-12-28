@@ -10,7 +10,7 @@ import { Effect } from "effect";
 import { errorMessage, type HostOperationErrorAggregate } from "../../effect/host-errors";
 import type { RuntimeExecutableProbeLaunch } from "../../ports/runtime-executable-probe-port";
 import type { RuntimeHealthPort } from "../../ports/runtime-health-port";
-import { discoverToolFresh, type ToolDiscoveryPort } from "../../ports/tool-discovery-port";
+import type { ToolDiscoveryPort } from "../../ports/tool-discovery-port";
 import type { RuntimeDefinitionsService } from "./runtime-definitions-service";
 import {
   buildProfileNonSecretLaunch,
@@ -109,7 +109,7 @@ const checkRuntimeExecutable = ({
     if (input.mode === "validate") {
       return yield* checkHealth(runtimeHealth, kind, input.paths?.[kind] ?? "");
     }
-    const discovery = yield* Effect.result(discoverToolFresh(toolDiscovery, kind));
+    const discovery = yield* Effect.result(toolDiscovery.discoverTool(kind));
     if (discovery._tag === "Failure") {
       return invalidRow(kind, "", discovery.failure);
     }

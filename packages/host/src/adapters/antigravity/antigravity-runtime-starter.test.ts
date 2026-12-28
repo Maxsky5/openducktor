@@ -69,7 +69,6 @@ afterAll(() => rmSync(fixtureDirectory, { recursive: true, force: true }));
 
 const toolDiscovery: ToolDiscoveryPort = {
   discoverTool: () => Effect.die(new Error("Unexpected tool discovery.")),
-  resolveTool: () => Effect.die(new Error("Unexpected tool discovery.")),
   resolveToolPath: () => Effect.die(new Error("Unexpected tool discovery.")),
   validateToolPath: (_toolId, executablePath) =>
     Effect.succeed({

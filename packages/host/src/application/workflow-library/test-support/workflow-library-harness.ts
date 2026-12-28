@@ -1,3 +1,4 @@
+import { createSqliteWorkflowLibraryStore } from "../../../adapters/sqlite/sqlite-workflow-library-store";
 import { Database } from "bun:sqlite";
 import { expect, onTestFinished } from "bun:test";
 import type {
@@ -9,7 +10,6 @@ import type {
 import { Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { createSqliteTaskStoreHarness } from "../../../adapters/sqlite/sqlite-task-store-test-support";
-import { createTestWorkflowLibraryStore } from "../../../test-support/workflow-library-fixtures";
 import { createTaskWorkflowVersionCache } from "../../tasks/task-workflows";
 import {
   createWorkflowLibraryService,
@@ -30,7 +30,7 @@ export const createWorkflowLibraryHarness = async () => {
   const libraryEvents: WorkflowLibraryChange["scope"][] = [];
   const draftWrites: WorkflowDraftWrite[] = [];
   const service = createWorkflowLibraryService({
-    store: createTestWorkflowLibraryStore({ ...database, cache }),
+    store: createSqliteWorkflowLibraryStore({ ...database, cache }),
     runningTaskSessions: () => Effect.succeed([...running]),
     publishMovedTasks: (tasks) => Effect.sync(() => void movedPublications.push([...tasks])),
     publishLibraryChanged: (change) => {

@@ -1,28 +1,9 @@
-import type {
-  TaskWorktreeInput,
-  TaskWorktreeService,
-} from "../../application/tasks/worktrees/task-worktree-service";
+import type { TaskWorktreeService } from "../../application/tasks/worktrees/task-worktree-service";
 import type { HostCommandHandlerDefinitions } from "../router/host-command-router";
-import {
-  commandInputRecordSchema,
-  commandInputStringSchema,
-  type HostCommandArgs,
-  requireRecord,
-  requireString,
-} from "./command-inputs";
-
-const parseTaskWorktreeInput = (args: HostCommandArgs): TaskWorktreeInput => {
-  const record = requireRecord(commandInputRecordSchema.safeParse(args), "task_worktree_get input");
-  return {
-    workspaceId: requireString(
-      commandInputStringSchema.safeParse(record.workspaceId),
-      "workspaceId",
-    ),
-    taskId: requireString(commandInputStringSchema.safeParse(record.taskId), "taskId"),
-  };
-};
+import { parseTaskIdInput } from "./task-command-inputs";
 
 export const createTaskWorktreeCommandHandlers = (taskWorktreeService: TaskWorktreeService) =>
   ({
-    task_worktree_get: (args) => taskWorktreeService.getTaskWorktree(parseTaskWorktreeInput(args)),
+    task_worktree_get: (args) =>
+      taskWorktreeService.getTaskWorktree(parseTaskIdInput(args, "task_worktree_get input")),
   }) satisfies HostCommandHandlerDefinitions;

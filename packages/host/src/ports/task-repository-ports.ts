@@ -15,6 +15,7 @@ import type {
   TaskMetadataArtifact,
   TaskMetadataPayload,
   TaskUpdatePatch,
+  WorkspaceRef,
 } from "@openducktor/contracts";
 import type { Effect, Result } from "effect";
 import {
@@ -283,10 +284,7 @@ type DirectMergeRepository = {
   }): Effect.Effect<boolean, TaskStoreError>;
 };
 export type RepoStoreDiagnostics = {
-  diagnoseRepoStore(input: {
-    workspaceId: string;
-    prepare?: boolean;
-  }): Effect.Effect<RepoStoreHealth, TaskStoreError>;
+  diagnoseRepoStore(input: WorkspaceRef): Effect.Effect<RepoStoreHealth, TaskStoreError>;
 };
 /** A task and the working directories of its sessions. */
 export type TaskWorktreeDirectories = {

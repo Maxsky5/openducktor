@@ -3,30 +3,24 @@ import type { RuntimeKind } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { createDefaultGlobalConfig } from "../config/global-config";
 import { serverConfigOf } from "../config/server-settings";
-import { HostValidationError } from "../effect/host-errors";
 import type { SettingsConfigPort } from "../ports/settings-config-port";
 
-const createSettingsConfig = (
-  resolveExecutablePath: () => Effect.Effect<string, HostValidationError>,
+/** Settings with one enabled runtime that has a fixed executable path. */
+export const createFixedRuntimeSettingsConfig = (
   kind: RuntimeKind,
+  executablePath: string,
 ): SettingsConfigPort => {
   const readConfig = () =>
-    resolveExecutablePath().pipe(
-      Effect.map((executablePath) => {
-        const config = createDefaultGlobalConfig();
-        return {
-          ...config,
-          agentRuntimes: {
-            ...config.agentRuntimes,
-            [kind]: {
-              ...config.agentRuntimes[kind],
-              enabled: true,
-              executablePath,
-            },
-          },
-        };
-      }),
-    );
+    Effect.sync(() => {
+      const config = createDefaultGlobalConfig();
+      return {
+        ...config,
+        agentRuntimes: {
+          ...config.agentRuntimes,
+          [kind]: { ...config.agentRuntimes[kind], enabled: true, executablePath },
+        },
+      };
+    });
   return withSettingsConfigMutationTestMethods({
     readConfig,
     updateConfig: (change) =>
@@ -35,8 +29,3 @@ const createSettingsConfig = (
       ),
   });
 };
-
-export const createFixedRuntimeSettingsConfig = (
-  kind: RuntimeKind,
-  executablePath: string,
-): SettingsConfigPort => createSettingsConfig(() => Effect.succeed(executablePath), kind);

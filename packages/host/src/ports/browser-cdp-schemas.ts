@@ -8,6 +8,15 @@ import { z } from "zod";
 /** Command parameters, results, and event parameters before a reader parses them. */
 export const cdpPayloadSchema = z.record(z.string(), z.json());
 
+/** A CDP command from an automation or DevTools client to the proxy. */
+export const cdpClientMessageSchema = z.object({
+  id: z.number().int(),
+  method: z.string().min(1),
+  params: cdpPayloadSchema.optional(),
+  sessionId: z.string().optional(),
+});
+export type CdpClientMessage = z.infer<typeof cdpClientMessageSchema>;
+
 export const executionContextCreatedSchema = z.object({
   context: z.object({
     id: z.number().int(),
@@ -183,12 +192,8 @@ export const targetSessionEventSchema = z.object({ sessionId: z.string() });
 export const targetInfoResultSchema = z.object({
   targetInfo: z.object({
     targetId: z.string(),
-    type: z.string(),
     title: z.string(),
     url: z.string(),
-    attached: z.boolean().optional(),
-    openerId: z.string().optional(),
-    browserContextId: z.string().optional(),
   }),
 });
 
