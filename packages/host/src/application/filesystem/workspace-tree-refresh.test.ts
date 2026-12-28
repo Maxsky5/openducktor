@@ -436,7 +436,6 @@ describe("workspace tree refresh", () => {
       readCheckout: () => Effect.succeed({ root, commonDirectory: `${root}/.git` }),
       listChangedFiles: () => Effect.succeed([]),
       getFileTreeContext: () => Effect.succeed(context),
-      getRepositoryRoot: () => Effect.succeed(root),
       listFiles: () => Effect.succeed(inventory),
       listFileRegions: (_root, regions) => {
         projections += 1;

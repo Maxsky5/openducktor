@@ -100,21 +100,18 @@ const createFakeGitPort = ({
       isRepository ? { root: repositoryRoot, commonDirectory: `${repositoryRoot}/.git` } : null,
     ),
   getCurrentBranch: () => Effect.succeed({ name: "main", detached: false }),
-  getRepositoryRoot: () => Effect.succeed(repositoryRoot),
-  listFiles: (_rootPath, relativePath) =>
+  listFiles: () =>
     Effect.succeed(
-      files
-        .filter((path) => relativePath === undefined || path === relativePath)
-        .map((path) => {
-          const entry: GitFileListEntry = {
-            kind: directories.includes(path) ? "directory" : "file",
-            path,
-          };
-          if (worktreeDirectories.includes(path)) {
-            entry.worktreeKind = "directory";
-          }
-          return entry;
-        }),
+      files.map((path) => {
+        const entry: GitFileListEntry = {
+          kind: directories.includes(path) ? "directory" : "file",
+          path,
+        };
+        if (worktreeDirectories.includes(path)) {
+          entry.worktreeKind = "directory";
+        }
+        return entry;
+      }),
     ),
   getStatus: () => Effect.succeed(statuses),
   listChangedFiles: () =>
@@ -574,7 +571,7 @@ describe("createWorkspaceFilesService", () => {
     );
   });
 
-  test("requires a Git repository when reading a workspace file", async () => {
+  test("requires a checkout for workspace file actions without a scope", async () => {
     const service = createWorkspaceFilesService(
       createFakeFilesystem({
         stats: {
@@ -588,6 +585,9 @@ describe("createWorkspaceFilesService", () => {
     const input = readInput("README.md");
     await expect(Effect.runPromise(service.readTextFile(input))).rejects.toThrow("Git checkout");
     await expect(Effect.runPromise(service.prepareDownload(input))).rejects.toThrow("Git checkout");
+    await expect(
+      Effect.runPromise(service.writeTextFile({ ...input, contents: "new", revision: "v1" })),
+    ).rejects.toThrow("Git checkout");
   });
 
   test("accepts contained files whose names begin with two dots", async () => {

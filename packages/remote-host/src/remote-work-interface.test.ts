@@ -93,7 +93,6 @@ const fixture = async ({
   const gitPort = {
     readCheckout: (root) =>
       Effect.succeed(root === mediaRoot ? { root, commonDirectory: root } : null),
-    listFiles: () => Effect.die("Media streams and downloads must not list Git files"),
     getCurrentBranch: () => Effect.succeed({ name: "main", detached: false }),
   } satisfies Parameters<typeof createWorkspaceTextFileService>[1];
   const files = createWorkspaceTextFileService(createFilesystemAdapter(), gitPort);

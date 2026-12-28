@@ -403,12 +403,12 @@ A client can list `history.compact_pages.v1` in its optional capabilities to loa
 
 A client can list `tasks.shared_workflow.v1` in its optional capabilities. On that admission, the host can send the `tasks_list` result as `{ projections, tasks }` when the table reduces the result size. Each projection contains `workflow`, `workflowSteps`, `availableActions`, and `agentWorkflows`. Each task carries the other task-card fields and a zero-based `projection` index. The client validates these fields and reconstructs complete task cards in the same order. Clients that omit the capability receive the task-card array. Clients that request it accept both formats.
 
-## File previews and downloads
+## File previews, downloads and saves
 
-`filesystem_read_text_file` and `filesystem_prepare_file_download` use the same path checks. Both can read files that Git ignores.
+`filesystem_read_text_file`, `filesystem_prepare_file_download` and `filesystem_write_text_file` use the same path checks. They can access files that Git ignores.
 The runner checks that the requested path and the resolved target stay inside the selected directory.
 A chat request uses the saved session directory. A request without a scope requires a Git checkout. A local file can be outside a checkout.
-For a workspace or chat save, Git must list the file and its resolved target.
+A save requires an existing text file with the same revision. If the client sends an expected branch, the runner also checks that branch before it writes.
 
 ## Media streams
 

@@ -84,9 +84,6 @@ export type GitFileListEntry = {
   path: string;
   worktreeKind?: "directory" | "file";
 };
-export type GitFileListOptions = {
-  caseInsensitive?: boolean;
-};
 export type GitWorktreeStatusData = {
   currentBranch: GitCurrentBranch;
   fileStatuses: FileStatus[];
@@ -247,11 +244,7 @@ export type MachineGitPort = {
   listRemoteEndpoints(workingDir: string): Effect.Effect<GitRemoteEndpoint[], GitPortError>;
   listBranches(workingDir: string): Effect.Effect<GitBranch[], GitPortError>;
   readBranchRefs(repoPath: string): Effect.Effect<GitBranchRefs, GitPortError>;
-  listFiles(
-    workingDir: string,
-    relativePath?: string,
-    options?: GitFileListOptions,
-  ): Effect.Effect<GitFileListEntry[], GitPortError>;
+  listFiles(workingDir: string): Effect.Effect<GitFileListEntry[], GitPortError>;
   getFileTreeContext(
     workingDir: string,
     targetBranch?: string,

@@ -1,23 +1,14 @@
-import type {
-  GitReadContext,
-  WorkspaceFileScope,
-  WorkspaceTextFileReadInput,
-} from "@openducktor/contracts";
+import type { GitReadContext, WorkspaceTextFileReadInput } from "@openducktor/contracts";
 import { Data, Effect } from "effect";
 import {
   findInCauseChain,
   type HostErrorDetails,
   HostValidationError,
-  type HostValidationErrorAggregate,
   isPathNotFoundError,
 } from "../../effect/host-errors";
 import type { FilesystemPort } from "../../ports/filesystem-port";
-import type { GitFileListOptions, MachineGitPort } from "../../ports/git-port";
-import {
-  isContainedPath,
-  requireRelativePath,
-  toWorkspaceRelativeCanonicalGitPath,
-} from "./workspace-files-paths";
+import type { MachineGitPort } from "../../ports/git-port";
+import { isContainedPath, requireRelativePath } from "./workspace-files-paths";
 
 export const workspaceFileValidationError = <Details extends object>(
   cause: unknown,
@@ -68,14 +59,7 @@ export const canonicalizeWorkspaceRoot = (filesystem: FilesystemPort, rootPath: 
     return canonicalRoot;
   });
 
-/** One file list request. A read context shares the checkout read with the rest of a refresh. */
-type FileListRead = {
-  relativePath?: string | undefined;
-  options?: GitFileListOptions;
-  readContext?: GitReadContext | undefined;
-};
-
-const requireWorkspaceCheckout = (
+export const requireWorkspaceCheckout = (
   gitPort: Pick<MachineGitPort, "readCheckout">,
   canonicalRoot: string,
   readContext?: GitReadContext,
@@ -101,32 +85,8 @@ const requireWorkspaceCheckout = (
         }),
       );
     }
+    return checkout.root;
   });
-
-export const loadWorkspaceFileEntries = (
-  gitPort: Pick<MachineGitPort, "readCheckout" | "listFiles">,
-  canonicalRoot: string,
-  { relativePath, options, readContext }: FileListRead = {},
-) =>
-  Effect.gen(function* () {
-    yield* requireWorkspaceCheckout(gitPort, canonicalRoot, readContext);
-    return yield* gitPort.listFiles(canonicalRoot, relativePath, options).pipe(
-      Effect.mapError((cause) =>
-        workspaceFileValidationError(cause, `Unable to list Git files for '${canonicalRoot}'.`, {
-          rootPath: canonicalRoot,
-        }),
-      ),
-    );
-  });
-
-const loadWorkspaceFilePaths = (
-  gitPort: Pick<MachineGitPort, "readCheckout" | "listFiles">,
-  canonicalRoot: string,
-  read: FileListRead = {},
-) =>
-  loadWorkspaceFileEntries(gitPort, canonicalRoot, read).pipe(
-    Effect.map((entries) => entries.map((entry) => entry.path)),
-  );
 
 const canonicalizeContainedWorkspaceFile = (
   filesystem: FilesystemPort,
@@ -159,19 +119,8 @@ const canonicalizeContainedWorkspaceFile = (
     return canonicalPath;
   });
 
-/** A read failure of a file request, with the field and details of the access failure. */
-const mapReadAccessFailure = (cause: WorkspaceFileAccessError): HostValidationErrorAggregate =>
-  new HostValidationError({
-    message: findInCauseChain(cause, isPathNotFoundError)
-      ? `The file no longer exists: ${cause.details.relativePath}`
-      : cause.message,
-    field: cause.field,
-    details: cause.details,
-    cause,
-  });
-
-/** Previews and downloads read a specific file, including files that Git ignores. */
-export const resolveReadableWorkspaceFile = (
+/** Previews, downloads and saves resolve the path on disk, including files that Git ignores. */
+export const resolveWorkspaceFile = (
   filesystem: FilesystemPort,
   gitPort: Pick<MachineGitPort, "readCheckout">,
   input: Pick<WorkspaceTextFileReadInput, "rootPath" | "relativePath" | "scope" | "readContext">,
@@ -185,59 +134,23 @@ export const resolveReadableWorkspaceFile = (
       filesystem,
       canonicalRoot,
       relativePath,
-    ).pipe(Effect.mapError(mapReadAccessFailure));
+    );
     return { canonicalRoot, relativePath, canonicalPath };
   });
 
-/** Saves require Git to list both paths unless the user selected a local file. */
-export const resolveWritableWorkspaceFile = (
-  filesystem: FilesystemPort,
-  gitPort: Pick<MachineGitPort, "readCheckout" | "listFiles">,
-  canonicalRoot: string,
-  relativePath: string,
-  scope: WorkspaceFileScope | undefined,
-) =>
-  Effect.gen(function* () {
-    if (scope?.kind === "local")
-      return yield* canonicalizeContainedWorkspaceFile(filesystem, canonicalRoot, relativePath);
-    const listedFilePaths = yield* loadWorkspaceFilePaths(gitPort, canonicalRoot, { relativePath });
-    if (!listedFilePaths.includes(relativePath)) {
-      return yield* new WorkspaceFileAccessError({
-        code: "unavailable_file",
-        field: "relativePath",
-        message: `File '${relativePath}' is not available in the workspace file tree.`,
-        details: { rootPath: canonicalRoot, relativePath },
-      });
-    }
-    const canonicalPath = yield* canonicalizeContainedWorkspaceFile(
-      filesystem,
-      canonicalRoot,
-      relativePath,
-    );
-    const canonicalRelativePath = toWorkspaceRelativeCanonicalGitPath(
-      filesystem,
-      canonicalRoot,
-      canonicalPath,
-    );
-    const requestedPath = filesystem.join(canonicalRoot, relativePath);
-    if (filesystem.relative(requestedPath, canonicalPath) === "") {
-      return canonicalPath;
-    }
-    const targetPaths = yield* loadWorkspaceFilePaths(gitPort, canonicalRoot, {
-      relativePath: canonicalRelativePath,
-      options: { caseInsensitive: true },
-    });
-    const hasCanonicalTarget = targetPaths.some(
-      (targetPath) =>
-        filesystem.relative(filesystem.join(canonicalRoot, targetPath), canonicalPath) === "",
-    );
-    if (!hasCanonicalTarget) {
-      return yield* new WorkspaceFileAccessError({
-        code: "unavailable_file",
-        field: "relativePath",
-        message: `File '${relativePath}' target is not available in the workspace file tree.`,
-        details: { rootPath: canonicalRoot, relativePath },
-      });
-    }
-    return canonicalPath;
-  });
+/** Reads report validation errors. Saves use the specific access failure code. */
+export const resolveReadableWorkspaceFile = (...args: Parameters<typeof resolveWorkspaceFile>) =>
+  resolveWorkspaceFile(...args).pipe(
+    Effect.catchTag("WorkspaceFileAccessError", (cause) =>
+      Effect.fail(
+        new HostValidationError({
+          message: findInCauseChain(cause, isPathNotFoundError)
+            ? `The file no longer exists: ${cause.details.relativePath}`
+            : cause.message,
+          field: cause.field,
+          details: cause.details,
+          cause,
+        }),
+      ),
+    ),
+  );

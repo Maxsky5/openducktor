@@ -122,18 +122,6 @@ describe("createGitCliAdapter", () => {
       { kind: "file", path: "entry", worktreeKind: "directory" },
     ]);
   });
-  test("limits a file lookup to one literal path", async () => {
-    const git = createGitCliAdapter({
-      runner: createRunner({
-        "ls-files -t -s -co -k --exclude-standard -z -- :(literal)src/[index].ts":
-          "H 100644 abc123 0\tsrc/[index].ts\0",
-      }),
-    });
-
-    await expect(Effect.runPromise(git.listFiles("/repo", "src/[index].ts"))).resolves.toEqual([
-      { kind: "file", path: "src/[index].ts" },
-    ]);
-  });
   test("merges overlapping regions across commands without losing collision data", async () => {
     let commands = 0;
     const git = createGitCliAdapter({
@@ -157,18 +145,6 @@ describe("createGitCliAdapter", () => {
       { kind: "file", path: "collision/child.txt" },
     ]);
     expect(commands).toBeGreaterThan(1);
-  });
-  test("limits a case-insensitive file lookup to one literal path", async () => {
-    const git = createGitCliAdapter({
-      runner: createRunner({
-        "ls-files -t -s -co -k --exclude-standard -z -- :(icase,literal)src/index.ts":
-          "H 100644 abc123 0\tsrc/Index.ts\0",
-      }),
-    });
-
-    await expect(
-      Effect.runPromise(git.listFiles("/repo", "src/index.ts", { caseInsensitive: true })),
-    ).resolves.toEqual([{ kind: "file", path: "src/Index.ts" }]);
   });
   test("fails when tagged file output is malformed", async () => {
     const git = createGitCliAdapter({
