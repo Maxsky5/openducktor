@@ -35,7 +35,7 @@ import { createTaskSessionStartPreparationService } from "./task-session-start-p
 import { BUILTIN_TASK_ASSIGNMENT } from "../task-workflows";
 import { createSqliteTaskStoreHarness } from "../../../adapters/sqlite/sqlite-task-store-test-support";
 import { createOperationGuard } from "../../../infrastructure/local-ipc/operation-guard";
-import { createAgentSessionRecord } from "../../../ports/task-store-port-contract.test-support";
+import { createAgentSessionRecord } from "../../../ports/task-store-port-contract-fixtures";
 import { serviceOnTestRunner } from "../../../test-support/test-runner";
 
 const worktreePath = "/worktrees/repo/task-1";
@@ -59,8 +59,6 @@ const createService = (gitOverrides: Partial<MachineGitPort>) => {
       taskStore: createTaskStoreTestDouble({
         getTask: () => Effect.succeed(task({ status: "human_review" })),
       }),
-      gitPort,
-      settingsConfig,
       worktreeStart: createTestRunnerPorts({
         git: gitPort,
         filesystem: createExistingPathsFilesystemTestDouble(new Set(["/repo", worktreePath])),
@@ -240,8 +238,6 @@ const createNewWorktreeService = (
       taskStore: createTaskStoreTestDouble({
         getTask: () => Effect.succeed(task({ status: "ready_for_dev" })),
       }),
-      gitPort,
-      settingsConfig,
       worktreeStart: createTestRunnerPorts(
         {
           git: gitPort,

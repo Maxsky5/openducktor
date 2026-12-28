@@ -2,11 +2,7 @@ import { TASK_CLOSED_STATE } from "@openducktor/contracts";
 import { requireShared } from "../../workspaces/shared-repo-settings-reads";
 import { closeSettings } from "../../workspaces/shared-setting-needs";
 import { Effect } from "effect";
-import { HostDependencyError, HostValidationError } from "../../../effect/host-errors";
-import {
-  requireDependencies,
-  requireMergedTaskCleanupDependencies,
-} from "../support/required-task-dependencies";
+import { HostValidationError } from "../../../effect/host-errors";
 import { enrichTask } from "../support/task-workflow-helpers";
 import { closeMergedTask } from "../support/close-merged-task";
 import type { TaskServiceUseCaseInput, TaskServiceWithMutationProgress } from "../task-service";
@@ -18,36 +14,15 @@ export const createTaskCompleteDirectMergeUseCase = ({
   taskCleanup,
   taskStore,
   taskActivityGuard,
-  settingsConfig,
   taskSessionLifecycleCoordinator,
-  taskWorktreeService,
   terminalService,
   workspaceSettingsService,
-  worktreeFiles,
   worktreeOwners,
   completionState,
 }: TaskServiceUseCaseInput): Pick<TaskServiceWithMutationProgress, "completeDirectMerge"> => ({
   completeDirectMerge(input) {
     return Effect.gen(function* () {
-      const { taskId } = input;
-      const dependencies = {
-        ...(yield* requireDependencies(() =>
-          requireMergedTaskCleanupDependencies(
-            {
-              gitPort,
-              settingsConfig,
-              taskWorktreeService,
-              terminalService,
-              workspaceSettingsService,
-              worktreeFiles,
-            },
-            "task_direct_merge_complete",
-          ),
-        )),
-        taskGit,
-        taskCleanup: taskCleanup,
-      };
-      const { workspaceId } = input;
+      const { workspaceId, taskId } = input;
       yield* taskSessionLifecycleCoordinator.acquireLifecycle(
         workspaceId,
         [taskId],
@@ -72,20 +47,8 @@ export const createTaskCompleteDirectMergeUseCase = ({
         yield* completionState.publish(state);
         return enrichTask(workflow, current);
       }
-      if (taskActivityGuard) {
-        yield* taskActivityGuard.ensureNoUnresolvedHandoff({
-          workspaceId: input.workspaceId,
-          taskId,
-        });
-      }
+      yield* taskActivityGuard.ensureNoUnresolvedHandoff({ workspaceId, taskId });
       if (metadata.agentSessions.length) {
-        if (!taskActivityGuard)
-          return yield* new HostDependencyError({
-            dependency: "taskActivityGuard",
-            operation: "complete direct merge",
-            message:
-              "Task activity guard is required to check sessions before completing direct merge.",
-          });
         const { liveSessionCount } = yield* taskActivityGuard.countLiveSessions({
           workspaceId,
           taskSessions: [{ taskId, sessions: metadata.agentSessions }],
@@ -98,12 +61,15 @@ export const createTaskCompleteDirectMergeUseCase = ({
           });
       }
       const repoConfig = yield* requireShared(
-        yield* dependencies.workspaceSettingsService.readRepoSettings({ workspaceId }),
+        yield* workspaceSettingsService.readRepoSettings({ workspaceId }),
         closeSettings(input.removeWorktree, merge),
       );
       return yield* closeMergedTask(
         {
-          ...dependencies,
+          gitPort,
+          taskGit,
+          taskCleanup,
+          terminalService,
           taskStore,
           completionState,
           taskActivityGuard,

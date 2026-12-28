@@ -18,7 +18,6 @@ import type {
 import type { StoredWorkflowVersion } from "../../ports/workflow-library-store-port";
 
 const keyOf = ({ workflowId, version }: WorkflowVersionKey) => `${workflowId}@${version}`;
-const taskKeyOf = (workspaceId: string, taskId: string) => JSON.stringify([workspaceId, taskId]);
 
 /** The assignment of a task that follows the built-in workflow. */
 export const BUILTIN_TASK_ASSIGNMENT: TaskWorkflowAssignment = Object.freeze({
@@ -108,13 +107,10 @@ export const compileRepositoryWorkflowVersion = (
  * cache never reads the database: the SQLite adapter checks and fills it before it returns task
  * records.
  */
-export const createTaskWorkflowVersionCache = (
-  builtin: TaskWorkflow = specPlanBuildWorkflow,
-): TaskWorkflowVersionCache => {
+export const createTaskWorkflowVersionCache = (): TaskWorkflowVersionCache => {
   const entries = new Map<string, CachedWorkflowVersion>();
   // Entries of a saved role. A lookup still serves them; the next database read compiles them again.
   const stale = new Set<string>();
-  const assignments = new Map<string, TaskWorkflowAssignment>();
   const lookup = (key: WorkflowVersionKey): TaskWorkflow => {
     const entry = entries.get(keyOf(key));
     if (!entry)
@@ -125,20 +121,21 @@ export const createTaskWorkflowVersionCache = (
       });
     return entry.workflow;
   };
-  const cache: TaskWorkflowVersionCache = {
+  return {
     forTask: ({ workflowId, workflowVersion }) => {
       if (workflowVersion !== null) return lookup({ workflowId, version: workflowVersion });
-      if (workflowId !== builtin.reference.id)
+      if (workflowId !== specPlanBuildWorkflow.reference.id)
         throw new HostValidationError({
           field: "workflow",
           message: `A task of workflow "${workflowId}" has no version. Move the task to a published version of the workflow.`,
           details: { workflowId },
         });
-      return builtin;
+      return specPlanBuildWorkflow;
     },
     forReference: ({ id, revision }) =>
-      id === builtin.reference.id && revision === builtin.reference.revision
-        ? builtin
+      id === specPlanBuildWorkflow.reference.id &&
+      revision === specPlanBuildWorkflow.reference.revision
+        ? specPlanBuildWorkflow
         : lookup({ workflowId: id, version: revision }),
     missing: (assignments) => {
       const missing = new Map<string, WorkflowVersionKey>();
@@ -169,14 +166,5 @@ export const createTaskWorkflowVersionCache = (
           stale.delete(key);
         }
     },
-    noteTasks: (tasks) => {
-      for (const { workspaceId, id, workflowId, workflowVersion } of tasks)
-        assignments.set(taskKeyOf(workspaceId, id), { workflowId, workflowVersion });
-    },
-    forTaskId: (workspaceId, taskId) => {
-      const assignment = assignments.get(taskKeyOf(workspaceId, taskId));
-      return assignment && cache.forTask(assignment);
-    },
   };
-  return cache;
 };

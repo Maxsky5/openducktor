@@ -1,15 +1,12 @@
 import type {
   RepoAction,
   RepoActions,
+  TerminalCommandResult,
   TerminalOwnedContext,
   StartupStep,
 } from "@openducktor/contracts";
 import { Data, Deferred, Effect, Option } from "effect";
-import type {
-  StartedCommandTerminal,
-  TerminalCommandResult,
-  TerminalCommandService,
-} from "../terminals/terminal-command";
+import type { StartedCommandTerminal, TerminalCommandService } from "../terminals/terminal-command";
 import { TERMINAL_LIMITS } from "../terminals/terminal-limits";
 import type { TerminalServiceError } from "../terminals/terminal-service-error";
 import type { HostOperationErrorAggregate } from "../../effect/host-errors";

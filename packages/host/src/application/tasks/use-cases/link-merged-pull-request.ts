@@ -9,13 +9,7 @@ import { requireShared } from "../../workspaces/shared-repo-settings-reads";
 import { closeSettings, targetBranchSettings } from "../../workspaces/shared-setting-needs";
 import { Effect } from "effect";
 import { HostValidationError } from "../../../effect/host-errors";
-import { requireWorktreeFiles } from "../../git/git-service-inputs";
 import { requirePullRequestProviderMatch } from "../../pull-requests/pull-request-provider-match";
-import {
-  requireDependencies,
-  requireLinkMergedPullRequestDependencies,
-  requirePullRequestLinkDependencies,
-} from "../support/required-task-dependencies";
 import { completeTaskClosure } from "../support/task-closure";
 import { ensureNoDirectMergeEffect } from "../support/direct-merge-block";
 import { coreTaskTransition, requirePullRequestManagement } from "../support/task-workflow-events";
@@ -32,12 +26,10 @@ export const createTaskLinkMergedPullRequestUseCase = ({
   gitProviderResolver,
   taskStore,
   taskCleanup,
-  settingsConfig,
   taskActivityGuard,
   taskSessionLifecycleCoordinator,
   taskWorktreeService,
   terminalService,
-  worktreeFiles,
   workspaceSettingsService,
   worktreeOwners,
 }: TaskServiceUseCaseInput): Pick<TaskServiceWithMutationProgress, "linkMergedPullRequest"> => ({
@@ -56,17 +48,10 @@ export const createTaskLinkMergedPullRequestUseCase = ({
         metadata.pullRequest.number === pullRequest.number &&
         metadata.pullRequest.state === "merged";
 
-      const providerDependencies = yield* requireDependencies(() =>
-        requirePullRequestLinkDependencies({
-          gitProviderResolver,
-          workspaceSettingsService,
-        }),
-      );
-      const repoSettings =
-        yield* providerDependencies.workspaceSettingsService.readRepoSettings(input);
+      const repoSettings = yield* workspaceSettingsService.readRepoSettings(input);
       const repoConfig = yield* requireShared(repoSettings, closeSettings(removeWorktree, current));
       const { repoPath } = yield* requireCheckout(repoConfig);
-      const provider = yield* providerDependencies.gitProviderResolver.resolve(repoConfig);
+      const provider = yield* gitProviderResolver.resolve(repoConfig);
       const configuredProviderId = provider.getDescriptor().id;
       yield* requirePullRequestProviderMatch({
         configuredProviderId,
@@ -83,19 +68,6 @@ export const createTaskLinkMergedPullRequestUseCase = ({
         return enrichTask(workflow, current);
       }
 
-      const dependencies = {
-        ...(yield* requireDependencies(() =>
-          requireLinkMergedPullRequestDependencies({
-            gitPort,
-            settingsConfig,
-            taskWorktreeService,
-            terminalService,
-            worktreeFiles,
-            workspaceSettingsService,
-          }),
-        )),
-        taskCleanup: taskCleanup,
-      };
       yield* requirePullRequestManagement(current);
       yield* ensureNoDirectMergeEffect({
         operation: "link_merged_pull_request",
@@ -130,13 +102,16 @@ export const createTaskLinkMergedPullRequestUseCase = ({
       }
       let removeCheckedWorktree = false;
       if (!sameExistingPullRequest || removeWorktree) {
-        const branchState = yield* inspectTaskBranches(dependencies, {
-          workspaceId: input.workspaceId,
-          repoPath,
-          task: current,
-          operationLabel: "Pull request linking",
-          config: yield* requireShared(repoSettings, targetBranchSettings([current])),
-        });
+        const branchState = yield* inspectTaskBranches(
+          { gitPort, taskWorktreeService },
+          {
+            workspaceId: input.workspaceId,
+            repoPath,
+            task: current,
+            operationLabel: "Pull request linking",
+            config: yield* requireShared(repoSettings, targetBranchSettings([current])),
+          },
+        );
         if (
           branchState.kind === "unavailable" &&
           (!sameExistingPullRequest || (yield* CurrentBackgroundOperation))
@@ -146,9 +121,6 @@ export const createTaskLinkMergedPullRequestUseCase = ({
             Effect.fail(branchState.error),
           );
         removeCheckedWorktree = removeWorktree && branchState.kind === "available";
-      }
-      if (removeCheckedWorktree) {
-        yield* requireWorktreeFiles(dependencies.worktreeFiles);
       }
       const save = taskStore.setPullRequest({
         workspaceId: input.workspaceId,
@@ -163,7 +135,7 @@ export const createTaskLinkMergedPullRequestUseCase = ({
           workspaceId: input.workspaceId,
           cleanup: cleanupConfirmedMergeClose({
             workspaceId: input.workspaceId,
-            dependencies: { ...dependencies, taskActivityGuard, worktreeOwners },
+            dependencies: { taskCleanup, terminalService, taskActivityGuard, worktreeOwners },
             taskStore,
             lifecycle: taskSessionLifecycleCoordinator,
             repoPath,

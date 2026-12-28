@@ -16,6 +16,7 @@ import type {
   ClaudeWorkingDirectoryRead,
 } from "../ports/claude-session-metadata-port";
 import { HostOperationError } from "../effect/host-errors";
+import type { TaskActivityGuardPort } from "../ports/task-activity-guard-port";
 import type { TaskWorktreeOwnerReader } from "../ports/task-worktree-owner-port";
 import type {
   AgentSessionLiveAdapterBinding,
@@ -326,6 +327,13 @@ export const createWorktreeFilePortTestDouble = <
   resolveWorktreePath: () => unexpectedSyncCall("worktree file port", "resolveWorktreePath"),
   ...overrides,
 });
+
+/** A guard of a task without a handoff and sessions. A probe or a stop of sessions fails. */
+export const noTaskSessionsGuard: TaskActivityGuardPort = {
+  ensureNoUnresolvedHandoff: () => Effect.void,
+  countLiveSessions: unexpectedEffectCall("task activity guard", "countLiveSessions"),
+  cleanupTaskSessions: unexpectedEffectCall("task activity guard", "cleanupTaskSessions"),
+};
 
 /** No other owner needs a task worktree, so task cleanup can remove every task worktree. */
 export const noWorktreeOwners: TaskWorktreeOwnerReader = {

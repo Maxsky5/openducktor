@@ -2,20 +2,16 @@ import {
   encodeTerminalListSummary,
   TERMINAL_PROTOCOL_VERSION,
   type TerminalClientMessage,
+  type TerminalFailure,
   type TerminalServerMessage,
   type TerminalListMessage,
   type TerminalSummary,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import type { TerminalService } from "./terminal-service";
-import { TerminalServiceError, terminalServiceErrorToFailure } from "./terminal-service-error";
+import { type TerminalServiceError, terminalServiceErrorToFailure } from "./terminal-service-error";
 import { createSerialLane } from "../../effect/serial-gate";
 import { TERMINAL_LIMITS } from "./terminal-limits";
-
-const operationOf = (
-  message: TerminalClientMessage,
-): ConstructorParameters<typeof TerminalServiceError>[0]["operation"] =>
-  "terminalId" in message ? (message.type === "input" ? "write" : message.type) : "list";
 
 export type TerminalClientSession = {
   handle(message: TerminalClientMessage, payload: Uint8Array): Effect.Effect<void>;
@@ -41,11 +37,10 @@ export const createTerminalClientSession = ({
   const listObservers = new Map<string, () => void>();
   const attachmentId = (terminalId: string): string => `${clientId}:${terminalId}`;
   const sendFailure = (
-    error: TerminalServiceError,
+    failure: TerminalFailure,
     message: TerminalClientMessage,
   ): Effect.Effect<void> =>
     Effect.sync(() => {
-      const failure = terminalServiceErrorToFailure(error);
       const response: Extract<TerminalServerMessage, { type: "protocol_error" }> = {
         version: TERMINAL_PROTOCOL_VERSION,
         type: "protocol_error",
@@ -69,15 +64,12 @@ export const createTerminalClientSession = ({
     payload: Uint8Array,
   ): Effect.Effect<void> => {
     if (closed) {
-      const failure: ConstructorParameters<typeof TerminalServiceError>[0] = {
-        code: "protocol_error",
-        operation: operationOf(message),
-        message: "Terminal client connection is closed. Reconnect before sending terminal frames.",
-      };
       return sendFailure(
-        new TerminalServiceError(
-          "terminalId" in message ? { ...failure, terminalId: message.terminalId } : failure,
-        ),
+        {
+          code: "protocol_error",
+          message:
+            "Terminal client connection is closed. Reconnect before sending terminal frames.",
+        },
         message,
       );
     }
@@ -101,12 +93,11 @@ export const createTerminalClientSession = ({
         listObservers.size >= TERMINAL_LIMITS.listSubscriptionsPerClient
       )
         return sendFailure(
-          new TerminalServiceError({
+          {
             code: "protocol_error",
-            operation: "list",
             message:
               "The terminal list subscription limit has been reached. Close unused terminal views, then reconnect.",
-          }),
+          },
           message,
         );
       return Effect.gen(function* () {
@@ -172,7 +163,11 @@ export const createTerminalClientSession = ({
         });
         if (failed) stop();
         else listObservers.set(subscriptionId, stop);
-      }).pipe(Effect.catchTag("TerminalServiceError", (error) => sendFailure(error, message)));
+      }).pipe(
+        Effect.catchTag("TerminalServiceError", (error) =>
+          sendFailure(terminalServiceErrorToFailure(error), message),
+        ),
+      );
     }
     if (message.type === "unobserve_list") {
       return Effect.sync(() => {
@@ -207,7 +202,9 @@ export const createTerminalClientSession = ({
         .pipe(Effect.tap(() => Effect.sync(() => attachedTerminalIds.delete(message.terminalId))));
     })();
     return operation.pipe(
-      Effect.catchTag("TerminalServiceError", (error) => sendFailure(error, message)),
+      Effect.catchTag("TerminalServiceError", (error) =>
+        sendFailure(terminalServiceErrorToFailure(error), message),
+      ),
     );
   };
   const close = (): Effect.Effect<void, TerminalServiceError> =>

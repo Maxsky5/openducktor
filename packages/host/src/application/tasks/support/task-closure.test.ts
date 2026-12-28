@@ -1,6 +1,7 @@
 import type { TaskWorkflowAssignment } from "../../../ports/task-workflow-port";
 import { BUILTIN_TASK_ASSIGNMENT } from "../task-workflows";
 import { specPlanBuildReference } from "@openducktor/workflows/test-support";
+import { noTaskSessionsGuard } from "../../../test-support/service-test-doubles";
 import { builtinTaskWorkflows } from "../../../test-support/task-workflows";
 import { Deferred, Effect, Fiber } from "effect";
 import { HostOperationError } from "../../../effect/host-errors";
@@ -18,7 +19,7 @@ const closeDecision = coreTaskTransition(builtinTaskWorkflows, "close");
 
 const closureDependencies = () => ({
   workspaceId: "repo",
-  taskActivityGuard: undefined,
+  taskActivityGuard: noTaskSessionsGuard,
   taskSessionLifecycleCoordinator: createTaskSessionLifecycleCoordinator(createWorktreeGates()),
   decide: closeDecision,
 });
@@ -142,7 +143,7 @@ test("holds the task lifecycle guard across cleanup and closure", async () => {
   await Effect.runPromise(
     completeTaskClosure({
       workspaceId: "repo",
-      taskActivityGuard: undefined,
+      taskActivityGuard: noTaskSessionsGuard,
       cleanup,
       operation: "close task",
       taskId: "task-1",
@@ -187,7 +188,7 @@ test("does not begin cleanup while another task lifecycle operation is active", 
     Effect.runPromise(
       completeTaskClosure({
         workspaceId: "repo",
-        taskActivityGuard: undefined,
+        taskActivityGuard: noTaskSessionsGuard,
         cleanup: Effect.sync(() => {
           cleanupStarted = true;
         }),

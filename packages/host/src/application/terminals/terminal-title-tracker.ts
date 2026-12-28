@@ -14,9 +14,7 @@ export const createTerminalTitleTracker = (
   schedule?: TerminalTitleSettlementScheduler,
 ): TerminalTitleTracker => {
   const parser = createTerminalTitleParser();
-  const settler = schedule
-    ? createTerminalTitleSettler({ onSettledTitle, schedule })
-    : createTerminalTitleSettler({ onSettledTitle });
+  const settler = createTerminalTitleSettler({ onSettledTitle, schedule });
   let disposed = false;
 
   return {

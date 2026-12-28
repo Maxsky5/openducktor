@@ -356,8 +356,6 @@ describe("createNodePtyPort", () => {
       output,
       eventOrder,
       operations: calls,
-      supportsOutputPause: handle.supportsOutputPause,
-      expectedOutputPause: true,
     });
     expect(calls).toContain("terminate-tree:42:/bin/zsh -l");
   });

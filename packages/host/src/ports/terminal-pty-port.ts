@@ -42,7 +42,6 @@ export class TerminalPtyError extends Data.TaggedError("TerminalPtyError")<{
 }> {}
 
 export type TerminalProducerHandle = {
-  readonly supportsOutputPause: boolean;
   pauseOutput(): Effect.Effect<void, TerminalPtyError>;
   resumeOutput(): Effect.Effect<void, TerminalPtyError>;
   terminate(): Effect.Effect<void, TerminalPtyError>;

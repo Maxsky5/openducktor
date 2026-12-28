@@ -1,13 +1,15 @@
-import type { createWorkflowReads } from "../../application/tasks/workflow-reads";
+import type { WorkspaceWorkflowPort } from "../../ports/task-workflow-port";
 import type { HostCommandHandlerDefinitions } from "../router/host-command-router";
 import { parseCommandInput } from "./command-inputs";
 import { workspaceConfigReadInputSchema } from "@openducktor/contracts";
 
-export const createWorkflowReadCommandHandlers = (reads: ReturnType<typeof createWorkflowReads>) =>
+export const createWorkflowReadCommandHandlers = (
+  workspaceWorkflows: Pick<WorkspaceWorkflowPort, "catalog" | "context">,
+) =>
   ({
-    workflow_catalog_get: () => reads.catalog(),
+    workflow_catalog_get: () => workspaceWorkflows.catalog(),
     workspace_workflow_get: (args) =>
-      reads.workspace({
+      workspaceWorkflows.context({
         workspaceId: parseCommandInput(
           workspaceConfigReadInputSchema,
           args,

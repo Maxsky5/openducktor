@@ -15,7 +15,11 @@ import type { TaskWorktreeOwnerReader } from "../../../ports/task-worktree-owner
 import { repoConfigFixture } from "../../../test-support/repo-config-fixture";
 import { blockSharedSettings } from "../../../test-support/repo-settings-test-doubles";
 import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
-import { noWorktreeOwners, unexpectedEffectCall } from "../../../test-support/service-test-doubles";
+import {
+  noTaskSessionsGuard,
+  noWorktreeOwners,
+  unexpectedEffectCall,
+} from "../../../test-support/service-test-doubles";
 import { createTaskStoreTestDouble } from "../../../test-support/task-store-test-double";
 import { localRepoSettingsRead } from "../../workspaces/shared-repo-settings-reads";
 import type { TaskTerminalCleanupPort } from "../task-service";
@@ -104,7 +108,7 @@ const removal: MergedCloseRemoval = {
 const cleanUp = ({
   calls,
   taskStore = taskStoreWith(),
-  taskActivityGuard,
+  taskActivityGuard = noTaskSessionsGuard,
   worktreeOwners = noWorktreeOwners,
   coordinator = createTaskSessionLifecycleCoordinator(createWorktreeGates()),
   mergedHeadOid = "merged-head",
@@ -380,21 +384,6 @@ describe("task worktree cleanup", () => {
     await Effect.runPromise(cleanUp({ calls, ...head }));
 
     expect(calls).toContainEqual(expect.objectContaining({ type: "acquireTerminalCleanup" }));
-    expect(calls).not.toContainEqual(expect.objectContaining({ method: "removeMergedCloseState" }));
-  });
-
-  test("requires the activity guard before it removes the worktree of a task with sessions", async () => {
-    const calls: unknown[] = [];
-
-    await expect(
-      Effect.runPromise(
-        cleanUp({
-          calls,
-          taskStore: taskStoreWith([createAgentSessionRecord({ workingDirectory: taskWorktree })]),
-        }),
-      ),
-    ).rejects.toThrow("Merged task cleanup requires runtime session activity checks");
-
     expect(calls).not.toContainEqual(expect.objectContaining({ method: "removeMergedCloseState" }));
   });
 });

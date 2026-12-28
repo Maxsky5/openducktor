@@ -1,8 +1,6 @@
 import type { TaskApprovalContext } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { normalizeApprovalTargetBranch, publishTargetFromTargetBranch } from "../../../domain/task";
-import { requireApprovalContextDependencies } from "../support/approval-context-dependencies";
-import { requireDependencies } from "../support/required-task-dependencies";
 import { loadDefaultMergeMethod } from "../support/task-workflow-helpers";
 import { requireApprovalAvailable } from "../support/task-workflow-events";
 import { findMergedCloseTarget } from "../support/task-worktree-cleanup";
@@ -26,32 +24,18 @@ export const createTaskApprovalContextUseCase = ({
   getApprovalContext(input) {
     return Effect.gen(function* () {
       const { taskId } = input;
-      const dependencies = {
-        ...(yield* requireDependencies(() =>
-          requireApprovalContextDependencies({
-            gitPort,
-            settingsConfig,
-            taskWorktreeService,
-            workspaceSettingsService,
-          }),
-        )),
-        taskGit,
-        taskCleanup,
-        filesystem,
-      };
-
       const current = yield* taskStore.getTask(input);
       const workflow = taskWorkflows.forTask(current);
       yield* requireApprovalAvailable(workflow, current);
-      const repoSettings = yield* dependencies.workspaceSettingsService.readRepoSettings(input);
+      const repoSettings = yield* workspaceSettingsService.readRepoSettings(input);
       const effectiveRepoPath = (yield* requireCheckout(repoSettings.local)).repoPath;
       const metadata = yield* taskStore.getTaskMetadata(input);
-      const defaultMergeMethod = yield* loadDefaultMergeMethod(dependencies.settingsConfig);
+      const defaultMergeMethod = yield* loadDefaultMergeMethod(settingsConfig);
       if (metadata.directMerge !== undefined) {
         const directMerge = metadata.directMerge;
         const targetBranch = normalizeApprovalTargetBranch(directMerge.targetBranch);
         const { cleanupTarget } = yield* findMergedCloseTarget(
-          dependencies,
+          { taskCleanup },
           taskStore,
           {
             workspaceId: input.workspaceId,
@@ -77,7 +61,7 @@ export const createTaskApprovalContextUseCase = ({
         };
         if (directMerge.targetBranch.remote) {
           const branch = directMerge.targetBranch.branch.replace(/^refs\/heads\//, "");
-          const target = yield* dependencies.gitPort.readPublicationTarget({
+          const target = yield* gitPort.readPublicationTarget({
             repoPath: effectiveRepoPath,
             sourceRef: `refs/heads/${branch}`,
             remote: directMerge.targetBranch.remote,
@@ -99,7 +83,7 @@ export const createTaskApprovalContextUseCase = ({
         return { outcome: "ready", approvalContext };
       }
 
-      const taskWorktree = yield* dependencies.taskWorktreeService.getTaskWorktree({
+      const taskWorktree = yield* taskWorktreeService.getTaskWorktree({
         workspaceId: input.workspaceId,
         taskId,
       });
@@ -119,7 +103,7 @@ export const createTaskApprovalContextUseCase = ({
         uncommittedFileCount,
         suggestedSquashCommitMessage,
       } = yield* loadLiveApprovalPreparation(
-        dependencies,
+        { taskGit },
         current,
         taskWorktree.workingDirectory,
         // A saved task target needs no repository default.

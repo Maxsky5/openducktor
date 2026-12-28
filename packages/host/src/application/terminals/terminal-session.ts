@@ -1,7 +1,6 @@
-import type { TerminalRef, TerminalSummary } from "@openducktor/contracts";
+import type { TerminalCommandResult, TerminalRef, TerminalSummary } from "@openducktor/contracts";
 import { Deferred, Effect, type Fiber } from "effect";
 import type { TerminalGrid, TerminalPtyHandle } from "../../ports/terminal-pty-port";
-import type { TerminalCommandResult } from "./terminal-command";
 import { TERMINAL_LIMITS } from "./terminal-limits";
 import { TerminalScreenState } from "./terminal-screen-state";
 import { TerminalSessionOutput } from "./terminal-session-output";

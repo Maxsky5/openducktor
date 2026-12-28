@@ -7,7 +7,7 @@ import {
   publishTargetFromTargetBranch,
 } from "../../../domain/task";
 import { requireCheckout } from "../../../domain/workspace-checkout";
-import { HostDependencyError, HostValidationError } from "../../../effect/host-errors";
+import { HostValidationError } from "../../../effect/host-errors";
 import type { TaskGitPort } from "../../../ports/task-git-port";
 import type { SettingsConfigPort } from "../../../ports/settings-config-port";
 import { requireShared } from "../../workspaces/shared-repo-settings-reads";
@@ -17,7 +17,6 @@ import { loadDefaultMergeMethod } from "./task-workflow-helpers";
 import { loadTaskTargetBranch } from "./task-branches";
 import type { TaskServiceUseCaseInput } from "../task-service";
 import type { DirectMergeInput } from "../task-inputs";
-import { requireDependencies, requireDirectMergeDependencies } from "./required-task-dependencies";
 import { ensureNoDirectMergeEffect } from "./direct-merge-block";
 import { requireApprovalAvailable, START_WORKTREE_SESSION_HINT } from "./task-workflow-events";
 import type { TaskWorkflow } from "@openducktor/workflows";
@@ -119,48 +118,27 @@ export const loadOpenApprovalContext = (
 export const prepareDirectMerge = (services: TaskServiceUseCaseInput, input: DirectMergeInput) =>
   Effect.gen(function* () {
     const {
-      gitPort,
       taskStore,
       taskActivityGuard,
-      settingsConfig,
       taskSessionLifecycleCoordinator,
-      taskWorktreeService,
-      terminalService,
-      worktreeFiles,
       workspaceSettingsService,
       completionState,
       taskWorkflows,
     } = services;
     const { taskId } = input;
     const mergeInput = input.input;
-    const dependencies = {
-      ...(yield* requireDependencies(() =>
-        requireDirectMergeDependencies({
-          gitPort,
-          settingsConfig,
-          taskWorktreeService,
-          terminalService,
-          worktreeFiles,
-          workspaceSettingsService,
-        }),
-      )),
-      taskGit: services.taskGit,
-      taskCleanup: services.taskCleanup,
-    };
     // The merge reads its settings once. A local merge also closes the task with them.
-    const repoSettings = yield* dependencies.workspaceSettingsService.readRepoSettings(input);
+    const repoSettings = yield* workspaceSettingsService.readRepoSettings(input);
     const effectiveRepoPath = (yield* requireCheckout(repoSettings.local)).repoPath;
     yield* taskSessionLifecycleCoordinator.acquireLifecycle(
       input.workspaceId,
       [taskId],
       "direct merge",
     );
-    if (taskActivityGuard) {
-      yield* taskActivityGuard.ensureNoUnresolvedHandoff({
-        workspaceId: input.workspaceId,
-        taskId,
-      });
-    }
+    yield* taskActivityGuard.ensureNoUnresolvedHandoff({
+      workspaceId: input.workspaceId,
+      taskId,
+    });
     const current = yield* taskStore.getTask({ workspaceId: input.workspaceId, taskId });
     const workflow = taskWorkflows.forTask(current);
     const metadata = yield* taskStore.getTaskMetadata({ workspaceId: input.workspaceId, taskId });
@@ -172,15 +150,6 @@ export const prepareDirectMerge = (services: TaskServiceUseCaseInput, input: Dir
     });
 
     if (metadata.agentSessions.length > 0) {
-      if (!taskActivityGuard) {
-        return yield* Effect.fail(
-          new HostDependencyError({
-            dependency: "taskActivityGuard",
-            operation: "direct merge",
-            message: "Task activity guard is required to check sessions before direct merge.",
-          }),
-        );
-      }
       const { liveSessionCount } = yield* taskActivityGuard.countLiveSessions({
         workspaceId: input.workspaceId,
         taskSessions: [{ taskId, sessions: metadata.agentSessions }],
@@ -197,7 +166,7 @@ export const prepareDirectMerge = (services: TaskServiceUseCaseInput, input: Dir
     }
 
     const approval = yield* loadOpenApprovalContext(
-      dependencies,
+      services,
       workflow,
       taskId,
       current,
@@ -243,7 +212,6 @@ export const prepareDirectMerge = (services: TaskServiceUseCaseInput, input: Dir
         }),
     });
     return {
-      dependencies,
       effectiveRepoPath,
       repoSettings,
       current,

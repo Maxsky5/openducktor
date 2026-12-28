@@ -18,11 +18,26 @@ const summary: TerminalSummary = {
   startedBy: "user",
 };
 
+const exitedSummary = (finalSequence: number): TerminalSummary => ({
+  ...summary,
+  lifecycle: "exited",
+  exit: { exitCode: 1, signal: null, finalSequence, exitedAt: "2026-07-17T00:00:01.000Z" },
+});
+
 const pausableHandle: TerminalProducerHandle = {
-  supportsOutputPause: true,
   pauseOutput: () => Effect.void,
   resumeOutput: () => Effect.void,
   terminate: () => Effect.void,
+};
+
+const recordingHandle = () => {
+  const calls: string[] = [];
+  const handle: TerminalProducerHandle = {
+    ...pausableHandle,
+    pauseOutput: () => Effect.sync(() => calls.push("pause")),
+    resumeOutput: () => Effect.sync(() => calls.push("resume")),
+  };
+  return { calls, handle };
 };
 
 const createOutput = (): TerminalSessionOutput =>
@@ -39,12 +54,7 @@ const createOutput = (): TerminalSessionOutput =>
 
 describe("TerminalSessionOutput", () => {
   test("holds the producer pause until a screen snapshot ends", async () => {
-    const calls: string[] = [];
-    const handle: TerminalProducerHandle = {
-      ...pausableHandle,
-      pauseOutput: () => Effect.sync(() => calls.push("pause")),
-      resumeOutput: () => Effect.sync(() => calls.push("resume")),
-    };
+    const { calls, handle } = recordingHandle();
     const output = createOutput();
     output.beginSnapshotHold();
     await Effect.runPromise(output.pauseIfRequested(handle));
@@ -58,12 +68,7 @@ describe("TerminalSessionOutput", () => {
   });
 
   test("keeps the producer paused until both screen snapshots end", async () => {
-    const calls: string[] = [];
-    const handle: TerminalProducerHandle = {
-      ...pausableHandle,
-      pauseOutput: () => Effect.sync(() => calls.push("pause")),
-      resumeOutput: () => Effect.sync(() => calls.push("resume")),
-    };
+    const { calls, handle } = recordingHandle();
     const output = createOutput();
     output.beginSnapshotHold();
     output.beginSnapshotHold();
@@ -77,12 +82,7 @@ describe("TerminalSessionOutput", () => {
   });
 
   test("keeps normal output pressure after the snapshot hold ends", async () => {
-    const calls: string[] = [];
-    const handle: TerminalProducerHandle = {
-      ...pausableHandle,
-      pauseOutput: () => Effect.sync(() => calls.push("pause")),
-      resumeOutput: () => Effect.sync(() => calls.push("resume")),
-    };
+    const { calls, handle } = recordingHandle();
     const output = createOutput();
     output.beginSnapshotHold();
     await Effect.runPromise(output.pauseIfRequested(handle));
@@ -112,12 +112,7 @@ describe("TerminalSessionOutput", () => {
   });
 
   test("does not resume before a pending pause starts", async () => {
-    const calls: string[] = [];
-    const handle: TerminalProducerHandle = {
-      ...pausableHandle,
-      pauseOutput: () => Effect.sync(() => calls.push("pause")),
-      resumeOutput: () => Effect.sync(() => calls.push("resume")),
-    };
+    const { calls, handle } = recordingHandle();
     const output = createOutput();
     expect(output.updateParserBacklog(TERMINAL_LIMITS.pendingOutputBytes, handle)).toEqual([
       { type: "pause_requested" },
@@ -367,16 +362,7 @@ describe("TerminalSessionOutput", () => {
           if (frame.type === "output") delivered = frame.sequenceEnd;
         },
       },
-      {
-        ...summary,
-        lifecycle: "exited",
-        exit: {
-          exitCode: 1,
-          signal: null,
-          finalSequence: bytes.length,
-          exitedAt: "2026-07-17T00:00:01.000Z",
-        },
-      },
+      exitedSummary(bytes.length),
       null,
     );
     for (let batch = 1; batch <= 2; batch += 1) {
@@ -408,16 +394,7 @@ describe("TerminalSessionOutput", () => {
         lastConsumedSequence: 0,
         sink: (frame) => frames.push(frame),
       },
-      {
-        ...summary,
-        lifecycle: "exited",
-        exit: {
-          exitCode: 1,
-          signal: null,
-          finalSequence: 4,
-          exitedAt: "2026-07-17T00:00:01.000Z",
-        },
-      },
+      exitedSummary(4),
       null,
     );
     expect(frames.map((frame) => frame.type)).toEqual([
@@ -465,16 +442,7 @@ describe("TerminalSessionOutput", () => {
             if (frame.type === failedType) throw new Error("Disconnected");
           },
         },
-        {
-          ...summary,
-          lifecycle: "exited",
-          exit: {
-            exitCode: 1,
-            signal: null,
-            finalSequence: 4,
-            exitedAt: "2026-07-17T00:00:01.000Z",
-          },
-        },
+        exitedSummary(4),
         null,
       );
       expect(events).toEqual([{ type: "attachments_empty" }]);

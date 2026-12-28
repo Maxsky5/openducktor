@@ -11,8 +11,6 @@ import {
   type ArtifactSaveResult,
   type ArtifactScope,
   type PullRequest,
-  type RepoPullRequestSyncRequest,
-  type RepoPullRequestSyncResponse,
   type RepoPullRequestSyncSkipReason,
   type TaskAgentSessions,
   type TaskApprovalContextLoadResult,
@@ -213,9 +211,6 @@ export type TaskService = {
   workflowArtifactSave(
     input: WorkflowArtifactSaveInput,
   ): Effect.Effect<WorkflowArtifactSaveResult, TaskServiceError>;
-  repoPullRequestSync(
-    input: RepoPullRequestSyncRequest,
-  ): Effect.Effect<RepoPullRequestSyncResponse, TaskServiceError>;
   /** Refreshes the linked pull requests of the tasks and links tasks to open pull requests. */
   repoPullRequestSyncDetailed(
     pass: PullRequestSync,
@@ -295,13 +290,6 @@ export type {
 } from "./task-dependencies";
 export const createTaskServiceWithMutationProgress = (
   input: CreateTaskServiceInput,
-): TaskServiceWithMutationProgress => createTaskServiceImplementation(input);
-
-export const createTaskService = (input: CreateTaskServiceInput): TaskService =>
-  withoutTaskMutationProgress(createTaskServiceWithMutationProgress(input));
-
-const createTaskServiceImplementation = (
-  input: CreateTaskServiceInput,
 ): TaskServiceWithMutationProgress => {
   const useCaseInput: TaskServiceUseCaseInput = {
     ...input,
@@ -365,7 +353,6 @@ const createTaskServiceImplementation = (
       mapTaskServiceErrors(service.getTaskWorktreeCleanupImpact(input)),
     getTaskWorktreeOwners: (input) => mapTaskServiceErrors(service.getTaskWorktreeOwners(input)),
     removeTaskWorktree: (input) => mapTaskServiceErrors(service.removeTaskWorktree(input)),
-    repoPullRequestSync: (input) => mapTaskServiceErrors(service.repoPullRequestSync(input)),
     repoPullRequestSyncDetailed: (pass) =>
       mapTaskMutationProgressErrors(service.repoPullRequestSyncDetailed(pass)),
     resetTask: (input) => mapTaskMutationProgressErrors(service.resetTask(input)),
@@ -380,3 +367,6 @@ const createTaskServiceImplementation = (
     upsertPullRequest: (input) => mapTaskServiceErrors(service.upsertPullRequest(input)),
   };
 };
+
+export const createTaskService = (input: CreateTaskServiceInput): TaskService =>
+  withoutTaskMutationProgress(createTaskServiceWithMutationProgress(input));

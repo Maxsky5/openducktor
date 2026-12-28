@@ -10,7 +10,7 @@ import { requireShared, type RepoSettingsRead } from "../../workspaces/shared-re
 import { CLEANUP_COMMAND_SETTINGS } from "../../workspaces/shared-setting-needs";
 import type { TaskWorkflowRole } from "@openducktor/workflows";
 import { Effect } from "effect";
-import { HostDependencyError, HostValidationError } from "../../../effect/host-errors";
+import { HostValidationError } from "../../../effect/host-errors";
 import type { SettingsConfigPort } from "../../../ports/settings-config-port";
 import type { TaskActivityGuardPort } from "../../../ports/task-activity-guard-port";
 import type { TaskCleanupPort } from "../../../ports/task-cleanup-port";
@@ -60,10 +60,10 @@ export const findMergedCloseTarget = (
       sourceBranch: scope.sourceBranch,
     });
   });
-type MergedTaskCleanupServices = {
+export type MergedTaskCleanupServices = {
   gitPort: Pick<GitPort, "isBranchIncluded">;
   settingsConfig: SettingsConfigPort;
-  taskActivityGuard?: TaskActivityGuardPort | undefined;
+  taskActivityGuard: TaskActivityGuardPort;
   taskSessionLifecycleCoordinator: TaskSessionLifecycleCoordinator;
   terminalService: TaskTerminalCleanupPort;
   worktreeOwners: TaskWorktreeOwnerReader | undefined;
@@ -76,7 +76,7 @@ type MergedTaskCleanupServices = {
  * sessions before they remove the worktree. A merged task does the same.
  */
 export const releaseMergedTaskSessions = (
-  dependencies: { taskActivityGuard?: TaskActivityGuardPort | undefined },
+  dependencies: { taskActivityGuard: TaskActivityGuardPort },
   taskStore: Pick<TaskStorePort, "getTaskMetadata">,
   taskId: string,
   workspaceId: string,
@@ -87,15 +87,6 @@ export const releaseMergedTaskSessions = (
     const workflowSessions = metadata.agentSessions;
     if (workflowSessions.length === 0) {
       return;
-    }
-    if (!dependencies.taskActivityGuard) {
-      return yield* new HostDependencyError({
-        dependency: "taskActivityGuard",
-        operation: "merged task cleanup",
-        message:
-          "Merged task cleanup requires runtime session activity checks for tasks with workflow role sessions.",
-        details: { workspaceId, taskId },
-      });
     }
     yield* backgroundStep(
       { id: "sessions", label: "Stop task sessions" },

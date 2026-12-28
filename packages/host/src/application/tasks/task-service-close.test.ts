@@ -389,39 +389,6 @@ describe("TaskService.closeTask", () => {
     expect(calls).toEqual([]);
   });
 
-  test("requires live activity guard when workflow sessions exist", async () => {
-    const buildSession: AgentSessionRecord = {
-      externalSessionId: "session-1",
-      role: "build",
-      runtimeKind: "opencode",
-      startedAt: "2026-05-10T10:00:00.000Z",
-      workingDirectory: "/worktrees/repo/task-1",
-      selectedModel: null,
-      runnerId: TEST_RUNNER_ID,
-    };
-    const service = createTaskService({
-      taskWorkflows: builtinTaskWorkflows,
-      workspaceWorkflows: testWorkspaceWorkflows(builtinTaskWorkflows),
-      taskStore: createTaskStore([task()], [], { "task-1": [buildSession] }),
-      gitPort: createGitPort({}),
-      ...createPathPorts(),
-      taskWorktreeService: createTaskWorktreeService(null),
-      workspaceSettingsService: createWorkspaceSettingsService(),
-      worktreeOwners: noWorktreeOwners,
-      worktreeFiles: createWorktreeFiles(),
-    });
-
-    await expect(
-      run(
-        service.closeTask({
-          workspaceId: "workspace-1",
-          taskId: "task-1",
-          removeWorktree: true,
-        }),
-      ),
-    ).rejects.toThrow("task_close requires runtime session activity checks");
-  });
-
   test("removes task worktree, deletes related branch, then closes", async () => {
     const calls: string[] = [];
     const service = createTaskService({

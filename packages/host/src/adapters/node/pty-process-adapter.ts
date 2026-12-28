@@ -215,7 +215,6 @@ export const createNodePtyPort = ({
                 });
               });
             const handle: TerminalPtyHandle = {
-              supportsOutputPause: true,
               hasChildProcesses: () =>
                 processTreeInspector(pty.pid).pipe(
                   Effect.mapError(

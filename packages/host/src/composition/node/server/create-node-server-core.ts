@@ -259,7 +259,6 @@ const buildNodeServerCore = (
       workspaceSettingsService,
       runtimeDefinitionsService,
       runtimeRegistry,
-      worktreeFiles,
       taskSessionLifecycleCoordinator,
     },
     eventServiceInput: {
@@ -297,7 +296,6 @@ const buildNodeServerCore = (
     claudeSessionMetadata,
     readWorkflowRolePolicy: rolePolicies.read,
     prepareRolePolicy,
-    workspaceWorkflows,
     workflowLibraryStore: ports.workflowLibraryStore,
     eventBus,
     workflowLaunch: {

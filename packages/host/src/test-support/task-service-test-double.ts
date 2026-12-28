@@ -1,10 +1,8 @@
 import { Effect } from "effect";
-import type {
-  TaskService,
-  TaskServiceWithMutationProgress,
-} from "../application/tasks/task-service";
+import type { TaskServiceWithMutationProgress } from "../application/tasks/task-service";
+import type { TaskCommandService } from "../interface/commands/task-command-handlers";
 
-const unexpectedTaskServiceCall = (methodName: keyof TaskService) => () =>
+const unexpectedTaskServiceCall = (methodName: keyof TaskCommandService) => () =>
   Effect.die(new Error(`Unexpected task service call: ${methodName}`));
 
 const createTaskServiceDefaults = () =>
@@ -51,11 +49,11 @@ const createTaskServiceDefaults = () =>
     workflowArtifactGet: unexpectedTaskServiceCall("workflowArtifactGet"),
     workflowArtifactSave: unexpectedTaskServiceCall("workflowArtifactSave"),
     upsertPullRequest: unexpectedTaskServiceCall("upsertPullRequest"),
-  }) satisfies TaskService & TaskServiceWithMutationProgress;
+  }) satisfies TaskCommandService & TaskServiceWithMutationProgress;
 
-export const createTaskServiceTestDouble = <Overrides extends Partial<TaskService>>(
+export const createTaskServiceTestDouble = <Overrides extends Partial<TaskCommandService>>(
   overrides: Overrides,
-): TaskService => ({ ...createTaskServiceDefaults(), ...overrides });
+): TaskCommandService => ({ ...createTaskServiceDefaults(), ...overrides });
 
 export const createTaskServiceWithMutationProgressTestDouble = <
   Overrides extends Partial<TaskServiceWithMutationProgress>,

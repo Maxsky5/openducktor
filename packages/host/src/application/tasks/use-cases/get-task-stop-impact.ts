@@ -4,7 +4,6 @@ import {
   type TaskStopImpactRequest,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
-import { HostDependencyError } from "../../../effect/host-errors";
 import type { TaskActivityGuardPort } from "../../../ports/task-activity-guard-port";
 import type { TaskCleanupPort } from "../../../ports/task-cleanup-port";
 import { sessionsAt } from "../support/implementation-reset-targets";
@@ -21,7 +20,7 @@ import type { CreateTaskServiceInput, TaskService } from "../task-service";
 
 const countStoppableSessions = (
   taskCleanup: TaskCleanupPort,
-  taskActivityGuard: TaskActivityGuardPort | undefined,
+  taskActivityGuard: TaskActivityGuardPort,
   input: TaskStopImpactRequest,
   workspaceId: string,
   targets: RemovedWorktreeTarget[],
@@ -44,20 +43,8 @@ const countStoppableSessions = (
       }
       previewTasks.push({ taskId, sessions: candidates });
     }
-    // Like the stop paths, do not require a guard when no sessions match.
     if (previewTasks.length === 0) {
       return 0;
-    }
-    if (!taskActivityGuard) {
-      return yield* Effect.fail(
-        new HostDependencyError({
-          dependency: "taskActivityGuard",
-          operation: "task_stop_impact_get",
-          message:
-            "task_stop_impact_get requires runtime session activity checks for tasks with agent sessions.",
-          details: { workspaceId: input.workspaceId, taskId: tasksWithSessions[0]?.taskId },
-        }),
-      );
     }
     const { liveSessionCount } = yield* taskActivityGuard.countLiveSessions({
       workspaceId: input.workspaceId,
@@ -73,8 +60,6 @@ export const createTaskStopImpactUseCase = ({
   onCheckout,
   taskActivityGuard,
   taskCleanup,
-  settingsConfig,
-  taskWorktreeService,
   workspaceSettingsService,
 }: CreateTaskServiceInput): Pick<TaskService, "getTaskStopImpact"> => ({
   getTaskStopImpact(input: TaskStopImpactRequest) {
@@ -84,7 +69,6 @@ export const createTaskStopImpactUseCase = ({
           const { repoConfig, repoPath } = yield* readCleanupCheckout(
             input,
             gitPort,
-            settingsConfig,
             workspaceSettingsService,
           );
           const stoppableSessionCount = yield* countStoppableSessions(
@@ -99,7 +83,7 @@ export const createTaskStopImpactUseCase = ({
           if (input.operation === "reset_implementation" || input.operation === "close")
             return { stoppableSessionCount, removed: [] };
           const removed = yield* collectRemovedWorktrees(
-            { taskCleanup, taskWorktreeService },
+            { taskCleanup },
             input.operation,
             repoConfig,
             repoPath,

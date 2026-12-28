@@ -1,5 +1,4 @@
 import { createExistingPathsFilesystemTestDouble } from "../../test-support/service-test-doubles";
-import { builtinTaskWorkflows } from "../../test-support/task-workflows";
 import { Effect } from "effect";
 import { HostOperationError } from "../../effect/host-errors";
 import {
@@ -16,20 +15,12 @@ import {
 type TestSession = ReturnType<typeof createAgentSessionRecord>;
 type CountCall = { sessionIds: string[]; sessionRoles: string[] };
 
-const metadataWithSessions = (agentSessions: TestSession[]) => ({
-  artifacts: {},
-  agentSessions,
-});
-
 const createStopImpactTaskStore = (
   sessionsByTaskId: Record<string, TestSession[]>,
-  tasks = Object.keys(sessionsByTaskId).map((id) => task({ id })),
 ): TaskStorePort => ({
-  getTask: (input) =>
-    Effect.succeed(tasks.find(({ id }) => id === input.taskId) ?? task({ id: input.taskId })),
-  getTaskMetadata(input) {
-    return Effect.succeed(metadataWithSessions(sessionsByTaskId[input.taskId] ?? []));
-  },
+  getTask: ({ taskId }) => Effect.succeed(task({ id: taskId })),
+  getTaskMetadata: ({ taskId }) =>
+    Effect.succeed({ artifacts: {}, agentSessions: sessionsByTaskId[taskId] ?? [] }),
 });
 
 const makeGuard = (
@@ -65,7 +56,6 @@ const makeGuard = (
 const createService = (
   sessionsByTaskId: Record<string, TestSession[]>,
   guard?: TaskActivityGuardPort,
-  tasks?: ReturnType<typeof task>[],
   existingPaths = new Set(["/repo", "/worktrees/repo/task-1"]),
   /** Fails any read of the shared settings file. */
   brokenSharedFile = false,
@@ -79,7 +69,7 @@ const createService = (
     gitPort: createDirectMergeGitPort({ calls: [] }),
     settingsConfig: createBuildSettingsConfig(),
     filesystem: createExistingPathsFilesystemTestDouble(existingPaths),
-    taskStore: createStopImpactTaskStore(sessionsByTaskId, tasks),
+    taskStore: createStopImpactTaskStore(sessionsByTaskId),
     taskWorktreeService: {
       getTaskWorktree: ({ taskId }: { taskId: string }) =>
         Effect.succeed(
@@ -96,19 +86,12 @@ const createService = (
           : settings.readRepoSettings(workspace),
     },
   };
-  if (guard) {
-    return createTaskService({
-      taskWorkflows: builtinTaskWorkflows,
-      ...input,
-      taskActivityGuard: guard,
-    });
-  }
-  return createTaskService({ taskWorkflows: builtinTaskWorkflows, ...input });
+  return createTaskService({ ...input, ...(guard && { taskActivityGuard: guard }) });
 };
 
 describe("getTaskStopImpact", () => {
   test("a close preview reads no shared setting and no worktree, because a close can keep it", async () => {
-    const service = createService({}, undefined, undefined, undefined, true);
+    const service = createService({}, undefined, undefined, true);
     const result = await Effect.runPromise(
       service.getTaskStopImpact({
         workspaceId: "repo",
@@ -210,40 +193,6 @@ describe("getTaskStopImpact", () => {
     ]);
   });
 
-  test("reset implementation probes nothing when only non-guarded sessions exist", async () => {
-    const countCalls: Array<{ sessionIds: string[]; sessionRoles: string[] }> = [];
-    const guard = makeGuard(new Set(["root-planner"]), countCalls);
-    const service = createService(
-      {
-        "task-1": [
-          createAgentSessionRecord({
-            externalSessionId: "root-spec",
-            role: "spec",
-            workingDirectory: "/repo",
-          }),
-          createAgentSessionRecord({
-            externalSessionId: "root-planner",
-            role: "planner",
-            workingDirectory: "/repo",
-          }),
-        ],
-      },
-      guard,
-    );
-
-    const result = await Effect.runPromise(
-      service.getTaskStopImpact({
-        workspaceId: "repo",
-        taskIds: ["task-1"],
-        operation: "reset_implementation",
-        eventId: "reset-implementation",
-      }),
-    );
-
-    expect(result).toEqual({ stoppableSessionCount: 0 });
-    expect(countCalls).toEqual([]);
-  });
-
   test("duplicate task ids collapse to a single preview pass per task", async () => {
     const countCalls: Array<{ sessionIds: string[]; sessionRoles: string[] }> = [];
     const guard = makeGuard(new Set(["live-build"]), countCalls);
@@ -318,7 +267,6 @@ describe("getTaskStopImpact", () => {
         ],
       },
       makeGuard(new Set()),
-      undefined,
       // Approve removed the task worktree. The legacy worktree of an older Builder stays.
       new Set(["/repo", "/worktrees/repo/legacy-build"]),
     );
@@ -334,23 +282,7 @@ describe("getTaskStopImpact", () => {
     expect(result).toEqual({ stoppableSessionCount: 0, removedWorktreeCount: 1 });
   });
 
-  test("fails with an actionable dependency error when a guard is required but missing", async () => {
-    const service = createService({
-      "task-1": [createAgentSessionRecord()],
-    });
-
-    await expect(
-      Effect.runPromise(
-        service.getTaskStopImpact({
-          workspaceId: "repo",
-          taskIds: ["task-1"],
-          operation: "delete",
-        }),
-      ),
-    ).rejects.toThrow("task_stop_impact_get requires runtime session activity checks");
-  });
-
-  test("skips the guard requirement when implementation reset has no guarded sessions", async () => {
+  test("probes no session when an implementation reset stops none", async () => {
     const service = createService({
       "task-1": [
         createAgentSessionRecord({

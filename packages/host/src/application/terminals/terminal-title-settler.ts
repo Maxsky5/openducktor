@@ -17,7 +17,7 @@ export const createTerminalTitleSettler = ({
   schedule = scheduleTerminalTitleSettlement,
 }: {
   onSettledTitle: (title: string) => void;
-  schedule?: TerminalTitleSettlementScheduler;
+  schedule?: TerminalTitleSettlementScheduler | undefined;
 }): TerminalTitleSettler => {
   let cancelPending: (() => void) | null = null;
   let disposed = false;

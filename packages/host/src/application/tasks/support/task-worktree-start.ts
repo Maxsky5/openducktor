@@ -3,7 +3,6 @@ import { Effect } from "effect";
 import { HostValidationError } from "../../../effect/host-errors";
 import { classifyWorkspaceCheckout } from "../../git/workspace-checkout";
 import { planWorktreeSetup } from "../../agent-sessions/worktree-setup-plan";
-import type { requireBuildStartDependencies } from "./required-task-dependencies";
 import {
   pickStartPoint,
   type TaskTargetSettings,
@@ -11,10 +10,10 @@ import {
   type TaskWorktreeStartPointPlan,
 } from "./task-branches";
 import type { HostError } from "../../../effect/host-errors";
+import type { GitPort } from "../../../ports/git-port";
 import type { TaskRecord } from "../../../ports/task-repository-ports";
 import type { ReferenceRead, WorktreeStartPort } from "../../../ports/worktree-start-port";
 
-type BuildStartDependencies = ReturnType<typeof requireBuildStartDependencies>;
 /** The settings of a new task worktree, which `taskWorktreeSetupSettings` requires. */
 type TaskWorktreeSetupConfig = TaskTargetSettings &
   Pick<RepoConfig, "workspaceId" | "worktreeCopyPaths" | "actions" | "environment">;
@@ -25,19 +24,15 @@ export type PreparedTaskWorktree = {
 };
 
 export const validateExistingGitTaskWorktree = (
-  dependencies: Pick<BuildStartDependencies, "gitPort">,
+  dependencies: { gitPort: GitPort },
   canonicalRepoPath: string,
   worktreePath: string,
   taskId: string,
 ) =>
   Effect.gen(function* () {
-    const [canonicalWorktreePath, canonicalRepositoryPath] = yield* Effect.all([
-      dependencies.gitPort.canonicalizePath(worktreePath),
-      dependencies.gitPort.canonicalizePath(canonicalRepoPath),
-    ]);
     const checkout = yield* classifyWorkspaceCheckout(dependencies.gitPort, {
-      canonicalRepoPath: canonicalRepositoryPath,
-      canonicalDirectory: canonicalWorktreePath,
+      canonicalRepoPath,
+      canonicalDirectory: yield* dependencies.gitPort.canonicalizePath(worktreePath),
     });
     if (checkout === "local_worktree") return;
     const message = {

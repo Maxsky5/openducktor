@@ -6,7 +6,7 @@ import {
 } from "@openducktor/contracts";
 import { type SQL, eq, inArray, gte, or, ne } from "drizzle-orm";
 import type { TaskWorkflowVersionCache } from "../../ports/task-workflow-port";
-import { loadTaskWorkflowVersions } from "./sqlite-task-workflow-versions";
+import { loadWorkflowVersions } from "./sqlite-task-workflow-versions";
 import { Effect } from "effect";
 import { HostResourceError } from "../../effect/host-errors";
 import { normalizeLabels } from "../../domain/task/task-labels";
@@ -100,12 +100,10 @@ const rowsToTaskRecords = (
   taskWorkflows: TaskWorkflowVersionCache,
 ): Effect.Effect<TaskRecord[], SqliteTaskStoreReadError> =>
   Effect.gen(function* () {
-    yield* loadTaskWorkflowVersions(
+    yield* loadWorkflowVersions(
       session,
       taskWorkflows,
       rows.map(({ task, workflowPublishedAtMs }) => ({
-        workspaceId: task.workspaceId,
-        id: task.id,
         workflowId: task.workflowId,
         workflowVersion: task.workflowVersion,
         workflowPublishedAtMs,

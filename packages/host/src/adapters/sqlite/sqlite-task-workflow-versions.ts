@@ -31,12 +31,6 @@ export const taskVersionPublishedAtMs = sql<number | null>`coalesce((${sql.raw(
   `select "repository_version"."published_at_ms" from "repository_workflow_versions" as "repository_version" where "repository_version"."workflow_id" = "tasks"."workflow_id" and "repository_version"."version" = "tasks"."workflow_version"`,
 )}))`;
 
-/** A task row with the stamp of its stored version. */
-type StampedTask = StampedTaskWorkflowAssignment & {
-  readonly workspaceId: string;
-  readonly id: string;
-};
-
 const rolesById = (roles: readonly StoredWorkflowRole[]) =>
   new Map(roles.map((stored) => [stored.role.id, stored]));
 
@@ -83,16 +77,6 @@ const readVersions = (session: HostDatabaseSession, keys: readonly WorkflowVersi
   ).pipe(Effect.flatMap((rows) => Effect.forEach(rows, storedVersionOf)));
 
 /**
- * Loads the custom versions of these tasks that the cache lacks or holds from another stored
- * version, in the database session that read the tasks. Then the resolver resolves each task.
- */
-export const loadTaskWorkflowVersions = (
-  session: HostDatabaseSession,
-  cache: TaskWorkflowVersionCache,
-  stamped: readonly StampedTask[],
-) => loadWorkflowVersions(session, cache, stamped).pipe(Effect.map(() => cache.noteTasks(stamped)));
-
-/**
  * Loads the custom versions of these assignments that the cache lacks or holds from another stored
  * version. The stamps come from the read that gave the assignments, so a cache hit costs no query.
  */
@@ -122,11 +106,11 @@ export const loadWorkflowVersions = (
 export const refreshTaskWorkflowRoles = (
   session: HostDatabaseSession,
   cache: TaskWorkflowVersionCache,
-  task: StampedTask,
+  task: StampedTaskWorkflowAssignment,
 ) =>
   Effect.gen(function* () {
     if (task.workflowVersion === null) return;
-    yield* loadTaskWorkflowVersions(session, cache, [task]);
+    yield* loadWorkflowVersions(session, cache, [task]);
     const key = { workflowId: task.workflowId, version: task.workflowVersion };
     const entry = cache.cached(key);
     if (!entry || entry.roleStamps.size === 0) return;
@@ -152,5 +136,5 @@ export const refreshTaskWorkflowRoles = (
 export const resolveTaskWorkflow = (
   session: HostDatabaseSession,
   cache: TaskWorkflowVersionCache,
-  task: StampedTask,
-) => loadTaskWorkflowVersions(session, cache, [task]).pipe(Effect.map(() => cache.forTask(task)));
+  task: StampedTaskWorkflowAssignment,
+) => loadWorkflowVersions(session, cache, [task]).pipe(Effect.map(() => cache.forTask(task)));

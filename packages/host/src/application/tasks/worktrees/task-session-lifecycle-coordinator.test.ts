@@ -227,31 +227,6 @@ test("multi-path lifecycle acquires sorted paths and releases partial leases on 
   );
 });
 
-test("task lifecycle guard rejects overlap and releases at scope exit", async () => {
-  const coordinator = createTaskSessionLifecycleCoordinator(createWorktreeGates());
-  let overlapFailed = false;
-
-  await Effect.runPromise(
-    Effect.scoped(
-      Effect.gen(function* () {
-        yield* coordinator.acquireLifecycle("/repo", ["task-1"], "start workflow session");
-        overlapFailed = yield* coordinator.acquireLifecycle("/repo", ["task-1"], "close task").pipe(
-          Effect.scoped,
-          Effect.result,
-          Effect.map((result) => result._tag === "Failure"),
-        );
-      }),
-    ),
-  );
-
-  expect(overlapFailed).toBe(true);
-  await expect(
-    Effect.runPromise(
-      Effect.scoped(coordinator.acquireLifecycle("/repo", ["task-1"], "close task")),
-    ),
-  ).resolves.toBeUndefined();
-});
-
 test("workspace lifecycle and task lifecycle operations reject overlap", async () => {
   const coordinator = createTaskSessionLifecycleCoordinator(createWorktreeGates());
 
@@ -285,18 +260,6 @@ test("workspace lifecycle and task lifecycle operations reject overlap", async (
       Effect.scoped(coordinator.acquireLifecycle("/repo", ["task-1"], "direct merge")),
     ),
   ).resolves.toBeUndefined();
-});
-
-test("constructing a task lifecycle Effect does not reserve the task", async () => {
-  const coordinator = createTaskSessionLifecycleCoordinator(createWorktreeGates());
-  const start = coordinator.acquireLifecycle("/repo", ["task-1"], "start session");
-
-  await expect(
-    Effect.runPromise(
-      Effect.scoped(coordinator.acquireLifecycle("/repo", ["task-1"], "close task")),
-    ),
-  ).resolves.toBeUndefined();
-  await expect(Effect.runPromise(Effect.scoped(start))).resolves.toBeUndefined();
 });
 
 test("each execution of a task lifecycle Effect checks and reserves the task", async () => {

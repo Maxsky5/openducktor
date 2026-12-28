@@ -85,19 +85,6 @@ test("keeps the role stamps of a compiled version and drops the versions of a ch
   expect(cache.cached({ workflowId: "review", version: 1 })).toBeUndefined();
 });
 
-test("remembers the assignment of each task that a read returned, by workspace", () => {
-  const cache = createTaskWorkflowVersionCache();
-  cache.put({ workflowId: "review", version: 1 }, review(1));
-  expect(cache.forTaskId("repo-a", "a")).toBeUndefined();
-  cache.noteTasks([{ workspaceId: "repo-a", id: "a", workflowId: "review", workflowVersion: 1 }]);
-  expect(cache.forTaskId("repo-a", "a")?.reference).toEqual({ id: "review", revision: 1 });
-  // An equal task ID of another workspace is another task.
-  expect(cache.forTaskId("repo-b", "a")).toBeUndefined();
-  cache.noteTasks([{ workspaceId: "repo-b", id: "a", ...BUILTIN_TASK_ASSIGNMENT }]);
-  expect(cache.forTaskId("repo-a", "a")?.reference).toEqual({ id: "review", revision: 1 });
-  expect(cache.forTaskId("repo-b", "a")).toBe(specPlanBuildWorkflow);
-});
-
 test("names the workflow, the version, and the problem of a version that does not compile", () => {
   expect(() => compileWorkflowVersion(storedReview(3), new Map())).toThrow(
     'Workflow "review" version 3 does not compile:',

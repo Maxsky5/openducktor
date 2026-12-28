@@ -23,15 +23,9 @@ export const createTaskDirectMergeUseCase = (
 ): Pick<TaskServiceWithMutationProgress, "directMerge"> => ({
   directMerge(input) {
     return Effect.gen(function* () {
-      const {
-        taskStore,
-        taskWorkflows,
-        completionState,
-        taskActivityGuard,
-        taskSessionLifecycleCoordinator,
-      } = services;
+      const { taskStore, completionState } = services;
       const { taskId, input: mergeInput } = input;
-      const { dependencies, effectiveRepoPath, repoSettings, current, workflow, approval, state } =
+      const { effectiveRepoPath, repoSettings, current, workflow, approval, state } =
         yield* prepareDirectMerge(services, input);
       const closeInput = {
         workspaceId: input.workspaceId,
@@ -63,7 +57,7 @@ export const createTaskDirectMergeUseCase = (
             if (mergeInput.squashCommitMessage !== undefined)
               request.squashCommitMessage = mergeInput.squashCommitMessage;
             const result = yield* Effect.exit(
-              restore(dependencies.gitPort.mergeBranch(effectiveRepoPath, request)),
+              restore(services.gitPort.mergeBranch(effectiveRepoPath, request)),
             );
             if (result._tag === "Failure") {
               if (!state.mergeUncertain)
@@ -117,14 +111,9 @@ export const createTaskDirectMergeUseCase = (
               if (closeConfig) {
                 const task = yield* closeMergedTask(
                   {
-                    ...dependencies,
-                    taskStore,
-                    completionState,
-                    taskActivityGuard,
-                    taskSessionLifecycleCoordinator,
+                    ...services,
                     worktreeOwners: services.worktreeOwners,
                     workflow,
-                    taskWorkflows,
                   },
                   closeInput,
                   closeConfig,

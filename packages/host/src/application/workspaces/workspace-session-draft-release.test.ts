@@ -19,7 +19,7 @@ const draft = { workspaceId: "workspace-1", sessionId: "draft-1" };
 const setup = async ({ hasChildProcesses = true } = {}) => {
   const records = new Map<string, WorkspaceSession>();
   const dependencies = workspaceTerminalDependencies(records);
-  const pty = makePty(true, hasChildProcesses);
+  const pty = makePty(hasChildProcesses);
   const { service: terminals } = await makeService(
     pty,
     undefined,

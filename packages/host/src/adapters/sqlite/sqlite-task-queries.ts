@@ -1,10 +1,7 @@
 import { TASK_CLOSED_STATE } from "@openducktor/contracts";
 import { taskTargetBranchFromRow } from "./sqlite-task-store-validation";
 import type { TaskWorkflowVersionCache } from "../../ports/task-workflow-port";
-import {
-  loadTaskWorkflowVersions,
-  taskVersionPublishedAtMs,
-} from "./sqlite-task-workflow-versions";
+import { loadWorkflowVersions, taskVersionPublishedAtMs } from "./sqlite-task-workflow-versions";
 import { and, asc, desc, eq, getTableColumns, ne, type SQL, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { HostResourceError } from "../../effect/host-errors";
@@ -153,7 +150,7 @@ export const mergeCandidates = (
           .orderBy(...taskLaneOrderBy),
       "sqliteTaskStore.mergeCandidates.selectTasks",
     );
-    yield* loadTaskWorkflowVersions(session, taskWorkflows, rows);
+    yield* loadWorkflowVersions(session, taskWorkflows, rows);
     const checked = rows.filter((row) => taskWorkflows.forTask(row).detectsMerge(row.status));
     return yield* Effect.forEach(checked, (row) =>
       Effect.gen(function* () {

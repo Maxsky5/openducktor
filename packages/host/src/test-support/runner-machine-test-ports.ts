@@ -183,7 +183,6 @@ export const createCommandPtyTestDouble = (
         );
       }
       return {
-        supportsOutputPause: false,
         hasChildProcesses: () => Effect.succeed(false),
         write: () => Effect.void,
         resize: () => Effect.void,

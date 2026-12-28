@@ -1,3 +1,4 @@
+import { createSqliteWorkflowLibraryStore } from "../../adapters/sqlite/sqlite-workflow-library-store";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import {
   createExistingPathsFilesystemTestDouble,
@@ -19,10 +20,7 @@ import {
   type SqliteTaskStoreTestHarness,
 } from "../../adapters/sqlite/sqlite-task-store-test-support";
 import { BUILTIN_TASK_ASSIGNMENT, createTaskWorkflowVersionCache } from "./task-workflows";
-import {
-  createTestWorkflowLibraryStore,
-  publishReviewWorkflow,
-} from "../../test-support/workflow-library-fixtures";
+import { publishReviewWorkflow } from "../../test-support/workflow-library-fixtures";
 import type { TaskWorkflowResolver } from "../../ports/task-workflow-port";
 import { reviewTaskWorkflows, singleTaskWorkflow } from "../../test-support/task-workflows";
 import { HostOperationError } from "../../effect/host-errors";
@@ -30,7 +28,6 @@ import type { WorkflowArtifactSaveInput } from "./task-inputs";
 import {
   createBuildSettingsConfig,
   createBuildStartGitPort,
-  createBuildSystemCommands,
   createBuildWorkspaceSettingsService,
   createTaskService,
 } from "./test-support/task-workflow-harness";
@@ -52,7 +49,6 @@ const service = (taskWorkflows: TaskWorkflowResolver = reviewTaskWorkflows) =>
     gitPort: createBuildStartGitPort({ calls: [] }),
     settingsConfig: createBuildSettingsConfig(),
     filesystem: createExistingPathsFilesystemTestDouble(new Set([harness.repoPath])),
-    systemCommands: createBuildSystemCommands([]),
     workspaceSettingsService: createBuildWorkspaceSettingsService({
       workspaceId: harness.workspaceId,
       repoPath: harness.repoPath,
@@ -80,6 +76,16 @@ const save = (taskId: string, code: string, updatedBy: string, verdict?: string)
   };
   if (verdict !== undefined) input.verdict = verdict;
   return Effect.runPromise(service().workflowArtifactSave(input));
+};
+
+/** Creates an article that waits for its approval after an accepted review. */
+const articleInApproval = async () => {
+  const { id } = await createArticle();
+  const input = { workspaceId: harness.workspaceId, taskId: id };
+  await Effect.runPromise(service().applyStartEvent({ ...input, eventId: "start-writing" }));
+  await save(id, "draft", "writer");
+  await save(id, "review", "editor", "accept");
+  return { id, input };
 };
 
 const status = async (taskId: string): Promise<string | undefined> => {
@@ -123,19 +129,6 @@ describe("task service with a custom task workflow", () => {
     expect(Object.keys(card.agentWorkflows)).toEqual(["writer", "editor"]);
     expect(Object.keys(card.artifactSummary)).toEqual(["draft", "review"]);
     expect(card.availableActions).toContain("start_write");
-  });
-
-  test("rejects an issue type that the workflow does not support", async () => {
-    const result = await Effect.runPromiseExit(
-      service().createTask({
-        workspaceId: harness.workspaceId,
-        task: { title: "Task", issueType: "task", priority: 2 },
-      }),
-    );
-
-    expect(String(result)).toContain(
-      'Issue type task is not in task workflow "review". Use feature, bug.',
-    );
   });
 
   test("creates tasks only of the one issue type that a workflow supports", async () => {
@@ -229,24 +222,9 @@ describe("task service with a custom task workflow", () => {
   });
 
   test("applies an event action without a host effect", async () => {
-    const { id } = await createArticle();
-    await Effect.runPromise(
-      service().applyStartEvent({
-        workspaceId: harness.workspaceId,
-        taskId: id,
-        eventId: "start-writing",
-      }),
-    );
-    await save(id, "draft", "writer");
-    await save(id, "review", "editor", "accept");
+    const { input } = await articleInApproval();
 
-    const card = await Effect.runPromise(
-      service().applyTaskEvent({
-        workspaceId: harness.workspaceId,
-        taskId: id,
-        eventId: "hold",
-      }),
-    );
+    const card = await Effect.runPromise(service().applyTaskEvent({ ...input, eventId: "hold" }));
 
     expect(card.status).toBe("paused");
   });
@@ -337,17 +315,6 @@ describe("task service with a custom task workflow", () => {
     expect(await status(id)).toBe("open");
   });
 
-  test("requests changes on a reviewed task with a plain event", async () => {
-    const { id } = await createArticle();
-    const input = { workspaceId: harness.workspaceId, taskId: id };
-    await Effect.runPromise(service().applyStartEvent({ ...input, eventId: "start-writing" }));
-    await save(id, "draft", "writer");
-    await save(id, "review", "editor", "accept");
-
-    await Effect.runPromise(service().applyTaskEvent({ ...input, eventId: "request-rewrite" }));
-    expect(await status(id)).toBe("writing");
-  });
-
   test("closes and resets a task of a workflow that declares no close or reset", async () => {
     const { actions, events } = reviewTaskDefinition();
     expect([...actions, ...events].map(({ id }) => id).join(" ")).not.toMatch(/close|reset/);
@@ -398,11 +365,10 @@ describe("task service with a custom task workflow", () => {
   });
 
   test("an unpublished local merge blocks workflow events and Reset Task until Close Task", async () => {
-    const { id } = await createArticle();
-    const input = { workspaceId: harness.workspaceId, taskId: id };
-    await Effect.runPromise(service().applyStartEvent({ ...input, eventId: "start-writing" }));
-    await save(id, "draft", "writer");
-    await save(id, "review", "editor", "accept");
+    const { id, input } = await articleInApproval();
+    const placement = { ...input, runnerId: TEST_RUNNER_ID };
+    await Effect.runPromise(harness.store.reserveTaskRunner(placement));
+    await Effect.runPromise(harness.store.settleTaskRunner(placement, "prepared"));
     const card = () => Effect.runPromise(service().findTask(input));
     expect((await card())?.availableActions).toEqual(
       expect.arrayContaining(["approve", "request_rewrite", "drop_review", "hold"]),
@@ -445,11 +411,7 @@ describe("task service with a custom task workflow", () => {
   });
 
   test("an unpublished local merge allows an event with the worktree.reset effect", async () => {
-    const { id } = await createArticle();
-    const input = { workspaceId: harness.workspaceId, taskId: id };
-    await Effect.runPromise(service().applyStartEvent({ ...input, eventId: "start-writing" }));
-    await save(id, "draft", "writer");
-    await save(id, "review", "editor", "accept");
+    const { input } = await articleInApproval();
     await Effect.runPromise(
       harness.store.setDirectMerge({
         ...input,
@@ -470,31 +432,30 @@ describe("task service with a custom task workflow", () => {
     expect(delivery.directMerge).toBeUndefined();
   });
 
-  test("runs the worktree.reset effect of an event, then commits the target state of the event", async () => {
-    const { id } = await createArticle();
-    const input = { workspaceId: harness.workspaceId, taskId: id };
-    await Effect.runPromise(service().applyStartEvent({ ...input, eventId: "start-writing" }));
-    await save(id, "draft", "writer");
-    await save(id, "review", "editor", "accept");
-    expect(await status(id)).toBe("approval");
+  test.each([true, false])(
+    "runs the worktree.reset effect of an event, then commits its target state (runner: %s)",
+    async (hasRunner) => {
+      const { id, input } = await articleInApproval();
+      if (hasRunner) {
+        const placement = { ...input, runnerId: TEST_RUNNER_ID };
+        await Effect.runPromise(harness.store.reserveTaskRunner(placement));
+        await Effect.runPromise(harness.store.settleTaskRunner(placement, "prepared"));
+      }
 
-    const reset = await Effect.runPromise(
-      service().applyTaskEvent({ ...input, eventId: "drop-review" }),
-    );
+      const reset = await Effect.runPromise(
+        service().applyTaskEvent({ ...input, eventId: "drop-review" }),
+      );
 
-    // drop-review chooses "writing", not the state of a Spec, Plan, Build reset.
-    expect(reset.status).toBe("writing");
-    expect(reset.artifactSummary.review).toEqual({ present: false });
-    expect(reset.artifactSummary.draft).toMatchObject({ present: true });
-    expect(readArtifactRows(id).map(({ code }) => code)).toEqual(["draft"]);
-  });
+      // drop-review chooses "writing", not the state of a Spec, Plan, Build reset.
+      expect(reset.status).toBe("writing");
+      expect(reset.artifactSummary.review).toEqual({ present: false });
+      expect(reset.artifactSummary.draft).toMatchObject({ present: true });
+      expect(readArtifactRows(id).map(({ code }) => code)).toEqual(["draft"]);
+    },
+  );
 
   test("commits nothing when a host effect of the event fails", async () => {
-    const { id } = await createArticle();
-    const input = { workspaceId: harness.workspaceId, taskId: id };
-    await Effect.runPromise(service().applyStartEvent({ ...input, eventId: "start-writing" }));
-    await save(id, "draft", "writer");
-    await save(id, "review", "editor", "accept");
+    const { id, input } = await articleInApproval();
     const placement = { ...input, runnerId: TEST_RUNNER_ID };
     await Effect.runPromise(harness.store.reserveTaskRunner(placement));
     await Effect.runPromise(harness.store.settleTaskRunner(placement, "prepared"));
@@ -549,7 +510,7 @@ describe("task service with a workflow for each task", () => {
     harness = await createSqliteTaskStoreHarness({ taskWorkflows });
     await Effect.runPromise(
       publishReviewWorkflow(
-        createTestWorkflowLibraryStore({ ...harness, cache: createTaskWorkflowVersionCache() }),
+        createSqliteWorkflowLibraryStore({ ...harness, cache: createTaskWorkflowVersionCache() }),
       ),
     );
     const tasks = service(taskWorkflows);

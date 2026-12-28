@@ -2,7 +2,6 @@ import {
   createExistingPathsFilesystemTestDouble,
   noWorktreeOwners,
 } from "../../test-support/service-test-doubles";
-import { builtinTaskWorkflows } from "../../test-support/task-workflows";
 import { Deferred, Effect, Fiber } from "effect";
 import type { MachineGitPort } from "../../ports/git-port";
 import type { TaskActivityGuardPort } from "../../ports/task-activity-guard-port";
@@ -12,6 +11,7 @@ import {
   createWorktreeGates,
 } from "./worktrees/task-session-lifecycle-coordinator";
 import {
+  cleanWorktreeStatusSummary,
   createAgentSessionRecord,
   createBuildSettingsConfig,
   createBuildStartWorktreeFiles,
@@ -22,20 +22,6 @@ import {
   extendGitPort,
   task,
 } from "./test-support/task-workflow-harness";
-
-const mergeInput = {
-  workspaceId: "repo",
-  taskId: "task-1",
-  input: {
-    removeWorktree: true,
-    mergeMethod: "merge_commit" as const,
-    expected: {
-      taskStatus: "ai_review" as const,
-      sourceBranch: "odt/task-1",
-      targetBranch: { remote: "origin", branch: "main" },
-    },
-  },
-};
 
 const createHarness = (
   countLiveSessions: TaskActivityGuardPort["countLiveSessions"],
@@ -56,7 +42,6 @@ const createHarness = (
   const coordinator = createTaskSessionLifecycleCoordinator(createWorktreeGates());
   let current = task({ status: "ai_review" });
   const service = createTaskService({
-    taskWorkflows: builtinTaskWorkflows,
     taskSessionLifecycleCoordinator: coordinator,
     taskActivityGuard: {
       countLiveSessions,
@@ -74,14 +59,7 @@ const createHarness = (
       }),
       {
         suggestedSquashCommitMessage: () => Effect.succeed("Merge task"),
-        getWorktreeStatusSummaryData: () =>
-          Effect.succeed({
-            currentBranch: { name: "odt/task-1", detached: false },
-            fileStatuses: [],
-            fileStatusCounts: { total: 0, staged: 0, unstaged: 0 },
-            targetAheadBehind: { ahead: 1, behind: 0 },
-            upstreamAheadBehind: { outcome: "untracked", ahead: 1 },
-          }),
+        getWorktreeStatusSummaryData: () => Effect.succeed(cleanWorktreeStatusSummary()),
         mergeBranch: (_repoPath, request) =>
           Effect.sync(() => {
             request.onWorkIssued?.();
@@ -129,11 +107,14 @@ const createHarness = (
     coordinator,
     calls,
     mergeInput: {
-      ...mergeInput,
+      workspaceId: "repo",
+      taskId: "task-1",
       input: {
-        ...mergeInput.input,
+        removeWorktree: true,
+        mergeMethod: "merge_commit" as const,
         expected: {
-          ...mergeInput.input.expected,
+          taskStatus: "ai_review" as const,
+          sourceBranch: "odt/task-1",
           targetBranch: publish ? { remote: "origin", branch: "main" } : { branch: "main" },
         },
       },

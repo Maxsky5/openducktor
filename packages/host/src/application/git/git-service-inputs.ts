@@ -6,12 +6,12 @@ import type {
   GitTargetBranch,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
-import { HostDependencyError, HostValidationError } from "../../effect/host-errors";
+import { HostValidationError } from "../../effect/host-errors";
 import type { MachineCheckoutReadPort } from "../../ports/checkout-read-port";
 import type { MachineGitPort } from "../../ports/git-port";
 import type { FilesystemPort } from "../../ports/filesystem-port";
 import type { WorktreeBasesPort } from "../../ports/worktree-bases-port";
-import type { MachineWorktreeFilePort, WorktreeFilePort } from "../../ports/worktree-file-port";
+import type { MachineWorktreeFilePort } from "../../ports/worktree-file-port";
 import type { WorkspaceCheckoutsPort } from "../../ports/workspace-checkouts-port";
 import { missingCheckout } from "../../domain/workspace-checkout";
 import type { WorkspaceSettingsService } from "../workspaces/workspace-settings-model";
@@ -121,17 +121,3 @@ export const readWorkspaceCheckout = (
     yield* workspaceSettings.getLocalRepoConfig(workspaceId);
     return yield* missingCheckout(workspaceId);
   });
-export const requireWorktreeFiles = (
-  worktreeFiles: WorktreeFilePort | undefined,
-): Effect.Effect<WorktreeFilePort, HostDependencyError> => {
-  if (!worktreeFiles) {
-    return Effect.fail(
-      new HostDependencyError({
-        dependency: "worktreeFiles",
-        operation: "git.worktree_mutation",
-        message: "Worktree file port is required for git worktree mutation commands.",
-      }),
-    );
-  }
-  return Effect.succeed(worktreeFiles);
-};

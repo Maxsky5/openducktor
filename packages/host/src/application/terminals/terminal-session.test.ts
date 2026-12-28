@@ -24,7 +24,6 @@ const summary = (): TerminalSummary => ({
 });
 
 const handle: TerminalPtyHandle = {
-  supportsOutputPause: false,
   hasChildProcesses: () => Effect.succeed(false),
   write: () => Effect.void,
   resize: () => Effect.void,

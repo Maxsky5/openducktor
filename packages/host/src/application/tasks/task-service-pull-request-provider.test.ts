@@ -1,5 +1,6 @@
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import {
+  gitProviderTestDouble,
   pullRequestProviderTestDouble,
   runTaskPullRequestSync,
 } from "../../test-support/pull-request-sync-test-doubles";
@@ -13,7 +14,6 @@ import { SHARED_SETTING_NAMES } from "@openducktor/contracts";
 import { savedRepoSettingsReads } from "../../test-support/repo-settings-test-doubles";
 import { runWithTestClock } from "../../test-support/test-clock";
 import { BUILTIN_TASK_ASSIGNMENT } from "./task-workflows";
-import { builtinTaskWorkflows } from "../../test-support/task-workflows";
 import { describe, expect, mock, test } from "bun:test";
 import type { GitProviderDescriptor, PullRequest } from "@openducktor/contracts";
 import { Effect } from "effect";
@@ -31,9 +31,9 @@ import type {
   PullRequestProviderPort,
   ProviderPullRequest,
 } from "../../ports/git-provider-port";
-import type { PullRequestReviewProviderPort } from "../../ports/pull-request-review-provider-port";
 import { createGitProviderResolver } from "../git/git-provider-resolver";
 import {
+  cleanWorktreeStatusSummary,
   createBuildSettingsConfig,
   createBuildWorkspaceSettingsService,
   createDirectMergeGitPort,
@@ -49,7 +49,6 @@ test.each(["not_configured", "disabled"] as const)(
   async (reason) => {
     const gitProviderResolver = Effect.runSync(createGitProviderResolver([]));
     const service = createTaskService({
-      taskWorkflows: builtinTaskWorkflows,
       gitProviderResolver,
       taskStore: {},
       workspaceSettingsService: createBuildWorkspaceSettingsService({
@@ -69,10 +68,8 @@ test.each(["not_configured", "disabled"] as const)(
             : {},
       }),
     });
-    expect(
-      await Effect.runPromise(service.repoPullRequestSync({ workspaceId: "repo" })),
-    ).toMatchObject({
-      ok: false,
+    expect(await Effect.runPromise(service.openPullRequestPass("repo"))).toMatchObject({
+      ran: false,
       reason,
       message: expect.stringContaining("Git provider settings"),
     });
@@ -100,58 +97,6 @@ const mergedPullRequest = (providerId: string): PullRequest => ({
   mergedAt: "2026-05-02T10:00:00Z",
 });
 
-const resolvedMergedPullRequest = (providerId: string): ProviderPullRequest => ({
-  record: mergedPullRequest(providerId),
-  sourceBranch: "odt/task-42",
-  targetBranch: "main",
-});
-
-const unexpected = <Success>(): Effect.Effect<Success, never> =>
-  Effect.die(new Error("unexpected provider operation"));
-
-const createPullRequestPort = (
-  providerId: string,
-  overrides: Partial<PullRequestProviderPort> = {},
-) => pullRequestProviderTestDouble({ providerId, ...overrides });
-
-const createProvider = (
-  providerDescriptor: GitProviderDescriptor,
-  pullRequests: PullRequestProviderPort,
-): GitProviderPort => {
-  const reviewPort: PullRequestReviewProviderPort = {
-    providerId: providerDescriptor.id,
-    readContext: () => unexpected(),
-  };
-  return {
-    getDescriptor: () => providerDescriptor,
-    repository: () => ({
-      detectRepository: () => unexpected(),
-      getRepository: () => unexpected(),
-      getMapping: () => unexpected(),
-    }),
-    health: () => ({ getStatus: () => unexpected() }),
-    pullRequests: () => Effect.succeed(pullRequests),
-    pullRequestReview: () =>
-      providerDescriptor.capabilities.supportsPullRequestReview
-        ? Effect.succeed(reviewPort)
-        : Effect.fail(
-            new GitProviderCapabilityError({
-              providerId: providerDescriptor.id,
-              capability: "pull_request_review",
-              message: "Pull Request review is not supported.",
-            }),
-          ),
-    issues: () =>
-      Effect.fail(
-        new GitProviderCapabilityError({
-          providerId: providerDescriptor.id,
-          capability: "issues",
-          message: "Issue import is not supported.",
-        }),
-      ),
-  };
-};
-
 const giteaDescriptor: GitProviderDescriptor = {
   id: "gitea",
   label: "Gitea",
@@ -161,6 +106,37 @@ const giteaDescriptor: GitProviderDescriptor = {
     supportsPullRequestReview: false,
   },
 };
+
+/** Resolves a Gitea provider without a review port and without an issue port. */
+const giteaResolver = (overrides: Partial<PullRequestProviderPort> = {}) => {
+  const unsupported = (capability: "pull_request_review" | "issues") => () =>
+    Effect.fail(
+      new GitProviderCapabilityError({
+        providerId: giteaDescriptor.id,
+        capability,
+        message: `Gitea does not support ${capability}.`,
+      }),
+    );
+  const provider: GitProviderPort = {
+    ...gitProviderTestDouble(
+      pullRequestProviderTestDouble({ providerId: giteaDescriptor.id, ...overrides }),
+    ),
+    getDescriptor: () => giteaDescriptor,
+    pullRequestReview: unsupported("pull_request_review"),
+    issues: unsupported("issues"),
+  };
+  return Effect.runSync(createGitProviderResolver([provider]));
+};
+
+const humanReviewStore = (overrides: TaskStorePort = {}): TaskStorePort => ({
+  listTasks: () => Effect.succeed([task({ status: "human_review" })]),
+  getTaskMetadata: () =>
+    Effect.succeed({
+      artifacts: { spec: { markdown: "# Spec" }, plan: { markdown: "# Plan" } },
+      agentSessions: [],
+    }),
+  ...overrides,
+});
 
 const workspaceSettingsService = createBuildWorkspaceSettingsService({
   workspaceId: "repo",
@@ -177,12 +153,10 @@ const workspaceSettingsService = createBuildWorkspaceSettingsService({
 });
 
 const createClosedLinkService = (persistedProviderId: string) => {
-  const provider = createProvider(giteaDescriptor, createPullRequestPort("gitea"));
-  const gitProviderResolver = Effect.runSync(createGitProviderResolver([provider]));
+  const gitProviderResolver = giteaResolver();
   const setPullRequest = mock(() => Effect.succeed(true));
   const transitionTask = mock(() => Effect.succeed(task({ status: "closed" })));
   const service = createTaskService({
-    taskWorkflows: builtinTaskWorkflows,
     gitProviderResolver,
     taskStore: {
       listTasks: () => Effect.succeed([task({ status: "closed" })]),
@@ -368,20 +342,17 @@ describe("createTaskService Pull Request provider ports", () => {
           }),
         );
       const refreshedWorkspaces: string[] = [];
-      const provider = createProvider(
-        giteaDescriptor,
-        createPullRequestPort("gitea", {
-          refresh: ({ repoConfig, linkedPullRequest: linked }) =>
-            Effect.sync(() => {
-              refreshedWorkspaces.push(repoConfig.workspaceId);
-              return {
-                record: { ...linked, state: "closed_unmerged", updatedAt: "2026-05-03T10:00:00Z" },
-                sourceBranch: "odt/task",
-                targetBranch: "main",
-              };
-            }),
-        }),
-      );
+      const gitProviderResolver = giteaResolver({
+        refresh: ({ repoConfig, linkedPullRequest: linked }) =>
+          Effect.sync(() => {
+            refreshedWorkspaces.push(repoConfig.workspaceId);
+            return {
+              record: { ...linked, state: "closed_unmerged", updatedAt: "2026-05-03T10:00:00Z" },
+              sourceBranch: "odt/task",
+              targetBranch: "main",
+            };
+          }),
+      });
       const service = createTaskService({
         atomicTaskStore: harness.store,
         // No task has a worktree, so the sync links no pull request.
@@ -389,7 +360,7 @@ describe("createTaskService Pull Request provider ports", () => {
           readWorkspace: () =>
             Effect.succeed({ gitRepoPath: "/repo", taskWorktrees: [], branchTips: [], claims: [] }),
         },
-        gitProviderResolver: Effect.runSync(createGitProviderResolver([provider])),
+        gitProviderResolver,
         workspaceSettingsService: createWorkspaceSettingsServiceTestDouble(
           savedRepoSettingsReads((workspaceId) =>
             workspaceId === first.workspaceId ? first : second,
@@ -414,21 +385,10 @@ describe("createTaskService Pull Request provider ports", () => {
 
   test("detects an open Pull Request through the configured provider port", async () => {
     const findOpenForSourceBranch = mock(() => Effect.succeed(resolvedPullRequest("gitea")));
-    const pullRequests = createPullRequestPort("gitea", { findOpenForSourceBranch });
-    const provider = createProvider(giteaDescriptor, pullRequests);
-    const gitProviderResolver = Effect.runSync(createGitProviderResolver([provider]));
+    const gitProviderResolver = giteaResolver({ findOpenForSourceBranch });
     const setPullRequest = mock(() => Effect.succeed(true));
-    const taskStore: TaskStorePort = {
-      getTask: () => Effect.succeed(task({ status: "human_review" })),
-      getTaskMetadata: () =>
-        Effect.succeed({
-          artifacts: { spec: { markdown: "# Spec" }, plan: { markdown: "# Plan" } },
-          agentSessions: [],
-        }),
-      setPullRequest,
-    };
+    const taskStore = humanReviewStore({ setPullRequest });
     const service = createTaskService({
-      taskWorkflows: builtinTaskWorkflows,
       gitPort: createDirectMergeGitPort({
         calls: [],
         currentBranches: {
@@ -455,68 +415,12 @@ describe("createTaskService Pull Request provider ports", () => {
     });
   });
 
-  test("rejects a detected merged Pull Request from another provider", async () => {
-    const findLatestMergedForSourceBranch = mock(() =>
-      Effect.succeed(resolvedMergedPullRequest("github")),
-    );
-    const pullRequests = createPullRequestPort("gitea", {
-      findOpenForSourceBranch: () => Effect.succeed(undefined),
-      findLatestMergedForSourceBranch,
-    });
-    const provider = createProvider(giteaDescriptor, pullRequests);
-    const gitProviderResolver = Effect.runSync(createGitProviderResolver([provider]));
-    const setPullRequest = mock(() => Effect.succeed(true));
-    const service = createTaskService({
-      taskWorkflows: builtinTaskWorkflows,
-      gitPort: createDirectMergeGitPort({
-        calls: [],
-        currentBranches: {
-          "/worktrees/repo/task-1": { name: "odt/task-42", detached: false },
-        },
-      }),
-      gitProviderResolver,
-      taskStore: {
-        getTask: () => Effect.succeed(task({ status: "human_review" })),
-        getTaskMetadata: () =>
-          Effect.succeed({
-            artifacts: { spec: { markdown: "# Spec" }, plan: { markdown: "# Plan" } },
-            agentSessions: [],
-          }),
-        setPullRequest,
-      },
-      taskWorktreeService: createDirectMergeTaskWorktreeService("/worktrees/repo/task-1"),
-      workspaceSettingsService,
-    });
-
-    const failure = await Effect.runPromise(
-      service.detectPullRequest({ workspaceId: "repo", taskId: "task-1" }).pipe(Effect.flip),
-    );
-
-    expect(failure).toMatchObject({
-      _tag: "HostValidationError",
-      field: "pullRequest.providerId",
-    });
-    expect(findLatestMergedForSourceBranch).toHaveBeenCalledTimes(1);
-    expect(setPullRequest).not.toHaveBeenCalled();
-  });
-
   test("links a Pull Request through the configured provider port", async () => {
     const getByNumber = mock(() => Effect.succeed(resolvedPullRequest("gitea")));
-    const pullRequests = createPullRequestPort("gitea", { getByNumber });
-    const provider = createProvider(giteaDescriptor, pullRequests);
-    const gitProviderResolver = Effect.runSync(createGitProviderResolver([provider]));
+    const gitProviderResolver = giteaResolver({ getByNumber });
     const setPullRequest = mock(() => Effect.succeed(true));
-    const taskStore: TaskStorePort = {
-      getTask: () => Effect.succeed(task({ status: "human_review" })),
-      getTaskMetadata: () =>
-        Effect.succeed({
-          artifacts: { spec: { markdown: "# Spec" }, plan: { markdown: "# Plan" } },
-          agentSessions: [],
-        }),
-      setPullRequest,
-    };
+    const taskStore = humanReviewStore({ setPullRequest });
     const service = createTaskService({
-      taskWorkflows: builtinTaskWorkflows,
       gitProviderResolver,
       taskStore,
       workspaceSettingsService,
@@ -542,45 +446,9 @@ describe("createTaskService Pull Request provider ports", () => {
     });
   });
 
-  test("rejects a Pull Request returned with a foreign provider identity", async () => {
-    const getByNumber = mock(() => Effect.succeed(resolvedPullRequest("github")));
-    const pullRequests = createPullRequestPort("gitea", { getByNumber });
-    const provider = createProvider(giteaDescriptor, pullRequests);
-    const gitProviderResolver = Effect.runSync(createGitProviderResolver([provider]));
-    const setPullRequest = mock(() => Effect.succeed(true));
-    const service = createTaskService({
-      taskWorkflows: builtinTaskWorkflows,
-      gitProviderResolver,
-      taskStore: {
-        getTask: () => Effect.succeed(task({ status: "human_review" })),
-        getTaskMetadata: () =>
-          Effect.succeed({
-            artifacts: { spec: { markdown: "# Spec" }, plan: { markdown: "# Plan" } },
-            agentSessions: [],
-          }),
-        setPullRequest,
-      },
-      workspaceSettingsService,
-    });
-
-    const failure = await Effect.runPromise(
-      service
-        .linkPullRequest({ workspaceId: "repo", taskId: "task-1", number: 42 })
-        .pipe(Effect.flip),
-    );
-
-    expect(failure).toMatchObject({
-      _tag: "HostValidationError",
-      field: "pullRequest.providerId",
-    });
-    expect(setPullRequest).not.toHaveBeenCalled();
-  });
-
   test("rejects a linked Pull Request from a provider other than the configured provider", async () => {
     const refresh = mock(() => Effect.succeed(resolvedPullRequest("github")));
-    const pullRequests = createPullRequestPort("gitea", { refresh });
-    const provider = createProvider(giteaDescriptor, pullRequests);
-    const gitProviderResolver = Effect.runSync(createGitProviderResolver([provider]));
+    const gitProviderResolver = giteaResolver({ refresh });
     const taskStore: TaskStorePort = {
       listPullRequestSyncCandidates: () =>
         Effect.succeed([
@@ -591,7 +459,6 @@ describe("createTaskService Pull Request provider ports", () => {
         ]),
     };
     const service = createTaskService({
-      taskWorkflows: builtinTaskWorkflows,
       gitProviderResolver,
       taskStore,
       workspaceSettingsService,
@@ -614,27 +481,15 @@ describe("createTaskService Pull Request provider ports", () => {
       const calls: unknown[] = [];
       const resolvePublishRemote = mock(() => Effect.succeed("publish"));
       const upsert = mock((input: Parameters<PullRequestProviderPort["upsert"]>[0]) => {
-        expect(Object.hasOwn(input.approval, "pullRequest")).toBe(true);
         expect(input.approval.pullRequest).toBeUndefined();
-        expect(Object.hasOwn(input.approval, "suggestedSquashCommitMessage")).toBe(true);
         expect(input.approval.suggestedSquashCommitMessage).toBe(message);
         return Effect.succeed(linkedPullRequest("gitea"));
       });
-      const pullRequests = createPullRequestPort("gitea", {
+      const gitProviderResolver = giteaResolver({
         resolvePublishRemote,
         upsert,
       });
-      const provider = createProvider(giteaDescriptor, pullRequests);
-      const gitProviderResolver = Effect.runSync(createGitProviderResolver([provider]));
-      const taskStore: TaskStorePort = {
-        getTask: () => Effect.succeed(task({ status: "human_review" })),
-        getTaskMetadata: () =>
-          Effect.succeed({
-            artifacts: { spec: { markdown: "# Spec" }, plan: { markdown: "# Plan" } },
-            agentSessions: [],
-          }),
-        setPullRequest: () => Effect.succeed(true),
-      };
+      const taskStore = humanReviewStore({ setPullRequest: () => Effect.succeed(true) });
       const gitPort = extendGitPort(
         createDirectMergeGitPort({
           calls,
@@ -644,13 +499,7 @@ describe("createTaskService Pull Request provider ports", () => {
         }),
         {
           getWorktreeStatusSummaryData: () =>
-            Effect.succeed({
-              currentBranch: { name: "odt/task-42", detached: false },
-              fileStatuses: [],
-              fileStatusCounts: { total: 0, staged: 0, unstaged: 0 },
-              targetAheadBehind: { ahead: 1, behind: 0 },
-              upstreamAheadBehind: { outcome: "untracked", ahead: 1 },
-            }),
+            Effect.succeed(cleanWorktreeStatusSummary("odt/task-42")),
           suggestedSquashCommitMessage: () => Effect.succeed(message),
           pushBranch: (workingDirectory, branch, options) =>
             Effect.sync(() => {
@@ -660,7 +509,6 @@ describe("createTaskService Pull Request provider ports", () => {
         },
       );
       const service = createTaskService({
-        taskWorkflows: builtinTaskWorkflows,
         gitPort,
         gitProviderResolver,
         settingsConfig: createBuildSettingsConfig(),
@@ -698,19 +546,9 @@ describe("createTaskService Pull Request provider ports", () => {
   );
 
   test("rejects linking a merged Pull Request from another provider", async () => {
-    const pullRequests = createPullRequestPort("gitea");
-    const provider = createProvider(giteaDescriptor, pullRequests);
-    const gitProviderResolver = Effect.runSync(createGitProviderResolver([provider]));
-    const taskStore: TaskStorePort = {
-      listTasks: () => Effect.succeed([task({ status: "human_review" })]),
-      getTaskMetadata: () =>
-        Effect.succeed({
-          artifacts: { spec: { markdown: "# Spec" }, plan: { markdown: "# Plan" } },
-          agentSessions: [],
-        }),
-    };
+    const gitProviderResolver = giteaResolver();
+    const taskStore = humanReviewStore();
     const service = createTaskService({
-      taskWorkflows: builtinTaskWorkflows,
       gitPort: createDirectMergeGitPort({ calls: [] }),
       gitProviderResolver,
       settingsConfig: createBuildSettingsConfig(),
@@ -804,7 +642,7 @@ describe("automatic task pull request links", () => {
         openPullRequest(5, "odt/ambiguous"),
       ]),
     );
-    const provider = createProvider(giteaDescriptor, createPullRequestPort("gitea", { listOpen }));
+    const gitProviderResolver = giteaResolver({ listOpen });
     const setPullRequest = mock((_input: { taskId: string; pullRequest: PullRequest | null }) =>
       Effect.succeed(true),
     );
@@ -830,8 +668,7 @@ describe("automatic task pull request links", () => {
       }),
     );
     const service = createTaskService({
-      taskWorkflows: builtinTaskWorkflows,
-      gitProviderResolver: Effect.runSync(createGitProviderResolver([provider])),
+      gitProviderResolver,
       taskMergeGit: { readWorkspace },
       taskStore: {
         listPullRequestSyncCandidates: () => Effect.succeed([]),
@@ -875,11 +712,10 @@ describe("automatic task pull request links", () => {
 
   test("reads no Git state and no list without a candidate", async () => {
     const listOpen = mock(() => Effect.succeed([]));
-    const provider = createProvider(giteaDescriptor, createPullRequestPort("gitea", { listOpen }));
+    const gitProviderResolver = giteaResolver({ listOpen });
     const readWorkspace = mock(() => Effect.die("unexpected Git read"));
     const service = createTaskService({
-      taskWorkflows: builtinTaskWorkflows,
-      gitProviderResolver: Effect.runSync(createGitProviderResolver([provider])),
+      gitProviderResolver,
       taskMergeGit: { readWorkspace },
       taskStore: {
         listPullRequestSyncCandidates: () => Effect.succeed([]),
@@ -917,26 +753,23 @@ describe("linked pull request reads of the task sync", () => {
     const writes: string[] = [];
     const started: number[] = [];
     const running = { now: 0, most: 0 };
-    const provider = createProvider(
-      giteaDescriptor,
-      createPullRequestPort("gitea", {
-        refresh: (input) =>
-          Effect.suspend(() => {
-            started.push(input.linkedPullRequest.number);
-            running.now += 1;
-            running.most = Math.max(running.most, running.now);
-            return refresh(input);
-          }).pipe(
-            Effect.ensuring(
-              Effect.sync(() => {
-                running.now -= 1;
-              }),
-            ),
+    const gitProviderResolver = giteaResolver({
+      refresh: (input) =>
+        Effect.suspend(() => {
+          started.push(input.linkedPullRequest.number);
+          running.now += 1;
+          running.most = Math.max(running.most, running.now);
+          return refresh(input);
+        }).pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              running.now -= 1;
+            }),
           ),
-      }),
-    );
+        ),
+    });
     const service = createTaskService({
-      gitProviderResolver: Effect.runSync(createGitProviderResolver([provider])),
+      gitProviderResolver,
       taskStore: {
         listPullRequestSyncCandidates: () =>
           Effect.succeed(

@@ -1,15 +1,5 @@
-import {
-  TASK_CLOSED_STATE,
-  artifactCreateRequestSchema,
-  artifactDeleteRequestSchema,
-  artifactReadRequestSchema,
-  artifactRenameRequestSchema,
-  artifactReplaceRequestSchema,
-  artifactScopeSchema,
-  type ArtifactScope,
-} from "@openducktor/contracts";
+import { TASK_CLOSED_STATE, type ArtifactScope } from "@openducktor/contracts";
 import { Effect } from "effect";
-import type { z } from "zod";
 import {
   HostValidationError,
   type HostValidationErrorAggregate,
@@ -34,9 +24,8 @@ export const createArtifactUseCases = ({
   return {
     listTaskArtifacts(input) {
       return Effect.gen(function* () {
-        const scope = yield* parseRequest(artifactScopeSchema, input);
-        const task = yield* taskStore.getTask(scope);
-        const artifacts = yield* taskStore.listArtifacts(scope);
+        const task = yield* taskStore.getTask(input);
+        const artifacts = yield* taskStore.listArtifacts(input);
         return {
           artifacts,
           canManageFree: task.status !== TASK_CLOSED_STATE,
@@ -45,8 +34,7 @@ export const createArtifactUseCases = ({
     },
     readTaskArtifact(input) {
       return Effect.gen(function* () {
-        const request = yield* parseRequest(artifactReadRequestSchema, input);
-        const stored = yield* taskStore.readArtifact(request);
+        const stored = yield* taskStore.readArtifact(input);
         if (!stored)
           return yield* Effect.fail(
             new HostValidationError({
@@ -62,32 +50,28 @@ export const createArtifactUseCases = ({
     },
     createTaskArtifact(input) {
       return Effect.gen(function* () {
-        const request = yield* parseRequest(artifactCreateRequestSchema, input);
-        const content = yield* decodeContent(request.dataBase64);
-        const artifact = yield* write(request, taskStore.createArtifact({ ...request, content }));
+        const content = yield* decodeContent(input.dataBase64);
+        const artifact = yield* write(input, taskStore.createArtifact({ ...input, content }));
         return { artifact };
       });
     },
     renameTaskArtifact(input) {
       return Effect.gen(function* () {
-        const request = yield* parseRequest(artifactRenameRequestSchema, input);
-        const artifact = yield* write(request, taskStore.renameArtifact(request));
+        const artifact = yield* write(input, taskStore.renameArtifact(input));
         return { artifact };
       });
     },
     replaceTaskArtifact(input) {
       return Effect.gen(function* () {
-        const request = yield* parseRequest(artifactReplaceRequestSchema, input);
-        const content = yield* decodeContent(request.dataBase64);
-        const artifact = yield* write(request, taskStore.replaceArtifact({ ...request, content }));
+        const content = yield* decodeContent(input.dataBase64);
+        const artifact = yield* write(input, taskStore.replaceArtifact({ ...input, content }));
         return { artifact };
       });
     },
     deleteTaskArtifact(input) {
       return Effect.gen(function* () {
-        const request = yield* parseRequest(artifactDeleteRequestSchema, input);
-        yield* write(request, taskStore.deleteArtifact(request));
-        return { artifactId: request.artifactId };
+        yield* write(input, taskStore.deleteArtifact(input));
+        return { artifactId: input.artifactId };
       });
     },
   };
@@ -109,17 +93,6 @@ export const createArtifactUseCases = ({
     );
   }
 };
-
-const parseRequest = <T>(schema: z.ZodType<T>, input: T): Effect.Effect<T, HostValidationError> =>
-  Effect.try({
-    try: () => schema.parse(input),
-    catch: (cause) =>
-      new HostValidationError({
-        field: "artifact",
-        message: `Invalid artifact request: ${cause instanceof Error ? cause.message : String(cause)}`,
-        cause,
-      }),
-  });
 
 const decodeContent = (
   dataBase64: string,

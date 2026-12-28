@@ -79,10 +79,7 @@ const customTabStops = (buffer: XtermSavedBuffer, columns: number): number[] | n
     .map(Number)
     .filter((column) => Number.isInteger(column) && column >= 0 && column < columns)
     .sort((left, right) => left - right);
-  const defaultTabs = [
-    0,
-    ...Array.from({ length: Math.floor((columns - 1) / 8) }, (_, index) => (index + 1) * 8),
-  ];
+  const defaultTabs = Array.from({ length: Math.ceil(columns / 8) }, (_, index) => index * 8);
   return tabs.length !== defaultTabs.length ||
     tabs.some((column, index) => column !== defaultTabs[index])
     ? tabs

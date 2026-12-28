@@ -228,59 +228,6 @@ describe("TerminalClientSession", () => {
     expect(writes).toEqual([1, 2, 3]);
   });
 
-  test("serializes client frames behind an asynchronous attach", async () => {
-    const operations: string[] = [];
-    let releaseAttach = (): void => undefined;
-    const attachBlocked = new Promise<void>((resolve) => {
-      releaseAttach = resolve;
-    });
-    const service = createTerminalClientService({
-      attach: () =>
-        Effect.gen(function* () {
-          operations.push("attach:start");
-          yield* Effect.promise(() => attachBlocked);
-          operations.push("attach:complete");
-        }),
-      acknowledge: () => Effect.sync(() => operations.push("ack")),
-    });
-    const session = createTerminalClientSession({
-      clientId: "test-client",
-      terminalService: service,
-      send: () => undefined,
-    });
-
-    const attaching = Effect.runPromise(
-      session.handle(
-        {
-          version: TERMINAL_PROTOCOL_VERSION,
-          runnerId: RUNNER_ID,
-          type: "attach",
-          terminalId: "terminal-1",
-          lastConsumedSequence: null,
-        },
-        new Uint8Array(),
-      ),
-    );
-    const acknowledging = Effect.runPromise(
-      session.handle(
-        {
-          version: TERMINAL_PROTOCOL_VERSION,
-          runnerId: RUNNER_ID,
-          type: "ack",
-          terminalId: "terminal-1",
-          sequenceEnd: 0,
-        },
-        new Uint8Array(),
-      ),
-    );
-    await Promise.resolve();
-    expect(operations).toEqual(["attach:start"]);
-
-    releaseAttach();
-    await Promise.all([attaching, acknowledging]);
-    expect(operations).toEqual(["attach:start", "attach:complete", "ack"]);
-  });
-
   test("maps stale attaches and detaches every live attachment on close", async () => {
     const sent: TerminalServerMessage[] = [];
     const detached: string[] = [];

@@ -1,11 +1,9 @@
 import { Effect } from "effect";
 import type { CleanupConfig } from "../../workspaces/shared-setting-needs";
 import type { DeletedTaskBranch } from "./task-branch-ownership";
-import type { TaskActivityGuardPort } from "../../../ports/task-activity-guard-port";
-import type { TaskCleanupPort } from "../../../ports/task-cleanup-port";
 import type { TaskRecord, TaskStorePort } from "../../../ports/task-repository-ports";
+import type { CreateTaskServiceInput } from "../task-dependencies";
 import type { TaskSessionLifecycleCoordinator } from "../worktrees/task-session-lifecycle-coordinator";
-import type { requireMergedTaskCleanupDependencies } from "./required-task-dependencies";
 import { createTaskCleanupProgressState } from "./task-cleanup-progress";
 import { planTaskCleanup, runTaskCleanup } from "./task-cleanup-plan";
 import type { TaskWorktreeOwnerReader } from "../../../ports/task-worktree-owner-port";
@@ -34,11 +32,10 @@ export const cleanupConfirmedMergeClose = ({
   onBranchDeleted,
   repoConfig,
 }: {
-  dependencies: ReturnType<typeof requireMergedTaskCleanupDependencies> & {
-    taskActivityGuard?: TaskActivityGuardPort | undefined;
-    worktreeOwners: TaskWorktreeOwnerReader | undefined;
-    taskCleanup: TaskCleanupPort;
-  };
+  dependencies: Pick<
+    CreateTaskServiceInput,
+    "taskCleanup" | "taskActivityGuard" | "terminalService"
+  > & { worktreeOwners: TaskWorktreeOwnerReader | undefined };
   taskStore: Pick<TaskStorePort, "getTaskMetadata">;
   lifecycle: Pick<TaskSessionLifecycleCoordinator, "acquireWorktreeLifecycle">;
   /** The checkout folder of the workspace. */

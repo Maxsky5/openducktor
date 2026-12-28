@@ -1,19 +1,15 @@
 import type { PullRequest } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { HostOperationError } from "../../../effect/host-errors";
-import type { TaskActivityGuardPort } from "../../../ports/task-activity-guard-port";
-import type { TaskCleanupPort } from "../../../ports/task-cleanup-port";
 import type { TaskStorePort } from "../../../ports/task-repository-ports";
 import type { TaskWorkflowResolver } from "../../../ports/task-workflow-port";
-import type { TaskWorktreeOwnerReader } from "../../../ports/task-worktree-owner-port";
 import type { TaskServiceError } from "../task-service";
-import type { TaskSessionLifecycleCoordinator } from "../worktrees/task-session-lifecycle-coordinator";
-import type { requireMergedTaskCleanupDependencies } from "./required-task-dependencies";
 import { completeTaskClosure } from "./task-closure";
 import type { RepoSettingsRead } from "../../workspaces/shared-repo-settings-reads";
 import { coreTaskTransition, decideCoreTaskAction } from "./task-workflow-events";
 import {
   cleanupMergedTaskState,
+  type MergedTaskCleanupServices,
   readMergedCloseCleanup,
   type SyncedMergedTaskClose,
 } from "./task-worktree-cleanup";
@@ -24,13 +20,9 @@ import {
  * global setting.
  */
 export const closeSyncedMergedTask = (
-  services: ReturnType<typeof requireMergedTaskCleanupDependencies> & {
+  services: MergedTaskCleanupServices & {
     taskStore: TaskStorePort;
     taskWorkflows: TaskWorkflowResolver;
-    taskActivityGuard: TaskActivityGuardPort | undefined;
-    taskSessionLifecycleCoordinator: TaskSessionLifecycleCoordinator;
-    worktreeOwners: TaskWorktreeOwnerReader | undefined;
-    taskCleanup: TaskCleanupPort;
   },
   input: SyncedMergedTaskClose,
 ) =>

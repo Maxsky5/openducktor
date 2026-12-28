@@ -1,4 +1,8 @@
-import type { TaskChangeSet } from "@openducktor/contracts";
+import type {
+  RepoPullRequestSyncRequest,
+  RepoPullRequestSyncResponse,
+  TaskChangeSet,
+} from "@openducktor/contracts";
 import { Effect } from "effect";
 import { TaskSessionOwnershipCommittedError } from "../agent-sessions/task-session-ownership-error";
 import { removedArtifactChanges } from "./artifact-changes";
@@ -33,6 +37,9 @@ export type EventPublishingTaskService = Omit<
   keyof ArtifactPublishingMethods | "applyTaskEvent"
 > &
   ArtifactPublishingMethods & {
+    repoPullRequestSync: (
+      input: RepoPullRequestSyncRequest,
+    ) => Effect.Effect<RepoPullRequestSyncResponse, TaskServiceError>;
     applyTaskEvent: (
       input: Parameters<TaskService["applyTaskEvent"]>[0],
       onCommitted?: () => void,

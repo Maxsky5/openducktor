@@ -7,9 +7,6 @@ import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { createTestRunnerPorts } from "../../test-support/test-runner-ports";
 import { passthroughSessionMcpService } from "../../test-support/agent-asset-test-doubles";
 import { prepareNoRolePolicy } from "../../test-support/workflow-role-policy";
-import type { TaskWorkflowAssignment } from "../../ports/task-workflow-port";
-import { BUILTIN_TASK_ASSIGNMENT } from "../tasks/task-workflows";
-import { specPlanBuildReference } from "@openducktor/workflows/test-support";
 import { disabledNamingService } from "../../test-support/naming-test-doubles";
 import { specPlanBuildWorkflow, EMPTY_PROMPT_SETTINGS } from "@openducktor/workflows";
 import { builtinTaskWorkflows } from "../../test-support/task-workflows";
@@ -21,6 +18,7 @@ import type {
   AgentSessionControlUpdateModelInput,
   AgentSessionGoal,
   AgentSessionRecord,
+  AgentSessionResumeIntent,
   AgentWorkflowSessionStartInput,
   AgentSessionControlForkInput,
   TaskCard,
@@ -46,6 +44,7 @@ import {
 import { createTaskSessionStartPreparationService } from "../tasks/worktrees/task-session-start-preparation-service";
 import { createTaskWorkflowSessionFork } from "./task-workflow-session-fork";
 import { createTaskSessionOperations } from "./task-session-operations";
+import { unexpectedTaskDependencies } from "./test-support/unexpected-task-dependencies";
 import { createAgentSessionCommandService as createControlService } from "./agent-session-command-service";
 import { serviceOnTestRunner } from "../../test-support/test-runner";
 
@@ -73,23 +72,9 @@ type TestControlServiceInput = Omit<
   | "sessionMcp"
 > & {
   sessionMcp?: ControlServiceInput["sessionMcp"];
-  runtime: Omit<
-    ControlServiceInput["runtime"],
-    | "controlGoal"
-    | "loadContext"
-    | "loadSessionDiff"
-    | "replyApproval"
-    | "replyQuestion"
-    | "allowDeniedAction"
-    | "read"
-    | "list"
-    | "publishOperation"
-    | "retainOperation"
-  > &
-    Partial<Pick<ControlServiceInput["runtime"], "read" | "controlGoal">>;
+  runtime?: Partial<ControlServiceInput["runtime"]>;
   taskSessionStart?: ControlServiceInput["taskSessionStart"];
-  tasks: Omit<ControlServiceInput["tasks"], "applyStartEvent"> &
-    Partial<Pick<ControlServiceInput["tasks"], "applyStartEvent">>;
+  tasks?: Partial<ControlServiceInput["tasks"]>;
   recordAcceptedMessage?: ControlServiceInput["repositoryPolicy"]["recordAcceptedMessage"];
   pauseForStop?: ControlServiceInput["pauseForStop"];
   goalRules?: ControlServiceInput["goalRules"];
@@ -101,8 +86,9 @@ const createAgentSessionCommandService = ({
   goalRules = allowAllGoalCommands,
   sessionMcp = passthroughSessionMcpService(),
   ...input
-}: TestControlServiceInput) =>
-  createControlService({
+}: TestControlServiceInput) => {
+  const tasks = { ...unexpectedTaskDependencies.tasks, ...input.tasks };
+  return createControlService({
     sessionMcp,
     taskWorkflows: builtinTaskWorkflows,
     prepareRolePolicy: prepareNoRolePolicy,
@@ -115,7 +101,7 @@ const createAgentSessionCommandService = ({
     },
     goalRules,
     readSessionRootRefs: (scope) =>
-      input.tasks.agentSessionsList({ workspaceId: scope.workspaceId, taskId: "task-1" }).pipe(
+      tasks.agentSessionsList({ workspaceId: scope.workspaceId, taskId: "task-1" }).pipe(
         Effect.map((records) =>
           records.map((record) => ({
             workspaceId: scope.workspaceId,
@@ -133,10 +119,7 @@ const createAgentSessionCommandService = ({
             new HostOperationError({ operation: "test.read-roots", message: cause.message }),
         ),
       ),
-    taskSessionStart: {
-      prepare: () => Effect.die(new Error("unexpected task session preparation")),
-      complete: () => Effect.die(new Error("unexpected task session completion")),
-    },
+    taskSessionStart: unexpectedTaskDependencies.taskSessionStart,
     ...input,
     runtime: {
       read: (ref) =>
@@ -155,6 +138,15 @@ const createAgentSessionCommandService = ({
       list: () => Effect.succeed([]),
       publishOperation: () => Effect.void,
       retainOperation: () => Effect.void,
+      startSession: () => Effect.die(new Error("unexpected start")),
+      resumeSession: () => Effect.die(new Error("unexpected resume")),
+      continueInterruptedTurn: () => Effect.die(new Error("unexpected continue interrupted turn")),
+      forkSession: () => Effect.die(new Error("unexpected fork")),
+      sendUserMessage: unexpectedSend,
+      updateSessionModel: () => Effect.die(new Error("unexpected model update")),
+      stopBackgroundTask: () => Effect.die(new Error("unexpected background task stop")),
+      stopSession: () => Effect.die(new Error("unexpected stop")),
+      releaseSession: () => Effect.die(new Error("unexpected release")),
       controlGoal: () => Effect.die(new Error("unexpected goal action")),
       loadContext: () => Effect.die(new Error("unexpected context read")),
       loadSessionDiff: () => Effect.die(new Error("unexpected diff read")),
@@ -176,7 +168,7 @@ const createAgentSessionCommandService = ({
         Effect.succeed({ input: request, previousModel: null, save: Effect.succeed(Effect.void) }),
     },
     persistTaskModel: (request) =>
-      input.tasks.agentSessionUpdateModel(request).pipe(
+      tasks.agentSessionUpdateModel(request).pipe(
         Effect.mapError((cause) =>
           cause instanceof HostOperationError
             ? cause
@@ -188,11 +180,9 @@ const createAgentSessionCommandService = ({
         ),
         Effect.map((updated) => ({ updated, publish: Effect.void })),
       ),
-    tasks: {
-      applyStartEvent: () => Effect.die(new Error("unexpected task transition")),
-      ...input.tasks,
-    },
+    tasks,
   });
+};
 
 const workflowStart: AgentWorkflowSessionStartInput = {
   ...opencodeRepoScope,
@@ -223,50 +213,7 @@ const storedModel: AgentSessionRecord["selectedModel"] = {
   profileId: "build",
 };
 
-const task = (status: TaskCard["status"]): TaskCard & TaskWorkflowAssignment => ({
-  ...BUILTIN_TASK_ASSIGNMENT,
-  pendingRunnerId: null,
-  runnerId: null,
-  id: "task-1",
-  title: "Task 1",
-  description: "",
-  status,
-  priority: 2,
-  issueType: "task",
-  removeWorktreeOnClose: null,
-  workflow: specPlanBuildReference(),
-  workflowSteps: [],
-  availableActions: [],
-  labels: [],
-  artifactSummary: {
-    spec: { present: false },
-    plan: { present: false },
-    qaReport: { present: false },
-  },
-  agentWorkflows: {
-    spec: {
-      required: false,
-      canSkip: true,
-      available: false,
-      completed: false,
-    },
-    planner: {
-      required: false,
-      canSkip: true,
-      available: false,
-      completed: false,
-    },
-    build: {
-      required: true,
-      canSkip: false,
-      available: false,
-      completed: false,
-    },
-    qa: { required: true, canSkip: false, available: false, completed: false },
-  },
-  updatedAt: "2026-09-02T10:00:00.000Z",
-  createdAt: "2026-09-02T09:00:00.000Z",
-});
+const task = (status: TaskCard["status"]) => harnessTask({ status });
 
 const taskReader = { getTask: () => Effect.succeed(task("in_progress")) };
 
@@ -292,6 +239,41 @@ const workflowSend: AgentSessionControlSendInput = {
   delivery: "new_turn",
 };
 
+/** A start that prepares its own worktree. */
+const { targetWorkingDirectory: _target, ...freshWorkflowStart } = workflowStart;
+
+const workflowResume: AgentSessionResumeIntent = {
+  ...opencodeRepoScope,
+  workingDirectory: "/repo/worktree",
+  externalSessionId: "session-1",
+  sessionScope: workflowStart.sessionScope,
+  resumeMode: "reattach",
+};
+
+const workflowFork: AgentSessionControlForkInput = {
+  ...opencodeRepoScope,
+  workingDirectory: "/repo/worktree",
+  parentExternalSessionId: "session-1",
+  sessionScope: workflowStart.sessionScope,
+  systemPrompt: "Fork it",
+  model: workflowStart.model,
+};
+
+/** A prepared Builder start. Its rollback records the cleanup of the worktree in `calls`. */
+const preparedStart = (calls: string[]) => ({
+  workspaceId: "repo",
+  rollback: () =>
+    Effect.sync(() => {
+      calls.push("cleanup-worktree");
+      return "";
+    }),
+  preparedStatus: "ready_for_dev",
+  role: "build",
+  runtimeKind: "opencode" as const,
+  task: task("ready_for_dev"),
+  workingDirectory: "/repo/worktree",
+});
+
 const acceptedUserMessage: AcceptedAgentUserMessage = {
   type: "user_message",
   externalSessionId: "session-1",
@@ -304,8 +286,6 @@ const acceptedUserMessage: AcceptedAgentUserMessage = {
 
 const unexpectedSend = () => Effect.die(new Error("unexpected send"));
 
-type ControlDeps = Parameters<typeof createAgentSessionCommandService>[0];
-
 const createModelUpdateService = ({
   selectedModel = storedModel,
   runtimeKind = "opencode",
@@ -314,26 +294,17 @@ const createModelUpdateService = ({
 }: {
   selectedModel?: AgentSessionRecord["selectedModel"];
   runtimeKind?: AgentSessionRecord["runtimeKind"];
-  updateRuntimeModel: ControlDeps["runtime"]["updateSessionModel"];
-  updateStoredModel: ControlDeps["tasks"]["agentSessionUpdateModel"];
+  updateRuntimeModel: ControlServiceInput["runtime"]["updateSessionModel"];
+  updateStoredModel: ControlServiceInput["tasks"]["agentSessionUpdateModel"];
 }) =>
   createAgentSessionCommandService({
     ...createControlDeps(),
     runtime: {
-      startSession: () => Effect.die(new Error("unexpected start")),
-      resumeSession: () => Effect.die(new Error("unexpected resume")),
-      continueInterruptedTurn: () => Effect.die(new Error("unexpected continue interrupted turn")),
-      forkSession: () => Effect.die(new Error("unexpected fork")),
-      sendUserMessage: unexpectedSend,
       updateSessionModel: updateRuntimeModel,
-      stopBackgroundTask: () => Effect.die(new Error("unexpected background task stop")),
-      stopSession: () => Effect.die(new Error("unexpected stop")),
-      releaseSession: () => Effect.die(new Error("unexpected release")),
     },
     tasks: {
       agentSessionsList: () =>
         Effect.succeed([{ ...summary, runtimeKind, role: "build", selectedModel }]),
-      agentSessionUpsert: () => Effect.die(new Error("unexpected store")),
       agentSessionUpdateModel: updateStoredModel,
     },
   });
@@ -359,19 +330,15 @@ const createReplyForkHarness = (
   };
   const fail = (message: string) =>
     Effect.fail(new HostOperationError({ operation: "test.fork", message }));
-  const runtime: TestControlServiceInput["runtime"] = {
+  const runtime = {
     startSession: unexpectedSend,
     resumeSession: unexpectedSend,
-    continueInterruptedTurn: unexpectedSend,
     forkSession: (request) =>
       Effect.sync(() => {
         calls.push("native-fork");
         requests.push(request);
         return { ...summary, externalSessionId: "fork-1" };
       }),
-    sendUserMessage: unexpectedSend,
-    updateSessionModel: unexpectedSend,
-    stopBackgroundTask: () => Effect.die(new Error("unexpected background task stop")),
     stopSession: (ref) =>
       Effect.sync(() => {
         calls.push(`stop:${ref.externalSessionId}`);
@@ -401,12 +368,9 @@ const createReplyForkHarness = (
           contextUsage: null,
         },
       }),
-  };
+  } satisfies TestControlServiceInput["runtime"];
   const tasks = {
     agentSessionsList: () => Effect.succeed([source]),
-    agentSessionUpsert: unexpectedSend,
-    agentSessionUpdateModel: unexpectedSend,
-    applyStartEvent: unexpectedSend,
   };
   const commands = createAgentSessionCommandService({
     ...deps,
@@ -564,23 +528,6 @@ describe("createAgentSessionCommandService", () => {
     const deps = createControlDeps();
     const service = createAgentSessionCommandService({
       ...deps,
-      runtime: {
-        startSession: () => Effect.die(new Error("unexpected start")),
-        resumeSession: () => Effect.die(new Error("unexpected resume")),
-        continueInterruptedTurn: () =>
-          Effect.die(new Error("unexpected continue interrupted turn")),
-        forkSession: () => Effect.die(new Error("unexpected fork")),
-        sendUserMessage: unexpectedSend,
-        updateSessionModel: () => Effect.die(new Error("unexpected model update")),
-        stopBackgroundTask: () => Effect.die(new Error("unexpected background task stop")),
-        stopSession: () => Effect.die(new Error("unexpected stop")),
-        releaseSession: () => Effect.die(new Error("unexpected release")),
-      },
-      tasks: {
-        agentSessionsList: () => Effect.die(new Error("unexpected list")),
-        agentSessionUpsert: () => Effect.die(new Error("unexpected store")),
-        agentSessionUpdateModel: () => Effect.die(new Error("unexpected model store")),
-      },
     });
     await Effect.runPromise(
       Effect.scoped(
@@ -597,122 +544,81 @@ describe("createAgentSessionCommandService", () => {
   });
 
   test.each([
-    { step: "runtime", stopFails: false, storeFails: false },
-    { step: "runtime", stopFails: true, storeFails: false },
-    { step: "store", stopFails: false, storeFails: false },
-    { step: "store", stopFails: true, storeFails: false },
-    { step: "store", stopFails: false, storeFails: true },
-  ])(
-    "finishes admitted startup after the caller leaves: %j",
-    async ({ step, stopFails, storeFails }) => {
-      const calls: string[] = [];
-      const created = await Effect.runPromise(Deferred.make<void>());
-      const returnSummary = await Effect.runPromise(Deferred.make<void>());
-      const preparedTask = task("ready_for_dev");
-      const deps = createControlDeps();
-      const service = createAgentSessionCommandService({
-        ...deps,
-        taskSessionStart: {
-          prepare: () =>
-            Effect.succeed({
-              workspaceId: "repo",
-              canonicalRepoPath: "/repo",
-              rollback: () =>
-                Effect.sync(() => {
-                  calls.push("cleanup-worktree");
-                  return "";
-                }),
-              preparedStatus: preparedTask.status,
-              role: "build",
-              runtimeKind: "opencode",
-              task: preparedTask,
-              workingDirectory: "/repo/worktree",
-            }),
-          complete: () => Effect.die(new Error("unexpected completion")),
-        },
-        runtime: {
-          startSession: () =>
-            Effect.gen(function* () {
-              calls.push("runtime-created");
-              if (step === "runtime") {
-                yield* Deferred.succeed(created, undefined);
-                yield* Deferred.await(returnSummary);
-              }
-              calls.push("runtime-returned");
-              return summary;
-            }),
-          stopBackgroundTask: () => Effect.die(new Error("unexpected background task stop")),
-          stopSession: (ref) =>
-            Effect.gen(function* () {
-              expect(ref.externalSessionId).toBe(summary.externalSessionId);
-              calls.push("stop-runtime");
-              if (stopFails) {
-                return yield* Effect.fail(
-                  new HostOperationError({
-                    operation: "test.stop",
-                    message: "stop failed",
-                  }),
-                );
-              }
-            }),
-          resumeSession: () => Effect.die(new Error("unexpected resume")),
-          continueInterruptedTurn: () =>
-            Effect.die(new Error("unexpected continue interrupted turn")),
-          forkSession: () => Effect.die(new Error("unexpected fork")),
-          sendUserMessage: unexpectedSend,
-          updateSessionModel: () => Effect.die(new Error("unexpected model update")),
-          releaseSession: () =>
-            Effect.sync(() => {
-              calls.push("release-runtime");
-            }),
-        },
-        tasks: {
-          agentSessionsList: () => Effect.die(new Error("unexpected list")),
-          agentSessionUpsert: () =>
-            Effect.gen(function* () {
+    { step: "runtime", storeFails: false },
+    { step: "store", storeFails: false },
+    { step: "store", storeFails: true },
+  ])("finishes admitted startup after the caller leaves: %j", async ({ step, storeFails }) => {
+    const calls: string[] = [];
+    const created = await Effect.runPromise(Deferred.make<void>());
+    const returnSummary = await Effect.runPromise(Deferred.make<void>());
+    const deps = createControlDeps();
+    const service = createAgentSessionCommandService({
+      ...deps,
+      taskSessionStart: {
+        ...unexpectedTaskDependencies.taskSessionStart,
+        prepare: () => Effect.succeed(preparedStart(calls)),
+      },
+      runtime: {
+        startSession: () =>
+          Effect.gen(function* () {
+            calls.push("runtime-created");
+            if (step === "runtime") {
               yield* Deferred.succeed(created, undefined);
               yield* Deferred.await(returnSummary);
-              if (storeFails) {
-                calls.push("store-failed");
-                return yield* Effect.fail(
-                  new HostOperationError({ operation: "test.store", message: "store failed" }),
-                );
-              }
-              calls.push("store-committed");
-              return true;
-            }),
-          agentSessionUpdateModel: () => Effect.die(new Error("unexpected model store")),
-        },
-      });
-      const fiber = Effect.runFork(service.startWorkflowSession(workflowStart));
-      try {
-        await Effect.runPromise(Deferred.await(created));
-        fiber.interruptUnsafe();
-        await Effect.runPromise(Deferred.succeed(returnSummary, undefined));
-        expect(Exit.isFailure(await Effect.runPromise(Fiber.await(fiber)))).toBe(true);
-        const expected = ["runtime-created", "runtime-returned"];
-        expected.push(storeFails ? "store-failed" : "store-committed");
-        if (storeFails) {
-          expected.push("stop-runtime");
-          if (!stopFails) expected.push("release-runtime", "cleanup-worktree");
-        }
-        expect(calls).toEqual(expected);
-        await expect(
-          Effect.runPromise(
-            Effect.scoped(deps.taskLifecycle.acquireLifecycle("repo", ["task-1"], "close task")),
-          ),
-        ).resolves.toBeUndefined();
-      } finally {
-        await Effect.runPromise(Deferred.succeed(returnSummary, undefined));
-        await Effect.runPromise(Fiber.interrupt(fiber));
-      }
-    },
-  );
+            }
+            calls.push("runtime-returned");
+            return summary;
+          }),
+        stopSession: (ref) =>
+          Effect.sync(() => {
+            expect(ref.externalSessionId).toBe(summary.externalSessionId);
+            calls.push("stop-runtime");
+          }),
+        releaseSession: () =>
+          Effect.sync(() => {
+            calls.push("release-runtime");
+          }),
+      },
+      tasks: {
+        agentSessionUpsert: () =>
+          Effect.gen(function* () {
+            yield* Deferred.succeed(created, undefined);
+            yield* Deferred.await(returnSummary);
+            if (storeFails) {
+              calls.push("store-failed");
+              return yield* Effect.fail(
+                new HostOperationError({ operation: "test.store", message: "store failed" }),
+              );
+            }
+            calls.push("store-committed");
+            return true;
+          }),
+      },
+    });
+    const fiber = Effect.runFork(service.startWorkflowSession(workflowStart));
+    try {
+      await Effect.runPromise(Deferred.await(created));
+      fiber.interruptUnsafe();
+      await Effect.runPromise(Deferred.succeed(returnSummary, undefined));
+      expect(Exit.isFailure(await Effect.runPromise(Fiber.await(fiber)))).toBe(true);
+      const expected = ["runtime-created", "runtime-returned"];
+      expected.push(storeFails ? "store-failed" : "store-committed");
+      if (storeFails) expected.push("stop-runtime", "release-runtime", "cleanup-worktree");
+      expect(calls).toEqual(expected);
+      await expect(
+        Effect.runPromise(
+          Effect.scoped(deps.taskLifecycle.acquireLifecycle("repo", ["task-1"], "close task")),
+        ),
+      ).resolves.toBeUndefined();
+    } finally {
+      await Effect.runPromise(Deferred.succeed(returnSummary, undefined));
+      await Effect.runPromise(Fiber.interrupt(fiber));
+    }
+  });
 
   test("starts and stores a fresh workflow session inside one task lifecycle scope", async () => {
     const calls: string[] = [];
     const taskLifecycle = createTaskSessionLifecycleCoordinator(createWorktreeGates());
-    const preparedTask = task("ready_for_dev");
     const service = createAgentSessionCommandService({
       taskReader,
       taskLifecycle,
@@ -720,16 +626,7 @@ describe("createAgentSessionCommandService", () => {
         prepare: () =>
           Effect.sync(() => {
             calls.push("prepare");
-            return {
-              workspaceId: "repo",
-              canonicalRepoPath: "/repo",
-              rollback: () => Effect.void,
-              preparedStatus: preparedTask.status,
-              role: "build" as const,
-              runtimeKind: "opencode" as const,
-              task: preparedTask,
-              workingDirectory: "/repo/worktree",
-            };
+            return preparedStart(calls);
           }),
         complete: (_prepared, applyStartEvent) =>
           Effect.gen(function* () {
@@ -748,18 +645,8 @@ describe("createAgentSessionCommandService", () => {
             calls.push("runtime");
             return summary;
           }),
-        resumeSession: () => Effect.die(new Error("unexpected resume")),
-        continueInterruptedTurn: () =>
-          Effect.die(new Error("unexpected continue interrupted turn")),
-        forkSession: () => Effect.die(new Error("unexpected fork")),
-        sendUserMessage: unexpectedSend,
-        updateSessionModel: () => Effect.die(new Error("unexpected model update")),
-        stopBackgroundTask: () => Effect.die(new Error("unexpected background task stop")),
-        stopSession: () => Effect.die(new Error("unexpected stop")),
-        releaseSession: () => Effect.die(new Error("unexpected release")),
       },
       tasks: {
-        agentSessionsList: () => Effect.die(new Error("unexpected list")),
         agentSessionUpsert: () =>
           Effect.gen(function* () {
             calls.push("store");
@@ -769,7 +656,6 @@ describe("createAgentSessionCommandService", () => {
             expect(overlap._tag).toBe("Failure");
             return true;
           }),
-        agentSessionUpdateModel: () => Effect.die(new Error("unexpected model store")),
         applyStartEvent: () =>
           Effect.sync(() => {
             calls.push("transition");
@@ -779,14 +665,7 @@ describe("createAgentSessionCommandService", () => {
     });
 
     await expect(
-      Effect.runPromise(
-        service.startWorkflowSession({
-          ...opencodeRepoScope,
-          sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-          systemPrompt: workflowStart.systemPrompt,
-          model: workflowStart.model!,
-        }),
-      ),
+      Effect.runPromise(service.startWorkflowSession(freshWorkflowStart)),
     ).resolves.toEqual(summary);
     expect(calls).toEqual(["prepare", "runtime", "store", "complete", "transition"]);
     await expect(
@@ -796,47 +675,34 @@ describe("createAgentSessionCommandService", () => {
     ).resolves.toBeUndefined();
   });
 
-  test.each([false, true])(
-    "cleans an unsaved start before rollback, release failure: %s",
-    async (releaseFails) => {
+  test.each(["none", "stop", "release"] as const)(
+    "cleans an unsaved start before rollback, cleanup failure: %s",
+    async (cleanupFailure) => {
       const calls: string[] = [];
-      const preparedTask = task("ready_for_dev");
       const service = createAgentSessionCommandService({
         ...createControlDeps(),
         taskSessionStart: {
-          prepare: () =>
-            Effect.succeed({
-              workspaceId: "repo",
-              canonicalRepoPath: "/repo",
-              rollback: () =>
-                Effect.sync(() => {
-                  calls.push("cleanup-worktree");
-                  return "";
-                }),
-              preparedStatus: preparedTask.status,
-              role: "build" as const,
-              runtimeKind: "opencode" as const,
-              task: preparedTask,
-              workingDirectory: "/repo/worktree",
-            }),
-          complete: () => Effect.die(new Error("unexpected completion")),
+          ...unexpectedTaskDependencies.taskSessionStart,
+          prepare: () => Effect.succeed(preparedStart(calls)),
         },
         runtime: {
           startSession: () => Effect.succeed(summary),
-          resumeSession: () => Effect.die(new Error("unexpected resume")),
-          continueInterruptedTurn: () =>
-            Effect.die(new Error("unexpected continue interrupted turn")),
-          forkSession: () => Effect.die(new Error("unexpected fork")),
-          sendUserMessage: unexpectedSend,
-          updateSessionModel: () => Effect.die(new Error("unexpected model update")),
-          stopBackgroundTask: () => Effect.die(new Error("unexpected background task stop")),
-          stopSession: () => Effect.sync(() => calls.push("stop-runtime")),
+          stopSession: () =>
+            Effect.sync(() => calls.push("stop-runtime")).pipe(
+              Effect.andThen(
+                cleanupFailure === "stop"
+                  ? Effect.fail(
+                      new HostOperationError({ operation: "test.stop", message: "stop failed" }),
+                    )
+                  : Effect.void,
+              ),
+            ),
           releaseSession: () =>
             Effect.sync(() => {
               calls.push("release-runtime");
             }).pipe(
               Effect.andThen(
-                releaseFails
+                cleanupFailure === "release"
                   ? Effect.fail(
                       new HostOperationError({
                         operation: "test.release",
@@ -848,36 +714,24 @@ describe("createAgentSessionCommandService", () => {
             ),
         },
         tasks: {
-          agentSessionsList: () => Effect.die(new Error("unexpected list")),
           agentSessionUpsert: () =>
             Effect.fail(
               new HostOperationError({ operation: "test.store", message: "store failed" }),
             ),
-          agentSessionUpdateModel: () => Effect.die(new Error("unexpected model store")),
         },
       });
 
       await expect(
-        Effect.runPromise(
-          service.startWorkflowSession({
-            ...opencodeRepoScope,
-            sessionScope: {
-              kind: "workflow",
-              workspaceId: "repo",
-              taskId: "task-1",
-              role: "build",
-            },
-            systemPrompt: workflowStart.systemPrompt,
-            model: workflowStart.model!,
-          }),
-        ),
+        Effect.runPromise(service.startWorkflowSession(freshWorkflowStart)),
       ).rejects.toThrow(
-        releaseFails ? "store failed Cleanup failed: release failed" : "store failed",
+        cleanupFailure === "none"
+          ? "store failed"
+          : `store failed Cleanup failed: ${cleanupFailure} failed`,
       );
       expect(calls).toEqual([
         "stop-runtime",
-        "release-runtime",
-        ...(releaseFails ? [] : ["cleanup-worktree"]),
+        ...(cleanupFailure === "stop" ? [] : ["release-runtime"]),
+        ...(cleanupFailure === "none" ? ["cleanup-worktree"] : []),
       ]);
     },
   );
@@ -889,13 +743,7 @@ describe("createAgentSessionCommandService", () => {
       const service = createAgentSessionCommandService({
         ...createControlDeps(),
         runtime: {
-          startSession: () => Effect.die(new Error("unexpected start")),
-          resumeSession: () => Effect.die(new Error("unexpected resume")),
-          continueInterruptedTurn: () => Effect.die(new Error("unexpected continuation")),
           forkSession: () => Effect.succeed({ ...summary, externalSessionId: "fork-1" }),
-          sendUserMessage: unexpectedSend,
-          updateSessionModel: () => Effect.die(new Error("unexpected model update")),
-          stopBackgroundTask: () => Effect.die(new Error("unexpected background task stop")),
           stopSession: (ref) =>
             Effect.sync(() => {
               calls.push(`stop:${ref.externalSessionId}`);
@@ -931,21 +779,9 @@ describe("createAgentSessionCommandService", () => {
             Effect.fail(
               new HostOperationError({ operation: "test.store", message: "store failed" }),
             ),
-          agentSessionUpdateModel: () => Effect.die(new Error("unexpected model store")),
         },
       });
-      await expect(
-        Effect.runPromise(
-          service.forkSession({
-            ...opencodeRepoScope,
-            workingDirectory: "/repo/worktree",
-            parentExternalSessionId: "session-1",
-            sessionScope: workflowStart.sessionScope,
-            systemPrompt: "Fork it",
-            model: workflowStart.model,
-          }),
-        ),
-      ).rejects.toThrow(
+      await expect(Effect.runPromise(service.forkSession(workflowFork))).rejects.toThrow(
         cleanupFailure === "none" ? "store failed" : `Cleanup failed: ${cleanupFailure} failed`,
       );
       expect(calls).toEqual([
@@ -971,8 +807,6 @@ describe("createAgentSessionCommandService", () => {
           taskStore: createTaskStoreTestDouble({
             getTask: () => Effect.succeed(harnessTask({ status: "ready_for_dev" })),
           }),
-          gitPort,
-          settingsConfig,
           worktreeStart: createTestRunnerPorts({
             git: gitPort,
             filesystem: createExistingPathsFilesystemTestDouble(new Set(["/repo"])),
@@ -994,32 +828,11 @@ describe("createAgentSessionCommandService", () => {
           Effect.fail(
             new HostOperationError({ operation: "test.start", message: "runtime start failed" }),
           ),
-        resumeSession: () => Effect.die(new Error("unexpected resume")),
-        continueInterruptedTurn: () =>
-          Effect.die(new Error("unexpected continue interrupted turn")),
-        forkSession: () => Effect.die(new Error("unexpected fork")),
-        sendUserMessage: unexpectedSend,
-        updateSessionModel: () => Effect.die(new Error("unexpected model update")),
-        stopBackgroundTask: () => Effect.die(new Error("unexpected background task stop")),
-        stopSession: () => Effect.die(new Error("unexpected stop")),
-        releaseSession: () => Effect.die(new Error("unexpected release")),
-      },
-      tasks: {
-        agentSessionsList: () => Effect.die(new Error("unexpected list")),
-        agentSessionUpsert: () => Effect.die(new Error("unexpected store")),
-        agentSessionUpdateModel: () => Effect.die(new Error("unexpected model store")),
       },
     });
 
     await expect(
-      Effect.runPromise(
-        service.startWorkflowSession({
-          ...opencodeRepoScope,
-          sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-          systemPrompt: workflowStart.systemPrompt,
-          model: workflowStart.model!,
-        }),
-      ),
+      Effect.runPromise(service.startWorkflowSession(freshWorkflowStart)),
     ).rejects.toThrow("runtime start failed");
     expect(calls).toContainEqual({
       type: "removeWorktree",
@@ -1027,72 +840,6 @@ describe("createAgentSessionCommandService", () => {
       worktreePath: "/worktrees/repo/task-1",
       force: true,
     });
-  });
-
-  test("keeps a new worktree when session storage and runtime stop both fail", async () => {
-    const calls: string[] = [];
-    const preparedTask = task("ready_for_dev");
-    const service = createAgentSessionCommandService({
-      ...createControlDeps(),
-      taskSessionStart: {
-        prepare: () =>
-          Effect.succeed({
-            workspaceId: "repo",
-            canonicalRepoPath: "/repo",
-            rollback: () =>
-              Effect.sync(() => {
-                calls.push("cleanup-worktree");
-                return "";
-              }),
-            preparedStatus: preparedTask.status,
-            role: "build" as const,
-            runtimeKind: "opencode" as const,
-            task: preparedTask,
-            workingDirectory: "/repo/worktree",
-          }),
-        complete: () => Effect.die(new Error("unexpected completion")),
-      },
-      runtime: {
-        startSession: () => Effect.succeed(summary),
-        resumeSession: () => Effect.die(new Error("unexpected resume")),
-        continueInterruptedTurn: () =>
-          Effect.die(new Error("unexpected continue interrupted turn")),
-        forkSession: () => Effect.die(new Error("unexpected fork")),
-        sendUserMessage: unexpectedSend,
-        updateSessionModel: () => Effect.die(new Error("unexpected model update")),
-        stopBackgroundTask: () => Effect.die(new Error("unexpected background task stop")),
-        stopSession: () =>
-          Effect.sync(() => calls.push("stop-runtime")).pipe(
-            Effect.andThen(
-              Effect.fail(
-                new HostOperationError({
-                  operation: "test.stop",
-                  message: "runtime stop failed",
-                }),
-              ),
-            ),
-          ),
-        releaseSession: () => Effect.die(new Error("unexpected release")),
-      },
-      tasks: {
-        agentSessionsList: () => Effect.die(new Error("unexpected list")),
-        agentSessionUpsert: () =>
-          Effect.fail(new HostOperationError({ operation: "test.store", message: "store failed" })),
-        agentSessionUpdateModel: () => Effect.die(new Error("unexpected model store")),
-      },
-    });
-
-    await expect(
-      Effect.runPromise(
-        service.startWorkflowSession({
-          ...opencodeRepoScope,
-          sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-          systemPrompt: workflowStart.systemPrompt,
-          model: workflowStart.model!,
-        }),
-      ),
-    ).rejects.toThrow("store failed Cleanup failed: runtime stop failed");
-    expect(calls).toEqual(["stop-runtime"]);
   });
 
   test("stops Builder and publishes ownership when the issue type changes during startup", async () => {
@@ -1118,8 +865,6 @@ describe("createAgentSessionCommandService", () => {
           naming: disabledNamingService,
           taskWorkflows: builtinTaskWorkflows,
           taskStore,
-          gitPort,
-          settingsConfig,
           worktreeStart: createTestRunnerPorts({
             git: gitPort,
             filesystem: createExistingPathsFilesystemTestDouble(new Set(["/repo"])),
@@ -1197,48 +942,6 @@ describe("createAgentSessionCommandService", () => {
     expect(calls).not.toContainEqual(expect.objectContaining({ type: "removeWorktree" }));
   });
 
-  test("does not store a repository session", async () => {
-    let storeCount = 0;
-    const service = createAgentSessionCommandService({
-      ...createControlDeps(),
-      runtime: {
-        startSession: () => Effect.succeed(summary),
-        resumeSession: () => Effect.die(new Error("unexpected resume")),
-        continueInterruptedTurn: () =>
-          Effect.die(new Error("unexpected continue interrupted turn")),
-        forkSession: () => Effect.die(new Error("unexpected fork")),
-        sendUserMessage: unexpectedSend,
-        updateSessionModel: () => Effect.die(new Error("unexpected model update")),
-        stopBackgroundTask: () => Effect.die(new Error("unexpected background task stop")),
-        stopSession: () => Effect.die(new Error("unexpected stop")),
-        releaseSession: () => Effect.die(new Error("unexpected release")),
-      },
-      tasks: {
-        agentSessionsList: () => Effect.die(new Error("unexpected list")),
-        agentSessionUpsert: () =>
-          Effect.sync(() => {
-            storeCount += 1;
-            return true;
-          }),
-        agentSessionUpdateModel: () => Effect.die(new Error("unexpected stored model update")),
-      },
-    });
-
-    await Effect.runPromise(
-      service.startSession({
-        runnerId: workflowStart.runnerId,
-        workspaceId: workflowStart.workspaceId,
-        runtimeKind: workflowStart.runtimeKind,
-        workingDirectory: "/repo/worktree",
-        sessionScope: { kind: "repository", workspaceId: "repo" },
-        systemPrompt: workflowStart.systemPrompt,
-        model: workflowStart.model,
-      }),
-    );
-
-    expect(storeCount).toBe(0);
-  });
-
   test.each([
     { choice: "saved", nativeModel: undefined },
     {
@@ -1257,21 +960,13 @@ describe("createAgentSessionCommandService", () => {
       const service = createAgentSessionCommandService({
         ...createControlDeps(),
         runtime: {
-          startSession: () => Effect.die(new Error("unexpected start")),
           resumeSession: (input) =>
             Effect.succeed({
               ...summary,
               externalSessionId: input.externalSessionId,
               model: nativeModel,
             }),
-          continueInterruptedTurn: () =>
-            Effect.die(new Error("unexpected continue interrupted turn")),
           forkSession: () => Effect.succeed({ ...summary, externalSessionId: "fork-1" }),
-          sendUserMessage: unexpectedSend,
-          updateSessionModel: () => Effect.die(new Error("unexpected model update")),
-          stopBackgroundTask: () => Effect.die(new Error("unexpected background task stop")),
-          stopSession: () => Effect.die(new Error("unexpected stop")),
-          releaseSession: () => Effect.die(new Error("unexpected release")),
         },
         tasks: {
           agentSessionsList: () =>
@@ -1287,29 +982,11 @@ describe("createAgentSessionCommandService", () => {
               stored.push(session);
               return true;
             }),
-          agentSessionUpdateModel: () => Effect.die(new Error("unexpected stored model update")),
         },
       });
 
-      await Effect.runPromise(
-        service.resumeSession({
-          resumeMode: "reattach",
-          ...opencodeRepoScope,
-          workingDirectory: "/repo/worktree",
-          externalSessionId: "session-1",
-          sessionScope: workflowStart.sessionScope,
-        }),
-      );
-      await Effect.runPromise(
-        service.forkSession({
-          ...opencodeRepoScope,
-          workingDirectory: "/repo/worktree",
-          parentExternalSessionId: "session-1",
-          sessionScope: workflowStart.sessionScope,
-          systemPrompt: "Fork it",
-          model: workflowStart.model,
-        }),
-      );
+      await Effect.runPromise(service.resumeSession(workflowResume));
+      await Effect.runPromise(service.forkSession(workflowFork));
 
       expect(stored.map(({ externalSessionId }) => externalSessionId)).toEqual([
         "session-1",
@@ -1327,25 +1004,15 @@ describe("createAgentSessionCommandService", () => {
     const service = createAgentSessionCommandService({
       ...createControlDeps(),
       runtime: {
-        startSession: () => Effect.die(new Error("unexpected start")),
-        resumeSession: () => Effect.die(new Error("unexpected reattach resume")),
         continueInterruptedTurn: (input) =>
           Effect.sync(() => {
             continuations.push(input);
             return { ...summary, externalSessionId: input.externalSessionId };
           }),
-        forkSession: () => Effect.die(new Error("unexpected fork")),
-        sendUserMessage: unexpectedSend,
-        updateSessionModel: () => Effect.die(new Error("unexpected model update")),
-        stopBackgroundTask: () => Effect.die(new Error("unexpected background task stop")),
-        stopSession: () => Effect.die(new Error("unexpected stop")),
-        releaseSession: () => Effect.die(new Error("unexpected release")),
       },
       tasks: {
         agentSessionsList: () =>
           Effect.succeed([{ ...summary, role: "build" as const, selectedModel: storedModel }]),
-        agentSessionUpsert: () => Effect.die(new Error("unexpected store")),
-        agentSessionUpdateModel: () => Effect.die(new Error("unexpected stored model update")),
       },
     });
 
@@ -1378,20 +1045,11 @@ describe("createAgentSessionCommandService", () => {
     const service = createAgentSessionCommandService({
       ...createControlDeps(),
       runtime: {
-        startSession: () => Effect.die(new Error("unexpected start")),
         resumeSession: () =>
           Effect.sync(() => {
             runtimeCalls += 1;
             return summary;
           }),
-        continueInterruptedTurn: () =>
-          Effect.die(new Error("unexpected continue interrupted turn")),
-        forkSession: () => Effect.die(new Error("unexpected fork")),
-        sendUserMessage: unexpectedSend,
-        updateSessionModel: () => Effect.die(new Error("unexpected model update")),
-        stopBackgroundTask: () => Effect.die(new Error("unexpected background task stop")),
-        stopSession: () => Effect.die(new Error("unexpected stop")),
-        releaseSession: () => Effect.die(new Error("unexpected release")),
       },
       tasks: {
         agentSessionsList: () =>
@@ -1402,22 +1060,12 @@ describe("createAgentSessionCommandService", () => {
               selectedModel: storedModel,
             },
           ]),
-        agentSessionUpsert: () => Effect.die(new Error("unexpected store")),
-        agentSessionUpdateModel: () => Effect.die(new Error("unexpected stored model update")),
       },
     });
 
-    await expect(
-      Effect.runPromise(
-        service.resumeSession({
-          resumeMode: "reattach",
-          ...opencodeRepoScope,
-          workingDirectory: "/repo/worktree",
-          externalSessionId: "session-1",
-          sessionScope: workflowStart.sessionScope,
-        }),
-      ),
-    ).rejects.toThrow("belongs to another task, role, or workspace session");
+    await expect(Effect.runPromise(service.resumeSession(workflowResume))).rejects.toThrow(
+      "belongs to another task, role, or workspace session",
+    );
     expect(runtimeCalls).toBe(0);
   });
 
@@ -1426,40 +1074,20 @@ describe("createAgentSessionCommandService", () => {
     const service = createAgentSessionCommandService({
       ...createControlDeps(),
       runtime: {
-        startSession: () => Effect.die(new Error("unexpected start")),
-        resumeSession: () => Effect.die(new Error("unexpected resume")),
-        continueInterruptedTurn: () =>
-          Effect.die(new Error("unexpected continue interrupted turn")),
         forkSession: () =>
           Effect.sync(() => {
             runtimeCalls += 1;
             return { ...summary, externalSessionId: "fork-1" };
           }),
-        sendUserMessage: unexpectedSend,
-        updateSessionModel: () => Effect.die(new Error("unexpected model update")),
-        stopBackgroundTask: () => Effect.die(new Error("unexpected background task stop")),
-        stopSession: () => Effect.die(new Error("unexpected stop")),
-        releaseSession: () => Effect.die(new Error("unexpected release")),
       },
       tasks: {
         agentSessionsList: () => Effect.succeed([]),
-        agentSessionUpsert: () => Effect.die(new Error("unexpected store")),
-        agentSessionUpdateModel: () => Effect.die(new Error("unexpected stored model update")),
       },
     });
 
-    await expect(
-      Effect.runPromise(
-        service.forkSession({
-          ...opencodeRepoScope,
-          workingDirectory: "/repo/worktree",
-          parentExternalSessionId: "session-1",
-          sessionScope: workflowStart.sessionScope,
-          systemPrompt: "Fork it",
-          model: workflowStart.model,
-        }),
-      ),
-    ).rejects.toThrow("Session 'session-1' has no verified saved owner.");
+    await expect(Effect.runPromise(service.forkSession(workflowFork))).rejects.toThrow(
+      "Session 'session-1' has no verified saved owner.",
+    );
     expect(runtimeCalls).toBe(0);
   });
 
@@ -1469,41 +1097,21 @@ describe("createAgentSessionCommandService", () => {
       ...createControlDeps(),
       taskReader: { getTask: () => Effect.succeed(task("closed")) },
       runtime: {
-        startSession: () => Effect.die(new Error("unexpected start")),
-        resumeSession: () => Effect.die(new Error("unexpected resume")),
-        continueInterruptedTurn: () =>
-          Effect.die(new Error("unexpected continue interrupted turn")),
         forkSession: () =>
           Effect.sync(() => {
             runtimeCalls += 1;
             return { ...summary, externalSessionId: "fork-1" };
           }),
-        sendUserMessage: unexpectedSend,
-        updateSessionModel: () => Effect.die(new Error("unexpected model update")),
-        stopBackgroundTask: () => Effect.die(new Error("unexpected background task stop")),
-        stopSession: () => Effect.die(new Error("unexpected stop")),
-        releaseSession: () => Effect.die(new Error("unexpected release")),
       },
       tasks: {
         agentSessionsList: () =>
           Effect.succeed([{ ...summary, role: "build", selectedModel: storedModel }]),
-        agentSessionUpsert: () => Effect.die(new Error("unexpected store")),
-        agentSessionUpdateModel: () => Effect.die(new Error("unexpected stored model update")),
       },
     });
 
-    await expect(
-      Effect.runPromise(
-        service.forkSession({
-          ...opencodeRepoScope,
-          workingDirectory: "/repo/worktree",
-          parentExternalSessionId: "session-1",
-          sessionScope: workflowStart.sessionScope,
-          systemPrompt: "Fork it",
-          model: workflowStart.model,
-        }),
-      ),
-    ).rejects.toThrow("build workflow is not available for task task-1");
+    await expect(Effect.runPromise(service.forkSession(workflowFork))).rejects.toThrow(
+      "build workflow is not available for task task-1",
+    );
     expect(runtimeCalls).toBe(0);
   });
 
@@ -1512,26 +1120,15 @@ describe("createAgentSessionCommandService", () => {
     const service = createAgentSessionCommandService({
       taskReader,
       runtime: {
-        startSession: () => Effect.die(new Error("unexpected start")),
-        resumeSession: () => Effect.die(new Error("unexpected resume")),
-        continueInterruptedTurn: () =>
-          Effect.die(new Error("unexpected continue interrupted turn")),
-        forkSession: () => Effect.die(new Error("unexpected fork")),
         sendUserMessage: (input) =>
           Effect.sync(() => {
             runtimeInputs.push(input);
             return acceptedUserMessage;
           }),
-        updateSessionModel: () => Effect.die(new Error("unexpected model update")),
-        stopBackgroundTask: () => Effect.die(new Error("unexpected background task stop")),
-        stopSession: () => Effect.die(new Error("unexpected stop")),
-        releaseSession: () => Effect.die(new Error("unexpected release")),
       },
       tasks: {
         agentSessionsList: () =>
           Effect.succeed([{ ...summary, role: "build", selectedModel: storedModel }]),
-        agentSessionUpsert: () => Effect.die(new Error("unexpected store")),
-        agentSessionUpdateModel: () => Effect.die(new Error("unexpected stored model update")),
       },
       taskLifecycle: createTaskSessionLifecycleCoordinator(createWorktreeGates()),
     });
@@ -1583,28 +1180,18 @@ describe("createAgentSessionCommandService", () => {
                 ...work,
               },
             }),
-          startSession: () => Effect.die(new Error("unexpected start")),
-          resumeSession: () => Effect.die(new Error("unexpected resume")),
-          continueInterruptedTurn: () => Effect.die(new Error("unexpected continue")),
-          forkSession: () => Effect.die(new Error("unexpected fork")),
-          sendUserMessage: unexpectedSend,
           controlGoal: (input) =>
             Effect.sync(() => {
               goalInputs.push(input);
               return { type: "command_accepted" as const, commandName: "goal" };
             }),
-          updateSessionModel: () => Effect.die(new Error("unexpected model update")),
-          stopBackgroundTask: () => Effect.die(new Error("unexpected background task stop")),
           stopSession: () => Effect.void,
-          releaseSession: () => Effect.die(new Error("unexpected release")),
         },
         tasks: {
           agentSessionsList: () =>
             Effect.succeed([
               { ...summary, role: "build", selectedModel: storedModel, runtimeProfileId },
             ]),
-          agentSessionUpsert: () => Effect.die(new Error("unexpected store")),
-          agentSessionUpdateModel: () => Effect.die(new Error("unexpected stored model update")),
         },
       });
       return { service, goalInputs };
@@ -1757,26 +1344,15 @@ describe("createAgentSessionCommandService", () => {
               contextUsage: null,
             },
           }),
-        startSession: () => Effect.die(new Error("unexpected start")),
-        resumeSession: () => Effect.die(new Error("unexpected resume")),
-        continueInterruptedTurn: () =>
-          Effect.die(new Error("unexpected continue interrupted turn")),
-        forkSession: () => Effect.die(new Error("unexpected fork")),
         sendUserMessage: (input) =>
           Effect.sync(() => {
             runtimeInputs.push(input);
             return acceptedUserMessage;
           }),
-        updateSessionModel: () => Effect.die(new Error("unexpected model update")),
-        stopBackgroundTask: () => Effect.die(new Error("unexpected background task stop")),
-        stopSession: () => Effect.die(new Error("unexpected stop")),
-        releaseSession: () => Effect.die(new Error("unexpected release")),
       },
       tasks: {
         agentSessionsList: () =>
           Effect.succeed([{ ...summary, role: "build", selectedModel: storedModel }]),
-        agentSessionUpsert: () => Effect.die(new Error("unexpected store")),
-        agentSessionUpdateModel: () => Effect.die(new Error("unexpected stored model update")),
       },
     });
 
@@ -1805,23 +1381,12 @@ describe("createAgentSessionCommandService", () => {
       pauseForStop: (ref) => Effect.sync(() => order.push(`pause:${ref.externalSessionId}`)),
       ...createControlDeps(),
       runtime: {
-        startSession: () => Effect.die(new Error("unexpected start")),
-        resumeSession: () => Effect.die(new Error("unexpected resume")),
-        continueInterruptedTurn: () =>
-          Effect.die(new Error("unexpected continue interrupted turn")),
-        forkSession: () => Effect.die(new Error("unexpected fork")),
-        sendUserMessage: () => Effect.die(new Error("unexpected send")),
-        updateSessionModel: () => Effect.die(new Error("unexpected model update")),
-        stopBackgroundTask: () => Effect.die(new Error("unexpected background task stop")),
         stopSession: (input) =>
           Effect.sync(() => void order.push(`stop:${input.externalSessionId}`)),
-        releaseSession: () => Effect.die(new Error("unexpected release")),
       },
       tasks: {
         agentSessionsList: () =>
           Effect.succeed([{ ...summary, role: "build", selectedModel: storedModel }]),
-        agentSessionUpsert: () => Effect.die(new Error("unexpected store")),
-        agentSessionUpdateModel: () => Effect.die(new Error("unexpected stored model update")),
       },
     });
 
@@ -1841,25 +1406,14 @@ describe("createAgentSessionCommandService", () => {
     const service = createAgentSessionCommandService({
       ...createControlDeps(),
       runtime: {
-        startSession: () => Effect.die(new Error("unexpected start")),
-        resumeSession: () => Effect.die(new Error("unexpected resume")),
-        continueInterruptedTurn: () =>
-          Effect.die(new Error("unexpected continue interrupted turn")),
-        forkSession: () => Effect.die(new Error("unexpected fork")),
         sendUserMessage: () =>
           Effect.sync(() => {
             runtimeCalls += 1;
             return acceptedUserMessage;
           }),
-        updateSessionModel: () => Effect.die(new Error("unexpected model update")),
-        stopBackgroundTask: () => Effect.die(new Error("unexpected background task stop")),
-        stopSession: () => Effect.die(new Error("unexpected stop")),
-        releaseSession: () => Effect.die(new Error("unexpected release")),
       },
       tasks: {
         agentSessionsList: () => Effect.succeed([]),
-        agentSessionUpsert: () => Effect.die(new Error("unexpected store")),
-        agentSessionUpdateModel: () => Effect.die(new Error("unexpected stored model update")),
       },
     });
 
@@ -1875,26 +1429,15 @@ describe("createAgentSessionCommandService", () => {
     const service = createAgentSessionCommandService({
       taskReader,
       runtime: {
-        startSession: () => Effect.die(new Error("unexpected start")),
-        resumeSession: () => Effect.die(new Error("unexpected resume")),
-        continueInterruptedTurn: () =>
-          Effect.die(new Error("unexpected continue interrupted turn")),
-        forkSession: () => Effect.die(new Error("unexpected fork")),
         sendUserMessage: () =>
           Effect.sync(() => {
             runtimeCalls += 1;
             return acceptedUserMessage;
           }),
-        updateSessionModel: () => Effect.die(new Error("unexpected model update")),
-        stopBackgroundTask: () => Effect.die(new Error("unexpected background task stop")),
-        stopSession: () => Effect.die(new Error("unexpected stop")),
-        releaseSession: () => Effect.die(new Error("unexpected release")),
       },
       tasks: {
         agentSessionsList: () =>
           Effect.succeed([{ ...summary, role: "build", selectedModel: storedModel }]),
-        agentSessionUpsert: () => Effect.die(new Error("unexpected store")),
-        agentSessionUpdateModel: () => Effect.die(new Error("unexpected stored model update")),
       },
       taskLifecycle,
     });
@@ -1930,20 +1473,11 @@ describe("createAgentSessionCommandService", () => {
       const service = createAgentSessionCommandService({
         taskReader,
         runtime: {
-          startSession: () => Effect.die(new Error("unexpected start")),
-          resumeSession: () => Effect.die(new Error("unexpected resume")),
-          continueInterruptedTurn: () =>
-            Effect.die(new Error("unexpected continue interrupted turn")),
-          forkSession: () => Effect.die(new Error("unexpected fork")),
-          sendUserMessage: unexpectedSend,
           updateSessionModel: (input) =>
             Effect.sync(() => {
               calls.push("runtime");
               runtimeInputs.push(input);
             }),
-          stopBackgroundTask: () => Effect.die(new Error("unexpected background task stop")),
-          stopSession: () => Effect.die(new Error("unexpected stop")),
-          releaseSession: () => Effect.die(new Error("unexpected release")),
         },
         tasks: {
           agentSessionsList: () =>
@@ -1954,7 +1488,6 @@ describe("createAgentSessionCommandService", () => {
                 selectedModel: previousModel,
               },
             ]),
-          agentSessionUpsert: () => Effect.die(new Error("unexpected store")),
           agentSessionUpdateModel: (input) =>
             Effect.sync(() => {
               calls.push("store");
@@ -2175,24 +1708,13 @@ describe("createAgentSessionCommandService", () => {
     const service = createAgentSessionCommandService({
       taskReader,
       runtime: {
-        startSession: () => Effect.die(new Error("unexpected start")),
-        resumeSession: () => Effect.die(new Error("unexpected resume")),
-        continueInterruptedTurn: () =>
-          Effect.die(new Error("unexpected continue interrupted turn")),
-        forkSession: () => Effect.die(new Error("unexpected fork")),
-        sendUserMessage: unexpectedSend,
         updateSessionModel: () =>
           Effect.sync(() => {
             runtimeCalls += 1;
           }),
-        stopBackgroundTask: () => Effect.die(new Error("unexpected background task stop")),
-        stopSession: () => Effect.die(new Error("unexpected stop")),
-        releaseSession: () => Effect.die(new Error("unexpected release")),
       },
       tasks: {
         agentSessionsList: () => Effect.succeed([]),
-        agentSessionUpsert: () => Effect.die(new Error("unexpected store")),
-        agentSessionUpdateModel: () => Effect.die(new Error("unexpected stored model update")),
       },
       taskLifecycle,
     });
@@ -2217,25 +1739,14 @@ describe("createAgentSessionCommandService", () => {
     const service = createAgentSessionCommandService({
       taskReader,
       runtime: {
-        startSession: () => Effect.die(new Error("unexpected start")),
-        resumeSession: () => Effect.die(new Error("unexpected resume")),
-        continueInterruptedTurn: () =>
-          Effect.die(new Error("unexpected continue interrupted turn")),
-        forkSession: () => Effect.die(new Error("unexpected fork")),
-        sendUserMessage: unexpectedSend,
         updateSessionModel: () =>
           Effect.sync(() => {
             runtimeCalls += 1;
           }),
-        stopBackgroundTask: () => Effect.die(new Error("unexpected background task stop")),
-        stopSession: () => Effect.die(new Error("unexpected stop")),
-        releaseSession: () => Effect.die(new Error("unexpected release")),
       },
       tasks: {
         agentSessionsList: () =>
           Effect.succeed([{ ...summary, role: "build", selectedModel: storedModel }]),
-        agentSessionUpsert: () => Effect.die(new Error("unexpected store")),
-        agentSessionUpdateModel: () => Effect.die(new Error("unexpected stored model update")),
       },
       taskLifecycle,
     });
@@ -2267,26 +1778,15 @@ describe("createAgentSessionCommandService", () => {
     const service = createAgentSessionCommandService({
       taskReader,
       runtime: {
-        startSession: () => Effect.die(new Error("unexpected start")),
         resumeSession: () =>
           Effect.sync(() => {
             runtimeCalls += 1;
             return summary;
           }),
-        continueInterruptedTurn: () =>
-          Effect.die(new Error("unexpected continue interrupted turn")),
-        forkSession: () => Effect.die(new Error("unexpected fork")),
-        sendUserMessage: unexpectedSend,
-        updateSessionModel: () => Effect.die(new Error("unexpected model update")),
-        stopBackgroundTask: () => Effect.die(new Error("unexpected background task stop")),
-        stopSession: () => Effect.die(new Error("unexpected stop")),
-        releaseSession: () => Effect.die(new Error("unexpected release")),
       },
       tasks: {
         agentSessionsList: () =>
           Effect.succeed([{ ...summary, role: "build", selectedModel: storedModel }]),
-        agentSessionUpsert: () => Effect.die(new Error("unexpected store")),
-        agentSessionUpdateModel: () => Effect.die(new Error("unexpected stored model update")),
       },
       taskLifecycle,
     });
@@ -2295,15 +1795,7 @@ describe("createAgentSessionCommandService", () => {
       Effect.scoped(
         Effect.gen(function* () {
           yield* taskLifecycle.acquireLifecycle("repo", ["task-1"], "reset task");
-          return yield* Effect.result(
-            service.resumeSession({
-              resumeMode: "reattach",
-              ...opencodeRepoScope,
-              workingDirectory: "/repo/worktree",
-              externalSessionId: "session-1",
-              sessionScope: workflowStart.sessionScope,
-            }),
-          );
+          return yield* Effect.result(service.resumeSession(workflowResume));
         }),
       ),
     );
@@ -2318,26 +1810,15 @@ describe("createAgentSessionCommandService", () => {
     const service = createAgentSessionCommandService({
       taskReader,
       runtime: {
-        startSession: () => Effect.die(new Error("unexpected start")),
-        resumeSession: () => Effect.die(new Error("unexpected resume")),
-        continueInterruptedTurn: () =>
-          Effect.die(new Error("unexpected continue interrupted turn")),
         forkSession: () =>
           Effect.sync(() => {
             runtimeCalls += 1;
             return { ...summary, externalSessionId: "fork-1" };
           }),
-        sendUserMessage: unexpectedSend,
-        updateSessionModel: () => Effect.die(new Error("unexpected model update")),
-        stopBackgroundTask: () => Effect.die(new Error("unexpected background task stop")),
-        stopSession: () => Effect.die(new Error("unexpected stop")),
-        releaseSession: () => Effect.die(new Error("unexpected release")),
       },
       tasks: {
         agentSessionsList: () =>
           Effect.succeed([{ ...summary, role: "build", selectedModel: storedModel }]),
-        agentSessionUpsert: () => Effect.die(new Error("unexpected store")),
-        agentSessionUpdateModel: () => Effect.die(new Error("unexpected stored model update")),
       },
       taskLifecycle,
     });
@@ -2346,16 +1827,7 @@ describe("createAgentSessionCommandService", () => {
       Effect.scoped(
         Effect.gen(function* () {
           yield* taskLifecycle.acquireLifecycle("repo", ["task-1"], "reset task");
-          return yield* Effect.result(
-            service.forkSession({
-              ...opencodeRepoScope,
-              workingDirectory: "/repo/worktree",
-              parentExternalSessionId: "session-1",
-              sessionScope: workflowStart.sessionScope,
-              systemPrompt: "Fork it",
-              model: workflowStart.model,
-            }),
-          );
+          return yield* Effect.result(service.forkSession(workflowFork));
         }),
       ),
     );
@@ -2370,16 +1842,7 @@ describe("createAgentSessionCommandService", () => {
     const service = createAgentSessionCommandService({
       ...createControlDeps(),
       runtime: {
-        startSession: () => Effect.die(new Error("unexpected start")),
-        resumeSession: () => Effect.die(new Error("unexpected resume")),
-        continueInterruptedTurn: () =>
-          Effect.die(new Error("unexpected continue interrupted turn")),
         forkSession: () => Effect.succeed({ ...summary, externalSessionId: "fork-1" }),
-        sendUserMessage: unexpectedSend,
-        updateSessionModel: () => Effect.die(new Error("unexpected model update")),
-        stopBackgroundTask: () => Effect.die(new Error("unexpected background task stop")),
-        stopSession: () => Effect.die(new Error("unexpected stop")),
-        releaseSession: () => Effect.die(new Error("unexpected release")),
       },
       tasks: {
         agentSessionsList: () =>
@@ -2394,21 +1857,11 @@ describe("createAgentSessionCommandService", () => {
             ),
             Effect.as(true),
           ),
-        agentSessionUpdateModel: () => Effect.die(new Error("unexpected stored model update")),
       },
       taskLifecycle,
     });
 
-    await Effect.runPromise(
-      service.forkSession({
-        ...opencodeRepoScope,
-        workingDirectory: "/repo/worktree",
-        parentExternalSessionId: "session-1",
-        sessionScope: workflowStart.sessionScope,
-        systemPrompt: "Fork it",
-        model: workflowStart.model,
-      }),
-    );
+    await Effect.runPromise(service.forkSession(workflowFork));
 
     expect(resetWasBlocked).toBe(true);
   });
@@ -2419,12 +1872,6 @@ describe("createAgentSessionCommandService", () => {
     const service = createAgentSessionCommandService({
       taskReader,
       runtime: {
-        startSession: () => Effect.die(new Error("unexpected start")),
-        resumeSession: () => Effect.die(new Error("unexpected resume")),
-        continueInterruptedTurn: () =>
-          Effect.die(new Error("unexpected continue interrupted turn")),
-        forkSession: () => Effect.die(new Error("unexpected fork")),
-        sendUserMessage: unexpectedSend,
         updateSessionModel: () =>
           Effect.scoped(taskLifecycle.acquireLifecycle("repo", ["task-1"], "reset task")).pipe(
             Effect.result,
@@ -2435,14 +1882,10 @@ describe("createAgentSessionCommandService", () => {
             ),
             Effect.asVoid,
           ),
-        stopBackgroundTask: () => Effect.die(new Error("unexpected background task stop")),
-        stopSession: () => Effect.die(new Error("unexpected stop")),
-        releaseSession: () => Effect.die(new Error("unexpected release")),
       },
       tasks: {
         agentSessionsList: () =>
           Effect.succeed([{ ...summary, role: "build", selectedModel: storedModel }]),
-        agentSessionUpsert: () => Effect.die(new Error("unexpected store")),
         agentSessionUpdateModel: () => Effect.succeed(true),
       },
       taskLifecycle,

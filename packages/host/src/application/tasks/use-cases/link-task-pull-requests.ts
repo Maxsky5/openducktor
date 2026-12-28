@@ -3,7 +3,6 @@ import { normalizePathForComparison } from "../../../domain/path-comparison";
 import { localBranchName } from "../../../domain/task/task-branch-policy";
 import type { PullRequestSync } from "../sync/pull-request-sync-target";
 import { groupSyncCandidates } from "../sync/task-sync-targets";
-import { requireDependencies, requireTaskMergeGit } from "../support/required-task-dependencies";
 import type { TaskServiceError, TaskServiceUseCaseInput } from "../task-service";
 
 /**
@@ -12,13 +11,7 @@ import type { TaskServiceError, TaskServiceUseCaseInput } from "../task-service"
  * failure of each runner that could not finish, after it tried every runner.
  */
 export const createTaskPullRequestLinks =
-  ({
-    taskStore,
-    taskMergeGit,
-  }: {
-    taskStore: TaskServiceUseCaseInput["taskStore"];
-    taskMergeGit: TaskServiceUseCaseInput["taskMergeGit"] | undefined;
-  }) =>
+  ({ taskStore, taskMergeGit }: Pick<TaskServiceUseCaseInput, "taskStore" | "taskMergeGit">) =>
   (sync: PullRequestSync, onLinked: (taskId: string) => void) =>
     Effect.gen(function* () {
       const rows = yield* taskStore.listPullRequestLinkCandidates({
@@ -30,8 +23,7 @@ export const createTaskPullRequestLinks =
         const work = target.run(
           Effect.gen(function* () {
             const pass = yield* target.read;
-            const mergeGit = yield* requireDependencies(() => requireTaskMergeGit(taskMergeGit));
-            const { taskWorktrees, branchTips } = yield* mergeGit.readWorkspace({
+            const { taskWorktrees, branchTips } = yield* taskMergeGit.readWorkspace({
               workspaceId: pass.workspaceId,
               checkoutPath: pass.repoConfig.repoPath,
               taskIds: candidates.map((task) => task.id),

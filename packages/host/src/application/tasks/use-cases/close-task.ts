@@ -3,9 +3,6 @@ import { planBackgroundSteps } from "../../operation-progress/background-operati
 import { requireShared } from "../../workspaces/shared-repo-settings-reads";
 import { closeSettings } from "../../workspaces/shared-setting-needs";
 import { Effect } from "effect";
-import { HostDependencyError } from "../../../effect/host-errors";
-import { requireDependencies } from "../support/required-task-dependencies";
-import { requireTaskCloseDependencies } from "../support/task-cleanup-dependencies";
 import {
   appendTaskCleanupProgress,
   createTaskCleanupProgressState,
@@ -23,12 +20,10 @@ import type { TaskService, TaskServiceUseCaseInput } from "../task-service";
 import { requireCheckout } from "../../../domain/workspace-checkout";
 
 export const createTaskCloseUseCase = ({
-  gitPort,
   taskStore,
   taskCleanup,
   taskWorkflows,
   taskActivityGuard,
-  settingsConfig,
   terminalService,
   workspaceSettingsService,
   worktreeOwners,
@@ -51,28 +46,14 @@ export const createTaskCloseUseCase = ({
       const cleanupProgress = createTaskCleanupProgressState();
       const cleanup = Effect.gen(function* () {
         if (!taskCleanupRunner(current)) return;
-        const dependencies = yield* requireDependencies(() =>
-          requireTaskCloseDependencies(gitPort, settingsConfig, workspaceSettingsService),
-        );
         const repoConfig = yield* requireShared(
-          yield* dependencies.workspaceSettingsService.readRepoSettings(input),
+          yield* workspaceSettingsService.readRepoSettings(input),
           closeSettings(removeWorktree, current),
         );
         const { repoPath: checkoutRepoPath } = yield* requireCheckout(repoConfig);
         const currentMetadata = yield* taskStore.getTaskMetadata(input);
         const currentSessions = currentMetadata.agentSessions;
         const hasWorkflowSessions = currentSessions.length > 0;
-        if (hasWorkflowSessions && !taskActivityGuard) {
-          return yield* Effect.fail(
-            new HostDependencyError({
-              dependency: "taskActivityGuard",
-              operation: "task_close",
-              message:
-                "task_close requires runtime session activity checks for tasks with spec, planner, build, or QA sessions.",
-              details: { workspaceId, taskId },
-            }),
-          );
-        }
         // A kept worktree keeps its branch, because the worktree has that branch checked out.
         const plan: TaskCleanupPlan = removeWorktree
           ? yield* planTaskCleanup(
@@ -93,7 +74,7 @@ export const createTaskCloseUseCase = ({
               },
             )
           : { workspaceId, taskId, removal: null };
-        if (hasWorkflowSessions && taskActivityGuard) {
+        if (hasWorkflowSessions) {
           yield* stopTaskSessionsWithProgress(
             cleanupProgress,
             taskActivityGuard.cleanupTaskSessions({
@@ -126,15 +107,8 @@ export const createTaskCloseUseCase = ({
         });
         return enrichTask(workflow, updated);
       }).pipe(
-        Effect.catch((error) =>
-          Effect.fail(
-            appendTaskCleanupProgress(error, {
-              operation: "task_close",
-              removedWorktrees: cleanupProgress.removedWorktrees,
-              deletedBranches: cleanupProgress.deletedBranches,
-              completedSteps: cleanupProgress.completedSteps,
-            }),
-          ),
+        Effect.mapError((error) =>
+          appendTaskCleanupProgress(error, { operation: "task_close", ...cleanupProgress }),
         ),
       );
     }).pipe(Effect.scoped);

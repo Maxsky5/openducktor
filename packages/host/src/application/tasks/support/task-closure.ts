@@ -1,7 +1,6 @@
 import { backgroundStep } from "../../operation-progress/background-operation-progress";
 import { Effect, type Scope } from "effect";
 import {
-  HostDependencyError,
   type HostOperationError,
   type HostValidationErrorAggregate,
 } from "../../../effect/host-errors";
@@ -32,33 +31,17 @@ export const completeTaskClosure = <CleanupError, DecideError>({
   operation: string;
   taskId: string;
   workspaceId: string;
-  taskActivityGuard: TaskActivityGuardPort | undefined;
-  taskSessionLifecycleCoordinator: TaskSessionLifecycleCoordinator | undefined;
+  taskActivityGuard: TaskActivityGuardPort;
+  taskSessionLifecycleCoordinator: TaskSessionLifecycleCoordinator;
   taskStore: TaskClosureStore;
 }): Effect.Effect<
   TaskRecord,
-  | CleanupError
-  | DecideError
-  | HostDependencyError
-  | HostOperationError
-  | HostValidationErrorAggregate
-  | TaskStoreError
+  CleanupError | DecideError | HostOperationError | HostValidationErrorAggregate | TaskStoreError
 > =>
   Effect.scoped(
     Effect.gen(function* () {
-      if (!taskSessionLifecycleCoordinator) {
-        return yield* Effect.fail(
-          new HostDependencyError({
-            dependency: "taskSessionLifecycleCoordinator",
-            operation,
-            message: `Task session lifecycle coordinator is required to ${operation}.`,
-          }),
-        );
-      }
       yield* taskSessionLifecycleCoordinator.acquireLifecycle(workspaceId, [taskId], operation);
-      if (taskActivityGuard) {
-        yield* taskActivityGuard.ensureNoUnresolvedHandoff({ workspaceId, taskId });
-      }
+      yield* taskActivityGuard.ensureNoUnresolvedHandoff({ workspaceId, taskId });
       yield* cleanup;
       return yield* backgroundStep(
         { id: "task-close", label: "Close task" },

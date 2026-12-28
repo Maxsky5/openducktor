@@ -1,7 +1,6 @@
 import { TASK_OPEN_STATE } from "@openducktor/contracts";
 import { Effect, Result } from "effect";
 import {
-  HostDependencyError,
   HostValidationError,
   type HostValidationErrorAggregate,
 } from "../../../effect/host-errors";
@@ -21,18 +20,10 @@ import type {
   TaskServiceWithMutationProgress,
 } from "../task-service";
 
-const preserveCommittedAssetMutation = (
-  operation: "create-task" | "update-task",
-  taskId: string | undefined,
-  error: TaskStoreError,
-) => {
-  if (
-    error instanceof TaskAssetError &&
-    error.durableState === "committed_cleanup_pending" &&
-    taskId
-  ) {
+const preserveCommittedAssetMutation = (taskId: string, error: TaskStoreError) => {
+  if (error instanceof TaskAssetError && error.durableState === "committed_cleanup_pending") {
     return new TaskMutationProgressFailure({
-      operation,
+      operation: "update-task",
       changes: { taskIds: [taskId], removedTaskIds: [] },
       failure: error,
     });
@@ -49,12 +40,6 @@ export const createTaskCrudUseCases = ({
   createTask(input) {
     return Effect.gen(function* () {
       const { task, descriptionAssets } = input;
-      if (!workspaceWorkflows)
-        return yield* new HostDependencyError({
-          dependency: "workspaceWorkflows",
-          operation: "task_create",
-          message: "The workspace workflow port is required to create a task.",
-        });
       const workflow = yield* workspaceWorkflows.newTaskWorkflow(
         { workspaceId: input.workspaceId },
         task.workflowId,
@@ -100,9 +85,7 @@ export const createTaskCrudUseCases = ({
       }
       const updated = yield* taskStore
         .updateTask(input)
-        .pipe(
-          Effect.mapError((error) => preserveCommittedAssetMutation("update-task", taskId, error)),
-        );
+        .pipe(Effect.mapError((error) => preserveCommittedAssetMutation(taskId, error)));
       return enrichTask(taskWorkflows.forTask(updated), updated);
     });
   },

@@ -2,11 +2,6 @@ import { requireShared } from "../../workspaces/shared-repo-settings-reads";
 import { targetBranchSettings } from "../../workspaces/shared-setting-needs";
 import { Effect } from "effect";
 import { HostValidationError } from "../../../effect/host-errors";
-import { requirePullRequestProviderMatch } from "../../pull-requests/pull-request-provider-match";
-import {
-  requireDependencies,
-  requirePullRequestDetectionDependencies,
-} from "../support/required-task-dependencies";
 import { ensureNoDirectMergeEffect } from "../support/direct-merge-block";
 import { requirePullRequestManagement } from "../support/task-workflow-events";
 import { requireTaskBranches } from "../support/task-branches";
@@ -23,14 +18,6 @@ export const createTaskPullRequestDetectionUseCase = ({
   detectPullRequest(input) {
     return Effect.gen(function* () {
       const { workspaceId, taskId } = input;
-      const dependencies = yield* requireDependencies(() =>
-        requirePullRequestDetectionDependencies({
-          gitPort,
-          gitProviderResolver,
-          taskWorktreeService,
-          workspaceSettingsService,
-        }),
-      );
       const current = yield* taskStore.getTask(input);
       yield* requirePullRequestManagement(current);
       const metadata = yield* taskStore.getTaskDelivery(input);
@@ -51,28 +38,27 @@ export const createTaskPullRequestDetectionUseCase = ({
       });
 
       const repoConfig = yield* requireShared(
-        yield* dependencies.workspaceSettingsService.readRepoSettings(input),
+        yield* workspaceSettingsService.readRepoSettings(input),
         targetBranchSettings([current]),
       );
       const providerWorkspace = yield* gitProviderWorkspaceOf(repoConfig);
-      const taskContext = yield* requireTaskBranches(dependencies, {
-        workspaceId: input.workspaceId,
-        repoPath: providerWorkspace.repoPath,
-        task: current,
-        operationLabel: "Pull request detection",
-        config: repoConfig,
-      });
-      const provider = yield* dependencies.gitProviderResolver.resolve(repoConfig);
+      const taskContext = yield* requireTaskBranches(
+        { gitPort, taskWorktreeService },
+        {
+          workspaceId: input.workspaceId,
+          repoPath: providerWorkspace.repoPath,
+          task: current,
+          operationLabel: "Pull request detection",
+          config: repoConfig,
+        },
+      );
+      const provider = yield* gitProviderResolver.resolve(repoConfig);
       const pullRequests = yield* provider.pullRequests();
       const openPullRequest = yield* pullRequests.findOpenForSourceBranch({
         repoConfig: providerWorkspace,
         sourceBranch: taskContext.sourceBranch,
       });
       if (openPullRequest !== undefined) {
-        yield* requirePullRequestProviderMatch({
-          configuredProviderId: provider.getDescriptor().id,
-          linkedProviderId: openPullRequest.record.providerId,
-        });
         yield* taskStore.setPullRequest({
           workspaceId: input.workspaceId,
           taskId,
@@ -89,10 +75,6 @@ export const createTaskPullRequestDetectionUseCase = ({
         sourceBranch: taskContext.sourceBranch,
       });
       if (pullRequest !== undefined) {
-        yield* requirePullRequestProviderMatch({
-          configuredProviderId: provider.getDescriptor().id,
-          linkedProviderId: pullRequest.record.providerId,
-        });
         return {
           outcome: "merged",
           pullRequest: pullRequest.record,

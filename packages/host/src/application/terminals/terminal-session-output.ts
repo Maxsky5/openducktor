@@ -355,7 +355,6 @@ export class TerminalSessionOutput {
 
   private requestPause(handle: TerminalProducerHandle | null): TerminalOutputEvents {
     if (this.paused || !handle) return [];
-    if (!handle.supportsOutputPause) return event("overflow");
     this.paused = true;
     return event("pause_requested");
   }

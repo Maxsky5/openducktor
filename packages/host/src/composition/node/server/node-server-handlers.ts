@@ -146,7 +146,7 @@ export const createNodeServerHandlers = (services: NodeServerServices) => {
       ...createNotificationCommandHandlers(notificationService),
       ...createAutopilotCommandHandlers(services.autopilot),
       ...createWorkflowLibraryCommandHandlers(taskSessions.workflowLibrary),
-      ...createWorkflowReadCommandHandlers(taskSessions.workflowReads),
+      ...createWorkflowReadCommandHandlers(workspaceWorkflows),
       ...createAgentSessionLiveCommandHandlers(
         {
           ...services.launchCommands,
@@ -182,7 +182,6 @@ export const createNodeServerHandlers = (services: NodeServerServices) => {
       ...createRuntimeDefinitionsCommandHandlers(services.runtimeDefinitionsService),
       ...createRuntimeCommandHandlers(
         createTaskSessionStopService({
-          runtimeDefinitionsService: services.runtimeDefinitionsService,
           sessionControls: {
             read: runner.live.read,
             stopSession: services.launchCommands.stopSession,

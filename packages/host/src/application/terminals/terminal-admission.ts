@@ -59,12 +59,9 @@ export const createTerminalAdmission = ({
 
   const holdContexts = (keys: readonly string[]): TerminalCleanupLease => {
     for (const key of keys) blockedContexts.set(key, (blockedContexts.get(key) ?? 0) + 1);
-    let released = false;
     return {
       awaitPending: waitUntil(() => keys.every((key) => (pendingByContext.get(key) ?? 0) === 0)),
       release(): void {
-        if (released) return;
-        released = true;
         for (const key of keys) {
           const remaining = (blockedContexts.get(key) ?? 1) - 1;
           if (remaining === 0) blockedContexts.delete(key);
@@ -114,7 +111,6 @@ export const createTerminalAdmission = ({
       const reservationId = nextReservationId;
       unboundReservations.add(reservationId);
       let contextKey: string | null = null;
-      let released = false;
       const reservation: TerminalAdmissionReservation = {
         bind(context): Effect.Effect<void, TerminalServiceError> {
           return Effect.suspend(() => {
@@ -161,8 +157,6 @@ export const createTerminalAdmission = ({
           });
         },
         release(): void {
-          if (released) return;
-          released = true;
           pendingTotal -= 1;
           unboundReservations.delete(reservationId);
           if (contextKey !== null) {
@@ -192,12 +186,9 @@ export const createTerminalAdmission = ({
       ),
     ).pipe(
       Effect.andThen(
-        Effect.sync(() => {
-          const keys = [
-            ...new Set(taskIds.map((taskId) => terminalContextKey({ workspaceId, taskId }))),
-          ];
-          return holdContexts(keys);
-        }),
+        Effect.sync(() =>
+          holdContexts(taskIds.map((taskId) => terminalContextKey({ workspaceId, taskId }))),
+        ),
       ),
     );
   };
@@ -211,11 +202,8 @@ export const createTerminalAdmission = ({
     beginTaskCleanupPreparation: (): Effect.Effect<{ release(): void }> =>
       Effect.sync(() => {
         cleanupPreparations += 1;
-        let released = false;
         return {
           release(): void {
-            if (released) return;
-            released = true;
             cleanupPreparations -= 1;
           },
         };
