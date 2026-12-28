@@ -174,6 +174,7 @@ Read [remote protocol versioning](remote-protocol-versioning.md) for the change 
 | `agent.queue_dismiss.v1` | The host accepts the `dismiss` action in `agent_session_message_queue_manage` for messages with unknown delivery. The client offers Dismiss when the host supports it and asks for confirmation before sending the action. |
 | `filesystem.media_stream.v1` | Read audio and video metadata and play a file through [media streams](#media-streams). |
 | `filesystem.file_download.v1` | The host serves `filesystem_prepare_file_download` and sends the bytes of the file through [media streams](#media-streams). A client without it disables file downloads and tells the user to update the host. |
+| `filesystem.external_streams.v1` | The host also supports media streams and downloads outside the working directory. Each action still needs its own capability. |
 | `history.tool_details.v1` | The host reads `toolDetails: "on_demand"` in a session history read and serves `agent_runtime_load_session_tool_part`. See [reply size and compact reads](#reply-size-and-compact-reads). |
 | `history.compact_pages.v1` | The host serves `agent_runtime_load_session_history_page` for compact paged session history. See [reply size and compact reads](#reply-size-and-compact-reads). |
 | `history.subagents.v1` | The host reads `content: "subagents"` in a session history read. See [reply size and compact reads](#reply-size-and-compact-reads). |

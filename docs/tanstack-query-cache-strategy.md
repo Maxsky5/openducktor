@@ -227,7 +227,7 @@ Keep these values outside TanStack Query:
 
 `state/queries/local-images.ts` keys each host image by its runner ID and absolute path. `filesystemQueryKeys.image` keys panel image previews by runner ID, root path, relative path, and optional file scope. Both reads use `staleTime: Infinity` except for panel previews with the `local` scope. These previews use `staleTime: 0` so they show the cached image and read the file again when the view returns.
 
-On desktop, web, and mobile, `createAgentTurnGitSync` refreshes the active external previews on the same runner after a burst of file edits or shell commands and at the end of a turn. A click on a chat link refreshes only that external file. Both actions cancel pending reads before they request the new content.
+On desktop, web, and mobile, `createAgentTurnGitSync` refreshes the active external previews on the same runner after a burst of file edits or shell commands and at the end of a turn. On desktop and web, a click on a chat link refreshes the linked external file or workspace image. Both actions cancel pending reads before they request the new content.
 
 The default inactive lifetime is 10 minutes. Both reads share a 64 MiB inactive LRU budget in `packages/frontend-core/src/queries/image-cache-budget.ts`. Active queries are never evicted.
 

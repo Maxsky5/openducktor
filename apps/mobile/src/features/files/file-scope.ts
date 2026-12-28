@@ -1,5 +1,8 @@
 import type { ChatFileScope } from "@openducktor/contracts";
-import { resolveChatFilePath } from "@openducktor/frontend-core/sessions/messages/chat-file-link";
+import {
+  chatLinkedFilePaths,
+  resolveChatFilePath,
+} from "@openducktor/frontend-core/sessions/messages/chat-file-link";
 import type { WorkOwner } from "@/features/work-owner/work-owner-context";
 
 export const resolveFileScreenLink = (
@@ -11,7 +14,12 @@ export const resolveFileScreenLink = (
   }: Pick<WorkOwner["git"], "workingDirectory" | "workingDirectoryPending">,
 ) => {
   if (!workingDirectory && workingDirectoryPending) return null;
-  return resolveChatFilePath(path, workingDirectory, kind === "task" ? "task" : "workspace");
+  const resolve = (target: string) =>
+    resolveChatFilePath(target, workingDirectory, kind === "task" ? "task" : "workspace");
+  const link = resolve(path);
+  if (link.kind !== "file" || link.file.access !== "local") return link;
+  // A symlink can change both the directory and the name used by the viewer and Share.
+  return { kind: "canonicalize", path: chatLinkedFilePaths(link.file).fullPath, resolve } as const;
 };
 
 /**

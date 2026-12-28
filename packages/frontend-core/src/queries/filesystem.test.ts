@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { EXTERNAL_FILE_STREAMS_CAPABILITY, MEDIA_PREVIEW_CAPABILITY } from "@openducktor/contracts";
 import type {
   WorkspaceFileTreeRefreshResult,
   WorkspaceTextFileReadResult,
@@ -80,12 +81,12 @@ test.each([".png", "nested/.PNG", "nested.png/jpg", "picture.avif"])(
   },
 );
 
-test.each([true, false])(
-  "media reads respect host support (%s) and retain the file scope",
-  async (supported) => {
+test.each([null, MEDIA_PREVIEW_CAPABILITY, EXTERNAL_FILE_STREAMS_CAPABILITY])(
+  "external media reads respect host support (missing %s) and retain the file scope",
+  async (missing) => {
     const inputs: Parameters<HostClient["filesystemReadTextFile"]>[0][] = [];
     const host = createTestHostConnection({
-      hasCapability: () => supported,
+      hasCapability: (name) => name !== missing,
       client: {
         filesystemReadTextFile: async (input) => {
           inputs.push(input);
@@ -115,7 +116,7 @@ test.each([true, false])(
         scope,
       );
       expect(ordinary.queryKey).not.toEqual(preview.queryKey);
-      if (supported) {
+      if (!missing) {
         await queryClient.fetchQuery(preview);
         expect(inputs).toEqual([
           {

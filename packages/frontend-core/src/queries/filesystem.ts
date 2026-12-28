@@ -19,6 +19,7 @@ import {
   imagePreviewMime,
   mediaPreviewMime,
   MEDIA_PREVIEW_CAPABILITY,
+  EXTERNAL_FILE_STREAMS_CAPABILITY,
 } from "@openducktor/contracts";
 import { normalizePathForComparison } from "@openducktor/path-support";
 import {
@@ -138,11 +139,13 @@ export const refreshLinkedFilePreview = (
   queryClient: QueryClient,
   target: FileActionTarget,
 ): void => {
-  if (target.scope?.kind !== "local") return;
-  const { rootPath, relativePath } = target.file;
-  void refreshFilePreviews(queryClient, {
-    queryKey: filesystemQueryKeys.textFile(target.runnerId, rootPath, relativePath, target.scope),
-  });
+  const { runnerId, file, scope } = target;
+  // Workspace images stay cached until a refresh. Leave the text editor's draft alone.
+  const queryKey =
+    scope?.kind === "local"
+      ? filesystemQueryKeys.textFile(runnerId, file.rootPath, file.relativePath, scope)
+      : filesystemQueryKeys.image(runnerId, file.rootPath, file.relativePath, scope);
+  void refreshFilePreviews(queryClient, { queryKey });
 };
 
 /** The workspace refresh already covers the session directory. */
@@ -407,7 +410,12 @@ const fileReadOptions = (
   }): Promise<WorkspaceTextFileReadResult> => {
     const input: WorkspaceTextFileReadInput = { runnerId, rootPath, relativePath };
     if (mediaPreview) {
-      if (connectionOf(client).host.hasCapability?.(MEDIA_PREVIEW_CAPABILITY) === false)
+      const { host } = connectionOf(client);
+      if (
+        host.hasCapability?.(MEDIA_PREVIEW_CAPABILITY) === false ||
+        (scope?.kind === "local" &&
+          host.hasCapability?.(EXTERNAL_FILE_STREAMS_CAPABILITY) === false)
+      )
         throw new Error("Update the host to preview audio and video files.");
       input.mediaPreview = true;
     }

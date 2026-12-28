@@ -55,11 +55,12 @@ test("waits for the task worktree before classifying an absolute link", () => {
     kind: "file",
     file: { rootPath: "/repo/task", relativePath: "out/story.jpg" },
   });
-  expect(
-    resolveFileScreenLink(path, "task", { ...pending, workingDirectoryPending: false }),
-  ).toEqual({
+  const link = resolveFileScreenLink(path, "task", { ...pending, workingDirectoryPending: false });
+  if (link?.kind !== "canonicalize") throw new Error("Expected an external path.");
+  expect(link.path).toBe(path);
+  expect(link.resolve("/artifacts/photo.jpg")).toEqual({
     kind: "file",
-    file: { rootPath: "/repo/task/out", relativePath: "story.jpg", access: "local" },
+    file: { rootPath: "/artifacts", relativePath: "photo.jpg", access: "local" },
   });
 });
 

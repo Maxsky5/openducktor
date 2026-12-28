@@ -1,7 +1,6 @@
-import { FILE_DOWNLOAD_CAPABILITY } from "@openducktor/contracts";
 import type { FileActionTarget } from "@openducktor/frontend-core/files/file-actions";
 import { useHostClient } from "@openducktor/frontend-core/connection/client-connection-react";
-import { useHostCapability } from "@openducktor/frontend-core/connection/use-host-capability";
+import { useFileDownloadSupport } from "@openducktor/frontend-core/files/use-file-download-support";
 import { chatLinkedFilePaths } from "@openducktor/frontend-core/sessions/messages/chat-file-link";
 import type { ReactElement } from "react";
 import { useFeedbackStore } from "@/app-shell/app-services";
@@ -28,7 +27,7 @@ const useFileMenu = (target: FileActionTarget) => {
   const { feedback } = useFeedbackStore();
   const notice = useDemoNotice();
   const { copyText } = useClipboardCopy();
-  const canDownload = useHostCapability(FILE_DOWNLOAD_CAPABILITY);
+  const canDownload = useFileDownloadSupport();
   const paths = chatLinkedFilePaths(target.file);
   const select = (action: FileMenuAction): void => {
     switch (action) {
@@ -73,7 +72,8 @@ const useFileMenu = (target: FileActionTarget) => {
         return;
     }
   };
-  return { title: paths.fileName, items: fileMenuItems(paths, canDownload), select };
+  const items = fileMenuItems(paths, canDownload(target.file.access));
+  return { title: paths.fileName, items, select };
 };
 
 /** The More control of a file view, which opens the file menu. */

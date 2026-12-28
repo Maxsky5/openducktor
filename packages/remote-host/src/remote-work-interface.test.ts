@@ -21,6 +21,7 @@ import os from "node:os";
 import {
   mediaPreviewUrl,
   MEDIA_PREVIEW_CAPABILITY,
+  EXTERNAL_FILE_STREAMS_CAPABILITY,
   FILE_DOWNLOAD_CAPABILITY,
   workspaceFileDownloadInputSchema,
   workspaceTextFileReadInputSchema,
@@ -1335,10 +1336,13 @@ test("an admitted client can play and download an external file until release", 
   try {
     const relativePath = "clip.webm";
     await writeFile(path.join(rootPath, relativePath), "clip");
-    const { result } = await f.negotiate({
-      ...hello,
-      optionalCapabilities: [MEDIA_PREVIEW_CAPABILITY, FILE_DOWNLOAD_CAPABILITY],
-    });
+    const streams = [
+      MEDIA_PREVIEW_CAPABILITY,
+      FILE_DOWNLOAD_CAPABILITY,
+      EXTERNAL_FILE_STREAMS_CAPABILITY,
+    ];
+    const { result } = await f.negotiate({ ...hello, optionalCapabilities: streams });
+    expect(result.missingOptionalCapabilities).toEqual([]);
     const id = result.connectionId;
     const channel = await f.channel(id);
     const args = { runnerId: TEST_RUNNER_ID, rootPath, relativePath, scope: { kind: "local" } };

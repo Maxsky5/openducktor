@@ -449,15 +449,19 @@ function WindowsTranscriptPreview({
     ownerKey: "main",
     onSelectFile: preview.onSelectFile,
   };
+  const workspaceSession = { workspaceId: common.workspaceId, sessionId: "chat" };
   const owner: ChatFileLinkOwner =
-    scope === "workspace" ? { ...common, kind: "workspace" } : { ...common, taskId: "a" };
+    scope === "workspace"
+      ? { ...common, kind: "workspace", workspaceSession }
+      : { ...common, taskId: "a" };
   return (
     <>
       <ChatFileLinkProvider owner={owner}>
-        <AgentChatMarkdownRenderer markdown={`[outside file](${href})`} />
+        <AgentChatMarkdownRenderer markdown={`[linked file](${href})`} />
       </ChatFileLinkProvider>
       <TaskExecutionSelectedFilePreview
         runnerId={TEST_RUNNER_ID}
+        workspaceSession={owner.workspaceSession}
         {...preview.model}
         store={preview.store}
         onFileSaved={() => {}}
@@ -498,7 +502,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
         </PreviewTestProviders>,
       );
       try {
-        fireEvent.click(screen.getByRole("link", { name: "outside file" }));
+        fireEvent.click(screen.getByRole("link", { name: "linked file" }));
         await screen.findByText("before");
         expect(readTextFileMock).toHaveBeenCalledWith(localRequest(selectedFile));
         const item = firstCodeViewItem();
@@ -532,9 +536,14 @@ describe("TaskExecutionSelectedFilePreview", () => {
     });
   }
 
-  for (const phase of ["during", "after"] as const) {
+  for (const [phase, scope, rootPath, relativePath] of [
+    ["during", "workspace", "D:/reports", "story.jpg"],
+    ["after", "workspace", "D:/reports", "story.jpg"],
+    ["after", "workspace", "C:/repo/task", "out/story.jpg"],
+    ["after", "task", "C:/repo/task", "out/story.jpg"],
+  ] as const) {
     previewTest(
-      `clicking the same link ${phase} the initial read reloads the external image`,
+      `clicking the same ${scope} link ${phase} the initial read reloads ${relativePath}`,
       async () => {
         hostClient = {
           gitCanonicalizePath: async (_runnerId, path) => path,
@@ -543,8 +552,8 @@ describe("TaskExecutionSelectedFilePreview", () => {
         };
         const first: WorkspaceTextFileReadResult = {
           kind: "image",
-          rootPath: "D:/reports",
-          relativePath: "story.jpg",
+          rootPath,
+          relativePath,
           mime: "image/jpeg",
           base64: "b2xk",
           revision: "first",
@@ -563,11 +572,11 @@ describe("TaskExecutionSelectedFilePreview", () => {
         });
         const view = render(
           <PreviewTestProviders>
-            <WindowsTranscriptPreview scope="workspace" href="file:///D:/reports/story.jpg" />
+            <WindowsTranscriptPreview scope={scope} href={`file:///${rootPath}/${relativePath}`} />
           </PreviewTestProviders>,
         );
         try {
-          const link = screen.getByRole("link", { name: "outside file" });
+          const link = screen.getByRole("link", { name: "linked file" });
           await act(async () => fireEvent.click(link));
           expect(readTextFileMock).toHaveBeenCalledTimes(1);
           if (phase === "after") {

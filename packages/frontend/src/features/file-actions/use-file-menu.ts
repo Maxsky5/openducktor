@@ -1,12 +1,11 @@
 import {
   type AppPlatform,
-  FILE_DOWNLOAD_CAPABILITY,
   SYSTEM_OPEN_IN_TOOL_KINDS,
   type SystemOpenFileTarget,
   type SystemOpenInToolInfo,
 } from "@openducktor/contracts";
 import { useHostClient } from "@openducktor/frontend-core/connection/client-connection-react";
-import { useHostCapability } from "@openducktor/frontend-core/connection/use-host-capability";
+import { useFileDownloadSupport } from "@openducktor/frontend-core/files/use-file-download-support";
 import { FILE_DOWNLOAD_UPDATE_REASON } from "@openducktor/frontend-core/files/file-actions";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { platformQueryOptions } from "@openducktor/frontend-core/queries/system";
@@ -80,7 +79,7 @@ export function useFileMenu(source: FileMenuSource) {
     select: (settings) => settings.system.preferredOpenInToolId,
   }).data;
   const platform = useQuery({ ...platformQueryOptions(), enabled: opensLocalApps });
-  const canDownloadFromHost = useHostCapability(FILE_DOWNLOAD_CAPABILITY);
+  const canDownload = useFileDownloadSupport();
 
   const deleted = source.kind === "file" && source.deleted === true;
   const knownFile = source.kind === "file" ? source.target.file : null;
@@ -105,7 +104,7 @@ export function useFileMenu(source: FileMenuSource) {
     otherTools: { ...tools, tools: others },
     revealLabel: `Reveal in ${fileManager}`,
     showsDownload: !deleted,
-    downloadDisabledReason: canDownloadFromHost ? null : FILE_DOWNLOAD_UPDATE_REASON,
+    downloadDisabledReason: canDownload(knownFile?.access) ? null : FILE_DOWNLOAD_UPDATE_REASON,
     showsRelativePath: knownFile?.access !== "local",
     openInTool: (tool: SystemOpenInToolInfo) => {
       const label = getOpenInToolLabel(tool.toolId);
@@ -114,9 +113,10 @@ export function useFileMenu(source: FileMenuSource) {
     openWithDefaultApp: () => open({ kind: "default_app" }, "Failed to open with default app"),
     reveal: () => open({ kind: "reveal" }, `Failed to reveal in ${fileManager}`),
     download: () =>
-      withTarget(source, "Failed to download", (file) =>
-        downloadFile(file, { host, resolveMediaSource }),
-      ),
+      withTarget(source, "Failed to download", (file) => {
+        if (!canDownload(file.file.access)) throw new Error(FILE_DOWNLOAD_UPDATE_REASON);
+        return downloadFile(file, { host, resolveMediaSource });
+      }),
     copyFileName: () =>
       withTarget(source, "Failed to copy file name", async (file) => {
         await copyWithToast(chatLinkedFilePaths(file.file).fileName, {
