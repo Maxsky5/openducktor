@@ -4,6 +4,7 @@ import { useState } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { createGitConflictActionsModel } from "@openducktor/frontend-core/git/conflicts/git-conflict-actions-model";
+import { TaskCreateDiscardDialog } from "@/components/features/task-create/task-create-discard-dialog";
 import { GitConflictDialog } from "@/features/git-conflict-resolution/git-conflict-dialog";
 import { TerminalCloseDialog } from "@/features/terminals/terminal-close-dialog";
 import { cn } from "@/lib/utils";
@@ -25,7 +26,8 @@ type Variant =
   | "p0-form"
   | "folder-picker"
   | "terminal-close"
-  | "git-conflict";
+  | "git-conflict"
+  | "discard-changes";
 
 declare global {
   interface Window {
@@ -80,7 +82,15 @@ function DefaultFormFixture({ initialTall }: { initialTall: boolean }) {
   );
 }
 
-function Fixture({ variant, initialTall }: { variant: Variant; initialTall: boolean }) {
+function Fixture({
+  variant,
+  initialTall,
+  targetBranch,
+}: {
+  variant: Variant;
+  initialTall: boolean;
+  targetBranch: string;
+}) {
   if (variant === "default-form") {
     return <DefaultFormFixture initialTall={initialTall} />;
   }
@@ -206,8 +216,7 @@ function Fixture({ variant, initialTall }: { variant: Variant; initialTall: bool
         conflict={{
           operation: "rebase",
           currentBranch: "fix/dialog-sticky-scroll-overflow",
-          targetBranch:
-            "origin/feature/very-long-unbroken-target-branch-identifier-for-header-wrapping",
+          targetBranch,
           conflictedFiles: ["packages/frontend/src/components/ui/dialog.tsx"],
           output: "CONFLICT (content): Merge conflict in dialog.tsx",
           workingDir: "/Users/maxsky5/.openducktor/worktrees/openducktor/openduckto-9hb9v",
@@ -220,6 +229,17 @@ function Fixture({ variant, initialTall }: { variant: Variant; initialTall: bool
           onAsk: () => {},
           recipientLabel: "Builder",
         })}
+      />
+    );
+  }
+
+  if (variant === "discard-changes") {
+    return (
+      <TaskCreateDiscardDialog
+        open
+        onOpenChange={() => {}}
+        onKeepEditing={() => {}}
+        onDiscardChanges={() => {}}
       />
     );
   }
@@ -259,12 +279,18 @@ const variant: Variant =
   variantParam === "p0-form" ||
   variantParam === "folder-picker" ||
   variantParam === "terminal-close" ||
-  variantParam === "git-conflict"
+  variantParam === "git-conflict" ||
+  variantParam === "discard-changes"
     ? variantParam
     : "default-form";
 const initialTall = params.get("tall") !== "0";
+const targetBranch =
+  params.get("targetBranch") ??
+  "origin/feature/very-long-unbroken-target-branch-identifier-for-header-wrapping";
 
 const container = document.getElementById("fixture");
 if (!container) throw new Error("The browser test mount is missing.");
 const root = createRoot(container);
-flushSync(() => root.render(<Fixture variant={variant} initialTall={initialTall} />));
+flushSync(() =>
+  root.render(<Fixture variant={variant} initialTall={initialTall} targetBranch={targetBranch} />),
+);

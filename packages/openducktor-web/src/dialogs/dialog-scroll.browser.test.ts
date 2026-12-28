@@ -66,14 +66,22 @@ async function openFixture(
     | "p0-form"
     | "folder-picker"
     | "terminal-close"
-    | "git-conflict",
-  options?: { theme?: "light" | "dark"; tall?: boolean; width?: number; height?: number },
+    | "git-conflict"
+    | "discard-changes",
+  options?: {
+    theme?: "light" | "dark";
+    tall?: boolean;
+    width?: number;
+    height?: number;
+    targetBranch?: string | undefined;
+  },
 ): Promise<void> {
   await view.resize(options?.width ?? 1280, options?.height ?? 480);
   const url = new URL(app.url);
   url.searchParams.set("variant", variant);
   url.searchParams.set("theme", options?.theme ?? "light");
   if (options?.tall === false) url.searchParams.set("tall", "0");
+  if (options?.targetBranch) url.searchParams.set("targetBranch", options.targetBranch);
   await view.navigate(url.href);
   await view.evaluate(`(async () => {
     for (let attempt = 0; attempt < 60 && !document.querySelector('[data-slot="dialog-content"]'); attempt += 1) {
@@ -81,6 +89,8 @@ async function openFixture(
     }
     const dialog = document.querySelector('[data-slot="dialog-content"]');
     if (!dialog) throw new Error("Dialog content did not mount.");
+    // Finish the open scale animation so production dialogs are measured at their settled size.
+    for (const animation of dialog.getAnimations()) animation.finish();
     // Wait two frames so ResizeObserver syncs any scrollbar gutter before measurements.
     await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   })()`);
@@ -359,58 +369,139 @@ test("long unbroken paths and target branches wrap inside confirmation headers w
   expect(conflictHeader.codeRight).toBeLessThanOrEqual(conflictHeader.headerRight + 1);
 }, 20_000);
 
-test.each([
-  { width: 390, height: 680 },
-  { width: 320, height: 600 },
-])(
-  "GitConflictDialog keeps every footer action inside the dialog and clickable at $width x $height",
-  async ({ width, height }) => {
-    await openFixture("git-conflict", { width, height });
-    const measured = await view.evaluate<{
-      dialogHorizontalOverflow: boolean;
-      closeHit: boolean;
-      buttons: Array<{ label: string; insideDialog: boolean; labelFits: boolean; hit: boolean }>;
-    }>(`(() => {
-      const dialog = document.querySelector('[data-slot="dialog-content"]');
-      const footer = dialog.querySelector('[data-slot="dialog-footer"]');
-      const close = dialog.querySelector(':scope > button');
-      const dr = dialog.getBoundingClientRect();
-      const cr = close.getBoundingClientRect();
-      const closeEl = document.elementFromPoint(
-        Math.round((cr.left + cr.right) / 2),
-        Math.round((cr.top + cr.bottom) / 2),
+async function measureFooterActions() {
+  return view.evaluate<{
+    dialogHorizontalOverflow: boolean;
+    footerBottomInset: number;
+    bodyHeight: number;
+    closeHit: boolean;
+    buttons: Array<{
+      label: string;
+      top: number;
+      insideDialog: boolean;
+      labelFits: boolean;
+      hit: boolean;
+    }>;
+  }>(`(() => {
+    const dialog = document.querySelector('[data-slot="dialog-content"]');
+    const body = dialog.querySelector('[data-slot="dialog-body"]');
+    const footer = dialog.querySelector('[data-slot="dialog-footer"]');
+    const close = dialog.querySelector(':scope > button');
+    const dr = dialog.getBoundingClientRect();
+    const fr = footer.getBoundingClientRect();
+    const cr = close.getBoundingClientRect();
+    const closeEl = document.elementFromPoint(
+      Math.round((cr.left + cr.right) / 2),
+      Math.round((cr.top + cr.bottom) / 2),
+    );
+    const buttons = [...footer.querySelectorAll('button')].map((button) => {
+      const br = button.getBoundingClientRect();
+      const hitEl = document.elementFromPoint(
+        Math.round((br.left + br.right) / 2),
+        Math.round((br.top + br.bottom) / 2),
       );
-      const buttons = [...footer.querySelectorAll('button')].map((button) => {
-        const br = button.getBoundingClientRect();
-        const hitEl = document.elementFromPoint(
-          Math.round((br.left + br.right) / 2),
-          Math.round((br.top + br.bottom) / 2),
-        );
-        return {
-          label: button.textContent.trim(),
-          insideDialog: br.left >= dr.left && br.right <= dr.right && br.bottom <= dr.bottom,
-          labelFits: button.scrollWidth <= button.clientWidth + 1,
-          hit: Boolean(hitEl && button.contains(hitEl)),
-        };
-      });
       return {
-        dialogHorizontalOverflow: dialog.scrollWidth > dialog.clientWidth + 1,
-        closeHit: Boolean(closeEl && close.contains(closeEl)),
-        buttons,
+        label: button.textContent.trim(),
+        top: Math.round(br.top),
+        insideDialog: br.left >= dr.left && br.right <= dr.right && br.bottom <= dr.bottom,
+        labelFits: button.scrollWidth <= button.clientWidth + 1,
+        hit: Boolean(hitEl && button.contains(hitEl)),
       };
-    })()`);
+    });
+    return {
+      dialogHorizontalOverflow: dialog.scrollWidth > dialog.clientWidth + 1,
+      footerBottomInset: Math.round(dr.bottom - fr.bottom),
+      bodyHeight: Math.round(body.clientHeight),
+      closeHit: Boolean(closeEl && close.contains(closeEl)),
+      buttons,
+    };
+  })()`);
+}
+
+test.each([
+  {
+    variant: "git-conflict" as const,
+    width: 580,
+    height: 480,
+    singleRow: true,
+    minBodyHeight: 100,
+    targetBranch: "origin/feature/implement-custom-action-settings",
+    labels: ["Close", "Abort rebase", "Resolve conflicts"],
+  },
+  {
+    variant: "git-conflict" as const,
+    width: 568,
+    height: 320,
+    singleRow: true,
+    minBodyHeight: 50,
+    targetBranch: "origin/feature/implement-custom-action-settings",
+    labels: ["Close", "Abort rebase", "Resolve conflicts"],
+  },
+  {
+    variant: "git-conflict" as const,
+    width: 390,
+    height: 680,
+    singleRow: false,
+    minBodyHeight: 100,
+    targetBranch: undefined,
+    labels: ["Close", "Abort rebase", "Resolve conflicts"],
+  },
+  {
+    variant: "git-conflict" as const,
+    width: 320,
+    height: 600,
+    singleRow: false,
+    minBodyHeight: 80,
+    targetBranch: undefined,
+    labels: ["Close", "Abort rebase", "Resolve conflicts"],
+  },
+  {
+    variant: "discard-changes" as const,
+    width: 580,
+    height: 480,
+    singleRow: true,
+    minBodyHeight: 20,
+    targetBranch: undefined,
+    labels: ["Keep editing", "Discard changes"],
+  },
+  {
+    variant: "discard-changes" as const,
+    width: 390,
+    height: 680,
+    singleRow: true,
+    minBodyHeight: 20,
+    targetBranch: undefined,
+    labels: ["Keep editing", "Discard changes"],
+  },
+  {
+    variant: "discard-changes" as const,
+    width: 320,
+    height: 600,
+    singleRow: false,
+    minBodyHeight: 20,
+    targetBranch: undefined,
+    labels: ["Keep editing", "Discard changes"],
+  },
+])(
+  "$variant keeps footer actions on one row when they fit and clickable at $width x $height",
+  async ({ variant, width, height, singleRow, minBodyHeight, targetBranch, labels }) => {
+    await openFixture(variant, { width, height, targetBranch });
+    const measured = await measureFooterActions();
 
     expect(measured.dialogHorizontalOverflow).toBe(false);
+    expect(measured.footerBottomInset).toBe(25);
+    expect(measured.bodyHeight).toBeGreaterThanOrEqual(minBodyHeight);
     expect(measured.closeHit).toBe(true);
-    expect(measured.buttons.map((button) => button.label)).toEqual([
-      "Close",
-      "Abort rebase",
-      "Resolve conflicts",
-    ]);
+    expect(measured.buttons.map((button) => button.label)).toEqual([...labels]);
+    const firstTop = measured.buttons[0]?.top;
+    expect(firstTop).toBeDefined();
     for (const button of measured.buttons) {
       expect(button.insideDialog).toBe(true);
       expect(button.labelFits).toBe(true);
       expect(button.hit).toBe(true);
+      if (singleRow && firstTop !== undefined) {
+        expect(button.top).toBe(firstTop);
+      }
     }
   },
   20_000,

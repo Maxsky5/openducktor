@@ -10,7 +10,6 @@ type GitConflictActionsProps = {
   askBuilderTestId: string;
   size?: "default" | "sm" | "lg" | "icon";
   className?: string;
-  containerClassName?: string;
 };
 
 export const GitConflictActions = memo(function GitConflictActions({
@@ -19,11 +18,10 @@ export const GitConflictActions = memo(function GitConflictActions({
   askBuilderTestId,
   size = "sm",
   className,
-  containerClassName,
 }: GitConflictActionsProps): ReactElement {
   return (
-    <div className={cn("flex min-w-0 flex-col items-end gap-2", containerClassName)}>
-      <div className={cn("min-w-0", className)}>
+    <div className="flex min-w-0 max-w-full flex-col items-end gap-2">
+      <div className={cn("min-w-0 max-w-full", className)}>
         <Button
           type="button"
           variant="outline"
