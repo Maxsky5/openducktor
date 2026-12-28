@@ -16,7 +16,7 @@ const readSessionWorkingDirectory = (
   transcript: string,
 ): Effect.Effect<string | null, HostOperationError> =>
   Effect.gen(function* () {
-    const { directory, hasMessages } = yield* readClaudeTranscriptWorkingDirectory(transcript).pipe(
+    const read = yield* readClaudeTranscriptWorkingDirectory(transcript).pipe(
       Effect.mapError(
         (cause) =>
           new HostOperationError({
@@ -26,14 +26,14 @@ const readSessionWorkingDirectory = (
           }),
       ),
     );
-    if (directory === null && !hasMessages) return null;
-    if (directory === null || !isAbsolute(directory)) {
+    if (read.kind === "not_started") return null;
+    if (read.kind === "missing" || !isAbsolute(read.directory)) {
       return yield* new HostOperationError({
         operation: OPERATION,
         message: `Claude session '${externalSessionId}' has no absolute working directory in its native transcript. Open the session in Claude Code and check its saved directory, then retry.`,
       });
     }
-    return directory;
+    return read.directory;
   });
 
 const readWorkingDirectory = (

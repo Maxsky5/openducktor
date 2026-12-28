@@ -15,13 +15,18 @@ export const scopeMetadataSchema = z.object({
 /** Claude appends its `relocated` record again near the end of a transcript. */
 const RELOCATED_TAIL_BYTES = 64 * 1024;
 
-/** `directory` is `null` when no record has one. `hasMessages` tells if such a transcript has messages. */
-type ClaudeTranscriptDirectory = { directory: string | null; hasMessages: boolean };
+/**
+ * `not_started` is a transcript without a message: Claude writes metadata records without a `cwd`
+ * before the first message. `missing` is a transcript that has messages but no directory.
+ */
+type ClaudeTranscriptDirectory =
+  | { kind: "found"; directory: string }
+  | { kind: "not_started" }
+  | { kind: "missing" };
 
 /**
  * The working directory of a root transcript: the last `relocated` directory at the end of the
- * file, else the `cwd` of its first record that has one. Claude writes metadata records without a
- * `cwd` before the first message, so a transcript that just started has no messages and no directory.
+ * file, else the `cwd` of its first record that has one.
  * The SDK `getSessionInfo` looks for that `cwd` in the first 64 KB only, so it finds none when the
  * first prompt has a large image.
  */
@@ -64,5 +69,6 @@ export const readClaudeTranscriptWorkingDirectory = (
         },
         { stopWhen: () => cwd !== undefined },
       );
-    return { directory: cwd ?? null, hasMessages };
+    if (cwd !== undefined) return { kind: "found", directory: cwd };
+    return { kind: hasMessages ? "missing" : "not_started" };
   });
