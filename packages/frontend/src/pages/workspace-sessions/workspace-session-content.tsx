@@ -48,6 +48,7 @@ import {
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { useAgentSessionReadModelState, useWorkspaceBranchState } from "@/state/app-state-provider";
 import { windowReturnVisibility } from "@/lib/window-return-visibility";
+import { useStableCallback } from "@/lib/use-stable-callback";
 import type { ActiveWorkspace } from "@/types/state-slices";
 import { useRequiredWorkspaceCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
 import type { WorkspaceConflictChatActions } from "./use-workspace-conflict-chat-actions";
@@ -68,7 +69,7 @@ import {
 } from "@openducktor/frontend-core/workspace-sessions/session-work-folder";
 import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import {
-  refreshExternalFilePreview,
+  refreshExternalFilePreviews,
   refreshWorkspaceFileQueries,
 } from "@openducktor/frontend-core/queries/filesystem";
 import { invalidateGitWorkingDirectoryQueries } from "@openducktor/frontend-core/queries/git";
@@ -166,7 +167,7 @@ export function WorkspaceSessionContent({
     if (workingDirectory) refreshFolderQueries(queryClient, checkout, workingDirectory);
   }, [checkout, isPanelOpen, queryClient, refreshBranch, workingDirectory]);
   const isNarrow = useNarrowWindow();
-  const openFile = panels.files.open;
+  const { open: openFile, openFiles } = panels.files;
   // A chat link keeps focus in the chat, so the user can keep reading.
   const onSelectLinkedFile = useCallback(
     (file: TaskExecutionSelectedFile) => openFile(file, { focus: false }),
@@ -176,11 +177,10 @@ export function WorkspaceSessionContent({
     (file: TaskExecutionSelectedFile) => openFile(file, { focus: true }),
     [openFile],
   );
-  const { openFiles } = panels.files;
-  const onToolRefresh = useCallback(() => {
+  const onToolRefresh = useStableCallback(() => {
     refreshAfterChange();
-    for (const file of openFiles) refreshExternalFilePreview(queryClient, checkout.runnerId, file);
-  }, [checkout.runnerId, openFiles, queryClient, refreshAfterChange]);
+    refreshExternalFilePreviews(queryClient, checkout.runnerId, openFiles);
+  });
   const owner = useMemo(() => ({ workspaceId, sessionId }), [workspaceId, sessionId]);
   const chat = useMemo(
     () =>

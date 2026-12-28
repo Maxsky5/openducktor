@@ -492,62 +492,35 @@ describe("createWorkspaceFilesService", () => {
     ).rejects.toThrow("outside the selected workspace root");
   });
 
-  test("previews and downloads an ignored file without adding it to the tree", async () => {
-    const service = createWorkspaceFilesService(
-      createFakeFilesystem({
-        stats: {
-          "/repo": { isDirectory: true },
-          "/repo/.env": { isDirectory: false, isFile: true, size: 12, mediaRevision: "v1" },
-        },
-        files: {
-          "/repo/.env": encoder.encode("SECRET=value"),
-        },
-      }),
-      createFakeGitPort({ files: ["README.md"] }),
-    );
+  test.each([".env", "secrets"])(
+    "previews and downloads an ignored file via %s without adding it to the tree",
+    async (relativePath) => {
+      const service = createWorkspaceFilesService(
+        createFakeFilesystem({
+          canonical: { "/repo/secrets": "/repo/.env" },
+          stats: {
+            "/repo": { isDirectory: true },
+            "/repo/.env": { isDirectory: false, isFile: true, size: 12, mediaRevision: "v1" },
+          },
+          files: { "/repo/.env": encoder.encode("SECRET=value") },
+        }),
+        createFakeGitPort({ files: ["secrets"] }),
+      );
 
-    const input = readInput(".env");
-    const tree = await Effect.runPromise(service.listTree({ rootPath: input.rootPath }));
-    expect(tree.entries.map((entry) => entry.path)).toEqual(["README.md"]);
-    await expect(Effect.runPromise(service.readTextFile(input))).resolves.toMatchObject({
-      kind: "text",
-      contents: "SECRET=value",
-    });
-    await expect(Effect.runPromise(service.prepareDownload(input))).resolves.toMatchObject({
-      relativePath: ".env",
-      size: 12,
-      revision: "v1",
-    });
-  });
-
-  test("previews and downloads a contained symlink target even when Git ignores it", async () => {
-    const service = createWorkspaceFilesService(
-      createFakeFilesystem({
-        canonical: {
-          "/repo/secrets": "/repo/.env",
-        },
-        stats: {
-          "/repo": { isDirectory: true },
-          "/repo/.env": { isDirectory: false, isFile: true, size: 12, mediaRevision: "v1" },
-        },
-        files: {
-          "/repo/.env": encoder.encode("SECRET=value"),
-        },
-      }),
-      createFakeGitPort({ files: ["secrets"] }),
-    );
-
-    const input = readInput("secrets");
-    await expect(Effect.runPromise(service.readTextFile(input))).resolves.toMatchObject({
-      kind: "text",
-      contents: "SECRET=value",
-    });
-    await expect(Effect.runPromise(service.prepareDownload(input))).resolves.toMatchObject({
-      relativePath: "secrets",
-      size: 12,
-      revision: "v1",
-    });
-  });
+      const input = readInput(relativePath);
+      const tree = await Effect.runPromise(service.listTree({ rootPath: input.rootPath }));
+      expect(tree.entries.map((entry) => entry.path)).toEqual(["secrets"]);
+      await expect(Effect.runPromise(service.readTextFile(input))).resolves.toMatchObject({
+        kind: "text",
+        contents: "SECRET=value",
+      });
+      await expect(Effect.runPromise(service.prepareDownload(input))).resolves.toMatchObject({
+        relativePath,
+        size: 12,
+        revision: "v1",
+      });
+    },
+  );
 
   test("rejects previews and downloads when a symlink points outside the workspace", async () => {
     const service = createWorkspaceFilesService(

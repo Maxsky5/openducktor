@@ -5,7 +5,10 @@ import {
   FILE_DOWNLOAD_UPDATE_REASON,
   type FileActionTarget,
 } from "@openducktor/frontend-core/files/file-actions";
-import { resolveChatFilePath } from "@openducktor/frontend-core/sessions/messages/chat-file-link";
+import {
+  chatLinkedFilePaths,
+  resolveChatFilePath,
+} from "@openducktor/frontend-core/sessions/messages/chat-file-link";
 import type { ClientFeedback } from "@openducktor/frontend-core/platform/client-feedback";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import {
@@ -73,8 +76,10 @@ const setup = ({
 };
 
 describe("file menu items", () => {
+  const paths = chatLinkedFilePaths(taskFile.file);
+
   test("offers Share file and the three copy actions", () => {
-    const items = fileMenuItems(taskFile.file, true);
+    const items = fileMenuItems(paths, true);
     expect(items.map((item) => [item.title, item.disabled ?? false])).toEqual([
       ["Share file", false],
       ["Copy file name", false],
@@ -84,7 +89,7 @@ describe("file menu items", () => {
   });
 
   test("turns Share file off with its reason on a host without file downloads", () => {
-    const [share] = fileMenuItems(taskFile.file, false);
+    const [share] = fileMenuItems(paths, false);
     expect(share).toMatchObject({ disabled: true, detail: FILE_DOWNLOAD_UPDATE_REASON });
   });
 });
@@ -176,7 +181,7 @@ describe("share host file", () => {
       workspaceId: "ws-1",
       sessionId: "chat-1",
     });
-    expect(fileMenuItems(target.file, true).map((item) => item.id)).toEqual([
+    expect(fileMenuItems(chatLinkedFilePaths(target.file), true).map((item) => item.id)).toEqual([
       "share",
       "copy-name",
       "copy-full",

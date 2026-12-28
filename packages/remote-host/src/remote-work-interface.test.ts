@@ -19,7 +19,7 @@ import { get, type IncomingMessage } from "node:http";
 import { setImmediate } from "node:timers/promises";
 import os from "node:os";
 import {
-  MEDIA_PREVIEW_PATH,
+  mediaPreviewUrl,
   MEDIA_PREVIEW_CAPABILITY,
   FILE_DOWNLOAD_CAPABILITY,
   workspaceFileDownloadInputSchema,
@@ -262,7 +262,7 @@ test("streams only authorized file ranges while the remote channel is open", asy
     const metadata = JSON.parse(reply.body ?? "");
     expect(metadata).toMatchObject({ kind: "media", size, mime: "video/webm" });
     expect(metadata).not.toHaveProperty("base64");
-    const url = f.base + MEDIA_PREVIEW_PATH + metadata.streamId;
+    const url = mediaPreviewUrl(f.base, metadata.streamId);
     const read = (range: string) => fetch(url, { headers: { origin, range } });
     expect((await fetch(url, { headers: { origin: "http://localhost:56789" } })).status).toBe(404);
     const other = await f.negotiate();
@@ -332,7 +332,7 @@ test("streams downloads to a native client that requested them", async () => {
     const reply = await channel.request({ method: "invoke", command, args: args("notes.txt") });
     const download = JSON.parse(reply.body ?? "");
     expect(download).toMatchObject({ relativePath: "notes.txt", size: 5 });
-    const url = f.base + MEDIA_PREVIEW_PATH + download.streamId;
+    const url = mediaPreviewUrl(f.base, download.streamId);
     const response = await fetch(url);
     expect(response.headers.get("content-type")).toBe("application/octet-stream");
     expect(await response.text()).toBe("hello");
@@ -341,10 +341,11 @@ test("streams downloads to a native client that requested them", async () => {
     const empty = JSON.parse(
       (await channel.request({ method: "invoke", command, args: args("empty.txt") })).body ?? "",
     );
-    const emptyResponse = await fetch(f.base + MEDIA_PREVIEW_PATH + empty.streamId);
+    const emptyUrl = mediaPreviewUrl(f.base, empty.streamId);
+    const emptyResponse = await fetch(emptyUrl);
     expect(emptyResponse.status).toBe(200);
     expect(await emptyResponse.text()).toBe("");
-    const emptyRange = await fetch(f.base + MEDIA_PREVIEW_PATH + empty.streamId, {
+    const emptyRange = await fetch(emptyUrl, {
       headers: { range: "bytes=-10" },
     });
     expect(emptyRange.status).toBe(416);
@@ -1353,12 +1354,11 @@ test("an admitted client can play and download an external file until release", 
     });
     const streamUrl = (reply: typeof preview) => {
       expect(reply.header.type).toBe("result");
-      return f.base + MEDIA_PREVIEW_PATH + JSON.parse(reply.body ?? "").streamId;
+      return mediaPreviewUrl(f.base, JSON.parse(reply.body ?? "").streamId);
     };
     const videoUrl = streamUrl(preview);
     const downloadUrl = streamUrl(download);
-    const video = await fetch(videoUrl);
-    const file = await fetch(downloadUrl);
+    const [video, file] = await Promise.all([fetch(videoUrl), fetch(downloadUrl)]);
     expect(video.headers.get("content-type")).toBe("video/webm");
     expect(file.headers.get("content-type")).toBe("application/octet-stream");
     expect(await video.text()).toBe("clip");

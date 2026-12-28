@@ -23,6 +23,7 @@ import {
 import { normalizePathForComparison } from "@openducktor/path-support";
 import {
   mutationOptions,
+  partialMatchKey,
   type QueryClient,
   type QueryKey,
   queryOptions,
@@ -124,17 +125,22 @@ const invalidateWorkspaceLocalImages = (
   });
 };
 
-/** The text file key also covers the image and media previews of this one external file. */
-export const refreshExternalFilePreview = (
+/** Each text file key also covers that file's image and media previews. */
+export const refreshExternalFilePreviews = (
   queryClient: QueryClient,
   runnerId: RunnerId,
-  file: ChatLinkedFile,
+  files: readonly ChatLinkedFile[],
 ): void => {
-  if (file.access !== "local") return;
-  const queryKey = filesystemQueryKeys.textFile(runnerId, file.rootPath, file.relativePath, {
-    kind: "local",
+  const prefixes = files
+    .filter((file) => file.access === "local")
+    .map(({ rootPath, relativePath }) =>
+      filesystemQueryKeys.textFile(runnerId, rootPath, relativePath, { kind: "local" }),
+    );
+  if (!prefixes.length) return;
+  void queryClient.invalidateQueries({
+    queryKey: filesystemQueryKeys.all,
+    predicate: ({ queryKey }) => prefixes.some((prefix) => partialMatchKey(queryKey, prefix)),
   });
-  void queryClient.invalidateQueries({ queryKey });
 };
 
 export const refreshWorkspaceFileQueries = (
