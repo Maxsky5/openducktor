@@ -1,5 +1,5 @@
 import { resolveRuntimeProfileId } from "@openducktor/contracts";
-import { STANDARD_SPEED } from "@openducktor/core";
+import { findCatalogModel, STANDARD_SPEED } from "@openducktor/core";
 import type { RepoAgentDefaultDraft } from "@openducktor/frontend-core/lib/repo-agent-defaults";
 import { toPrimaryAgentOptions } from "@openducktor/frontend-core/sessions/model-selection/catalog-select-options";
 import type { WorkspaceModelDefaultsDraft } from "@/types/state-slices";
@@ -29,9 +29,7 @@ export const getModelWarnings = (
     const resource = resources.get(profileId);
     const catalog = surface.getCatalogForRuntime(entry.runtimeKind, profileId);
     if (!catalog && resource?.isLoading) continue;
-    const model = catalog?.models.find(
-      (item) => item.providerId === entry.providerId && item.modelId === entry.modelId,
-    );
+    const model = findCatalogModel(catalog, entry);
     if (!definition || !resource?.isEnabled || resource.error || !model) {
       warnings.push(
         `${label} is unavailable. You can save this default and choose an available model before starting a session.`,
@@ -46,9 +44,7 @@ export const getModelWarnings = (
     if (
       definition.capabilities.optionalSurfaces.supportsProfiles &&
       entry.profileId?.trim() &&
-      !toPrimaryAgentOptions(catalog ?? null).some(
-        (option) => option.value === entry.profileId?.trim(),
-      )
+      !toPrimaryAgentOptions(catalog).some((option) => option.value === entry.profileId?.trim())
     ) {
       warnings.push(
         `${label} has an unavailable agent. Choose an available agent before starting a session.`,

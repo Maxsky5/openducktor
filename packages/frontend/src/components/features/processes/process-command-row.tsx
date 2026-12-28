@@ -138,7 +138,6 @@ export function ProcessCommandRow({
           label={label}
           directory={root.directory}
           listeners={listeners}
-          stopping={stopping}
           disabled={stopping || outdated}
           onConfirm={() => onStop(rows, label)}
         />
@@ -393,7 +392,6 @@ function ProcessMemberLine({
             rows={[row]}
             label={command}
             listeners={row.listeners}
-            stopping={stopping}
             disabled={stopping || outdated}
             compact
             onConfirm={() => onStop([row], command)}

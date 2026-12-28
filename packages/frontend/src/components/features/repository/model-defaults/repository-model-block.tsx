@@ -96,7 +96,6 @@ export function RepositoryModelBlock({
     catalog: runtimeKind ? getCatalogForRuntime(runtimeKind, model?.runtimeProfileId) : null,
     isCatalogLoading,
     isSaving,
-    includeSpeed: optionScope === "full",
     onSelectSpeed: (speed) => onUpdateField("speed", speed),
   });
   const pickerOptions = toRepositoryModelPickerOptions({

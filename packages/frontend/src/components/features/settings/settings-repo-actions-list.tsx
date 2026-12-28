@@ -1,4 +1,4 @@
-import type { RepoAction, RepoActions } from "@openducktor/contracts";
+import { type RepoAction, type RepoActions, withLocalAction } from "@openducktor/contracts";
 import { ChevronDown, ChevronUp, Pencil, Plus, Trash2 } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
 import { Button } from "@/components/ui/button";
@@ -6,13 +6,11 @@ import { useSettingsEditor } from "./use-settings-editor";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { DefaultActionButton, RowButton } from "./settings-row-button";
 import {
-  addRepoAction,
   createRepoAction,
   deleteRepoAction,
   moveRepoAction,
   type RepoActionFields,
   setDefaultRepoAction,
-  updateRepoAction,
 } from "./repo-actions-draft";
 import {
   type SharedSetting,
@@ -57,13 +55,8 @@ export function RepoActionsList({
   const canShare = rows.some(({ sharing }) => sharing !== null);
 
   const saveEditor = (fields: RepoActionFields): void => {
-    const editedAction = editor?.value ?? null;
-    if (editedAction) {
-      onUpdateActions((current) => updateRepoAction(current, editedAction.id, fields));
-    } else {
-      const action = createRepoAction(fields);
-      onUpdateActions((current) => addRepoAction(current, action));
-    }
+    const action = editor?.value ? { ...fields, id: editor.value.id } : createRepoAction(fields);
+    onUpdateActions((current) => withLocalAction(current, action.id, action));
     closeEditor();
   };
 

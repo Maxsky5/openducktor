@@ -1,6 +1,6 @@
 import type { IncompleteWorkspaceRemoval, WorkspaceRecord } from "@openducktor/contracts";
 import { EyeOff, FolderGit2, Loader2, Trash2, type LucideIcon } from "lucide-react";
-import { type ReactElement, type ReactNode, useRef, useState } from "react";
+import { type ReactElement, type ReactNode, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -104,27 +104,22 @@ function LifecycleDialog({
   children,
 }: LifecycleDialogProps): ReactElement {
   const [waiting, setWaiting] = useState(false);
-  const waitingRef = useRef(false);
   const busy = submitting || waiting;
   const confirm = () => {
-    if (submitting || waitingRef.current) return;
     if (!requestTransition) {
       void onConfirm();
       return;
     }
-    waitingRef.current = true;
     setWaiting(true);
     requestTransition(
       async () => {
         try {
           return await onConfirm();
         } finally {
-          waitingRef.current = false;
           setWaiting(false);
         }
       },
       () => {
-        waitingRef.current = false;
         setWaiting(false);
         onCancel();
       },
@@ -278,7 +273,6 @@ export function WorkspaceRemoveDialog({
           id="remove-task-worktrees"
           className="size-5 rounded-md border-2 border-muted-foreground/70 bg-background shadow-none data-[state=checked]:border-destructive-fill data-[state=checked]:bg-destructive-fill data-[state=checked]:text-destructive-foreground"
           checked={removeTaskWorktrees}
-          disabled={submit.submitting}
           onCheckedChange={(checked) => setRemoveTaskWorktrees(checked === true)}
         />
         <div className="flex min-w-0 flex-col gap-1">
@@ -342,7 +336,6 @@ export function WorkspaceRemovalRecoveryDialog({
             id="retry-remove-task-worktrees"
             className="size-5 rounded-md border-2 border-muted-foreground/70 bg-background shadow-none data-[state=checked]:border-destructive-fill data-[state=checked]:bg-destructive-fill data-[state=checked]:text-destructive-foreground"
             checked={removeTaskWorktrees}
-            disabled={submit.submitting}
             onCheckedChange={(checked) => setRemoveTaskWorktrees(checked === true)}
           />
           <div className="flex min-w-0 flex-col gap-1">

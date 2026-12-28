@@ -21,7 +21,7 @@ type MergedPullRequestConfirmDialogProps = {
   taskTitle: string | null;
   taskRunnerId: RunnerId | null;
   taskRemoveWorktreeOnClose: TaskCard["removeWorktreeOnClose"];
-  pullRequest: PullRequest | null;
+  pullRequest: PullRequest;
   isLinking: boolean;
   errorMessage?: string;
   onCancel: () => void;
@@ -45,14 +45,14 @@ export const MergedPullRequestConfirmDialog = memo(function MergedPullRequestCon
   const impact = useTaskCloseImpact({
     task: { id: taskId, title: taskTitle ?? "", runnerId: taskRunnerId },
     keepWorktreeNeedsAllReads: true,
-    enabled: pullRequest != null,
+    enabled: true,
   });
   const isPreparing = useTaskCloseLoader(impact, removeWorktree);
   return (
     <GitConfirmationDialog
-      open={pullRequest != null}
+      open
       title={COPY.title}
-      description={<>{COPY.description}</>}
+      description={COPY.description}
       closeLabel={COPY.cancelLabel}
       closeDisabled={isLinking}
       onClose={onCancel}
@@ -84,9 +84,9 @@ export const MergedPullRequestConfirmDialog = memo(function MergedPullRequestCon
               <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
                 {COPY.pullRequestHeading}
               </p>
-              {pullRequest ? <PullRequestLink pullRequest={pullRequest} /> : null}
+              <PullRequestLink pullRequest={pullRequest} />
             </div>
-            {pullRequest?.mergedAt ? (
+            {pullRequest.mergedAt ? (
               <div className="rounded-xl border border-input px-3 py-2 text-right">
                 <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
                   {COPY.mergedAtHeading}

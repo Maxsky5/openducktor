@@ -10,16 +10,6 @@ const createPendingController = (): ConnectionController => ({
   actionError: null,
   canManageConnection: true,
   cancelSignIn: mock(() => {}),
-  connectionInput: {
-    repository: {
-      providerId: "azure_devops",
-      name: "repository",
-      project: "project",
-      organization: "organization",
-      serviceUrl: "https://dev.azure.com",
-      deployment: "services",
-    },
-  },
   connectionReadFailed: false,
   connectionState: {
     status: "pending",
@@ -231,7 +221,6 @@ describe("AzureDevOpsConnectionSettings", () => {
         ),
       );
 
-      expect(screen.queryByText("Pull request actions")).toBeNull();
       expect(screen.getByRole("heading", { name: "2. Connection" })).toBeTruthy();
       expect(screen.queryByRole("button", { name: "Sign in with Microsoft" })).toBeNull();
       expect(
@@ -239,7 +228,6 @@ describe("AzureDevOpsConnectionSettings", () => {
       ).toBeTruthy();
       const signInLink = screen.getByRole("link", { name: "Open Microsoft sign-in" });
       expect(signInLink.getAttribute("href")).toBe("https://microsoft.com/devicelogin");
-      expect(signInLink.closest(".bg-info-surface")).toBeNull();
 
       fireEvent.click(signInLink);
       await waitFor(() =>

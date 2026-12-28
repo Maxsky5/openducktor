@@ -245,7 +245,7 @@ const withoutUndefined = <Fields extends object>(fields: Fields): Fields => {
 /** The optional text fields of a model that a settings form keeps as empty text. */
 const OPTIONAL_MODEL_FIELDS = ["variant", "profileId", "speed"] as const;
 
-const isModelSetting = (name: SharedSettingName) =>
+export const isModelSetting = (name: SharedSettingName) =>
   name === "defaultModel" || name === "namingModel" || name === "agentDefaults";
 
 /**

@@ -1,5 +1,6 @@
 import { describe, expect, jest, mock, test } from "bun:test";
 import type { RuntimeLifecycleImpact, RuntimeRestartResult } from "@openducktor/contracts";
+import type { HostClient } from "@openducktor/host-client";
 import { act, fireEvent, render, within } from "@testing-library/react";
 import { ClientConnectionProvider } from "@openducktor/frontend-core/connection/client-connection-react";
 import { MINIMUM_LOADER_MS } from "@openducktor/frontend-core/lib/use-minimum-loader";
@@ -18,7 +19,7 @@ import {
 } from "@/test-utils/shared-test-fixtures";
 import { NO_IMPACT_MESSAGE } from "./runtime-impact-dialog";
 import { RUNTIME_IMPACT_CHANGED_NOTICE } from "./runtime-impact-review";
-import { RuntimeRestartControl, type RuntimeRestartPorts } from "./runtime-restart-control";
+import { RuntimeRestartControl } from "./runtime-restart-control";
 
 const emptyImpact = (confirmation: string): RuntimeLifecycleImpact => ({
   kinds: [
@@ -74,14 +75,14 @@ const impactWithSession = (confirmation: string): RuntimeLifecycleImpact => ({
 
 /**
  * Renders the control under a host runtime status owner on a fake transport. The host connection
- * has no commands, so only the supplied ports can restart the runtime.
+ * has only the two restart commands of the test.
  */
 const renderControl = (
-  ports: RuntimeRestartPorts,
+  client: Pick<HostClient, "runtimeRestartImpact" | "runtimeRestart">,
   events = startHostRuntimeEventsHarness(),
   isLifecycleBusy = false,
 ) => {
-  const connection = createTestClientConnection();
+  const connection = createTestClientConnection({ client });
   // The control restarts the runtime on the embedded runner that the host lists.
   connection.queryClient.setQueryData(runnersListQueryOptions().queryKey, testRunnersList());
   const view = render(
@@ -91,10 +92,10 @@ const renderControl = (
       >
         <RuntimeRestartControl
           runtimeKind="opencode"
+          runtimeProfileId="opencode"
           runtimeLabel="OpenCode"
           actionLabel="Restart"
           isLifecycleBusy={isLifecycleBusy}
-          ports={ports}
         />
       </HostRuntimeStatusContext.Provider>
     </ClientConnectionProvider>,
@@ -144,7 +145,7 @@ describe("RuntimeRestartControl", () => {
     expect(restart).not.toHaveBeenCalled();
     await confirmRestart(view);
 
-    expect(restart).toHaveBeenCalledWith(TEST_RUNNER_ID, "opencode", "confirm-1");
+    expect(restart).toHaveBeenCalledWith(TEST_RUNNER_ID, "opencode", "confirm-1", "opencode");
     view.unmount();
   });
 
@@ -175,7 +176,7 @@ describe("RuntimeRestartControl", () => {
     expect(restart).toHaveBeenCalledTimes(1);
 
     await confirmRestart(view);
-    expect(restart).toHaveBeenLastCalledWith(TEST_RUNNER_ID, "opencode", "confirm-2");
+    expect(restart).toHaveBeenLastCalledWith(TEST_RUNNER_ID, "opencode", "confirm-2", "opencode");
     view.unmount();
   });
 
@@ -228,7 +229,7 @@ describe("RuntimeRestartControl", () => {
     expect(getConfirmButton(view).hasAttribute("disabled")).toBe(false);
 
     await confirmRestart(view);
-    expect(restart).toHaveBeenCalledWith(TEST_RUNNER_ID, "opencode", "confirm-2");
+    expect(restart).toHaveBeenCalledWith(TEST_RUNNER_ID, "opencode", "confirm-2", "opencode");
     view.unmount();
   });
 

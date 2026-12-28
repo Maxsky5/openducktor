@@ -477,11 +477,10 @@ export const RUNTIME_DESCRIPTORS_BY_KIND = {
 export const defaultRuntimeProfileFromSetting = (
   kind: RuntimeKind,
   setting: { readonly enabled: boolean; readonly executablePath: string },
-  label: string = RUNTIME_DESCRIPTORS_BY_KIND[kind].label,
 ): RuntimeProfileSettings => ({
   id: defaultRuntimeProfileId(kind),
   runtimeKind: kind,
-  name: label,
+  name: RUNTIME_DESCRIPTORS_BY_KIND[kind].label,
   enabled: setting.enabled,
   executablePath: setting.executablePath,
   loginFolder: null,

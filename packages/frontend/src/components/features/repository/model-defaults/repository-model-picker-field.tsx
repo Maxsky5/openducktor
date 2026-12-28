@@ -51,18 +51,13 @@ export function RepositoryModelPickerField({
         const matchingResources = catalogResources.filter(
           (candidate) => candidate.runtimeKind === descriptor.kind,
         );
-        if (matchingResources.length === 0) {
-          return [
-            {
-              runtimeKind: descriptor.kind,
-              runtimeProfileId: defaultRuntimeProfileId(descriptor.kind),
-            },
-          ];
-        }
-        return matchingResources.map((resource) => ({
-          runtimeKind: descriptor.kind,
-          runtimeProfileId: resource.runtimeProfileId,
-        }));
+        if (matchingResources.length > 0) return matchingResources;
+        return [
+          {
+            runtimeKind: descriptor.kind,
+            runtimeProfileId: defaultRuntimeProfileId(descriptor.kind),
+          },
+        ];
       },
     );
     return buildModelPickerRuntimesFromCatalogs({

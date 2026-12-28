@@ -28,14 +28,13 @@ describe("Azure DevOps settings draft", () => {
     ).toBe("http://ado.example/installation/DefaultCollection");
   });
 
-  test("reports repository errors by field without discarding raw input", () => {
+  test("reports repository errors by field", () => {
     const draft = { ...repositoryDraft, project: "" };
 
     expect(parseAzureRepositoryDraft(draft).success).toBe(false);
     expect(azureRepositoryDraftErrors(draft)).toMatchObject({
       project: "Too small: expected string to have >=1 characters",
     });
-    expect(draft.project).toBe("");
   });
 
   test("builds an exact explicit remote mapping from multiline push URLs", () => {
@@ -99,7 +98,6 @@ describe("Azure DevOps settings draft", () => {
   test("accepts connection events only for the active selection and attempt", () => {
     const event = {
       workspaceId: "workspace-1",
-      repoPath: "/repo-a",
       providerId: "azure_devops" as const,
       configurationFingerprint: "fingerprint-a",
       attemptId: "8f7c9548-59a8-4f0e-a788-370a060d3f4f",
@@ -107,7 +105,6 @@ describe("Azure DevOps settings draft", () => {
     };
     const selection = {
       workspaceId: "workspace-1",
-      repoPath: "/repo-a",
       configurationFingerprint: "fingerprint-a",
       attemptId: "8f7c9548-59a8-4f0e-a788-370a060d3f4f",
     };

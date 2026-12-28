@@ -1,8 +1,6 @@
 import type { GitlabAccount, GitlabFixAction } from "@openducktor/contracts";
 import { gitlabInstanceLabel, gitlabTokenPageUrl } from "@openducktor/core";
 import {
-  Check,
-  Copy,
   ExternalLink,
   KeyRound,
   LoaderCircle,
@@ -11,15 +9,12 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import type { MouseEvent, ReactElement, ReactNode } from "react";
-import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { errorMessage } from "@openducktor/frontend-core/lib/errors";
-import { useOpenExternalUrl } from "@/lib/open-external-url";
-import { useCopyToClipboard } from "@/lib/use-copy-to-clipboard";
-import { cn } from "@/lib/utils";
+import { useOpenExternalUrlOrToast } from "@/lib/open-external-url";
+import { DeviceCodeBox, ErrorNote } from "./provider-connection-parts";
 import type { GitlabAccountController } from "./use-gitlab-account-controller";
 
 type GitlabAccountPanelProps = {
@@ -33,12 +28,10 @@ type GitlabAccountPanelProps = {
 type ControllerProps = { controller: GitlabAccountController; disabled: boolean };
 
 function useOpenGitlabUrl() {
-  const openExternalUrl = useOpenExternalUrl();
+  const openExternalUrl = useOpenExternalUrlOrToast();
   return (url: string, failure: string) => (event: MouseEvent<HTMLAnchorElement>) => {
     event.preventDefault();
-    void openExternalUrl(url).catch((cause) => {
-      toast.error(failure, { description: errorMessage(cause) });
-    });
+    openExternalUrl(url, failure);
   };
 }
 
@@ -76,17 +69,6 @@ export function GitlabAccountPanel({
   );
 }
 
-function ErrorNote({ children }: { children: ReactNode }): ReactElement {
-  return (
-    <p
-      role="alert"
-      className="min-w-0 break-words rounded-md border border-destructive-border bg-destructive-surface p-3 text-xs text-destructive-surface-foreground"
-    >
-      {children}
-    </p>
-  );
-}
-
 /** The account step that fits the instance, the open connect form, and the link. */
 function AccountStep({
   controller,
@@ -120,8 +102,7 @@ function AccountStep({
         onConfirmHttp={onConfirmHttp}
       />
     );
-  if (controller.accountsLoading)
-    return <Progress label="Loading saved GitLab accounts…" className="text-xs" />;
+  if (controller.accountsLoading) return <Progress label="Loading saved GitLab accounts…" />;
   if (controller.accounts.length === 0)
     return (
       <ConnectOptions
@@ -134,9 +115,9 @@ function AccountStep({
   return <ChooseAccount controller={controller} disabled={disabled} />;
 }
 
-function Progress({ label, className }: { label: string; className: string }): ReactElement {
+function Progress({ label }: { label: string }): ReactElement {
   return (
-    <p role="status" className={cn("flex items-center gap-2 text-muted-foreground", className)}>
+    <p role="status" className="flex items-center gap-2 text-muted-foreground text-xs">
       <LoaderCircle className="size-4 shrink-0 animate-spin" aria-hidden="true" />
       {label}
     </p>
@@ -258,7 +239,7 @@ function LinkedAccountDetail({
   account: GitlabAccount | null;
   checking: boolean;
 }): ReactElement | null {
-  if (checking) return <Progress label="Checking the connection…" className="text-xs" />;
+  if (checking) return <Progress label="Checking the connection…" />;
   if (!account) return null;
   return (
     <p className="truncate text-xs text-muted-foreground">
@@ -493,10 +474,6 @@ function CreateTokenLink({ url }: { url: string }): ReactElement {
 
 function PendingSignIn({ controller }: { controller: GitlabAccountController }): ReactElement {
   const openUrl = useOpenGitlabUrl();
-  const { copied, copyToClipboard } = useCopyToClipboard({
-    successMessage: "Sign-in code copied",
-    errorLogContext: "GitlabAccountPanel.copyDeviceCode",
-  });
   const code = controller.deviceCode!;
   const url = code.verificationUriComplete;
   return (
@@ -504,7 +481,7 @@ function PendingSignIn({ controller }: { controller: GitlabAccountController }):
       <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0 space-y-1">
           <p className="text-sm font-medium text-foreground">Approve the sign-in in GitLab</p>
-          <Progress label="Waiting for your approval…" className="text-xs" />
+          <Progress label="Waiting for your approval…" />
         </div>
         <Button type="button" size="sm" asChild>
           <a href={url} onClick={openUrl(url, "Failed to open GitLab sign-in")}>
@@ -513,23 +490,7 @@ function PendingSignIn({ controller }: { controller: GitlabAccountController }):
           </a>
         </Button>
       </div>
-      <div className="flex min-w-0 flex-col gap-3 rounded-md border border-border bg-well-30 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between">
-        <div className="min-w-0 space-y-1">
-          <p className="text-xs text-muted-foreground">One-time code</p>
-          <p className="break-all font-mono text-base font-semibold tracking-wide text-foreground">
-            {code.userCode}
-          </p>
-        </div>
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          onClick={() => void copyToClipboard(code.userCode)}
-        >
-          {copied ? <Check data-icon="inline-start" /> : <Copy data-icon="inline-start" />}
-          {copied ? "Copied" : "Copy code"}
-        </Button>
-      </div>
+      <DeviceCodeBox userCode={code.userCode} errorLogContext="GitlabAccountPanel.copyDeviceCode" />
       <div className="flex justify-end">
         <Button type="button" size="sm" variant="outline" onClick={controller.closeConnect}>
           Cancel sign-in

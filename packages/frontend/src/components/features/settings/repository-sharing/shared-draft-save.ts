@@ -1,5 +1,4 @@
 import {
-  ABSENT_FILE_REVISION,
   formatSharedSettingsFile,
   parseSharedSettingsText,
   SHARED_SETTINGS_FILE_PATH,
@@ -115,16 +114,12 @@ export const newSharedDraft = (
   scope: RunnerWorkspaceRef,
   settings: SharedSettingsFileState,
 ): SharedDraft | null => {
-  if (settings.state === "valid") {
-    const baseText = formatSharedSettingsFile(settings.values);
-    return { scope, baseRevision: settings.revision, baseText, file: settings.values };
-  }
-  if (settings.state === "missing")
-    return {
-      scope,
-      baseRevision: ABSENT_FILE_REVISION,
-      baseText: formatSharedSettingsFile(EMPTY_SHARED_SETTINGS),
-      file: EMPTY_SHARED_SETTINGS,
-    };
-  return null;
+  if (settings.state === "unreadable" || settings.state === "invalid") return null;
+  const file = settings.state === "valid" ? settings.values : EMPTY_SHARED_SETTINGS;
+  return {
+    scope,
+    baseRevision: settings.revision,
+    baseText: formatSharedSettingsFile(file),
+    file,
+  };
 };

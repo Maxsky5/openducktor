@@ -109,7 +109,6 @@ type RuntimeProfileHeaderProps = {
   isDefault: boolean;
   result: RuntimeExecutableValidationResult | undefined;
   isCheckingExecutable: boolean;
-  showInvalidState: boolean;
   disabled: boolean;
   onEnabledChange: (enabled: boolean) => void;
   onRemoveProfile?: (() => void) | undefined;
@@ -122,7 +121,6 @@ export function RuntimeProfileHeader({
   isDefault,
   result,
   isCheckingExecutable,
-  showInvalidState,
   disabled,
   onEnabledChange,
   onRemoveProfile,
@@ -153,7 +151,6 @@ export function RuntimeProfileHeader({
         <RuntimeStatusBadge
           result={result}
           isChecking={isCheckingExecutable}
-          showInvalidState={showInvalidState}
           enabled={profile.enabled}
         />
       </div>
@@ -201,7 +198,6 @@ type RuntimeProfileExecutableFieldProps = {
   onFocusExecutableHandled: (() => void) | undefined;
   result: RuntimeExecutableValidationResult | undefined;
   isCheckingExecutable: boolean;
-  showInvalidState: boolean;
   disabled: boolean;
   onExecutablePathChange: (executablePath: string) => void;
   onCheckAgain: () => void;
@@ -217,13 +213,12 @@ export function RuntimeProfileExecutableField({
   onFocusExecutableHandled,
   result,
   isCheckingExecutable,
-  showInvalidState,
   disabled,
   onExecutablePathChange,
   onCheckAgain,
 }: RuntimeProfileExecutableFieldProps): ReactElement {
   const [pickerOpen, setPickerOpen] = useState(false);
-  const inputInvalid = profile.enabled && showInvalidState;
+  const inputInvalid = profile.enabled && !isCheckingExecutable && result?.ok === false;
   const executableInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -275,7 +270,6 @@ export function RuntimeProfileExecutableField({
           <RuntimeStatusMessage
             result={result}
             isChecking={isCheckingExecutable}
-            showInvalidState={showInvalidState}
             enabled={profile.enabled}
           />
         </p>

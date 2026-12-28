@@ -9,13 +9,10 @@ type BranchSelectorProps = {
   onValueChange: (branchName: string) => void;
   disabled?: boolean;
   placeholder?: string;
-  searchPlaceholder?: string;
-  emptyText?: string;
   className?: string;
   popoverClassName?: string;
   triggerClassName?: string;
   triggerAriaLabelledBy?: string;
-  wrapOptionLabels?: boolean;
   trigger?: ReactElement;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
@@ -28,13 +25,10 @@ export function BranchSelector({
   onValueChange,
   disabled = false,
   placeholder = "Select a branch",
-  searchPlaceholder = "Search branches…",
-  emptyText = "No branch found.",
   className,
   popoverClassName,
   triggerClassName,
   triggerAriaLabelledBy,
-  wrapOptionLabels = true,
   trigger,
   open,
   onOpenChange,
@@ -55,9 +49,9 @@ export function BranchSelector({
         options={options}
         disabled={disabled}
         placeholder={placeholder}
-        searchPlaceholder={searchPlaceholder}
-        emptyText={emptyText}
-        wrapOptionLabels={wrapOptionLabels}
+        searchPlaceholder="Search branches…"
+        emptyText="No branch found."
+        wrapOptionLabels
         triggerClassName={cn(
           "h-9 w-full rounded-md border-input bg-card pl-8 pr-3 text-sm text-foreground",
           triggerClassName,

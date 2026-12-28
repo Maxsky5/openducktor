@@ -6,7 +6,7 @@ import { CssPresenceReveal } from "@/components/ui/css-presence-reveal";
 import { cn } from "@/lib/utils";
 import { ProcessAppRow, ProcessCommandRow } from "./process-command-row";
 import { countLabel, groupSubtitle, groupTitle } from "./processes-labels";
-import { linkOf, type ProcessGroupView } from "./processes-view";
+import { linkOf, type ProcessGroupView, processTotals } from "./processes-view";
 
 type ProcessGroupSectionProps = {
   view: ProcessGroupView;
@@ -51,10 +51,7 @@ export function ProcessGroupSection({
   const title = groupTitle(group);
   const subtitle = groupSubtitle(group);
   const ports = [...commands, ...apps].flatMap((entry) => entry.listeners);
-  const processCount = [...commands, ...apps].reduce(
-    (total, entry) => total + entry.members.length,
-    0,
-  );
+  const processCount = processTotals([view]).processes;
   return (
     <section {...presenceProps} aria-label={title} className="css-presence process-presence">
       <h3 className="sticky top-0 z-10 border-b border-border/60 bg-popover">

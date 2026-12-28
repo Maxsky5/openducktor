@@ -1,60 +1,24 @@
 import type { RuntimeDescriptor, RuntimeKind } from "@openducktor/contracts";
-import { type AgentModelCatalog, resolveSavedModelAlias, STANDARD_SPEED } from "@openducktor/core";
+import {
+  type AgentModelCatalog,
+  findCatalogModel,
+  resolveSavedModelAlias,
+  STANDARD_SPEED,
+} from "@openducktor/core";
 import { toPrimaryAgentOptions } from "@openducktor/frontend-core/sessions/model-selection/catalog-select-options";
+import { modelEffortOptions } from "@openducktor/frontend-core/sessions/model-selection/model-selection-options";
 import type { ModelPickerValue } from "@openducktor/frontend-core/sessions/model-selection/model-picker-model";
 import type { SpeedControlModel } from "@openducktor/frontend-core/sessions/model-selection/use-speed-control";
 import type { ModelPickerOptionsPane } from "@/components/features/agents/model-picker";
 import type { ComboboxOption } from "@/components/ui/combobox";
 
 import type { RepoAgentDefaultInput } from "@/types/state-slices";
-import {
-  findCatalogModel,
-  selectedModelKey,
-  toVariantOptionsForModelKey,
-} from "./model-defaults-model";
-
-type RepositoryAgentControl = {
-  options: ComboboxOption[];
-  placeholder: string;
-  disabled: boolean;
-};
 
 export type RepositoryAgentControls = {
   selectedPickerValue: ModelPickerValue | null;
-  profile: RepositoryAgentControl;
-  variant: RepositoryAgentControl;
+  profileOptions: ComboboxOption[];
+  variantOptions: ComboboxOption[];
   speed: SpeedControlModel | null;
-};
-
-const profilePlaceholderFor = ({
-  hasSelectedModel,
-  supportsProfiles,
-}: {
-  hasSelectedModel: boolean;
-  supportsProfiles: boolean;
-}): string => {
-  if (!supportsProfiles) {
-    return "Not supported by runtime";
-  }
-  if (!hasSelectedModel) {
-    return "Select a model first";
-  }
-  return "Select agent";
-};
-
-const effortPlaceholderFor = ({
-  hasSelectedModel,
-  supportsVariants,
-  noOptions,
-}: {
-  hasSelectedModel: boolean;
-  supportsVariants: boolean;
-  noOptions: boolean;
-}): string => {
-  if (!hasSelectedModel) return "Select a model first";
-  if (!supportsVariants) return "Runtime sets effort";
-  if (noOptions) return "No effort options";
-  return "Select effort";
 };
 
 export const buildRepositoryAgentControls = ({
@@ -64,7 +28,6 @@ export const buildRepositoryAgentControls = ({
   catalog,
   isCatalogLoading,
   isSaving,
-  includeSpeed = true,
   onSelectSpeed,
 }: {
   value: RepoAgentDefaultInput;
@@ -73,7 +36,6 @@ export const buildRepositoryAgentControls = ({
   catalog: AgentModelCatalog | null;
   isCatalogLoading: boolean;
   isSaving: boolean;
-  includeSpeed?: boolean;
   onSelectSpeed?: (speed: string) => void;
 }): RepositoryAgentControls => {
   const current = catalog ? resolveSavedModelAlias(catalog, value) : value;
@@ -88,16 +50,12 @@ export const buildRepositoryAgentControls = ({
       selectedPickerValue.runtimeProfileId = value.runtimeProfileId;
     }
   }
-  const supportsProfiles =
-    runtimeDescriptor?.capabilities.optionalSurfaces.supportsProfiles === true;
   const supportsVariants =
     runtimeDescriptor?.capabilities.optionalSurfaces.supportsVariants === true;
   const supportsSpeed =
     runtimeDescriptor !== null && runtimeDescriptor.capabilities.speed.support !== "none";
-  const modelKey = selectedModelKey(current);
-  const catalogModel = findCatalogModel(catalog, modelKey);
-  const profileOptions = toPrimaryAgentOptions(catalog);
-  const variantOptions = supportsVariants ? toVariantOptionsForModelKey(catalog, modelKey) : [];
+  const catalogModel = findCatalogModel(catalog, current);
+  const variantOptions = supportsVariants && catalogModel ? modelEffortOptions(catalogModel) : [];
 
   const activeSpeed = value.speed?.trim() || STANDARD_SPEED;
   const speedLevels = supportsSpeed && catalogModel ? (catalogModel.speedLevels ?? []) : [];
@@ -106,7 +64,6 @@ export const buildRepositoryAgentControls = ({
       ? catalog.speedAvailability.reason.message
       : undefined;
   const speed: SpeedControlModel | null =
-    includeSpeed &&
     supportsSpeed &&
     selectedPickerValue &&
     (speedLevels.length > 0 || activeSpeed !== STANDARD_SPEED)
@@ -126,33 +83,8 @@ export const buildRepositoryAgentControls = ({
 
   return {
     selectedPickerValue,
-    profile: {
-      options: profileOptions,
-      placeholder: profilePlaceholderFor({
-        hasSelectedModel: selectedPickerValue !== null,
-        supportsProfiles,
-      }),
-      disabled:
-        isCatalogLoading ||
-        isSaving ||
-        !supportsProfiles ||
-        !selectedPickerValue ||
-        profileOptions.length === 0,
-    },
-    variant: {
-      options: variantOptions,
-      placeholder: effortPlaceholderFor({
-        hasSelectedModel: selectedPickerValue !== null,
-        supportsVariants,
-        noOptions: !isCatalogLoading && variantOptions.length === 0,
-      }),
-      disabled:
-        isCatalogLoading ||
-        isSaving ||
-        !selectedPickerValue ||
-        !supportsVariants ||
-        variantOptions.length === 0,
-    },
+    profileOptions: toPrimaryAgentOptions(catalog),
+    variantOptions,
     speed,
   };
 };
@@ -172,14 +104,14 @@ export const toRepositoryModelPickerOptions = ({
 }): ModelPickerOptionsPane => {
   const options: ModelPickerOptionsPane = {
     effort: {
-      options: controls.variant.options,
+      options: controls.variantOptions,
       value: value.variant || undefined,
       onSelect: (variant) => onUpdateField("variant", variant),
     },
   };
   if (optionScope === "full") {
     options.profile = {
-      options: controls.profile.options,
+      options: controls.profileOptions,
       value: value.profileId || undefined,
       onSelect: (profileId) => onUpdateField("profileId", profileId),
     };

@@ -55,8 +55,8 @@ const stopRequest = (
 };
 
 /**
- * The stop requests of the Processes dialog. The connection keeps the pending stops and the
- * out-of-date rows, so a new dialog shows them too.
+ * The stop requests of the Processes view. The connection keeps the pending stops and the
+ * out-of-date rows, so a new view shows them too.
  */
 export function useProcessStops(runnerId: string) {
   const queryClient = useQueryClient();
@@ -67,26 +67,23 @@ export function useProcessStops(runnerId: string) {
   const actionState = useSyncExternalStore(subscribe, () =>
     readProcessActionState(queryClient, runnerId),
   );
-  const { outdated } = actionState;
 
   /** Stops the processes that may stop, together, such as a command and its children. */
-  const stop = useCallback(
-    async (group: WorkspaceProcessGroup, rows: readonly WorkspaceProcessRow[], label: string) => {
-      const stoppable = rows.filter((row) => row.stop.allowed);
-      if (stoppable.length === 0) return;
-      const outcomes = await stopWorkspaceProcesses(
-        queryClient,
-        stopRequest(runnerId, group, stoppable),
-      );
-      reportOutcomes(label, outcomes);
-    },
-    [queryClient, runnerId],
-  );
+  const stop = async (
+    group: WorkspaceProcessGroup,
+    rows: readonly WorkspaceProcessRow[],
+    label: string,
+  ) => {
+    const stoppable = rows.filter((row) => row.stop.allowed);
+    if (stoppable.length === 0) return;
+    const outcomes = await stopWorkspaceProcesses(
+      queryClient,
+      stopRequest(runnerId, group, stoppable),
+    );
+    reportOutcomes(label, outcomes);
+  };
 
-  const isOutdated = useCallback(
-    (row: WorkspaceProcessRow) => outdated.has(row.processRef),
-    [outdated],
-  );
+  const isOutdated = (row: WorkspaceProcessRow) => actionState.outdated.has(row.processRef);
 
   return { stoppingRefs: actionState.pending, isOutdated, stop };
 }

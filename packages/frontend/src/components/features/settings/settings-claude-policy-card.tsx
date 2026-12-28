@@ -15,6 +15,7 @@ import {
   RuntimePolicyInfo,
   RuntimePolicyRoleOverrides,
 } from "./settings-runtime-policy-layout";
+import { WorkflowSettingsStatus } from "./workflow-settings-status";
 
 type Scope = "defaults" | AgentRole;
 type PolicyValue = string | boolean | string[] | undefined;
@@ -153,12 +154,7 @@ export function ClaudePolicyCard({
   const id = useId();
   const [showRoles, setShowRoles] = useState(false);
   const workflows = useWorkflowSettings();
-  if (!workflows.data || workflows.error)
-    return (
-      <p role={workflows.error ? "alert" : "status"}>
-        {workflows.error?.message ?? "Loading workflow roles..."}
-      </p>
-    );
+  if (!workflows.data || workflows.error) return <WorkflowSettingsStatus error={workflows.error} />;
   const hasOverride = Object.keys(config.roleOverrides).some(
     (role) => readClaudePolicyField(config.roleOverrides[role] ?? {}, field.path) !== undefined,
   );

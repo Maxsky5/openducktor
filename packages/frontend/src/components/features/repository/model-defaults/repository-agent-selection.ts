@@ -5,6 +5,7 @@ import {
   resolveModelSelectionForPair,
   STANDARD_SPEED,
 } from "@openducktor/core";
+import { toast } from "sonner";
 import type { ModelPickerValue } from "@openducktor/frontend-core/sessions/model-selection/model-picker-model";
 import {
   SPEED_RESET_TO_STANDARD_DESCRIPTION,
@@ -15,10 +16,6 @@ import type {
   RepoAgentDefaultDraft,
 } from "@openducktor/frontend-core/lib/repo-agent-defaults";
 import { ensureDraftAgentDefault } from "./model-defaults-model";
-
-export const REPOSITORY_SPEED_RESET_NOTICE = SPEED_RESET_TO_STANDARD_NOTICE;
-
-export const REPOSITORY_SPEED_RESET_DESCRIPTION = SPEED_RESET_TO_STANDARD_DESCRIPTION;
 
 export const didResetDefaultSpeed = (
   previous: { speed?: string | undefined } | null | undefined,
@@ -64,9 +61,8 @@ export const resolveRepoAgentDefaultModelPickerSelection = ({
     if (currentValue.profileId) {
       currentSelection.profileId = currentValue.profileId;
     }
-    const currentSpeed = currentValue.speed?.trim();
-    if (includeSpeed && currentSpeed && currentSpeed !== STANDARD_SPEED) {
-      currentSelection.speed = currentSpeed;
+    if (includeSpeed && currentValue.speed) {
+      currentSelection.speed = currentValue.speed;
     }
   }
   const resolvedPair = resolveModelSelectionForPair({
@@ -121,8 +117,8 @@ export const selectPickedModel = (
   });
 
 /**
- * Applies a picked model to a repository defaults draft through a reducer-safe updater and reports
- * when the new model caused a saved non-standard speed to reset to Standard.
+ * Applies a picked model to a repository defaults draft through a reducer-safe updater and tells
+ * the user when the new model caused a saved non-standard speed to reset to Standard.
  */
 export const applyPickedModelDraft = <TConfig>({
   currentConfig,
@@ -133,7 +129,6 @@ export const applyPickedModelDraft = <TConfig>({
   value,
   applyNext,
   updateConfig,
-  onSpeedReset,
 }: {
   currentConfig: TConfig;
   readCurrent: (config: TConfig) => RepoAgentDefaultDraft | null | undefined;
@@ -146,7 +141,6 @@ export const applyPickedModelDraft = <TConfig>({
   value: ModelPickerValue;
   applyNext: (config: TConfig, next: ModelDefaultDraft) => TConfig;
   updateConfig: (updater: (current: TConfig) => TConfig) => void;
-  onSpeedReset: () => void;
 }): void => {
   const resolveFor = (config: TConfig): ModelDefaultDraft | null => {
     const currentValue = readCurrent(config) ?? null;
@@ -170,6 +164,8 @@ export const applyPickedModelDraft = <TConfig>({
     return next ? applyNext(repoConfig, next) : repoConfig;
   });
   if (previewNext && didResetDefaultSpeed(previewCurrent, previewNext)) {
-    onSpeedReset();
+    toast.info(SPEED_RESET_TO_STANDARD_NOTICE, {
+      description: SPEED_RESET_TO_STANDARD_DESCRIPTION,
+    });
   }
 };

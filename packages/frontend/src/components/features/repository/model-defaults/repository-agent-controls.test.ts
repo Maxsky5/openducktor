@@ -1,3 +1,4 @@
+import { catalogModel } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import { describe, expect, test } from "bun:test";
 import {
   CLAUDE_RUNTIME_DESCRIPTOR,
@@ -21,22 +22,10 @@ const savedDefault = {
 const opencodeCatalog: AgentModelCatalog = {
   runtime: OPENCODE_RUNTIME_DESCRIPTOR,
   models: [
-    {
-      id: "anthropic/claude-sonnet",
-      providerId: "anthropic",
-      providerName: "Anthropic",
-      modelId: "claude-sonnet",
-      modelName: "Claude Sonnet",
+    catalogModel("anthropic", "Anthropic", "claude-sonnet", "Claude Sonnet", {
       variants: ["low", "high"],
-    },
-    {
-      id: "anthropic/claude-haiku",
-      providerId: "anthropic",
-      providerName: "Anthropic",
-      modelId: "claude-haiku",
-      modelName: "Claude Haiku",
-      variants: [],
-    },
+    }),
+    catalogModel("anthropic", "Anthropic", "claude-haiku", "Claude Haiku"),
   ],
   defaultModelsByProvider: { anthropic: "claude-sonnet" },
   profiles: [{ id: "build", label: "build", mode: "primary" }],
@@ -70,10 +59,10 @@ describe("buildRepositoryAgentControls", () => {
     });
 
     expect(controls.selectedPickerValue?.modelId).toBe("claude-sonnet");
-    expect(controls.variant.options.map((option) => option.value)).toEqual(["low", "high"]);
+    expect(controls.variantOptions.map((option) => option.value)).toEqual(["low", "high"]);
   });
 
-  test("enables the profile control when the runtime supports profiles", () => {
+  test("offers the primary agents of the catalog as profiles", () => {
     const controls = buildRepositoryAgentControls({
       value: savedDefault,
       runtimeKind: "opencode",
@@ -88,40 +77,10 @@ describe("buildRepositoryAgentControls", () => {
       providerId: "anthropic",
       modelId: "claude-sonnet",
     });
-    expect(controls.profile.disabled).toBeFalse();
-    expect(controls.profile.placeholder).toBe("Select agent");
-    expect(controls.profile.options.map((option) => option.value)).toEqual(["build"]);
+    expect(controls.profileOptions.map((option) => option.value)).toEqual(["build"]);
   });
 
-  test("disables the profile control with a reason when the runtime has no profile support", () => {
-    const controls = buildRepositoryAgentControls({
-      value: savedDefault,
-      runtimeKind: "codex",
-      runtimeDescriptor: CODEX_RUNTIME_DESCRIPTOR,
-      catalog: opencodeCatalog,
-      isCatalogLoading: false,
-      isSaving: false,
-    });
-
-    expect(controls.profile.disabled).toBeTrue();
-    expect(controls.profile.placeholder).toBe("Not supported by runtime");
-  });
-
-  test("disables the profile control while the catalog loads", () => {
-    const controls = buildRepositoryAgentControls({
-      value: savedDefault,
-      runtimeKind: "opencode",
-      runtimeDescriptor: OPENCODE_RUNTIME_DESCRIPTOR,
-      catalog: null,
-      isCatalogLoading: true,
-      isSaving: false,
-    });
-
-    expect(controls.profile.disabled).toBeTrue();
-    expect(controls.profile.placeholder).toBe("Select agent");
-  });
-
-  test("disables the variant control when the model has no variants", () => {
+  test("offers no effort when the model has no variants", () => {
     const controls = buildRepositoryAgentControls({
       value: { ...savedDefault, modelId: "claude-haiku" },
       runtimeKind: "opencode",
@@ -131,12 +90,10 @@ describe("buildRepositoryAgentControls", () => {
       isSaving: false,
     });
 
-    expect(controls.variant.options).toEqual([]);
-    expect(controls.variant.disabled).toBeTrue();
-    expect(controls.variant.placeholder).toBe("No effort options");
+    expect(controls.variantOptions).toEqual([]);
   });
 
-  test("disables effort when the runtime handles it", () => {
+  test("offers no effort when the runtime handles it", () => {
     const controls = buildRepositoryAgentControls({
       value: savedDefault,
       runtimeKind: "opencode",
@@ -146,26 +103,10 @@ describe("buildRepositoryAgentControls", () => {
       isSaving: false,
     });
 
-    expect(controls.variant.disabled).toBeTrue();
-    expect(controls.variant.options).toEqual([]);
-    expect(controls.variant.placeholder).toBe("Runtime sets effort");
+    expect(controls.variantOptions).toEqual([]);
   });
 
-  test("disables the profile and variant controls while settings save", () => {
-    const controls = buildRepositoryAgentControls({
-      value: savedDefault,
-      runtimeKind: "opencode",
-      runtimeDescriptor: OPENCODE_RUNTIME_DESCRIPTOR,
-      catalog: opencodeCatalog,
-      isCatalogLoading: false,
-      isSaving: true,
-    });
-
-    expect(controls.profile.disabled).toBeTrue();
-    expect(controls.variant.disabled).toBeTrue();
-  });
-
-  test("disables the variant control until the saved default has a model", () => {
+  test("selects no model until the saved default has one and still offers the profiles", () => {
     const controls = buildRepositoryAgentControls({
       value: { ...savedDefault, providerId: "", modelId: "" },
       runtimeKind: "opencode",
@@ -176,38 +117,17 @@ describe("buildRepositoryAgentControls", () => {
     });
 
     expect(controls.selectedPickerValue).toBeNull();
-    expect(controls.variant.disabled).toBeTrue();
+    expect(controls.profileOptions.map((option) => option.value)).toEqual(["build"]);
   });
 
-  test("disables the profile control until the saved default has a model", () => {
-    const controls = buildRepositoryAgentControls({
-      value: { ...savedDefault, providerId: "", modelId: "" },
-      runtimeKind: "opencode",
-      runtimeDescriptor: OPENCODE_RUNTIME_DESCRIPTOR,
-      catalog: opencodeCatalog,
-      isCatalogLoading: false,
-      isSaving: false,
-    });
-
-    expect(controls.selectedPickerValue).toBeNull();
-    expect(controls.profile.options.map((option) => option.value)).toEqual(["build"]);
-    expect(controls.profile.disabled).toBeTrue();
-    expect(controls.profile.placeholder).toBe("Select a model first");
-  });
-
-  test("builds speed controls only for speed-capable runtimes when enabled", () => {
+  test("builds speed controls only for speed-capable runtimes", () => {
     const codexCatalog: AgentModelCatalog = {
       runtime: CODEX_RUNTIME_DESCRIPTOR,
       models: [
-        {
-          id: "openai/gpt-5",
-          providerId: "openai",
-          providerName: "OpenAI",
-          modelId: "gpt-5",
-          modelName: "GPT-5",
+        catalogModel("openai", "OpenAI", "gpt-5", "GPT-5", {
           variants: ["high"],
           speedLevels: [{ id: "priority", label: "Fast" }],
-        },
+        }),
       ],
       defaultModelsByProvider: { openai: "gpt-5" },
       speedAvailability: {
@@ -216,7 +136,7 @@ describe("buildRepositoryAgentControls", () => {
       },
     };
 
-    const enabled = buildRepositoryAgentControls({
+    const controls = buildRepositoryAgentControls({
       value: {
         runtimeKind: "codex",
         providerId: "openai",
@@ -230,59 +150,31 @@ describe("buildRepositoryAgentControls", () => {
       catalog: codexCatalog,
       isCatalogLoading: false,
       isSaving: false,
-      includeSpeed: true,
       onSelectSpeed: () => {},
     });
-    expect(enabled.speed?.choice).toBe("priority");
-    expect(enabled.speed?.levels).toEqual([{ id: "priority", label: "Fast" }]);
-    expect(enabled.speed?.blockedReason).toBe("Fast mode requires an active plan.");
-
-    const disabledForNaming = buildRepositoryAgentControls({
-      value: {
-        runtimeKind: "codex",
-        providerId: "openai",
-        modelId: "gpt-5",
-        variant: "high",
-        profileId: "",
-      },
-      runtimeKind: "codex",
-      runtimeDescriptor: CODEX_RUNTIME_DESCRIPTOR,
-      catalog: codexCatalog,
-      isCatalogLoading: false,
-      isSaving: false,
-      includeSpeed: false,
-    });
-    expect(disabledForNaming.speed).toBeNull();
+    expect(controls.speed?.choice).toBe("priority");
+    expect(controls.speed?.levels).toEqual([{ id: "priority", label: "Fast" }]);
+    expect(controls.speed?.blockedReason).toBe("Fast mode requires an active plan.");
   });
 
   test("maps speed across runtimes, clears unsupported speed, and omits standard", () => {
     const claudeCatalog: AgentModelCatalog = {
       runtime: CLAUDE_RUNTIME_DESCRIPTOR,
       models: [
-        {
-          id: "claude/claude-opus-4-6",
-          providerId: "claude",
-          providerName: "Claude",
-          modelId: "claude-opus-4-6",
-          modelName: "Claude Opus 4.6",
+        catalogModel("claude", "Claude", "claude-opus-4-6", "Claude Opus 4.6", {
           variants: ["high"],
           speedLevels: [{ id: "fast", label: "Fast" }],
-        },
+        }),
       ],
       defaultModelsByProvider: {},
     };
     const codexCatalog: AgentModelCatalog = {
       runtime: CODEX_RUNTIME_DESCRIPTOR,
       models: [
-        {
-          id: "openai/gpt-5",
-          providerId: "openai",
-          providerName: "OpenAI",
-          modelId: "gpt-5",
-          modelName: "GPT-5",
+        catalogModel("openai", "OpenAI", "gpt-5", "GPT-5", {
           variants: ["high"],
           speedLevels: [{ id: "priority", label: "Fast" }],
-        },
+        }),
       ],
       defaultModelsByProvider: {},
     };

@@ -10,7 +10,6 @@ import {
   parseAzureRepositoryDraft,
   toAzureRemoteMappings,
   azureDevOpsHttpConsentCollectionUrl,
-  azureRepositoryDraftErrors,
   type AzureRepositoryDraft,
   type AzureRemoteMappingDraft,
 } from "../settings/azure-devops-git-provider-form-model";
@@ -115,10 +114,6 @@ export const parseWorkspaceProviderDraft = (
     !/^[a-zA-Z0-9][a-zA-Z0-9.-]*$/.test(draft.github.host.trim())
   )
     errors["repository.host"] = "Enter a GitHub host name without a protocol or path.";
-  if (draft.providerId === "azure_devops" && (draft.enabled || !emptyIdentity)) {
-    const serviceError = azureRepositoryDraftErrors(draft.azure).serviceUrl;
-    if (serviceError) errors["repository.serviceUrl"] = serviceError;
-  }
   if (parsed.success && !Object.keys(errors).length)
     return { selection: { kind: "configured", config: parsed.data }, errors };
   return { selection: { kind: "incomplete", providerId: draft.providerId }, errors };

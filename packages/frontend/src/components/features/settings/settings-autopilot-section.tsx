@@ -123,9 +123,6 @@ export function SettingsAutopilotSection({
                     triggerClassName="justify-between"
                     triggerAriaLabelledBy={labelId}
                     onValueChange={(value) => {
-                      if (!options.some((option) => option.value === value)) {
-                        return;
-                      }
                       onUpdateAutopilot((current) =>
                         setAutopilotRuleAction(
                           current,

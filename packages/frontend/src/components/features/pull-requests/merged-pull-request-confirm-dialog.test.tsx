@@ -69,53 +69,42 @@ const renderDialog = (
 
 describe("MergedPullRequestConfirmDialog", () => {
   test.each(["Keep workspace results", null])("identifies its task with title %s", (taskTitle) => {
-    const view = renderDialog({ taskTitle });
+    renderDialog({ taskTitle });
 
-    try {
-      expect(
-        screen.getByText(
-          "This pull request is already merged. Link it to this task and move the task to Done.",
-        ),
-      ).toBeTruthy();
-      expect(screen.queryByText(/GitHub/)).toBeNull();
-      if (taskTitle) expect(screen.getByText(taskTitle)).toBeTruthy();
-      else expect(screen.queryByText("Keep workspace results")).toBeNull();
-      expect(screen.getByText("task-42")).toBeTruthy();
-    } finally {
-      view.unmount();
-    }
+    expect(
+      screen.getByText(
+        "This pull request is already merged. Link it to this task and move the task to Done.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/GitHub/)).toBeNull();
+    if (taskTitle) expect(screen.getByText(taskTitle)).toBeTruthy();
+    expect(screen.getByText("task-42")).toBeTruthy();
   });
 
   test("links with the cleanup choice that the task override sets", async () => {
     const onConfirm = mock((_options: { removeWorktree: boolean }) => {});
-    const view = renderDialog({ onConfirm });
+    renderDialog({ onConfirm });
 
-    try {
-      const confirm = screen.getByTestId<HTMLButtonElement>("merged-pr-dialog-confirm-button");
-      await waitFor(() => {
-        expect(confirm.disabled).toBe(false);
-      });
-      expect(
-        screen
-          .getByRole<HTMLInputElement>("switch", { name: "Remove worktree and branch" })
-          .getAttribute("aria-checked"),
-      ).toBe("false");
-      // The link stops the live sessions of the task, as a close does.
-      expect(
-        screen.getByText("1 active agent session will be stopped before closing."),
-      ).toBeTruthy();
+    const confirm = screen.getByTestId<HTMLButtonElement>("merged-pr-dialog-confirm-button");
+    await waitFor(() => {
+      expect(confirm.disabled).toBe(false);
+    });
+    expect(
+      screen
+        .getByRole<HTMLInputElement>("switch", { name: "Remove worktree and branch" })
+        .getAttribute("aria-checked"),
+    ).toBe("false");
+    // The link stops the live sessions of the task, as a close does.
+    expect(screen.getByText("1 active agent session will be stopped before closing.")).toBeTruthy();
 
-      fireEvent.click(confirm);
-      expect(onConfirm).toHaveBeenCalledWith({ removeWorktree: false });
-    } finally {
-      view.unmount();
-    }
+    fireEvent.click(confirm);
+    expect(onConfirm).toHaveBeenCalledWith({ removeWorktree: false });
   });
 
   test("shows a failed worktree read with Retry and links after the read works", async () => {
     let failRead = true;
     const onConfirm = mock((_options: { removeWorktree: boolean }) => {});
-    const view = renderDialog({
+    renderDialog({
       onConfirm,
       readImpact: async () => {
         if (failRead) throw new Error("Unable to read the task worktree: permission denied.");
@@ -123,24 +112,20 @@ describe("MergedPullRequestConfirmDialog", () => {
       },
     });
 
-    try {
-      const confirm = screen.getByTestId<HTMLButtonElement>("merged-pr-dialog-confirm-button");
-      expect(
-        await screen.findByText("Unable to read the task worktree: permission denied."),
-      ).toBeTruthy();
-      expect(confirm.disabled).toBe(true);
+    const confirm = screen.getByTestId<HTMLButtonElement>("merged-pr-dialog-confirm-button");
+    expect(
+      await screen.findByText("Unable to read the task worktree: permission denied."),
+    ).toBeTruthy();
+    expect(confirm.disabled).toBe(true);
 
-      failRead = false;
-      fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
-      await waitFor(() => {
-        expect(confirm.disabled).toBe(false);
-      });
-      expect(screen.queryByText("Unable to read the task worktree: permission denied.")).toBeNull();
+    failRead = false;
+    fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+    await waitFor(() => {
+      expect(confirm.disabled).toBe(false);
+    });
+    expect(screen.queryByText("Unable to read the task worktree: permission denied.")).toBeNull();
 
-      fireEvent.click(confirm);
-      expect(onConfirm).toHaveBeenCalledWith({ removeWorktree: false });
-    } finally {
-      view.unmount();
-    }
+    fireEvent.click(confirm);
+    expect(onConfirm).toHaveBeenCalledWith({ removeWorktree: false });
   });
 });

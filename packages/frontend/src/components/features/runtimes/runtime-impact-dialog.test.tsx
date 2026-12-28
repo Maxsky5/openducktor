@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { RuntimeLifecycleImpact, RuntimeLifecycleSessionImpact } from "@openducktor/contracts";
 import { render, within } from "@testing-library/react";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { RotateCcw } from "lucide-react";
 import { RuntimeImpactDialog } from "./runtime-impact-dialog";
 
 const session = (
@@ -36,13 +37,16 @@ describe("RuntimeImpactDialog", () => {
         runner={undefined}
         open
         title="Restart Claude Code"
+        description="The host restarts the runtime."
         confirmLabel="Restart"
+        confirmIcon={RotateCcw}
         impact={impact([
           session("Writing a reply"),
           session("Waiting on tasks", { waitingOnBackground: true }),
         ])}
         isLoadingImpact={false}
         impactError={null}
+        notice={null}
         isPending={false}
         error={null}
         onConfirm={() => {}}

@@ -2,6 +2,7 @@ import { describe, expect, test, mock } from "bun:test";
 import { createHostClient } from "@openducktor/host-client";
 import {
   workspaceProviderSetupSetSchema,
+  type GitlabAccount,
   workspaceProviderSetupBeginSchema,
   type WorkspaceProviderSetupDetection,
   type WorkspaceProviderSetupSelection,
@@ -214,9 +215,7 @@ function fixture(
   };
 }
 async function chooseAzure(f: ReturnType<typeof fixture>) {
-  await f.h.run(async (state) => {
-    await state.begin("/repo");
-  });
+  await f.h.run((state) => state.begin("/repo"));
   await f.h.run((state) =>
     state.update((draft) => ({
       ...draft,
@@ -226,19 +225,28 @@ async function chooseAzure(f: ReturnType<typeof fixture>) {
   );
   await f.h.waitFor((state) => state.pending === null);
 }
+const accountId = "4b0b1d5a-1c49-4f43-9f7b-5f1d2d4f0c11";
+const gitlabConfig = {
+  id: "gitlab",
+  enabled: true,
+  autoDetected: true,
+  repository: {
+    providerId: "gitlab",
+    instanceUrl: "https://gitlab.com",
+    projectPath: "group/app",
+  },
+} as const;
+const gitlabAccount = (instanceUrl: string): GitlabAccount => ({
+  accountId,
+  instanceUrl,
+  userId: 1,
+  username: "alice",
+  displayName: "Alice",
+  authKind: "token",
+  tokenExpiresAt: null,
+});
 describe("workspace provider draft ownership", () => {
   test("links the sole account of a detected GitLab project without reopening the proposal", async () => {
-    const accountId = "4b0b1d5a-1c49-4f43-9f7b-5f1d2d4f0c11";
-    const gitlabConfig = {
-      id: "gitlab",
-      enabled: true,
-      autoDetected: true,
-      repository: {
-        providerId: "gitlab",
-        instanceUrl: "https://gitlab.com",
-        projectPath: "group/app",
-      },
-    } as const;
     const f = fixture(
       Promise.resolve({
         outcome: "detected",
@@ -247,24 +255,12 @@ describe("workspace provider draft ownership", () => {
       }),
       {
         readStatus: async () => ready,
-        gitlabAccounts: [
-          {
-            accountId,
-            instanceUrl: "https://gitlab.com",
-            userId: 1,
-            username: "alice",
-            displayName: "Alice",
-            authKind: "token",
-            tokenExpiresAt: null,
-          },
-        ],
+        gitlabAccounts: [gitlabAccount("https://gitlab.com")],
       },
     );
     await f.h.mount();
     try {
-      await f.h.run(async (state) => {
-        await state.begin("/repo");
-      });
+      await f.h.run((state) => state.begin("/repo"));
       await f.h.waitFor((state) => state.draft.gitlab.accountId === accountId);
       expect(f.h.getLatest().detectionProposal).toBe(false);
 
@@ -275,9 +271,7 @@ describe("workspace provider draft ownership", () => {
         })),
       );
       await f.h.waitFor((state) => state.detectionProposal);
-      await f.h.run(async (state) => {
-        await state.acceptDetection();
-      });
+      await f.h.run((state) => state.acceptDetection());
       await f.h.waitFor((state) => state.pending === null);
       const latest = f.h.getLatest();
       expect(latest.draft.gitlab).toMatchObject({ projectPath: "group/app", accountId });
@@ -288,16 +282,6 @@ describe("workspace provider draft ownership", () => {
   });
 
   test("shows a failed account read after GitLab detection and still checks readiness", async () => {
-    const gitlabConfig = {
-      id: "gitlab",
-      enabled: true,
-      autoDetected: true,
-      repository: {
-        providerId: "gitlab",
-        instanceUrl: "https://gitlab.com",
-        projectPath: "group/app",
-      },
-    } as const;
     const readStatus = mock(async () => ready);
     const f = fixture(
       Promise.resolve({
@@ -309,9 +293,7 @@ describe("workspace provider draft ownership", () => {
     );
     await f.h.mount();
     try {
-      await f.h.run(async (state) => {
-        await state.begin("/repo");
-      });
+      await f.h.run((state) => state.begin("/repo"));
       await f.h.waitFor((state) => state.error !== null && state.pending === null);
       expect(f.h.getLatest().error).toContain(
         "GitLab accounts could not load: Account store locked",
@@ -342,9 +324,7 @@ describe("workspace provider draft ownership", () => {
     });
     await f.h.mount();
     try {
-      await f.h.run(async (state) => {
-        await state.begin("/repo");
-      });
+      await f.h.run((state) => state.begin("/repo"));
       await f.h.run((state) =>
         state.update((draft) => ({
           ...draft,
@@ -352,13 +332,11 @@ describe("workspace provider draft ownership", () => {
           gitlab: {
             ...draft.gitlab,
             projectPath: "group/app",
-            accountId: "4b0b1d5a-1c49-4f43-9f7b-5f1d2d4f0c11",
+            accountId,
           },
         })),
       );
-      await f.h.run(async (state) => {
-        await state.check();
-      });
+      await f.h.run((state) => state.check());
       await f.h.waitFor((state) => state.pending === null);
       const latest = f.h.getLatest();
       expect(latest.error).toContain("No local Git remote");
@@ -370,7 +348,6 @@ describe("workspace provider draft ownership", () => {
   });
 
   test("fills GitLab from the origin remote and links the sole saved account", async () => {
-    const accountId = "4b0b1d5a-1c49-4f43-9f7b-5f1d2d4f0c11";
     const f = fixture(
       Promise.resolve({
         outcome: "none",
@@ -382,24 +359,12 @@ describe("workspace provider draft ownership", () => {
         },
       }),
       {
-        gitlabAccounts: [
-          {
-            accountId,
-            instanceUrl: "https://code.corp",
-            userId: 1,
-            username: "alice",
-            displayName: "Alice",
-            authKind: "token",
-            tokenExpiresAt: null,
-          },
-        ],
+        gitlabAccounts: [gitlabAccount("https://code.corp")],
       },
     );
     await f.h.mount();
     try {
-      await f.h.run(async (state) => {
-        await state.begin("/repo");
-      });
+      await f.h.run((state) => state.begin("/repo"));
       await f.h.waitFor((state) => state.detection !== null);
       await f.h.run((state) => state.selectProvider("gitlab"));
       await f.h.waitFor((state) => state.draft.gitlab.accountId === accountId);
@@ -518,18 +483,14 @@ describe("workspace provider draft ownership", () => {
         expect(await state.check()).toBe(true);
       });
       await f.h.waitFor((state) => state.status?.health?.available === true);
-      await f.h.run(async (state) => {
-        await state.startSignIn();
-      });
+      await f.h.run((state) => state.startSignIn());
       expect(f.h.getLatest().connection.status).toBe("pending");
       expect(f.h.getLatest().status).toBeNull();
       await f.h.run(async (state) => {
         expect(await state.check()).toBe(true);
       });
       await f.h.waitFor((state) => state.status?.health?.available === true);
-      await f.h.run(async (state) => {
-        await state.cancelSignIn();
-      });
+      await f.h.run((state) => state.cancelSignIn());
       expect(f.h.getLatest().connection.status).toBe("disconnected");
       expect(f.h.getLatest().status).toBeNull();
     } finally {
@@ -548,9 +509,7 @@ describe("workspace provider draft ownership", () => {
       });
       await f.h.mount();
       try {
-        await f.h.run(async (state) => {
-          await state.begin("/repo");
-        });
+        await f.h.run((state) => state.begin("/repo"));
         if (change === "later") {
           await f.h.run((state) =>
             state.update((draft) => ({
@@ -559,9 +518,7 @@ describe("workspace provider draft ownership", () => {
               github: { ...draft.github, owner: "old", name: "repo" },
             })),
           );
-          await f.h.run(async (state) => {
-            await state.check();
-          });
+          await f.h.run((state) => state.check());
         }
         f.loseNextReply();
         await f.h.run((state) =>
@@ -571,24 +528,18 @@ describe("workspace provider draft ownership", () => {
             github: { ...draft.github, owner: "edited", name: "repo" },
           })),
         );
-        await f.h.run(async (state) => {
-          await state.check();
-        });
+        await f.h.run((state) => state.check());
         expect(f.h.getLatest().error).toContain("Configuration reply lost");
         const draft = f.h.getLatest().draft;
         await f.h.run(async (state) => {
           expect(await state.skip()).toBeUndefined();
         });
         expect(f.h.getLatest().draft).toEqual(draft);
-        await f.h.run(async (state) => {
-          await state.recover();
-        });
+        await f.h.run((state) => state.recover());
         expect(f.h.getLatest().error).toContain("Setup read failed");
         expect(f.h.getLatest().draft).toEqual(draft);
         failRecovery = false;
-        await f.h.run(async (state) => {
-          await state.recover();
-        });
+        await f.h.run((state) => state.recover());
         expect(f.h.getLatest().session?.revision).toBe(f.ref.revision);
         expect(f.h.getLatest().error).toBeNull();
         expect(f.h.getLatest().draft).toEqual(draft);
@@ -610,9 +561,7 @@ describe("workspace provider draft ownership", () => {
     let check: Promise<unknown> | undefined;
     const refresh = Promise.withResolvers<WorkspaceProviderSetupStatus>();
     try {
-      await f.h.run(async (state) => {
-        await state.begin("/repo");
-      });
+      await f.h.run((state) => state.begin("/repo"));
       await f.h.run((state) =>
         state.update((draft) => ({
           ...draft,
@@ -774,9 +723,7 @@ describe("workspace provider draft ownership", () => {
         expect(f.h.getLatest().session).toBeNull();
         expect(f.h.getLatest().pending).toBeNull();
         expect(f.unsubscribe).toHaveBeenCalledTimes(1);
-        await f.h.run(async (state) => {
-          await state.begin("/another-repo");
-        });
+        await f.h.run((state) => state.begin("/another-repo"));
         expect(f.h.getLatest().session?.setupId).not.toBe(cancelledId);
         await f.h.run((state) => {
           check = state.check();
@@ -865,9 +812,7 @@ describe("workspace provider draft ownership", () => {
     );
     await f.h.mount();
     try {
-      await f.h.run(async (state) => {
-        await state.begin("/repo");
-      });
+      await f.h.run((state) => state.begin("/repo"));
       await f.h.waitFor((state) => !state.detecting);
       await f.h.run((state) =>
         state.update((draft) => ({
@@ -877,9 +822,7 @@ describe("workspace provider draft ownership", () => {
         })),
       );
       await f.h.waitFor((state) => state.pending === null);
-      await f.h.run(async (state) => {
-        await state.retryDetection();
-      });
+      await f.h.run((state) => state.retryDetection());
       expect(f.h.getLatest().draft).toMatchObject({
         providerId: "github",
         enabled: false,
@@ -887,9 +830,7 @@ describe("workspace provider draft ownership", () => {
       });
       expect(f.h.getLatest().detection?.outcome).toBe("detected");
       expect(f.h.getLatest().detectionProposal).toBe(true);
-      await f.h.run(async (state) => {
-        await state.acceptDetection();
-      });
+      await f.h.run((state) => state.acceptDetection());
       expect(f.h.getLatest().draft).toMatchObject({
         enabled: false,
         autoDetected: true,
@@ -942,9 +883,7 @@ describe("workspace provider draft ownership", () => {
       });
       expect(failed.h.getLatest().detection).toBeNull();
       expect(failed.h.getLatest().detectionError).toContain("Git endpoint read failed");
-      await failed.h.run(async (state) => {
-        await state.skip();
-      });
+      await failed.h.run((state) => state.skip());
       expect(failed.h.getLatest().draft.providerId).toBeNull();
     } finally {
       await failed.h.unmount();
@@ -1023,9 +962,7 @@ describe("workspace provider draft ownership", () => {
     const f = fixture();
     await f.h.mount();
     try {
-      await f.h.run(async (state) => {
-        await state.begin("/repo");
-      });
+      await f.h.run((state) => state.begin("/repo"));
       await f.h.run((state) =>
         state.update((draft) => ({
           ...draft,
@@ -1033,18 +970,14 @@ describe("workspace provider draft ownership", () => {
           github: { host: "github.com", owner: "owner", name: "repo" },
         })),
       );
-      await f.h.run(async (state) => {
-        await state.check();
-      });
+      await f.h.run((state) => state.check());
       expect(f.selections.at(-1)?.kind).toBe("configured");
       await f.h.run((state) =>
         state.update((draft) => ({ ...draft, github: { ...draft.github, name: "" } })),
       );
       expect(f.h.getLatest().draft.github.name).toBe("");
       expect(f.h.getLatest().errors["repository.name"]).toBeTruthy();
-      await f.h.run(async (state) => {
-        await state.check();
-      });
+      await f.h.run((state) => state.check());
       expect(f.selections.at(-1)).toEqual({ kind: "incomplete", providerId: "github" });
       expect(f.h.getLatest().error).toContain("Correct the provider fields");
     } finally {
@@ -1056,9 +989,7 @@ describe("workspace provider draft ownership", () => {
     await f.h.mount();
     try {
       await chooseAzure(f);
-      await f.h.run(async (state) => {
-        await state.startSignIn();
-      });
+      await f.h.run((state) => state.startSignIn());
       expect(f.h.getLatest().connection).toEqual({ status: "connected", account: "user" });
       f.failCleanup(true);
       await f.h.run(async (state) => {

@@ -30,7 +30,6 @@ import {
   httpConsentUrl,
   type WorkspaceProviderDraft,
 } from "./workspace-provider-draft";
-import type { HostConnection } from "@openducktor/frontend-core/connection/host-connection";
 import { applyGitlabOrigin, gitlabDraftInstanceUrl } from "../settings/gitlab-provider-model";
 import { singleGitlabAccountId } from "@openducktor/frontend-core/queries/gitlab";
 import { useHostConnection } from "@openducktor/frontend-core/connection/client-connection-react";
@@ -39,11 +38,8 @@ import { requireSelectedRunner } from "@openducktor/frontend-core/queries/runner
 type Operation = { label: string; signInStartup: boolean };
 
 /** Owns the unsaved draft and keeps its host setup until cleanup succeeds. */
-export function useWorkspaceProviderSetup(
-  suppliedBridge?: Pick<HostConnection, "client" | "subscribeWorkspaceProviderSetupUpdates">,
-) {
-  const connectionBridge = useHostConnection();
-  const bridge = suppliedBridge ?? connectionBridge;
+export function useWorkspaceProviderSetup() {
+  const bridge = useHostConnection();
   const queryClient = useQueryClient();
   const client = bridge.client;
   const [session, setSession] = useState<WorkspaceProviderSetupSession | null>(null);

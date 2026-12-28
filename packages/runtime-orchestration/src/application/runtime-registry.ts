@@ -47,10 +47,7 @@ export const createRuntimeRegistry = <E>({
   const slots = new Map<RuntimeProfileId, Slot>(
     knownRuntimeKindValues.map((kind) => [
       defaultRuntimeProfileId(kind),
-      createRuntimeSlot(
-        defaultRuntimeProfileFromSetting(kind, DISABLED_SETTING, drivers[kind].descriptor.label),
-        timestamp(),
-      ),
+      createRuntimeSlot(defaultRuntimeProfileFromSetting(kind, DISABLED_SETTING), timestamp()),
     ]),
   );
   const reservedProfileIds = new Set<RuntimeProfileId>();
@@ -266,9 +263,7 @@ export const createRuntimeRegistry = <E>({
       }),
     recordConfigurationFailure: (kind, message) =>
       Effect.sync(() => {
-        const slot = ensureSlot(
-          defaultRuntimeProfileFromSetting(kind, DISABLED_SETTING, harnessLabel(kind)),
-        );
+        const slot = ensureSlot(defaultRuntimeProfileFromSetting(kind, DISABLED_SETTING));
         update(slot, {
           state: "error",
           trigger: "host_startup",

@@ -24,7 +24,7 @@ import type { OpenRepositoryModalView } from "@/components/features/repository/o
 import { preloadLinkWorkspaceDialog } from "@/components/features/repository/link-workspace-dialog-loader";
 import { preloadSettingsDialog } from "@/components/features/settings/settings-dialog-loader";
 import { AgentChatTranscriptCacheProvider } from "@openducktor/frontend-core/sessions/transcript/agent-chat-transcript-cache-provider";
-import { WorkspaceSidebar } from "@/components/layout/sidebar";
+import { WorkspaceSidebar } from "@/components/layout/sidebar/workspace-sidebar";
 import { UsageWithoutWorkspace } from "@/components/layout/usage-without-workspace";
 import { WorkspaceRail } from "@/components/layout/workspace-rail";
 import { useWorkspacePreviewTransitionGuard } from "@/components/layout/workspace-preview-transition-guard";
@@ -83,40 +83,23 @@ const preloadDialogs = (): void => {
 type AppShellSidebarPreference = "opened" | "collapsed";
 
 const APP_SHELL_LEFT_SIDEBAR_STORAGE_KEY = "openducktor:app-shell:left-sidebar";
-const DEFAULT_APP_SHELL_SIDEBAR_PREFERENCE: AppShellSidebarPreference = "opened";
 
 type RepositoryModalRequest = { open: boolean; view: OpenRepositoryModalView | undefined };
 
-const isAppShellSidebarPreference = (value: string | null): value is AppShellSidebarPreference =>
-  value === "opened" || value === "collapsed";
-
 const readPersistedLeftSidebarPreference = (): AppShellSidebarPreference => {
   try {
-    const storage = globalThis.localStorage;
-    if (!storage) {
-      return DEFAULT_APP_SHELL_SIDEBAR_PREFERENCE;
-    }
-
-    const preference = storage.getItem(APP_SHELL_LEFT_SIDEBAR_STORAGE_KEY);
-    if (isAppShellSidebarPreference(preference)) {
-      return preference;
-    }
-
-    return DEFAULT_APP_SHELL_SIDEBAR_PREFERENCE;
+    return globalThis.localStorage.getItem(APP_SHELL_LEFT_SIDEBAR_STORAGE_KEY) === "collapsed"
+      ? "collapsed"
+      : "opened";
   } catch (error) {
     console.error("[app-shell] Failed to read persisted sidebar state.", { error });
-    return DEFAULT_APP_SHELL_SIDEBAR_PREFERENCE;
+    return "opened";
   }
 };
 
 const persistLeftSidebarPreference = (preference: AppShellSidebarPreference): void => {
   try {
-    const storage = globalThis.localStorage;
-    if (!storage) {
-      return;
-    }
-
-    storage.setItem(APP_SHELL_LEFT_SIDEBAR_STORAGE_KEY, preference);
+    globalThis.localStorage.setItem(APP_SHELL_LEFT_SIDEBAR_STORAGE_KEY, preference);
   } catch (error) {
     console.error("[app-shell] Failed to persist sidebar state.", { preference, error });
   }
@@ -198,17 +181,12 @@ const WorkspaceAppShell = memo(function WorkspaceAppShell(): ReactElement {
   const openRepositoryModal = useCallback((view?: OpenRepositoryModalView) => {
     setRepositoryModal({ open: true, view });
   }, []);
-  const openDefaultRepositoryModal = useCallback(
-    () => openRepositoryModal(),
-    [openRepositoryModal],
-  );
+  const openDefaultRepositoryModal = () => openRepositoryModal();
 
   const changeSidebarOpen = useCallback((open: boolean) => {
     setSidebarOpen(open);
     persistLeftSidebarPreference(open ? "opened" : "collapsed");
   }, []);
-  const handleHideSidebar = useCallback(() => changeSidebarOpen(false), [changeSidebarOpen]);
-  const handleShowSidebar = useCallback(() => changeSidebarOpen(true), [changeSidebarOpen]);
   const paletteShell = useMemo<CommandPaletteShell>(
     () => ({ isSidebarOpen, setSidebarOpen: changeSidebarOpen, openRepositoryModal }),
     [changeSidebarOpen, isSidebarOpen, openRepositoryModal],
@@ -241,8 +219,8 @@ const WorkspaceAppShell = memo(function WorkspaceAppShell(): ReactElement {
 
                   <WorkspaceSidebar
                     isOpen={isSidebarOpen}
-                    onHide={handleHideSidebar}
-                    onShow={handleShowSidebar}
+                    onHide={() => changeSidebarOpen(false)}
+                    onShow={() => changeSidebarOpen(true)}
                     onOpenRepositoryModal={openDefaultRepositoryModal}
                   />
 
@@ -269,7 +247,6 @@ const WorkspaceAppShell = memo(function WorkspaceAppShell(): ReactElement {
         {repositoryModalMounted ? (
           <OpenRepositoryModal
             open={repositoryModal.open}
-            canClose
             initialView={repositoryModal.view}
             onOpenChange={handleRepositoryModalOpenChange}
             requestTransition={guardWorkspaceChange}

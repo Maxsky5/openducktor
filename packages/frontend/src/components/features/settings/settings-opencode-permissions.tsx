@@ -11,6 +11,7 @@ import {
   RuntimePolicyInfo,
   RuntimePolicyRoleOverrides,
 } from "./settings-runtime-policy-layout";
+import { WorkflowSettingsStatus } from "./workflow-settings-status";
 
 const EMPTY_RULES: OpenCodePermissionRule[] = [];
 
@@ -28,12 +29,7 @@ export function OpenCodePermissionsSettings({
   const id = useId();
   const [showRoles, setShowRoles] = useState(false);
   const workflows = useWorkflowSettings();
-  if (!workflows.data || workflows.error)
-    return (
-      <p role={workflows.error ? "alert" : "status"}>
-        {workflows.error?.message ?? "Loading workflow roles..."}
-      </p>
-    );
+  if (!workflows.data || workflows.error) return <WorkflowSettingsStatus error={workflows.error} />;
   const rolesVisible =
     showRoles ||
     Object.keys(config.roleOverrides).some(

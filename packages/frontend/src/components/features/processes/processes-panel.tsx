@@ -1,4 +1,8 @@
-import type { WorkspaceProcessIssue, WorkspaceProcessList } from "@openducktor/contracts";
+import type {
+  WorkspaceProcessIssue,
+  WorkspaceProcessList,
+  WorkspaceProcessRow,
+} from "@openducktor/contracts";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import {
   workspaceProcessQueryKeys,
@@ -48,8 +52,6 @@ import "./processes.css";
 
 const COMMAND_SELECTOR = "[data-process-command]";
 
-const wholeList = (list: WorkspaceProcessList) => list;
-
 type ProcessesPanelProps = {
   filterRef: RefObject<HTMLInputElement | null>;
   filter: string;
@@ -93,16 +95,13 @@ const RunnerProcesses = memo(function RunnerProcesses({
     const timer = window.setTimeout(() => setSettling(false), 300);
     return () => window.clearTimeout(timer);
   }, [settling]);
-  const changeFilter = useCallback(
-    (value: string) => {
-      setSettling(true);
-      onFilterChange(value);
-    },
-    [onFilterChange],
-  );
+  const changeFilter = (value: string) => {
+    setSettling(true);
+    onFilterChange(value);
+  };
   const queryClient = useQueryClient();
   // The view reads the list when it mounts, so it does not wait for the next timed read.
-  const query = useQuery({ ...workspaceProcessesQueryOptions(runnerId), select: wholeList });
+  const query = useQuery(workspaceProcessesQueryOptions(runnerId));
   const stops = useProcessStops(runnerId);
   const list = query.data;
   const openWorkspaceIds = useMemo(
@@ -130,15 +129,9 @@ const RunnerProcesses = memo(function RunnerProcesses({
   // The cache can be older than the view. The view waits for its own first read before it shows
   // that the list is empty.
   const waiting = !failedRead && !query.isFetchedAfterMount;
-  const { isOutdated } = stops;
-  const isRowOutdated = useCallback(
-    (row: Parameters<typeof isOutdated>[0]) => failedRead || isOutdated(row),
-    [failedRead, isOutdated],
-  );
-  const retry = useCallback(
-    () => void queryClient.refetchQueries({ queryKey: workspaceProcessQueryKeys.list(runnerId) }),
-    [queryClient, runnerId],
-  );
+  const isRowOutdated = (row: WorkspaceProcessRow) => failedRead || stops.isOutdated(row);
+  const retry = () =>
+    void queryClient.refetchQueries({ queryKey: workspaceProcessQueryKeys.list(runnerId) });
   const filtering = filter.trim() !== "";
   const enterUrl = filtering ? firstServerUrl(views) : null;
 
@@ -288,7 +281,7 @@ function LiveStatus({ failed }: { failed: boolean }): ReactElement {
   );
 }
 
-/** The counts beside the title. */
+/** The counts after the search field. */
 function ProcessSummary({
   views,
   matches,
@@ -465,7 +458,7 @@ function EmptyState({
   instant = false,
   children,
 }: {
-  icon?: ReactElement;
+  icon: ReactElement;
   title: string;
   description?: string;
   /** True for a state that each key of the filter can show, so it shows at once. */
@@ -479,11 +472,9 @@ function EmptyState({
         !instant && "process-empty-enter",
       )}
     >
-      {icon ? (
-        <span className="flex size-8 items-center justify-center rounded-full bg-muted text-muted-foreground">
-          {icon}
-        </span>
-      ) : null}
+      <span className="flex size-8 items-center justify-center rounded-full bg-muted text-muted-foreground">
+        {icon}
+      </span>
       <div className="flex flex-col gap-1">
         <p className="text-sm font-medium">{title}</p>
         {description ? (

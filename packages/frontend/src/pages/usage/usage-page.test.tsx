@@ -698,7 +698,7 @@ describe("UsagePage", () => {
 
   test("clears an obsolete source selection on Refresh and reloads All runtimes", async () => {
     const runtimes = configuredRuntimes();
-    const codexDefault = defaultRuntimeProfileFromSetting("codex", runtimes.codex, "Codex");
+    const codexDefault = defaultRuntimeProfileFromSetting("codex", runtimes.codex);
     const codexWork = { ...codexDefault, id: "codex-work", name: "Work", loginFolder: "/tmp/work" };
     let profiles = [codexDefault, codexWork];
     const activeSources = () =>

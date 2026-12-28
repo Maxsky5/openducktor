@@ -3,7 +3,6 @@ import type { RuntimeDescriptor, RuntimeKind, RuntimeProfileId } from "@openduck
 import type { AgentModelCatalog } from "@openducktor/core";
 import { ChevronDown } from "lucide-react";
 import { type ReactElement, type ReactNode, useId, useState } from "react";
-import { toast } from "sonner";
 import type { ModelPickerFavoriteState } from "@openducktor/frontend-core/sessions/model-selection/model-picker-model";
 import {
   useRepositoryWorkflowFiles,
@@ -13,6 +12,7 @@ import {
   SharingControl,
   SharingHint,
 } from "@/components/features/settings/repository-sharing/sharing-control";
+import { WorkflowSettingsStatus } from "@/components/features/settings/workflow-settings-status";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import {
@@ -27,11 +27,7 @@ import {
   buildRepositoryAgentControls,
   toRepositoryModelPickerOptions,
 } from "./repository-agent-controls";
-import {
-  applyPickedModelDraft,
-  REPOSITORY_SPEED_RESET_DESCRIPTION,
-  REPOSITORY_SPEED_RESET_NOTICE,
-} from "./repository-agent-selection";
+import { applyPickedModelDraft } from "./repository-agent-selection";
 import { RepositoryDefaultModelBlock } from "./repository-default-model";
 import { RepositoryModelPickerField } from "./repository-model-picker-field";
 import { RepositoryNamingModelBlock } from "./repository-naming-model";
@@ -77,8 +73,6 @@ export type RepositoryModelDefaultsFieldsProps = {
   onUpdateSelectedRepoDefaultModel: (field: RepoAgentDefaultField, value: string) => void;
   onClearSelectedRepoDefaultModel: () => void;
   defaultModelPlaceholder?: string | undefined;
-  /** Shows the naming model card alongside the workspace default model. */
-  showNamingModel?: boolean;
 };
 
 export function RepositoryModelDefaultsFields({
@@ -99,7 +93,6 @@ export function RepositoryModelDefaultsFields({
   onUpdateSelectedRepoDefaultModel,
   onClearSelectedRepoDefaultModel,
   defaultModelPlaceholder,
-  showNamingModel = false,
 }: RepositoryModelDefaultsFieldsProps): ReactElement {
   const roleDefaultsHeadingId = useId();
   const { isSaving } = loadingState;
@@ -112,11 +105,7 @@ export function RepositoryModelDefaultsFields({
   // Creation shows its fields at once. They stay read-only until the roles give the allowed runtimes.
   const isLoadingSettings = loadingState.isLoadingSettings || rolesPending;
   if (workflows.error || (rolesPending && !isCreation)) {
-    return (
-      <p role={workflows.error ? "alert" : "status"}>
-        {workflows.error?.message ?? "Loading workflow roles..."}
-      </p>
-    );
+    return <WorkflowSettingsStatus error={workflows.error} />;
   }
 
   const roles = repositoryRoleRows(
@@ -150,11 +139,7 @@ export function RepositoryModelDefaultsFields({
   return (
     <div className={cn("@container grid", isCreation ? "gap-6" : "gap-4 p-4")}>
       <div
-        className={cn(
-          "grid grid-cols-1",
-          isCreation ? "gap-6" : "gap-3",
-          showNamingModel && "@[40rem]:grid-cols-2",
-        )}
+        className={cn("grid grid-cols-1", isCreation ? "gap-6" : "gap-3", "@[40rem]:grid-cols-2")}
       >
         <RepositoryDefaultModelBlock
           presentation={presentation}
@@ -172,20 +157,18 @@ export function RepositoryModelDefaultsFields({
           placeholder={defaultModelPlaceholder}
         />
 
-        {showNamingModel ? (
-          <RepositoryNamingModelBlock
-            presentation={presentation}
-            runnerId={runnerId}
-            selectedRepoConfig={selectedRepoConfig}
-            availableRuntimeDefinitions={availableRuntimeDefinitions}
-            catalogResources={catalogResources}
-            favoriteState={favoriteState}
-            loadingState={{ isLoadingSettings, isSaving }}
-            getCatalogForRuntime={getCatalogForRuntime}
-            isCatalogLoadingForRuntime={isCatalogLoadingForRuntime}
-            onUpdateSelectedRepoConfig={onUpdateSelectedRepoConfig}
-          />
-        ) : null}
+        <RepositoryNamingModelBlock
+          presentation={presentation}
+          runnerId={runnerId}
+          selectedRepoConfig={selectedRepoConfig}
+          availableRuntimeDefinitions={availableRuntimeDefinitions}
+          catalogResources={catalogResources}
+          favoriteState={favoriteState}
+          loadingState={{ isLoadingSettings, isSaving }}
+          getCatalogForRuntime={getCatalogForRuntime}
+          isCatalogLoadingForRuntime={isCatalogLoadingForRuntime}
+          onUpdateSelectedRepoConfig={onUpdateSelectedRepoConfig}
+        />
       </div>
 
       <RepositoryModelDefaultsAlerts
@@ -221,8 +204,7 @@ function RepositoryModelDefaultsAlerts({
 }: {
   runtimeDefinitionsError: string | null;
   modelWarnings: string[];
-}): ReactElement | null {
-  if (!runtimeDefinitionsError && modelWarnings.length === 0) return null;
+}): ReactElement {
   return (
     <>
       {runtimeDefinitionsError ? (
@@ -295,37 +277,27 @@ function CreationRoleDefaults({
   );
 }
 
-type RepositoryRoleDefaultRowProps = {
+type RepositoryRoleDefaultRowProps = Pick<
+  RepositoryModelDefaultsFieldsProps,
+  | "runnerId"
+  | "catalogResources"
+  | "favoriteState"
+  | "getCatalogForRuntime"
+  | "isCatalogLoadingForRuntime"
+  | "onUpdateSelectedRepoConfig"
+  | "onUpdateSelectedRepoAgentDefault"
+  | "onClearSelectedRepoAgentDefault"
+> & {
   presentation: ModelDefaultsPresentation;
-  runnerId: string | null;
   role: string;
   label: string;
   /** The repository workflow of the role is no longer in the checkout. */
   workflowGone: boolean;
   runtimeDefinitions: RuntimeDescriptor[];
   selectedRepoConfig: WorkspaceModelDefaultsDraft;
-  catalogResources: RuntimeModelCatalogQueryResource[];
-  favoriteState: ModelPickerFavoriteState;
   hasDefaultModel: boolean;
   isLoadingSettings: boolean;
   isSaving: boolean;
-  getCatalogForRuntime: (
-    runtimeKind: RuntimeKind,
-    runtimeProfileId?: RuntimeProfileId,
-  ) => AgentModelCatalog | null;
-  isCatalogLoadingForRuntime: (
-    runtimeKind: RuntimeKind,
-    runtimeProfileId?: RuntimeProfileId,
-  ) => boolean;
-  onUpdateSelectedRepoConfig: (
-    updater: (current: WorkspaceModelDefaultsDraft) => WorkspaceModelDefaultsDraft,
-  ) => void;
-  onUpdateSelectedRepoAgentDefault: (
-    role: string,
-    field: RepoAgentDefaultField,
-    value: string,
-  ) => void;
-  onClearSelectedRepoAgentDefault: (role: string) => void;
 };
 
 function RepositoryRoleDefaultRow({
@@ -347,18 +319,22 @@ function RepositoryRoleDefaultRow({
   onUpdateSelectedRepoAgentDefault,
   onClearSelectedRepoAgentDefault,
 }: RepositoryRoleDefaultRowProps): ReactElement {
-  const roleViewModel = buildRepositoryAgentRoleViewModel({
+  const value = ensureDraftAgentDefault(selectedRepoConfig.agentDefaults[role] ?? null);
+  const runtimeKind = resolveRepoAgentDefaultRuntimeKind({
     selectedRepoConfig,
     runtimeDefinitions,
     role,
-    getCatalogForRuntime,
-    isCatalogLoadingForRuntime,
   });
-  const { value } = roleViewModel;
+  const isCatalogLoading = runtimeKind
+    ? isCatalogLoadingForRuntime(runtimeKind, value.runtimeProfileId)
+    : false;
   const controls = buildRepositoryAgentControls({
-    ...roleViewModel,
+    value,
+    runtimeKind,
+    runtimeDescriptor: runtimeKind ? findRuntimeDefinition(runtimeDefinitions, runtimeKind) : null,
+    catalog: runtimeKind ? getCatalogForRuntime(runtimeKind, value.runtimeProfileId) : null,
+    isCatalogLoading,
     isSaving,
-    includeSpeed: true,
     onSelectSpeed: (speed) => onUpdateSelectedRepoAgentDefault(role, "speed", speed),
   });
   const hasRoleOverride = controls.selectedPickerValue !== null;
@@ -422,10 +398,6 @@ function RepositoryRoleDefaultRow({
               agentDefaults: { ...config.agentDefaults, [role]: next },
             }),
             updateConfig: onUpdateSelectedRepoConfig,
-            onSpeedReset: () =>
-              toast.info(REPOSITORY_SPEED_RESET_NOTICE, {
-                description: REPOSITORY_SPEED_RESET_DESCRIPTION,
-              }),
           })
         }
       />
@@ -433,52 +405,3 @@ function RepositoryRoleDefaultRow({
     </div>
   );
 }
-
-type RepositoryAgentRoleViewModel = {
-  runtimeKind: RuntimeKind | null;
-  value: ReturnType<typeof ensureDraftAgentDefault>;
-  runtimeDescriptor: RuntimeDescriptor | null;
-  catalog: AgentModelCatalog | null;
-  isCatalogLoading: boolean;
-};
-
-const buildRepositoryAgentRoleViewModel = ({
-  selectedRepoConfig,
-  runtimeDefinitions,
-  role,
-  getCatalogForRuntime,
-  isCatalogLoadingForRuntime,
-}: {
-  selectedRepoConfig: WorkspaceModelDefaultsDraft;
-  runtimeDefinitions: RuntimeDescriptor[];
-  role: string;
-  getCatalogForRuntime: (
-    runtimeKind: RuntimeKind,
-    runtimeProfileId?: RuntimeProfileId,
-  ) => AgentModelCatalog | null;
-  isCatalogLoadingForRuntime: (
-    runtimeKind: RuntimeKind,
-    runtimeProfileId?: RuntimeProfileId,
-  ) => boolean;
-}): RepositoryAgentRoleViewModel => {
-  const value = ensureDraftAgentDefault(selectedRepoConfig.agentDefaults[role] ?? null);
-  const runtimeKind = resolveRepoAgentDefaultRuntimeKind({
-    selectedRepoConfig,
-    runtimeDefinitions,
-    role,
-  });
-  const runtimeDescriptor = runtimeKind
-    ? findRuntimeDefinition(runtimeDefinitions, runtimeKind)
-    : null;
-  const catalog = runtimeKind ? getCatalogForRuntime(runtimeKind, value.runtimeProfileId) : null;
-
-  return {
-    runtimeKind,
-    value,
-    runtimeDescriptor,
-    catalog,
-    isCatalogLoading: runtimeKind
-      ? isCatalogLoadingForRuntime(runtimeKind, value.runtimeProfileId)
-      : false,
-  };
-};
