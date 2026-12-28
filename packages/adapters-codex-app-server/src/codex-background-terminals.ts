@@ -116,6 +116,8 @@ export class CodexBackgroundTerminals extends BackgroundWorkLedger<CodexTrackedC
   /** The latest turn that started on each thread. */
   private readonly currentTurnIdByThreadId = new Map<string, string>();
   private readonly commandEndWaits = new Set<CommandEndWait>();
+  /** The released threads that stay loaded. Codex can still run their commands. */
+  private readonly unfollowedThreadIds = new Set<string>();
 
   observeStarted(threadId: string, turnId: string, item: CodexTimedThreadItem): void {
     if (!isRunningCommand(item)) return;
@@ -244,6 +246,16 @@ export class CodexBackgroundTerminals extends BackgroundWorkLedger<CodexTrackedC
   /** Tells if a background terminal of the tree of the thread runs. */
   hasBackgroundTerminals(threadId: string): boolean {
     return this.someTask(isBackground) && this.tasksIn(threadId).some(isBackground);
+  }
+
+  /** Records that Codex keeps the thread loaded after its release, until the runtime stops. */
+  stayLoaded(threadId: string): void {
+    this.unfollowedThreadIds.add(threadId);
+  }
+
+  /** Tells if Codex can run a command of the thread. After a reopen, Codex does not name it. */
+  canRunCommands(threadId: string): boolean {
+    return this.unfollowedThreadIds.has(threadId) || this.tasksOf(threadId).length > 0;
   }
 
   hold(threadId: string): void {

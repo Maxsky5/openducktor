@@ -191,6 +191,8 @@ export type CodexSessionState = {
    */
   canAcceptDirectInput?: boolean | null;
   firstTurnHistory?: CodexFirstTurnHistory;
+  /** True when the adapter knows that the thread never had a subagent. Unset: it does not know. */
+  withoutSubagents?: boolean;
   /** The latest turn of the thread, after Codex reported its end. A new turn clears it. */
   latestFinishedTurnId?: string;
   liveStatus?: {
@@ -303,6 +305,8 @@ type CodexAppServerAdapterBaseOptions = {
    * it. Without this reader, the version is unknown, so no background terminal offers Stop.
    */
   readRuntimeVersion?: () => string | null;
+  /** Gets a failure to unload the thread of a released session. The release itself succeeded. */
+  onThreadUnloadFailure?: (input: { runtimeId: string; error: Error }) => void;
 };
 
 export type CodexAppServerEventSubscriber = (

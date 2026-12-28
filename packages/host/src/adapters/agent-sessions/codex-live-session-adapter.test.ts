@@ -2171,6 +2171,47 @@ describe("createCodexLiveSessionAdapterPreparer", () => {
     ).toEqual([]);
   });
 
+  test("reports a released thread that Codex could not unload as a background failure", async () => {
+    const harness = createControllerHarness();
+    const failures: HostOperationErrorAggregate[] = [];
+    let reportUnloadFailure: CodexAppServerAdapterOptions["onThreadUnloadFailure"];
+    await Effect.runPromise(
+      createCodexLiveSessionAdapterPreparer({
+        readRuntimeVersion: () => "0.179.0",
+        readEnv: () => ({}),
+        resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
+        directoriesMatch,
+        resolveMcpServerConfig,
+        prepareImageGenerations: async () => {
+          throw new Error("Unexpected image preparation");
+        },
+        liveSessionLifecycle: createLifecycle([]),
+        codexAppServer,
+        onBackgroundFailure: (failure) =>
+          Effect.sync(() => {
+            failures.push(failure);
+          }),
+        resolveRuntimePolicy,
+        createController: (options) => {
+          reportUnloadFailure = options.onThreadUnloadFailure;
+          return harness.createController(options);
+        },
+      })(runtime),
+    );
+
+    const error = new Error("Codex could not stop following the released thread.");
+    reportUnloadFailure?.({ runtimeId: runtime.runtimeId, error });
+
+    expect(failures).toMatchObject([
+      {
+        _tag: "HostOperationError",
+        operation: "codex-live-session.unload-released-threads",
+        message: error.message,
+        details: { runtimeId: runtime.runtimeId },
+      },
+    ]);
+  });
+
   test("rejects non-Codex fault refs and publishes Codex faults with their session ref", async () => {
     const changes: AgentSessionLiveAdapterChange[] = [];
     const harness = createControllerHarness();
