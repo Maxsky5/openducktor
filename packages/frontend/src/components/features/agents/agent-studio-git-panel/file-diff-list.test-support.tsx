@@ -282,7 +282,9 @@ export function installMeasuredRows({
       return previousOffsetHeight?.get?.call(this) ?? 0;
     },
   });
-  HTMLElement.prototype.getBoundingClientRect = function () {
+  const rects = spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+    this: HTMLElement,
+  ) {
     if (this.getAttribute("role") === "list") return new DOMRect(0, 0, currentWidth, listHeight);
     if (this.getAttribute("role") === "listitem") {
       const rowStart = Number(/translateY\((\d+)px\)/.exec(this.style.transform)?.[1] ?? 0);
@@ -290,7 +292,7 @@ export function installMeasuredRows({
       return new DOMRect(0, rowStart - (this.parentElement?.scrollTop ?? 0), currentWidth, height);
     }
     return previousGetBoundingClientRect.call(this);
-  };
+  });
   globalThis.ResizeObserver = class implements ResizeObserver {
     private readonly controller: (typeof observers)[number];
 
@@ -346,7 +348,7 @@ export function installMeasuredRows({
       if (clampScroll) {
         Reflect.deleteProperty(HTMLElement.prototype, "scrollTop");
       }
-      HTMLElement.prototype.getBoundingClientRect = previousGetBoundingClientRect;
+      rects.mockRestore();
       if (previousOffsetHeight) {
         Object.defineProperty(HTMLElement.prototype, "offsetHeight", previousOffsetHeight);
       } else {
